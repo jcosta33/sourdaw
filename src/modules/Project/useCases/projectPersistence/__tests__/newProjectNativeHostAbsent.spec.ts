@@ -49,6 +49,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
 }));
 
 vi.mock('#/modules/CrdtDocument/useCases', () => ({
+    getBranchesLostOnReplacement: () => ({ openBranchName: 'Main', lost: [] }),
     captureDurableDocumentWitness: vi.fn(),
     captureProjectRootIdentity: vi.fn(() => 'hostless-root'),
     captureProjectRevision: vi.fn(),

@@ -1,6 +1,9 @@
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { branchStore } from '#/modules/CrdtDocument/stores';
+
+import { branchListFixture } from '../../../../__tests__/branchListFixture';
 import { projectOriginalMediaPort } from '../../../../ports/projectOriginalMediaPort';
 import { projectLoadFailureStore } from '../../../../stores/projectLoadFailureStore';
 import { pendingProjectReplacements } from '../../pendingProjectReplacements';
@@ -115,6 +118,7 @@ describe('pickAndImportProjectFile', () => {
         mocks.confirmUser.mockResolvedValue(false);
         mocks.projectStoreValue.value = null;
         projectLoadFailureStore.set(null);
+        branchStore.set(branchListFixture());
     });
 
     it('returns false without starting a transaction when no file is selected', async () => {
@@ -126,6 +130,20 @@ describe('pickAndImportProjectFile', () => {
             multiple: false,
             filters: [{ name: 'Sourdaw Project', extensions: ['sourdaw'] }],
         });
+        expect(mocks.runProjectLoadTransaction).not.toHaveBeenCalled();
+        expect(mocks.applyImportedProjectData).not.toHaveBeenCalled();
+        expect(mocks.notifyUser).not.toHaveBeenCalled();
+    });
+
+    it('keeps a clean project when the user cancels deleting its other branches', async () => {
+        mocks.projectStoreValue.value = { name: 'Night Session', createdAt: 1, dirty: false };
+        branchStore.set(branchListFixture('Idea'));
+        mocks.pickFiles.mockResolvedValue([makeFile(JSON.stringify({ version: 1, meta: { name: 'My Song' } }))]);
+
+        await expect(pickAndImportProjectFile()).resolves.toBe(false);
+
+        expect(mocks.confirmUser).toHaveBeenCalledOnce();
+        expect(mocks.saveProject).not.toHaveBeenCalled();
         expect(mocks.runProjectLoadTransaction).not.toHaveBeenCalled();
         expect(mocks.applyImportedProjectData).not.toHaveBeenCalled();
         expect(mocks.notifyUser).not.toHaveBeenCalled();

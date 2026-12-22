@@ -8,8 +8,12 @@ const mocks = vi.hoisted(() => ({
     saveProjectBeforeReplacement: vi.fn(),
     capture: vi.fn(),
     notifyUser: vi.fn(),
+    confirmUser: vi.fn(),
 }));
 
+const openProject = vi.hoisted(() => ({ dirty: true }));
+
+vi.mock('#/utils/Notification/confirmUser', () => ({ confirmUser: mocks.confirmUser }));
 vi.mock('../../../repositories/project/projectDirectoryBinding', () => ({
     projectDirectoryBinding: {
         beginProjectDirectorySelection: mocks.beginProjectDirectorySelection,
@@ -17,7 +21,7 @@ vi.mock('../../../repositories/project/projectDirectoryBinding', () => ({
     },
 }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notifyUser }));
-vi.mock('../../../stores/projectStore', () => ({ projectStore: { value: { dirty: true } } }));
+vi.mock('../../../stores/projectStore', () => ({ projectStore: { value: openProject } }));
 vi.mock('../getProjectSnapshotKey', () => ({ getProjectSnapshotKey: () => 'recent-key' }));
 vi.mock('../helpers/runProjectLoadTransaction', () => ({ runProjectLoadTransaction: () => ({}) }));
 vi.mock('../loadProject', () => ({ loadProject: mocks.loadProject }));
@@ -27,6 +31,9 @@ vi.mock('../saveProject/saveProjectBeforeReplacement', () => ({
     saveProjectBeforeReplacement: mocks.saveProjectBeforeReplacement,
 }));
 
+import { branchStore } from '#/modules/CrdtDocument/stores';
+
+import { branchListFixture } from '../../../__tests__/branchListFixture';
 import { projectLoadFailureStore } from '../../../stores/projectLoadFailureStore';
 import { openProjectDirectoryFromPicker } from '../openProjectDirectoryFromPicker';
 
@@ -36,6 +43,8 @@ describe('openProjectDirectoryFromPicker', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         projectLoadFailureStore.set(null);
+        openProject.dirty = true;
+        branchStore.set(branchListFixture());
         mocks.capture.mockReturnValue(() => true);
         mocks.beginProjectDirectorySelection.mockResolvedValue({ name: projectId });
         mocks.saveProjectBeforeReplacement.mockResolvedValue('save-closed-takes');
@@ -72,6 +81,19 @@ describe('openProjectDirectoryFromPicker', () => {
         await expect(openProjectDirectoryFromPicker()).resolves.toBe(true);
 
         expect(mocks.loadProject).toHaveBeenCalledWith(expect.objectContaining({ outgoingProject: 'discard' }));
+    });
+
+    it('keeps a clean project when the user cancels deleting its other branches', async () => {
+        openProject.dirty = false;
+        branchStore.set(branchListFixture('Idea'));
+        mocks.confirmUser.mockResolvedValue(false);
+
+        await expect(openProjectDirectoryFromPicker()).resolves.toBe(false);
+
+        expect(mocks.confirmUser).toHaveBeenCalledOnce();
+        expect(mocks.saveProjectBeforeReplacement).not.toHaveBeenCalled();
+        expect(mocks.loadProject).not.toHaveBeenCalled();
+        expect(mocks.notifyUser).not.toHaveBeenCalled();
     });
 
     it('abandons the choice when a newer project transition supersedes it', async () => {

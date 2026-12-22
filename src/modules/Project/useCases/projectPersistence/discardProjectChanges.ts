@@ -1,4 +1,8 @@
-import { captureProjectRootIdentity, compactProject } from '#/modules/CrdtDocument/useCases';
+import {
+    captureProjectRootIdentity,
+    compactProject,
+    getBranchesLostOnReplacement,
+} from '#/modules/CrdtDocument/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { readNamedProjectJson } from '../../repositories/project/readNamedProjectJson';
@@ -10,6 +14,7 @@ import { captureProjectTransitionAuthority } from './captureProjectTransitionAut
 import { getProjectSnapshotKey } from './getProjectSnapshotKey';
 import { runProjectLoadTransaction } from './helpers/runProjectLoadTransaction';
 import { newProject } from './newProject';
+import { confirmBranchLoss } from './saveProject/confirmBranchLoss';
 
 const notifyDiscardFailure = (message: string): false => {
     notifyUser(message, 'error');
@@ -51,6 +56,14 @@ export async function discardProjectChanges(): Promise<boolean> {
     // what detects a newer transition.
     const stillOwnsDiscard = (): boolean =>
         stillOwnsProject() && (!transitionWasCurrent || transitionAuthority.isCurrent());
+    // Checked before asking, so a close with nothing to lose starts its read in
+    // the same turn. Cancel here is the user's answer, not a failure to report.
+    if (
+        getBranchesLostOnReplacement().lost.length > 0 &&
+        (await confirmBranchLoss({ shouldContinue: stillOwnsDiscard })) === 'stay'
+    ) {
+        return false;
+    }
     let snapshot: string | null;
     try {
         snapshot = await readNamedProjectJson(snapshotKey);

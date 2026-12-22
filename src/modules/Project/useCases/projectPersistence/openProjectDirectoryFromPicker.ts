@@ -12,6 +12,7 @@ import { runProjectLoadTransaction } from './helpers/runProjectLoadTransaction';
 import { loadProject } from './loadProject';
 import { pendingProjectReplacements } from './pendingProjectReplacements';
 import { prepareProjectDirectoryRead } from './projectDirectoryRead';
+import { confirmBranchLoss } from './saveProject/confirmBranchLoss';
 import { saveProjectBeforeReplacement } from './saveProject/saveProjectBeforeReplacement';
 
 const { beginProjectDirectorySelection, bindProjectDirectoryRoot } = projectDirectoryBinding;
@@ -35,8 +36,13 @@ export async function openProjectDirectoryFromPicker(): Promise<boolean> {
     }
     const isStillChosen = pendingProjectReplacements.capture();
     // Every value of the disposition is truthy, `'stay'` included, so only an
-    // explicit comparison can honor Cancel in the leave-without-saving dialog.
-    const outgoingProject = projectStore.value?.dirty ? await saveProjectBeforeReplacement() : 'save-closed-takes';
+    // explicit comparison can honor Cancel in either leave dialog.
+    let outgoingProject: Awaited<ReturnType<typeof saveProjectBeforeReplacement>> = 'save-closed-takes';
+    if (projectStore.value?.dirty) {
+        outgoingProject = await saveProjectBeforeReplacement();
+    } else if ((await confirmBranchLoss({ shouldContinue: isStillChosen })) === 'stay') {
+        return false;
+    }
     if (outgoingProject === 'stay' || !isStillChosen()) {
         return false;
     }

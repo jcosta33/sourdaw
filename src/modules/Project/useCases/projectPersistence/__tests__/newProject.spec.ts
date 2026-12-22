@@ -30,12 +30,14 @@ import {
     startCrdtAutoSave,
 } from '#/modules/CrdtDocument/useCases';
 import { ensureTrackStrips, stopPlayback } from '#/modules/Transport/useCases';
+import { confirmUser } from '#/utils/Notification/confirmUser';
 
 import { isCanonicalProjectId } from '../../../models/ProjectData';
 import { removeProjectJson } from '../../../repositories/project/removeProjectJson';
 import { projectLoadFailureStore } from '../../../stores/projectLoadFailureStore';
 import { defaultProjectStoreState, projectStore } from '../../../stores/projectStore';
 import { getDurableProjectOwnerId } from '../../getDurableProjectOwnerId';
+import { approvedBranchLoss } from '../helpers/approvedBranchLoss';
 import { resetModuleStoresToDefault } from '../helpers/resetModuleStoresToDefault';
 import { runProjectLoadTransaction } from '../helpers/runProjectLoadTransaction';
 import { unsavedClosedTakes } from '../helpers/unsavedClosedTakes';
@@ -57,6 +59,10 @@ const pluginHostMocks = vi.hoisted(() => ({
 const resetMocks = vi.hoisted(() => ({
     resetCrdtProject: vi.fn(),
     finalize: vi.fn(),
+}));
+
+const branchMocks = vi.hoisted(() => ({
+    lost: [] as { branchId: string; name: string }[],
 }));
 
 // `settled` counts the take commits that have settled, as the Transport does.
@@ -157,7 +163,10 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     startCrdtAutoSave: vi.fn().mockReturnValue(() => {}),
     subscribeToCrdtChanges: vi.fn(),
     waitForCrdtDocumentTransition: vi.fn(),
+    getBranchesLostOnReplacement: () => ({ openBranchName: 'Main', lost: branchMocks.lost }),
 }));
+
+vi.mock('#/utils/Notification/confirmUser', () => ({ confirmUser: vi.fn() }));
 
 vi.mock('../helpers/resetModuleStoresToDefault', () => ({
     resetModuleStoresToDefault: vi.fn(),
@@ -218,6 +227,8 @@ describe('newProject injectable', () => {
         clearUndoHistory();
         sessionStorage.removeItem('sourdaw-undo-session');
         vi.clearAllMocks();
+        branchMocks.lost = [];
+        approvedBranchLoss.clear();
         vi.mocked(captureDurableDocumentWitness).mockReset().mockReturnValue('fixture-witness');
         vi.mocked(captureProjectRootIdentity).mockReset().mockReturnValue('fixture-root');
         vi.mocked(stopPlayback).mockResolvedValue(undefined);
@@ -317,6 +328,29 @@ describe('newProject injectable', () => {
 
         expect(clear_audio_buffers_order).toBeLessThan(remove_project_json_order);
         expect(clear_audio_buffers_order).toBeLessThan(clear_undo_history_order);
+    });
+
+    it('asks at the switch before a direct call deletes branches, and keeps the project on Cancel', async () => {
+        branchMocks.lost = [{ branchId: 'idea', name: 'Idea' }];
+        vi.mocked(confirmUser).mockResolvedValue(false);
+
+        await expect(newProject('Unasked project')).resolves.toBe(false);
+
+        expect(confirmUser).toHaveBeenCalledOnce();
+        expect(resetCrdtProject).not.toHaveBeenCalled();
+        expect(resetMocks.finalize).not.toHaveBeenCalled();
+        expect(projectStore.value).toMatchObject({ name: 'Existing Project', initialized: true, loading: false });
+    });
+
+    it('replaces the project from a direct call once the user chose to delete the branches', async () => {
+        mockCreatedMaster();
+        branchMocks.lost = [{ branchId: 'idea', name: 'Idea' }];
+        vi.mocked(confirmUser).mockResolvedValue(true);
+
+        await expect(newProject('Approved project')).resolves.toBe(true);
+
+        expect(confirmUser).toHaveBeenCalledOnce();
+        expect(projectStore.value).toMatchObject({ name: 'Approved project' });
     });
 
     it('waits for audio readiness before activating, replacing authority or exposing the fresh Master', async () => {

@@ -3,6 +3,7 @@ import { change, clone as cloneDoc, getHeads, type Doc, type Heads } from '@auto
 import { type AppAction } from '#/utils/handlerContract';
 
 import { DOC_PREFIX_ROOT } from '../../models/CrdtDocumentTypes';
+import { drumPreviewBranchNote } from '../../models/drumPreviewBranchNote';
 import { drumPreviewSourcePort } from '../../ports/drumPreviewSourcePort';
 import { automergeRepository } from '../../repositories/automergeRepository';
 import { branchStore, type BranchRecord } from '../../stores/branchStore';
@@ -221,7 +222,7 @@ function buildPreparedBranches(
                 sourceBranchId: payload.expectedSourceBranchId,
                 createdAt: payload.createdAt,
                 createdFromHeads: [...payload.expectedSourceHeads],
-                note: `agent-preview:${payload.ownerId}`,
+                note: drumPreviewBranchNote.forOwner(payload.ownerId),
             },
         });
     }

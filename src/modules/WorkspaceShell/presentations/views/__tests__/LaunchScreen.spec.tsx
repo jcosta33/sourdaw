@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { branchStore } from '#/modules/CrdtDocument/stores';
+
 import { LaunchScreen } from '../LaunchScreen';
 
 type TemplateFixture = { id: string; name: string; description: string; category: string };
@@ -12,6 +14,7 @@ const mocks = vi.hoisted(() => ({
     getPreviewLoop: vi.fn(() => undefined),
     getTemplates: vi.fn((): TemplateFixture[] => []),
     importDroppedLaunchFiles: vi.fn(),
+    confirmUser: vi.fn<() => Promise<boolean>>(),
     loadRecentProject: vi.fn(),
     newProject: vi.fn(),
     notifyUser: vi.fn(),
@@ -46,9 +49,26 @@ vi.mock('#/utils/Notification/notifyUser', () => ({
     notifyUser: mocks.notifyUser,
 }));
 
+vi.mock('#/utils/Notification/confirmUser', () => ({ confirmUser: mocks.confirmUser }));
+
+/** Main, open, followed by one unopened branch for each name. */
+const branchListFixture = (...names: string[]) => ({
+    activeBranchId: 'main',
+    branches: ['Main', ...names].map((name) => ({
+        branchId: name.toLowerCase(),
+        name,
+        rootDocId: name === 'Main' ? 'root' : `branch_${name}`,
+        sourceBranchId: name === 'Main' ? null : 'main',
+        createdAt: 100,
+        createdFromHeads: [],
+        note: '',
+    })),
+});
+
 describe('LaunchScreen', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        branchStore.set(branchListFixture());
         mocks.createFromTemplate.mockResolvedValue(true);
         mocks.getRecentProjects.mockReturnValue([]);
         mocks.getTemplates.mockReturnValue([]);
@@ -258,6 +278,79 @@ describe('LaunchScreen', () => {
 
         expect(screen.getByRole('button', { name: /Demo Session/ })).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: /Basic Band/ })).not.toBeInTheDocument();
+    });
+
+    describe('with other branches in the project behind the launch screen', () => {
+        const routes = [
+            {
+                route: 'New Project',
+                choose: () => fireEvent.click(screen.getByRole('button', { name: /New Project/ })),
+                replacement: mocks.newProject,
+            },
+            {
+                route: 'a Recent entry',
+                choose: () => fireEvent.click(screen.getByRole('button', { name: 'Open recent project Recent Mix' })),
+                replacement: mocks.loadRecentProject,
+            },
+            {
+                route: 'a template',
+                choose: () => {
+                    fireEvent.click(screen.getByRole('button', { name: /Templates/ }));
+                    fireEvent.click(screen.getByRole('button', { name: /Basic Band/ }));
+                },
+                replacement: mocks.createFromTemplate,
+            },
+        ];
+
+        beforeEach(() => {
+            branchStore.set(branchListFixture('Idea'));
+            mocks.getRecentProjects.mockReturnValue([{ key: 'recent-1', name: 'Recent Mix', updatedAt: Date.now() }]);
+            mocks.getTemplates.mockReturnValue([
+                { id: 'basic-band', name: 'Basic Band', description: 'A band', category: 'music' },
+            ]);
+        });
+
+        it.each(routes)('asks before $route and stays on the launch screen on Cancel', async (entry) => {
+            const answer = Promise.withResolvers<boolean>();
+            mocks.confirmUser.mockReturnValueOnce(answer.promise);
+            render(<LaunchScreen exiting={false} />);
+
+            entry.choose();
+
+            await waitFor(() => expect(mocks.confirmUser).toHaveBeenCalledOnce());
+            // No loading view while the question is open: the launch controls are still up.
+            expect(screen.queryByText(/Preparing/)).not.toBeInTheDocument();
+            await act(async () => {
+                answer.resolve(false);
+                await new Promise((resolve) => setTimeout(resolve, 150));
+            });
+            expect(screen.getByRole('button', { name: /New Project/ })).toBeInTheDocument();
+            expect(entry.replacement).not.toHaveBeenCalled();
+            expect(mocks.notifyUser).not.toHaveBeenCalled();
+        });
+
+        it.each(routes)('runs $route once the user chose to delete the branches', async (entry) => {
+            mocks.confirmUser.mockResolvedValue(true);
+            render(<LaunchScreen exiting={false} />);
+
+            entry.choose();
+
+            await waitFor(() => expect(entry.replacement).toHaveBeenCalledOnce());
+        });
+
+        it('returns home without an error when a dropped-file import is declined', async () => {
+            mocks.importDroppedLaunchFiles.mockResolvedValue({ status: 'kept-open' });
+            const audioFile = new File(['audio'], 'drums.wav', { type: 'audio/wav' });
+            render(<LaunchScreen exiting={false} />);
+
+            fireEvent.drop(screen.getByRole('dialog', { name: /Sourdaw — start a project/ }), {
+                dataTransfer: { files: [audioFile] },
+            });
+
+            await waitFor(() => expect(mocks.importDroppedLaunchFiles).toHaveBeenCalledOnce());
+            await waitFor(() => expect(screen.getByRole('button', { name: /New Project/ })).toBeInTheDocument());
+            expect(mocks.notifyUser).not.toHaveBeenCalled();
+        });
     });
 
     it('loads a selected recent project', async () => {

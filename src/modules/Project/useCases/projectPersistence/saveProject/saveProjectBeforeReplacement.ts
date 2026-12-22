@@ -5,6 +5,7 @@ import { projectLoadFailureStore } from '../../../stores/projectLoadFailureStore
 import { projectStore } from '../../../stores/projectStore';
 import { type OutgoingProjectDisposition } from '../helpers/resetCrdtProjectWithTransportStopped';
 
+import { confirmBranchLoss } from './confirmBranchLoss';
 import { saveProject } from './saveProject';
 
 /** What a project-replacing route does next: replace with this disposition, or stay. */
@@ -62,9 +63,26 @@ async function confirmLeavingUnsavedProject(
     return stillSameProject ? 'discard' : 'stay';
 }
 
+async function saveOrAbandonOutgoingProject(
+    shouldContinue: (() => boolean) | undefined
+): Promise<PreReplacementDisposition> {
+    const saved = await saveProject(shouldContinue ? { outgoingProject: { shouldContinue } } : undefined);
+    if (shouldContinue && !shouldContinue()) {
+        return 'stay';
+    }
+    if (saved && projectStore.value?.dirty !== true) {
+        return 'save-closed-takes';
+    }
+    if (!hasLeavableProject()) {
+        return 'stay';
+    }
+    return confirmLeavingUnsavedProject(shouldContinue);
+}
+
 /**
- * Run the pre-switch save a project-replacing route owes the open project, and
- * decide what the replacement owes it.
+ * Run the pre-switch save a project-replacing route owes the open project, ask
+ * about the branches leaving it would delete, and decide what the replacement
+ * owes it.
  *
  * A save that keeps the project clean answers `save-closed-takes`, the
  * replacement's default. A failed save, or one that resolved while the project
@@ -81,15 +99,9 @@ async function confirmLeavingUnsavedProject(
 export async function saveProjectBeforeReplacement({
     shouldContinue,
 }: SaveProjectBeforeReplacementOptions = {}): Promise<PreReplacementDisposition> {
-    const saved = await saveProject(shouldContinue ? { outgoingProject: { shouldContinue } } : undefined);
-    if (shouldContinue && !shouldContinue()) {
+    const disposition = await saveOrAbandonOutgoingProject(shouldContinue);
+    if (disposition === 'stay' || (await confirmBranchLoss({ shouldContinue })) === 'stay') {
         return 'stay';
     }
-    if (saved && projectStore.value?.dirty !== true) {
-        return 'save-closed-takes';
-    }
-    if (!hasLeavableProject()) {
-        return 'stay';
-    }
-    return confirmLeavingUnsavedProject(shouldContinue);
+    return disposition;
 }

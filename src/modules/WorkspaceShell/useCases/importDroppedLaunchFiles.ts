@@ -1,6 +1,6 @@
 import { addClip, addTrack, importMidiFile, removeTrack } from '#/modules/Arrangement/useCases';
 import { cacheAudioBuffer, decodeAudioFileBuffer } from '#/modules/AudioEngine/useCases';
-import { captureProjectTransitionAuthority, newProject } from '#/modules/Project/useCases';
+import { captureProjectTransitionAuthority, confirmBranchLoss, newProject } from '#/modules/Project/useCases';
 import { DEFAULT_TEMPO_BPM, transportStore } from '#/modules/Transport/stores';
 import { isAudioFile } from '#/utils/audioFileExtensions';
 
@@ -9,10 +9,13 @@ const MINIMUM_AUDIO_CLIP_BEATS = 4;
 
 type ImportDroppedLaunchFilesInput = {
     files: readonly File[];
+    /** Runs once the user has agreed to what replacing the open project deletes. */
+    onReplacementApproved?: () => void;
 };
 
 type ImportDroppedLaunchFilesOutput =
     | { status: 'unsupported' }
+    | { status: 'kept-open' }
     | { status: 'activation-failed' }
     | { status: 'superseded' }
     | { status: 'completed'; failedFileNames: string[] };
@@ -49,11 +52,16 @@ function getSupportedDroppedFiles(files: readonly File[]): SupportedDroppedFile[
 
 export async function importDroppedLaunchFiles({
     files,
+    onReplacementApproved,
 }: ImportDroppedLaunchFilesInput): Promise<ImportDroppedLaunchFilesOutput> {
     const supportedFiles = getSupportedDroppedFiles(files);
     if (supportedFiles.length === 0) {
         return { status: 'unsupported' };
     }
+    if ((await confirmBranchLoss()) === 'stay') {
+        return { status: 'kept-open' };
+    }
+    onReplacementApproved?.();
 
     const failedFileNames: string[] = [];
     if (!(await newProject())) {

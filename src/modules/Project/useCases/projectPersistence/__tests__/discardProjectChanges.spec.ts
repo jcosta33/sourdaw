@@ -43,6 +43,7 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     compactProject: crdt.compactProject,
     captureProjectIdentity: crdt.captureProjectIdentity,
     captureProjectRootIdentity: crdt.captureProjectRootIdentity,
+    getBranchesLostOnReplacement: () => ({ openBranchName: 'Main', lost: [] }),
     getCrdtDoc: vi.fn(),
 }));
 vi.mock('#/utils/Notification/notifyUser', () => notifications);

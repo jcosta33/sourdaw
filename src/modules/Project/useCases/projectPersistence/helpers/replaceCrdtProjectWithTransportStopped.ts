@@ -4,8 +4,10 @@ import { settleProjectSwitchPluginTeardown, unloadPluginsBeforeProjectSwitch } f
 import { countSettledTakes, isTransportIdle, stopPlayback } from '#/modules/Transport/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { confirmBranchLoss } from '../saveProject/confirmBranchLoss';
 import { saveProject } from '../saveProject/saveProject';
 
+import { approvedBranchLoss } from './approvedBranchLoss';
 import { commitProjectAuthority } from './committedProjectAuthority';
 import { retainedProjectTransition } from './retainedProjectTransition';
 import { unsavedClosedTakes } from './unsavedClosedTakes';
@@ -40,18 +42,22 @@ type ReplaceCrdtProjectWithTransportStoppedInput = {
     onAuthorityReplaced: () => void;
     shouldContinue: () => boolean;
     outgoingProject?: OutgoingProjectDisposition;
+    /** `reload-open-project` is the start-up folder load, which leaves no project to ask about. */
+    branchLoss?: 'confirm' | 'reload-open-project';
 };
 
 /**
  * Replace the active CRDT project durably, stopping transport whenever the
- * switch finds it rolling and saving the outgoing project whenever a take
- * closed into it that has not been saved yet.
+ * switch finds it rolling, saving the outgoing project whenever a take closed
+ * into it that has not been saved yet, and asking before it deletes a branch
+ * the user has not approved losing.
  */
 export async function replaceCrdtProjectWithTransportStopped({
     replaceProject,
     onAuthorityReplaced,
     shouldContinue,
     outgoingProject = 'save-closed-takes',
+    branchLoss = 'confirm',
 }: ReplaceCrdtProjectWithTransportStoppedInput): Promise<SettledProjectReset> {
     // The settled-take count before this replacement's latest save: the takes up
     // to it are saved, or reported if that save failed, so they never hold the
@@ -62,11 +68,16 @@ export async function replaceCrdtProjectWithTransportStopped({
         return unsavedClosedTakes.hasUnsaved() && countSettledTakes() > state.attemptedThrough;
     }
 
+    function owesBranchApproval(): boolean {
+        return branchLoss === 'confirm' && !approvedBranchLoss.coversLoss();
+    }
+
     function isQuietAtSwitch(): boolean {
-        return shouldContinue() && isTransportIdle() && !owesClosedTake();
+        return shouldContinue() && isTransportIdle() && !owesClosedTake() && !owesBranchApproval();
     }
 
     function replaceAuthority(): void {
+        approvedBranchLoss.clear();
         unsavedClosedTakes.acknowledgeAll();
         commitProjectAuthority();
         retainedProjectTransition.commitAuthority();
@@ -92,11 +103,21 @@ export async function replaceCrdtProjectWithTransportStopped({
     if (!shouldContinue()) {
         return { status: 'refused', reason: 'superseded' };
     }
+    // Asked only when owed, so a replacement with nothing to lose starts its
+    // reset without another turn of the event loop.
+    if (owesBranchApproval() && (await confirmBranchLoss({ shouldContinue })) === 'stay') {
+        return { status: 'refused', reason: 'superseded' };
+    }
     let reset = await replaceProject(replaceAuthority, isQuietAtSwitch);
     while (reset.status === 'transport-active') {
         // The replacement also refuses when the caller gave up during its awaits,
         // and then there is nothing to stop: the user stays in the open project.
         if (!shouldContinue()) {
+            return { status: 'refused', reason: 'superseded' };
+        }
+        // A branch that appeared since the approval refuses the switch too, and
+        // is asked about before anything is stopped.
+        if (owesBranchApproval() && (await confirmBranchLoss({ shouldContinue })) === 'stay') {
             return { status: 'refused', reason: 'superseded' };
         }
         await stopPlayback();

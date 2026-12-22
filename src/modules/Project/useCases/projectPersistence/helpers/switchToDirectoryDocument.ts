@@ -277,6 +277,7 @@ export async function switchToDirectoryDocument({
             },
             shouldContinue: canProceedBeforeSwitch,
             outgoingProject: explicit ? (outgoingProject ?? 'save-closed-takes') : 'discard',
+            branchLoss: explicit ? 'confirm' : 'reload-open-project',
         });
         if (reset.status === 'refused') {
             if (reset.reason === 'superseded' || !canProceedBeforeSwitch()) {
