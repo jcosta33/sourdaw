@@ -193,6 +193,39 @@ function isSchedulerWorkerTick(value: unknown, receivedAtMs: number): value is S
  */
 const REEMIT_EPSILON_BEATS = 0.0001;
 
+function applyMidiPassIdentity(input: {
+    stagedTake: Parameters<typeof stageRecordingTake>[0];
+    lane:
+        | { takes: readonly { id: string; clipId: string; sourceOffsetBeats?: number; recordingPassIndex?: number }[] }
+        | undefined;
+    clipId: string;
+    passIndex: number;
+    boundary: { planned?: boolean; laterClosedPasses?: number };
+}): void {
+    input.stagedTake.recordingPassIndex = input.passIndex;
+    // MIDI wraps stage only after the pass closes (at the sounded seam,
+    // a late wrap, or a jump), so the wrap count names the closed pass
+    // less any later passes closed on the same tick. If a pass take
+    // already exists for that index, retime it instead of doubling it.
+    const countedPasses = playheadWrapCountRef.current - activeRecordingRef.startWrapCount;
+    // A late wrap that crossed several seams counted them all before
+    // staging its passes in order, so the earlier ones close the
+    // passes before the last counted.
+    const closedPassIndex = input.boundary.planned
+        ? countedPasses
+        : countedPasses - 1 - (input.boundary.laterClosedPasses ?? 0);
+    const stagedPassTake = input.lane?.takes.find(
+        (take) =>
+            take.clipId === input.clipId &&
+            take.sourceOffsetBeats !== undefined &&
+            take.recordingPassIndex === closedPassIndex
+    );
+    if (stagedPassTake) {
+        input.stagedTake.replacedTakeId = stagedPassTake.id;
+        input.stagedTake.recordingPassIndex = closedPassIndex;
+    }
+}
+
 /**
  * Stage the wrap take for every armed track with a clip that is actively
  * recording. Audio loop wraps stage at the look-ahead horizon (`planned: true`,
@@ -281,29 +314,7 @@ function stageLoopWrapTakes(
             passEndContextSeconds: boundary.deferredClock ? undefined : passEndContextSeconds,
         };
         if (track.kind === 'midi') {
-            stagedTake.recordingPassIndex = passIndex;
-            // MIDI wraps stage only after the pass closes (at the sounded seam,
-            // a late wrap, or a jump), so the wrap count names the closed pass
-            // less any later passes closed on the same tick. If a pass take
-            // already exists for that index, retime it instead of doubling it.
-            const countedPasses = playheadWrapCountRef.current - activeRecordingRef.startWrapCount;
-            // A late wrap that crossed several seams counted them all before
-            // staging its passes in order, so the earlier ones close the
-            // passes before the last counted.
-            let closedPassIndex = countedPasses;
-            if (!boundary.planned) {
-                closedPassIndex = countedPasses - 1 - (boundary.laterClosedPasses ?? 0);
-            }
-            const stagedPassTake = lane?.takes.find(
-                (take) =>
-                    take.clipId === recordingClip.id &&
-                    take.sourceOffsetBeats !== undefined &&
-                    take.recordingPassIndex === closedPassIndex
-            );
-            if (stagedPassTake) {
-                stagedTake.replacedTakeId = stagedPassTake.id;
-                stagedTake.recordingPassIndex = closedPassIndex;
-            }
+            applyMidiPassIdentity({ stagedTake, lane, clipId: recordingClip.id, passIndex, boundary });
         }
         const finalizeClock = stageRecordingTake(stagedTake);
         if (boundary.deferredClock && finalizeClock) {
@@ -960,7 +971,7 @@ export function startPlayheadScheduler(
                 passHighWater: schedulerSession.lastScheduledBeat,
                 passUpTo: current.loopEnd,
                 wrappedUpTo,
-                afterLateWrap: false,
+                afterLateWrap: lateWrap,
             };
             newPosition = wrappedPositionNow;
         }
@@ -1026,7 +1037,7 @@ export function startPlayheadScheduler(
                 // superseded seam already closed when its instant has passed
                 // uncounted.
                 if (now >= pending.seamAudioTime) {
-                    recordSoundedMidiSeam(pending, playheadWrapCountRef.current + 1);
+                    recordSoundedMidiSeam(pending, playheadWrapCountRef.current + supersededSoundedSeams + 1);
                 }
                 jumpClosedRecordingPasses = now >= pending.seamAudioTime ? 2 : 1;
             }

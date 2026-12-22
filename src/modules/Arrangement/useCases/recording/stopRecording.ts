@@ -292,33 +292,44 @@ function catchUpMidiClipPasses(input: {
     }
 }
 
-function catchUpSoundedMidiPasses(
-    clipIds: readonly string[],
-    tracks: NonNullable<ReturnType<typeof getTrackState>>['tracks'],
-    transportState: NonNullable<typeof transportStore.value>,
-    stopPosition: { beat: number; passIndex: number }
-): void {
-    const relativePassIndex = stopPosition.passIndex - activeRecordingRef.startWrapCount;
-    if (!activeRecordingRef.startedLooping || relativePassIndex <= 0) {
+function isCatchUpMidiClip(clip: Clip, clipIds: readonly string[]): boolean {
+    return clip.type === 'midi' && clipIds.includes(clip.id) && recordingPassTiming.isCurrent(clip.id, clip.type);
+}
+
+function catchUpSoundedMidiPasses(input: {
+    clipIds: readonly string[];
+    tracks: NonNullable<ReturnType<typeof getTrackState>>['tracks'];
+    transportState: typeof transportStore.value;
+    stopPosition: { beat: number; passIndex: number };
+    ownsCaptureRoot: boolean;
+}): void {
+    const relativePassIndex = input.stopPosition.passIndex - activeRecordingRef.startWrapCount;
+    if (
+        !input.ownsCaptureRoot ||
+        !input.transportState ||
+        !activeRecordingRef.startedLooping ||
+        relativePassIndex <= 0
+    ) {
         return;
     }
-    for (const track of tracks) {
-        if (track.kind !== 'midi') {
-            continue;
-        }
-        const lane = takeLaneStore.value?.lanes.find((candidate) => candidate.trackId === track.id);
+    for (const track of input.tracks) {
+        const lane =
+            track.kind === 'midi'
+                ? takeLaneStore.value?.lanes.find((candidate) => candidate.trackId === track.id)
+                : undefined;
         if (!lane) {
             continue;
         }
         for (const clip of track.clips) {
-            if (
-                clip.type !== 'midi' ||
-                !clipIds.includes(clip.id) ||
-                !recordingPassTiming.isCurrent(clip.id, clip.type)
-            ) {
-                continue;
+            if (isCatchUpMidiClip(clip, input.clipIds)) {
+                catchUpMidiClipPasses({
+                    trackId: track.id,
+                    clip,
+                    lane,
+                    transportState: input.transportState,
+                    relativePassIndex,
+                });
             }
-            catchUpMidiClipPasses({ trackId: track.id, clip, lane, transportState, relativePassIndex });
         }
     }
 }
@@ -620,16 +631,17 @@ export async function stopRecording(
     ({ ending, manualAudioEnd } = bounded);
     const stopPosition = resolveStopPosition(ending);
     const trackState = getTrackState();
+    const tracks = trackState?.tracks ?? [];
     const transportState = transportStore.value;
     const stillOwnsCaptureRoot = (): boolean => captureRootStillOwned(captureRootIdentity);
-    if (stillOwnsCaptureRoot() && transportState) {
-        catchUpSoundedMidiPasses(clipIds, trackState?.tracks ?? [], transportState, stopPosition);
-    }
-    const { midiSourceEndBeats, finalMidiPassOffsets } = captureMidiStopState(
+    catchUpSoundedMidiPasses({
         clipIds,
-        trackState?.tracks ?? [],
-        stopPosition
-    );
+        tracks,
+        transportState,
+        stopPosition,
+        ownsCaptureRoot: stillOwnsCaptureRoot(),
+    });
+    const { midiSourceEndBeats, finalMidiPassOffsets } = captureMidiStopState(clipIds, tracks, stopPosition);
     activeRecordingRef.current = [];
     activeRecordingRef.capturedRootIdentity = null;
     activeRecordingRef.midiAdmissions = [];

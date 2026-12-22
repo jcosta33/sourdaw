@@ -621,6 +621,53 @@ describe('MIDI loop edits inside the playhead seam look-ahead (#5968)', () => {
             );
         });
 
+        it('closes pass 0 once before projecting the next seam when shrinking [8, 12) to [8, 9) inside look-ahead', async () => {
+            configureCarrier(carrier);
+            const clip = beginMidiLoopRecording();
+
+            await advanceUntil(() => schedulerSession.pendingSeam !== null);
+            const oldSeamAudioTime = schedulerSession.pendingSeam!.seamAudioTime;
+            transportStore.set({ ...transportStore.value!, loopEnd: 9 });
+            await tick(0.01);
+            syncNativeCursor(carrier, playheadClockRef.beat);
+
+            expect(ctxTime.now).toBeLessThan(oldSeamAudioTime);
+            expect(schedulerSession.pendingSeam).toMatchObject({ endBeat: 9 });
+            expect(playheadWrapCountRef.current).toBe(1);
+            const closedAtEdit = closedTakesFor(clip.id);
+            expect(closedAtEdit).toHaveLength(1);
+            expect(closedAtEdit[0]).toMatchObject({
+                startBeat: 8,
+                sourceOffsetBeats: 0,
+                recordingPassIndex: 0,
+            });
+            expect(closedAtEdit[0]!.endBeat).toBeGreaterThan(11.8);
+            expect(closedAtEdit[0]!.endBeat).toBeLessThan(12);
+            expect(openTakeFor(clip.id).recordingPassIndex).toBe(1);
+            expect(activeRecordingRef.passOrigins.get(1)).toBeDefined();
+
+            const wrappedPos = captureEventPositionAt({ audioTime: ctxTime.now });
+            expect(wrappedPos.beat).toBeLessThan(9);
+            expect(wrappedPos.passIndex).toBe(1);
+            const wrappedNote = admitRecordingMidiNoteOn({
+                trackId: TRACK_ID,
+                channel: 0,
+                note: 65,
+                velocity: 100,
+                audioTime: ctxTime.now,
+                position: wrappedPos,
+            });
+            expect(wrappedNote?.onsetPassIndex).toBe(1);
+
+            await advanceUntil(() => playheadWrapCountRef.current === 2);
+            const closedAfterSeam = closedTakesFor(clip.id).toSorted(
+                (left, right) => (left.recordingPassIndex ?? 0) - (right.recordingPassIndex ?? 0)
+            );
+            expect(closedAfterSeam).toHaveLength(2);
+            expect(closedAfterSeam[1]).toMatchObject({ recordingPassIndex: 1, endBeat: 9 });
+            expect(openTakeFor(clip.id).recordingPassIndex).toBe(2);
+        });
+
         it('counts only the sounded seam and edit wrap when a long tick shrinks to a short loop past seamAudioTime', async () => {
             configureCarrier(carrier);
             const clip = beginMidiLoopRecording();
