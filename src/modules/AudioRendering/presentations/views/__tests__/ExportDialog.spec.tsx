@@ -1635,6 +1635,81 @@ describe('ExportDialog', () => {
         expect(renderToClip).toHaveBeenCalledWith(expect.objectContaining({ tailSeconds: renderedTail }));
     });
 
+    describe('the Whole project range', () => {
+        const exportWithoutTail = async (mode: RegExp, action: string): Promise<void> => {
+            render(<ExportDialog open={true} onClose={vi.fn()} />);
+            fireEvent.click(screen.getByRole('checkbox', { name: /auto-detect/i }));
+            fireEvent.change(screen.getByRole('spinbutton', { name: /tail seconds/i }), { target: { value: '0' } });
+            fireEvent.click(screen.getByRole('button', { name: mode }));
+            fireEvent.click(screen.getByRole('button', { name: action }));
+            await waitFor(() => {
+                expect(mocks.renderOffline.mock.calls.length + mocks.exportStems.mock.calls.length).toBe(1);
+            });
+        };
+
+        // Four bars of 3/4 are 12 quarter-note beats.
+        const fourBarsOfThreeFour = () => [createClip({ id: 'four-bars', startBeat: 0, endBeat: 12 })];
+
+        it('ends a Render to clip of a short arrangement at its last clip', async () => {
+            setProjectClips(fourBarsOfThreeFour());
+            vi.mocked(renderToClip).mockReturnValue({
+                trackId: 'track-1',
+                clipId: 'clip-new',
+                audioBufferId: 'rendered-1',
+            });
+
+            await exportWithoutTail(/render to clip \(inline\)/i, 'Render to clip');
+
+            expect(mocks.renderOffline).toHaveBeenCalledWith(
+                expect.objectContaining({ startBeat: 0, durationBeats: 12, tailSeconds: 0 })
+            );
+            await waitFor(() => {
+                expect(renderToClip).toHaveBeenCalledWith(expect.objectContaining({ startBeat: 0, endBeat: 12 }));
+            });
+        });
+
+        it('ends a mixdown of a short arrangement at its last clip', async () => {
+            setProjectClips(fourBarsOfThreeFour());
+
+            await exportWithoutTail(/mixdown \(whole loaf\)/i, 'Export mixdown');
+
+            expect(mocks.renderOffline).toHaveBeenCalledWith(
+                expect.objectContaining({ startBeat: 0, durationBeats: 12, tailSeconds: 0 })
+            );
+        });
+
+        it('ends stems of a short arrangement at its last clip', async () => {
+            setProjectClips(fourBarsOfThreeFour());
+            mocks.exportStems.mockResolvedValue(new Map());
+
+            await exportWithoutTail(/stems \(slices\)/i, 'Export stems');
+
+            expect(mocks.exportStems).toHaveBeenCalledWith(
+                expect.objectContaining({ startBeat: 0, durationBeats: 12, tailSeconds: 0 })
+            );
+        });
+
+        it('ends a longer arrangement at its last clip', async () => {
+            setProjectClips([createClip({ id: 'long', startBeat: 0, endBeat: 24 })]);
+
+            await exportWithoutTail(/mixdown \(whole loaf\)/i, 'Export mixdown');
+
+            expect(mocks.renderOffline).toHaveBeenCalledWith(
+                expect.objectContaining({ startBeat: 0, durationBeats: 24 })
+            );
+        });
+
+        it('renders 16 beats when the tracks hold no clips', async () => {
+            setProjectClips([]);
+
+            await exportWithoutTail(/mixdown \(whole loaf\)/i, 'Export mixdown');
+
+            expect(mocks.renderOffline).toHaveBeenCalledWith(
+                expect.objectContaining({ startBeat: 0, durationBeats: 16 })
+            );
+        });
+    });
+
     it('should pass undefined buffer ids when no clips reference audio buffers', async () => {
         setProjectClips([createClip({ id: 'clip-without-buffer' })]);
 

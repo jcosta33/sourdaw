@@ -85,6 +85,7 @@ type TailDetectionSnapshot = {
 };
 
 const DEFAULT_EXPORT_TAIL_SECONDS = 2;
+const EMPTY_PROJECT_EXPORT_BEATS = 16;
 const BROWSER_EXPORT_UNAVAILABLE_ID = 'export-browser-unavailable';
 const BROWSER_EXPORT_UNAVAILABLE_DESCRIPTION =
     'Audio export needs a browser with the Save File picker and writable file storage. Open Sourdaw in Chrome with file saving enabled. Export Project File still works in this browser.';
@@ -360,7 +361,8 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
     const browserExportDescriptionId = getBrowserExportDescriptionId(browserExportUnavailable);
 
     const resolveRange = (tracks: readonly Track[]): { startBeat: number; durationBeats: number } => {
-        const projectMaxBeat = Math.max(16, ...tracks.flatMap((t) => t.clips.map((c) => c.endBeat)));
+        const clipEndBeats = tracks.flatMap((t) => t.clips.map((c) => c.endBeat));
+        const projectBeats = clipEndBeats.length > 0 ? Math.max(...clipEndBeats) : EMPTY_PROJECT_EXPORT_BEATS;
         if (range === 'loop' && loopAvailable) {
             return {
                 startBeat: transport.loopStart,
@@ -374,7 +376,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                 durationBeats: Math.max(0.0001, sel.endBeat - sel.startBeat),
             };
         }
-        return { startBeat: 0, durationBeats: projectMaxBeat };
+        return { startBeat: 0, durationBeats: projectBeats };
     };
 
     // The descriptor lookup happens here because this view sits
