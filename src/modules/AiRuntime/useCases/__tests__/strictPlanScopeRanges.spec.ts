@@ -235,6 +235,15 @@ describe('plan scope ranges on a strict hosted route', () => {
         expect(matchesJsonSchema(withAlternatives, projectedProposalParameters())).toBe(false);
     });
 
+    it('rejects an extra field in a range', () => {
+        const proposal = proposalArguments({
+            targetRanges: [{ startBeat: 0, endBeat: 0, label: 'chord' }],
+            protectedRanges: [],
+        });
+
+        expect(matchesJsonSchema(proposal, projectedProposalParameters())).toBe(false);
+    });
+
     it('proposes the batch from a reply that conforms to the advertised schema', async () => {
         const provider = scriptProvider(proposalArguments({ targetRanges: null, protectedRanges: [] }));
         flushAutomergeStorageWrites();

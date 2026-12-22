@@ -97,7 +97,6 @@ const PLAN_BEAT_RANGE_SCHEMA = {
     type: 'object',
     properties: { startBeat: { type: 'number', minimum: 0 }, endBeat: { type: 'number', minimum: 0 } },
     required: ['startBeat', 'endBeat'],
-    additionalProperties: false,
 } as const;
 
 function tool(
@@ -501,7 +500,6 @@ export function getAgentToolCatalogSchemas(): readonly ToolSchema[] {
                                     },
                                 },
                                 required: ['id', 'label', 'changesAuthority'],
-                                additionalProperties: false,
                             },
                         },
                         validationStrategy: { type: 'array', maxItems: 32, items: { type: 'string', maxLength: 512 } },

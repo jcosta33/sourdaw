@@ -82,7 +82,8 @@ type Plan = {
     calls: readonly Call[];
     targetRanges?: unknown;
     targetIds?: readonly string[];
-    protectedRanges?: readonly Range[];
+    protectedRanges?: unknown;
+    alternatives?: readonly unknown[];
     asList?: boolean;
     /** The model answers every turn after discovery with the same proposal. */
     repeatsProposal?: boolean;
@@ -230,7 +231,7 @@ function scriptModel(plan: Plan): void {
             },
             capabilityIds,
             assetIds: [],
-            alternatives: [],
+            alternatives: plan.alternatives ?? [],
             validationStrategy: ['Validate.'],
             stoppingConditions: ['Stop.'],
         };
@@ -333,6 +334,23 @@ describe('application-derived plan target ranges', () => {
         expect(proposedRanges()).toEqual([CHORD_RANGES]);
     });
 
+    it('proposes one card while every target range and an alternative carry an extra field', async () => {
+        await ask(CHORD_PROMPT, {
+            calls: THREE_CHORDS,
+            targetRanges: CHORD_RANGES.map((range) => ({ ...range, label: 'chord' })),
+            alternatives: [
+                {
+                    id: 'open-voicings',
+                    label: 'Use open voicings',
+                    changesAuthority: false,
+                    description: 'Spread the notes of each chord.',
+                },
+            ],
+        });
+
+        expect(proposedRanges()).toEqual([CHORD_RANGES]);
+    });
+
     it('proposes a time signature change stated by bar while the model states no beats', async () => {
         await ask('add a time signature change to 3/4 at bar 3', {
             calls: [
@@ -358,6 +376,10 @@ describe('application-derived plan target ranges', () => {
         {
             reach: 'a protected range over an edit',
             plan: { calls: THREE_CHORDS, protectedRanges: [{ startBeat: 8, endBeat: 12 }] },
+        },
+        {
+            reach: 'a protected range with an extra field over an edit',
+            plan: { calls: THREE_CHORDS, protectedRanges: [{ startBeat: 8, endBeat: 12, label: 'keep' }] },
         },
         {
             reach: 'a protected range elsewhere',
@@ -463,12 +485,8 @@ describe('application-derived plan target ranges', () => {
     const mixedPrompt = 'add notes to the Verse clip in bars 1 to 2 and add a marker at beat 16 named Chorus';
     const mixedCalls = [notes('clip-verse', 4), marker(16)];
 
-    it('accepts an imprecise range for another command while every note is covered', async () => {
-        await ask(mixedPrompt, {
-            calls: mixedCalls,
-            targetIds: ['clip-verse'],
-            targetRanges: [...at(4), { startBeat: 0, endBeat: 99 }],
-        });
+    it("accepts stated ranges that leave the other command's range out while every note is covered", async () => {
+        await ask(mixedPrompt, { calls: mixedCalls, targetIds: ['clip-verse'], targetRanges: at(4) });
 
         expect(proposedRanges()).toEqual([at(4, 16)]);
     });
@@ -515,7 +533,6 @@ describe('application-derived plan target ranges', () => {
 
         expect(exact).toMatchObject({ error: undefined, cards: [] });
         expect([Math.min(...exact.beats), Math.max(...exact.beats)]).toEqual([48, 80]);
-        expect(exact.cards).toEqual([]);
         expect(unstated).toEqual(exact);
     });
 
