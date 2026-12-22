@@ -144,7 +144,6 @@ function remapClip(
         | 'moveClip'
         | 'restoreClipPlacement'
         | 'removeClip'
-        | 'discardDuplicatedClip'
         | 'renameClip'
         | 'trimClipStart'
         | 'trimClipEnd'
@@ -309,14 +308,6 @@ function remapRelinkClipAudioSources(
     }));
 }
 
-function remapClipSplitRestore(
-    action: ActionOf<'restoreClipSplitState'>,
-    mappings: MacroReplayIdMappings
-): void {
-    action.payload.clipId = mappings.clipIds.get(action.payload.clipId) ?? action.payload.clipId;
-    action.payload.rightClipId = mappings.clipIds.get(action.payload.rightClipId) ?? action.payload.rightClipId;
-}
-
 function remapAutomationPointPresence(
     action: ActionOf<'restoreAutomationPointPresence'>,
     mappings: MacroReplayIdMappings
@@ -339,7 +330,7 @@ export const macroReplayRemapByActionType: {
     discardCreatedTrack: leaveReferencesUnmapped,
     restoreTrack: leaveReferencesUnmapped,
     restoreClip: leaveReferencesUnmapped,
-    discardDuplicatedClip: remapClip,
+    discardDuplicatedClip: leaveReferencesUnmapped,
     removeAllTracks: leaveReferencesUnmapped,
     renameTrack: leaveReferencesUnmapped,
     createTrackAlternative: leaveReferencesUnmapped,
@@ -390,7 +381,7 @@ export const macroReplayRemapByActionType: {
     removeClip: remapClip,
     renameClip: remapClip,
     splitClip: leaveReferencesUnmapped,
-    restoreClipSplitState: remapClipSplitRestore,
+    restoreClipSplitState: leaveReferencesUnmapped,
     trimClipStart: remapClip,
     trimClipEnd: remapClip,
     restoreAudioClipStartTrim: remapClip,
