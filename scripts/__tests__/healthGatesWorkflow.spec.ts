@@ -6777,6 +6777,7 @@ describe('health gates workflow contract', () => {
         expect(seed.if).toBe("github.ref == 'refs/heads/main'");
         expect(seed['runs-on']).toBe('ubuntu-latest');
         expect(stepNamed(seed, 'Seed the generic guest kernel archive cache')).toMatchObject({
+            if: '${{ !cancelled() }}',
             uses: actionPath,
             with: { 'seed-cache': 'true' },
         });

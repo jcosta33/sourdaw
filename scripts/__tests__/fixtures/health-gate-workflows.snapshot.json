@@ -3277,6 +3277,7 @@
           },
           {
             "name": "Seed the generic guest kernel archive cache",
+            "if": "${{ !cancelled() }}",
             "uses": "./.github/actions/guest-kernel-archives",
             "with": {
               "seed-cache": "true"

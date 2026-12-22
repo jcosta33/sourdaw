@@ -465,6 +465,7 @@ export const CONDITIONAL_STEP_ALLOWLIST: readonly ConditionalStepPin[] = [
     pin('validation.yml', 'static', 'List surviving processes', ALWAYS_EXPRESSION),
     pin('health-gates.yml', 'gate', 'Require selected checks to succeed', ALWAYS_EXPRESSION),
     pin('validation.yml', 'validation-gate', 'Require selected validation jobs to succeed', '${{ !cancelled() }}'),
+    pin('guest-kernel-cache.yml', 'seed', 'Seed the generic guest kernel archive cache', '${{ !cancelled() }}'),
     ...['Install pinned generation toolchain', 'Build and qualify complete artifact', 'Upload qualified artifact'].map(
         (step) => pin('wasm-artifacts.yml', 'build-artifacts', step, WASM_SELECT)
     ),
