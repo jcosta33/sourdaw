@@ -17,7 +17,10 @@ export function otherBranchesNotice(): string {
  */
 export function watchOutgoingProject(takesAtSave: number, outgoingProject: OutgoingProjectDisposition) {
     let edited = false;
-    const hasLaterTake = (): boolean => countSettledTakes() !== takesAtSave;
+
+    function hasLaterTake(): boolean {
+        return countSettledTakes() !== takesAtSave;
+    }
 
     function hasLaterEdit(): boolean {
         // A rolling transport refuses the switch by itself, and the take it records is counted.

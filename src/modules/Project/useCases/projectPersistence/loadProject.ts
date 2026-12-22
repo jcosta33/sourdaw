@@ -101,7 +101,8 @@ async function hydrateLoadedProject({
     onLoadingSet,
 }: HydrateLoadedProjectInput): Promise<boolean> {
     try {
-        if (directory) {
+        // A shared project's cache was cleared before its audio was read from storage.
+        if (directory && !directory.audioArrivesFromSession) {
             await clearRuntimeCachedAudioBuffers({
                 retainedIds: new Set([
                     ...Object.keys(directory.decodedAudioBuffers),
@@ -159,6 +160,21 @@ async function hydrateLoadedProject({
             preparedBuffers.cancel();
         }
     }
+}
+
+/**
+ * For a shared project the runtime cache is cleared before the read, not after it: the read
+ * skips a buffer already resident, and a later clear rejects what it prepared from a known source.
+ */
+async function prepareStoredProjectAudio(
+    directory: PreparedProjectDirectoryRead | undefined,
+    bufferIds: string[],
+    shouldContinue: () => boolean
+) {
+    if (directory?.audioArrivesFromSession) {
+        await clearRuntimeCachedAudioBuffers({ retainedIds: bufferIds });
+    }
+    return prepareCachedAudioBuffersFromIdb({ audioContext: getAudioContext(), bufferIds, shouldContinue });
 }
 
 async function persistDirectorySnapshot(
@@ -309,11 +325,7 @@ export async function loadProject({
         const referencedBufferIds = collectTrackStateAudioBufferIds(rootDoc?.tracks);
         const preparedBuffers =
             preparedDirectoryAudio ??
-            (await prepareCachedAudioBuffersFromIdb({
-                audioContext: getAudioContext(),
-                bufferIds: referencedBufferIds,
-                shouldContinue: isTransactionCurrent,
-            }));
+            (await prepareStoredProjectAudio(directory, referencedBufferIds, isTransactionCurrent));
         if (!preparedBuffers || !isTransactionCurrent()) {
             if (preparedBuffers && 'cancel' in preparedBuffers) {
                 preparedBuffers.cancel();

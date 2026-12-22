@@ -93,10 +93,12 @@ export function receiveHostProject({
     const kept: { peerId: PeerId; message: PeerMessage }[] = [];
     let phase: JoinPhase = 'receiving';
 
-    const isCurrent = () => joinAttemptAuthority.isCurrent(joinAttempt) && runtime.canWrite(owner);
+    function isCurrent(): boolean {
+        return joinAttemptAuthority.isCurrent(joinAttempt) && runtime.canWrite(owner);
+    }
 
     /** Leave a join that will not go live. Does nothing once something newer owns the session. */
-    async function endJoin(error: string | null, { notify }: { notify: boolean }): Promise<void> {
+    async function endJoin(reason: string | null, { notify }: { notify: boolean }): Promise<void> {
         await runtime.runLifecycle(async () => {
             if (!isCurrent()) {
                 return;
@@ -124,12 +126,12 @@ export function receiveHostProject({
                 localColor: '',
                 isHost: false,
                 peers: [],
-                connectionStatus: error === null ? 'disconnected' : 'error',
-                error,
+                connectionStatus: reason === null ? 'disconnected' : 'error',
+                error: reason,
                 quarantinedPeerIds: [],
             });
-            if (error !== null && notify) {
-                notifyUser(error, 'error');
+            if (reason !== null && notify) {
+                notifyUser(reason, 'error');
             }
             await runtime.settleRetainedTeardown();
         });

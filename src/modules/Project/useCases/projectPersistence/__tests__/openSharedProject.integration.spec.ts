@@ -8,6 +8,7 @@
 import { IDBFactory, IDBKeyRange, IDBObjectStore as FakeObjectStore } from 'fake-indexeddb';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { MockAudioBuffer } from '#/helpers/__tests__/audioContext.mock';
 import {
     installNativePreparationWorker,
     settleNativePreparationWorkers,
@@ -202,6 +203,7 @@ async function boot() {
         arrangementStores,
         transport,
         transportStores,
+        audio,
         automerge,
         storage,
         openSharedProject,
@@ -261,10 +263,23 @@ async function addHostNote(): Promise<void> {
     });
 }
 
-/** A clip whose audio this machine does not hold. */
-async function addHostAudioClip(): Promise<void> {
-    await runtime.command.executeAppAction({ type: 'addTrack', payload: { name: 'Host audio', kind: 'audio' } });
-    const track = runtime.arrangementStores.trackStore.value!.tracks.find((entry) => entry.name === 'Host audio')!;
+/** Put audio into storage by the route a recording takes; it stays in the runtime cache. */
+async function storeAudio(bufferId: string, samples: number[]): Promise<void> {
+    const buffer = new MockAudioBuffer({ numberOfChannels: 1, length: samples.length, sampleRate: 48_000 });
+    buffer.getChannelData(0).set(samples);
+    runtime.audio.cacheAudioBuffer({ buffer, bufferId });
+    const receipt = await runtime.audio.ensureCachedAudioBuffersDurable([bufferId]);
+    if (receipt.status !== 'durable') {
+        throw new Error(`Expected ${bufferId} to be stored`);
+    }
+    receipt.release();
+}
+
+/** A clip on a new track. Unless the case stores it, this machine does not hold its audio. */
+async function addHostAudioClip(audioBufferId = 'not-yet-arrived'): Promise<void> {
+    const name = `Host audio ${audioBufferId}`;
+    await runtime.command.executeAppAction({ type: 'addTrack', payload: { name, kind: 'audio' } });
+    const track = runtime.arrangementStores.trackStore.value!.tracks.find((entry) => entry.name === name)!;
     await runtime.command.executeAppAction({
         type: 'addClip',
         payload: {
@@ -273,7 +288,7 @@ async function addHostAudioClip(): Promise<void> {
             endBeat: 4,
             name: 'Host take',
             type: 'audio',
-            audioBufferId: 'not-yet-arrived',
+            audioBufferId,
         },
     });
 }
@@ -990,6 +1005,33 @@ describe('openSharedProject', () => {
 
         const clips = runtime.arrangementStores.trackStore.value!.tracks.flatMap((track) => track.clips);
         expect(clips.map((clip) => clip.audioBufferId)).toContain('not-yet-arrived');
+        expect(runtime.projectStores.missingMediaStore.value?.items).toEqual([]);
+        expect(mocks.notifyUser).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        { where: 'only in storage', resident: false },
+        { where: 'already loaded', resident: true },
+    ])('plays the audio this browser holds for a shared project, $where', async ({ resident }) => {
+        const { document } = await createHostThenOwn({
+            seedHost: async () => {
+                await addHostAudioClip();
+                await addHostAudioClip('held-take');
+            },
+        });
+        // Stored audio is rebuilt through the context, which the suite's audio mock does not do.
+        Object.assign(runtime.audio.getAudioContext(), { createBuffer: MockAudioBuffer.create });
+        await storeAudio('held-take', [0.25, -0.5, 0.75]);
+        await storeAudio('own-take', [0.5]);
+        await runtime.audio.clearRuntimeCachedAudioBuffers(resident ? { retainedIds: ['held-take', 'own-take'] } : {});
+        expect(runtime.audio.getCachedAudioBuffer({ bufferId: 'held-take' }) !== null).toBe(resident);
+
+        expect(await join(document)).toBe('opened');
+
+        const held = runtime.audio.getCachedAudioBuffer({ bufferId: 'held-take' });
+        expect(Array.from(held?.getChannelData(0) ?? [])).toEqual([0.25, -0.5, 0.75]);
+        expect(runtime.audio.getCachedAudioBuffer({ bufferId: 'not-yet-arrived' })).toBeNull();
+        expect(runtime.audio.getCachedAudioBuffer({ bufferId: 'own-take' })).toBeNull();
         expect(runtime.projectStores.missingMediaStore.value?.items).toEqual([]);
         expect(mocks.notifyUser).not.toHaveBeenCalled();
     });

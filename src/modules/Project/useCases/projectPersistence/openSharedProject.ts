@@ -38,14 +38,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 async function readSharedProject(document: Uint8Array): Promise<PreparedProjectDirectoryRead> {
     const { projectMeta, sdaw } = packageRootDocument(document);
     if (!isRecord(projectMeta)) {
-        throw new Error('Shared project has no metadata');
+        throw new TypeError('Shared project has no metadata');
     }
     const { projectId, name, createdAt } = projectMeta;
     if (!isCanonicalProjectId(projectId)) {
-        throw new Error('Shared project has no canonical identity');
+        throw new TypeError('Shared project has no canonical identity');
     }
     if (typeof name !== 'string' || typeof createdAt !== 'number' || !Number.isSafeInteger(createdAt)) {
-        throw new Error('Shared project has no usable name or creation time');
+        throw new TypeError('Shared project has no usable name or creation time');
     }
     const prepared = await prepareExternalProjectDocument(sdaw, projectId);
     return {
@@ -264,7 +264,9 @@ export async function openSharedProject({
     shouldContinue,
 }: OpenSharedProjectInput): Promise<OpenSharedProjectOutcome> {
     const isStillChosen = pendingProjectReplacements.capture();
-    const isStillWanted = (): boolean => shouldContinue() && isStillChosen();
+    function isStillWanted(): boolean {
+        return shouldContinue() && isStillChosen();
+    }
     // Allocated before the first await, so a project the user opens meanwhile wins.
     const transaction = runProjectLoadTransaction({ keepsCollaborationSession: true });
     const failureBefore = projectLoadFailureStore.value;

@@ -70,7 +70,7 @@ export function initProjectWorkingViewPersistence(): () => void {
         writeTimer = setTimeout(flushActiveProject, WRITE_DEBOUNCE_MS);
     };
 
-    const resetSessionView = (collaborationPanelOpen: boolean): void => {
+    function resetSessionView(collaborationPanelOpen: boolean): void {
         resetTimelineWorkingView();
         updateWorkspaceState({
             ...createDefaultProjectWorkingView().workspace,
@@ -82,7 +82,7 @@ export function initProjectWorkingViewPersistence(): () => void {
             scratchPadCollapsed: false,
             timelineMinimapPreviewHeight: null,
         });
-    };
+    }
 
     const reconcileProject = (): void => {
         const project = projectStore.value;
