@@ -90,12 +90,13 @@ const PLUGIN_DESCRIPTOR = 'com.sourdaw.harness-tone';
 /** The size `crates/sourdaw-harness-tone/src/gui.rs` states for its editor. */
 const HARNESS_EDITOR_SIZE = { width: 640, height: 360 };
 const HARNESS_INSTANCE_ID = 'package-smoke-editor';
+const EMBEDDING_TIMEOUT_MS = 5_000;
 /**
  * Plugin editors need X11, and a Wayland user is told to start the app with
  * this flag. Without it, a session type of `wayland` makes Chromium choose
  * Wayland, so an editor that opens proves the flag reached Chromium and won.
  */
-const X11_FLAG_UNDER_WAYLAND: PackagedLaunchOptions = {
+export const X11_FLAG_UNDER_WAYLAND: PackagedLaunchOptions = {
     args: ['--ozone-platform=x11'],
     env: { XDG_SESSION_TYPE: 'wayland' },
 };
@@ -286,36 +287,83 @@ function invokeNative(page: Page, command: string, args: string[]): Promise<unkn
     );
 }
 
-async function releaseHarnessEditor(page: Page): Promise<void> {
-    try {
-        await invokeNative(page, 'close_plugin_gui', [HARNESS_INSTANCE_ID]);
-    } finally {
-        const reply = await invokeNative(page, 'unload_plugin', [HARNESS_INSTANCE_ID]);
-        assert(
-            reply !== null && typeof reply === 'object' && 'errors' in reply && Array.isArray(reply.errors),
-            'unload_plugin returned no error list'
-        );
-        assert.deepEqual(reply.errors, [], 'unload_plugin could not release the harness plugin');
-    }
+/** Whether the harness reported that the X server holds its window inside the host's. */
+export function confirmsHarnessEmbedding(output: string): boolean {
+    return /^\[harness-tone\] editor embedded in parent 0x[0-9a-f]+$/mu.test(output);
 }
 
-/** The harness fails `set_parent` unless the X server confirms its window sits inside the one it was given. */
-async function verifyNativePluginEditor(page: Page, pluginId: string): Promise<void> {
-    await invokeNative(page, 'load_plugin', [pluginId, HARNESS_INSTANCE_ID]);
+/** Runs `cleanUp` after `work` either way. When both fail, the failure of `work` is the one thrown. */
+export async function runThenCleanUp(work: () => Promise<void>, cleanUp: () => Promise<void>): Promise<void> {
     try {
-        const editor = await invokeNative(page, 'open_plugin_gui', [HARNESS_INSTANCE_ID]);
-        assert.deepEqual(
-            editor,
-            { has_gui: true, is_open: true, ...HARNESS_EDITOR_SIZE },
-            'open_plugin_gui did not answer with the harness editor'
-        );
+        await work();
     } catch (error) {
-        await releaseHarnessEditor(page).catch((cleanupError: unknown) => {
-            console.error('Releasing the harness editor also failed', cleanupError);
+        await cleanUp().catch((cleanUpError: unknown) => {
+            console.error('Cleaning up after that failure also failed', cleanUpError);
         });
         throw error;
     }
-    await releaseHarnessEditor(page);
+    await cleanUp();
+}
+
+async function unloadHarnessPlugin(page: Page): Promise<void> {
+    const reply = await invokeNative(page, 'unload_plugin', [HARNESS_INSTANCE_ID]);
+    assert(
+        reply !== null && typeof reply === 'object' && 'errors' in reply && Array.isArray(reply.errors),
+        'unload_plugin returned no error list'
+    );
+    assert.deepEqual(reply.errors, [], 'unload_plugin could not release the harness plugin');
+}
+
+/** stderr arrives after the command's answer, so the line is waited for. */
+async function awaitHarnessEmbedding(output: () => string): Promise<void> {
+    await step('confirm the harness editor embedded', async (startedAt) => {
+        while (!confirmsHarnessEmbedding(output())) {
+            assert(
+                Date.now() - startedAt < EMBEDDING_TIMEOUT_MS,
+                'embedding was never confirmed: the harness did not report a window inside the host window'
+            );
+            await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+    });
+}
+
+/** `open_plugin_gui` succeeds without `set_parent`, so only the harness's own report proves embedding. */
+async function verifyNativePluginEditor(page: Page, pluginId: string, output: () => string): Promise<void> {
+    await invokeNative(page, 'load_plugin', [pluginId, HARNESS_INSTANCE_ID]);
+    await runThenCleanUp(
+        async () => {
+            const editor = await invokeNative(page, 'open_plugin_gui', [HARNESS_INSTANCE_ID]);
+            assert.deepEqual(
+                editor,
+                { has_gui: true, is_open: true, ...HARNESS_EDITOR_SIZE },
+                'open_plugin_gui did not answer with the harness editor'
+            );
+            await awaitHarnessEmbedding(output);
+        },
+        () =>
+            runThenCleanUp(
+                async () => {
+                    await invokeNative(page, 'close_plugin_gui', [HARNESS_INSTANCE_ID]);
+                },
+                () => unloadHarnessPlugin(page)
+            )
+    );
+}
+
+/** `commandLine` and `environment` are a process's `/proc` files as read. */
+export function verifyLaunchReachedBrowser(
+    launch: PackagedLaunchOptions,
+    observed: { commandLine: string; environment: string }
+): void {
+    // Chromium may rewrite its title into one space-separated string.
+    const args = observed.commandLine.split(/[\0 ]/u);
+    for (const arg of launch.args ?? []) {
+        assert(args.includes(arg), `the browser process is running without ${arg}`);
+    }
+    const environment = observed.environment.split('\0');
+    for (const [name, value] of Object.entries(launch.env ?? {})) {
+        assert(environment.includes(`${name}=${value}`), `the browser process is running without ${name}=${value}`);
+    }
 }
 
 export function verifyAppImageMount(expectedAppImage: string, observed: AppImageMount): string {
@@ -338,7 +386,12 @@ async function readMountedAppImage(page: Page, artifact: string): Promise<Direct
         assert(pid !== undefined && Number.isSafeInteger(pid) && pid > 0, 'CDP did not report a browser PID');
         const proc = `/proc/${pid}`;
         const executable = await readlink(join(proc, 'exe'));
-        const environment = (await readFile(join(proc, 'environ'), 'utf8')).split('\0');
+        const rawEnvironment = await readFile(join(proc, 'environ'), 'utf8');
+        verifyLaunchReachedBrowser(X11_FLAG_UNDER_WAYLAND, {
+            commandLine: await readFile(join(proc, 'cmdline'), 'utf8'),
+            environment: rawEnvironment,
+        });
+        const environment = rawEnvironment.split('\0');
         const appDir = environment.find((entry) => entry.startsWith('APPDIR='))?.slice('APPDIR='.length);
         const appImage = environment.find((entry) => entry.startsWith('APPIMAGE='))?.slice('APPIMAGE='.length);
         assert(appDir !== undefined && isAbsolute(appDir), 'browser APPDIR must identify an absolute mount root');
@@ -401,7 +454,7 @@ async function verifyInstalledApp(
         const pluginId = await verifyNativePluginScan(app.page, pluginPath);
         // Only the Linux runner has a display whose window handles this proves.
         if (process.platform === 'linux') {
-            await verifyNativePluginEditor(app.page, pluginId);
+            await verifyNativePluginEditor(app.page, pluginId, app.output);
         }
         mount = await observeMount?.(app.page);
     } finally {

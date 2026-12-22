@@ -14,6 +14,7 @@ use clap_sys::ext::gui::{
 use clap_sys::plugin::clap_plugin;
 use libloading::Library;
 use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
+use std::io::Write;
 use std::ptr::{self, NonNull};
 
 /// The size the packaged smoke (`scripts/smokeDesktopPackage.ts`) expects
@@ -212,7 +213,8 @@ impl Editor {
         Err(format!("the X server refused {request} (X error {code})"))
     }
 
-    fn parent_of(&self, window: u32) -> Result<u32, String> {
+    /// The window's root and parent, as the server reports them.
+    fn ancestry_of(&self, window: u32) -> Result<(u32, u32), String> {
         // SAFETY: the connection is open.
         let cookie = unsafe { (self.xcb.query_tree)(self.connection.as_ptr(), window) };
         let mut error: *mut GenericError = ptr::null_mut();
@@ -227,11 +229,13 @@ impl Editor {
         let Some(reply) = NonNull::new(reply) else {
             return Err("the X server did not describe the new window".to_string());
         };
-        // SAFETY: a non-null result is a whole reply libxcb allocated.
-        let parent = unsafe { reply.as_ref() }.parent;
+        // SAFETY: a non-null result is a whole reply libxcb allocated, and
+        // nothing writes to it.
+        let described = unsafe { reply.as_ref() };
+        let ancestry = (described.root, described.parent);
         // SAFETY: the caller owns the reply and nothing else refers to it.
         unsafe { free(reply.as_ptr().cast()) };
-        Ok(parent)
+        Ok(ancestry)
     }
 
     /// Create and map the editor's window inside `parent`, then confirm with
@@ -264,9 +268,12 @@ impl Editor {
         // SAFETY: the connection is open.
         let mapped = unsafe { (editor.xcb.map_window_checked)(editor.connection.as_ptr(), window) };
         editor.check("to map the window", mapped)?;
-        let actual = editor.parent_of(window)?;
+        let (root, actual) = editor.ancestry_of(window)?;
         if actual != parent {
             return Err(format!("the new window's parent is {actual:#x}"));
+        }
+        if actual == root {
+            return Err("the parent is the root window, not a host window".to_string());
         }
         Ok(editor)
     }
@@ -405,6 +412,12 @@ unsafe extern "C" fn set_size(_plugin: *const clap_plugin, width: u32, height: u
     width == u32::from(EDITOR_WIDTH) && height == u32::from(EDITOR_HEIGHT)
 }
 
+/// One line on stderr. A failed write is ignored: `eprintln!` would panic,
+/// and this is called under `extern "C"`.
+fn report(line: std::fmt::Arguments<'_>) {
+    let _ = writeln!(std::io::stderr(), "[harness-tone] {line}");
+}
+
 unsafe extern "C" fn set_parent(plugin: *const clap_plugin, window: *const clap_window) -> bool {
     if window.is_null() {
         return false;
@@ -422,10 +435,19 @@ unsafe extern "C" fn set_parent(plugin: *const clap_plugin, window: *const clap_
         .map_err(|_| "the parent is not an X11 window id".to_string())
         .and_then(Editor::embed);
     match embedded {
-        // SAFETY: the host calls this on a live instance.
-        Ok(editor) => unsafe { store_editor(plugin, Some(editor)) },
+        Ok(editor) => {
+            // SAFETY: the host calls this on a live instance.
+            let stored = unsafe { store_editor(plugin, Some(editor)) };
+            if stored {
+                // The packaged smoke waits for this exact line.
+                report(format_args!("editor embedded in parent {handle:#x}"));
+            }
+            stored
+        }
         Err(reason) => {
-            eprintln!("[harness-tone] set_parent failed for parent {handle:#x}: {reason}");
+            report(format_args!(
+                "set_parent failed for parent {handle:#x}: {reason}"
+            ));
             false
         }
     }

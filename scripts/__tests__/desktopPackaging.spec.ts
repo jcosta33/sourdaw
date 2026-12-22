@@ -19,10 +19,14 @@ import {
 } from '../flipElectronFuses';
 import { capturePackagedAppOutput, packagedLaunchCommand } from '../packagedAppSession';
 import {
+    confirmsHarnessEmbedding,
     directAppImageReceipt,
     packageReceipt,
     readPackagedRuntimeProvenance,
+    runThenCleanUp,
     verifyAppImageMount,
+    verifyLaunchReachedBrowser,
+    X11_FLAG_UNDER_WAYLAND,
 } from '../smokeDesktopPackage';
 
 vi.mock('@electron/fuses', async (importOriginal) => ({
@@ -519,5 +523,78 @@ describe('packagedLaunchCommand', () => {
             env: { PATH: '/usr/bin', XDG_SESSION_TYPE: 'wayland' },
             dropped: ['SOURDAW_NATIVE_ADDON'],
         });
+    });
+});
+
+describe('harness editor embedding report', () => {
+    it('is confirmed by the success line among other output', () => {
+        const output = 'booting\n[harness-tone] editor embedded in parent 0x2e00004\nshutting down\n';
+
+        expect(confirmsHarnessEmbedding(output)).toBe(true);
+    });
+
+    it('is not confirmed by the failure line', () => {
+        const output =
+            '[harness-tone] set_parent failed for parent 0x2e00004: the X server refused to map the window\n';
+
+        expect(confirmsHarnessEmbedding(output)).toBe(false);
+    });
+});
+
+describe('verifyLaunchReachedBrowser', () => {
+    const commandLine = '/tmp/.mount/sourdaw\0--user-data-dir=/tmp/profile\0--ozone-platform=x11\0';
+    const environment = 'APPDIR=/tmp/.mount\0XDG_SESSION_TYPE=wayland\0';
+
+    it.each([
+        ['NUL-separated arguments', commandLine],
+        ['a rewritten process title', commandLine.replaceAll('\0', ' ')],
+    ])('accepts the launch the constant describes, with %s', (_name, observed) => {
+        expect(() =>
+            verifyLaunchReachedBrowser(X11_FLAG_UNDER_WAYLAND, { commandLine: observed, environment })
+        ).not.toThrow();
+    });
+
+    it('rejects a browser process that lost the platform flag', () => {
+        expect(() =>
+            verifyLaunchReachedBrowser(X11_FLAG_UNDER_WAYLAND, {
+                commandLine: '/tmp/.mount/sourdaw\0',
+                environment,
+            })
+        ).toThrow('--ozone-platform=x11');
+    });
+
+    it('rejects a browser process that lost the Wayland session type', () => {
+        expect(() =>
+            verifyLaunchReachedBrowser(X11_FLAG_UNDER_WAYLAND, {
+                commandLine,
+                environment: 'XDG_SESSION_TYPE=x11\0',
+            })
+        ).toThrow('XDG_SESSION_TYPE=wayland');
+    });
+});
+
+describe('runThenCleanUp', () => {
+    it('throws the failure of the work when the cleanup fails too, and logs the other', async () => {
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        const cleanUpError = new Error('unload failed');
+
+        await expect(
+            runThenCleanUp(
+                () => Promise.reject(new Error('close failed')),
+                () => Promise.reject(cleanUpError)
+            )
+        ).rejects.toThrow('close failed');
+
+        expect(logged).toHaveBeenCalledWith(expect.any(String), cleanUpError);
+        logged.mockRestore();
+    });
+
+    it('throws the cleanup failure when the work succeeded', async () => {
+        await expect(
+            runThenCleanUp(
+                () => Promise.resolve(),
+                () => Promise.reject(new Error('unload failed'))
+            )
+        ).rejects.toThrow('unload failed');
     });
 });
