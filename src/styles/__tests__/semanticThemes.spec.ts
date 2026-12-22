@@ -429,14 +429,18 @@ describe('semantic light theme', () => {
         expect(contrast(placeholderColor(placeholderClass, background), background)).toBeGreaterThanOrEqual(4.5);
     });
 
-    const controlForeground = (foregroundClass: string, background: string): string => {
+    const controlForeground = (
+        foregroundClass: string,
+        background: string,
+        readColor: ThemeColorReader = readLightColor
+    ): string => {
         const match = /^(?:placeholder:)?text-(white|muted-foreground|text-primary|text-disabled)(?:\/(\d+))?$/u.exec(
             foregroundClass
         );
         if (match === null) {
             throw new Error(`Unsupported control foreground: ${foregroundClass}`);
         }
-        const foreground = match[1] === 'white' ? '#ffffff' : readLightColor(`--color-${match[1]}`);
+        const foreground = match[1] === 'white' ? '#ffffff' : readColor(`--color-${match[1]}`);
         return match[2] === undefined ? foreground : composite(foreground, background, Number(match[2]) / 100);
     };
 
@@ -486,10 +490,13 @@ describe('semantic light theme', () => {
             utilityBlock('daw-header-band').matchAll(/var\((--[a-z-]+)\)\s+(?:0|100)%/giu),
             (match) => match[1]
         );
-        expect(stopTokens).toEqual(['--color-bg-panelInset', '--color-bg-well']);
-        for (const token of stopTokens) {
-            const background = readLightColor(token ?? '');
-            expect(contrast(controlForeground(foregroundClass, background), background)).toBeGreaterThanOrEqual(4.5);
+        expect(stopTokens).toEqual(['--surface-plate-top', '--surface-base']);
+        for (const readColor of [readDarkColor, readLightColor]) {
+            for (const token of stopTokens) {
+                const background = readColor(token ?? '');
+                const foreground = controlForeground(foregroundClass, background, readColor);
+                expect(contrast(foreground, background)).toBeGreaterThanOrEqual(4.5);
+            }
         }
         expect(foregroundClass).toBe('text-muted-foreground');
 

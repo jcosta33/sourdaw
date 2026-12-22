@@ -37,7 +37,7 @@ describe('AppearanceSection', () => {
     beforeEach(() => {
         document.documentElement.classList.remove('dark', 'light');
         document.documentElement.style.colorScheme = '';
-        document.head.innerHTML = '<meta name="theme-color" content="#020100" />';
+        document.head.innerHTML = '<meta name="theme-color" content="#000000" />';
     });
 
     it('marks the active theme button as selected', () => {
