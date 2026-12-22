@@ -109,6 +109,8 @@ describe('drawClip (Coordinate Conventions)', () => {
             createLinearGradient: vi.fn().mockReturnValue({ addColorStop: vi.fn() }),
             arc: vi.fn(),
             measureText: vi.fn().mockReturnValue({ width: 10 }),
+            translate: vi.fn(),
+            setLineDash: vi.fn(),
             fillText: vi.fn(),
         };
     });
@@ -219,7 +221,7 @@ describe('drawClip (Coordinate Conventions)', () => {
         });
     });
 
-    it('draws the clip name at the shared label geometry, condensed to the clip width', () => {
+    it('draws the clip name at the shared label geometry', () => {
         const clip = {
             id: 'c1',
             startBeat: 8,
@@ -243,12 +245,29 @@ describe('drawClip (Coordinate Conventions)', () => {
         drawClip(mockCtx, clip, create_test_model(), 48, 60);
 
         const layout = computeClipLabelLayout({ clipXCssPx: 200, clipWidthCssPx: 100, trackYCssPx: 48 });
-        expect(mockCtx.fillText).toHaveBeenCalledWith(
-            'Lead Vox',
-            layout.xCssPx,
-            layout.baselineYCssPx,
-            layout.maxWidthCssPx
-        );
+        expect(mockCtx.fillText).toHaveBeenCalledWith('Lead Vox', layout.xCssPx, layout.baselineYCssPx);
+    });
+
+    it('ends a name too long for its clip in an ellipsis and keeps the linked mark in front', () => {
+        mockCtx.measureText.mockImplementation((text: string) => ({ width: text.length * 10 }));
+        const clip: ClipRenderModel = {
+            id: 'c1',
+            startBeat: 8,
+            endBeat: 12,
+            name: 'Lead Vocal Double',
+            type: 'audio',
+            color: '#000',
+            muted: false,
+            midiNotes: [],
+            isLinkedInstance: true,
+            fadeInBeats: 0,
+            fadeOutBeats: 0,
+        };
+
+        drawClip(mockCtx, clip, create_test_model(), 48, 60);
+
+        // 100 px wide leaves 88 for the name: seven characters and the ellipsis.
+        expect(mockCtx.fillText).toHaveBeenCalledWith('⧉ Lead…', 206, 62);
     });
 
     it('draws no clip name once the clip is narrower than its own insets', () => {

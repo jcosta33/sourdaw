@@ -1,4 +1,4 @@
-import { transportStore, timeSignatureMapStore } from '#/modules/Transport/stores';
+import { transportStore } from '#/modules/Transport/stores';
 
 import { type TimelineRenderer } from '../../models/RendererBackend';
 import { type TimelineRenderModel } from '../../models/TimelineRenderModel';
@@ -12,7 +12,23 @@ import {
 import { takeLaneStore } from '../../stores/takeLaneStore';
 
 import { drawClip } from './clipDrawing';
+import { CLIP_LABEL_FONT, fitClipLabel } from './clipLabel';
 import { forEachInlineAutomationSegment, inlineAutomationColor } from './inlineAutomationEnvelope';
+import { getTimelineGridLines } from './timelineGrid';
+import {
+    COMP_REGION_ALPHA,
+    EMPTY_TRACK_HINT,
+    FOLDER_ROW_HEIGHT,
+    LOOP_TINT_ALPHA,
+    PLAYHEAD_HALF_HEAD,
+    PLAYHEAD_HEAD_HEIGHT,
+    SELECTED_ROW_ALPHA,
+    TAKE_BORDER_ALPHA,
+    TAKE_FILL_ALPHA,
+    TAKE_ROW_HEIGHT,
+    TRACK_KIND_LABELS,
+} from './timelineRows';
+import { readTimelinePalette, type TimelinePalette } from './timelinePalette';
 
 export function createCanvasRenderer(canvas: HTMLCanvasElement): TimelineRenderer {
     const ctx = canvas.getContext('2d')!;
@@ -25,20 +41,24 @@ export function createCanvasRenderer(canvas: HTMLCanvasElement): TimelineRendere
         ctx.save();
         ctx.scale(dpr, dpr);
 
-        const contentHeight = height;
+        const palette = readTimelinePalette();
+        ctx.fillStyle = palette.lane.css;
+        ctx.fillRect(0, 0, width, height);
+
         ctx.save();
         ctx.beginPath();
-        ctx.rect(0, 0, width, contentHeight);
+        ctx.rect(0, 0, width, height);
         ctx.clip();
         ctx.translate(0, -model.scrollY);
-        drawLoopRegion(ctx, model, contentHeight + model.scrollY);
-        drawGrid(ctx, model, width, contentHeight + model.scrollY);
-        drawTracks(ctx, model, width);
-        drawInlineAutomation(ctx, model, width, contentHeight);
-        drawTakeLanes(ctx, model);
-        drawPlayhead(ctx, model, contentHeight + model.scrollY);
+        drawRows(ctx, model, palette, width, height);
+        drawLoopRegion(ctx, model, palette, height);
+        drawGrid(ctx, model, palette, width, height, dpr);
+        drawClips(ctx, model, palette, width, height);
+        drawInlineAutomation(ctx, model, palette, width, height);
+        drawTakeLanes(ctx, model, palette, height);
         ctx.restore();
 
+        drawPlayhead(ctx, model, palette, height, dpr);
         ctx.restore();
     }
 
@@ -57,81 +77,131 @@ export function createCanvasRenderer(canvas: HTMLCanvasElement): TimelineRendere
     return { backend: 'canvas2d', render, resize, dispose };
 }
 
-function drawGrid(ctx: CanvasRenderingContext2D, model: TimelineRenderModel, width: number, height: number): void {
-    const { pixelsPerBeat, viewportStartBeat, timeSignatureNumerator } = model;
-    const startBeat = Math.floor(viewportStartBeat);
-    const tsChanges = timeSignatureMapStore.value?.changes ?? [];
-
-    let barStartBeat = 0;
-    let currentNumerator = timeSignatureNumerator;
-    for (const change of [...tsChanges].sort((alpha, buffer) => alpha.beat - buffer.beat)) {
-        if (change.beat >= startBeat) {
-            break;
-        }
-        barStartBeat = change.beat;
-        currentNumerator = change.numerator;
-    }
-
-    // Batch beat lines and bar lines separately to minimize strokeStyle changes
-    ctx.lineWidth = 1;
-
-    // Draw beat division lines first (#333-equivalent on #1a1a1a)
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
-    ctx.beginPath();
-    let tempBarStart = barStartBeat;
-    let tempNumerator = currentNumerator;
-    for (let beat = startBeat; beat * pixelsPerBeat < width + viewportStartBeat * pixelsPerBeat; beat++) {
-        const tsChange = tsChanges.find((context) => context.beat === beat);
-        if (tsChange) {
-            tempBarStart = beat;
-            tempNumerator = tsChange.numerator;
-        }
-        const isBarLine = (beat - tempBarStart) % tempNumerator === 0;
-        if (!isBarLine) {
-            const x = (beat - viewportStartBeat) * pixelsPerBeat;
-            ctx.moveTo(x, 0);
-            ctx.lineTo(x, height);
-        }
-    }
-    ctx.stroke();
-
-    // Draw bar lines (#555-equivalent — brighter)
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.13)';
-    ctx.beginPath();
-    tempBarStart = barStartBeat;
-    tempNumerator = currentNumerator;
-    for (let beat = startBeat; beat * pixelsPerBeat < width + viewportStartBeat * pixelsPerBeat; beat++) {
-        const tsChange = tsChanges.find((context) => context.beat === beat);
-        if (tsChange) {
-            tempBarStart = beat;
-            tempNumerator = tsChange.numerator;
-        }
-        const isBarLine = (beat - tempBarStart) % tempNumerator === 0;
-        if (isBarLine) {
-            const x = (beat - viewportStartBeat) * pixelsPerBeat;
-            ctx.moveTo(x, 0);
-            ctx.lineTo(x, height);
-        }
-    }
-    ctx.stroke();
+/** Whether a content-space span is at least partly in the scrolled viewport. */
+function isSpanVisible(model: TimelineRenderModel, viewportHeight: number, top: number, spanHeight: number): boolean {
+    return top + spanHeight > model.scrollY && top < model.scrollY + viewportHeight;
 }
 
-const TRACK_KIND_LABELS: Record<string, string> = {
-    audio: 'AUDIO',
-    midi: 'MIDI',
-    bus: 'BUS',
-    master: 'MASTER',
-    folder: 'FOLDER',
-};
+function fillWithAlpha(
+    ctx: CanvasRenderingContext2D,
+    color: string,
+    alpha: number,
+    x: number,
+    y: number,
+    w: number,
+    h: number
+): void {
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y, w, h);
+    ctx.globalAlpha = 1;
+}
 
-function drawTracks(ctx: CanvasRenderingContext2D, model: TimelineRenderModel, width: number): void {
-    const { tracks, selectedTrackId, pixelsPerBeat, viewportStartBeat } = model;
+/** Text of a lane itself: folder, empty-track, variation-lane names. */
+function fillLaneText(
+    ctx: CanvasRenderingContext2D,
+    text: string,
+    color: string,
+    x: number,
+    y: number,
+    maxWidth: number
+): void {
+    ctx.font = CLIP_LABEL_FONT;
+    const fitted = fitClipLabel(ctx, text, maxWidth);
+    if (fitted) {
+        ctx.fillStyle = color;
+        ctx.fillText(fitted, x, y);
+    }
+}
+
+/** Backgrounds, row lines and the folder and variation-lane names, all under the grid. */
+function drawRows(
+    ctx: CanvasRenderingContext2D,
+    model: TimelineRenderModel,
+    palette: TimelinePalette,
+    width: number,
+    viewportHeight: number
+): void {
+    let top = 0;
+    for (const track of model.tracks) {
+        const extent = getRenderedTrackExtent(track);
+        if (!isSpanVisible(model, viewportHeight, top, extent)) {
+            top += extent;
+            continue;
+        }
+        const isFolder = track.kind === 'folder';
+        const rowHeight = isFolder ? FOLDER_ROW_HEIGHT : track.height;
+
+        ctx.fillStyle = isFolder ? palette.folderRow.css : palette.lane.css;
+        ctx.fillRect(0, top, width, rowHeight);
+        if (track.id === model.selectedTrackId) {
+            fillWithAlpha(ctx, palette.selectedRow.css, SELECTED_ROW_ALPHA, 0, top, width, rowHeight);
+        }
+        fillWithAlpha(ctx, palette.rowLine.css, 1, 0, top + rowHeight - 1, width, 1);
+        if (isFolder) {
+            fillLaneText(
+                ctx,
+                track.name.toUpperCase(),
+                palette.textSecondary.css,
+                10,
+                top + rowHeight / 2 + 4,
+                width - 20
+            );
+        }
+
+        for (const [index, lane] of (track.variationLanes ?? []).entries()) {
+            const laneTop = top + track.height + index * VARIATION_LANE_HEIGHT;
+            ctx.fillStyle = palette.folderRow.css;
+            ctx.fillRect(0, laneTop, width, VARIATION_LANE_HEIGHT);
+            fillWithAlpha(ctx, palette.rowLine.css, 1, 0, laneTop + VARIATION_LANE_HEIGHT - 1, width, 1);
+            fillLaneText(ctx, lane.name, palette.textTertiary.css, 4, laneTop + 16, width - 8);
+        }
+
+        for (let index = 0; index < (track.automationLanes?.length ?? 0); index++) {
+            const laneTop = top + getAutomationSubLaneTop(track.height, track.variationLanes?.length ?? 0, index);
+            if (!isSpanVisible(model, viewportHeight, laneTop, AUTOMATION_SUB_LANE_HEIGHT)) {
+                continue;
+            }
+            ctx.fillStyle = palette.lane.css;
+            ctx.fillRect(0, laneTop, width, AUTOMATION_SUB_LANE_HEIGHT);
+            fillWithAlpha(ctx, palette.rowLine.css, 1, 0, laneTop, width, 1);
+        }
+        top += extent;
+    }
+}
+
+function drawGrid(
+    ctx: CanvasRenderingContext2D,
+    model: TimelineRenderModel,
+    palette: TimelinePalette,
+    width: number,
+    viewportHeight: number,
+    dpr: number
+): void {
+    const { pixelsPerBeat, viewportStartBeat } = model;
+    const lines = getTimelineGridLines(viewportStartBeat, viewportStartBeat + width / pixelsPerBeat, pixelsPerBeat);
+    for (const line of lines) {
+        const x = Math.round((line.beat - viewportStartBeat) * pixelsPerBeat * dpr) / dpr;
+        if (x < 0 || x > width) {
+            continue;
+        }
+        ctx.fillStyle = line.strong ? palette.gridBar.css : palette.gridBeat.css;
+        ctx.fillRect(x, model.scrollY, 1, viewportHeight);
+    }
+}
+
+function drawClips(
+    ctx: CanvasRenderingContext2D,
+    model: TimelineRenderModel,
+    palette: TimelinePalette,
+    width: number,
+    viewportHeight: number
+): void {
+    const { tracks, pixelsPerBeat, viewportStartBeat } = model;
     const yOffsets = getRenderedTrackTops(tracks);
 
-    // Horizontal viewport cull — mirrors the WebGPU renderer
-    // (createWebGpuRenderer.ts:316). Off-screen clips still allocate gradients
-    // and paths per frame in drawClip, so skip any clip whose x-range lies
-    // entirely left of 0 or right of the canvas width.
+    // Horizontal viewport cull — mirrors the WebGPU renderer. Skip any clip whose
+    // x-range lies entirely left of 0 or right of the canvas width.
     const isClipVisible = (clip: { startBeat: number; endBeat: number }): boolean => {
         const x = (clip.startBeat - viewportStartBeat) * pixelsPerBeat;
         const w = (clip.endBeat - clip.startBeat) * pixelsPerBeat;
@@ -139,111 +209,34 @@ function drawTracks(ctx: CanvasRenderingContext2D, model: TimelineRenderModel, w
     };
 
     for (const track of tracks) {
+        if (track.kind === 'folder') {
+            continue;
+        }
         const y = yOffsets[track.index]!;
-        const isFolder = track.kind === 'folder';
-        const h = isFolder ? 26 : track.height;
-        const isSelected = track.id === selectedTrackId;
-        const isEven = track.index % 2 === 0;
+        const h = track.height;
 
-        // Background — #1a1a1a base with subtle alternation
-        if (isFolder) {
-            ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
-        } else if (isSelected) {
-            ctx.fillStyle = 'rgba(255, 255, 255, 0.018)';
-        } else if (isEven) {
-            ctx.fillStyle = 'rgba(255, 255, 255, 0.008)';
-        } else {
-            ctx.fillStyle = 'rgba(0, 0, 0, 0.04)';
-        }
-        ctx.fillRect(0, y, width, h);
-
-        // Left accent bar
-        if (isFolder) {
-            // Amber/gold accent for folder
-            ctx.fillStyle = 'rgba(176, 144, 64, 0.4)';
-            ctx.globalAlpha = 1;
-        } else {
-            ctx.fillStyle = track.color;
-            ctx.globalAlpha = isSelected ? 0.5 : 0.25;
-        }
-        ctx.fillRect(0, y, 3, h);
-        ctx.globalAlpha = 1;
-
-        if (track.muted) {
-            ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
-            ctx.fillRect(0, y, width, h);
-        }
-
-        // Bottom separator
-        ctx.strokeStyle = isFolder ? 'rgba(255, 255, 255, 0.12)' : 'rgba(255, 255, 255, 0.06)';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(0, y + h);
-        ctx.lineTo(width, y + h);
-        ctx.stroke();
-
-        if (isSelected) {
-            ctx.strokeStyle = 'rgba(255, 255, 255, 0.06)';
-            ctx.lineWidth = 1;
-            ctx.beginPath();
-            ctx.moveTo(0, y);
-            ctx.lineTo(width, y);
-            ctx.stroke();
-        }
-
-        if (isFolder) {
-            // Folder label
-            ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
-            ctx.font = '600 9px -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif';
-            ctx.fillText(track.name.toUpperCase(), 10, y + h / 2 + 3);
-        } else {
-            ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
-            ctx.font = '9px -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif';
-            const kindLabel = TRACK_KIND_LABELS[track.kind] ?? '';
+        if (isSpanVisible(model, viewportHeight, y, h)) {
             if (track.clips.length === 0) {
-                ctx.fillStyle = 'rgba(153, 153, 153, 0.5)';
-                ctx.fillText(`${track.name}  ·  ${kindLabel}`, 8, y + h / 2 + 3);
-
-                ctx.fillStyle = 'rgba(102, 102, 102, 0.4)';
-                ctx.font = '8px -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif';
-                ctx.fillText('Drop audio/MIDI here or use Draw tool', 8, y + h / 2 + 14);
+                const kindLabel = TRACK_KIND_LABELS[track.kind] ?? '';
+                const name = `${track.name}  ·  ${kindLabel}`;
+                fillLaneText(ctx, name, palette.textSecondary.css, 8, y + h / 2, width - 16);
+                fillLaneText(ctx, EMPTY_TRACK_HINT, palette.textTertiary.css, 8, y + h / 2 + 14, width - 16);
             }
-
             for (const clip of track.clips) {
-                if (!isClipVisible(clip)) {
-                    continue;
+                if (isClipVisible(clip)) {
+                    drawClip(ctx, clip, model, y, h, track.muted);
                 }
-                drawClip(ctx, clip, model, y, h);
             }
+        }
 
-            // H3: Render variation lanes below main clips if expanded
-            if (track.variationLanes && track.variationLanes.length > 0) {
-                const varLaneHeight = VARIATION_LANE_HEIGHT;
-                for (const [index, lane] of track.variationLanes.entries()) {
-                    const ly = y + h + index * varLaneHeight;
-
-                    // Background for variation lane
-                    ctx.fillStyle = 'rgba(0, 0, 0, 0.15)';
-                    ctx.fillRect(0, ly, width, varLaneHeight);
-
-                    // Lane label
-                    ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
-                    ctx.font = '7px system-ui';
-                    ctx.fillText(lane.name, 4, ly + 14);
-
-                    for (const clip of lane.clips) {
-                        if (!isClipVisible(clip)) {
-                            continue;
-                        }
-                        drawClip(ctx, clip, model, ly, varLaneHeight);
-                    }
-
-                    // Separator
-                    ctx.strokeStyle = 'rgba(255, 255, 255, 0.04)';
-                    ctx.beginPath();
-                    ctx.moveTo(0, ly + varLaneHeight);
-                    ctx.lineTo(width, ly + varLaneHeight);
-                    ctx.stroke();
+        for (const [index, lane] of (track.variationLanes ?? []).entries()) {
+            const laneTop = y + h + index * VARIATION_LANE_HEIGHT;
+            if (!isSpanVisible(model, viewportHeight, laneTop, VARIATION_LANE_HEIGHT)) {
+                continue;
+            }
+            for (const clip of lane.clips) {
+                if (isClipVisible(clip)) {
+                    drawClip(ctx, clip, model, laneTop, VARIATION_LANE_HEIGHT, track.muted);
                 }
             }
         }
@@ -253,6 +246,7 @@ function drawTracks(ctx: CanvasRenderingContext2D, model: TimelineRenderModel, w
 function drawInlineAutomation(
     ctx: CanvasRenderingContext2D,
     model: TimelineRenderModel,
+    palette: TimelinePalette,
     width: number,
     viewportHeight: number
 ): void {
@@ -261,15 +255,10 @@ function drawInlineAutomation(
         const variationCount = track.variationLanes?.length ?? 0;
         for (const [laneIndex, lane] of (track.automationLanes ?? []).entries()) {
             const top = trackTop + getAutomationSubLaneTop(track.height, variationCount, laneIndex);
-            const bottom = top + AUTOMATION_SUB_LANE_HEIGHT;
-            if (bottom <= model.scrollY || top >= model.scrollY + viewportHeight) {
+            if (!isSpanVisible(model, viewportHeight, top, AUTOMATION_SUB_LANE_HEIGHT)) {
                 continue;
             }
-            ctx.fillStyle = 'rgba(0, 0, 0, 0.25)';
-            ctx.fillRect(0, top, width, AUTOMATION_SUB_LANE_HEIGHT);
-            ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
-            ctx.fillRect(0, top, width, 1);
-            ctx.strokeStyle = inlineAutomationColor(lane);
+            ctx.strokeStyle = inlineAutomationColor(lane, palette);
             ctx.lineWidth = 2;
             ctx.beginPath();
             forEachInlineAutomationSegment(lane, model, { width }, (from, to) => {
@@ -282,29 +271,34 @@ function drawInlineAutomation(
     }
 }
 
-function drawPlayhead(ctx: CanvasRenderingContext2D, model: TimelineRenderModel, height: number): void {
+/** Drawn in screen space, so the head stays at the top however far the tracks are scrolled. */
+function drawPlayhead(
+    ctx: CanvasRenderingContext2D,
+    model: TimelineRenderModel,
+    palette: TimelinePalette,
+    height: number,
+    dpr: number
+): void {
     const { playheadPosition, viewportStartBeat, pixelsPerBeat } = model;
-    const x = (playheadPosition - viewportStartBeat) * pixelsPerBeat;
+    const x = Math.round((playheadPosition - viewportStartBeat) * pixelsPerBeat * dpr) / dpr;
 
-    // Playhead line — slightly brighter, clean 1px
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, height);
-    ctx.stroke();
+    ctx.fillStyle = palette.lit.css;
+    ctx.fillRect(x, 0, 1, height);
 
-    // Playhead triangle indicator
-    ctx.fillStyle = 'rgba(224, 224, 224, 0.95)';
     ctx.beginPath();
-    ctx.moveTo(x - 4, 0);
-    ctx.lineTo(x + 4, 0);
-    ctx.lineTo(x, 6);
+    ctx.moveTo(x + 0.5 - PLAYHEAD_HALF_HEAD, 0);
+    ctx.lineTo(x + 0.5 + PLAYHEAD_HALF_HEAD, 0);
+    ctx.lineTo(x + 0.5, PLAYHEAD_HEAD_HEIGHT);
     ctx.closePath();
     ctx.fill();
 }
 
-function drawTakeLanes(ctx: CanvasRenderingContext2D, model: TimelineRenderModel): void {
+function drawTakeLanes(
+    ctx: CanvasRenderingContext2D,
+    model: TimelineRenderModel,
+    palette: TimelinePalette,
+    viewportHeight: number
+): void {
     const takeState = takeLaneStore.value;
     if (!takeState || takeState.lanes.length === 0) {
         return;
@@ -321,57 +315,61 @@ function drawTakeLanes(ctx: CanvasRenderingContext2D, model: TimelineRenderModel
 
         const trackY = yOffsets[trackIndex]!;
         const h = tracks[trackIndex]!.height;
-        const laneHeight = 16;
+        if (!isSpanVisible(model, viewportHeight, trackY, h)) {
+            continue;
+        }
 
         for (let index = 0; index < lane.takes.length; index++) {
             const take = lane.takes[index]!;
             const x = (take.startBeat - viewportStartBeat) * pixelsPerBeat;
             const w = (take.endBeat - take.startBeat) * pixelsPerBeat;
-            const y = trackY + h - laneHeight * (index + 1) - 2;
+            const y = trackY + h - TAKE_ROW_HEIGHT * (index + 1) - 2;
 
-            ctx.fillStyle = take.selected ? 'rgba(255, 255, 255, 0.08)' : 'rgba(255, 255, 255, 0.03)';
-            ctx.fillRect(x, y, w, laneHeight - 1);
+            const state = take.selected ? 'selected' : 'unselected';
 
-            ctx.strokeStyle = take.selected ? 'rgba(255, 255, 255, 0.2)' : 'rgba(255, 255, 255, 0.08)';
+            fillWithAlpha(ctx, palette.textPrimary.css, TAKE_FILL_ALPHA[state], x, y, w, TAKE_ROW_HEIGHT - 1);
+            ctx.globalAlpha = TAKE_BORDER_ALPHA[state];
+            ctx.strokeStyle = palette.textPrimary.css;
             ctx.lineWidth = 1;
-            ctx.strokeRect(x, y, w, laneHeight - 1);
+            ctx.strokeRect(x, y, w, TAKE_ROW_HEIGHT - 1);
+            ctx.globalAlpha = 1;
 
-            ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
-            ctx.font = '7px system-ui';
-            ctx.fillText(take.name, x + 2, y + 10, w - 4);
+            fillLaneText(ctx, take.name, palette.textSecondary.css, x + 2, y + 12, w - 4);
         }
 
         for (const region of lane.activeCompRegions) {
             const x = (region.startBeat - viewportStartBeat) * pixelsPerBeat;
             const w = (region.endBeat - region.startBeat) * pixelsPerBeat;
-
-            ctx.fillStyle = 'rgba(80, 160, 110, 0.12)';
-            ctx.fillRect(x, trackY, w, h);
+            fillWithAlpha(ctx, palette.comp.css, COMP_REGION_ALPHA, x, trackY, w, h);
         }
     }
 }
 
-function drawLoopRegion(ctx: CanvasRenderingContext2D, model: TimelineRenderModel, height: number): void {
+function drawLoopRegion(
+    ctx: CanvasRenderingContext2D,
+    model: TimelineRenderModel,
+    palette: TimelinePalette,
+    viewportHeight: number
+): void {
     const transport = transportStore.value;
     if (!transport?.isLooping) {
         return;
     }
 
-    const { pixelsPerBeat, viewportStartBeat } = model;
+    const { pixelsPerBeat, viewportStartBeat, scrollY } = model;
     const x1 = (transport.loopStart - viewportStartBeat) * pixelsPerBeat;
     const x2 = (transport.loopEnd - viewportStartBeat) * pixelsPerBeat;
 
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.03)';
-    ctx.fillRect(x1, 0, x2 - x1, height);
+    fillWithAlpha(ctx, palette.lit.css, LOOP_TINT_ALPHA, x1, scrollY, x2 - x1, viewportHeight);
 
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.15)';
+    ctx.strokeStyle = palette.lit.css;
     ctx.lineWidth = 1;
     ctx.setLineDash([4, 4]);
     ctx.beginPath();
-    ctx.moveTo(x1, 0);
-    ctx.lineTo(x1, height);
-    ctx.moveTo(x2, 0);
-    ctx.lineTo(x2, height);
+    ctx.moveTo(x1, scrollY);
+    ctx.lineTo(x1, scrollY + viewportHeight);
+    ctx.moveTo(x2, scrollY);
+    ctx.lineTo(x2, scrollY + viewportHeight);
     ctx.stroke();
     ctx.setLineDash([]);
 }

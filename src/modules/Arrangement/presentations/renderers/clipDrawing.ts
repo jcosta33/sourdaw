@@ -15,7 +15,97 @@ import {
 import { type TimelineRenderModel, type ClipRenderModel } from '../../models/TimelineRenderModel';
 
 import { getAudioWaveformOccurrences, getAudioWaveformPeakPositions } from './audioWaveformSpan';
-import { CLIP_LABEL_FILL_STYLE, CLIP_LABEL_FONT, computeClipLabelLayout } from './clipLabel';
+import {
+    CLIP_CORNER_RADIUS_CSS_PX,
+    CLIP_PADDING_CSS_PX,
+    clipAlpha,
+    clipBodyAlpha,
+    clipColor,
+    clipDisplayName,
+    clipInkVariant,
+    FADE_WEDGE_ALPHA,
+    generatingBodyAlpha,
+    HINT_BAR_ALPHA,
+    hintBarCount,
+    hintBarHalfHeight,
+    hintBarX,
+    INLINE_BACKDROP_ALPHA,
+    RESIZE_HANDLE_ALPHA,
+    SELECTION_RING_CSS_PX,
+} from './clipAppearance';
+import { CLIP_LABEL_FONT, computeClipLabelLayout, fitClipLabel, GENERATING_LABEL_FONT } from './clipLabel';
+import { type ClipInk, readTimelinePalette, type TimelinePalette } from './timelinePalette';
+
+type BodyGradients = WeakMap<ClipInk, Map<number, CanvasGradient>>;
+
+const bodyGradients = new WeakMap<CanvasRenderingContext2D, BodyGradients>();
+
+/** The body gradient for one ink and height, running from y 0. The caller translates it into place. */
+function bodyGradient(ctx: CanvasRenderingContext2D, ink: ClipInk, height: number): CanvasGradient {
+    let byInk = bodyGradients.get(ctx);
+    if (!byInk) {
+        byInk = new WeakMap();
+        bodyGradients.set(ctx, byInk);
+    }
+    let byHeight = byInk.get(ink);
+    if (!byHeight) {
+        byHeight = new Map();
+        byInk.set(ink, byHeight);
+    }
+    let gradient = byHeight.get(height);
+    if (!gradient) {
+        gradient = ctx.createLinearGradient(0, 0, 0, height);
+        gradient.addColorStop(0, ink.bodyTop.css);
+        gradient.addColorStop(1, ink.bodyBottom.css);
+        byHeight.set(height, gradient);
+    }
+    return gradient;
+}
+
+const traceClipBody = (ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number): void => {
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, CLIP_CORNER_RADIUS_CSS_PX);
+};
+
+const strokeClipOutline = (
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    color: string,
+    dash: number[]
+): void => {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = SELECTION_RING_CSS_PX;
+    ctx.setLineDash(dash);
+    traceClipBody(ctx, x, y, w, h);
+    ctx.stroke();
+    ctx.setLineDash([]);
+};
+
+const drawClipName = (
+    ctx: CanvasRenderingContext2D,
+    name: string,
+    color: string,
+    clipX: number,
+    clipW: number,
+    trackY: number,
+    font: string = CLIP_LABEL_FONT
+): void => {
+    // Geometry and typography come from the shared `clipLabel` module so the
+    // WebGPU backend can rasterise the identical label.
+    const layout = computeClipLabelLayout({ clipXCssPx: clipX, clipWidthCssPx: clipW, trackYCssPx: trackY });
+    if (!layout.visible) {
+        return;
+    }
+    ctx.font = font;
+    const fitted = fitClipLabel(ctx, name, layout.maxWidthCssPx);
+    if (fitted) {
+        ctx.fillStyle = color;
+        ctx.fillText(fitted, layout.xCssPx, layout.baselineYCssPx);
+    }
+};
 
 export const drawClip = (
     ctx: CanvasRenderingContext2D,
@@ -23,200 +113,94 @@ export const drawClip = (
     model: TimelineRenderModel,
     trackY: number,
     trackHeight: number,
-    // Monotonic frame clock (ms) used only for the "generating" animation. Defaults
-    // to performance.now() so existing call sites keep their current behavior; the
-    // renderer can pass a single per-frame timestamp to keep clips in lockstep.
+    trackMuted: boolean = false,
+    // Monotonic frame clock (ms) used only for the "generating" animation.
     now: number = performance.now()
 ): void => {
     const { pixelsPerBeat, viewportStartBeat, selectedClipId, selectedClipIds } = model;
     const x = (clip.startBeat - viewportStartBeat) * pixelsPerBeat;
     const w = (clip.endBeat - clip.startBeat) * pixelsPerBeat;
-    const padding = 2;
+    const padding = CLIP_PADDING_CSS_PX;
+    const clipY = trackY + padding;
+    const clipH = trackHeight - padding * 2;
     const isSelected = clip.id === selectedClipId || selectedClipIds.includes(clip.id);
-    const isMuted = clip.muted;
+    const palette = readTimelinePalette();
+    const ink = palette.clipInk(clipColor(clip, ''), clipInkVariant(clip.muted, isSelected));
+    const alpha = clipAlpha(trackMuted);
 
-    const isGenerating = clip.generating;
-
-    if (isGenerating) {
-        ctx.globalAlpha = (Math.sin(now / 150) + 1) * 0.15 + 0.1;
-        ctx.fillStyle = clip.color;
-        ctx.beginPath();
-        ctx.roundRect(x, trackY + padding, w, trackHeight - padding * 2, 3);
+    if (clip.generating) {
+        ctx.globalAlpha = generatingBodyAlpha(now) * alpha;
+        ctx.fillStyle = ink.edge.css;
+        traceClipBody(ctx, x, clipY, w, clipH);
         ctx.fill();
 
-        ctx.globalAlpha = 1;
-        ctx.strokeStyle = clip.color;
-        ctx.lineWidth = 1.5;
-        ctx.setLineDash([4, 4]);
-
-        const time = now / 1000;
-        ctx.lineDashOffset = -time * 20;
-
-        ctx.beginPath();
-        ctx.roundRect(x, trackY + padding, w, trackHeight - padding * 2, 3);
-        ctx.stroke();
-
-        ctx.setLineDash([]);
+        ctx.globalAlpha = alpha;
+        ctx.lineDashOffset = -(now / 1000) * 20;
+        strokeClipOutline(ctx, x, clipY, w, clipH, ink.edge.css, [4, 4]);
         ctx.lineDashOffset = 0;
 
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
-        ctx.font = 'italic 10px system-ui, sans-serif';
-        ctx.fillText('Generating...', x + 6, trackY + 14, w - 12);
+        drawClipName(ctx, 'Generating...', palette.textPrimary.css, x, w, trackY, GENERATING_LABEL_FONT);
+        ctx.globalAlpha = 1;
         return;
     }
 
-    if (isMuted) {
-        ctx.globalAlpha = 0.35;
-    }
-
-    // Ghost clip: AI-generated preview, 40% opacity with purple dashed border
-    const isGhost = clip.isGhost ?? false;
-    if (isGhost) {
-        ctx.globalAlpha = 0.4;
-    }
-
-    // Clip body fill with subtle vertical gradient for dimensionality
-    const clipY = trackY + padding;
-    const clipH = trackHeight - padding * 2;
-    const baseAlpha = (() => {
-        if (isGhost) {
-            return 0.35;
-        }
-        if (isMuted) {
-            return 0.35;
-        }
-        return 1;
-    })();
-    const bodyAlpha = baseAlpha * (isSelected ? 0.85 : 0.55);
-
-    // Flat body fill. (The previous "gradient" had two identical color stops, so
-    // it produced a flat fill anyway while allocating a CanvasGradient every frame.)
-    // The depth shading below is provided by the real depthGrad overlay.
-    ctx.fillStyle = clip.color;
-    ctx.globalAlpha = bodyAlpha;
-    ctx.beginPath();
-    ctx.roundRect(x, clipY, w, clipH, 3);
+    ctx.globalAlpha = alpha * clipBodyAlpha(clip);
+    ctx.fillStyle = bodyGradient(ctx, ink, clipH);
+    ctx.translate(0, clipY);
+    traceClipBody(ctx, x, 0, w, clipH);
     ctx.fill();
+    ctx.translate(0, -clipY);
 
-    // Subtle darkening overlay toward bottom edge for depth
-    const depthGrad = ctx.createLinearGradient(0, clipY, 0, clipY + clipH);
-    depthGrad.addColorStop(0, 'rgba(255, 255, 255, 0.06)');
-    depthGrad.addColorStop(0.3, 'transparent');
-    depthGrad.addColorStop(1, 'rgba(0, 0, 0, 0.15)');
-    ctx.fillStyle = depthGrad;
-    ctx.globalAlpha = baseAlpha;
-    ctx.beginPath();
-    ctx.roundRect(x, clipY, w, clipH, 3);
-    ctx.fill();
-
-    ctx.globalAlpha = (() => {
-        if (isGhost) {
-            return 0.6;
-        }
-        if (isMuted) {
-            return 0.35;
-        }
-        return 1;
-    })();
-
-    // Top-edge highlight for dimensional "lit from above" effect
-    if (!isGhost && !isMuted && w > 8) {
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(x + 3, clipY + 0.5);
-        ctx.lineTo(x + w - 3, clipY + 0.5);
-        ctx.stroke();
+    if (w > CLIP_CORNER_RADIUS_CSS_PX * 2) {
+        ctx.fillStyle = ink.edge.css;
+        ctx.fillRect(x + CLIP_CORNER_RADIUS_CSS_PX, clipY, w - CLIP_CORNER_RADIUS_CSS_PX * 2, 1);
     }
 
-    if (isGhost) {
-        // Ghost clips get a dashed purple border
-        ctx.strokeStyle = 'rgba(128, 104, 152, 0.7)';
-        ctx.lineWidth = 1.5;
-        ctx.setLineDash([4, 3]);
-        ctx.beginPath();
-        ctx.roundRect(x, clipY, w, clipH, 3);
-        ctx.stroke();
-        ctx.setLineDash([]);
-    } else if (clip.isLinkedInstance) {
-        ctx.strokeStyle = 'rgba(120, 180, 255, 0.5)';
-        ctx.lineWidth = 1;
-        ctx.setLineDash([3, 2]);
-        ctx.beginPath();
-        ctx.roundRect(x, clipY, w, clipH, 3);
-        ctx.stroke();
-        ctx.setLineDash([]);
-    } else if (isSelected) {
-        ctx.strokeStyle = 'rgba(220, 210, 190, 0.55)';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.roundRect(x, clipY, w, clipH, 3);
-        ctx.stroke();
-    } else {
-        // Subtle border: slightly brighter top-left, darker bottom-right
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.10)';
-        ctx.lineWidth = 0.5;
-        ctx.beginPath();
-        ctx.roundRect(x, clipY, w, clipH, 3);
-        ctx.stroke();
-    }
-
-    // Clip name. Geometry and typography come from the shared `clipLabel`
-    // module so the WebGPU backend can rasterise the identical label.
-    const labelLayout = computeClipLabelLayout({ clipXCssPx: x, clipWidthCssPx: w, trackYCssPx: trackY });
-    if (labelLayout.visible) {
-        ctx.fillStyle = CLIP_LABEL_FILL_STYLE;
-        ctx.font = CLIP_LABEL_FONT;
-        ctx.fillText(clip.name, labelLayout.xCssPx, labelLayout.baselineYCssPx, labelLayout.maxWidthCssPx);
-    }
-
-    const typeLabel = (() => {
-        if (clip.isLinkedInstance) {
-            return `${clip.type === 'midi' ? 'MIDI' : 'AUDIO'} ⧉`;
-        } else if (clip.type === 'midi') {
-            return 'MIDI';
-        } else {
-            return 'AUDIO';
-        }
-    })();
-    ctx.fillStyle = clip.isLinkedInstance ? 'rgba(120, 180, 255, 0.5)' : 'rgba(255, 255, 255, 0.25)';
-    ctx.font = '7px -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif';
-    if (w > 50) {
-        ctx.fillText(typeLabel, x + 6, trackY + 23, w - 12);
-    }
+    ctx.globalAlpha = alpha * (clip.isGhost ? 0.6 : 1);
 
     const cachedAudioBuffer =
         clip.type === 'audio' && clip.audioBufferId ? getCachedAudioBuffer({ bufferId: clip.audioBufferId }) : null;
 
     if (clip.type === 'midi' && (clip.midiNotes.length > 0 || clip.isInlineEditing)) {
-        drawMidiNotePreview(ctx, clip, model, x, trackY, w, trackHeight);
+        drawMidiNotePreview(ctx, clip, model, ink, palette, x, trackY, w, trackHeight);
     } else if (clip.type === 'audio' && clip.audioBufferId && cachedAudioBuffer) {
-        drawWaveformPeaks(ctx, clip, cachedAudioBuffer, model, x, trackY, w, trackHeight, padding);
-    } else if (w > 20) {
-        drawWaveformHint(ctx, x, trackY, w, trackHeight, padding);
+        drawWaveformPeaks(ctx, clip, cachedAudioBuffer, model, ink, x, trackY, w, trackHeight, padding);
+    } else {
+        drawWaveformHint(ctx, ink, x, trackY, w, trackHeight, padding);
     }
 
     if (clip.loopEnabled) {
-        drawClipLoopMarkers(ctx, clip, model, x, trackY, w, trackHeight, padding);
+        drawClipLoopMarkers(ctx, clip, model, ink.content.css, x, trackY, w, trackHeight, padding);
     }
 
     if (clip.type === 'audio') {
-        drawFadeCurves(ctx, clip, model, x, trackY, w, trackHeight, padding);
+        drawFadeCurves(ctx, clip, model, ink, palette, x, trackY, w, trackHeight, padding);
     }
 
-    if (isSelected && w > 16) {
-        drawResizeHandles(ctx, x, trackY + padding, w, trackHeight - padding * 2);
-    }
+    // The name ink carries the muted fade itself.
+    ctx.globalAlpha = 1;
+    drawClipName(ctx, clipDisplayName(clip), palette.clipNameInk(clip.muted, trackMuted).css, x, w, trackY);
 
-    if (isMuted || isGhost) {
-        ctx.globalAlpha = 1;
+    ctx.globalAlpha = alpha;
+    if (clip.isGhost) {
+        strokeClipOutline(ctx, x, clipY, w, clipH, palette.ghost.css, [4, 3]);
+    } else if (clip.isLinkedInstance) {
+        strokeClipOutline(ctx, x, clipY, w, clipH, palette.linked.css, [3, 2]);
     }
+    if (isSelected) {
+        strokeClipOutline(ctx, x, clipY, w, clipH, palette.lit.css, []);
+        if (w > 16) {
+            drawResizeHandles(ctx, palette.lit.css, x, clipY, w, clipH);
+        }
+    }
+    ctx.globalAlpha = 1;
 };
 
 const drawClipLoopMarkers = (
     ctx: CanvasRenderingContext2D,
     clip: ClipRenderModel,
     model: TimelineRenderModel,
+    color: string,
     clipX: number,
     trackY: number,
     clipW: number,
@@ -226,14 +210,14 @@ const drawClipLoopMarkers = (
     const clipLength = clip.endBeat - clip.startBeat;
     const loopLen = clip.loopLength ?? clipLength;
     if (loopLen <= 0 || loopLen >= clipLength) {
-        drawLoopIcon(ctx, clipX, trackY, clipW, padding);
+        drawLoopIcon(ctx, color, clipX, trackY, clipW, padding);
         return;
     }
 
     const { pixelsPerBeat } = model;
     const loopPixels = loopLen * pixelsPerBeat;
 
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+    ctx.strokeStyle = color;
     ctx.lineWidth = 1;
     ctx.setLineDash([3, 3]);
 
@@ -248,11 +232,12 @@ const drawClipLoopMarkers = (
 
     ctx.setLineDash([]);
 
-    drawLoopIcon(ctx, clipX, trackY, clipW, padding);
+    drawLoopIcon(ctx, color, clipX, trackY, clipW, padding);
 };
 
 const drawLoopIcon = (
     ctx: CanvasRenderingContext2D,
+    color: string,
     clipX: number,
     trackY: number,
     clipW: number,
@@ -266,7 +251,7 @@ const drawLoopIcon = (
     const iconY = trackY + padding + 3;
     const size = 8;
 
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.6)';
+    ctx.strokeStyle = color;
     ctx.lineWidth = 1.2;
     ctx.beginPath();
     ctx.arc(iconX + size / 2, iconY + size / 2, size / 2, Math.PI * 0.8, Math.PI * 2.2);
@@ -281,12 +266,20 @@ const drawLoopIcon = (
     ctx.stroke();
 };
 
-export const drawResizeHandles = (ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number): void => {
+const drawResizeHandles = (
+    ctx: CanvasRenderingContext2D,
+    color: string,
+    x: number,
+    y: number,
+    w: number,
+    h: number
+): void => {
     const handleW = 4;
     const handleH = Math.min(h * 0.4, 16);
     const handleY = y + (h - handleH) / 2;
 
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+    ctx.globalAlpha *= RESIZE_HANDLE_ALPHA;
+    ctx.fillStyle = color;
     ctx.beginPath();
     ctx.roundRect(x + 1, handleY, handleW, handleH, 1);
     ctx.fill();
@@ -300,6 +293,8 @@ const drawFadeCurves = (
     ctx: CanvasRenderingContext2D,
     clip: ClipRenderModel,
     model: TimelineRenderModel,
+    ink: ClipInk,
+    palette: TimelinePalette,
     clipX: number,
     trackY: number,
     clipW: number,
@@ -309,42 +304,34 @@ const drawFadeCurves = (
     const { pixelsPerBeat } = model;
     const y = trackY + padding;
     const h = trackHeight - padding * 2;
+    const alpha = ctx.globalAlpha;
 
-    if (clip.fadeInBeats > 0) {
-        const fadeInPx = Math.min(clip.fadeInBeats * pixelsPerBeat, clipW);
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+    const drawFade = (edgeX: number, innerX: number): void => {
+        ctx.globalAlpha = alpha * FADE_WEDGE_ALPHA;
+        ctx.fillStyle = palette.lane.css;
         ctx.beginPath();
-        ctx.moveTo(clipX, y);
-        ctx.lineTo(clipX + fadeInPx, y);
-        ctx.lineTo(clipX, y + h);
+        ctx.moveTo(edgeX, y);
+        ctx.lineTo(innerX, y);
+        ctx.lineTo(edgeX, y + h);
         ctx.closePath();
         ctx.fill();
 
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = ink.content.css;
         ctx.lineWidth = 1;
         ctx.beginPath();
-        ctx.moveTo(clipX, y + h);
-        ctx.lineTo(clipX + fadeInPx, y);
+        ctx.moveTo(edgeX, y + h);
+        ctx.lineTo(innerX, y);
         ctx.stroke();
+    };
+
+    if (clip.fadeInBeats > 0) {
+        drawFade(clipX, clipX + Math.min(clip.fadeInBeats * pixelsPerBeat, clipW));
     }
 
     if (clip.fadeOutBeats > 0) {
-        const fadeOutPx = Math.min(clip.fadeOutBeats * pixelsPerBeat, clipW);
-        const fadeStartX = clipX + clipW - fadeOutPx;
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
-        ctx.beginPath();
-        ctx.moveTo(fadeStartX, y);
-        ctx.lineTo(clipX + clipW, y);
-        ctx.lineTo(clipX + clipW, y + h);
-        ctx.closePath();
-        ctx.fill();
-
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(fadeStartX, y + h);
-        ctx.lineTo(clipX + clipW, y + h);
-        ctx.stroke();
+        const clipEnd = clipX + clipW;
+        drawFade(clipEnd, clipEnd - Math.min(clip.fadeOutBeats * pixelsPerBeat, clipW));
     }
 };
 
@@ -352,6 +339,8 @@ const drawMidiNotePreview = (
     ctx: CanvasRenderingContext2D,
     clip: ClipRenderModel,
     model: TimelineRenderModel,
+    ink: ClipInk,
+    palette: TimelinePalette,
     clipX: number,
     trackY: number,
     clipW: number,
@@ -374,14 +363,17 @@ const drawMidiNotePreview = (
     }
 
     const window = resolveMidiPitchWindow(clip.midiNotes, isInline, contentHeight);
+    const alpha = ctx.globalAlpha;
 
     if (isInline) {
         // Draw inline piano roll grid
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.2)';
+        ctx.globalAlpha = alpha * INLINE_BACKDROP_ALPHA;
+        ctx.fillStyle = palette.lane.css;
         ctx.fillRect(clipX, contentTop, clipW, contentHeight);
+        ctx.globalAlpha = alpha;
 
         // Horizontal lines for pitches
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
+        ctx.strokeStyle = palette.gridBar.css;
         ctx.lineWidth = 0.5;
         for (let index = 0; index <= window.pitchRange + 1; index++) {
             const ly = contentTop + index * window.rowHeight;
@@ -392,11 +384,7 @@ const drawMidiNotePreview = (
         }
     }
 
-    ctx.fillStyle = isInline ? 'rgba(255, 255, 255, 0.8)' : 'rgba(255, 255, 255, 0.22)';
-    if (isInline) {
-        ctx.shadowBlur = 4;
-        ctx.shadowColor = 'rgba(0,0,0,0.3)';
-    }
+    ctx.fillStyle = ink.content.css;
 
     forEachMidiNoteRect(
         clip,
@@ -409,7 +397,7 @@ const drawMidiNotePreview = (
                 ctx.roundRect(x, y, width, height, 1);
                 ctx.fill();
                 // Note border when inline
-                ctx.strokeStyle = 'rgba(255, 255, 255, 0.3)';
+                ctx.strokeStyle = ink.edge.css;
                 ctx.lineWidth = 0.5;
                 ctx.stroke();
             } else {
@@ -417,10 +405,6 @@ const drawMidiNotePreview = (
             }
         }
     );
-
-    if (isInline) {
-        ctx.shadowBlur = 0;
-    }
 };
 
 const drawWaveformPeaks = (
@@ -428,6 +412,7 @@ const drawWaveformPeaks = (
     clip: ClipRenderModel,
     buffer: AudioBuffer,
     model: TimelineRenderModel,
+    ink: ClipInk,
     x: number,
     trackY: number,
     w: number,
@@ -457,14 +442,7 @@ const drawWaveformPeaks = (
     ctx.beginPath();
     ctx.rect(x + padding, trackY + padding, w - padding * 2, trackHeight - padding * 2);
     ctx.clip();
-
-    const waveGrad = ctx.createLinearGradient(0, midY - amplitude, 0, midY + amplitude);
-    waveGrad.addColorStop(0, 'rgba(255, 255, 255, 0.28)');
-    waveGrad.addColorStop(0.35, 'rgba(255, 255, 255, 0.12)');
-    waveGrad.addColorStop(0.5, 'rgba(255, 255, 255, 0.06)');
-    waveGrad.addColorStop(0.65, 'rgba(255, 255, 255, 0.12)');
-    waveGrad.addColorStop(1, 'rgba(255, 255, 255, 0.28)');
-    ctx.fillStyle = waveGrad;
+    ctx.fillStyle = ink.content.css;
 
     for (const occurrence of occurrences) {
         const peaks = getCachedAudioBufferWaveformPeaks({
@@ -495,28 +473,31 @@ const drawWaveformPeaks = (
 
 const drawWaveformHint = (
     ctx: CanvasRenderingContext2D,
+    ink: ClipInk,
     x: number,
     trackY: number,
     w: number,
     trackHeight: number,
     padding: number
 ): void => {
-    if (w < 10) {
+    const count = hintBarCount(w);
+    if (count === 0) {
         return;
     }
     const midY = trackY + trackHeight / 2 + 4;
-    const amplitude = (trackHeight - padding * 2) * 0.25;
-    const steps = Math.min(Math.floor(w / 2), 80);
+    const clipHeight = trackHeight - padding * 2;
+    const alpha = ctx.globalAlpha;
 
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.15)';
+    ctx.globalAlpha = alpha * HINT_BAR_ALPHA;
+    ctx.strokeStyle = ink.content.css;
     ctx.lineWidth = 1;
     ctx.beginPath();
-    for (let index = 0; index < steps; index++) {
-        const px = x + padding + (index / steps) * (w - padding * 2);
-        const seed = Math.sin(px * 0.7) * Math.cos(px * 0.3 + 1.5);
-        const h = Math.abs(seed) * amplitude;
-        ctx.moveTo(px, midY - h);
-        ctx.lineTo(px, midY + h);
+    for (let index = 0; index < count; index++) {
+        const px = hintBarX(x, w, index, count);
+        const half = hintBarHalfHeight(px, clipHeight);
+        ctx.moveTo(px, midY - half);
+        ctx.lineTo(px, midY + half);
     }
     ctx.stroke();
+    ctx.globalAlpha = alpha;
 };
