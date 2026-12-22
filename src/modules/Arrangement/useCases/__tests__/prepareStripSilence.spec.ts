@@ -306,9 +306,9 @@ describe('prepareStripSilence', () => {
             ]);
         });
 
-        // At 97 BPM the last segment's end comes back from seconds as 10.999999999999998 for a clip ending at 11.
+        // At 88 BPM the last segment's end comes back from seconds as 10.999999999999998 for a clip ending at 11.
         it('keeps the outer fade-out when the clip edge survives the tempo round trip only within tolerance', () => {
-            transportStore.set({ ...defaultTransportState, tempo: 97 });
+            transportStore.set({ ...defaultTransportState, tempo: 88 });
 
             const fades = segmentFades({ startBeat: 1, endBeat: 11 }, [
                 [0, 100],
