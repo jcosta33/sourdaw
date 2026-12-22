@@ -9,9 +9,9 @@ import { type PlanningProfile } from '../../models/PlanningProfile';
 import { type ProjectContext } from '../../models/ProjectContext';
 import { type ToolSchema } from '../../models/ToolDefinitions';
 import { WORKFLOW_CAPABILITY_TOOL_NAME } from '../../models/WorkflowCapability';
+import { encodeWireToolName } from '../../repositories/cloudLlm/cloudInference/encodeWireToolName';
 import { generateAnthropicToolCalls } from '../../repositories/cloudLlm/cloudInference/generateAnthropicToolCalls';
 import { generateOpenAiResponsesToolCalls } from '../../repositories/cloudLlm/cloudInference/generateOpenAiResponsesToolCalls';
-import { encodeWireToolName } from '../../repositories/cloudLlm/cloudInference/encodeWireToolName';
 import { AUTO_TOOL_CHOICE } from '../../repositories/cloudLlm/cloudInference/hostedToolPlan';
 import {
     compileProviderAdapterInstallation,
