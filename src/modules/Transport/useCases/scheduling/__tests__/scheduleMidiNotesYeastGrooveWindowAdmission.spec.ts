@@ -67,6 +67,7 @@ const registerScheduledSourceMock = vi.hoisted(() => vi.fn<(node: AudioScheduled
 
 vi.mock('#/modules/Arrangement/stores', () => ({
     isFrozenTrackRefusingRecording: vi.fn(() => false),
+    readSoloWithheldPadTrackIds: () => new Set<string>(),
     activeRecordingRef: { current: [] },
     timelineEditingStore: { value: null },
     trackStore: { value: { tracks: [] } },

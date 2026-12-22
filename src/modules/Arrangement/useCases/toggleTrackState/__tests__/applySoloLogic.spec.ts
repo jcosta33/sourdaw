@@ -49,11 +49,13 @@ describe('applySoloLogic use case', () => {
             ],
             savedGains: new Map([['t1', 0.5]]),
             soloGatedTrackIds: new Set(),
+            withheldPadTrackIds: new Set(),
         };
         const secondResult: ApplySoloLogicOutput = {
             actions: [{ type: 'setGain', trackId: 't1', gain: 0.5 }],
             savedGains: new Map(),
             soloGatedTrackIds: new Set(),
+            withheldPadTrackIds: new Set(),
         };
         mocks.getTrackStoreState.mockReturnValue(state);
         mocks.calculateSoloLogic.mockReturnValueOnce(firstResult).mockReturnValueOnce(secondResult);

@@ -151,8 +151,12 @@ function clipFor(trackId: string): Track['clips'][number] {
     };
 }
 
-/** pad-a, pad-b, pad-c -> Toaster folder -> drums bus -> master. */
-function session(soloed: readonly string[]): Track[] {
+/**
+ * pad-a, pad-b, pad-c -> Toaster folder -> drums bus -> master, unless
+ * `outputs` sends a pad elsewhere. `sink` is a muted bus: a pad sent there is
+ * not heard dry, while its notes still reach the kit.
+ */
+function session(soloed: readonly string[], outputs: Record<string, string>): Track[] {
     const track = (id: string, kind: Track['kind'], over: Partial<Track>): Track => ({
         ...createTrack({ id, name: id, kind, withoutDefaultDevice: true }),
         gain: 1,
@@ -165,8 +169,11 @@ function session(soloed: readonly string[]): Track[] {
             outputId: 'drums',
             devices: [{ id: 'kit', name: 'Toaster', type: 'toaster', bypassed: false, parameterValues: {} }],
         }),
-        ...PAD_IDS.map((id) => track(id, 'midi', { parentId: 'toaster', outputId: 'toaster', clips: [clipFor(id)] })),
+        ...PAD_IDS.map((id) =>
+            track(id, 'midi', { parentId: 'toaster', outputId: outputs[id] ?? 'toaster', clips: [clipFor(id)] })
+        ),
         track('drums', 'bus', {}),
+        track('sink', 'bus', { muted: true }),
     ];
 }
 
@@ -177,10 +184,12 @@ async function renderKit({
     soloed = [],
     playing = PAD_IDS,
     sends = 0.8,
+    outputs = {},
 }: {
     soloed?: readonly string[];
     playing?: readonly string[];
     sends?: number;
+    outputs?: Record<string, string>;
 }): Promise<KitRender> {
     postedPads = [];
     const notesByClipId = Object.fromEntries(
@@ -192,7 +201,7 @@ async function renderKit({
         ])
     );
     mocks.resolveRenderContext.mockReturnValue({
-        tracks: { tracks: session(soloed) },
+        tracks: { tracks: session(soloed, outputs) },
         midi: { probabilitySeed: 1, notesByClipId, ccByClipId: {}, pitchBendByClipId: {} },
         transport: null,
         defaultTempo: 120,
@@ -282,6 +291,26 @@ describe('exported Toaster kit under solo', () => {
 
         expect(soloed.pads).toEqual([0, 1, 2]);
         expectSameAudio(soloed.buffer, (await renderKit({})).buffer);
+    });
+
+    it("keeps the kit's reverb and delay for a soloed pad that outputs to master", async () => {
+        const outputs = { 'pad-a': 'master' };
+        const soloed = await renderKit({ soloed: ['pad-a'], outputs });
+        const alone = await renderKit({ playing: ['pad-a'], outputs });
+
+        expectSameAudio(soloed.buffer, alone.buffer);
+        expect(peakFrom(soloed.buffer, 0.8)).toBeGreaterThan(0.001);
+        expect(soloed.pads).toEqual([0]);
+    });
+
+    it("keeps a master-routed pad's reverb and delay when the kit folder is soloed", async () => {
+        const soloed = await renderKit({ soloed: ['toaster'], outputs: { 'pad-b': 'master' } });
+        const wetOnly = await renderKit({ outputs: { 'pad-b': 'sink' } });
+        const withoutPadB = await renderKit({ playing: ['pad-a', 'pad-c'] });
+
+        expect(soloed.pads).toEqual([0, 1, 2]);
+        expectSameAudio(soloed.buffer, wetOnly.buffer);
+        expect(nullTest({ a: soloed.buffer, b: withoutPadB.buffer }).residualPeakDbfs).toBeGreaterThan(-60);
     });
 
     it('plays every pad when nothing is soloed', async () => {

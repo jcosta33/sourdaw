@@ -46,6 +46,8 @@ export type EffectiveAudibility = {
      * a solo-gated track must feed nothing at all.
      */
     soloGatedByTrackId: ReadonlyMap<string, boolean>;
+    /** The kit pads whose notes solo withholds (the planner's rule). */
+    withheldPadTrackIds: ReadonlySet<string>;
 };
 
 export function hasActiveSolo({
@@ -69,7 +71,7 @@ export function deriveEffectiveAudibility({
     // a live-only concern, so audibility is derived from a plan with no carried
     // gain state. Each eligible strip track receives exactly one `setMute`, whose
     // negation is that track's audibility.
-    const { actions, soloGatedTrackIds } = applySoloLogic({
+    const { actions, soloGatedTrackIds, withheldPadTrackIds } = applySoloLogic({
         tracks,
         soloMode,
         savedGains: new Map(),
@@ -85,5 +87,10 @@ export function deriveEffectiveAudibility({
         }
     }
 
-    return { anySoloed: hasActiveSolo({ tracks, stripTrackIds }), audibleByTrackId, soloGatedByTrackId };
+    return {
+        anySoloed: hasActiveSolo({ tracks, stripTrackIds }),
+        audibleByTrackId,
+        soloGatedByTrackId,
+        withheldPadTrackIds,
+    };
 }

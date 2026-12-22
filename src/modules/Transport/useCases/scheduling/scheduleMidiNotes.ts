@@ -1,5 +1,5 @@
 import { isDeviceReleaseAdmitted } from '#/infra/release/deviceReleaseAdmission';
-import { type Track, trackStore } from '#/modules/Arrangement/stores';
+import { readSoloWithheldPadTrackIds, type Track, trackStore } from '#/modules/Arrangement/stores';
 import { getSynthParamsForTrack } from '#/modules/Arrangement/useCases';
 import {
     applyNoteExpression,
@@ -13,7 +13,6 @@ import {
     getCurrentTime,
     getDefaultBendRangeSemitones,
     getNoteExpressionDimensions,
-    getTrackStrip,
     hostsPadOutputs,
     hostsStoredControllers,
     isBypassedNoteReceiver,
@@ -114,22 +113,6 @@ function shouldWithholdTrackMidi(track: Track, busTrackIds: ReadonlySet<string>)
 // chain holds; only this parent arm looks for a toaster outside the receiver.
 function findToasterDevice<TDevice extends { type: string }>(devices: readonly TDevice[]): TDevice | undefined {
     return findPadOutputHost(devices);
-}
-
-/**
- * A pad of a parent's kit whose own strip is solo-gated. Closing the strip does
- * not silence it: its notes would still sound through the kit's shared effects.
- * A frozen track plays its own buffer instead, which the closed strip covers.
- */
-function isSoloGatedKitPad(track: Track, tracks: readonly Track[]): boolean {
-    if (frozenBufferIdOf(track)) {
-        return false;
-    }
-    const parentTrack = track.parentId ? tracks.find((candidate) => candidate.id === track.parentId) : undefined;
-    if (!parentTrack || !findToasterDevice(parentTrack.devices)) {
-        return false;
-    }
-    return getTrackStrip(track.id)?.soloGated === true;
 }
 
 // The receiver of a track's own notes when it is of one family, else undefined.
@@ -536,6 +519,7 @@ export async function scheduleMidiNotes(
         return;
     }
     const voice = builtinSynthVoice.read('scheduleMidiNotes');
+    const withheldPadTrackIds = readSoloWithheldPadTrackIds(hostsPadOutputs);
 
     // The frozen path's window floor (#4784) binds on the same emissions the
     // audio-clip twin's does — a wrap handover or a landing, where the window
@@ -794,7 +778,9 @@ export async function scheduleMidiNotes(
                 onTrackComplete?.(track.id);
             }
         };
-        if (shouldWithholdTrackMidi(track, busTrackIds) || isSoloGatedKitPad(track, tracks)) {
+        // A frozen pad plays its own buffer, which its closed strip covers.
+        const soloWithholdsPad = withheldPadTrackIds.has(track.id) && !frozenBufferIdOf(track);
+        if (shouldWithholdTrackMidi(track, busTrackIds) || soloWithholdsPad) {
             noteStoredControllersTrackMuteWithheld(track.id);
             completeTrack();
             continue;

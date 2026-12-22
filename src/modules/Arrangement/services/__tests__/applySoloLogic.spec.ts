@@ -209,6 +209,61 @@ describe('applySoloLogic', () => {
         expect(clearedResult.savedGains).toEqual(new Map());
     });
 
+    describe('kit pads', () => {
+        const liveIds = new Set(['kit', 'pad-a', 'pad-b', 'pad-bus', 'drums', 'unrelated']);
+        const session = ({
+            soloed,
+            padAOutput = 'kit',
+            padBOutput = 'kit',
+            kitSoloSafe = false,
+        }: {
+            soloed: string;
+            padAOutput?: string;
+            padBOutput?: string;
+            kitSoloSafe?: boolean;
+        }) =>
+            [
+                TrackDummy.create({ id: 'kit', kind: 'folder', outputId: 'drums', soloSafe: kitSoloSafe }),
+                TrackDummy.create({ id: 'pad-a', parentId: 'kit', outputId: padAOutput }),
+                TrackDummy.create({ id: 'pad-b', parentId: 'kit', outputId: padBOutput }),
+                TrackDummy.create({ id: 'pad-bus', kind: 'bus' }),
+                TrackDummy.create({ id: 'drums', kind: 'bus' }),
+                TrackDummy.create({ id: 'unrelated' }),
+            ].map((track) => ({ ...track, soloed: track.id === soloed }));
+        const plan = (input: Parameters<typeof session>[0]) =>
+            applySoloLogic({
+                tracks: session(input),
+                soloMode: 'sip',
+                savedGains: new Map(),
+                liveStripTrackIds: liveIds,
+            });
+
+        it.each(['master', 'pad-bus'])(
+            'opens the kit folder path for a soloed pad that outputs to %s, and withholds the other pad',
+            (padAOutput) => {
+                const result = plan({ soloed: 'pad-a', padAOutput });
+
+                expect(result.soloGatedTrackIds.has('kit')).toBe(false);
+                expect(result.soloGatedTrackIds.has('drums')).toBe(false);
+                expect(result.actions).toContainEqual({ type: 'setMute', trackId: 'kit', muted: false });
+                expect(result.withheldPadTrackIds).toEqual(new Set(['pad-b']));
+            }
+        );
+
+        it.each(['kit', 'drums'])('withholds no pad while %s is soloed, though a pad outputs past it', (soloed) => {
+            const result = plan({ soloed, padBOutput: 'master' });
+
+            expect(result.soloGatedTrackIds.has('pad-b')).toBe(true);
+            expect(result.withheldPadTrackIds).toEqual(new Set());
+        });
+
+        it('withholds the pads of a solo-safe kit while an unrelated track is soloed', () => {
+            const result = plan({ soloed: 'unrelated', kitSoloSafe: true });
+
+            expect(result.withheldPadTrackIds).toEqual(new Set(['pad-a', 'pad-b']));
+        });
+    });
+
     describe('PFL saved gains', () => {
         const liveIds = new Set(['a', 'b', 'other']);
         const session = ({ aSoloed = false, bSoloed = false, bSoloSafe = false }) => [

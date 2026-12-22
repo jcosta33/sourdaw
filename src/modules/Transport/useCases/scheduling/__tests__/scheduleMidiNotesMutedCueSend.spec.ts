@@ -29,6 +29,13 @@ vi.mock('#/infra/release/deviceReleaseAdmission', async (importOriginal) => {
 const shouldPlayProbability = vi.hoisted(() => vi.fn((_input: { eventId: string }) => true));
 const registerScheduledSourceMock = vi.hoisted(() => vi.fn<(node: AudioScheduledSourceNode) => void>());
 
+// One double for the track store: the barrel the scheduler reads and the file
+// the solo reader behind that barrel reads must answer with the same session.
+const trackStoreDouble = vi.hoisted(() => ({ value: { tracks: [] as unknown[] } }));
+vi.mock('#/modules/Arrangement/stores/trackStore', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Arrangement/stores/trackStore')>()),
+    trackStore: trackStoreDouble,
+}));
 vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/Arrangement/stores')>();
     return {
@@ -55,7 +62,8 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
         soloModeStore: actual.soloModeStore,
         takeLaneStore: actual.takeLaneStore,
         vcaGroupStore: actual.vcaGroupStore,
-        trackStore: { value: { tracks: [] } },
+        readSoloWithheldPadTrackIds: actual.readSoloWithheldPadTrackIds,
+        trackStore: trackStoreDouble,
     };
 });
 vi.mock('#/modules/MIDI/stores', async (importOriginal) => ({
@@ -307,7 +315,6 @@ describe('scheduleMidiNotes — muted MIDI track with a pre-fader send', () => {
 // `toasterSoloKitAudio.spec.ts`.
 describe('scheduleMidiNotes — Toaster pads under solo', () => {
     const noteOn = vi.fn<(pad: number, velocity: number, note: number, sampleFrame?: number) => void>();
-    const stripGates = new Map<string, boolean>();
     const padIds = ['pad-a', 'pad-b', 'pad-c'];
 
     function padTrack(id: string, overrides: Record<string, unknown> = {}) {
@@ -345,17 +352,9 @@ describe('scheduleMidiNotes — Toaster pads under solo', () => {
         ].map((track) => ({ ...track, soloed: soloed.includes(track.id) })) as unknown as Track[];
     }
 
-    /** Publish `tracks` and gate the live strips as the solo use case does: from the planner's own answer. */
+    /** The scheduler asks the real solo rule which pads of this session to withhold. */
     function publish(tracks: Track[]): void {
         (trackStore as { value: unknown }).value = { tracks };
-        const { soloGatedByTrackId } = deriveEffectiveAudibility({
-            tracks,
-            soloMode: 'sip',
-            stripTrackIds: new Set(tracks.map((track) => track.id)),
-        });
-        for (const [trackId, gated] of soloGatedByTrackId) {
-            stripGates.set(trackId, gated);
-        }
     }
 
     function scheduleWindow(fromBeat: number, scheduled: Set<string>) {
@@ -366,7 +365,6 @@ describe('scheduleMidiNotes — Toaster pads under solo', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
-        stripGates.clear();
         (automationStore as { value: unknown }).value = null;
         (tempoMapStore as { value: unknown }).value = { changes: [] };
         (timeSignatureMapStore as { value: unknown }).value = { changes: [] };
@@ -400,7 +398,6 @@ describe('scheduleMidiNotes — Toaster pads under solo', () => {
             ({
                 gainNode: {},
                 preFaderTap: { connect: vi.fn() },
-                soloGated: stripGates.get(trackId) ?? false,
                 deviceNodes:
                     trackId === 'toaster' ? [{ deviceId: 'kit', type: 'toaster', toasterControls: { noteOn } }] : [],
             }) as never;
@@ -421,6 +418,16 @@ describe('scheduleMidiNotes — Toaster pads under solo', () => {
         await scheduleWindow(0, new Set());
 
         expect(postedPads()).toEqual(pads);
+    });
+
+    // pad-b's strip is gated, its dry sound passing the soloed folder by, but the
+    // kit's effects for it leave through that folder.
+    it('posts a master-routed pad while the Toaster folder is soloed', async () => {
+        publish(session(['toaster'], { 'pad-b': { outputId: 'master' } }));
+
+        await scheduleWindow(0, new Set());
+
+        expect(postedPads()).toEqual([0, 1, 2]);
     });
 
     it('posts the other pads again once the solo clears during playback', async () => {
@@ -456,7 +463,12 @@ describe('scheduleMidiNotes — Toaster pads under solo', () => {
     it('still plays the notes of an ordinary solo-gated MIDI track', async () => {
         const synth = padTrack('synth', { parentId: null, outputId: 'master' });
         publish([...session(['pad-a']), synth as unknown as Track]);
-        expect(stripGates.get('synth')).toBe(true);
+        const { soloGatedByTrackId } = deriveEffectiveAudibility({
+            tracks: trackStore.value!.tracks,
+            soloMode: 'sip',
+            stripTrackIds: new Set(trackStore.value!.tracks.map((track) => track.id)),
+        });
+        expect(soloGatedByTrackId.get('synth')).toBe(true);
 
         await scheduleWindow(0, new Set());
 

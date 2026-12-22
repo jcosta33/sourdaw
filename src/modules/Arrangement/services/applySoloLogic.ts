@@ -30,7 +30,29 @@ export type ApplySoloLogicOutput = {
      * the reverb tails of the material it was supposed to isolate.
      */
     soloGatedTrackIds: ReadonlySet<string>;
+    /**
+     * The kit pads whose notes solo withholds: gated pads whose kit folder is
+     * not being listened to either. A gated pad outside this set must still
+     * play, because the kit's effects for it leave through that folder.
+     */
+    withheldPadTrackIds: ReadonlySet<string>;
 };
+
+/**
+ * The kit folder a track is a pad of. A folder only has a live strip when it
+ * hosts pad outputs (`shouldCreateLiveTrackStrip`), so no device is read here.
+ */
+function findKitFolder(
+    track: Track,
+    allTracks: readonly Track[],
+    liveStripTrackIds: ReadonlySet<string>
+): Track | undefined {
+    const parent = allTracks.find((candidate) => candidate.id === track.parentId);
+    if (!parent || parent.kind !== 'folder' || parent.disabled || !liveStripTrackIds.has(parent.id)) {
+        return undefined;
+    }
+    return parent;
+}
 
 function isRoutedToSoloedTrack(
     track: Track,
@@ -59,8 +81,9 @@ function isRoutedToSoloedTrack(
 }
 
 /**
- * The strips a soloed strip is heard through: every output hop from each
- * engaging solo towards the master. The walk ends where the engines send audio
+ * The strips a soloed strip is heard through: every output hop towards the
+ * master from each engaging solo and, for a kit pad, from its kit folder, which
+ * carries the pad's shared effects. The walk ends where the engines send audio
  * straight to the master instead (no such track, a disabled one, one without a
  * strip), and at a strip already collected, so a routing cycle terminates.
  */
@@ -71,14 +94,18 @@ function collectStripsPlayedThroughBySolos(
 ): ReadonlySet<string> {
     const playedThrough = new Set<string>();
     for (const soloed of soloedTracks) {
-        let outputId = soloed.outputId;
-        while (outputId !== '' && outputId !== 'master' && outputId !== 'hw_out' && !playedThrough.has(outputId)) {
-            const outputTrack = tracks.find((candidate) => candidate.id === outputId);
-            if (!outputTrack || outputTrack.disabled || !liveStripTrackIds.has(outputTrack.id)) {
-                break;
+        const kitFolder = findKitFolder(soloed, tracks, liveStripTrackIds);
+        const firstHops = kitFolder ? [soloed.outputId, kitFolder.id] : [soloed.outputId];
+        for (const firstHop of firstHops) {
+            let outputId = firstHop;
+            while (outputId !== '' && outputId !== 'master' && outputId !== 'hw_out' && !playedThrough.has(outputId)) {
+                const outputTrack = tracks.find((candidate) => candidate.id === outputId);
+                if (!outputTrack || outputTrack.disabled || !liveStripTrackIds.has(outputTrack.id)) {
+                    break;
+                }
+                playedThrough.add(outputTrack.id);
+                outputId = outputTrack.outputId;
             }
-            playedThrough.add(outputTrack.id);
-            outputId = outputTrack.outputId;
         }
     }
     return playedThrough;
@@ -105,6 +132,7 @@ export function applySoloLogic({
     const nextSavedGains = new Map(savedGains);
     const actions: SoloLogicAction[] = [];
     const soloGatedTrackIds = new Set<string>();
+    const withheldPadTrackIds = new Set<string>();
     const soloedTracks = tracks.filter(
         (track) => track.kind !== 'master' && !track.disabled && track.soloed && liveStripTrackIds.has(track.id)
     );
@@ -163,8 +191,13 @@ export function applySoloLogic({
         // audible; everything else that solo is silencing is gated.
         if (!track.soloed && !routedToSoloed) {
             soloGatedTrackIds.add(track.id);
+
+            const kitFolder = findKitFolder(track, tracks, liveStripTrackIds);
+            if (kitFolder && !kitFolder.soloed && !isRoutedToSoloedTrack(kitFolder, tracks, liveStripTrackIds)) {
+                withheldPadTrackIds.add(track.id);
+            }
         }
     }
 
-    return { actions, savedGains: nextSavedGains, soloGatedTrackIds };
+    return { actions, savedGains: nextSavedGains, soloGatedTrackIds, withheldPadTrackIds };
 }

@@ -1,8 +1,8 @@
 import { hostsPadOutputs, setTrackGain, setTrackMute, setTrackSoloGate } from '#/modules/AudioEngine/useCases';
 
 import { applySoloLogic as calculateSoloLogic } from '../../services/applySoloLogic';
+import { readLiveStripTrackIds } from '../../stores/liveStripTrackIds';
 import { soloModeStore } from '../../stores/soloModeStore';
-import { shouldCreateLiveTrackStrip } from '../../stores/trackEligibility';
 import { getTrackStoreState } from '../getTrackStoreState';
 
 let savedGains = new Map<string, number>();
@@ -26,15 +26,7 @@ export function applySoloLogic({
         return;
     }
 
-    const liveStripTrackIds = new Set(
-        state.tracks
-            .filter(
-                (track) =>
-                    shouldCreateLiveTrackStrip(track, hostsPadOutputs) &&
-                    state.tracks.filter((candidate) => candidate.id === track.id).length === 1
-            )
-            .map((track) => track.id)
-    );
+    const liveStripTrackIds = readLiveStripTrackIds(state.tracks, hostsPadOutputs);
     const result = calculateSoloLogic({
         tracks: state.tracks,
         soloMode: soloModeStore.value?.soloMode ?? 'sip',
