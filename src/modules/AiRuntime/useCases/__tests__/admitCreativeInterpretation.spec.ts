@@ -276,7 +276,7 @@ describe('admitCreativeInterpretation', () => {
     });
 
     it.each(['targetCandidateIds', 'editDimensionCandidateIds', 'constraintCandidateIds', 'creationSlotIds'])(
-        'admits an empty %s and refuses a null item when the catalog has no candidate for it',
+        'admits an empty %s and refuses a null or made-up item when the catalog has no candidate for it',
         (family) => {
             const bare: CreativeInterpretationCatalog = {
                 ...catalog,
@@ -288,10 +288,12 @@ describe('admitCreativeInterpretation', () => {
             const readOnly = { modeId: 'read-only', targetCandidateIds: [], editDimensionCandidateIds: [] };
 
             expect(admit(createCall(readOnly), { catalog: bare }).status).toBe('admitted');
-            expect(admit(createCall({ ...readOnly, [family]: [null] }), { catalog: bare })).toEqual({
-                status: 'rejected',
-                reason: 'Creative interpretation arguments do not match the published schema.',
-            });
+            for (const item of [null, 'made-up-id']) {
+                expect(admit(createCall({ ...readOnly, [family]: [item] }), { catalog: bare })).toEqual({
+                    status: 'rejected',
+                    reason: 'Creative interpretation arguments do not match the published schema.',
+                });
+            }
         }
     );
 

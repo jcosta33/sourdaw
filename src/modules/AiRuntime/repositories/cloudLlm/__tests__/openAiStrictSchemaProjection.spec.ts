@@ -376,7 +376,7 @@ describe('projectOpenAiStrictToolSchema', () => {
         });
     });
 
-    it('replaces an empty enum with a described null and keeps the array that held it required', () => {
+    it('replaces an empty enum with a described string and keeps the array that held it required', () => {
         const schema = tool({
             type: 'object',
             properties: {
@@ -398,14 +398,14 @@ describe('projectOpenAiStrictToolSchema', () => {
                 picks: {
                     type: 'array',
                     items: {
-                        type: 'null',
+                        type: 'string',
                         description: 'No value is available. Send an empty array instead of an item.',
                     },
                 },
                 named: {
                     type: 'array',
                     items: {
-                        type: 'null',
+                        type: 'string',
                         description: 'A candidate id. No value is available. Send an empty array instead of an item.',
                     },
                 },
@@ -414,7 +414,7 @@ describe('projectOpenAiStrictToolSchema', () => {
         });
     });
 
-    it('keeps an optional field with an empty enum a single null type', () => {
+    it('makes an optional field with an empty enum a nullable string', () => {
         const schema = tool({
             type: 'object',
             properties: { pick: { type: 'string', enum: [] } },
@@ -429,7 +429,11 @@ describe('projectOpenAiStrictToolSchema', () => {
             additionalProperties: false,
             required: ['pick'],
             properties: {
-                pick: { type: 'null', description: 'No value is available. Send an empty array instead of an item.' },
+                pick: {
+                    type: ['string', 'null'],
+                    description:
+                        'No value is available. Send an empty array instead of an item. Null when not applicable.',
+                },
             },
         });
     });

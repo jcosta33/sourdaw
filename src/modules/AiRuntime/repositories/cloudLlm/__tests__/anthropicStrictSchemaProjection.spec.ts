@@ -352,7 +352,7 @@ describe('projectAnthropicStrictToolSchema', () => {
         }
     });
 
-    it('replaces an empty enum with a described null and keeps the array that held it required', () => {
+    it('replaces an empty enum with a described string and keeps the array that held it required', () => {
         const schema = tool({
             type: 'object',
             properties: {
@@ -373,14 +373,14 @@ describe('projectAnthropicStrictToolSchema', () => {
                 picks: {
                     type: 'array',
                     items: {
-                        type: 'null',
+                        type: 'string',
                         description: 'No value is available. Send an empty array instead of an item.',
                     },
                 },
                 named: {
                     type: 'array',
                     items: {
-                        type: 'null',
+                        type: 'string',
                         description: 'A candidate id. No value is available. Send an empty array instead of an item.',
                     },
                 },
