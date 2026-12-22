@@ -60,7 +60,7 @@ function referenceCrc(bytes: Uint8Array): number {
     return reverseBits(remainder, 16);
 }
 
-const zeros = (length: number) => new Array<number>(length).fill(0);
+const zeros = (length: number) => Array.from({ length }, () => 0);
 const LINEAR_TOC = Array.from({ length: 100 }, (_, entry) => Math.floor(entry * 2.56));
 
 /** Encode noise with the real encoder, in the 1152-frame blocks the product uses. */
@@ -192,9 +192,13 @@ describe('createMp3InfoFrame', () => {
             // The tag frame is an unpadded frame of the same stream.
             const [first] = audio;
             expect(tag.header).toEqual([0xff, 0xfb, first!.bytes[2]! & 0xfd, first!.bytes[3]]);
-            if (rate === 44100 && frames === 44100) {
-                expect(new Set(audio.map((frame) => frame.padded))).toEqual(new Set([true, false]));
-            }
         }
+    });
+
+    it('is exercised by a 44.1 kHz stream that mixes padded and unpadded frames', () => {
+        const stream = encodeWithLame({ frames: 44100, channels: 2, rate: 44100, kbps: 128 });
+        const padded = walkFrames(stream, 44100, 128).map((frame) => frame.padded);
+
+        expect(new Set(padded)).toEqual(new Set([true, false]));
     });
 });

@@ -44,10 +44,10 @@ export async function audioBufferToMp3(
         },
     };
     let writtenBytes = 0;
-    const writeStream = async (bytes: Uint8Array) => {
+    async function writeStream(bytes: Uint8Array): Promise<void> {
         writtenBytes += bytes.length;
         await destination.write(bytes);
-    };
+    }
     destination.checkCancelled?.();
     await writeStream(info.bytes);
     for (let start = 0; start < buffer.length; start += 1152) {
