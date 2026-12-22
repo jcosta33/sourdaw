@@ -18,7 +18,9 @@ const transactionSentinel: ProjectLoadTransaction = {
 };
 
 const mocks = vi.hoisted(() => {
-    const projectStoreValue: { value: { name: string; createdAt: number; dirty: boolean } | null } = {
+    const projectStoreValue: {
+        value: { name: string; createdAt: number; dirty: boolean; initialized: boolean; loading: boolean } | null;
+    } = {
         value: null,
     };
     return {
@@ -98,6 +100,10 @@ vi.mock('#/infra/logger/appLogger', () => ({
 
 function makeFile(content: string, name = 'song.sourdaw'): File {
     return new File([content], name);
+}
+
+function openSong(dirty: boolean) {
+    return { name: 'Open Song', createdAt: 1, dirty, initialized: true, loading: false };
 }
 
 describe('pickAndImportProjectFile', () => {
@@ -343,7 +349,7 @@ describe('pickAndImportProjectFile', () => {
                 return JSON.stringify(result);
             };
             const before = await snapshot();
-            const openProject = { projectId, name: 'Open same-ID project', createdAt: 42, dirty: false };
+            const openProject = { ...openSong(false), projectId, name: 'Open same-ID project', createdAt: 42 };
             mocks.projectStoreValue.value = openProject;
             const data = {
                 version: 2,
@@ -514,10 +520,10 @@ describe('pickAndImportProjectFile', () => {
             };
             const before = await snapshot();
             const openProject = {
+                ...openSong(false),
                 projectId: data.meta.projectId,
                 name: 'Open same-ID project',
                 createdAt: 42,
-                dirty: false,
             };
             mocks.projectStoreValue.value = openProject;
             mocks.pickFiles.mockResolvedValue([makeFile(JSON.stringify(data))]);
@@ -601,7 +607,7 @@ describe('pickAndImportProjectFile', () => {
                     { hash: `sha256:${'2'.repeat(64)}`, bytes: btoa('extra original') },
                 ];
             }
-            const openProject = { name: 'Open project', createdAt: 42, dirty: false };
+            const openProject = { ...openSong(false), name: 'Open project', createdAt: 42 };
             mocks.projectStoreValue.value = openProject;
             mocks.pickFiles.mockResolvedValue([makeFile(JSON.stringify(data))]);
             mocks.applyImportedProjectData.mockResolvedValue(true);
@@ -678,7 +684,7 @@ describe('pickAndImportProjectFile', () => {
         const projectJson = { version: 1, meta: { name: 'Imported Song' } };
         mocks.pickFiles.mockResolvedValue([makeFile(JSON.stringify(projectJson))]);
         mocks.applyImportedProjectData.mockResolvedValue(true);
-        mocks.projectStoreValue.value = { name: 'Open Song', createdAt: 1, dirty: true };
+        mocks.projectStoreValue.value = openSong(true);
 
         let resolveSave: ((value: boolean) => void) | undefined;
         mocks.saveProject.mockImplementation(
@@ -686,7 +692,7 @@ describe('pickAndImportProjectFile', () => {
                 new Promise<boolean>((resolve) => {
                     resolveSave = (value) => {
                         // A fully successful save is what clears the dirty flag.
-                        mocks.projectStoreValue.value = { name: 'Open Song', createdAt: 1, dirty: false };
+                        mocks.projectStoreValue.value = openSong(false);
                         resolve(value);
                     };
                 })
@@ -708,7 +714,7 @@ describe('pickAndImportProjectFile', () => {
     it('aborts the import when the user cancels after a pre-save that leaves the project dirty', async () => {
         const projectJson = { version: 1, meta: { name: 'Imported Song' } };
         mocks.pickFiles.mockResolvedValue([makeFile(JSON.stringify(projectJson))]);
-        mocks.projectStoreValue.value = { name: 'Open Song', createdAt: 1, dirty: true };
+        mocks.projectStoreValue.value = openSong(true);
         mocks.saveProject.mockResolvedValue(true);
 
         await expect(pickAndImportProjectFile()).resolves.toBe(false);
@@ -722,7 +728,7 @@ describe('pickAndImportProjectFile', () => {
     it('aborts the import when the user cancels after the pre-save of the dirty open project fails', async () => {
         const projectJson = { version: 1, meta: { name: 'Imported Song' } };
         mocks.pickFiles.mockResolvedValue([makeFile(JSON.stringify(projectJson))]);
-        mocks.projectStoreValue.value = { name: 'Open Song', createdAt: 1, dirty: true };
+        mocks.projectStoreValue.value = openSong(true);
         mocks.saveProject.mockResolvedValue(false);
 
         await expect(pickAndImportProjectFile()).resolves.toBe(false);
@@ -739,7 +745,7 @@ describe('pickAndImportProjectFile', () => {
         const projectJson = { version: 1, meta: { name: 'Imported Song' } };
         mocks.pickFiles.mockResolvedValue([makeFile(JSON.stringify(projectJson))]);
         mocks.applyImportedProjectData.mockResolvedValue(true);
-        mocks.projectStoreValue.value = { name: 'Open Song', createdAt: 1, dirty: true };
+        mocks.projectStoreValue.value = openSong(true);
         mocks.saveProject.mockResolvedValue(false);
         mocks.confirmUser.mockResolvedValue(true);
 
@@ -750,15 +756,64 @@ describe('pickAndImportProjectFile', () => {
         );
     });
 
-    it('does not pre-save when the open project has no unsaved changes', async () => {
-        const projectJson = { version: 1, meta: { name: 'Imported Song' } };
-        mocks.pickFiles.mockResolvedValue([makeFile(JSON.stringify(projectJson))]);
+    // The mark cannot prove the last save holds the project: edits to notes,
+    // automation or markers leave it off.
+    it('pre-saves an open project whose mark reads clean, once and without a question', async () => {
+        mocks.pickFiles.mockResolvedValue([makeFile('{"version":1}')]);
         mocks.applyImportedProjectData.mockResolvedValue(true);
-        mocks.projectStoreValue.value = { name: 'Open Song', createdAt: 1, dirty: false };
+        mocks.projectStoreValue.value = openSong(false);
+
+        await expect(pickAndImportProjectFile()).resolves.toBe(true);
+
+        expect(mocks.saveProject).toHaveBeenCalledOnce();
+        expect(mocks.confirmUser).not.toHaveBeenCalled();
+    });
+
+    it('keeps a clean-marked project open when its pre-save fails and the user cancels', async () => {
+        mocks.pickFiles.mockResolvedValue([makeFile('{"version":1}')]);
+        mocks.projectStoreValue.value = openSong(false);
+        mocks.saveProject.mockResolvedValue(false);
+
+        await expect(pickAndImportProjectFile()).resolves.toBe(false);
+
+        expect(mocks.confirmUser).toHaveBeenCalledOnce();
+        expect(mocks.applyImportedProjectData).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ['with no project yet', { initialized: false, loading: false }],
+        ['while a load is in flight', { initialized: false, loading: true }],
+    ])('imports without a save %s', async (_state, flags) => {
+        mocks.pickFiles.mockResolvedValue([makeFile('{"version":1}')]);
+        mocks.applyImportedProjectData.mockResolvedValue(true);
+        mocks.projectStoreValue.value = { ...openSong(false), ...flags };
 
         await expect(pickAndImportProjectFile()).resolves.toBe(true);
 
         expect(mocks.saveProject).not.toHaveBeenCalled();
+    });
+
+    it('imports without a save after a failed load whose mark reads clean', async () => {
+        mocks.pickFiles.mockResolvedValue([makeFile('{"version":1}')]);
+        mocks.applyImportedProjectData.mockResolvedValue(true);
+        mocks.projectStoreValue.value = openSong(false);
+        projectLoadFailureStore.set({ message: 'The project failed to open.', projectName: 'Open Song' });
+
+        await expect(pickAndImportProjectFile()).resolves.toBe(true);
+
+        expect(mocks.saveProject).not.toHaveBeenCalled();
+    });
+
+    it('still pre-saves after a failed load whose mark is on, and stays when the save fails', async () => {
+        mocks.pickFiles.mockResolvedValue([makeFile('{"version":1}')]);
+        mocks.projectStoreValue.value = openSong(true);
+        mocks.saveProject.mockResolvedValue(false);
+        projectLoadFailureStore.set({ message: 'The project failed to open.', projectName: 'Open Song' });
+
+        await expect(pickAndImportProjectFile()).resolves.toBe(false);
+
+        expect(mocks.saveProject).toHaveBeenCalledOnce();
+        expect(mocks.applyImportedProjectData).not.toHaveBeenCalled();
     });
 
     // Choosing the open project's Recent entry while the import is pending
@@ -766,10 +821,10 @@ describe('pickAndImportProjectFile', () => {
     describe('when the open project is chosen while the import is pending', () => {
         it('does not start the import once its pre-save finishes', async () => {
             mocks.pickFiles.mockResolvedValue([makeFile('{"version":1}')]);
-            mocks.projectStoreValue.value = { name: 'Open Song', createdAt: 1, dirty: true };
+            mocks.projectStoreValue.value = openSong(true);
             const save = Promise.withResolvers<boolean>();
             mocks.saveProject.mockImplementationOnce(() => {
-                mocks.projectStoreValue.value = { name: 'Open Song', createdAt: 1, dirty: false };
+                mocks.projectStoreValue.value = openSong(false);
                 return save.promise;
             });
 
