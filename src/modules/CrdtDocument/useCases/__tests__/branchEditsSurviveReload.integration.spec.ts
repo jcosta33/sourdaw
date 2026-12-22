@@ -236,6 +236,18 @@ async function openPage({ locks = createControlledLockManager().locks }: PageOpt
                 return original(...args);
             });
         },
+        /** Start `run` as this page begins its next IndexedDB write. */
+        async onNextWrite(run: () => void): Promise<void> {
+            const opened = await database();
+            const original = opened.transaction.bind(opened);
+            const spy = vi.spyOn(opened, 'transaction').mockImplementation((...args) => {
+                if (args[1] === 'readwrite') {
+                    spy.mockRestore();
+                    run();
+                }
+                return original(...args);
+            });
+        },
         /**
          * Commit another writer's records just before each of this page's next
          * `times` writes, so that write is refused as stale.
@@ -1089,6 +1101,67 @@ describe('branch edits across a reload', () => {
             ]);
         });
 
+        it('refuses its list when this tab deletes a branch while the lineage is being written', async () => {
+            const { page: writer, featureId } = await saveEditOnForkedBranch();
+            const thirdId = await writer.forkProjectBranch('third');
+            await writer.switchBranch('main');
+            writer.edit('mainOnly');
+            await writer.persistCrdtProject();
+            await writer.commitBranchList({ ...writer.branchState(), activeBranchId: featureId });
+            const page = await openPage();
+            const commit = vi.spyOn(page.branchStateAuthority, 'commit');
+            let deleting: Promise<void> | undefined;
+            await page.onNextWrite(() => {
+                deleting = page.deleteBranch(thirdId);
+            });
+
+            await expect(page.loadCrdtProject()).resolves.toBe(true);
+            await expect(deleting).resolves.toBeUndefined();
+
+            // The delete's commit, then the load's.
+            await expect(Promise.all(commit.mock.results.map(({ value }) => value))).resolves.toEqual([
+                expect.objectContaining({ status: 'committed' }),
+                { status: 'refused', reason: 'conflict' },
+            ]);
+            const recoveredId = soleRecoveredBranch(page);
+            expect(listedIds(page)).toEqual(['main', featureId, recoveredId]);
+            await page.persistCrdtProject();
+            const next = await reloadPage();
+            expect(soleRecoveredBranch(next)).toBe(recoveredId);
+            expect(listedIds(next)).toEqual(['main', featureId, recoveredId]);
+            await expect(readEveryBranch(next, ['main', featureId, recoveredId])).resolves.toEqual([
+                { shared: true },
+                { shared: true, featureFirst: true },
+                { shared: true, mainOnly: true },
+            ]);
+        });
+
+        it("keeps its own list, storing nothing, while another tab's session has projected a renamed one", async () => {
+            const manager = createControlledLockManager();
+            await crashBetweenListAndRoot();
+            const page = await openPage({ locks: manager.locks });
+            const names = () => page.branchState().branches.map(({ name }) => name);
+            const ownNames = names();
+            const owner = await openPage({ locks: manager.locks });
+            const begun = await owner.branchStateAuthority.beginSession();
+            if (begun.status !== 'begun') {
+                throw new Error(`Expected a session: ${begun.reason}`);
+            }
+            await owner.branchStateAuthority.projectSession(begun.handle, {
+                ...owner.branchState(),
+                branches: owner.branchState().branches.map((branch) => ({ ...branch, name: `peer ${branch.name}` })),
+            });
+            const records = await page.storedRecords();
+            const list = JSON.stringify(window.localStorage);
+
+            await expect(page.loadCrdtProject()).resolves.toBe(true);
+
+            expect(page.branchState().activeBranchId).toBe('main');
+            expect(names()).toEqual(ownNames);
+            await expect(page.storedRecords()).resolves.toEqual(records);
+            expect(JSON.stringify(window.localStorage)).toBe(list);
+        });
+
         it('reuses the recovered id when the tab dies between the lineage write and the list commit', async () => {
             const list = () => JSON.stringify(window.localStorage);
             let listBefore = '';
@@ -1198,9 +1271,15 @@ describe('branch edits across a reload', () => {
         await expect(page.deleteBranch(featureId)).rejects.toThrow('conflict');
         expect(page.branchState().activeBranchId).toBe(secondForkId);
         await page.failNextWrite();
+        const commit = vi.spyOn(page.branchStateAuthority, 'commit');
 
         await expect(page.createPreviewBranch()).rejects.toThrow('Storage is full');
 
+        // The transition's list and its rollback; the rollback load stores none.
+        await expect(Promise.all(commit.mock.results.map(({ value }) => value))).resolves.toEqual([
+            expect.objectContaining({ status: 'committed' }),
+            expect.objectContaining({ status: 'committed' }),
+        ]);
         const recoveredId = soleRecoveredBranch(page);
         expect(page.edits()).toEqual({ shared: true, mainOnly: true });
         await page.deleteBranch(secondForkId);
