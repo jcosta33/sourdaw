@@ -1,7 +1,13 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { resolveClipsWithComping } from '#/modules/Arrangement/useCases';
-import { createBufferSource, getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
+import {
+    createBufferSource,
+    ensureTrackStrip,
+    getAudioContext,
+    getCachedAudioBuffer,
+    getCurrentTime,
+} from '#/modules/AudioEngine/useCases';
 
 import { defaultTransportState } from '../../../models/TransportState';
 import { schedulerSession } from '../../playheadScheduler/schedulerSession';
@@ -54,6 +60,205 @@ vi.mock('../scheduleFrozenTrack', () => ({
 }));
 
 type StartFn = (when: number, offset: number, duration: number) => void;
+
+type FadedClip = {
+    startBeat: number;
+    endBeat: number;
+    loopLengthBeats: number;
+    fadeInBeats: number;
+    fadeOutBeats: number;
+};
+
+/** A fade node that records its ramps in plain arrays: a sweep creating a `vi.fn` per node runs out of memory. */
+function recordingGain() {
+    const ramps: Array<{ gain: number; time: number }> = [];
+    const ignore = () => {};
+    return {
+        ramps,
+        connect: ignore,
+        disconnect: ignore,
+        gain: {
+            value: 1,
+            cancelScheduledValues: ignore,
+            setValueAtTime: ignore,
+            exponentialRampToValueAtTime: ignore,
+            linearRampToValueAtTime: (gain: number, time: number) => {
+                ramps.push({ gain, time });
+            },
+        },
+    };
+}
+
+type StartedSource = { duration: number; fadeGain: ReturnType<typeof recordingGain> | null };
+
+function loopedAudioClip({ startBeat, endBeat, loopLengthBeats, fadeInBeats, fadeOutBeats }: FadedClip) {
+    return {
+        id: 'clip-1',
+        trackId: 'track-1',
+        name: 'Clip 1',
+        color: '',
+        locked: false,
+        type: 'audio' as const,
+        muted: false,
+        audioBufferId: 'buf-1',
+        regionStartBeat: startBeat,
+        regionEndBeat: endBeat,
+        sourceStartBeat: startBeat,
+        startBeat,
+        endBeat,
+        stretchMode: 'off' as const,
+        stretchRatio: 1,
+        loopEnabled: true,
+        loopLength: loopLengthBeats,
+        audioOffsetSeconds: 0.25,
+        fadeInBeats,
+        fadeOutBeats,
+        gain: 1,
+    };
+}
+
+/**
+ * Plays the clip as a rolling transport does: abutting quarter-beat windows, each opened a quarter beat
+ * ahead of the playhead, at 120 BPM so the audio clock reads half the beat.
+ */
+function rollThroughClip(clip: FadedClip) {
+    vi.clearAllMocks();
+    disposeAudioClipScheduling();
+    const sources: StartedSource[] = [];
+    vi.mocked(createBufferSource).mockImplementation(() => {
+        const record: StartedSource = { duration: 0, fadeGain: null };
+        sources.push(record);
+        return {
+            buffer: null,
+            playbackRate: { value: 1 },
+            connect: (node: ReturnType<typeof recordingGain>) => {
+                record.fadeGain = node;
+            },
+            start: (_when: number, _offset: number, duration: number) => {
+                record.duration = duration;
+            },
+            onended: null,
+        } as unknown as AudioBufferSourceNode;
+    });
+    const strip = { gainNode: recordingGain() } as unknown as ReturnType<typeof ensureTrackStrip>;
+    vi.mocked(ensureTrackStrip).mockImplementation(() => strip);
+    const context = { currentTime: 0, createGain: recordingGain } as unknown as ReturnType<typeof getAudioContext>;
+    vi.mocked(getAudioContext).mockImplementation(() => context);
+    vi.mocked(getCachedAudioBuffer).mockReturnValue({ duration: 10 } as AudioBuffer);
+    vi.mocked(resolveClipsWithComping).mockReturnValue([loopedAudioClip(clip)]);
+    trackStoreState.value = {
+        tracks: [
+            {
+                id: 'track-1',
+                kind: 'audio',
+                muted: false,
+                clips: [],
+                freezeState: { status: 'active', frozenBufferId: null },
+            },
+        ],
+    };
+
+    const windowBeats = 0.25;
+    const scheduled = new Set<string>();
+    const activeSources: AudioBufferSourceNode[] = [];
+    const windowCount = Math.ceil((clip.endBeat - clip.startBeat) / windowBeats) + 2;
+    for (let index = 0; index < windowCount; index++) {
+        const fromBeat = clip.startBeat + index * windowBeats;
+        let playheadBeat = fromBeat;
+        if (index > 0) {
+            playheadBeat = fromBeat - windowBeats;
+        }
+        vi.mocked(getCurrentTime).mockReturnValue(playheadBeat / 2);
+        scheduleAudioClips(
+            fromBeat,
+            fromBeat + windowBeats,
+            playheadBeat,
+            scheduled,
+            new Set(),
+            activeSources,
+            defaultTransportState
+        );
+    }
+    return sources;
+}
+
+/** What the started sources say about passes and fade-outs. */
+function readFades(clip: FadedClip) {
+    const sources = rollThroughClip(clip);
+    const endSec = clip.endBeat / 2;
+    const rampsToSilence = sources.map((source) => (source.fadeGain?.ramps ?? []).filter((ramp) => ramp.gain === 0));
+    return {
+        sources: sources.length,
+        audible: sources.filter((source) => source.duration > 1e-6).length,
+        fadedOut: rampsToSilence.flatMap((ramps, index) => (ramps.length > 0 ? [index] : [])),
+        endsAtClipEnd: rampsToSilence.flat().every((ramp) => Math.abs(ramp.time - endSec) < 1e-9),
+    };
+}
+
+function expectedFades(passCount: number) {
+    return { sources: passCount, audible: passCount, fadedOut: [passCount - 1], endsAtClipEnd: true };
+}
+
+describe('scheduleAudioClips fades on a looped clip', () => {
+    beforeEach(() => {
+        schedulerSession.pendingSeam = null;
+        schedulerSession.lastLoopSeamAudioTime = null;
+    });
+
+    afterEach(() => {
+        vi.mocked(getCurrentTime).mockReturnValue(0);
+    });
+
+    it('fades out the sixth and last pass of a clip 0 to 10 looping every five thirds of a beat', () => {
+        const clip = { startBeat: 0, endBeat: 10, loopLengthBeats: 5 * (1 / 3), fadeInBeats: 0, fadeOutBeats: 1 };
+
+        expect(readFades(clip)).toEqual(expectedFades(6));
+    });
+
+    const grids = [
+        { grid: '1/3', step: 1 / 3 },
+        { grid: '1/6', step: 1 / 6 },
+        { grid: '1/5', step: 1 / 5 },
+    ];
+    const cases = grids.flatMap((grid) =>
+        [0, 10_000].flatMap((offsetBeats) =>
+            [0, 0.5].flatMap((fadeInBeats) =>
+                [1, 0].map((fadeOutBeats) => ({ ...grid, offsetBeats, fadeInBeats, fadeOutBeats }))
+            )
+        )
+    );
+
+    it.each(cases)(
+        'ramps only the last pass to silence on the $grid grid at beat $offsetBeats, fade in $fadeInBeats, out $fadeOutBeats',
+        ({ step, offsetBeats, fadeInBeats, fadeOutBeats }) => {
+            const mismatches: unknown[] = [];
+            for (let startStep = 0; startStep < 3; startStep++) {
+                for (const loopSteps of [2, 5]) {
+                    for (let durationSteps = loopSteps + 1; durationSteps <= 22; durationSteps++) {
+                        const passCount = Math.ceil(durationSteps / loopSteps);
+                        const read = readFades({
+                            startBeat: offsetBeats + startStep * step,
+                            endBeat: offsetBeats + (startStep + durationSteps) * step,
+                            loopLengthBeats: loopSteps * step,
+                            fadeInBeats,
+                            fadeOutBeats,
+                        });
+                        if (JSON.stringify(read) !== JSON.stringify(expectedFades(passCount))) {
+                            mismatches.push({ startStep, loopSteps, durationSteps, read });
+                        }
+                    }
+                }
+            }
+            expect(mismatches).toEqual([]);
+        }
+    );
+
+    it('fades out a real short last pass of a 1.25-beat loop', () => {
+        const clip = { startBeat: 0, endBeat: 5.25, loopLengthBeats: 1.25, fadeInBeats: 0, fadeOutBeats: 1 };
+
+        expect(readFades(clip)).toEqual(expectedFades(5));
+    });
+});
 
 describe('scheduleAudioClips across many loop passes', () => {
     const passNumbers = Array.from({ length: 24 }, (_, pass) => pass);

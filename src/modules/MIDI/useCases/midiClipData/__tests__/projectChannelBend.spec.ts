@@ -1005,7 +1005,7 @@ describe('projectChannelBend', () => {
             ]);
         });
 
-        it('keeps (1e-12, 1e-9] trailing loop passes for pitch bends on unanchored and headOnSeam clips', () => {
+        it('keeps (4e-11, 1e-9] trailing loop passes for pitch bends on unanchored and headOnSeam clips', () => {
             const unanchoredClip: Clip = {
                 startBeat: 0,
                 endBeat: 2 + 5e-10,
