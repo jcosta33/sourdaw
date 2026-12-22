@@ -30,7 +30,7 @@ export type CollectiveTrackIds = { all: readonly string[]; buses: readonly strin
 
 export type CollectiveProtectionMember =
     /** The rest of the mix: every track but the request's own targets. */
-    | { kind: 'family'; trackIds: string[]; controls: string[]; restOfMix: true }
+    | { kind: 'family'; trackIds: string[]; controls: string[] }
     /** A plural pronoun or quantifier, which binds nothing. */
     | { kind: 'unbound'; text: string };
 
@@ -101,7 +101,7 @@ export function readCollectiveProtectionMember(
     }
     const trackIds = rest === null ? null : readSubjectTrackIds(reading.subject, rest);
     if (trackIds !== null) {
-        return { kind: 'family', trackIds: [...trackIds], controls: reading.controls, restOfMix: true };
+        return { kind: 'family', trackIds: [...trackIds], controls: reading.controls };
     }
     const text = tokens.map((token) => token.text).join(' ');
     return PLURAL_PRONOUN.test(reading.subject) ? { kind: 'unbound', text } : null;

@@ -70,6 +70,16 @@ function speaksOfTracksAlone(tokens: readonly Token[]): boolean {
 /** The pronouns whose own possessive ("everyone's levels") describes the mix rather than naming what to keep. */
 const POSSESSIVE_PRONOUNS: ReadonlySet<string> = new Set(['everyone', 'everybody', 'anything', 'everything']);
 
+/** The first word that names objects collectively, if any. */
+export function findCollectiveMarker(tokens: readonly Token[]): Token | undefined {
+    return tokens.find(
+        (token, index) =>
+            COLLECTIVE_MARKERS.has(token.lower) &&
+            // The tokenizer splits a possessive into the word and an `s`.
+            !(POSSESSIVE_PRONOUNS.has(token.lower) && tokens[index + 1]?.lower === 's')
+    );
+}
+
 /**
  * A narrow backstop behind the closed lists: a member of a closed preservation clause (one a protection verb
  * opens and a closing word closes) that reads as protecting nothing yet names its objects
@@ -93,13 +103,7 @@ export function refuseUnreadCollectiveMember<Member extends { kind: string }>(
     if (outOfScope || !protectsNothing || !speaksOfTracksAlone(tokens)) {
         return member;
     }
-    const collective = tokens.some(
-        (token, index) =>
-            COLLECTIVE_MARKERS.has(token.lower) &&
-            // The tokenizer splits a possessive into the word and an `s`.
-            !(POSSESSIVE_PRONOUNS.has(token.lower) && tokens[index + 1]?.lower === 's')
-    );
-    if (!collective) {
+    if (findCollectiveMarker(tokens) === undefined) {
         return member;
     }
     return { kind: 'unbound', text: original.map((token) => token.text).join(' ') };

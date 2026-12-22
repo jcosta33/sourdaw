@@ -2786,16 +2786,18 @@ describe('a coordinated level list whose level noun precedes its first member (#
 describe('a protection of the rest of the mix, a plural pronoun or the selected tracks (#8573)', () => {
     const bassSelected = { ...projectContext, selectedTrackId: bass.id };
 
-    it.each(['keep everything else unchanged', 'keep the rest as it is', 'keep the other tracks locked'])(
-        'names every track but the Vocals as protected in "turn the Vocals down 3 dB and %s"',
-        (protection) => {
-            const prompt = `turn the Vocals down 3 dB and ${protection}`;
+    it.each([
+        'keep everything else unchanged',
+        'keep everything unchanged',
+        'keep the rest as it is',
+        'keep the other tracks locked',
+    ])('names every track but the Vocals as protected in "turn the Vocals down 3 dB and %s"', (protection) => {
+        const prompt = `turn the Vocals down 3 dB and ${protection}`;
 
-            expect(getApplicationProtectedObjects({ prompt, context: projectContext, actions: [] })).toEqual(
-                [drums, bass, bassDi, keys, drumBus, master].map(({ id, name }) => ({ id, name }))
-            );
-        }
-    );
+        expect(getApplicationProtectedObjects({ prompt, context: projectContext, actions: [] })).toEqual(
+            [drums, bass, bassDi, keys, drumBus, master].map(({ id, name }) => ({ id, name }))
+        );
+    });
 
     it('keeps the stated change when only the target changes beside the rest kept unchanged', () => {
         const result = bridge(
@@ -2948,6 +2950,44 @@ describe('a protection of the rest of the mix, a plural pronoun or the selected 
 
         expect(result.rejections).toEqual([]);
         expect(result.actions).toEqual([gainAction(vocals.id, { deltaDb: -3 }), gainAction(bass.id, { deltaDb: -3 })]);
+    });
+});
+
+// An instruction after a protection is not judged as part of it, so the request reads as without it.
+describe('a collective protection with an instruction after it protects nothing (#8573)', () => {
+    const bassSelected = { ...projectContext, selectedTrackId: bass.id };
+    const cut = 'turn the Vocals down 3 dB';
+    const vocalsCut = gainCall(vocals.id, { deltaDb: -3 });
+    const vocalsCutAction = gainAction(vocals.id, { deltaDb: -3 });
+    const panBass = {
+        call: { name: 'setTrackPan', arguments: { trackId: bass.id, pan: -20 } },
+        action: { type: 'setTrackPan', payload: { trackId: bass.id, pan: -20 } },
+    };
+    const panDrums = {
+        call: { name: 'setTrackPan', arguments: { trackId: drums.id, pan: -20 } },
+        action: { type: 'setTrackPan', payload: { trackId: drums.id, pan: -20 } },
+    };
+
+    it.each([
+        { prompt: `${cut}, keep everything else unchanged, pan the selected track 20% left`, later: panBass },
+        { prompt: `${cut} and don't touch anything else, pan Drums 20% left`, later: panDrums },
+        { prompt: `${cut} without changing anything else and pan Drums 20% left`, later: panDrums },
+        { prompt: `${cut}, no changes to anything else, pan Drums 20% left`, later: panDrums },
+        { prompt: `Don't touch anything else, pan Drums 20% left and ${cut}`, later: panDrums },
+    ])('grounds both changes of "$prompt"', ({ prompt, later }) => {
+        const result = bridge([vocalsCut, later.call], prompt, bassSelected);
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([vocalsCutAction, later.action]);
+    });
+
+    it('grounds a compiled list of the cut stated before the kept rest and the cut stated after it', () => {
+        const prompt = `${cut}, keep everything else unchanged, turn the Drums down 3 dB`;
+
+        const result = bridgeCompiledGainList(prompt, [vocals, drums], bassSelected);
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([vocalsCutAction, gainAction(drums.id, { deltaDb: -3 })]);
     });
 });
 

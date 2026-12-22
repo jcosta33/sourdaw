@@ -171,29 +171,12 @@ describe('a protection of the rest of the mix', () => {
         expect(readCore(`${CUT}${protection}`)).toEqual({ ...NOTHING, protectedTrackIds: [drums.id, master.id] });
     });
 
-    it('leaves only the fader of a carved-out track free, keeping its other operations', () => {
-        const protection = 'keep everything else unchanged except the fader of Bass';
-
-        expect(readCore(`${CUT}${protection}`)).toEqual({
-            ...NOTHING,
-            protectedTrackIds: [drums.id, master.id],
-            protectedControls: [{ trackId: bass.id, actionTypes: [], exceptActionTypes: [...GAIN_ACTIONS] }],
-        });
-    });
-
     it.each(['keep everything but the bass, be subtle', 'keep all tracks but Bass the same distance apart'])(
         'reads "%s" as before',
         (protection) => {
             expect(readCore(`${CUT}${protection}`)).toEqual(NOTHING);
         }
     );
-
-    it('protects the same tracks when the protection comes first', () => {
-        expect(readCore('keep everything else unchanged and turn the Vocals down 3 dB')).toEqual({
-            ...NOTHING,
-            protectedTrackIds: REST_IDS,
-        });
-    });
 
     // With no opening words the reader cannot tell which part of the sentence is the protection (#8573).
     it.each([', and', ', but', ', then', ';', ',', ' and'])(
@@ -392,6 +375,54 @@ describe('a protection of the rest of the mix with an exception', () => {
         'leave everything but Cello alone',
     ])('reads nothing from "%s"', (protection) => {
         expect(readCore(`${CUT}${protection}`)).toEqual(NOTHING);
+    });
+});
+
+// Text after a protection may hold an instruction the reader would never judge, so it must come last (#8573).
+describe('a collective protection that is not the last thing in the request (#8573)', () => {
+    const cut = 'turn the Vocals down 3 dB';
+
+    it.each([
+        `${cut}, keep everything else unchanged, pan the selected track 20% left`,
+        `${cut}, leave everything else alone, pan the selected track 20% left`,
+        `${cut}, keep them unchanged, pan the selected track 20% left`,
+        `${cut}, keep everything else unchanged, mute the drum tracks`,
+        `${cut} and don't touch anything else, pan Drums 20% left`,
+        `${cut} and don't touch anything else. Pan Drums 20% left`,
+        `Don't touch anything else, pan Drums 20% left and ${cut}`,
+        `${cut} without changing anything else and pan Drums 20% left`,
+        `${cut}, no changes to anything else, pan Drums 20% left`,
+        `keep everything else unchanged and ${cut}`,
+        `leave everything but Vocals alone and ${cut}`,
+        `keep them unchanged and ${cut}`,
+        `${cut}, keep everything else unchanged for now`,
+        `${cut}, keep the other stuff unchanged, pan Drums 20% left`,
+        `${cut}, keep everything else unchanged except the fader of Bass`,
+        `${cut}, keep everything else unchanged "pan Drums left"`,
+    ])('reads nothing collective from "%s"', (prompt) => {
+        expect(readCore(prompt, bassSelected)).toEqual(NOTHING);
+    });
+
+    it('reads only the Bass clause that follows the kept rest', () => {
+        const prompt = `${cut}, keep everything else unchanged and keep Bass unchanged`;
+
+        expect(readCore(prompt, bassSelected)).toEqual({ ...NOTHING, protectedTrackIds: [bass.id] });
+    });
+
+    it.each([
+        'keep everything else unchanged, please',
+        'keep everything else unchanged. Thanks!',
+        "don't touch anything else, thank you.",
+        'without changing anything else',
+    ])('protects the rest of the mix in "%s"', (protection) => {
+        expect(readCore(`${cut} and ${protection}`)).toEqual({ ...NOTHING, protectedTrackIds: REST_IDS });
+    });
+
+    it('leaves the excepted Bass and Drums out of the rest', () => {
+        expect(readCore(`${cut}, keep everything else unchanged, except for Bass and Drums`)).toEqual({
+            ...NOTHING,
+            protectedTrackIds: [master.id],
+        });
     });
 });
 

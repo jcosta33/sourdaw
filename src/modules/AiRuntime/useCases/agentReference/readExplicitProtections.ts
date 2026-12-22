@@ -96,8 +96,7 @@ export type ProtectionReadOptions = {
 };
 
 const { isControl, readObjectForm, readTokens } = protectionObjectForms;
-const { createAccumulator, exemptControls, exemptRestMembers, readControlActions } = protectionAccumulator;
-const { protectBoundMembers, protectControls } = protectionAccumulator;
+const { createAccumulator, exemptControls, protectControls, readControlActions } = protectionAccumulator;
 
 type MemberReading =
     | { kind: 'ignore' }
@@ -106,7 +105,7 @@ type MemberReading =
     | { kind: 'controls'; controls: string[] }
     | { kind: 'bound'; controls: string[]; onlyNames: boolean }
     | { kind: 'variant'; trackIds: string[] }
-    | { kind: 'family'; trackIds: string[]; controls: string[]; restOfMix?: true }
+    | { kind: 'family'; trackIds: string[]; controls: string[] }
     | { kind: 'selection'; phrase: string; scope: 'any' | 'track'; controls: string[]; pronoun: boolean };
 
 const isBoundToken = (token: Token) => token.text.includes(PROJECT_REFERENCE_MASK_GLYPH);
@@ -311,14 +310,7 @@ function applyOwnerMember(
     } else if (member.kind === 'variant') {
         state.reading.bound.push({ trackIds: member.trackIds, controls: [], byName: true });
     } else if (member.kind === 'family') {
-        const family: BoundMember = {
-            trackIds: member.trackIds,
-            controls: [...member.controls],
-            byName: false,
-        };
-        if (member.restOfMix) {
-            family.restOfMix = true;
-        }
+        const family = { trackIds: member.trackIds, controls: [...member.controls], byName: false };
         state.reading.bound.push(family);
         state.lastOwner = adoptControls(family, pending);
     } else {
@@ -516,6 +508,28 @@ function readSelectionMembers(
     }
 }
 
+/**
+ * What a bound track name protects: the whole track, or only the operations its controls name. A role
+ * family beside a track the request names as its target means the rest of that family ("brighten the
+ * Overheads but leave the drums alone"), and an `otherwise` clause exempts every member's targets.
+ */
+function protectBoundMembers(
+    bound: readonly BoundMember[],
+    found: Accumulator,
+    targetTrackIds: ReadonlySet<string>,
+    otherwise: boolean
+): void {
+    for (const member of bound) {
+        const exemptsTargets = otherwise || !member.byName;
+        for (const trackId of member.trackIds.filter((id) => !exemptsTargets || !targetTrackIds.has(id))) {
+            protectControls(found, trackId, member.controls);
+            if (member.controls.length === 0 && member.byName) {
+                found.namedTrackIds.add(trackId);
+            }
+        }
+    }
+}
+
 function hasResolvedTrackOwners(reading: SlotReading, requireUniqueTrackOwners: boolean | undefined): boolean {
     return (
         reading.complete && (!requireUniqueTrackOwners || reading.uniqueTrackOwners) && reading.unresolved.length === 0
@@ -623,25 +637,25 @@ function readProtectionClauses(
         const slotProtectsNothing = protectsNothing(slot, masked, reading);
         closerReads.push(heldCloserConsumption.consume(slot, reading, slotProtectsNothing, masked));
         readSelectionMembers(reading.selection, { context, targetTrackIds, protects: !slot.exempts }, found);
-        const carvedFrom = wholeBeforeCarveOut;
-        const carvesOutTrack = slot.exempts && carvedFrom.length > 0 && reading.controls.length > 0;
-        wholeBeforeCarveOut = [];
+        const carvesOutTrack = slot.exempts && wholeBeforeCarveOut.length > 0 && reading.controls.length > 0;
         if (slot.exempts) {
-            exemptControls(found, carvedFrom, reading.controls);
-            exemptRestMembers(found, reading.bound);
-            excepted.carveOut(slot.start, reading.bound);
-        } else if (slot.strict) {
-            // "Leave the Drums alone otherwise" keeps everything but the request's own targets.
-            protectBoundMembers(reading.bound, found, targetTrackIds, slot.otherwise);
-            for (const trackId of slotReferences.readVcaMemberTracks(
-                references,
-                slot,
-                vcaGroups,
-                reading.unreadContinuations
-            )) {
-                found.wholeTrackIds.add(trackId);
+            exemptControls(found, wholeBeforeCarveOut, reading.controls);
+        }
+        wholeBeforeCarveOut = [];
+        if (!slot.exempts) {
+            if (slot.strict) {
+                // "Leave the Drums alone otherwise" keeps everything but the request's own targets.
+                protectBoundMembers(reading.bound, found, targetTrackIds, slot.otherwise);
+                for (const trackId of slotReferences.readVcaMemberTracks(
+                    references,
+                    slot,
+                    vcaGroups,
+                    reading.unreadContinuations
+                )) {
+                    found.wholeTrackIds.add(trackId);
+                }
+                wholeBeforeCarveOut = [...found.wholeTrackIds];
             }
-            wholeBeforeCarveOut = [...found.wholeTrackIds];
         }
         const resolvesOwner = found.wholeTrackIds.size > 0 || found.controls.size > 0 || carvesOutTrack;
         if (

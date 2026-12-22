@@ -9,30 +9,58 @@ import { PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectR
 import { namesRole } from './namesRole';
 import { protectionObjectForms, type Token } from './protectionObjectForms';
 import { readCollectiveProtectionMember, type CollectiveTrackIds } from './readCollectiveProtectionMember';
-import { MEMBER_SEPARATOR, protectionSlots, type Range, type Slot } from './readProtectionSlots';
+import { CLOSER_WORDS, MEMBER_SEPARATOR, protectionSlots, type Range, type Slot } from './readProtectionSlots';
 import { readRequestTargetTrackIds } from './readRequestTargetTrackIds';
 import { RESERVED_SELECTION } from './readSelectionPhrases';
+import { findCollectiveMarker } from './refuseUnreadCollectiveMember';
 
 /**
  * How collective members are read, or null where they read as ordinary words. `rest` holds the tracks the rest
- * of the mix stands for, all but the ones the request edits; it is null where the rest of the mix alone is
- * inert (a refinement's text).
+ * of the mix stands for, all but the ones the request edits or excepts; it is null where the rest of the mix
+ * alone is inert (a refinement's text).
  */
 export type CollectiveReading = { rest: CollectiveTrackIds | null } | null;
 
 /** Longer than any rest-of-mix or plural form with its controls ("the faders of the rest"). */
 const COLLECTIVE_PHRASE_WORDS = 6;
 
-/** Whether some run of the words is a rest-of-mix or plural form the member reader knows. */
-function statesCollective(tokens: readonly Token[]): boolean {
+/** Where the first rest-of-mix or plural form the member reader knows ends, taken at its longest. */
+function findCollectivePhraseEnd(tokens: readonly Token[]): number | null {
     const anyRest = { all: [], buses: [] };
-    return tokens.some((_, start) =>
-        tokens
-            .slice(start, start + COLLECTIVE_PHRASE_WORDS)
-            .some(
-                (_word, last) => readCollectiveProtectionMember(tokens.slice(start, start + last + 1), anyRest) !== null
-            )
-    );
+    for (const start of tokens.keys()) {
+        const run = tokens.slice(start, start + COLLECTIVE_PHRASE_WORDS);
+        const last = run.findLast(
+            (_word, index) => readCollectiveProtectionMember(run.slice(0, index + 1), anyRest) !== null
+        );
+        if (last !== undefined) {
+            return last.end;
+        }
+    }
+    return null;
+}
+
+const CLOSING_WORD = new RegExp(String.raw`\b(?:${CLOSER_WORDS})\b`, 'iu');
+
+/**
+ * Where a slot's collective protection ends: at its closing word, or at its collective phrase where it has
+ * none. Null where the slot states no collective protection.
+ */
+function findCollectiveProtectionEnd(masked: string, slot: Slot): number | null {
+    if (!slot.strict) {
+        return null;
+    }
+    const tokens = protectionObjectForms.readTokens(masked, masked, slot);
+    const phraseEnd = findCollectivePhraseEnd(tokens);
+    if (slot.lead !== 'verb') {
+        return phraseEnd;
+    }
+    // Only a clause a protection verb opens has the backstop, so its marker words count too.
+    const collectiveEnd = phraseEnd ?? findCollectiveMarker(tokens)?.end;
+    if (collectiveEnd === undefined) {
+        return null;
+    }
+    const closer = CLOSING_WORD.exec(masked.slice(collectiveEnd, slot.clause.end));
+    return closer === null ? collectiveEnd : collectiveEnd + closer.index + closer[0].length;
 }
 
 function isName(token: Token | undefined): boolean {
@@ -56,7 +84,7 @@ function lacksOwnTarget(instruction: string, clause: Range): boolean {
         return false;
     }
     const tokens = protectionObjectForms.readTokens(instruction, instruction, clause);
-    return !tokens.some(isName) || statesUnnamedKind(tokens) || statesCollective(tokens);
+    return !tokens.some(isName) || statesUnnamedKind(tokens) || findCollectivePhraseEnd(tokens) !== null;
 }
 
 /** The request's instruction clauses, cut where a sentence, a connector or a list ends one. */
@@ -102,8 +130,9 @@ function pointsAtUnnamedTarget(
 
 /**
  * The one gate for every collective reading. A request reads as it would without its collective members
- * when it names no track to change outside its protection clauses, since nothing says what "else" or "them"
- * leaves out, and unless every instruction there names its own target.
+ * unless its first collective protection is the last thing in it, it names a track to change outside its
+ * protection clauses, since nothing else says what "else" or "them" leaves out, and every instruction there
+ * names its own target.
  */
 export function readCollectiveReading(input: {
     references: Parameters<typeof readRequestTargetTrackIds>[0];
@@ -118,6 +147,14 @@ export function readCollectiveReading(input: {
     // instructions.
     const opened = slots.filter((slot) => slot.lead !== null);
     const excepted = exceptedRestClauses.read(masked);
+    // Infinity where the request states no collective protection, which leaves nothing after it.
+    const protectionEnd = Math.min(
+        ...excepted.map((clause) => clause.end),
+        ...opened.flatMap((slot) => findCollectiveProtectionEnd(masked, slot) ?? [])
+    );
+    if (!exceptedRestClauses.endsRequest(masked.slice(protectionEnd))) {
+        return null;
+    }
     const { edited } = readRequestTargetTrackIds(references, [...opened, ...excepted], context, scanned);
     const protections = [...opened.map((slot) => slot.clause), ...excepted];
     if (edited.size === 0 || pointsAtUnnamedTarget(masked, protections, references, context)) {
@@ -126,7 +163,12 @@ export function readCollectiveReading(input: {
     if (input.readsRestOfMix === false) {
         return { rest: null };
     }
-    const untouched = context.tracks.filter((track) => !edited.has(track.id));
+    // All that can name a track after the protection is its exception, which the rest of the mix leaves out too.
+    const later = references.filter((reference) => reference.start >= protectionEnd);
+    const exceptedIds = new Set(later.flatMap((reference) => Array.from(reference.denotes)));
+    const untouched = context.tracks.filter(
+        (track) => !edited.has(track.id) && !denotesTrackOrContent(track, exceptedIds)
+    );
     const buses = untouched.filter((track) => track.kind === 'bus');
     return { rest: { all: untouched.map((track) => track.id), buses: buses.map((track) => track.id) } };
 }

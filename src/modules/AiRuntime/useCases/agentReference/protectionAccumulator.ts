@@ -1,13 +1,10 @@
 import { CONTROL_WORDS, SEND_ACTIONS } from './protectionObjectForms';
 import { refinementRequestReading } from './refinementRequestReading';
-import { type BoundMember } from './SlotReading';
 
 export type Accumulator = {
     unresolved: Set<string>;
     wholeTrackIds: Set<string>;
     namedTrackIds: Set<string>;
-    /** The tracks the clause keeps as the rest of the mix, which a following carve-out leaves out again. */
-    restTrackIds: Set<string>;
     controls: Map<string, Set<string>>;
     complements: Array<{ trackId: string; actionTypes: string[]; exceptActionTypes: string[] }>;
 };
@@ -17,7 +14,6 @@ function createAccumulator(): Accumulator {
         unresolved: new Set(),
         wholeTrackIds: new Set(),
         namedTrackIds: new Set(),
-        restTrackIds: new Set(),
         controls: new Map(),
         complements: [],
     };
@@ -60,54 +56,9 @@ function exemptControls(found: Accumulator, trackIds: readonly string[], carvedO
     }
 }
 
-/**
- * Leaves what a carve-out names out of the rest of the mix ("everything else unchanged except Bass"). A
- * carved-out control permits only its own operations, so the rest of that track stays kept.
- */
-function exemptRestMembers(found: Accumulator, carvedOut: ReadonlyArray<{ trackIds: string[]; controls: string[] }>) {
-    for (const member of carvedOut) {
-        for (const trackId of member.trackIds.filter((id) => found.restTrackIds.has(id))) {
-            if (member.controls.length > 0) {
-                exemptControls(found, [trackId], member.controls);
-                continue;
-            }
-            found.wholeTrackIds.delete(trackId);
-            found.controls.delete(trackId);
-        }
-    }
-}
-
-/**
- * What a bound track name protects: the whole track, or only the operations its controls name. A role
- * family beside a track the request names as its target means the rest of that family ("brighten the
- * Overheads but leave the drums alone"), and an `otherwise` clause exempts every member's targets. The rest
- * of the mix arrives with the request's targets already left out.
- */
-function protectBoundMembers(
-    bound: readonly BoundMember[],
-    found: Accumulator,
-    namedTargetIds: ReadonlySet<string>,
-    otherwise: boolean
-): void {
-    for (const member of bound) {
-        const exemptsTargets = !member.restOfMix && (otherwise || !member.byName);
-        for (const trackId of member.trackIds.filter((id) => !exemptsTargets || !namedTargetIds.has(id))) {
-            protectControls(found, trackId, member.controls);
-            if (member.restOfMix) {
-                found.restTrackIds.add(trackId);
-            }
-            if (member.controls.length === 0 && member.byName) {
-                found.namedTrackIds.add(trackId);
-            }
-        }
-    }
-}
-
 export const protectionAccumulator = {
     createAccumulator,
     readControlActions,
     protectControls,
-    protectBoundMembers,
     exemptControls,
-    exemptRestMembers,
 } as const;

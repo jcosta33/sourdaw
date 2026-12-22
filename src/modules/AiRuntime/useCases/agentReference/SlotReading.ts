@@ -8,12 +8,8 @@ export type SelectionMember = {
     pronoun: boolean;
     anaphoric: boolean;
 };
-/**
- * `byName` is false for a role family, which names its tracks by role rather than by track name.
- * `restOfMix` marks the rest of the mix, whose tracks already leave out the request's targets and which a
- * following carve-out may leave out further.
- */
-export type BoundMember = { trackIds: string[]; controls: string[]; byName: boolean; restOfMix?: true };
+/** `byName` is false for a role family, which names its tracks by role rather than by track name. */
+export type BoundMember = { trackIds: string[]; controls: string[]; byName: boolean };
 /** What the protection reader read from one slot's members. */
 export type SlotReading = {
     complete: boolean;

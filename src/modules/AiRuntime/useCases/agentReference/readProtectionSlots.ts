@@ -410,18 +410,6 @@ function closesAsHeldState(
     return verb !== null;
 }
 
-/**
- * Whether the words before `closerEnd`, which end on a closing word, close there: "the same" closes only the
- * clause it ends ("but Bass the same distance apart" closes nothing).
- */
-function closerEndsItsClause(masked: string, closerEnd: number, words: string): boolean {
-    if (!/\bthe\s+same$/iu.test(words)) {
-        return true;
-    }
-    const piece = splitPieces(masked, []).find(({ start, end }) => closerEnd > start && closerEnd <= end);
-    return piece !== undefined && TRAILING_FILLER.test(masked.slice(closerEnd, piece.end));
-}
-
 /** The first closing word of a text whose closure is sound: "the same" closes only the clause it ends. */
 function findCloser(masked: string, from: number, end: number, pattern: RegExp, verb: string | null): Closer | null {
     for (const match of masked.slice(from, end).matchAll(pattern)) {
@@ -610,6 +598,5 @@ export const protectionSlots = {
     opensInstructionWithObject,
     statesAction,
     isAside: (text: string) => ASIDE_ONLY.test(text),
-    closerEndsItsClause,
     startsInstruction: (text: string) => instructionStartPattern.test(` ${text.trimStart()}`),
 } as const;

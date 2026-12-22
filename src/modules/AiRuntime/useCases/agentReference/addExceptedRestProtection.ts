@@ -2,14 +2,7 @@ import { SEMANTIC_COMMAND_LIST_ROLE_FAMILIES } from '../../models/SemanticComman
 
 import { PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectReferences';
 import { type Accumulator } from './protectionAccumulator';
-import {
-    CLOSER_WORDS,
-    PROTECTION_VERB,
-    STAY_VERB,
-    protectionSlots,
-    type Range,
-    type Slot,
-} from './readProtectionSlots';
+import { CLOSER_WORDS, PROTECTION_VERB, STAY_VERB, type Range, type Slot } from './readProtectionSlots';
 import { readRoleFamilyWords } from './roleFamilyWords';
 
 const REST_NAMES = `(?:${[
@@ -23,17 +16,20 @@ const REST_NAMES = `(?:${[
 ].join('|')})`;
 /** An exception may be set off from what it excepts by a comma or brackets ("everything (but Vocals) alone"). */
 const OPENS_ASIDE = String.raw`(?:\s*[,(]\s*|\s+)`;
-/** After a comma `be` opens a new remark ("..., be subtle") and closes nothing. */
-const CLOSES_ASIDE = String.raw`(?:\s*\)\s*|\s*,\s*(?!be\b)|\s+)`;
+const CLOSES_ASIDE = String.raw`(?:\s*\)\s*|\s*,\s*|\s+)`;
 const EXCEPTION = String.raw`(?:but|besides|except(?:\s+for)?|other\s+than|apart\s+from)`;
 const KEPT_STATE = String.raw`(?:as-is|${CLOSER_WORDS})`;
 
 const ROLE_WORDS = SEMANTIC_COMMAND_LIST_ROLE_FAMILIES.flatMap(readRoleFamilyWords).join('|');
 /** A project name the masking replaced, or a quotation whose words are blanked. */
 const MASKED_NAME = String.raw`${PROJECT_REFERENCE_MASK_GLYPH}+|["'“‘]\s+["'”’]`;
-const EXCEPTED_ITEM = String.raw`(?:the\s+)?(?:${MASKED_NAME}|${ROLE_WORDS})(?:\s+tracks?)?`;
+function listOf(word: string): string {
+    const item = String.raw`(?:the\s+)?(?:${word})(?:\s+tracks?)?`;
+    return String.raw`${item}(?:(?:\s*,\s*(?:(?:and|or)\s+)?|\s+(?:and|or)\s+)${item})*`;
+}
+
 /** Nothing but names may stand between the exception word and the state, so no instruction is swallowed. */
-const EXCEPTED_LIST = String.raw`${EXCEPTED_ITEM}(?:(?:\s*,\s*(?:(?:and|or)\s+)?|\s+(?:and|or)\s+)${EXCEPTED_ITEM})*`;
+const EXCEPTED_LIST = listOf(`${MASKED_NAME}|${ROLE_WORDS}`);
 /** Each thing a clause excepts: a name, or a role family word, which names no one track. */
 const EXCEPTED_THING = new RegExp(String.raw`${MASKED_NAME}|\b(?:${ROLE_WORDS})\b`, 'giu');
 
@@ -46,12 +42,19 @@ const EXCEPTED_REST_CLAUSES = [
     String.raw`\b${REST_NAMES}${OPENS_ASIDE}${EXCEPTION}\s+${EXCEPTED_LIST}${CLOSES_ASIDE}${STAY_VERB}\s+${KEPT_STATE}\b`,
 ].map((source) => new RegExp(source, 'giu'));
 
+/**
+ * All that may follow a collective protection: an exception of names, then courtesy and punctuation. It allows
+ * rather than looks for, so no instruction after a protection goes unjudged.
+ */
+const REQUEST_END = new RegExp(
+    String.raw`^(?:[\s,(]*\b(?:${EXCEPTION}|but\s+not|excluding)\s+${listOf(MASKED_NAME)})?(?:[\s,.;:!?()…\-–—]|\b(?:please|thanks|thank\s+you)\b)*$`,
+    'iu'
+);
+
 /** Where `masked` states the rest of the mix with an exception, or in a closer the closed forms do not read. */
 function readExceptedRestRanges(masked: string): Range[] {
     return EXCEPTED_REST_CLAUSES.flatMap((pattern) =>
-        Array.from(masked.matchAll(pattern))
-            .filter((match) => protectionSlots.closerEndsItsClause(masked, match.index + match[0].length, match[0]))
-            .map((match) => ({ start: match.index, end: match.index + match[0].length }))
+        Array.from(masked.matchAll(pattern), (match) => ({ start: match.index, end: match.index + match[0].length }))
     );
 }
 
@@ -117,6 +120,7 @@ export const exceptedRestClauses = {
     read: readExceptedRestRanges,
     readResolved: readResolvedExceptedRest,
     isClosedPieceOf,
+    endsRequest: (tail: string) => REQUEST_END.test(tail),
 } as const;
 
 /** Keeps every track of the rest of the mix that the clause does not except. */
@@ -127,6 +131,5 @@ export function addExceptedRestProtection(
 ): void {
     for (const trackId of restTrackIds.filter((id) => !clause.exceptedTrackIds.has(id))) {
         found.wholeTrackIds.add(trackId);
-        found.restTrackIds.add(trackId);
     }
 }

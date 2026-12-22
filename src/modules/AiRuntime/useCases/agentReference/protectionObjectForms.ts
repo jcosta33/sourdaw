@@ -104,7 +104,7 @@ function isControl(lower: string): boolean {
     return CONTROL_WORDS.has(lower) || CONTROL_WORDS.has(lower.replace(/s$/u, ''));
 }
 
-export type Token = { text: string; lower: string; quoted: boolean; capitalized: boolean };
+export type Token = { text: string; lower: string; quoted: boolean; capitalized: boolean; end: number };
 
 function readTokens(blanked: string, masked: string, range: { start: number; end: number }): Token[] {
     // A capital carries no signal at the start of a sentence or clause, nor in a request written without lowercase.
@@ -118,6 +118,7 @@ function readTokens(blanked: string, masked: string, range: { start: number; end
             lower: match[0].toLocaleLowerCase(),
             quoted: masked[index] === ' ' && blanked[index] !== ' ',
             capitalized: writesCase && /^\p{Lu}/u.test(match[0]) && !startsClause,
+            end: index + match[0].length,
         };
     });
 }
