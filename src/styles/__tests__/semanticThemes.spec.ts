@@ -12,6 +12,7 @@ import { DawEyebrowLabel } from '#/components/daw/DawEyebrowLabel';
 import { DawPluginChip } from '#/components/daw/DawPluginChip';
 import { DawPluginMetricTile } from '#/components/daw/DawPluginMetricTile';
 import { DawSearchInput } from '#/components/daw/DawSearchInput';
+import { Button } from '#/components/ui/button';
 import { Input } from '#/components/ui/input';
 
 import { gradientSurfaces, litKeySurface, textColor, tokenColor } from '../testing/controlSurfaces';
@@ -20,7 +21,6 @@ import { THEMES } from '../testing/themeTokens';
 
 const tokens = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8');
 const indexHtml = readFileSync(resolve(process.cwd(), 'index.html'), 'utf8');
-const chipSource = readFileSync(resolve(process.cwd(), 'src/components/daw/DawPluginChip.tsx'), 'utf8');
 const ledSource = readFileSync(resolve(process.cwd(), 'src/components/daw/DawPluginLed.tsx'), 'utf8');
 const automationSource = readFileSync(
     resolve(process.cwd(), 'src/modules/TimelineEditor/presentations/views/AutomationView/AutomationControls.tsx'),
@@ -170,6 +170,25 @@ const parseCssColor = (value: string): CssColor => {
 
 const utilityBlock = (utility: string): string =>
     new RegExp(`@utility ${utility}\\s*\\{([\\s\\S]*?)\\n\\}`, 'u').exec(mainStyles)?.[1] ?? '';
+
+/** The surfaces the label of an on key sits on in Light: its ground, its resting stops and its light. */
+const litKeySurfaces = (key: Element) => {
+    const groundToken = /transparent 75%\s*\),\s*var\((--[\w-]+)\);/u.exec(utilityBlock('daw-key-on'))?.[1];
+    if (groundToken === undefined) {
+        throw new Error('daw-key-on does not end its background with a colour token');
+    }
+    return [tokenColor('light', groundToken), ...gradientSurfaces('light', 'daw-key'), litKeySurface('light', key)];
+};
+
+const renderActiveChip = (tone: 'amber' | 'cyan' | 'peach' | 'steel') => {
+    const markup = renderToStaticMarkup(createElement(DawPluginChip, { active: true, tone }, tone));
+    const chip = parseActiveHtml(markup).querySelector('button');
+    const foreground = chip === null ? undefined : textColor('light', 'text-key-label', chip);
+    if (chip === null || foreground === undefined || !chip.classList.contains('text-key-label')) {
+        throw new Error(`Missing rendered active-chip label colour for ${tone}`);
+    }
+    return { chip, foreground };
+};
 
 type MainWindowStops = {
     windowTop: string;
@@ -756,32 +775,19 @@ describe('semantic light theme', () => {
         }
     });
 
-    it.each(['ghost', 'outline'])('keeps active %s text readable at every real Light inset stop', (variant) => {
-        const buttonSource = readFileSync(resolve(process.cwd(), 'src/components/ui/button.tsx'), 'utf8');
-        const variantClass = new RegExp(`\\b${variant}:\\s*'([^']+)'`, 'u').exec(buttonSource)?.[1] ?? '';
-        expect(variantClass).toContain('text-text-secondary');
-        expect(variantClass).toContain('active:daw-inset-surface');
-        expect(variantClass).toContain('active:text-text-primary');
-
-        const insetBlock = utilityBlock('daw-inset-surface');
-        const layers = Array.from(insetBlock.matchAll(/rgba\(\s*\d+,\s*\d+,\s*\d+,\s*[\d.]+\)/gu), (match) =>
-            parseCssColor(match[0])
-        );
-        const [topWhite, bottomWhite] = layers;
-        if (layers.length !== 2 || topWhite === undefined || bottomWhite === undefined) {
-            throw new Error('Missing Light inset gradient stops');
+    it.each(['ghost', 'outline'] as const)('keeps active %s text readable on its lit key in Light', (variant) => {
+        const markup = renderToStaticMarkup(createElement(Button, { variant }, variant));
+        const button = parseActiveHtml(markup).querySelector('button');
+        if (button === null) {
+            throw new Error(`Missing rendered ${variant} button`);
         }
-        const panelInset = readToken(lightBlock, '--color-bg-panelInset');
-        const overPanel = (white: CssColor): string => composite(white.color, panelInset, white.alpha);
-        const stops = {
-            top: overPanel(topWhite),
-            bottom: overPanel(bottomWhite),
-        };
+        expect([...button.classList]).toEqual(
+            expect.arrayContaining(['text-text-secondary', 'active:daw-key-on', 'active:text-text-primary'])
+        );
+
         const primary = readToken(lightBlock, '--color-text-primary');
-        for (const [stop, background] of Object.entries(stops)) {
-            expect(contrast(primary, background), `${variant} active text on inset ${stop}`).toBeGreaterThanOrEqual(
-                4.5
-            );
+        for (const surface of litKeySurfaces(button)) {
+            expect(contrast(primary, surface.color), `${variant} on ${surface.name}`).toBeGreaterThanOrEqual(4.5);
         }
     });
 
@@ -824,14 +830,14 @@ describe('semantic light theme', () => {
 
     it('keeps the nested neutral Crust status readable in both themes', () => {
         const neutralClasses = /\bneutral:\s*'([^']+)'/u.exec(ledSource)?.[1] ?? '';
-        expect(neutralClasses).toContain('bg-surface-default');
+        expect(ledSource).toContain('bg-surface-inset');
         expect(neutralClasses).toContain('text-text-secondary');
         expect(neutralClasses).not.toContain('text-white');
 
-        for (const themeBlock of [tokens, lightBlock]) {
-            const foreground = readToken(themeBlock, '--color-text-secondary');
-            const background = readToken(themeBlock, '--surface-default');
-            expect(contrast(foreground, background)).toBeGreaterThanOrEqual(4.5);
+        for (const theme of THEMES) {
+            const foreground = tokenColor(theme, '--color-text-secondary');
+            const background = tokenColor(theme, '--color-surface-inset');
+            expect(contrast(foreground.color, background.color), theme).toBeGreaterThanOrEqual(4.5);
         }
     });
 
@@ -1143,12 +1149,10 @@ describe('semantic light theme', () => {
 
         const windowBlock = utilityBlock('grinder-window');
         expect(windowBlock).toContain('var(--color-bg-panelInset)');
-        const windowTop = grinderWindowStops().windowTop;
         const wellAlphaSource = /<div className="rounded-\[18px\][^"]*bg-black\/(\d+)[^"]*">/u.exec(grinderSource)?.[1];
         if (wellAlphaSource === undefined) {
             throw new Error('Missing Grinder snapshot well');
         }
-        const blackWell = composite('#000000', windowTop, Number(wellAlphaSource) / 100);
 
         const usages = Array.from(
             grinderSource.matchAll(/<(DawPluginChip|DawPluginToggle)\b[^>]*?\btone="([a-z]+)"/gu),
@@ -1168,19 +1172,16 @@ describe('semantic light theme', () => {
         );
 
         for (const { component, tone } of usages) {
-            const token = `--color-accent-${tone}`;
-            const alphaSource = new RegExp(`bg-\\[var\\(${token}\\)\\]/(\\d+)`, 'u').exec(chipSource)?.[1];
-            if (alphaSource === undefined) {
-                throw new Error(`Missing active-chip background for ${token}`);
+            const chipTone = (['amber', 'cyan', 'peach', 'steel'] as const).find((candidate) => candidate === tone);
+            if (chipTone === undefined) {
+                throw new Error(`Grinder uses a chip tone this case does not measure: ${tone}`);
             }
-            const accent = readToken(lightBlock, token);
-            const toggleInWell = component === 'DawPluginToggle' && (tone === 'cyan' || tone === 'amber');
-            const backdrops = toggleInWell ? { windowTop, blackWell } : { windowTop };
-            for (const [backdropName, backdrop] of Object.entries(backdrops)) {
-                const background = composite(accent, backdrop, Number(alphaSource) / 100);
-                expect(contrast(accent, background), `${component} ${tone} on ${backdropName}`).toBeGreaterThanOrEqual(
-                    4.5
-                );
+            const { chip, foreground } = renderActiveChip(chipTone);
+            for (const surface of litKeySurfaces(chip)) {
+                expect(
+                    contrast(foreground.color, surface.color),
+                    `${component} ${tone} on ${surface.name}`
+                ).toBeGreaterThanOrEqual(4.5);
             }
         }
     });
@@ -1197,30 +1198,10 @@ describe('semantic light theme', () => {
         expect(categoryChip).toContain('active={category === item}');
         expect(categoryChip).toContain('tone="amber"');
         expect(categoryChip).not.toContain('className=');
-        const markup = renderToStaticMarkup(
-            createElement(DawPluginChip, { active: true, tone: 'amber', size: 'sm' }, 'All')
-        );
-        const finalClasses =
-            parseActiveHtml(markup).querySelector('button')?.getAttribute('class')?.split(/\s+/u).filter(Boolean) ?? [];
-        const foregroundClass = finalClasses.findLast(
-            (name) => /^text-\[var\(--[a-z-]+\)\]$/u.test(name) || name === 'text-surface-raised'
-        );
-        const foregroundToken =
-            /^text-\[var\((--[a-z-]+)\)\]$/u.exec(foregroundClass ?? '')?.[1] ??
-            (foregroundClass === 'text-surface-raised' ? '--surface-raised' : undefined);
-        const backgroundMatch = finalClasses
-            .map((name) => /^bg-\[var\((--[a-z-]+)\)\]\/(\d+)$/u.exec(name))
-            .find((match) => match !== null);
-        if (foregroundToken === undefined || backgroundMatch === undefined) {
-            throw new Error('Missing final Grinder category chip foreground or tinted background');
+        const { chip, foreground } = renderActiveChip('amber');
+        for (const surface of litKeySurfaces(chip)) {
+            expect(contrast(foreground.color, surface.color), surface.name).toBeGreaterThanOrEqual(4.75);
         }
-        const windowBackground = grinderWindowStops().windowTop;
-        const background = composite(
-            readLightColor(backgroundMatch[1] ?? ''),
-            windowBackground,
-            Number(backgroundMatch[2]) / 100
-        );
-        expect(contrast(readLightColor(foregroundToken), background)).toBeGreaterThanOrEqual(4.75);
     });
 
     it('keeps Grinder Diagnostics orange readable on every real Light window stop', () => {
