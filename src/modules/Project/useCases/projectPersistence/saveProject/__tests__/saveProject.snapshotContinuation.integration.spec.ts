@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
     holdNextNativePreparation,
@@ -14,6 +14,7 @@ import type { ProjectData } from '../../../../models/ProjectData';
 
 const CREATED_AT = 1_700_000_000_000;
 const CASE_TIMEOUT_MS = 30_000;
+const MODULE_LOAD_TIMEOUT_MS = 180_000;
 const STORAGE_LOCK_NAME = 'sourdaw:project-audio-storage';
 /** The window the retired polling wait allowed (vi.waitFor's default timeout). */
 const RETIRED_POLL_WINDOW_MS = 1_000;
@@ -50,6 +51,31 @@ function stereoBuffer(left: readonly number[], right: readonly number[]): AudioB
 
 let lockManager: ControlledLockManager;
 
+function loadProjectModules() {
+    return Promise.all([
+        import('#/modules/AudioEngine/useCases'),
+        import('#/modules/AudioEngine/stores'),
+        import('#/modules/Arrangement/useCases'),
+        import('#/modules/Project/useCases'),
+        import('#/modules/Project/stores'),
+        import('#/modules/CrdtDocument/useCases'),
+        import('../../helpers/resetModuleStoresToDefault'),
+        import('../../../createFreshProjectMetadata'),
+        import('#/modules/Collaboration/ports'),
+        import('#/infra/storage/withProjectAudioStorageLock'),
+        import('#/modules/Command/stores'),
+        import('#/infra/logger/appLogger'),
+        import('#/infra/di/testing/injectDependencies'),
+        import('#/utils/Notification/notifyUser'),
+        import('#/app/registerProjectLifecycle'),
+        import('#/app/registerSupportingServicePorts'),
+        import('#/app/configureProjectOriginalMediaPort'),
+        import('#/app/__tests__/fillCommandRegisteredPorts'),
+        import('#/app/__tests__/fillCrdtDocumentRegisteredPorts'),
+        import('#/app/__tests__/fillTransportRegisteredPorts'),
+    ]);
+}
+
 /** A fresh module graph per case: the save queue and every store are module state. */
 async function openProjectWithCachedStereoClip() {
     const [
@@ -79,28 +105,7 @@ async function openProjectWithCachedStereoClip() {
         { fillCommandRegisteredPorts },
         { fillCrdtDocumentRegisteredPorts },
         { fillTransportRegisteredPorts },
-    ] = await Promise.all([
-        import('#/modules/AudioEngine/useCases'),
-        import('#/modules/AudioEngine/stores'),
-        import('#/modules/Arrangement/useCases'),
-        import('#/modules/Project/useCases'),
-        import('#/modules/Project/stores'),
-        import('#/modules/CrdtDocument/useCases'),
-        import('../../helpers/resetModuleStoresToDefault'),
-        import('../../../createFreshProjectMetadata'),
-        import('#/modules/Collaboration/ports'),
-        import('#/infra/storage/withProjectAudioStorageLock'),
-        import('#/modules/Command/stores'),
-        import('#/infra/logger/appLogger'),
-        import('#/infra/di/testing/injectDependencies'),
-        import('#/utils/Notification/notifyUser'),
-        import('#/app/registerProjectLifecycle'),
-        import('#/app/registerSupportingServicePorts'),
-        import('#/app/configureProjectOriginalMediaPort'),
-        import('#/app/__tests__/fillCommandRegisteredPorts'),
-        import('#/app/__tests__/fillCrdtDocumentRegisteredPorts'),
-        import('#/app/__tests__/fillTransportRegisteredPorts'),
-    ]);
+    ] = await loadProjectModules();
     const notifications: { message: string; level: string }[] = [];
     injectDependencies(notifyUser, {
         eventBus: {
@@ -382,7 +387,11 @@ async function startSaveSlowerThanRetiredPoll(
 ) {
     const preparation = holdNextNativePreparation();
     const held = startSaveHeldAtSnapshotWrite(opened, indexedDb, options);
-    await preparation.requested;
+    const first = await Promise.race([
+        preparation.requested.then(() => 'preparation requested' as const),
+        held.then(() => 'write pending' as const),
+    ]);
+    expect(first).toBe('preparation requested');
     const windowElapsed = new Promise<'window elapsed'>((resolve) => {
         setTimeout(() => resolve('window elapsed'), RETIRED_POLL_WINDOW_MS * 1.5);
     });
@@ -423,6 +432,11 @@ function savedWarpEnabled(indexedDb: IndexedDbFixture, opened: OpenedProject): b
 }
 
 describe('saveProject snapshot continuation', () => {
+    // The cold load took 34 s, and over 60 s on a busier run: longer than one case may (#9045).
+    beforeAll(async () => {
+        await loadProjectModules();
+    }, MODULE_LOAD_TIMEOUT_MS);
+
     beforeEach(() => {
         installNativePreparationWorker();
         vi.resetModules();
@@ -835,7 +849,7 @@ describe('saveProject snapshot continuation', () => {
             });
 
             const saving = opened.project.saveProject();
-            await checkedOneTaskLater.promise;
+            await awaitBeforeSaveSettles(checkedOneTaskLater.promise, saving, 'the next-task abort check');
             workerFinished.resolve();
 
             expect(abortedOneTaskLater).toBe(true);
