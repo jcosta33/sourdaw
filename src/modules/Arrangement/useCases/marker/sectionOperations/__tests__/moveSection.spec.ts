@@ -37,6 +37,18 @@ describe('moveSection', () => {
         });
     });
 
+    it('clamps a negative start to 0 and keeps the duration', () => {
+        mocks.markerStoreValue.value = {
+            sections: [{ id: 's1', startBeat: 4, endBeat: 20 }],
+        };
+
+        moveSection('s1', -3);
+
+        expect(mocks.markerStoreSet).toHaveBeenCalledWith({
+            sections: [{ id: 's1', startBeat: 0, endBeat: 16 }],
+        });
+    });
+
     it('leaves other sections untouched and still moves the targeted one', () => {
         mocks.markerStoreValue.value = {
             sections: [
