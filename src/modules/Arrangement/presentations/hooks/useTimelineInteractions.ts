@@ -5,7 +5,6 @@ import { broadcastPresence } from '#/modules/Collaboration/useCases';
 import { executeUserAppAction, generateGroupId } from '#/modules/Command/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
 import { preferencesStore } from '#/modules/Preferences/stores';
-import { readLoopStationRecordingEngaged } from '#/modules/SessionLauncher/stores';
 import { seekWouldInterruptCapture } from '#/modules/Transport/useCases';
 import { workspaceStore } from '#/modules/WorkspaceShell/stores';
 import { setWorkspaceMode } from '#/modules/WorkspaceShell/useCases';
@@ -339,7 +338,7 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
 
         if (tool === 'marquee') {
             beginRubberBand(x, y);
-            if (!seekWouldInterruptCapture() && !readLoopStationRecordingEngaged()) {
+            if (!seekWouldInterruptCapture()) {
                 setPlayheadFromClick(x);
             }
             return;
