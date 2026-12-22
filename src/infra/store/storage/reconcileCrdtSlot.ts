@@ -1,3 +1,10 @@
+import {
+    capturedRowPresence,
+    indexCapturedCollectionPresence,
+    uncapturedDocumentPresence,
+    wasRowCapturedOrUncertain,
+    type CapturedCollectionPresence,
+} from './capturedCollectionPresence';
 import { rowToReinsert } from './documentRowCopy';
 import { isCompleteCapturedSubtree } from './isCompleteCapturedCrdtSubtree';
 
@@ -68,13 +75,6 @@ function readField(source: unknown, field: string): unknown {
     }
     return source[field];
 }
-
-/**
- * Stands for "no base-capture snapshot was provided". It propagates through
- * the recursion so an undecided caller keeps the deletion-respecting behavior
- * at every depth, never the seed write.
- */
-const uncapturedDocumentPresence = Symbol('uncaptured document presence');
 
 /**
  * The snapshot's version of the node at `field`, or the undecided sentinel
@@ -595,63 +595,6 @@ function reconcileCollection(input: ReconcileCollectionInput): void {
         baseRowByIdentity,
         capturedPresence,
     });
-}
-
-type CapturedCollectionPresence = {
-    readonly uniqueRowByIdentity: ReadonlyMap<string, unknown>;
-    readonly duplicateIdentities: ReadonlySet<string>;
-    readonly absenceProven: boolean;
-};
-
-function indexCapturedCollectionPresence(presence: unknown, identify: CrdtEntityIdentity): CapturedCollectionPresence {
-    const uniqueRowByIdentity = new Map<string, unknown>();
-    const duplicateIdentities = new Set<string>();
-    if (presence === undefined) {
-        return { uniqueRowByIdentity, duplicateIdentities, absenceProven: true };
-    }
-    if (presence === uncapturedDocumentPresence || !Array.isArray(presence)) {
-        return { uniqueRowByIdentity, duplicateIdentities, absenceProven: false };
-    }
-    let absenceProven = true;
-    for (const row of presence) {
-        if (!isUnknownRecord(row)) {
-            absenceProven = false;
-            continue;
-        }
-        const identity = identify(row);
-        if (identity === null) {
-            absenceProven = false;
-            continue;
-        }
-        if (duplicateIdentities.has(identity)) {
-            continue;
-        }
-        if (uniqueRowByIdentity.has(identity)) {
-            uniqueRowByIdentity.delete(identity);
-            duplicateIdentities.add(identity);
-            continue;
-        }
-        uniqueRowByIdentity.set(identity, row);
-    }
-    return { uniqueRowByIdentity, duplicateIdentities, absenceProven };
-}
-
-function capturedRowPresence(collectionPresence: CapturedCollectionPresence, identity: string): unknown {
-    if (collectionPresence.uniqueRowByIdentity.has(identity)) {
-        return collectionPresence.uniqueRowByIdentity.get(identity);
-    }
-    if (collectionPresence.duplicateIdentities.has(identity) || !collectionPresence.absenceProven) {
-        return uncapturedDocumentPresence;
-    }
-    return undefined;
-}
-
-function wasRowCapturedOrUncertain(collectionPresence: CapturedCollectionPresence, identity: string): boolean {
-    return (
-        !collectionPresence.absenceProven ||
-        collectionPresence.uniqueRowByIdentity.has(identity) ||
-        collectionPresence.duplicateIdentities.has(identity)
-    );
 }
 
 function indexCollection(rows: readonly unknown[], identify: CrdtEntityIdentity): Map<string, number> {
