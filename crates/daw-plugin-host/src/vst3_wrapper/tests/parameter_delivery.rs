@@ -615,6 +615,26 @@ fn a_write_from_a_block_never_handed_does_not_wait_for_a_success() {
     assert_eq!(points_of(&next, 1), [(0, 0.3)]);
 }
 
+/// The newer write is lost for want of room, so the older failed one must not
+/// land in its place.
+#[test]
+fn a_write_from_a_block_never_handed_retires_a_waiting_one_even_when_it_is_lost() {
+    let _hint = refusal_hint_guard();
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+
+    failed_block(&mut wrapper, &state, &[write(0, 0.2, 0)]);
+    wrapper.processing.request_stop();
+    block(&mut wrapper, &state, &writes(TABLE + 1)[1..]);
+    block(&mut wrapper, &state, &[write(0, 0.9, 0)]);
+    wrapper.processing.request_start();
+
+    for _ in 0..4 {
+        assert_eq!(points_of(&block(&mut wrapper, &state, &[]), 0), []);
+    }
+    assert_eq!(wrapper.host_state().dropped_parameter_edits(), 1);
+}
+
 #[test]
 fn a_failing_block_drops_its_resends_and_keeps_its_own_writes() {
     let _hint = refusal_hint_guard();
@@ -629,6 +649,23 @@ fn a_failing_block_drops_its_resends_and_keeps_its_own_writes() {
     let next = block(&mut wrapper, &state, &[]);
     assert_eq!(points_of(&next, 0), []);
     assert_eq!(points_of(&next, 1), [(0, 0.3)]);
+    assert_eq!(wrapper.host_state().dropped_parameter_edits(), 1);
+}
+
+#[test]
+fn a_resend_that_fails_beside_a_newer_write_is_counted_and_the_newer_one_waits() {
+    let _hint = refusal_hint_guard();
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+
+    failed_block(&mut wrapper, &state, &[write(0, 0.2, 0)]);
+    assert_eq!(block(&mut wrapper, &state, &[]), []);
+    // This block carries the resend at its head and the newer write.
+    failed_block(&mut wrapper, &state, &[write(0, 0.9, 30)]);
+
+    assert_eq!(block(&mut wrapper, &state, &[]), []);
+    let next = block(&mut wrapper, &state, &[]);
+    assert_eq!(points_of(&next, 0), [(0, 0.9)]);
     assert_eq!(wrapper.host_state().dropped_parameter_edits(), 1);
 }
 

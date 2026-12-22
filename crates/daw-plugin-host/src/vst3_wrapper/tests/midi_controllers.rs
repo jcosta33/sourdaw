@@ -487,6 +487,31 @@ fn a_mapped_value_replaces_a_failed_blocks_waiting_write() {
     assert_eq!(points(&state), [(MOD_WHEEL_PARAM, 5, 0.0)]);
 }
 
+#[test]
+fn a_resend_that_fails_beside_a_newer_mapped_value_is_counted_and_the_mapped_one_waits() {
+    let _hint = PROCESS_REFUSAL_HINT_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let state = mapped_instrument();
+    let mut wrapper = load(&state, INSTRUMENT_CID);
+    render(&mut wrapper, 0.0, 128);
+    state.refuses_process.store(true, Ordering::Release);
+    process(&mut wrapper, &[], &[host_write(MOD_WHEEL_PARAM, 0.2, 0)]);
+    state.refuses_process.store(false, Ordering::Release);
+    process(&mut wrapper, &[], &[]);
+
+    // This block carries the resend at its head and the controller after it.
+    state.refuses_process.store(true, Ordering::Release);
+    process(&mut wrapper, &[message(2, control(1, 0), 5)], &[]);
+    state.refuses_process.store(false, Ordering::Release);
+    process(&mut wrapper, &[], &[]);
+    state.parameter_points.lock().expect("points").clear();
+    process(&mut wrapper, &[], &[]);
+
+    assert_eq!(points(&state), [(MOD_WHEEL_PARAM, 0, 0.0)]);
+    assert_eq!(wrapper.host_state().dropped_parameter_edits(), 1);
+}
+
 fn host_write(param_id: ParamID, value: f64, sample_offset: u32) -> HostParameterUpdate {
     HostParameterUpdate {
         param_id,

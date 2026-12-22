@@ -24,7 +24,7 @@ pub(crate) struct HeldHostWrites {
     /// Whether the last block's `process` call succeeded. A block the plugin
     /// is not handed, and an idle flush, leave it as it was.
     last_call_succeeded: bool,
-    /// Values that never reached the plugin and never will.
+    /// Values the plugin never took and never will.
     pub(crate) dropped: u32,
     pub(crate) dropped_reported: bool,
 }

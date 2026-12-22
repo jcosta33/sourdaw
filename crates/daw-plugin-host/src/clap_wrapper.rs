@@ -3691,15 +3691,21 @@ impl ClapWrapper {
 
     /// Keep the writes of a block the plugin was not handed for the next one.
     /// `host_writes` carries every write the block admitted, led by the held
-    /// writes that fitted beside them, and a resend among those stays one. In
-    /// list order a later value for one parameter replaces an earlier one.
-    /// **Audio thread.**
+    /// writes that fitted beside them, and a resend among those stays one. A
+    /// write a later one in the list replaces is skipped, so a parameter there
+    /// is no room for is counted once. **Audio thread.**
     fn keep_unhanded_writes(&mut self, host_writes: BlockHostWrites) {
         // SAFETY: `host_writes` describes `parameter_scratch` or nothing, and
         // the loop below writes only `held_host_writes`, never the scratch.
         let written = unsafe { host_writes.as_slice() };
         let dropped_before = self.held_host_writes.dropped;
         for (index, write) in written.iter().enumerate() {
+            let replaced = written[index + 1..]
+                .iter()
+                .any(|later| later.param_id == write.param_id);
+            if replaced {
+                continue;
+            }
             let resend = host_writes.resends & (1 << index) != 0;
             self.held_host_writes
                 .hold(write.param_id, write.value, resend);
@@ -3720,6 +3726,17 @@ impl ClapWrapper {
             }
             if host_writes.resends & (1 << index) != 0 {
                 self.held_host_writes.dropped = self.held_host_writes.dropped.saturating_add(1);
+                continue;
+            }
+            // Only a later write that is itself kept replaces this one.
+            let replaced = written
+                .iter()
+                .enumerate()
+                .skip(index + 1)
+                .any(|(later, other)| {
+                    other.param_id == write.param_id && moved & (1 << later) == 0
+                });
+            if replaced {
                 continue;
             }
             self.held_host_writes
@@ -3784,7 +3801,7 @@ impl ClapWrapper {
         self.withheld_midi = self.withheld_midi.saturating_add(withheld);
     }
 
-    /// One line per kind of value the plugin was not handed, each the first
+    /// One line per kind of value the plugin never took, each the first
     /// time it is asked after such a loss. **Control path only.**
     pub fn take_dropped_value_reports(&mut self) -> Vec<String> {
         let mut reports = Vec::new();
@@ -3792,7 +3809,7 @@ impl ClapWrapper {
         if held.dropped > 0 && !held.dropped_reported {
             held.dropped_reported = true;
             reports.push(format!(
-                "[CLAP] '{}': {} parameter writes so far never reached the plugin",
+                "[CLAP] '{}': {} parameter writes so far were never taken by the plugin",
                 self.name, held.dropped
             ));
         }
@@ -3806,7 +3823,7 @@ impl ClapWrapper {
         reports
     }
 
-    /// Say which values never reached the plugin. Apart from the other
+    /// Say which values the plugin never took. Apart from the other
     /// observations because `Drop` says these too: an offline instance gets no
     /// reporting visit.
     fn report_dropped_values(&mut self) {
@@ -12203,6 +12220,37 @@ mod tests {
         }
     }
 
+    /// With the store full, a parameter a lost block wrote twice is one loss.
+    #[test]
+    fn a_stopped_block_counts_a_parameter_it_has_no_room_for_once() {
+        let _guard = held_write_test_guard();
+        let _hint = refusal_hint_guard();
+        let full: Vec<HostParameterUpdate> = (0..64).map(|id| write(id, 0, 0.25)).collect();
+        for layout in both_layouts() {
+            let mut wrapper = failing_recording_wrapper_over(layout);
+            wrapper.processing.request_stop();
+            process_one_block_with_updates(&mut wrapper, &full);
+            // Sixty-two held writes ride along, leaving two slots for these.
+            process_one_block_with_updates(&mut wrapper, &[write(100, 0, 0.2), write(100, 4, 0.3)]);
+
+            assert_eq!(wrapper.held_host_writes.dropped, 1);
+        }
+    }
+
+    #[test]
+    fn a_failed_block_counts_a_parameter_it_has_no_room_for_once() {
+        let _guard = held_write_test_guard();
+        let _hint = refusal_hint_guard();
+        let full: Vec<HostParameterUpdate> = (0..64).map(|id| write(id, 0, 0.25)).collect();
+        for layout in both_layouts() {
+            let mut wrapper = failing_recording_wrapper_over(layout);
+            failed_block(&mut wrapper, &full);
+            failed_block(&mut wrapper, &[write(100, 0, 0.2), write(100, 4, 0.3)]);
+
+            assert_eq!(wrapper.held_host_writes.dropped, 1);
+        }
+    }
+
     #[test]
     fn a_failing_resend_allocates_nothing() {
         let _guard = held_write_test_guard();
@@ -12224,6 +12272,24 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_resend_that_fails_beside_a_newer_write_is_counted_and_the_newer_one_waits() {
+        let _guard = held_write_test_guard();
+        let _hint = refusal_hint_guard();
+        for layout in both_layouts() {
+            let mut wrapper = failing_recording_wrapper_over(layout);
+
+            failed_block(&mut wrapper, &[write(5, 0, 0.2)]);
+            assert_eq!(handed(&mut wrapper, &[]), Vec::new());
+            // This block carries the resend at its head and the newer write.
+            failed_block(&mut wrapper, &[write(5, 4, 0.9)]);
+
+            assert_eq!(handed(&mut wrapper, &[]), Vec::new());
+            assert_eq!(handed(&mut wrapper, &[]), vec![(0, 5, 0.9)]);
+            assert_one_loss_reported(&mut wrapper, "1 parameter writes");
+        }
+    }
+
     /// An offline render has no later block, so what still waits is lost from
     /// it. A live instance's project keeps its own values.
     #[test]
@@ -12231,8 +12297,16 @@ mod tests {
         const CHILD: &str = "SOURDAW_CLAP_OFFLINE_DROP_CHILD";
         let name = "clap_wrapper::tests::only_an_offline_instance_counts_waiting_writes_as_lost_when_it_drops";
         if let Ok(mode) = std::env::var(CHILD) {
-            let mut wrapper = failing_recording_wrapper();
-            wrapper.offline = mode == "offline";
+            let mode = if mode == "offline" {
+                ProcessMode::Offline
+            } else {
+                ProcessMode::Realtime
+            };
+            let mut wrapper = load_render_fake(RENDER_ACCEPTING_PLUGIN_ID, mode)
+                .expect("the render fake loads in either mode");
+            // SAFETY: the fake is a leaked box only this wrapper names.
+            let plugin = unsafe { &mut *(wrapper.plugin as *mut clap_plugin) };
+            plugin.process = Some(stub_process_failing_or_recording);
             failed_block(&mut wrapper, &[write(5, 0, 0.2), write(6, 4, 0.3)]);
             drop(wrapper);
             return;

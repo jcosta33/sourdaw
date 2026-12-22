@@ -688,7 +688,7 @@ impl Vst3HostState {
         self.re_read_pending.swap(false, Ordering::AcqRel)
     }
 
-    /// Writes and editor edits that will never reach the processor. Each
+    /// Writes and editor edits the processor will never take. Each
     /// refused write counts, not each distinct parameter; what an offline
     /// instance still holds when it drops counts once per waiting parameter.
     pub fn dropped_parameter_edits(&self) -> u32 {

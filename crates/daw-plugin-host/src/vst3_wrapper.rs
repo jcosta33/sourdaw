@@ -2142,7 +2142,7 @@ impl Vst3Wrapper {
         if edits != 0 && !self.dropped_edits_reported {
             self.dropped_edits_reported = true;
             reports.push(format!(
-                "[VST3] '{}': {edits} parameter edits so far never reached its processor",
+                "[VST3] '{}': {edits} parameter edits so far were never taken by its processor",
                 self.instance.name()
             ));
         }
@@ -2821,16 +2821,20 @@ impl Vst3Wrapper {
     /// the block. They are late by then, so they land at the head of that
     /// block, each parameter on the last value its points reached.
     ///
+    /// Each is newer than a failed call's waiting write, which is let go even
+    /// when the queue has no room for the newer one.
+    ///
     /// RT-safe: the queue coalesces into preallocated slots without a lock.
-    fn hold_block_parameter_writes(&self, parameter_updates: &[HostParameterUpdate]) {
+    fn hold_block_parameter_writes(&mut self, parameter_updates: &[HostParameterUpdate]) {
         for update in parameter_updates {
             self.instance
                 .host
                 .state
                 .queue_host_parameter_write(update.param_id, update.value);
+            self.failed_writes.discard(update.param_id);
         }
-        for &(param_id, offset, value) in &self.midi_parameter_scratch[..self.midi_parameter_count]
-        {
+        for index in 0..self.midi_parameter_count {
+            let (param_id, offset, value) = self.midi_parameter_scratch[index];
             self.hold_mapped_value(parameter_updates, param_id, offset, value);
         }
     }
@@ -2839,7 +2843,7 @@ impl Vst3Wrapper {
     /// to the same parameter later in this block than the controller's message
     /// is the newer value and keeps the slot. **RT-safe.**
     fn hold_mapped_value(
-        &self,
+        &mut self,
         parameter_updates: &[HostParameterUpdate],
         param_id: ParamID,
         offset: u32,
@@ -2853,6 +2857,7 @@ impl Vst3Wrapper {
                 .host
                 .state
                 .queue_host_parameter_write(param_id, value);
+            self.failed_writes.discard(param_id);
         }
     }
 
@@ -2894,9 +2899,9 @@ impl Vst3Wrapper {
     fn stage_parameter_updates(&mut self, parameter_updates: &[HostParameterUpdate]) {
         self.parameter_changes.reset();
 
-        // The waiting writes go first, into an empty table no smaller than
-        // their store, so every write held from an earlier block is handed to
-        // the plugin in this one.
+        // The gesture queue goes first, into an empty table no smaller than
+        // it, so everything waiting there is handed to the plugin in this
+        // block. A failed call's write takes a queue that is left, or waits.
         let drained = self
             .instance
             .host
@@ -2945,8 +2950,8 @@ impl Vst3Wrapper {
         // After the host's own writes, each at its sample: a controller the
         // block carried moves its parameter from the value the host set, and
         // on a sample both wrote the controller's value is the one that stands.
-        for &(param_id, offset, value) in &self.midi_parameter_scratch[..self.midi_parameter_count]
-        {
+        for index in 0..self.midi_parameter_count {
+            let (param_id, offset, value) = self.midi_parameter_scratch[index];
             if !self.parameter_changes.stage(param_id, offset, value) {
                 self.hold_mapped_value(parameter_updates, param_id, offset, value);
             }
