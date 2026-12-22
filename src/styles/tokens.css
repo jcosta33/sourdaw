@@ -66,6 +66,12 @@
     /* A light, not a paint: on, selected, active, in progress, drop target, lit readout. */
     --color-lit: #f4c480;
 
+    /* Timeline */
+    --color-timeline-grid-bar: rgba(255, 240, 218, 0.1);
+    --color-timeline-grid-beat: rgba(255, 240, 218, 0.035);
+    --color-timeline-row-line: rgba(255, 240, 218, 0.045);
+    --color-clip-edge: #d8c8b0;
+
     /* LED tinted off-states */
     --color-led-off-green: #0d1e0d;
     --color-led-off-amber: #1e180d;
@@ -349,6 +355,12 @@
     --color-state-play: #1b6339;
     --color-state-selection: #305f88;
     --color-lit: #5a2c12;
+
+    /* Timeline */
+    --color-timeline-grid-bar: rgba(61, 50, 42, 0.16);
+    --color-timeline-grid-beat: rgba(61, 50, 42, 0.07);
+    --color-timeline-row-line: rgba(61, 50, 42, 0.12);
+    --color-clip-edge: #3d322a;
     --color-primary: #c08f4c;
 
     --color-led-off-green: #d5e3d2;
