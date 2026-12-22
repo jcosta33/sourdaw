@@ -133,7 +133,7 @@ function scriptProvider(proposal: ReturnType<typeof proposalArguments>): { confo
             throw new TypeError('Expected the user message first');
         }
         turn += 1;
-        let calls = [{ name: 'agent.catalog.discover', arguments: {} as unknown }];
+        let calls: { name: string; arguments: unknown }[];
         if (turn === 1) {
             calls = literalMetricIntakeTurn(first.content, body.tools).map((call) => ({
                 name: call.name,
