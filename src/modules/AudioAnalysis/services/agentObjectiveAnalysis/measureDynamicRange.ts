@@ -24,20 +24,15 @@ export function monoChannelAverage(buffer: ProgramAudioSource): Float32Array {
         return left;
     }
     const right = buffer.getChannelData(1);
-    const mono = new Float32Array(left.length);
-    for (let i = 0; i < left.length; i++) {
-        mono[i] = (left[i]! + right[i]!) / 2;
-    }
-    return mono;
+    // Both channels of a buffer have its length, so the right one is never missing a sample.
+    return left.map((sample, i) => (sample + (right[i] ?? 0)) / 2);
 }
 
+/** The value `fraction` of the way up the sorted values, or 0 when there are none. */
 function percentile(values: readonly number[], fraction: number): number {
-    if (values.length === 0) {
-        return 0;
-    }
     const sorted = [...values].sort((left, right) => left - right);
     const index = Math.min(sorted.length - 1, Math.max(0, Math.round(fraction * (sorted.length - 1))));
-    return sorted[index]!;
+    return sorted[index] ?? 0;
 }
 
 /** Peak and RMS of every frame that is not digitally silent. */
@@ -48,8 +43,8 @@ function measureSoundingFrames(programAudio: readonly ProgramAudioSource[]): Fra
         for (let offset = 0; offset + FRAME_WINDOW <= mono.length; offset += FRAME_HOP) {
             let framePeak = 0;
             let frameSumSquares = 0;
-            for (let i = offset; i < offset + FRAME_WINDOW; i++) {
-                const sample = Math.abs(mono[i]!);
+            for (const value of mono.subarray(offset, offset + FRAME_WINDOW)) {
+                const sample = Math.abs(value);
                 if (sample > framePeak) {
                     framePeak = sample;
                 }
