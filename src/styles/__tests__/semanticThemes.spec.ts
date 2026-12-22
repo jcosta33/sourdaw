@@ -14,6 +14,8 @@ import { DawPluginMetricTile } from '#/components/daw/DawPluginMetricTile';
 import { DawSearchInput } from '#/components/daw/DawSearchInput';
 import { Input } from '#/components/ui/input';
 
+import { surfaceBackdrops } from '../testing/surfaceBackdrops';
+
 const tokens = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8');
 const indexHtml = readFileSync(resolve(process.cwd(), 'index.html'), 'utf8');
 const chipSource = readFileSync(resolve(process.cwd(), 'src/components/daw/DawPluginChip.tsx'), 'utf8');
@@ -237,8 +239,8 @@ describe('semantic light theme', () => {
         expect(automationSource).not.toMatch(/\btext-muted-foreground\/\d+/u);
 
         const muted = readLightColor('--color-muted-foreground');
-        for (const [stop, background] of Object.entries(mainWindowStops('daw-floating-surface'))) {
-            expect(contrast(muted, background), `Automation muted text on ${stop}`).toBeGreaterThanOrEqual(4.5);
+        for (const background of surfaceBackdrops('light', 'daw-floating-surface')) {
+            expect(contrast(muted, background), `Automation muted text on ${background}`).toBeGreaterThanOrEqual(4.5);
         }
     });
 
