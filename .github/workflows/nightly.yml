@@ -973,8 +973,8 @@ jobs:
   codeql:
     name: CodeQL
     needs: decide
-    # Nightly analysis covers the scheduled train revision; eligible pull
-    # requests run separate scope-selected CodeQL analysis in Health gates.
+    # Nightly is the only CodeQL producer; a pull request's findings are
+    # detected by this analysis after merge.
     if: needs.decide.outputs.heavy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45

@@ -207,7 +207,7 @@ const BROWSER_AI_WEBGPU_TEST_MATCH = ['browserAiWebGpuAdmission.spec.ts', 'brows
 const BROWSER_AI_WEBGPU_ORIGIN = 'http://localhost:5188';
 const BROWSER_AI_WEBGPU_SERVER_COMMAND = 'node scripts/e2eDevServer.ts --browser-ai-admission';
 const BROWSER_AI_WEBGPU_GLOBAL_SETUP = './firstPaintWarmup.ts';
-const GATE_MEMBERS = ['scope', 'validation', 'codeql'] as const;
+const GATE_MEMBERS = ['scope', 'validation'] as const;
 // Exact and ordered. `Gate` is a required status check, so a leg dropped from
 // this lane stops deciding merges while every check still reads green.
 const VALIDATION_JOBS = [
@@ -543,12 +543,12 @@ function assertWorkflowPermissions(candidate: UnknownRecord): void {
 function assertRequiredScopePlan(candidate: UnknownRecord): void {
     const scope = jobAt(candidate, 'scope');
     const outputs = recordAt(scope, 'outputs');
-    for (const name of ['profile', 'codeql', 'lint']) {
+    for (const name of ['profile', 'lint']) {
         if (outputs[name] !== `\${{ steps.plan.outputs.${name} }}`) {
             throw new Error(`required scope must export ${name} from its plan`);
         }
     }
-    if (Object.keys(outputs).length !== 3) {
+    if (Object.keys(outputs).length !== 2) {
         throw new Error('required scope must export exactly the selected checks');
     }
     const checkout = recordAt(stepNamed(scope, 'Checkout'), 'with');
@@ -2243,27 +2243,12 @@ function withWorkflowFiles(files: readonly string[]): () => void {
     };
 }
 
-// The SARIF upload is the only write this job needs: `contents: write` would
-// hand the pull-request workflow a token that can push,
-// and dropping `security-events: write` would fail the upload on the head.
-
-function assertRequiredCodeQlPermissions(candidate: UnknownRecord): void {
+function assertNoHealthGateJobPermissions(candidate: UnknownRecord): void {
     for (const [jobId, value] of Object.entries(recordAt(candidate, 'jobs'))) {
         const permissions = asRecord(value, jobId).permissions;
-        if (jobId !== 'codeql' && permissions !== undefined) {
+        if (permissions !== undefined) {
             throw new Error(`the ${jobId} job must inherit read-only workflow permissions`);
         }
-    }
-    const permissions = recordAt(jobAt(candidate, 'codeql'), 'permissions');
-    if (
-        permissions.contents !== 'read' ||
-        permissions['security-events'] !== 'write' ||
-        permissions.actions !== 'read' ||
-        Object.keys(permissions).length !== 3
-    ) {
-        throw new Error(
-            'the required CodeQL job must grant exactly contents: read, security-events: write, and actions: read'
-        );
     }
 }
 
@@ -2378,9 +2363,8 @@ function assertJobGraph(set: WorkflowSet): void {
         throw new Error('shared validation must not offer a mode that can skip required jobs');
     }
     assertNoPullRequestEndToEnd(set);
-    const codeql = jobAt(health, 'codeql');
-    if (codeql.needs !== 'scope' || codeql.if !== "needs.scope.outputs.codeql == 'true'") {
-        throw new Error('required CodeQL must answer to the selected security scope');
+    if (Object.hasOwn(recordAt(health, 'jobs'), 'codeql')) {
+        throw new Error('health-gates.yml must not run CodeQL; Nightly owns the only CodeQL analysis');
     }
     if (JSON.stringify(Object.keys(recordAt(set.validation, 'jobs'))) !== JSON.stringify([...VALIDATION_JOBS])) {
         throw new Error('validation.yml must hold exactly the pinned job list, in order');
@@ -2886,13 +2870,6 @@ function assertCredentiallessScanner(candidate: UnknownRecord): void {
     }
 }
 
-function assertCodeqlComparisonCategory(set: WorkflowSet): void {
-    const analyze = stepNamed(jobAt(set.health, 'codeql'), 'Analyse');
-    if (recordAt(analyze, 'with').category !== '.github/workflows/nightly.yml:codeql') {
-        throw new Error('PR CodeQL must use the existing nightly analysis category');
-    }
-}
-
 const FERMENTER_ADMISSION =
     "${{ !cancelled() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' && steps.build-packaged-app.outcome == 'success' }}";
 
@@ -3260,22 +3237,6 @@ describe('health gates workflow contract', () => {
         proof.run = stringAt(proof, 'run').replace(/^node scripts\/proveDesktopFermenter\.ts /mu, 'echo $&');
         expect(() => assertFermenterProof(candidate)).toThrow(
             'Fermenter must execute the proof and capture its exit status'
-        );
-    });
-
-    it('keeps the PR CodeQL category aligned with the nightly baseline', () => {
-        expect(() => assertCodeqlComparisonCategory(workflowSet())).not.toThrow();
-
-        const missing = cloneWorkflows('missing PR CodeQL category');
-        delete recordAt(stepNamed(jobAt(missing.health, 'codeql'), 'Analyse'), 'with').category;
-        expect(() => assertCodeqlComparisonCategory(missing)).toThrow(
-            'PR CodeQL must use the existing nightly analysis category'
-        );
-
-        const wrong = cloneWorkflows('wrong PR CodeQL category');
-        recordAt(stepNamed(jobAt(wrong.health, 'codeql'), 'Analyse'), 'with').category = 'different';
-        expect(() => assertCodeqlComparisonCategory(wrong)).toThrow(
-            'PR CodeQL must use the existing nightly analysis category'
         );
     });
 
@@ -4073,12 +4034,6 @@ describe('health gates workflow contract', () => {
             'the selected checks must run only for a non-draft pull request'
         );
 
-        const bypassingCodeql = cloneWorkflows('bypassing CodeQL');
-        jobAt(bypassingCodeql.health, 'codeql').needs = 'validation';
-        expect(() => assertRequiredCheckIsolation(bypassingCodeql)).toThrow(
-            'health-gates.yml job codeql must wait for the non-draft scope'
-        );
-
         const strandedCron = cloneWorkflows('stranded cron');
         arrayAt(recordAt(strandedCron.nightly, 'on'), 'schedule')[0] = { cron: '0 4 * * *' };
         expect(() => assertRequiredCheckIsolation(strandedCron)).toThrow(
@@ -4809,7 +4764,7 @@ describe('health gates workflow contract', () => {
         expect(jobAt(nightly, 'e2e')['continue-on-error']).toBeUndefined();
     });
 
-    it('makes selected validation and CodeQL decisive for the required Gate', () => {
+    it('makes selected validation decisive for the required Gate and keeps CodeQL in the nightly lane', () => {
         expect(() => assertJobGraph(workflowSet())).not.toThrow();
 
         const eventGatedDependencyReview = cloneWorkflows('event-gated dependency review');
@@ -4867,11 +4822,24 @@ describe('health gates workflow contract', () => {
         ungatedNeeds.splice(ungatedNeeds.indexOf('validation'), 1);
         expect(() => assertJobGraph(ungatedValidation)).toThrow('gate must depend on validation');
 
-        const unselectedCodeql = cloneWorkflows('unselected CodeQL');
-        jobAt(unselectedCodeql.health, 'codeql').if = 'false';
-        expect(() => assertJobGraph(unselectedCodeql)).toThrow(
-            'required CodeQL must answer to the selected security scope'
+        const reintroducedCodeql = cloneWorkflows('reintroduced CodeQL');
+        recordAt(reintroducedCodeql.health, 'jobs').codeql = {
+            name: 'CodeQL',
+            needs: 'scope',
+            'runs-on': 'ubuntu-latest',
+            steps: [],
+        };
+        expect(() => assertJobGraph(reintroducedCodeql)).toThrow(
+            'health-gates.yml must not run CodeQL; Nightly owns the only CodeQL analysis'
         );
+
+        const codeqlOutput = cloneWorkflows('scope CodeQL output');
+        recordAt(jobAt(codeqlOutput.health, 'scope'), 'outputs').codeql = '${{ steps.plan.outputs.codeql }}';
+        expect(() => assertJobGraph(codeqlOutput)).toThrow('required scope must export exactly the selected checks');
+
+        const widenedGateNeeds = cloneWorkflows('widened Gate needs with CodeQL');
+        arrayAt(jobAt(widenedGateNeeds.health, 'gate'), 'needs').push('codeql');
+        expect(() => assertJobGraph(widenedGateNeeds)).toThrow('gate must depend on exactly the pinned member list');
 
         const gatedPushLane = cloneWorkflows('gated push lane');
         jobAt(gatedPushLane.health, 'validation').if = 'false';
@@ -5272,7 +5240,7 @@ describe('health gates workflow contract', () => {
         expect(() => assertNoContinueOnError(workflowSet())).not.toThrow();
         expect(() => assertUnconditionalSteps(workflowSet())).not.toThrow();
         expect(() => assertValidationScopeConditions(validationWorkflow)).not.toThrow();
-        expect(() => assertRequiredCodeQlPermissions(workflow)).not.toThrow();
+        expect(() => assertNoHealthGateJobPermissions(workflow)).not.toThrow();
 
         // Mutation-kill: a job-level softening anywhere reports that leg green
         // whatever it proved — the review-found hole, on the lint job.
@@ -5356,28 +5324,14 @@ describe('health gates workflow contract', () => {
             'the native Windows crate leg must answer to the Rust scope alone'
         );
 
-        // CodeQL alone receives SARIF upload permission. The caller and shared
-        // validation workflow retain read-only permissions.
-        const widenedCodeQl = cloneWorkflows('widened codeql permissions');
-        recordAt(jobAt(widenedCodeQl.health, 'codeql'), 'permissions').contents = 'write';
-        expect(() => assertRequiredCodeQlPermissions(widenedCodeQl.health)).toThrow(
-            'the required CodeQL job must grant exactly contents: read, security-events: write, and actions: read'
-        );
-
-        const narrowedCodeQl = cloneWorkflows('narrowed codeql permissions');
-        delete recordAt(jobAt(narrowedCodeQl.health, 'codeql'), 'permissions')['security-events'];
-        expect(() => assertRequiredCodeQlPermissions(narrowedCodeQl.health)).toThrow(
-            'the required CodeQL job must grant exactly contents: read, security-events: write, and actions: read'
-        );
-
         const widenedScope = cloneWorkflows('widened scope permissions');
         jobAt(widenedScope.health, 'scope').permissions = { contents: 'write' };
-        expect(() => assertRequiredCodeQlPermissions(widenedScope.health)).toThrow(
+        expect(() => assertNoHealthGateJobPermissions(widenedScope.health)).toThrow(
             'the scope job must inherit read-only workflow permissions'
         );
         const widenedValidation = cloneWorkflows('widened validation permissions');
         jobAt(widenedValidation.health, 'validation').permissions = { contents: 'read' };
-        expect(() => assertRequiredCodeQlPermissions(widenedValidation.health)).toThrow(
+        expect(() => assertNoHealthGateJobPermissions(widenedValidation.health)).toThrow(
             'the validation job must inherit read-only workflow permissions'
         );
     });
@@ -6374,40 +6328,33 @@ describe('health gates workflow contract', () => {
     // Timeout: 20 spawns x SPAWN_CEILING_MS.
     it('requires selected PR checks to succeed, including after cancellation', () => {
         const gateScript = assertGateContract(workflow);
-        const requiredResults = (codeql: 'true' | 'false', overrides: Record<string, JobResult> = {}) =>
+        const requiredResults = (overrides: Record<string, JobResult> = {}) =>
             JSON.stringify({
-                scope: {
-                    result: overrides.scope ?? 'success',
-                    outputs: { codeql },
-                },
+                scope: { result: overrides.scope ?? 'success' },
                 validation: { result: overrides.validation ?? 'success' },
-                codeql: { result: overrides.codeql ?? (codeql === 'true' ? 'success' : 'skipped') },
             });
         const gateStatus = (results: string, draft = 'false') => runResultsGuard(gateScript, results, { DRAFT: draft });
-        expect(gateStatus(requiredResults('true'))).toBe(0);
-        expect(gateStatus(requiredResults('false'))).toBe(0);
-        for (const dependency of ['scope', 'validation', 'codeql']) {
+        expect(gateStatus(requiredResults())).toBe(0);
+        for (const dependency of ['scope', 'validation']) {
             for (const result of ['failure', 'cancelled', 'skipped'] as const) {
-                expect(gateStatus(requiredResults('true', { [dependency]: result }))).not.toBe(0);
+                expect(gateStatus(requiredResults({ [dependency]: result })), dependency, result).not.toBe(0);
             }
         }
         const failedPreflight = JSON.stringify({
             scope: { result: 'failure', outputs: {} },
             validation: { result: 'skipped' },
-            codeql: { result: 'skipped' },
         });
         expect(runResultsGuard(gateScript, failedPreflight, { DRAFT: 'false' })).not.toBe(0);
         const draft = JSON.stringify({
             scope: { result: 'skipped', outputs: {} },
             validation: { result: 'skipped' },
-            codeql: { result: 'skipped' },
         });
         expect(gateStatus(draft, 'true')).not.toBe(0);
         const passingDraft = spawnSync('bash', ['-c', gateScript], {
             encoding: 'utf8',
             env: {
                 ...process.env,
-                RESULTS: requiredResults('false'),
+                RESULTS: requiredResults(),
                 DRAFT: 'true',
             },
         });
@@ -6419,38 +6366,34 @@ describe('health gates workflow contract', () => {
                 env: { ...process.env, RESULTS: draft, DRAFT: 'true' },
             }).stdout
         ).toMatch(/^::error title=Gate refused::pull request is a draft\n/u);
-        expect(gateStatus(requiredResults('false', { codeql: 'success' }))).not.toBe(0);
-        // A successful scope that publishes no CodeQL verdict, or one that is not exactly
-        // true or false, must refuse: the planner's answer decides whether CodeQL may skip.
-        const withCodeqlOutput = (output: unknown): string =>
-            JSON.stringify({
-                scope: { result: 'success', outputs: output === undefined ? {} : { codeql: output } },
-                validation: { result: 'success' },
-                codeql: { result: 'skipped' },
-            });
-        const unpublishedVerdicts = [undefined, '', 'TRUE', 'yes'];
-        for (const verdict of unpublishedVerdicts) {
-            expect(gateStatus(withCodeqlOutput(verdict)), JSON.stringify(verdict)).not.toBe(0);
-        }
+        // The Gate reads no scope outputs, so a planner shape without CodeQL passes.
         expect(
             gateStatus(
                 JSON.stringify({
-                    scope: { result: 'success' },
+                    scope: { result: 'success', outputs: { profile: 'broad', lint: [] } },
                     validation: { result: 'success' },
-                    codeql: { result: 'skipped' },
                 })
             )
-        ).not.toBe(0);
-        // The cases bite: a Gate that read an unknown verdict as "may skip" would pass them.
-        expect(gateScript).toContain('else false end');
-        const permissiveGate = gateScript.replace('else false end', 'else true end');
-        expect(permissiveGate).not.toBe(gateScript);
-        expect(runResultsGuard(permissiveGate, withCodeqlOutput(''), { DRAFT: 'false' })).toBe(0);
-        expect(runResultsGuard(permissiveGate, withCodeqlOutput(undefined), { DRAFT: 'false' })).toBe(0);
-        // An end-to-end job smuggled back into the needs is refused: the key set is exact.
-        expect(
-            gateStatus(requiredResults('true').replace('"validation"', '"affected":{"result":"success"},"validation"'))
-        ).not.toBe(0);
+        ).toBe(0);
+        for (const results of [
+            { scope: { result: 'success' } },
+            { validation: { result: 'success' } },
+            { scope: { result: 'success' }, validation: { result: 'success' }, codeql: { result: 'skipped' } },
+            { scope: { result: 'success' }, validation: { result: 'success' }, affected: { result: 'success' } },
+            {},
+        ]) {
+            expect(gateStatus(JSON.stringify(results)), JSON.stringify(results)).not.toBe(0);
+        }
+        // The cases bite: a Gate that dropped the exact key-set comparison would pass an extra need.
+        const extraResult = JSON.stringify({
+            scope: { result: 'success' },
+            validation: { result: 'success' },
+            codeql: { result: 'skipped' },
+        });
+        const permissiveKeys = gateScript.replace('(keys | sort) == ["scope", "validation"] and', '');
+        expect(permissiveKeys).not.toBe(gateScript);
+        expect(runResultsGuard(permissiveKeys, extraResult, { DRAFT: 'false' })).toBe(0);
+        expect(gateScript).not.toMatch(/codeql/i);
         expect(gateStatus('{}')).not.toBe(0);
         const renamedGate = asRecord(structuredClone(workflow), 'renamed gate workflow');
         jobAt(renamedGate, 'gate').name = 'Health summary';
