@@ -317,7 +317,7 @@ describe('DelayTaps', () => {
                     addColorStopCalls.push([offset, color]);
                 }),
             };
-            return grad as unknown as CanvasGradient;
+            return grad;
         });
 
         const textStyles: Array<{ text: string; fillStyle: string | CanvasGradient | CanvasPattern }> = [];
@@ -374,7 +374,7 @@ describe('DelayTaps', () => {
                     addColorStopCalls.push([offset, color]);
                 }),
             };
-            return grad as unknown as CanvasGradient;
+            return grad;
         });
 
         const textStyles: Array<{ text: string; fillStyle: string | CanvasGradient | CanvasPattern }> = [];
