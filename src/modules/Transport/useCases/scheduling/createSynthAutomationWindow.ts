@@ -35,7 +35,7 @@ type CreateSynthAutomationWindowInput = {
     beatAtFrameOnTrack: (trackId: string, currentTime: number) => (frame: number) => number;
 };
 
-type FollowedNoteInput = Omit<AutomatedNoteInput, 'followedParams'> & {
+type SynthNoteInput = Omit<AutomatedNoteInput, 'followedParams'> & {
     track: SchedulerTrack;
     startBeat: number;
     endBeat: number;
@@ -149,6 +149,14 @@ function holdSynthVoice(trackId: string, voice: HeldSynthVoice): void {
     heldSynthVoicesByTrack.set(trackId, held);
 }
 
+/** A note on the stored settings, which no lane drives. */
+function startStoredNote(
+    voice: BuiltinSynthVoicePort,
+    { ctx, destination, pitch, startTime, duration, velocity, params, mpe, clipGain }: SynthNoteInput
+) {
+    return voice.scheduleNote(ctx, destination, pitch, startTime, duration, velocity, params, mpe, clipGain);
+}
+
 /**
  * One scheduler window's share of the automation on built-in synth voices: it moves the sounding voices on
  * to the window's end and starts the notes a lane drives. Audio time and beats are read through the
@@ -204,6 +212,30 @@ export function createSynthAutomationWindow({
         });
     }
 
+    /** The source of a note some lane drives, or null for a note no lane drives. */
+    function startFollowedNote({ track, startBeat, endBeat, ...note }: SynthNoteInput) {
+        if (!lanes.some((lane) => lane.trackId === track.id)) {
+            return null;
+        }
+        const device = track.devices.find((candidate) => isBuiltinSynthDevice(candidate.type));
+        const projection = device ? projectionFor(track, device) : null;
+        const followedParams = projection?.parametersDrivenDuring(startBeat, endBeat);
+        if (!device || !projection || !followedParams || followedParams.size === 0) {
+            return null;
+        }
+        const { source, advance } = voice.scheduleAutomatedNote({ ...note, followedParams });
+        const lastRead: HeldSynthVoice['lastRead'] = new Map();
+        const done = advance({
+            valueAt: readerFor(track.id, projection, note.params, lastRead),
+            // A groove can place the start past the window; the first point must be written all the same.
+            untilTime: Math.max(endTimeOnTrack(track.id), note.startTime + FIRST_POINT_REACH_SECONDS),
+        });
+        if (!done) {
+            holdSynthVoice(track.id, { deviceId: device.id, params: note.params, lastRead, advance });
+        }
+        return source;
+    }
+
     return {
         /** Every held voice, whatever its track is doing now: only its own advance can end it. */
         advanceHeldVoices(isCurrent: () => boolean): void {
@@ -213,28 +245,9 @@ export function createSynthAutomationWindow({
             keepUnfinishedHeldVoices(tracks, advanceHeldVoice);
         },
 
-        /** The source of a note some lane drives, or null for a note the caller plays as it stands. */
-        startFollowedNote({ track, startBeat, endBeat, ...note }: FollowedNoteInput) {
-            if (!lanes.some((lane) => lane.trackId === track.id)) {
-                return null;
-            }
-            const device = track.devices.find((candidate) => isBuiltinSynthDevice(candidate.type));
-            const projection = device ? projectionFor(track, device) : null;
-            const followedParams = projection?.parametersDrivenDuring(startBeat, endBeat);
-            if (!device || !projection || !followedParams || followedParams.size === 0) {
-                return null;
-            }
-            const { source, advance } = voice.scheduleAutomatedNote({ ...note, followedParams });
-            const lastRead: HeldSynthVoice['lastRead'] = new Map();
-            const done = advance({
-                valueAt: readerFor(track.id, projection, note.params, lastRead),
-                // A groove can place the start past the window; the first point must be written all the same.
-                untilTime: Math.max(endTimeOnTrack(track.id), note.startTime + FIRST_POINT_REACH_SECONDS),
-            });
-            if (!done) {
-                holdSynthVoice(track.id, { deviceId: device.id, params: note.params, lastRead, advance });
-            }
-            return source;
+        /** Starts a note and returns its source: followed when some lane drives it, else as it stands. */
+        startNote(note: SynthNoteInput) {
+            return startFollowedNote(note) ?? startStoredNote(voice, note);
         },
     };
 }

@@ -544,22 +544,20 @@ export async function scheduleTrackClips({
     const drumKit = receivesOnDrumKit && !kitDef ? resolveDrumKit(track.devices) : null;
     const drumKitGain = resolveDrumKitOutputGain(track.devices);
     const synthParams = drumKit || kitDef || instrumentControls ? null : voice.getSynthParamsFromDevices(track.devices);
-    let followSynthNote: ReturnType<typeof createOfflineSynthAutomation> | null = null;
-    if (synthParams && includeAutomation) {
-        followSynthNote = createOfflineSynthAutomation({
-            track,
-            lanes: automationLanes,
-            params: synthParams,
-            deviceParameterLaw,
-            evaluateAutomationValue,
-            beatAtSecondsFromAnchor,
-            changes,
-            defaultTempo,
-            regionStartSeconds: regionStartSec,
-            compensationDelaySeconds: compensationDelay,
-            sampleRate: offlineCtx.sampleRate,
-        });
-    }
+    const followSynthNote = createOfflineSynthAutomation({
+        track,
+        lanes: automationLanes,
+        params: synthParams,
+        includeAutomation,
+        deviceParameterLaw,
+        evaluateAutomationValue,
+        beatAtSecondsFromAnchor,
+        changes,
+        defaultTempo,
+        regionStartSeconds: regionStartSec,
+        compensationDelaySeconds: compensationDelay,
+        sampleRate: offlineCtx.sampleRate,
+    });
     function projectPitch({
         pitch,
         referenceBeat,
@@ -808,7 +806,7 @@ export async function scheduleTrackClips({
                 );
             } else {
                 const mpe = resolveScheduledMpe(note);
-                const followed = followSynthNote?.(note.startBeat, note.endBeat);
+                const followed = followSynthNote(note.startBeat, note.endBeat);
                 createVoiceNear(startTime, () => {
                     const leaf = createOfflineVoiceLeaf(offlineCtx, trackInputNode);
                     const connectSum = offlineDeterministicSum(offlineCtx).connect;

@@ -20,7 +20,9 @@ type SynthAutomationLane = NonNullable<(typeof automationStore)['value']>['lanes
 type CreateOfflineSynthAutomationInput = {
     track: Track;
     lanes: readonly SynthAutomationLane[];
-    params: AutomatedNoteInput['params'];
+    /** The stored settings, or null for a track the built-in synth does not voice. */
+    params: AutomatedNoteInput['params'] | null;
+    includeAutomation: boolean;
     deviceParameterLaw: OfflineDeviceAutomationLaw;
     evaluateAutomationValue: OfflineAutomationValueEvaluator | null;
     beatAtSecondsFromAnchor: OfflineBeatAtSecondsFromAnchor | null | undefined;
@@ -42,6 +44,7 @@ export function createOfflineSynthAutomation({
     track,
     lanes,
     params,
+    includeAutomation,
     deviceParameterLaw,
     evaluateAutomationValue,
     beatAtSecondsFromAnchor,
@@ -52,7 +55,7 @@ export function createOfflineSynthAutomation({
     sampleRate,
 }: CreateOfflineSynthAutomationInput): (startBeat: number, endBeat: number) => FollowedSynthNote | null {
     const synth = track.devices.find((device) => isBuiltinSynthDevice(device.type));
-    if (!synth) {
+    if (!params || !includeAutomation || !synth) {
         return () => null;
     }
     const projection = projectBuiltinSynthAutomation({

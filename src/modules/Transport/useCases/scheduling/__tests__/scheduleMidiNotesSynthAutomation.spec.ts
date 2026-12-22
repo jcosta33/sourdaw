@@ -517,7 +517,7 @@ describe('scheduleMidiNotes with automation on the built-in synth', () => {
         expect(lastEvent(envelopeOf()).time).toBeCloseTo(0.8, 6);
     });
 
-    it.each([
+    it.each<[string, () => void | Promise<void>]>([
         ['the transport stops', () => stopPlayheadScheduler()],
         ['a MIDI panic silences it', () => panicAllNotes()],
     ])('writes nothing more to a voice once %s', async (_name, stop) => {

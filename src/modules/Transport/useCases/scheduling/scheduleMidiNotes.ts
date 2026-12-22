@@ -1469,32 +1469,20 @@ export async function scheduleMidiNotes(
                             // (audit MD-8).
                             const mpe = resolveScheduledMpeParams(note);
                             const synthSettings = synthParams!;
-                            const synthVoice =
-                                synthAutomation.startFollowedNote({
-                                    track,
-                                    startBeat: noteStartBeat,
-                                    endBeat: noteEndBeat,
-                                    ctx,
-                                    destination: strip.gainNode,
-                                    pitch,
-                                    startTime: time,
-                                    duration,
-                                    velocity: projectedNote.velocity,
-                                    params: synthSettings,
-                                    mpe,
-                                    clipGain: noteGain,
-                                }) ??
-                                voice.scheduleNote(
-                                    ctx,
-                                    strip.gainNode,
-                                    pitch,
-                                    time,
-                                    duration,
-                                    projectedNote.velocity,
-                                    synthSettings,
-                                    mpe,
-                                    noteGain
-                                );
+                            const synthVoice = synthAutomation.startNote({
+                                track,
+                                startBeat: noteStartBeat,
+                                endBeat: noteEndBeat,
+                                ctx,
+                                destination: strip.gainNode,
+                                pitch,
+                                startTime: time,
+                                duration,
+                                velocity: projectedNote.velocity,
+                                params: synthSettings,
+                                mpe,
+                                clipGain: noteGain,
+                            });
                             // Built-in synth and kit voices are bare
                             // oscillators; nothing else holds their handle, so
                             // without this a stop or a panic leaves them ringing

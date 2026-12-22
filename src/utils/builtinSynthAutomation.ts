@@ -1,3 +1,4 @@
+import { automationCurveCoversNoSpan } from './automationCurveCoversNoSpan';
 import { getDeviceAutomationParameterId, resolveDeviceAutomationTargetIndex } from './automationDeviceTarget';
 import { resolveLinkedLane } from './automationLaneLink';
 
@@ -72,11 +73,10 @@ function resolveCurveSpan(
 ): CurveSpan {
     const link = resolveLinkedLane(lane.id, (id) => laneById.get(id));
     const points = link ? (laneById.get(link.sourceLaneId)?.points ?? []) : [];
-    const first = points[0];
-    if (!first) {
+    if (points.length === 0) {
         return 'empty';
     }
-    return points.some((point) => point.beat !== first.beat) ? 'material' : 'single-beat';
+    return automationCurveCoversNoSpan(points) ? 'single-beat' : 'material';
 }
 
 /** A track lane covering no span stands down for a track lane with material, as it does live and on export. */

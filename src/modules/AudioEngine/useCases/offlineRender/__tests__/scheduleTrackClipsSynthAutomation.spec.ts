@@ -180,7 +180,7 @@ function synthDevice(overrides: Partial<Device> = {}): Device {
         bypassed: false,
         parameterValues: STORED,
         ...overrides,
-    } as Device;
+    };
 }
 
 function midiClip(overrides: Partial<Clip> = {}): Clip {
@@ -199,7 +199,7 @@ function midiClip(overrides: Partial<Clip> = {}): Clip {
         locked: false,
         loopEnabled: false,
         ...overrides,
-    } as Clip;
+    };
 }
 
 function midiTrack(overrides: Partial<Track> = {}): Track {
@@ -237,7 +237,7 @@ function midiTrack(overrides: Partial<Track> = {}): Track {
         followChordTrack: false,
         midiFx: [],
         ...overrides,
-    } as Track;
+    };
 }
 
 type Point = { beat: number; value: number; curve: 'linear' | 'step'; tension: number };
@@ -477,7 +477,19 @@ describe('scheduleTrackClips with automation on the built-in synth', () => {
         ['the lane is disabled', () => ({ lanes: [spreadLane({ enabled: false })] })],
         ['the track automation mode is off', () => ({ track: midiTrack({ automationMode: 'off' }) })],
         ['the render leaves automation out', () => ({ includeAutomation: false })],
-        ['the synth is bypassed', () => ({ track: midiTrack({ devices: [synthDevice({ bypassed: true })] }) })],
+        [
+            // A bypassed synth with nothing after it is silent. A Fermenter the render built no node for
+            // falls back to the built-in voice, which reads the first synth on the track, bypassed or not.
+            'the synth is bypassed',
+            () => ({
+                track: midiTrack({
+                    devices: [
+                        synthDevice({ bypassed: true }),
+                        synthDevice({ id: 'ferm-1', type: 'fermenter', parameterValues: {} }),
+                    ],
+                }),
+            }),
+        ],
         [
             'the clip lane does not overlap the note',
             () => ({
@@ -503,6 +515,7 @@ describe('scheduleTrackClips with automation on the built-in synth', () => {
         const input: RunInput = { lanes: [spreadLane()], notes: [note('held', 0, 4)], ...scenario() };
         await render({ ...input, lanes: [] });
         const expected = plainCalls();
+        expect(expected).toHaveLength(1);
 
         await render(input);
 

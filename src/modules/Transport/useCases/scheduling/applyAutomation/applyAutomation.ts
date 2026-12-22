@@ -18,6 +18,7 @@ import {
 } from '#/modules/Automation/useCases';
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
 import { fromStereoPan } from '#/utils/audioLevelLaw';
+import { automationCurveCoversNoSpan } from '#/utils/automationCurveCoversNoSpan';
 import {
     getDeviceAutomationParameterId,
     resolveDeviceAutomationTargetIndex,
@@ -42,29 +43,6 @@ import { restoreAutomationBaseValue } from './restoreAutomationBaseValue';
 import { scheduleComposedTrackGainAutomation } from './scheduleComposedTrackGainAutomation';
 
 type SchedulerAutomationLane = NonNullable<typeof automationStore.value>['lanes'][number];
-
-/**
- * Whether a track-level lane's curve normalizes to a single point — the
- * zero-material shape the export compile produces (sort by beat, collapse
- * same-beat points, emit the held seed, add no segment). Such a lane compiles
- * to a lone zero-length terminator covering no span, wherever its point sits.
- */
-function laneCurveCoversNoSpan(points: SchedulerAutomationLane['points']): boolean {
-    if (points.length === 0) {
-        return false;
-    }
-    let firstBeat = points[0]!.beat;
-    let lastBeat = firstBeat;
-    for (const point of points) {
-        if (point.beat < firstBeat) {
-            firstBeat = point.beat;
-        }
-        if (point.beat > lastBeat) {
-            lastBeat = point.beat;
-        }
-    }
-    return firstBeat === lastBeat;
-}
 
 /**
  * Which export merge group a track-level lane competes under — the group key
@@ -161,7 +139,7 @@ function resolveZeroSpanDuplicateTrackLanes(lanes: readonly SchedulerAutomationL
         if (sourcePoints.length === 0) {
             continue;
         }
-        if (laneCurveCoversNoSpan(sourcePoints)) {
+        if (automationCurveCoversNoSpan(sourcePoints)) {
             const groupIds = noSpanLaneIdsByGroup.get(groupKey);
             if (groupIds) {
                 groupIds.push(lane.id);
