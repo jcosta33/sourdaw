@@ -13,7 +13,10 @@ export const chordTrackDescriptors = [
         actionType: 'addChordEvent',
         risk: 'bounded-reversible',
         description: 'Add one chord to the project chord track at an explicit beat or bar.',
-        intentPhrases: ['add chord', 'add a chord', 'insert chord', 'insert a chord', 'place a chord'],
+        // An intent phrase claims a clause for its command in the shared catalog, even where "chord" opens a
+        // name ("add a chord bus"). The chord call reads its own clause, so these phrases only select the tool.
+        intentPhrases: ['add chord event'],
+        selectionPhrases: ['add chord', 'add a chord', 'insert chord', 'insert a chord', 'place a chord'],
         targetRules: [],
         valueRules: [
             { argument: 'root', kind: 'pitch-class', names: PITCH_CLASS_NAMES },

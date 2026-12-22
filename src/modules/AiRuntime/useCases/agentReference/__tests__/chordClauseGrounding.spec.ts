@@ -1280,13 +1280,7 @@ describe('round 7: a segment outside the chord is owned only by a call the batch
                     .map((phrase) => `${descriptor.name}: ${phrase}`)
             );
 
-            expect(commandPhrases).toEqual([
-                'addChordEvent: add chord',
-                'addChordEvent: add a chord',
-                'addChordEvent: insert chord',
-                'addChordEvent: insert a chord',
-                'addChordEvent: place a chord',
-            ]);
+            expect(commandPhrases).toEqual(['addChordEvent: add chord event']);
             expect(transformPhrases).toEqual([
                 'chordProgression: chord progression',
                 'chordProgression: chord changes',
@@ -2889,5 +2883,34 @@ describe('a chord stated in bars is refused beside a meter change, which moves t
         );
 
         expect(result.rejections.filter((rejection) => rejection.name === 'addChordEvent')).toEqual([]);
+    });
+});
+
+describe('a track or bus named with "chord" grounds its own command', () => {
+    const named: ProjectContext = {
+        ...fourFour,
+        tracks: [lead, { ...lead, id: 'track-chords', name: 'Chords', clipCount: 0, clips: [] }],
+    };
+    const createBus = (name: string): PlannedCall => ({ name: 'createBus', arguments: { name } });
+    const addTrack = (name: string): PlannedCall => ({ name: 'addTrack', arguments: { name, kind: 'midi' } });
+    const onChords = (name: string, args: Record<string, unknown> = {}): PlannedCall => ({
+        name,
+        arguments: { trackId: 'track-chords', ...args },
+    });
+
+    it.each([
+        { prompt: 'Add a chord bus', planned: createBus('chord') },
+        { prompt: 'Add chord bus', planned: createBus('chord') },
+        { prompt: 'Add chord track', planned: addTrack('chord') },
+        { prompt: 'Add chord pad track', planned: addTrack('chord pad') },
+        { prompt: 'Add a Chord pad bus', planned: createBus('Chord pad') },
+        { prompt: 'Mute Chords', planned: onChords('muteTrack', { muted: true }) },
+        { prompt: 'Rename Chords to Keys', planned: onChords('renameTrack', { name: 'Keys' }) },
+        { prompt: 'Delete Chords', planned: onChords('removeTrack') },
+    ])('grounds "$prompt"', ({ prompt, planned }) => {
+        const result = ground([planned], prompt, named);
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions.map((action) => action.type)).toEqual([planned.name]);
     });
 });

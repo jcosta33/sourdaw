@@ -3156,7 +3156,7 @@ const EXPECTED_GROUNDING = [
     },
     {
         actionType: 'addChordEvent',
-        intentPhrases: ['add chord', 'add a chord', 'insert chord', 'insert a chord', 'place a chord'],
+        intentPhrases: ['add chord event'],
         targetRules: [],
         valueRules: [
             {
