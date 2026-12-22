@@ -118,11 +118,9 @@ describe('crustFactoryPresetCapture', () => {
         expect(
             isCrustFactoryPresetSessionEntry({
                 id: 'entry-1',
-                label: 'Load Broadcast EBU R128',
                 action,
                 inverseAction,
                 redoAction: action,
-                timestamp: 1,
             })
         ).toBe(true);
     });

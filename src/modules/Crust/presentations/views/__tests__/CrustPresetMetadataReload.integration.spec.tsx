@@ -113,7 +113,7 @@ function simulateReload(deviceId = 'a'): void {
     render(<CrustPanel deviceId={deviceId} />);
 }
 
-async function seedTrack(tracks: Track[]): Promise<void> {
+async function seedTrack(tracks: readonly unknown[]): Promise<void> {
     trackStore.set({
         ...defaultTrackState,
         tracks: sanitizeTrackSnapshot({ tracks }).tracks,
@@ -184,7 +184,7 @@ describe('Crust preset name and loudness target persistence across reload', () =
                         deviceState: { version: 1, data: { disclosureTier: 'play' } },
                     },
                 ],
-            } as Track,
+            },
         ]);
     });
 
@@ -359,7 +359,7 @@ describe('Crust preset name and loudness target persistence across reload', () =
                         parameterValues: { gain: 1 },
                     },
                 ],
-            } as Track,
+            },
         ]);
         render(<CrustPanel deviceId="a" />);
         expect(getDevice('a').deviceState).toBeUndefined();
@@ -401,7 +401,7 @@ describe('Crust preset name and loudness target persistence across reload', () =
                         deviceState: { version: 1, data: { disclosureTier: 'shape', streamingPreset: 'youtube' } },
                     },
                 ],
-            } as Track,
+            },
         ]);
         render(<CrustPanel deviceId="a" />);
         expect(targetTrigger()).toHaveTextContent('YouTube');
@@ -462,7 +462,7 @@ describe('Crust preset name and loudness target persistence across reload', () =
                         deviceState: futureState,
                     },
                 ],
-            } as Track,
+            },
         ]);
         render(<CrustPanel deviceId="a" />);
 
@@ -516,7 +516,7 @@ describe('Crust preset name and loudness target persistence across reload', () =
                         },
                     },
                 ],
-            } as Track,
+            },
         ]);
         render(<CrustPanel deviceId="a" />);
 
@@ -573,7 +573,7 @@ describe('Crust preset name and loudness target persistence across reload', () =
                         deviceState: { version: 1, data: { disclosureTier: 'shape', streamingPreset: 'spotify' } },
                     },
                 ],
-            } as Track,
+            },
         ]);
         const beforeState = structuredClone(getDevice('a').deviceState);
         render(<CrustPanel deviceId="a" />);

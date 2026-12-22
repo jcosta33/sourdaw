@@ -11,8 +11,10 @@ import { readCrustFactoryPresetTarget } from './readCrustFactoryPresetTarget';
 
 type CrustTargetOwner = NonNullable<ReturnType<typeof readCrustFactoryPresetTarget>>;
 
+type PendingStreamingPreset = { choice: symbol; promise: Promise<boolean> };
+
 const latestChoiceByDevice = new Map<string, symbol>();
-const pendingByDevice = new Map<string, Promise<boolean>>();
+const pendingByDevice = new Map<string, PendingStreamingPreset>();
 
 function isStreamingPresetOwnerCurrent(
     deviceId: string,
@@ -102,7 +104,7 @@ export function setCrustStreamingPreset(deviceId: string, presetId: string): Pro
     }
     const choice = Symbol();
     latestChoiceByDevice.set(deviceId, choice);
-    const previous = pendingByDevice.get(deviceId);
+    const previous = pendingByDevice.get(deviceId)?.promise;
 
     const task = (async (): Promise<boolean> => {
         try {
@@ -118,7 +120,7 @@ export function setCrustStreamingPreset(deviceId: string, presetId: string): Pro
             }
             return await commitStreamingPreset(deviceId, presetId, choice);
         } finally {
-            if (pendingByDevice.get(deviceId) === task) {
+            if (pendingByDevice.get(deviceId)?.choice === choice) {
                 pendingByDevice.delete(deviceId);
             }
             if (latestChoiceByDevice.get(deviceId) === choice) {
@@ -127,6 +129,6 @@ export function setCrustStreamingPreset(deviceId: string, presetId: string): Pro
         }
     })();
 
-    pendingByDevice.set(deviceId, task);
+    pendingByDevice.set(deviceId, { choice, promise: task });
     return task;
 }
