@@ -126,6 +126,42 @@ describe('piano roll frozen take occurrence ownership', () => {
         expect(result.baseOwnersByViewId.get(result.baseNotes[0]!.id)?.soundingEndBeat).toBe(1);
     });
 
+    it('walks the repeats of a region outside the window only when a row room is asked for', () => {
+        const repeatsOutsideWindow = 4096;
+        // Shorter than the one-beat loop, so its first view is its start and no tail wraps in ahead of it.
+        const state = stateReading([{ ...first, duration: 0.25 }]);
+        const lane = state.lanes[0]!;
+        const take = lane.takes[0]!;
+        let phaseHeadReads = 0;
+        // Listing a repeat reads the take's phase head, so the reads count the repeats walked.
+        const farSource = {
+            ...take.midiSource!,
+            readEndBeat: 5.75,
+            get phaseHeadBeat() {
+                phaseHeadReads += 1;
+                return 0;
+            },
+        };
+        lane.takes.push({ ...take, id: 'far', midiSource: farSource });
+        lane.activeCompRegions.push({ startBeat: 4, endBeat: 4 + repeatsOutsideWindow, takeId: 'far' });
+
+        const result = projectPianoRollTakeNotes(
+            { id: 'clip', startBeat: 0, endBeat: 4 + repeatsOutsideWindow, loopEnabled: true, loopLength: 1 },
+            'track',
+            state,
+            { baseRows: [], window: { fromBeat: 0, toBeat: 4, maxWork: 1_000_000, maxOutput: 100_000 } }
+        );
+        const readsAfterProjection = phaseHeadReads;
+        const owner = result.ownersByViewId.get(result.notes[0]!.id)!;
+        const roomBeats = result.takeRowRoomBeats(owner);
+
+        expect(readsAfterProjection).toBeLessThan(10);
+        expect(phaseHeadReads - readsAfterProjection).toBeGreaterThanOrEqual(repeatsOutsideWindow);
+        // The far region stops reading the row a quarter beat after it, before its own repeat ends.
+        expect(owner.soundingEndBeat - owner.displayedStartBeat).toBe(0.5);
+        expect(roomBeats).toBe(0.25);
+    });
+
     it('marks a clipped head as not showing its row start', () => {
         const held = { ...first, id: 'held', startBeat: 4.5, duration: 1 };
 

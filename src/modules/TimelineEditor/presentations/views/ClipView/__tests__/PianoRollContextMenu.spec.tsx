@@ -243,6 +243,7 @@ describe('PianoRollContextMenu', () => {
             ]),
             coveredWindows: [{ startBeat: 0, endBeat: 4 }],
             insertOwnerAtBeat: () => null,
+            takeRowRoomBeats: () => Infinity,
         };
         renderWithTooltip(
             <PianoRollContextMenu
@@ -328,6 +329,7 @@ describe('PianoRollContextMenu', () => {
                     ]),
                     coveredWindows: [{ startBeat: 1, endBeat: 2 }],
                     insertOwnerAtBeat: () => null,
+                    takeRowRoomBeats: () => Infinity,
                 }}
             />
         );
@@ -394,6 +396,7 @@ describe('PianoRollContextMenu', () => {
                     baseOwnersByViewId: new Map(),
                     coveredWindows: [{ startBeat: 0, endBeat: 4 }],
                     insertOwnerAtBeat: () => null,
+                    takeRowRoomBeats: () => Infinity,
                 }}
             />
         );
@@ -427,6 +430,7 @@ describe('PianoRollContextMenu', () => {
                     ownersByViewId: new Map(),
                     baseOwnersByViewId: new Map(),
                     coveredWindows: [{ startBeat: 3, endBeat: 5 }],
+                    takeRowRoomBeats: () => Infinity,
                     insertOwnerAtBeat: () => ({
                         laneId: 'lane',
                         takeId: 'take',
@@ -492,6 +496,7 @@ describe('PianoRollContextMenu', () => {
                     ]),
                     coveredWindows: [{ startBeat: 1, endBeat: 2 }],
                     insertOwnerAtBeat: () => null,
+                    takeRowRoomBeats: () => Infinity,
                 }}
             />
         );

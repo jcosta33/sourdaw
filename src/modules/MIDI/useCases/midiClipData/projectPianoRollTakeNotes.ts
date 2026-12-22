@@ -1,5 +1,4 @@
 import { type TakeLaneStoreState } from '#/modules/Arrangement/stores';
-import { CLIP_LOOP_WINDOW_BEAT_TOLERANCE } from '#/utils/clipLoopOrigin';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 
 import { type MidiCC, type MidiNote } from '../../models/MidiNote';
@@ -85,10 +84,7 @@ export type FrozenPianoRollNoteOwner = {
     readonly occurrenceIndex: number;
     readonly displayedStartBeat: number;
     readonly displayedDuration: number;
-    /**
-     * `displayedStartBeat` plus how far strum may delay the row: to the end of this view's take repeat, or to
-     * the read end or a loop end of any region reading the row. In displayed clip beats.
-     */
+    /** Where this view's own take repeat ends, in displayed clip beats. */
     readonly soundingEndBeat: number;
     /** False when the view shows only the continuation of a row that started earlier. */
     readonly showsNoteStart: boolean;
@@ -131,6 +127,8 @@ export type PianoRollTakeNotes = {
     }[];
     readonly coveredWindows: readonly { readonly startBeat: number; readonly endBeat: number }[];
     readonly insertOwnerAtBeat: (clipBeat: number) => FrozenPianoRollInsertOwner | null;
+    /** Beats a frozen owner's row may be delayed before any region reading it cuts it. Scanned on first call. */
+    readonly takeRowRoomBeats: (owner: FrozenPianoRollNoteOwner) => number;
     readonly baseSourceBeatAtBeat?: (clipBeat: number) => number | null;
 };
 
@@ -330,15 +328,7 @@ function appendProjectedNotes(
     projected: NonNullable<ReturnType<typeof projectFrozenMidiTakeWindow>>,
     { region, occurrenceIndex, regionIndex }: { region: SelectedRegion; occurrenceIndex: number; regionIndex: number },
     { clip, window }: { clip: ClipPlacement; window: QueryWindow | undefined },
-    {
-        notes,
-        ownersByViewId,
-        takeRowRoom,
-    }: {
-        notes: MidiNote[];
-        ownersByViewId: Map<string, FrozenPianoRollNoteOwner>;
-        takeRowRoom: ReturnType<typeof createTakeRowRoom>;
-    }
+    { notes, ownersByViewId }: { notes: MidiNote[]; ownersByViewId: Map<string, FrozenPianoRollNoteOwner> }
 ): void {
     const { source } = region;
     const segmentsByRowId = new Map<string, number>();
@@ -358,13 +348,6 @@ function appendProjectedNotes(
         // A looping repeat folds earlier material forward by whole strides, so those views show a start too.
         const leadBeats = note.startBeat - (repeat.passHeadBeat + original.startBeat - source.sourceEntryBeat);
         const foldedBeats = repeat.loops ? Math.round(leadBeats / repeat.strideBeats) * repeat.strideBeats : 0;
-        // The repeat cuts this view in timeline beats, and the regions reading the row cut it in source beats.
-        // Neither room needs an anchor, which a folded view does not share with its repeat.
-        let roomBeats = Math.min(repeat.endBeat - note.startBeat, takeRowRoom(region.sourceClipId, original));
-        // A row a rounding error short of a cut has no room: any delay leaves it a sliver playback drops.
-        if (roomBeats <= CLIP_LOOP_WINDOW_BEAT_TOLERANCE) {
-            roomBeats = 0;
-        }
         const { recordedOwnBendBeat: _recordedOwnBendBeat, ...displayedNote } = note;
         const display: MidiNote = { ...displayedNote, id, startBeat: displayedStartBeat };
         notes.push(display);
@@ -377,20 +360,11 @@ function appendProjectedNotes(
             occurrenceIndex,
             displayedStartBeat,
             displayedDuration: note.duration,
-            soundingEndBeat: displayedStartBeat + roomBeats,
+            soundingEndBeat: displayedStartBeat + repeat.endBeat - note.startBeat,
             showsNoteStart: Math.abs(leadBeats - foldedBeats) <= SAME_BEAT_TOLERANCE,
         });
     }
 }
-
-/** What every comped region adds to, and the room its views ask for. */
-type RegionOutputs = {
-    notes: MidiNote[];
-    ownersByViewId: Map<string, FrozenPianoRollNoteOwner>;
-    frozenControllers: Array<PianoRollTakeNotes['frozenControllers'][number]>;
-    frozenPitchBends: Array<PianoRollTakeNotes['frozenPitchBends'][number]>;
-    takeRowRoom: ReturnType<typeof createTakeRowRoom>;
-};
 
 function projectRegionOccurrences(
     clip: ClipPlacement,
@@ -401,10 +375,19 @@ function projectRegionOccurrences(
         toBeat,
     }: { region: SelectedRegion; regionIndex: number; fromBeat: number; toBeat: number },
     window: QueryWindow | undefined,
-    outputs: RegionOutputs
+    {
+        notes,
+        ownersByViewId,
+        frozenControllers,
+        frozenPitchBends,
+    }: {
+        notes: MidiNote[];
+        ownersByViewId: Map<string, FrozenPianoRollNoteOwner>;
+        frozenControllers: Array<PianoRollTakeNotes['frozenControllers'][number]>;
+        frozenPitchBends: Array<PianoRollTakeNotes['frozenPitchBends'][number]>;
+    }
 ): void {
     const { source } = region;
-    const { frozenControllers, frozenPitchBends } = outputs;
     for (const { absoluteOccurrenceIndex: occurrenceIndex } of frozenMidiTakeRepeats(
         source,
         region.fragment,
@@ -455,7 +438,12 @@ function projectRegionOccurrences(
         if (!projected) {
             throw new Error('Invalid frozen MIDI take window');
         }
-        appendProjectedNotes(projected, { region, occurrenceIndex, regionIndex }, { clip, window }, outputs);
+        appendProjectedNotes(
+            projected,
+            { region, occurrenceIndex, regionIndex },
+            { clip, window },
+            { notes, ownersByViewId }
+        );
     }
 }
 
@@ -469,7 +457,6 @@ function projectFrozenRegions(
     const ownersByViewId = new Map<string, FrozenPianoRollNoteOwner>();
     const frozenControllers: Array<PianoRollTakeNotes['frozenControllers'][number]> = [];
     const frozenPitchBends: Array<PianoRollTakeNotes['frozenPitchBends'][number]> = [];
-    const takeRowRoom = createTakeRowRoom(regions);
     for (const [regionIndex, region] of regions.entries()) {
         const fromBeat = window ? Math.max(window.fromBeat, region.startBeat) : region.startBeat;
         const toBeat = window ? Math.min(window.toBeat, region.endBeat) : region.endBeat;
@@ -484,7 +471,6 @@ function projectFrozenRegions(
             ownersByViewId,
             frozenControllers,
             frozenPitchBends,
-            takeRowRoom,
         });
     }
     return { notes, ownersByViewId, frozenControllers, frozenPitchBends };
@@ -583,6 +569,7 @@ export function projectPianoRollTakeNotes(
         ownersByViewId,
         baseOwnersByViewId: base.ownersByViewId,
         coveredWindows,
+        takeRowRoomBeats: createTakeRowRoom(regions),
         baseSourceBeatAtBeat(clipBeat) {
             const arrangementBeat = clip.startBeat + clipBeat - (clip.midiOffsetBeats ?? 0);
             return arrangementBeat >= clip.startBeat &&

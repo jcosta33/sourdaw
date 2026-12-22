@@ -288,6 +288,7 @@ describe('NotePropertyLane', () => {
                 ]),
                 coveredWindows: [{ startBeat: 0, endBeat: 4 }],
                 insertOwnerAtBeat: () => null,
+                takeRowRoomBeats: () => Infinity,
             };
             render(
                 <NotePropertyLane
@@ -333,6 +334,7 @@ describe('NotePropertyLane', () => {
                 ownersByViewId: new Map(),
                 coveredWindows: [{ startBeat: 2, endBeat: 4 }],
                 insertOwnerAtBeat: () => null,
+                takeRowRoomBeats: () => Infinity,
             };
             render(
                 <NotePropertyLane
@@ -577,6 +579,7 @@ describe('NotePropertyLane', () => {
                     ]),
                     coveredWindows: [{ startBeat: 0, endBeat: 4 }],
                     insertOwnerAtBeat: () => null,
+                    takeRowRoomBeats: () => Infinity,
                 };
                 render(
                     <NotePropertyLane

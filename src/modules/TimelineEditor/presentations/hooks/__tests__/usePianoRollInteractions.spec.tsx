@@ -374,6 +374,7 @@ describe('usePianoRollInteractions', () => {
                 ],
             ]),
             coveredWindows: [{ startBeat: 0, endBeat: 8 }],
+            takeRowRoomBeats: () => Infinity,
             insertOwnerAtBeat: (beat: number) => {
                 if (beat !== 4) {
                     return null;
@@ -489,6 +490,7 @@ describe('usePianoRollInteractions', () => {
             ]),
             coveredWindows: [{ startBeat: 2, endBeat: 4 }],
             insertOwnerAtBeat: () => null,
+            takeRowRoomBeats: () => Infinity,
         };
         const { canvas, unmount } = renderRoll({
             notes: [first, second],
@@ -2178,6 +2180,7 @@ describe('usePianoRollInteractions', () => {
                 baseOwnersByViewId: new Map(),
                 ownersByViewId: new Map(),
                 coveredWindows: [{ startBeat: 0, endBeat: 8 }],
+                takeRowRoomBeats: () => Infinity,
                 insertOwnerAtBeat: () => ({
                     laneId: 'lane',
                     takeId: 'take',
