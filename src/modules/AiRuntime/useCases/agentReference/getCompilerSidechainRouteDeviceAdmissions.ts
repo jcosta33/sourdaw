@@ -27,7 +27,7 @@ export function getCompilerSidechainRouteDeviceAdmissions(
             return [];
         }
         const targetOverrides = targetOverridesByCallIndex.get(index) ?? [];
-        const matchesStableOverride = (argument: string, capability: string, stableId: string): boolean => {
+        function matchesStableOverride(argument: string, capability: string, stableId: string): boolean {
             const override = targetOverrides.find((candidate) => candidate.argument === argument);
             return (
                 override !== undefined &&
@@ -37,7 +37,7 @@ export function getCompilerSidechainRouteDeviceAdmissions(
                 override.stableIds.length === 1 &&
                 override.stableIds[0] === stableId
             );
-        };
+        }
         if (
             !matchesStableOverride('sourceTrackId', 'routable-source', sourceTrackId) ||
             !matchesStableOverride('targetTrackId', 'routable-source', targetTrackId) ||
