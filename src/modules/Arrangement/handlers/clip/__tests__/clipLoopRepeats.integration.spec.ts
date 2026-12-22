@@ -138,17 +138,19 @@ function exportedAudioPasses(): { startSec: number; bufferOffsetSec: number; pla
 
 function expectBeats(actual: number[], expected: number[]): void {
     expect(actual).toHaveLength(expected.length);
-    expected.forEach((beat, index) => expect(actual[index]).toBeCloseTo(beat, 9));
+    for (const [index, beat] of expected.entries()) {
+        expect(actual[index]).toBeCloseTo(beat, 9);
+    }
 }
 
 function expectPasses(passCount: number, passSeconds: number, lastPassSeconds: number): void {
     const passes = exportedAudioPasses();
     expect(passes).toHaveLength(passCount);
-    passes.forEach((pass, index) => {
+    for (const [index, pass] of passes.entries()) {
         expect(pass.startSec).toBeCloseTo(index * passSeconds, 9);
         expect(pass.bufferOffsetSec).toBeCloseTo(0, 9);
         expect(pass.playDuration).toBeCloseTo(index === passCount - 1 ? lastPassSeconds : passSeconds, 9);
-    });
+    }
 }
 
 /** Passes open every 4/3 beats and the clip ends at 4.5, half a beat into the fourth. */
@@ -423,13 +425,13 @@ describe('a looped clip repeats when its end is dragged out', () => {
 
             const passesAfter = exportedAudioPasses();
             expect(passesAfter).toHaveLength(passesBefore.length);
-            passesAfter.forEach((pass, index) => {
+            for (const [index, pass] of passesAfter.entries()) {
                 const before = passesBefore[index]!;
                 // The clip start stays at beat 0.5 (0.25 s); every seam moves twice as far from it.
                 expect(pass.startSec - 0.25).toBeCloseTo((before.startSec - 0.25) * 2, 9);
                 expect(pass.playDuration).toBeCloseTo(before.playDuration * 2, 9);
                 expect(pass.bufferOffsetSec).toBeCloseTo(before.bufferOffsetSec, 9);
-            });
+            }
 
             await stepBack();
             expect(readClip()).toStrictEqual(trimmed);
