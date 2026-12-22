@@ -55,7 +55,7 @@ type BottomTabState = {
 
 // The dock tabs in display order. Elastic and Takes are conditional; see `isBottomTabVisible`.
 const BOTTOM_TABS: readonly DawTabStripItem<BottomTabValue>[] = [
-    { id: 'mixer', label: 'Mixer', activeClassName: 'text-primary' },
+    { id: 'mixer', label: 'Mixer', activeClassName: 'text-lit' },
     { id: 'editor', label: 'Editor', activeClassName: 'text-[var(--color-accent-cyan)]' },
     { id: 'automation', label: 'Automation', activeClassName: 'text-[var(--color-accent-lavender)]' },
     { id: 'session', label: 'Session', activeClassName: 'text-[var(--color-accent-mint)]' },
