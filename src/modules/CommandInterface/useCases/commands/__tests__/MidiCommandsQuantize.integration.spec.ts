@@ -46,8 +46,9 @@ const noActionHistoryMetadataPort = {
 };
 
 const CLIP_ID = 'clip-keys';
-// A note on the off-beat and one played slightly early against it.
-const PLAYED_BEATS = [0.5, 0.46];
+// A note on the off-beat, one played slightly early against it, and one that
+// lands on a different beat at each of 1/16, 1/8 and 1/4.
+const PLAYED_BEATS = [0.5, 0.46, 1.3];
 
 function noteStarts(): number[] | undefined {
     return midiStore.value?.notesByClipId[CLIP_ID]?.map((note) => note.startBeat);
@@ -132,20 +133,22 @@ describe('Quantize Notes from the palette', () => {
     it('quantizes to 1/16 when no Snap has been chosen', async () => {
         await quantizeFromPalette();
 
-        expect(noteStarts()).toEqual([0.5, 0.5]);
+        expect(noteStarts()).toEqual([0.5, 0.5, 1.25]);
     });
 
     it('quantizes to a 1/8 Snap, and undo and redo restore exact starts', async () => {
         setPianoRollGridSnap(0.5);
 
         await quantizeFromPalette();
-        expect(noteStarts()).toEqual([0.5, 0.5]);
+        expect(noteStarts()).toEqual([0.5, 0.5, 1.5]);
 
         await undo();
         expect(noteStarts()).toEqual(PLAYED_BEATS);
 
+        // The recorded edit carries its own grid, whatever Snap says now.
+        setPianoRollGridSnap(1);
         await redo();
-        expect(noteStarts()).toEqual([0.5, 0.5]);
+        expect(noteStarts()).toEqual([0.5, 0.5, 1.5]);
     });
 
     it('moves the notes to whole beats at a 1/4 Snap', async () => {
@@ -153,7 +156,7 @@ describe('Quantize Notes from the palette', () => {
 
         await quantizeFromPalette();
 
-        expect(noteStarts()).toEqual([1, 0]);
+        expect(noteStarts()).toEqual([1, 0, 1]);
     });
 
     it('records no history entry when Snap changes', () => {
