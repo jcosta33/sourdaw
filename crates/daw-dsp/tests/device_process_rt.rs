@@ -2533,6 +2533,57 @@ fn proof_process_does_not_allocate_across_the_full_mastering_chain() {
 }
 
 #[test]
+fn proof_ab_compare_does_not_allocate() {
+    use daw_dsp::proof::ProofInstance;
+
+    let mut instance = ProofInstance::new(SAMPLE_RATE);
+    instance.set_param("input_gain", -6.0);
+    instance.set_param("output_gain", -12.0);
+    instance.set_param("lim_ceiling", -1.0);
+
+    // SAFETY: input buffers are 4096 samples (`ProofInstance::new`), never
+    // resized, and `BLOCK` (128) is within them.
+    unsafe {
+        fill_input(
+            instance.get_input_left_ptr(),
+            instance.get_input_right_ptr(),
+            BLOCK,
+            0,
+        );
+    }
+    // SAFETY: `process` returns the 4096-sample output-left buffer; `BLOCK`
+    // (128) is within it and nothing touches the instance until read finishes.
+    let warmup = unsafe { read_output(instance.process(BLOCK as u32), BLOCK) };
+    assert_all_finite(&warmup, "proof ab warmup");
+
+    assert_no_alloc(|| {
+        instance.set_param("ab_bypass", 1.0);
+        for block in 0..GUARDED_BLOCKS {
+            // SAFETY: input buffers are 4096 samples, never resized, and
+            // `BLOCK` (128) is within them.
+            unsafe {
+                fill_input(
+                    instance.get_input_left_ptr(),
+                    instance.get_input_right_ptr(),
+                    BLOCK,
+                    (block + 1) * BLOCK,
+                );
+            }
+            instance.process(BLOCK as u32);
+        }
+    });
+
+    // SAFETY: `process` returns the 4096-sample output-left buffer; `BLOCK`
+    // (128) is within it and nothing touches the instance until read finishes.
+    let out = unsafe { read_output(instance.process(BLOCK as u32), BLOCK) };
+    assert_all_finite(&out, "proof ab compare");
+    assert!(
+        peak(&out) > 1e-4,
+        "proof A/B compare fell silent, so the guarded region did not exercise the dry path"
+    );
+}
+
+#[test]
 fn toaster_process_does_not_allocate_with_pads_triggered() {
     use daw_dsp::toaster::ToasterInstance;
 
