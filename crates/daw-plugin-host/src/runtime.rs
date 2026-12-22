@@ -384,6 +384,14 @@ impl HostedPluginRuntime for HostedRuntime {
         delegate!(self, backend => HostedPluginRuntime::apply_component_restart(backend))
     }
 
+    fn re_read_controller(&mut self) {
+        delegate!(self, backend => HostedPluginRuntime::re_read_controller(backend))
+    }
+
+    fn controller_re_read_pending(&self) -> bool {
+        delegate!(self, backend => HostedPluginRuntime::controller_re_read_pending(backend))
+    }
+
     fn report_plugin_observations(&mut self) {
         delegate!(self, backend => backend.report_plugin_observations())
     }

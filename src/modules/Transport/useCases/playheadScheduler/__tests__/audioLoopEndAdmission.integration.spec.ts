@@ -100,10 +100,17 @@ describe('audio admission at an off-grid transport loop end', () => {
     const context = createMockAudioContext();
     const sources: ReturnType<typeof context.createBufferSource>[] = [];
     const workers: SchedulerWorker[] = [];
+    // What `performance.now` reads during a case. The loop refill budgets itself on it,
+    // so only the spec moves it and a slow machine cannot defer a window.
+    let clockMs = 0;
+    let firstSourceCostMs = 0;
 
     beforeAll(async () => {
         context.currentTime = 8;
         context.createBufferSource.mockImplementation(() => {
+            if (sources.length === 0) {
+                clockMs += firstSourceCostMs;
+            }
             const source = createMockAudioNode('buffer-source');
             sources.push(source);
             return source;
@@ -155,9 +162,13 @@ describe('audio admission at an off-grid transport loop end', () => {
         runtime.audio.initEngineDeviceCollaborators();
         runtime.arrangementStores.takeLaneStore.set({ lanes: [] });
         runtime.tempo.tempoMapStore.set({ changes: [] });
+        clockMs = performance.now();
+        firstSourceCostMs = 0;
+        vi.spyOn(performance, 'now').mockImplementation(() => clockMs);
     });
 
     afterEach(async () => {
+        vi.restoreAllMocks();
         if (!setupComplete) {
             return;
         }
@@ -184,7 +195,7 @@ describe('audio admission at an off-grid transport loop end', () => {
         }
     });
 
-    it('excludes the loopEnd clip from the dying pass and starts loopStart once in the incoming pass', async () => {
+    async function startBeforeLoopEnd() {
         const dying = MockAudioBuffer.create(1, 48_000, 48_000);
         const incoming = MockAudioBuffer.create(1, 24_000, 48_000);
         const excluded = MockAudioBuffer.create(1, 12_000, 48_000);
@@ -220,6 +231,18 @@ describe('audio admission at an off-grid transport loop end', () => {
         const onRoll = vi.fn<(seconds: number, beat: number) => void>();
 
         await runtime.start.startPlayback(onRoll);
+        return { dying, incoming, excluded, onRoll };
+    }
+
+    async function deliverTickAt(audioSeconds: number): Promise<void> {
+        context.currentTime = audioSeconds;
+        workers[0]!.deliver();
+        expect(runtime.session.schedulerSession.tickInFlight).toBe(true);
+        await vi.waitFor(() => expect(runtime.session.schedulerSession.tickInFlight).toBe(false));
+    }
+
+    it('excludes the loopEnd clip from the dying pass and starts loopStart once in the incoming pass', async () => {
+        const { dying, incoming, excluded, onRoll } = await startBeforeLoopEnd();
 
         expect(runtime.transport.transportStore.value?.isPlaying).toBe(true);
         expect(onRoll).toHaveBeenCalledExactlyOnceWith(8.1, 1.525);
@@ -240,15 +263,29 @@ describe('audio admission at an off-grid transport loop end', () => {
         });
         expect(workers).toHaveLength(1);
 
-        context.currentTime = 8.175;
-        workers[0]!.deliver();
-        expect(runtime.session.schedulerSession.tickInFlight).toBe(true);
-        await vi.waitFor(() => expect(runtime.session.schedulerSession.tickInFlight).toBe(false));
+        await deliverTickAt(8.175);
 
         expect(runtime.clock.playheadClockRef.pendingLoopSeam).toBeNull();
         expect(runtime.clock.playheadClockRef.beat).toBeCloseTo(0.125, 12);
         expect(sources).toHaveLength(2);
         expect(sources.map((source) => source.start.mock.calls.length)).toEqual([1, 1]);
         expect(sources.map((source) => source.buffer)).not.toContain(excluded);
+    });
+
+    it('admits the incoming pass on the next tick when the dying window spends the refill budget', async () => {
+        firstSourceCostMs = 40;
+
+        const { dying, incoming, excluded } = await startBeforeLoopEnd();
+
+        expect(sources.map((source) => source.buffer)).toEqual([dying]);
+        expect(Math.round(Number(sources[0]?.start.mock.calls[0]?.[0]) * 48_000)).toBe(388_800);
+
+        await deliverTickAt(8.1);
+
+        expect(sources).toHaveLength(2);
+        expect(sources[1]?.buffer).toBe(incoming);
+        expect(sources.map((source) => source.buffer)).not.toContain(excluded);
+        expect(sources.map((source) => source.start.mock.calls.length)).toEqual([1, 1]);
+        expect(Math.round(Number(sources[1]?.start.mock.calls[0]?.[0]) * 48_000)).toBe(392_400);
     });
 });
