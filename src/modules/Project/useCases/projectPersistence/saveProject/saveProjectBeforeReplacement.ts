@@ -63,26 +63,13 @@ async function confirmLeavingUnsavedProject(
     return stillSameProject ? 'discard' : 'stay';
 }
 
-async function saveOrAbandonOutgoingProject(
-    shouldContinue: (() => boolean) | undefined
-): Promise<PreReplacementDisposition> {
-    const saved = await saveProject(shouldContinue ? { outgoingProject: { shouldContinue } } : undefined);
-    if (shouldContinue && !shouldContinue()) {
-        return 'stay';
-    }
-    if (saved && projectStore.value?.dirty !== true) {
-        return 'save-closed-takes';
-    }
-    if (!hasLeavableProject()) {
-        return 'stay';
-    }
-    return confirmLeavingUnsavedProject(shouldContinue);
-}
-
 /**
- * Run the pre-switch save a project-replacing route owes the open project, ask
- * about the branches leaving it would delete, and decide what the replacement
- * owes it.
+ * Ask about the branches leaving the open project would delete, run the
+ * pre-switch save a project-replacing route owes it, and decide what the
+ * replacement owes it.
+ *
+ * The branch question comes first, so its Cancel answers `stay` before a save
+ * overwrites the last one or clears the unsaved mark.
  *
  * A save that keeps the project clean answers `save-closed-takes`, the
  * replacement's default. A failed save, or one that resolved while the project
@@ -99,9 +86,18 @@ async function saveOrAbandonOutgoingProject(
 export async function saveProjectBeforeReplacement({
     shouldContinue,
 }: SaveProjectBeforeReplacementOptions = {}): Promise<PreReplacementDisposition> {
-    const disposition = await saveOrAbandonOutgoingProject(shouldContinue);
-    if (disposition === 'stay' || (await confirmBranchLoss({ shouldContinue })) === 'stay') {
+    if ((await confirmBranchLoss({ shouldContinue })) === 'stay') {
         return 'stay';
     }
-    return disposition;
+    const saved = await saveProject(shouldContinue ? { outgoingProject: { shouldContinue } } : undefined);
+    if (shouldContinue && !shouldContinue()) {
+        return 'stay';
+    }
+    if (saved && projectStore.value?.dirty !== true) {
+        return 'save-closed-takes';
+    }
+    if (!hasLeavableProject()) {
+        return 'stay';
+    }
+    return confirmLeavingUnsavedProject(shouldContinue);
 }

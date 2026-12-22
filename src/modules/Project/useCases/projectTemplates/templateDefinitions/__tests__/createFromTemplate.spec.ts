@@ -99,7 +99,7 @@ vi.mock('#/modules/Command/useCases', () => ({
 
 vi.mock('#/modules/CrdtDocument/useCases', () => ({
     captureProjectRootIdentity: () => 'root-identity',
-    getBranchesLostOnReplacement: () => ({ openBranchName: 'Main', lost: [] }),
+    getBranchesLostOnReplacement: () => ({ lost: [] }),
     captureProjectRevision: vi.fn(),
     compactProject: mocks.compactProject,
     createCrdtDoc: vi.fn(),

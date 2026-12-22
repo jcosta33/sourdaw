@@ -44,14 +44,31 @@ describe('getBranchesLostOnReplacement', () => {
         removeBranchStateLockManager();
     });
 
-    it('names the open branch and lists every other branch', async () => {
+    it('lists every branch but the open one', async () => {
         const { store, getBranchesLostOnReplacement } = await bootWithUseCase();
         store.set({ ...branchList(idea), activeBranchId: 'idea' });
 
-        expect(getBranchesLostOnReplacement()).toEqual({
-            openBranchName: 'Idea',
-            lost: [{ branchId: 'main', name: 'Main' }],
+        expect(getBranchesLostOnReplacement()).toEqual({ lost: [{ branchId: 'main', name: 'Main' }] });
+    });
+
+    it("keeps the branch that was open before the session, not the session's, during and after it", async () => {
+        const { authority, store, getBranchesLostOnReplacement } = await bootWithUseCase();
+        await authority.commit({
+            expectedRevision: authority.captureRevision(),
+            next: { ...branchList(idea), activeBranchId: 'idea' },
         });
+        const session = await authority.beginSession();
+        if (session.status !== 'begun') {
+            throw new Error(`session refused (${session.reason})`);
+        }
+        await authority.projectSession(session.handle, branchList());
+        expect(store.value?.activeBranchId).toBe('main');
+
+        expect(getBranchesLostOnReplacement().lost).toEqual([{ branchId: 'main', name: 'Main' }]);
+
+        await authority.endSession(session.handle);
+        expect(store.value?.activeBranchId).toBe('idea');
+        expect(getBranchesLostOnReplacement().lost).toEqual([{ branchId: 'main', name: 'Main' }]);
     });
 
     it('leaves out temporary drum preview branches', async () => {

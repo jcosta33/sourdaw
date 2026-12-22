@@ -96,6 +96,23 @@ describe('openProjectDirectoryFromPicker', () => {
         expect(mocks.notifyUser).not.toHaveBeenCalled();
     });
 
+    it.each([
+        { project: 'an unsaved project', dirty: true },
+        { project: 'a saved project', dirty: false },
+    ])('asks and saves nothing for $project when the folder picker is cancelled', async ({ dirty }) => {
+        openProject.dirty = dirty;
+        branchStore.set(branchListFixture('Idea'));
+        mocks.beginProjectDirectorySelection.mockReturnValue(
+            Promise.reject(new DOMException('cancelled', 'AbortError'))
+        );
+
+        await expect(openProjectDirectoryFromPicker()).resolves.toBe(false);
+
+        expect(mocks.confirmUser).not.toHaveBeenCalled();
+        expect(mocks.saveProjectBeforeReplacement).not.toHaveBeenCalled();
+        expect(mocks.notifyUser).not.toHaveBeenCalled();
+    });
+
     it('abandons the choice when a newer project transition supersedes it', async () => {
         mocks.capture.mockReturnValue(() => false);
 

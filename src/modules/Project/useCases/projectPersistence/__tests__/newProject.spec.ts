@@ -163,7 +163,7 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     startCrdtAutoSave: vi.fn().mockReturnValue(() => {}),
     subscribeToCrdtChanges: vi.fn(),
     waitForCrdtDocumentTransition: vi.fn(),
-    getBranchesLostOnReplacement: () => ({ openBranchName: 'Main', lost: branchMocks.lost }),
+    getBranchesLostOnReplacement: () => ({ lost: branchMocks.lost }),
 }));
 
 vi.mock('#/utils/Notification/confirmUser', () => ({ confirmUser: vi.fn() }));

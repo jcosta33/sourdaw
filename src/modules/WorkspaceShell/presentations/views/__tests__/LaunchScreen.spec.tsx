@@ -285,11 +285,13 @@ describe('LaunchScreen', () => {
             {
                 route: 'New Project',
                 choose: () => fireEvent.click(screen.getByRole('button', { name: /New Project/ })),
+                chosenFrom: /New Project/,
                 replacement: mocks.newProject,
             },
             {
                 route: 'a Recent entry',
                 choose: () => fireEvent.click(screen.getByRole('button', { name: 'Open recent project Recent Mix' })),
+                chosenFrom: 'Open recent project Recent Mix',
                 replacement: mocks.loadRecentProject,
             },
             {
@@ -298,6 +300,7 @@ describe('LaunchScreen', () => {
                     fireEvent.click(screen.getByRole('button', { name: /Templates/ }));
                     fireEvent.click(screen.getByRole('button', { name: /Basic Band/ }));
                 },
+                chosenFrom: /Basic Band/,
                 replacement: mocks.createFromTemplate,
             },
         ];
@@ -310,7 +313,7 @@ describe('LaunchScreen', () => {
             ]);
         });
 
-        it.each(routes)('asks before $route and stays on the launch screen on Cancel', async (entry) => {
+        it.each(routes)('asks before $route and leaves the view as it was on Cancel', async (entry) => {
             const answer = Promise.withResolvers<boolean>();
             mocks.confirmUser.mockReturnValueOnce(answer.promise);
             render(<LaunchScreen exiting={false} />);
@@ -325,7 +328,7 @@ describe('LaunchScreen', () => {
                 await answer.promise;
             });
             // A replacement switches to the loading view in the same turn it starts.
-            expect(await screen.findByRole('button', { name: /New Project/ })).toBeInTheDocument();
+            expect(screen.getByRole('button', { name: entry.chosenFrom })).toBeInTheDocument();
             expect(screen.queryByText(/Preparing/)).not.toBeInTheDocument();
             expect(entry.replacement).not.toHaveBeenCalled();
             expect(mocks.notifyUser).not.toHaveBeenCalled();
@@ -340,7 +343,7 @@ describe('LaunchScreen', () => {
             await waitFor(() => expect(entry.replacement).toHaveBeenCalledOnce());
         });
 
-        it('returns home without an error when a dropped-file import is declined', async () => {
+        it('stays on the home view without an error when a dropped-file import is declined', async () => {
             mocks.importDroppedLaunchFiles.mockResolvedValue({ status: 'kept-open' });
             const audioFile = new File(['audio'], 'drums.wav', { type: 'audio/wav' });
             render(<LaunchScreen exiting={false} />);

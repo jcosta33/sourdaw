@@ -67,19 +67,17 @@ const refreshRecentProjects = (setRecentProjects: Dispatch<SetStateAction<Recent
 /**
  * Start a replacement from the launch screen once the user accepts what it
  * deletes. With nothing to delete it starts in the click handler itself, before
- * a shortcut can run; Cancel leaves the home view.
+ * a shortcut can run; Cancel leaves the view as it was.
  */
-const leaveThen = (setView: Dispatch<SetStateAction<LaunchView>>, replace: () => void): void => {
+const leaveThen = (replace: () => void): void => {
     if (getBranchesLostOnReplacement().lost.length === 0) {
         replace();
         return;
     }
     void (async () => {
-        if ((await confirmBranchLoss()) === 'stay') {
-            setView('home');
-            return;
+        if ((await confirmBranchLoss()) === 'leave') {
+            replace();
         }
-        replace();
     })();
 };
 
@@ -127,11 +125,11 @@ const createLaunchProjectActions = ({
     };
 
     const handleNewProject = (): void => {
-        leaveThen(setView, startNewProject);
+        leaveThen(startNewProject);
     };
 
     const handleRecentProjectSelect = (entry: RecentProject): void => {
-        leaveThen(setView, () => openRecentProject(entry));
+        leaveThen(() => openRecentProject(entry));
     };
 
     const handleTemplateSelect = (templateId: string): void => {
@@ -139,7 +137,7 @@ const createLaunchProjectActions = ({
         if (!template) {
             return;
         }
-        leaveThen(setView, () => startFromTemplate(template));
+        leaveThen(() => startFromTemplate(template));
     };
 
     return { handleNewProject, handleRecentProjectSelect, handleTemplateSelect };
@@ -176,7 +174,9 @@ const createLaunchDropHandler = ({
                 asksFirst ? { files, onReplacementApproved: showLoading } : { files }
             );
             if (result.status === 'kept-open') {
-                setView('home');
+                if (!asksFirst) {
+                    setView('home');
+                }
                 return;
             }
             if (result.status === 'unsupported') {

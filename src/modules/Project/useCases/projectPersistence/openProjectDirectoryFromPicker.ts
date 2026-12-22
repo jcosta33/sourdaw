@@ -35,23 +35,25 @@ export async function openProjectDirectoryFromPicker(): Promise<boolean> {
         return false;
     }
     const isStillChosen = pendingProjectReplacements.capture();
-    // Every value of the disposition is truthy, `'stay'` included, so only an
-    // explicit comparison can honor Cancel in either leave dialog.
-    let outgoingProject: Awaited<ReturnType<typeof saveProjectBeforeReplacement>> = 'save-closed-takes';
-    if (projectStore.value?.dirty) {
-        outgoingProject = await saveProjectBeforeReplacement();
-    } else if ((await confirmBranchLoss({ shouldContinue: isStillChosen })) === 'stay') {
-        return false;
-    }
-    if (outgoingProject === 'stay' || !isStillChosen()) {
-        return false;
-    }
-    const transaction = runProjectLoadTransaction();
     try {
+        // Nothing is asked or saved until a folder is chosen: cancelling the
+        // picker leaves the session alone, and no dialog competes with it.
         const root = await selection;
         if (!isStillChosen()) {
             return false;
         }
+        // Every value of the disposition is truthy, `'stay'` included, so only an
+        // explicit comparison can honor Cancel in either leave dialog.
+        let outgoingProject: Awaited<ReturnType<typeof saveProjectBeforeReplacement>> = 'save-closed-takes';
+        if (projectStore.value?.dirty) {
+            outgoingProject = await saveProjectBeforeReplacement();
+        } else if ((await confirmBranchLoss({ shouldContinue: isStillChosen })) === 'stay') {
+            return false;
+        }
+        if (outgoingProject === 'stay' || !isStillChosen()) {
+            return false;
+        }
+        const transaction = runProjectLoadTransaction();
         if (!isCanonicalProjectId(root.name)) {
             throw new Error('Choose the project folder inside the projects directory');
         }

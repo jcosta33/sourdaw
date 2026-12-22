@@ -20,7 +20,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('#/modules/AudioEngine/useCases', () => ({ resetAudioGraph: mocks.resetAudioGraph }));
 vi.mock('#/modules/CrdtDocument/useCases', () => ({
     captureProjectRootIdentity: () => 'root-identity',
-    getBranchesLostOnReplacement: () => ({ openBranchName: 'Main', lost: mocks.lostBranches }),
+    getBranchesLostOnReplacement: () => ({ lost: mocks.lostBranches }),
     resetCrdtProject: mocks.resetCrdtProject,
 }));
 vi.mock('#/utils/Notification/confirmUser', () => ({ confirmUser: mocks.confirmUser }));

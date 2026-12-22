@@ -40,7 +40,7 @@ describe('confirmBranchLoss', () => {
         expect(confirmUser).toHaveBeenCalledExactlyOnceWith({
             title: 'Leave "Night Session" and delete 1 branch?',
             message:
-                'Sourdaw keeps only the open branch, "Main", when you leave a project. "Idea" will be deleted. ' +
+                '"Idea" will be deleted. ' +
                 "This can't be undone. To keep it, cancel, switch to it and use Export Project File.",
             confirmLabel: 'Delete Branch',
             cancelLabel: 'Cancel',
@@ -57,21 +57,21 @@ describe('confirmBranchLoss', () => {
             expect.objectContaining({
                 title: 'Leave "Night Session" and delete 2 branches?',
                 message:
-                    'Sourdaw keeps only the open branch, "Main", when you leave a project. "Idea" and "Mix B" will ' +
-                    "be deleted. This can't be undone. To keep one, cancel, switch to it and use Export Project File.",
+                    '"Idea" and "Mix B" will be deleted. ' +
+                    "This can't be undone. To keep one, cancel, switch to it and use Export Project File.",
                 confirmLabel: 'Delete Branches',
             })
         );
     });
 
-    it('lists five names and counts the rest', async () => {
+    it('names every branch it would delete', async () => {
         branchStore.set(branchListFixture('A', 'B', 'C', 'D', 'E', 'F', 'G'));
 
         await confirmBranchLoss();
 
         expect(confirmUser).toHaveBeenCalledWith(
             expect.objectContaining({
-                message: expect.stringContaining('"A", "B", "C", "D", "E" and 2 more will be deleted.'),
+                message: expect.stringContaining('"A", "B", "C", "D", "E", "F" and "G" will be deleted.'),
             })
         );
     });

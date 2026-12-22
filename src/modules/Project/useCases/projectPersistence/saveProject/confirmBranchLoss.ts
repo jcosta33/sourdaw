@@ -4,18 +4,12 @@ import { confirmUser, type ConfirmUserOptions } from '#/utils/Notification/confi
 import { projectStore } from '../../../stores/projectStore';
 import { approvedBranchLoss } from '../helpers/approvedBranchLoss';
 
-const NAMED_BRANCH_LIMIT = 5;
-
 type ConfirmBranchLossOptions = {
     shouldContinue?: () => boolean;
 };
 
 function listBranchNames(names: string[]): string {
-    const quoted = names.slice(0, NAMED_BRANCH_LIMIT).map((name) => `"${name}"`);
-    const unnamed = names.length - quoted.length;
-    if (unnamed > 0) {
-        return `${quoted.join(', ')} and ${String(unnamed)} more`;
-    }
+    const quoted = names.map((name) => `"${name}"`);
     const last = quoted.pop() ?? '';
     if (quoted.length === 0) {
         return last;
@@ -23,10 +17,7 @@ function listBranchNames(names: string[]): string {
     return `${quoted.join(', ')} and ${last}`;
 }
 
-function describeBranchLoss({
-    openBranchName,
-    lost,
-}: ReturnType<typeof getBranchesLostOnReplacement>): ConfirmUserOptions {
+function describeBranchLoss({ lost }: ReturnType<typeof getBranchesLostOnReplacement>): ConfirmUserOptions {
     const projectName = projectStore.value?.name ?? 'this project';
     const single = lost.length === 1;
     const count = single ? '1 branch' : `${String(lost.length)} branches`;
@@ -34,7 +25,6 @@ function describeBranchLoss({
     return {
         title: `Leave "${projectName}" and delete ${count}?`,
         message:
-            `Sourdaw keeps only the open branch, "${openBranchName}", when you leave a project. ` +
             `${names} will be deleted. This can't be undone. ` +
             `To keep ${single ? 'it' : 'one'}, cancel, switch to it and use Export Project File.`,
         confirmLabel: single ? 'Delete Branch' : 'Delete Branches',

@@ -58,6 +58,17 @@ describe('ConfirmDialog', () => {
         expect(screen.getByText('This cannot be undone.')).toBeInTheDocument();
     });
 
+    // jsdom lays nothing out, so this pins the classes that keep the buttons on screen.
+    it("bounds a long message's height and lets it scroll", async () => {
+        const fire = await renderAndGetHandler();
+        const message = 'A branch name. '.repeat(200).trim();
+        act(() => {
+            fire(makePayload({ message }));
+        });
+
+        expect(screen.getByText(message)).toHaveClass('max-h-[50dvh]', 'overflow-y-auto');
+    });
+
     it('renders default OK/Cancel labels when none are provided', async () => {
         const fire = await renderAndGetHandler();
         act(() => {
