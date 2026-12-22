@@ -129,7 +129,7 @@ type NameBlanking = { text: string; names: Range[]; ambiguous: boolean };
  */
 function blankObjectNames(maskedText: string, prompt: string, context: ProjectContext): NameBlanking {
     const references = refinementRequestReading.references(prompt, refinementRequestReading.candidates(context));
-    const starts = protectionSlots.startRanges(maskedText, references);
+    const starts = protectionSlots.startRanges(maskedText, references, 'clip');
     const insideStart = (reference: Range) =>
         starts.some((start) => reference.start >= start.start && reference.end <= start.end);
     const overlapsStart = (reference: Range) =>
@@ -179,13 +179,11 @@ function getProtectedReferenceTexts(prompt: string, context: ProjectContext): Pr
 
     const blanking = blankObjectNames(quoteScan.maskedText, prompt, context);
     complete &&= !blanking.ambiguous;
-    for (const slot of protectionSlots.read(blanking.text, blanking.names)) {
+    for (const slot of protectionSlots.read(blanking.text, blanking.names, 'clip')) {
         const range = slot.completeRange;
         if (
             range === null ||
             !slot.strict ||
-            // A self-closing slot is strict with no closing word; only the track reader reads it.
-            (slot.lead === 'verb' && slot.closer === null) ||
             completeVerbStarts.has(range.start) ||
             !opensProtectionClause(slot, quoteScan.maskedText, range)
         ) {

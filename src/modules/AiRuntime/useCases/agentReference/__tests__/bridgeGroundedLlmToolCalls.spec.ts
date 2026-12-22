@@ -10877,6 +10877,28 @@ describe('clip protection reading beside a verb only the track reader knows', ()
         ]);
     });
 
+    it('refuses to rename a clip that a prohibition list names behind a track reader verb', () => {
+        const prompt = "don't touch clip Lead, protect clip Riff, rename clip Riff to Hook";
+        const direct = bridge([renameCall], prompt, riffOnGuitar);
+        const compiled = renameCompiled(prompt, riffOnGuitar);
+
+        expect(direct.actions).toEqual([]);
+        expect(direct.rejections).not.toEqual([]);
+        expect(compiled.actions).toEqual([]);
+        expect(compiled.rejections).not.toEqual([]);
+    });
+
+    it('lowers Guitar by a compiled batch beside a prohibition list holding a track reader verb', () => {
+        const result = lowerCompiled(
+            "don't touch clip Lead and protect clip Riff, lower Guitar 2 dB",
+            guitar,
+            riffOnGuitar
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual(lowerGuitar);
+    });
+
     it('refuses to rename a clip on the protected Vocals', () => {
         const prompt = 'rename clip Riff to Hook and protect the Vocals';
         const direct = bridge([renameCall], prompt, riffOnVocals);

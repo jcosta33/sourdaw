@@ -67,8 +67,8 @@ const INSTRUCTION_VERBS = String.raw`(?:${INSTRUCTION_VERB_WORDS.join('|')})`;
  */
 const NEGATION_BEFORE_VERB = String.raw`\b(?:not|never|no|without|cannot|\p{L}+n['’]t|(?:do|does|did|wo|ca|should|would|could|must|need|is|are|was|were|has|have|had)nt)\s+(?:(?:ever|even|just)\s+)?`;
 
-const startPatterns: ReadonlyArray<{ kind: StartKind; pattern: RegExp }> = [
-    { kind: 'verb', pattern: new RegExp(String.raw`\b${PROTECTION_VERB}\b`, 'giu') },
+/** The openers that are no protection verb, read alike whichever verbs a reader takes. */
+const nonVerbStartPatterns: ReadonlyArray<StartPattern> = [
     {
         kind: 'prohibition',
         pattern:
@@ -91,6 +91,28 @@ const startPatterns: ReadonlyArray<{ kind: StartKind; pattern: RegExp }> = [
     // phrase, which the grounding routes read there.
     { kind: 'carve-out', pattern: /(?<=(?:,|\b(?:and|or))\s*)\bnot\b(?!\s+including\b)/giu },
 ];
+
+/** The protection verbs one reader cuts and reads slots by. */
+type VerbSet = {
+    startPatterns: ReadonlyArray<StartPattern>;
+    /** A piece that opens on a protection verb is a title-cased request the verb readers skipped, not a subject. */
+    opensWithVerb: RegExp;
+    /** Whether a verb may protect its object with no closing word. */
+    selfCloses: boolean;
+};
+
+function buildVerbSet(verb: string, selfCloses: boolean): VerbSet {
+    return {
+        startPatterns: [{ kind: 'verb', pattern: new RegExp(String.raw`\b${verb}\b`, 'giu') }, ...nonVerbStartPatterns],
+        opensWithVerb: new RegExp(String.raw`^\s*${verb}\b`, 'iu'),
+        selfCloses,
+    };
+}
+
+const TRACK_VERBS = buildVerbSet(PROTECTION_VERB, true);
+const CLIP_VERBS = buildVerbSet(CLIP_PROTECTION_VERB, false);
+const VERB_SETS = { track: TRACK_VERBS, clip: CLIP_VERBS } as const;
+type Reader = keyof typeof VERB_SETS;
 const instructionPattern = new RegExp(String.raw`\b${INSTRUCTION_VERBS}\b`, 'giu');
 const instructionStartPattern = new RegExp(String.raw`^\s+${INSTRUCTION_VERBS}\b`, 'iu');
 const joiningAndPattern = /\band\s+$/iu;
@@ -125,11 +147,10 @@ const HELD_STATE_WORD = new RegExp(String.raw`^${refinementProtectionForms.heldS
 /** A stay verb directly before a word: `is` and `are` describe a state and never state a protection. */
 export const STAY_VERB = String.raw`(?:stays?|remains?|(?:should|must)\s+(?:stay|remain))`;
 const STAY_VERB_BEFORE = new RegExp(String.raw`\s+${STAY_VERB}\s*$`, 'iu');
-/** A piece that opens on a protection verb is a title-cased request the verb readers skipped, not a subject. */
-const OPENS_WITH_PROTECTION_VERB = new RegExp(String.raw`^\s*${PROTECTION_VERB}\b`, 'iu');
 const LAST_WITH = /\bwith\s+(?![\s\S]*\bwith\s)/iu;
 
 type StartKind = 'verb' | 'prohibition' | 'carve-out';
+type StartPattern = { kind: StartKind; pattern: RegExp };
 type Event = {
     index: number;
     end: number;
@@ -254,8 +275,8 @@ function isInsideLongerStart(start: Event, starts: readonly Event[]): boolean {
     );
 }
 
-function collectStarts(masked: string, names: readonly Range[]): Event[] {
-    const starts = startPatterns.flatMap(({ kind, pattern }) =>
+function collectStarts(masked: string, names: readonly Range[], verbs: VerbSet): Event[] {
+    const starts = verbs.startPatterns.flatMap(({ kind, pattern }) =>
         Array.from(masked.matchAll(pattern), (match) => ({
             index: match.index,
             end: match.index + match[0].length,
@@ -267,8 +288,8 @@ function collectStarts(masked: string, names: readonly Range[]): Event[] {
 }
 
 /** The spans of the words that open a protection, so a caller blanking object names can leave them readable. */
-function readProtectionStartRanges(masked: string, names: readonly Range[] = []): Range[] {
-    return collectStarts(masked, names).map(({ index, end }) => ({ start: index, end }));
+function readProtectionStartRanges(masked: string, names: readonly Range[], verbs: VerbSet): Range[] {
+    return collectStarts(masked, names, verbs).map(({ index, end }) => ({ start: index, end }));
 }
 
 /** A `then` opening an instruction cuts where its joining `and` starts, so the conjunction stays with the instruction. */
@@ -281,8 +302,8 @@ function readBoundaryCutAt(masked: string, match: RegExpExecArray): number {
     return joiningAndStart(masked, match.index);
 }
 
-function collectEvents(masked: string, names: readonly Range[]): Event[] {
-    const starts = collectStarts(masked, names);
+function collectEvents(masked: string, names: readonly Range[], verbs: VerbSet): Event[] {
+    const starts = collectStarts(masked, names, verbs);
     const insideStart = (index: number) => starts.some((start) => index >= start.index && index < start.end);
     const cuts: Event[] = [hardBoundaryPattern, conjunctionPattern].flatMap((pattern) =>
         Array.from(masked.matchAll(pattern), (match) => ({
@@ -342,13 +363,13 @@ function continuesOpenProtection(masked: string, event: Event, lead: Piece['lead
 }
 
 /** The text cut at boundaries, instruction verbs and conjunctions, and before every protection start. */
-function splitPieces(masked: string, names: readonly Range[]): Piece[] {
+function splitPieces(masked: string, names: readonly Range[], verbs: VerbSet): Piece[] {
     const pieces: Piece[] = [];
     let cursor = 0;
     let lead: Piece['lead'] = null;
     let memberSeparators: Range[] = [];
     let skipped: Range | null = null;
-    for (const event of collectEvents(masked, names)) {
+    for (const event of collectEvents(masked, names, verbs)) {
         if (event.index < cursor) {
             continue;
         }
@@ -566,9 +587,13 @@ type SlotReading = Omit<Slot, 'lead' | 'clause' | 'skipped'> & { skipped?: Range
  * The slot a protection verb opens. With no closer, a verb that protects its object by itself where it opens a clause
  * ("protect the Vocals and lower Guitar") closes it up to a `while` clause; otherwise the slot stays open.
  */
-function readVerbSlot(masked: string, piece: Piece, lead: NonNullable<Piece['lead']>): SlotReading {
+function readVerbSlot(masked: string, piece: Piece, lead: NonNullable<Piece['lead']>, verbs: VerbSet): SlotReading {
     const closer = findLastListCloser(masked, lead.end, piece.end, lead.text);
-    if (closer === null && selfClosingProtection.closesItself(masked, lead.end - lead.text.length)) {
+    if (
+        closer === null &&
+        verbs.selfCloses &&
+        selfClosingProtection.closesItself(masked, lead.end - lead.text.length)
+    ) {
         const end = selfClosingProtection.findObjectEnd(masked, lead.end, piece.end, {
             separators: OBJECT_SEPARATOR,
             opensInstruction: opensOwnInstruction,
@@ -599,11 +624,11 @@ function readVerbSlot(masked: string, piece: Piece, lead: NonNullable<Piece['lea
 }
 
 /** The reference a piece protects, and whether a closing word shows it is read as a closed protection. */
-function readSlot(masked: string, piece: Piece): SlotReading | null {
+function readSlot(masked: string, piece: Piece, verbs: VerbSet): SlotReading | null {
     const { lead } = piece;
     if (lead === null) {
         const closer = findCloser(masked, piece.start, piece.end, headlessCloserPattern, HEADLESS);
-        if (closer === null || OPENS_WITH_PROTECTION_VERB.test(masked.slice(piece.start, piece.end))) {
+        if (closer === null || verbs.opensWithVerb.test(masked.slice(piece.start, piece.end))) {
             return null;
         }
         const before = masked.slice(piece.start, closer.start);
@@ -650,16 +675,16 @@ function readSlot(masked: string, piece: Piece): SlotReading | null {
             otherwise: false,
         };
     }
-    return readVerbSlot(masked, piece, lead);
+    return readVerbSlot(masked, piece, lead, verbs);
 }
 
 /** Every slot of the text, a carve-out right after a protection marked as only exempting from it. */
-function readSlots(masked: string, names: readonly Range[] = []): Slot[] {
+function readSlots(masked: string, names: readonly Range[], verbs: VerbSet): Slot[] {
     const slots: Slot[] = [];
-    const pieces = splitPieces(masked, names);
+    const pieces = splitPieces(masked, names, verbs);
     let previousProtects = false;
     for (const [index, piece] of pieces.entries()) {
-        const slot = readSlot(masked, piece);
+        const slot = readSlot(masked, piece, verbs);
         if (slot === null) {
             previousProtects = false;
             continue;
@@ -680,8 +705,10 @@ function readSlots(masked: string, names: readonly Range[] = []): Slot[] {
 }
 
 export const protectionSlots = {
-    read: readSlots,
-    startRanges: readProtectionStartRanges,
+    read: (masked: string, names: readonly Range[] = [], reader: Reader = 'track') =>
+        readSlots(masked, names, VERB_SETS[reader]),
+    startRanges: (masked: string, names: readonly Range[] = [], reader: Reader = 'track') =>
+        readProtectionStartRanges(masked, names, VERB_SETS[reader]),
     opensInstructionWithObject,
     statesAction,
     startsInstruction: (text: string) => instructionStartPattern.test(` ${text.trimStart()}`),

@@ -140,6 +140,17 @@ describe('getExplicitlyProtectedClips', () => {
         const alphaOnly = [{ id: alpha.id, name: alpha.name }];
 
         it.each([
+            "don't touch Alpha, protect Beta",
+            "don't touch Alpha and maintain Beta unchanged",
+            'without touching Alpha, protect Beta',
+        ])('reads a verb only the track reader knows as part of the prohibited list in "%s"', (prompt) => {
+            expect(getExplicitClipProtection(prompt, alphaBeta)).toEqual({
+                clips: [...alphaOnly, { id: beta.id, name: beta.name }],
+                complete: true,
+            });
+        });
+
+        it.each([
             'leave Alpha alone and rename Beta',
             'leave Alpha alone, and rename Beta',
             'leave Alpha alone and then rename Beta',
