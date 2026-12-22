@@ -1,4 +1,4 @@
-import { load } from '@automerge/automerge';
+import { clone, load } from '@automerge/automerge';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -52,6 +52,8 @@ async function openPage({ locks = createControlledLockManager().locks }: PageOpt
     const { deleteBranch } = await import('../crdtBranching/deleteBranch');
     const { beginBranchSession } = await import('../beginBranchSession');
     const { endBranchSession } = await import('../endBranchSession');
+    const { runBranchDocumentTransition } = await import('../crdtBranching/runBranchDocumentTransition');
+    const { resetCrdtProjectAuthority } = await import('../resetCrdtProjectAuthority');
     const { compactProject } = await import('../compactProject');
     const { loadCrdtProject } = await import('../loadCrdtProject');
     const { persistCrdtProject } = await import('../persistCrdtProject');
@@ -114,6 +116,7 @@ async function openPage({ locks = createControlledLockManager().locks }: PageOpt
         deleteBranch,
         beginBranchSession,
         endBranchSession,
+        resetCrdtProjectAuthority,
         branchState,
         branchStateAuthority,
         readSnapshot,
@@ -154,6 +157,37 @@ async function openPage({ locks = createControlledLockManager().locks }: PageOpt
             });
         },
         edits: (): Edits => docEdits('root'),
+        /** A document transition with the list change `createDrumPreviewBranches` makes. */
+        createPreviewBranch(): Promise<void> {
+            const previousState = branchState();
+            const record = {
+                branchId: 'preview',
+                name: 'preview',
+                rootDocId: 'branch_preview',
+                sourceBranchId: previousState.activeBranchId,
+                createdAt: 1,
+                createdFromHeads: [],
+                note: '',
+            };
+            return runBranchDocumentTransition({
+                affectedDocIds: [record.rootDocId],
+                previousState,
+                apply: () => {
+                    const root = automergeRepository.getDoc('root');
+                    if (!root) {
+                        throw new Error('Expected a root document');
+                    }
+                    automergeRepository.insertDoc(record.rootDocId, clone(root));
+                    return {
+                        nextState: {
+                            branches: [...previousState.branches, record],
+                            activeBranchId: previousState.activeBranchId,
+                        },
+                        result: undefined,
+                    };
+                },
+            });
+        },
         handle: (docId: string) => automergeRepository.getDoc(docId),
         async switchAndRead(branchId: string): Promise<Edits> {
             await switchBranch(branchId);
@@ -1155,6 +1189,100 @@ describe('branch edits across a reload', () => {
             { shared: true, mainOnly: true, later: true },
         ]);
     });
+
+    it("rolls a document transition back to the branch this tab holds, not another tab's unfinished fork", async () => {
+        const { page, featureId } = await saveEditOnMainSinceItsSnapshot();
+        const secondForkId = await dieMidFork(await reloadPage());
+        // A dead tab's locks are released.
+        vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
+        await expect(page.deleteBranch(featureId)).rejects.toThrow('conflict');
+        expect(page.branchState().activeBranchId).toBe(secondForkId);
+        await page.failNextWrite();
+
+        await expect(page.createPreviewBranch()).rejects.toThrow('Storage is full');
+
+        const recoveredId = soleRecoveredBranch(page);
+        expect(page.edits()).toEqual({ shared: true, mainOnly: true });
+        await page.deleteBranch(secondForkId);
+        await page.persistCrdtProject();
+        const reloaded = await reloadPage();
+        expect(listedIds(reloaded)).toEqual(['main', featureId, recoveredId]);
+        await expect(readEveryBranch(reloaded, ['main', featureId, recoveredId])).resolves.toEqual([
+            { shared: true },
+            { shared: true, featureFirst: true },
+            { shared: true, mainOnly: true },
+        ]);
+    });
+
+    /** The two ways a load loses the right to commit: its caller withdraws it, or the project is replaced. */
+    const supersessions = [
+        {
+            route: 'its caller withdraws it',
+            supersede: (_page: Page, withdraw: () => void) => withdraw(),
+        },
+        {
+            route: 'the project is reset',
+            supersede: (page: Page) => page.resetCrdtProjectAuthority('replacement'),
+        },
+    ];
+
+    it.each(supersessions)(
+        'names no owner for a load superseded while it reads the project it disputes, as $route',
+        async ({ supersede }) => {
+            await loseTheRootBranchFromTheList();
+            const page = await openPage();
+            const list = JSON.stringify(window.localStorage);
+            const commit = vi.spyOn(page.branchStateAuthority, 'commit');
+            const settled = page.branchStateAuthority.whenSettled.bind(page.branchStateAuthority);
+            let withdrawn = false;
+            const superseded = vi.fn(() =>
+                supersede(page, () => {
+                    withdrawn = true;
+                })
+            );
+            // The first wait is the read before the transition lock, the second the read under it.
+            vi.spyOn(page.branchStateAuthority, 'whenSettled')
+                .mockImplementationOnce(settled)
+                .mockImplementationOnce(async () => {
+                    superseded();
+                    await settled();
+                });
+
+            await expect(page.loadCrdtProject({ shouldCommit: () => !withdrawn })).resolves.toBe(false);
+
+            expect(superseded).toHaveBeenCalledOnce();
+            expect(commit).not.toHaveBeenCalled();
+            expect(page.recoveredBranches()).toEqual([]);
+            expect(JSON.stringify(window.localStorage)).toBe(list);
+        }
+    );
+
+    it.each(supersessions)(
+        'leaves the newer list alone for a load superseded while its list commit is in flight, as $route',
+        async ({ supersede }) => {
+            await crashBetweenListAndRoot();
+            const page = await openPage();
+            const original = page.branchStateAuthority.commit.bind(page.branchStateAuthority);
+            let withdrawn = false;
+            const superseded = vi.fn(() =>
+                supersede(page, () => {
+                    withdrawn = true;
+                })
+            );
+            // Another writer moves the list on, so the commit is refused as well.
+            vi.spyOn(page.branchStateAuthority, 'commit').mockImplementationOnce(async (input) => {
+                superseded();
+                const other = await openPage();
+                await other.commitBranchList(other.branchState());
+                return original(input);
+            });
+
+            await expect(page.loadCrdtProject({ shouldCommit: () => !withdrawn })).resolves.toBe(false);
+
+            expect(superseded).toHaveBeenCalledOnce();
+            expect(page.recoveredBranches()).toEqual([]);
+        }
+    );
 
     it('re-reads and adopts a newer stored switch instead of recovering from a stale read', async () => {
         const { page, featureId } = await crashBetweenListAndRoot();

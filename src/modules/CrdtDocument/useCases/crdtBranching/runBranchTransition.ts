@@ -13,6 +13,7 @@ import { branchStateAuthority } from '../../repositories/branchStateAuthority';
 import { branchStore, type BranchStoreState } from '../../stores/branchStore';
 import { compactProject } from '../compactProject';
 import { currentPersistenceReplacement } from '../currentPersistenceReplacement';
+import { heldRootLineage } from '../heldRootLineage';
 import { loadCrdtProject } from '../loadCrdtProject';
 import { projectCrdtToStores } from '../projection/projectProjection';
 
@@ -92,10 +93,12 @@ async function recoverFailedTransition({
     snapshots,
     committedRevision,
     capturedReplacement,
+    capturedRootOwnerId,
     stopTransportBeforeRollback,
 }: {
     previousState: BranchStoreState;
     capturedRootIdentity: number;
+    capturedRootOwnerId: string;
     snapshots: DocumentSnapshot[];
     committedRevision: number | null;
     capturedReplacement: number;
@@ -127,7 +130,9 @@ async function recoverFailedTransition({
     try {
         // A refused commit left the stored list in memory, so that load settles
         // ownership as any other does.
-        const loaded = await loadCrdtProject({ branchListIsAuthoritative: committedRevision !== null });
+        const loaded = await loadCrdtProject({
+            rollbackRootOwnerId: committedRevision !== null ? capturedRootOwnerId : undefined,
+        });
         if (loaded) {
             recoveredState = branchStore.value ?? previousState;
         }
@@ -174,6 +179,9 @@ export async function runBranchTransition<TResult>({
         throw createBranchError('A branch transition is already in progress');
     }
 
+    // A rollback rests on what this tab knows, never on the stored list, so this
+    // is read from the queue's memory before the transition moves it.
+    const capturedRootOwnerId = heldRootLineage();
     flushAutomergeStorageWrites();
     const capturedRootIdentity = automergeRepository.getRootIdentityEpoch();
     const expectedRevision = branchStateAuthority.captureRevision();
@@ -223,6 +231,7 @@ export async function runBranchTransition<TResult>({
             snapshots,
             committedRevision,
             capturedReplacement,
+            capturedRootOwnerId,
             stopTransportBeforeRollback,
         });
         throw error;

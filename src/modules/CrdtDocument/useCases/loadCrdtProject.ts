@@ -106,7 +106,7 @@ async function storeRootOwner(stored: StoredProject, ownerId: string): Promise<S
 async function resolveRootOwner(
     read: ReadProject,
     canCommit: () => boolean,
-    branchListIsAuthoritative: boolean
+    rollbackRootOwnerId: string | undefined
 ): Promise<OwnedProject | null> {
     let conflicted: StoredProject | null = null;
     for (let attempt = 0; attempt < MAX_ROOT_OWNER_ATTEMPTS; attempt++) {
@@ -115,7 +115,7 @@ async function resolveRootOwner(
             return null;
         }
 
-        const ownerId = decideLoadedRootOwner(installed.authority.rootLineage, branchListIsAuthoritative);
+        const ownerId = decideLoadedRootOwner(installed.authority.rootLineage, rollbackRootOwnerId);
         const decidedRevision = branchStateAuthority.captureRevision();
         let authority = installed.authority;
         if (ownerId !== null && ownerId !== authority.rootLineage) {
@@ -133,14 +133,15 @@ async function resolveRootOwner(
             authority = saved?.authority ?? authority;
         }
         if (ownerId !== null) {
+            // A superseded load must not name its owner in the list that replaced this one.
+            if (!canCommit()) {
+                return null;
+            }
             applyLoadedRootOwner(ownerId);
         }
         // Only once storage names the owner too: a list ahead of the lineage
         // would dispute the root again. A rollback commits its own list.
-        if (ownerId !== null && ownerId === authority.rootLineage && !branchListIsAuthoritative) {
-            if (!canCommit()) {
-                return null;
-            }
+        if (ownerId !== null && ownerId === authority.rootLineage && rollbackRootOwnerId === undefined) {
             const listStored = await storeLoadedRootList(decidedRevision);
             if (!canCommit()) {
                 return null;
@@ -182,16 +183,15 @@ function readOverListInMemory(installed: InstalledProject, canCommit: () => bool
 type LoadCrdtProjectInput = {
     shouldCommit?: () => boolean;
     /**
-     * Set by the rollback of a branch transition whose list commit landed: the
-     * list in memory is right, and storage still names the failed target.
+     * Set by the rollback of a branch transition whose list commit landed, to
+     * the branch this tab held the root for when it started. The list in memory
+     * is then right, and storage still names the failed target.
      */
-    branchListIsAuthoritative?: boolean;
+    rollbackRootOwnerId?: string;
 };
 
-export function loadCrdtProject({
-    shouldCommit,
-    branchListIsAuthoritative = false,
-}: LoadCrdtProjectInput = {}): Promise<boolean> {
+export function loadCrdtProject({ shouldCommit, rollbackRootOwnerId }: LoadCrdtProjectInput = {}): Promise<boolean> {
+    const isRollback = rollbackRootOwnerId !== undefined;
     const load = runCrdtPersistenceLoad(async ({ shouldCommit: shouldCommitQueue }) => {
         function canCommit(): boolean {
             return shouldCommitQueue() && shouldCommit?.() !== false;
@@ -218,15 +218,11 @@ export function loadCrdtProject({
         }
 
         const owned =
-            !branchListIsAuthoritative && isRootOwnerDisputed(installed.authority.rootLineage)
+            !isRollback && isRootOwnerDisputed(installed.authority.rootLineage)
                 ? await runInBranchTransitionLock(() =>
-                      resolveRootOwner(readSettledProject(canCommit), canCommit, branchListIsAuthoritative)
+                      resolveRootOwner(readSettledProject(canCommit), canCommit, rollbackRootOwnerId)
                   )
-                : await resolveRootOwner(
-                      readOverListInMemory(installed, canCommit),
-                      canCommit,
-                      branchListIsAuthoritative
-                  );
+                : await resolveRootOwner(readOverListInMemory(installed, canCommit), canCommit, rollbackRootOwnerId);
         if (!owned) {
             return superseded;
         }
@@ -238,5 +234,5 @@ export function loadCrdtProject({
         };
     });
     // A rollback's load belongs to the transition that would wait for it.
-    return branchListIsAuthoritative ? load : trackProjectLoad(load);
+    return isRollback ? load : trackProjectLoad(load);
 }

@@ -545,6 +545,11 @@ function relabelLoadedRoot(rootLineage: string): void {
     persistenceState.nextRootLineage = rootLineage;
 }
 
+/** The lineage this tab's root holds, stored yet or not. */
+function heldRootLineage(): string {
+    return persistenceState.activeRootLineage;
+}
+
 function noOpPersistenceOperation(): Promise<void> {
     return Promise.resolve();
 }
@@ -1219,4 +1224,5 @@ export const crdtPersistenceQueueCoordinator = Object.freeze({
     beginReplacement: beginPersistenceReplacement,
     committedAuthority: committedPersistenceAuthority,
     currentReplacement: currentPersistenceReplacement,
+    heldRootLineage,
 });

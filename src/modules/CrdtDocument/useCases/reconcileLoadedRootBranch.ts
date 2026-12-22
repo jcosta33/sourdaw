@@ -67,7 +67,7 @@ export function isRootOwnerDisputed(rootLineage: string): boolean {
  * The branch the loaded root belongs to, or `null` when the branch list already
  * agrees with the stored lineage. Changes nothing.
  */
-export function decideLoadedRootOwner(rootLineage: string, branchListIsAuthoritative: boolean): string | null {
+export function decideLoadedRootOwner(rootLineage: string, rollbackRootOwnerId?: string): string | null {
     const state = findDisagreeingList(rootLineage);
     if (!state) {
         return null;
@@ -81,12 +81,13 @@ export function decideLoadedRootOwner(rootLineage: string, branchListIsAuthorita
     if (!lineageBranch || !hasSnapshot(lineageBranch)) {
         return rootLineage;
     }
-    const activeBranch = findBranch(state, state.activeBranchId);
-    // A rollback whose list commit landed holds this tab's own previous list, so
-    // an active branch without a snapshot is the one this tab had already given
-    // the root to. An ordinary load cannot tell it from an unfinished fork.
-    if (branchListIsAuthoritative && activeBranch && !hasSnapshot(activeBranch)) {
-        return activeBranch.branchId;
+    // A rollback names the branch this tab held the root for, which without a
+    // snapshot is one this tab had already given the root to. The list cannot
+    // say which that is: a refused commit may have projected another tab's
+    // unfinished fork into it.
+    const heldBranch = rollbackRootOwnerId === undefined ? undefined : findBranch(state, rollbackRootOwnerId);
+    if (heldBranch && !hasSnapshot(heldBranch)) {
+        return heldBranch.branchId;
     }
     // The next switch from the lineage's branch would overwrite its snapshot, and
     // nothing stored proves the root is the listed active branch's, even when
