@@ -32,6 +32,8 @@ export type FrozenMidiTakeRepeat = {
     readonly strideBeats: number;
     /** Whether the fragment loops, so the repeat folds the material before its read into its tail as live does. */
     readonly loops: boolean;
+    /** True for the last repeat, which reads to the fragment end; readers ask this instead of comparing beats. */
+    readonly endsFragment: boolean;
 };
 
 function fragmentLoop(fragment: FrozenMidiTakeFragment) {
@@ -50,10 +52,8 @@ function repeatOf(
 ): FrozenMidiTakeRepeat {
     const startBeat = fragment.startBeat + absoluteOccurrenceIndex * loopLengthBeats;
     let endBeat = Math.min(fragment.endBeat, startBeat + loopLengthBeats);
-    if (
-        absoluteOccurrenceIndex === iterationCount - 1 &&
-        Math.abs(fragment.endBeat - endBeat) <= LOOP_MODULO_NOISE_TOLERANCE
-    ) {
+    const endsFragment = absoluteOccurrenceIndex === iterationCount - 1;
+    if (endsFragment && Math.abs(fragment.endBeat - endBeat) <= LOOP_MODULO_NOISE_TOLERANCE) {
         endBeat = fragment.endBeat;
     }
     return {
@@ -63,6 +63,7 @@ function repeatOf(
         passHeadBeat: source.phaseHeadBeat + absoluteOccurrenceIndex * loopLengthBeats,
         strideBeats: loopLengthBeats,
         loops: fragment.loopEnabled === true,
+        endsFragment,
     };
 }
 
