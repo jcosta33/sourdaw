@@ -129,6 +129,13 @@ describe('handleSetProjectTuning', () => {
         expect(validateRaw(valid)).toBe(true);
         expect(validateRaw({ ...valid, redoAction: undefined })).toBe(false);
         expect(validateRaw({ ...valid, inverseAction: undefined })).toBe(false);
+        expect(validateRaw({ ...valid, inverseAction: null })).toBe(false);
+        expect(
+            validateRaw({
+                ...valid,
+                action: { type: 'setProjectTuning', payload: null },
+            })
+        ).toBe(false);
         expect(
             validateRaw({
                 ...valid,

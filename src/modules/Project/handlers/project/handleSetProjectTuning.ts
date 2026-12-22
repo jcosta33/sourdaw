@@ -15,12 +15,15 @@ function hasExactTuningKeys(value: unknown): boolean {
     return keys.length === TUNING_KEYS.length && TUNING_KEYS.every((key) => Object.hasOwn(value, key));
 }
 
-function isValidTuningAction(action: AppAction | undefined): boolean {
+function isValidTuningAction(action: AppAction | null | undefined): boolean {
     if (action?.type !== 'setProjectTuning') {
         return false;
     }
-    const tuning: unknown = action.payload.tuning;
-    return hasExactTuningKeys(tuning) && isValidProjectTuning(tuning);
+    const payload: unknown = action.payload;
+    if (payload === null || typeof payload !== 'object' || !('tuning' in payload)) {
+        return false;
+    }
+    return hasExactTuningKeys(payload.tuning) && isValidProjectTuning(payload.tuning);
 }
 
 export const handleSetProjectTuning = createHandler<'setProjectTuning'>({
@@ -73,6 +76,5 @@ export const handleSetProjectTuning = createHandler<'setProjectTuning'>({
         isValidTuningAction(entry.inverseAction) &&
         isValidTuningAction(entry.redoAction),
     batchExecution: 'singleton',
-    batchRestriction: 'domain-singleton',
     undoable: true,
 });
