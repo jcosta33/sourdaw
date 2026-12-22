@@ -76,7 +76,11 @@ function longestLaneValue({ linkedLaneId, maxValue, points = [] }: TailAutomatio
     if (!contained) {
         return maxValue;
     }
-    return points.length === 0 ? undefined : Math.max(...points.map((point) => point.value));
+    if (points.length === 0) {
+        return undefined;
+    }
+    const longest = Math.max(...points.map((point) => point.value));
+    return maxValue === undefined ? longest : Math.min(longest, maxValue);
 }
 
 /**

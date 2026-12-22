@@ -453,6 +453,20 @@ describe('scheduleMidiNotes with automation on the built-in synth', () => {
         expect(lastEvent(cutoffOf()).value).toBe(3000);
     });
 
+    it('returns a sounding note to the stored cutoff when its track lane is disabled ahead of a clip lane', async () => {
+        const trackLane = lane({ points: [{ beat: 0, value: 900, curve: 'linear', tension: 0 }] });
+        const clipLane = lane({ id: 'lane-2', clipId: 'far' });
+        setTrack(midiTrack({ clips: [midiClip(), midiClip({ id: 'far', startBeat: 100, endBeat: 104 })] }));
+        setLanes(trackLane, clipLane);
+        await playWindows(0, 2);
+        expect(lastEvent(cutoffOf()).value).toBe(900);
+
+        setLanes({ ...trackLane, enabled: false }, clipLane);
+        await playWindows(2, 1);
+
+        expect(lastEvent(cutoffOf()).value).toBe(3000);
+    });
+
     it('writes the stored cutoff while the lane is being recorded', async () => {
         await playWindows(0, 1);
         expectSweeping(0.09);

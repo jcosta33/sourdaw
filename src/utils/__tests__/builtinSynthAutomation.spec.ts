@@ -232,11 +232,12 @@ describe('projectBuiltinSynthAutomation with a value a sounding voice holds', ()
     ];
     const first = lane('first-lane', CUTOFF, 100, { clipId: 'first' });
     const second = lane('second-lane', CUTOFF, 200, { clipId: 'second' });
+    const held = { value: 700, clipLaneId: 'second-lane' };
 
     it('reads the held value ahead of the clip lane, and the stored value when none is held', () => {
         const projection = project([second], { clips });
 
-        expect(projection?.valueAtBeat('filterCutoff', 2, 700)).toBe(700);
+        expect(projection?.readAtBeat('filterCutoff', 2, held).value).toBe(700);
         expect(projection?.valueAtBeat('filterCutoff', 2)).toBe(5000);
     });
 
@@ -245,13 +246,63 @@ describe('projectBuiltinSynthAutomation with a value a sounding voice holds', ()
         ['an earlier clip has ended', [first, second], 3, 100],
         ['a clip lane covers the beat', [second], 6, 200],
     ])('leaves the held value unread when %s', (_name, lanes, beat, expected) => {
-        expect(project(lanes, { clips })?.valueAtBeat('filterCutoff', beat, 700)).toBe(expected);
+        expect(project(lanes, { clips })?.readAtBeat('filterCutoff', beat, held).value).toBe(expected);
     });
 
     it('reads the stored value, not the held one, while the lane ahead is being recorded', () => {
         const projection = project([second], { clips, isAutomationRecording: () => true });
 
-        expect(projection?.valueAtBeat('filterCutoff', 2, 700)).toBe(5000);
+        expect(projection?.readAtBeat('filterCutoff', 2, held).value).toBe(5000);
+    });
+});
+
+describe('projectBuiltinSynthAutomation with the clip lane that supplied a held value', () => {
+    const clips = [
+        { id: 'first', startBeat: 1, endBeat: 2 },
+        { id: 'second', startBeat: 4, endBeat: 8 },
+        { id: 'third', startBeat: 10, endBeat: 12 },
+    ];
+    const second = lane('second-lane', CUTOFF, 200, { clipId: 'second' });
+    const third = lane('third-lane', CUTOFF, 300, { clipId: 'third' });
+
+    /** What a voice read at `beat`, then what it reads at beat 2, ahead of every clip left, once `lanes` change. */
+    function readThenChange(
+        before: readonly FixtureLane[],
+        beat: number,
+        after: readonly FixtureLane[],
+        afterClips = clips
+    ) {
+        const read = project(before, { clips })?.readAtBeat('filterCutoff', beat);
+        return project(after, { clips: afterClips })?.readAtBeat('filterCutoff', 2, read);
+    }
+
+    it.each([
+        ['inside its clip', 6],
+        ['after its clip ended', 9],
+    ])('keeps a value read %s, read after read, while that lane lies ahead', (_name, beat) => {
+        const projection = project([second, third], { clips });
+        const read = projection?.readAtBeat('filterCutoff', beat);
+        const kept = projection?.readAtBeat('filterCutoff', 2, read);
+
+        expect(kept?.value).toBe(200);
+        expect(projection?.readAtBeat('filterCutoff', 2, kept).value).toBe(200);
+    });
+
+    it('releases a value a track lane supplied once that lane is disabled', () => {
+        const track = lane('track', CUTOFF, 900);
+
+        const after = readThenChange([second, track], 2, [second, { ...track, enabled: false }]);
+
+        expect(after?.value).toBe(5000);
+    });
+
+    it.each([
+        ['disabled', [{ ...second, enabled: false }, third], clips],
+        ['deleted', [third], clips],
+        ['retargeted', [{ ...second, parameterId: 'synth-1:gain' }, third], clips],
+        ['left without its clip', [second, third], clips.filter((clip) => clip.id !== 'second')],
+    ])('releases a clip lane value once that lane is %s, with another clip lane ahead', (_name, after, afterClips) => {
+        expect(readThenChange([second, third], 6, after, afterClips)?.value).toBe(5000);
     });
 });
 

@@ -47,9 +47,17 @@ export type BuiltinSynthAutomation = {
      * strictly overlaps its clip.
      */
     parametersDrivenDuring: (startBeat: number, endBeat: number) => ReadonlySet<string>;
-    /** `heldValue` is what a sounding voice read last, for a beat ahead of every clip lane of the parameter. */
-    valueAtBeat: (parameterId: string, beat: number, heldValue?: number) => number;
+    valueAtBeat: (parameterId: string, beat: number) => number;
+    /** `held` is what a sounding voice read last, kept while the clip lane that supplied it still lies ahead. */
+    readAtBeat: (
+        parameterId: string,
+        beat: number,
+        held?: BuiltinSynthAutomationReading
+    ) => BuiltinSynthAutomationReading;
 };
+
+/** A parameter's value, and the clip lane that supplied it when one did. */
+type BuiltinSynthAutomationReading = { value: number; clipLaneId?: string };
 
 /** `gain`, `pan` and `send:*` address the track strip, never a device on it. */
 function isTrackParameter(parameterId: string): boolean {
@@ -150,13 +158,18 @@ export function projectBuiltinSynthAutomation<Device extends BuiltinSynthAutomat
     /**
      * A lane of a clip covering the beat, else a track lane, else what the last clip to end left, as a
      * clip lane's value stays on any other device; the stored value before any of them. A sounding voice
-     * that a loop wrap has taken back ahead of a clip lane keeps `heldValue` instead of the stored value.
+     * that a loop wrap has taken back ahead of the clip lane it last read keeps `held` instead of the
+     * stored value.
      */
-    function valueAtBeat(parameterId: string, beat: number, heldValue?: number): number {
-        let coveringValue: number | null = null;
+    function readAtBeat(
+        parameterId: string,
+        beat: number,
+        held?: BuiltinSynthAutomationReading
+    ): BuiltinSynthAutomationReading {
+        let covering: BuiltinSynthAutomationReading | null = null;
         let trackValue: number | null = null;
-        let ended: { endBeat: number; value: number } | null = null;
-        let clipLaneAhead = false;
+        let ended: { endBeat: number; reading: BuiltinSynthAutomationReading } | null = null;
+        let heldLaneAhead = false;
         for (const lane of lanesByParameter.get(parameterId) ?? []) {
             if (lane.clipId === undefined) {
                 trackValue = readLane(lane, parameterId, beat) ?? trackValue;
@@ -167,20 +180,35 @@ export function projectBuiltinSynthAutomation<Device extends BuiltinSynthAutomat
                 continue;
             }
             if (beat < clip.startBeat) {
-                clipLaneAhead ||= readLane(lane, parameterId, clip.startBeat) !== null;
+                heldLaneAhead ||= lane.id === held?.clipLaneId && readLane(lane, parameterId, clip.startBeat) !== null;
                 continue;
             }
             if (beat <= clip.endBeat) {
-                coveringValue = readLane(lane, parameterId, beat) ?? coveringValue;
+                const value = readLane(lane, parameterId, beat);
+                if (value !== null) {
+                    covering = { value, clipLaneId: lane.id };
+                }
                 continue;
             }
             const value = readLane(lane, parameterId, clip.endBeat);
             if (value !== null && (ended === null || clip.endBeat >= ended.endBeat)) {
-                ended = { endBeat: clip.endBeat, value };
+                ended = { endBeat: clip.endBeat, reading: { value, clipLaneId: lane.id } };
             }
         }
-        const kept = clipLaneAhead ? heldValue : undefined;
-        return coveringValue ?? trackValue ?? ended?.value ?? kept ?? baseValue(parameterId);
+        if (covering) {
+            return covering;
+        }
+        if (trackValue !== null) {
+            return { value: trackValue };
+        }
+        if (ended) {
+            return ended.reading;
+        }
+        return heldLaneAhead && held ? held : { value: baseValue(parameterId) };
+    }
+
+    function valueAtBeat(parameterId: string, beat: number): number {
+        return readAtBeat(parameterId, beat).value;
     }
 
     function drivesNote(lane: BuiltinSynthAutomationLane, startBeat: number, endBeat: number): boolean {
@@ -204,5 +232,5 @@ export function projectBuiltinSynthAutomation<Device extends BuiltinSynthAutomat
         return driven;
     }
 
-    return { parametersDrivenDuring, valueAtBeat };
+    return { parametersDrivenDuring, valueAtBeat, readAtBeat };
 }

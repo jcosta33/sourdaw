@@ -89,6 +89,12 @@ describe('the render tail of a synth whose release is automated', () => {
         expect(chainSeconds([curved])).toBeCloseTo(stored + 4.7, 6);
     });
 
+    it('bounds a point past the lane range by that range', () => {
+        const past = releaseLane({ points: [{ beat: 0, value: 100, curve: 'linear', tension: 0 }] });
+
+        expect(chainSeconds([past])).toBeCloseTo(stored + 4.7, 6);
+    });
+
     it.each([
         ['is disabled', releaseLane({ enabled: false })],
         ['stays under the stored release', releaseLane({ points: [{ beat: 0, value: 0.1, curve: 'linear' }] })],

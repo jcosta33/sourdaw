@@ -103,7 +103,7 @@ export function createSynthAutomationWindow({
     ): ValueAt {
         if (!projection) {
             return (param) => {
-                lastRead.set(param, params[param]);
+                lastRead.set(param, { value: params[param] });
                 return params[param];
             };
         }
@@ -117,9 +117,9 @@ export function createSynthAutomationWindow({
                 // before that beat. Reading half a sample later counts a point on the note's own beat.
                 read = { time, beat: Math.max(fromBeat, beatAtFrame(time * sampleRate + 0.5)) };
             }
-            const value = projection.valueAtBeat(param, read.beat, lastRead.get(param));
-            lastRead.set(param, value);
-            return value;
+            const reading = projection.readAtBeat(param, read.beat, lastRead.get(param));
+            lastRead.set(param, reading);
+            return reading.value;
         };
     }
 

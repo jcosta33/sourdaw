@@ -1,4 +1,5 @@
 import { type builtinSynthVoice } from '#/modules/AudioEngine/useCases';
+import { type BuiltinSynthAutomation } from '#/utils/builtinSynthAutomation';
 
 /**
  * The built-in synth voices that follow automation and have points left to write.
@@ -18,7 +19,7 @@ export type HeldSynthVoice = {
     /** That device's settings as last seen unbypassed on the track, which finish the note once it is gone. */
     params: ReturnType<BuiltinSynthVoicePort['getSynthParamsFromDevices']>;
     /** What this voice last read for each parameter, which it keeps where a loop wrap leaves no lane yet. */
-    lastRead: Map<string, number>;
+    lastRead: Map<string, ReturnType<BuiltinSynthAutomation['readAtBeat']>>;
     advance: ReturnType<BuiltinSynthVoicePort['scheduleAutomatedNote']>['advance'];
 };
 
