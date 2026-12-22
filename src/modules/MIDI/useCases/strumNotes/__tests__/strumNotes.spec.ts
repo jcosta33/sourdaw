@@ -40,12 +40,8 @@ function starts(): number[] {
     return (midiStore.value?.notesByClipId.c1 ?? []).map((entry) => entry.startBeat);
 }
 
-function expectStarts(expected: number[]): void {
-    const actual = starts();
-    expect(actual).toHaveLength(expected.length);
-    for (const [index, beat] of expected.entries()) {
-        expect(actual[index]).toBeCloseTo(beat, 9);
-    }
+function beats(expected: readonly number[]): unknown[] {
+    return expected.map((beat): unknown => expect.closeTo(beat, 9));
 }
 
 describe('strumNotes', () => {
@@ -63,7 +59,7 @@ describe('strumNotes', () => {
 
         strumNotes('c1', ids, 0.1, 'up');
 
-        expectStarts([1.1, 1, 6, 6.1]);
+        expect(starts()).toEqual(beats([1.1, 1, 6, 6.1]));
     });
 
     it('delays the lower notes of each chord for a down strum', () => {
@@ -71,7 +67,7 @@ describe('strumNotes', () => {
 
         strumNotes('c1', ids, 0.1, 'down');
 
-        expectStarts([1, 1.1, 6.1, 6]);
+        expect(starts()).toEqual(beats([1, 1.1, 6.1, 6]));
     });
 
     it('keeps every start before the end of an unlooped clip', () => {
@@ -79,7 +75,7 @@ describe('strumNotes', () => {
 
         strumNotes('c1', ids, 0.04, 'up');
 
-        expectStarts([15.98, 15.99]);
+        expect(starts()).toEqual(beats([15.98, 15.99]));
     });
 
     it('measures a trimmed clip end from its content offset', () => {
@@ -88,7 +84,7 @@ describe('strumNotes', () => {
 
         strumNotes('c1', ids, 0.04, 'up');
 
-        expectStarts([19.98, 19.99, 10, 10.04]);
+        expect(starts()).toEqual(beats([19.98, 19.99, 10, 10.04]));
     });
 
     it('stops at the loop seam of a looped clip', () => {
@@ -97,7 +93,7 @@ describe('strumNotes', () => {
 
         strumNotes('c1', ids, 0.04, 'up');
 
-        expectStarts([3.98, 3.99]);
+        expect(starts()).toEqual(beats([3.98, 3.99]));
     });
 
     it('stops at the clip end of a looped clip shorter than its loop', () => {
@@ -106,7 +102,7 @@ describe('strumNotes', () => {
 
         strumNotes('c1', ids, 0.04, 'up');
 
-        expectStarts([1.98, 1.99]);
+        expect(starts()).toEqual(beats([1.98, 1.99]));
     });
 
     it('stops at the next take window for base notes beside it', () => {
@@ -114,7 +110,7 @@ describe('strumNotes', () => {
 
         strumNotes('c1', ids, 0.04, 'up', [{ startBeat: 12, endBeat: 16 }]);
 
-        expectStarts([3.98, 3.99]);
+        expect(starts()).toEqual(beats([3.98, 3.99]));
     });
 
     it('restores and replays the exact starts', () => {
