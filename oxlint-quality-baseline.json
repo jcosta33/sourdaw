@@ -12774,9 +12774,6 @@
     "src/modules/ElasticAudio/useCases/elasticAudio/setElasticSensitivity.ts": {
         "eslint/complexity": {
             "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
         }
     },
     "src/modules/FactorySynthesis/repositories/factorySynthesisWorkerClient.ts": {
