@@ -26,6 +26,8 @@ export type TripOptions = Partial<TripDependencies> & {
     snapshot: DeviceSnapshot;
     /** The run's own launch state, read at trip time, so the trip and the later stops share what they saw. */
     state: LaunchState;
+    /** Records an unconfirmed stop's survivors, so they are known even if the runner dies before its next stop. */
+    saveSurvivors: (tree: TreeStop | null) => void;
 };
 
 export function describeTreeStop(tree: TreeStop | null): string {
@@ -62,6 +64,7 @@ export function createTripHandler(options: TripOptions): (observed: string) => v
         // The same stop as teardown: a started launch whose pid is unknown is unconfirmed, so the output is held.
         const tree = stopLaunchedApp(options.state, dependencies.stopTree);
         const settled = settleOutput(options.snapshot, tree, dependencies.restore, dependencies.hold);
+        options.saveSurvivors(tree);
         let inputReadBack: string | null = null;
         let inputError: string | null = null;
         try {

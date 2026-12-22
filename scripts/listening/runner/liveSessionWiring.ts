@@ -12,7 +12,13 @@ import {
 import { recordEmergency } from './emergencyRecord';
 import { describeError, HarnessError, RecoveryRefusal } from './harnessError';
 import { prepareHost } from './hostPreparation';
-import { clearAfterRestore, writePendingRestore, type PendingRestore } from './pendingRestore';
+import {
+    clearAfterRestore,
+    isSameOwner,
+    readPendingRestore,
+    writePendingRestore,
+    type PendingRestore,
+} from './pendingRestore';
 
 import type { TreeStop } from './appProcessTree';
 import type { HeldLock } from './lockFile';
@@ -55,6 +61,8 @@ export type LiveWiring = {
     arm: () => void;
     /** The launch learned the app's pid: the emergency state and the record both follow it. */
     onAppPid: (pid: number) => void;
+    /** Saves an unconfirmed stop's survivors in this run's record; call once the output is settled. Never throws. */
+    saveSurvivors: (tree: TreeStop | null) => void;
     /** Settles the output, fills the run record, and retires the pending-restore record after a restore that read back ok. */
     settle: (tree: TreeStop | null) => void;
 };
@@ -108,6 +116,18 @@ export function createLiveWiring(init: WiringInit, overrides: Partial<WiringDepe
         const survivors = tree.survivors.map((pid) => ({ pid, start: emergency.known.get(pid) }));
         current.pending = { ...current.pending, survivors };
         try {
+            // The path is shared: only this run's record, or none (the output is held), may be written.
+            const state = readPendingRestore(init.restorePath);
+            if (
+                state.kind === 'unreadable' ||
+                (state.kind === 'pending' && !isSameOwner(state.pending, current.pending))
+            ) {
+                const found = state.kind === 'unreadable' ? 'not a valid record' : "another run's";
+                deps.log(
+                    `Left the pending-restore record ${init.restorePath} in place: it is ${found}, not this run's.`
+                );
+                return;
+            }
             writePendingRestore(init.restorePath, current.pending);
         } catch (error) {
             deps.log(`Could not record the surviving processes in ${init.restorePath}: ${describeError(error)}`);
@@ -141,6 +161,7 @@ export function createLiveWiring(init: WiringInit, overrides: Partial<WiringDepe
                 deps.log(`Could not record the app pid in ${init.restorePath}: ${describeError(error)}`);
             }
         },
+        saveSurvivors,
         settle: (tree) => {
             const settled = settleOutput(snapshot, tree, deps.restore, deps.hold, deps.log);
             saveSurvivors(tree);

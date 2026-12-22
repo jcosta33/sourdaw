@@ -4,7 +4,7 @@ import { watchOutput } from '../listening/runner/outputGuard.ts';
 import { createRunRecord, type RunRecord } from '../listening/runner/runRecord.ts';
 import { finalExitCode } from '../listening/runner/runScenario.ts';
 import { renderSummary } from '../listening/runner/summary.ts';
-import { createTripHandler, type TripDependencies } from '../listening/runner/watchdogTrip.ts';
+import { createTripHandler, type TripDependencies, type TripOptions } from '../listening/runner/watchdogTrip.ts';
 
 const SNAPSHOT = { output: 'Mac mini Speakers', input: 'BlackHole 2ch' };
 
@@ -91,8 +91,12 @@ describe('output watchdog', () => {
 });
 
 describe('watchdog trip', () => {
-    function dependencies(order: string[], overrides: Partial<TripDependencies> = {}): TripDependencies {
+    function dependencies(
+        order: string[],
+        overrides: Partial<TripDependencies> = {}
+    ): TripDependencies & Pick<TripOptions, 'saveSurvivors'> {
         return {
+            saveSurvivors: () => undefined,
             stopTree: (root) => {
                 order.push(`stop tree ${root}`);
                 return { root, members: [root, root + 1], survivors: [], confirmed: true, error: null };
@@ -156,6 +160,26 @@ describe('watchdog trip', () => {
 
         expect(order).toEqual(['stop tree 4242', 'hold BlackHole 2ch', 'read input']);
         expect(record.watchdog).toMatchObject({ outputHeld: true, tree: { error: 'ps failed' } });
+    });
+
+    it('saves the survivors after the output is held and before it reads the input back (#8965)', () => {
+        const order: string[] = [];
+        const saved: unknown[] = [];
+        const tree = { root: 4242, members: [4242], survivors: [4243], confirmed: false, error: null };
+
+        createTripHandler({
+            record: newRecord(),
+            snapshot: SNAPSHOT,
+            state: launched(4242),
+            ...dependencies(order, { stopTree: () => tree }),
+            saveSurvivors: (stopped) => {
+                order.push('save survivors');
+                saved.push(stopped);
+            },
+        })('Mac mini Speakers');
+
+        expect(order).toEqual(['hold BlackHole 2ch', 'save survivors', 'read input']);
+        expect(saved).toEqual([tree]);
     });
 
     it('records the trip without a stop when no app pid is known', () => {

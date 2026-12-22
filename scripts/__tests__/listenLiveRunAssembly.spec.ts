@@ -302,6 +302,7 @@ describe('the live run assembled from its wiring (#8651)', () => {
             record: built.record,
             snapshot: SNAPSHOT,
             state: built.wiring.emergency,
+            saveSurvivors: built.wiring.saveSurvivors,
             stopTree: fake.stopTree,
             restore: (snapshot) => {
                 built.calls.push(`restore ${snapshot.output}`);
@@ -409,31 +410,75 @@ describe('the live run assembled from its wiring (#8651)', () => {
         expect(calls).toEqual(['hold', 'hold']);
     });
 
+    /** The next run's recovery over the record, listing `rows`; nothing matches the app marker. */
+    const recoveryOver = (calls: string[]) => (rows: ProcessRow[]) =>
+        recoverPendingRestore(recordPath(), {
+            isAlive: () => false,
+            list: () => rows,
+            findByMarker: () => [],
+            readOutput: () => 'BlackHole 2ch',
+            readInput: () => 'Built-in Microphone',
+            restore: (snapshot) => {
+                calls.push(`restore ${snapshot.output}`);
+                return OK;
+            },
+            hold: () => {
+                calls.push('hold');
+                return { ok: true, readBack: 'BlackHole 2ch', error: null };
+            },
+        });
+
     /** A run that ended held because pid 200 outlived both stops; its pending-restore record stays. */
     async function endedHeld() {
         const fake = await tripped();
         fake.host.rows = [fake.self, fake.orphan];
         fake.run.settle(await fake.run.stopApp());
         fake.calls.length = 0;
-        /** The next run's recovery over that record, listing `rows`; nothing matches the app marker. */
-        const recover = (rows: ProcessRow[]) =>
-            recoverPendingRestore(recordPath(), {
-                isAlive: () => false,
-                list: () => rows,
-                findByMarker: () => [],
-                readOutput: () => 'BlackHole 2ch',
-                readInput: () => 'Built-in Microphone',
-                restore: (snapshot) => {
-                    fake.calls.push(`restore ${snapshot.output}`);
-                    return OK;
-                },
-                hold: () => {
-                    fake.calls.push('hold');
-                    return { ok: true, readBack: 'BlackHole 2ch', error: null };
-                },
-            });
-        return { ...fake, recover };
+        return { ...fake, recover: recoveryOver(fake.calls) };
     }
+
+    it('has saved the survivor at the trip, so a runner killed before its end-of-run stop leaves it (#8965)', async () => {
+        const { self, orphan, calls } = await tripped();
+        calls.length = 0;
+
+        expect(readPendingRestore(recordPath())).toMatchObject({
+            kind: 'pending',
+            pending: { survivors: [{ pid: 200, start: STARTED }] },
+        });
+        expect(() => recoveryOver(calls)([self, orphan])).toThrow(/still alive \(200\)/u);
+        expect(calls).toEqual([]);
+    });
+
+    it('saves no survivors at a trip whose stop is confirmed (#8965)', async () => {
+        const { run, record, wiring } = build({
+            drive: (_watch, hooks) => {
+                hooks.beforeLaunch();
+                hooks.onAppPid(4242);
+                return Promise.resolve();
+            },
+        });
+        await run.drive(WATCH);
+
+        createTripHandler({
+            record,
+            snapshot: SNAPSHOT,
+            state: wiring.emergency,
+            saveSurvivors: wiring.saveSurvivors,
+            stopTree: (root) => treeOf(root, true),
+            restore: () => OK,
+            hold: () => ({ ok: true, readBack: 'BlackHole 2ch', error: null }),
+            readInput: () => 'BlackHole 2ch',
+        })('Elsewhere');
+
+        expect(readPendingRestore(recordPath())).toMatchObject({ kind: 'pending' });
+        expect(readPendingRestore(recordPath())).not.toHaveProperty('pending.survivors');
+    });
+
+    it('does not count a saved survivor that is now a zombie (#8965)', async () => {
+        const { recover, self, orphan } = await endedHeld();
+
+        expect(recover([self, { ...orphan, zombie: true }])).toMatchObject({ action: 'restored' });
+    });
 
     it('refuses recovery while a process the dead run could not kill is alive (#8965)', async () => {
         const { recover, self, orphan, calls } = await endedHeld();

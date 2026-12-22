@@ -141,6 +141,7 @@ function armOutputWatch(record: RunRecord, session: Session): OutputWatch {
             record,
             snapshot: emergency.snapshot,
             state: emergency,
+            saveSurvivors: session.wiring.saveSurvivors,
         })
     );
 }

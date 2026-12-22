@@ -330,6 +330,7 @@ describe('stopping the launched app before the output is restored', () => {
             record,
             snapshot: SNAPSHOT,
             state,
+            saveSurvivors: () => undefined,
             restore: (snapshot) => {
                 aliveAtRestore.push(isAlive(helperPid));
                 return { ok: true, readBack: snapshot.output, error: null };
@@ -350,15 +351,18 @@ describe('stopping the launched app before the output is restored', () => {
     // The end-of-run stop passes no stop of its own, so the default must hand the run's list on.
     it('stops a process the run already saw through the default stop, though nothing links it to the app', async () => {
         const survivor = spawn('/bin/sleep', ['30'], { detached: true, stdio: 'ignore' });
-        const app = spawn('/usr/bin/true', { stdio: 'ignore' });
-        const appExited = new Promise((resolve) => app.once('exit', resolve));
-        const survivorExited = new Promise((resolve) => survivor.once('exit', resolve));
         const survivorPid = survivor.pid;
-        const appPid = app.pid;
-        if (survivorPid === undefined || appPid === undefined) {
-            throw new Error('a child has no pid');
+        if (survivorPid === undefined) {
+            throw new Error('the survivor has no pid');
         }
         spawned.push(survivorPid);
+        const survivorExited = new Promise((resolve) => survivor.once('exit', resolve));
+        const app = spawn('/usr/bin/true', { stdio: 'ignore' });
+        const appExited = new Promise((resolve) => app.once('exit', resolve));
+        const appPid = app.pid;
+        if (appPid === undefined) {
+            throw new Error('the app stand-in has no pid');
+        }
         await appExited;
         const start = listProcesses().find((row) => row.pid === survivorPid)?.start;
 
@@ -377,6 +381,7 @@ describe('stopping the launched app before the output is restored', () => {
             record,
             snapshot: SNAPSHOT,
             state: { appPid: 4242, launchStarted: true, known: new Map() },
+            saveSurvivors: () => undefined,
             stopTree: (root) => ({ root, members: [root, 4243], survivors: [4243], confirmed: false, error: null }),
             restore: (snapshot) => {
                 restored.push(snapshot.output);

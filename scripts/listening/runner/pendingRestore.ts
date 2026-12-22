@@ -36,7 +36,7 @@ export type PendingRestore = {
     appMarker: string;
     /** Null until the launch's pid is learned. */
     appPid: number | null;
-    /** The processes the run's last stop could not confirm gone; absent when it named none. */
+    /** The processes the latest saved unconfirmed stop could not confirm gone; absent when none was saved. */
     survivors?: SavedSurvivor[];
 };
 

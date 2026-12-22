@@ -262,6 +262,47 @@ describe('the live session wiring a killed run depends on (#8651)', () => {
             expect(readPendingRestore(recordPath())).not.toHaveProperty('pending.survivors');
         });
 
+        it.each([
+            [
+                "another run's",
+                JSON.stringify({
+                    runnerPid: 70_001,
+                    startedAt: '2026-01-01T00:00:00.000Z',
+                    scenario: 'other',
+                    runDir: '/runs/other',
+                    restoreTo: 'Built-in Speakers',
+                    inputAtStart: 'Built-in Microphone',
+                    appMarker: '/other/electron/out/main.js',
+                    appPid: 70_002,
+                }),
+            ],
+            ['not a valid record', 'not json'],
+        ])('leaves a record that is %s alone and says so (#8965)', (what, text) => {
+            const lines: string[] = [];
+            const { wiring } = build({
+                log: (line) => {
+                    lines.push(line);
+                },
+            });
+            writeFileSync(recordPath(), text);
+
+            wiring.settle({ ...CONFIRMED, survivors: [4243], confirmed: false });
+
+            expect(readFileSync(recordPath(), 'utf8')).toBe(text);
+            expect(lines.join('\n')).toContain(`it is ${what}, not this run's`);
+        });
+
+        it('writes the survivors when the record is gone, as the output is held (#8965)', () => {
+            const { wiring } = build();
+
+            wiring.settle({ ...CONFIRMED, survivors: [4243], confirmed: false });
+
+            expect(readPendingRestore(recordPath())).toMatchObject({
+                kind: 'pending',
+                pending: { runnerPid: process.pid, survivors: [{ pid: 4243 }] },
+            });
+        });
+
         it('logs a failed save of the survivors and still settles (#8965)', () => {
             const blocker = join(state.directory, 'blocker');
             writeFileSync(blocker, '');

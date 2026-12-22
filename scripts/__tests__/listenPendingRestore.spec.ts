@@ -107,6 +107,15 @@ describe('the pending-restore record and the next run recovering from it (#8651)
             expect(readPendingRestore(recordPath()).kind).toBe('unreadable');
         });
 
+        it('accepts an empty list of survivors (#8965)', () => {
+            writeFileSync(recordPath(), JSON.stringify({ ...PENDING, survivors: [] }));
+
+            expect(readPendingRestore(recordPath())).toEqual({
+                kind: 'pending',
+                pending: { ...PENDING, survivors: [] },
+            });
+        });
+
         it('reads a record that restores to BlackHole as unreadable', () => {
             writeFileSync(recordPath(), JSON.stringify({ ...PENDING, restoreTo: 'BlackHole 2ch' }));
 
