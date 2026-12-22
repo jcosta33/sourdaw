@@ -11,7 +11,7 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
-import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
+import { arrangementStore, defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 
 import { AiProposalInvalidatedError } from '../../errors/AiProposalInvalidatedError';
 import { DEFAULT_AGENT_RESOURCE_LIMITS } from '../../models/AgentResourceLimits';
@@ -116,6 +116,16 @@ afterEach(() => {
 });
 
 describe('an answer composed across a save', () => {
+    it('simulates a save that writes the live tracks into the active arrangement', async () => {
+        moveTrackFader('track-1', 0.5);
+
+        await writeProjectSave();
+
+        expect(arrangementStore.value?.arrangements).toMatchObject([
+            { tracks: { tracks: [{ id: 'track-1', gain: 0.5 }] } },
+        ]);
+    });
+
     it('replies in the chat when the project was saved while the answer was composed', async () => {
         answerAcross('save');
 

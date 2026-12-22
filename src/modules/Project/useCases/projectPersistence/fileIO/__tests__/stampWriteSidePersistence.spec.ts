@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import { midiStore } from '#/modules/MIDI/stores';
@@ -11,10 +11,6 @@ import {
 import { hydrateArrangementStoreFromProjectData } from '../../helpers/hydrateArrangementStoreFromProjectData';
 import { isHydratableProjectData } from '../../helpers/isHydratableProjectData';
 import { buildProjectData } from '../buildProjectData';
-
-vi.mock('../../../arrangement/syncCurrentArrangementToStore', () => ({
-    syncCurrentArrangementToStore: vi.fn(),
-}));
 
 function arrangementSnapshot(id: string, name: string): ArrangementSnapshot {
     return {

@@ -38,7 +38,6 @@ import { midiLearnProjection } from '../midiLearnProjection';
 vi.mock('../../../../repositories/project/downloadProjectFile', () => ({
     downloadProjectFile: vi.fn(() => Promise.resolve({ status: 'written' as const, fileName: 'P.sourdaw' })),
 }));
-vi.mock('../../../arrangement/syncCurrentArrangementToStore', () => ({ syncCurrentArrangementToStore: vi.fn() }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 // The save reads the settled-take count with its snapshot; no take is recorded here.
 vi.mock('#/modules/Transport/useCases', () => ({ countSettledTakes: () => 0 }));
