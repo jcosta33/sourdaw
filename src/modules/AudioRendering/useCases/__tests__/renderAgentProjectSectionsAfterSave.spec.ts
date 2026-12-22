@@ -101,6 +101,19 @@ async function writeSave(): Promise<void> {
     writeActiveArrangementEntry();
 }
 
+/**
+ * A Save leaves the active arrangement's entry holding the live tracks. Compared by the fields these
+ * cases set: the stored form also gives this bare track its default alternative.
+ */
+function expectSaveStoredLiveTracks(): void {
+    const state = arrangementStore.value;
+    const stored = state?.arrangements.find((entry) => entry.id === state.activeArrangementId)?.tracks;
+    expect(stored?.selectedTrackId).toBe(trackStore.value?.selectedTrackId);
+    expect(stored?.tracks.map(({ id, gain }) => ({ id, gain }))).toEqual(
+        trackStore.value?.tracks.map(({ id, gain }) => ({ id, gain }))
+    );
+}
+
 function setKickGain(gain: number): void {
     const tracks = trackStore.value?.tracks ?? [];
     trackStore.set({
@@ -164,6 +177,7 @@ describe('renderAgentProjectSections across a save', () => {
     it('renders and attaches against the committed revision after a save', async () => {
         const sourceRevision = captureProjectRevision();
         await writeSave();
+        expectSaveStoredLiveTracks();
 
         await renderAgentProjectSections({ jobs: [JOB], sourceRevision });
 
@@ -180,6 +194,7 @@ describe('renderAgentProjectSections across a save', () => {
 
         await renderAgentProjectSections({ jobs: [JOB], sourceRevision });
 
+        expectSaveStoredLiveTracks();
         expect(getAgentSectionRenderArtifacts()).toEqual([expect.objectContaining({ sourceRevision })]);
     });
 
@@ -187,6 +202,7 @@ describe('renderAgentProjectSections across a save', () => {
         const sourceRevision = captureProjectRevision();
         writeKickGain(0.5);
         await writeSave();
+        expectSaveStoredLiveTracks();
 
         await expect(renderAgentProjectSections({ jobs: [JOB], sourceRevision })).rejects.toThrow();
 
@@ -206,6 +222,7 @@ describe('renderAgentProjectSections across a save', () => {
             'Project changed during rendering; the artifact was not attached'
         );
 
+        expectSaveStoredLiveTracks();
         expect(getAgentSectionRenderArtifacts()).toEqual([]);
     });
 

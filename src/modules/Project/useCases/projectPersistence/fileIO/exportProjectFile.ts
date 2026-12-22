@@ -1,10 +1,7 @@
 import { logger } from '#/infra/logger/appLogger';
 import { isAudioExportTooLargeError, openCachedAudioBufferExport } from '#/modules/AudioEngine/useCases';
-import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
-import {
-    captureProjectIdentity,
-    settledProjectRevisionMatchesLiveIgnoringSaveWrites,
-} from '#/modules/CrdtDocument/useCases';
+import { agentProjectRepairStateStore, branchStore } from '#/modules/CrdtDocument/stores';
+import { settledProjectRevisionMatchesLiveIgnoringSaveWrites } from '#/modules/CrdtDocument/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { downloadProjectFile } from '../../../repositories/project/downloadProjectFile';
@@ -31,8 +28,35 @@ type PackedProject = {
     data: ProjectDataWithOriginalMedia;
     missingBufferCount: number;
     snapshotRevision: string;
-    identity: string;
+    selection: OpenSelection;
 };
+
+/**
+ * The project and branch open here, which is what an export is of. Documents a
+ * peer adds or removes move the document-set identity but none of these.
+ */
+type OpenSelection = Readonly<{
+    projectId: string | undefined;
+    createdAt: number | undefined;
+    branchId: string | undefined;
+}>;
+
+function captureOpenSelection(): OpenSelection {
+    return {
+        projectId: projectStore.value?.projectId,
+        createdAt: projectStore.value?.createdAt,
+        branchId: branchStore.value?.activeBranchId,
+    };
+}
+
+function isStillOpen(selection: OpenSelection): boolean {
+    const open = captureOpenSelection();
+    return (
+        open.projectId === selection.projectId &&
+        open.createdAt === selection.createdAt &&
+        open.branchId === selection.branchId
+    );
+}
 
 type Refused = { status: 'refused'; reason: ExportRefusal };
 
@@ -79,13 +103,12 @@ function reportRefusal(reason: ExportRefusal, projectId: string | undefined): 'r
  * changes made meanwhile neither stop it nor reach it; opening another project
  * or branch, or the project going into repair, does.
  */
-async function packSnapshot(snapshot: ProjectSnapshot): Promise<PackedProject | Refused> {
-    const identity = captureProjectIdentity();
+async function packSnapshot(snapshot: ProjectSnapshot, selection: OpenSelection): Promise<PackedProject | Refused> {
     const interruption = (): ExportRefusal | null => {
         if (agentProjectRepairStateStore.value !== null) {
             return 'needs-repair';
         }
-        if (captureProjectIdentity() !== identity) {
+        if (!isStillOpen(selection)) {
             return 'project-changed';
         }
         return null;
@@ -106,7 +129,7 @@ async function packSnapshot(snapshot: ProjectSnapshot): Promise<PackedProject | 
             data: archive,
             missingBufferCount,
             snapshotRevision: snapshot.snapshotRevision,
-            identity,
+            selection,
         };
     } catch (error) {
         const reason = interruption();
@@ -123,8 +146,7 @@ async function packSnapshot(snapshot: ProjectSnapshot): Promise<PackedProject | 
  * not count, and another project being open says nothing about this one. */
 function editedSinceSnapshot(packed: PackedProject): boolean {
     return (
-        captureProjectIdentity() === packed.identity &&
-        !settledProjectRevisionMatchesLiveIgnoringSaveWrites(packed.snapshotRevision)
+        isStillOpen(packed.selection) && !settledProjectRevisionMatchesLiveIgnoringSaveWrites(packed.snapshotRevision)
     );
 }
 
@@ -180,16 +202,25 @@ function announceWritten(written: WrittenExport): void {
 }
 
 export async function exportProjectFile(): Promise<ExportProjectFileOutcome> {
-    const projectId = projectStore.value?.projectId;
+    const selection = captureOpenSelection();
+    const { projectId } = selection;
     try {
         const pluginEditsAtCapture = pluginStateEditCount.read();
         const everyPluginCaptured = await captureEveryPluginState();
 
+        // A switch replaces the documents before it hydrates the stores, so a
+        // snapshot taken in between could hold an emptied project.
+        if (projectStore.value?.loading) {
+            return reportRefusal('not-ready', projectId);
+        }
+        if (!isStillOpen(selection)) {
+            return reportRefusal('project-changed', projectId);
+        }
         const capture = captureProjectSnapshot();
         if (capture.status === 'refused') {
             return reportRefusal(capture.reason === 'changed' ? 'project-changed' : capture.reason, projectId);
         }
-        const packed = await packSnapshot(capture.snapshot);
+        const packed = await packSnapshot(capture.snapshot, selection);
         if (packed.status === 'refused') {
             return reportRefusal(packed.reason, projectId);
         }

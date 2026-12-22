@@ -1,4 +1,6 @@
 import { change, clone, merge, type Doc } from '@automerge/automerge';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const {
@@ -84,6 +86,7 @@ import {
 } from '#/helpers/__tests__/nativePreparationWorker';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
+import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import { Container } from '#/infra/di/Container';
 import {
@@ -114,8 +117,10 @@ import {
     registerProductionCommandHandlers,
     resetActionReplayAuthority,
 } from '#/modules/Command/useCases';
-import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
+import { BranchManagerDialog } from '#/modules/CrdtDocument/presentations/views';
+import { agentProjectRepairStateStore, branchStore } from '#/modules/CrdtDocument/stores';
 import {
+    branchSwitchTransport,
     captureProjectRevision,
     createCrdtDoc,
     getCrdtDoc,
@@ -136,6 +141,7 @@ import { stopActiveAutoSave } from '../../helpers/stopActiveAutoSave';
 import { newProject } from '../../newProject';
 import { setProjectIdentityTransitionDependencies } from '../../projectIdentityTransitionDependencies';
 import { installMultiDatabaseIndexedDb } from '../../saveProject/__tests__/multiDatabaseIndexedDb';
+import { captureExternalPluginStates } from '../../saveProject/captureExternalPluginStates';
 import { saveProject } from '../../saveProject/saveProject';
 import { applyImportedProjectData } from '../applyImportedProjectData';
 import { buildProjectData } from '../buildProjectData';
@@ -380,6 +386,25 @@ function lastRetryAction() {
     return action;
 }
 
+const idleTransport = { isIdle: () => true, stop: () => Promise.resolve() };
+
+function activeBranchName(): string | undefined {
+    const state = branchStore.value;
+    return state?.branches.find((branch) => branch.branchId === state.activeBranchId)?.name;
+}
+
+/** The user's own fork, through the branch manager, which lands on the new branch. */
+async function forkInBranchManager(name: string): Promise<void> {
+    fireEvent.change(screen.getByLabelText('New branch name'), { target: { value: name } });
+    fireEvent.click(screen.getByRole('button', { name: 'Fork' }));
+    await vi.waitFor(() => expect(activeBranchName()).toBe(name), { timeout: 4_000 });
+}
+
+async function switchInBranchManager(name: string): Promise<void> {
+    fireEvent.click(screen.getByRole('button', { name: `Switch to branch ${name}` }));
+    await vi.waitFor(() => expect(activeBranchName()).toBe(name), { timeout: 4_000 });
+}
+
 describe('project export snapshot consistency integration', () => {
     beforeEach(async () => {
         fillCommandRegisteredPorts();
@@ -396,6 +421,7 @@ describe('project export snapshot consistency integration', () => {
         registerCrdtStorageRuntime();
         registerDeviceEnginePorts();
         registerProjectLifecycle();
+        registerProjectSlotProjections();
         registerSupportingServicePorts();
         fillTransportRegisteredPorts();
         setAutomationParameterRangeResolver(getAutomationParameterRange, getAutomationParameterUnavailableReason);
@@ -412,6 +438,7 @@ describe('project export snapshot consistency integration', () => {
             activate: async () => undefined,
         });
         setProjectIdentityTransitionDependencies({ leaveCollaborationSession: () => Promise.resolve() });
+        branchSwitchTransport.configure(idleTransport);
         resetProjectFileIoFixture();
         originalMediaRuntime.captureProjectOriginalMedia.mockReset();
         originalMediaRuntime.captureProjectOriginalMedia.mockImplementation(
@@ -446,7 +473,8 @@ describe('project export snapshot consistency integration', () => {
         clearHandlerRegistry();
         Container.clear();
         configureAutomergeStoragePort(null);
-        removeCrdtDoc('branch_fork');
+        cleanup();
+        removeCrdtDoc('branch_peer');
         removeCrdtDoc('root');
         agentProjectRepairStateStore.set(null);
         vi.restoreAllMocks();
@@ -704,18 +732,74 @@ describe('project export snapshot consistency integration', () => {
         expect(lastRetryAction().isValid()).toBe(false);
     });
 
-    it('writes no file when a branch is forked while audio is packed', async () => {
+    it('writes the snapshot when a peer’s new branch document arrives while audio is packed', async () => {
         const audio = pauseAt('audio');
 
         const exporting = exportToDesktopPath();
         await audio.reached();
-        createCrdtDoc('branch_fork');
+        // What a sync does: a document joins the set, and nothing here moves.
+        createCrdtDoc('branch_peer');
+        audio.release();
+        await expect(exporting).resolves.toBe('written');
+
+        expect(exportedFile().markers?.map((marker) => marker.id)).toEqual(['marker-a']);
+        // The new document is a change to the project that the file does not hold.
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(successWithChangesMessage('project-a.sourdaw'), 'info');
+    });
+
+    it.each([
+        { gesture: 'forks a branch', forkedBefore: false, act: () => forkInBranchManager('Mine') },
+        { gesture: 'switches branch', forkedBefore: true, act: () => switchInBranchManager('Main') },
+    ])('writes no file when the user $gesture while audio is packed', async ({ forkedBefore, act }) => {
+        render(createElement(BranchManagerDialog, { onClose: () => undefined }));
+        if (forkedBefore) {
+            await forkInBranchManager('Mine');
+        }
+        const audio = pauseAt('audio');
+
+        const exporting = exportToDesktopPath();
+        await audio.reached();
+        await act();
+        vi.mocked(notifyUser).mockClear();
         audio.release();
         await expect(exporting).resolves.toBe('refused');
 
         expect(getProjectFileIoNativeWrites()).toHaveLength(0);
         expect(notifyUser).toHaveBeenCalledExactlyOnceWith(OPENED_ELSEWHERE, 'error', retryAction());
         expect(lastRetryAction().isValid()).toBe(true);
+    });
+
+    it('says the project is still loading when a load begins while plugin state is captured', async () => {
+        vi.mocked(captureExternalPluginStates).mockImplementationOnce(async () => {
+            const project = projectStore.value;
+            if (!project) {
+                throw new Error('Expected an open project');
+            }
+            projectStore.set({ ...project, loading: true });
+            return { rejectedPlugins: [] };
+        });
+
+        await expect(exportToDesktopPath()).resolves.toBe('refused');
+
+        expect(getProjectFileIoSaveDialogCallCount()).toBe(0);
+        expect(getProjectFileIoNativeWrites()).toHaveLength(0);
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(NOT_READY, 'error', retryAction());
+    });
+
+    it('writes no file when another project is opened while plugin state is captured', async () => {
+        const incoming = await projectBData();
+        vi.mocked(captureExternalPluginStates).mockImplementationOnce(async () => {
+            await switchToProjectB(incoming);
+            vi.mocked(notifyUser).mockClear();
+            return { rejectedPlugins: [] };
+        });
+
+        await expect(exportToDesktopPath()).resolves.toBe('refused');
+
+        expect(getProjectFileIoSaveDialogCallCount()).toBe(0);
+        expect(getProjectFileIoNativeWrites()).toHaveLength(0);
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(OPENED_ELSEWHERE, 'error', retryAction());
+        expect(lastRetryAction().isValid()).toBe(false);
     });
 
     it.each(['audio', 'originalBytes'] as const)(

@@ -42,6 +42,13 @@ async function writeSave(): Promise<void> {
     writeActiveArrangementEntry();
 }
 
+/** A Save leaves the active arrangement's entry holding the live tracks. */
+function expectSaveStoredLiveTracks(): void {
+    const state = arrangementStore.value;
+    const stored = state?.arrangements.find((entry) => entry.id === state.activeArrangementId)?.tracks;
+    expect(stored).toEqual({ tracks: trackStore.value?.tracks, selectedTrackId: trackStore.value?.selectedTrackId });
+}
+
 function moveFader(trackId: string, gain: number): void {
     const state = trackStore.value;
     if (!state) {
@@ -123,7 +130,10 @@ afterEach(() => {
 
 describe('a failed freeze render across a save', () => {
     it('records the failure on the track when the project was saved during the render', async () => {
-        await freezeFailingAfter(writeSave);
+        await freezeFailingAfter(async () => {
+            await writeSave();
+            expectSaveStoredLiveTracks();
+        });
 
         expect(freezeStatus('track-1')).toBe('error');
     });
@@ -132,6 +142,7 @@ describe('a failed freeze render across a save', () => {
         await freezeFailingAfter(async () => {
             moveFader('track-2', 0.5);
             await writeSave();
+            expectSaveStoredLiveTracks();
         });
 
         expect(freezeStatus('track-1')).not.toBe('error');
