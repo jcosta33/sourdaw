@@ -68,9 +68,6 @@ function mapNote(note: { pitch: number; startBeat: number; duration: number; vel
         duration: note.duration,
         velocity: note.velocity,
         probability: 100,
-        pressure: 0,
-        slide: 0,
-        pitchBend: 0,
     };
 }
 
