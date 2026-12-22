@@ -322,12 +322,15 @@ const folder = vi.hoisted(() => ({
     selectionCalls: 0,
     beginSelection: (): Promise<MemoryDirectory | null> => Promise.resolve(folder.root),
     beforeBindingRead: null as (() => Promise<void>) | null,
+    /** Run the real binding repository over the fake IndexedDB in place of the in-memory one. */
+    realBindings: false,
 }));
 
 let stopHistoryMirror: (() => void) | undefined;
 
-vi.mock('../../../../repositories/project/projectDirectoryBinding', () => ({
-    projectDirectoryBinding: {
+vi.mock('../../../../repositories/project/projectDirectoryBinding', async (importOriginal) => {
+    const real = await importOriginal<typeof import('../../../../repositories/project/projectDirectoryBinding')>();
+    const inMemory = {
         beginProjectDirectorySelection: () => {
             folder.selectionCalls += 1;
             return folder.beginSelection();
@@ -370,8 +373,21 @@ vi.mock('../../../../repositories/project/projectDirectoryBinding', () => ({
             const projects = await root.getDirectoryHandle('projects', { create });
             return projects.getDirectoryHandle(projectId, { create });
         },
-    },
-}));
+    };
+    return {
+        projectDirectoryBinding: Object.fromEntries(
+            Object.entries(inMemory).map(([name, fake]) => [
+                name,
+                (...args: unknown[]): unknown =>
+                    Reflect.apply(
+                        folder.realBindings ? Reflect.get(real.projectDirectoryBinding, name) : fake,
+                        undefined,
+                        args
+                    ),
+            ])
+        ),
+    };
+});
 
 function makePcm(
     samples: Float32Array<ArrayBuffer>,
@@ -612,6 +628,18 @@ function persistenceFailureMessages(warn: {
         .map(([, error]) => (error instanceof Error ? error.message : String(error)));
 }
 
+/** Every file under a folder, by path, so a single changed byte shows. */
+function readFolderFiles(directory: MemoryDirectory, prefix = ''): Record<string, number[]> {
+    const files: Record<string, number[]> = {};
+    for (const [name, bytes] of directory.files) {
+        files[`${prefix}${name}`] = Array.from(bytes);
+    }
+    for (const [name, child] of directory.directories) {
+        Object.assign(files, readFolderFiles(child, `${prefix}${name}/`));
+    }
+    return files;
+}
+
 describe('project directory save and cold Recent open', () => {
     beforeEach(() => {
         folder.root = new MemoryDirectory('selected-root');
@@ -622,6 +650,7 @@ describe('project directory save and cold Recent open', () => {
         folder.permission = true;
         folder.bindFail = false;
         folder.beforeBindingRead = null;
+        folder.realBindings = false;
         vi.stubGlobal('indexedDB', new IDBFactory());
         vi.stubGlobal('IDBKeyRange', IDBKeyRange);
         installNativePreparationWorker();
@@ -634,6 +663,18 @@ describe('project directory save and cold Recent open', () => {
         });
         const nativeClone = structuredClone;
         vi.stubGlobal('structuredClone', (value: unknown) => {
+            // A native folder handle survives IndexedDB's clone; this one cannot be cloned.
+            if (value instanceof MemoryDirectory) {
+                return value;
+            }
+            if (
+                typeof value === 'object' &&
+                value !== null &&
+                'root' in value &&
+                value.root instanceof MemoryDirectory
+            ) {
+                return { ...value, root: value.root };
+            }
             if (value instanceof Blob) {
                 return value.slice(0, value.size, value.type);
             }
@@ -2426,5 +2467,69 @@ describe('project directory save and cold Recent open', () => {
         const savedTracks =
             snapshot.arrangements?.find((entry) => entry.id === activeArrangementId)?.tracks?.tracks ?? [];
         expect(savedTracks.map((savedTrack) => savedTrack.name)).toContain('Edited during the directory write');
+    }, 70_000);
+
+    it('starts in a template project created over a folder project, which stays untouched', async () => {
+        folder.realBindings = true;
+        const runtime = await createSavedDirectoryProject();
+        const { projectDirectoryBinding } = await import('../../../../repositories/project/projectDirectoryBinding');
+        const { createFromTemplate } = await import('../../../projectTemplates/templateDefinitions/createFromTemplate');
+        const { stopActiveAutoSave } = await import('../../helpers/stopActiveAutoSave');
+        const folderBinding = await projectDirectoryBinding.loadProjectDirectoryBinding('last');
+        if (!folderBinding || !folder.root) {
+            throw new Error('Expected the saved project to be bound to its folder');
+        }
+        const recentKey = folderBinding.recentKey;
+        const folderFiles = readFolderFiles(folder.root);
+
+        expect(await createFromTemplate('pop-song')).toBe(true);
+        const templateProjectId = runtime.projectStores.projectStore.value?.projectId;
+        expect(templateProjectId).not.toBe(runtime.projectId);
+
+        const startupBinding = await projectDirectoryBinding.loadProjectDirectoryBinding('last');
+        for (const key of [runtime.projectId, `recent:${recentKey}`]) {
+            const database = await new Promise<IDBDatabase>((resolve, reject) => {
+                const request = indexedDB.open('sourdaw-project-directory-bindings');
+                request.onsuccess = () => resolve(request.result);
+                request.onerror = () => reject(request.error);
+            });
+            const entry = await new Promise<unknown>((resolve, reject) => {
+                const request = database.transaction('directories').objectStore('directories').get(key);
+                request.onsuccess = () => resolve(request.result);
+                request.onerror = () => reject(request.error);
+            });
+            database.close();
+            expect(entry, key).toBeDefined();
+        }
+
+        await runtime.command.executeAppAction({
+            type: 'addTrack',
+            payload: { name: 'Added after the template', kind: 'audio' },
+        });
+        expect(await runtime.project.saveProject()).toBe(true);
+        expect(readFolderFiles(folder.root)).toEqual(folderFiles);
+
+        stopActiveAutoSave();
+        await runtime.audio.clearRuntimeCachedAudioBuffers();
+        runtime.crdt.resetCrdtProjectAuthority('Boot blank');
+        runtime.helpers.resetModuleStoresToDefault();
+        runtime.projectStores.projectStore.set({
+            ...runtime.metadata.createFreshProjectMetadata({ name: 'Boot blank', loading: false, initialized: true }),
+            createdAt: 1_700_000_000_002,
+            updatedAt: 1_700_000_000_002,
+            dirty: false,
+        });
+        expect(await runtime.project.loadProject({ transaction: runtime.runProjectLoadTransaction() })).toBe(true);
+
+        expect(runtime.projectStores.projectStore.value?.projectId).toBe(templateProjectId);
+        expect(runtime.arrangementStores.trackStore.value?.tracks.map((track) => track.name)).toContain(
+            'Added after the template'
+        );
+        expect(readFolderFiles(folder.root)).toEqual(folderFiles);
+        expect(startupBinding).toBeNull();
+
+        await expect(runtime.project.loadRecentProject(recentKey)).resolves.toBe('committed');
+        expect(runtime.projectStores.projectStore.value?.projectId).toBe(runtime.projectId);
+        expect((await projectDirectoryBinding.loadProjectDirectoryBinding('last'))?.projectId).toBe(runtime.projectId);
     }, 70_000);
 });

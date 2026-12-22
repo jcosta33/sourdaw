@@ -339,6 +339,18 @@ describe('loadRecentProject', () => {
             .mockResolvedValue({ cancel: () => undefined, publish: () => 0 });
     });
 
+    it('reports the load and warns when the previous folder cannot be forgotten', async () => {
+        vi.mocked(readNamedProjectJson).mockResolvedValue(validProject);
+        directoryMocks.clearLastProjectDirectoryBinding.mockRejectedValueOnce(new Error('IndexedDB unavailable'));
+
+        await expect(loadRecentProject('sourdaw:project:Large Project')).resolves.toBe('committed');
+
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
+            'Project opened, but this browser could not update its startup folder.',
+            'warning'
+        );
+    });
+
     it('loads a named project that resolves only from the IndexedDB fallback', async () => {
         // readNamedProjectJson is the async, IDB-aware read: localStorage was
         // empty (quota-dropped dual-write) and the value came back from IDB.
