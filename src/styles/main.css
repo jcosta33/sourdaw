@@ -203,9 +203,8 @@
 }
 
 /*
- * Tailwind places a utility among the other classes by the properties it declares. A side that
- * repeats the `border` colour below is what keeps a `bg-*` or `shadow-*` class on the same element
- * winning over the surface (`surfaceUtilityOrder.spec.ts`).
+ * These repeated side lines look redundant, but they decide where Tailwind sorts a utility among
+ * the other classes. `surfaceUtilityOrder.spec.ts` checks the result.
  */
 @utility daw-panel-surface {
     background: linear-gradient(180deg, var(--surface-plate-top), var(--surface-base));
