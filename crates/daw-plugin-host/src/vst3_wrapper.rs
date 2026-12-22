@@ -1631,10 +1631,12 @@ pub struct Vst3Wrapper {
     /// was passed, not that a refusal stands now.
     processing_start_refused: bool,
     /// Whether a block has found a refusal that still stands, which raised the
-    /// service hint once. Cleared when the start succeeds, or when a block finds
-    /// the host no longer wants processing (which raises the hint so the control
-    /// path retracts the refusal). The control path reads it to say whether the
-    /// slot is out of service now. Audio thread plain write.
+    /// service hint once. Cleared when the start succeeds, or when a block or a
+    /// service check finds the host no longer wants processing: the block raises
+    /// the hint so the control path retracts the refusal, and the check is that
+    /// retraction. The control path reads it to say whether the slot is out of
+    /// service now. A plain bool: the service check holds the wrapper
+    /// exclusively, so no block runs beside it.
     start_refusal_signalled: bool,
     /// Whether that refusal has already been reported. A plugin that refuses
     /// every block would otherwise print once per control visit for the rest of
@@ -2622,11 +2624,9 @@ impl Vst3Wrapper {
         if let Some(line) = self.layout_refusal_line() {
             return Some(line);
         }
-        // A found refusal is current only while the host still wants processing
-        // and the plugin is not in it; a requested stop is not a refusal.
-        let refused_now = self.start_refusal_signalled
-            && self.processing.wants_processing()
-            && !self.processing.is_processing();
+        // A found refusal is current only while the plugin is still not in the
+        // processing state.
+        let refused_now = self.start_refusal_signalled && !self.processing.is_processing();
         // The refused-start path hands the engine's input back for every
         // plugin, instrument or not (`pass_through`).
         refused_now.then(|| {
@@ -3570,6 +3570,10 @@ impl HostedPluginRuntime for Vst3Wrapper {
     }
 
     fn take_service_change(&mut self) -> Option<ServiceChange> {
+        // A requested stop is not a refusal, and ends the one found before it.
+        if !self.processing.wants_processing() {
+            self.start_refusal_signalled = false;
+        }
         let current = self.out_of_service_reason();
         let change = ServiceChange::between(&self.published_out_of_service, &current)?;
         self.published_out_of_service = current;

@@ -205,10 +205,12 @@ pub struct ClapWrapper {
     /// was passed, not that a refusal stands now.
     processing_start_refused: bool,
     /// Whether a block has found a refusal that still stands, which raised the
-    /// service hint once. Cleared when the start succeeds, or when a block finds
-    /// the host no longer wants processing (which raises the hint so the control
-    /// path retracts the refusal). The control path reads it to say whether the
-    /// slot is out of service now. Audio thread plain write.
+    /// service hint once. Cleared when the start succeeds, or when a block or a
+    /// service check finds the host no longer wants processing: the block raises
+    /// the hint so the control path retracts the refusal, and the check is that
+    /// retraction. The control path reads it to say whether the slot is out of
+    /// service now. A plain bool: the service check holds the wrapper
+    /// exclusively, so no block runs beside it.
     start_refusal_signalled: bool,
     /// Whether that refusal has already been reported. A plugin that fails every
     /// block would otherwise print once per control visit for the rest of the
@@ -4743,11 +4745,13 @@ impl HostedPluginRuntime for ClapWrapper {
     }
 
     fn take_service_change(&mut self) -> Option<ServiceChange> {
-        // A found refusal is current only while the host still wants processing
-        // and the plugin is not in it; a requested stop is not a refusal.
-        let refused_now = self.start_refusal_signalled
-            && self.processing.wants_processing()
-            && !self.processing.is_processing();
+        // A requested stop is not a refusal, and ends the one found before it.
+        if !self.processing.wants_processing() {
+            self.start_refusal_signalled = false;
+        }
+        // A found refusal is current only while the plugin is still not in the
+        // processing state.
+        let refused_now = self.start_refusal_signalled && !self.processing.is_processing();
         let current = refused_now.then(|| {
             // The refused-start path always hands the engine's input back
             // (`copy_inputs_to_outputs`), instrument or not.
@@ -7118,6 +7122,47 @@ mod tests {
 
         STUB_START_ACCEPTS.store(false, Ordering::Relaxed);
         process_one_block(&mut wrapper);
+        assert!(matches!(
+            wrapper.take_service_change(),
+            Some(ServiceChange::OutOfService { .. })
+        ));
+    }
+
+    /// A check made while a refused plugin is stopped retracts the refusal, so
+    /// a refusal of the next start is news again.
+    #[test]
+    fn a_refusal_after_a_check_during_the_stop_is_published_again() {
+        let _guard = PROCESSING_TEST_LOCK.lock().unwrap();
+        reset_processing_counters();
+        STUB_START_ACCEPTS.store(false, Ordering::Relaxed);
+        // SAFETY: as above.
+        let mut plugin: clap_plugin = unsafe { mem::zeroed() };
+        plugin.get_extension = Some(stub_get_extension);
+        plugin.activate = Some(stub_activate);
+        plugin.deactivate = Some(stub_deactivate);
+        plugin.start_processing = Some(stub_start_processing_refusing);
+        plugin.stop_processing = Some(stub_stop_processing_counting);
+        plugin.process = Some(stub_process_capturing);
+        let mut wrapper = stub_wrapper(Box::into_raw(Box::new(plugin)) as *const clap_plugin);
+
+        process_one_block(&mut wrapper);
+        assert!(matches!(
+            wrapper.take_service_change(),
+            Some(ServiceChange::OutOfService { .. })
+        ));
+        wrapper.processing_gate().request_stop();
+        assert_eq!(
+            wrapper.take_service_change(),
+            Some(ServiceChange::BackInService)
+        );
+        wrapper.processing_gate().request_start();
+        crate::traits::take_pending_service_change_signal();
+        process_one_block(&mut wrapper);
+
+        assert!(
+            crate::traits::take_pending_service_change_signal(),
+            "the second refusal raises the service hint"
+        );
         assert!(matches!(
             wrapper.take_service_change(),
             Some(ServiceChange::OutOfService { .. })

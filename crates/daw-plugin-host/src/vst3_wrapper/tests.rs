@@ -3318,6 +3318,40 @@ fn a_restart_after_a_recovered_refusal_is_not_out_of_service_before_its_first_bl
     ));
 }
 
+/// A check made while a refused plugin is stopped retracts the refusal, so a
+/// refusal of the next start is news again.
+#[test]
+fn a_refusal_after_a_check_during_the_stop_is_published_again() {
+    let state = FakeState::new();
+    state
+        .refuses_processing_start
+        .store(true, Ordering::Release);
+    let mut wrapper = load(&state, COMBINED_CID);
+
+    render(&mut wrapper, 0.0, 64);
+    assert!(matches!(
+        wrapper.take_service_change(),
+        Some(ServiceChange::OutOfService { .. })
+    ));
+    wrapper.processing_gate().request_stop();
+    assert_eq!(
+        wrapper.take_service_change(),
+        Some(ServiceChange::BackInService)
+    );
+    wrapper.processing_gate().request_start();
+    crate::traits::take_pending_service_change_signal();
+    render(&mut wrapper, 0.0, 64);
+
+    assert!(
+        crate::traits::take_pending_service_change_signal(),
+        "the second refusal raises the service hint"
+    );
+    assert!(matches!(
+        wrapper.take_service_change(),
+        Some(ServiceChange::OutOfService { .. })
+    ));
+}
+
 // ── Plugin-initiated host requests ──────────────────────────────────────
 
 /// #2913: the engine installs the wake on the runtime it is about to own, and
