@@ -1,20 +1,6 @@
 import { type RuntimeActionType } from './RuntimeAction';
 
 /**
- * The song beats a clip or note edit changes, which `placeClipAction` reads.
- *
- * - `note-spans`: each note it adds, from its start to its end; a looping clip repeats it over the clip span.
- * - `clip-span`: edits one clip, over the span that clip holds.
- * - `new-clip`: writes a clip, over the span it states.
- * - `removed-clip`: removes a clip, over its span; with ripple editing on, later clips shift too.
- * - `trimmed-clip`: from the edge it moves to where that edge lands.
- * - `copied-clip`: from the copy's start over the length of its source.
- * - `moved-clip`: the spans the clips leave and the spans they land on.
- */
-type ClipPlaceInTime =
-    'note-spans' | 'clip-span' | 'new-clip' | 'removed-clip' | 'trimmed-clip' | 'copied-clip' | 'moved-clip';
-
-/**
  * Where an action of each type acts in time, which decides how the beat ranges a plan states are held to
  * it. Every runtime action type answers, so a new action does not compile until it does.
  *
@@ -23,56 +9,56 @@ type ClipPlaceInTime =
  * - `own-beats`: beat arguments that are absolute positions and bound everything it changes.
  * - `whole-object`: acts on an object as a whole and has no place in time.
  * - `unread`: the application cannot tell where it acts.
- * - the clip and note kinds of {@link ClipPlaceInTime}.
  */
-export type PlaceInTime = 'request-range' | 'request-beats' | 'own-beats' | 'whole-object' | 'unread' | ClipPlaceInTime;
+export type PlaceInTime = 'request-range' | 'request-beats' | 'own-beats' | 'whole-object' | 'unread';
 
 export const placeInTimeByActionType: { readonly [Type in RuntimeActionType]: PlaceInTime } = {
-    // Clip and note edits.
-    addClip: 'new-clip',
-    moveClip: 'moved-clip',
+    // Clip and note edits. What one changes reaches beyond its arguments (a fade follows a trimmed edge, a
+    // loop follows its clip's length), so a stated range must equal the application's own.
+    addClip: 'unread',
+    moveClip: 'unread',
     duplicateClip: 'unread',
     duplicateClipToNextBar: 'unread',
-    removeClip: 'removed-clip',
-    renameClip: 'clip-span',
+    removeClip: 'unread',
+    renameClip: 'unread',
     splitClip: 'unread',
-    trimClipStart: 'trimmed-clip',
-    trimClipEnd: 'trimmed-clip',
-    slipClipContent: 'clip-span',
-    drawClip: 'new-clip',
-    duplicateClipAt: 'copied-clip',
-    moveClips: 'moved-clip',
-    quantizeNotes: 'clip-span',
-    editMidiNotes: 'clip-span',
-    removeShortMidiOverlaps: 'clip-span',
+    trimClipStart: 'unread',
+    trimClipEnd: 'unread',
+    slipClipContent: 'unread',
+    drawClip: 'unread',
+    duplicateClipAt: 'unread',
+    moveClips: 'unread',
+    quantizeNotes: 'unread',
+    editMidiNotes: 'unread',
+    removeShortMidiOverlaps: 'unread',
     copyMidiArticulations: 'unread',
-    quantizeNoteLengths: 'clip-span',
-    transposeNotes: 'clip-span',
+    quantizeNoteLengths: 'unread',
+    transposeNotes: 'unread',
     humanizeNotes: 'unread',
-    invertNotes: 'clip-span',
-    retrogradeNotes: 'clip-span',
+    invertNotes: 'unread',
+    retrogradeNotes: 'unread',
     scaleVelocities: 'unread',
-    scaleAllVelocities: 'clip-span',
-    setAllVelocities: 'clip-span',
-    setClipFade: 'clip-span',
-    normalizeClip: 'clip-span',
+    scaleAllVelocities: 'unread',
+    setAllVelocities: 'unread',
+    setClipFade: 'unread',
+    normalizeClip: 'unread',
     reverseClip: 'unread',
     glueClips: 'unread',
-    nudgeClip: 'moved-clip',
+    nudgeClip: 'unread',
     crossfadeClips: 'unread',
-    setClipGain: 'clip-span',
-    setClipColor: 'clip-span',
-    lockClip: 'clip-span',
-    setClipLoop: 'clip-span',
-    setClipLoopLength: 'clip-span',
-    applyGroove: 'clip-span',
-    setClipStretchMode: 'clip-span',
+    setClipGain: 'unread',
+    setClipColor: 'unread',
+    lockClip: 'unread',
+    setClipLoop: 'unread',
+    setClipLoopLength: 'unread',
+    applyGroove: 'unread',
+    setClipStretchMode: 'unread',
     setClipStretchRatio: 'unread',
     fitClipToBeats: 'unread',
-    muteClip: 'clip-span',
-    stripSilence: 'clip-span',
-    arpeggiate: 'clip-span',
-    addNotes: 'note-spans',
+    muteClip: 'unread',
+    stripSilence: 'unread',
+    arpeggiate: 'unread',
+    addNotes: 'unread',
 
     // Everything else.
     importStemSet: 'unread',

@@ -5,7 +5,6 @@ import { type ProjectContext } from '../models/ProjectContext';
 
 import { coversArrangement } from './coversArrangement';
 import { getPlannedActionTargetRanges } from './getPlannedActionTargetRanges';
-import { placeClipAction } from './placeClipAction';
 import { readPlaceInTime } from './readPlaceInTime';
 
 type Ranges = AgentRunScope['targetRanges'];
@@ -69,14 +68,6 @@ function placeAction(judgement: StatedRangeJudgement, action: AppAction, actionI
             return judgement.requestTied ? 'tied' : placeCompiledBeats(judgement.actions, actionIndex);
         case 'own-beats':
             return placeCompiledBeats(judgement.actions, actionIndex);
-        case 'note-spans':
-        case 'clip-span':
-        case 'new-clip':
-        case 'removed-clip':
-        case 'trimmed-clip':
-        case 'copied-clip':
-        case 'moved-clip':
-            return placeClipAction(judgement.actions, actionIndex, judgement.context.tracks);
         case 'whole-object':
             return 'timeless';
         case 'unread':

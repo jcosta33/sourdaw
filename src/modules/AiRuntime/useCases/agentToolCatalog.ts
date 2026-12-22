@@ -466,8 +466,7 @@ export function getAgentToolCatalogSchemas(): readonly ToolSchema[] {
                                     type: 'array',
                                     maxItems: 128,
                                     items: PLAN_BEAT_RANGE_SCHEMA,
-                                    description:
-                                        'Song beats, not clip beats, covering everything the commands change. May be omitted.',
+                                    description: 'Best omitted; else song beats covering all changes.',
                                 },
                                 protectedTargetIds: {
                                     type: 'array',

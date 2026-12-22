@@ -518,30 +518,43 @@ describe('application-derived plan target ranges', () => {
         expect(writtenNoteBeats('clip-verse')).toEqual([4]);
     });
 
-    it.each([
-        { stated: 'its exact range', beats: [4], targetRanges: at(4) },
-        {
-            stated: 'a range of its own for each note',
-            beats: [0, 4],
-            targetRanges: [
-                { startBeat: 0, endBeat: 1 },
-                { startBeat: 4, endBeat: 5 },
-            ],
-        },
-    ])('writes notes when the model states $stated', async ({ beats, targetRanges }) => {
-        await ask(NOTES_PROMPT, { calls: [notes('clip-verse', ...beats)], targetIds: ['clip-verse'], targetRanges });
+    it.each([{ stated: 'its exact range', beats: [4], targetRanges: at(4) }])(
+        'writes notes when the model states $stated',
+        async ({ beats, targetRanges }) => {
+            await ask(NOTES_PROMPT, {
+                calls: [notes('clip-verse', ...beats)],
+                targetIds: ['clip-verse'],
+                targetRanges,
+            });
 
-        expect(writtenNoteBeats('clip-verse')).toEqual(beats);
+            expect(writtenNoteBeats('clip-verse')).toEqual(beats);
+        }
+    );
+
+    it('refuses notes stated with a range of its own for each note', async () => {
+        const before = readProject();
+
+        await ask(NOTES_PROMPT, {
+            calls: [notes('clip-verse', 0, 4)],
+            targetIds: ['clip-verse'],
+            targetRanges: [...span(0, 1), ...span(4, 5)],
+        });
+
+        expect(lastReply()).toMatchObject({ content: SCOPE_REFUSAL_REPLY, error: SCOPE_REFUSAL });
+        expect(readProject()).toEqual(before);
     });
 
-    it('writes a note listed by its clip-relative beat into a clip that does not start at beat 0', async () => {
+    it('refuses a note in a later clip while its song bars are stated', async () => {
+        const before = readProject();
+
         await ask('add notes to the Hook clip in bars 5 to 6', {
             calls: [notes('clip-hook', 0)],
             targetIds: ['clip-hook'],
             targetRanges: [{ startBeat: 16, endBeat: 24 }],
         });
 
-        expect(writtenNoteBeats('clip-hook')).toEqual([0]);
+        expect(lastReply()).toMatchObject({ content: SCOPE_REFUSAL_REPLY, error: SCOPE_REFUSAL });
+        expect(readProject()).toEqual(before);
     });
 
     it.each([
@@ -559,14 +572,17 @@ describe('application-derived plan target ranges', () => {
     const mixedPrompt = 'add notes to the Verse clip in bars 1 to 2 and add a marker at beat 16 named Chorus';
     const mixedCalls = [notes('clip-verse', 4), marker(16)];
 
-    it("accepts stated ranges that leave the other command's range out while every note is covered", async () => {
+    it("refuses stated ranges that leave the other command's range out", async () => {
+        const before = readProject();
+
         await ask(mixedPrompt, {
             calls: mixedCalls,
             targetIds: ['clip-verse'],
             targetRanges: [{ startBeat: 4, endBeat: 5 }],
         });
 
-        expect(proposedRanges()).toEqual([at(4, 16)]);
+        expect(lastReply()).toMatchObject({ content: SCOPE_REFUSAL_REPLY, error: SCOPE_REFUSAL });
+        expect(readProject()).toEqual(before);
     });
 
     it("refuses the batch in the chat when the other command's range leaves a note out", async () => {
@@ -734,15 +750,18 @@ describe('application-derived plan target ranges', () => {
             expect(clipsOf('Blues Comp')).toEqual([[16, 32]]);
         });
 
-        it('transposes a whole clip while the stated range holds it', async () => {
+        it('refuses a stated range for a whole clip transpose', async () => {
+            const before = readProject();
+
             await askAndConfirm('transpose notes in Verse up 12', {
                 calls: [TRANSPOSE],
                 targetIds: ['clip-verse'],
                 targetRanges: span(0, 16),
             });
 
-            expect(lastReply()?.error).toBeUndefined();
-            expect(versePitches()).toEqual([72, 72]);
+            expect(lastReply()).toMatchObject({ content: SCOPE_REFUSAL_REPLY, error: SCOPE_REFUSAL });
+            expect(versePitches()).toEqual([60, 60]);
+            expect(readProject()).toEqual(before);
         });
 
         it.each([
@@ -901,7 +920,7 @@ describe('application-derived plan target ranges', () => {
         });
     });
 
-    describe('clip and note edits held to every song beat they change', () => {
+    describe("clip and note edits held to the application's own ranges", () => {
         beforeEach(seedSong);
 
         afterEach(() => {
@@ -939,6 +958,12 @@ describe('application-derived plan target ranges', () => {
                 plan: { calls: [removeVerse], targetIds: RIPPLE_REMOVAL_IDS, targetRanges: span(0, 16) },
                 ripple: true,
             },
+            {
+                reach: 'a trim whose removed beats the range holds',
+                prompt: 'trim clip end on Verse to beat 8',
+                plan: { calls: [trimEnd(8)], targetIds: ['clip-verse'], targetRanges: span(0, 16) },
+                ripple: false,
+            },
         ])('refuses $reach', async ({ prompt, plan, ripple }) => {
             timelineEditingStore.set({ ...timelineEditingStore.value!, rippleEditing: ripple });
             const before = readProject();
@@ -950,29 +975,37 @@ describe('application-derived plan target ranges', () => {
             expect(readProject()).toEqual(before);
         });
 
-        it.each([
-            {
-                edit: 'a trim whose removed beats the range holds',
-                prompt: 'trim clip end on Verse to beat 8',
-                only: trimEnd(8),
-                targetIds: ['clip-verse'],
-                clips: [
-                    [0, 8],
-                    [16, 32],
-                ],
-            },
-        ])('applies $edit', async ({ prompt, only, targetIds, clips }) => {
-            await askAndConfirm(prompt, { calls: [only], targetIds, targetRanges: span(0, 16) });
+        it('refuses a looped clip trim stated as the beats it cuts, since its loop changes too', async () => {
+            trackStore.set({
+                ...trackStore.value!,
+                tracks: trackStore.value!.tracks.map((track) => ({
+                    ...track,
+                    clips: track.clips.map((clip) =>
+                        clip.id === 'clip-verse' ? { ...clip, loopEnabled: true } : clip
+                    ),
+                })),
+            });
+            const before = readProject();
 
-            expect(lastReply()?.error).toBeUndefined();
-            expect(clipsOf('Bass')).toEqual(clips);
+            await askAndConfirm('trim clip end on Verse to beat 8', {
+                calls: [trimEnd(8)],
+                targetIds: ['clip-verse'],
+                targetRanges: span(8, 16),
+            });
+
+            expect(lastReply()).toMatchObject({ content: SCOPE_REFUSAL_REPLY, error: SCOPE_REFUSAL });
+            expect(proposedRanges()).toEqual([]);
+            expect(readProject()).toEqual(before);
         });
 
-        it('offers a card for a removal without ripple over the clip span', async () => {
+        it('refuses a stated range for a removal', async () => {
+            const before = readProject();
+
             await ask('delete clip Verse', { calls: [removeVerse], targetIds: REMOVAL_IDS, targetRanges: span(0, 16) });
 
-            expect(lastReply()?.error).toBeUndefined();
-            expect(proposedRanges()).toHaveLength(1);
+            expect(lastReply()).toMatchObject({ content: SCOPE_REFUSAL_REPLY, error: SCOPE_REFUSAL });
+            expect(proposedRanges()).toEqual([]);
+            expect(readProject()).toEqual(before);
         });
 
         it('offers a card for a removal that ripples later clips while no range is stated', async () => {
@@ -984,7 +1017,9 @@ describe('application-derived plan target ranges', () => {
             expect(proposedRanges()).toHaveLength(1);
         });
 
-        it('adds notes to a clip the same batch creates while its song range is stated', async () => {
+        it('refuses new-clip notes stated by the clip span alone', async () => {
+            const before = readProject();
+
             await askAndConfirm(`${NEW_CLIP_PROMPT} and add notes to it`, {
                 calls: [
                     call('addTrack', { name: 'Blues Comp', kind: 'midi', binding: 'comp' }),
@@ -1000,9 +1035,9 @@ describe('application-derived plan target ranges', () => {
                 targetRanges: span(16, 32),
             });
 
-            expect(lastReply()?.error).toBeUndefined();
-            const added = trackStore.value?.tracks.find((track) => track.name === 'Blues Comp')?.clips[0];
-            expect(writtenNoteBeats(added?.id ?? '')).toEqual([0]);
+            expect(lastReply()).toMatchObject({ content: SCOPE_REFUSAL_REPLY, error: SCOPE_REFUSAL });
+            expect(proposedRanges()).toEqual([]);
+            expect(readProject()).toEqual(before);
         });
     });
 });
