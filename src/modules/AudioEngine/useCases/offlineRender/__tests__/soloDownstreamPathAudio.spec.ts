@@ -181,10 +181,8 @@ async function renderExport(tracks: Track[]): Promise<RenderedBuffer> {
     return renderOffline({ durationBeats: DURATION_SECONDS * 2, sampleRate: SAMPLE_RATE });
 }
 
-function expectSameAudio(actual: RenderedBuffer, expected: RenderedBuffer): void {
-    const result = nullTest({ a: expected, b: actual });
-    expect(result.signalPeakDbfs).toBeGreaterThan(-40);
-    expect(result.residualPeakDbfs).toBeLessThanOrEqual(RESIDUAL_BUDGET_DBFS);
+function compareAudio(actual: RenderedBuffer, expected: RenderedBuffer): ReturnType<typeof nullTest> {
+    return nullTest({ a: expected, b: actual });
 }
 
 describe.each([
@@ -199,13 +197,19 @@ describe.each([
     it('renders a soloed source exactly as a session holding only that source', async () => {
         const soloed = await render(fullSession({ soloed: 'first' }));
 
-        expectSameAudio(soloed, await render(onlyFirstSession()));
+        const result = compareAudio(soloed, await render(onlyFirstSession()));
+
+        expect(result.signalPeakDbfs).toBeGreaterThan(-40);
+        expect(result.residualPeakDbfs).toBeLessThanOrEqual(RESIDUAL_BUDGET_DBFS);
     });
 
     it('still carries both sources when the final bus is soloed', async () => {
         const soloed = await render(fullSession({ soloed: 'final' }));
 
-        expectSameAudio(soloed, await render(bothSourcesSession()));
+        const result = compareAudio(soloed, await render(bothSourcesSession()));
+
+        expect(result.signalPeakDbfs).toBeGreaterThan(-40);
+        expect(result.residualPeakDbfs).toBeLessThanOrEqual(RESIDUAL_BUDGET_DBFS);
     });
 });
 
@@ -218,13 +222,19 @@ describe('solo through a downstream bus path: clearing the solo', () => {
     it('returns the live strips to the never-soloed sound', async () => {
         const cleared = await renderLive(fullSession({ soloed: null }), fullSession({ soloed: 'first' }));
 
-        expectSameAudio(cleared, await renderLive(fullSession({ soloed: null })));
+        const result = compareAudio(cleared, await renderLive(fullSession({ soloed: null })));
+
+        expect(result.signalPeakDbfs).toBeGreaterThan(-40);
+        expect(result.residualPeakDbfs).toBeLessThanOrEqual(RESIDUAL_BUDGET_DBFS);
     });
 
     it('returns the export to the never-soloed sound', async () => {
         const neverSoloed = await renderExport(fullSession({ soloed: null }));
         await renderExport(fullSession({ soloed: 'first' }));
 
-        expectSameAudio(await renderExport(fullSession({ soloed: null })), neverSoloed);
+        const result = compareAudio(await renderExport(fullSession({ soloed: null })), neverSoloed);
+
+        expect(result.signalPeakDbfs).toBeGreaterThan(-40);
+        expect(result.residualPeakDbfs).toBeLessThanOrEqual(RESIDUAL_BUDGET_DBFS);
     });
 });

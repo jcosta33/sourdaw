@@ -195,12 +195,10 @@ async function renderKit({
 }): Promise<KitRender> {
     postedPads = [];
     const notesByClipId = Object.fromEntries(
-        PAD_IDS.map((id, index) => [
-            `clip-${id}`,
-            playing.includes(id)
-                ? [{ id: `note-${id}`, pitch: 60, startBeat: index * 0.25, duration: 0.1, velocity: 110 }]
-                : [],
-        ])
+        PAD_IDS.map((id, index) => {
+            const note = { id: `note-${id}`, pitch: 60, startBeat: index * 0.25, duration: 0.1, velocity: 110 };
+            return [`clip-${id}`, [note].filter(() => playing.includes(id))];
+        })
     );
     mocks.resolveRenderContext.mockReturnValue({
         tracks: { tracks: session(soloed, outputs, soloSafe) },
