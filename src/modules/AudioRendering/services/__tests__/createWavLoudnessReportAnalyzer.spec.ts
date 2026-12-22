@@ -107,6 +107,16 @@ describe('emitted WAV chunk layout', () => {
             ({ fmt, data, frames }) => riff([fmt, chunk('fact', uint32(frames + 1)), data]),
             'WAV fact chunk disagrees with its data.',
         ],
+        [
+            'two fact chunks',
+            ({ fmt, data, frames }) => riff([fmt, chunk('fact', uint32(frames)), chunk('fact', uint32(frames)), data]),
+            'Malformed WAV fact chunk.',
+        ],
+        [
+            'a fact chunk that is not 4 bytes',
+            ({ fmt, data, frames }) => riff([fmt, chunk('fact', join([uint32(frames), uint32(0)])), data]),
+            'Malformed WAV fact chunk.',
+        ],
         ['a RIFF size mismatch', ({ fmt, data }) => riff([fmt, data], 2), 'Invalid WAV data length.'],
         [
             'bytes after data',
@@ -223,8 +233,9 @@ describe('emitted WAV loudness analysis', () => {
         const bytes = new Uint8Array(await audioBufferToWav(pcm, 32, undefined, { mode: 'none' }));
         const decoded = new Float32Array(pcm.length);
         const view = new DataView(bytes.buffer);
+        const dataOffset = dataOffsetOf(bytes);
         for (let frame = 0; frame < decoded.length; frame++) {
-            decoded[frame] = view.getFloat32(dataOffsetOf(bytes) + frame * 4, true);
+            decoded[frame] = view.getFloat32(dataOffset + frame * 4, true);
         }
         const first = createWavLoudnessReportAnalyzer(createIncrementalMd5());
         first.write(bytes);

@@ -94,7 +94,7 @@ export function createPcmBlockReader(input: {
             const channels = readExportPcmBlock({ source, start, length }).slice(0, channelCount);
             const output = channels.map((channel, index) => {
                 const values = bitDepth === 32 ? new Float32Array(length) : new Int32Array(length);
-                // Readers decode code / 2^(b-1), so one scale serves both signs; only +1.0 clamps.
+                // Readers decode code / 2^(b-1), so one scale serves both signs and the top code clamps.
                 const fullScale = 2 ** (bitDepth - 1);
                 const maxCode = fullScale - 1;
                 for (let frame = 0; frame < length; frame++) {
