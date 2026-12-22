@@ -175,6 +175,23 @@ function readOverListInMemory(installed: InstalledProject, canCommit: () => bool
 }
 
 /**
+ * A disputed owner is decided under the transition lock, except by a rollback,
+ * whose own transition holds it and whose list in memory is the one to keep.
+ */
+function resolveInstalledOwner(
+    installed: InstalledProject,
+    canCommit: () => boolean,
+    rollbackRootOwnerId: string | undefined
+): Promise<OwnedProject | null> {
+    if (rollbackRootOwnerId === undefined && isRootOwnerDisputed(installed.authority.rootLineage)) {
+        return runInBranchTransitionLock(() =>
+            resolveRootOwner(readSettledProject(canCommit), canCommit, rollbackRootOwnerId)
+        );
+    }
+    return resolveRootOwner(readOverListInMemory(installed, canCommit), canCommit, rollbackRootOwnerId);
+}
+
+/**
  * Load a CRDT project from persistence (IndexedDB).
  * Returns true if a project was loaded, false if none was found.
  */
@@ -215,12 +232,7 @@ export function loadCrdtProject({ shouldCommit, rollbackRootOwnerId }: LoadCrdtP
             return superseded;
         }
 
-        const owned =
-            !isRollback && isRootOwnerDisputed(installed.authority.rootLineage)
-                ? await runInBranchTransitionLock(() =>
-                      resolveRootOwner(readSettledProject(canCommit), canCommit, rollbackRootOwnerId)
-                  )
-                : await resolveRootOwner(readOverListInMemory(installed, canCommit), canCommit, rollbackRootOwnerId);
+        const owned = await resolveInstalledOwner(installed, canCommit, rollbackRootOwnerId);
         if (!owned) {
             return superseded;
         }

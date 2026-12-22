@@ -103,7 +103,7 @@ async function openPage({ locks = createControlledLockManager().locks }: PageOpt
         if (!doc) {
             throw new Error(`Expected an installed document: ${docId}`);
         }
-        return { ...doc.edits };
+        return doc.edits;
     }
 
     return {
@@ -208,7 +208,7 @@ async function openPage({ locks = createControlledLockManager().locks }: PageOpt
             if (!bytes) {
                 throw new Error('Expected a stored root');
             }
-            return { lineage: authority.rootLineage, edits: { ...load<ProjectRoot>(bytes).edits } };
+            return { lineage: authority.rootLineage, edits: load<ProjectRoot>(bytes).edits };
         },
         async storeRootLineage(rootLineage: string): Promise<void> {
             const { bundle } = await readSnapshot();
@@ -1648,7 +1648,8 @@ describe('branch edits across a reload', () => {
         return release.resolve;
     }
 
-    const nextTask = () => new Promise((resolve) => setTimeout(resolve, 0));
+    // Work that is free to go on does so through a few promise hops; a macrotask lets all of them run.
+    const nextTask = () => new Promise((resolve) => setImmediate(resolve));
 
     it('finishes a waiting load before a switch of the same tab plans', async () => {
         const { featureId } = await crashBetweenListAndRoot();
