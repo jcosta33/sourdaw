@@ -17,15 +17,13 @@ import {
     resolvePackagedResourcesPath,
     type AfterPackContext,
 } from '../flipElectronFuses';
-import { capturePackagedAppOutput, packagedLaunchCommand } from '../packagedAppSession';
+import { capturePackagedAppOutput, packagedLaunchCommand, verifyLaunchReachedBrowser } from '../packagedAppSession';
+import { confirmsHarnessEmbedding, runThenCleanUp } from '../packagedPluginEditor';
 import {
-    confirmsHarnessEmbedding,
     directAppImageReceipt,
     packageReceipt,
     readPackagedRuntimeProvenance,
-    runThenCleanUp,
     verifyAppImageMount,
-    verifyLaunchReachedBrowser,
     X11_FLAG_UNDER_WAYLAND,
 } from '../smokeDesktopPackage';
 

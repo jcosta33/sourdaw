@@ -18,11 +18,14 @@
  * its file-system call is injectable; both carry their own specs.
  */
 
+import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 
 import { chromium, type Browser, type Page } from 'playwright';
+
+import { type SourdawBridge } from '../electron/channels.ts';
 
 import { printDiagnostics, subscribeDiagnostics, type Diagnostics } from './desktopLatencyDiagnostics.ts';
 import { findAppPageTarget, type AppPageTarget } from './desktopLatencyReadings.ts';
@@ -64,6 +67,9 @@ const PAYLOAD_OVERRIDE_ENV_KEYS = [
     'SOURDAW_PLUGIN_SCAN_WORKER_COMMAND',
 ] as const;
 
+/** The renderer's `window`, as code evaluated in the packaged page sees it. */
+export type DesktopWindow = Window & { readonly sourdaw?: SourdawBridge };
+
 export type StrippedEnv = { env: NodeJS.ProcessEnv; dropped: string[] };
 
 /**
@@ -87,7 +93,7 @@ export function stripPayloadOverrides(env: NodeJS.ProcessEnv): StrippedEnv {
 /** What one launch adds to the shared arguments and the inherited environment. */
 export type PackagedLaunchOptions = {
     readonly args?: readonly string[];
-    readonly env?: NodeJS.ProcessEnv;
+    readonly env?: Readonly<Record<string, string>>;
 };
 
 /** The arguments and environment one launch spawns with. Overrides are stripped from the merged environment. */
@@ -101,6 +107,22 @@ export function packagedLaunchCommand(
         args: [`--remote-debugging-port=${String(port)}`, `--user-data-dir=${profileDir}`, ...(options.args ?? [])],
         ...stripPayloadOverrides({ ...inherited, ...options.env }),
     };
+}
+
+/** `commandLine` and `environment` are a process's `/proc` files as read. */
+export function verifyLaunchReachedBrowser(
+    launch: PackagedLaunchOptions,
+    observed: { commandLine: string; environment: string }
+): void {
+    // Chromium may rewrite its title into one space-separated string.
+    const args = observed.commandLine.split(/[\0 ]/u);
+    for (const arg of launch.args ?? []) {
+        assert(args.includes(arg), `the browser process is running without ${arg}`);
+    }
+    const environment = observed.environment.split('\0');
+    for (const [name, value] of Object.entries(launch.env ?? {})) {
+        assert(environment.includes(`${name}=${value}`), `the browser process is running without ${name}=${value}`);
+    }
 }
 
 export type ProfileRemoval = { removed: true } | { removed: false; reason: string };

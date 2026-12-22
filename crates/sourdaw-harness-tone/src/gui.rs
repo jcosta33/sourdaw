@@ -17,7 +17,7 @@ use std::ffi::{c_char, c_int, c_uint, c_void, CStr};
 use std::io::Write;
 use std::ptr::{self, NonNull};
 
-/// The size the packaged smoke (`scripts/smokeDesktopPackage.ts`) expects
+/// The size the packaged smoke (`scripts/packagedPluginEditor.ts`) expects
 /// back. It differs from the shell's 800x600 placeholder, so reading it
 /// proves the answer came from this editor.
 const EDITOR_WIDTH: u16 = 640;

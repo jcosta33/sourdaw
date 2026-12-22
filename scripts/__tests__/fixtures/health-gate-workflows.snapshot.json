@@ -3223,6 +3223,7 @@
           "scripts/nsisDefaultLifecycle.ts",
           "scripts/packagedAppSession.ts",
           "scripts/packagedLegalPayload.ts",
+          "scripts/packagedPluginEditor.ts",
           "scripts/packagedRuntimeObservation.ts",
           "scripts/releaseVersion.ts",
           "scripts/setupPnpm.ts",
