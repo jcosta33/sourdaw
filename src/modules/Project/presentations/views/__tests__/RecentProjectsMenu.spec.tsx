@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { branchStore } from '#/modules/CrdtDocument/stores';
@@ -328,6 +328,8 @@ describe('RecentProjectsMenu', () => {
         mocks.projectStoreValue.value = { dirty: false, createdAt: 1 };
         branchStore.set(branchListFixture('Idea'));
         vi.mocked(saveProject).mockResolvedValue(true);
+        const answer = Promise.withResolvers<boolean>();
+        vi.mocked(confirmUser).mockReturnValueOnce(answer.promise);
 
         render(<RecentProjectsMenu />);
         openProjectMenu();
@@ -336,7 +338,10 @@ describe('RecentProjectsMenu', () => {
         await waitFor(() =>
             expect(confirmUser).toHaveBeenCalledWith(expect.objectContaining({ confirmLabel: 'Delete Branch' }))
         );
-        await new Promise((resolve) => setTimeout(resolve, 0));
+        await act(async () => {
+            answer.resolve(false);
+            await answer.promise;
+        });
         expect(newProject).not.toHaveBeenCalled();
         expect(loadRecentProject).not.toHaveBeenCalled();
         expect(notifyUser).not.toHaveBeenCalled();

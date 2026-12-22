@@ -21,6 +21,17 @@ const notifyDiscardFailure = (message: string): false => {
     return false;
 };
 
+async function restoreSavedProject(
+    snapshotKey: string,
+    options: Parameters<typeof loadRecentProject>[1]
+): Promise<boolean> {
+    const restored = (await loadRecentProject(snapshotKey, options)) === 'committed';
+    if (restored && projectStore.value?.dirty === false) {
+        return true;
+    }
+    return notifyDiscardFailure('Could not restore the last saved project state. Your changes were not discarded.');
+}
+
 /** Restore the active project's last explicit save, without persisting its current edits. */
 export async function discardProjectChanges(): Promise<boolean> {
     const project = projectStore.value;
@@ -80,17 +91,12 @@ export async function discardProjectChanges(): Promise<boolean> {
     }
 
     if (snapshot !== null) {
-        const restored =
-            (await loadRecentProject(snapshotKey, {
-                outgoingProject: 'discard',
-                requireDurable: true,
-                shouldProceed: stillOwnsProject,
-                transaction,
-            })) === 'committed';
-        if (restored && projectStore.value?.dirty === false) {
-            return true;
-        }
-        return notifyDiscardFailure('Could not restore the last saved project state. Your changes were not discarded.');
+        return restoreSavedProject(snapshotKey, {
+            outgoingProject: 'discard',
+            requireDurable: true,
+            shouldProceed: stillOwnsProject,
+            transaction,
+        });
     }
 
     if (hasRecentEntry) {

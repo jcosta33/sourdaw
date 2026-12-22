@@ -99,16 +99,20 @@ export async function replaceCrdtProjectWithTransportStopped({
         state.takeUnsaved = !(await saveProject({ outgoingProject: { shouldContinue } }));
     }
 
+    // Asks only when an approval is owed, so a replacement with nothing to lose
+    // starts its reset without another turn of the event loop.
+    async function attemptFirstSwitch(): Promise<Awaited<ReturnType<typeof resetCrdtProject>> | SettledProjectReset> {
+        if (owesBranchApproval() && (await confirmBranchLoss({ shouldContinue })) === 'stay') {
+            return { status: 'refused', reason: 'superseded' };
+        }
+        return replaceProject(replaceAuthority, isQuietAtSwitch);
+    }
+
     await settleClosedTakes();
     if (!shouldContinue()) {
         return { status: 'refused', reason: 'superseded' };
     }
-    // Asked only when owed, so a replacement with nothing to lose starts its
-    // reset without another turn of the event loop.
-    if (owesBranchApproval() && (await confirmBranchLoss({ shouldContinue })) === 'stay') {
-        return { status: 'refused', reason: 'superseded' };
-    }
-    let reset = await replaceProject(replaceAuthority, isQuietAtSwitch);
+    let reset = await attemptFirstSwitch();
     while (reset.status === 'transport-active') {
         // The replacement also refuses when the caller gave up during its awaits,
         // and then there is nothing to stop: the user stays in the open project.

@@ -322,9 +322,11 @@ describe('LaunchScreen', () => {
             expect(screen.queryByText(/Preparing/)).not.toBeInTheDocument();
             await act(async () => {
                 answer.resolve(false);
-                await new Promise((resolve) => setTimeout(resolve, 150));
+                await answer.promise;
             });
-            expect(screen.getByRole('button', { name: /New Project/ })).toBeInTheDocument();
+            // A replacement switches to the loading view in the same turn it starts.
+            expect(await screen.findByRole('button', { name: /New Project/ })).toBeInTheDocument();
+            expect(screen.queryByText(/Preparing/)).not.toBeInTheDocument();
             expect(entry.replacement).not.toHaveBeenCalled();
             expect(mocks.notifyUser).not.toHaveBeenCalled();
         });
