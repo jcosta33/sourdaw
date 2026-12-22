@@ -13,7 +13,6 @@ import { agentRunLifecycle } from './agentRunLifecycle';
 import { compilePerceptualConstraints } from './perceptualConstraints/compilePerceptualConstraints';
 import { type CatalogBriefMixAlternative, readBriefMixIntentWithAlternatives } from './readBriefMixAlternatives';
 import { type CatalogBriefMixIntent, readBriefMixIntent } from './readBriefMixIntent';
-import { withoutRefusedQualities } from './refusedMixQualities';
 import { prepareVibeRunSchedule } from './vibeRun/prepareVibeRunSchedule';
 import { readOpposingBriefAlternatives } from './vibeRun/readOpposingBriefAlternatives';
 import { readVibeTrackName } from './vibeRun/readVibeTrackName';
@@ -460,7 +459,7 @@ export function executeBriefCompile(input: {
     if (parsed.status === 'invalid') {
         return failure('invalid-tool-arguments', parsed.reason, true);
     }
-    const { mixIntent, alternatives } = withoutRefusedQualities(input.prompt, parsed);
+    const { mixIntent, alternatives } = parsed;
     const before = projectStore.value?.productionBrief;
     if (before === undefined || before.revision !== input.context.productionBrief?.revision) {
         return failure('stale-production-brief', 'The production brief changed while this request was planned.', false);

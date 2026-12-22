@@ -4,7 +4,7 @@ import { type VibeBatchValueChoice } from '../../models/VibeBatchValueChoice';
 import { type ScheduledVibeRunBatch } from '../../models/VibeRunPlan';
 import { type getProjectContext } from '../getProjectContext';
 import { groundApplicationRecipeBatch } from '../groundApplicationRecipeBatch';
-import { readMakeItLimits } from '../readMakeItLimits';
+import { blankMakeItLimits } from '../readMakeItLimits';
 import { compileVibeBatchMetricState } from '../vibeRun/compileVibeBatchMetricState';
 import { readVibeBatchPairs } from '../vibeRun/readVibeBatchPairs';
 
@@ -57,8 +57,8 @@ export function groundVibeRunBatch(
     if (first === undefined) {
         return { status: 'rejected', reason: 'its stored plan could not be read back' };
     }
-    // A limit is no withdrawal, so it is blanked here. The recorded constraints hold the batch to the ones they measure.
-    const { groundingPrompt } = readMakeItLimits(run.request);
+    // "don't make it louder" is no withdrawal, so it is blanked here; the recorded constraints hold the batch to it.
+    const groundingPrompt = blankMakeItLimits(run.request);
     const grounded = groundApplicationRecipeBatch({
         origin: 'vibe-run',
         pairs: [first, ...rest],
