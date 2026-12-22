@@ -649,6 +649,10 @@ pub(crate) struct OfflinePluginSeams {
     /// free again, just before its live state is restored into it.
     #[cfg(test)]
     pub(crate) before_restore: Option<Box<dyn Fn() + Send + Sync>>,
+    /// Run for each instance whose restore left a controller re-read due, just
+    /// before the build looks for a cancel and posts it.
+    #[cfg(test)]
+    pub(crate) before_re_read: Option<Box<dyn Fn() + Send + Sync>>,
     /// Run for each instance just before its build waits on the runtime gate,
     /// so a test can cancel the render while it waits there.
     #[cfg(test)]
@@ -689,6 +693,8 @@ impl OfflinePluginSeams {
             after_mapping: None,
             #[cfg(test)]
             before_restore: None,
+            #[cfg(test)]
+            before_re_read: None,
             #[cfg(test)]
             before_runtime_gate: None,
         }
@@ -1173,6 +1179,13 @@ pub(crate) async fn build_offline_instances<'a>(
         // nothing else visits an offline instance. The hop's deadline withdraws
         // a call the UI thread has not started, so it never lands mid-export.
         if re_read_due {
+            #[cfg(test)]
+            if let Some(before_re_read) = &seams.before_re_read {
+                before_re_read();
+            }
+            if render.control().is_cancelled() {
+                return Err(render.cancelled());
+            }
             let re_read = shared
                 .control_visit()
                 .map_err(|refusal| refusal.to_string())

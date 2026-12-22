@@ -185,6 +185,7 @@ impl InstalledFx {
             after_admission: None,
             after_mapping: None,
             before_restore: None,
+            before_re_read: None,
             before_runtime_gate: None,
         }
     }
@@ -5452,11 +5453,12 @@ fn an_export_reads_the_controller_again_after_a_restore_moves_a_mapping() {
 }
 
 #[test]
-fn a_restore_that_changes_the_buses_renders_with_no_reactivation() {
+fn a_restore_that_changes_the_buses_and_a_mapping_is_re_read_with_no_reactivation() {
     let fx = InstalledFx::create("restore-io-changed");
     let (state, live) = state_with_live_emitter(&fx);
     let ui = RecordingUiThread::start();
     switch_emitter(&live, &ui, IO_CHANGED_ON_RESTORE_PARAM_ID);
+    switch_emitter(&live, &ui, REMAP_CC1_PARAM_ID);
 
     let mut seams = fx.seams();
     let observed = Arc::new(Mutex::new(None));
@@ -5466,12 +5468,14 @@ fn a_restore_that_changes_the_buses_renders_with_no_reactivation() {
             .get_state_after_pending_parameters_drain(Duration::from_secs(2))
             .expect("the offline instance gives its state");
         let activations = decode_vst3_container(&chunk).expect("a VST3 container").0[1];
+        // Read first: the call below would read the controller again itself.
+        let reports = mod_wheel_reports(&runtimes[0]);
         let was_waiting = runtimes[0]
             .with_control(Duration::from_secs(2), |plugin| {
                 plugin.apply_component_restart()
             })
             .expect("the offline instance restarts when asked");
-        *recorded.lock().expect("observed") = Some((activations, was_waiting));
+        *recorded.lock().expect("observed") = Some((activations, was_waiting, reports));
     }));
 
     render(
@@ -5485,8 +5489,61 @@ fn a_restore_that_changes_the_buses_renders_with_no_reactivation() {
 
     assert_eq!(
         *observed.lock().expect("observed"),
-        Some((1, true)),
-        "activated once by construction, with the bus change still waiting"
+        Some((1, true, modulated_at(0.25))),
+        "activated once by construction, the mapping re-read and the bus change still waiting"
+    );
+}
+
+/// A cancel that lands once a restore has left a re-read due posts nothing to
+/// the UI thread, whose answer a quit does not wait for.
+#[test]
+fn a_cancel_before_the_re_read_ends_the_render_without_posting_it() {
+    let fx = InstalledFx::create("cancel-before-re-read");
+    let (state, live) = state_with_live_emitter(&fx);
+    let ui = RecordingUiThread::start();
+    switch_emitter(&live, &ui, REMAP_CC1_PARAM_ID);
+    let queued = Arc::new(Mutex::new(Vec::<Arc<UiThreadTask>>::new()));
+    let shell = StallingUiThread {
+        ui: &ui,
+        stalled: Arc::new(AtomicBool::new(true)),
+        queued: Arc::clone(&queued),
+    };
+    let (reading, re_read_reached) = mpsc::channel::<()>();
+    let (release_re_read, re_read_released) = mpsc::channel::<()>();
+    let re_read_handshake = Mutex::new((reading, re_read_released));
+    let mut seams = fx.seams();
+    seams.before_re_read = Some(Box::new(move || {
+        let (reading, re_read_released) = &*re_read_handshake.lock().expect("handshake");
+        reading.send(()).expect("the test is watching the build");
+        re_read_released
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the test releases the re-read");
+    }));
+
+    let outcome = thread::scope(|scope| {
+        let building = scope.spawn(|| {
+            render(
+                batch(impulse_track(json!([fx_device()]))),
+                &state,
+                &shell,
+                &seams,
+                Some("render-re-read"),
+            )
+        });
+        re_read_reached
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the restore leaves a re-read due");
+        cancel_graph_offline("render-re-read".to_string(), &state).expect("the cancel lands");
+        release_re_read.send(()).expect("the build is waiting");
+        building.join().expect("the build thread returns")
+    });
+
+    let refusal = outcome.expect_err("a render cancelled before its re-read returns no print");
+    assert!(refusal.starts_with(OFFLINE_RENDER_CANCELLED), "{refusal}");
+    assert_eq!(
+        queued.lock().expect("queued").len(),
+        0,
+        "no call with a deadline reached the UI thread"
     );
 }
 
