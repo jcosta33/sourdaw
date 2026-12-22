@@ -1195,3 +1195,25 @@ SOURDAW_EXPORT_CONFORMANCE=1 node scripts/resourceGuard.ts --profile focused -- 
 
 They prove dither, sample-rate conversion, Vorbis and MP3 alignment, exact length and gapless
 loops, loudness normalisation on the written file, and headers, channel layout and length.
+
+### Nightly parity with PR validation
+
+Nightly carries the non-diff-specific proofs that pull-request validation also runs, with the
+same commands: the complete `native-linux` and `native-windows-crate` jobs, the macOS
+native-crate clippy step, the Windows audio-crate clippy and plugin-host test steps, the
+Hosted installer systemd proof, and `scripts/checkSizeBaselineShrinks.ts`. A scheduled checkout's
+`origin/main` equals `HEAD`, so an `origin/main` merge base would compare `HEAD` with itself.
+Nightly static's `Resolve the Nightly size baseline base` step keeps the `origin/main` merge base
+whenever it is a real base, so a workflow dispatch of a branch compares the whole dispatch diff
+against `origin/main`; only when that merge base equals `HEAD` does it fall back to the
+immediately prior main revision (the first parent, `HEAD^1`). It verifies the chosen base is a
+strict ancestor of `HEAD` and passes it as `SOURDAW_SIZE_BASELINE_BASE`. The size-baseline,
+quality-budget and native-exception comparisons all use that explicit base. Pull-request
+validation keeps the default per-PR `origin/main` merge-base comparison. The two new native legs
+join `nightly-report` needs but never `deploy-web` needs, because they validate the desktop shell
+rather than the web artifact.
+
+The pull-request-only checks stay PR-only because they judge the pull request's base, head or
+payload: `dependency-review`, the PR diff secret scan (`pr-secrets`), native transport mutation
+sensitivity, and the PR scope/decide/validation-gate path. Moving them to Nightly would judge
+the wrong revision or payload.
