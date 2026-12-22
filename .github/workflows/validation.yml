@@ -463,9 +463,9 @@ jobs:
 
       - name: Lint
         timeout-minutes: 20
-        # The longest single check in the fast lane. Two `auto` ESLint workers
-        # each build the whole type-aware program; one OOM'd at 7m42s on #8915.
-        # Run one process so it holds the full heap instead of duplicating it.
+        # ESLint auto concurrency starts worker threads that each build their own
+        # full type-aware program. One process keeps one program per tsconfig; the heap
+        # ceiling is set in scripts/runLint.ts (#8927).
         env:
           SOURDAW_LINT_CONCURRENCY: 'off'
           SOURDAW_LINT_THREADS: '0'
