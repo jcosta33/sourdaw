@@ -96,7 +96,7 @@ export const BounceOptionsDialog = ({
                                     }
                                 />
                                 <Stack gap={0.5}>
-                                    <span className="text-[11px] font-medium text-foreground group-hover:text-primary transition-colors">
+                                    <span className="text-[11px] font-medium text-text-secondary group-hover:text-text-primary transition-colors">
                                         Include Inserts
                                     </span>
                                     <span className="text-[9px] text-muted-foreground/60 leading-tight">
@@ -111,7 +111,7 @@ export const BounceOptionsDialog = ({
                                     onChange={(event) => setOptions({ ...options, includeSends: event.target.checked })}
                                 />
                                 <Stack gap={0.5}>
-                                    <span className="text-[11px] font-medium text-foreground group-hover:text-primary transition-colors">
+                                    <span className="text-[11px] font-medium text-text-secondary group-hover:text-text-primary transition-colors">
                                         Include Sends
                                     </span>
                                     <span className="text-[9px] text-muted-foreground/60 leading-tight">
@@ -128,7 +128,7 @@ export const BounceOptionsDialog = ({
                                     }
                                 />
                                 <Stack gap={0.5}>
-                                    <span className="text-[11px] font-medium text-foreground group-hover:text-primary transition-colors">
+                                    <span className="text-[11px] font-medium text-text-secondary group-hover:text-text-primary transition-colors">
                                         Include Automation
                                     </span>
                                     <span className="text-[9px] text-muted-foreground/60 leading-tight">

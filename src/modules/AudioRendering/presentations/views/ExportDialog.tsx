@@ -1434,7 +1434,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                                 data-testid={`export-format-${freq.value}`}
                                                 className={`flex-col items-stretch justify-start gap-0 whitespace-normal rounded-lg border px-3 py-2.5 text-left transition-all ${
                                                     active
-                                                        ? 'border-primary/50 bg-primary/10 shadow-[inset_0_1px_0_var(--color-light-edge)]'
+                                                        ? 'border-lit/50 bg-lit/10 shadow-[inset_0_1px_0_var(--color-light-edge)]'
                                                         : 'border-border-hairline bg-surface-panel hover:border-border hover:bg-surface-raised'
                                                 }`}
                                                 onClick={() => toggleFormat(freq.value)}
@@ -1443,7 +1443,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                                 disabled={exporting}
                                             >
                                                 <div
-                                                    className={`min-w-0 text-sm font-semibold ${active ? 'text-primary' : 'text-text-secondary'}`}
+                                                    className={`min-w-0 text-sm font-semibold ${active ? 'text-lit' : 'text-text-secondary'}`}
                                                 >
                                                     {freq.label}
                                                 </div>

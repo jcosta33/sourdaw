@@ -148,7 +148,7 @@ export const PluginBrowser = ({ selectedTrackId, searchQuery }: PluginBrowserPro
             ) : null}
             {state.isScanning ? (
                 <Row gap={2} className="px-2 py-2">
-                    <Loader2 className="size-3 animate-spin text-primary" aria-hidden="true" />
+                    <Loader2 className="size-3 animate-spin text-lit" aria-hidden="true" />
                     <DawInlineHint className="animate-pulse px-0 py-0 text-[10px] text-muted-foreground">
                         Scanning for plugins...
                     </DawInlineHint>

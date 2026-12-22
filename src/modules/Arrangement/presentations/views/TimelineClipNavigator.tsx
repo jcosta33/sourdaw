@@ -286,7 +286,7 @@ function TimelineClipNavigatorView({
                 aria-activedescendant={active ? `${id}-${active.key}` : undefined}
                 tabIndex={0}
                 onKeyDown={onKeyDown}
-                className="max-h-64 overflow-auto rounded border border-border p-1 outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                className="max-h-64 overflow-auto rounded border border-border p-1 outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
                 {unfilteredTotal === 0 ? <p>No clips</p> : null}
                 {unfilteredTotal > 0 && total === 0 ? <p>No matching clips</p> : null}
@@ -299,7 +299,7 @@ function TimelineClipNavigatorView({
                         aria-selected={selected.has(item.clip.id)}
                         aria-posinset={first + offset + 1}
                         aria-setsize={total}
-                        className={item.key === active?.key ? 'rounded bg-primary/20 px-2 py-1' : 'px-2 py-1'}
+                        className={item.key === active?.key ? 'rounded bg-lit/15 px-2 py-1' : 'px-2 py-1'}
                     >
                         {item.clip.name} · {item.track.name}
                     </div>
