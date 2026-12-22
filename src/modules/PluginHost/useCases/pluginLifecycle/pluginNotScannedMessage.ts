@@ -17,9 +17,12 @@ export function pluginNotScannedMessage(
     }
     const format = parsePortablePluginId(portableId)?.format;
     const name = pluginName ?? 'This plugin';
-    const plugin = format === undefined ? name : `${name} (${format.toUpperCase()})`;
+    // With no portable id the plugin may be scanned at another place, so only the old place is known to lack it.
     const sentence =
-        `${plugin} is not among the scanned plugins. Its settings are kept in the project. ` +
-        'Install it and scan plugin folders.';
+        format === undefined
+            ? `${name} was not found where this project last used it. Its settings are kept in the project. ` +
+              'Put it back there and scan plugin folders.'
+            : `${name} (${format.toUpperCase()}) is not among the scanned plugins. Its settings are kept in the project. ` +
+              'Install it and scan plugin folders.';
     return isUnrecordedPluginFailure(nativeReason) ? sentence : `${sentence} ${nativeReason}`;
 }

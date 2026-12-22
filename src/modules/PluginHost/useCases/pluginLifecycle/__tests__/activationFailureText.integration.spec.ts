@@ -61,6 +61,9 @@ function unrecorded(pluginId: string): string {
 }
 
 const KEPT_AND_SCAN = 'Its settings are kept in the project. Install it and scan plugin folders.';
+const NOT_AT_LAST_PLACE =
+    'was not found where this project last used it. Its settings are kept in the project. ' +
+    'Put it back there and scan plugin folders.';
 const UNRESPONSIVE = 'plugin-unresponsive: Plugin stopped responding';
 const UNRESPONSIVE_TEXT = 'Big Reverb stopped responding; it is silent until it answers again or is reloaded.';
 
@@ -103,7 +106,7 @@ describe('the text a failed activation shows on its slot', () => {
 
         await activate(undefined, { pluginName: 'Big Reverb' });
 
-        expect(slotMessage()).toBe(`Big Reverb is not among the scanned plugins. ${KEPT_AND_SCAN}`);
+        expect(slotMessage()).toBe(`Big Reverb ${NOT_AT_LAST_PLACE}`);
         expect(mocks.warn).toHaveBeenCalledWith(
             expect.stringContaining(unrecorded('path-hash-old')),
             expect.anything()
@@ -124,7 +127,15 @@ describe('the text a failed activation shows on its slot', () => {
 
         await activate(undefined, {});
 
-        expect(slotMessage()).toBe(`This plugin is not among the scanned plugins. ${KEPT_AND_SCAN}`);
+        expect(slotMessage()).toBe(`This plugin ${NOT_AT_LAST_PLACE}`);
+    });
+
+    it('treats a portable id that does not parse as no portable id', async () => {
+        installBridge({ load: refusedByHost('load_plugin', unrecorded('path-hash-old')) });
+
+        await activate(undefined, { portableId: 'not-a-portable-id', pluginName: 'Big Reverb' });
+
+        expect(slotMessage()).toBe(`Big Reverb ${NOT_AT_LAST_PLACE}`);
     });
 
     it('recognises the wording the native host actually gives for an unrecorded plugin', () => {

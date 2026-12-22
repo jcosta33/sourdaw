@@ -225,8 +225,8 @@ describe('activating a plugin by its portable id', () => {
 
         expect(loadIds()).toEqual([SAVED_ID]);
         expect(slotMessage()).toBe(
-            'Big Reverb is not among the scanned plugins. Its settings are kept in the project. ' +
-                'Install it and scan plugin folders. not in registry'
+            'Big Reverb was not found where this project last used it. Its settings are kept in the project. ' +
+                'Put it back there and scan plugin folders. not in registry'
         );
     });
 
