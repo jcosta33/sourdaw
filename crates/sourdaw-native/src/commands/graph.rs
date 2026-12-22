@@ -1296,7 +1296,8 @@ pub struct ClipPlaybackPayload {
     #[serde(default)]
     pub pass_scope: Option<ClipPassScopePayload>,
     /// The stretch of this playback that sounds, and where: a part a loop
-    /// seam cuts from it. Absent means the whole playback.
+    /// seam or an export's region end cuts from it. Absent means the whole
+    /// playback.
     #[serde(default)]
     pub window: Option<ClipWindowPayload>,
     /// The contract's gain envelope. The native wire has no envelope
@@ -1315,6 +1316,9 @@ pub struct ClipWindowPayload {
     pub to_frame: f64,
     pub at_frame: f64,
     pub sample_rate: f64,
+    /// Frames at the window's end that also ramp to zero; absent means none.
+    #[serde(default)]
+    pub closing_fade_frames: Option<f64>,
 }
 
 /// Mirror of the contract's `AudioGraphClipPassScope`; any other value fails
@@ -6903,6 +6907,7 @@ fn map_schedule_clip(
         ClipWindow {
             parent_offset: 0,
             parent_length: length_frames,
+            closing_fade_frames: 0,
         },
     ));
 
@@ -6996,6 +7001,11 @@ fn windowed_placement(
     let from_frame = whole_window_frame(window.from_frame, "fromFrame")?;
     let to_frame = whole_window_frame(window.to_frame, "toFrame")?;
     let at_frame = whole_window_frame(window.at_frame, "atFrame")?;
+    let closing_fade_frames = window
+        .closing_fade_frames
+        .map(|frames| whole_window_frame(frames, "closingFadeFrames"))
+        .transpose()?
+        .unwrap_or(0);
     if from_frame >= to_frame {
         return Err(GraphRefusal::ClipWindowEmpty {
             from_frame,
@@ -7024,6 +7034,7 @@ fn windowed_placement(
         ClipWindow {
             parent_offset: from_frame,
             parent_length: parent.length_frames,
+            closing_fade_frames,
         },
     ))
 }
@@ -9984,6 +9995,7 @@ mod tests {
             ClipWindow {
                 parent_offset: 3_000,
                 parent_length: parent.placement().length_frames,
+                closing_fade_frames: 0,
             }
         );
         // The fades, gain and rate are the parent's, rounded against the
@@ -9997,8 +10009,22 @@ mod tests {
             ClipWindow {
                 parent_offset: 0,
                 parent_length: 24_000,
+                closing_fade_frames: 0,
             }
         );
+    }
+
+    #[test]
+    fn a_window_that_states_a_closing_fade_carries_it_in_frames_beside_the_parents_playback() {
+        let parent = map_windowed_clip(json!({})).expect("the parent maps");
+        let cut = map_windowed_clip(json!({ "window": {
+            "fromFrame": 0, "toFrame": 18_000, "atFrame": 48_000, "sampleRate": 48_000,
+            "closingFadeFrames": 144 } }))
+        .expect("a window with a closing fade maps");
+
+        assert_eq!(cut.window().closing_fade_frames, 144);
+        assert_eq!(cut.placement().length_frames, 18_000);
+        assert_eq!(cut.playback(), parent.playback());
     }
 
     #[test]
@@ -10016,6 +10042,16 @@ mod tests {
             (
                 window(json!(0), json!(10), json!(1e300), json!(48_000)),
                 "window atFrame 10000000000000000000000",
+            ),
+            (
+                json!({ "window": { "fromFrame": 0, "toFrame": 10, "atFrame": 0,
+                    "sampleRate": 48_000, "closingFadeFrames": 1.5 } }),
+                "window closingFadeFrames 1.5 refused",
+            ),
+            (
+                json!({ "window": { "fromFrame": 0, "toFrame": 10, "atFrame": 0,
+                    "sampleRate": 48_000, "closingFadeFrames": -1 } }),
+                "window closingFadeFrames -1 refused",
             ),
             (
                 window(json!(10), json!(10), json!(0), json!(48_000)),
@@ -10057,6 +10093,7 @@ mod tests {
                 to_frame: 10.0,
                 at_frame,
                 sample_rate: 48_000.0,
+                closing_fade_frames: None,
             };
             assert!(matches!(
                 windowed_placement(&window, parent, false, 48_000.0),
@@ -10075,6 +10112,7 @@ mod tests {
             to_frame,
             at_frame: near_end,
             sample_rate: 48_000.0,
+            closing_fade_frames: None,
         };
         assert!(windowed_placement(&window_of(10.0), parent, false, 48_000.0).is_ok());
         assert!(matches!(

@@ -44,6 +44,12 @@ export type ProjectOfflineAudioClipPlaybacksInput = Readonly<{
     /** `projectBeatToSeconds(regionStartBeat)`, resolved once by the caller. */
     regionStartSec: number;
     durationSeconds: number;
+    /**
+     * Render-time seconds at which material stops, before `compensationDelay`
+     * (which this projection adds). Absent for a live session, which has no
+     * region.
+     */
+    regionEndSeconds?: number;
     compensationDelay: number;
     projectBeatToSeconds: (beat: number) => number;
     /**
@@ -83,8 +89,14 @@ export type OfflineAudioClipPlaybackProjection = Readonly<{
     startSec: number;
     /** Where playback enters the source material, in source seconds. */
     bufferOffsetSec: number;
-    /** How long the clip sounds, measured on the destination timeline. */
+    /** How long the uncut clip sounds, measured on the destination timeline; its fades are shaped over this. */
     playDuration: number;
+    /**
+     * Seconds after `startSec` at which the region end stops the playback, which
+     * each renderer closes with a micro-fade over the drawn fades. Absent when
+     * the region end does not stop it.
+     */
+    cutAfterSec?: number;
     /** Source frames consumed per destination frame; `1` unmodified. */
     playbackRate: number;
     /** The clip's own level, as a linear amplitude. */
@@ -109,6 +121,67 @@ export type OfflineAudioClipPlaybackProjection = Readonly<{
 }>;
 
 /**
+ * Just over one frame at 22.05 kHz and far under the micro-fade: absorbs whole-frame rounding, which can place a pass
+ * end and a region end that name the same beat one frame apart.
+ */
+const REGION_END_TOLERANCE_SECONDS = 5e-5;
+
+/**
+ * Where the render and the region end bound a strip's playbacks, on its delayed
+ * clock. Playbacks start inside the render and, when a region bounds it, inside
+ * the region by more than frame rounding. A pass that starts inside a region is
+ * projected whole, so its fades land where an uncut render puts them.
+ */
+function resolvePlaybackBounds(
+    durationSeconds: number,
+    regionEndSeconds: number | undefined,
+    compensationDelay: number
+): { delayedRegionEndSeconds: number; startBoundSeconds: number; laterSegmentBoundSeconds: number } {
+    if (regionEndSeconds === undefined) {
+        return {
+            delayedRegionEndSeconds: Number.POSITIVE_INFINITY,
+            startBoundSeconds: durationSeconds,
+            laterSegmentBoundSeconds: durationSeconds,
+        };
+    }
+    const delayedRegionEndSeconds = regionEndSeconds + compensationDelay;
+    return {
+        delayedRegionEndSeconds,
+        startBoundSeconds: Math.min(durationSeconds, delayedRegionEndSeconds - REGION_END_TOLERANCE_SECONDS),
+        laterSegmentBoundSeconds: Number.POSITIVE_INFINITY,
+    };
+}
+
+/**
+ * The playback with the cut the region end puts on it. One that ends exactly on
+ * the region end is cut too unless it closes itself with a fade-out: no later
+ * pass is scheduled, so the sound would stop at full level.
+ */
+function cutAtRegionEnd(
+    playback: OfflineAudioClipPlaybackProjection,
+    regionEndSec: number
+): OfflineAudioClipPlaybackProjection {
+    const endSec = playback.startSec + playback.playDuration;
+    const runsPast = endSec > regionEndSec + REGION_END_TOLERANCE_SECONDS;
+    const stopsOpen = playback.fadeOut === undefined && endSec >= regionEndSec - REGION_END_TOLERANCE_SECONDS;
+    if (!runsPast && !stopsOpen) {
+        return playback;
+    }
+    return { ...playback, cutAfterSec: Math.min(playback.playDuration, regionEndSec - playback.startSec) };
+}
+
+/** Drop what starts at or past the bound, and cut what the region end stops. */
+function boundPlaybacks(
+    playbacks: readonly OfflineAudioClipPlaybackProjection[],
+    startBoundSeconds: number,
+    regionEndSec: number
+): OfflineAudioClipPlaybackProjection[] {
+    return playbacks
+        .filter((playback) => playback.startSec < startBoundSeconds)
+        .map((playback) => cutAtRegionEnd(playback, regionEndSec));
+}
+
+/**
  * Project one audio clip into the playbacks an offline render schedules.
  *
  * Lifted verbatim out of `scheduleTrackClips`, which consumes it unchanged, so
@@ -126,11 +199,17 @@ export function projectOfflineAudioClipPlaybacks(
         regionStartBeat,
         regionStartSec,
         durationSeconds,
+        regionEndSeconds,
         compensationDelay,
         projectBeatToSeconds,
         resolveTempoAtBeat,
         readGainEnvelopeSeries,
     } = input;
+    const { delayedRegionEndSeconds, startBoundSeconds, laterSegmentBoundSeconds } = resolvePlaybackBounds(
+        durationSeconds,
+        regionEndSeconds,
+        compensationDelay
+    );
 
     const clipVisualLength = clip.endBeat - clip.startBeat;
     if (clipVisualLength <= 0) {
@@ -217,12 +296,17 @@ export function projectOfflineAudioClipPlaybacks(
             // the tail.
             const segmentSourceStartSec = segment.sourceStartSeconds;
             const segmentPreRollSec = Math.max(0, -segmentSourceStartSec) / safeStretchRatio;
-            const segmentStartTime = rawSegmentStartSec - regionStartSec + segmentPreRollSec;
-            if (segmentStartTime >= durationSeconds) {
-                if (segmentIndex === 0) {
-                    return playbacks;
-                }
-                break;
+            const segmentPlacementTime = rawSegmentStartSec - regionStartSec;
+            const segmentStartTime = segmentPlacementTime + segmentPreRollSec;
+            // Segments are placed in time order, so the clip is done once a pass is
+            // placed at the bound. A segment whose sound starts at the bound, by
+            // its placement or by its pre-roll, is only skipped: after a pre-rolled
+            // one, the next may still start inside.
+            if (segmentIndex === 0 && segmentPlacementTime >= startBoundSeconds) {
+                return boundPlaybacks(playbacks, startBoundSeconds, delayedRegionEndSeconds);
+            }
+            if (segmentStartTime >= laterSegmentBoundSeconds) {
+                continue;
             }
 
             const segmentDurationSec = segmentEndTime - segmentStartTime;
@@ -317,5 +401,5 @@ export function projectOfflineAudioClipPlaybacks(
             }
         }
     }
-    return playbacks;
+    return boundPlaybacks(playbacks, startBoundSeconds, delayedRegionEndSeconds);
 }

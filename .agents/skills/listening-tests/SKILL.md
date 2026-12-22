@@ -60,7 +60,7 @@ The focused profile stops a command at 10 minutes, and one export can take that 
 
 An export renders from timeline zero and crops the history before the requested range afterwards, so stateful devices hear the same prior events as a full playthrough. Its cost therefore follows the range's end beat, not its length: a 4-bar and an 8-bar loop that both end on beat 304 of Concrete Pulse took 414 s and 393 to 425 s. In single runs on one machine, measured against all the audio rendered (history, range and tail), Concrete Pulse exported at about 2.7 times real time and Glass Canopy at about 1.5 times; a whole-song Concrete Pulse export was still rendering after 600 s. Size each export from its end beat so that a scenario's exports, plus about a minute of launch and quit, finish well inside 30 minutes, and measure a new fixture with one short export first. The render-twice scenarios export eight-bar loops for this reason.
 
-A loop export also renders the auto-detected tail after the loop end: 12.26 s on Concrete Pulse and 16.53 s on Glass Canopy, the same for every loop length. The tail holds arrangement material that starts after the loop end, at full level, not only the decay of what was sounding, so the export reference beyond the loop end is not a release tail.
+A loop export also renders the auto-detected tail after the loop end: 12.26 s on Concrete Pulse and 16.53 s on Glass Canopy, the same for every loop length. The tail holds only the release and effect decay of what started inside the loop, except that a frozen track's print still plays on into it (#8676).
 
 ## Analysis
 
