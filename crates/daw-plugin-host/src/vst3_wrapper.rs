@@ -1627,13 +1627,14 @@ pub struct Vst3Wrapper {
     /// refused. A requested stop is not this. Raised by the audio thread, read
     /// by the control path, like the process-failure latch above. The block is
     /// still passed through: only a caller that needs every block processed
-    /// (an offline print) refuses on it.
+    /// (an offline print) refuses on it. Never cleared: it records that a block
+    /// was passed, not that a refusal stands now.
     processing_start_refused: bool,
-    /// Whether the refusal standing now has already raised the service hint.
-    /// Cleared when the start succeeds, or when the host stops wanting processing
-    /// (which raises the hint so the control path retracts the refusal), so each
-    /// refusal episode raises it once; `processing_start_refused` is the
-    /// sticky record that one ever happened. Audio thread plain write.
+    /// Whether a block has found a refusal that still stands, which raised the
+    /// service hint once. Cleared when the start succeeds, or when a block finds
+    /// the host no longer wants processing (which raises the hint so the control
+    /// path retracts the refusal). The control path reads it to say whether the
+    /// slot is out of service now. Audio thread plain write.
     start_refusal_signalled: bool,
     /// Whether that refusal has already been reported. A plugin that refuses
     /// every block would otherwise print once per control visit for the rest of
@@ -2621,10 +2622,9 @@ impl Vst3Wrapper {
         if let Some(line) = self.layout_refusal_line() {
             return Some(line);
         }
-        // The latch is sticky, so a refused start is current only while the
-        // host still wants processing and the plugin is not in it; a requested
-        // stop is not a refusal.
-        let refused_now = self.processing_start_refused
+        // A found refusal is current only while the host still wants processing
+        // and the plugin is not in it; a requested stop is not a refusal.
+        let refused_now = self.start_refusal_signalled
             && self.processing.wants_processing()
             && !self.processing.is_processing();
         // The refused-start path hands the engine's input back for every

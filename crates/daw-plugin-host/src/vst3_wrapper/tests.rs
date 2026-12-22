@@ -156,6 +156,8 @@ struct FakeState {
     observed_inputs: Mutex<Vec<ObservedBus>>,
     observed_outputs: Mutex<Vec<ObservedBus>>,
 
+    /// A processor that refuses to enter the processing state.
+    refuses_processing_start: AtomicBool,
     /// A processor that refuses to render the block it was handed, answering a
     /// failure tresult without writing an output buffer.
     refuses_process: AtomicBool,
@@ -1304,6 +1306,9 @@ macro_rules! fake_component_impls {
                 self.state
                     .set_processing_calls
                     .fetch_add(1, Ordering::AcqRel);
+                if state != 0 && self.state.refuses_processing_start.load(Ordering::Acquire) {
+                    return kResultFalse;
+                }
                 self.state.processing.store(state != 0, Ordering::Release);
                 kResultOk
             }
@@ -3264,6 +3269,53 @@ fn a_blob_shorter_than_its_header_declares_is_refused() {
 fn an_empty_blob_is_refused_rather_than_read_as_two_empty_chunks() {
     assert!(decode_state(&[]).is_err());
     assert!(decode_state(b"SDV3").is_err());
+}
+
+// ── Service changes ─────────────────────────────────────────────────────
+
+/// A start the host asks for again after a recovery and a stop is not a
+/// refusal until a block has tried it, though the earlier refusal still counts
+/// for an offline print.
+#[test]
+fn a_restart_after_a_recovered_refusal_is_not_out_of_service_before_its_first_block() {
+    let state = FakeState::new();
+    state
+        .refuses_processing_start
+        .store(true, Ordering::Release);
+    let mut wrapper = load(&state, COMBINED_CID);
+
+    render(&mut wrapper, 0.0, 64);
+    assert!(matches!(
+        wrapper.take_service_change(),
+        Some(ServiceChange::OutOfService { .. })
+    ));
+    state
+        .refuses_processing_start
+        .store(false, Ordering::Release);
+    render(&mut wrapper, 0.0, 64);
+    assert_eq!(
+        wrapper.take_service_change(),
+        Some(ServiceChange::BackInService)
+    );
+    wrapper.processing_gate().request_stop();
+    render(&mut wrapper, 0.0, 64);
+    wrapper.processing_gate().request_start();
+
+    assert_eq!(
+        wrapper.take_service_change(),
+        None,
+        "no block has tried the new start"
+    );
+    assert!(wrapper.has_passed_a_block_unprocessed());
+
+    state
+        .refuses_processing_start
+        .store(true, Ordering::Release);
+    render(&mut wrapper, 0.0, 64);
+    assert!(matches!(
+        wrapper.take_service_change(),
+        Some(ServiceChange::OutOfService { .. })
+    ));
 }
 
 // ── Plugin-initiated host requests ──────────────────────────────────────
