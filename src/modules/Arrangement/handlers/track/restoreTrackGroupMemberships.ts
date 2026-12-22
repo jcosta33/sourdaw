@@ -76,6 +76,36 @@ function trackOrderMatches(tracks: readonly Track[], targetOrder: readonly strin
     return liveSubset.length === expectedSubset.length && liveSubset.every((id, index) => id === expectedSubset[index]);
 }
 
+function buildRestoredFolderMixState(
+    base: Track,
+    snapshot: FolderGroupTrackSnapshot
+): Pick<
+    Track,
+    | 'muted'
+    | 'soloed'
+    | 'gain'
+    | 'pan'
+    | 'soloSafe'
+    | 'automationMode'
+    | 'vcaGroupId'
+    | 'midiOutputTrackId'
+    | 'followChordTrack'
+    | 'groupId'
+> {
+    return {
+        muted: snapshot.muted ?? base.muted,
+        soloed: snapshot.soloed ?? base.soloed,
+        gain: snapshot.gain ?? base.gain,
+        pan: snapshot.pan ?? base.pan,
+        soloSafe: snapshot.soloSafe ?? base.soloSafe,
+        automationMode: snapshot.automationMode ?? base.automationMode,
+        vcaGroupId: snapshot.vcaGroupId ?? base.vcaGroupId,
+        midiOutputTrackId: snapshot.midiOutputTrackId ?? base.midiOutputTrackId,
+        followChordTrack: snapshot.followChordTrack ?? base.followChordTrack,
+        groupId: snapshot.groupId ?? base.groupId,
+    };
+}
+
 function buildRestoredFolder(snapshot: FolderGroupTrackSnapshot): Track {
     const base = createTrack({
         id: snapshot.id,
@@ -95,6 +125,7 @@ function buildRestoredFolder(snapshot: FolderGroupTrackSnapshot): Track {
         height: snapshot.height,
         outputId: snapshot.outputId,
         notes: snapshot.notes,
+        ...buildRestoredFolderMixState(base, snapshot),
     };
 }
 

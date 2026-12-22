@@ -215,4 +215,38 @@ describe('groupTracks / ungroupTracks undo/redo integration (issue #7415)', () =
         expect(trackStore.value!.tracks.find((track) => track.id === 't1')!.parentId).toBe(folder!.id);
         expect(trackStore.value!.tracks.find((track) => track.id === 'master')!.parentId).toBeNull();
     });
+
+    it('preserves non-default folder mix and state properties across ungroup and undo', async () => {
+        const customFolder: Track = {
+            ...makeTrack('f-mix', 'Drums', 'folder'),
+            muted: true,
+            soloed: true,
+            gain: 0.42,
+            pan: -0.35,
+            soloSafe: true,
+            automationMode: 'touch',
+            followChordTrack: true,
+        };
+        trackStore.set({
+            tracks: [customFolder, makeTrack('c1', 'Kick', 'audio', 'f-mix'), makeTrack('master', 'Master', 'master')],
+            selectedTrackId: 'f-mix',
+            ghostClips: [],
+        });
+
+        await executeAppAction({ type: 'ungroupTracks', payload: { groupId: 'f-mix' } }, { source: 'manual' });
+        expect(trackStore.value!.tracks.find((track) => track.id === 'f-mix')).toBeUndefined();
+
+        const undoResult = await undo();
+        expect(undoResult).toEqual({ headConsumed: true });
+        expect(trackStore.value!.tracks.find((track) => track.id === 'f-mix')).toMatchObject({
+            muted: true,
+            soloed: true,
+            gain: 0.42,
+            pan: -0.35,
+            soloSafe: true,
+            automationMode: 'touch',
+            followChordTrack: true,
+        });
+        expect(trackStore.value!.tracks.find((track) => track.id === 'c1')!.parentId).toBe('f-mix');
+    });
 });

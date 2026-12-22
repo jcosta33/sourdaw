@@ -77,6 +77,16 @@ function captureFolderSnapshot(tracks: readonly Track[], folderId: string): Fold
         notes: folder.notes,
         initialAlternativeId: folder.activeAlternativeId,
         index,
+        muted: folder.muted,
+        soloed: folder.soloed,
+        gain: folder.gain,
+        pan: folder.pan,
+        soloSafe: folder.soloSafe,
+        automationMode: folder.automationMode,
+        vcaGroupId: folder.vcaGroupId,
+        midiOutputTrackId: folder.midiOutputTrackId,
+        followChordTrack: folder.followChordTrack,
+        groupId: folder.groupId,
     };
 }
 

@@ -32,6 +32,16 @@ export type FolderGroupTrackSnapshot = {
     readonly notes: string;
     readonly initialAlternativeId: string;
     readonly index: number;
+    readonly muted?: boolean;
+    readonly soloed?: boolean;
+    readonly gain?: number;
+    readonly pan?: number;
+    readonly soloSafe?: boolean;
+    readonly automationMode?: AutomationMode;
+    readonly vcaGroupId?: string | null;
+    readonly midiOutputTrackId?: string | null;
+    readonly followChordTrack?: boolean;
+    readonly groupId?: string | null;
 };
 export type TrackHeightSnapshot = { readonly trackId: string; readonly height: number };
 /** A clip-scoped automation lane and the automation-store index it held when captured. */
