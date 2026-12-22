@@ -478,7 +478,8 @@ export function getAgentToolCatalogSchemas(): readonly ToolSchema[] {
                                     type: 'array',
                                     maxItems: 128,
                                     items: PLAN_BEAT_RANGE_SCHEMA,
-                                    description: 'Beats the user asked to keep unchanged, else empty.',
+                                    description:
+                                        'Leave empty and keep commands off beats the user protects; any range here refuses a plan of commands.',
                                 },
                             },
                             required: ['targetIds', 'protectedTargetIds', 'protectedRanges'],
