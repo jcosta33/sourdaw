@@ -116,8 +116,9 @@ async function runPalette(
         throw new Error(`Expected a callable action for ${entry.id}`);
     }
     command.action(onCommitted);
-    await vi.waitFor(() => expect(settled).toHaveBeenCalled());
+    // The action has dispatched by the time it returns, and a run that rejects fails here with its own error.
     await Promise.all(dispatched.runs);
+    expect(settled).toHaveBeenCalled();
 }
 
 describe('palette Detect on a source that is too long to read', () => {
