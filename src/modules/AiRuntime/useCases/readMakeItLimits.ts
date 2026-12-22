@@ -1,28 +1,39 @@
-const COURTESY = 'please|pls|thanks|thank you';
-const SPACE = String.raw`[^\S\n]+`;
-/**
- * "don't make it louder" at the end of the request, or before a comma that offers no "or" or "nor".
- * Only "louder" counts: the app measures it and no recipe quality carries that name, so a request
- * taken back in other words is never read as a limit.
- */
-const LOUDER_LIMIT = new RegExp(
-    String.raw`\b(?:do not|don['’ ]?t|never)\s+make\s+it${SPACE}(?:any${SPACE})?louder(?:${SPACE}(?:${COURTESY}))?(?=\s*,(?!\s*(?:or|nor)\b)|\s*(?:[.!]\s*)?$)`,
-    'giu'
-);
+import { type PerceptualConstraint } from '../models/PerceptualConstraint';
+
+import { blankRanges } from './agentReference/blankRanges';
+
+const LOUDER_LIMIT = /\b(?:do not|don['’]?t|never)\s+make\s+it[^\S\n]+(?:any[^\S\n]+)?louder\b/giu;
+/** All that may follow the limit once protections are blanked: punctuation that closes it and one courtesy. */
+const CLOSING = /^[\s,]*(?:(?:please|pls|thanks|thank you)[\s,]*)?(?:[.!]\s*)?$/iu;
 /** Courtesy and joining words, which ask for nothing by themselves. */
 const FILLER =
     /\b(?:please|pls|thanks|thank you|and|but|or|also|so|then|ok|okay|hey|hi|just|actually|now|no|oh|yes|well)\b/giu;
 
 /**
- * The request with each such limit blanked, so it is not taken for a withdrawal. It stays as written
- * when it asks for nothing else, or says "loud" or "louder" anywhere else.
+ * The request with "don't make it louder" blanked, so it is not taken for a withdrawal. The limit is
+ * accepted only when the run holds it: a mix loudness bound was recorded, a change is asked before it,
+ * and no words follow it that could widen or take it back. Otherwise the request stays as written.
  */
-export function blankMakeItLimits(prompt: string): string {
-    const rest = prompt.replaceAll(LOUDER_LIMIT, (limit) => ' '.repeat(limit.length));
-    const asksMore = /\p{L}/u.test(rest.replaceAll(FILLER, ' '));
-    const namesLoudness = /\bloud(?:er)?\b/iu.test(rest);
-    if (!asksMore || namesLoudness) {
+export function blankHeldLimit(
+    prompt: string,
+    held: {
+        constraints: readonly PerceptualConstraint[];
+        protectedClauses: Parameters<typeof blankRanges>[1];
+    }
+): string {
+    const bounded = held.constraints.some(
+        ({ constraintId, scope }) => constraintId === 'loudness-not-raised-v1' && scope.kind === 'mix'
+    );
+    const [limit, another] = prompt.matchAll(LOUDER_LIMIT);
+    if (!bounded || limit === undefined || another !== undefined) {
         return prompt;
     }
-    return rest;
+    const end = limit.index + limit[0].length;
+    const before = prompt.slice(0, limit.index);
+    const asksBefore = /\p{L}/u.test(before.replaceAll(FILLER, ' ')) && !/\bloud(?:er)?\b/iu.test(before);
+    const closes = CLOSING.test(blankRanges(prompt, held.protectedClauses, ' ').slice(end));
+    if (!asksBefore || !closes) {
+        return prompt;
+    }
+    return blankRanges(prompt, [{ start: limit.index, end }], ' ');
 }

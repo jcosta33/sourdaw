@@ -586,6 +586,7 @@ describe('a whole-project vibe run of measured recipe batches (AC-003 of #4372)'
         ["make it warm, don't make it any louder", ['warm']],
         ["make it warm, don't make it louder please", ['warm']],
         ["make it punchy, don't make it louder", ['punchy']],
+        ["make it warm, don't make it louder, leave the Vocal alone", ['warm']],
     ] satisfies readonly (readonly [string, readonly string[]])[])(
         'grounds and previews the first batch of %j',
         async (prompt, descriptors) => {
@@ -617,24 +618,21 @@ describe('a whole-project vibe run of measured recipe batches (AC-003 of #4372)'
         return plan?.batches.flatMap((batch) => batch.targetIds) ?? [];
     }
 
-    // With the vocals named before it, "it" no longer reads as the mix, so the limit is measured by
-    // nothing and Confirm stays blocked: the batch grounds and previews, and applies nothing.
-    it.each([
-        ["make it warm, leave the vocals alone, don't make it louder", 'failed', []],
-        ["make it warm, don't make it louder, leave the vocals alone", 'executed', ['builtin-eq']],
-    ] as const)('keeps the protected vocals out of the batches of %j', async (prompt, status, drums) => {
-        renderMaster(1);
-        const brief = await proposeBriefFor(prompt, ['warm'], [VOCAL_ID]);
-        expect(plannedTargets(brief)).toContain(DRUMS_ID);
-        expect(plannedTargets(brief)).not.toContain(VOCAL_ID);
-        await confirmCard(brief);
+    it.each(["make it warm, don't make it louder, leave the vocals alone"])(
+        'keeps the protected vocals out of the batches of %j',
+        async (prompt) => {
+            renderMaster(1);
+            const brief = await proposeBriefFor(prompt, ['warm'], [VOCAL_ID]);
+            expect(plannedTargets(brief)).toContain(DRUMS_ID);
+            expect(plannedTargets(brief)).not.toContain(VOCAL_ID);
+            await confirmCard(brief);
 
-        const card = requireOnlyProposedCard();
-        await expect(confirmPendingChatActions({ confirmationId: card.id })).resolves.toMatchObject({ status });
+            await confirmCard(requireOnlyProposedCard());
 
-        expect(trackDeviceTypes(DRUMS_ID)).toEqual(drums);
-        expect(trackDeviceTypes(VOCAL_ID)).toEqual([]);
-    });
+            expect(trackDeviceTypes(DRUMS_ID)).toEqual(['builtin-eq']);
+            expect(trackDeviceTypes(VOCAL_ID)).toEqual([]);
+        }
+    );
 
     it.each([
         "make it warm, don't make it",
@@ -653,6 +651,14 @@ describe('a whole-project vibe run of measured recipe batches (AC-003 of #4372)'
         "make it crisper, actually don't make it crisper",
         "make it warm, don't make it louder, or at all",
         "make it punchy, don't make it warm",
+        'make it warm, don t make it louder',
+        "make it warm, don't make it louder thanks",
+        "make the drums warm, don't make it louder",
+        "make the bass warm, don't make it louder",
+        "leave the vocals alone, make it warm, don't make it louder",
+        "make it warm, leave the vocals alone, don't make it louder",
+        "make it warm, don't make it louder, warmer or brighter",
+        "make it warm, don't make it louder, stop",
     ])('refuses the first batch of %j', async (prompt) => {
         const brief = await proposeBriefFor(prompt, ['warm']);
 

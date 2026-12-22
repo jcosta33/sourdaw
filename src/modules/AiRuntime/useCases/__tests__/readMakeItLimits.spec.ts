@@ -1,38 +1,52 @@
 import { describe, expect, it } from 'vitest';
 
-import { blankMakeItLimits } from '../readMakeItLimits';
+import { type PerceptualConstraint } from '../../models/PerceptualConstraint';
+import { blankHeldLimit } from '../readMakeItLimits';
 
 const CANCELLATION = /(?:do not|don['’]?t|never) make it/iu;
 
-describe('blankMakeItLimits', () => {
+const MIX_LOUDNESS_BOUND: PerceptualConstraint = {
+    constraintId: 'loudness-not-raised-v1',
+    clause: "don't make it louder",
+    scope: { kind: 'mix' },
+    protection: { kind: 'measured' },
+};
+
+/** The request as grounded when the run recorded a mix loudness bound and protects the given clauses. */
+function blankBounded(prompt: string, protectedTexts: readonly string[] = []): string {
+    const protectedClauses = protectedTexts.map((text) => ({
+        start: prompt.indexOf(text),
+        end: prompt.indexOf(text) + text.length,
+    }));
+    return blankHeldLimit(prompt, { constraints: [MIX_LOUDNESS_BOUND], protectedClauses });
+}
+
+describe('blankHeldLimit', () => {
     it.each([
         "make it warm, don't make it louder",
         "make it warm, don't make it any louder",
         "make it warm, don't make it louder please",
         "make it warm, don't make it any louder please",
+        "make it warm, don't make it louder, please",
         "make it punchy, don't make it louder",
-        "make it warm, don't make it louder.",
         'make it warm, don’t make it louder',
+        'make it warm, dont make it louder',
         'make it warm, do not make it louder',
         'make it warm, never make it louder',
-        "don't make it louder, make it warm",
-    ])('blanks the limit in %j and keeps the length', (prompt) => {
-        const blanked = blankMakeItLimits(prompt);
+        "make it warm, don't make it louder.",
+    ])('blanks the held limit in %j and keeps the length', (prompt) => {
+        const blanked = blankBounded(prompt);
 
         expect(blanked).not.toMatch(CANCELLATION);
         expect(blanked).toHaveLength(prompt.length);
     });
 
-    it.each([
-        ["make it warm, don't make it louder, leave the vocals alone", 'leave the vocals alone'],
-        ["make it warm, don't make it louder, stop", 'stop'],
-        ["make it warm, don't make it louder, nevermind", 'nevermind'],
-        ["make it warm, don't make it louder, cancel", 'cancel'],
-        ["make it warm, don't make it louder, never mind", 'never mind'],
-    ])('blanks only the limit in %j, keeping the words after it', (prompt, kept) => {
-        const blanked = blankMakeItLimits(prompt);
+    it('blanks only the limit before a protection clause, keeping that clause', () => {
+        const prompt = "make it warm, don't make it louder, leave the vocals alone";
 
-        expect(blanked).toContain(kept);
+        const blanked = blankBounded(prompt, ['leave the vocals alone']);
+
+        expect(blanked).toContain('leave the vocals alone');
         expect(blanked).not.toMatch(CANCELLATION);
         expect(blanked).toHaveLength(prompt.length);
     });
@@ -82,18 +96,13 @@ describe('blankMakeItLimits', () => {
         "make it warm, don't make it louder and leave the vocals alone",
         "don't make it any louder but make it punchier",
         'make it warm, dont make it any more aggressive',
-    ])('reads no limit in %j', (prompt) => {
-        expect(blankMakeItLimits(prompt)).toBe(prompt);
-    });
-
-    it.each([
         "make it brighter but don't make it harsh",
         "make it punchy, don't make it warm",
         "make it warm, don't make it any brighter",
         "make it punchy, don't make it any warmer",
         'make it warm, never make it harsh',
-    ])('reads no limit on a quality other than "louder" in %j', (prompt) => {
-        expect(blankMakeItLimits(prompt)).toBe(prompt);
+    ])('reads no limit in %j', (prompt) => {
+        expect(blankBounded(prompt)).toBe(prompt);
     });
 
     it.each(['crisper', 'crisp', 'thicker', 'fuller', 'fatter', 'bigger', 'cleaner', 'warm'])(
@@ -101,29 +110,65 @@ describe('blankMakeItLimits', () => {
         (quality) => {
             const prompt = `make it ${quality}, actually don't make it ${quality}`;
 
-            expect(blankMakeItLimits(prompt)).toBe(prompt);
+            expect(blankBounded(prompt)).toBe(prompt);
         }
     );
 
     it.each([
+        "make it warm, don't make it louder, stop",
+        "make it warm, don't make it louder, nevermind",
+        "make it warm, don't make it louder, cancel",
+        "make it warm, don't make it louder, never mind",
         "make it warm, don't make it louder, or at all",
         "make it warm, don't make it louder, or warm",
         "make it warm, don't make it louder, nor warm",
-    ])('reads no limit before a comma that offers "or" or "nor" in %j', (prompt) => {
-        expect(blankMakeItLimits(prompt)).toBe(prompt);
+        "make it warm, don't make it louder, warmer or brighter",
+        "make it warm, don't make it louder?",
+        "make it warm, don't make it louder, please, thanks",
+        "don't make it louder, make it warm",
+    ])('refuses a limit that words or a question follow in %j', (prompt) => {
+        expect(blankBounded(prompt)).toBe(prompt);
+    });
+
+    it.each(['make it warm, don t make it louder', "make it warm, don't make it louder, never make it louder"])(
+        'reads no single limit in %j',
+        (prompt) => {
+            expect(blankBounded(prompt)).toBe(prompt);
+        }
+    );
+
+    it('refuses words after the limit that no protection clause covers', () => {
+        const prompt = "make it warm, don't make it louder, leave the vocals alone";
+
+        expect(blankBounded(prompt)).toBe(prompt);
     });
 
     it.each(["make it louder, actually don't make it louder", "make it loud, don't make it any louder"])(
-        'reads no limit in %j, which names loudness outside it',
+        'reads no limit in %j, which names loudness before it',
         (prompt) => {
-            expect(blankMakeItLimits(prompt)).toBe(prompt);
+            expect(blankBounded(prompt)).toBe(prompt);
         }
     );
 
     it.each(["don't make it louder", "actually, don't make it louder please"])(
         'leaves %j as written, since it asks for nothing but the limit',
         (prompt) => {
-            expect(blankMakeItLimits(prompt)).toBe(prompt);
+            expect(blankBounded(prompt)).toBe(prompt);
         }
     );
+
+    const unheld: readonly (readonly [string, readonly PerceptualConstraint[]])[] = [
+        ['no constraint', []],
+        [
+            'only a track-scoped loudness bound',
+            [{ ...MIX_LOUDNESS_BOUND, scope: { kind: 'tracks', trackIds: ['track-drums'] } }],
+        ],
+        ['only another constraint', [{ ...MIX_LOUDNESS_BOUND, constraintId: 'brightness-not-raised-v1' }]],
+    ];
+
+    it.each(unheld)('keeps the request as written when the run records %s', (_held, constraints) => {
+        const prompt = "make it warm, don't make it louder";
+
+        expect(blankHeldLimit(prompt, { constraints, protectedClauses: [] })).toBe(prompt);
+    });
 });

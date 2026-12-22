@@ -2,9 +2,10 @@ import { type AgentRun, type AgentRunVibeRunBatchSchedule } from '../../models/A
 import { type IntentResult } from '../../models/IntentResult';
 import { type VibeBatchValueChoice } from '../../models/VibeBatchValueChoice';
 import { type ScheduledVibeRunBatch } from '../../models/VibeRunPlan';
+import { readExplicitProtections } from '../agentReference/readExplicitProtections';
 import { type getProjectContext } from '../getProjectContext';
 import { groundApplicationRecipeBatch } from '../groundApplicationRecipeBatch';
-import { blankMakeItLimits } from '../readMakeItLimits';
+import { blankHeldLimit } from '../readMakeItLimits';
 import { compileVibeBatchMetricState } from '../vibeRun/compileVibeBatchMetricState';
 import { readVibeBatchPairs } from '../vibeRun/readVibeBatchPairs';
 
@@ -57,8 +58,11 @@ export function groundVibeRunBatch(
     if (first === undefined) {
         return { status: 'rejected', reason: 'its stored plan could not be read back' };
     }
-    // "don't make it louder" is no withdrawal, so it is blanked here; the recorded constraints hold the batch to it.
-    const groundingPrompt = blankMakeItLimits(run.request);
+    // A limit the recorded constraints hold the batch to is no withdrawal, so it is blanked here.
+    const groundingPrompt = blankHeldLimit(run.request, {
+        constraints: schedule.recordedConstraints.constraints,
+        protectedClauses: readExplicitProtections(run.request, context).resolvedTrackClauses,
+    });
     const grounded = groundApplicationRecipeBatch({
         origin: 'vibe-run',
         pairs: [first, ...rest],
