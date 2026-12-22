@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
 import { stylesheetRules } from '../testing/mainStylesheetRules';
-import { contrastRatio, darkDeclarations, lightDeclarations, readThemeToken, THEMES } from '../testing/themeTokens';
+import {
+    colorDistance,
+    contrastRatio,
+    darkDeclarations,
+    lightDeclarations,
+    mix,
+    readThemeToken,
+    THEMES,
+} from '../testing/themeTokens';
 
 const surfaces = ['deep', 'base', 'default', 'plate-top', 'raised', 'overlay', 'dialog'].map(
     (name) => `--surface-${name}`
@@ -40,6 +48,12 @@ describe.each(THEMES)('%s surface contrast', (theme) => {
     it.each(textLevels)('keeps %s at 4.5:1 or better on the hover fill', (text) => {
         const fill = readThemeToken(theme, '--color-accent');
         expect(contrastRatio(readThemeToken(theme, text), fill)).toBeGreaterThanOrEqual(4.5);
+    });
+
+    it('keeps the piano roll veil over skipped notes apart from the grid background', () => {
+        const grid = readThemeToken(theme, '--color-bg-overlay');
+        const veiled = mix(readThemeToken(theme, '--color-bg-tray'), grid, 0.55);
+        expect(colorDistance(veiled, grid)).toBeGreaterThanOrEqual(3);
     });
 });
 
