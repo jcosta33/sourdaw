@@ -154,7 +154,7 @@ function statesFigure(clause: PromptClause): boolean {
 }
 
 /** Any negation a clause states, read from its normalized words outside object names ("don't" reads "don t"). */
-const NEGATION_WORD = /(?<![\p{L}\p{N}])(?:not|never|without|except|cannot|\p{L}*n t)(?![\p{L}\p{N}])/u;
+export const NEGATION_WORD = /(?<![\p{L}\p{N}])(?:not|never|without|except|cannot|\p{L}*n t)(?![\p{L}\p{N}])/u;
 
 function statesNegation(clause: PromptClause): boolean {
     return NEGATION_WORD.test(normalizePromptText(clause.masked));

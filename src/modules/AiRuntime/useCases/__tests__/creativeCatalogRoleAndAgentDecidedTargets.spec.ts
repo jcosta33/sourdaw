@@ -425,7 +425,7 @@ function mixContext(overrides: Partial<ProjectContext> = {}): ProjectContext {
     const tracks = MIX_TRACK_NAMES.map((name) => {
         const id = `track-${name.toLowerCase()}`;
         const kind = name === 'Master' ? 'master' : 'audio';
-        const riff = { id: 'clip-riff', name: 'Riff', type: 'audio' as const, startBeat: 0, endBeat: 4 };
+        const riff = { id: 'clip-riff', name: 'Riff', type: 'audio' as const, startBeat: 0, endBeat: 4, noteCount: 0 };
         const clips = [riff].filter(() => name === 'Guitar');
         return {
             ...base.tracks[0]!,
@@ -465,6 +465,32 @@ describe('creative catalog whole-mix targets', () => {
         'it sounds dull, make the whole mix warmer',
         'it sounds dull, make everything warmer',
         'make mix warmer',
+        'brighten the whole song',
+        'the whole mix needs more warmth',
+        'the mix needs to be warmer',
+        'the mix is muddy, clean it up',
+        'the mix sounds harsh. fix it',
+        'make everything a bit warmer',
+        'make the whole mix warmer',
+        'please make the whole mix warmer',
+        'can you make the mix warmer?',
+        'could you warm the mix up a bit',
+        'I want the mix to be warmer',
+        'give the mix more punch',
+        'give the whole mix more punch',
+        'make the entire project sound warmer',
+        'glue the mix together',
+        'make the whole mix warmer in the chorus',
+        'make the mix warmer and wider',
+        'warm the whole mix, but not too much',
+        'make the mix sound like a rainy night',
+        'make the mix warmer without making it muddy',
+        'make the whole mix warmer, do not make it louder',
+        "I'd like the mix to be brighter",
+        'make the song feel dreamier',
+        'make the mix airier',
+        'can we make the mix warmer',
+        'could we make the mix warmer',
     ])('offers every plannable track, not the selected one alone, for "%s"', (prompt) => {
         const catalog = prepare(prompt, mixContext());
 
@@ -472,15 +498,16 @@ describe('creative catalog whole-mix targets', () => {
         expect(targetIds(catalog)).toEqual(EVERY_MIX_TRACK);
     });
 
-    it.each(['make the whole mix warmer but leave the bass alone', 'make everything warmer except the bass'])(
-        'offers every plannable track but the protected Bass for "%s"',
-        (prompt) => {
-            const catalog = prepare(prompt, mixContext());
+    it.each([
+        'make the whole mix warmer but leave the bass alone',
+        'make the mix warmer but leave the bass alone',
+        'make everything warmer except the bass',
+    ])('offers every plannable track but the protected Bass for "%s"', (prompt) => {
+        const catalog = prepare(prompt, mixContext());
 
-            expect(provenances(catalog)).toEqual(['agent-decided']);
-            expect(targetIds(catalog)).toEqual(EVERY_MIX_TRACK_BUT_BASS);
-        }
-    );
+        expect(provenances(catalog)).toEqual(['agent-decided']);
+        expect(targetIds(catalog)).toEqual(EVERY_MIX_TRACK_BUT_BASS);
+    });
 
     it.each([
         'make it warmer',
@@ -507,6 +534,40 @@ describe('creative catalog whole-mix targets', () => {
         'mix the low end louder',
         'in the chorus, make everything warmer',
         'make everything warmer, in the chorus',
+        'make everything selected warmer',
+        'make everything I selected warmer',
+        'make everything that is selected warmer',
+        'make everything I highlighted warmer',
+        'make it quieter, the mix is getting crowded',
+        'turn it down. The song needs more space',
+        'warm up the solo but do not drown out the song',
+        'give the solo more presence without overpowering the mix',
+        'brighten without making the mix harsh',
+        'turn up the mix on the reverb',
+        'turn the mix down on the delay',
+        'turn up the mix knob',
+        'make the mix control higher',
+        'increase the mix on this delay',
+        'set the mix to 30%',
+        'make the solo fit the mix',
+        'make the hook match the song',
+        'make the song intro brighter',
+        'make the song chorus bigger',
+        'warm this up. the mix is too thin',
+        'do not make the mix louder, just add warmth',
+        'give the solo some room, the mix is busy',
+        'make this warmer, the song feels cold',
+        'help the solo stand out, the mix is dense',
+        'I love the mix. Make this brighter',
+        'the mix is great but make it brighter',
+        'automate the mix from dry to wet',
+        'match the solo to the whole mix',
+        'make the solo blend with the sound of the whole song',
+        'make the lead warmer than the whole mix',
+        'the lead is fighting the mix',
+        'raise the mix to 50 percent',
+        'keep the mix as it is and make this warmer',
+        'put the lead on top of the whole mix',
     ])('keeps the selected track as the target of "%s"', (prompt) => {
         const catalog = prepare(prompt, mixContext());
 
@@ -577,6 +638,10 @@ describe('creative catalog whole-mix targets', () => {
 
         expect(targetIds(prepare('make it warmer', clipSelected))).toEqual([['track-guitar'], ['clip-riff']]);
         expect(targetIds(prepare('make the whole mix warmer', clipSelected))).toEqual(EVERY_MIX_TRACK);
+        expect(targetIds(prepare('make everything selected warmer', clipSelected))).toEqual([
+            ['track-guitar'],
+            ['clip-riff'],
+        ]);
     });
 
     it.each(['make it warmer', 'make the mix warmer'])(

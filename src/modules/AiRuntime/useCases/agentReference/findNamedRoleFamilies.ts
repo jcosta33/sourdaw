@@ -6,7 +6,7 @@ import { readRoleFamilyWords } from './roleFamilyWords';
  * prepositions, conjunctions, auxiliaries, linking and common predicate verbs, and adverbs. Any other
  * word after a family word is a noun it modifies ("drum machine", "bus compression", "bass boost").
  */
-const PHRASE_ENDERS: ReadonlySet<string> = new Set([
+export const PHRASE_ENDERS: ReadonlySet<string> = new Set([
     ...['an', 'the', 'this', 'that', 'these', 'those', 'my', 'your', 'our', 'its', 'their', 'it', 'them'],
     ...['they', 'he', 'she', 'we', 'you', 'i', 'some', 'a', 'any', 'all', 'each', 'every', 'no', 'both', 'other'],
     ...['in', 'on', 'at', 'of', 'for', 'to', 'from', 'with', 'without', 'by', 'about', 'over', 'under', 'into'],
