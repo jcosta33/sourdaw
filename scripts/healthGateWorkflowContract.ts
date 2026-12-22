@@ -107,6 +107,13 @@ const NATIVE_LINUX_STEPS = [
     'Lint the native crate',
     'Test the native crate',
 ] as const;
+const NATIVE_LINUX_GUEST_STEPS = [
+    'Install sequencer guest tools',
+    'Fetch a generic kernel with the ALSA sequencer',
+    'Unpack the verified guest kernel',
+    'Enable KVM for the sequencer guest',
+    'Test the ALSA sequencer paths under the generic kernel',
+] as const;
 // The seed and the required Windows native-crate leg run the same ordered
 // steps, for the reason the Linux pair above records.
 const NATIVE_WINDOWS_CRATE_STEPS = [
@@ -117,6 +124,9 @@ const NATIVE_WINDOWS_CRATE_STEPS = [
     'Lint the native crate',
     'Test the native crate',
 ] as const;
+const HOSTED_INSTALLER_SYSTEMD_STEP = 'Hosted installer systemd proof';
+const SIZE_BASELINE_BASE_STEP = 'Resolve the Nightly size baseline base';
+const SIZE_BASELINE_STEP = 'Size baseline only shrinks';
 const STATIC_SUITE_STEPS = [
     'Artifact freshness',
     'App types',
@@ -136,9 +146,9 @@ const STATIC_SUITE_STEPS = [
 ] as const;
 const VALIDATION_STATIC_SUITE_STEPS = [
     STATIC_SUITE_STEPS[0],
-    'Hosted installer systemd proof',
+    HOSTED_INSTALLER_SYSTEMD_STEP,
     'Campaign fixture freshness',
-    'Size baseline only shrinks',
+    SIZE_BASELINE_STEP,
     ...STATIC_SUITE_STEPS.slice(1),
     'List surviving processes',
 ] as const;
@@ -147,7 +157,11 @@ const VALIDATION_STATIC_SUITE_STEPS = [
 // The export conformance suites, also nightly-only, run last.
 const NIGHTLY_PROPERTY_WALK_INDEX = STATIC_SUITE_STEPS.indexOf('Device write boundary census') + 1;
 const NIGHTLY_STATIC_SUITE_STEPS = [
-    ...STATIC_SUITE_STEPS.slice(0, NIGHTLY_PROPERTY_WALK_INDEX),
+    STATIC_SUITE_STEPS[0],
+    HOSTED_INSTALLER_SYSTEMD_STEP,
+    SIZE_BASELINE_BASE_STEP,
+    SIZE_BASELINE_STEP,
+    ...STATIC_SUITE_STEPS.slice(1, NIGHTLY_PROPERTY_WALK_INDEX),
     'Edit and undo property walks',
     ...STATIC_SUITE_STEPS.slice(NIGHTLY_PROPERTY_WALK_INDEX),
     'Export conformance',
@@ -274,14 +288,7 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
             'Test the audio crates',
             'Test the plugin host crate',
         ],
-        'native-linux': [
-            ...NATIVE_LINUX_STEPS,
-            'Install sequencer guest tools',
-            'Fetch a generic kernel with the ALSA sequencer',
-            'Unpack the verified guest kernel',
-            'Enable KVM for the sequencer guest',
-            'Test the ALSA sequencer paths under the generic kernel',
-        ],
+        'native-linux': [...NATIVE_LINUX_STEPS, ...NATIVE_LINUX_GUEST_STEPS],
         'native-windows-crate': NATIVE_WINDOWS_CRATE_STEPS,
         'dependency-review': ['Review dependency changes'],
         'pr-secrets': [
@@ -326,6 +333,7 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
             'Install the pinned Rust toolchain',
             'Cache cargo build',
             'Test the audio crates',
+            'Lint the native crate',
             'Test the native crate',
             'Native render invariance',
         ],
@@ -345,8 +353,12 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
             'Checkout',
             'Install the pinned Rust toolchain',
             'Cache cargo build',
+            'Lint the Windows audio crates',
             'Test the audio crates',
+            'Test the plugin host crate',
         ],
+        'native-linux': [...NATIVE_LINUX_STEPS, ...NATIVE_LINUX_GUEST_STEPS],
+        'native-windows-crate': NATIVE_WINDOWS_CRATE_STEPS,
         e2e: SHARDED_BROWSER_STEPS,
         'browser-ai-webgpu': [...SETUP_PNPM_NODE, 'Install Chromium', 'Run Browser AI WebGPU admission'],
         'desktop-measure': DESKTOP_MEASURE_STEPS,

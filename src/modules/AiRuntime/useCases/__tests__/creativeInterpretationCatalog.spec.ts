@@ -111,6 +111,22 @@ describe('prepareCreativeInterpretationCatalog', () => {
         });
     });
 
+    it('keeps the bass out of the targets when the prohibition ends in please', () => {
+        const prompt = 'Make it warmer, do not touch the bass please';
+        const context: ProjectContext = {
+            ...projectContext,
+            tracks: [track('bass', 'Bass'), track('vocal', 'Vocal'), track('drums', 'Drums')],
+            selectedTrackId: 'vocal',
+        };
+        const catalog = prepareCreativeInterpretationCatalog({ prompt, context, projectRevision: REVISION });
+
+        expect(readExplicitProtections(prompt, context).protectedTrackIds).toEqual(['bass']);
+        expect(catalog.targets.map((target) => target.objectIds)).toEqual([['vocal']]);
+        expect(catalog.constraints).toContainEqual(
+            expect.objectContaining({ kind: 'protect-object', objectId: 'bass' })
+        );
+    });
+
     it.each([
         { prompt: 'Make it warmer; leave Bass alone', selectedTrackId: null },
         { prompt: 'Make Bass warmer; leave Bass alone', selectedTrackId: 'drums' },
