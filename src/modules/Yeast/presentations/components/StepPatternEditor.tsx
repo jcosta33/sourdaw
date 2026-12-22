@@ -43,6 +43,15 @@ type Props = {
 const STEP_WIDTH = 28;
 const STEP_HEIGHT = 60;
 
+/** Whether this runtime is macOS, where Ctrl+left-click opens a context menu. */
+function isMacPlatform(): boolean {
+    return typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform || '');
+}
+
+function isPrimaryPaintPress(event: React.PointerEvent<HTMLDivElement>): boolean {
+    return event.button === 0 && !(event.ctrlKey && isMacPlatform());
+}
+
 /** Cycle order and readout for the step type. `random` re-picks from the pool every pass. */
 const STEP_TYPE_CYCLE: readonly { type: StepType; glyph: string; label: string }[] = [
     { type: 'note', glyph: '♪', label: 'Note' },
@@ -212,6 +221,9 @@ export const StepPatternEditor = ({
                                     className="relative bg-surface-inset rounded-sm overflow-hidden"
                                     style={{ width: STEP_WIDTH - 4, height: STEP_HEIGHT }}
                                     onPointerDown={(event) => {
+                                        if (!isPrimaryPaintPress(event)) {
+                                            return;
+                                        }
                                         beginStroke();
                                         paintVelocity(index, event);
                                     }}
@@ -230,6 +242,7 @@ export const StepPatternEditor = ({
                                     }}
                                     onContextMenu={(event) => {
                                         event.preventDefault();
+                                        endStroke();
                                         toggleStep(index);
                                     }}
                                 >
