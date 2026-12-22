@@ -120,19 +120,37 @@ export type OfflineAudioClipPlaybackProjection = Readonly<{
     rawIterEndSec: number;
 }>;
 
-/** The region end on a delayed strip's clock; no region end means no bound. */
-function delayRegionEnd(regionEndSeconds: number | undefined, compensationDelay: number): number {
-    if (regionEndSeconds === undefined) {
-        return Number.POSITIVE_INFINITY;
-    }
-    return regionEndSeconds + compensationDelay;
-}
-
 /**
  * Just over one frame at 22.05 kHz and far under the micro-fade: absorbs whole-frame rounding, which can place a pass
  * end and a region end that name the same beat one frame apart.
  */
 const REGION_END_TOLERANCE_SECONDS = 5e-5;
+
+/**
+ * Where the render and the region end bound a strip's playbacks, on its delayed
+ * clock. Playbacks start inside the render and, when a region bounds it, inside
+ * the region by more than frame rounding. A pass that starts inside a region is
+ * projected whole, so its fades land where an uncut render puts them.
+ */
+function resolvePlaybackBounds(
+    durationSeconds: number,
+    regionEndSeconds: number | undefined,
+    compensationDelay: number
+): { delayedRegionEndSeconds: number; startBoundSeconds: number; laterSegmentBoundSeconds: number } {
+    if (regionEndSeconds === undefined) {
+        return {
+            delayedRegionEndSeconds: Number.POSITIVE_INFINITY,
+            startBoundSeconds: durationSeconds,
+            laterSegmentBoundSeconds: durationSeconds,
+        };
+    }
+    const delayedRegionEndSeconds = regionEndSeconds + compensationDelay;
+    return {
+        delayedRegionEndSeconds,
+        startBoundSeconds: Math.min(durationSeconds, delayedRegionEndSeconds - REGION_END_TOLERANCE_SECONDS),
+        laterSegmentBoundSeconds: Number.POSITIVE_INFINITY,
+    };
+}
 
 /**
  * The playback with the cut the region end puts on it. One that ends exactly on
@@ -199,11 +217,11 @@ export function projectOfflineAudioClipPlaybacks(
         resolveTempoAtBeat,
         readGainEnvelopeSeries,
     } = input;
-    const delayedRegionEndSeconds = delayRegionEnd(regionEndSeconds, compensationDelay);
-    // Playbacks start inside the render and, when a region bounds it, inside the region by more than frame rounding.
-    const startBoundSeconds = Math.min(durationSeconds, delayedRegionEndSeconds - REGION_END_TOLERANCE_SECONDS);
-    // A pass that starts inside a region is projected whole, so its fades land where an uncut render puts them.
-    const laterSegmentBoundSeconds = regionEndSeconds === undefined ? durationSeconds : Number.POSITIVE_INFINITY;
+    const { delayedRegionEndSeconds, startBoundSeconds, laterSegmentBoundSeconds } = resolvePlaybackBounds(
+        durationSeconds,
+        regionEndSeconds,
+        compensationDelay
+    );
 
     const clipVisualLength = clip.endBeat - clip.startBeat;
     if (clipVisualLength <= 0) {
@@ -297,14 +315,11 @@ export function projectOfflineAudioClipPlaybacks(
             const segmentPlacementTime = rawSegmentStartSec - regionStartSec;
             const segmentStartTime = segmentPlacementTime + segmentPreRollSec;
             // Segments are placed in time order, so the clip is done once a pass is
-            // placed at the bound, and a pass once a later segment is. One placed
-            // earlier whose pre-roll pushes its sound to the bound is only skipped:
-            // the next may still start inside.
+            // placed at the bound. A segment whose sound starts at the bound, by
+            // its placement or by its pre-roll, is only skipped: after a pre-rolled
+            // one, the next may still start inside.
             if (segmentIndex === 0 && segmentPlacementTime >= startBoundSeconds) {
                 return boundPlaybacks(playbacks, startBoundSeconds, delayedRegionEndSeconds);
-            }
-            if (segmentPlacementTime >= laterSegmentBoundSeconds) {
-                break;
             }
             if (segmentStartTime >= laterSegmentBoundSeconds) {
                 continue;

@@ -396,10 +396,10 @@ export type AudioGraphClipPlayback = Readonly<{
     /**
      * The stretch of this playback that sounds, and where. Absent means the
      * whole playback, which is what every producer sends but the loop seam
-     * split and the desktop export at a region end. A windowed playback states the parent's own fields unchanged, so
-     * the engine reads its fades, source and gain at the window's position
-     * inside the parent. Only the native engine plays one; the Web Audio
-     * carrier refuses it.
+     * split and the desktop export at a region end. A windowed playback states
+     * the parent's own fields unchanged, so the engine reads its fades, source
+     * and gain at the window's position inside the parent. Only the native
+     * engine plays one; the Web Audio carrier refuses it.
      */
     window?: AudioGraphClipWindow;
 }>;
