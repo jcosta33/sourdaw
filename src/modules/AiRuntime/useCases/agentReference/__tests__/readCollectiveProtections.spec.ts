@@ -153,6 +153,16 @@ describe('a protection of the rest of the mix', () => {
         expect(readCore(`${CUT}${protection}`)).toEqual({ ...NOTHING, protectedTrackIds: [drums.id, master.id] });
     });
 
+    it('leaves only the fader of a carved-out track free, keeping its other operations', () => {
+        const protection = 'keep everything else unchanged except the fader of Bass';
+
+        expect(readCore(`${CUT}${protection}`)).toEqual({
+            ...NOTHING,
+            protectedTrackIds: [drums.id, master.id],
+            protectedControls: [{ trackId: bass.id, actionTypes: [], exceptActionTypes: [...GAIN_ACTIONS] }],
+        });
+    });
+
     it.each(['keep everything but the bass, be subtle', 'keep all tracks but Bass the same distance apart'])(
         'reads "%s" as before',
         (protection) => {

@@ -5,6 +5,7 @@ import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { type ProjectContext } from '../../models/ProjectContext';
 import { bridgeGroundedLlmToolCalls } from '../agentReference/bridgeGroundedLlmToolCalls';
 import { getApplicationProtectedObjects } from '../agentReference/getApplicationProtectedObjects';
+import { getCompiledTargetProtectedIds } from '../agentReference/getCompiledTargetProtectedIds';
 import { compileArbitraryCommandList } from '../compileArbitraryCommandList';
 import { groundCompiledCommandBatch } from '../groundCompiledCommandBatch';
 
@@ -3074,6 +3075,25 @@ describe('a refinement keeps the rest of the mix inert on every route (#8573)', 
                 });
             }
         }
+    });
+
+    it('keeps no compiled target protected for the rest of the mix in a refinement', () => {
+        const readProtectedIds = (refines: boolean) =>
+            getCompiledTargetProtectedIds({
+                capability: 'setTrackGain',
+                compilerExcludedIds: new Set<string>(),
+                context: projectContext,
+                getTrackOwnedObjectIds: () => [],
+                negatedActionRanges: [],
+                prompt: 'turn the Vocals down 3 dB, keep everything else unchanged',
+                readWithNamedOwners: (read, query) =>
+                    read(query.text, query.capability, query.context, query.dependencyId),
+                refines,
+                restrictionRanges: [],
+            }).protectedIds;
+
+        expect(readProtectedIds(true)).toEqual(new Set());
+        expect(readProtectedIds(false)).toContain(drums.id);
     });
 
     it('keeps the rest of the mix off the scope of a compiled refinement', () => {
