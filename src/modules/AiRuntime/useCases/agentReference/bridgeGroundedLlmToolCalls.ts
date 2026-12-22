@@ -2913,14 +2913,23 @@ function getSoleNormalizedNumber(
     return [normalizePromptNumber(only, actionScope, valueRule, automationLane)];
 }
 
-function getExpectedNumbers(
-    actionScope: ActionPromptScope,
-    valueRule: GroundingValueRule,
-    automationLane: AutomationLaneValueRange | undefined,
-    groundedArguments: Readonly<Record<string, unknown>>,
-    context: ProjectContext,
-    referenceBoundFigures?: readonly PromptDecibelFigure[]
-): number[] | null {
+type GetExpectedNumbersInput = {
+    actionScope: ActionPromptScope;
+    valueRule: GroundingValueRule;
+    automationLane: AutomationLaneValueRange | undefined;
+    groundedArguments: Readonly<Record<string, unknown>>;
+    context: ProjectContext;
+    referenceBoundFigures?: readonly PromptDecibelFigure[];
+};
+
+function getExpectedNumbers({
+    actionScope,
+    valueRule,
+    automationLane,
+    groundedArguments,
+    context,
+    referenceBoundFigures,
+}: GetExpectedNumbersInput): number[] | null {
     if (valueRule.kind !== 'number-if-present') {
         return [];
     }
@@ -3561,14 +3570,14 @@ function validateNumberValue(
     // supplies the signed figure, and every check below still holds the call to it.
     const expectedNumbers =
         expectedValueOverride === undefined
-            ? getExpectedNumbers(
+            ? getExpectedNumbers({
                   actionScope,
                   valueRule,
                   automationLane,
                   groundedArguments,
                   context,
-                  referenceBoundFigures
-              )
+                  referenceBoundFigures,
+              })
             : [expectedValueOverride];
     if (omitsUnstatedNumber(valueRule, assertedValue, expectedNumbers, unclaimedFigureCount)) {
         return null;
@@ -3798,7 +3807,13 @@ function acceptsCreativeNumber(
     if (automationLane === null) {
         return false;
     }
-    const expectedNumbers = getExpectedNumbers(actionScope, valueRule, automationLane, groundedArguments, context);
+    const expectedNumbers = getExpectedNumbers({
+        actionScope,
+        valueRule,
+        automationLane,
+        groundedArguments,
+        context,
+    });
     if (expectedNumbers === null || expectedNumbers.length > 0) {
         return false;
     }
@@ -3969,14 +3984,23 @@ function statesLevelInAnotherForm(
  * omitted argument asks, because a supplied one is held to its own figure; the others' figures
  * are claimed by the sibling rules that bind them, never by this one.
  */
-function getUnclaimedFigureCount(
-    valueRule: GroundingValueRule,
-    groundingRules: GroundingRules,
-    actionScope: ActionPromptScope,
-    assertedValue: unknown,
-    groundedArguments: Readonly<Record<string, unknown>>,
-    context: ProjectContext
-): number {
+type GetUnclaimedFigureCountInput = {
+    valueRule: GroundingValueRule;
+    groundingRules: GroundingRules;
+    actionScope: ActionPromptScope;
+    assertedValue: unknown;
+    groundedArguments: Readonly<Record<string, unknown>>;
+    context: ProjectContext;
+};
+
+function getUnclaimedFigureCount({
+    valueRule,
+    groundingRules,
+    actionScope,
+    assertedValue,
+    groundedArguments,
+    context,
+}: GetUnclaimedFigureCountInput): number {
     if (assertedValue !== undefined || valueRule.kind !== 'number-if-present') {
         return 0;
     }
@@ -3984,7 +4008,15 @@ function getUnclaimedFigureCount(
         if (sibling.kind !== 'number-if-present' || sibling.argument === valueRule.argument) {
             return false;
         }
-        return (getExpectedNumbers(actionScope, sibling, undefined, groundedArguments, context)?.length ?? 0) > 0;
+        return (
+            (getExpectedNumbers({
+                actionScope,
+                valueRule: sibling,
+                automationLane: undefined,
+                groundedArguments,
+                context,
+            })?.length ?? 0) > 0
+        );
     }).length;
     return Math.max(0, findPromptNumbers(actionScope.masked).length - siblingBoundCount);
 }
@@ -4023,14 +4055,14 @@ function validateGroundedValues(
                 admitsCreativeCall,
                 referenceBoundFigures,
                 expectedValueOverrides,
-                getUnclaimedFigureCount(
+                getUnclaimedFigureCount({
                     valueRule,
                     groundingRules,
-                    valueScope,
+                    actionScope: valueScope,
                     assertedValue,
                     groundedArguments,
-                    context
-                )
+                    context,
+                })
             );
         } else {
             const matchesRenameValue =
@@ -4056,7 +4088,13 @@ function validateDescriptorBackedValues(
             continue;
         }
         const assertedValue = groundedArguments[valueRule.argument];
-        const expectedNumbers = getExpectedNumbers(actionScope, valueRule, undefined, groundedArguments, context);
+        const expectedNumbers = getExpectedNumbers({
+            actionScope,
+            valueRule,
+            automationLane: undefined,
+            groundedArguments,
+            context,
+        });
         if (
             typeof assertedValue !== 'number' ||
             expectedNumbers === null ||

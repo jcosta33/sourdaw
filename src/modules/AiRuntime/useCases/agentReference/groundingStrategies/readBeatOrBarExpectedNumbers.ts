@@ -30,13 +30,21 @@ type ReadBeatOrBarExpectedNumbersInput = {
     context: ProjectContext;
 };
 
-function readBeatOrBarPosition(
-    number: PromptNumber,
-    rawValue: number,
-    prefix: string,
-    suffix: string,
-    context: ProjectContext
-): number[] | null {
+type ReadBeatOrBarPositionInput = {
+    number: PromptNumber;
+    rawValue: number;
+    prefix: string;
+    suffix: string;
+    context: ProjectContext;
+};
+
+function readBeatOrBarPosition({
+    number,
+    rawValue,
+    prefix,
+    suffix,
+    context,
+}: ReadBeatOrBarPositionInput): number[] | null {
     if (BAR_SINGULAR_PREFIX_PATTERN.test(prefix)) {
         if (ANY_UNIT_SUFFIX_PATTERN.test(suffix)) {
             return null;
@@ -141,20 +149,31 @@ function readBarDelta(
         return null;
     }
     const clip = findClipById(context, groundedArguments.clipId);
-    return Number.isInteger(signedValue)
-        ? readIntegerBarDelta(signedValue, clip, meter)
-        : readFractionalBarDelta(signedValue, clip, meter);
+    if (Number.isInteger(signedValue)) {
+        return readIntegerBarDelta(signedValue, clip, meter);
+    }
+    return readFractionalBarDelta(signedValue, clip, meter);
 }
 
-function readBeatOrBarDelta(
-    number: PromptNumber,
-    rawValue: number,
-    maskedScope: string,
-    prefix: string,
-    suffix: string,
-    groundedArguments: Readonly<Record<string, unknown>>,
-    context: ProjectContext
-): number[] | null {
+type ReadBeatOrBarDeltaInput = {
+    number: PromptNumber;
+    rawValue: number;
+    maskedScope: string;
+    prefix: string;
+    suffix: string;
+    groundedArguments: Readonly<Record<string, unknown>>;
+    context: ProjectContext;
+};
+
+function readBeatOrBarDelta({
+    number,
+    rawValue,
+    maskedScope,
+    prefix,
+    suffix,
+    groundedArguments,
+    context,
+}: ReadBeatOrBarDeltaInput): number[] | null {
     if (POSITION_PREFIX_PATTERN.test(prefix)) {
         return null;
     }
@@ -199,7 +218,7 @@ export function readBeatOrBarExpectedNumbers({
     const suffix = maskedScope.slice(number.end);
 
     if (unit === 'beat-or-bar-position') {
-        return readBeatOrBarPosition(number, rawValue, prefix, suffix, context);
+        return readBeatOrBarPosition({ number, rawValue, prefix, suffix, context });
     }
-    return readBeatOrBarDelta(number, rawValue, maskedScope, prefix, suffix, groundedArguments, context);
+    return readBeatOrBarDelta({ number, rawValue, maskedScope, prefix, suffix, groundedArguments, context });
 }
