@@ -1237,11 +1237,6 @@
             "count": 3
         }
     },
-    "src/components/daw/visualizers/DelayTaps.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 2
-        }
-    },
     "src/components/daw/visualizers/DistortionCurve.tsx": {
         "eslint/complexity": {
             "count": 1
