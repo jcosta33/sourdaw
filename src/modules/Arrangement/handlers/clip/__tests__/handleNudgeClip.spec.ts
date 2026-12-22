@@ -1,13 +1,17 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { automationStore } from '#/modules/Automation/stores';
+import { type AppAction } from '#/utils/handlerContract';
 
 import { handleNudgeClip } from '../handleNudgeClip';
 
 const mocks = vi.hoisted(() => ({
     nudgeClip: vi.fn(),
-    getTrackStoreState:
-        vi.fn<
-            () => { tracks: { id: string; clips: { id: string; startBeat: number; endBeat?: number }[] }[] } | null
-        >(),
+    getTrackStoreState: vi.fn<
+        () => {
+            tracks: { id: string; clips: { id: string; trackId?: string; startBeat: number; endBeat?: number }[] }[];
+        } | null
+    >(),
 }));
 
 vi.mock('../../../useCases/clipEditing/nudgeClip', () => ({
@@ -22,6 +26,11 @@ describe('handleNudgeClip', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mocks.getTrackStoreState.mockReturnValue(null);
+        automationStore.set({ lanes: [] });
+    });
+
+    afterEach(() => {
+        automationStore.set({ lanes: [] });
     });
 
     it('executes nudgeClip with the provided payload', () => {
@@ -125,6 +134,72 @@ describe('handleNudgeClip', () => {
             })
         ).toEqual({ status: 'written' });
         expect(mocks.nudgeClip).toHaveBeenCalledWith('c1', 1);
+    });
+
+    it('describes prefix-projected automation lanes for a second nudge in a batch', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 't1', clips: [{ id: 'c1', trackId: 't1', startBeat: 1, endBeat: 9 }] }],
+        });
+        automationStore.set({
+            lanes: [
+                {
+                    id: 'lane-1',
+                    trackId: 't1',
+                    clipId: 'c1',
+                    parameterId: 'gain',
+                    parameterName: 'Gain',
+                    points: [
+                        { id: 'p1', beat: 0.5, value: 0.25, curve: 'linear', tension: 0 },
+                        { id: 'p2', beat: 1.25, value: 0.75, curve: 'linear', tension: 0 },
+                    ],
+                    objects: [],
+                    visible: true,
+                    enabled: true,
+                    collapsed: false,
+                    minValue: 0,
+                    maxValue: 1,
+                },
+            ],
+        });
+
+        const actions: AppAction[] = [
+            { type: 'nudgeClip', payload: { clipId: 'c1', beats: -2 } },
+            { type: 'nudgeClip', payload: { clipId: 'c1', beats: 1 } },
+        ];
+        const desc = handleNudgeClip.describe(actions[1] as Extract<AppAction, { type: 'nudgeClip' }>, {
+            actions,
+            actionIndex: 1,
+        });
+
+        expect(desc.inverseAction).toEqual({
+            type: 'nudgeClip',
+            payload: {
+                clipId: 'c1',
+                beats: -1,
+                expectedPlacement: { startBeat: 1, endBeat: 9 },
+                placement: { startBeat: 0, endBeat: 8 },
+                expectedAutomationLanes: [
+                    {
+                        id: 'lane-1',
+                        trackId: 't1',
+                        points: [
+                            { id: 'p1', beat: 1, value: 0.25, curve: 'linear', tension: 0 },
+                            { id: 'p2', beat: 1.25, value: 0.75, curve: 'linear', tension: 0 },
+                        ],
+                    },
+                ],
+                automationLanes: [
+                    {
+                        id: 'lane-1',
+                        trackId: 't1',
+                        points: [
+                            { id: 'p1', beat: 0, value: 0.25, curve: 'linear', tension: 0 },
+                            { id: 'p2', beat: 0.25, value: 0.75, curve: 'linear', tension: 0 },
+                        ],
+                    },
+                ],
+            },
+        });
     });
 
     it('is undoable', () => {

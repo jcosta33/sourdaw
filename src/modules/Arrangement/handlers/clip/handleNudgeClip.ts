@@ -6,6 +6,7 @@ import {
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
+import { type ClipAutomationLaneActionSnapshot } from '../../events';
 import { type Clip } from '../../models/Track';
 import { nudgeClip } from '../../useCases/clipEditing/nudgeClip';
 import { planClipNudge } from '../../useCases/clipEditing/planClipNudge';
@@ -13,7 +14,7 @@ import { type ClipPlacement, readClipPlacement } from '../../useCases/clipEditin
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
 import { admitsBatchClipEdit } from './admitsBatchClipEdit';
-import { readPlannedClip, touchesClip } from './readPlannedClip';
+import { isSplitAction, projectsClip, readPlannedClip, touchesClip } from './readPlannedClip';
 
 type NudgePayload = Extract<AppAction, { type: 'nudgeClip' }>['payload'];
 
@@ -107,26 +108,94 @@ function holdsExpectedAutomation(payload: NudgePayload): boolean {
 }
 
 /**
- * The batch-aware form: when an earlier action of the batch may change the clip, its lanes at this point are
- * not the live ones and no projection plans them, so only execution, which runs after its predecessors, can
- * check them.
+ * Projects a clip's automation lanes through earlier actions in the batch.
+ * Returns `null` when an earlier action may change the clip's lanes in a way
+ * that cannot be projected exactly (deferring validation to live execution and
+ * omitting lane snapshots from the recorded leg).
+ */
+function projectClipAutomationLanes(
+    clipId: string,
+    context: HandlerValidationContext | undefined
+): ClipAutomationLaneActionSnapshot[] | null {
+    let lanes = getClipAutomationMoveState({ clipId, beatDelta: 0 }).previous;
+    if (!context || context.actionIndex === 0) {
+        return lanes;
+    }
+    const liveClip = readPlannedClip(clipId);
+    if (!liveClip) {
+        return null;
+    }
+    for (let index = 0; index < context.actionIndex; index += 1) {
+        const prior = context.actions[index];
+        if (!prior) {
+            continue;
+        }
+        if (prior.type === 'nudgeClip' && prior.payload.clipId === clipId) {
+            const priorClip = readPlannedClip(clipId, { ...context, actionIndex: index });
+            if (!priorClip) {
+                return null;
+            }
+            if (priorClip.locked) {
+                continue;
+            }
+            if (prior.payload.automationLanes !== undefined) {
+                if (!isExactClipAutomationMoveSnapshots(prior.payload.automationLanes)) {
+                    return null;
+                }
+                lanes = getClipAutomationMoveState({
+                    clipId,
+                    beatDelta: 0,
+                    lanes: prior.payload.automationLanes,
+                }).previous;
+                continue;
+            }
+            const priorBefore = readClipPlacement(priorClip);
+            const priorAfter = planClipNudge(priorClip, prior.payload.beats, prior.payload.placement);
+            const priorDelta = priorAfter.startBeat - priorBefore.startBeat;
+            if (priorDelta !== 0) {
+                lanes = getClipAutomationMoveState({ clipId, beatDelta: priorDelta, lanes }).next;
+            }
+            continue;
+        }
+        if (prior.type === 'removeClip' && prior.payload.ripple && lanes.length > 0) {
+            return null;
+        }
+        if (!touchesClip(prior, liveClip)) {
+            continue;
+        }
+        if (isSplitAction(prior)) {
+            if (prior.type === 'splitClip' && lanes.length === 0) {
+                continue;
+            }
+            return null;
+        }
+        if (!projectsClip(prior, liveClip)) {
+            return null;
+        }
+    }
+    return lanes;
+}
+
+/**
+ * The batch-aware form: validates against prefix-projected clip-scoped lanes when earlier actions
+ * can be projected exactly, and otherwise defers to execution after predecessors run.
  */
 function holdsExpectedAutomationInBatch(
     payload: NudgePayload,
     clip: Clip | undefined,
     context: HandlerValidationContext
 ): boolean {
-    if (!clip || context.actions.slice(0, context.actionIndex).some((action) => touchesClip(action, clip))) {
+    if (payload.expectedAutomationLanes === undefined || !clip) {
         return true;
     }
-    return holdsExpectedAutomation(payload);
-}
-
-/** Whether a recorded leg may be described with exact lanes: no other action of the batch touches the clip. */
-function isOnlyEditOfClip(clip: Clip, context: HandlerValidationContext | undefined): boolean {
-    return (
-        !context ||
-        context.actions.every((action, index) => index === context.actionIndex || !touchesClip(action, clip))
+    const projected = projectClipAutomationLanes(payload.clipId, context);
+    if (projected === null) {
+        return true;
+    }
+    return clipAutomationMoveStateMatches(
+        payload.clipId,
+        payload.expectedAutomationLanes,
+        projected.map((lane) => ({ ...lane, clipId: payload.clipId }))
     );
 }
 
@@ -201,15 +270,30 @@ export const handleNudgeClip = createHandler<'nudgeClip'>({
             // Clip-scoped lanes ride the clip at timeline-absolute beats, so each leg also expects the exact
             // points the other wrote and writes the exact points the recording holds: a peer point refuses the
             // replay, and a point the forward nudge clamped at beat 0 comes back where it was.
-            if (isOnlyEditOfClip(clip, context)) {
-                const moved = getClipAutomationMoveState({
-                    clipId: alpha.payload.clipId,
-                    beatDelta: after.startBeat - before.startBeat,
-                });
-                const lanesAfter = clip.locked ? moved.previous : (alpha.payload.automationLanes ?? moved.next);
+            const lanesBefore = projectClipAutomationLanes(alpha.payload.clipId, context);
+            if (lanesBefore !== null) {
+                const delta = after.startBeat - before.startBeat;
+                let lanesAfter: ClipAutomationLaneActionSnapshot[];
+                if (clip.locked) {
+                    lanesAfter = lanesBefore;
+                } else if (alpha.payload.automationLanes !== undefined) {
+                    lanesAfter = getClipAutomationMoveState({
+                        clipId: alpha.payload.clipId,
+                        beatDelta: 0,
+                        lanes: alpha.payload.automationLanes,
+                    }).previous;
+                } else if (delta === 0) {
+                    lanesAfter = lanesBefore;
+                } else {
+                    lanesAfter = getClipAutomationMoveState({
+                        clipId: alpha.payload.clipId,
+                        beatDelta: delta,
+                        lanes: lanesBefore,
+                    }).next;
+                }
                 inverse.expectedAutomationLanes = lanesAfter;
-                inverse.automationLanes = moved.previous;
-                redo.expectedAutomationLanes = moved.previous;
+                inverse.automationLanes = lanesBefore;
+                redo.expectedAutomationLanes = lanesBefore;
                 redo.automationLanes = lanesAfter;
             }
             return {
