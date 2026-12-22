@@ -5263,3 +5263,19 @@ describe('reading make-sure subjects, stressed adverbs, wishes and level verbs',
         whole("don't dim the vocal", QUIETER_ON_VOCAL),
     ])('reads "%s"', readsAs);
 });
+
+describe('reading one lone unmeasured move under a negation and under a keep', () => {
+    it.each<ReadingRow>([
+        ["don't make the drums punchier", [], []],
+        ["the drums mustn't get punchier", [], []],
+        ["don't make the drums and the vocal punchier", [], []],
+    ])('records nothing for the negation "%s"', readsAs);
+
+    it.each<ReadingRow>([
+        [
+            'keep the drums from getting punchier',
+            [],
+            [unread('keep the drums from getting punchier', unmeasured('punchier'))],
+        ],
+    ])('records the catalog quality prevented by the keep "%s"', readsAs);
+});

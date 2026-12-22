@@ -460,14 +460,6 @@
       "count": 10
     }
   },
-  "src/modules/MixerConsole/presentations/views/Mixer/ExpandedChannelStrip.tsx": {
-    "@eslint-react/naming-convention-ref-name": {
-      "count": 4
-    },
-    "no-void": {
-      "count": 6
-    }
-  },
   "src/modules/MixerConsole/presentations/views/Mixer/MasterChannelStrip.tsx": {
     "@eslint-react/naming-convention-ref-name": {
       "count": 4
@@ -541,20 +533,6 @@
       "count": 1
     },
     "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
-  "src/modules/SampleLibrary/presentations/views/LibraryBrowser.tsx": {
-    "@eslint-react/exhaustive-deps": {
-      "count": 1
-    },
-    "no-void": {
-      "count": 4
-    },
-    "react-hooks/exhaustive-deps": {
-      "count": 1
-    },
-    "react-hooks/refs": {
       "count": 1
     }
   },
@@ -745,11 +723,6 @@
       "count": 1
     }
   },
-  "src/modules/WorkspaceShell/presentations/views/AppShell.tsx": {
-    "@eslint-react/set-state-in-effect": {
-      "count": 1
-    }
-  },
   "src/modules/WorkspaceShell/presentations/views/PromptBar.tsx": {
     "no-void": {
       "count": 1
@@ -774,20 +747,6 @@
     },
     "react-hooks/set-state-in-effect": {
       "count": 1
-    }
-  },
-  "src/modules/WorkspaceShell/presentations/views/VirtualKeyboard.tsx": {
-    "@eslint-react/exhaustive-deps": {
-      "count": 3
-    },
-    "@eslint-react/naming-convention-ref-name": {
-      "count": 3
-    },
-    "@eslint-react/use-state": {
-      "count": 1
-    },
-    "react-hooks/exhaustive-deps": {
-      "count": 3
     }
   },
   "src/modules/Yeast/presentations/components/StepPatternEditor.tsx": {
