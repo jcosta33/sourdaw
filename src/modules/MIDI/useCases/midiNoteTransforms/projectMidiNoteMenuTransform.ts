@@ -10,6 +10,7 @@ import { quantizeMidiNotes } from '../../transformers/quantizeMidiNotes';
 import { retrogradeMidiNotes } from '../../transformers/retrogradeMidiNotes';
 import { scaleMidiVelocities } from '../../transformers/scaleMidiVelocities';
 import { setMidiVelocities } from '../../transformers/setMidiVelocities';
+import { strumMidiNotes } from '../../transformers/strumMidiNotes';
 import { transposeMidiNotes } from '../../transformers/transposeMidiNotes';
 
 export type MidiNoteMenuTransform =
@@ -22,7 +23,7 @@ export type MidiNoteMenuTransform =
     | { kind: 'set-velocity'; velocity: number }
     | { kind: 'snap-scale' }
     | { kind: 'humanize'; timingAmount: number; seed: number }
-    | { kind: 'strum'; direction: 'up' | 'down'; amount: number };
+    | { kind: 'strum'; direction: 'up' | 'down'; amount: number; soundingEndBeats: readonly number[] };
 
 /** Project the menu's existing note algorithms without writing the base clip store. */
 export function projectMidiNoteMenuTransform(notes: readonly MidiNote[], transform: MidiNoteMenuTransform): MidiNote[] {
@@ -60,14 +61,13 @@ export function projectMidiNoteMenuTransform(notes: readonly MidiNote[], transfo
             }));
         }
         case 'strum': {
-            const sorted = [...notes].sort((a, b) =>
-                transform.direction === 'up' ? a.pitch - b.pitch : b.pitch - a.pitch
-            );
-            const offsets = new Map(sorted.map((note, index) => [note.id, index * transform.amount]));
-            return notes.map((note) => ({
-                ...note,
-                startBeat: Math.max(0, note.startBeat + (offsets.get(note.id) ?? 0)),
-            }));
+            const delays = strumMidiNotes({
+                notes,
+                direction: transform.direction,
+                amount: transform.amount,
+                soundingEndBeats: transform.soundingEndBeats,
+            });
+            return notes.map((note, index) => ({ ...note, startBeat: note.startBeat + (delays[index] ?? 0) }));
         }
     }
     throw new Error('Unknown MIDI note transform');

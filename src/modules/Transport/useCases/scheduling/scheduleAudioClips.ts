@@ -467,9 +467,6 @@ function emitAudioPart(
     for (let iter = startIteration; iter < endIteration; iter++) {
         const iterOffsetBeats = iter * loopLen;
         const iterStartBeat = clip.startBeat + iterOffsetBeats;
-        if (iterStartBeat >= clip.endBeat) {
-            break;
-        }
         const scheduledIterationKey = loopEnabled ? `${clipKey}:${String(iter)}` : clipKey;
         if (scheduledAudioClipsSet.has(scheduledIterationKey)) {
             if (isSinglePass) {
@@ -491,7 +488,7 @@ function emitAudioPart(
         const iterDurationBeats = Math.min(loopLen, remainingBeats);
 
         const isFirstIter = iter === 0;
-        const isLastIter = iter === maxIterations - 1 || iterStartBeat + loopLen >= clip.endBeat;
+        const isLastIter = iter === maxIterations - 1;
         const needsMicroFadeIn = isFirstIter && clip.fadeInBeats === 0;
         const needsMicroFadeOut = isLastIter && clip.fadeOutBeats === 0;
 

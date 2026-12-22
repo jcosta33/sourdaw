@@ -384,3 +384,27 @@ describe('inline MIDI geometry law', () => {
         expect(resolveInlineMidiPointer(clip, frameFor(clip, 2, 3), 100, 3)).toBeNull();
     });
 });
+
+describe('a clip looping on a triplet grid', () => {
+    it('draws each repeat once and none for a rounding pass', () => {
+        const mismatches: Array<{ startSteps: number; loopSteps: number; loops: number; drawn: number }> = [];
+        for (let startSteps = 0; startSteps < 60; startSteps++) {
+            for (let loopSteps = 1; loopSteps <= 6; loopSteps++) {
+                for (let loops = 2; loops <= 12; loops++) {
+                    const clip: InlineMidiGeometryClip = {
+                        startBeat: startSteps / 3,
+                        endBeat: (startSteps + loops * loopSteps) / 3,
+                        loopEnabled: true,
+                        loopLength: loopSteps / 3,
+                        midiNotes: [note('a', 60, 0, 0.1)],
+                    };
+                    const drawn = collectRects(clip, frameFor(clip)).length;
+                    if (drawn !== loops) {
+                        mismatches.push({ startSteps, loopSteps, loops, drawn });
+                    }
+                }
+            }
+        }
+        expect(mismatches).toEqual([]);
+    });
+});
