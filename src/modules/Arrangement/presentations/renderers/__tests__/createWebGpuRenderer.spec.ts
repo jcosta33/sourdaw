@@ -1,16 +1,24 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
+import { type Rgba } from '#/utils/UI/signalInk';
 
+import { applyTimelineTestTokens, removeTimelineTestTokens } from '../../../__tests__/timelineThemeTokens';
 import {
     forEachMidiNoteRect,
     resolveMidiClipFrame,
     resolveMidiPitchWindow,
     type InlineMidiGeometryClip,
 } from '../../../models/InlineMidiGeometry';
-import { type TimelineRenderModel } from '../../../models/TimelineRenderModel';
+import {
+    type ClipRenderModel,
+    type TimelineRenderModel,
+    type TrackRenderModel,
+} from '../../../models/TimelineRenderModel';
 import { drawClip } from '../clipDrawing';
+import { createWebGpuRenderer } from '../createWebGpuRenderer';
 import { CLIP_LABEL_ASCENT_CSS_PX, CLIP_LABEL_INSET_CSS_PX } from '../clipLabel';
+import { readTimelinePalette } from '../timelinePalette';
 
 type GetCachedAudioBufferMock = (input: { bufferId: string }) => AudioBuffer | null;
 
@@ -26,7 +34,9 @@ const mocks = vi.hoisted(() => ({
     getCachedAudioBufferWaveformPeaks: vi.fn<GetCachedAudioBufferWaveformPeaksMock>(),
 }));
 
-vi.mock('#/modules/AudioEngine/useCases', () => ({
+// The timeline grid reaches Transport's barrel, which needs the rest of this one.
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
     getCachedAudioBuffer: mocks.getCachedAudioBuffer,
     getCachedAudioBufferWaveformPeaks: mocks.getCachedAudioBufferWaveformPeaks,
 }));
@@ -326,34 +336,14 @@ function install_webgpu_mocks(canvas: HTMLCanvasElement): WebGpuMockHandles {
     };
 }
 
-/**
- * Recover the device-px left edge of every waveform rect the last frame
- * encoded, from the rect vertex buffer the mock captured at `writeBuffer`
- * time. Waveform bins are the only rects an unmuted clip draws at alpha
- * 0.18 (`alpha * 0.18`; body, background and accent sit at 1, the row
- * separator at 0.6, the grid at 0.04/0.08, the playhead at 0.9), so alpha
- * identifies them in the vertex stream without knowing the rect order.
- */
+const channels_of = (rgba: Rgba): number[] => rgba.slice(0, 3).map((channel) => Math.round(channel * 255));
+
+/** The content ink of a clip of this colour, which its waveform and notes are drawn in. */
+const content_ink = (color: string): Rgba => readTimelinePalette().clipInk(color, 'rest').content.rgba;
+
+/** The device-px left edge of every waveform bin of the '#336699' clips in the last frame. */
 function decode_waveform_rect_left_edges(handles: WebGpuMockHandles, canvas: HTMLCanvasElement): number[] {
-    const rect_write = handles.writeBuffer.mock.calls.find(
-        (call: unknown[]) => (call[0] as { bufferIndex?: number } | undefined)?.bufferIndex === 0
-    );
-    if (!rect_write) {
-        throw new Error('expected the frame to write the rect vertex buffer');
-    }
-    const data = rect_write[2] as Float32Array;
-    // 6 vertices × 6 floats (xy + rgba) per rect, matching pushRect.
-    const floatsPerRect = 36;
-    const rectCount = (rect_write[4] as number) / floatsPerRect;
-    const leftEdges: number[] = [];
-    for (let rect = 0; rect < rectCount; rect++) {
-        const base = rect * floatsPerRect;
-        if (Math.abs(data[base + 5]! - 0.18) > 1e-6) {
-            continue;
-        }
-        leftEdges.push(((data[base]! + 1) / 2) * canvas.width);
-    }
-    return leftEdges;
+    return rects_in(decode_rects(handles, canvas), content_ink('#336699'), 1).map((rect) => rect.x1);
 }
 
 beforeEach(() => {
@@ -364,9 +354,11 @@ beforeEach(() => {
         configurable: true,
         value: 1,
     });
+    applyTimelineTestTokens();
 });
 
 afterEach(() => {
+    removeTimelineTestTokens();
     Reflect.deleteProperty(navigator, 'gpu');
     vi.unstubAllGlobals();
     Object.defineProperty(window, 'devicePixelRatio', {
@@ -375,8 +367,28 @@ afterEach(() => {
     });
 });
 
-/** One rect the frame wrote to the vertex buffer, in device pixels, with its alpha. */
-type DecodedRect = { x1: number; y1: number; x2: number; y2: number; rgb: number[]; alpha: number };
+/** One quad the frame wrote to the vertex buffer, in device pixels, with its first vertex colour. */
+type DecodedRect = {
+    x1: number;
+    y1: number;
+    x2: number;
+    y2: number;
+    rgb: number[];
+    alpha: number;
+    /** Both sides vertical and the top level: a rectangle rather than a sloped stroke or triangle. */
+    upright: boolean;
+};
+
+/** A coordinate without the noise of its round trip through 32-bit clip space. */
+const device_px = (value: number): number => Math.round(value * 1000) / 1000;
+
+/** Quads drawn in this ink, at this alpha when one is named. */
+function rects_in(rects: DecodedRect[], ink: Rgba, alpha?: number): DecodedRect[] {
+    const rgb = channels_of(ink).join();
+    return rects.filter(
+        (rect) => rect.rgb.join() === rgb && (alpha === undefined || Math.abs(rect.alpha - alpha) < 1e-6)
+    );
+}
 
 function decode_rects(handles: WebGpuMockHandles, canvas: HTMLCanvasElement): DecodedRect[] {
     const rect_write = handles.writeBuffer.mock.calls.find(
@@ -394,12 +406,13 @@ function decode_rects(handles: WebGpuMockHandles, canvas: HTMLCanvasElement): De
     for (let rect = 0; rect < rect_count; rect++) {
         const base = rect * floatsPerRect;
         rects.push({
-            x1: ((data[base]! + 1) / 2) * canvas.width,
-            y1: ((1 - data[base + 1]!) / 2) * canvas.height,
-            x2: ((data[base + 6]! + 1) / 2) * canvas.width,
-            y2: ((1 - data[base + 13]!) / 2) * canvas.height,
+            x1: device_px(((data[base]! + 1) / 2) * canvas.width),
+            y1: device_px(((1 - data[base + 1]!) / 2) * canvas.height),
+            x2: device_px(((data[base + 6]! + 1) / 2) * canvas.width),
+            y2: device_px(((1 - data[base + 13]!) / 2) * canvas.height),
             rgb: [2, 3, 4].map((channel) => Math.round(data[base + channel]! * 255)),
             alpha: data[base + 5]!,
+            upright: data[base] === data[base + 12] && data[base + 1] === data[base + 7],
         });
     }
     return rects;
@@ -411,7 +424,6 @@ describe('createWebGpuRenderer clip name labels', () => {
         canvas.width = 400;
         canvas.height = 80;
         const handles = install_webgpu_mocks(canvas);
-        const { createWebGpuRenderer } = await import('../createWebGpuRenderer');
         const renderer = await createWebGpuRenderer(canvas);
         if (!renderer) {
             throw new Error('expected WebGPU renderer');
@@ -441,7 +453,6 @@ describe('createWebGpuRenderer clip name labels', () => {
         canvas.width = 400;
         canvas.height = 128;
         const handles = install_webgpu_mocks(canvas);
-        const { createWebGpuRenderer } = await import('../createWebGpuRenderer');
         const renderer = await createWebGpuRenderer(canvas);
         if (!renderer) {
             throw new Error('expected WebGPU renderer');
@@ -480,31 +491,28 @@ describe('createWebGpuRenderer clip name labels', () => {
                 },
             ],
         };
-        const theme = document.documentElement.style;
-        theme.setProperty('--color-bg-well', '#dfd9d0');
+        document.documentElement.style.setProperty('--color-bg-well', '#dfd9d0');
         resetResolvedTokenCache();
-        try {
-            renderer.render(model);
-        } finally {
-            theme.removeProperty('--color-bg-well');
-            resetResolvedTokenCache();
-        }
+        renderer.render(model);
 
         expect(handles.labelFillText).toHaveBeenCalledWith('Variation Clip', 0, CLIP_LABEL_ASCENT_CSS_PX, 10);
         expect(handles.labelFillText).toHaveBeenCalledWith('Following Clip', 0, CLIP_LABEL_ASCENT_CSS_PX, 10);
         const rects = decode_rects(handles, canvas);
-        expect(rects).toContainEqual(expect.objectContaining({ x1: 50, y1: 42, x2: 150, y2: 62 }));
+        // The variation lane spans 40..64 and the clip sits 2 px inside it; its 1 px top edge is inset at the corners.
+        const edge = readTimelinePalette().clipInk('#336699', 'rest').edge.rgba;
+        expect(rects_in(rects, edge)).toContainEqual(expect.objectContaining({ x1: 52, y1: 42, x2: 148, y2: 43 }));
         const backing = rects.findIndex(
             (rect) => rect.x1 === 0 && rect.x2 === 400 && rect.y1 === 64 && rect.y2 === 104
         );
         expect(rects[backing]).toMatchObject({ rgb: [223, 217, 208], alpha: 1 });
-        const grid = rects.findIndex((rect) => rect.x1 === 0 && rect.y1 === 0 && rect.y2 === 128 && rect.x2 < 2);
+        const gridBar = readTimelinePalette().gridBar.rgba;
+        const grid = rects.indexOf(rects_in(rects, gridBar)[0]!);
         expect(grid).toBeGreaterThan(backing);
         const stroke = rects.findIndex((rect) => rect.x1 === 0 && rect.y1 === 83 && rect.y2 === 85);
         expect(stroke).toBeGreaterThan(grid);
         expect(rects[stroke]).toMatchObject({ rgb: [66, 131, 145], alpha: 1 });
         expect(rects[stroke]?.x2).toBeCloseTo(4);
-        expect(rects).toContainEqual(expect.objectContaining({ x1: 50, y1: 106, x2: 150, y2: 126 }));
+        expect(rects_in(rects, edge)).toContainEqual(expect.objectContaining({ x1: 52, y1: 106, x2: 148, y2: 107 }));
     });
 
     it('skips the label when the clip is too narrow to hold any text', async () => {
@@ -512,7 +520,6 @@ describe('createWebGpuRenderer clip name labels', () => {
         canvas.width = 400;
         canvas.height = 80;
         const handles = install_webgpu_mocks(canvas);
-        const { createWebGpuRenderer } = await import('../createWebGpuRenderer');
         const renderer = await createWebGpuRenderer(canvas);
         if (!renderer) {
             throw new Error('expected WebGPU renderer');
@@ -536,7 +543,6 @@ describe('createWebGpuRenderer clip name labels', () => {
         canvas.width = 400;
         canvas.height = 80;
         const handles = install_webgpu_mocks(canvas);
-        const { createWebGpuRenderer } = await import('../createWebGpuRenderer');
         const renderer = await createWebGpuRenderer(canvas);
         if (!renderer) {
             throw new Error('expected WebGPU renderer');
@@ -558,7 +564,6 @@ describe('createWebGpuRenderer clip name labels', () => {
         canvas.width = 400;
         canvas.height = 80;
         const handles = install_webgpu_mocks(canvas);
-        const { createWebGpuRenderer } = await import('../createWebGpuRenderer');
         const renderer = await createWebGpuRenderer(canvas);
         if (!renderer) {
             throw new Error('expected WebGPU renderer');
@@ -634,7 +639,6 @@ describe('createWebGpuRenderer label texture lifetime across one frame', () => {
     const render_one_frame = async (clipCount: number) => {
         const canvas = create_wide_renderer_canvas(clipCount);
         const handles = install_webgpu_mocks(canvas);
-        const { createWebGpuRenderer } = await import('../createWebGpuRenderer');
         const renderer = await createWebGpuRenderer(canvas);
         if (!renderer) {
             throw new Error('expected WebGPU renderer');
@@ -674,7 +678,6 @@ describe('createWebGpuRenderer label texture lifetime across one frame', () => {
     it('rasterises a 400-label frame once, not once per frame', async () => {
         const canvas = create_wide_renderer_canvas(400);
         const handles = install_webgpu_mocks(canvas);
-        const { createWebGpuRenderer } = await import('../createWebGpuRenderer');
         const renderer = await createWebGpuRenderer(canvas);
         if (!renderer) {
             throw new Error('expected WebGPU renderer');
@@ -696,7 +699,6 @@ describe('createWebGpuRenderer label texture lifetime across one frame', () => {
     it('reclaims label textures once later frames stop naming them', async () => {
         const canvas = create_wide_renderer_canvas(400);
         const handles = install_webgpu_mocks(canvas);
-        const { createWebGpuRenderer } = await import('../createWebGpuRenderer');
         const renderer = await createWebGpuRenderer(canvas);
         if (!renderer) {
             throw new Error('expected WebGPU renderer');
@@ -782,7 +784,6 @@ describe('createWebGpuRenderer label quad device-pixel snapping', () => {
         canvas.height = CANVAS_H;
         const handles = install_webgpu_mocks(canvas);
         install_offscreen_canvas_stub(vi.fn(), measuredWidthCssPx, inkMetrics);
-        const { createWebGpuRenderer } = await import('../createWebGpuRenderer');
         const renderer = await createWebGpuRenderer(canvas);
         if (!renderer) {
             throw new Error('expected WebGPU renderer');
@@ -847,7 +848,6 @@ describe('createWebGpuRenderer audio waveform cache reads', () => {
         canvas.width = 200;
         canvas.height = 80;
         const handles = install_webgpu_mocks(canvas);
-        const { createWebGpuRenderer } = await import('../createWebGpuRenderer');
         const renderer = await createWebGpuRenderer(canvas);
         if (!renderer) {
             throw new Error('expected WebGPU renderer');
@@ -873,7 +873,6 @@ describe('createWebGpuRenderer audio waveform cache reads', () => {
         canvas.width = 200;
         canvas.height = 80;
         install_webgpu_mocks(canvas);
-        const { createWebGpuRenderer } = await import('../createWebGpuRenderer');
         const renderer = await createWebGpuRenderer(canvas);
         if (!renderer) {
             throw new Error('expected WebGPU renderer');
@@ -894,7 +893,6 @@ describe('createWebGpuRenderer audio waveform cache reads', () => {
         canvas.width = 400;
         canvas.height = 80;
         const handles = install_webgpu_mocks(canvas);
-        const { createWebGpuRenderer } = await import('../createWebGpuRenderer');
         const renderer = await createWebGpuRenderer(canvas);
         if (!renderer) {
             throw new Error('expected WebGPU renderer');
@@ -946,7 +944,6 @@ describe('createWebGpuRenderer audio waveform cache reads', () => {
         canvas.width = 400;
         canvas.height = 80;
         const handles = install_webgpu_mocks(canvas);
-        const { createWebGpuRenderer } = await import('../createWebGpuRenderer');
         const renderer = await createWebGpuRenderer(canvas);
         if (!renderer) {
             throw new Error('expected WebGPU renderer');
@@ -991,7 +988,6 @@ describe('createWebGpuRenderer audio waveform cache reads', () => {
         canvas.width = 400;
         canvas.height = 80;
         install_webgpu_mocks(canvas);
-        const { createWebGpuRenderer } = await import('../createWebGpuRenderer');
         const renderer = await createWebGpuRenderer(canvas);
         if (!renderer) {
             throw new Error('expected WebGPU renderer');
@@ -1021,7 +1017,6 @@ describe('createWebGpuRenderer audio waveform cache reads', () => {
         canvas.width = 200;
         canvas.height = 80;
         install_webgpu_mocks(canvas);
-        const { createWebGpuRenderer } = await import('../createWebGpuRenderer');
         const renderer = await createWebGpuRenderer(canvas);
         if (!renderer) {
             throw new Error('expected WebGPU renderer');
@@ -1039,7 +1034,6 @@ describe('createWebGpuRenderer audio waveform cache reads', () => {
         canvas.width = 400;
         canvas.height = 120;
         const handles = install_webgpu_mocks(canvas);
-        const { createWebGpuRenderer } = await import('../createWebGpuRenderer');
         const renderer = await createWebGpuRenderer(canvas);
         if (!renderer) {
             throw new Error('expected WebGPU renderer');
@@ -1100,7 +1094,6 @@ describe('createWebGpuRenderer audio waveform cache reads', () => {
         canvas.width = 400;
         canvas.height = 120;
         const handles = install_webgpu_mocks(canvas);
-        const { createWebGpuRenderer } = await import('../createWebGpuRenderer');
         const renderer = await createWebGpuRenderer(canvas);
         if (!renderer) {
             throw new Error('expected WebGPU renderer');
@@ -1179,7 +1172,6 @@ describe('createWebGpuRenderer audio waveform cache reads', () => {
         canvas.width = 100;
         canvas.height = 50;
         install_webgpu_mocks(canvas);
-        const { createWebGpuRenderer } = await import('../createWebGpuRenderer');
         const renderer = await createWebGpuRenderer(canvas);
         if (!renderer) {
             throw new Error('expected WebGPU renderer');
@@ -1198,7 +1190,6 @@ describe('createWebGpuRenderer audio waveform cache reads', () => {
         canvas.width = 100;
         canvas.height = 50;
         install_webgpu_mocks(canvas);
-        const { createWebGpuRenderer } = await import('../createWebGpuRenderer');
         const renderer = await createWebGpuRenderer(canvas);
         if (!renderer) {
             throw new Error('expected WebGPU renderer');
@@ -1215,7 +1206,6 @@ describe('createWebGpuRenderer audio waveform cache reads', () => {
         canvas.width = 100;
         canvas.height = 50;
         install_webgpu_mocks(canvas);
-        const { createWebGpuRenderer } = await import('../createWebGpuRenderer');
         const renderer = await createWebGpuRenderer(canvas);
         if (!renderer) {
             throw new Error('expected WebGPU renderer');
@@ -1253,7 +1243,6 @@ describe('createWebGpuRenderer render-path branches', () => {
         canvas.width = width;
         canvas.height = height;
         const handles = install_webgpu_mocks(canvas);
-        const { createWebGpuRenderer } = await import('../createWebGpuRenderer');
         const renderer = await createWebGpuRenderer(canvas);
         if (!renderer) {
             throw new Error('expected WebGPU renderer');
@@ -1454,7 +1443,7 @@ describe('createWebGpuRenderer render-path branches', () => {
     });
 
     it('dims a muted clip and highlights a selected clip', async () => {
-        const { renderer, handles } = await make_renderer();
+        const { renderer, canvas, handles } = await make_renderer();
         const model: TimelineRenderModel = {
             ...base_model(),
             selectedTrackId: 't',
@@ -1503,8 +1492,16 @@ describe('createWebGpuRenderer render-path branches', () => {
         };
 
         renderer.render(model);
-        // Both clip states must render (draw called once for the whole frame).
-        expect(handles.draw).toHaveBeenCalled();
+
+        const palette = readTimelinePalette();
+        const rects = decode_rects(handles, canvas);
+        // The muted clip's edge carries the muted body alpha; the other one wears the lit ring.
+        const mutedEdge = palette.clipInk('#336699', 'muted').edge.rgba;
+        expect(rects_in(rects, mutedEdge)).toEqual([expect.objectContaining({ x1: 2, x2: 98 })]);
+        expect(rects_in(rects, mutedEdge)[0]!.alpha).toBeCloseTo(0.38);
+        const lit = rects_in(rects, palette.lit.rgba, 1);
+        expect(lit).toContainEqual(expect.objectContaining({ x1: 100, y1: 2, x2: 200, y2: 3.5 }));
+        expect(lit).toContainEqual(expect.objectContaining({ x1: 100, y1: 44.5, x2: 200, y2: 46 }));
     });
 
     it('culls clips that fall entirely outside the viewport horizontally', async () => {
@@ -1852,7 +1849,6 @@ describe('createWebGpuRenderer factory failure paths', () => {
     it('returns null when WebGPU is unavailable', async () => {
         Reflect.deleteProperty(navigator, 'gpu');
         const canvas = document.createElement('canvas');
-        const { createWebGpuRenderer } = await import('../createWebGpuRenderer');
         const renderer = await createWebGpuRenderer(canvas);
         expect(renderer).toBeNull();
     });
@@ -1866,7 +1862,6 @@ describe('createWebGpuRenderer factory failure paths', () => {
                 getPreferredCanvasFormat: vi.fn(() => 'bgra8unorm'),
             },
         });
-        const { createWebGpuRenderer } = await import('../createWebGpuRenderer');
         const renderer = await createWebGpuRenderer(canvas);
         expect(renderer).toBeNull();
     });
@@ -1893,7 +1888,6 @@ describe('createWebGpuRenderer factory failure paths', () => {
             configurable: true,
             value: vi.fn(() => null),
         });
-        const { createWebGpuRenderer } = await import('../createWebGpuRenderer');
         const renderer = await createWebGpuRenderer(canvas);
         expect(renderer).toBeNull();
     });
@@ -1928,6 +1922,7 @@ describe('audio waveform span parity across renderers (#2519)', () => {
         restore: vi.fn(),
         fillRect: vi.fn(),
         clearRect: vi.fn(),
+        translate: vi.fn(),
         arc: vi.fn(),
         fillText: vi.fn(),
         measureText: vi.fn().mockReturnValue({ width: 10 }),
@@ -1955,8 +1950,8 @@ describe('audio waveform span parity across renderers (#2519)', () => {
         const canvasCtx = create_canvas_2d_stub();
         drawClip(canvasCtx, clip, base, 0, 48);
         const canvasPeaksCall = mocks.getCachedAudioBufferWaveformPeaks.mock.calls.at(-1)![0];
-        // The only non-waveform lineTo is the top-edge highlight at y = 2.5.
-        const firstWaveformX = canvasCtx.lineTo.mock.calls.find((args: number[]) => args[1] !== 2.5)![0];
+        // Only the waveform draws with lineTo here.
+        const firstWaveformX = canvasCtx.lineTo.mock.calls[0]![0];
         const canvasGapPx = firstWaveformX - (50 + 2);
 
         // WebGPU, at dpr 1 so its device px are the canvas renderer's CSS px.
@@ -1964,7 +1959,6 @@ describe('audio waveform span parity across renderers (#2519)', () => {
         canvas.width = 400;
         canvas.height = 80;
         const handles = install_webgpu_mocks(canvas);
-        const { createWebGpuRenderer } = await import('../createWebGpuRenderer');
         const renderer = await createWebGpuRenderer(canvas);
         if (!renderer) {
             throw new Error('expected WebGPU renderer');
@@ -2013,7 +2007,6 @@ describe('audio waveform span parity across renderers (#2519)', () => {
         canvas.width = 400;
         canvas.height = 80;
         install_webgpu_mocks(canvas);
-        const { createWebGpuRenderer } = await import('../createWebGpuRenderer');
         const renderer = await createWebGpuRenderer(canvas);
         if (!renderer) {
             throw new Error('expected WebGPU renderer');
@@ -2026,10 +2019,6 @@ describe('audio waveform span parity across renderers (#2519)', () => {
 });
 
 describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () => {
-    const NOTE_ALPHA_INLINE = 0.8;
-    const NOTE_ALPHA_PREVIEW = 0.22;
-    const GRID_LINE_ALPHA = 0.05;
-    const BACKDROP_ALPHA = 0.2;
     const TRACK_HEIGHT = 80;
 
     type MidiClipOptions = Partial<TimelineRenderModel['tracks'][number]['clips'][number]> & {
@@ -2077,7 +2066,6 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
         canvas.width = 400;
         canvas.height = 120;
         const handles = install_webgpu_mocks(canvas);
-        const { createWebGpuRenderer } = await import('../createWebGpuRenderer');
         const renderer = await createWebGpuRenderer(canvas);
         if (!renderer) {
             throw new Error('expected WebGPU renderer');
@@ -2086,8 +2074,17 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
         return decode_rects(handles, canvas);
     };
 
-    const with_alpha = (rects: DecodedRect[], alpha: number): DecodedRect[] =>
-        rects.filter((rect) => Math.abs(rect.alpha - alpha) < 1e-6);
+    const note_rects = (rects: DecodedRect[]): DecodedRect[] =>
+        rects_in(rects, content_ink('#446688'), 1).filter((rect) => rect.upright);
+    /** Loop seams share the note ink and are exactly 1 px wide. */
+    const note_rects_between_seams = (rects: DecodedRect[]): DecodedRect[] =>
+        note_rects(rects).filter((rect) => rect.x2 - rect.x1 > 1);
+    /** Pitch lines share the bar line ink; only they are thinner than a pixel. */
+    const pitch_lines = (rects: DecodedRect[]): DecodedRect[] =>
+        rects_in(rects, readTimelinePalette().gridBar.rgba).filter((rect) => rect.y2 - rect.y1 < 1);
+    /** The backdrop is in the lane ink, and unlike the lane rows starts at the clip. */
+    const backdrops = (rects: DecodedRect[]): DecodedRect[] =>
+        rects_in(rects, readTimelinePalette().lane.rgba).filter((rect) => rect.x1 === 2 * 25);
 
     it('draws a lone pitch-71 note inline in the row the law assigns 71, the top row', async () => {
         const clip: InlineMidiGeometryClip = {
@@ -2102,10 +2099,7 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
             law_y = y;
         });
 
-        const notes = with_alpha(
-            await render_midi(midi_model({ isInlineEditing: true, notes: clip.midiNotes })),
-            NOTE_ALPHA_INLINE
-        );
+        const notes = note_rects(await render_midi(midi_model({ isInlineEditing: true, notes: clip.midiNotes })));
 
         // Pitch 71 tops the 60..71 window: the first row, not the bottom one.
         expect(notes).toHaveLength(1);
@@ -2135,9 +2129,8 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
         });
 
         const { midiNotes: _clipNotes, ...timing } = clip;
-        const notes = with_alpha(
-            await render_midi(midi_model({ ...timing, isInlineEditing: true, notes: clip.midiNotes })),
-            NOTE_ALPHA_INLINE
+        const notes = note_rects_between_seams(
+            await render_midi(midi_model({ ...timing, isInlineEditing: true, notes: clip.midiNotes }))
         );
 
         expect(expected).toHaveLength(6);
@@ -2150,19 +2143,19 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
         const rects = await render_midi(midi_model({ isInlineEditing: true, notes: [] }));
         const frame = resolveMidiClipFrame(true, 2 * 25, 8 * 25, 0, TRACK_HEIGHT);
 
-        const backdrop = with_alpha(rects, BACKDROP_ALPHA);
+        const backdrop = backdrops(rects);
         expect(backdrop).toHaveLength(1);
         expect(backdrop[0]!.y1).toBeCloseTo(frame.contentTop, 3);
         expect(backdrop[0]!.y2).toBeCloseTo(frame.contentTop + frame.contentHeight, 3);
         // The octave from middle C is twelve rows, ruled by thirteen lines.
-        expect(with_alpha(rects, GRID_LINE_ALPHA)).toHaveLength(13);
+        expect(pitch_lines(rects)).toHaveLength(13);
     });
 
     it('draws no grid for a non-inline clip with no notes', async () => {
         const rects = await render_midi(midi_model({ notes: [] }));
 
-        expect(with_alpha(rects, BACKDROP_ALPHA)).toHaveLength(0);
-        expect(with_alpha(rects, GRID_LINE_ALPHA)).toHaveLength(0);
+        expect(backdrops(rects)).toHaveLength(0);
+        expect(pitch_lines(rects)).toHaveLength(0);
     });
 
     it('places a non-inline preview note where the law puts it', async () => {
@@ -2181,7 +2174,7 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
             expected.push([x, y]);
         });
 
-        const notes = with_alpha(await render_midi(midi_model({ notes: clip.midiNotes })), NOTE_ALPHA_PREVIEW);
+        const notes = note_rects(await render_midi(midi_model({ notes: clip.midiNotes })));
 
         expect(notes.map((rect) => [rect.x1, rect.y1])).toEqual(
             expected.map(([x, y]) => [expect.closeTo(x, 3), expect.closeTo(y, 3)])
@@ -2198,7 +2191,7 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
 
         const rects = await render_midi(midi_model({ isInlineEditing: true, notes }));
 
-        expect(with_alpha(rects, NOTE_ALPHA_INLINE)).toHaveLength(400);
+        expect(note_rects(rects)).toHaveLength(400);
     });
 
     it('draws the loop repeats in view of a long clip, past the hundredth', async () => {
@@ -2214,12 +2207,161 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
             { viewportStartBeat: 118, viewportEndBeat: 126 }
         );
 
-        const rects = with_alpha(await render_midi(model), NOTE_ALPHA_INLINE);
+        const rects = note_rects_between_seams(await render_midi(model));
 
         // One bar per repeat in view, the one starting on the right edge included: pass k starts k beats in, at (k - 118) * 25 px.
         expect(rects).toHaveLength(9);
         expect(rects.map((rect) => rect.x1)).toEqual(
             [118, 119, 120, 121, 122, 123, 124, 125, 126].map((beat) => expect.closeTo((beat - 118) * 25, 3))
         );
+    });
+});
+
+describe('createWebGpuRenderer frame composition', () => {
+    const clip_at = (id: string, startBeat: number, endBeat: number, name = id): ClipRenderModel => ({
+        id,
+        startBeat,
+        endBeat,
+        name,
+        color: '#336699',
+        type: 'audio',
+        muted: false,
+        midiNotes: [],
+        fadeInBeats: 0,
+        fadeOutBeats: 0,
+    });
+    const track_of = (id: string, index: number, clips: ClipRenderModel[]): TrackRenderModel => ({
+        id,
+        name: id,
+        index,
+        kind: 'audio',
+        color: '#336699',
+        muted: false,
+        soloed: false,
+        height: 48,
+        automationMode: 'read',
+        clips,
+    });
+    const render = async (
+        tracks: TrackRenderModel[],
+        canvasHeight: number,
+        view: Partial<TimelineRenderModel> = {}
+    ) => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 1600;
+        canvas.height = canvasHeight;
+        const handles = install_webgpu_mocks(canvas);
+        const renderer = await createWebGpuRenderer(canvas);
+        if (!renderer) {
+            throw new Error('expected WebGPU renderer');
+        }
+        renderer.render({ ...create_test_model(), tracks, ...view });
+        return { handles, rects: decode_rects(handles, canvas) };
+    };
+
+    it('keeps the playhead and every visible clip body in a dense frame of unloaded clips', async () => {
+        const tracks = Array.from({ length: 20 }, (_, row) =>
+            track_of(
+                `t${row}`,
+                row,
+                Array.from({ length: 20 }, (_unused, column) =>
+                    clip_at(`c${row}-${column}`, column * 3.2, column * 3.2 + 3.2)
+                )
+            )
+        );
+
+        const { rects } = await render(tracks, 960, { playheadPosition: 5 });
+
+        const palette = readTimelinePalette();
+        const edges = rects_in(rects, palette.clipInk('#336699', 'rest').edge.rgba);
+        expect(edges).toHaveLength(400);
+        expect(rects_in(rects, palette.lit.rgba)[0]).toMatchObject({ x1: 125, y1: 0, y2: 960 });
+        expect(rects.length).toBeLessThanOrEqual(32768);
+    });
+
+    it('draws nothing for a track scrolled out of the canvas', async () => {
+        const tracks = [track_of('above', 0, [clip_at('a', 0, 4)]), track_of('in-view', 1, [clip_at('b', 0, 4)])];
+
+        const { handles, rects } = await render(tracks, 48, { scrollY: 48 });
+
+        const edge = readTimelinePalette().clipInk('#336699', 'rest').edge.rgba;
+        expect(rects_in(rects, edge)).toHaveLength(1);
+        expect(handles.labelFillText).not.toHaveBeenCalledWith('a', 0, CLIP_LABEL_ASCENT_CSS_PX, 10);
+    });
+
+    it('draws the grid under the clips and the playhead after every name', async () => {
+        const { handles, rects } = await render([track_of('t', 0, [clip_at('c', 0, 4)])], 48);
+
+        const palette = readTimelinePalette();
+        const grid = rects.indexOf(rects_in(rects, palette.gridBar.rgba)[0]!);
+        const body = rects.indexOf(rects_in(rects, palette.clipInk('#336699', 'rest').edge.rgba)[0]!);
+        expect(grid).toBeLessThan(body);
+        // The last draw is the playhead's two quads; the name's draw precedes it.
+        expect(handles.draw.mock.calls.at(-1)).toEqual([12, 1, (rects.length - 2) * 6]);
+        expect(handles.setBindGroup).toHaveBeenCalled();
+    });
+
+    it('fades a clip on a muted track and keeps it apart from a muted clip', async () => {
+        const muted = { ...clip_at('muted', 4, 8), muted: true };
+        const track = { ...track_of('t', 0, [clip_at('plain', 0, 4), muted]), muted: true };
+
+        const { rects } = await render([track], 48);
+
+        const edge = readTimelinePalette().clipInk('#336699', 'muted').edge.rgba;
+        const plain = readTimelinePalette().clipInk('#336699', 'rest').edge.rgba;
+        expect(rects_in(rects, plain)[0]!.alpha).toBeCloseTo(0.6);
+        expect(rects_in(rects, edge)[0]!.alpha).toBeCloseTo(0.6 * 0.38);
+    });
+
+    it('dashes a ghost and a linked clip in their own inks', async () => {
+        const ghost = { ...clip_at('ghost', 0, 4), isGhost: true };
+        const linked = { ...clip_at('linked', 8, 12), isLinkedInstance: true };
+
+        const { rects } = await render([track_of('t', 0, [ghost, linked])], 48);
+
+        const palette = readTimelinePalette();
+        const ghostDashes = rects_in(rects, palette.ghost.rgba);
+        const linkedDashes = rects_in(rects, palette.linked.rgba);
+        expect(ghostDashes.length).toBeGreaterThan(4);
+        expect(ghostDashes.every((dash) => dash.x1 >= 0 && dash.x2 <= 100)).toBe(true);
+        expect(linkedDashes.length).toBeGreaterThan(4);
+        expect(linkedDashes.every((dash) => dash.x1 >= 200 && dash.x2 <= 300)).toBe(true);
+    });
+
+    it('dashes the loop seams of a long clip only across the canvas', async () => {
+        const looped = { ...clip_at('looped', 0, 4000), loopEnabled: true, loopLength: 4 };
+
+        const { rects } = await render([track_of('t', 0, [looped])], 48);
+
+        const content = content_ink('#336699');
+        const seams = rects_in(rects, content, 1).filter((rect) => rect.upright && rect.x2 - rect.x1 === 1);
+        // A seam every 100 px of a 1600 px canvas.
+        expect(new Set(seams.map((rect) => rect.x1))).toEqual(
+            new Set(Array.from({ length: 15 }, (_, index) => (index + 1) * 100))
+        );
+    });
+
+    it('runs a fade-out diagonal from the top of the fade to the foot of the clip end', async () => {
+        const faded = { ...clip_at('faded', 0, 4), fadeOutBeats: 2 };
+
+        const { rects } = await render([track_of('t', 0, [faded])], 48);
+
+        const sloped = rects_in(rects, content_ink('#336699'), 1).filter((rect) => !rect.upright);
+        expect(sloped).toHaveLength(1);
+        expect(sloped[0]!.x1).toBeCloseTo(100, 0);
+        expect(sloped[0]!.y1).toBeCloseTo(46, 0);
+        expect(sloped[0]!.x2).toBeCloseTo(50, 0);
+    });
+
+    it('fills a folder row in the folder ink and names it', async () => {
+        const folder: TrackRenderModel = { ...track_of('Drums', 0, []), kind: 'folder', height: 26 };
+
+        const { handles, rects } = await render([folder], 48);
+
+        const palette = readTimelinePalette();
+        expect(rects_in(rects, palette.folderRow.rgba)).toContainEqual(
+            expect.objectContaining({ x1: 0, y1: 0, x2: 1600, y2: 26 })
+        );
+        expect(handles.labelFillText).toHaveBeenCalledWith('DRUMS', 0, CLIP_LABEL_ASCENT_CSS_PX, 10);
     });
 });
