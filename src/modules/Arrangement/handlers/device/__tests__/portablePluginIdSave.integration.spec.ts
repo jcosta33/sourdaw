@@ -182,14 +182,14 @@ describe('undo and redo keep the portable id a save added to an older hosted dev
         clearUndoHistory();
         resetActionReplayAuthority();
         clearHandlerRegistry();
-        clipSelectionStore.set({ selectedClipId: null, selectedClipIds: [], marquee: null });
+        clipSelectionStore.set({ selectedClipId: null, selectedClipIds: [], marqueeSelection: null });
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
     });
 
     it('clip edit', async () => {
-        clipSelectionStore.set({ selectedClipId: 'clip-1', selectedClipIds: ['clip-1'], marquee: null });
+        clipSelectionStore.set({ selectedClipId: 'clip-1', selectedClipIds: ['clip-1'], marqueeSelection: null });
         await run({ type: 'cutClip' });
         expect(clipIds()).toEqual([]);
         await savePortableId('plugin-1');
