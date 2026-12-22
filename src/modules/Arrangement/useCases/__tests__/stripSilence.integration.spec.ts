@@ -336,6 +336,37 @@ describe('stripSilence satellite migration (ledger #2108)', () => {
         expect(pcmDigests()).toEqual(originalDigests);
     });
 
+    it('keeps only the outer fades through the registered Strip Silence and restores them on undo and redo', async () => {
+        const [track] = trackStore.value!.tracks;
+        trackStore.set({
+            ...trackStore.value!,
+            tracks: [{ ...track!, clips: [{ ...track!.clips[0]!, fadeInBeats: 1.5, fadeOutBeats: 2.5 }] }],
+        });
+        // The clip plays buffer beats [3, 13): sound at both of its edges and once between them.
+        const channelData = new Float32Array(20 * SAMPLES_PER_BEAT);
+        channelData.fill(0.5, 3 * SAMPLES_PER_BEAT, 5 * SAMPLES_PER_BEAT);
+        channelData.fill(0.5, 8 * SAMPLES_PER_BEAT, 9 * SAMPLES_PER_BEAT);
+        channelData.fill(0.5, 11 * SAMPLES_PER_BEAT, 13 * SAMPLES_PER_BEAT);
+        mocks.getCachedAudioBuffer.mockReturnValue(createTestAudioBuffer(channelData));
+        flushAutomergeStorageWrites();
+        const fades = () =>
+            trackStore.value!.tracks[0]!.clips.map(({ fadeInBeats, fadeOutBeats }) => [fadeInBeats, fadeOutBeats]);
+        const cutFades = [
+            [1.5, 0],
+            [0, 0],
+            [0, 2.5],
+        ];
+
+        await executeAppAction({ type: 'stripSilence', payload: { clipId: 'clip-1' } });
+        expect(fades()).toEqual(cutFades);
+
+        expect(await undo()).toEqual({ headConsumed: true });
+        expect(fades()).toEqual([[1.5, 2.5]]);
+
+        await redo();
+        expect(fades()).toEqual(cutFades);
+    });
+
     it('places every segment on the audio it already played (regression #2108)', () => {
         expect(stripSilence('clip-1')).toBe(true);
 
