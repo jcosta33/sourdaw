@@ -87,9 +87,25 @@ function editedSourceRow(owner: FrozenPianoRollNoteOwner, transformed: MidiNote)
     return { ...resized, startBeat, duration, pitch: transformed.pitch, velocity: transformed.velocity };
 }
 
+/** For each row, the first view in projection order that shows where the row starts. */
+function startOwnersByRow<Owner extends { readonly showsNoteStart: boolean }>(
+    views: readonly MidiNote[],
+    ownersByViewId: ReadonlyMap<string, Owner>,
+    rowKey: (owner: Owner) => string
+): Map<string, Owner> {
+    const startOwners = new Map<string, Owner>();
+    for (const view of views) {
+        const owner = ownersByViewId.get(view.id);
+        if (owner?.showsNoteStart && !startOwners.has(rowKey(owner))) {
+            startOwners.set(rowKey(owner), owner);
+        }
+    }
+    return startOwners;
+}
+
 /**
- * Strum the selected views where they are displayed, one sounding span at a time, so a chord never mixes
- * takes, repeats or base gaps. Each delay then moves the view's own stored row.
+ * Strum the selected rows where their starts are displayed, one sounding span at a time, so a chord never
+ * mixes takes, repeats or base gaps. A row whose start no view shows stays where it is.
  */
 function strumTakeNotes(
     projection: PianoRollTakeNotes,
@@ -97,15 +113,20 @@ function strumTakeNotes(
     selectedNoteIds: ReadonlySet<string>,
     transform: Omit<StrumTransform, 'endBeat'>
 ): (RowAction | BaseRowAction)[] {
+    const takeStarts = startOwnersByRow(projection.notes, projection.ownersByViewId, originalKey);
+    const baseStarts = startOwnersByRow(projection.baseNotes, projection.baseOwnersByViewId, (owner) => owner.row.id);
     const views = [
-        ...uniqueOccurrences(projection, selectedNoteIds).map(({ owner }) => ({
-            owner,
-            action: (startBeat: number) => rowAction(owner, { ...owner.row, startBeat }),
-        })),
-        ...uniqueBaseOwners(projection, selectedNoteIds).map((owner) => ({
-            owner,
-            action: (startBeat: number) => baseRowAction(clipId, owner.row, { ...owner.row, startBeat }),
-        })),
+        ...uniqueOccurrences(projection, selectedNoteIds).flatMap((selected) => {
+            const owner = takeStarts.get(originalKey(selected.owner));
+            return owner
+                ? [{ owner, action: (startBeat: number) => rowAction(owner, { ...owner.row, startBeat }) }]
+                : [];
+        }),
+        ...uniqueBaseOwners(projection, selectedNoteIds).flatMap((selected) => {
+            const owner = baseStarts.get(selected.row.id);
+            const action = (startBeat: number) => baseRowAction(clipId, selected.row, { ...selected.row, startBeat });
+            return owner ? [{ owner, action }] : [];
+        }),
     ];
     const spans = Map.groupBy(views, (view) => view.owner.soundingEndBeat);
     return [...spans].flatMap(([endBeat, span]) => {

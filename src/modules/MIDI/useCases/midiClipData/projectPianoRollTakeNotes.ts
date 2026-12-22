@@ -85,6 +85,8 @@ export type FrozenPianoRollNoteOwner = {
     readonly displayedDuration: number;
     /** Where the take repeat holding this view stops sounding, in displayed clip beats. */
     readonly soundingEndBeat: number;
+    /** False when the view shows only the continuation of a row that started earlier. */
+    readonly showsNoteStart: boolean;
 };
 
 export type FrozenPianoRollInsertOwner = {
@@ -246,6 +248,7 @@ function projectBaseGapNotes(
                 displayedStartBeat: note.startBeat,
                 displayedDuration: note.duration,
                 soundingEndBeat: Math.min(sourceEnd, clipEndBeat),
+                showsNoteStart: Math.abs(note.startBeat - original.startBeat) <= SAME_BEAT_TOLERANCE,
             });
         }
     }
@@ -342,6 +345,9 @@ function appendProjectedNotes(
         if (window && (note.startBeat >= window.toBeat || note.startBeat + note.duration <= window.fromBeat)) {
             continue;
         }
+        // A looping repeat folds earlier material forward by whole strides, so those views show a start too.
+        const leadBeats = note.startBeat - (repeat.passHeadBeat + original.startBeat - source.sourceEntryBeat);
+        const foldedBeats = repeat.loops ? Math.round(leadBeats / repeat.strideBeats) * repeat.strideBeats : 0;
         const { recordedOwnBendBeat: _recordedOwnBendBeat, ...displayedNote } = note;
         const display: MidiNote = { ...displayedNote, id, startBeat: displayedStartBeat };
         notes.push(display);
@@ -355,6 +361,7 @@ function appendProjectedNotes(
             displayedStartBeat,
             displayedDuration: note.duration,
             soundingEndBeat,
+            showsNoteStart: Math.abs(leadBeats - foldedBeats) <= SAME_BEAT_TOLERANCE,
         });
     }
 }

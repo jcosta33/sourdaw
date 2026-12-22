@@ -339,6 +339,7 @@ describe('usePianoRollInteractions', () => {
                         displayedStartBeat: 2,
                         displayedDuration: 2,
                         soundingEndBeat: 16,
+                        showsNoteStart: true,
                     },
                 ],
                 [
@@ -353,6 +354,7 @@ describe('usePianoRollInteractions', () => {
                         displayedStartBeat: 6,
                         displayedDuration: 2,
                         soundingEndBeat: 16,
+                        showsNoteStart: true,
                     },
                 ],
                 [
@@ -367,6 +369,7 @@ describe('usePianoRollInteractions', () => {
                         displayedStartBeat: 4,
                         displayedDuration: 1,
                         soundingEndBeat: 16,
+                        showsNoteStart: true,
                     },
                 ],
             ]),
@@ -463,8 +466,26 @@ describe('usePianoRollInteractions', () => {
             baseNotes: [first, second],
             ownersByViewId: new Map(),
             baseOwnersByViewId: new Map([
-                [first.id, { row: original, displayedStartBeat: 0, displayedDuration: 2, soundingEndBeat: 16 }],
-                [second.id, { row: original, displayedStartBeat: 4, displayedDuration: 2, soundingEndBeat: 16 }],
+                [
+                    first.id,
+                    {
+                        row: original,
+                        displayedStartBeat: 0,
+                        displayedDuration: 2,
+                        soundingEndBeat: 16,
+                        showsNoteStart: true,
+                    },
+                ],
+                [
+                    second.id,
+                    {
+                        row: original,
+                        displayedStartBeat: 4,
+                        displayedDuration: 2,
+                        soundingEndBeat: 16,
+                        showsNoteStart: true,
+                    },
+                ],
             ]),
             coveredWindows: [{ startBeat: 2, endBeat: 4 }],
             insertOwnerAtBeat: () => null,
@@ -2205,6 +2226,7 @@ describe('usePianoRollInteractions', () => {
                             displayedStartBeat: redisplayed,
                             displayedDuration: 1 / 3,
                             soundingEndBeat: 16,
+                            showsNoteStart: true,
                         },
                     ],
                 ]),

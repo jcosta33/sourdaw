@@ -82,6 +82,53 @@ describe('piano roll frozen take occurrence ownership', () => {
         expect(result.ownersByViewId.get(result.notes[2]!.id)?.takeId).toBe('second');
     });
 
+    function stateReading(rows: (typeof first)[]): TakeLaneStoreState {
+        const state = laneState();
+        const lane = state.lanes[0]!;
+        lane.activeCompRegions = [{ startBeat: 0, endBeat: 4, takeId: 'first' }];
+        lane.takes[0]!.midiSource = { ...source, rows: { ...source.rows, notes: { present: true, value: rows } } };
+        return state;
+    }
+
+    it('marks the looped views that show a row start, apart from wrapped tails', () => {
+        const atStart = { ...first, id: 'at-start', startBeat: 5, duration: 0.25 };
+        const folded = { ...first, id: 'folded', startBeat: 4.5, duration: 0.25 };
+        const wrapping = { ...first, id: 'wrapping', startBeat: 8.98, duration: 0.5 };
+        const result = projectPianoRollTakeNotes(
+            { id: 'clip', startBeat: 0, endBeat: 4, loopEnabled: true, loopLength: 4 },
+            'track',
+            stateReading([folded, atStart, wrapping])
+        );
+
+        const shown = result.notes.map((note) => {
+            const owner = result.ownersByViewId.get(note.id);
+            return [owner?.row.id, Math.round(note.startBeat * 100) / 100, owner?.showsNoteStart];
+        });
+
+        expect(shown).toHaveLength(4);
+        expect(shown).toEqual(
+            expect.arrayContaining([
+                ['at-start', 0, true],
+                ['wrapping', 0, false],
+                ['folded', 3.5, true],
+                ['wrapping', 3.98, true],
+            ])
+        );
+    });
+
+    it('marks a clipped head as not showing its row start', () => {
+        const held = { ...first, id: 'held', startBeat: 4.5, duration: 1 };
+
+        const result = projectPianoRollTakeNotes(
+            { id: 'clip', startBeat: 0, endBeat: 4 },
+            'track',
+            stateReading([held])
+        );
+
+        expect(result.notes.map((note) => note.startBeat)).toEqual([0]);
+        expect(result.ownersByViewId.get(result.notes[0]!.id)?.showsNoteStart).toBe(false);
+    });
+
     it('retains original occurrence IDs when a bounded query reads only the later repeat', () => {
         const full = projectPianoRollTakeNotes(loopingClip, 'track', laneState());
         const bounded = projectPianoRollTakeNotes(loopingClip, 'track', laneState(), {
