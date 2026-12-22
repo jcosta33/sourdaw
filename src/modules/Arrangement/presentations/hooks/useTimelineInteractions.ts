@@ -6,7 +6,7 @@ import { executeUserAppAction, generateGroupId } from '#/modules/Command/useCase
 import { midiStore } from '#/modules/MIDI/stores';
 import { preferencesStore } from '#/modules/Preferences/stores';
 import { readLoopStationRecordingEngaged } from '#/modules/SessionLauncher/stores';
-import { seekWouldEndTake } from '#/modules/Transport/useCases';
+import { seekWouldInterruptCapture } from '#/modules/Transport/useCases';
 import { workspaceStore } from '#/modules/WorkspaceShell/stores';
 import { setWorkspaceMode } from '#/modules/WorkspaceShell/useCases';
 import { clampMidiData7 } from '#/utils/midiData';
@@ -339,7 +339,7 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
 
         if (tool === 'marquee') {
             beginRubberBand(x, y);
-            if (!seekWouldEndTake() && !readLoopStationRecordingEngaged()) {
+            if (!seekWouldInterruptCapture() && !readLoopStationRecordingEngaged()) {
                 setPlayheadFromClick(x);
             }
             return;

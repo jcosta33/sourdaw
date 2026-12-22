@@ -45,6 +45,7 @@ export { stopAutomationRecording } from './automationRecording/stopAutomationRec
 export { captureTouchAutomationRecordingAuthority } from './automationRecording/captureTouchAutomationRecordingAuthority';
 export { releaseTouchAutomation } from './automationRecording/releaseTouchAutomation';
 export { resolveAutoMatchValue } from './automationRecording/resolveAutoMatchValue';
+export { isWritingAutomation } from './automationRecording/isWritingAutomation';
 
 export { beginDrawSession } from './beginDrawSession';
 export { paintDrawPoint } from './paintDrawPoint';

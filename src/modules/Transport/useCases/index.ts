@@ -52,7 +52,7 @@ export { adjustTempoPoint } from './tempoMapping/operations/adjustTempoPoint';
 
 export { panicAllNotes } from './transportControls/panicAllNotes';
 export { seekPlayhead } from './transportControls/seekPlayhead';
-export { seekWouldEndTake } from './transportControls/seekWouldEndTake';
+export { seekWouldInterruptCapture } from './transportControls/seekWouldInterruptCapture';
 export { setCountInBars } from './transportControls/setCountInBars';
 export { setLoopEnabled } from './transportControls/setLoopEnabled';
 export { setLoopRegion } from './transportControls/setLoopRegion';

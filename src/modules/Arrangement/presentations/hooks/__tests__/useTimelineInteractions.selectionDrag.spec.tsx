@@ -76,7 +76,7 @@ const mocks = vi.hoisted(() => {
         toggleLoop: vi.fn(),
         getTransportState: vi.fn(),
         setLoopRegion: vi.fn(),
-        seekWouldEndTake: vi.fn(),
+        seekWouldInterruptCapture: vi.fn(),
         pushUndoEntry: vi.fn(),
         executeUserAppAction: vi.fn(),
         generateGroupId: vi.fn((label: string) => ({ groupId: 'group-test', groupLabel: label })),
@@ -136,7 +136,7 @@ vi.mock('#/modules/Transport/useCases', () => ({
     toggleLoop: mocks.toggleLoop,
     getTransportState: mocks.getTransportState,
     setLoopRegion: mocks.setLoopRegion,
-    seekWouldEndTake: mocks.seekWouldEndTake,
+    seekWouldInterruptCapture: mocks.seekWouldInterruptCapture,
 }));
 vi.mock('#/modules/Preferences/stores', () => ({
     preferencesStore: {
@@ -436,7 +436,7 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
         mocks.beginClipDrag.mockReturnValue(null);
         mocks.getTrackAtY.mockReturnValue(null);
         mocks.tryPaintSubLane.mockReturnValue(false);
-        mocks.seekWouldEndTake.mockReturnValue(false);
+        mocks.seekWouldInterruptCapture.mockReturnValue(false);
     });
 
     describe('fix 1 — pointer-down on a multi-selection member', () => {
@@ -1754,13 +1754,13 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
         it.each([
             { where: 'a clip', overClip: true },
             { where: 'an empty lane', overClip: false },
-        ])('selects a range from $where without seeking while a seek would end a take', ({ overClip }) => {
+        ])('selects a range from $where without seeking while a seek would interrupt a capture', ({ overClip }) => {
             mocks.workspaceStoreValue.value = { activeTool: 'marquee', automationVisibility: 'hidden' };
             const before = setupClipUnderPointer();
             if (!overClip) {
                 mocks.hitTestClip.mockReturnValue(null);
             }
-            mocks.seekWouldEndTake.mockReturnValue(true);
+            mocks.seekWouldInterruptCapture.mockReturnValue(true);
 
             const previews = dragAcrossRows();
 
@@ -1774,7 +1774,7 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
         it.each([
             { where: 'a clip', overClip: true },
             { where: 'an empty lane', overClip: false },
-        ])('places the playhead on a press over $where when no take is at stake', ({ overClip }) => {
+        ])('places the playhead on a press over $where when nothing is being captured', ({ overClip }) => {
             mocks.workspaceStoreValue.value = { activeTool: 'marquee', automationVisibility: 'hidden' };
             setupClipUnderPointer();
             if (!overClip) {
@@ -1807,11 +1807,11 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
             expect(clipSelectionStore.value?.marqueeSelection).toEqual(draggedRange);
         });
 
-        it('asks at the press, not at render, whether a seek would end a take', () => {
+        it('asks at the press, not at render, whether a seek would interrupt a capture', () => {
             mocks.workspaceStoreValue.value = { activeTool: 'marquee', automationVisibility: 'hidden' };
             setupClipUnderPointer();
             const { result } = renderInteractions();
-            mocks.seekWouldEndTake.mockReturnValue(true);
+            mocks.seekWouldInterruptCapture.mockReturnValue(true);
 
             mouseDown(result, 100, 20);
 
@@ -1826,9 +1826,9 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
             mocks.beginClipDrag.mockReturnValue(null);
         };
 
-        it('still seeks on a Select press on an empty lane while a seek would end a take', () => {
+        it('still seeks on a Select press on an empty lane while a seek would interrupt a capture', () => {
             setupSelectOnEmptyLane();
-            mocks.seekWouldEndTake.mockReturnValue(true);
+            mocks.seekWouldInterruptCapture.mockReturnValue(true);
             const { result } = renderInteractions();
 
             mouseDown(result, 500, 20);

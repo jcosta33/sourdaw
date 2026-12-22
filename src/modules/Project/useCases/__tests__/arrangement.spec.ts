@@ -271,6 +271,7 @@ vi.mock('#/modules/Automation/useCases', async () => {
         clearAppliedModulationValues: actual.clearAppliedModulationValues,
         getAutomationLaneCeiling: actual.getAutomationLaneCeiling,
         applyModulation: vi.fn(),
+        isWritingAutomation: vi.fn(() => false),
         applyModulationToEngine: vi.fn(),
         captureAutomationRecordingRollback: vi.fn(),
         clipAutomationMoveStateMatches: vi.fn(),
