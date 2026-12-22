@@ -128,6 +128,8 @@ describe('confirmBranchLoss', () => {
         vi.mocked(confirmUser).mockImplementationOnce(() => {
             // A branch switch installs another root without changing the project's creation time.
             resetCrdtProjectAuthority('Night Session');
+            // The switch also resets both projections; put them back so only the root identity differs.
+            openProject();
             branchStore.set(branchListFixture('Idea'));
             return Promise.resolve(true);
         });
