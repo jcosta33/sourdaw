@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import { eslintEnvironment } from '../runLint.ts';
 
-const PEAK_LINE = /^lint: eslint peak heap (\d+) MiB of (\d+) MiB$/gm;
+const PEAK_LINE = /^lint: eslint peak heap (\d+) MiB of (\d+) MiB \(peak resident memory (\d+) MiB\)$/gm;
 const ESLINT_BIN = 'node_modules/eslint/bin/eslint.js';
 
 function runUnderLintEnvironment(script: string, source: string, nodeArgs: string[] = []) {
@@ -25,6 +25,7 @@ function runUnderLintEnvironment(script: string, source: string, nodeArgs: strin
         const reports = [...result.stdout.matchAll(PEAK_LINE)].map((match) => ({
             peak: Number(match[1]),
             limit: Number(match[2]),
+            resident: Number(match[3]),
         }));
         return { ...result, reports };
     } finally {
@@ -65,6 +66,21 @@ setTimeout(() => {
         expect(result.status, result.stderr).toBe(0);
         expect(result.reports).toHaveLength(1);
         expect(result.reports[0]?.peak).toBeGreaterThan(150);
+    });
+
+    it('keeps a spike released before any sample in the resident figure', () => {
+        const result = runUnderLintEnvironment(
+            ESLINT_BIN,
+            `let held = Array.from({ length: 160 }, (_, index) => new Array(131072).fill(index));
+held = undefined;
+globalThis.gc();
+`,
+            ['--expose-gc']
+        );
+
+        expect(result.status, result.stderr).toBe(0);
+        expect(result.reports).toHaveLength(1);
+        expect(result.reports[0]?.resident).toBeGreaterThan(150);
     });
 
     it('stays silent in a process that is not the ESLint bin, whatever its path mentions', () => {

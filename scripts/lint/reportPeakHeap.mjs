@@ -1,7 +1,9 @@
 // @ts-check
 // Preloaded by `scripts/runLint.ts` through NODE_OPTIONS, so a lint log shows how close each
 // ESLint pass ran to its heap limit. pnpm and ESLint's worker threads load it too and stay silent,
-// so with `SOURDAW_LINT_CONCURRENCY` above `off` the line covers the main thread only.
+// so with `SOURDAW_LINT_CONCURRENCY` above `off` the heap figure covers the main thread only.
+// The heap figure is sampled after major collections and can miss a spike. The resident figure
+// is the whole process's peak, so it is the upper bound.
 import { constants, PerformanceObserver } from 'node:perf_hooks';
 import { getHeapStatistics } from 'node:v8';
 import { isMainThread } from 'node:worker_threads';
@@ -33,7 +35,11 @@ function reportPeakHeapAtExit() {
     process.on('exit', () => {
         const peak = peakAfterMajorCollection > 0 ? peakAfterMajorCollection : process.memoryUsage().heapUsed;
         const limit = getHeapStatistics().heap_size_limit;
-        process.stdout.write(`lint: eslint peak heap ${toMib(peak)} MiB of ${toMib(limit)} MiB\n`);
+        // Node reports `maxRSS` in KiB on every platform.
+        const resident = process.resourceUsage().maxRSS * 1024;
+        process.stdout.write(
+            `lint: eslint peak heap ${toMib(peak)} MiB of ${toMib(limit)} MiB (peak resident memory ${toMib(resident)} MiB)\n`
+        );
     });
 }
 
