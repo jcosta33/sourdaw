@@ -122,10 +122,9 @@ function drawnNoteBeats(): number[] {
     return beats.sort((left, right) => left - right);
 }
 
-function exportedAudioPasses(): { startSec: number; bufferOffsetSec: number; playDuration: number }[] {
-    const clip = readClip();
+function exportedPlaybacks() {
     return projectOfflineAudioClipPlaybacks({
-        clip,
+        clip: readClip(),
         bufferDurationSeconds: 10,
         regionStartBeat: 0,
         regionStartSec: 0,
@@ -133,7 +132,15 @@ function exportedAudioPasses(): { startSec: number; bufferOffsetSec: number; pla
         compensationDelay: 0,
         projectBeatToSeconds: (beat) => beat / 2,
         resolveTempoAtBeat: () => 120,
-    }).map(({ startSec, bufferOffsetSec, playDuration }) => ({ startSec, bufferOffsetSec, playDuration }));
+    });
+}
+
+function exportedAudioPasses(): { startSec: number; bufferOffsetSec: number; playDuration: number }[] {
+    return exportedPlaybacks().map(({ startSec, bufferOffsetSec, playDuration }) => ({
+        startSec,
+        bufferOffsetSec,
+        playDuration,
+    }));
 }
 
 function expectBeats(actual: number[], expected: number[]): void {
@@ -233,6 +240,21 @@ describe('a looped clip repeats when its end is dragged out', () => {
 
         expect(readClip().loopLength).toBe(TRIPLET_LENGTH);
         expectPasses(4, TRIPLET_LENGTH / 2, (EXTENDED_END - 3 * TRIPLET_LENGTH) / 2);
+    });
+
+    it.each([
+        { name: 'a part pass at the end', length: TRIPLET_LENGTH, draggedEnd: EXTENDED_END, passCount: 4 },
+        // Ten beats over five thirds of a beat divides to a hair above six.
+        { name: 'whole passes to the end', length: 5 * (1 / 3), draggedEnd: 10, passCount: 6 },
+    ])('fades out only the last pass, with $name', async ({ length, draggedEnd, passCount }) => {
+        seedClip({ type: 'audio', audioBufferId: 'buffer-1', endBeat: length, fadeOutBeats: 0.5 });
+        await enableLoop();
+
+        await trimEnd(draggedEnd);
+
+        const playbacks = exportedPlaybacks();
+        expect(playbacks).toHaveLength(passCount);
+        expect(playbacks.flatMap((playback, index) => (playback.fadeOut ? [index] : []))).toEqual([passCount - 1]);
     });
 
     it('steps back from the extended clip to the clip before the toggle', async () => {
