@@ -1,5 +1,5 @@
 import { IDBFactory } from 'fake-indexeddb';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
 
@@ -9,6 +9,7 @@ import {
     branchList,
     forkedBranch,
     installBranchStateLockManager,
+    loadBranchStateInstance,
     removeBranchStateLockManager,
 } from '../../repositories/__tests__/branchStateHarness';
 
@@ -94,6 +95,19 @@ async function openProjectPage() {
         },
     };
 }
+
+// The first import of each module graph is transform work, not case behavior.
+beforeAll(async () => {
+    await loadBranchStateInstance();
+    await import('../getBranchesLostOnReplacement');
+    await import('../../__tests__/fillRegisteredPorts');
+    await import('../crdtBranching/forkProjectBranch');
+    await import('../crdtBranching/switchBranch');
+    await import('../beginBranchSession');
+    await import('../endBranchSession');
+    await import('../compactProject');
+    await import('../loadCrdtProject');
+}, 30_000);
 
 describe('getBranchesLostOnReplacement', () => {
     beforeEach(() => {
