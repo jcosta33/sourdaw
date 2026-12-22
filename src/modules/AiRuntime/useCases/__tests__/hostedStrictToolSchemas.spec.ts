@@ -6,6 +6,7 @@ import { captureProjectRevision } from '#/modules/CrdtDocument/useCases';
 import { createAnswerInterpretationToolSchema } from '../../models/AnswerInterpretation';
 import { CREATIVE_INTERPRETATION_TOOL_NAME } from '../../models/CreativeInterpretation';
 import { type PlanningProfile } from '../../models/PlanningProfile';
+import { type ProjectContext } from '../../models/ProjectContext';
 import { type ToolSchema } from '../../models/ToolDefinitions';
 import { WORKFLOW_CAPABILITY_TOOL_NAME } from '../../models/WorkflowCapability';
 import { generateAnthropicToolCalls } from '../../repositories/cloudLlm/cloudInference/generateAnthropicToolCalls';
@@ -48,30 +49,35 @@ vi.mock('../llmOrchestration/backendResolution/getBackendChain', () => ({
 }));
 
 type Turn = {
-    /** A project with no track yet, which leaves some candidate lists with nothing to offer. */
-    newProject?: boolean;
+    request: RequestName;
     profile?: PlanningProfile;
     phase: PlanningAnswerPhase;
     intake?: WholeRequestIntakePhase;
 };
 
+/** Requests whose project or wording leaves a candidate list with nothing to offer. */
+const EMPTY_LIST_REQUESTS = ['new-project', 'four-drum-gain', 'absent-track'] as const;
+
+type RequestName = 'masking' | (typeof EMPTY_LIST_REQUESTS)[number];
+
 const TURNS: readonly Turn[] = [
-    { phase: 'planning' },
-    { phase: 'planning', intake: 'pending' },
-    { phase: 'planning', intake: 'admitted' },
-    { phase: 'planning', intake: 'workflow-admitted' },
-    { phase: 'intake' },
-    { phase: 'answer' },
-    { profile: 'readonly-answer', phase: 'planning' },
-    { profile: 'readonly-answer', phase: 'intake' },
-    { profile: 'readonly-answer', phase: 'answer' },
-    { newProject: true, phase: 'planning' },
-    { newProject: true, phase: 'planning', intake: 'pending' },
+    { request: 'masking', phase: 'planning' },
+    { request: 'masking', phase: 'planning', intake: 'pending' },
+    { request: 'masking', phase: 'planning', intake: 'admitted' },
+    { request: 'masking', phase: 'planning', intake: 'workflow-admitted' },
+    { request: 'masking', phase: 'intake' },
+    { request: 'masking', phase: 'answer' },
+    { request: 'masking', profile: 'readonly-answer', phase: 'planning' },
+    { request: 'masking', profile: 'readonly-answer', phase: 'intake' },
+    { request: 'masking', profile: 'readonly-answer', phase: 'answer' },
+    ...EMPTY_LIST_REQUESTS.flatMap((request): Turn[] => [
+        { request, phase: 'planning' },
+        { request, phase: 'planning', intake: 'pending' },
+    ]),
 ];
 
-function describeTurn({ newProject, profile, phase, intake }: Turn): string {
-    const project = newProject === true ? 'new-project ' : '';
-    return `${project}${profile ?? 'default'} ${phase} ${intake ?? 'no intake'}`;
+function describeTurn({ request, profile, phase, intake }: Turn): string {
+    return `${request} ${profile ?? 'default'} ${phase} ${intake ?? 'no intake'}`;
 }
 
 const PROVIDERS = ['anthropic', 'openai'] as const;
@@ -98,8 +104,42 @@ function createNewProjectRequest() {
     return { prompt: 'Make a warm lo-fi beat.', context: getProjectContext() };
 }
 
-function prepare({ newProject, profile }: Turn) {
-    const { prompt, context } = newProject === true ? createNewProjectRequest() : createMaskingRequest();
+/** The planning fixture's project with no track and no clip selected. */
+function createUnselectedProject(trackCount: number): ProjectContext {
+    const project = createPlanningProject(getProjectContext(), trackCount);
+    return { ...project, selectedTrackId: null, selectedClipId: null, selectedClipIds: [] };
+}
+
+const DRUM_TRACK_NAMES = ['Kick', 'Snare', 'Hi-Hat', 'Overheads'];
+
+function createFourDrumGainRequest() {
+    const project = createUnselectedProject(8);
+    // Four drum tracks ahead of the fixture's other tracks, each clip named after its track.
+    const tracks = project.tracks.map((track, index) => {
+        const name = DRUM_TRACK_NAMES[index];
+        if (name === undefined) {
+            return track;
+        }
+        const clips = track.clips.map((clip) => ({ ...clip, name: clip.name.replace(track.name, name) }));
+        return { ...track, name, clips };
+    });
+    return { prompt: 'Set the gain of all four drum tracks to -3 dB.', context: { ...project, tracks } };
+}
+
+/** The request quotes a track the project does not hold. */
+function createAbsentTrackRequest() {
+    return { prompt: "warm up the 'Banjo' in the chorus", context: createUnselectedProject(5) };
+}
+
+const REQUESTS: Record<RequestName, () => { prompt: string; context: ProjectContext }> = {
+    masking: createMaskingRequest,
+    'new-project': createNewProjectRequest,
+    'four-drum-gain': createFourDrumGainRequest,
+    'absent-track': createAbsentTrackRequest,
+};
+
+function prepare({ request, profile }: Turn) {
+    const { prompt, context } = REQUESTS[request]();
     const planning = preparePromptPlanning({
         prompt,
         context,
@@ -306,24 +346,29 @@ describe('tool schemas on the hosted requests', () => {
         }
     );
 
-    // Without this the empty-enum cases could pass because no captured tool ever had one.
-    it.each(PROVIDERS)('include tools for %s whose source offered an empty choice list', (provider) => {
-        const found = TURNS.flatMap((turn) => {
-            const label = describeTurn(turn);
-            const { sources, sentTools } = readTurn(label);
-            const sentNames = new Set(sentTools[provider].map((tool) => tool.name));
-            return sources
-                .filter((source) => sentNames.has(encodeWireToolName(source.function.name)))
-                .flatMap((source) =>
-                    inspectSchema(source.function.parameters, `${label} > ${source.function.name}`, emptyEnum)
-                );
-        });
+    // Without this the empty-enum cases could pass because no captured tool ever had one. Each
+    // request answers for itself, so one cannot vouch for another.
+    it.each(PROVIDERS.flatMap((provider) => EMPTY_LIST_REQUESTS.map((request) => ({ provider, request }))))(
+        'include tools for $provider whose source offered an empty choice list on the $request request',
+        ({ provider, request }) => {
+            const found = TURNS.filter((turn) => turn.request === request).flatMap((turn) => {
+                const label = describeTurn(turn);
+                const { sources, sentTools } = readTurn(label);
+                const sentNames = new Set(sentTools[provider].map((tool) => tool.name));
+                return sources
+                    .filter((source) => sentNames.has(encodeWireToolName(source.function.name)))
+                    .flatMap((source) =>
+                        inspectSchema(source.function.parameters, `${label} > ${source.function.name}`, emptyEnum)
+                    );
+            });
 
-        expect(found).not.toEqual([]);
-    });
+            expect(found).not.toEqual([]);
+        }
+    );
 
     it('include the workflow selector once intake is admitted', () => {
-        const strictTools = readStrictAnthropicTools(describeTurn({ phase: 'planning', intake: 'admitted' }));
+        const admitted: Turn = { request: 'masking', phase: 'planning', intake: 'admitted' };
+        const strictTools = readStrictAnthropicTools(describeTurn(admitted));
 
         expect(strictTools.map((tool) => tool.name)).toContain(WORKFLOW_CAPABILITY_TOOL_NAME);
     });

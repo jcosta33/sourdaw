@@ -1170,4 +1170,43 @@ describe('a strict OpenAI Responses reply that sends null for an optional field 
 
         expect(calls).toStrictEqual([{ name: 'notes.write', arguments: { entries: [{ kind: 'noted', note: null }] } }]);
     });
+
+    it('keeps a required null and drops an optional one in the same branch of a composed schema', async () => {
+        const tool: ToolSchema = {
+            type: 'function',
+            function: {
+                name: 'notes.write',
+                description: 'Write notes.',
+                parameters: {
+                    type: 'object',
+                    additionalProperties: false,
+                    properties: {
+                        entries: {
+                            type: 'array',
+                            items: {
+                                oneOf: [
+                                    {
+                                        type: 'object',
+                                        additionalProperties: false,
+                                        properties: {
+                                            kind: { const: 'noted' },
+                                            note: { type: ['string', 'null'] },
+                                            label: { type: 'string' },
+                                        },
+                                        required: ['kind', 'note'],
+                                    },
+                                ],
+                            },
+                        },
+                    },
+                    required: ['entries'],
+                },
+            },
+        };
+        replyWithCall('notes_write', { entries: [{ kind: 'noted', note: null, label: null }] });
+
+        const calls = await admittedCalls(tool);
+
+        expect(calls).toStrictEqual([{ name: 'notes.write', arguments: { entries: [{ kind: 'noted', note: null }] } }]);
+    });
 });
