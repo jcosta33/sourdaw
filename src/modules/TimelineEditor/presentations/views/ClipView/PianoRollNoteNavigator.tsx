@@ -85,7 +85,21 @@ function exactDescriptionIfRounded(entry: NavigatorNote): string | undefined {
     return exact === describeEntry(entry, shownBeats) ? undefined : exact;
 }
 
-function describeSelection(notes: NavigatorNote[], selected: ReadonlySet<string>): string {
+// Only the clip name may be cut short; the note text wraps so the duration stays readable.
+function NoteText({ text, clipLabel }: { text: string; clipLabel?: string }): ReactElement {
+    return (
+        <>
+            {text}
+            {clipLabel ? (
+                <>
+                    , <span className="inline-block max-w-full truncate align-bottom">{clipLabel}</span>
+                </>
+            ) : null}
+        </>
+    );
+}
+
+function describeSelection(notes: NavigatorNote[], selected: ReadonlySet<string>): ReactNode {
     if (notes.length === 0) {
         return 'No notes in the piano roll';
     }
@@ -95,7 +109,7 @@ function describeSelection(notes: NavigatorNote[], selected: ReadonlySet<string>
         return 'No notes selected';
     }
     if (selection.length === 1) {
-        return `Selected ${describeEntry(first, shownBeats)}`;
+        return <NoteText text={`Selected ${describeNote(first.note, shownBeats)}`} clipLabel={first.clipLabel} />;
     }
     return `${selection.length} notes selected`;
 }
@@ -201,7 +215,7 @@ function PianoRollNoteList({ triggerId, onDismiss, ...listbox }: NoteListProps):
                 editor. Escape closes.
             </p>
             <PianoRollNoteListbox {...listbox} />
-            <p role="status" aria-atomic="true" className="mt-1 shrink-0 truncate text-xs text-muted-foreground">
+            <p role="status" aria-atomic="true" className="mt-1 shrink-0 text-xs wrap-break-word text-muted-foreground">
                 {describeSelection(entries, selectedNoteIds)}
             </p>
         </div>
@@ -303,8 +317,8 @@ function useNoteListbox({ id, entries, selectedNoteIds, setSelectedNoteIds, onEs
     }
 
     function handleClick(event: MouseEvent<HTMLDivElement>): void {
-        const target = event.target;
-        const offset = visible.findIndex(({ key }) => target instanceof Element && target.id === optionId(key));
+        const row = event.target instanceof Element ? event.target.closest('[role="option"]') : null;
+        const offset = visible.findIndex(({ key }) => row?.id === optionId(key));
         const entry = visible[offset];
         if (entry) {
             moveTo(firstIndex + offset);
@@ -317,7 +331,7 @@ function useNoteListbox({ id, entries, selectedNoteIds, setSelectedNoteIds, onEs
 
 function revealNoteOption(list: HTMLDivElement, option: HTMLElement): void {
     const end = option.offsetTop + option.offsetHeight;
-    if (option.offsetTop < list.scrollTop) {
+    if (option.offsetTop < list.scrollTop || option.offsetHeight > list.clientHeight) {
         list.scrollTop = option.offsetTop;
     } else if (end > list.scrollTop + list.clientHeight) {
         list.scrollTop = end - list.clientHeight;
@@ -382,12 +396,7 @@ function PianoRollNoteListbox(props: NoteListboxProps): ReactElement {
                     title={exactDescriptionIfRounded(entry)}
                     className="cursor-pointer rounded px-2 py-1 wrap-break-word hover:bg-accent aria-selected:font-semibold aria-selected:text-accent-primary data-[active=true]:bg-accent"
                 >
-                    {describeNote(entry.note, shownBeats)}
-                    {entry.clipLabel ? (
-                        <>
-                            , <span className="inline-block max-w-full truncate align-bottom">{entry.clipLabel}</span>
-                        </>
-                    ) : null}
+                    <NoteText text={describeNote(entry.note, shownBeats)} clipLabel={entry.clipLabel} />
                 </div>
             ))}
         </div>
