@@ -164,8 +164,19 @@ function findCrowdedAnyOf(node: unknown, path: string): string[] {
 }
 
 describe('strict tools on the Anthropic request', () => {
-    // A loaded reference is what offers analysis.compareReference.
-    beforeAll(() => {
+    const strictToolsByTurn = new Map<string, WireTool[]>();
+
+    function readStrictTools(label: string): WireTool[] {
+        const strictTools = strictToolsByTurn.get(label);
+        if (strictTools === undefined) {
+            throw new Error(`No request was captured for the ${label} turn`);
+        }
+        return strictTools;
+    }
+
+    // Building the planning tools the first time is slow on a loaded machine, hence the longer hook timeout.
+    beforeAll(async () => {
+        // A loaded reference is what offers analysis.compareReference.
         agentReferenceStore.set({
             reference: {
                 referenceId: 'reference-test',
@@ -179,16 +190,23 @@ describe('strict tools on the Anthropic request', () => {
             },
             loadEpoch: 1,
         });
-    });
+        for (const turn of TURNS) {
+            const tools = await sendToAnthropic(turn);
+            strictToolsByTurn.set(
+                describeTurn(turn),
+                tools.filter((tool) => tool.strict === true)
+            );
+        }
+    }, 30_000);
 
     afterAll(() => {
         agentReferenceStore.set({ reference: null, loadEpoch: 0 });
     });
 
-    it.each(TURNS.map((turn) => ({ label: describeTurn(turn), turn })))(
+    it.each(TURNS.map((turn) => ({ label: describeTurn(turn) })))(
         'never put anyOf beside another constraining keyword on the $label turn',
-        async ({ label, turn }) => {
-            const strictTools = (await sendToAnthropic(turn)).filter((tool) => tool.strict === true);
+        ({ label }) => {
+            const strictTools = readStrictTools(label);
             const found = strictTools.flatMap((tool) => findCrowdedAnyOf(tool.input_schema, `${label} > ${tool.name}`));
 
             expect(strictTools.length).toBeGreaterThan(0);
@@ -196,11 +214,9 @@ describe('strict tools on the Anthropic request', () => {
         }
     );
 
-    it('include the workflow selector once intake is admitted', async () => {
-        const tools = await sendToAnthropic({ phase: 'planning', intake: 'admitted' });
+    it('include the workflow selector once intake is admitted', () => {
+        const strictTools = readStrictTools(describeTurn({ phase: 'planning', intake: 'admitted' }));
 
-        expect(tools.filter((tool) => tool.strict === true).map((tool) => tool.name)).toContain(
-            WORKFLOW_CAPABILITY_TOOL_NAME
-        );
+        expect(strictTools.map((tool) => tool.name)).toContain(WORKFLOW_CAPABILITY_TOOL_NAME);
     });
 });
