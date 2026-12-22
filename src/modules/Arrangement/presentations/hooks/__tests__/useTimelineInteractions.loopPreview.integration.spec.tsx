@@ -352,6 +352,34 @@ describe('a drag preview of a looped clip', () => {
     });
 
     it.each([
+        { loop: 4, newStart: 4 },
+        { loop: 4, newStart: 1 },
+        { loop: 8 * THIRD, newStart: 4 },
+    ])(
+        'start-revealed to beat $newStart before its content, on a loop of $loop, draws what the release plays',
+        async ({ loop, newStart }) => {
+            seed({
+                id: 'clip-a',
+                startBeat: 8,
+                endBeat: 20,
+                loopLength: loop,
+                midiOffsetBeats: 1,
+                rows: [0, loop / 4, loop / 2, (3 * loop) / 4],
+            });
+
+            const gesture = drag(8, newStart, {}, 'left');
+            const preview = renderedClip('clip-a');
+            const previewNotes = drawnNotes(preview);
+            const previewLines = loopMarkerBeats(preview);
+            await releaseAndCommit(gesture, () => expect(readClip('clip-a').startBeat).toBe(newStart));
+
+            expect(new Set(previewNotes.map((note) => note.pitch)).size).toBe(4);
+            expectSameNotes(previewNotes, playedNotes('clip-a'));
+            expectSameBeats(previewLines, loopMarkerBeats(renderedClip('clip-a')));
+        }
+    );
+
+    it.each([
         { offset: 0, newEnd: 20 },
         { offset: 1, newEnd: 20 },
         { offset: 3, newEnd: 20 },

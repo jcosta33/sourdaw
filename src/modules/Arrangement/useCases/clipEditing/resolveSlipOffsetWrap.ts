@@ -13,10 +13,11 @@ type SlipOffsetWrap = {
 /**
  * The offset a fresh MIDI slip stores, and the row lift that goes with it. A looped clip wraps the
  * new offset into the loop-long span its stored offset already counts from, so a slip moves the
- * content on from what plays now and a slip by a whole loop changes nothing. A start trim leaves the
- * stored offset whole loops on with the rows unmoved, and it stays there when the loop is turned off
- * and on again. The rows rise only when the wrap raises the offset: a lowered offset carries the
- * phase alone, under a window the slip does not move.
+ * content on from what plays now. A start trim leaves the stored offset whole loops on with the rows
+ * unmoved, and it stays there when the loop is turned off and on again. A wrap that lowers the offset
+ * carries the phase alone, under a window the slip does not move, so a slip forward by a whole loop
+ * changes nothing. A wrap that raises it lifts the rows as far, keeping each at its place against the
+ * offset asked for, so a slip back can take rows out of the loop window.
  */
 export function resolveSlipOffsetWrap(clip: Clip, offsetBeats: number): SlipOffsetWrap {
     if (clip.loopEnabled !== true) {

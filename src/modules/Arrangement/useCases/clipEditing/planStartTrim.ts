@@ -35,6 +35,30 @@ type StartTrimRestoration = {
     midiOffsetBeats?: number | null;
 };
 
+/**
+ * The anchor a fresh trim gives a looped clip that has none, or undefined when it takes none. A trim
+ * that advances the head anchors on the old head. A MIDI clip with a content offset and a stored loop
+ * length, trimmed left past its content's beat zero, has its offset and rows lifted by whole loops,
+ * out of an unanchored window: an anchor the offset ahead of the old head keeps the window on the rows
+ * of the first loop.
+ */
+function freshAnchorBeat(context: Clip, startBeat: number): number | undefined {
+    if (context.loopEnabled !== true) {
+        return undefined;
+    }
+    if (startBeat >= context.startBeat) {
+        return context.startBeat;
+    }
+    const offsetBeats = context.midiOffsetBeats ?? 0;
+    const loopBeats = context.loopLength ?? 0;
+    const revealsBeforeContent = offsetBeats + (startBeat - context.startBeat) < 0;
+    const hasStoredLoop = Number.isFinite(loopBeats) && loopBeats > 0;
+    if (context.type === 'midi' && offsetBeats > 0 && revealsBeforeContent && hasStoredLoop) {
+        return context.startBeat - offsetBeats;
+    }
+    return undefined;
+}
+
 /** The clip with its head at `startBeat`, carrying the anchor the trim leaves it. */
 function withTrimmedHead(
     context: Clip,
@@ -46,20 +70,18 @@ function withTrimmedHead(
     // A trim advances the content offset but never the loop anchor:
     // the loop window and the pass count stay anchored to the source
     // (#4988). A clip born looped gets its anchor at this first trim;
-    // an already-anchored clip keeps theirs. The mint only fires when
-    // the trim advances the head (the start moves right): the inverse
-    // leg of a pre-anchor undo entry replays `trimClipStart` at the
-    // pre-trim start — a leftward move — and anchoring there derives a
-    // negative advance whose window silences the restored head
-    // (#5198), so a replayed entry stays anchorless at the pre-anchor
-    // reading, advance zero. The key is written only when an anchor
-    // results — an explicit-undefined key is a shape no clip writer
-    // may leave behind (#4988).
+    // an already-anchored clip keeps theirs. A leftward move mints only
+    // where it reveals space before the content (`freshAnchorBeat`):
+    // the inverse leg of a pre-anchor undo entry replays `trimClipStart`
+    // at the pre-trim start, its offset still at or past beat zero, and
+    // anchoring there derives a negative advance whose window silences
+    // the restored head (#5198), so a replayed entry stays anchorless at
+    // the pre-anchor reading, advance zero. The key is written only when
+    // an anchor results — an explicit-undefined key is a shape no clip
+    // writer may leave behind (#4988).
     let restoredAnchorBeat: number | null | undefined;
     if (restoreAnchorBeat === undefined) {
-        restoredAnchorBeat =
-            context.loopOriginBeat ??
-            (context.loopEnabled === true && startBeat >= context.startBeat ? context.startBeat : undefined);
+        restoredAnchorBeat = context.loopOriginBeat ?? freshAnchorBeat(context, startBeat);
     } else {
         restoredAnchorBeat = restoreAnchorBeat;
     }

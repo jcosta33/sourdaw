@@ -527,6 +527,85 @@ describe('a looped clip repeats when its end is dragged out', () => {
                 expect(heardNotes()).toEqual(heardBefore);
             }
         );
+
+        const trimStart = (newStartBeat: number) =>
+            run({ type: 'trimClipStart', payload: { clipId: CLIP_ID, newStartBeat } });
+
+        function storedRows() {
+            return structuredClone(midiStore.value?.notesByClipId[CLIP_ID]);
+        }
+
+        it.each([
+            { name: 'a loop of four beats', loop: 4, rows: [0, 1, 2, 3], newStart: 4 },
+            { name: 'a loop of four beats, past a whole loop', loop: 4, rows: [0, 1, 2, 3], newStart: 1 },
+            { name: 'a loop of eight thirds', loop: 8 / 3, rows: [0, 2 / 3, 4 / 3, 2], newStart: 4 },
+        ])(
+            'keeps every pitch when the start is revealed before the content, over $name',
+            async ({ loop, rows, newStart }) => {
+                seedClip({ ...saved, endBeat: saved.startBeat + loop, midiOffsetBeats: 1 });
+                midiStore.set({
+                    ...midiStore.value!,
+                    notesByClipId: {
+                        [CLIP_ID]: rows.map((startBeat, index) => ({
+                            id: `note-${String(index)}`,
+                            pitch: 60 + index,
+                            startBeat,
+                            duration: 0.25,
+                            velocity: 80,
+                        })),
+                    },
+                });
+                flushAutomergeStorageWrites();
+                const before = { clip: readClip(), rows: storedRows() };
+                const heardBefore = heardNotes();
+                expect(heardBefore).toHaveLength(4);
+                await trimEnd(20);
+                const extended = { clip: readClip(), rows: storedRows() };
+
+                await trimStart(newStart);
+
+                const expected = [-3, -2, -1, 0, 1, 2, 3, 4]
+                    .flatMap((pass) => heardBefore.map(({ pitch, beat }) => ({ pitch, beat: beat + pass * loop })))
+                    .filter((note) => note.beat >= newStart && note.beat < 20);
+                const heard = heardNotes();
+                expect(heard.map((note) => note.pitch)).toEqual(expected.map((note) => note.pitch));
+                expectBeats(
+                    heard.map((note) => note.beat),
+                    expected.map((note) => note.beat)
+                );
+                const trimmed = { clip: readClip(), rows: storedRows() };
+
+                await stepBack();
+                expect({ clip: readClip(), rows: storedRows() }).toStrictEqual(extended);
+                await stepBack();
+                expect({ clip: readClip(), rows: storedRows() }).toStrictEqual(before);
+
+                await stepForward();
+                await stepForward();
+                expect({ clip: readClip(), rows: storedRows() }).toStrictEqual(trimmed);
+            }
+        );
+
+        it('takes no anchor when the start is revealed no further than the content', async () => {
+            seedOffsetClip(1);
+            await trimEnd(20);
+            const heardExtended = heardNotes();
+
+            await trimStart(7.5);
+
+            expect(Object.hasOwn(readClip(), 'loopOriginBeat')).toBe(false);
+            expect(readClip().midiOffsetBeats).toBe(0.5);
+            expect(heardNotes()).toEqual(heardExtended);
+        });
+
+        it('keeps anchoring on the old head when the start is trimmed in', async () => {
+            seedOffsetClip(1);
+            await trimEnd(20);
+
+            await trimStart(9);
+
+            expect(readClip()).toMatchObject({ loopOriginBeat: 8, midiOffsetBeats: 2 });
+        });
     });
 
     describe('a loop length set after the edit that stored one', () => {
