@@ -179,6 +179,24 @@ describe('beat-timed placement', () => {
         expect(errorsOf(CHANGE, [...LOOP_STEPS, later])).toBe('');
     });
 
+    // 4.35 - 0.35 is 3.9999999999999996, a rounding error before the loop start at beat 4.
+    it('accepts a step window a rounding error before the loop start, but not 0.01 beat early', () => {
+        const steps = [{ kind: 'setLoop', startBar: 2, endBar: 3 }, LOOP_STEPS[1]!];
+        const onStart = { ...STEP, atBeat: 4.35, windowBeats: 0.35, maxOffsetMs: 20 };
+
+        expect(errorsOf(onStart, steps, 'demo-concrete-pulse')).toBe('');
+        expect(errorsOf({ ...onStart, atBeat: 4.34 }, steps, 'demo-concrete-pulse')).toContain('starts before');
+    });
+
+    it.each([
+        ['the loop end', 24, LOOP_STEPS, AMBER],
+        ['beat 148', 148, [MIX], NEBULA],
+    ])('accepts a window a rounding error past %s', (_name, end, steps, template) => {
+        const past = { ...CHANGE, before: [end - 8, end - 4], after: [end - 4, end + 5e-10] };
+
+        expect(errorsOf(past, steps, template)).toBe('');
+    });
+
     it('lets a song export look past an earlier loop end', () => {
         expect(errorsOf({ ...CHANGE, after: [24, 32] }, [LOOP_STEPS[0]!, MIX])).toBe('');
     });

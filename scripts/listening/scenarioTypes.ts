@@ -119,6 +119,10 @@ export type ScenarioExpectation =
     | (AutomationBase & { kind: 'change'; before: BeatRange; after: BeatRange })
     // A ramp shorter than about a third of the region (2 * windowBeats) can read as a step.
     // A level `step` needs sound throughout its region, as silent gaps dominate the fit: use `change` for gaps.
+    // On rhythmic material, windowBeats must be a multiple of twice the pattern's repeat: each outer half
+    // must hold whole repeats. A hit whose tail lasts about as long as the window can read as a step, so
+    // keep the tolerance near 1 dB.
+    // For `change` and `step` alike, an offset that switches on inside a window counts as sound.
     | (AutomationBase & { kind: 'step'; atBeat: number; windowBeats: number; maxOffsetMs: number })
     | (ExpectationBase & {
           kind: 'null';

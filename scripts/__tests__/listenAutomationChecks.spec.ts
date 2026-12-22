@@ -28,7 +28,12 @@ afterEach(() => {
     rmSync(work, { recursive: true, force: true });
 });
 
-function writeInputs(channels: Float32Array[], expectations: object[], steps: object[] = EXPORT_STEPS) {
+function writeInputs(
+    channels: Float32Array[],
+    expectations: object[],
+    steps: object[] = EXPORT_STEPS,
+    template = 'demo-amber-crumb'
+) {
     const scenario = join(work, 'scenario.json');
     const input = join(work, 'capture.wav');
     writeFileSync(
@@ -37,7 +42,7 @@ function writeInputs(channels: Float32Array[], expectations: object[], steps: ob
             schema: 'sourdaw.listening-scenario/v1',
             id: 'automation',
             description: 'automation checks on a synthetic signal',
-            fixture: { kind: 'template', template: 'demo-amber-crumb' },
+            fixture: { kind: 'template', template },
             steps,
             expectations,
         })
@@ -46,8 +51,8 @@ function writeInputs(channels: Float32Array[], expectations: object[], steps: ob
     return { scenario, input, out: join(work, 'out') };
 }
 
-function judge(channels: Float32Array[], expectation: object, steps?: object[]) {
-    const { scenario, input, out } = writeInputs(channels, [expectation], steps);
+function judge(channels: Float32Array[], expectation: object, steps?: object[], template?: string) {
+    const { scenario, input, out } = writeInputs(channels, [expectation], steps, template);
     const analysis = analyzeCaptureFile({
         input,
         out,
@@ -645,6 +650,69 @@ describe('gated material', () => {
         const result = judge([fortyDuty(0)], { ...CHANGE, metric: 'levelDb', expected: 6.02, tolerance: 0.1 });
 
         expect(result.status).toBe('pass');
+    });
+});
+
+describe('a step window starting a rounding error before its loop', () => {
+    it('is measured from sample 0', () => {
+        const steps = [
+            { kind: 'setLoop', startBar: 2, endBar: 3 },
+            { kind: 'capture', id: 'mix', capture: { kind: 'export', range: 'loop' } },
+        ];
+        // At 132 BPM the step, 0.35 beats after the loop start, is 159 ms into the capture.
+        const signal = shaped(tone(), stepGain((0.35 * 60) / 132));
+        const step = { ...STEP, atBeat: 4.35, windowBeats: 0.35 };
+
+        const result = judge(
+            [signal],
+            { ...step, metric: 'levelDb', expected: 6.02, tolerance: 0.5, maxOffsetMs: 20 },
+            steps,
+            'demo-concrete-pulse'
+        );
+
+        expect(result.message).not.toContain('outside the captured audio');
+        expect(result.status).toBe('pass');
+    });
+});
+
+describe('step on rhythmic material', () => {
+    const BEAT_SECONDS = 60 / 84;
+    const AT_SECONDS = 4 * BEAT_SECONDS;
+    /** A 60 Hz kick on every beat over a steady 330 Hz tone, for ten beats. */
+    const groove = () =>
+        Float32Array.from(sine(10 * BEAT_SECONDS, 330, 0.08), (tone330, index) => {
+            const sinceBeat = (index / SAMPLE_RATE) % BEAT_SECONDS;
+            const kick = 0.5 * Math.sin(2 * Math.PI * 60 * sinceBeat) * Math.exp(-sinceBeat / 0.12);
+            return kick + tone330;
+        });
+    const step = {
+        ...STEP,
+        metric: 'levelDb',
+        atBeat: 4,
+        windowBeats: 2,
+        expected: 6.02,
+        tolerance: 1,
+        maxOffsetMs: 30,
+    };
+
+    it('passes a step over two repeats a side', () => {
+        const result = judge([shaped(groove(), stepGain(AT_SECONDS))], step);
+
+        expect(result.status).toBe('pass');
+    });
+
+    it('fails the same rhythm without the step', () => {
+        const result = judge([groove()], step);
+
+        expect(result.status).toBe('fail');
+    });
+
+    it('hints at the window length when a side does not split into whole repeats', () => {
+        const result = judge([shaped(groove(), stepGain(AT_SECONDS))], { ...step, windowBeats: 3 });
+
+        expect(result.status).toBe('fail');
+        expect(result.message).toContain('outer-half change (');
+        expect(result.message).toContain('on a rhythm, windowBeats must be a multiple of twice its repeat');
     });
 });
 

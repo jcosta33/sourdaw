@@ -110,8 +110,8 @@ function frameStarts({ start, end }: Samples): number[] {
 
 /**
  * Power-weighted spectral centroid over the Hann frames of the range, 0 when there is none, and the
- * spectral power it was weighted by. Above 48 kHz the bins are wider, so a centroid below about
- * 100 Hz is unreliable.
+ * spectral power it was weighted by. A centroid below about 100 Hz is unreliable at any sample rate,
+ * more so above 48 kHz, where the bins are wider.
  */
 function spectrumOf(capture: Prepared, range: Samples): { centroidHz: number; power: number } {
     const window = hannWindow();

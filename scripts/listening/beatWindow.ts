@@ -29,6 +29,9 @@ export type CaptureTimeline = {
 
 type Loop = { startBeat: number; endBeat: number };
 
+/** A step's edges are computed, so one meant to sit on a limit can miss it by a rounding error. */
+const BEAT_ROUNDING = 1e-9;
+
 /** A loop export renders the last loop region set, whether or not looping is still on. */
 function exportTimeline(range: 'song' | 'loop', loop: Loop | null): CaptureTimeline {
     if (range === 'song') {
@@ -100,13 +103,13 @@ function windowProblem(
     if (startBeat === null) {
         return `the project beat at the start of capture ${JSON.stringify(capture)} cannot be derived from the steps (a loop export needs an earlier setLoop)`;
     }
-    if (range[0] < startBeat) {
+    if (range[0] < startBeat - BEAT_ROUNDING) {
         return `the beat window starts before capture ${JSON.stringify(capture)} does (beat ${startBeat})`;
     }
-    if (loopEndBeat !== null && range[1] > loopEndBeat) {
+    if (loopEndBeat !== null && range[1] > loopEndBeat + BEAT_ROUNDING) {
         return `the beat window ends after the loop end (beat ${loopEndBeat})`;
     }
-    if (lastBeat !== undefined && range[1] > lastBeat) {
+    if (lastBeat !== undefined && range[1] > lastBeat + BEAT_ROUNDING) {
         return `the beat window ends after beat ${lastBeat}, where the fixture stops being constant 4/4`;
     }
     return undefined;

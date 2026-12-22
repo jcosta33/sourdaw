@@ -56,7 +56,8 @@ export function checkStep(expectation: StepExpectation, result: AutomationResult
     }
     // One decaying hit moves the whole after side but not its second half.
     if (!within(result.outerChange, expectation)) {
-        failed.push(`outer-half change (${signed(result.outerChange, 2)} ${unit})`);
+        const hint = 'on a rhythm, windowBeats must be a multiple of twice its repeat';
+        failed.push(`outer-half change (${signed(result.outerChange, 2)} ${unit}) [${hint}]`);
     }
     // A steady ramp also splits best in the middle; only a step is fitted better by two levels than by a line.
     if (!(result.stepError < result.lineError)) {
