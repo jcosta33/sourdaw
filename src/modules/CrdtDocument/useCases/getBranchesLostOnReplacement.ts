@@ -51,10 +51,10 @@ export function getBranchesLostOnReplacement(): BranchesLostOnReplacement {
     const survivor = listed.find(({ branchId }) => branchId === survivingBranchId);
     const kept = survivor ? { branchId: survivor.branchId, name: survivor.name } : null;
 
-    const lost = listed
-        .filter(({ branchId }) => branchId !== survivingBranchId)
-        .filter(({ note }) => !drumPreviewBranchNote.marksPreview(note))
-        .map(({ branchId, name }) => ({ branchId, name }));
+    const doomed = listed.filter(
+        ({ branchId, note }) => branchId !== survivingBranchId && !drumPreviewBranchNote.marksPreview(note)
+    );
+    const lost = doomed.map(({ branchId, name }) => ({ branchId, name }));
 
     return { lost, kept };
 }
