@@ -178,9 +178,14 @@ const SIZE_BASELINE_STEP = 'Size baseline only shrinks';
 const SIZE_BASELINE_RUN = 'node scripts/checkSizeBaselineShrinks.ts';
 const SIZE_BASELINE_BASE_RUN = [
     'set -euo pipefail',
-    "base=$(git rev-parse --verify --quiet 'HEAD^1^{commit}')",
+    'git fetch --no-tags --no-recurse-submodules origin +refs/heads/main:refs/remotes/origin/main',
+    'head=$(git rev-parse --verify HEAD^{commit})',
+    'base=$(git merge-base HEAD refs/remotes/origin/main)',
+    'if [ "$base" = "$head" ]; then',
+    "  base=$(git rev-parse --verify --quiet 'HEAD^1^{commit}')",
+    'fi',
     'test -n "$base"',
-    'test "$base" != "$(git rev-parse --verify HEAD^{commit})"',
+    'test "$base" != "$head"',
     'git merge-base --is-ancestor "$base" HEAD',
     'printf \'base=%s\\n\' "$base" >> "$GITHUB_OUTPUT"',
     '',
@@ -2665,7 +2670,7 @@ function assertNightlyParityGaps(set: WorkflowSet): void {
     const size = stepNamed(staticJob, SIZE_BASELINE_STEP);
     if (baselineBase.run !== SIZE_BASELINE_BASE_RUN || baselineBase.id !== SIZE_BASELINE_BASE_STEP_ID) {
         throw new Error(
-            'nightly static must resolve the strict first-parent size baseline base and publish it from the pinned step id'
+            'nightly static must resolve the origin/main merge base or strict first-parent fallback and publish it from the pinned step id'
         );
     }
     if (
@@ -2684,7 +2689,7 @@ function assertNightlyParityGaps(set: WorkflowSet): void {
     }
     if (recordAt(stepNamed(staticJob, 'Checkout'), 'with')['fetch-depth'] !== 0) {
         throw new Error(
-            'nightly static Checkout must keep fetch-depth: 0 so the size baseline preflight can resolve HEAD^1'
+            'nightly static Checkout must keep fetch-depth: 0 for the size baseline origin/main merge base and HEAD^1 fallback'
         );
     }
 
@@ -5271,6 +5276,30 @@ describe('health gates workflow contract', () => {
             },
         ],
         [
+            'first-parent-only Nightly size baseline base',
+            (candidate: WorkflowSet) => {
+                stepNamed(jobAt(candidate.nightly, 'static'), SIZE_BASELINE_BASE_STEP).run = [
+                    'set -euo pipefail',
+                    "base=$(git rev-parse --verify --quiet 'HEAD^1^{commit}')",
+                    'test -n "$base"',
+                    'test "$base" != "$(git rev-parse --verify HEAD^{commit})"',
+                    'git merge-base --is-ancestor "$base" HEAD',
+                    'printf \'base=%s\\n\' "$base" >> "$GITHUB_OUTPUT"',
+                    '',
+                ].join('\n');
+            },
+        ],
+        [
+            'dropped origin/main fetch from Nightly size baseline base',
+            (candidate: WorkflowSet) => {
+                const step = stepNamed(jobAt(candidate.nightly, 'static'), SIZE_BASELINE_BASE_STEP);
+                step.run = String(step.run).replace(
+                    'git fetch --no-tags --no-recurse-submodules origin +refs/heads/main:refs/remotes/origin/main\n',
+                    ''
+                );
+            },
+        ],
+        [
             'conditioned Nightly size baseline base step',
             (candidate: WorkflowSet) => {
                 stepNamed(jobAt(candidate.nightly, 'static'), SIZE_BASELINE_BASE_STEP).if = 'false';
@@ -5368,7 +5397,7 @@ describe('health gates workflow contract', () => {
         expect(() => assertNightlyParityGaps(candidate)).toThrow();
     });
 
-    it('derives the Nightly size baseline base from the strict first parent and fails closed without one', () => {
+    it('keeps the origin/main merge base for dispatched branches and falls back to HEAD^1 only when it equals HEAD', () => {
         const directory = mkdtempSync(join(tmpdir(), 'sourdaw-nightly-size-base-'));
         try {
             expect(recordAt(stepNamed(jobAt(nightly, 'static'), SIZE_BASELINE_STEP), 'env')).toEqual({
@@ -5403,21 +5432,61 @@ describe('health gates workflow contract', () => {
                 });
                 return { status: result.status, stderr: result.stderr, output: readFileSync(outputPath, 'utf8') };
             };
+            const makeOrigin = (cwd: string, origin: string) => {
+                mkdirSync(origin);
+                fixtureGit(origin, ['init', '--bare']);
+                fixtureGit(cwd, ['remote', 'add', 'origin', origin]);
+            };
 
             const history = join(directory, 'history');
             mkdirSync(history);
             fixtureGit(history, ['init', '--initial-branch=main']);
             commit(history, 'first main revision');
-            const firstParent = fixtureGit(history, ['rev-parse', 'HEAD']);
+            commit(history, 'second main revision');
+            const priorMain = fixtureGit(history, ['rev-parse', 'HEAD']);
             commit(history, 'scheduled main revision');
-            const resolved = resolveBase(history);
-            expect(resolved.status, resolved.stderr).toBe(0);
-            expect(resolved.output).toBe(`base=${firstParent}\n`);
+            makeOrigin(history, join(directory, 'history-origin.git'));
+            fixtureGit(history, ['push', '-q', 'origin', 'main']);
+            const scheduled = resolveBase(history);
+            expect(scheduled.status, scheduled.stderr).toBe(0);
+            expect(scheduled.output).toBe(`base=${priorMain}\n`);
+
+            const branch = join(directory, 'branch');
+            mkdirSync(branch);
+            fixtureGit(branch, ['init', '--initial-branch=main']);
+            commit(branch, 'dispatch merge base');
+            const dispatchMergeBase = fixtureGit(branch, ['rev-parse', 'HEAD']);
+            fixtureGit(branch, ['switch', '-q', '-c', 'feature']);
+            commit(branch, 'feature first commit');
+            const featureParent = fixtureGit(branch, ['rev-parse', 'HEAD']);
+            commit(branch, 'feature tip');
+            fixtureGit(branch, ['switch', '-q', 'main']);
+            commit(branch, 'main advances');
+            const mainTip = fixtureGit(branch, ['rev-parse', 'HEAD']);
+            makeOrigin(branch, join(directory, 'branch-origin.git'));
+            fixtureGit(branch, ['push', '-q', 'origin', 'main']);
+            fixtureGit(branch, ['switch', '-q', 'feature']);
+            expect(fixtureGit(branch, ['merge-base', 'HEAD', mainTip])).toBe(dispatchMergeBase);
+            expect(featureParent).not.toBe(dispatchMergeBase);
+            const dispatched = resolveBase(branch);
+            expect(dispatched.status, dispatched.stderr).toBe(0);
+            expect(dispatched.output).toBe(`base=${dispatchMergeBase}\n`);
+
+            const missing = join(directory, 'missing-origin-main');
+            mkdirSync(missing);
+            fixtureGit(missing, ['init', '--initial-branch=main']);
+            commit(missing, 'only revision');
+            makeOrigin(missing, join(directory, 'missing-origin.git'));
+            const missingOriginMain = resolveBase(missing);
+            expect(missingOriginMain.status).not.toBe(0);
+            expect(missingOriginMain.output).toBe('');
 
             const single = join(directory, 'single');
             mkdirSync(single);
             fixtureGit(single, ['init', '--initial-branch=main']);
             commit(single, 'only revision');
+            makeOrigin(single, join(directory, 'single-origin.git'));
+            fixtureGit(single, ['push', '-q', 'origin', 'main']);
             const noParent = resolveBase(single);
             expect(noParent.status).not.toBe(0);
             expect(noParent.output).toBe('');

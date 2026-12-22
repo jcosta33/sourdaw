@@ -95,17 +95,22 @@ jobs:
           SOURDAW_SYSTEMD_TESTS: "1"
         run: pnpm test:run scripts/__tests__/hostedAptInstall.spec.ts --maxWorkers=2
 
-      # Scheduled main's origin/main equals HEAD, so its merge base would be HEAD
-      # and the comparison vacuous. Nightly instead compares against the
-      # immediately prior main revision (the first parent); pull-request
-      # validation keeps the default origin/main merge-base comparison.
+      # On scheduled main origin/main equals HEAD, so its merge base would be
+      # HEAD; fall back to the immediately prior main revision (the first
+      # parent). Dispatched branches keep the origin/main merge-base comparison,
+      # and pull-request validation keeps the default origin/main merge base.
       - name: Resolve the Nightly size baseline base
         id: size-baseline-base
         run: |
           set -euo pipefail
-          base=$(git rev-parse --verify --quiet 'HEAD^1^{commit}')
+          git fetch --no-tags --no-recurse-submodules origin +refs/heads/main:refs/remotes/origin/main
+          head=$(git rev-parse --verify HEAD^{commit})
+          base=$(git merge-base HEAD refs/remotes/origin/main)
+          if [ "$base" = "$head" ]; then
+            base=$(git rev-parse --verify --quiet 'HEAD^1^{commit}')
+          fi
           test -n "$base"
-          test "$base" != "$(git rev-parse --verify HEAD^{commit})"
+          test "$base" != "$head"
           git merge-base --is-ancestor "$base" HEAD
           printf 'base=%s\n' "$base" >> "$GITHUB_OUTPUT"
 

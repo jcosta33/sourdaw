@@ -1291,7 +1291,7 @@
           {
             "name": "Resolve the Nightly size baseline base",
             "id": "size-baseline-base",
-            "run": "set -euo pipefail\nbase=$(git rev-parse --verify --quiet 'HEAD^1^{commit}')\ntest -n \"$base\"\ntest \"$base\" != \"$(git rev-parse --verify HEAD^{commit})\"\ngit merge-base --is-ancestor \"$base\" HEAD\nprintf 'base=%s\\n' \"$base\" >> \"$GITHUB_OUTPUT\"\n"
+            "run": "set -euo pipefail\ngit fetch --no-tags --no-recurse-submodules origin +refs/heads/main:refs/remotes/origin/main\nhead=$(git rev-parse --verify HEAD^{commit})\nbase=$(git merge-base HEAD refs/remotes/origin/main)\nif [ \"$base\" = \"$head\" ]; then\n  base=$(git rev-parse --verify --quiet 'HEAD^1^{commit}')\nfi\ntest -n \"$base\"\ntest \"$base\" != \"$head\"\ngit merge-base --is-ancestor \"$base\" HEAD\nprintf 'base=%s\\n' \"$base\" >> \"$GITHUB_OUTPUT\"\n"
           },
           {
             "name": "Size baseline only shrinks",

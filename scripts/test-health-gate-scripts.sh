@@ -1794,9 +1794,14 @@ expect(
 const nightlySizeBaselineBase = stepNamed(nightlyStatic, 'Resolve the Nightly size baseline base');
 const nightlySizeBaselineBaseRun = [
     'set -euo pipefail',
-    "base=$(git rev-parse --verify --quiet 'HEAD^1^{commit}')",
+    'git fetch --no-tags --no-recurse-submodules origin +refs/heads/main:refs/remotes/origin/main',
+    'head=$(git rev-parse --verify HEAD^{commit})',
+    'base=$(git merge-base HEAD refs/remotes/origin/main)',
+    'if [ "$base" = "$head" ]; then',
+    "  base=$(git rev-parse --verify --quiet 'HEAD^1^{commit}')",
+    'fi',
     'test -n "$base"',
-    'test "$base" != "$(git rev-parse --verify HEAD^{commit})"',
+    'test "$base" != "$head"',
     'git merge-base --is-ancestor "$base" HEAD',
     "printf 'base=%s\\n' \"$base\" >> \"$GITHUB_OUTPUT\"",
     '',
@@ -1806,7 +1811,7 @@ expect(
         nightlySizeBaselineBase?.run === nightlySizeBaselineBaseRun &&
         nightlySizeBaselineBase?.if === undefined &&
         nightlySizeBaselineBase?.['continue-on-error'] === undefined,
-    'nightly static must resolve HEAD^1 as the strict size baseline base with the exact pinned preflight run'
+    'nightly static must resolve the size baseline base with the exact pinned preflight run'
 );
 const nightlySizeBaseline = stepNamed(nightlyStatic, 'Size baseline only shrinks');
 expect(
