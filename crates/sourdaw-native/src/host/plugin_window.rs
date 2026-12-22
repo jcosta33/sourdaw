@@ -194,20 +194,27 @@ pub fn native_editor_handle_ptr(handle: RawWindowHandle) -> Result<*mut c_void, 
     }
 }
 
-/// What Electron's `getNativeWindowHandle()` puts in its buffer: Chromium's
+/// How many bytes Electron's `getNativeWindowHandle()` delivers: Chromium's
 /// `AcceleratedWidget`. On Linux that is a 32-bit id on every architecture.
 #[cfg(target_os = "linux")]
-type NativeHandleWord = u32;
-/// What Electron's `getNativeWindowHandle()` puts in its buffer: a pointer,
+const NATIVE_HANDLE_BYTES: usize = size_of::<u32>();
+/// How many bytes Electron's `getNativeWindowHandle()` delivers: a pointer,
 /// NSView* on macOS and HWND on Windows.
 #[cfg(not(target_os = "linux"))]
-type NativeHandleWord = usize;
+const NATIVE_HANDLE_BYTES: usize = size_of::<usize>();
 
-const NATIVE_HANDLE_BYTES: usize = size_of::<NativeHandleWord>();
+#[cfg(target_os = "linux")]
+fn widen_native_handle(bytes: [u8; NATIVE_HANDLE_BYTES]) -> usize {
+    u32::from_ne_bytes(bytes) as usize
+}
+#[cfg(not(target_os = "linux"))]
+fn widen_native_handle(bytes: [u8; NATIVE_HANDLE_BYTES]) -> usize {
+    usize::from_ne_bytes(bytes)
+}
 
 /// The native handle a shell delivered as raw bytes, widened to pointer size.
 ///
-/// The buffer is the memory representation of one [`NativeHandleWord`], so the
+/// The buffer is the memory representation of the platform's handle, so the
 /// read is native-endian and exactly `NATIVE_HANDLE_BYTES` long. Any other
 /// length is a corrupt handle and is refused: handing the CLAP GUI extension a
 /// truncated handle is a crash inside the plugin, not an error here. A Linux
@@ -221,7 +228,7 @@ pub fn native_handle_from_bytes(bytes: &[u8]) -> Result<usize, PluginWindowError
                 expected: NATIVE_HANDLE_BYTES,
                 actual: bytes.len(),
             })?;
-    Ok(NativeHandleWord::from_ne_bytes(array) as usize)
+    Ok(widen_native_handle(array))
 }
 
 /// One live editor window.
