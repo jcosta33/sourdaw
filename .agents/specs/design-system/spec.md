@@ -5,7 +5,7 @@ title: True-black skeuomorphic design system
 status: in-progress
 owner: The Sourdaw team
 sources:
-  - self
+    - self
 ---
 
 # True-black skeuomorphic design system
@@ -13,9 +13,9 @@ sources:
 ## Intent
 
 Give every Sourdaw surface one shared token set — surface elevation, border tiers, signal
-and state colors, pastel accents, typography, and rim-lighting rules — so a new panel,
+and state colors, pastel accents, typography, and edge-lighting rules — so a new panel,
 plugin, or control draws from tokens instead of hand-picked values, on a `#000` canvas where
-elevation reads through luminance rather than shadow.
+depth reads through recessed edges and plate edges.
 
 ## Non-goals
 
@@ -40,17 +40,19 @@ hard-coded surface hex in TSX.
 
 Verify with: `manual` — grep TSX sources for raw surface hex literals and confirm none remain
 
-### AC-003 — Elevation reads through luminance and rim light
+### AC-003 — Depth reads through recess and plate edge
 
-A raised surface must separate from the canvas through progressively lighter surface tokens
-and rim-light borders rather than box-shadows.
+A panel must separate from the canvas through its surface token and hairline plate edge, and
+controls, screens, and wells must read as cut into it. Only floating surfaces cast a shadow.
 
-Verify with: `manual` — render the component gallery on a #000 canvas and confirm panels separate without box-shadows
+Verify with: `manual` — render the component gallery on a #000 canvas and confirm plates separate by their edges, controls read as recessed, and only floating surfaces cast a shadow
 
 ### AC-004 — Signal colors follow DAW conventions
 
 Solo, mute, record-arm, playback-active, and selection must each render from the defined
-signal tokens (solo amber, mute orange-red, record red, playback green, selection blue).
+signal tokens (solo amber to yellow, mute orange-red, record red, playback green, selection
+blue). Brass (`--color-primary`) must paint the primary action only. Lit (`--color-lit`) must
+mean on, selected, active, in progress, drop target, or lit readout, and never fill a large area.
 
 Verify with: `manual` — toggle each transport/track state and confirm it matches its signal token
 
@@ -78,11 +80,11 @@ Verify with: `manual` — open the component inventory and confirm every control
 
 ### AC-008 — Faders and sliders follow the physical-throw model
 
-A vertical fader must emulate the 100mm throw as a 160–200px track height with a 4–6px inset
-groove, a stacked-gradient metallic cap, a logarithmic dB scale (+12 to -∞ with 0 dB at ~70%
+A vertical fader must emulate the 100mm throw as a 160–200px track height with a 22px dark
+slot, a recessed cap that carries a colour line, a logarithmic dB scale (+12 to -∞ with 0 dB at ~70%
 travel), an adjacent green/yellow/red level meter, and horizontal sliders at 80–120px × 6px.
 
-Verify with: `manual` — render a fader and confirm track height, groove inset, dB markings with unity at ~70%, meter thresholds, and horizontal-slider dimensions
+Verify with: `manual` — render a fader and confirm track height, slot width, recessed cap, dB markings with unity at ~70%, meter thresholds, and horizontal-slider dimensions
 
 ### AC-009 — Transport controls follow their spec
 
@@ -111,12 +113,11 @@ Verify with: `manual` — drag a divider to its minimum, switch views, and save/
 
 ### AC-012 — Skeuomorphic recipes are specified beyond the high-level technique
 
-The system must define the concrete CSS recipes: a 3-layer repeating-linear-gradient brushed-metal
-texture, a dark-aluminum panel with asymmetric top/bottom borders, and a consistent top-left
-(315°/NW) lighting model exposed as `--light-edge` and `--shadow-edge` custom properties that
-inset elements reverse.
+The system must define the concrete CSS recipes: matte satin brass on the primary action only,
+and a light-from-above model exposed as the `--color-light-edge` and `--color-shadow-edge`
+custom properties, whose edge cues recessed elements reverse.
 
-Verify with: `manual` — inspect the panel and metal utilities and confirm the brushed-metal layers, asymmetric aluminum borders, and the `--light-edge`/`--shadow-edge` lighting model are present
+Verify with: `manual` — inspect the primary action and the surface utilities and confirm the matte brass appears nowhere else and the `--color-light-edge`/`--color-shadow-edge` model is present
 
 ### AC-013 — Track-color palette and source palettes are defined
 
@@ -130,17 +131,18 @@ Verify with: `manual` — confirm the 16 track-color hexes and the named accent 
 ### AC-014 — Typography defines stacks, scale, weight, and text tiers
 
 Typography must specify the exact font stacks (system UI stack + SF Mono monospace stack), the
-small-size scale (9px labels, 10–11px values, 12–13px headers, 18–24px transport), font-weight
-500 for small-size legibility, and the three text-color tiers (`#E0E0E0` primary, `#999999`
-secondary, `#666666` tertiary/disabled).
+small-size scale (11px minimum for labels and values, 12–13px headers, 18–24px transport), the
+three weights (400 body, captions, and numbers; 450 labels, names, and buttons; 500 titles;
+nothing heavier), and the three text-color tiers (`--color-text-primary`,
+`--color-text-secondary`, `--color-text-tertiary`).
 
-Verify with: `manual` — confirm the UI and mono font stacks, the four size steps, font-weight 500, and the three text-color tiers resolve from tokens
+Verify with: `manual` — confirm the UI and mono font stacks, the size steps, the three weights, and the three text-color tiers resolve from tokens
 
 ### AC-015 — Implementation status records what exists and where the gaps live
 
 The spec must record its implementation status: which utilities and tokens exist today
 (`daw-panel-surface`/`daw-inset-surface` in `src/styles/main.css`, tokens in `tokens.css`), what is
-done well (consistently applied rim-lighting via `@utility`), and a pointer to the not-implemented
+done well (consistently applied plate and recess edges via `@utility`), and a pointer to the not-implemented
 and needs-refactoring items.
 
 Verify with: `manual` — read the implementation-status section and confirm it names the existing utilities/tokens, the done-well assessment, and a pointer to the gap inventory
@@ -189,31 +191,29 @@ Verify with: `manual` — drive a VU-mode meter and confirm its attack and relea
 ### AC-021 — Tailwind/shadcn implementation recipes are specified
 
 The system must define the Tailwind v4 / shadcn implementation recipes: `@utility` definitions for
-`panel-raised`, `channel-inset`, and `glow-active` (the last using `color-mix` against
+`channel-inset` and `glow-active` (the last using `color-mix` against
 `--glow-color`); the directive that shadcn components are modified directly (copy-paste, not a
 dependency) — the Slider replaced by a custom audio fader and Toggle extended with the inverted
 press states; `data-[state=on]` selectors for state-dependent styling; and the performance hints
 `will-change: transform` plus `contain: layout style paint` on meters, knobs during drag, and the
 playhead.
 
-Verify with: `manual` — inspect the stylesheet and confirm the three `@utility` recipes, the `data-[state=on]` usage, and the `will-change`/`contain` hints on meters, knobs, and the playhead are present
+Verify with: `manual` — inspect the stylesheet and confirm both `@utility` recipes, the `data-[state=on]` usage, and the `will-change`/`contain` hints on meters, knobs, and the playhead are present
 
-### AC-022 — Border-tier and signal/state hexes are pinned to exact values
+### AC-022 — Border-tier and signal/state values come from the tokens
 
-The three border-tier tokens must resolve to `#1A1A1A` (barely-visible panel edge), `#2A2A2A`
-(standard border), and `#383838` (emphasized divider); the five signal/state tokens must resolve
-to solo `#F7A738`, mute `#FF6446`, record-arm `#FF4032`, playback-active `#00FF81`, and selection
-`#4A90D9`.
+`src/styles/tokens.css` must be the only source of the border-tier and signal/state color
+values. Tests hold their contrast and distance.
 
-Verify with: `manual` — confirm the three border-tier tokens and the five signal/state tokens resolve to exactly these hex values
+Verify with: `manual` — confirm the border-tier and signal/state colors resolve from `tokens.css` and that the token tests pass
 
 ### AC-023 — Skeuomorphic surfaces carry the anti-banding and motion recipe details
 
 Skeuomorphic surfaces must layer a noise texture at 2–3% opacity over solid dark colors to prevent
-color banding, use a generous 4–8px border-radius, and apply 150–300ms easing transitions on hover
+color banding, use a 3–5px border-radius, and apply 150–300ms easing transitions on hover
 states.
 
-Verify with: `manual` — inspect a skeuomorphic surface and confirm the 2–3% noise overlay, the 4–8px border-radius, and the 150–300ms hover transition are present
+Verify with: `manual` — inspect a skeuomorphic surface and confirm the 2–3% noise overlay, the 3–5px border-radius, and the 150–300ms hover transition are present
 
 ## Open questions
 

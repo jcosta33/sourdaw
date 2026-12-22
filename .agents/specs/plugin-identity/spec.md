@@ -2,19 +2,22 @@
 type: spec
 id: SPEC-plugin-identity
 title: Plugin visual identity
-status: done
+status: in-progress
 owner: The Sourdaw team
 sources:
-  - self
+    - self
 ---
 
 # Plugin visual identity
 
 ## Intent
 
-Give every Sourdaw plugin a distinct, immediately recognizable color identity layered
-on the shared industrial-dark surface hierarchy, so a user can tell two plugins apart
-at a glance while the whole family stays visually cohesive.
+Give every premium device its own drawing and accent on the shared industrial-dark
+surfaces, so a user can tell two apart at a glance while the family stays cohesive. A
+premium device is a built-in device with its own editor panel
+(`src/modules/WorkspaceShell/models/DevicePanelByDeviceType.ts`). Stock devices share one
+look: a recessed item with a small warm-metal icon and a one-line description, with no
+gradients or drawings.
 
 ## Non-goals
 
@@ -24,19 +27,21 @@ at a glance while the whole family stays visually cohesive.
 
 ## Requirements
 
-### AC-001 — Each plugin defines a namespaced accent token
+### AC-001 — Each premium device defines a namespaced accent token
 
-Every plugin must declare its primary accent color as a namespaced CSS variable
+Every premium device must declare its primary accent color as a namespaced CSS variable
 (e.g. `--plugin-grinder-accent`).
 
-Verify with: `manual` — grep `main.css` for each plugin's namespaced accent variable
+Verify with: `manual` — grep `src/styles/main.css` for each premium device's namespaced accent variable
 
-### AC-002 — Primary accents are separated on the color wheel
+### AC-002 — Premium accents are unique and keep their distance
 
-No two active plugins' primary accents may sit within 30° of each other on the hue
-wheel.
+Every premium accent must be unique, and any two must be at least 0.045 apart in OKLab in
+both themes. Identity must never rest on hue alone: each device's drawing differs too. These
+pairs do not yet meet the limit: Gluten and Crumbs, which share lavender, in both themes; and
+Toaster and Crust in the light theme.
 
-Verify with: `manual` — compute the hue of each primary accent and confirm ≥30° pairwise separation
+Verify with: `manual` — compute the OKLab distance of every pair of premium accents in both themes
 
 ### AC-003 — Active-state colors meet AA contrast
 
@@ -45,26 +50,26 @@ own panel background.
 
 Verify with: `manual` — measure each active color's contrast ratio on `#111111` and `#050505`
 
-### AC-004 — Each plugin exposes the standard surface utilities
+### AC-004 — Each premium device exposes the standard surface utilities
 
-Every plugin module must define `{module}-faceplate`, `{module}-window`, and
-`{module}-tab-active` utilities that inherit the shared base surfaces.
+`src/styles/main.css` must define `{device}-faceplate` and `{device}-window` utilities for
+every premium device, and `{device}-tab-active` where its editor has tabs.
 
-Verify with: `manual` — confirm each module CSS defines the three utilities
+Verify with: `manual` — confirm `src/styles/main.css` defines them for each premium device
 
-### AC-005 — Plugin browser cards carry the plugin's identity
+### AC-005 — Premium browser items carry the device's identity
 
-Each plugin card in the browser must render a primary-color accent bar and an icon
-container themed with the plugin's faceplate utility.
+Each premium device's browser item must show the device's own drawing in its accent, with no
+accent bar and no faceplate-themed icon container.
 
-Verify with: `manual` — open the plugin browser and confirm each card shows its accent bar and themed icon
+Verify with: `manual` — open the browser and confirm each premium item shows its drawing in its accent
 
-### AC-006 — Adding a plugin follows the identity checklist
+### AC-006 — Adding a premium device follows the identity checklist
 
-A new plugin must add its color entry and pass the no-collision checklist (≥30°
-separation, AA contrast, required utilities) before merge.
+A new premium device must have its own drawing and pass the accent uniqueness and distance
+rule (AC-002), AA contrast (AC-003), and the required utilities (AC-004) before merge.
 
-Verify with: `manual` — run the verification checklist against a candidate new plugin theme
+Verify with: `manual` — run the checklist against the candidate device
 
 ### AC-007 — Known near-collisions stay resolved to distinct colors
 
@@ -78,13 +83,13 @@ Verify with: `manual` — confirm Fermenter is sage (not mint), Dutch Oven is am
 ## Open questions
 
 - [ ] (non-blocking) Should the no-collision check become an explicit local gate, or remain a
-  reviewer checklist item? A checklist item satisfies the requirement today.
+      reviewer checklist item? A checklist item satisfies the requirement today.
 
 ## Affected areas
 
-- `src/styles/utilities/modules/*.css` (per-plugin faceplate/window/tab utilities)
-- `src/main.css` (accent tokens, shared crumbs utilities)
-- the plugin browser card component and its accent/icon styling
+- `src/styles/main.css` (per-device faceplate, window, and tab utilities)
+- `src/styles/tokens.css` (accent tokens)
+- the premium browser items and their drawings
 
 ## Dropped from sources
 

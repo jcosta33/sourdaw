@@ -6,9 +6,30 @@ Use the development-only [`/dev/control-gallery`](../src/routes/dev.control-gall
 
 Start with the semantic custom properties in [`src/styles/tokens.css`](../src/styles/tokens.css). Apply the shared surface utilities from [`src/styles/main.css`](../src/styles/main.css) instead of introducing a new palette or one-off panel treatment.
 
-Build a panel from a dark base plus restrained layered gradients. A slight warm top wash and thin brighter top edge make a raised surface read as lit from the upper left; keep the highlight low enough that it does not compete with labels or signal colors. `daw-panel-surface` already applies that top-edge lighting.
+Panels are flat near-black plates with a hairline edge. Controls, screens and wells are cut into the plate: a dark inner shadow, a dark edge line and a faint lip of light below. Nothing sticks out. Only floating surfaces (menus, popovers, dialogs) cast a shadow, so they separate from what is behind them.
 
-For an inset well, reverse the edge cues: darken the top edge, add an inner shadow, and move the faint light catch to the lower edge. `daw-inset-surface` provides that recessed treatment. Keep a display face subtly raised inside the cavity with `daw-display-surface`.
+| Depth    | Utilities                                                                                                                                            |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Plate    | `daw-panel-surface`, `daw-header-band`                                                                                                               |
+| Recessed | `daw-inset-surface`, `daw-readout-well`, `daw-control-strip`, `daw-display-surface`, `daw-empty-state-surface`, `daw-analysis-card`, `channel-inset` |
+| Floating | `daw-floating-surface`                                                                                                                               |
+
+A display face is a recessed screen.
+
+Compose shadows from the colour tokens (`--color-recess-cut`, `--color-shadow-edge`, `--color-light-edge`, `--color-cast-shadow`), never from literal colours, so both themes follow. The light theme uses the same construction.
+
+## Colour meanings
+
+- `--color-primary` is matte brass. It paints the primary action only.
+- `--color-lit` means on, selected, active, in progress, drop target or lit readout, as text, icons, thin lines, lamps and narrow fills, never a large solid fill.
+- `--color-ring` is focus.
+- Record, clip, solo, mute, play and selection keep their own tokens and stay distinct from brass and from each other.
+
+State never rests on colour alone, nor on a change of weight.
+
+## Corners and type
+
+Corners are 3px on keys, 4px between and 5px on panels. The smallest text is 11px. Weights are 400 for body, captions and numbers, 450 for labels, names and buttons, and 500 for titles, with nothing heavier. Set them through the shared weight tokens.
 
 If a smooth gradient bands on a target display, add a very low-opacity monochrome noise layer above the gradient. Keep it static, clipped to the surface, and `pointer-events: none`; check contrast and rendering cost before applying it to animated or frequently repainted surfaces. There is no shared anti-banding noise utility today, so keep any authored texture local to the surface that needs it until a shared primitive is justified.
 
