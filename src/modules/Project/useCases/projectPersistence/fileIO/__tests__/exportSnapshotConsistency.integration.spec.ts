@@ -324,7 +324,7 @@ function withoutTimestamp(data: ProjectData): ProjectData {
     return { ...data, meta: { ...data.meta, updatedAt: 0 } };
 }
 
-function exportToDesktopPath(path = '/tmp/project-a.sourdaw'): Promise<void> {
+function exportToDesktopPath(path = '/tmp/project-a.sourdaw'): ReturnType<typeof exportProjectFile> {
     setProjectFileIoDesktopRuntime(true);
     queueProjectFileIoSaveDialog(Promise.resolve(path));
     return exportProjectFile();
@@ -453,7 +453,7 @@ describe('project export snapshot consistency integration', () => {
     });
 
     it('writes the whole project with its exact PCM and names the file', async () => {
-        await exportToDesktopPath();
+        await expect(exportToDesktopPath()).resolves.toBe('written');
 
         const data = exportedFile();
         expect(data.meta.name).toBe('Project A');
@@ -610,6 +610,11 @@ describe('project export snapshot consistency integration', () => {
         bytes.release();
         await exporting;
 
+        expect(originalMediaRuntime.captureProjectOriginalMedia).toHaveBeenCalledWith(
+            projectStore.value?.projectId,
+            [ORIGINAL_HASH],
+            expect.any(Function)
+        );
         expect(exportedFile().markers?.map((marker) => marker.id)).toEqual(['marker-a']);
         expect(notifyUser).toHaveBeenCalledExactlyOnceWith(successWithChangesMessage('project-a.sourdaw'), 'info');
     });
@@ -690,7 +695,7 @@ describe('project export snapshot consistency integration', () => {
         await switchToProjectB(incoming);
         vi.mocked(notifyUser).mockClear();
         pause.release();
-        await exporting;
+        await expect(exporting).resolves.toBe('refused');
 
         expect(getProjectFileIoSaveDialogCallCount()).toBe(0);
         expect(getProjectFileIoNativeWrites()).toHaveLength(0);
@@ -705,7 +710,7 @@ describe('project export snapshot consistency integration', () => {
         await audio.reached();
         createCrdtDoc('branch_fork');
         audio.release();
-        await exporting;
+        await expect(exporting).resolves.toBe('refused');
 
         expect(getProjectFileIoNativeWrites()).toHaveLength(0);
         expect(notifyUser).toHaveBeenCalledExactlyOnceWith(OPENED_ELSEWHERE, 'error', retryAction());
@@ -728,7 +733,7 @@ describe('project export snapshot consistency integration', () => {
             await pause.reached();
             requireRepair();
             pause.release();
-            await exporting;
+            await expect(exporting).resolves.toBe('refused');
 
             expect(getProjectFileIoNativeWrites()).toHaveLength(0);
             expect(notifyUser).toHaveBeenCalledExactlyOnceWith(NEEDS_REPAIR, 'error', retryAction());
@@ -752,7 +757,7 @@ describe('project export snapshot consistency integration', () => {
         await vi.waitFor(() => expect(getProjectFileIoSaveDialogCallCount()).toBe(1));
         requireRepair();
         dialog.resolve('/tmp/project-a.sourdaw');
-        await exporting;
+        await expect(exporting).resolves.toBe('refused');
 
         expect(getProjectFileIoNativeWrites()).toHaveLength(0);
         expect(notifyUser).toHaveBeenCalledExactlyOnceWith(NEEDS_REPAIR, 'error', retryAction());
@@ -761,7 +766,7 @@ describe('project export snapshot consistency integration', () => {
     it('says the project needs repair when it already does', async () => {
         requireRepair();
 
-        await exportToDesktopPath();
+        await expect(exportToDesktopPath()).resolves.toBe('refused');
 
         expect(getProjectFileIoNativeWrites()).toHaveLength(0);
         expect(notifyUser).toHaveBeenCalledExactlyOnceWith(NEEDS_REPAIR, 'error', retryAction());
@@ -774,7 +779,7 @@ describe('project export snapshot consistency integration', () => {
         }
         projectStore.set({ ...project, identityMigrationPending: true });
 
-        await exportToDesktopPath();
+        await expect(exportToDesktopPath()).resolves.toBe('refused');
 
         expect(getProjectFileIoNativeWrites()).toHaveLength(0);
         expect(notifyUser).toHaveBeenCalledExactlyOnceWith(NOT_READY, 'error', retryAction());
@@ -786,7 +791,7 @@ describe('project export snapshot consistency integration', () => {
         const exporting = exportToDesktopPath();
         await audio.reached();
         audio.fail(new RangeError('Invalid array length'));
-        await exporting;
+        await expect(exporting).resolves.toBe('refused');
 
         expect(getProjectFileIoNativeWrites()).toHaveLength(0);
         expect(notifyUser).toHaveBeenCalledExactlyOnceWith(FAILED, 'error', retryAction());
@@ -801,7 +806,7 @@ describe('project export snapshot consistency integration', () => {
             return stringify(value, replacer, space);
         });
 
-        await exportToDesktopPath();
+        await expect(exportToDesktopPath()).resolves.toBe('refused');
 
         expect(getProjectFileIoNativeWrites()).toHaveLength(0);
         expect(notifyUser).toHaveBeenCalledExactlyOnceWith(TOO_LARGE, 'error', undefined);
@@ -811,7 +816,7 @@ describe('project export snapshot consistency integration', () => {
         setProjectFileIoDesktopRuntime(true);
         queueProjectFileIoSaveDialog(Promise.resolve(null));
 
-        await exportProjectFile();
+        await expect(exportProjectFile()).resolves.toBe('cancelled');
 
         expect(getProjectFileIoNativeWrites()).toHaveLength(0);
         expect(notifyUser).not.toHaveBeenCalled();
@@ -835,7 +840,7 @@ describe('project export snapshot consistency integration', () => {
         await audio.reached();
         failStringBuilding();
         audio.release();
-        await exporting;
+        await expect(exporting).resolves.toBe('refused');
 
         expect(getProjectFileIoNativeWrites()).toHaveLength(0);
         expect(notifyUser).toHaveBeenCalledExactlyOnceWith(TOO_LARGE, 'error', undefined);
@@ -855,7 +860,7 @@ describe('project export snapshot consistency integration', () => {
         await bytes.reached();
         failStringBuilding();
         bytes.release();
-        await exporting;
+        await expect(exporting).resolves.toBe('refused');
 
         expect(getProjectFileIoNativeWrites()).toHaveLength(0);
         expect(notifyUser).toHaveBeenCalledExactlyOnceWith(TOO_LARGE, 'error', undefined);

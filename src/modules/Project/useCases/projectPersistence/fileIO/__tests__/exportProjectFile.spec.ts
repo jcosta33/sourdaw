@@ -205,7 +205,7 @@ describe('exportProjectFile', () => {
     it('writes the compatible canonical-ID version and discloses the live-only setup', async () => {
         pluginStateEditCount.record();
 
-        await exportProjectFile();
+        await expect(exportProjectFile()).resolves.toBe('written');
 
         expect(downloadProjectFile).toHaveBeenCalledTimes(1);
         const written = vi.mocked(downloadProjectFile).mock.calls[0]?.[0].data as ProjectData;
@@ -235,14 +235,17 @@ describe('exportProjectFile', () => {
         ]);
     });
 
-    it.each(['cancelled', 'rejected-stale'] as const)(
+    it.each([
+        ['cancelled', 'cancelled'],
+        ['rejected-stale', 'refused'],
+    ] as const)(
         'does not claim missing audio in a file it did not write when the download is %s',
-        async (status) => {
+        async (status, ending) => {
             seedMissingOriginalExport();
             vi.mocked(exportCachedAudioBuffers).mockResolvedValueOnce({});
             vi.mocked(downloadProjectFile).mockResolvedValueOnce({ status });
 
-            await exportProjectFile();
+            await expect(exportProjectFile()).resolves.toBe(ending);
 
             expect(notifyUser).not.toHaveBeenCalledWith(expect.stringContaining('could not be bundled'), 'warning');
         }
@@ -258,7 +261,7 @@ describe('exportProjectFile', () => {
     ])('writes the file but does not report success after $failure', async ({ capture }) => {
         captureExternalPluginStatesMock.mockImplementationOnce(capture);
 
-        await exportProjectFile();
+        await expect(exportProjectFile()).resolves.toBe('written');
 
         expect(downloadProjectFile).toHaveBeenCalledTimes(1);
         expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
@@ -280,7 +283,7 @@ describe('exportProjectFile', () => {
         pluginStateEditCount.record();
         expect(notifyUser).not.toHaveBeenCalled();
         download.resolve({ status: 'written', fileName: 'P.sourdaw' });
-        await exporting;
+        await expect(exporting).resolves.toBe('written');
 
         expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
             'Project exported to "P.sourdaw", but one or more plugins reported changes during export — the file may contain an earlier plugin state.',
@@ -326,7 +329,7 @@ describe('exportProjectFile', () => {
         seedMissingOriginalExport();
         vi.mocked(downloadProjectFile).mockResolvedValueOnce({ status: 'cancelled' });
 
-        await exportProjectFile();
+        await expect(exportProjectFile()).resolves.toBe('cancelled');
 
         expect(downloadProjectFile).toHaveBeenCalledTimes(1);
         expect(notifyUser).not.toHaveBeenCalled();
@@ -385,7 +388,7 @@ describe('exportProjectFile', () => {
             status: 'repair-required',
         };
 
-        await exportProjectFile();
+        await expect(exportProjectFile()).resolves.toBe('refused');
 
         expect(downloadProjectFile).not.toHaveBeenCalled();
         expect(exportCachedAudioBuffers).not.toHaveBeenCalled();
@@ -419,7 +422,7 @@ describe('exportProjectFile', () => {
         };
         resolveAudioExport({});
 
-        await exportPromise;
+        await expect(exportPromise).resolves.toBe('refused');
 
         expect(downloadProjectFile).not.toHaveBeenCalled();
     });
@@ -447,7 +450,7 @@ describe('exportProjectFile', () => {
             );
         });
 
-        await exportProjectFile();
+        await expect(exportProjectFile()).resolves.toBe('refused');
 
         expect(suppliedShouldWrite).toEqual(expect.any(Function));
         expect(suppliedShouldWrite?.()).toBe(false);
@@ -460,7 +463,7 @@ describe('exportProjectFile', () => {
             return { status: 'cancelled' };
         });
 
-        await exportProjectFile();
+        await expect(exportProjectFile()).resolves.toBe('cancelled');
 
         expect(notifyUser).not.toHaveBeenCalled();
     });
@@ -471,7 +474,7 @@ describe('exportProjectFile', () => {
             return { status: 'rejected-stale' };
         });
 
-        await exportProjectFile();
+        await expect(exportProjectFile()).resolves.toBe('refused');
 
         expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
             'Project not exported — the project needs repair first.',
@@ -487,7 +490,7 @@ describe('exportProjectFile', () => {
             throw failure;
         });
 
-        await expect(exportProjectFile()).resolves.toBeUndefined();
+        await expect(exportProjectFile()).resolves.toBe('refused');
 
         expect(logger.error).toHaveBeenCalledTimes(1);
         const loggedError = vi.mocked(logger.error).mock.calls[0]?.[0];
