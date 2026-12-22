@@ -78,7 +78,7 @@ export function assertListsThisProcess(rows: readonly ProcessRow[]): void {
 export type ListSpawn = (
     command: string,
     args: string[],
-    options: { encoding: 'utf8'; timeout: number }
+    options: { encoding: 'utf8'; timeout: number; env?: NodeJS.ProcessEnv }
 ) => { error?: Error; status: number | null; stdout: string };
 
 export function listProcesses(timeoutMs: number = PS_TIMEOUT_MS, spawn: ListSpawn = spawnSync): ProcessRow[] {
@@ -86,6 +86,8 @@ export function listProcesses(timeoutMs: number = PS_TIMEOUT_MS, spawn: ListSpaw
     const result = spawn('ps', ['-A', '-o', 'pid=,ppid=,pgid=,stat=,lstart='], {
         encoding: 'utf8',
         timeout: timeoutMs,
+        // Start times are compared between commands, so `lstart` must not follow the caller's locale or zone.
+        env: { ...process.env, LC_ALL: 'C', TZ: 'UTC' },
     });
     if (result.error !== undefined || result.status !== 0) {
         throw new Error(`ps failed: ${result.error?.message ?? `exit ${String(result.status)}`}`);

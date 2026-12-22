@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
     listProcesses,
@@ -194,6 +194,10 @@ describe('stopAppTree', () => {
 });
 
 describe('the process listing', () => {
+    afterEach(() => {
+        vi.unstubAllEnvs();
+    });
+
     it('asks ps for the start time last and reads it whole, spaces included', () => {
         const asked: string[][] = [];
 
@@ -210,6 +214,35 @@ describe('the process listing', () => {
             { pid: 1, ppid: 0, pgid: 1, zombie: false, start: 'Tue Dec 8 09:01:02 2026' },
             { pid: 4242, ppid: 4100, pgid: 4242, zombie: true, start: 'Tue Dec 22 10:00:00 2026' },
         ]);
+    });
+
+    it('runs ps in the C locale and UTC, keeping the rest of the environment', () => {
+        vi.stubEnv('LC_ALL', 'pt_PT.UTF-8');
+        vi.stubEnv('TZ', 'America/New_York');
+        vi.stubEnv('LISTEN_SPEC_MARKER', 'kept');
+        const environments: Array<NodeJS.ProcessEnv | undefined> = [];
+
+        listProcesses(1000, (_command, _args, options) => {
+            environments.push(options.env);
+            return { status: 0, stdout: '' };
+        });
+
+        expect(environments).toEqual([expect.objectContaining({ LC_ALL: 'C', TZ: 'UTC', LISTEN_SPEC_MARKER: 'kept' })]);
+    });
+
+    // The real `ps`, listing only: a saved start time is compared by a later command in another shell.
+    it('reads the same start time for a process whatever locale and time zone the caller has', () => {
+        const ownStart = (locale: string, zone: string): string | undefined => {
+            vi.stubEnv('LC_ALL', locale);
+            vi.stubEnv('TZ', zone);
+            return listProcesses().find((row) => row.pid === process.pid)?.start;
+        };
+
+        const first = ownStart('pt_PT.UTF-8', 'America/New_York');
+        const second = ownStart('C', 'Asia/Tokyo');
+
+        expect(first).toEqual(expect.any(String));
+        expect(second).toBe(first);
     });
 });
 
