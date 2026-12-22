@@ -2,6 +2,128 @@ import { describe, expect, it } from 'vitest';
 
 import { projectOfflineAudioClipPlaybacks } from '../projectOfflineAudioClipPlaybacks';
 
+type FadedClip = {
+    startBeat: number;
+    endBeat: number;
+    loopLengthBeats: number;
+    fadeInBeats: number;
+    fadeOutBeats: number;
+};
+
+function playFadedClip(
+    { startBeat, endBeat, loopLengthBeats, fadeInBeats, fadeOutBeats }: FadedClip,
+    regionEndSeconds?: number
+) {
+    return projectOfflineAudioClipPlaybacks({
+        clip: {
+            id: 'clip-audio',
+            startBeat,
+            endBeat,
+            loopEnabled: true,
+            loopLength: loopLengthBeats,
+            stretchMode: 'off',
+            stretchRatio: 1,
+            gain: 1,
+            fadeInBeats,
+            fadeOutBeats,
+            audioOffsetSeconds: 0.25,
+        },
+        bufferDurationSeconds: 10,
+        regionStartBeat: 0,
+        regionStartSec: 0,
+        durationSeconds: 100_000,
+        regionEndSeconds,
+        compensationDelay: 0,
+        projectBeatToSeconds: (beat) => beat / 2,
+        resolveTempoAtBeat: () => 120,
+    });
+}
+
+/** What the playbacks say about passes and fades, in the terms of an exact clip of `passCount` passes. */
+function readFades(clip: FadedClip, passCount: number) {
+    const playbacks = playFadedClip(clip);
+    const fadedOut = playbacks.flatMap((playback, index) => (playback.fadeOut ? [index] : []));
+    const fadedIn = playbacks.flatMap((playback, index) => (playback.fadeIn ? [index] : []));
+    const drawnStartSec = clip.fadeOutBeats > 0 ? (clip.endBeat - clip.fadeOutBeats) / 2 : undefined;
+    return {
+        playbacks: playbacks.length,
+        audible: playbacks.filter((playback) => playback.playDuration > 1e-6).length,
+        fadedOut,
+        fadedIn,
+        drawnFadeOut: playbacks[passCount - 1]?.fadeOut?.userStartSec === drawnStartSec,
+    };
+}
+
+function expectedFades(passCount: number) {
+    return { playbacks: passCount, audible: passCount, fadedOut: [passCount - 1], fadedIn: [0], drawnFadeOut: true };
+}
+
+describe('projectOfflineAudioClipPlaybacks fades on a looped clip', () => {
+    it('fades out the sixth and last pass of a clip 0 to 10 looping every five thirds of a beat', () => {
+        const clip = { startBeat: 0, endBeat: 10, loopLengthBeats: 5 * (1 / 3), fadeInBeats: 0, fadeOutBeats: 1 };
+
+        expect(readFades(clip, 6)).toEqual(expectedFades(6));
+    });
+
+    const grids = [
+        { grid: '1/3', step: 1 / 3 },
+        { grid: '1/6', step: 1 / 6 },
+        { grid: '1/5', step: 1 / 5 },
+    ];
+    const cases = grids.flatMap((grid) =>
+        [0, 10_000].flatMap((offsetBeats) =>
+            [0, 0.5].flatMap((fadeInBeats) =>
+                [1, 0].map((fadeOutBeats) => ({ ...grid, offsetBeats, fadeInBeats, fadeOutBeats }))
+            )
+        )
+    );
+
+    it.each(cases)(
+        'fades only the last pass on the $grid grid at beat $offsetBeats, fade in $fadeInBeats, out $fadeOutBeats',
+        ({ step, offsetBeats, fadeInBeats, fadeOutBeats }) => {
+            const mismatches: unknown[] = [];
+            for (let startStep = 0; startStep < 3; startStep++) {
+                for (const loopSteps of [2, 4, 5, 7]) {
+                    for (let durationSteps = loopSteps + 1; durationSteps <= 36; durationSteps++) {
+                        const passCount = Math.ceil(durationSteps / loopSteps);
+                        const read = readFades(
+                            {
+                                startBeat: offsetBeats + startStep * step,
+                                endBeat: offsetBeats + (startStep + durationSteps) * step,
+                                loopLengthBeats: loopSteps * step,
+                                fadeInBeats,
+                                fadeOutBeats,
+                            },
+                            passCount
+                        );
+                        if (JSON.stringify(read) !== JSON.stringify(expectedFades(passCount))) {
+                            mismatches.push({ startStep, loopSteps, durationSteps, read });
+                        }
+                    }
+                }
+            }
+            expect(mismatches).toEqual([]);
+        }
+    );
+
+    it('closes the last triplet pass on its fade, uncut, when the region ends on the clip end', () => {
+        const clip = { startBeat: 0, endBeat: 10, loopLengthBeats: 5 * (1 / 3), fadeInBeats: 0, fadeOutBeats: 1 };
+
+        const playbacks = playFadedClip(clip, 5);
+
+        expect(playbacks).toHaveLength(6);
+        expect(playbacks[5]?.fadeOut).toEqual({ userStartSec: 4.5 });
+        expect(playbacks[5]?.cutAfterSec).toBeUndefined();
+    });
+
+    it('fades out a real short last pass of a 1.25-beat loop', () => {
+        const clip = { startBeat: 0, endBeat: 5.25, loopLengthBeats: 1.25, fadeInBeats: 0, fadeOutBeats: 1 };
+
+        expect(readFades(clip, 5)).toEqual(expectedFades(5));
+        expect(playFadedClip(clip)[4]?.playDuration).toBeCloseTo(0.125, 9);
+    });
+});
+
 describe('projectOfflineAudioClipPlaybacks across many loop passes', () => {
     const passNumbers = Array.from({ length: 24 }, (_, pass) => pass);
     const secondsAtBeat = (beat: number) => beat / 2;

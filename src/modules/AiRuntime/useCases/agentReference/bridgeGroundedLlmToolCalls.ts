@@ -160,6 +160,7 @@ import { getSendLaneBusId } from './groundingStrategies/getSendLaneBusId';
 import { getTargetPromptScope } from './groundingStrategies/getTargetPromptScope';
 import { getValueMismatchReason } from './groundingStrategies/getValueMismatchReason';
 import { hasTrailingIntentCancellation } from './groundingStrategies/hasTrailingIntentCancellation';
+import { isChordValueRule } from './groundingStrategies/isChordValueRule';
 import { isCutOfLongerSectionName } from './groundingStrategies/isCutOfLongerSectionName';
 import { isDirectGlueClipPairScope } from './groundingStrategies/isDirectGlueClipPairScope';
 import { isExplicitClipLoopLengthPrompt } from './groundingStrategies/isExplicitClipLoopLengthPrompt';
@@ -199,6 +200,7 @@ import { restoreGlueCommandIntents } from './groundingStrategies/restoreGlueComm
 import { type PromptClauseSpan, splitAttachedSourceClauses } from './groundingStrategies/splitAttachedSourceClauses';
 import { stripPoliteGlueCommandCarrier } from './groundingStrategies/stripPoliteGlueCommandCarrier';
 import { timelineEditPorts } from './groundingStrategies/timelineEditPorts';
+import { validateChordValue } from './groundingStrategies/validateChordValue';
 import { validateStatedName } from './groundingStrategies/validateStatedName';
 import { validateTimeSignatureValue } from './groundingStrategies/validateTimeSignatureValue';
 import { withActionClause } from './groundingStrategies/withActionClause';
@@ -1684,6 +1686,7 @@ function resolveActionPromptScope({
         actionOrdinal,
         assertedArguments,
         context,
+        plannedActionNames,
         prompt,
         sameActionAssertedArguments,
         sameActionCallCount,
@@ -3824,6 +3827,23 @@ function validateCreativeValue(
     return 'defer';
 }
 
+function validateMarkerColorValue(
+    argument: string,
+    values: readonly string[],
+    assertedValue: unknown,
+    actionScope: ActionPromptScope
+): string | null {
+    const expectedValue = getMarkerColorFromPrompt(actionScope.text, values);
+    if (
+        expectedValue === null ||
+        typeof assertedValue !== 'string' ||
+        normalizePromptText(assertedValue) !== expectedValue
+    ) {
+        return getValueMismatchReason(argument);
+    }
+    return null;
+}
+
 function validateGroundedValue(
     valueRule: GroundingValueRule,
     assertedValue: unknown,
@@ -3840,6 +3860,9 @@ function validateGroundedValue(
         validateCreativeValue(valueRule, assertedValue, actionScope, groundedArguments, context) === 'accepted'
     ) {
         return null;
+    }
+    if (isChordValueRule(valueRule)) {
+        return validateChordValue(valueRule, assertedValue, actionScope);
     }
     switch (valueRule.kind) {
         case 'boolean-intent':
@@ -3881,17 +3904,8 @@ function validateGroundedValue(
                 assertedValue,
                 getMarkerReferenceNameFromPrompt(actionScope.text)
             );
-        case 'marker-color': {
-            const expectedValue = getMarkerColorFromPrompt(actionScope.text, valueRule.values);
-            if (
-                expectedValue === null ||
-                typeof assertedValue !== 'string' ||
-                normalizePromptText(assertedValue) !== expectedValue
-            ) {
-                return getValueMismatchReason(valueRule.argument);
-            }
-            return null;
-        }
+        case 'marker-color':
+            return validateMarkerColorValue(valueRule.argument, valueRule.values, assertedValue, actionScope);
         case 'section-name':
         case 'section-reference':
             return validateSectionName(valueRule, assertedValue, actionScope.text, context.sections ?? []);

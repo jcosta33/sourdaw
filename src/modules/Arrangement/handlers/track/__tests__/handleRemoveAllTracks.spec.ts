@@ -63,6 +63,11 @@ vi.mock('#/modules/Routing/useCases', async (importOriginal) => ({
     wireSidechainRoutes: mocks.wireSidechainRoutes,
 }));
 
+// Loaded during collection: the real module's graph is too slow to load cold inside one case's time limit.
+const actualRemoveTrackModule = await vi.importActual<typeof import('../../../useCases/removeTrack')>(
+    '../../../useCases/removeTrack'
+);
+
 function createSnapshot(trackId: string, trackIndex: number) {
     return {
         trackId,
@@ -169,12 +174,9 @@ describe('handleRemoveAllTracks', () => {
         });
 
         it('unloads every removed track hosted instances through the action', async () => {
-            const actual = await vi.importActual<typeof import('../../../useCases/removeTrack')>(
-                '../../../useCases/removeTrack'
-            );
-            injectDependencies(actual.removeTrack, { eventBus: { emit: vi.fn() } });
+            injectDependencies(actualRemoveTrackModule.removeTrack, { eventBus: { emit: vi.fn() } });
             fillAudioEngineToken();
-            mocks.removeTrack.mockImplementation(actual.removeTrack);
+            mocks.removeTrack.mockImplementation(actualRemoveTrackModule.removeTrack);
             onTestFinished(() => {
                 mocks.removeTrack.mockReset();
             });

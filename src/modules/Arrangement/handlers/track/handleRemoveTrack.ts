@@ -1,9 +1,8 @@
-import { commitRedoInverseCapture } from '#/modules/Command/useCases';
-import { captureDurableDocumentWitness, captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
 import { wireSidechainRoutes } from '#/modules/Routing/useCases';
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 import { isRoutingEditTargetingTrack } from '#/utils/isRoutingEditTargetingTrack';
+import { resolveCapturedInsertionIndex } from '#/utils/resolveCapturedInsertionIndex';
 import { runAllAsyncEffects } from '#/utils/runEffects';
 import { valuesEqual } from '#/utils/structuralEquality';
 
@@ -20,25 +19,16 @@ import { publishTrackRemoved } from '../../useCases/publishTrackRemoved';
 import { readCreatedTrackIdFromAction } from '../../useCases/readCreatedTrackIdFromAction';
 import { removeTrack } from '../../useCases/removeTrack';
 import { removeTrackModulationReferences } from '../../useCases/removeTrackModulationReferences';
-import { captureClipReplayPublication } from '../clip/captureClipReplayPublication';
 import { getPlannedTrackState } from '../getPlannedTrackState';
 import { collectPlannedRemainingTracks } from '../projectTrackThroughPriorBatchActions';
 
 import { recordDiscardedPluginStates } from './discardedPluginStateCarry';
 import { readPlannedDisplayTrack } from './readPlannedDisplayTrack';
+import { rememberRedoInverse, stageRedoInverseCapture } from './trackRemovalRedoInverse';
 
 type RemoveTrackAction = Extract<AppAction, { type: 'removeTrack' }>;
 type RestoreTrackAction = Extract<AppAction, { type: 'restoreTrack' }>;
 type TrackRemovalSnapshot = NonNullable<ReturnType<typeof captureTrackRemovalSnapshot>>;
-type PendingRedoInverseCapture = {
-    readonly inverseAction: RestoreTrackAction;
-    readonly recordedRedo: NonNullable<HandlerValidationContext['recordedRedo']>;
-};
-
-// Batch descriptions precede every write. Keep the inverse this redo described
-// from the live row, then replace the history entry's first-run snapshot once
-// the removal commits, so the next undo restores what this redo removed.
-const pendingRedoInverseCaptures = new WeakMap<object, PendingRedoInverseCapture>();
 
 // Batch descriptions precede every write. Keep the admitted inverse object,
 // then fill it from the live post-prefix stores right before `removeTrack` runs.
@@ -110,15 +100,30 @@ function currentStateMatches(action: RemoveTrackAction, context?: HandlerValidat
     return true;
 }
 
-function applyRemovedSiblingRouting(options: {
-    readonly projectedTrack: Track;
+/** Puts the sends an earlier removal took back among the ones that stayed, in their captured order. */
+function restoreRemovedSends(
+    sends: Track['sends'],
+    capturedSends: Track['sends'],
+    removedIds: ReadonlySet<string>
+): void {
+    const capturedOrder = capturedSends.map((send) => send.busId);
+    for (const send of capturedSends) {
+        const currentOrder = sends.map((existing) => existing.busId);
+        if (!removedIds.has(send.busId) || currentOrder.includes(send.busId)) {
+            continue;
+        }
+        const insertionIndex = resolveCapturedInsertionIndex(currentOrder, send.busId, capturedOrder);
+        sends.splice(insertionIndex, 0, structuredClone(send));
+    }
+}
+
+/** The track just before an earlier removal took its routing, unless the batch has re-routed it since. */
+function readStateBeforeSiblingRemoval(options: {
     readonly trackId: string;
-    readonly removedId: string;
     readonly removeIndex: number;
     readonly context: HandlerValidationContext;
-    readonly preserveOutput: boolean;
-}): boolean {
-    const { projectedTrack, trackId, removedId, removeIndex, context, preserveOutput } = options;
+}): Track | undefined {
+    const { trackId, removeIndex, context } = options;
     const laterStart = removeIndex + 1;
     const hasEffectiveRoutingEdit = context.actions.slice(laterStart, context.actionIndex).some((action, offset) => {
         if (!isRoutingEditTargetingTrack(action, trackId)) {
@@ -133,30 +138,16 @@ function applyRemovedSiblingRouting(options: {
         return before.outputId !== after.outputId || !valuesEqual(before.sends, after.sends);
     });
     if (hasEffectiveRoutingEdit) {
-        return false;
+        return undefined;
     }
-    const stateBeforeRemoval = getPlannedTrackState({ ...context, actionIndex: removeIndex }, trackId);
-    if (!stateBeforeRemoval) {
-        return false;
-    }
-    let preservedOutput = false;
-    if (preserveOutput && stateBeforeRemoval.outputId === removedId) {
-        projectedTrack.outputId = removedId;
-        preservedOutput = true;
-    }
-    for (const send of stateBeforeRemoval.sends) {
-        if (send.busId === removedId && !projectedTrack.sends.some((existing) => existing.busId === removedId)) {
-            projectedTrack.sends.push(structuredClone(send));
-        }
-    }
-    return preservedOutput;
+    return getPlannedTrackState({ ...context, actionIndex: removeIndex }, trackId) ?? undefined;
 }
 
 function preservePriorRemovedRouting(projectedTrack: Track, trackId: string, context: HandlerValidationContext): Track {
     const next = structuredClone(projectedTrack);
     const priorActions = context.actions.slice(0, context.actionIndex);
     const activeRemovedIds = collectActivePriorRemovedTrackIds(priorActions);
-    let outputRestoredFromRemovedTrack = false;
+    const siblingRemovals: { removedId: string; stateBeforeRemoval: Track }[] = [];
     for (const [removeIndex, prior] of priorActions.entries()) {
         if (
             prior.type !== 'removeTrack' ||
@@ -165,42 +156,23 @@ function preservePriorRemovedRouting(projectedTrack: Track, trackId: string, con
         ) {
             continue;
         }
-        if (
-            applyRemovedSiblingRouting({
-                projectedTrack: next,
-                trackId,
-                removedId: prior.payload.trackId,
-                removeIndex,
-                context,
-                preserveOutput: !outputRestoredFromRemovedTrack,
-            })
-        ) {
-            outputRestoredFromRemovedTrack = true;
+        const stateBeforeRemoval = readStateBeforeSiblingRemoval({ trackId, removeIndex, context });
+        if (stateBeforeRemoval) {
+            siblingRemovals.push({ removedId: prior.payload.trackId, stateBeforeRemoval });
         }
     }
-    return next;
-}
-
-/**
- * A redo describes a fresh snapshot from the row it removes. Stage that snapshot
- * before the removal writes, so the Command commit boundary replaces the entry's
- * first-run snapshot only once the redo's own publication is proved.
- */
-function stageRedoInverseCapture(action: RemoveTrackAction, context: HandlerValidationContext | undefined): void {
-    const pendingRedo = pendingRedoInverseCaptures.get(action);
-    pendingRedoInverseCaptures.delete(action);
-    if (pendingRedo?.recordedRedo.isCurrent() && context?.replaysRecordedHistory === true) {
-        commitRedoInverseCapture({
-            phase: 'stage',
-            action,
-            inverseAction: pendingRedo.inverseAction,
-            publicationAuthority: {
-                captureIdentity: captureProjectIdentity,
-                captureWitness: captureDurableDocumentWitness,
-                captureOwnedPublication: captureClipReplayPublication,
-            },
-        });
+    // The first removal to take the output holds the one the track had before the batch.
+    const outputRemoval = siblingRemovals.find(
+        ({ removedId, stateBeforeRemoval }) => stateBeforeRemoval.outputId === removedId
+    );
+    if (outputRemoval) {
+        next.outputId = outputRemoval.removedId;
     }
+    // Newest first: each earlier state still lists every send taken after it, so those anchor it.
+    for (const { removedId, stateBeforeRemoval } of siblingRemovals.toReversed()) {
+        restoreRemovedSends(next.sends, stateBeforeRemoval.sends, new Set([removedId]));
+    }
+    return next;
 }
 
 /**
@@ -353,11 +325,7 @@ function mergePreservedRoutingOntoActualSnapshot(
     if (priorRemovedIds.has(pendingTrack.outputId)) {
         actualTrack.outputId = pendingTrack.outputId;
     }
-    for (const send of pendingTrack.sends) {
-        if (priorRemovedIds.has(send.busId) && !actualTrack.sends.some((existing) => existing.busId === send.busId)) {
-            actualTrack.sends.push(structuredClone(send));
-        }
-    }
+    restoreRemovedSends(actualTrack.sends, pendingTrack.sends, priorRemovedIds);
     actualSnapshot.trackSnapshot = actualTrack;
 }
 
@@ -394,8 +362,8 @@ export const handleRemoveTrack = createHandler<'removeTrack'>({
             pendingInverseCaptures.delete(action);
             return { status: 'conflict' };
         }
-        // A redo replays this removal under the entry's id with the first run's restore
-        // snapshot; a save since the undo moved the plugin state past it.
+        // A redo runs under the entry's id. If its fresh snapshot is not installed, Undo
+        // restores an older one, which a save may have moved the plugin state past.
         const removedTrack = getTrackStoreState()?.tracks.find((track) => track.id === action.payload.trackId);
         if (removedTrack && context?.undoEntryId !== undefined) {
             recordDiscardedPluginStates(context.undoEntryId, [removedTrack]);
@@ -484,8 +452,8 @@ export const handleRemoveTrack = createHandler<'removeTrack'>({
             payload: refreshedRestorePayload(snapshot, recordedRestore),
         };
         pendingInverseCaptures.set(alpha, inverseAction);
-        if (recordedRedo !== undefined && recordedRestore !== undefined && recordedRedo.isCurrent()) {
-            pendingRedoInverseCaptures.set(alpha, { inverseAction, recordedRedo });
+        if (recordedRestore !== undefined) {
+            rememberRedoInverse(alpha, inverseAction, recordedRedo);
         }
         return {
             label: `Remove track "${snapshot.trackName}"`,

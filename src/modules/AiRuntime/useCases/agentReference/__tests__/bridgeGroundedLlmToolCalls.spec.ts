@@ -4,6 +4,7 @@ import { type CreativeRequestAuthority } from '../../../models/CreativeInterpret
 import { type ProjectContext } from '../../../models/ProjectContext';
 import { compileArbitraryCommandList } from '../../compileArbitraryCommandList';
 import { bridgeGroundedLlmToolCalls } from '../bridgeGroundedLlmToolCalls';
+import { readExplicitProtections } from '../readExplicitProtections';
 
 type ProjectTrack = ProjectContext['tracks'][number];
 type CreateTrackInput = {
@@ -89,6 +90,81 @@ function bridge(
     }[] = []
 ) {
     return bridgeGroundedLlmToolCalls({ calls, prompt, context, markerSignatures, sectionSignatures });
+}
+
+type CompiledTarget = { track: ProjectTrack; clip?: never } | { clip: ProjectTrack['clips'][number]; track?: never };
+
+function readCompiledTarget(input: CompiledTarget) {
+    if (input.clip !== undefined) {
+        return { entity: 'clip', targetArgument: 'clipId', id: input.clip.id, name: input.clip.name };
+    }
+    return { entity: 'track', targetArgument: 'trackId', id: input.track.id, name: input.track.name };
+}
+
+/** Compiles one command on the named track or clip as a provider's batch does, then grounds what the compiler produced. */
+function bridgeCompiledCommand(
+    input: CompiledTarget & {
+        prompt: string;
+        revision: string;
+        command: { name: string; arguments: Record<string, unknown> };
+        context: ProjectContext;
+    }
+) {
+    const { prompt, revision, command, context } = input;
+    const target = readCompiledTarget(input);
+    const compiled = compileArbitraryCommandList({
+        context,
+        revision,
+        calls: [
+            {
+                name: 'command.batch.propose',
+                arguments: {
+                    plan: {
+                        semantic: { classification: 'simple', uncertainty: [] },
+                        objective: prompt,
+                        constraints: [],
+                        scope: {
+                            targetIds: [target.id],
+                            targetRanges: [],
+                            protectedTargetIds: [],
+                            protectedRanges: [],
+                        },
+                        capabilityIds: [],
+                        assetIds: [],
+                        alternatives: [],
+                        validationStrategy: [],
+                        stoppingConditions: [],
+                    },
+                    list: {
+                        schemaVersion: 1,
+                        items: [
+                            {
+                                id: 'one-command',
+                                name: command.name,
+                                arguments: command.arguments,
+                                selector: {
+                                    targetArgument: target.targetArgument,
+                                    entity: target.entity,
+                                    where: { name: target.name },
+                                    quantity: { unit: 'targets', exactly: 1 },
+                                },
+                            },
+                        ],
+                    },
+                },
+            },
+        ],
+    });
+    if (compiled.status !== 'accepted' || compiled.compilerEvidence === undefined) {
+        throw new Error(compiled.status === 'rejected' ? compiled.reason : 'Expected compiler evidence');
+    }
+    return bridgeGroundedLlmToolCalls({
+        calls: compiled.compilerEvidence.commands,
+        compilerEvidence: compiled.compilerEvidence,
+        context,
+        projectRevision: revision,
+        prompt,
+    });
 }
 
 describe('literal parallel compression bus', () => {
@@ -5376,6 +5452,52 @@ describe('bridgeGroundedLlmToolCalls', () => {
         }
     );
 
+    it('admits the instruction that follows a self-closing protection and refuses the protected track', () => {
+        const drums = createTrack({ id: 'track-drums', name: 'Drums' });
+        const keys = createTrack({ id: 'track-keys', name: 'Keys' });
+        const context = { ...projectContext, tracks: [...projectContext.tracks, drums, keys] };
+
+        const muteOther = bridge(
+            [{ name: 'muteTrack', arguments: { trackId: guitar.id, muted: true } }],
+            'preserve the Keys and mute Guitar',
+            context
+        );
+        const soloOther = bridge(
+            [{ name: 'soloTrack', arguments: { trackId: drums.id, soloed: true } }],
+            'protect Vocals and solo Drums',
+            context
+        );
+        const muteProtected = bridge(
+            [{ name: 'muteTrack', arguments: { trackId: keys.id, muted: true } }],
+            'preserve the Keys and mute Keys',
+            context
+        );
+
+        expect(muteOther.actions).toEqual([{ type: 'muteTrack', payload: { trackId: guitar.id, muted: true } }]);
+        expect(soloOther.actions).toEqual([{ type: 'soloTrack', payload: { trackId: drums.id, soloed: true } }]);
+        expect(muteProtected.actions).toEqual([]);
+        expect(muteProtected.rejections).toHaveLength(1);
+    });
+
+    it('mutes a quoted track beside a protection and lowers a track named in a preserved balance', () => {
+        const bass = createTrack({ id: 'track-bass', name: 'Bass' });
+        const context = { ...projectContext, tracks: [...projectContext.tracks, bass] };
+
+        const muteQuoted = bridge(
+            [{ name: 'muteTrack', arguments: { trackId: guitar.id, muted: true } }],
+            'protect the Vocals and mute "Guitar"',
+            context
+        );
+        const lowerBeside = bridge(
+            [{ name: 'setTrackGain', arguments: { trackId: bass.id, deltaDb: -2 } }],
+            'lower Bass 2 dB, preserving the balance between Guitar and Bass',
+            context
+        );
+
+        expect(muteQuoted.actions).toEqual([{ type: 'muteTrack', payload: { trackId: guitar.id, muted: true } }]);
+        expect(lowerBeside.actions).toEqual([{ type: 'setTrackGain', payload: { trackId: bass.id, deltaDb: -2 } }]);
+    });
+
     it('grounds explicit solo-safe polarity and targetless clear-all intent', () => {
         const unnamed = createTrack({ id: 'track-unnamed', name: 'Unnamed' });
         const soloedContext = {
@@ -5922,6 +6044,102 @@ describe('bridgeGroundedLlmToolCalls', () => {
             { type: 'muteTrack', payload: { trackId: guitar.id, muted: true } },
         ]);
         expect(result.rejections).toEqual([]);
+    });
+
+    it.each([
+        'keep the hold unchanged and turn the Guitar down 3 dB',
+        'leave the hold alone and turn the Guitar down 3 dB',
+        'set the gate hold to fixed and turn the Guitar down 3 dB',
+        'turn the Guitar down 3 dB and hold',
+        'set the gate hold value to fixed and turn the Guitar down 3 dB',
+    ])('grounds a compiled batch beside a hold setting: %s', (prompt) => {
+        const result = bridgeCompiledCommand({
+            prompt,
+            revision: 'revision-hold-setting',
+            track: guitar,
+            command: { name: 'setTrackGain', arguments: { deltaDb: -3 } },
+            context: projectContext,
+        });
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([{ type: 'setTrackGain', payload: { trackId: guitar.id, deltaDb: -3 } }]);
+    });
+
+    describe('a purpose clause that names what the change is for', () => {
+        const drums = createTrack({ id: 'track-drums', name: 'Drums' });
+        const context = {
+            ...projectContext,
+            tracks: [...projectContext.tracks, drums],
+            availableDeviceTypes: [
+                { id: 'builtin-limiter', name: 'Limiter', parameters: [] },
+                { id: 'builtin-compressor', name: 'Compressor', parameters: [] },
+            ],
+        };
+        const limiterOnDrums = [{ type: 'addDevice', payload: { trackId: drums.id, deviceType: 'builtin-limiter' } }];
+        const limiterPrompts = [
+            'add a limiter to protect the Drums',
+            'add a limiter to the Drums to protect the Drums',
+            'add a limiter protecting the Drums',
+            'to protect the Drums, add a limiter to the Drums',
+            'add a limiter to the Drums, to protect the Drums',
+        ];
+
+        it.each(limiterPrompts)('adds the limiter a direct call proposes: %s', (prompt) => {
+            const result = bridge(
+                [{ name: 'addDevice', arguments: { trackId: drums.id, deviceType: 'builtin-limiter' } }],
+                prompt,
+                context
+            );
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions).toEqual(limiterOnDrums);
+        });
+
+        it.each(limiterPrompts)('adds the limiter a compiled batch proposes: %s', (prompt) => {
+            const result = bridgeCompiledCommand({
+                prompt,
+                revision: 'revision-purpose-clause',
+                track: drums,
+                command: { name: 'addDevice', arguments: { deviceType: 'builtin-limiter' } },
+                context,
+            });
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions).toEqual(limiterOnDrums);
+        });
+
+        it('adds the compressor a direct call proposes to preserve its track', () => {
+            const result = bridge(
+                [{ name: 'addDevice', arguments: { trackId: vocals.id, deviceType: 'builtin-compressor' } }],
+                'add a compressor to preserve the Vocals',
+                context
+            );
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions).toEqual([
+                { type: 'addDevice', payload: { trackId: vocals.id, deviceType: 'builtin-compressor' } },
+            ]);
+        });
+
+        it('refuses a change to the track a clause-opening protect names', () => {
+            const lowerProtected = bridge(
+                [{ name: 'setTrackGain', arguments: { trackId: vocals.id, deltaDb: -2 } }],
+                'lower Guitar 2 dB, protecting the Vocals',
+                context
+            );
+            const addToProtected = bridge(
+                [{ name: 'addDevice', arguments: { trackId: drums.id, deviceType: 'builtin-limiter' } }],
+                'add a limiter to the Drums, protecting the Drums',
+                context
+            );
+
+            expect(lowerProtected.actions).toEqual([]);
+            expect(lowerProtected.rejections).toHaveLength(1);
+            expect(addToProtected.actions).toEqual([]);
+            expect(addToProtected.rejections.map((entry) => entry.reason)).toEqual([
+                'Request changes "Drums", which a protection in it leaves alone',
+            ]);
+        });
     });
 
     it('does not borrow a following leaving-unchanged qualifier into mix muteTrack grounding', () => {
@@ -10533,4 +10751,232 @@ describe('explicit clip exclusions on the ordinary direct route', () => {
             });
         }
     );
+});
+
+describe('clip protection reading beside a verb only the track reader knows', () => {
+    const riff = {
+        id: 'clip-riff',
+        name: 'Riff',
+        type: 'audio' as const,
+        startBeat: 0,
+        endBeat: 8,
+        gain: 1,
+        locked: false,
+        noteCount: 0,
+    };
+    const leadClip = { ...riff, id: 'clip-lead', name: 'Lead', startBeat: 8, endBeat: 16 };
+    const riffOnGuitar = {
+        ...projectContext,
+        tracks: [vocals, { ...guitar, clipCount: 2, clips: [riff, leadClip] }, master],
+    };
+    const beside = {
+        ...riffOnGuitar,
+        tracks: [...riffOnGuitar.tracks, createTrack({ id: 'track-lead', name: 'Lead' })],
+    };
+    const riffOnVocals = {
+        ...projectContext,
+        tracks: [{ ...vocals, clipCount: 1, clips: [riff] }, guitar, master],
+    };
+    const lowerGuitar = [{ type: 'setTrackGain', payload: { trackId: guitar.id, deltaDb: -2 } }];
+    const renameRiff = [{ type: 'renameClip', payload: { clipId: riff.id, name: 'Hook' } }];
+    const renameCall = { name: 'renameClip', arguments: { clipId: riff.id, name: 'Hook' } };
+    const besideVocals = ['protect the Vocals, lower Guitar 2 dB', 'protect the Vocals, and lower Guitar 2 dB'];
+    const gainRuns = [
+        ...besideVocals.map((prompt) => ({ prompt, context: riffOnGuitar })),
+        { prompt: 'protect clip Lead and lower Guitar 2 dB', context: beside },
+        { prompt: 'protect the Riff clip and lower Guitar 2 dB', context: riffOnGuitar },
+        { prompt: 'lower Guitar 2 dB, preserve clip Lead, please', context: riffOnGuitar },
+        { prompt: 'protect the Vocals and for Guitar, pull Guitar down 2 dB', context: riffOnGuitar },
+    ];
+    const drums = createTrack({ id: 'track-drums', name: 'Drums' });
+    const bass = createTrack({ id: 'track-bass', name: 'Bass' });
+    const besideDrums = { ...riffOnGuitar, tracks: [...riffOnGuitar.tracks, drums, bass] };
+    const bodyWithException = 'protect the Drums and Bass and maintain the Vocals unchanged except the gain';
+    const heldRefusals = [
+        {
+            prompt: 'keep the Drums and protect the Vocals locked to the grid, lower Guitar 2 dB',
+            clause: 'keep the Drums and protect the Vocals locked',
+        },
+    ];
+    const directOnlyGainRuns = [
+        { prompt: 'lower Guitar 2 dB, keep the Drums and protect the Vocals unchanged', context: besideDrums },
+    ];
+    const gainRunsBesideDrums = [
+        'turn the Guitar down 2 dB to maintain safe headroom',
+        'turn the Guitar down 2 dB to maintain locked timing',
+        'turn the Guitar down 2 dB and protect safe headroom',
+        'protect the Vocals and lower Guitar 2 dB just to be safe',
+        'protect the Vocals locked to the grid, lower Guitar 2 dB',
+        'lower Guitar 2 dB and protect the Vocals to be safe',
+        'lower Guitar 2 dB and protect the Vocals for safe headroom',
+        'protect the Vocals and put the Bass back as it was, lower Guitar 2 dB',
+        'protect the loud Vocals locked to the grid, lower Guitar 2 dB',
+        'protect the Vocals and the loud Bass locked to the grid, lower Guitar 2 dB',
+        'protect the Vocals and have the Bass locked, lower Guitar 2 dB',
+    ].map((prompt) => ({ prompt, context: besideDrums }));
+    const refusedGainRuns = [
+        { prompt: 'turn the Drums down 2 dB, keep the Drums and protect the Vocals unchanged', track: drums },
+        { prompt: 'turn the Guitar down 2 dB to preserve safe headroom', track: guitar },
+        { prompt: `lower Bass 2 dB, ${bodyWithException}`, track: bass },
+    ];
+    const renamePrompts = [
+        'rename clip Riff to Hook and protect the Vocals',
+        'rename clip Riff to Hook and protect the groove',
+        'rename clip Riff to Hook and maintain the swing',
+    ];
+    const lower = (trackId: string) => [{ name: 'setTrackGain', arguments: { trackId, deltaDb: -2 } }];
+    const lowerCompiled = (prompt: string, track: ProjectTrack, context: ProjectContext) =>
+        bridgeCompiledCommand({
+            prompt,
+            revision: 'revision-clip-verbs',
+            track,
+            command: { name: 'setTrackGain', arguments: { deltaDb: -2 } },
+            context,
+        });
+    const renameCompiled = (prompt: string, context: ProjectContext) =>
+        bridgeCompiledCommand({
+            prompt,
+            revision: 'revision-clip-verbs',
+            clip: riff,
+            command: { name: 'renameClip', arguments: { name: 'Hook' } },
+            context,
+        });
+
+    it.each(refusedGainRuns)('refuses to lower $track.name by either route: $prompt', ({ prompt, track }) => {
+        const direct = bridge(lower(track.id), prompt, besideDrums);
+        const compiled = lowerCompiled(prompt, track, besideDrums);
+
+        expect(direct.actions).toEqual([]);
+        expect(direct.rejections).not.toEqual([]);
+        expect(compiled.actions).toEqual([]);
+        expect(compiled.rejections).not.toEqual([]);
+    });
+
+    it.each(heldRefusals)('asks which tracks the held protection keeps: $prompt', ({ prompt, clause }) => {
+        const direct = bridge(lower(guitar.id), prompt, besideDrums);
+        const compiled = lowerCompiled(prompt, guitar, besideDrums);
+
+        for (const result of [direct, compiled]) {
+            expect(result.actions).toEqual([]);
+            expect(result.rejections.map((entry) => entry.reason).join(' ')).toContain(
+                `Could not tell which tracks the protection "${clause}"`
+            );
+        }
+    });
+
+    it.each([...gainRuns, ...gainRunsBesideDrums, ...directOnlyGainRuns])(
+        'lowers Guitar by a direct call: $prompt',
+        ({ prompt, context }) => {
+            const result = bridge(lower(guitar.id), prompt, context);
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions).toEqual(lowerGuitar);
+        }
+    );
+
+    it.each([...gainRuns, ...gainRunsBesideDrums])(
+        'lowers Guitar by a compiled batch: $prompt',
+        ({ prompt, context }) => {
+            const result = lowerCompiled(prompt, guitar, context);
+
+            expect(result.rejections).toEqual([]);
+            expect(result.actions).toEqual(lowerGuitar);
+        }
+    );
+
+    it.each(besideVocals)('refuses to lower the protected Vocals: %s', (prompt) => {
+        const direct = bridge(lower(vocals.id), prompt, riffOnGuitar);
+        const compiled = lowerCompiled(prompt, vocals, riffOnGuitar);
+
+        expect(direct.actions).toEqual([]);
+        expect(direct.rejections).not.toEqual([]);
+        expect(compiled.actions).toEqual([]);
+        expect(compiled.rejections).not.toEqual([]);
+    });
+
+    it.each(renamePrompts)('renames the clip by a direct call: %s', (prompt) => {
+        const result = bridge([renameCall], prompt, riffOnGuitar);
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual(renameRiff);
+    });
+
+    it.each(renamePrompts)('renames the clip by a compiled batch: %s', (prompt) => {
+        const result = renameCompiled(prompt, riffOnGuitar);
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual(renameRiff);
+    });
+
+    it.each([
+        'protect the Vocals and on Guitar, add a limiter',
+        'protect the headroom and on Guitar, add a limiter, keep its pan unchanged',
+    ])('adds the limiter to Guitar by a compiled batch: %s', (prompt) => {
+        const result = bridgeCompiledCommand({
+            prompt,
+            revision: 'revision-clip-verbs',
+            track: guitar,
+            command: { name: 'addDevice', arguments: { deviceType: 'builtin-limiter' } },
+            context: {
+                ...riffOnGuitar,
+                availableDeviceTypes: [{ id: 'builtin-limiter', name: 'Limiter', parameters: [] }],
+            },
+        });
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([
+            { type: 'addDevice', payload: { trackId: guitar.id, deviceType: 'builtin-limiter' } },
+        ]);
+    });
+
+    it('refuses a compiled removal of a clip on the protected Vocals', () => {
+        const prompt = 'protect the Vocals and delete clip Riff';
+
+        const result = bridgeCompiledCommand({
+            prompt,
+            revision: 'revision-clip-verbs',
+            clip: riff,
+            command: { name: 'removeClip', arguments: {} },
+            context: riffOnVocals,
+        });
+
+        expect(readExplicitProtections(prompt, riffOnVocals).protectedTrackIds).toEqual([vocals.id]);
+        expect(result.actions).toEqual([]);
+        expect(result.rejections.map((entry) => entry.reason)).toEqual([
+            'Compiled target clipId is protected or excluded',
+        ]);
+    });
+
+    it('refuses to rename a clip that a prohibition list names behind a track reader verb', () => {
+        const prompt = "don't touch clip Lead, protect clip Riff, rename clip Riff to Hook";
+        const direct = bridge([renameCall], prompt, riffOnGuitar);
+        const compiled = renameCompiled(prompt, riffOnGuitar);
+
+        expect(direct.actions).toEqual([]);
+        expect(direct.rejections).not.toEqual([]);
+        expect(compiled.actions).toEqual([]);
+        expect(compiled.rejections).not.toEqual([]);
+    });
+
+    it('lowers Guitar by a compiled batch beside a prohibition list holding a track reader verb', () => {
+        const result = lowerCompiled(
+            "don't touch clip Lead and protect clip Riff, lower Guitar 2 dB",
+            guitar,
+            riffOnGuitar
+        );
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual(lowerGuitar);
+    });
+
+    it('refuses to rename a clip on the protected Vocals', () => {
+        const prompt = 'rename clip Riff to Hook and protect the Vocals';
+        const direct = bridge([renameCall], prompt, riffOnVocals);
+        const compiled = renameCompiled(prompt, riffOnVocals);
+
+        expect(direct.actions).toEqual([]);
+        expect(direct.rejections).not.toEqual([]);
+        expect(compiled.actions).toEqual([]);
+        expect(compiled.rejections).not.toEqual([]);
+    });
 });

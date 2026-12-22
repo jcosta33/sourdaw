@@ -421,10 +421,8 @@ describe('useTimelineInteractions', () => {
         });
 
         expect(result.current.rubberBand).toEqual({
-            startX: 10,
-            startY: 10,
-            endX: 50,
-            endY: 50,
+            start: { beat: 0.1, contentY: 10 },
+            end: { x: 50, y: 50 },
         });
     });
 
@@ -1305,9 +1303,12 @@ describe('useTimelineInteractions', () => {
             result.current.handleMouseMove({ clientX: 400, clientY: 50 } as any);
         });
         // The rubber-band state must be live before mouse-up consumes it.
-        expect(result.current.rubberBand).toMatchObject({ startX: 0, startY: 10, endX: 400, endY: 50 });
+        expect(result.current.rubberBand).toEqual({
+            start: { beat: 0, contentY: 10 },
+            end: { x: 400, y: 50 },
+        });
         act(() => {
-            result.current.handleMouseUp({ clientX: 400, clientY: 50 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 400, clientY: 50 } as any);
         });
 
         expect(mocks.setClipSelection).toHaveBeenCalledWith(['c1']);
@@ -1333,9 +1334,12 @@ describe('useTimelineInteractions', () => {
         act(() => {
             result.current.handleMouseMove({ clientX: 400, clientY: 50 } as any);
         });
-        expect(result.current.rubberBand).toMatchObject({ startX: 0, startY: 10, endX: 400, endY: 50 });
+        expect(result.current.rubberBand).toEqual({
+            start: { beat: 0, contentY: 10 },
+            end: { x: 400, y: 50 },
+        });
         act(() => {
-            result.current.handleMouseUp({ clientX: 400, clientY: 50 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 400, clientY: 50 } as any);
         });
 
         expect(mocks.setMarqueeSelection).toHaveBeenCalledWith(expect.objectContaining({ trackIds: ['t1'] }));
@@ -1352,7 +1356,7 @@ describe('useTimelineInteractions', () => {
 
         act(() => {
             result.current.handleMouseDown({ button: 0, clientX: 10, clientY: 10 } as any);
-            result.current.handleMouseUp({ clientX: 10, clientY: 10 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 10, clientY: 10 } as any);
         });
 
         expect(mocks.setMarqueeSelection).toHaveBeenCalledWith(null);

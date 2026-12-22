@@ -11,7 +11,7 @@ import { createTrack, getArrangementHandlers } from '#/modules/Arrangement/useCa
 import { getAudioRenderingHandlers } from '#/modules/AudioRendering/useCases';
 import { getAutomationHandlers } from '#/modules/Automation/useCases';
 import { getDrumPreviewBranchHandlers } from '#/modules/CrdtDocument/useCases';
-import { getMidiGrooveHandlers, getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
+import { getChordTrackHandlers, getMidiGrooveHandlers, getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
 import { getProjectHandlers } from '#/modules/Project/useCases';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { getTransportHandlers } from '#/modules/Transport/useCases';
@@ -65,6 +65,7 @@ const PRODUCTION_HANDLER_MAP_FILES = [
     'src/modules/Automation/useCases/getAutomationHandlers.ts',
     'src/modules/CrdtDocument/useCases/getDrumPreviewBranchHandlers.ts',
     'src/modules/MIDI/useCases/getMidiNoteTransformHandlers.ts',
+    'src/modules/MIDI/useCases/getChordTrackHandlers.ts',
     'src/modules/MIDI/useCases/getMidiGrooveHandlers.ts',
     'src/modules/Project/useCases/getProjectHandlers.ts',
     'src/modules/Transport/useCases/getTransportHandlers.ts',
@@ -903,6 +904,7 @@ describe('command describe replay census and mutation self-test', () => {
                 getAutomationHandlers(),
                 getDrumPreviewBranchHandlers({ canMutateBranchMetadata: () => true }),
                 getMidiNoteTransformHandlers(),
+                getChordTrackHandlers(),
                 getMidiGrooveHandlers(),
                 getProjectHandlers(),
                 getTransportHandlers(),
