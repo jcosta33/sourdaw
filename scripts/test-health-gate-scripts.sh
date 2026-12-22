@@ -457,7 +457,6 @@ const expectedValidationJobs = [
     'native-windows',
     'native-linux',
     'native-windows-crate',
-    'native-parity',
     'dependency-review',
     'pr-secrets',
     'validation-gate',
@@ -558,6 +557,12 @@ expect(
 expect(
     JSON.stringify(Object.keys(validationWorkflow.jobs ?? {})) === JSON.stringify(expectedValidationJobs),
     `validation.yml must hold exactly these jobs, in order: ${expectedValidationJobs.join(', ')}`
+);
+expect(
+    nightly.jobs?.['native-parity']?.name === 'Native parity (macOS)' &&
+        validationWorkflow.jobs?.['native-parity'] === undefined &&
+        !(validationWorkflow.jobs?.['validation-gate']?.needs ?? []).includes('native-parity'),
+    'the macOS native parity proof must live in Nightly native-parity, outside the required validation lane'
 );
 // The decide outputs reach callers only through this export list: deleting one
 // leaves the reusable caller with an empty output while the decide pins stay green.

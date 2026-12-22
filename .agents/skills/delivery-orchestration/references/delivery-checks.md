@@ -49,16 +49,21 @@ skips `Gate` can pass a red head (a `pull_request_review` trigger did, in produc
   cancels the in-progress run, and that cancelled `Gate` fails; a new push is that event.
 - `.github/workflows/validation.yml` runs types, lint, boundaries, unit matrix, build, Rust,
   native checks, release inventory, PR diff secret scanning and dependency review
-  for every non-draft pull request. Nightly and `release:proof:assemble` also run release inventory;
-  the release owner still assembles proof before `release:cut` as described in `docs/release.md`.
+  for every non-draft pull request. It runs no macOS native addon parity proof: that belongs to
+  Nightly's `native-parity` job, which builds the addon, requires the artifact the parity specs
+  probe for, and runs the addon parity specs. Nightly and `release:proof:assemble` also run release
+  inventory; the release owner still assembles proof before `release:cut` as described in `docs/release.md`.
 - No pull-request workflow runs end-to-end (Playwright) tests: the PR path has no browser matrix,
   smoke job or shared E2E build. Pull requests run no CodeQL analysis either: the Nightly
   security-extended job is the only CodeQL producer, so findings for pull-request changes are detected
   after merge. Full-history secret scanning remains in the nightly.
 - `.github/workflows/nightly.yml` owns the schedule and dispatch events: the full train and the
   nightly failure report. It owns the full end-to-end train and the Browser AI WebGPU hardware
-  proof, and both gate there. It is the only production web deploy — `vercel.json` disables the Git
-  integration, so reaching `main` deploys nothing by itself.
+  proof, which gate the production deploy, and the macOS native addon parity proof
+  (`native-parity` builds the addon, requires the artifact the parity specs probe for, and runs
+  those specs), which the nightly failure report observes without blocking deploy. It is the only
+  production web deploy — `vercel.json` disables the Git integration, so reaching `main` deploys
+  nothing by itself.
 - `.github/workflows/ledger-measurement.yml` answers to `workflow_dispatch` alone and only
   `pnpm deliver` dispatches it, on the pair branch `ledger-measurement/<head>/<main>` that points at
   the measured `main` commit. Its first step refuses every ref but exactly that pair branch, so it
