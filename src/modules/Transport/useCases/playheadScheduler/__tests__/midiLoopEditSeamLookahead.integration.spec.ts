@@ -47,6 +47,7 @@ import {
     destroyWebMidi,
     getWebMidiInputHandlers,
     initWebMidi,
+    planRecordedControllers,
     setMidiInputTrack,
     setRecordingMidiAdmissionPort,
     setWebMidiRuntimeEventBus,
@@ -61,6 +62,7 @@ import { transportStore } from '../../../stores/transportStore';
 import { recordingLifecycle } from '../../transportControls/recordingLifecycle';
 import { disposePlayheadScheduler } from '../disposePlayheadScheduler';
 import { schedulerSession } from '../schedulerSession';
+import { schedulerTimingDiagnostics } from '../schedulerTimingDiagnostics';
 import { startPlayheadScheduler } from '../startPlayheadScheduler';
 
 const ctxTime = vi.hoisted(() => ({ now: 0 }));
@@ -182,19 +184,26 @@ let tickSequence = 0;
 async function tick(seconds = TICK_SECONDS): Promise<void> {
     tickSequence++;
     ctxTime.now += seconds;
+    const generation = schedulerSession.generation;
+    const settled = schedulerTimingDiagnostics.snapshot().ticksSettled;
     const receivedAtMs = performance.timeOrigin + performance.now();
     const worker = schedulerSession.worker as unknown as { onmessage: ((event: { data: unknown }) => void) | null };
     worker.onmessage?.({
         data: {
             type: 'tick',
-            generation: schedulerSession.generation,
+            generation,
             sequence: tickSequence,
             scheduledAtMs: receivedAtMs - 2,
             sentAtMs: receivedAtMs,
         },
     });
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await vi.waitFor(
+        () => {
+            expect(schedulerSession.generation).toBe(generation);
+            expect(schedulerTimingDiagnostics.snapshot().ticksSettled).toBe(settled + 1);
+        },
+        { interval: 1 }
+    );
 }
 
 async function advanceUntil(condition: () => boolean): Promise<void> {
@@ -377,7 +386,13 @@ describe('MIDI loop edits inside the playhead seam look-ahead (#5968)', () => {
             });
             expect(extendedNote?.onsetSourceBeat).toBeCloseTo(4.5, 9);
             sendMidi(0xb0, 1, 90);
-            await new Promise((resolve) => setTimeout(resolve, 0));
+            await vi.waitFor(() => {
+                expect(
+                    planRecordedControllers({
+                        clip: { id: clip.id, startBeat: LOOP_START, endBeat: 14 },
+                    }).cc.some((row) => row.controller === 1 && row.value === 90)
+                ).toBe(true);
+            });
 
             // Wait for the real seam at 14 to be detected, then to sound.
             await advanceUntil(() => schedulerSession.pendingSeam !== null);
