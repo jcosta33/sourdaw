@@ -36,11 +36,39 @@ import { type ClipInk, type TimelinePalette } from './timelinePalette';
 import { type QuadBatch } from './webGpuQuadBatch';
 
 /**
- * How much of a clip is drawn. When a frame runs out of quads the clips are redrawn a level lower,
- * so placeholder bars go first and bodies, selection and names go last.
+ * Quads of the clip content a frame can give up, by kind. Bodies, selection, outlines, fades and
+ * loop marks are not among them.
  */
-export const CLIP_DETAIL = { full: 2, noHints: 1, bodyOnly: 0 } as const;
-export type ClipDetail = (typeof CLIP_DETAIL)[keyof typeof CLIP_DETAIL];
+export type ContentQuads = { notes: number; waveform: number; hints: number };
+
+/** What the clips drawn so far have used of each kind, and, on a frame over its ceiling, may use. */
+export type ContentPlan = { used: ContentQuads; allowed: ContentQuads | null };
+
+/** A finer waveform comes back only once it has room to spare, so scrolling does not flicker. */
+const REFINE_SHARE = 0.85;
+const MAX_WAVEFORM_BINS = 2000;
+
+/** How many peak bins one waveform quad covers: a power of two, sticky in the coarse direction. */
+export function chooseWaveformBinStep(previousStep: number, bins: number, quadBudget: number): number {
+    let step = previousStep;
+    while (bins / step > quadBudget) {
+        step *= 2;
+    }
+    while (step > 1 && bins / (step / 2) <= quadBudget * REFINE_SHARE) {
+        step /= 2;
+    }
+    return step;
+}
+
+/** Peak bins a clip asks for: about one per CSS px of loaded audio on screen. */
+export function countVisibleWaveformBins(clip: ClipRenderModel, model: TimelineRenderModel, widthCss: number): number {
+    if (clip.type !== 'audio' || !clip.audioBufferId || !getCachedAudioBuffer({ bufferId: clip.audioBufferId })) {
+        return 0;
+    }
+    const left = Math.max(0, (clip.startBeat - model.viewportStartBeat) * model.pixelsPerBeat);
+    const right = Math.min(widthCss, (clip.endBeat - model.viewportStartBeat) * model.pixelsPerBeat);
+    return Math.max(0, Math.min(MAX_WAVEFORM_BINS, right - left));
+}
 
 export type AddTimelineLabel = (
     text: string,
@@ -59,13 +87,15 @@ type ClipPassInput = {
     dpr: number;
     now: number;
     addLabel: AddTimelineLabel;
+    /** Peak bins merged into one waveform quad, the same for every clip of the frame. */
+    binStep: number;
 };
 
 type ClipBox = { left: number; right: number; top: number; bottom: number };
 
 const LOOP_ARC_SEGMENTS = 8;
 
-export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, addLabel }: ClipPassInput) {
+export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, addLabel, binStep }: ClipPassInput) {
     /**
      * Horizontal dashes of `dash` every `period`, phased from `phase` and kept inside the box's
      * sides, only where the canvas shows them.
@@ -243,7 +273,7 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
             model,
             sampleRate: buffer.sampleRate,
             bufferLength: buffer.length,
-            maxBins: 2000,
+            maxBins: MAX_WAVEFORM_BINS,
         });
         for (const occurrence of occurrences) {
             const peaks = getCachedAudioBufferWaveformPeaks({
@@ -256,10 +286,15 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
                 continue;
             }
             const positions = getAudioWaveformPeakPositions({ clip, model, occurrence, binCount: peaks.length });
-            for (let index = 0; index < peaks.length; index++) {
-                const peakHeight = (peaks[index] ?? 0) * amplitude;
+            for (let index = 0; index < peaks.length; index += binStep) {
+                const end = Math.min(index + binStep, peaks.length);
+                let peak = 0;
+                for (let bin = index; bin < end; bin++) {
+                    peak = Math.max(peak, peaks[bin] ?? 0);
+                }
+                const peakHeight = peak * amplitude;
                 const from = Math.max(positions[index]! * dpr, first);
-                const to = Math.min(positions[index + 1]! * dpr, last);
+                const to = Math.min(positions[end]! * dpr, last);
                 if (peakHeight > 0.5 && to > from) {
                     const top = Math.max(midY - peakHeight, box.top);
                     const bottom = Math.min(midY + peakHeight, box.bottom);
@@ -343,6 +378,50 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
         batch.line(edgeX, box.bottom, innerX, box.top, dpr, ink.content.rgba, alpha);
     }
 
+    /**
+     * The notes, waveform or placeholder bars of a clip. One that does not fit what its kind has
+     * left is left out whole, and later, smaller ones may still fit.
+     */
+    function drawGivableContent(
+        clip: ClipRenderModel,
+        box: ClipBox,
+        ink: ClipInk,
+        trackTop: number,
+        trackHeight: number,
+        alpha: number,
+        { used, allowed }: ContentPlan
+    ): void {
+        const buffer =
+            clip.type === 'audio' && clip.audioBufferId ? getCachedAudioBuffer({ bufferId: clip.audioBufferId }) : null;
+        const hasNotes = clip.type === 'midi' && (clip.midiNotes.length > 0 || clip.isInlineEditing === true);
+        let kind: keyof ContentQuads = 'hints';
+        if (hasNotes) {
+            kind = 'notes';
+        } else if (buffer) {
+            kind = 'waveform';
+        }
+
+        const start = batch.count;
+        const limit = batch.limit;
+        if (allowed) {
+            batch.limitTo(Math.min(limit, start + allowed[kind] - used[kind]));
+        }
+        if (hasNotes) {
+            drawMidiNotes(clip, box, ink, trackTop, trackHeight, alpha);
+        } else if (buffer && clip.audioBufferId) {
+            drawWaveform(clip, clip.audioBufferId, buffer, box, ink, trackTop, trackHeight, alpha);
+        } else {
+            drawHintBars(box, ink, trackTop, trackHeight, alpha);
+        }
+        if (allowed && batch.dropped) {
+            batch.rewind(start);
+        }
+        used[kind] += batch.count - start;
+        if (allowed) {
+            batch.limitTo(limit);
+        }
+    }
+
     function drawContent(
         clip: ClipRenderModel,
         box: ClipBox,
@@ -350,18 +429,9 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
         trackTop: number,
         trackHeight: number,
         alpha: number,
-        detail: ClipDetail
+        content: ContentPlan
     ): void {
-        const buffer =
-            clip.type === 'audio' && clip.audioBufferId ? getCachedAudioBuffer({ bufferId: clip.audioBufferId }) : null;
-
-        if (clip.type === 'midi' && (clip.midiNotes.length > 0 || clip.isInlineEditing)) {
-            drawMidiNotes(clip, box, ink, trackTop, trackHeight, alpha);
-        } else if (clip.type === 'audio' && clip.audioBufferId && buffer) {
-            drawWaveform(clip, clip.audioBufferId, buffer, box, ink, trackTop, trackHeight, alpha);
-        } else if (detail === CLIP_DETAIL.full) {
-            drawHintBars(box, ink, trackTop, trackHeight, alpha);
-        }
+        drawGivableContent(clip, box, ink, trackTop, trackHeight, alpha, content);
 
         if (clip.loopEnabled) {
             drawLoopMarks(clip, box, ink, alpha);
@@ -417,7 +487,7 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
         trackMuted: boolean,
         trackTop: number,
         trackHeight: number,
-        detail: ClipDetail
+        content: ContentPlan
     ): void {
         const perBeat = model.pixelsPerBeat * dpr;
         const left = (clip.startBeat - model.viewportStartBeat) * perBeat;
@@ -440,13 +510,11 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
 
         drawBody(box, ink, alpha * clipBodyAlpha(clip));
         const contentAlpha = alpha * (clip.isGhost ? 0.6 : 1);
-        if (detail > CLIP_DETAIL.bodyOnly) {
-            drawContent(clip, box, ink, trackTop, trackHeight, contentAlpha, detail);
-            if (clip.isGhost) {
-                dashedOutline(box, palette.ghost, 4, 3, alpha);
-            } else if (clip.isLinkedInstance) {
-                dashedOutline(box, palette.linked, 3, 2, alpha);
-            }
+        drawContent(clip, box, ink, trackTop, trackHeight, contentAlpha, content);
+        if (clip.isGhost) {
+            dashedOutline(box, palette.ghost, 4, 3, alpha);
+        } else if (clip.isLinkedInstance) {
+            dashedOutline(box, palette.linked, 3, 2, alpha);
         }
         if (isSelected) {
             drawSelection(box, alpha);

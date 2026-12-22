@@ -1,4 +1,7 @@
-/** The preallocated vertex data of one WebGPU frame. Writing a quad allocates nothing. */
+/**
+ * The vertex data of one WebGPU frame. The array grows, up to a ceiling, when a frame needs more
+ * than any before it, and keeps its size; writing a quad otherwise allocates nothing.
+ */
 
 import { type Rgba } from '#/utils/UI/signalInk';
 
@@ -7,16 +10,25 @@ export const FLOATS_PER_VERTEX = 6;
 /** 2 triangles per quad. */
 export const VERTICES_PER_QUAD = 6;
 const FLOATS_PER_QUAD = VERTICES_PER_QUAD * FLOATS_PER_VERTEX;
+export const BYTES_PER_QUAD = FLOATS_PER_QUAD * Float32Array.BYTES_PER_ELEMENT;
 
 export type QuadBatch = ReturnType<typeof createQuadBatch>;
 
-export function createQuadBatch(capacity: number) {
-    const data = new Float32Array(capacity * FLOATS_PER_QUAD);
+export function createQuadBatch(initialCapacity: number, ceiling: number) {
+    let data = new Float32Array(Math.min(initialCapacity, ceiling) * FLOATS_PER_QUAD);
     let width = 1;
     let height = 1;
     let count = 0;
-    let limit = capacity;
+    let limit = ceiling;
     let dropped = false;
+    let counting = false;
+
+    function grow(): void {
+        const capacity = Math.min(ceiling, (data.length / FLOATS_PER_QUAD) * 2);
+        const grown = new Float32Array(capacity * FLOATS_PER_QUAD);
+        grown.set(data);
+        data = grown;
+    }
 
     function vertex(offset: number, x: number, y: number, from: Rgba, to: Rgba, blend: number, alpha: number): void {
         // Pixels to NDC (WebGPU: Y+ is up).
@@ -51,7 +63,14 @@ export function createQuadBatch(capacity: number) {
             dropped = true;
             return;
         }
+        if (counting) {
+            count++;
+            return;
+        }
         const base = count * FLOATS_PER_QUAD;
+        if (base >= data.length) {
+            grow();
+        }
         vertex(base, topLeftX, topLeftY, from, to, topBlend, alpha);
         vertex(base + 6, topRightX, topRightY, from, to, topBlend, alpha);
         vertex(base + 12, bottomLeftX, bottomLeftY, from, to, bottomBlend, alpha);
@@ -77,13 +96,18 @@ export function createQuadBatch(capacity: number) {
     }
 
     return {
-        data,
-        capacity,
+        ceiling,
         quad,
         rect,
         line,
+        get data(): Float32Array<ArrayBuffer> {
+            return data;
+        },
         get count(): number {
             return count;
+        },
+        get limit(): number {
+            return limit;
         },
         /** Whether a quad was refused since the last `limitTo` or `rewind`. */
         get dropped(): boolean {
@@ -93,13 +117,20 @@ export function createQuadBatch(capacity: number) {
             width = canvasWidth;
             height = canvasHeight;
             count = 0;
-            limit = capacity;
+            limit = ceiling;
             dropped = false;
+            counting = false;
         },
-        /** Refuse quads past `quads` in total, keeping the rest of the buffer for later geometry. */
+        /** Refuse quads past `quads` in total, keeping the rest for later geometry. */
         limitTo(quads: number): void {
-            limit = Math.max(0, Math.min(capacity, quads));
+            limit = Math.max(0, Math.min(ceiling, quads));
             dropped = false;
+            counting = false;
+        },
+        /** Until the next `limitTo`, count quads without writing or refusing any. */
+        countOnly(): void {
+            limit = Number.POSITIVE_INFINITY;
+            counting = true;
         },
         rewind(toCount: number): void {
             count = toCount;

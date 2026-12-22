@@ -22,8 +22,20 @@ import {
     TAKE_ROW_HEIGHT,
     TRACK_KIND_LABELS,
 } from './timelineRows';
-import { type AddTimelineLabel, CLIP_DETAIL, createWebGpuClipPass } from './webGpuClipPass';
-import { createQuadBatch, FLOATS_PER_VERTEX, type QuadBatch, VERTICES_PER_QUAD } from './webGpuQuadBatch';
+import {
+    type AddTimelineLabel,
+    chooseWaveformBinStep,
+    type ContentQuads,
+    countVisibleWaveformBins,
+    createWebGpuClipPass,
+} from './webGpuClipPass';
+import {
+    BYTES_PER_QUAD,
+    createQuadBatch,
+    FLOATS_PER_VERTEX,
+    type QuadBatch,
+    VERTICES_PER_QUAD,
+} from './webGpuQuadBatch';
 
 type ClipRow = Pick<TrackRenderModel, 'color' | 'muted' | 'clips'> & { top: number; height: number };
 
@@ -98,7 +110,13 @@ fn fs_text(@location(0) uv: vec2f) -> @location(0) vec4f {
 }
 `;
 
-const MAX_RECTS = 32768;
+/** Quads the vertex buffer starts with, and the most it grows to. */
+const INITIAL_QUADS = 32768;
+const MAX_QUADS = 131072;
+/** Waveforms are merged before they would take more of the ceiling than this. */
+const WAVEFORM_SHARE = 0.75;
+const PLAYHEAD_QUADS = 2;
+const TAKE_QUADS = 5;
 
 // Floats per text vertex: xy (2) + uv (2) = 4
 const FLOATS_PER_TEXT_VERTEX = 4;
@@ -203,29 +221,13 @@ function drawGrid(
     }
 }
 
-/** Quads the take lanes and playhead need, held back from the clips and envelopes before them. */
-function countReservedQuads(): number {
-    const playheadQuads = 2;
-    let takeQuads = 0;
-    for (const lane of takeLaneStore.value?.lanes ?? []) {
-        takeQuads += lane.takes.length * 5 + lane.activeCompRegions.length;
-    }
-    return playheadQuads + takeQuads;
-}
-
-function drawTakeLanes(
-    batch: QuadBatch,
-    model: TimelineRenderModel,
-    palette: TimelinePalette,
-    { height, dpr }: FrameSize,
-    addLabel: AddTimelineLabel
-): void {
+/** The take lanes whose track row is on the canvas, with where that row is. */
+function* getVisibleTakeLanes(model: TimelineRenderModel, { height, dpr }: FrameSize) {
     const takeState = takeLaneStore.value;
     if (!takeState || takeState.lanes.length === 0) {
         return;
     }
     const tops = getRenderedTrackTops(model.tracks);
-    const perBeat = model.pixelsPerBeat * dpr;
 
     for (const lane of takeState.lanes) {
         const trackIndex = model.tracks.findIndex((track) => track.id === lane.trackId);
@@ -238,7 +240,30 @@ function drawTakeLanes(
         if (trackBottom <= 0 || trackTop >= height) {
             continue;
         }
+        yield { lane, trackTop, trackBottom };
+    }
+}
 
+/** Quads the take lanes and playhead need, held back from the clips and envelopes before them. */
+function countReservedQuads(model: TimelineRenderModel, size: FrameSize): number {
+    let quads = PLAYHEAD_QUADS;
+    for (const { lane } of getVisibleTakeLanes(model, size)) {
+        quads += lane.takes.length * TAKE_QUADS + lane.activeCompRegions.length;
+    }
+    return quads;
+}
+
+function drawTakeLanes(
+    batch: QuadBatch,
+    model: TimelineRenderModel,
+    palette: TimelinePalette,
+    size: FrameSize,
+    addLabel: AddTimelineLabel
+): void {
+    const { dpr } = size;
+    const perBeat = model.pixelsPerBeat * dpr;
+
+    for (const { lane, trackTop, trackBottom } of getVisibleTakeLanes(model, size)) {
         for (const [index, take] of lane.takes.entries()) {
             const left = (take.startBeat - model.viewportStartBeat) * perBeat;
             const right = (take.endBeat - model.viewportStartBeat) * perBeat;
@@ -433,13 +458,17 @@ export async function createWebGpuRenderer(canvas: HTMLCanvasElement): Promise<T
         });
 
         // ─── Vertex buffer (CPU-mapped every frame) ───────────────────────
-        const batch = createQuadBatch(MAX_RECTS);
-        const maxBytes = batch.data.byteLength;
+        const ceiling = Math.min(MAX_QUADS, Math.floor(device.limits.maxBufferSize / BYTES_PER_QUAD));
+        const batch = createQuadBatch(INITIAL_QUADS, ceiling);
 
-        let gpuBuf = device.createBuffer({
-            size: maxBytes,
-            usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
-        });
+        function createRectBuffer(): GPUBuffer {
+            return device.createBuffer({
+                size: batch.data.byteLength,
+                usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
+            });
+        }
+        let gpuBuf = createRectBuffer();
+        let waveformBinStep = 1;
 
         const textCpuBuf = new Float32Array(MAX_LABELS * FLOATS_PER_TEXT_QUAD);
         const textGpuBuf = device.createBuffer({
@@ -513,8 +542,15 @@ export async function createWebGpuRenderer(canvas: HTMLCanvasElement): Promise<T
             const backgroundQuads = batch.count;
             const laneLabels = labelBindGroups.length;
 
-            const reservedQuads = countReservedQuads();
-            batch.limitTo(MAX_RECTS - reservedQuads);
+            let waveformBins = 0;
+            for (const row of getClipRows(model, dpr, h)) {
+                for (const clip of row.clips) {
+                    waveformBins += countVisibleWaveformBins(clip, model, w / dpr);
+                }
+            }
+            const waveformBudget = Math.max(1, Math.floor(ceiling * WAVEFORM_SHARE));
+            waveformBinStep = chooseWaveformBinStep(waveformBinStep, waveformBins, waveformBudget);
+
             const clips = createWebGpuClipPass({
                 batch,
                 model,
@@ -523,29 +559,54 @@ export async function createWebGpuRenderer(canvas: HTMLCanvasElement): Promise<T
                 dpr,
                 now: performance.now(),
                 addLabel,
+                binStep: waveformBinStep,
             });
-            for (const detail of [CLIP_DETAIL.full, CLIP_DETAIL.noHints, CLIP_DETAIL.bodyOnly]) {
+
+            function drawClips(allowed: ContentQuads | null): ContentQuads {
                 batch.rewind(backgroundQuads);
                 labelBindGroups.length = laneLabels;
                 textOffset = laneLabels * FLOATS_PER_TEXT_QUAD;
+                const content = { used: { notes: 0, waveform: 0, hints: 0 }, allowed };
                 for (const row of getClipRows(model, dpr, h)) {
                     for (const clip of row.clips) {
-                        clips.drawClip(clip, row.color, row.muted, row.top, row.height, detail);
+                        clips.drawClip(clip, row.color, row.muted, row.top, row.height, content);
                     }
                 }
-                if (!batch.dropped) {
-                    break;
-                }
+                return content.used;
+            }
+
+            const reservedQuads = countReservedQuads(model, size);
+            const clipLimit = ceiling - reservedQuads;
+            batch.limitTo(clipLimit);
+            drawClips(null);
+            if (batch.dropped) {
+                // Past the ceiling: hold back room for everything that is kept, then hand the
+                // rest to notes, waveforms and placeholder bars in that order.
+                batch.countOnly();
+                const wanted = drawClips(null);
+                const kept = batch.count - backgroundQuads - wanted.notes - wanted.waveform - wanted.hints;
+                const spare = Math.max(0, clipLimit - backgroundQuads - kept);
+                const notes = Math.min(wanted.notes, spare);
+                const waveform = Math.min(wanted.waveform, spare - notes);
+                batch.limitTo(clipLimit);
+                drawClips({ notes, waveform, hints: spare - notes - waveform });
             }
 
             const clipQuads = batch.count;
             const clipLabels = labelBindGroups.length;
 
-            automation.drawEnvelopes(MAX_RECTS - reservedQuads - clipQuads);
-            batch.limitTo(MAX_RECTS);
+            automation.drawEnvelopes(ceiling - reservedQuads - clipQuads);
+            batch.limitTo(ceiling);
             drawTakeLanes(batch, model, palette, size, addLabel);
             const overlayQuads = batch.count;
             drawPlayhead(batch, model, palette, size);
+
+            // The batch grew while this frame was written. Frames that drew from the old buffer
+            // are already submitted and this one is not yet encoded, so it can be destroyed.
+            if (gpuBuf.size < batch.data.byteLength) {
+                gpuBuf.destroy();
+                gpuBuf = createRectBuffer();
+            }
 
             // Upload vertex data
             device.queue.writeBuffer(gpuBuf, 0, batch.data, 0, batch.count * VERTICES_PER_QUAD * FLOATS_PER_VERTEX);
@@ -622,16 +683,6 @@ export async function createWebGpuRenderer(canvas: HTMLCanvasElement): Promise<T
             canvas.style.width = `${w}px`;
             canvas.style.height = `${h}px`;
             gpuContext!.configure({ device, format, alphaMode: 'premultiplied' });
-
-            // Recreate GPU buffer if sizing up
-            const needed = batch.data.byteLength;
-            if (gpuBuf.size < needed) {
-                gpuBuf.destroy();
-                gpuBuf = device.createBuffer({
-                    size: needed,
-                    usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
-                });
-            }
         }
 
         function dispose(): void {

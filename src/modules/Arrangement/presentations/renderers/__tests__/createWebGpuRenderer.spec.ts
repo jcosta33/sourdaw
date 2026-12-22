@@ -18,11 +18,13 @@ import {
     type TimelineRenderModel,
     type TrackRenderModel,
 } from '../../../models/TimelineRenderModel';
+import { HINT_BAR_ALPHA } from '../clipAppearance';
 import { drawClip } from '../clipDrawing';
 import { createWebGpuRenderer } from '../createWebGpuRenderer';
 import { CLIP_LABEL_ASCENT_CSS_PX, CLIP_LABEL_INSET_CSS_PX } from '../clipLabel';
 import { COMP_REGION_ALPHA, LOOP_TINT_ALPHA, TAKE_BORDER_ALPHA, TAKE_FILL_ALPHA } from '../timelineRows';
 import { readTimelinePalette } from '../timelinePalette';
+import { BYTES_PER_QUAD } from '../webGpuQuadBatch';
 
 type GetCachedAudioBufferMock = (input: { bufferId: string }) => AudioBuffer | null;
 
@@ -156,6 +158,8 @@ type WebGpuMockHandles = {
     textQuadWrites: Float32Array[];
     /** Clear the per-frame recorders so one `render` call can be read in isolation. */
     startFrameRecording: () => void;
+    /** Every vertex buffer asked of the device: the rect buffer, the text buffer, then any regrowth. */
+    createBuffer: ReturnType<typeof vi.fn>;
 };
 
 /**
@@ -201,7 +205,8 @@ function install_offscreen_canvas_stub(
     vi.stubGlobal('OffscreenCanvas', OffscreenCanvasStub);
 }
 
-function install_webgpu_mocks(canvas: HTMLCanvasElement): WebGpuMockHandles {
+/** `maxBufferSize` defaults to what the WebGPU specification guarantees a device. */
+function install_webgpu_mocks(canvas: HTMLCanvasElement, maxBufferSize = 268_435_456): WebGpuMockHandles {
     const draw = vi.fn();
     const labelFillText = vi.fn();
 
@@ -275,24 +280,25 @@ function install_webgpu_mocks(canvas: HTMLCanvasElement): WebGpuMockHandles {
             createView: vi.fn(() => ({})),
         })),
     };
+    const createBuffer = vi.fn(({ size }: { size: number }) => {
+        const bufferIndex = bufferSeq++;
+        // Buffer 0 is the rect vertex buffer, buffer 1 the text quad buffer.
+        if (bufferIndex === 1) {
+            textBufferIndex = bufferIndex;
+        }
+        return { size, bufferIndex, destroy: vi.fn() };
+    });
     const device = {
         createShaderModule: vi.fn(() => ({})),
         createRenderPipeline: vi.fn(() => ({
             getBindGroupLayout: vi.fn(() => ({})),
         })),
-        createBuffer: vi.fn(({ size }: { size: number }) => {
-            const bufferIndex = bufferSeq++;
-            // Buffer 0 is the rect vertex buffer, buffer 1 the text quad buffer.
-            if (bufferIndex === 1) {
-                textBufferIndex = bufferIndex;
-            }
-            return { size, bufferIndex, destroy: vi.fn() };
-        }),
+        createBuffer,
         createSampler: vi.fn(() => ({})),
         // Every real `GPUDevice` exposes `limits`, and the label cache reads
         // `maxTextureDimension2D` from it to bound the raster it asks for. 8192
         // is the WebGPU default a device must support.
-        limits: { maxTextureDimension2D: 8192 },
+        limits: { maxTextureDimension2D: 8192, maxBufferSize },
         createTexture,
         createBindGroup,
         queue: {
@@ -353,6 +359,7 @@ function install_webgpu_mocks(canvas: HTMLCanvasElement): WebGpuMockHandles {
             destroyedAtSubmit.length = 0;
             textQuadWrites.length = 0;
         },
+        createBuffer,
     };
 }
 
@@ -2696,10 +2703,163 @@ describe('createWebGpuRenderer frames that outgrow the first vertex buffer', () 
                 );
             // One waveform quad per peak bin, at most 2000 bins to a clip.
             const waveform_quads = Math.min(width, 2000) - 4;
-            expect(in_row(0, '#336699').length).toBeGreaterThan(waveform_quads);
-            expect(in_row(faded_row, '#336699').length).toBeGreaterThan(waveform_quads);
+            expect(in_row(0, '#336699').length).toBeGreaterThanOrEqual(waveform_quads);
+            expect(in_row(faded_row, '#336699').length).toBeGreaterThanOrEqual(waveform_quads);
             expect(in_row(inline_row, '#446688').filter((rect) => rect.upright)).toHaveLength(2);
             expect(in_row(faded_row, '#336699').filter((rect) => !rect.upright)).toHaveLength(1);
         }
     );
+});
+
+describe('createWebGpuRenderer vertex budget', () => {
+    beforeEach(load_audible_audio);
+    afterEach(() => {
+        mocks.takeLanes = { lanes: [] };
+    });
+
+    const renderer_on = async (width: number, height: number, ceiling?: number) => {
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const handles = install_webgpu_mocks(canvas, ceiling === undefined ? undefined : ceiling * BYTES_PER_QUAD);
+        const renderer = await createWebGpuRenderer(canvas);
+        if (!renderer) {
+            throw new Error('expected WebGPU renderer');
+        }
+        const draw = (tracks: TrackRenderModel[], view: Partial<TimelineRenderModel> = {}) => {
+            renderer.render({ ...create_test_model(), tracks, ...view });
+            return decode_rects(handles, canvas);
+        };
+        return { renderer, handles, draw };
+    };
+    const audio_rows = (rows: number) =>
+        Array.from({ length: rows }, (_, row) => one_clip_track(row, 40, full_width_clip(`clip-${row}`)));
+
+    it('grows the vertex buffer once, keeps it, and destroys the one it replaces', async () => {
+        const { renderer, handles, draw } = await renderer_on(1728, 960);
+        const tracks = audio_rows(24);
+
+        draw(tracks, { pixelsPerBeat: 108 });
+        draw(tracks, { pixelsPerBeat: 108 });
+
+        expect(handles.createBuffer).toHaveBeenCalledTimes(3);
+        const [first, , grown] = handles.createBuffer.mock.results.map((result) => result.value);
+        expect(grown.size).toBe(2 * first.size);
+        expect(first.destroy).toHaveBeenCalledTimes(1);
+        expect(grown.destroy).not.toHaveBeenCalled();
+        renderer.dispose();
+        expect(grown.destroy).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps its first buffer for a frame that fits it', async () => {
+        const { handles, draw } = await renderer_on(400, 80);
+
+        draw(audio_rows(2));
+        draw(audio_rows(2));
+
+        expect(handles.createBuffer).toHaveBeenCalledTimes(2);
+    });
+
+    it('doubles the bins to a waveform quad past its share of the ceiling, without flickering', async () => {
+        // Two rows of 16 beats at 100 px want 3200 bins; the share of 4096 quads is 3072.
+        const { draw } = await renderer_on(1600, 80, 4096);
+        const tracks = audio_rows(2);
+        /** Waveform quads of the first row per bin on screen, 1 or a half. */
+        const quads_per_bin = (viewportStartBeat: number): number => {
+            const rects = draw(tracks, {
+                pixelsPerBeat: 100,
+                viewportStartBeat,
+                viewportEndBeat: viewportStartBeat + 16,
+            });
+            const quads = rects_in(rects, content_ink('#336699'), 1).filter((rect) => rect.y2 <= 40);
+            return Math.round((quads.length / (1600 - viewportStartBeat * 100)) * 10) / 10;
+        };
+
+        expect(quads_per_bin(0)).toBe(0.5);
+        // Scrolled to 3000 bins: under the share, but too close to it to refine.
+        expect(quads_per_bin(1)).toBe(0.5);
+        expect(quads_per_bin(0)).toBe(0.5);
+        expect(quads_per_bin(4)).toBe(1);
+        expect(quads_per_bin(1)).toBe(1);
+        expect(quads_per_bin(0)).toBe(0.5);
+    });
+
+    // Rows: two of loaded audio, the second faded in; preview notes; placeholder bars; and 32 clips
+    // too small for any content, whose bodies take quads that cannot be given up.
+    const mixed_rows = (): TrackRenderModel[] => {
+        const notes = Array.from({ length: 10 }, (_, index) => ({
+            id: `note-${index}`,
+            pitch: 60 + index,
+            startBeat: index,
+            duration: 0.5,
+        }));
+        const small = Array.from({ length: 32 }, (_, index) =>
+            full_width_clip(`small-${index}`, {
+                startBeat: index / 2,
+                endBeat: index / 2 + 0.5,
+                audioBufferId: undefined,
+            })
+        );
+        return [
+            one_clip_track(0, 40, full_width_clip('first')),
+            one_clip_track(1, 40, full_width_clip('second', { fadeInBeats: 2 })),
+            one_clip_track(
+                2,
+                40,
+                full_width_clip('notes', { type: 'midi', audioBufferId: undefined, midiNotes: notes })
+            ),
+            one_clip_track(3, 40, full_width_clip('unloaded', { audioBufferId: undefined })),
+            { ...one_clip_track(4, 40, small[0]!), clips: small },
+        ];
+    };
+
+    it.each([
+        { ceiling: 1000, first: true, second: true, notes: 10, hints: 80 },
+        { ceiling: 400, first: true, second: true, notes: 10, hints: 0 },
+        { ceiling: 300, first: true, second: false, notes: 10, hints: 0 },
+        { ceiling: 145, first: false, second: false, notes: 0, hints: 0 },
+    ])(
+        'under a ceiling of $ceiling quads gives up placeholder bars, then waveforms, then notes',
+        async ({ ceiling, first, second, notes, hints }) => {
+            const { draw } = await renderer_on(400, 200, ceiling);
+
+            const rects = draw(mixed_rows());
+
+            const content = rects_in(rects, content_ink('#336699'));
+            const in_row = (row: number, alpha: number) =>
+                content.filter(
+                    (rect) =>
+                        rect.upright &&
+                        Math.abs(rect.alpha - alpha) < 1e-6 &&
+                        rect.y1 >= row * 40 &&
+                        rect.y2 <= (row + 1) * 40
+                );
+            expect(in_row(0, 1).length > 0).toBe(first);
+            expect(in_row(1, 1).length > 0).toBe(second);
+            expect(in_row(2, 1)).toHaveLength(notes);
+            expect(in_row(3, HINT_BAR_ALPHA)).toHaveLength(hints);
+            // Kept however little room there is: every body and the fade.
+            const edge = readTimelinePalette().clipInk('#336699', 'rest').edge.rgba;
+            expect(rects_in(rects, edge)).toHaveLength(36);
+            expect(content.filter((rect) => !rect.upright)).toHaveLength(1);
+        }
+    );
+
+    it('reserves nothing for takes on a row that is off the canvas', async () => {
+        const takes = Array.from({ length: 200 }, (_, index) => ({
+            id: `take-${index}`,
+            clipId: 'c',
+            name: `take-${index}`,
+            startBeat: 0,
+            endBeat: 4,
+            selected: false,
+        }));
+        mocks.takeLanes = { lanes: [{ id: 'lane', trackId: 'row-5', takes, activeCompRegions: [] }] };
+        const { draw } = await renderer_on(400, 200, 1000);
+
+        const rects = draw([...mixed_rows(), one_clip_track(5, 40, full_width_clip('below'))]);
+
+        const bars = rects_in(rects, content_ink('#336699'), HINT_BAR_ALPHA);
+        expect(bars).toHaveLength(80);
+    });
 });
