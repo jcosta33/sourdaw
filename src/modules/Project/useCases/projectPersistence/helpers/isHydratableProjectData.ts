@@ -708,7 +708,7 @@ function isCompRegion(value: unknown): boolean {
     return (
         isRecord(value) &&
         typeof value.takeId === 'string' &&
-        hasType({ record: value, keys: ['startBeat', 'endBeat'], type: 'number' }) &&
+        isValidTakeRange(value) &&
         (value.audioSource === undefined || isAudioSourceSnapshot(value.audioSource))
     );
 }
