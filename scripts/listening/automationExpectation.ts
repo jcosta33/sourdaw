@@ -10,7 +10,10 @@ export type AutomationCheck = { passed: boolean; message: string; timestamps: nu
 
 const CHANGE_UNITS: Record<AutomationMetric, string> = { levelDb: 'dB', centroidOctaves: 'octaves' };
 
-/** The largest of the shares swept (0.1, 0.15, 0.2) at which no late, wrong-sized or ramped step passed. */
+/**
+ * The largest of the shares swept (0.1, 0.15, 0.2) at which no swept late, wrong-sized or ramped case passed.
+ * On steady signals, linear ramps up to about 0.3 of the region still pass as steps.
+ */
 const MAX_SPREAD_SHARE = 0.15;
 
 function signed(value: number, digits: number): string {

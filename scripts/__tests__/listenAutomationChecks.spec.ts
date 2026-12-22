@@ -139,6 +139,28 @@ describe('change in spectral centroid', () => {
         expect(result.message).toMatch(/before \d+(\.\d+)? Hz, after \d+(\.\d+)? Hz/u);
     });
 
+    it('measures a cutoff change carrying a constant DC offset, and not one 0.05 octaves off', () => {
+        const signal = Float32Array.from(lowpassed(hiss(), cutoffStep(2)), (value) => value + 0.2);
+
+        const right = judge([signal], { ...centroid, expected: 0.74, tolerance: 0.02 });
+        const wrong = judge([signal], { ...centroid, expected: 0.69, tolerance: 0.02 });
+
+        expect(right.status).toBe('pass');
+        expect(wrong.status).toBe('fail');
+    });
+
+    it('measures a cutoff change under gating with a noise floor in its gaps, and not one 0.05 octaves off', () => {
+        const gated = shaped(lowpassed(hiss(), cutoffStep(2)), gate);
+        const floor = noise(4, 0.0002, 5);
+        const signal = Float32Array.from(gated, (value, index) => value + floor[index]!);
+
+        const right = judge([signal], { ...centroid, expected: 0.71, tolerance: 0.02 });
+        const wrong = judge([signal], { ...centroid, expected: 0.76, tolerance: 0.02 });
+
+        expect(right.status).toBe('pass');
+        expect(wrong.status).toBe('fail');
+    });
+
     it('does not let a pure gain change move the centroid', () => {
         const half = lowpassed(noise(2, 0.25, 7), () => 800);
         const signal = new Float32Array(half.length * 2);
