@@ -7,7 +7,7 @@ import { isRecord } from '#/utils/structuralEquality';
 
 import { CRUST_PRESET_PARAMETER_ORDER } from '../models/CrustPresetParameterOrder';
 
-export function readCrustOwnerIdentities(trackId: string, deviceId: string) {
+function readCrustOwnerIdentities(trackId: string, deviceId: string) {
     const tracks = getCrdtDoc<{ tracks?: { tracks?: unknown } }>('root')?.tracks?.tracks;
     if (!Array.isArray(tracks)) {
         return null;
