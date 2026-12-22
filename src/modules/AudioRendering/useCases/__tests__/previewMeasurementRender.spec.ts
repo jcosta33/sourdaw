@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { captureOfflineDeviceSetup, prepareOfflineDeviceSetup } from '#/app/prepareOfflineDeviceSetup';
 import { projectNativeDeviceState } from '#/app/projectNativeDeviceState';
+import { writeActiveArrangementEntry } from '#/app/__tests__/writeActiveArrangementEntry';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import {
@@ -40,7 +41,6 @@ import {
     defaultProjectStoreState,
     projectStore,
 } from '#/modules/Project/stores';
-import { buildProjectData } from '#/modules/Project/useCases';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { projectPpqEndpoints, resolveTempoAtBeat } from '#/modules/Transport/useCases';
 import {
@@ -321,14 +321,13 @@ afterEach(() => {
 });
 
 /**
- * The root writes `saveProject` performs: a fresh save timestamp, then `buildProjectData`'s refresh of the
- * active arrangement's copy of the live slots. Nothing a musician edited moves.
+ * The root writes `saveProject` performs: a fresh save timestamp, then the active arrangement's copy of the
+ * live slots. Nothing a musician edited moves.
  */
 async function writeSave(): Promise<void> {
     const project = projectStore.value ?? defaultProjectStoreState;
     projectStore.set({ ...project, updatedAt: project.updatedAt + 30_000, dirty: true });
-    await buildProjectData({ includeAudioBuffers: false });
-    flushAutomergeStorageWrites();
+    writeActiveArrangementEntry();
 }
 
 function seedActiveArrangement(): void {

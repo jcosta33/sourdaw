@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { writeActiveArrangementEntry } from '#/app/__tests__/writeActiveArrangementEntry';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import {
     configureAutomergeStoragePort,
@@ -23,7 +24,6 @@ import {
     subscribeToCrdtChanges,
 } from '#/modules/CrdtDocument/useCases';
 import { arrangementStore, defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
-import { buildProjectData } from '#/modules/Project/useCases';
 
 import {
     fillCommandDeviceVersionsPort,
@@ -195,8 +195,7 @@ describe('command preflight save and content authority', () => {
             }
             projectStore.set({ ...project, updatedAt: project.updatedAt + 30_000 });
             registerSupportingServicePorts();
-            await buildProjectData({ includeAudioBuffers: false });
-            flushAutomergeStorageWrites();
+            writeActiveArrangementEntry();
             expect(captureProjectRevision()).not.toBe(revision);
             expect(prepareCommandBatchPreflight(envelope).status).toBe('ready');
             const savedDocument = getCrdtDoc('root');

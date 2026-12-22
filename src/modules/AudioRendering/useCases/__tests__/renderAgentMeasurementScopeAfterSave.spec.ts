@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { writeActiveArrangementEntry } from '#/app/__tests__/writeActiveArrangementEntry';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import {
     configureAutomergeStoragePort,
@@ -21,7 +22,6 @@ import {
     defaultProjectStoreState,
     projectStore,
 } from '#/modules/Project/stores';
-import { buildProjectData } from '#/modules/Project/useCases';
 
 import { renderAgentMeasurementScope } from '../renderAgentMeasurementScope';
 
@@ -45,12 +45,11 @@ function fakeBuffer(frameCount = 4): AudioBuffer {
     } as unknown as AudioBuffer;
 }
 
-/** The root writes `saveProject` performs: a fresh save timestamp, then `buildProjectData`'s arrangement refresh. */
+/** The root writes `saveProject` performs: a fresh save timestamp, then the active arrangement's entry. */
 async function writeSave(): Promise<void> {
     const project = projectStore.value ?? defaultProjectStoreState;
     projectStore.set({ ...project, updatedAt: project.updatedAt + 30_000, dirty: true });
-    await buildProjectData({ includeAudioBuffers: false });
-    flushAutomergeStorageWrites();
+    writeActiveArrangementEntry();
 }
 
 function moveFader(gain: number): void {
