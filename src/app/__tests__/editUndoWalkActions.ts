@@ -411,14 +411,7 @@ const setTrackOutput: ActionGenerator = (world, rng) => {
     return { type: 'setTrackOutput', payload: { trackId: track.id, outputId, expectedOutputId: track.outputId } };
 };
 
-// KNOWN DEFECT D1-move-marker-rounds-undo (see KNOWN_UNDO_DEFECTS; seed 1, 13-step prefix ending addMarker beat 2.5, moveMarker beat 10.5):
-// addMarker stores a fractional beat as given, but moveMarker rounds to a whole beat, and
-// the inverse of moveMarker is another moveMarker. Undoing a move off a fractional beat
-// therefore restores the rounded beat (markers.markers[0].beat: expected 2.5, got 3).
-// Product code is out of scope for this lane, so markers are generated on whole beats,
-// where addMarker, moveMarker and their inverses agree. Remove this when moveMarker's
-// undo is exact.
-const markerBeat = (rng: SeededRandom): number => rng.nextInt(0, 64);
+const markerBeat = (rng: SeededRandom): number => quarterBeat(rng, 0, 64);
 
 const addMarker: ActionGenerator = (world, rng) => {
     if (world.markers.length >= 6) {
