@@ -107,6 +107,22 @@ describe('Elastic editor following the clip selection', () => {
         expect(target).toHaveTextContent(/Snare loop.*Drums/);
     });
 
+    it('keeps Quantize available on a detected clip after selecting away and back', () => {
+        const detected = warpStateWithMarker('kick-transient', 1);
+        setWarpState('kick', {
+            ...detected,
+            markers: detected.markers.map((marker) => ({ ...marker, origin: 'transient-auto' })),
+        });
+        flushAutomergeStorageWrites();
+        render(<ElasticEditorPanel />);
+
+        act(() => selectClip('snare'));
+        expect(screen.getByRole('button', { name: 'Quantize' })).toBeDisabled();
+
+        act(() => selectClip('kick'));
+        expect(screen.getByRole('button', { name: 'Quantize' })).toBeEnabled();
+    });
+
     it('adds a marker to the newly selected clip only, and undo restores it', async () => {
         const kickBefore = structuredClone(rawWarpState('kick'));
         const snareBefore = structuredClone(rawWarpState('snare'));

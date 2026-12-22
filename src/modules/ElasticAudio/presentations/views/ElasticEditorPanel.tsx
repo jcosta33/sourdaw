@@ -388,10 +388,10 @@ export const ElasticEditorPanel = (): ReactElement => {
 
     return (
         <Stack className="h-full overflow-hidden" data-testid="elastic-editor-panel">
-            <DawControlStrip className="px-3 py-1.5 gap-2">
+            <DawControlStrip className="flex-wrap px-3 py-1.5 gap-2">
                 <Row
                     gap={1.5}
-                    className="max-w-64 min-w-24 shrink-[100] text-[10px]"
+                    className="max-w-64 basis-24 grow text-[10px]"
                     role="group"
                     aria-label={`Editing ${clip.name} on ${trackName}`}
                     title={`${clip.name} on ${trackName}`}
@@ -403,6 +403,7 @@ export const ElasticEditorPanel = (): ReactElement => {
 
                 <Row
                     gap={0.5}
+                    shrink={false}
                     className="rounded-md border border-border/40 p-0.5"
                     role="radiogroup"
                     aria-label="Elastic tool"
@@ -422,7 +423,7 @@ export const ElasticEditorPanel = (): ReactElement => {
                     ))}
                 </Row>
 
-                <Row gap={2}>
+                <Row gap={2} shrink={false}>
                     <span className="text-[10px] text-muted-foreground">Sensitivity</span>
                     <Slider
                         value={[preferences.elasticTransientSensitivity * 100]}
@@ -463,7 +464,7 @@ export const ElasticEditorPanel = (): ReactElement => {
                 </Button>
 
                 {AVAILABLE_STRETCH_MODES.length > 1 ? (
-                    <Row as="label" gap={1} className="text-[10px] text-muted-foreground">
+                    <Row as="label" gap={1} shrink={false} className="text-[10px] text-muted-foreground">
                         Stretch
                         <DawCompactSelect
                             className="daw-inset-surface rounded px-1 py-0.5 text-[10px] text-foreground"
@@ -481,7 +482,7 @@ export const ElasticEditorPanel = (): ReactElement => {
                 ) : null}
 
                 {AVAILABLE_ALGORITHMS.length > 1 ? (
-                    <Row as="label" gap={1} className="text-[10px] text-muted-foreground">
+                    <Row as="label" gap={1} shrink={false} className="text-[10px] text-muted-foreground">
                         Algorithm
                         <DawCompactSelect
                             className="daw-inset-surface rounded px-1 py-0.5 text-[10px] text-foreground"
@@ -498,7 +499,7 @@ export const ElasticEditorPanel = (): ReactElement => {
                     </Row>
                 ) : null}
 
-                <Row gap={2} className="ml-auto text-[10px] text-muted-foreground">
+                <Row gap={2} shrink={false} className="ml-auto text-[10px] text-muted-foreground">
                     <span>Zoom</span>
                     <Slider
                         value={[zoom * 100]}
