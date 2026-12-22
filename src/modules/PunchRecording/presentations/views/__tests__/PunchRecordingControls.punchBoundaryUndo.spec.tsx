@@ -222,8 +222,13 @@ describe('PunchRecordingControls punch boundary undo/redo integration', () => {
 
     it('emits a warning notification and leaves transportStore and undoStore unchanged on admission refusal', async () => {
         agentProjectRepairStateStore.set({
+            audioGraphValid: false,
+            detectedRevision: 'repair-revision',
+            inspectionAvailable: true,
+            projectInvariantsValid: true,
+            rawProjectRetained: true,
+            repairCandidates: [],
             status: 'repair-required',
-            reason: 'Project repair required',
         });
 
         renderControls();
