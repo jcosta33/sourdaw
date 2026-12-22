@@ -12,7 +12,7 @@ import {
 } from '../../stores/frozenMidiTakeRepeats';
 import { isFrozenMidiTakeSource } from '../../stores/isFrozenMidiTakeSource';
 import { projectFrozenMidiTakeWindow } from '../../stores/projectFrozenMidiTakeWindow';
-import { resolveClipSoundingEndBeat } from '../../transformers/resolveClipSoundingEndBeat';
+import { createClipSoundingEndResolver } from '../../transformers/createClipSoundingEndResolver';
 
 import { createTakeRowRoom } from './createTakeRowRoom';
 import {
@@ -221,6 +221,7 @@ function projectBaseGapNotes(
         gaps.push({ startBeat: cursor, endBeat: clip.endBeat });
     }
     const notes: MidiNote[] = [];
+    const soundingEndBeatAfter = createClipSoundingEndResolver(clip, coveredWindows);
     for (const [gapIndex, gap] of gaps.entries()) {
         if (gap.startBeat >= gap.endBeat) {
             continue;
@@ -249,7 +250,7 @@ function projectBaseGapNotes(
                 row: original,
                 displayedStartBeat: note.startBeat,
                 displayedDuration: note.duration,
-                soundingEndBeat: resolveClipSoundingEndBeat(clip, note.startBeat, coveredWindows),
+                soundingEndBeat: soundingEndBeatAfter(note.startBeat),
                 showsNoteStart: Math.abs(note.startBeat - original.startBeat) <= SAME_BEAT_TOLERANCE,
             });
         }

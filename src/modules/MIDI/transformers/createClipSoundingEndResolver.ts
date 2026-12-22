@@ -26,18 +26,25 @@ function resolveTimelineCutBeats(clip: ClipSoundingGeometry, coveredWindows: rea
     );
 }
 
-/** Beats from a note struck at `onsetBeat` to each place it is cut. */
-function resolveRoomBeats(
+/** Prepares the beats from a note struck at an onset to the first place it is cut. */
+function createRoomResolver(
     clip: ClipSoundingGeometry,
-    onsetBeat: number,
     coveredWindows: readonly CoveredWindow[]
-): number[] {
+): (onsetBeat: number) => number {
     const offsetBeats = clip.midiOffsetBeats ?? 0;
     const cutBeats = resolveTimelineCutBeats(clip, coveredWindows);
     if (clip.loopEnabled !== true) {
-        return cutBeats
-            .map((cutBeat) => offsetBeats + (cutBeat - clip.startBeat) - onsetBeat)
-            .filter((roomBeats) => roomBeats > CLIP_LOOP_WINDOW_BEAT_TOLERANCE);
+        const cutNoteBeats = cutBeats.map((cutBeat) => offsetBeats + (cutBeat - clip.startBeat));
+        return (onsetBeat) => {
+            let firstRoomBeats = Infinity;
+            for (const cutNoteBeat of cutNoteBeats) {
+                const roomBeats = cutNoteBeat - onsetBeat;
+                if (roomBeats > CLIP_LOOP_WINDOW_BEAT_TOLERANCE) {
+                    firstRoomBeats = Math.min(firstRoomBeats, roomBeats);
+                }
+            }
+            return firstRoomBeats;
+        };
     }
     const { loopLengthBeats } = projectClipLoopExpansion({
         clipDurationBeats: clip.endBeat - clip.startBeat,
@@ -50,30 +57,35 @@ function resolveRoomBeats(
         loopEnabled: true,
     });
     const headPhaseBeats = positiveLoopModulo(advanceBeats, loopLengthBeats);
-    const onsetPhaseBeats = positiveLoopModulo(onsetBeat - (offsetBeats - advanceBeats), loopLengthBeats);
     const seamPhaseBeats = 0;
     const cutPhasesBeats = [
         seamPhaseBeats,
         ...cutBeats.map((cutBeat) => positiveLoopModulo(headPhaseBeats + (cutBeat - clip.startBeat), loopLengthBeats)),
     ];
-    return cutPhasesBeats.map((cutPhaseBeats) => {
-        const roomBeats = positiveLoopModulo(cutPhaseBeats - onsetPhaseBeats, loopLengthBeats);
-        // A cut on the onset closes the pass before it, so the note has the whole pass ahead of it.
-        const onOnset =
-            roomBeats <= CLIP_LOOP_WINDOW_BEAT_TOLERANCE ||
-            loopLengthBeats - roomBeats <= CLIP_LOOP_WINDOW_BEAT_TOLERANCE;
-        return onOnset ? loopLengthBeats : roomBeats;
-    });
+    return (onsetBeat) => {
+        const onsetPhaseBeats = positiveLoopModulo(onsetBeat - (offsetBeats - advanceBeats), loopLengthBeats);
+        let firstRoomBeats = Infinity;
+        for (const cutPhaseBeats of cutPhasesBeats) {
+            const roomBeats = positiveLoopModulo(cutPhaseBeats - onsetPhaseBeats, loopLengthBeats);
+            // A cut on the onset closes the pass before it, so the note has the whole pass ahead of it.
+            const onOnset =
+                roomBeats <= CLIP_LOOP_WINDOW_BEAT_TOLERANCE ||
+                loopLengthBeats - roomBeats <= CLIP_LOOP_WINDOW_BEAT_TOLERANCE;
+            firstRoomBeats = Math.min(firstRoomBeats, onOnset ? loopLengthBeats : roomBeats);
+        }
+        return firstRoomBeats;
+    };
 }
 
 /**
- * Where a note struck at `onsetBeat` is first cut, in the clip's note coordinates: it may not be delayed to or
- * past that beat. Infinity when nothing cuts after the onset, which is hidden material.
+ * Answers where a note struck at an onset is first cut, in the clip's note coordinates: it may not be delayed
+ * to or past that beat. Infinity when nothing cuts after the onset, which is hidden material. The cuts are
+ * worked out here, once, so asking about many onsets costs one pass over them each.
  */
-export function resolveClipSoundingEndBeat(
+export function createClipSoundingEndResolver(
     clip: ClipSoundingGeometry,
-    onsetBeat: number,
     coveredWindows: readonly CoveredWindow[]
-): number {
-    return onsetBeat + Math.min(...resolveRoomBeats(clip, onsetBeat, coveredWindows));
+): (onsetBeat: number) => number {
+    const roomBeatsAfter = createRoomResolver(clip, coveredWindows);
+    return (onsetBeat) => onsetBeat + roomBeatsAfter(onsetBeat);
 }

@@ -1,7 +1,7 @@
 import { trackStore } from '#/modules/Arrangement/stores';
 
 import { midiStore } from '../../stores/midiStore';
-import { resolveClipSoundingEndBeat } from '../../transformers/resolveClipSoundingEndBeat';
+import { createClipSoundingEndResolver } from '../../transformers/createClipSoundingEndResolver';
 import { strumMidiNotes } from '../../transformers/strumMidiNotes';
 
 export type StrumDirection = 'up' | 'down';
@@ -29,11 +29,12 @@ export function strumNotes(
     const idSet = new Set(noteIds);
     const targetNotes = existing.filter((node) => idSet.has(node.id));
 
+    const soundingEndBeatAfter = createClipSoundingEndResolver(clip, coveredWindows);
     const delays = strumMidiNotes({
         notes: targetNotes,
         direction,
         amount: strumAmount,
-        soundingEndBeats: targetNotes.map((note) => resolveClipSoundingEndBeat(clip, note.startBeat, coveredWindows)),
+        soundingEndBeats: targetNotes.map((note) => soundingEndBeatAfter(note.startBeat)),
     });
     if (delays.every((delay) => delay === 0)) {
         return null;
