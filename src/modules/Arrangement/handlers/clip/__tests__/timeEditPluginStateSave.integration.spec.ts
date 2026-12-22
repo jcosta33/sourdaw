@@ -137,6 +137,27 @@ async function savePluginState(stateChunk: string): Promise<void> {
     expect(pluginDevice().externalStateChunk).toBe(stateChunk);
 }
 
+/** The same capture when only the portable id is missing: the chunk does not move. */
+async function savePortableId(portableId: string): Promise<void> {
+    const device = pluginDevice();
+    await executeAppAction(
+        {
+            type: 'setExternalPluginState',
+            payload: {
+                intent: 'capture',
+                deviceId: device.id,
+                stateChunk: OPENED_CHUNK,
+                expectedInstanceId: device.externalInstanceId!,
+                expectedStateChunk: OPENED_CHUNK,
+                portableId,
+            },
+        },
+        { source: 'manual', skipMacroRecording: true }
+    );
+    flushAutomergeStorageWrites();
+    expect(pluginDevice().externalPluginPortableId).toBe(portableId);
+}
+
 function editDevices(edit: (devices: Device[]) => Device[]): void {
     const state = trackStore.value!;
     trackStore.set({
@@ -236,6 +257,24 @@ describe('undo of a time edit after a save captured plugin state', () => {
 
         expect(clipSpans()).toEqual(before);
         expect(pluginDevice().externalStateChunk).toBe(RESAVED_CHUNK);
+    });
+
+    it.each(timeEdits)('undoes and redoes $name after a save added only the portable id', async ({ run }) => {
+        const before = clipSpans();
+        await run();
+        flushAutomergeStorageWrites();
+        const after = clipSpans();
+        await savePortableId('clap:com.vendor.reverb');
+
+        await undo();
+
+        expect(clipSpans()).toEqual(before);
+        expect(pluginDevice().externalPluginPortableId).toBe('clap:com.vendor.reverb');
+
+        await redo();
+
+        expect(clipSpans()).toEqual(after);
+        expect(pluginDevice().externalPluginPortableId).toBe('clap:com.vendor.reverb');
     });
 
     describe.each(timeEdits)('after $name', ({ run }) => {

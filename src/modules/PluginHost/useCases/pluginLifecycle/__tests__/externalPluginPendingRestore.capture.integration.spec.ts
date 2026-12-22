@@ -13,6 +13,8 @@ import {
 } from '#/infra/testing/installTransactionalIndexedDb';
 import { getWorkspaceHandlers } from '#/modules/WorkspaceShell/useCases';
 
+import { ScannedPluginDummy } from '../../../__tests__/ScannedPluginDummy';
+
 beforeEach(() => {
     fillCommandRegisteredPorts();
 });
@@ -323,6 +325,11 @@ describe('external plugin capture while saved-state restore is pending (issue 36
         contracts.transportStore.set({ ...contracts.defaultTransportState });
         contracts.arrangementStore.set(structuredClone(initialArrangementState));
         contracts.projectLoadFailureStore.set(null);
+        // Scanned, so a refused load reports the native reason alone.
+        contracts.pluginScanStore.set({
+            ...contracts.defaultPluginScanState,
+            scannedPlugins: [ScannedPluginDummy.create({ id: 'serum' })],
+        });
         mocks.loadPluginRepo.mockImplementation((_pluginId, instanceId) =>
             Promise.resolve({
                 instance_id: instanceId,

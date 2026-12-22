@@ -1,5 +1,6 @@
 import { logger } from '#/infra/logger/appLogger';
 import { notifyUser } from '#/utils/Notification/notifyUser';
+import { parsePortablePluginId } from '#/utils/parsePortablePluginId';
 
 import { type PluginInstance } from '../../repositories/pluginBridge/types';
 import {
@@ -27,19 +28,26 @@ import {
     externalPluginActivationOutcomes,
     externalPluginActivationTasks,
     type ExternalPluginActivationResult,
+    type HeldPluginLoad,
     type HostedAdoptionWitness,
     type OvertakenExternalPluginActivation,
 } from './externalPluginActivationTasks';
 import { externalPluginRestoreFailures } from './externalPluginRestoreFailures';
 import { externalPluginServiceMessages } from './externalPluginServiceMessages';
-import { loadedExternalInstancePluginIds, loadedExternalInstances } from './loadedExternalInstances';
+import {
+    loadedExternalInstancePluginIds,
+    loadedExternalInstancePortableIds,
+    loadedExternalInstances,
+} from './loadedExternalInstances';
 import { loadPlugin, SUPERSEDED_HOSTED_ACTIVATION } from './loadPlugin';
 import { markExternalPluginRestoreFailure } from './markExternalPluginRestoreFailure';
 import { pendingKeyedUnloadGenerations, pendingKeyedUnloads } from './pendingKeyedUnloads';
 import { PENDING_UNLOAD_WAIT_TIMEOUT_MS } from './pendingUnloadWaitTimeout';
+import { pluginNotScannedMessage } from './pluginNotScannedMessage';
 import { releaseConsumedCarry } from './releaseConsumedCarry';
 import { rememberOvertakenTask } from './rememberOvertakenTask';
 import { requireMatchingHeldAdoption } from './requireMatchingHeldAdoption';
+import { resolveDevicePluginLoad, type DevicePluginLoad } from './resolveDevicePluginLoad';
 import { restorePluginState } from './restorePluginState';
 import { pluginLifecycleScheduler } from './serializePluginLifecycle';
 import { settleActivationTask } from './settleActivationTask';
@@ -54,7 +62,11 @@ import { watchExternalPluginService } from './watchExternalPluginService';
 import { watchExternalPluginTail } from './watchExternalPluginTail';
 
 type ActivateExternalPluginInput = {
+    /** The project's id for the plugin. The load may ask for another one. */
     pluginId: string;
+    portableId?: string;
+    /** Names the plugin to the musician when it is not among the scanned ones. */
+    pluginName?: string;
     instanceId: string;
     stateChunk?: string;
     reloadIdentity?: { projectId: string; deviceId: string; isCurrent: () => boolean };
@@ -82,12 +94,34 @@ async function loadOrTakeHeldInstance(
     pluginId: string,
     instanceId: string,
     heldInstance: PluginInstance | null,
-    identity: Parameters<typeof loadPlugin>[2]
+    identity: ActivationLoadIdentity
 ): Promise<PluginInstance> {
     if (heldInstance !== null) {
         return heldInstance;
     }
     return loadPlugin(pluginId, instanceId, identity);
+}
+
+/**
+ * With no scanned row, the saved id is a path hash that stops resolving when the
+ * plugin moves, so a refused load is asked for once more by descriptor id. A
+ * removal or rebuild admitted meanwhile owns the instance, and a second load
+ * would queue behind it and leave a plugin nothing holds.
+ */
+function readSecondLoadId(
+    { pluginId, instanceId, portableId }: ActivateExternalPluginInput,
+    load: DevicePluginLoad,
+    attempt: ActivationAttempt,
+    error: unknown
+): string | undefined {
+    const descriptorId = parsePortablePluginId(portableId)?.descriptorId;
+    if (load.isScanned || descriptorId === pluginId || error === SUPERSEDED_HOSTED_ACTIVATION) {
+        return undefined;
+    }
+    if (pendingKeyedUnloads.has(instanceId) || !attempt.isCurrentActivation()) {
+        return undefined;
+    }
+    return descriptorId;
 }
 
 /** Publish what a loaded instance reports about itself; answers the pending attachment when no engine took it. */
@@ -351,6 +385,7 @@ function retryLoadedRestore(
 function prepareActivationProjection({ pluginId, instanceId, onLatencyMs }: ActivateExternalPluginInput): void {
     loadedExternalInstances.add(instanceId);
     loadedExternalInstancePluginIds.set(instanceId, pluginId);
+    loadedExternalInstancePortableIds.delete(instanceId);
     setActivationStatus(instanceId, 'loading');
 
     // A plugin can emit parameter, tail, service or latency changes during its
@@ -378,32 +413,32 @@ function discardOutgoingSlot(instanceId: string, attempt: ActivationAttempt): vo
 }
 
 function retainUnpublishedLoad(
-    instanceId: string,
-    instance: PluginInstance,
+    { pluginId, instanceId }: ActivateExternalPluginInput,
+    load: HeldPluginLoad,
     identity: ActivationLoadIdentity,
     attempt: ActivationAttempt
 ): ExternalPluginActivationResult {
     discardOutgoingSlot(instanceId, attempt);
     let witness: HostedAdoptionWitness | undefined;
-    if (instance.disposition === 'adopted' && identity) {
+    if (load.instance.disposition === 'adopted' && identity) {
         const { projectId, deviceId, stateChunk } = identity;
-        witness = { projectId, deviceId, stateChunk };
+        witness = { projectId, deviceId, stateChunk, pluginId };
     }
-    attempt.leftOnInstance = { left: 'unpublished-load', instance, adoptedFor: witness };
+    attempt.leftOnInstance = { left: 'unpublished-load', load, adoptedFor: witness };
     return SUPERSEDED_LOAD;
 }
 
 function settleLoadFailure(
     { pluginId, instanceId, reloadIdentity }: ActivateExternalPluginInput,
     attempt: ActivationAttempt,
-    error: unknown
+    error: unknown,
+    reason: string = String(error)
 ): ExternalPluginActivationResult {
     if (error === SUPERSEDED_HOSTED_ACTIVATION || (reloadIdentity && !reloadIdentity.isCurrent())) {
         discardOutgoingSlot(instanceId, attempt);
-        attempt.leftOnInstance = { left: 'unpublished-load', instance: null };
+        attempt.leftOnInstance = { left: 'unpublished-load', load: null };
         return SUPERSEDED_LOAD;
     }
-    const reason = String(error);
     const holdsInstance = attempt.holdsInstance();
     if (holdsInstance) {
         // A still-owned slot needs a load error if rebuild cleanup also fails.
@@ -412,10 +447,20 @@ function settleLoadFailure(
     }
     logger.warn(`Failed to load external plugin ${pluginId} for instance ${instanceId}: ${reason}`);
     if (holdsInstance && attempt.epoch !== externalPluginActivationEpoch.current) {
-        attempt.leftOnInstance = { left: 'unpublished-load', instance: null };
+        attempt.leftOnInstance = { left: 'unpublished-load', load: null };
         return SUPERSEDED_LOAD;
     }
     return { status: 'failed', stage: 'load', reason };
+}
+
+function settleRefusedDeviceLoad(
+    input: ActivateExternalPluginInput,
+    attempt: ActivationAttempt,
+    load: DevicePluginLoad,
+    error: unknown
+): ExternalPluginActivationResult {
+    const reason = load.isScanned ? String(error) : pluginNotScannedMessage(input, String(error));
+    return settleLoadFailure(input, attempt, error, reason);
 }
 
 function settleCarriedRestore(
@@ -458,12 +503,35 @@ async function runActivation(
     let attachment: ExternalPluginActivationResult;
     try {
         const identity = reloadIdentity && { ...reloadIdentity, stateChunk };
-        const instance = await loadOrTakeHeldInstance(pluginId, instanceId, previous.heldInstance, identity);
+        const { heldLoad } = previous;
+        const resolved = resolveDevicePluginLoad(input);
+        const target = heldLoad ?? resolved;
+        let loadPluginId = target.loadPluginId;
+        let instance: PluginInstance;
+        try {
+            instance = await loadOrTakeHeldInstance(loadPluginId, instanceId, heldLoad?.instance ?? null, identity);
+        } catch (error) {
+            const secondLoadId = readSecondLoadId(input, resolved, attempt, error);
+            if (secondLoadId === undefined) {
+                return settleRefusedDeviceLoad(input, attempt, resolved, error);
+            }
+            logger.warn(`External plugin ${pluginId} did not load by its saved id: ${String(error)}`);
+            loadPluginId = secondLoadId;
+            try {
+                instance = await loadPlugin(loadPluginId, instanceId, identity);
+            } catch (secondError) {
+                return settleRefusedDeviceLoad(input, attempt, resolved, secondError);
+            }
+        }
         requireMatchingHeldAdoption(input, previous, identity, instance);
         if (!attempt.isCurrentActivation()) {
-            return retainUnpublishedLoad(instanceId, instance, identity, attempt);
+            const unpublished = { instance, loadPluginId, portableId: target.portableId };
+            return retainUnpublishedLoad(input, unpublished, identity, attempt);
         }
 
+        if (target.portableId !== undefined) {
+            loadedExternalInstancePortableIds.set(instanceId, target.portableId);
+        }
         attachment = publishLoadedInstance(pluginId, instanceId, instance, onLatencyMs);
         if (instance.disposition === 'adopted') {
             attempt.restoredCarry = takeCarriedState(instanceId, pluginId);
@@ -562,6 +630,8 @@ function startActivation(
  */
 export function activateExternalPlugin({
     pluginId,
+    portableId,
+    pluginName,
     instanceId,
     stateChunk,
     reloadIdentity,
@@ -570,7 +640,7 @@ export function activateExternalPlugin({
     if (reloadIdentity && !reloadIdentity.isCurrent()) {
         return Promise.resolve(SUPERSEDED_LOAD);
     }
-    const input = { pluginId, instanceId, stateChunk, reloadIdentity, onLatencyMs };
+    const input = { pluginId, portableId, pluginName, instanceId, stateChunk, reloadIdentity, onLatencyMs };
     const rebuildCompletion = pluginLifecycleScheduler.currentRebuildCompletion();
     if (rebuildCompletion) {
         return rebuildCompletion.then(() => activateExternalPlugin(input));
@@ -585,7 +655,7 @@ export function activateExternalPlugin({
     if (activeTask) {
         return activeTask;
     }
-    if (loadedExternalInstances.has(instanceId) && previous.heldInstance === null) {
+    if (loadedExternalInstances.has(instanceId) && previous.heldLoad === null) {
         const priorOutcome = externalPluginActivationOutcomes.get(instanceId);
         if (stateChunk && (previous.chunkUnapplied || isRestoreFailure(priorOutcome))) {
             return retryLoadedRestore(pluginId, instanceId, stateChunk, activationEpoch);

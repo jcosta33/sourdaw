@@ -34,6 +34,7 @@ import {
 import {
     closePluginGui,
     hasUnresolvedExternalPluginRestoreFailure,
+    findScannedPluginForDevice,
     isSupportedPluginFormat,
     openPluginGui,
 } from '#/modules/PluginHost/useCases';
@@ -87,18 +88,13 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
     const supportedExternalPlugins = pluginScanState.scannedPlugins.filter((plugin) =>
         isSupportedPluginFormat(plugin.format)
     );
-    const supportedExternalPluginIds = new Set(
-        supportedExternalPlugins.flatMap((plugin) =>
-            plugin.descriptor_id ? [plugin.id, plugin.descriptor_id] : [plugin.id]
-        )
-    );
     const unavailableExternalDeviceIds = new Set(
         track.devices
             .filter(
                 (device) =>
                     isExternalPluginDeviceType(device.type) &&
                     (!device.externalPluginId ||
-                        !supportedExternalPluginIds.has(device.externalPluginId) ||
+                        !findScannedPluginForDevice(device, supportedExternalPlugins) ||
                         (device.externalInstanceId
                             ? activationState.byInstanceId[device.externalInstanceId]?.status === 'error'
                             : false))

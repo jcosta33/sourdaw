@@ -33,6 +33,7 @@ type DeviceWitness = {
     readonly deviceType: string;
     readonly instanceId: string;
     readonly stateChunk: string | null;
+    readonly portableId: string | undefined;
 };
 
 function hasExactDeviceWitness(witness: DeviceWitness): boolean {
@@ -138,6 +139,7 @@ export async function captureExternalPluginStates(): Promise<ExternalPluginCaptu
                 deviceType: openingDevice.type,
                 instanceId,
                 stateChunk: openingDevice.externalStateChunk ?? null,
+                portableId: openingDevice.externalPluginPortableId,
             };
             const originalRevision = captureProjectRevision();
             const mutationIsAuthorized = captureProjectMutationAuthorization();
@@ -164,11 +166,14 @@ export async function captureExternalPluginStates(): Promise<ExternalPluginCaptu
                 continue;
             }
 
-            if (wasCaptureAccepted(instanceId, read.stateChunk, read.authorityToken)) {
+            // An older device with unchanged state still needs the id written beside it.
+            const portableIdIsStored = read.portableId === undefined || read.portableId === witness.portableId;
+
+            if (portableIdIsStored && wasCaptureAccepted(instanceId, read.stateChunk, read.authorityToken)) {
                 continue;
             }
 
-            if (read.stateChunk === witness.stateChunk) {
+            if (portableIdIsStored && read.stateChunk === witness.stateChunk) {
                 recordAcceptedCapture(instanceId, read.stateChunk, read.authorityToken);
                 continue;
             }
@@ -184,6 +189,7 @@ export async function captureExternalPluginStates(): Promise<ExternalPluginCaptu
                             stateChunk: read.stateChunk,
                             expectedInstanceId: witness.instanceId,
                             expectedStateChunk: witness.stateChunk,
+                            ...(read.portableId === undefined ? {} : { portableId: read.portableId }),
                         },
                     },
                 ],

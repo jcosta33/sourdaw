@@ -11,6 +11,7 @@ type MockDevice = {
     externalInstanceId?: string;
     externalStateChunk?: string;
     externalPluginId?: string;
+    externalPluginPortableId?: string;
 };
 
 type BatchOptions = {
@@ -67,6 +68,17 @@ function setTrackDevices(devices: MockDevice[]): void {
 
 function captured(stateChunk: string, authorityToken: object = tokens.alpha, isCurrent = () => true) {
     return { status: 'captured' as const, stateChunk, authorityToken, isCurrent };
+}
+
+const PORTABLE_ID = 'clap:com.vendor.reverb';
+
+function capturedWithPortableId(stateChunk: string, portableId: string = PORTABLE_ID) {
+    return { ...captured(stateChunk), portableId };
+}
+
+function dispatchedPayload(): unknown {
+    const [actions] = mocks.executeAppActionBatch.mock.calls[0]!;
+    return (actions[0] as { payload: unknown }).payload;
 }
 
 async function executeCommitted(_actions: unknown[], options?: BatchOptions): Promise<{ status: string }> {
@@ -230,6 +242,45 @@ describe('captureExternalPluginStates', () => {
                 },
             },
         ]);
+    });
+
+    it.each([
+        ['is missing', {}],
+        ['differs', { externalPluginPortableId: 'clap:com.vendor.old-reverb' }],
+    ])('writes the portable id with an unchanged chunk when the device value %s', async (_case, stored) => {
+        setTrackDevices([device({ externalStateChunk: 'same', ...stored })]);
+        mocks.readExternalPluginStateForCapture.mockResolvedValue(capturedWithPortableId('same'));
+
+        await captureExternalPluginStates();
+
+        expect(dispatchedPayload()).toEqual({
+            intent: 'capture',
+            deviceId: 'd1',
+            stateChunk: 'same',
+            expectedInstanceId: 'inst-1',
+            expectedStateChunk: 'same',
+            portableId: PORTABLE_ID,
+        });
+    });
+
+    it('writes nothing when the chunk and portable id are already stored', async () => {
+        setTrackDevices([device({ externalStateChunk: 'same', externalPluginPortableId: PORTABLE_ID })]);
+        mocks.readExternalPluginStateForCapture.mockResolvedValue(capturedWithPortableId('same'));
+
+        await captureExternalPluginStates();
+        await captureExternalPluginStates();
+
+        expect(mocks.executeAppActionBatch).not.toHaveBeenCalled();
+    });
+
+    it('writes a missing portable id although this chunk was already accepted', async () => {
+        setTrackDevices([device({ externalStateChunk: 'same' })]);
+        capturedNativePluginStateCache.set('inst-1', { stateChunk: 'same', authorityToken: tokens.alpha });
+        mocks.readExternalPluginStateForCapture.mockResolvedValue(capturedWithPortableId('same'));
+
+        await captureExternalPluginStates();
+
+        expect(mocks.executeAppActionBatch).toHaveBeenCalledTimes(1);
     });
 
     it.each(['committed', 'committed-with-warning', 'ambiguous'])(

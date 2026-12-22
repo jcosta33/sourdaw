@@ -2,7 +2,7 @@
  * Device fields a save writes with no undo entry. No gesture of the musician's authored
  * them, so an undo or redo neither compares them nor rolls them back.
  */
-const SAVE_WRITTEN_DEVICE_FIELDS = ['externalStateChunk'] as const;
+const SAVE_WRITTEN_DEVICE_FIELDS = ['externalStateChunk', 'externalPluginPortableId'] as const;
 
 /**
  * `device` with its save-written fields taken from `source`, dropping each one `source`

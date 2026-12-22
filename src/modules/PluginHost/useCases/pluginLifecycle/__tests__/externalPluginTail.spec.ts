@@ -1,7 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
+import { ScannedPluginDummy } from '../../../__tests__/ScannedPluginDummy';
 import { externalPluginActivationStore } from '../../../stores/externalPluginActivationStore';
 import { externalPluginTailStore } from '../../../stores/externalPluginTailStore';
+import { defaultPluginScanState, pluginScanStore } from '../../../stores/pluginScanStore';
 import { activateExternalPlugin } from '../activateExternalPlugin';
 import { clearLoadedExternalPlugins } from '../clearLoadedExternalPlugins';
 import { forgetRetiredPluginInstances } from '../forgetRetiredPluginInstances';
@@ -192,6 +194,13 @@ describe('external plugin tail store', () => {
         const oldLoad = Promise.withResolvers<PluginInstance>();
         const successorLoad = Promise.withResolvers<PluginInstance>();
         mocks.loadPluginRepo.mockReturnValueOnce(oldLoad.promise).mockReturnValueOnce(successorLoad.promise);
+
+        // Scanned, so the refused load reports the native reason alone.
+        pluginScanStore.set({
+            ...defaultPluginScanState,
+            scannedPlugins: [ScannedPluginDummy.create({ id: 'reverb' })],
+        });
+        onTestFinished(() => pluginScanStore.set(defaultPluginScanState));
 
         const retired = activateExternalPlugin({ pluginId: 'reverb', instanceId: 'inst-1' });
         await vi.waitFor(() => expect(mocks.loadPluginRepo).toHaveBeenCalledTimes(1));

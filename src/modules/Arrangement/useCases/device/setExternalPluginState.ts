@@ -59,6 +59,18 @@ function pushReplacementToHost(instanceId: string, stateChunk: string): () => Pr
     };
 }
 
+/** The chunk, then the portable id of the plugin that produced it, in the order the project reader emits them. */
+function withCapturedState(device: Device, input: SetExternalPluginStateInput): Device {
+    const { externalPluginPortableId: storedPortableId, ...rest } = device;
+    const next: Device = { ...rest, externalStateChunk: input.stateChunk };
+    const capturedPortableId = input.intent === 'capture' ? input.portableId : undefined;
+    const portableId = capturedPortableId ?? storedPortableId;
+    if (portableId !== undefined) {
+        next.externalPluginPortableId = portableId;
+    }
+    return next;
+}
+
 /**
  * Persist a native plugin's opaque state chunk (base64) onto its device in
  * project truth. The authoritative mutation behind the `setExternalPluginState`
@@ -98,7 +110,7 @@ export function setExternalPluginState(input: SetExternalPluginStateInput): Exte
     mapAllTracks((track) => ({
         ...track,
         devices: track.devices.map((candidate) =>
-            candidate.id === input.deviceId ? { ...candidate, externalStateChunk: input.stateChunk } : candidate
+            candidate.id === input.deviceId ? withCapturedState(candidate, input) : candidate
         ),
     }));
 

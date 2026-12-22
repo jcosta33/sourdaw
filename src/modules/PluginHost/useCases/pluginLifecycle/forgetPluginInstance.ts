@@ -19,13 +19,18 @@ import { externalPluginActivationOutcomes, externalPluginActivationTasks } from 
 import { externalPluginRestoreFailures, warnedExternalPluginRestoreFailures } from './externalPluginRestoreFailures';
 import { externalPluginServiceMessages } from './externalPluginServiceMessages';
 import { externalPluginStateCaptureAuthority } from './externalPluginStateCaptureAuthority';
-import { loadedExternalInstancePluginIds, loadedExternalInstances } from './loadedExternalInstances';
+import {
+    loadedExternalInstancePluginIds,
+    loadedExternalInstancePortableIds,
+    loadedExternalInstances,
+} from './loadedExternalInstances';
 import { tailRevisionsDuringLoad } from './tailRevisionsDuringLoad';
 
 export function forgetPluginInstance(instanceId: string): void {
     externalPluginStateCaptureAuthority.invalidate(instanceId);
     loadedExternalInstances.delete(instanceId);
     loadedExternalInstancePluginIds.delete(instanceId);
+    loadedExternalInstancePortableIds.delete(instanceId);
     externalLatencyReporters.delete(instanceId);
     externalPluginActivationTasks.delete(instanceId);
     externalPluginActivationOutcomes.delete(instanceId);

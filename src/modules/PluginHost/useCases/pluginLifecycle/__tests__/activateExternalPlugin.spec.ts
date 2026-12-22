@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
+import { ScannedPluginDummy } from '../../../__tests__/ScannedPluginDummy';
 import {
     defaultExternalPluginActivationState,
     externalPluginActivationStore,
 } from '../../../stores/externalPluginActivationStore';
 import { externalPluginParameterStore } from '../../../stores/externalPluginParameterStore';
 import { externalPluginTailStore } from '../../../stores/externalPluginTailStore';
+import { defaultPluginScanState, pluginScanStore } from '../../../stores/pluginScanStore';
 import { activateExternalPlugin } from '../activateExternalPlugin';
 import { clearExternalPluginRestoreFailure } from '../clearExternalPluginRestoreFailure';
 import { clearLoadedExternalPlugins } from '../clearLoadedExternalPlugins';
@@ -406,6 +408,9 @@ describe('activateExternalPlugin', () => {
     });
 
     it('publishes an error state when native activation fails', async () => {
+        // Scanned, so the refused load reports the native reason alone.
+        pluginScanStore.set({ ...defaultPluginScanState, scannedPlugins: [ScannedPluginDummy.create({ id: 'p' })] });
+        onTestFinished(() => pluginScanStore.set(defaultPluginScanState));
         mocks.loadPluginRepo.mockRejectedValueOnce(new Error('unsupported plugin format'));
 
         await activateExternalPlugin({ pluginId: 'p', instanceId: 'inst-1' });
@@ -422,6 +427,9 @@ describe('activateExternalPlugin', () => {
     // before it creates anything. That refusal belongs to its own slot: a
     // sibling device rebuilt in the same generation still loads.
     it('shows a malformed instance id refusal on its own slot while a sibling device still loads', async () => {
+        // Scanned, so the refused load reports the native reason alone.
+        pluginScanStore.set({ ...defaultPluginScanState, scannedPlugins: [ScannedPluginDummy.create({ id: 'p' })] });
+        onTestFinished(() => pluginScanStore.set(defaultPluginScanState));
         const malformedInstanceId = 'i'.repeat(257);
         const refusal = 'plugin instance id is longer than 256 characters';
         mocks.loadPluginRepo.mockImplementation((_pluginId, instanceId) => {

@@ -106,6 +106,7 @@ const DEVICE_UNDEFINED_PROPERTIES = new Set([
     'externalPluginId',
     'externalInstanceId',
     'externalStateChunk',
+    'externalPluginPortableId',
     'deviceState',
 ]);
 

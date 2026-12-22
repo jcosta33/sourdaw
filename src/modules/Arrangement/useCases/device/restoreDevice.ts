@@ -68,6 +68,9 @@ export function restoreDevice(
         ...(deviceSnapshot.externalStateChunk !== undefined
             ? { externalStateChunk: deviceSnapshot.externalStateChunk }
             : {}),
+        ...(deviceSnapshot.externalPluginPortableId !== undefined
+            ? { externalPluginPortableId: deviceSnapshot.externalPluginPortableId }
+            : {}),
         // Undoing a device removal has to bring its state back with it, or the
         // restored device reads as one that never wrote state and silently resets to
         // its module default — losing the kit the removal was supposed to be undoing.

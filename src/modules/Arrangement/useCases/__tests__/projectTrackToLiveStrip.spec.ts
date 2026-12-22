@@ -153,6 +153,7 @@ describe('projectTrackToLiveStrip', () => {
                 externalPluginId: 'persisted-native-plugin',
                 externalInstanceId: 'persisted-native-instance',
                 externalStateChunk: 'c2F2ZWQ=',
+                externalPluginPortableId: 'clap:com.vendor.native-effect',
             },
         ];
         const master = createTrack({ id: 'master', name: 'Master', kind: 'master' });
@@ -206,6 +207,8 @@ describe('projectTrackToLiveStrip', () => {
             pluginId: 'persisted-native-plugin',
             instanceId: 'persisted-native-instance',
             stateChunk: 'c2F2ZWQ=',
+            portableId: 'clap:com.vendor.native-effect',
+            pluginName: 'Native effect',
             onLatencyMs: expect.any(Function),
         });
 
@@ -267,6 +270,7 @@ describe('projectTrackToLiveStrip', () => {
         expect(mocks.activateExternalPlugin).toHaveBeenCalledExactlyOnceWith({
             pluginId: 'captured-plugin',
             instanceId: 'captured-instance',
+            pluginName: 'Plugin',
             stateChunk: 'captured-state',
             onLatencyMs: expect.any(Function),
         });
@@ -314,6 +318,7 @@ describe('projectTrackToLiveStrip', () => {
         expect(mocks.activateExternalPlugin).toHaveBeenCalledExactlyOnceWith({
             pluginId: 'current-plugin',
             instanceId: 'current-instance',
+            pluginName: 'Plugin',
             stateChunk: 'current-state',
             onLatencyMs: expect.any(Function),
         });

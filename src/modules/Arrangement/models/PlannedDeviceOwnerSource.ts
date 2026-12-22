@@ -96,6 +96,10 @@ function readDevice(item: unknown): Device | null {
             device[key] = entry;
         }
     }
+    // Unlike its neighbors, a bad portable id costs only the id: the device still loads by its plugin id.
+    if (typeof item.externalPluginPortableId === 'string') {
+        device.externalPluginPortableId = item.externalPluginPortableId;
+    }
     return device;
 }
 

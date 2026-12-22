@@ -18,7 +18,11 @@ import {
 import { externalPluginRestoreFailures, warnedExternalPluginRestoreFailures } from './externalPluginRestoreFailures';
 import { externalPluginServiceMessages } from './externalPluginServiceMessages';
 import { externalPluginStateCaptureAuthority } from './externalPluginStateCaptureAuthority';
-import { loadedExternalInstancePluginIds, loadedExternalInstances } from './loadedExternalInstances';
+import {
+    loadedExternalInstancePluginIds,
+    loadedExternalInstancePortableIds,
+    loadedExternalInstances,
+} from './loadedExternalInstances';
 import { tailRevisionsDuringLoad } from './tailRevisionsDuringLoad';
 
 /**
@@ -34,6 +38,7 @@ export function clearLoadedExternalPlugins(): void {
     externalPluginStateCaptureAuthority.invalidateAll();
     loadedExternalInstances.clear();
     loadedExternalInstancePluginIds.clear();
+    loadedExternalInstancePortableIds.clear();
     externalLatencyReporters.clear();
     externalPluginActivationEpoch.current += 1;
     externalPluginActivationTasks.clear();
