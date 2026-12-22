@@ -146,6 +146,12 @@ export type ScheduleTrackClipsInput = {
     deviceEntriesByTrack?: ReadonlyMap<string, DeviceNodeEntry[]>;
     /** Full mix honors child-track mute; isolated stem/bounce renders include it. */
     honorMuted?: boolean;
+    /**
+     * The mix plan's solo gates. A gated Toaster pad sends the kit no notes,
+     * because they would still sound through its shared effects. Stems, freeze
+     * and bounce omit it: they render a track whatever is soloed.
+     */
+    soloGatedByTrackId?: ReadonlyMap<string, boolean>;
     regionStartBeat?: number;
     /**
      * False bakes the take without the track's automation moves — a bounce
@@ -221,6 +227,7 @@ export async function scheduleTrackClips({
     allTracks,
     deviceEntriesByTrack,
     honorMuted = true,
+    soloGatedByTrackId,
     regionStartBeat = 0,
     includeAutomation = true,
     vcaMultiplier = 1,
@@ -461,6 +468,10 @@ export async function scheduleTrackClips({
         for (let index = 0; index < children.length; index++) {
             const childTrack = children[index];
             if (!childTrack || (honorMuted && childTrack.muted) || childTrack.disabled) {
+                continue;
+            }
+            // Skipped after indexing, so the other pads keep their numbers.
+            if (soloGatedByTrackId?.get(childTrack.id)) {
                 continue;
             }
             const childClips = resolveTrackClipsWithComping(
