@@ -4,7 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
     clipSelectionStore,
     defaultClipSelectionState,
+    defaultTimelineEditingState,
     defaultTrackState,
+    timelineEditingStore,
     trackStore,
     type Clip,
 } from '#/modules/Arrangement/stores';
@@ -65,6 +67,7 @@ describe('CommandPalette live context', () => {
         setClips([clip]);
         clipSelectionStore.set({ ...defaultClipSelectionState, selectedClipId: clip.id, selectedClipIds: [clip.id] });
         automationStore.set({ lanes: [] });
+        timelineEditingStore.set(defaultTimelineEditingState);
     });
 
     afterEach(() => {
@@ -73,6 +76,7 @@ describe('CommandPalette live context', () => {
         trackStore.set(defaultTrackState);
         clipSelectionStore.set(defaultClipSelectionState);
         automationStore.set({ lanes: [] });
+        timelineEditingStore.set(defaultTimelineEditingState);
     });
 
     it('refreshes availability when the selected clip disappears, without changing the selection store', () => {
@@ -158,5 +162,19 @@ describe('CommandPalette live context', () => {
         expect(option).toHaveAccessibleName(/Select a track first/);
         fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter' });
         expect(executeUserAppAction).not.toHaveBeenCalled();
+    });
+
+    it('refreshes automation availability when inline automation is toggled', () => {
+        automationStore.set({ lanes: [lane, { ...lane, id: 'pan', parameterId: 'pan', collapsed: true }] });
+        render(<CommandPalette />);
+        const option = search('Scale Automation');
+        expect(option).toHaveAttribute('aria-disabled', 'false');
+
+        act(() => timelineEditingStore.set({ ...defaultTimelineEditingState, automationVisibility: 'overlay' }));
+        expect(option).toHaveAttribute('aria-disabled', 'true');
+        expect(option).toHaveAccessibleName(/Show only the automation lane you want to change/);
+
+        act(() => timelineEditingStore.set(defaultTimelineEditingState));
+        expect(option).toHaveAttribute('aria-disabled', 'false');
     });
 });

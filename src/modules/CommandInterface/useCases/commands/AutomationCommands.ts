@@ -1,4 +1,4 @@
-import { trackStore } from '#/modules/Arrangement/stores';
+import { timelineEditingStore, trackStore } from '#/modules/Arrangement/stores';
 import { automationStore } from '#/modules/Automation/stores';
 
 import { type AutomationCommandTarget, type CommandContext } from '../../models/CommandContext';
@@ -7,7 +7,11 @@ import { resolveAutomationCommandTarget } from '../resolveAutomationCommandTarge
 import { type CallableCommandEntry } from '../searchCommandRegistry';
 
 function resolveLiveTarget(): AutomationCommandTarget {
-    return resolveAutomationCommandTarget({ tracks: trackStore.value, automation: automationStore.value });
+    return resolveAutomationCommandTarget({
+        tracks: trackStore.value,
+        automation: automationStore.value,
+        timelineEditing: timelineEditingStore.value,
+    });
 }
 
 function getUnavailableReason(context?: CommandContext): string | null {

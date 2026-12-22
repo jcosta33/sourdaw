@@ -1,6 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
+import {
+    defaultTimelineEditingState,
+    defaultTrackState,
+    timelineEditingStore,
+    trackStore,
+    type TimelineEditingState,
+} from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
 import { automationStore, type AutomationLane } from '#/modules/Automation/stores';
 import { executeUserAppAction } from '#/modules/Command/useCases';
@@ -39,6 +45,24 @@ function selectTrack(selectedTrackId: string | null): void {
         createTrack({ id, name: id, kind: 'midi', withoutDefaultDevice: true })
     );
     trackStore.set({ ...defaultTrackState, tracks, selectedTrackId });
+}
+
+const inlineAutomation: TimelineEditingState = { ...defaultTimelineEditingState, automationVisibility: 'overlay' };
+
+/** Lane B1 is collapsed in the panel and lane B2 expanded; inline automation can draw both. */
+const onePanelExpandedLane = [lane('lane-b1', 'track-b', { collapsed: true }), lane('lane-b2', 'track-b')];
+
+function foldSelectedTrackAway(): void {
+    const folder = createTrack({ id: 'folder', name: 'Folder', kind: 'folder', withoutDefaultDevice: true });
+    const child = createTrack({ id: 'track-b', name: 'track-b', kind: 'midi', withoutDefaultDevice: true });
+    trackStore.set({
+        ...defaultTrackState,
+        tracks: [
+            { ...folder, collapsed: true },
+            { ...child, parentId: folder.id },
+        ],
+        selectedTrackId: child.id,
+    });
 }
 
 function findCommand(id: string): (typeof automationCommands)[number] {
@@ -88,6 +112,22 @@ const targetCases = [
         lanes: [lane('lane-clip', 'track-b', { clipId: 'clip-b' }), lane('lane-b', 'track-b', { collapsed: true })],
         target: 'lane-b',
     },
+    {
+        name: 'inline automation is off and one lane is expanded in the panel',
+        lanes: onePanelExpandedLane,
+        target: 'lane-b2',
+    },
+    {
+        name: 'inline automation draws only one of the collapsed lanes',
+        lanes: [lane('lane-b1', 'track-b', { collapsed: true }), lane('lane-b2', 'track-b', { collapsed: true })],
+        editing: { ...inlineAutomation, automationSubLanes: { 'track-b': ['lane-b2'] } },
+        target: 'lane-b2',
+    },
+    {
+        name: 'the only lane on the track is hidden and disabled',
+        lanes: [lane('lane-b', 'track-b', { visible: false, enabled: false })],
+        target: 'lane-b',
+    },
 ];
 
 const refusalCases = [
@@ -119,19 +159,27 @@ const refusalCases = [
         name: 'several lanes on the selected track are all collapsed',
         selectedTrackId: 'track-b',
         lanes: [lane('lane-b1', 'track-b', { collapsed: true }), lane('lane-b2', 'track-b', { collapsed: true })],
-        reason: 'Expand only the automation lane you want to change.',
+        reason: 'Show only the automation lane you want to change.',
     },
     {
         name: 'two lanes on the selected track are expanded',
         selectedTrackId: 'track-b',
         lanes: [lane('lane-b1', 'track-b'), lane('lane-b2', 'track-b')],
-        reason: 'Expand only the automation lane you want to change.',
+        reason: 'Show only the automation lane you want to change.',
+    },
+    {
+        name: 'one lane is expanded in the panel and inline automation also draws a collapsed one',
+        selectedTrackId: 'track-b',
+        lanes: onePanelExpandedLane,
+        editing: inlineAutomation,
+        reason: 'Show only the automation lane you want to change.',
     },
 ];
 
 describe('automationCommands', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        timelineEditingStore.set(defaultTimelineEditingState);
         selectTrack('track-b');
         automationStore.set({ lanes: [otherTrackLane] });
     });
@@ -147,7 +195,8 @@ describe('automationCommands', () => {
     });
 
     describe.each(transforms)('$id', ({ id, type, extraPayload }) => {
-        it.each(targetCases)('changes the lane $target when $name', ({ lanes, target }) => {
+        it.each(targetCases)('changes the lane $target when $name', ({ lanes, target, editing }) => {
+            timelineEditingStore.set(editing ?? defaultTimelineEditingState);
             automationStore.set({ lanes: [otherTrackLane, ...lanes] });
 
             expect(getCommandInapplicabilityReason(findCommand(id))).toBeNull();
@@ -160,6 +209,7 @@ describe('automationCommands', () => {
         });
 
         it.each(refusalCases)('is unavailable and dispatches nothing when $name', (refusal) => {
+            timelineEditingStore.set(refusal.editing ?? defaultTimelineEditingState);
             selectTrack(refusal.selectedTrackId);
             automationStore.set({ lanes: [otherTrackLane, ...refusal.lanes] });
 
@@ -167,6 +217,19 @@ describe('automationCommands', () => {
             runAction(id);
 
             expect(executeUserAppAction).not.toHaveBeenCalled();
+        });
+
+        it('counts no inline lane for a track folded out of the timeline', () => {
+            timelineEditingStore.set(inlineAutomation);
+            foldSelectedTrackAway();
+            automationStore.set({ lanes: [otherTrackLane, ...onePanelExpandedLane] });
+
+            runAction(id);
+
+            expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+                type,
+                payload: { laneId: 'lane-b2', ...extraPayload },
+            });
         });
 
         it('resolves the lane again at execution, after the displayed context was built', () => {

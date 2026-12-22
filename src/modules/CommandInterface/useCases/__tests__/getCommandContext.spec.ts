@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import {
     clipSelectionStore,
     defaultClipSelectionState,
+    defaultTimelineEditingState,
     defaultTrackState,
     trackStore,
 } from '#/modules/Arrangement/stores';
@@ -41,6 +42,7 @@ describe('palette context snapshots', () => {
                 selectedClipIds: ['first', 'second'],
             },
             automation: { lanes: [] },
+            timelineEditing: defaultTimelineEditingState,
         });
         expect(context).toEqual({
             selectedClipId: 'first',
@@ -76,9 +78,22 @@ describe('palette context snapshots', () => {
             tracks: { ...defaultTrackState, tracks: [track], selectedTrackId: 'track' },
             selection: defaultClipSelectionState,
             automation: { lanes: [lane] },
+            timelineEditing: defaultTimelineEditingState,
         });
 
         expect(context.automationTarget).toEqual({ status: 'available', laneId: 'lane' });
+
+        const inline = getCommandContext({
+            tracks: { ...defaultTrackState, tracks: [track], selectedTrackId: 'track' },
+            selection: defaultClipSelectionState,
+            automation: { lanes: [lane, { ...lane, id: 'collapsed', parameterId: 'pan', collapsed: true }] },
+            timelineEditing: { ...defaultTimelineEditingState, automationVisibility: 'overlay' },
+        });
+
+        expect(inline.automationTarget).toEqual({
+            status: 'unavailable',
+            reason: 'Show only the automation lane you want to change.',
+        });
     });
 
     it.each([...midiCommands, ...aiCommands].filter((command) => command.getInapplicabilityReason))(
