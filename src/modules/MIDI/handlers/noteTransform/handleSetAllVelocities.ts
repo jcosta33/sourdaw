@@ -15,10 +15,20 @@ function transformSetAllVelocities(action: SetAllVelocitiesAction, notes: readon
     return setMidiVelocities({ notes, velocity: action.payload.velocity });
 }
 
+function findSetAllVelocitiesNumericRefusal(action: SetAllVelocitiesAction): string | null {
+    return Number.isFinite(action.payload.velocity)
+        ? null
+        : `velocity must be finite, got ${String(action.payload.velocity)}`;
+}
+
 function findSetAllVelocitiesRefusal(
     action: SetAllVelocitiesAction,
     context?: HandlerValidationContext
 ): string | null {
+    const numericRefusal = findSetAllVelocitiesNumericRefusal(action);
+    if (numericRefusal !== null) {
+        return numericRefusal;
+    }
     return getWritableMidiClipReplayGuardForBatch(action.payload.clipId, context) === null
         ? `Clip "${action.payload.clipId}" is not a writable MIDI clip`
         : null;
@@ -36,7 +46,10 @@ function prepareSetAllVelocities(action: SetAllVelocitiesAction, context?: Handl
 
 export const handleSetAllVelocities = createHandler<'setAllVelocities'>({
     execute: (action) => {
-        if (!getWritableMidiClipReplayGuardForBatch(action.payload.clipId)) {
+        if (
+            findSetAllVelocitiesNumericRefusal(action) !== null ||
+            !getWritableMidiClipReplayGuardForBatch(action.payload.clipId)
+        ) {
             return { status: 'conflict' };
         }
         const written = setAllVelocities(action.payload.clipId, action.payload.velocity);

@@ -18,7 +18,7 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
-import { transportStore } from '#/modules/Transport/stores';
+import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { type AppAction } from '#/utils/handlerContract';
 import {
     type ConfirmPayload,
@@ -839,23 +839,7 @@ describe('grouped non-atomic MIDI note-edit batches (#7475)', () => {
         clearUndoHistory();
         resetMidiClipTopology();
         midiStore.set({ notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} });
-        transportStore.set({
-            ...(transportStore.value ?? {
-                tempo: 120,
-                isPlaying: false,
-                isRecording: false,
-                currentBeat: 0,
-                loopEnabled: false,
-                loopStart: 0,
-                loopEnd: 4,
-                metronomeEnabled: false,
-                metronomeVolume: 0.5,
-                timeSignature: { numerator: 4, denominator: 4 },
-                timeSignatureChanges: [],
-                tempoMap: [],
-            }),
-            tempo: 120,
-        } as typeof transportStore.value);
+        transportStore.set({ ...defaultTransportState, tempo: 120 });
     });
 
     afterEach(() => {
@@ -1314,6 +1298,262 @@ describe('grouped non-atomic MIDI note-edit batches (#7475)', () => {
         expect(currentNotes()).toContainEqual(collabRedoNote);
         expect(undoStore.value?.past).toHaveLength(0);
         expect(undoStore.value?.future).toHaveLength(2);
+    });
+
+    it('undoes and redoes [transposeNotes, addNotes] and unseeded [humanizeNotes, addNotes] in one step', async () => {
+        const before = [atomicNote('a', 60, 0.125), atomicNote('b', 67, 1.25)];
+        const addedNote = { id: 'added-1', pitch: 72, startBeat: 2, duration: 0.5, velocity: 100, probability: 100 };
+        seedNotes(before);
+
+        const transposeAddResult = await executeAppActionBatch(
+            [
+                { type: 'transposeNotes', payload: { clipId: CLIP_ID, semitones: 12 } },
+                { type: 'addNotes', payload: { clipId: CLIP_ID, notes: [structuredClone(addedNote)] } },
+            ],
+            { groupId: 'transpose-add', groupLabel: 'Transpose and add notes' }
+        );
+        expect(transposeAddResult, JSON.stringify(transposeAddResult)).toMatchObject({ status: 'committed' });
+        const expectedTransposeAdd = [...transposeMidiNotes({ notes: before, semitones: 12 }), addedNote];
+        expectBatchRoundTrip(before, expectedTransposeAdd, 'Transpose and add notes');
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+        expect(currentNotes()).toEqual(before);
+        await redo();
+        expect(currentNotes()).toEqual(expectedTransposeAdd);
+
+        clearUndoHistory();
+        seedNotes(before);
+        const humanizeAction: AppAction = {
+            type: 'humanizeNotes',
+            payload: { clipId: CLIP_ID, amount: 0.4 },
+        };
+        const humanizeAddResult = await executeAppActionBatch(
+            [humanizeAction, { type: 'addNotes', payload: { clipId: CLIP_ID, notes: [structuredClone(addedNote)] } }],
+            { groupId: 'humanize-add', groupLabel: 'Humanize and add notes' }
+        );
+        expect(humanizeAddResult, JSON.stringify(humanizeAddResult)).toMatchObject({ status: 'committed' });
+        const afterHumanizeAdd = currentNotes().map((candidate) => ({ ...candidate }));
+        expect(afterHumanizeAdd).toHaveLength(3);
+        expect(afterHumanizeAdd.map((candidate) => candidate.id)).toEqual(['a', 'b', 'added-1']);
+        expect(afterHumanizeAdd.slice(0, 2)).not.toEqual(before);
+        expectBatchRoundTrip(before, afterHumanizeAdd, 'Humanize and add notes');
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+        expect(currentNotes()).toEqual(before);
+        await redo();
+        expect(currentNotes()).toEqual(afterHumanizeAdd);
+    });
+
+    it('undoes and redoes batches that edit the articulation source clip alongside copyMidiArticulations', async () => {
+        if (
+            addClip({
+                id: SOURCE_CLIP_ID,
+                trackId: TRACK_ID,
+                startBeat: 4,
+                endBeat: 8,
+                name: 'Source clip',
+                type: 'midi',
+            }) === null
+        ) {
+            throw new Error('Expected source MIDI clip fixture');
+        }
+        const sourceBefore: MidiNote[] = [
+            atomicNote('a', 60, 0, { id: 's1', articulation: 'staccato' }),
+            atomicNote('b', 64, 1, { id: 's2', articulation: 'legato' }),
+        ];
+        const targetBefore: MidiNote[] = [atomicNote('a', 60, 0), atomicNote('b', 67, 1)];
+        const notePairs = [
+            { sourceNoteId: 's1', targetNoteId: 'a' },
+            { sourceNoteId: 's2', targetNoteId: 'b' },
+        ];
+        const seedPair = () => {
+            midiStore.set({
+                notesByClipId: {
+                    [SOURCE_CLIP_ID]: structuredClone(sourceBefore),
+                    [CLIP_ID]: structuredClone(targetBefore),
+                },
+                ccByClipId: {},
+                pitchBendByClipId: {},
+            });
+        };
+        const currentSourceNotes = () => midiStore.value?.notesByClipId[SOURCE_CLIP_ID] ?? [];
+
+        // copyMidiArticulations followed by transposeNotes(source): undo restores source before target guard runs
+        seedPair();
+        const copiedTarget = copyMidiArticulationsToNotes({
+            sourceNotes: sourceBefore,
+            targetNotes: targetBefore,
+            notePairs,
+        })!;
+        const transposedSource = transposeMidiNotes({ notes: sourceBefore, semitones: 3 });
+
+        const copyThenTranspose = await executeAppActionBatch(
+            [
+                {
+                    type: 'copyMidiArticulations',
+                    payload: {
+                        trackId: TRACK_ID,
+                        sourceClipId: SOURCE_CLIP_ID,
+                        targetClipId: CLIP_ID,
+                        notePairs,
+                        expectedSourceNotes: structuredClone(sourceBefore),
+                        expectedTargetNotes: structuredClone(targetBefore),
+                        expectedTrackFrozen: false,
+                        expectedSourceClipLocked: false,
+                        expectedTargetClipLocked: false,
+                    },
+                },
+                { type: 'transposeNotes', payload: { clipId: SOURCE_CLIP_ID, semitones: 3 } },
+            ],
+            { groupId: 'copy-then-transpose-source', groupLabel: 'Copy articulations and transpose source' }
+        );
+        expect(copyThenTranspose, JSON.stringify(copyThenTranspose)).toMatchObject({ status: 'committed' });
+        expectBatchRoundTrip(targetBefore, copiedTarget, 'Copy articulations and transpose source');
+        expect(currentSourceNotes()).toEqual(transposedSource);
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+        expect(currentSourceNotes()).toEqual(sourceBefore);
+        expect(currentNotes()).toEqual(targetBefore);
+
+        await redo();
+        expect(currentSourceNotes()).toEqual(transposedSource);
+        expect(currentNotes()).toEqual(copiedTarget);
+
+        // transposeNotes(source) followed by copyMidiArticulations expecting transposed source
+        clearUndoHistory();
+        seedPair();
+        const transposeThenCopy = await executeAppActionBatch(
+            [
+                { type: 'transposeNotes', payload: { clipId: SOURCE_CLIP_ID, semitones: 3 } },
+                {
+                    type: 'copyMidiArticulations',
+                    payload: {
+                        trackId: TRACK_ID,
+                        sourceClipId: SOURCE_CLIP_ID,
+                        targetClipId: CLIP_ID,
+                        notePairs,
+                        expectedSourceNotes: structuredClone(transposedSource),
+                        expectedTargetNotes: structuredClone(targetBefore),
+                        expectedTrackFrozen: false,
+                        expectedSourceClipLocked: false,
+                        expectedTargetClipLocked: false,
+                    },
+                },
+            ],
+            { groupId: 'transpose-source-then-copy', groupLabel: 'Transpose source and copy articulations' }
+        );
+        expect(transposeThenCopy, JSON.stringify(transposeThenCopy)).toMatchObject({ status: 'committed' });
+        expectBatchRoundTrip(targetBefore, copiedTarget, 'Transpose source and copy articulations');
+        expect(currentSourceNotes()).toEqual(transposedSource);
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+        expect(currentSourceNotes()).toEqual(sourceBefore);
+        expect(currentNotes()).toEqual(targetBefore);
+
+        await redo();
+        expect(currentSourceNotes()).toEqual(transposedSource);
+        expect(currentNotes()).toEqual(copiedTarget);
+    });
+
+    it.each([
+        {
+            name: 'transposeNotes with NaN semitones',
+            check: () => {
+                const action = { type: 'transposeNotes' as const, payload: { clipId: CLIP_ID, semitones: Number.NaN } };
+                return {
+                    valid: handleTransposeNotes.validate?.(action, { actions: [action], actionIndex: 0 }),
+                    result: handleTransposeNotes.execute(action),
+                };
+            },
+        },
+        {
+            name: 'quantizeNotes with gridSize 0',
+            check: () => {
+                const action = { type: 'quantizeNotes' as const, payload: { clipId: CLIP_ID, gridSize: 0 } };
+                return {
+                    valid: handleQuantizeNotes.validate?.(action, { actions: [action], actionIndex: 0 }),
+                    result: handleQuantizeNotes.execute(action),
+                };
+            },
+        },
+        {
+            name: 'quantizeNotes with negative gridSize',
+            check: () => {
+                const action = { type: 'quantizeNotes' as const, payload: { clipId: CLIP_ID, gridSize: -0.25 } };
+                return {
+                    valid: handleQuantizeNotes.validate?.(action, { actions: [action], actionIndex: 0 }),
+                    result: handleQuantizeNotes.execute(action),
+                };
+            },
+        },
+        {
+            name: 'quantizeNotes with NaN gridSize',
+            check: () => {
+                const action = { type: 'quantizeNotes' as const, payload: { clipId: CLIP_ID, gridSize: Number.NaN } };
+                return {
+                    valid: handleQuantizeNotes.validate?.(action, { actions: [action], actionIndex: 0 }),
+                    result: handleQuantizeNotes.execute(action),
+                };
+            },
+        },
+        {
+            name: 'quantizeNotes with NaN strength',
+            check: () => {
+                const action = {
+                    type: 'quantizeNotes' as const,
+                    payload: { clipId: CLIP_ID, gridSize: 0.25, strength: Number.NaN },
+                };
+                return {
+                    valid: handleQuantizeNotes.validate?.(action, { actions: [action], actionIndex: 0 }),
+                    result: handleQuantizeNotes.execute(action),
+                };
+            },
+        },
+        {
+            name: 'quantizeNotes with NaN swing',
+            check: () => {
+                const action = {
+                    type: 'quantizeNotes' as const,
+                    payload: { clipId: CLIP_ID, gridSize: 0.25, swing: Number.NaN },
+                };
+                return {
+                    valid: handleQuantizeNotes.validate?.(action, { actions: [action], actionIndex: 0 }),
+                    result: handleQuantizeNotes.execute(action),
+                };
+            },
+        },
+        {
+            name: 'scaleAllVelocities with NaN factor',
+            check: () => {
+                const action = {
+                    type: 'scaleAllVelocities' as const,
+                    payload: { clipId: CLIP_ID, factor: Number.NaN },
+                };
+                return {
+                    valid: handleScaleAllVelocities.validate?.(action, { actions: [action], actionIndex: 0 }),
+                    result: handleScaleAllVelocities.execute(action),
+                };
+            },
+        },
+        {
+            name: 'setAllVelocities with NaN velocity',
+            check: () => {
+                const action = {
+                    type: 'setAllVelocities' as const,
+                    payload: { clipId: CLIP_ID, velocity: Number.NaN },
+                };
+                return {
+                    valid: handleSetAllVelocities.validate?.(action, { actions: [action], actionIndex: 0 }),
+                    result: handleSetAllVelocities.execute(action),
+                };
+            },
+        },
+    ])('refuses $name in both validate and execute without mutating midiStore', ({ check }) => {
+        const before = [atomicNote('a', 60, 0.125), atomicNote('b', 67, 1.25)];
+        seedNotes(before);
+
+        expect(check()).toEqual({ valid: false, result: { status: 'conflict' } });
+        expect(currentNotes()).toEqual(before);
     });
 });
 

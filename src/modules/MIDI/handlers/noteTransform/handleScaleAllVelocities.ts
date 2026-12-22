@@ -15,10 +15,20 @@ function transformScaleAllVelocities(action: ScaleAllVelocitiesAction, notes: re
     return scaleMidiVelocities({ notes, factor: action.payload.factor });
 }
 
+function findScaleAllVelocitiesNumericRefusal(action: ScaleAllVelocitiesAction): string | null {
+    return Number.isFinite(action.payload.factor)
+        ? null
+        : `factor must be finite, got ${String(action.payload.factor)}`;
+}
+
 function findScaleAllVelocitiesRefusal(
     action: ScaleAllVelocitiesAction,
     context?: HandlerValidationContext
 ): string | null {
+    const numericRefusal = findScaleAllVelocitiesNumericRefusal(action);
+    if (numericRefusal !== null) {
+        return numericRefusal;
+    }
     return getWritableMidiClipReplayGuardForBatch(action.payload.clipId, context) === null
         ? `Clip "${action.payload.clipId}" is not a writable MIDI clip`
         : null;
@@ -36,7 +46,10 @@ function prepareScaleAllVelocities(action: ScaleAllVelocitiesAction, context?: H
 
 export const handleScaleAllVelocities = createHandler<'scaleAllVelocities'>({
     execute: (action) => {
-        if (!getWritableMidiClipReplayGuardForBatch(action.payload.clipId)) {
+        if (
+            findScaleAllVelocitiesNumericRefusal(action) !== null ||
+            !getWritableMidiClipReplayGuardForBatch(action.payload.clipId)
+        ) {
             return { status: 'conflict' };
         }
         const written = scaleAllVelocities(action.payload.clipId, action.payload.factor);
