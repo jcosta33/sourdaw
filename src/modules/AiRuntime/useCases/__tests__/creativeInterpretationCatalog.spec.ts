@@ -62,11 +62,35 @@ function createContext(overrides: Partial<ProjectContext> = {}): ProjectContext 
 
 const REVISION = 'revision-creative-catalog';
 
-const projectWith = (tracks: ProjectContextTrack[], selectedTrackId: string): ProjectContext => ({
+const projectWith = (tracks: ProjectContextTrack[], selectedTrackId: string | null): ProjectContext => ({
     ...projectContext,
     tracks,
     selectedTrackId,
 });
+
+const roleTrack = (id: string, name: string, role: string): ProjectContextTrack => ({
+    ...track(id, name),
+    canonicalRole: { role, source: 'user', evidence: name },
+});
+
+const band = [
+    roleTrack('bass', 'Bass', 'bass'),
+    roleTrack('vocal', 'Vocal', 'lead vocal'),
+    roleTrack('drums', 'Drums', 'drums'),
+];
+
+function readOffer(prompt: string, context: ProjectContext) {
+    const catalog = prepareCreativeInterpretationCatalog({ prompt, context, projectRevision: REVISION });
+    return {
+        modes: catalog.modes,
+        targets: catalog.targets,
+        targetIds: catalog.targets.map((target) => target.objectIds),
+        protectedIds: catalog.constraints.flatMap((constraint) =>
+            constraint.kind === 'protect-object' ? [constraint.objectId] : []
+        ),
+        unresolved: catalog.unresolvedExplicitReferences,
+    };
+}
 
 describe('prepareCreativeInterpretationCatalog', () => {
     it('publishes Drums alone and retains the Bass prohibition even when Bass is selected', () => {
@@ -630,5 +654,95 @@ describe('prepareCreativeInterpretationCatalog', () => {
 
         expect(second.catalogId).toBe(first.catalogId);
         expect(different.catalogId).not.toBe(first.catalogId);
+    });
+});
+
+describe('a protected name followed by more words', () => {
+    describe.each([
+        { selectedTrackId: 'vocal', offered: [['vocal']] },
+        { selectedTrackId: null, offered: [['vocal'], ['drums']] },
+    ])('with $selectedTrackId selected', ({ selectedTrackId, offered }) => {
+        it.each([
+            'Do not touch the bass, make it warmer',
+            'Make it warmer, do not touch the bass, it is fine',
+            'Make it warmer, leave the bass alone, it is fine',
+            'Make it warmer but do not touch the bass, it already sounds good',
+            'Make it warmer without touching the bass, it is fine',
+        ])('offers what the protection stated last offers: %s', (prompt) => {
+            const context = projectWith(band, selectedTrackId);
+
+            const offer = readOffer(prompt, context);
+            const protectionLast = readOffer('Make it warmer, do not touch the bass', context);
+
+            expect(protectionLast.targetIds).toEqual(offered);
+            expect(offer.protectedIds).toEqual(['bass']);
+            expect(offer.modes).toContain('edit');
+            expect(offer.targets).toEqual(protectionLast.targets);
+        });
+    });
+
+    it.each(['do not touch the bass, drums and vocals', 'do not touch the bass, drums and vocals, make it warmer'])(
+        'protects every listed track and offers only the rest: %s',
+        (prompt) => {
+            const context = projectWith(
+                [
+                    roleTrack('bass', 'Bass', 'bass'),
+                    roleTrack('drums', 'Drums', 'drums'),
+                    roleTrack('vocals', 'Vocals', 'lead vocal'),
+                    roleTrack('keys', 'Keys', 'keys'),
+                ],
+                'keys'
+            );
+
+            const offer = readOffer(prompt, context);
+
+            expect(offer.protectedIds).toEqual(['bass', 'drums', 'vocals']);
+            expect(offer.targetIds).toEqual([['keys']]);
+        }
+    );
+
+    it.each(['Make Bass warmer; leave Bass alone', 'Make Bass warmer, do not touch the bass, it is fine'])(
+        'offers no other track when the named one is also protected: %s',
+        (prompt) => {
+            const offer = readOffer(prompt, projectWith(band, 'vocal'));
+
+            expect(offer.protectedIds).toEqual(['bass']);
+            expect(offer.targets).toEqual([]);
+            expect(offer.modes).not.toContain('edit');
+        }
+    );
+
+    it.each([
+        'Do not touch the bass, make the vocal warmer',
+        'Do not touch the bass, the vocal is too loud, turn it down',
+    ])('keeps a track named after the protection as the target: %s', (prompt) => {
+        const offer = readOffer(prompt, projectWith(band, 'drums'));
+
+        expect(offer.protectedIds).toEqual(['bass']);
+        expect(offer.targetIds).toEqual([['vocal']]);
+        expect(offer.targets.map((target) => target.provenance)).toEqual(['explicit-reference']);
+    });
+
+    it('keeps a name that a track and a clip share as it was read', () => {
+        const context = projectWith(
+            [track('bass', 'Bass'), track('vocal', 'Vocal', [clip('bass-take', 'Bass')])],
+            'vocal'
+        );
+
+        const offer = readOffer('Do not touch the bass, make it warmer', context);
+
+        expect(offer.protectedIds).toEqual(['bass']);
+        expect(offer.targetIds).toEqual([['bass-take']]);
+        expect(offer.unresolved).toEqual([]);
+    });
+
+    it('keeps the fader of the named track out of the targets the same way in either order', () => {
+        const context = projectWith(band, 'vocal');
+
+        const offer = readOffer('do not touch the fader of Bass, make it warmer', context);
+        const protectionLast = readOffer('make it warmer, do not touch the fader of Bass', context);
+
+        expect(protectionLast.targetIds).toEqual([['vocal']]);
+        expect(offer).toEqual(protectionLast);
     });
 });

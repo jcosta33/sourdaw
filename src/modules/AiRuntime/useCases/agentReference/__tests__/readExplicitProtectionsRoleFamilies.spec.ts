@@ -80,6 +80,7 @@ const NOTHING = {
     protectedTrackIds: [],
     namedTrackIds: [],
     protectedControls: [],
+    protectedNameRanges: expect.any(Array),
 };
 
 describe('readExplicitProtections over a role family', () => {

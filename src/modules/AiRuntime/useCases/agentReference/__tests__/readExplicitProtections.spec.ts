@@ -86,6 +86,7 @@ const NOTHING = {
     protectedTrackIds: [],
     namedTrackIds: [],
     protectedControls: [],
+    protectedNameRanges: expect.any(Array),
 };
 
 describe('readExplicitProtections', () => {
@@ -2893,5 +2894,30 @@ describe('inertProtectionClauses', () => {
         const start = prompt.indexOf(clause);
 
         expect(inertProtectionClauses.read(prompt, context)).toEqual([{ start, end: start + clause.length }]);
+    });
+});
+
+describe('protected name ranges', () => {
+    const namesAt = (prompt: string, project: ProjectContext) =>
+        readExplicitProtections(prompt, project).protectedNameRanges.map(({ start, end }) => prompt.slice(start, end));
+    const kickDrum = createTrack('track-kick', 'BD', {
+        canonicalRole: { role: 'kick', source: 'user', evidence: 'BD' },
+    });
+    const kickAndBass: ProjectContext = { ...context, tracks: [kickDrum, bass], vcaGroups: [] };
+
+    it.each([
+        ['do not touch the bass, drums and vocals, make it warmer', ['bass', 'drums', 'vocals']],
+        ['🥁 do not touch Bass, make it warmer', ['Bass']],
+    ])('covers exactly the protected names of "%s"', (prompt, names) => {
+        expect(namesAt(prompt, context)).toEqual(names);
+    });
+
+    it.each([
+        ['leave the drums alone', kickAndBass],
+        ['leave the drums alone except Bass', kickAndBass],
+        ['turn Bass down 3 dB; leave Bass untouched otherwise', context],
+        ['do not touch the Ghost track', context],
+    ])('covers no name of "%s"', (prompt, project) => {
+        expect(namesAt(prompt, project)).toEqual([]);
     });
 });

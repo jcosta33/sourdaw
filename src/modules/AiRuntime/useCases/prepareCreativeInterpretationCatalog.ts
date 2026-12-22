@@ -115,7 +115,8 @@ function readMutationProtections(prompt: string, context: ProjectContext) {
         }
     }
     return {
-        positivePrompt: maskRanges(trackMasked, clipRanges),
+        // A protected name is no target even where the words after it left its clause unconsumed.
+        positivePrompt: maskRanges(trackMasked, [...clipRanges, ...reading.protectedNameRanges]),
         objectIds: [...new Set([...reading.protectedTrackIds, ...clips.clips.map((clip) => clip.id)])],
         unresolved,
         unreadHeldClauses: reading.unreadHeldClauses,

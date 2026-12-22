@@ -1,5 +1,7 @@
 import { CONTROL_WORDS, SEND_ACTIONS } from './protectionObjectForms';
+import { type Range } from './readProtectionSlots';
 import { refinementRequestReading } from './refinementRequestReading';
+import { type BoundMember } from './SlotReading';
 
 export type Accumulator = {
     unresolved: Set<string>;
@@ -7,6 +9,8 @@ export type Accumulator = {
     namedTrackIds: Set<string>;
     controls: Map<string, Set<string>>;
     complements: Array<{ trackId: string; actionTypes: string[]; exceptActionTypes: string[] }>;
+    /** Where the track names that bound a protection stand in the request. */
+    nameRanges: Range[];
 };
 
 function createAccumulator(): Accumulator {
@@ -16,6 +20,7 @@ function createAccumulator(): Accumulator {
         namedTrackIds: new Set(),
         controls: new Map(),
         complements: [],
+        nameRanges: [],
     };
 }
 
@@ -43,6 +48,32 @@ function protectControls(found: Accumulator, trackId: string, controls: readonly
     found.controls.set(trackId, actions);
 }
 
+/**
+ * What a bound track name protects: the whole track, or only the operations its controls name. A role
+ * family beside a track the request names as its target means the rest of that family ("brighten the
+ * Overheads but leave the drums alone"), and an `otherwise` clause exempts every member's targets.
+ */
+function protectBoundMembers(
+    bound: readonly BoundMember[],
+    found: Accumulator,
+    targetTrackIds: ReadonlySet<string>,
+    otherwise: boolean
+): void {
+    for (const member of bound) {
+        const exemptsTargets = otherwise || !member.byName;
+        const keptTrackIds = member.trackIds.filter((id) => !exemptsTargets || !targetTrackIds.has(id));
+        for (const trackId of keptTrackIds) {
+            protectControls(found, trackId, member.controls);
+            if (member.controls.length === 0 && member.byName) {
+                found.namedTrackIds.add(trackId);
+            }
+        }
+        if (member.nameRange !== undefined && keptTrackIds.length === member.trackIds.length) {
+            found.nameRanges.push(member.nameRange);
+        }
+    }
+}
+
 /** Keeps the whole object except for the operations a following control carve-out explicitly permits. */
 function exemptControls(found: Accumulator, trackIds: readonly string[], carvedOut: readonly string[]): void {
     const exempted = [...new Set(carvedOut.flatMap((control) => readControlActions(control) ?? []))];
@@ -60,5 +91,6 @@ export const protectionAccumulator = {
     createAccumulator,
     readControlActions,
     protectControls,
+    protectBoundMembers,
     exemptControls,
 } as const;
