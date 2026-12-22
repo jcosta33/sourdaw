@@ -196,7 +196,35 @@ describe('handleRestoreTrackGroupMemberships — execute (folder groups)', () =>
         expect(liveSelectedTrackId).toBe('t1');
     });
 
-    it('conflicts when restoring a folder whose id already exists or whose parent is missing', () => {
+    it('conflicts when restoring a folder whose id already exists', () => {
+        setTracks([makeTrack('f1', 'Existing', 'folder')]);
+        const snapshot = {
+            id: 'f1',
+            name: 'Drums',
+            color: '#fff',
+            parentId: null,
+            collapsed: false,
+            hidden: false,
+            disabled: false,
+            height: 80,
+            outputId: 'master',
+            notes: '',
+            initialAlternativeId: 'alt-1',
+            index: 0,
+        };
+        const result = handleRestoreTrackGroupMemberships.execute({
+            type: 'restoreTrackGroupMemberships',
+            payload: {
+                expected: [],
+                replacement: [],
+                restoreFolder: snapshot,
+            },
+        });
+        expect(result).toEqual({ status: 'conflict' });
+        expect(mocks.setTrackStoreState).not.toHaveBeenCalled();
+    });
+
+    it('conflicts when restoring a folder whose parent is missing', () => {
         const snapshot = {
             id: 'f1',
             name: 'Drums',
@@ -220,6 +248,105 @@ describe('handleRestoreTrackGroupMemberships — execute (folder groups)', () =>
             },
         });
         expect(result).toEqual({ status: 'conflict' });
+        expect(mocks.setTrackStoreState).not.toHaveBeenCalled();
+    });
+
+    it('conflicts when expectedTrackOrder no longer matches live relative order', () => {
+        setTracks([makeTrack('t2', 'Bass'), makeTrack('t1', 'Kick'), makeTrack('t3', 'Snare')]);
+
+        const result = handleRestoreTrackGroupMemberships.execute({
+            type: 'restoreTrackGroupMemberships',
+            payload: {
+                expected: [],
+                replacement: [],
+                expectedTrackOrder: ['t1', 't2', 't3'],
+                replacementTrackOrder: ['t3', 't2', 't1'],
+            },
+        });
+
+        expect(result).toEqual({ status: 'conflict' });
+        expect(mocks.setTrackStoreState).not.toHaveBeenCalled();
+    });
+
+    it('conflicts when replacementParents references a parent that will not exist after restore', () => {
+        setTracks([makeTrack('t1', 'Kick')]);
+
+        const result = handleRestoreTrackGroupMemberships.execute({
+            type: 'restoreTrackGroupMemberships',
+            payload: {
+                expected: [],
+                replacement: [],
+                expectedParents: [{ trackId: 't1', parentId: null }],
+                replacementParents: [{ trackId: 't1', parentId: 'deleted-outer' }],
+            },
+        });
+
+        expect(result).toEqual({ status: 'conflict' });
+        expect(mocks.setTrackStoreState).not.toHaveBeenCalled();
+    });
+
+    it('conflicts when removing a folder that holds a device or clip', () => {
+        const folderWithDevice: Track = {
+            ...makeTrack('f-dev', 'FX', 'folder'),
+            devices: [{ id: 'd1', name: 'Comp', type: 'builtin-compressor', bypassed: false, parameterValues: {} }],
+        };
+        setTracks([folderWithDevice, makeTrack('t1', 'Kick', 'audio', 'f-dev')]);
+
+        const resultDevice = handleRestoreTrackGroupMemberships.execute({
+            type: 'restoreTrackGroupMemberships',
+            payload: {
+                expected: [],
+                replacement: [],
+                removeFolderId: 'f-dev',
+                expectedParents: [{ trackId: 't1', parentId: 'f-dev' }],
+                replacementParents: [{ trackId: 't1', parentId: null }],
+            },
+        });
+        expect(resultDevice).toEqual({ status: 'conflict' });
+
+        const folderWithClip: Track = {
+            ...makeTrack('f-clip', 'Clips', 'folder'),
+            clips: [{ id: 'c1' } as Track['clips'][number]],
+        };
+        setTracks([folderWithClip, makeTrack('t1', 'Kick', 'audio', 'f-clip')]);
+
+        const resultClip = handleRestoreTrackGroupMemberships.execute({
+            type: 'restoreTrackGroupMemberships',
+            payload: {
+                expected: [],
+                replacement: [],
+                removeFolderId: 'f-clip',
+                expectedParents: [{ trackId: 't1', parentId: 'f-clip' }],
+                replacementParents: [{ trackId: 't1', parentId: null }],
+            },
+        });
+        expect(resultClip).toEqual({ status: 'conflict' });
+        expect(mocks.setTrackStoreState).not.toHaveBeenCalled();
+    });
+
+    it('conflicts when removing a folder with incoming outputId or send routing', () => {
+        const routedOutput: Track = { ...makeTrack('t1', 'Kick'), outputId: 'f1' };
+        setTracks([makeTrack('f1', 'Drums', 'folder'), routedOutput]);
+
+        expect(
+            handleRestoreTrackGroupMemberships.execute({
+                type: 'restoreTrackGroupMemberships',
+                payload: { expected: [], replacement: [], removeFolderId: 'f1' },
+            })
+        ).toEqual({ status: 'conflict' });
+
+        const routedSend: Track = {
+            ...makeTrack('t2', 'Snare'),
+            sends: [{ id: 's1', busId: 'f1', gain: 0.5, preFader: false, muted: false }],
+        };
+        setTracks([makeTrack('f1', 'Drums', 'folder'), routedSend]);
+
+        expect(
+            handleRestoreTrackGroupMemberships.execute({
+                type: 'restoreTrackGroupMemberships',
+                payload: { expected: [], replacement: [], removeFolderId: 'f1' },
+            })
+        ).toEqual({ status: 'conflict' });
         expect(mocks.setTrackStoreState).not.toHaveBeenCalled();
     });
 });

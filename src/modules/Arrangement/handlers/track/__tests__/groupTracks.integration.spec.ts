@@ -126,6 +126,12 @@ describe('groupTracks / ungroupTracks undo/redo integration (issue #7415)', () =
         expect(afterRedo.map((track) => track.id)).toEqual([folder!.id, 't1', 't3', 't2', 'master']);
         expect(afterRedo.find((track) => track.id === 't1')!.parentId).toBe(folder!.id);
         expect(afterRedo.find((track) => track.id === 't3')!.parentId).toBe(folder!.id);
+
+        const secondUndoResult = await undo();
+        expect(secondUndoResult).toEqual({ headConsumed: true });
+        expect(trackStore.value!.tracks.map((track) => track.id)).toEqual(['t1', 't2', 't3', 'master']);
+        expect(trackStore.value!.tracks.find((track) => track.id === 't1')!.parentId).toBeNull();
+        expect(trackStore.value!.tracks.find((track) => track.id === 't3')!.parentId).toBeNull();
     });
 
     it('dissolves the folder on ungroupTracks and undoes/redoes in 1 step', async () => {
@@ -175,6 +181,27 @@ describe('groupTracks / ungroupTracks undo/redo integration (issue #7415)', () =
 
         expect(trackStore.value!.tracks.find((track) => track.id === 'f-dev')).toBeDefined();
         expect(trackStore.value!.tracks.find((track) => track.id === 'c1')!.parentId).toBe('f-dev');
+    });
+
+    it('refuses ungroupTracks for a folder that holds clips', async () => {
+        const folderWithClip: Track = {
+            ...makeTrack('f-clip', 'Clip Folder', 'folder'),
+            clips: [{ id: 'clip-1' } as Track['clips'][number]],
+        };
+        trackStore.set({
+            tracks: [
+                folderWithClip,
+                makeTrack('c1', 'Child', 'audio', 'f-clip'),
+                makeTrack('master', 'Master', 'master'),
+            ],
+            selectedTrackId: 'f-clip',
+            ghostClips: [],
+        });
+
+        await executeAppAction({ type: 'ungroupTracks', payload: { groupId: 'f-clip' } }, { source: 'manual' });
+
+        expect(trackStore.value!.tracks.find((track) => track.id === 'f-clip')).toBeDefined();
+        expect(trackStore.value!.tracks.find((track) => track.id === 'c1')!.parentId).toBe('f-clip');
     });
 
     it('excludes the master track when grouping', async () => {

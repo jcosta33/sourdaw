@@ -36,7 +36,7 @@ function captureFolderSnapshot(tracks: readonly Track[], folderId: string): Fold
         height: folder.height,
         outputId: folder.outputId,
         notes: folder.notes,
-        initialAlternativeId: folder.activeAlternativeId ?? folder.alternatives[0]?.id ?? `alt-${crypto.randomUUID()}`,
+        initialAlternativeId: folder.activeAlternativeId,
         index,
     };
 }
@@ -48,6 +48,14 @@ function findDissolvableFolder(groupId: string): { folder: Track; snapshot: Fold
         return null;
     }
     if (folder.devices.length > 0 || folder.clips.length > 0) {
+        return null;
+    }
+    const hasIncomingRouting = tracks.some(
+        (track) =>
+            track.id !== folder.id &&
+            (track.outputId === folder.id || track.sends.some((send) => send.busId === folder.id))
+    );
+    if (hasIncomingRouting) {
         return null;
     }
     const snapshot = captureFolderSnapshot(tracks, folder.id);

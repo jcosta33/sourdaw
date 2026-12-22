@@ -252,6 +252,128 @@ describe('trackCommands — guarded action commands', () => {
         });
     });
 
+    it('group-tracks dispatches multiple selected track IDs from marquee and clip selections', async () => {
+        const originalTracks = mockTrackStore.value.tracks;
+        mockTrackStore.value.tracks = [
+            ...originalTracks,
+            {
+                id: 't2',
+                name: 'Track 2',
+                kind: 'audio',
+                parentId: null,
+                clips: [{ id: 'clip-2' }],
+                groupId: null,
+                frozen: false,
+                freezeState: { status: 'unfrozen' },
+            } as unknown as (typeof originalTracks)[number],
+        ];
+        mockClipSelectionStore.value = {
+            selectedClipId: 'clip-2',
+            selectedClipIds: [],
+            marqueeSelection: null,
+        };
+
+        runAction('group-tracks');
+        await flush();
+        expect(executeUserAppAction).toHaveBeenCalledWith({
+            type: 'groupTracks',
+            payload: { trackIds: ['t1', 't2'], name: 'Group' },
+        });
+
+        mockTrackStore.value.tracks = originalTracks;
+    });
+
+    it('ungroup-tracks dispatches ungroupTracks when a folder track is selected', async () => {
+        const originalTracks = mockTrackStore.value.tracks;
+        mockTrackStore.value.tracks = [
+            {
+                id: 'f1',
+                name: 'Drums',
+                kind: 'folder',
+                parentId: null,
+                clips: [],
+                groupId: null,
+                frozen: false,
+                freezeState: { status: 'unfrozen' },
+            } as unknown as (typeof originalTracks)[number],
+        ];
+        mockGetSelectedTrackId.mockReturnValue('f1');
+
+        runAction('ungroup-tracks');
+        await flush();
+        expect(executeUserAppAction).toHaveBeenCalledWith({
+            type: 'ungroupTracks',
+            payload: { groupId: 'f1' },
+        });
+
+        mockTrackStore.value.tracks = originalTracks;
+    });
+
+    it('ungroup-tracks dispatches parent folder id when a child track inside a folder is selected', async () => {
+        const originalTracks = mockTrackStore.value.tracks;
+        mockTrackStore.value.tracks = [
+            {
+                id: 'f1',
+                name: 'Drums',
+                kind: 'folder',
+                parentId: null,
+                clips: [],
+                groupId: null,
+                frozen: false,
+                freezeState: { status: 'unfrozen' },
+            } as unknown as (typeof originalTracks)[number],
+            {
+                ...originalTracks[0]!,
+                parentId: 'f1',
+                groupId: null,
+            },
+        ];
+        mockGetSelectedTrackId.mockReturnValue('t1');
+
+        runAction('ungroup-tracks');
+        await flush();
+        expect(executeUserAppAction).toHaveBeenCalledWith({
+            type: 'ungroupTracks',
+            payload: { groupId: 'f1' },
+        });
+
+        mockTrackStore.value.tracks = originalTracks;
+    });
+
+    it('ungroup-tracks falls back to getSelectedTrackIds when selectedTrackId is null', async () => {
+        const originalTracks = mockTrackStore.value.tracks;
+        mockTrackStore.value.tracks = [
+            {
+                id: 'f1',
+                name: 'Drums',
+                kind: 'folder',
+                parentId: null,
+                clips: [],
+                groupId: null,
+                frozen: false,
+                freezeState: { status: 'unfrozen' },
+            } as unknown as (typeof originalTracks)[number],
+            {
+                ...originalTracks[0]!,
+                parentId: 'f1',
+                clips: [{ id: 'clip-1' }],
+                groupId: null,
+            } as unknown as (typeof originalTracks)[number],
+        ];
+        mockGetSelectedTrackId.mockReturnValue(null);
+        mockTrackStore.value.selectedTrackId = null;
+        mockClipSelectionStore.value = { selectedClipId: 'clip-1', selectedClipIds: [], marqueeSelection: null };
+
+        runAction('ungroup-tracks');
+        await flush();
+        expect(executeUserAppAction).toHaveBeenCalledWith({
+            type: 'ungroupTracks',
+            payload: { groupId: 'f1' },
+        });
+
+        mockTrackStore.value.tracks = originalTracks;
+    });
+
     it('ungroup-tracks dispatches ungroupTracks with the track groupId from the store', async () => {
         runAction('ungroup-tracks');
         await flush();

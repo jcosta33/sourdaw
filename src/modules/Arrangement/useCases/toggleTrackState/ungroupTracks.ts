@@ -12,7 +12,15 @@ export function ungroupTracks(groupId: string): boolean {
         if (folder.devices.length > 0 || folder.clips.length > 0) {
             return false;
         }
-        const directChildren = state.tracks.filter((track) => track.parentId === folder.id);
+        const hasIncomingRouting = state.tracks.some(
+            (track) =>
+                track.id !== folder.id &&
+                (track.outputId === folder.id || track.sends.some((send) => send.busId === folder.id))
+        );
+        if (hasIncomingRouting) {
+            return false;
+        }
+        const firstDirectChild = state.tracks.find((track) => track.parentId === folder.id);
         const nextTracks = state.tracks
             .filter((track) => track.id !== folder.id)
             .map((track) => {
@@ -26,7 +34,7 @@ export function ungroupTracks(groupId: string): boolean {
                 };
             });
         const nextSelectedTrackId =
-            state.selectedTrackId === folder.id ? (directChildren[0]?.id ?? null) : state.selectedTrackId;
+            state.selectedTrackId === folder.id ? (firstDirectChild?.id ?? null) : state.selectedTrackId;
         setTrackState({ ...state, tracks: nextTracks, selectedTrackId: nextSelectedTrackId });
         return true;
     }

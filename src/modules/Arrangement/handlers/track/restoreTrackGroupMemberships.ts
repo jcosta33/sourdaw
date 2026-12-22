@@ -31,6 +31,14 @@ function parentsMatch(tracks: readonly Track[], parents: readonly TrackParentMem
     });
 }
 
+function hasIncomingRoutingReferences(tracks: readonly Track[], folderId: string): boolean {
+    return tracks.some(
+        (track) =>
+            track.id !== folderId &&
+            (track.outputId === folderId || track.sends.some((send) => send.busId === folderId))
+    );
+}
+
 function canRemoveFolder(
     tracks: readonly Track[],
     folderId: string,
@@ -41,6 +49,9 @@ function canRemoveFolder(
         return false;
     }
     if (folder.devices.length > 0 || folder.clips.length > 0) {
+        return false;
+    }
+    if (hasIncomingRoutingReferences(tracks, folderId)) {
         return false;
     }
     const expectedChildIds = new Set((expectedParents ?? []).map((entry) => entry.trackId));
@@ -55,6 +66,14 @@ function canRestoreFolder(tracks: readonly Track[], snapshot: FolderGroupTrackSn
         return false;
     }
     return true;
+}
+
+function trackOrderMatches(tracks: readonly Track[], targetOrder: readonly string[]): boolean {
+    const targetIdSet = new Set(targetOrder);
+    const liveIds = new Set(tracks.map((track) => track.id));
+    const liveSubset = tracks.filter((track) => targetIdSet.has(track.id)).map((track) => track.id);
+    const expectedSubset = targetOrder.filter((id) => liveIds.has(id));
+    return liveSubset.length === expectedSubset.length && liveSubset.every((id, index) => id === expectedSubset[index]);
 }
 
 function buildRestoredFolder(snapshot: FolderGroupTrackSnapshot): Track {
@@ -105,6 +124,7 @@ function hasFolderGroupFields(payload: {
     replacementParents?: readonly TrackParentMembershipSnapshot[];
     removeFolderId?: string;
     restoreFolder?: FolderGroupTrackSnapshot;
+    expectedTrackOrder?: readonly string[];
     replacementTrackOrder?: readonly string[];
 }): boolean {
     return (
@@ -112,6 +132,7 @@ function hasFolderGroupFields(payload: {
         payload.replacementParents !== undefined ||
         payload.removeFolderId !== undefined ||
         payload.restoreFolder !== undefined ||
+        payload.expectedTrackOrder !== undefined ||
         payload.replacementTrackOrder !== undefined
     );
 }
@@ -126,6 +147,7 @@ export const handleRestoreTrackGroupMemberships = createHandler<'restoreTrackGro
             replacementParents,
             removeFolderId,
             restoreFolder,
+            expectedTrackOrder,
             replacementTrackOrder,
         } = action.payload;
 
@@ -138,10 +160,27 @@ export const handleRestoreTrackGroupMemberships = createHandler<'restoreTrackGro
         if (expectedParents && !parentsMatch(state.tracks, expectedParents)) {
             return { status: 'conflict' };
         }
+        if (expectedTrackOrder && !trackOrderMatches(state.tracks, expectedTrackOrder)) {
+            return { status: 'conflict' };
+        }
         if (removeFolderId !== undefined && !canRemoveFolder(state.tracks, removeFolderId, expectedParents)) {
             return { status: 'conflict' };
         }
         if (restoreFolder && !canRestoreFolder(state.tracks, restoreFolder)) {
+            return { status: 'conflict' };
+        }
+
+        const postMutationTrackIds = new Set(state.tracks.map((track) => track.id));
+        if (removeFolderId !== undefined) {
+            postMutationTrackIds.delete(removeFolderId);
+        }
+        if (restoreFolder) {
+            postMutationTrackIds.add(restoreFolder.id);
+        }
+        if (
+            replacementParents &&
+            replacementParents.some((entry) => entry.parentId !== null && !postMutationTrackIds.has(entry.parentId))
+        ) {
             return { status: 'conflict' };
         }
 
@@ -216,16 +255,8 @@ export const handleRestoreTrackGroupMemberships = createHandler<'restoreTrackGro
         if (replacementParents && !parentsMatch(state.tracks, replacementParents)) {
             return false;
         }
-        if (replacementTrackOrder) {
-            const targetIdSet = new Set(replacementTrackOrder);
-            const liveSubset = state.tracks.filter((track) => targetIdSet.has(track.id)).map((track) => track.id);
-            const expectedSubset = replacementTrackOrder.filter((id) => state.tracks.some((track) => track.id === id));
-            if (
-                liveSubset.length !== expectedSubset.length ||
-                liveSubset.some((id, index) => id !== expectedSubset[index])
-            ) {
-                return false;
-            }
+        if (replacementTrackOrder && !trackOrderMatches(state.tracks, replacementTrackOrder)) {
+            return false;
         }
         return true;
     },

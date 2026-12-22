@@ -72,7 +72,7 @@ function captureFolderSnapshot(tracks: readonly Track[], folderId: string): Fold
         height: folder.height,
         outputId: folder.outputId,
         notes: folder.notes,
-        initialAlternativeId: folder.activeAlternativeId ?? folder.alternatives[0]?.id ?? `alt-${crypto.randomUUID()}`,
+        initialAlternativeId: folder.activeAlternativeId,
         index,
     };
 }

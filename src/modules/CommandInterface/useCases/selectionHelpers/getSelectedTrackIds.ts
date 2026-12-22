@@ -13,12 +13,12 @@ export function getSelectedTrackIds(): string[] {
         selected.add(trackId);
     }
 
-    const selectedClipIds =
-        clipSelection && clipSelection.selectedClipIds.length > 0
-            ? clipSelection.selectedClipIds
-            : clipSelection?.selectedClipId
-              ? [clipSelection.selectedClipId]
-              : [];
+    let selectedClipIds: string[] = [];
+    if (clipSelection && clipSelection.selectedClipIds.length > 0) {
+        selectedClipIds = clipSelection.selectedClipIds;
+    } else if (clipSelection?.selectedClipId) {
+        selectedClipIds = [clipSelection.selectedClipId];
+    }
 
     if (selectedClipIds.length > 0) {
         const clipIdSet = new Set(selectedClipIds);

@@ -292,7 +292,7 @@ export const trackCommands: CallableCommandEntry[] = [
         description: 'Ungroup tracks from their folder',
         category: 'Track',
         action: (onCommitted?: () => void) => {
-            const id = getSelectedTrackId();
+            const id = getSelectedTrackId() ?? getSelectedTrackIds()[0] ?? null;
             if (!id) {
                 return;
             }
