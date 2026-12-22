@@ -1,3 +1,4 @@
+import { describeAppActionRefusal, executeAppAction, isAppActionConflictError } from '#/modules/Command/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { parseScl } from '../repositories/nativeTuning/parseScl';
@@ -5,7 +6,6 @@ import { projectStore } from '../stores/projectStore';
 
 import { pickFiles } from './fileDialog';
 import { captureProjectTransitionAuthority } from './projectPersistence/captureProjectTransitionAuthority';
-import { markDirty } from './projectPersistence/saveProject/markDirty';
 
 let latestImportRequest = 0;
 
@@ -53,19 +53,27 @@ export async function importSclFile(): Promise<void> {
             return;
         }
 
-        projectStore.set({
-            ...project,
-            tuning: {
-                name: result.name || result.description || 'Custom Scale',
-                frequencies: result.frequencies,
+        let committed = false;
+        await executeAppAction(
+            {
+                type: 'setProjectTuning',
+                payload: {
+                    tuning: {
+                        name: result.name || result.description || 'Custom Scale',
+                        frequencies: [...result.frequencies],
+                    },
+                },
             },
-        });
-        if (!isCurrent()) {
-            return;
-        }
-
-        markDirty();
-        if (!isCurrent()) {
+            {
+                source: 'manual',
+                shouldExecute: isCurrent,
+                shouldCommit: isCurrent,
+                onCommitted: () => {
+                    committed = true;
+                },
+            }
+        );
+        if (!committed || !isCurrent()) {
             return;
         }
 
@@ -79,6 +87,10 @@ export async function importSclFile(): Promise<void> {
         );
     } catch (error) {
         if (!isCurrent()) {
+            return;
+        }
+        if (isAppActionConflictError(error)) {
+            notifyUser(describeAppActionRefusal('setProjectTuning'), 'warning');
             return;
         }
         notifyUser('Failed to import Scala file', 'error');

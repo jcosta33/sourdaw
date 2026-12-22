@@ -410,6 +410,7 @@ const projectClipActionByActionType: {
     createProjectFromTemplate: keepState,
     setProductionBrief: keepState,
     repairProjectData: keepState,
+    setProjectTuning: keepState,
     createVcaGroup: keepState,
     assignToVca: keepState,
     removeFromVca: keepState,

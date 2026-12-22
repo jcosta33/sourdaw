@@ -305,6 +305,7 @@ export const automationReferenceByActionType: {
     createProjectFromTemplate: automationReferenceRules.namesLaneOrContent,
     setProductionBrief: automationReferenceRules.namesLaneOrContent,
     repairProjectData: automationReferenceRules.namesLaneOrContent,
+    setProjectTuning: automationReferenceRules.namesLaneOrContent,
     createVcaGroup: automationReferenceRules.namesLaneOrContent,
     assignToVca: automationReferenceRules.namesLaneOrContent,
     removeFromVca: automationReferenceRules.namesLaneOrContent,

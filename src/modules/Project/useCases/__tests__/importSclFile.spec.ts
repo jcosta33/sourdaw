@@ -12,9 +12,12 @@ const mocks = vi.hoisted(() => {
     let projectValue: ProjectStoreState | null = null;
 
     return {
-        notifyUser: vi.fn<(message: string, type: 'success' | 'error') => void>(),
+        notifyUser: vi.fn<(message: string, type: 'success' | 'error' | 'warning') => void>(),
         parseScl: vi.fn<(content: string) => Promise<ParseSclResult>>(),
         pickFiles: vi.fn<() => Promise<File[] | null>>(),
+        executeAppAction: vi.fn(),
+        isAppActionConflictError: vi.fn(() => false),
+        describeAppActionRefusal: vi.fn((actionType: string) => `Refused ${actionType}`),
         projectStore: {
             get value(): ProjectStoreState | null {
                 return projectValue;
@@ -34,7 +37,12 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     cancelPendingAudioBufferImport: vi.fn(),
     registerTuningTable: mocks.registerTuningTable,
 }));
-vi.mock('#/modules/Command/useCases', () => ({ resetActionReplayAuthority: vi.fn() }));
+vi.mock('#/modules/Command/useCases', () => ({
+    describeAppActionRefusal: mocks.describeAppActionRefusal,
+    executeAppAction: mocks.executeAppAction,
+    isAppActionConflictError: mocks.isAppActionConflictError,
+    resetActionReplayAuthority: vi.fn(),
+}));
 
 vi.mock('#/utils/Notification/notifyUser', () => ({
     notifyUser: mocks.notifyUser,
@@ -163,6 +171,37 @@ describe('importSclFile', () => {
         mocks.projectStore.set.mockImplementation((project) => {
             mocks.projectStore.value = project;
         });
+        mocks.isAppActionConflictError.mockReturnValue(false);
+        mocks.describeAppActionRefusal.mockImplementation((actionType: string) => `Refused ${actionType}`);
+        mocks.executeAppAction.mockImplementation(
+            async (
+                action: { type: string; payload?: { tuning?: ProjectStoreState['tuning'] } },
+                options?: { shouldExecute?: () => boolean; shouldCommit?: () => boolean; onCommitted?: () => void }
+            ) => {
+                if (action.type !== 'setProjectTuning' || !action.payload?.tuning) {
+                    return;
+                }
+                if (options?.shouldExecute && !options.shouldExecute()) {
+                    return;
+                }
+                const project = mocks.projectStore.value;
+                if (!project) {
+                    return;
+                }
+                mocks.projectStore.set({
+                    ...project,
+                    tuning: action.payload.tuning,
+                });
+                if (options?.shouldCommit && !options.shouldCommit()) {
+                    return;
+                }
+                options?.onCommitted?.();
+                const after = mocks.projectStore.value;
+                if (after && !after.loading && !after.dirty) {
+                    mocks.projectStore.set({ ...after, dirty: true });
+                }
+            }
+        );
     });
 
     afterEach(() => {

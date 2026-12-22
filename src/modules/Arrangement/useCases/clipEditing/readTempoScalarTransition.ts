@@ -311,6 +311,7 @@ const tempoScalarTransitionByActionType: {
     createProjectFromTemplate: notATempoAction,
     setProductionBrief: notATempoAction,
     repairProjectData: notATempoAction,
+    setProjectTuning: notATempoAction,
     createVcaGroup: notATempoAction,
     assignToVca: notATempoAction,
     removeFromVca: notATempoAction,

@@ -304,6 +304,7 @@ export const rangeOverlapByActionType: {
     createProjectFromTemplate: rangeOverlapRules.none,
     setProductionBrief: rangeOverlapRules.none,
     repairProjectData: rangeOverlapRules.none,
+    setProjectTuning: rangeOverlapRules.none,
     createVcaGroup: rangeOverlapRules.none,
     assignToVca: rangeOverlapRules.none,
     removeFromVca: rangeOverlapRules.none,

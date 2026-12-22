@@ -314,6 +314,7 @@ export const semanticDiffClassificationByActionType: {
     createProjectFromTemplate: NONE,
     setProductionBrief: { project: true, overwrite: true },
     repairProjectData: NONE,
+    setProjectTuning: { project: true, overwrite: true },
     createVcaGroup: { created: true },
     assignToVca: NONE,
     removeFromVca: NONE,

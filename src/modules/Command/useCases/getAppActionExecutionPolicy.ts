@@ -358,6 +358,7 @@ const executionPolicyByActionType: { readonly [Type in AppActionType]: AppAction
     createProjectFromTemplate: defaultPolicy,
     setProductionBrief: defaultPolicy,
     repairProjectData: defaultPolicy,
+    setProjectTuning: defaultPolicy,
     createVcaGroup: defaultPolicy,
     assignToVca: defaultPolicy,
     removeFromVca: defaultPolicy,

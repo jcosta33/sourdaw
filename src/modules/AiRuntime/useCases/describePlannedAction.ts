@@ -456,6 +456,7 @@ const describerByActionType: { readonly [Type in AppActionType]: PlannedActionDe
     createProjectFromTemplate: describeFromRegistry,
     setProductionBrief: describeFromRegistry,
     repairProjectData: describeFromRegistry,
+    setProjectTuning: describeFromRegistry,
     createVcaGroup: describeFromRegistry,
     assignToVca: describeFromRegistry,
     removeFromVca: describeFromRegistry,

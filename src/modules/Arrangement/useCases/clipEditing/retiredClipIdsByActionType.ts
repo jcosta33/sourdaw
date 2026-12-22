@@ -310,6 +310,7 @@ const retiredClipIdsByActionType: {
     createProjectFromTemplate: retiresNoClip,
     setProductionBrief: retiresNoClip,
     repairProjectData: retiresNoClip,
+    setProjectTuning: retiresNoClip,
     createVcaGroup: retiresNoClip,
     assignToVca: retiresNoClip,
     removeFromVca: retiresNoClip,

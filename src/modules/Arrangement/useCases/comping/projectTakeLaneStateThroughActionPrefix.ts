@@ -446,6 +446,7 @@ const projectTakeLaneActionByActionType: {
     createProjectFromTemplate: keepLanes,
     setProductionBrief: keepLanes,
     repairProjectData: keepLanes,
+    setProjectTuning: keepLanes,
     createVcaGroup: keepLanes,
     assignToVca: keepLanes,
     removeFromVca: keepLanes,

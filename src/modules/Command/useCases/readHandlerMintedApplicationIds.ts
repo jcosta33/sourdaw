@@ -360,6 +360,7 @@ const HANDLER_MINTED_ID_READERS: { readonly [Type in AppActionType]: HandlerMint
     createProjectFromTemplate: noHandlerMintedIds,
     setProductionBrief: noHandlerMintedIds,
     repairProjectData: noHandlerMintedIds,
+    setProjectTuning: noHandlerMintedIds,
     createVcaGroup: noHandlerMintedIds,
     assignToVca: noHandlerMintedIds,
     removeFromVca: noHandlerMintedIds,

@@ -291,6 +291,7 @@ export const changesTempoByActionType: { readonly [Type in AppActionType]: boole
     createProjectFromTemplate: false,
     setProductionBrief: false,
     repairProjectData: false,
+    setProjectTuning: false,
     createVcaGroup: false,
     assignToVca: false,
     removeFromVca: false,

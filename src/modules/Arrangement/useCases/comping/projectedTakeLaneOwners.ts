@@ -475,6 +475,7 @@ const projectTakeLaneOwnersByActionType: {
     createProjectFromTemplate: keepOwners,
     setProductionBrief: keepOwners,
     repairProjectData: keepOwners,
+    setProjectTuning: keepOwners,
     createVcaGroup: keepOwners,
     assignToVca: keepOwners,
     removeFromVca: keepOwners,

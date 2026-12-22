@@ -104,7 +104,7 @@ function createOwnerEntryReplayContract(
 }
 
 function createReversibleReplayContract(
-    actionType: 'relinkClipAudioSources' | 'setClapAuxReturn'
+    actionType: 'relinkClipAudioSources' | 'setClapAuxReturn' | 'setProjectTuning'
 ): SessionActionContract {
     return {
         actionType,
@@ -204,6 +204,7 @@ export function getInternalUndoSessionReplayContracts(): readonly SessionActionC
         createOwnerEntryReplayContract('editTempoMap'),
         createReversibleReplayContract('relinkClipAudioSources'),
         createReversibleReplayContract('setClapAuxReturn'),
+        createReversibleReplayContract('setProjectTuning'),
         ...createVerticalZoomReplayContracts(),
         // Not agent commands, but a person's velocity transforms undo across a reload;
         // each handler's entry validator binds the result it wrote to the source it read.

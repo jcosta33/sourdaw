@@ -308,6 +308,7 @@ export const automationFallbackScopeByActionType: { readonly [Type in AppActionT
     createProjectFromTemplate: noFallbackScope,
     setProductionBrief: noFallbackScope,
     repairProjectData: noFallbackScope,
+    setProjectTuning: noFallbackScope,
     createVcaGroup: noFallbackScope,
     assignToVca: noFallbackScope,
     removeFromVca: noFallbackScope,

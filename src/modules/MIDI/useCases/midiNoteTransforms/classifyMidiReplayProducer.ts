@@ -313,6 +313,7 @@ const midiReplayProducerByActionType: {
     createProjectFromTemplate: producesNothing,
     setProductionBrief: producesNothing,
     repairProjectData: producesNothing,
+    setProjectTuning: producesNothing,
     createVcaGroup: producesNothing,
     assignToVca: producesNothing,
     removeFromVca: producesNothing,

@@ -296,6 +296,7 @@ export const productionBriefRouteByActionType: { readonly [Type in AppActionType
     createProjectFromTemplate: 'content',
     setProductionBrief: 'brief',
     repairProjectData: 'repair',
+    setProjectTuning: 'content',
     createVcaGroup: 'content',
     assignToVca: 'content',
     removeFromVca: 'content',

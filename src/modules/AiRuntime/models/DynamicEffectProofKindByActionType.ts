@@ -295,6 +295,7 @@ export const dynamicEffectProofKindByActionType: { readonly [Type in AppActionTy
     createProjectFromTemplate: 'none',
     setProductionBrief: 'none',
     repairProjectData: 'none',
+    setProjectTuning: 'none',
     createVcaGroup: 'none',
     assignToVca: 'none',
     removeFromVca: 'none',

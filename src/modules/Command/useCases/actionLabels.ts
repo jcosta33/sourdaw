@@ -37,6 +37,7 @@ export const ACTION_LABELS: Record<string, string> = {
     setWorkspaceMode: 'Switch view',
     saveProject: 'Save project',
     repairProjectData: 'Repair project data',
+    setProjectTuning: 'Set project tuning',
     openPreferencesDialog: 'Open preferences',
     toggleSidebar: 'Toggle sidebar',
     toggleInspector: 'Toggle inspector',

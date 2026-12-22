@@ -478,6 +478,7 @@ export const trackProjectionByActionType: {
     createProjectFromTemplate: keepTrack,
     setProductionBrief: keepTrack,
     repairProjectData: keepTrack,
+    setProjectTuning: keepTrack,
     createVcaGroup: keepTrack,
     assignToVca: keepTrack,
     removeFromVca: keepTrack,

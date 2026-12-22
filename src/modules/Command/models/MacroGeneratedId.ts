@@ -346,6 +346,7 @@ export const macroGeneratedIdByActionType: {
     createProjectFromTemplate: noGeneratedId,
     setProductionBrief: noGeneratedId,
     repairProjectData: noGeneratedId,
+    setProjectTuning: noGeneratedId,
     createVcaGroup: vcaGroupIdOf,
     assignToVca: noGeneratedId,
     removeFromVca: noGeneratedId,

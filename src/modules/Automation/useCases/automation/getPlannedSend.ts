@@ -454,6 +454,7 @@ const plannedSendByActionType: {
     createProjectFromTemplate: unchangedSend,
     setProductionBrief: unchangedSend,
     repairProjectData: unchangedSend,
+    setProjectTuning: unchangedSend,
     createVcaGroup: unchangedSend,
     assignToVca: unchangedSend,
     removeFromVca: unchangedSend,

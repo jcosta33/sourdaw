@@ -298,6 +298,7 @@ export const COMMAND_APPLICATION_ID_RULES: { readonly [Type in AppActionType]: C
     createProjectFromTemplate: noApplicationIdRule,
     setProductionBrief: noApplicationIdRule,
     repairProjectData: noApplicationIdRule,
+    setProjectTuning: noApplicationIdRule,
     createVcaGroup: { argument: 'vcaGroupId', prefix: 'vca-command-' },
     assignToVca: noApplicationIdRule,
     removeFromVca: noApplicationIdRule,

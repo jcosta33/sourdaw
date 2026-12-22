@@ -376,6 +376,7 @@ const plannedBusByActionType: {
     createProjectFromTemplate: unchangedBus,
     setProductionBrief: unchangedBus,
     repairProjectData: unchangedBus,
+    setProjectTuning: unchangedBus,
     createVcaGroup: unchangedBus,
     assignToVca: unchangedBus,
     removeFromVca: unchangedBus,

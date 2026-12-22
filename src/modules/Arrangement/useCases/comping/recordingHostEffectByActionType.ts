@@ -308,6 +308,7 @@ export const recordingHostEffectByActionType: {
     createProjectFromTemplate: leaveHosts,
     setProductionBrief: leaveHosts,
     repairProjectData: leaveHosts,
+    setProjectTuning: leaveHosts,
     createVcaGroup: leaveHosts,
     assignToVca: leaveHosts,
     removeFromVca: leaveHosts,

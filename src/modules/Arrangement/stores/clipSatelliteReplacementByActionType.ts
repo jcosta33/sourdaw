@@ -300,6 +300,7 @@ export const clipSatelliteReplacementByActionType: {
     createProjectFromTemplate: noReplacements,
     setProductionBrief: noReplacements,
     repairProjectData: noReplacements,
+    setProjectTuning: noReplacements,
     createVcaGroup: noReplacements,
     assignToVca: noReplacements,
     removeFromVca: noReplacements,

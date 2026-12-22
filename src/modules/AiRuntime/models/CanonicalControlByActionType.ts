@@ -299,6 +299,7 @@ export const canonicalControlByActionType: { readonly [Type in AppActionType]: C
     createProjectFromTemplate: ownControl,
     setProductionBrief: ownControl,
     repairProjectData: ownControl,
+    setProjectTuning: ownControl,
     createVcaGroup: ownControl,
     assignToVca: ownControl,
     removeFromVca: ownControl,

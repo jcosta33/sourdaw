@@ -337,6 +337,7 @@ const controllerRestoresByActionType: {
     createProjectFromTemplate: noControllerRestores,
     setProductionBrief: noControllerRestores,
     repairProjectData: noControllerRestores,
+    setProjectTuning: noControllerRestores,
     createVcaGroup: noControllerRestores,
     assignToVca: noControllerRestores,
     removeFromVca: noControllerRestores,

@@ -51,6 +51,7 @@ const expectedByFlag = {
         'addTimeSignatureChange',
         'removeTimeSignatureChange',
         'setProductionBrief',
+        'setProjectTuning',
         'insertTime',
         'deleteTime',
         'duplicateTimeRange',
@@ -73,6 +74,7 @@ const expectedByFlag = {
         'setDeviceState',
         'setExternalPluginState',
         'setProductionBrief',
+        'setProjectTuning',
     ],
     sourceMutation: ['commitPitchEdit', 'normalizeClip', 'reverseClip', 'enableWarping', 'setClipWarpState'],
     externalEffect: [
