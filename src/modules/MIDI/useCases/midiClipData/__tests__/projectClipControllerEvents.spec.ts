@@ -1669,3 +1669,26 @@ describe('projectClipControllerEvents on a triplet loop far along the timeline',
         expect(mismatches).toEqual([]);
     });
 });
+
+describe('projectClipControllerEvents closing line of a triplet loop far along the timeline', () => {
+    it('plays a pedal lift stored on the closing line once, on the clip end, and at no inner seam', () => {
+        const clip = {
+            startBeat: 10_000 + 2 * (1 / 3),
+            endBeat: 10_000 + 4 * (1 / 3),
+            loopEnabled: true,
+            loopLength: 1 / 3,
+        };
+
+        const events = projectClipControllerEvents({
+            controlChanges: [controller('press', 1 / 6, 127), controller('lift', 1 / 3, 0)],
+            clip,
+            fromBeat: clip.startBeat,
+            toBeat: clip.endBeat,
+        });
+
+        const lifts = events.filter((event) => event.value === 0);
+        expect(lifts.map(({ beat, closesClip }) => ({ beat, closesClip }))).toEqual([
+            { beat: clip.endBeat, closesClip: true },
+        ]);
+    });
+});

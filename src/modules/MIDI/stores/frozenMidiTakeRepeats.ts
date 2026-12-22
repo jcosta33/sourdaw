@@ -1,4 +1,3 @@
-import { LOOP_MODULO_NOISE_TOLERANCE } from '#/utils/clipLoopOrigin';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 
 import { type FrozenMidiTakeSource } from './isFrozenMidiTakeSource';
@@ -35,20 +34,11 @@ export type FrozenMidiTakeRepeat = {
 };
 
 function fragmentLoop(fragment: FrozenMidiTakeFragment) {
-    const expansion = projectClipLoopExpansion({
+    return projectClipLoopExpansion({
         clipDurationBeats: fragment.endBeat - fragment.startBeat,
         configuredLoopLengthBeats: fragment.loopLength,
         loopEnabled: fragment.loopEnabled ?? false,
     });
-    if (
-        fragment.loopEnabled &&
-        expansion.iterationCount > 1 &&
-        fragment.endBeat - (fragment.startBeat + (expansion.iterationCount - 1) * expansion.loopLengthBeats) <=
-            LOOP_MODULO_NOISE_TOLERANCE
-    ) {
-        return { ...expansion, iterationCount: expansion.iterationCount - 1 };
-    }
-    return expansion;
 }
 
 function repeatOf(
@@ -59,10 +49,7 @@ function repeatOf(
 ): FrozenMidiTakeRepeat {
     const startBeat = fragment.startBeat + absoluteOccurrenceIndex * loopLengthBeats;
     let endBeat = Math.min(fragment.endBeat, startBeat + loopLengthBeats);
-    if (
-        absoluteOccurrenceIndex === iterationCount - 1 &&
-        Math.abs(fragment.endBeat - endBeat) <= LOOP_MODULO_NOISE_TOLERANCE
-    ) {
+    if (absoluteOccurrenceIndex === iterationCount - 1) {
         endBeat = fragment.endBeat;
     }
     return {

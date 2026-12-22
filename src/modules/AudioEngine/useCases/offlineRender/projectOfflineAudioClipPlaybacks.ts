@@ -161,10 +161,6 @@ export function projectOfflineAudioClipPlaybacks(
     let emittedPlayback = false;
     for (let iter = 0; iter < maxIterations; iter++) {
         const iterStartBeat = clip.startBeat + iter * loopLen;
-        if (iterStartBeat >= clip.endBeat) {
-            break;
-        }
-
         const remainingBeats = Math.min(loopLen, clip.endBeat - iterStartBeat);
         const iterEndBeat = iterStartBeat + remainingBeats;
         if (iterEndBeat <= regionStartBeat) {
@@ -172,7 +168,7 @@ export function projectOfflineAudioClipPlaybacks(
         }
 
         const isFirstIter = iter === 0;
-        const isLastIter = iter === maxIterations - 1 || iterStartBeat + loopLen >= clip.endBeat;
+        const isLastIter = iter === maxIterations - 1;
         const passSegments = projectAudioPlaybackPassSegments({
             clip,
             loopLengthBeats: loopLen,

@@ -1,3 +1,5 @@
+import { countClipLoopPasses } from '#/utils/clipLoopProjection';
+
 import { type ClipRenderModel } from './TimelineRenderModel';
 
 /** The clip fields that place its content in time. */
@@ -178,7 +180,7 @@ const resolveLoopPasses = (
         earliest = Math.min(earliest, note.startBeat - midiOffset);
         barEnd = Math.max(barEnd, note.startBeat - midiOffset + Math.max(note.duration, minBarBeats));
     }
-    const lastInClip = Math.ceil(clipDuration / loopLen) - 1;
+    const lastInClip = countClipLoopPasses(clipDuration, loopLen) - 1;
     if (!visibleBeats) {
         return { first: 0, last: Math.min(lastInClip, MAX_VISIBLE_LOOP_PASSES - 1) };
     }
