@@ -204,8 +204,9 @@ Verify with: `manual` — inspect the stylesheet and confirm both `@utility` rec
 ### AC-022 — Border-tier and signal/state values come from the tokens
 
 `src/styles/tokens.css` must be the only source of the border-tier and signal/state color
-values. Tests hold contrast and distance for the signal and state colors. The border tiers have no
-contrast or distance test.
+values. Tests hold contrast and distance for the record, clip, solo, mute, play and selection
+colors, and distance also for the primary and lit colors. The border tiers have no contrast or
+distance test.
 
 Verify with: `manual` — confirm the border-tier and signal/state colors resolve from `tokens.css` and that the token tests pass
 

@@ -202,15 +202,24 @@
     box-shadow: var(--shadow-elevation-inset);
 }
 
+/*
+ * Tailwind places a utility among the other classes by the properties it declares. A side that
+ * repeats the `border` colour below is what keeps a `bg-*` or `shadow-*` class on the same element
+ * winning over the surface (`surfaceUtilityOrder.spec.ts`).
+ */
 @utility daw-panel-surface {
     background: linear-gradient(180deg, var(--surface-plate-top), var(--surface-base));
     border: 1px solid var(--color-border-soft);
+    border-top-color: var(--color-border-soft);
+    border-bottom-color: var(--color-border-soft);
 }
 
 @utility daw-inset-surface {
     background:
         linear-gradient(180deg, rgba(255, 249, 242, 0.02), rgba(255, 249, 242, 0.008)), var(--color-bg-panelInset);
     border: 1px solid var(--color-shadow-edge);
+    border-top-color: var(--color-shadow-edge);
+    border-bottom-color: var(--color-shadow-edge);
     box-shadow:
         inset 0 1px 3px var(--color-recess-cut),
         0 1px 0 var(--color-light-edge);
@@ -256,6 +265,8 @@
 @utility daw-empty-state-surface {
     background: linear-gradient(180deg, rgba(255, 249, 242, 0.018), rgba(255, 249, 242, 0.008)), var(--color-bg-recess);
     border: 1px solid var(--color-shadow-edge);
+    border-top-color: var(--color-shadow-edge);
+    border-bottom-color: var(--color-shadow-edge);
     box-shadow:
         inset 0 1px 3px var(--color-recess-cut),
         0 1px 0 var(--color-light-edge);
@@ -267,6 +278,7 @@
         inset 0 1px 3px var(--color-recess-cut),
         0 1px 0 var(--color-light-edge);
     border: 1px solid var(--color-shadow-edge);
+    border-bottom: 1px solid var(--color-shadow-edge);
 }
 
 @utility daw-analysis-card-header {
@@ -280,6 +292,7 @@
 @utility daw-display-surface {
     background: var(--color-bg-panelInset);
     border: 1px solid var(--color-shadow-edge);
+    border-bottom-color: var(--color-shadow-edge);
     box-shadow:
         inset 0 1px 3px var(--color-recess-cut),
         0 1px 0 var(--color-light-edge);
@@ -291,6 +304,8 @@
         inset 0 1px 3px var(--color-recess-cut),
         0 1px 0 var(--color-light-edge);
     border: 1px solid var(--color-shadow-edge);
+    border-top-color: var(--color-shadow-edge);
+    border-bottom-color: var(--color-shadow-edge);
 }
 
 @utility glow-active {
