@@ -1232,6 +1232,25 @@ describe('selected piano roll Command callbacks', () => {
         expect(takeStarts(0).slice(0, 2)).toEqual([4, 5]);
     });
 
+    it('keeps every take note sounding when the last repeat is cut just after the chord', async () => {
+        const shortLastRepeat = { ...loopingClip, endBeat: 9 };
+        selectRegions([{ startBeat: 0, endBeat: 9, takeId: 'selected' }]);
+        setSourceNotes('source', chordRows(['x', 'y'], [60, 67], 5.98));
+        const soundingRowIds = () => {
+            const played = projectPianoRollTakeNotes(shortLastRepeat, 'track', takeLaneStore.value);
+            return played.notes.map((note) => played.ownersByViewId.get(note.id)?.row.id).toSorted();
+        };
+        const before = soundingRowIds();
+        const projection = projectPianoRollTakeNotes(shortLastRepeat, 'track', takeLaneStore.value);
+        renderTakeMenu(projection, new Set(projection.notes.map((note) => note.id)), 1);
+
+        fireEvent.click(screen.getByText('↑ Up'));
+
+        await expectTakeStarts(0, [5.98, 5.99]);
+        expect(before.filter((id) => id === 'y')).toHaveLength(3);
+        expect(soundingRowIds()).toEqual(before);
+    });
+
     it('leaves a base note held through a covered window and keeps the gap chord on its onset', async () => {
         mixedGapProjection();
         const gapRows = [

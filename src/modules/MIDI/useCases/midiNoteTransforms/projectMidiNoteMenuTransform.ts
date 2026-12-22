@@ -23,7 +23,7 @@ export type MidiNoteMenuTransform =
     | { kind: 'set-velocity'; velocity: number }
     | { kind: 'snap-scale' }
     | { kind: 'humanize'; timingAmount: number; seed: number }
-    | { kind: 'strum'; direction: 'up' | 'down'; amount: number; endBeat: number };
+    | { kind: 'strum'; direction: 'up' | 'down'; amount: number; endBeatAt: (chordOnsetBeat: number) => number };
 
 /** Project the menu's existing note algorithms without writing the base clip store. */
 export function projectMidiNoteMenuTransform(notes: readonly MidiNote[], transform: MidiNoteMenuTransform): MidiNote[] {
@@ -65,7 +65,7 @@ export function projectMidiNoteMenuTransform(notes: readonly MidiNote[], transfo
                 notes,
                 direction: transform.direction,
                 amount: transform.amount,
-                endBeatAt: () => transform.endBeat,
+                endBeatAt: transform.endBeatAt,
             });
             return notes.map((note, index) => ({ ...note, startBeat: note.startBeat + (delays[index] ?? 0) }));
         }

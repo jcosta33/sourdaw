@@ -1,4 +1,4 @@
-import { positiveLoopModulo, resolveClipLoopOriginAdvance } from '#/utils/clipLoopOrigin';
+import { LOOP_MODULO_NOISE_TOLERANCE, positiveLoopModulo, resolveClipLoopOriginAdvance } from '#/utils/clipLoopOrigin';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 
 type ClipSoundingGeometry = {
@@ -10,15 +10,17 @@ type ClipSoundingGeometry = {
     readonly loopOriginBeat?: number;
 };
 
-/** The first content beat, in the clip's note coordinates, that no part of the clip sounds past. */
-export function resolveClipSoundingEndBeat(clip: ClipSoundingGeometry): number {
+type CoveredWindow = { readonly startBeat: number };
+
+/** Every content beat where something stops sounding: the clip end, a take window start, the loop seam. */
+function resolveContentCutBeats(clip: ClipSoundingGeometry, coveredWindows: readonly CoveredWindow[]): number[] {
     const offsetBeats = clip.midiOffsetBeats ?? 0;
-    const durationBeats = clip.endBeat - clip.startBeat;
+    const timelineCutBeats = [clip.endBeat, ...coveredWindows.map((window) => window.startBeat)];
     if (clip.loopEnabled !== true) {
-        return offsetBeats + durationBeats;
+        return timelineCutBeats.map((cutBeat) => offsetBeats + (cutBeat - clip.startBeat));
     }
     const { loopLengthBeats } = projectClipLoopExpansion({
-        clipDurationBeats: durationBeats,
+        clipDurationBeats: clip.endBeat - clip.startBeat,
         configuredLoopLengthBeats: clip.loopLength,
         loopEnabled: true,
     });
@@ -28,7 +30,26 @@ export function resolveClipSoundingEndBeat(clip: ClipSoundingGeometry): number {
         loopEnabled: true,
     });
     const headPhaseBeats = positiveLoopModulo(advanceBeats, loopLengthBeats);
-    // A clip shorter than its loop stops inside the region unless it wraps past the seam.
-    const reachedBeats = Math.min(loopLengthBeats, headPhaseBeats + durationBeats);
-    return offsetBeats - advanceBeats + reachedBeats;
+    const regionStartBeat = offsetBeats - advanceBeats;
+    const regionEndBeat = regionStartBeat + loopLengthBeats;
+    const foldedCutBeats = timelineCutBeats.map((cutBeat) => {
+        const phaseBeats = positiveLoopModulo(headPhaseBeats + (cutBeat - clip.startBeat), loopLengthBeats);
+        // A cut on the seam closes the pass before it; it must not cut a chord on the next downbeat.
+        const onSeam =
+            phaseBeats <= LOOP_MODULO_NOISE_TOLERANCE || loopLengthBeats - phaseBeats <= LOOP_MODULO_NOISE_TOLERANCE;
+        return onSeam ? regionEndBeat : regionStartBeat + phaseBeats;
+    });
+    return [regionEndBeat, ...foldedCutBeats];
+}
+
+/**
+ * The first cut after `onsetBeat`, in the clip's note coordinates: no note struck there may be delayed to or
+ * past it. Infinity when nothing cuts after the onset, which is hidden material.
+ */
+export function resolveClipSoundingEndBeat(
+    clip: ClipSoundingGeometry,
+    onsetBeat: number,
+    coveredWindows: readonly CoveredWindow[]
+): number {
+    return Math.min(...resolveContentCutBeats(clip, coveredWindows).filter((cutBeat) => cutBeat > onsetBeat));
 }

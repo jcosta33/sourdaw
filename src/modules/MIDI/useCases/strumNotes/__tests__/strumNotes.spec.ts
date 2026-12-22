@@ -4,10 +4,41 @@ import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import { addClip, createTrack, setTrackStoreState } from '#/modules/Arrangement/useCases';
 
 import { midiStore } from '../../../stores/midiStore';
+import { projectMidiClipPlayback } from '../../midiClipData/projectMidiClipPlayback';
 import { restoreStrumOriginals } from '../restoreStrumOriginals';
 import { strumNotes } from '../strumNotes';
 
-type ClipPatch = { endBeat?: number; midiOffsetBeats?: number; loopEnabled?: boolean; loopLength?: number };
+type ClipPatch = {
+    endBeat?: number;
+    midiOffsetBeats?: number;
+    loopEnabled?: boolean;
+    loopLength?: number;
+    loopOriginBeat?: number;
+};
+
+type Window = { startBeat: number; endBeat: number };
+
+/** The id of every note playback strikes, pass by pass, outside the windows recorded takes sound. */
+function soundingIds(coveredWindows: readonly Window[] = []): string[] {
+    const clip = trackStore.value?.tracks[0]?.clips[0];
+    if (!clip) {
+        throw new Error('Expected MIDI clip');
+    }
+    const played = projectMidiClipPlayback({
+        notes: midiStore.value?.notesByClipId.c1 ?? [],
+        controlChanges: [],
+        clip,
+    });
+    return played.notes
+        .filter(
+            (segment) =>
+                !coveredWindows.some(
+                    (window) => segment.startBeat >= window.startBeat && segment.startBeat < window.endBeat
+                )
+        )
+        .map((segment) => segment.id)
+        .toSorted();
+}
 
 function placeClip(patch: ClipPatch = {}): void {
     setTrackStoreState({ ...defaultTrackState, tracks: [createTrack({ id: 'track', kind: 'midi', name: 'MIDI' })] });
@@ -111,6 +142,34 @@ describe('strumNotes', () => {
         strumNotes('c1', ids, 0.04, 'up', [{ startBeat: 12, endBeat: 16 }]);
 
         expect(starts()).toEqual(beats([3.98, 3.99]));
+    });
+
+    it.each([
+        ['a trimmed anchored loop', { endBeat: 10, loopLength: 4, loopOriginBeat: 5, midiOffsetBeats: 3 }, 0.98, []],
+        ['a loop anchored ahead of the clip', { endBeat: 10, loopLength: 4, loopOriginBeat: 13 }, 5.98, []],
+        ['a last pass cut short by the clip end', { endBeat: 13, loopLength: 4 }, 0.98, []],
+        ['a take window in a later pass', { endBeat: 20, loopLength: 4 }, 0.98, [{ startBeat: 17, endBeat: 20 }]],
+    ])('keeps every note sounding in %s', (_name, patch, chordBeat, windows) => {
+        placeClip({ ...patch, loopEnabled: true });
+        const ids = placeNotes([note('a', 60, chordBeat), note('b', 64, chordBeat)]);
+        const before = soundingIds(windows);
+
+        strumNotes('c1', ids, 0.04, 'up', windows);
+
+        expect(before).toContain('b');
+        expect(soundingIds(windows)).toEqual(before);
+        expect(starts()).toEqual(beats([chordBeat, chordBeat + 0.01]));
+    });
+
+    it('spreads a downbeat chord in full when the loop repeats a whole number of times', () => {
+        placeClip({ endBeat: 8 + 3.3, loopEnabled: true, loopLength: 1.1 });
+        const ids = placeNotes([note('a', 60, 0), note('b', 64, 0)]);
+        const before = soundingIds();
+
+        strumNotes('c1', ids, 0.04, 'up');
+
+        expect(soundingIds()).toEqual(before);
+        expect(starts()).toEqual(beats([0, 0.04]));
     });
 
     it('restores and replays the exact starts', () => {

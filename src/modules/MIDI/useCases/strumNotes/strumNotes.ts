@@ -29,15 +29,11 @@ export function strumNotes(
     const idSet = new Set(noteIds);
     const targetNotes = existing.filter((node) => idSet.has(node.id));
 
-    const clipEndBeat = resolveClipSoundingEndBeat(clip);
-    const windowStartBeats = coveredWindows.map(
-        (window) => window.startBeat - clip.startBeat + (clip.midiOffsetBeats ?? 0)
-    );
     const delays = strumMidiNotes({
         notes: targetNotes,
         direction,
         amount: strumAmount,
-        endBeatAt: (onsetBeat) => Math.min(clipEndBeat, ...windowStartBeats.filter((beat) => beat > onsetBeat)),
+        endBeatAt: (onsetBeat) => resolveClipSoundingEndBeat(clip, onsetBeat, coveredWindows),
     });
     if (delays.every((delay) => delay === 0)) {
         return null;

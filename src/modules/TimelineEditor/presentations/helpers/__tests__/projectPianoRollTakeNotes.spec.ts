@@ -116,6 +116,16 @@ describe('piano roll frozen take occurrence ownership', () => {
         );
     });
 
+    it('ends a looped base gap view at the first cut after it, from a window in a later pass', () => {
+        const state = laneState();
+        state.lanes[0]!.activeCompRegions = [{ startBeat: 9, endBeat: 12, takeId: 'first' }];
+        const base = { id: 'base-note', pitch: 70, startBeat: 0.98, duration: 0.5, velocity: 80 };
+
+        const result = projectPianoRollTakeNotes(loopingClip, 'track', state, [base]);
+
+        expect(result.baseOwnersByViewId.get(result.baseNotes[0]!.id)?.soundingEndBeat).toBe(1);
+    });
+
     it('marks a clipped head as not showing its row start', () => {
         const held = { ...first, id: 'held', startBeat: 4.5, duration: 1 };
 

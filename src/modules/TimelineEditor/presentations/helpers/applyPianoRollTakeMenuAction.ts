@@ -6,6 +6,7 @@ import {
     type projectPianoRollTakeNotes,
     sliceMidiTakeNoteForEdit,
 } from '#/modules/MIDI/useCases';
+import { CLIP_LOOP_WINDOW_BEAT_TOLERANCE } from '#/utils/clipLoopOrigin';
 import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type MidiNote } from '../../models/MidiNoteViewTypes';
@@ -20,7 +21,7 @@ type BaseGapPianoRollNoteOwner = NonNullable<ReturnType<PianoRollTakeNotes['base
 type MenuTransform = Parameters<typeof projectMidiNoteMenuTransform>[1];
 type StrumTransform = Extract<MenuTransform, { kind: 'strum' }>;
 /** A take strum finds each chord's end on its owner, so its caller names none. */
-type TakeNoteTransform = Exclude<MenuTransform, StrumTransform> | Omit<StrumTransform, 'endBeat'>;
+type TakeNoteTransform = Exclude<MenuTransform, StrumTransform> | Omit<StrumTransform, 'endBeatAt'>;
 
 function originalKey(owner: FrozenPianoRollNoteOwner): string {
     return JSON.stringify([owner.sourceClipId, owner.row.id]);
@@ -87,16 +88,30 @@ function editedSourceRow(owner: FrozenPianoRollNoteOwner, transformed: MidiNote)
     return { ...resized, startBeat, duration, pitch: transformed.pitch, velocity: transformed.velocity };
 }
 
-/** For each row, the first view in projection order that shows where the row starts. */
-function startOwnersByRow<Owner extends { readonly showsNoteStart: boolean }>(
+type StartOwner = {
+    readonly showsNoteStart: boolean;
+    readonly displayedStartBeat: number;
+    readonly soundingEndBeat: number;
+};
+
+/**
+ * For each row, the view showing its start with the least room before it stops sounding, so a strum that fits
+ * there fits every repeat. Equal rooms keep the first view in projection order.
+ */
+function startOwnersByRow<Owner extends StartOwner>(
     views: readonly MidiNote[],
     ownersByViewId: ReadonlyMap<string, Owner>,
     rowKey: (owner: Owner) => string
 ): Map<string, Owner> {
+    const roomBeats = (owner: Owner) => owner.soundingEndBeat - owner.displayedStartBeat;
     const startOwners = new Map<string, Owner>();
     for (const view of views) {
         const owner = ownersByViewId.get(view.id);
-        if (owner?.showsNoteStart && !startOwners.has(rowKey(owner))) {
+        if (!owner?.showsNoteStart) {
+            continue;
+        }
+        const chosen = startOwners.get(rowKey(owner));
+        if (!chosen || roomBeats(owner) < roomBeats(chosen) - CLIP_LOOP_WINDOW_BEAT_TOLERANCE) {
             startOwners.set(rowKey(owner), owner);
         }
     }
@@ -111,7 +126,7 @@ function strumTakeNotes(
     projection: PianoRollTakeNotes,
     clipId: string,
     selectedNoteIds: ReadonlySet<string>,
-    transform: Omit<StrumTransform, 'endBeat'>
+    transform: Omit<StrumTransform, 'endBeatAt'>
 ): (RowAction | BaseRowAction)[] {
     const takeStarts = startOwnersByRow(projection.notes, projection.ownersByViewId, originalKey);
     const baseStarts = startOwnersByRow(projection.baseNotes, projection.baseOwnersByViewId, (owner) => owner.row.id);
@@ -121,7 +136,9 @@ function strumTakeNotes(
             if (!owner) {
                 return [];
             }
-            return [{ owner, action: (startBeat: number) => rowAction(owner, { ...owner.row, startBeat }) }];
+            const action = (startBeat: number) => rowAction(owner, { ...owner.row, startBeat });
+            // A take repeat is told apart by where it ends.
+            return [{ owner, action, span: owner.soundingEndBeat }];
         }),
         ...uniqueBaseOwners(projection, selectedNoteIds).flatMap((selected) => {
             const owner = baseStarts.get(selected.row.id);
@@ -129,13 +146,16 @@ function strumTakeNotes(
                 return [];
             }
             const action = (startBeat: number) => baseRowAction(clipId, selected.row, { ...selected.row, startBeat });
-            return [{ owner, action }];
+            // Base gaps share one span: a chord's end then follows its onset, wherever the loop cuts.
+            return [{ owner, action, span: 'base' }];
         }),
     ];
-    const spans = Map.groupBy(views, (view) => view.owner.soundingEndBeat);
-    return [...spans].flatMap(([endBeat, span]) => {
+    const spans = Map.groupBy(views, (view) => view.span);
+    return [...spans.values()].flatMap((span) => {
         const displayed = span.map(({ owner }) => ({ ...owner.row, startBeat: owner.displayedStartBeat }));
-        const strummed = projectMidiNoteMenuTransform(displayed, { ...transform, endBeat });
+        const endBeatAt = (chordOnsetBeat: number) =>
+            span.find(({ owner }) => owner.displayedStartBeat === chordOnsetBeat)?.owner.soundingEndBeat ?? Infinity;
+        const strummed = projectMidiNoteMenuTransform(displayed, { ...transform, endBeatAt });
         return span.map(({ owner, action }, index) => {
             const delay = (strummed[index]?.startBeat ?? owner.displayedStartBeat) - owner.displayedStartBeat;
             return action(owner.row.startBeat + delay);

@@ -33,10 +33,6 @@ function groupChords(notes: readonly StrumNote[]): ChordNote[][] {
 
 /** The chord's step, shrunk so that no note sounding before the end is delayed to or past it. */
 function chordStep(chord: readonly ChordNote[], amount: number, endBeat: number): number {
-    const onsetBeat = Math.min(...chord.map((note) => note.startBeat));
-    if (onsetBeat >= endBeat) {
-        return amount;
-    }
     const limits = chord.flatMap((note, position) =>
         position > 0 && note.startBeat < endBeat ? [(endBeat - note.startBeat) / (position + 1)] : []
     );

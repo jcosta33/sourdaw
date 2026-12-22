@@ -218,7 +218,6 @@ function projectBaseGapNotes(
         gaps.push({ startBeat: cursor, endBeat: clip.endBeat });
     }
     const notes: MidiNote[] = [];
-    const clipEndBeat = resolveClipSoundingEndBeat(clip);
     for (const [gapIndex, gap] of gaps.entries()) {
         if (gap.startBeat >= gap.endBeat) {
             continue;
@@ -247,7 +246,7 @@ function projectBaseGapNotes(
                 row: original,
                 displayedStartBeat: note.startBeat,
                 displayedDuration: note.duration,
-                soundingEndBeat: Math.min(sourceEnd, clipEndBeat),
+                soundingEndBeat: resolveClipSoundingEndBeat(clip, note.startBeat, coveredWindows),
                 showsNoteStart: Math.abs(note.startBeat - original.startBeat) <= SAME_BEAT_TOLERANCE,
             });
         }
