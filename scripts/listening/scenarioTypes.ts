@@ -122,11 +122,10 @@ export type ScenarioExpectation =
     // levels by more than 0.15 of the expected step. That refused the late, wrong-sized and ramped steps swept
     // on rhythms, but does not prove a signal steady. It also refused some true steps on lowpassed noise and
     // on a 40 Hz tone.
-    // Still passing, with 6 dB steps and windowBeats 2 on a 440 Hz tone and wideband noise, at maxOffsetMs
-    // 30 / 200 (spans are shares of the region, 2 * windowBeats):
-    // - at tolerance 1, linear ramps up to 0.2 / 0.34 and S-shaped ones up to 0.28 / 0.47;
-    // - at tolerance 0.5 to 1.5, a jump short by up to 0.9-2.9 / 1.3-3.1 dB with drift making up the rest;
-    // - at tolerance 1, two, three or four equal steps within 0.03, 0.14, 0.1 / 0.11, 0.24, 0.24.
+    // Still passing at 6 +/- 1 dB with windowBeats 2: a linear ramp over up to about a third of the region
+    // (2 * windowBeats), an S-shaped one over about half, two to four small steps within about a quarter, none
+    // of them necessarily near the event, and a jump up to about 2.5 dB too small or too large that a steady
+    // drift evens out. A shorter region, a wider tolerance or a larger maxOffsetMs lets more through.
     // Use `change` on demos and rhythms.
     // For `change` and `step` alike, an offset that switches on or drifts inside a window counts as sound.
     | (AutomationBase & {
