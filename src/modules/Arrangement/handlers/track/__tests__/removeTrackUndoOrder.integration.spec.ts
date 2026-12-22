@@ -233,7 +233,7 @@ async function removeInOneBatch(...trackIds: string[]): Promise<void> {
     expect(result.status).toBe('committed');
 }
 
-/** A collaborator's write reaching this client: merged into the local root document as the sync route does. */
+/** A collaborator's later write, merged into the root document in lineage and re-projected. */
 function applyPeerChange(change: (doc: RootDocument) => void): void {
     const current = rootDocument();
     const peer = Automerge.change(Automerge.clone(current), change);
@@ -469,7 +469,7 @@ describe('removeTrack undo returns removed rows to their places', () => {
         expect(projectDocument()).toEqual(before);
     });
 
-    it('still restores a payload recorded without the captured order, at the end', async () => {
+    it('restores a payload recorded without the captured order: track at its index, lanes at the end', async () => {
         seedTracks('a', 'b');
         seedLanes('a1', 'b1');
         await remove('a');
