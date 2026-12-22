@@ -515,10 +515,8 @@ describe('loop passes on grids that do not divide exactly in floating point', ()
             const [tail, head, ...rest] = projectAudioLoopPassAnchoredSegments(
                 passInput(grid, window, midPassAnchors(grid))
             );
-            const tailEntry =
-                pass === 0
-                    ? entries.audioOffsetSeconds
-                    : entries.audioLoopPassEntrySeconds + secondsAtBeat(grid.loopLengthBeats / 4);
+            const laterTailEntry = entries.audioLoopPassEntrySeconds + secondsAtBeat(grid.loopLengthBeats / 4);
+            const tailEntry = pass === 0 ? entries.audioOffsetSeconds : laterTailEntry;
             return !(
                 tail !== undefined &&
                 head !== undefined &&
