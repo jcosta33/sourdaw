@@ -510,11 +510,20 @@ describe('sequencer pads under solo', () => {
         ];
     }
 
-    function publish({ soloed = [], soloSafe = [] }: { soloed?: string[]; soloSafe?: string[] }): void {
+    function publish({
+        soloed = [],
+        soloSafe = [],
+        disabled = [],
+    }: {
+        soloed?: string[];
+        soloSafe?: string[];
+        disabled?: string[];
+    }): void {
         const tracks = [...kitTracks('kit', DEVICE), ...kitTracks('second-kit', OTHER)].map((track) => ({
             ...track,
             soloed: soloed.includes(track.id),
             soloSafe: soloSafe.includes(track.id),
+            disabled: disabled.includes(track.id),
         }));
         trackStore.set({ tracks, selectedTrackId: null, ghostClips: [] });
     }
@@ -559,6 +568,19 @@ describe('sequencer pads under solo', () => {
         { name: 'the kit folder is soloed', soloed: ['kit'], pads: [0, 1, 2] },
     ])('schedules the audible pads when $name', ({ soloed, pads }) => {
         publish({ soloed });
+
+        startSequencer(DEVICE, 120);
+
+        expect(scheduledPads(DEVICE)).toEqual(pads);
+    });
+
+    it.each([
+        { name: 'another pad is soloed', soloed: ['kit-pad-1'], soloSafe: [], pads: [1] },
+        { name: 'nothing is soloed', soloed: [], soloSafe: [], pads: [0, 1, 2] },
+        { name: 'the kit folder is soloed', soloed: ['kit'], soloSafe: [], pads: [0, 1, 2] },
+        { name: 'the kit folder is Solo Safe', soloed: ['kit-pad-1'], soloSafe: ['kit'], pads: [0, 1, 2] },
+    ])('schedules pads $pads with pad 0 disabled when $name', ({ soloed, soloSafe, pads }) => {
+        publish({ soloed, soloSafe, disabled: ['kit-pad-0'] });
 
         startSequencer(DEVICE, 120);
 

@@ -212,11 +212,13 @@ describe('applySoloLogic', () => {
             padAOutput = 'kit',
             padBOutput = 'kit',
             kitSoloSafe = false,
+            disabled,
         }: {
-            soloed: string;
+            soloed?: string;
             padAOutput?: string;
             padBOutput?: string;
             kitSoloSafe?: boolean;
+            disabled?: string;
         }) =>
             [
                 TrackDummy.create({ id: 'kit', kind: 'folder', outputId: 'drums', soloSafe: kitSoloSafe }),
@@ -225,11 +227,11 @@ describe('applySoloLogic', () => {
                 TrackDummy.create({ id: 'pad-bus', kind: 'bus' }),
                 TrackDummy.create({ id: 'drums', kind: 'bus' }),
                 TrackDummy.create({ id: 'unrelated' }),
-            ].map((track) => ({ ...track, soloed: track.id === soloed }));
-        const plan = (input: Parameters<typeof session>[0]) =>
+            ].map((track) => ({ ...track, soloed: track.id === soloed, disabled: track.id === disabled }));
+        const plan = (input: Parameters<typeof session>[0], soloMode: 'sip' | 'pfl' = 'sip') =>
             applySoloLogic({
                 tracks: session(input),
-                soloMode: 'sip',
+                soloMode,
                 unityHeldTrackIds: new Set(),
                 liveStripTrackIds: liveIds,
             });
@@ -257,6 +259,18 @@ describe('applySoloLogic', () => {
             const result = plan({ soloed: 'unrelated' });
 
             expect(result.withheldPadTrackIds).toEqual(new Set(['pad-a', 'pad-b']));
+        });
+
+        it.each(['sip', 'pfl'] as const)('withholds a disabled pad while another pad is soloed in %s', (soloMode) => {
+            const result = plan({ soloed: 'pad-b', disabled: 'pad-a' }, soloMode);
+
+            expect(result.withheldPadTrackIds).toEqual(new Set(['pad-a']));
+        });
+
+        it.each(['sip', 'pfl'] as const)('does not withhold a disabled pad with no solo in %s', (soloMode) => {
+            const result = plan({ disabled: 'pad-a' }, soloMode);
+
+            expect(result.withheldPadTrackIds).toEqual(new Set());
         });
 
         it.each(['unrelated', 'pad-a'])('withholds no pad of a solo-safe kit while %s is soloed', (soloed) => {

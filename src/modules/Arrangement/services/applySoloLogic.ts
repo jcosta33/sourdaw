@@ -161,10 +161,11 @@ function planStripState(track: Track, context: SoloPlanContext): StripState {
     return { muted: silencedBySolo || track.muted, gated: silencedBySolo };
 }
 
-/** Whether solo withholds this pad's notes: a gated pad of a kit that is not listened to. */
+/** Whether an engaged solo withholds this pad's notes: a gated pad of a kit that is not listened to. */
 function isWithheldPad(track: Track, state: StripState, context: SoloPlanContext): boolean {
-    const { tracks, liveStripTrackIds } = context;
-    if (!state.gated || track.disabled) {
+    const { tracks, liveStripTrackIds, anySoloed } = context;
+    // A disabled strip is gated with no solo too.
+    if (!state.gated || !anySoloed) {
         return false;
     }
     const kitFolder = findKitFolder(track, tracks, liveStripTrackIds);
