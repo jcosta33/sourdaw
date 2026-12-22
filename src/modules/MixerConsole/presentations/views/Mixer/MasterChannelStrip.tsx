@@ -427,11 +427,11 @@ const MasterMuteButton = ({ track }: { track: Track }): ReactElement => {
             <TooltipTrigger asChild>
                 <LatchButton
                     active={track.muted}
-                    variant="amber"
+                    variant="mute"
                     size="icon-sm"
                     aria-label={track.muted ? 'Unmute' : 'Mute'}
                     data-testid={`channel-mute-${track.id}`}
-                    className="font-bold text-[10px]"
+                    className="font-bold"
                     onClick={(event) => {
                         event.stopPropagation();
                         actions.toggleMute();

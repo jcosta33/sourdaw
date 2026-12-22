@@ -8,7 +8,11 @@ type MixerStripValueProps = HTMLAttributes<HTMLSpanElement> & {
 
 export const MixerStripValue = ({ size = 'md', className, children, ...props }: MixerStripValueProps): ReactElement => (
     <span
-        className={cn('mt-1 font-mono text-text-secondary', size === 'md' ? 'text-[10px]' : 'text-[9px]', className)}
+        className={cn(
+            'mt-1 font-mono text-[11px] text-text-secondary',
+            size === 'md' ? 'leading-[15px]' : 'leading-[13.5px]',
+            className
+        )}
         {...props}
     >
         {children}
