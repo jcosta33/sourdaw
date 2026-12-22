@@ -15,6 +15,7 @@ import {
     type TrackCollectionFieldsSnapshot,
 } from '../../events/arrangementTrackSnapshots';
 import { type DeviceSnapshot } from '../../models/DeviceSnapshot';
+import { withSaveWrittenDeviceFieldsFrom } from '../../models/SaveWrittenDeviceFields';
 import { getHeldClips } from '../../models/TrackAlternativeClips';
 import {
     normalizeClipSatelliteEntry,
@@ -409,23 +410,22 @@ function liveDevicesById(track: Track): Map<string, Device> {
 }
 
 /**
- * The devices to write, which is the snapshot's devices except for
- * `externalStateChunk`.
+ * The devices to write, which is the snapshot's devices except for the save-written
+ * fields (`SaveWrittenDeviceFields`).
  *
  * Same asymmetry as `restoredClips`, reached from the other direction and for the same
- * rule: `deviceMatches` does not compare this field, so the write must not replace it.
- * Here the snapshot always carries a value rather than sometimes lacking one, so the
- * live chunk wins outright — including when the live device has no chunk at all, which
- * is why the key is dropped rather than left at the snapshot's value.
+ * rule: `deviceMatches` does not compare these fields, so the write must not replace
+ * them. The live values win outright, including a live device that has none.
  *
  * A snapshot device with no live counterpart is a device this restore is reinstating.
- * There is no live chunk to preserve, and the snapshot's is the only one in existence,
+ * There is no live value to preserve, and the snapshot's is the only one in existence,
  * so it is written as captured.
  *
- * Spread-and-override rather than a rebuilt literal, deliberately: the snapshot's
- * elements are whole cloned `Device` objects that merely satisfy `DeviceSnapshot`, and
- * naming the fields here would silently drop any field added to `Device` later — the
- * exact loss the comparator tables above are shaped to make impossible.
+ * Copied from the whole snapshot device rather than a rebuilt literal, deliberately: the
+ * snapshot's elements are whole cloned `Device` objects that merely satisfy
+ * `DeviceSnapshot`, and naming the fields here would silently drop any field added to
+ * `Device` later, the exact loss the comparator tables above are shaped to make
+ * impossible.
  */
 function restoredDevices(
     devices: readonly DeviceSnapshot[],
@@ -433,13 +433,7 @@ function restoredDevices(
 ): DeviceSnapshot[] {
     return devices.map((device) => {
         const liveDevice = liveByDeviceId.get(device.id);
-        if (liveDevice === undefined) {
-            return device;
-        }
-        const { externalStateChunk: _capturedChunk, ...withoutChunk } = device;
-        return liveDevice.externalStateChunk === undefined
-            ? withoutChunk
-            : { ...withoutChunk, externalStateChunk: liveDevice.externalStateChunk };
+        return liveDevice === undefined ? device : withSaveWrittenDeviceFieldsFrom(device, liveDevice);
     });
 }
 

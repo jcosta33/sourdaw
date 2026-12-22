@@ -1,3 +1,4 @@
+import { withSaveWrittenDeviceFieldsFrom } from '../../models/SaveWrittenDeviceFields';
 import { sanitize_marker_store_state, type MarkerStoreState } from '../../stores/markerStore';
 import { createClipWriteTargetIndex } from '../../stores/resolveEligibleClipWriteTarget';
 import { sanitizeTrackSnapshot } from '../../stores/trackStore';
@@ -820,6 +821,13 @@ function stateMatchesSnapshot(state: unknown, snapshot: unknown): boolean {
     return nodesEqual(encodedState, encodedSnapshot);
 }
 
+function withoutSaveWrittenFields(tracks: TrackState['tracks']): TrackState['tracks'] {
+    return tracks.map((track) => ({
+        ...track,
+        devices: track.devices.map((device) => withSaveWrittenDeviceFieldsFrom(device, {})),
+    }));
+}
+
 function trackStateMatchesSnapshot(state: unknown, snapshot: unknown): boolean {
     const captured = decodeTrackState(snapshot);
     if (!captured || !validateTrackState(state)) {
@@ -827,7 +835,8 @@ function trackStateMatchesSnapshot(state: unknown, snapshot: unknown): boolean {
     }
     // Selection and ghost clips are local UI state, cleared by a fresh project
     // projection. They cannot establish a conflict with unchanged project truth.
-    return valuesEqual(state.tracks, captured.tracks);
+    // A save writes its device fields with no undo entry, so they cannot either.
+    return valuesEqual(withoutSaveWrittenFields(state.tracks), withoutSaveWrittenFields(captured.tracks));
 }
 
 function cloneJsonPlan(value: unknown): Record<string, unknown> | null {

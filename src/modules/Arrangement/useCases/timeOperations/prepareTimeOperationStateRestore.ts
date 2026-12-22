@@ -2,6 +2,7 @@ import { batchStoreUpdates } from '#/infra/store/createStore';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 import { hasExactAudioSourceFields } from '#/utils/hasExactAudioSourceFields';
 
+import { withSaveWrittenDeviceFieldsFrom } from '../../models/SaveWrittenDeviceFields';
 import { type Clip, type Track } from '../../models/Track';
 import { getHeldClips } from '../../models/TrackAlternativeClips';
 import { getTrackState, type TrackState } from '../../repositories/track/getTrackState';
@@ -506,6 +507,18 @@ export const timeOperationRestorePlan = {
     },
 };
 
+/** The tracks a restore writes: the snapshot's, keeping each live device's save-written fields. */
+function keepLiveSaveWrittenFields(restored: readonly Track[], live: readonly Track[]): Track[] {
+    const liveDevices = new Map(live.flatMap((track) => track.devices).map((device) => [device.id, device]));
+    return restored.map((track) => ({
+        ...track,
+        devices: track.devices.map((device) => {
+            const liveDevice = liveDevices.get(device.id);
+            return liveDevice === undefined ? device : withSaveWrittenDeviceFieldsFrom(device, liveDevice);
+        }),
+    }));
+}
+
 function prepareLocalState(plan: CombinedStateRestorePlan): PreparedLocalState | null {
     const capturedTrackState = getTrackState();
     if (!capturedTrackState) {
@@ -521,7 +534,10 @@ function prepareLocalState(plan: CombinedStateRestorePlan): PreparedLocalState |
     if (!decodedReplacement) {
         return null;
     }
-    const replacementTrackState = { ...capturedTrackState, tracks: decodedReplacement.tracks };
+    const replacementTrackState = {
+        ...capturedTrackState,
+        tracks: keepLiveSaveWrittenFields(decodedReplacement.tracks, capturedTrackState.tracks),
+    };
 
     let capturedMarkerState: MarkerStoreState | null = null;
     let replacementMarkerState: MarkerStoreState | null = null;
