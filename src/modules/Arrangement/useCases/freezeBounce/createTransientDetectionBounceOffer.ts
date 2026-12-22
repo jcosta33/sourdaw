@@ -6,7 +6,10 @@ import { readSecondsAtBeat } from '#/modules/Transport/stores';
 import { type NotificationAction } from '#/utils/Notification/notificationEventBus';
 import { TRACK_RENDER_CHANNEL_COUNT } from '#/utils/trackRenderChannelCount';
 
+import { type Clip } from '../../models/Track';
 import { trackStore } from '../../stores/trackStore';
+import { getTakeLaneForTrack } from '../comping/getTakeLaneForTrack';
+import { regionsOverlap } from '../comping/regionsOverlap';
 
 import { AUTO_TAIL_SECONDS } from './renderOffline';
 import { resolveBounceSpan } from './resolveBounceSpan';
@@ -19,36 +22,45 @@ function readLongestReadableBounceSeconds(): number {
     });
 }
 
+type ReadableBounce = { kind: 'readable'; trackId: string; clip: Clip };
+
 /**
- * The clip and its track, when bouncing that track to a new one would give a file detection can read.
- * The bounce prints the active lane from its first clip to its last, and its tail can add to that.
+ * Whether bouncing the clip's track would print the clip into a file detection can read. A bounce
+ * leaves out a muted clip and prints the chosen take where a comp covers the clip. It prints the
+ * active lane from its first clip to its last, and its tail can add to that.
  */
-function findReadableBounce(clipId: string) {
+function findReadableBounce(clipId: string): ReadableBounce | { kind: 'muted' } | { kind: 'unreadable' } {
     const track = trackStore.value?.tracks.find((candidate) => candidate.clips.some((clip) => clip.id === clipId));
     const clip = track?.clips.find((candidate) => candidate.id === clipId);
     if (!track || !clip) {
-        return null;
+        return { kind: 'unreadable' };
+    }
+    if (clip.muted) {
+        return { kind: 'muted' };
+    }
+    const compRegions = getTakeLaneForTrack(track.id)?.activeCompRegions ?? [];
+    if (compRegions.some((region) => regionsOverlap(region, clip))) {
+        return { kind: 'unreadable' };
     }
     const { startBeat, endBeat } = resolveBounceSpan(track.clips, 'auto');
     const longestFileSeconds =
         readSecondsAtBeat({ beat: endBeat }) - readSecondsAtBeat({ beat: startBeat }) + AUTO_TAIL_SECONDS;
-    return longestFileSeconds <= readLongestReadableBounceSeconds() ? { trackId: track.id, clip } : null;
+    if (longestFileSeconds > readLongestReadableBounceSeconds()) {
+        return { kind: 'unreadable' };
+    }
+    return { kind: 'readable', trackId: track.id, clip };
 }
 
-function createBounceAction(clipId: string): NotificationAction | null {
-    const projectId = getSettledProjectId();
-    const offered = findReadableBounce(clipId);
-    if (!projectId || !offered) {
-        return null;
-    }
+function createBounceAction(projectId: string, offered: ReadableBounce): NotificationAction {
     const { trackId, clip } = offered;
     return {
         label: 'Bounce to new track',
         isValid: () => {
-            const live = findReadableBounce(clipId);
+            const live = findReadableBounce(clip.id);
             return (
                 getSettledProjectId() === projectId &&
-                live?.trackId === trackId &&
+                live.kind === 'readable' &&
+                live.trackId === trackId &&
                 live.clip.audioBufferId === clip.audioBufferId &&
                 live.clip.startBeat === clip.startBeat &&
                 live.clip.endBeat === clip.endBeat
@@ -74,15 +86,22 @@ function createBounceAction(clipId: string): NotificationAction | null {
 }
 
 /**
- * What to offer for a clip whose source is too long to detect: the bounce, or else the longest part
- * the user can put on its own track and bounce.
+ * What to offer for a clip whose source is too long to detect: the bounce, unmuting the clip, or else
+ * the longest part the user can put on its own track and bounce.
  */
 export function createTransientDetectionBounceOffer(
     clipId: string
-): { action: NotificationAction } | { action: null; longestPartSeconds: number } {
-    const action = createBounceAction(clipId);
-    if (action) {
-        return { action };
+):
+    | { kind: 'offered'; action: NotificationAction }
+    | { kind: 'muted' }
+    | { kind: 'own-track'; longestPartSeconds: number } {
+    const found = findReadableBounce(clipId);
+    if (found.kind === 'muted') {
+        return found;
     }
-    return { action: null, longestPartSeconds: readLongestReadableBounceSeconds() - AUTO_TAIL_SECONDS };
+    const projectId = getSettledProjectId();
+    if (projectId && found.kind === 'readable') {
+        return { kind: 'offered', action: createBounceAction(projectId, found) };
+    }
+    return { kind: 'own-track', longestPartSeconds: readLongestReadableBounceSeconds() - AUTO_TAIL_SECONDS };
 }

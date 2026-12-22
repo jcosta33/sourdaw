@@ -5,7 +5,7 @@ import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDis
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import { createEventBus } from '#/infra/events/createEventBus';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
-import { clipSelectionStore, defaultClipSelectionState, trackStore } from '#/modules/Arrangement/stores';
+import { clipSelectionStore, defaultClipSelectionState, takeLaneStore, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack, getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { audioBufferCache } from '#/modules/AudioEngine/stores';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
@@ -52,6 +52,8 @@ function ownTrackFirst(longest: string): string {
     );
 }
 
+const UNMUTE = `${LEAD} Unmute the clip, then detect again to bounce it.`;
+
 let notices: NotifyPayload[] = [];
 const bounce = vi.fn<(trackId: string) => HandlerExecutionResult>();
 
@@ -78,6 +80,20 @@ function audioClip(id: string, startBeat: number, endBeat: number): Clip {
 function setClips(clips: Clip[]): void {
     const track = createTrack({ id: 'audio-track', name: 'Audio', kind: 'audio', withoutDefaultDevice: true });
     trackStore.set({ tracks: [{ ...track, clips }], selectedTrackId: track.id });
+}
+
+function compOver(startBeat: number, endBeat: number): void {
+    takeLaneStore.set({
+        lanes: [
+            {
+                id: 'lane',
+                trackId: 'audio-track',
+                // A region naming no take is dropped when the store is re-read from the document.
+                takes: [{ id: 'take', clipId: 'clip-1', name: 'Take', startBeat: 0, endBeat: 24, selected: true }],
+                activeCompRegions: [{ startBeat, endBeat, takeId: 'take' }],
+            },
+        ],
+    });
 }
 
 async function detectFromPane(): Promise<void> {
@@ -158,6 +174,7 @@ describe('Elastic editor on a source that is too long to read', () => {
         elasticAudioStore.set(defaultElasticAudioState);
         clipSelectionStore.set(defaultClipSelectionState);
         trackStore.set({ tracks: [], selectedTrackId: null });
+        takeLaneStore.set({ lanes: [] });
     });
 
     it('shows the reason in the pane, never a retry, with one notice for each press', async () => {
@@ -204,6 +221,8 @@ describe('Elastic editor on a source that is too long to read', () => {
             'the project changes',
             () => projectStore.set({ ...defaultProjectStoreState, initialized: false, loading: true }),
         ],
+        ['the clip is muted', () => setClips([{ ...audioClip('clip-1', 0, 16), muted: true }])],
+        ['a comp takes over part of the clip', () => compOver(4, 8)],
     ])('withdraws the offer once %s', async (_change, apply) => {
         const action = await offeredAction();
 
@@ -234,6 +253,33 @@ describe('Elastic editor on a source that is too long to read', () => {
 
         expect(notices.map((notice) => notice.message)).toEqual([ownTrackFirst(longest)]);
         expect(notices[0]?.action).toBeUndefined();
+    });
+
+    it('asks to unmute a muted clip, which a bounce would leave out', async () => {
+        setClips([{ ...audioClip('clip-1', 0, 16), muted: true }]);
+
+        await setElasticSensitivity(0.8);
+
+        expect(notices.map((notice) => notice.message)).toEqual([UNMUTE]);
+        expect(notices[0]?.action).toBeUndefined();
+    });
+
+    it('asks for an own track when a comp prints another take over the clip', async () => {
+        compOver(4, 8);
+
+        await setElasticSensitivity(0.8);
+
+        expect(notices.map((notice) => notice.message)).toEqual([ownTrackFirst('1:55')]);
+        expect(notices[0]?.action).toBeUndefined();
+    });
+
+    it('still offers a bounce when the comp starts where the clip ends', async () => {
+        compOver(16, 20);
+
+        await setElasticSensitivity(0.8);
+
+        expect(notices.map((notice) => notice.message)).toEqual([BOUNCE]);
+        expect(notices[0]?.action?.label).toBe('Bounce to new track');
     });
 
     it('offers no button for a clip that is not on the active lane', async () => {

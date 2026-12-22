@@ -8,16 +8,11 @@ type Failure = Extract<Outcome, { status: 'failed' }>;
 
 function reportTooLongSource(clipId: string, failure: Extract<Failure, { code: 'source-too-large' }>): string {
     const offer = createTransientDetectionBounceOffer(clipId);
-    if (offer.action) {
-        const { reason } = describeTransientDetectionFailure({ ...failure, bounce: { offered: true } });
+    const { reason } = describeTransientDetectionFailure({ ...failure, bounce: offer });
+    if (offer.kind === 'offered') {
         notifyUser(reason, 'error', offer.action);
         return reason;
     }
-    const { longestPartSeconds } = offer;
-    const { reason } = describeTransientDetectionFailure({
-        ...failure,
-        bounce: { offered: false, longestPartSeconds },
-    });
     notifyUser(reason, 'error');
     return reason;
 }

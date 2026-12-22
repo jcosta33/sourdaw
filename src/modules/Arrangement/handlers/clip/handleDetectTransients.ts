@@ -448,7 +448,11 @@ function commitTransientRows(
 
 function readTransientCapture(action: DetectAction, result: DetectedSource): Capture | HandlerExecutionResult {
     if (!result.identity.activeAlternative) {
-        return transientConflict();
+        // Worded to follow "Detect transients was refused:".
+        return {
+            status: 'conflict',
+            reason: "this clip is not on its track's active alternative. Switch to that alternative, then detect again",
+        };
     }
     const capture = captures.get(action);
     if (!capture) {

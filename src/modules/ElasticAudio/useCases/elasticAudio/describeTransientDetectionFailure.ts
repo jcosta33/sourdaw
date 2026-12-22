@@ -3,7 +3,7 @@ import { ABANDONED_DETECTION_REASON, REPORTED_DETECTION_LEAD } from './transient
 
 type Failure = Extract<Awaited<ReturnType<typeof readTransientOnsetSource>>, { status: 'failed' }>;
 /** A source that is too long needs to know whether bouncing the whole track would get under the limit. */
-type Bounce = { offered: true } | { offered: false; longestPartSeconds: number };
+type Bounce = { kind: 'offered' } | { kind: 'muted' } | { kind: 'own-track'; longestPartSeconds: number };
 type DescribedFailure =
     | { code: Exclude<Failure['code'], 'source-too-large'> }
     | { code: 'source-too-large'; sourceSeconds: number; limitSeconds: number; bounce: Bounce };
@@ -20,13 +20,17 @@ function told(rest: string): Description {
 }
 
 function nextStep(bounce: Bounce): string {
-    if (bounce.offered) {
-        return 'Bounce the track to a new track, then detect on the bounced clip.';
+    switch (bounce.kind) {
+        case 'offered':
+            return 'Bounce the track to a new track, then detect on the bounced clip.';
+        case 'muted':
+            return 'Unmute the clip, then detect again to bounce it.';
+        case 'own-track':
+            return (
+                `Put the part you need, no longer than ${clockTime(bounce.longestPartSeconds)}, on its own track, ` +
+                'bounce that track to a new track, then detect on the bounced clip.'
+            );
     }
-    return (
-        `Put the part you need, no longer than ${clockTime(bounce.longestPartSeconds)}, on its own track, ` +
-        'bounce that track to a new track, then detect on the bounced clip.'
-    );
 }
 
 function describeTooLong(failure: Extract<DescribedFailure, { code: 'source-too-large' }>): Description {

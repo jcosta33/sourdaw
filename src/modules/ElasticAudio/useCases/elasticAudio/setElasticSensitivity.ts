@@ -1,5 +1,10 @@
 import { logger } from '#/infra/logger/appLogger';
-import { describeAppActionRefusal, executeAppAction, isAppActionAdmissionRefusal } from '#/modules/Command/useCases';
+import {
+    describeAppActionRefusal,
+    executeAppAction,
+    isAppActionAdmissionRefusal,
+    isAppActionConflictError,
+} from '#/modules/Command/useCases';
 import { preferencesStore } from '#/modules/Preferences/stores';
 import { defaultPreferences, updatePreferences } from '#/modules/Preferences/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
@@ -9,6 +14,7 @@ import { elasticAudioStore } from '../../stores/elasticAudio';
 import { captureElasticDetectionOwner } from './captureElasticDetectionOwner';
 import { elasticSensitivityDependencies } from './elasticSensitivityDependencies';
 import { readReportedTransientDetectionReason } from './readReportedTransientDetectionReason';
+import { ABANDONED_DETECTION_REASON } from './transientDetectionReasons';
 import { transientDetectionLifecycle } from './transientDetectionLifecycle';
 import { transientDetectionRevision } from './transientDetectionRevision';
 
@@ -58,6 +64,11 @@ function captureSensitivityOwner(sensitivity: number, signal?: AbortSignal) {
         notifyUser('Transient detection failed. Try again.', 'error');
         return undefined;
     }
+}
+
+/** A newer Detect, a closed pane or a tempo change took the run over; nobody is told about it. */
+function isAbandonedRun(error: unknown): boolean {
+    return isAppActionConflictError(error) && error.reason === ABANDONED_DETECTION_REASON;
 }
 
 export function setElasticSensitivity(sensitivity: number, signal?: AbortSignal): Promise<void> {
@@ -125,7 +136,7 @@ export function setElasticSensitivity(sensitivity: number, signal?: AbortSignal)
         } catch (error) {
             if (isAppActionAdmissionRefusal(error)) {
                 notifyUser(describeAppActionRefusal('detectTransients'), 'warning');
-            } else if (!owner.signal.aborted) {
+            } else if (!owner.signal.aborted && !isAbandonedRun(error)) {
                 logger.error(
                     error instanceof Error ? error : new Error('Transient detection failed', { cause: error })
                 );
