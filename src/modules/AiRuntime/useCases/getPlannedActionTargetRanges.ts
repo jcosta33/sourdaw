@@ -44,3 +44,11 @@ export function getPlannedActionTargetRanges(actions: readonly AppAction[]): Age
         actions.flatMap((action, actionIndex) => measureCompilableAction(action, actions, actionIndex))
     );
 }
+
+/** The spans one action of the batch compiles to, measured as part of that batch. */
+export function getPlannedActionTargetRange(
+    actions: readonly AppAction[],
+    actionIndex: number
+): AgentRunScope['targetRanges'] {
+    return getVersionedCommandTargetRanges(measureCompilableAction(actions[actionIndex]!, actions, actionIndex));
+}

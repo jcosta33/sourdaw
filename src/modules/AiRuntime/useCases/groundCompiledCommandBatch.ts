@@ -31,13 +31,13 @@ import { proposalCommandShape } from './agentReference/proposalCommandShape';
 import { proposalGroundingBasis, unionProposalProtectionFacts } from './agentReference/proposalGroundingBasis';
 import { readExplicitProtections } from './agentReference/readExplicitProtections';
 import { readMidiToneProtectionPrompt } from './agentReference/readMidiToneProtectionPrompt';
+import { areStatedRangesAdmissible, findRangesNoCommandCanHonour } from './areStatedRangesAdmissible';
 import { checkMidiNoteEditAuthority } from './checkMidiNoteEditAuthority';
 import { type ArbitraryCommandListEvidence } from './compileArbitraryCommandList';
 import { deriveMatchSelectorPredicates } from './deriveMatchSelectorPredicates';
 import { describeRejectedActions } from './describeRejectedActions';
 import { getPlannedActionTargetRanges } from './getPlannedActionTargetRanges';
 import { type ProjectContext } from './getProjectContext';
-import { hasAddedNoteOutsideRanges } from './hasAddedNoteOutsideRanges';
 import { listRejectedActions } from './listRejectedActions';
 import { materializeActionStateGuards } from './materializeActionStateGuards';
 import { findExcludedDimensionEdit } from './perceptualConstraints/findExcludedDimensionEdit';
@@ -266,18 +266,34 @@ function recordPerceptualConstraints(
     return { ...facts, perceptualConstraints: reading };
 }
 
+/**
+ * The scope the chat compares with the compiled batch. The model's own scope comes back where its ranges must be
+ * compared, and carries the request's ranges where no command of the batch can honour them.
+ */
 function chooseProposalScope(
     scope: AgentRunScope,
     verifiedScope: AgentRunScope | undefined,
+    input: GroundCompiledCommandBatchInput,
+    bridged: Bridged,
     actions: IntentResult['actions']
 ): AgentRunScope {
     if (verifiedScope !== undefined) {
         return verifiedScope;
     }
-    if (hasAddedNoteOutsideRanges(actions, scope.targetRanges)) {
+    const ordinary = isOrdinaryBatch(input);
+    if (ordinary && scope.targetRanges.length === 0) {
+        const unhonoured = findRangesNoCommandCanHonour(actions, input.prompt, input.context);
+        if (unhonoured.length > 0) {
+            return { ...scope, targetRanges: unhonoured };
+        }
+    }
+    const requestTied =
+        ordinary && (bridged.batchLocalActionIdentities?.length ?? 0) === 0 && bridged.refinement === undefined;
+    const statedRanges = scope.targetRanges;
+    if (!areStatedRangesAdmissible({ actions, statedRanges, requestTied, context: input.context })) {
         return scope;
     }
-    // Beat ranges follow from the commands, so a model that omits or misstates them asks for nothing more.
+    // Ranges follow from the commands once nothing the model stated narrows where they write.
     return { ...scope, targetRanges: getPlannedActionTargetRanges(actions) };
 }
 
@@ -301,7 +317,13 @@ function composeGroundedFields(
     if (effectiveProviderProposal !== null) {
         effectiveProviderProposal = {
             ...effectiveProviderProposal,
-            scope: chooseProposalScope(effectiveProviderProposal.scope, verifiedProviderProposalScope, guarded.actions),
+            scope: chooseProposalScope(
+                effectiveProviderProposal.scope,
+                verifiedProviderProposalScope,
+                input,
+                bridged,
+                guarded.actions
+            ),
         };
     }
     if (

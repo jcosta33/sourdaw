@@ -312,6 +312,72 @@ function lastReply() {
     return chatStore.value?.messages.findLast((message) => message.role === 'assistant');
 }
 
+const span = (startBeat: number, endBeat: number): Range[] => [{ startBeat, endBeat }];
+const call = (name: string, args: Record<string, unknown>): Call => ({ name, arguments: args });
+const newTrackClip = (startBeat: number, endBeat: number): Call[] => [
+    call('addTrack', { name: 'Blues Comp', kind: 'midi', binding: 'comp' }),
+    call('addClip', { trackId: '$comp', startBeat, endBeat, name: 'Twelve Bar' }),
+];
+const trimEnd = (newEndBeat: number): Call => call('trimClipEnd', { clipId: 'clip-verse', newEndBeat });
+const trimStart = (newStartBeat: number): Call => call('trimClipStart', { clipId: 'clip-verse', newStartBeat });
+const nudge = (beats: number): Call => call('nudgeClip', { clipId: 'clip-verse', beats });
+const TRANSPOSE = call('transposeNotes', { clipId: 'clip-verse', semitones: 12 });
+const MUTE = call('muteTrack', { trackId: 'track-bass', muted: true });
+const dip = (section: string): Call =>
+    call('automateParameterRange', { trackId: 'track-vocal', parameterId: 'gain', range: { section }, deltaDb: -6 });
+
+const TRIM_END_PROMPT = 'trim clip end on Verse to bar 3';
+const TRIM_START_PROMPT = 'trim clip start on Verse to bar 3';
+const NUDGE_PROMPT = 'nudge clip Verse by 2 bars';
+const NEW_CLIP_PROMPT = 'add a midi track named Blues Comp and add a midi clip named Twelve Bar on it in bars 5 to 8';
+const DIP_PROMPT = 'Dip the Lead Vocal by 6 dB in the Chorus';
+
+/** A song of 32 beats: two notes in the Verse clip, a Chorus over the second half and a vocal track to dip. */
+function seedSong(): void {
+    registerHandlerMap(getAutomationHandlers());
+    automationStore.set({ lanes: [] });
+    midiStore.set({
+        ...midiStore.value!,
+        notesByClipId: {
+            'clip-verse': [
+                { id: 'note-1', pitch: 60, startBeat: 0, duration: 1, velocity: 100 },
+                { id: 'note-2', pitch: 60, startBeat: 12, duration: 1, velocity: 100 },
+            ],
+        },
+    });
+    trackStore.set({
+        ...trackStore.value!,
+        tracks: [...trackStore.value!.tracks, storeTrack('track-vocal', 'Lead Vocal', 'audio', [])],
+    });
+    markerStore.set({
+        ...markerStore.value!,
+        sections: [
+            { id: 'section-intro', name: 'Intro', startBeat: 0, endBeat: 16, color: '#000000' },
+            { id: 'section-chorus', name: 'Chorus', startBeat: 16, endBeat: 32, color: '#000000' },
+        ],
+    });
+}
+
+/** Sends the request and confirms the card it leaves, if it leaves one. */
+async function askAndConfirm(prompt: string, plan: Plan): Promise<void> {
+    await ask(prompt, plan);
+    const card = pendingActionConfirmationStore.value?.confirmations.find(
+        (confirmation) => confirmation.status === 'proposed'
+    );
+    if (card) {
+        await confirmPendingChatActions({ confirmationId: card.id });
+    }
+}
+
+const clipsOf = (trackName: string) =>
+    trackStore.value?.tracks
+        .find((track) => track.name === trackName)
+        ?.clips.map((clip) => [clip.startBeat, clip.endBeat]);
+const bassMuted = () => trackStore.value?.tracks.find((track) => track.id === 'track-bass')?.muted;
+const versePitches = () => midiStore.value?.notesByClipId['clip-verse']?.map((note) => note.pitch);
+const dipBeats = () => (automationStore.value?.lanes ?? []).flatMap((lane) => lane.points.map((point) => point.beat));
+const dipSpan = () => [Math.min(...dipBeats()), Math.max(...dipBeats())];
+
 describe('application-derived plan target ranges', () => {
     beforeEach(resetProject);
 
@@ -558,5 +624,203 @@ describe('application-derived plan target ranges', () => {
         await ask(CHORD_PROMPT, { calls: THREE_CHORDS, targetRanges: CHORD_RANGES });
 
         expect(lastReply()?.content).toBe('Failed to execute prompt command.');
+    });
+
+    describe('stated ranges held to what each command writes', () => {
+        beforeEach(seedSong);
+
+        it.each([
+            {
+                reach: 'a clip end trimmed to another beat',
+                prompt: TRIM_END_PROMPT,
+                plan: { calls: [trimEnd(3)], targetIds: ['clip-verse'], targetRanges: at(8) },
+            },
+            {
+                reach: 'a clip start trimmed to another beat',
+                prompt: TRIM_START_PROMPT,
+                plan: { calls: [trimStart(3)], targetIds: ['clip-verse'], targetRanges: at(8) },
+            },
+            {
+                reach: 'a clip nudged by another distance',
+                prompt: NUDGE_PROMPT,
+                plan: { calls: [nudge(2)], targetIds: ['clip-verse'], targetRanges: at(8) },
+            },
+            {
+                reach: 'a new clip outside the stated bars',
+                prompt: NEW_CLIP_PROMPT,
+                plan: { calls: newTrackClip(0, 12), targetRanges: span(16, 32) },
+            },
+            {
+                reach: 'a whole clip quantized outside the stated bars',
+                prompt: 'quantize notes in Verse in bars 1 to 2 to 0.5',
+                plan: {
+                    calls: [call('quantizeNotes', { clipId: 'clip-verse', gridSize: 0.5 })],
+                    targetIds: ['clip-verse'],
+                    targetRanges: span(16, 32),
+                },
+            },
+            {
+                reach: 'a whole track muted for a stated section',
+                prompt: 'mute Bass in the Chorus',
+                plan: { calls: [MUTE], targetIds: ['track-bass'], targetRanges: span(16, 32) },
+            },
+            {
+                reach: 'a whole track muted for a section while the model states an empty list',
+                prompt: 'mute Bass in the Chorus',
+                plan: { calls: [MUTE], targetIds: ['track-bass'], targetRanges: [] },
+            },
+            {
+                reach: 'a whole track muted for a section while the model states no list',
+                prompt: 'mute Bass in the Chorus',
+                plan: { calls: [MUTE], targetIds: ['track-bass'], targetRanges: undefined },
+            },
+        ])('refuses $reach and says the scope did not match', async ({ prompt, plan }) => {
+            const before = readProject();
+
+            await askAndConfirm(prompt, plan);
+
+            expect(lastReply()).toMatchObject({ content: SCOPE_REFUSAL_REPLY, error: SCOPE_REFUSAL });
+            expect(proposedRanges()).toEqual([]);
+            expect(readProject()).toEqual(before);
+        });
+
+        it.each([
+            {
+                prompt: 'trim clip end on Verse to beat 8',
+                only: trimEnd(8),
+                clips: [
+                    [0, 8],
+                    [16, 32],
+                ],
+            },
+            {
+                prompt: 'trim clip start on Verse to beat 8',
+                only: trimStart(8),
+                clips: [
+                    [8, 16],
+                    [16, 32],
+                ],
+            },
+            {
+                prompt: 'nudge clip Verse by 8 beats',
+                only: nudge(8),
+                clips: [
+                    [8, 24],
+                    [16, 32],
+                ],
+            },
+        ])('applies "$prompt" while the stated beat is the one it names', async ({ prompt, only, clips }) => {
+            await askAndConfirm(prompt, { calls: [only], targetIds: ['clip-verse'], targetRanges: at(8) });
+
+            expect(lastReply()?.error).toBeUndefined();
+            expect(clipsOf('Bass')).toEqual(clips);
+        });
+
+        it('adds the new clip in the stated bars', async () => {
+            await askAndConfirm(NEW_CLIP_PROMPT, { calls: newTrackClip(16, 32), targetRanges: span(16, 32) });
+
+            expect(lastReply()?.error).toBeUndefined();
+            expect(clipsOf('Blues Comp')).toEqual([[16, 32]]);
+        });
+
+        it('transposes a whole clip while the stated range holds it', async () => {
+            await askAndConfirm('transpose notes in Verse up 12', {
+                calls: [TRANSPOSE],
+                targetIds: ['clip-verse'],
+                targetRanges: span(0, 16),
+            });
+
+            expect(lastReply()?.error).toBeUndefined();
+            expect(versePitches()).toEqual([72, 72]);
+        });
+
+        it.each([
+            { stated: 'a wider range', targetRanges: span(12, 36) },
+            { stated: 'a narrower range', targetRanges: span(16, 28) },
+            { stated: 'its exact range', targetRanges: span(16, 32) },
+        ])('dips only the Chorus while the model states $stated', async ({ targetRanges }) => {
+            await askAndConfirm(DIP_PROMPT, { calls: [dip('Chorus')], targetIds: ['track-vocal'], targetRanges });
+
+            expect(lastReply()?.error).toBeUndefined();
+            expect(dipSpan()).toEqual([16, 32]);
+        });
+
+        it.each([
+            { stated: 'an empty list', targetRanges: [] },
+            { stated: 'no list', targetRanges: undefined },
+            { stated: 'the whole song', targetRanges: span(0, 32) },
+        ])('mutes a track for the whole request while the model states $stated', async ({ targetRanges }) => {
+            await askAndConfirm('mute Bass', { calls: [MUTE], targetIds: ['track-bass'], targetRanges });
+
+            expect(lastReply()?.error).toBeUndefined();
+            expect(bassMuted()).toBe(true);
+        });
+
+        it('dips the Chorus and mutes a track beside it', async () => {
+            await askAndConfirm(`${DIP_PROMPT} and mute Bass`, {
+                calls: [dip('Chorus'), MUTE],
+                targetIds: ['track-vocal', 'track-bass'],
+                targetRanges: span(16, 32),
+            });
+
+            expect(lastReply()?.error).toBeUndefined();
+            expect(dipSpan()).toEqual([16, 32]);
+            expect(bassMuted()).toBe(true);
+        });
+
+        it.each([
+            { stated: 'the named section', targetRanges: span(16, 32) },
+            { stated: 'the section it writes', targetRanges: span(0, 16) },
+            { stated: 'no range', targetRanges: [] },
+        ])('refuses a dip aimed at another section while the model states $stated', async ({ targetRanges }) => {
+            const before = readProject();
+
+            await askAndConfirm(DIP_PROMPT, { calls: [dip('Intro')], targetIds: ['track-vocal'], targetRanges });
+
+            expect(lastReply()?.error).toContain('Provider action rejected: automateParameterRange');
+            expect(readProject()).toEqual(before);
+            expect(dipBeats()).toEqual([]);
+        });
+
+        it.each([
+            {
+                prompt: TRIM_END_PROMPT,
+                only: trimEnd(8),
+                refusal: 'Provider action rejected: trimClipEnd',
+            },
+            {
+                prompt: NUDGE_PROMPT,
+                only: nudge(8),
+                refusal: 'Provider action rejected: nudgeClip',
+            },
+            {
+                prompt: 'transpose notes in Verse in bars 1 to 2 up 12',
+                only: TRANSPOSE,
+                refusal: 'Provider action rejected: transposeNotes',
+            },
+        ])('leaves "$prompt" to grounding, which refuses it', async ({ prompt, only, refusal }) => {
+            const before = readProject();
+
+            await askAndConfirm(prompt, { calls: [only], targetIds: ['clip-verse'], targetRanges: span(0, 8) });
+
+            expect(lastReply()?.error).toContain(refusal);
+            expect(readProject()).toEqual(before);
+        });
+
+        it('proposes one card with a dip and a mute both named for the Chorus', async () => {
+            await ask(`${DIP_PROMPT} and mute Bass in the Chorus`, {
+                calls: [dip('Chorus'), MUTE],
+                targetIds: ['track-vocal', 'track-bass'],
+                targetRanges: span(16, 32),
+            });
+
+            expect(proposedRanges()).toEqual([span(16, 32)]);
+            await confirmPendingChatActions({
+                confirmationId: pendingActionConfirmationStore.value!.confirmations[0]!.id,
+            });
+
+            expect(dipSpan()).toEqual([16, 32]);
+            expect(bassMuted()).toBe(true);
+        });
     });
 });
