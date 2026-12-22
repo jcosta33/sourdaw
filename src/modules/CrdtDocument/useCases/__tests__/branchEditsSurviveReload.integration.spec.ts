@@ -858,6 +858,8 @@ describe('branch edits across a reload', () => {
             await expect(loading).resolves.toBe(true);
 
             expect(second.recoveredBranches()).toEqual([]);
+            expect(second.branchState().activeBranchId).toBe(secondForkId);
+            expect(second.edits()).toEqual(forked);
             await expectForkKept(featureId, secondForkId);
         });
 
@@ -877,6 +879,30 @@ describe('branch edits across a reload', () => {
             expect(second.recoveredBranches()).toEqual([]);
             await expectForkKept(featureId, secondForkId);
         });
+    });
+
+    // No snapshot exists yet, so a load that decided from its first read would
+    // keep that read's documents and name Main without writing anything.
+    it('reads again after waiting out a first fork, and opens the finished fork', async () => {
+        const manager = createControlledLockManager();
+        const page = await openPage({ locks: manager.locks });
+        page.createProject();
+        page.edit('shared');
+        await page.compactProject();
+        page.edit('unsaved');
+        const finish = await holdAfterListCommit(page, () => page.forkProjectBranch('first'));
+        const forkId = page.branchState().activeBranchId;
+        const second = await openPage({ locks: manager.locks });
+        const requested = manager.nextRequest(BRANCH_TRANSITION_LOCK_NAME);
+        const loading = second.loadCrdtProject();
+        await requested;
+
+        await expect(finish()).resolves.toBe('switched');
+        await expect(loading).resolves.toBe(true);
+
+        expect(second.recoveredBranches()).toEqual([]);
+        expect(second.branchState().activeBranchId).toBe(forkId);
+        expect(second.edits()).toEqual({ shared: true, unsaved: true });
     });
 
     it('recovers one branch with all saved content when a tab dies mid-switch', async () => {
