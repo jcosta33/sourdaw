@@ -230,13 +230,16 @@ describe('measureAgentScopeRender', () => {
             'lowFrequencyStereoContent',
             'spectralCentroid',
             'integratedLoudness',
+            'dynamicRangeEstimate',
         ]);
         expect(selected).toEqual({
             integratedLoudness: full.integratedLoudness,
+            dynamicRangeEstimate: full.dynamicRangeEstimate,
             spectralCentroid: full.spectralCentroid,
             lowFrequencyStereoContent: full.lowFrequencyStereoContent,
         });
         expect(Object.values(selected)).toEqual([
+            { status: 'unavailable', reason: 'silent' },
             { status: 'unavailable', reason: 'silent' },
             { status: 'unavailable', reason: 'silent' },
             { status: 'unavailable', reason: 'silent' },
