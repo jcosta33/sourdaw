@@ -40,12 +40,12 @@ describe('LatchButton — active vs inactive styling', () => {
 
 describe('LatchButton — meaning of the light', () => {
     it.each([
-        ['lit', '--color-lit', 'text-lit'],
-        ['solo', '--color-state-solo', 'text-state-solo'],
-        ['mute', '--color-state-mute', 'text-state-mute'],
-        ['record', '--color-state-record', 'text-state-record'],
-        ['play', '--color-state-play', 'text-state-play'],
-    ] as const)('lights and labels an active %s latch in its own colour', (variant, light, label) => {
+        ['lit', '--color-lit'],
+        ['solo', '--color-state-solo'],
+        ['mute', '--color-state-mute'],
+        ['record', '--color-state-record'],
+        ['play', '--color-state-play'],
+    ] as const)('lights an active %s latch in its own colour and labels it from that light', (variant, light) => {
         render(
             <LatchButton active variant={variant}>
                 Key
@@ -53,7 +53,7 @@ describe('LatchButton — meaning of the light', () => {
         );
         const btn = screen.getByRole('button', { name: 'Key' });
         expect(btn).toHaveClass(`[--key-light:var(${light})]`);
-        expect(btn.querySelector('span')).toHaveClass(label);
+        expect(btn.querySelector('span')).toHaveClass('text-key-label');
     });
 
     it.each(['solo', 'mute', 'record'] as const)('keeps an inactive %s latch muted and unlit', (variant) => {

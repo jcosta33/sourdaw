@@ -10,13 +10,13 @@ type LatchButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
     ref?: Ref<HTMLButtonElement>;
 };
 
-/** A key that is on: the light colour under it, and the label in the same colour. */
-const ON_STYLES = {
-    lit: { key: '[--key-light:var(--color-lit)]', label: 'text-lit' },
-    solo: { key: '[--key-light:var(--color-state-solo)]', label: 'text-state-solo' },
-    mute: { key: '[--key-light:var(--color-state-mute)]', label: 'text-state-mute' },
-    record: { key: '[--key-light:var(--color-state-record)]', label: 'text-state-record' },
-    play: { key: '[--key-light:var(--color-state-play)]', label: 'text-state-play' },
+/** The light under a key that is on, by what the latch means. The label takes its colour from the light. */
+const ON_LIGHTS = {
+    lit: '[--key-light:var(--color-lit)]',
+    solo: '[--key-light:var(--color-state-solo)] [--key-label-tone:72%]',
+    mute: '[--key-light:var(--color-state-mute)]',
+    record: '[--key-light:var(--color-state-record)]',
+    play: '[--key-light:var(--color-state-play)]',
 };
 
 /**
@@ -49,8 +49,8 @@ export function LatchButton({
         keyClassName = 'bg-primary daw-brass active:daw-brass-pressed data-[active=true]:daw-brass-pressed';
         labelClassName = 'text-primary-foreground';
     } else if (active) {
-        keyClassName = cn('daw-key-on', ON_STYLES[variant].key);
-        labelClassName = ON_STYLES[variant].label;
+        keyClassName = cn('daw-key-on', ON_LIGHTS[variant]);
+        labelClassName = 'text-key-label';
     } else {
         keyClassName = 'daw-key hover:daw-key-hover';
         labelClassName = 'text-text-secondary hover:text-text-primary';

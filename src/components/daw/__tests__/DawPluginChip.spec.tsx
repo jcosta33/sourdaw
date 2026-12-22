@@ -11,7 +11,10 @@ describe('DawPluginChip', () => {
                 Edit
             </DawPluginChip>
         );
-        expect(screen.getByRole('button', { name: 'Edit' })).toHaveClass('text-[var(--color-accent-cyan)]');
+        expect(screen.getByRole('button', { name: 'Edit' })).toHaveClass(
+            '[--key-light:var(--color-accent-cyan)]',
+            'text-key-label'
+        );
         fireEvent.click(screen.getByRole('button'));
         expect(onClick).toHaveBeenCalled();
     });
@@ -25,7 +28,7 @@ describe('DawPluginChip', () => {
 
         const chip = screen.getByRole('button', { name: 'Overridden' });
         expect(chip).toHaveClass('text-surface-raised');
-        expect(chip).not.toHaveClass('text-[var(--color-accent-amber)]');
+        expect(chip).not.toHaveClass('text-key-label');
     });
 
     it('uses theme-aware surface and foreground roles for an active neutral chip', () => {

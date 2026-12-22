@@ -12,7 +12,9 @@ const ON_TEXT =
     'active:text-text-primary aria-pressed:text-text-primary aria-checked:text-text-primary aria-selected:text-text-primary';
 const ON_SURFACE = 'active:daw-key-on aria-pressed:daw-key-on aria-checked:daw-key-on aria-selected:daw-key-on';
 const NEUTRAL_KEY = `text-text-primary ${KEY_SURFACE} ${ON_TEXT}`;
-const DANGER_KEY = `text-state-danger [--key-light:var(--color-state-danger)] ${KEY_SURFACE}`;
+const ON_LABEL =
+    'active:text-key-label aria-pressed:text-key-label aria-checked:text-key-label aria-selected:text-key-label';
+const DANGER_KEY = `text-state-danger [--key-light:var(--color-state-danger)] ${KEY_SURFACE} ${ON_LABEL}`;
 const FLAT = `text-text-secondary hover:bg-accent hover:text-text-primary ${ON_SURFACE} ${ON_TEXT}`;
 
 const buttonVariants = cva(

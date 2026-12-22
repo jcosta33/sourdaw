@@ -28,20 +28,21 @@ type DawPluginChipProps = ButtonHTMLAttributes<HTMLButtonElement> & {
     caps?: boolean;
 };
 
-/** A key that is on: the light colour under it, and the label in the tone. */
+/** A key that is on: the light colour under it, and the label mixed from that light. */
 const ACTIVE_TONE_CLASS_NAMES: Record<NonNullable<DawPluginChipProps['tone']>, string> = {
     neutral: '[--key-light:var(--color-lit)] text-text-primary',
-    amber: '[--key-light:var(--color-accent-amber)] text-[var(--color-accent-amber)]',
-    cyan: '[--key-light:var(--color-accent-cyan)] text-[var(--color-accent-cyan)]',
-    peach: '[--key-light:var(--color-accent-peach)] text-[var(--color-accent-peach)]',
-    lavender: '[--key-light:var(--color-accent-lavender)] text-[var(--color-accent-lavender)]',
-    mint: '[--key-light:var(--color-accent-mint)] text-[var(--color-accent-mint)]',
-    steel: '[--key-light:var(--color-accent-steel)] text-[var(--color-accent-steel)]',
-    danger: '[--key-light:var(--color-state-danger)] text-[var(--color-state-danger)]',
-    rose: '[--key-light:var(--color-accent-rose)] text-[var(--color-accent-rose)]',
-    indigo: '[--key-light:var(--color-accent-indigo)] text-[var(--color-accent-indigo)]',
-    sage: '[--key-light:var(--color-accent-sage)] text-[var(--color-accent-sage)]',
-    copper: '[--key-light:var(--color-accent-copper)] text-[var(--color-accent-copper)]',
+    amber: '[--key-light:var(--color-accent-amber)] text-key-label',
+    cyan: '[--key-light:var(--color-accent-cyan)] text-key-label',
+    peach: '[--key-light:var(--color-accent-peach)] text-key-label',
+    lavender: '[--key-light:var(--color-accent-lavender)] text-key-label',
+    mint: '[--key-light:var(--color-accent-mint)] text-key-label',
+    steel: '[--key-light:var(--color-accent-steel)] text-key-label',
+    danger: '[--key-light:var(--color-state-danger)] text-key-label',
+    rose: '[--key-light:var(--color-accent-rose)] text-key-label',
+    // Indigo is too dark to stay readable at the theme's share of the light.
+    indigo: '[--key-light:var(--color-accent-indigo)] [--key-label-tone:70%] text-key-label',
+    sage: '[--key-light:var(--color-accent-sage)] text-key-label',
+    copper: '[--key-light:var(--color-accent-copper)] text-key-label',
 };
 
 const SIZE_CLASS_NAMES: Record<NonNullable<DawPluginChipProps['size']>, string> = {

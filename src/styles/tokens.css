@@ -160,6 +160,10 @@
     --color-cap-mid: #3b352f;
     --color-cap-high: #6a6056;
     --color-cap-pointer: #ffeed6;
+    /* A key that is on: how strong the light under it is, and how much of that light its label keeps
+       before the text colour takes over. */
+    --key-light-strength: 20%;
+    --key-label-tone: 90%;
 
     /* Radii */
     --radius-micro: 2px;
@@ -395,10 +399,12 @@
     --color-key-bottom: #ebe5dc;
     --color-key-hover-top: #e3dcd2;
     --color-key-hover-bottom: #f3eee6;
-    --color-key-pressed: #d3cbbf;
+    --color-key-pressed: #d8d1c6;
     --color-brass-pressed-bottom: #b5833f;
     --color-cap-low: #b3a899;
     --color-cap-mid: #c9bfb1;
     --color-cap-high: #e4dccf;
     --color-cap-pointer: #292521;
+    --key-light-strength: 12%;
+    --key-label-tone: 80%;
 }

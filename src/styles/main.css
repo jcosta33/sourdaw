@@ -315,12 +315,22 @@
     background: linear-gradient(180deg, var(--color-key-hover-top), var(--color-key-hover-bottom));
 }
 
+/* The label of a key that is on: its light, mixed toward the text colour far enough to stay readable.
+ * Inlined so that `--key-light` resolves on the key and not at the root. */
+@theme inline {
+    --color-key-label: color-mix(
+        in srgb,
+        var(--key-light, var(--color-lit)) var(--key-label-tone),
+        var(--color-text-primary)
+    );
+}
+
 /* `--key-light` is the colour of the light under a key that is on. */
 @utility daw-key-on {
     background:
         radial-gradient(
             ellipse 80% 90% at 50% 115%,
-            color-mix(in srgb, var(--key-light, var(--color-lit)) 20%, transparent),
+            color-mix(in srgb, var(--key-light, var(--color-lit)) var(--key-light-strength), transparent),
             transparent 75%
         ),
         var(--color-key-pressed);
