@@ -7,7 +7,7 @@ import {
     endRecordedControllerTake,
     sealHeldRecordedMidiNotes,
 } from '#/modules/MIDI/useCases';
-import { transportStore } from '#/modules/Transport/stores';
+import { playheadClockRef, transportStore } from '#/modules/Transport/stores';
 import { CLIP_LOOP_WINDOW_BEAT_TOLERANCE } from '#/utils/clipLoopOrigin';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -36,6 +36,7 @@ import { recordingMidiPlacementBeatsFor } from './recordingMidiPlacementBeatsFor
 import { recordingMidiSourceBeatAt } from './recordingMidiSourceBeatAt';
 import { recordingPassOrigin } from './recordingPassOrigin';
 import { recordingPassTiming } from './recordingPassTiming';
+import { stageRecordingTake } from './stageRecordingTake';
 
 /**
  * A take staged at a loop wrap names its pass's media depth; the take opened
@@ -213,6 +214,76 @@ type RecordingEnd = {
     beatAtContextSeconds: (seconds: number) => number;
     midiPosition?: { beat: number; passIndex: number };
 };
+
+function catchUpSoundedMidiPasses(
+    clipIds: readonly string[],
+    tracks: NonNullable<ReturnType<typeof getTrackState>>['tracks'],
+    transportState: NonNullable<typeof transportStore.value>,
+    stopPosition: { beat: number; passIndex: number }
+): void {
+    const relativePassIndex = stopPosition.passIndex - activeRecordingRef.startWrapCount;
+    if (
+        !activeRecordingRef.startedLooping ||
+        transportState.loopEnd <= transportState.loopStart ||
+        relativePassIndex <= 0
+    ) {
+        return;
+    }
+    for (const track of tracks) {
+        if (track.kind !== 'midi') {
+            continue;
+        }
+        const lane = takeLaneStore.value?.lanes.find((candidate) => candidate.trackId === track.id);
+        if (!lane) {
+            continue;
+        }
+        for (const clip of track.clips) {
+            if (
+                clip.type !== 'midi' ||
+                !clipIds.includes(clip.id) ||
+                !recordingPassTiming.isCurrent(clip.id, clip.type)
+            ) {
+                continue;
+            }
+            const openTakes = lane.takes.filter(
+                (take) => take.clipId === clip.id && take.sourceOffsetBeats === undefined
+            );
+            if (openTakes.length !== 1) {
+                continue;
+            }
+            const openTake = openTakes[0]!;
+            if (openTake.recordingPassIndex === undefined || openTake.recordingPassIndex >= relativePassIndex) {
+                continue;
+            }
+            for (let pass = openTake.recordingPassIndex; pass < relativePassIndex; pass++) {
+                const pending = playheadClockRef.pendingLoopSeam;
+                const matchesPending =
+                    pending !== null &&
+                    pending.generation === playheadClockRef.generation &&
+                    pending.passIndex - activeRecordingRef.startWrapCount === pass + 1;
+                const startBeat = matchesPending ? pending.loopStart : transportState.loopStart;
+                const endBeat = matchesPending ? pending.loopEnd : transportState.loopEnd;
+                const loopLength = endBeat - startBeat;
+                const runUpBeats = Math.max(0, startBeat - clip.startBeat);
+                const startedInsideLoop = clip.startBeat > startBeat && clip.startBeat < endBeat;
+                const firstPassLength = startedInsideLoop ? endBeat - clip.startBeat : loopLength;
+                const sourceOffsetBeats = runUpBeats + (pass === 0 ? 0 : firstPassLength + (pass - 1) * loopLength);
+                const takeNum =
+                    (takeLaneStore.value?.lanes.find((candidate) => candidate.trackId === track.id)?.takes.length ??
+                        0) + 1;
+                stageRecordingTake({
+                    trackId: track.id,
+                    clipId: clip.id,
+                    name: `Take ${takeNum}`,
+                    startBeat,
+                    endBeat,
+                    sourceOffsetBeats,
+                    recordingPassIndex: pass,
+                });
+            }
+        }
+    }
+}
 
 function captureMidiStopState(
     clipIds: readonly string[],
@@ -511,6 +582,11 @@ export async function stopRecording(
     ({ ending, manualAudioEnd } = bounded);
     const stopPosition = resolveStopPosition(ending);
     const trackState = getTrackState();
+    const transportState = transportStore.value;
+    const stillOwnsCaptureRoot = (): boolean => captureRootStillOwned(captureRootIdentity);
+    if (stillOwnsCaptureRoot() && transportState) {
+        catchUpSoundedMidiPasses(clipIds, trackState?.tracks ?? [], transportState, stopPosition);
+    }
     const { midiSourceEndBeats, finalMidiPassOffsets } = captureMidiStopState(
         clipIds,
         trackState?.tracks ?? [],
@@ -533,14 +609,12 @@ export async function stopRecording(
     // branch keeps its staged take, the same refusal shape the capture
     // terminal's guards settled on (#5289). A null witness is a legacy
     // in-flight take and always reads as owning.
-    const stillOwnsCaptureRoot = (): boolean => captureRootStillOwned(captureRootIdentity);
     if (!stillOwnsCaptureRoot()) {
         recordingCommitGroups.refuse(clipIds, captureRootIdentity);
         notifyUser('Recording stopped — the project switched branches while recording, so it was not kept.', 'warning');
         return 'refused';
     }
 
-    const transportState = transportStore.value;
     if (!trackState || !transportState) {
         return 'closed';
     }

@@ -458,9 +458,9 @@ describe('superseded loop seam during MIDI loop recording', () => {
         vi.unstubAllGlobals();
     });
 
-    it('retimes the planned pass end and tags later notes with the pass that holds them', async () => {
+    it('closes the interrupted pass at the jump and tags later notes with the pass that holds them', async () => {
         await advanceUntil(() => schedulerSession.pendingSeam !== null);
-        expect(closedPasses()).toEqual([expect.objectContaining({ recordingPassIndex: 0, endBeat: LOOP_BEATS })]);
+        expect(closedPasses()).toEqual([]);
         const jumpTickSeconds = 0.01;
         expect(ctxTime.now + jumpTickSeconds).toBeLessThan(schedulerSession.pendingSeam!.seamAudioTime);
 
@@ -473,19 +473,18 @@ describe('superseded loop seam during MIDI loop recording', () => {
         expect(openTake().recordingPassIndex).toBe(1);
         expect(notePass()).toBe(1);
 
-        await advanceUntil(() => closedPasses().length === 2);
-        expect(closedPasses()[1]).toMatchObject({ recordingPassIndex: 1 });
-        // Notes played after the jump and before this seam sounds carry the
-        // tag of the take that has just closed over them.
+        await advanceUntil(() => schedulerSession.pendingSeam !== null);
+        expect(closedPasses()).toHaveLength(1);
         expect(notePass()).toBe(1);
         await advanceUntil(() => schedulerSession.pendingSeam === null);
+        expect(closedPasses().map((take) => take.recordingPassIndex)).toEqual([0, 1]);
         expect(notePass()).toBe(2);
         expect(openTake().recordingPassIndex).toBe(2);
     });
 
-    it('retimes the planned pass end when a loop edit cancels the seam before it sounds', async () => {
+    it('keeps the current pass open when a loop edit cancels the seam before it sounds', async () => {
         await advanceUntil(() => schedulerSession.pendingSeam !== null);
-        const passPosition = schedulerSession.accumulatedPosition;
+        expect(closedPasses()).toEqual([]);
         const editTickSeconds = 0.01;
         expect(ctxTime.now + editTickSeconds).toBeLessThan(schedulerSession.pendingSeam!.seamAudioTime);
         const extendedLoopEnd = LOOP_BEATS + 2;
@@ -494,11 +493,9 @@ describe('superseded loop seam during MIDI loop recording', () => {
         await tick(editTickSeconds);
 
         expect(schedulerSession.pendingSeam).toBeNull();
-        expect(closedPasses()).toEqual([expect.objectContaining({ recordingPassIndex: 0 })]);
-        expect(closedPasses()[0]!.endBeat).toBeGreaterThan(passPosition);
-        expect(closedPasses()[0]!.endBeat).toBeLessThan(LOOP_BEATS);
-        expect(openTake().recordingPassIndex).toBe(1);
-        expect(notePass()).toBe(1);
+        expect(closedPasses()).toEqual([]);
+        expect(openTake().recordingPassIndex).toBe(0);
+        expect(notePass()).toBe(0);
     });
 
     it('counts one pass when a loop edit behind the playhead wraps at the edit', async () => {
@@ -544,7 +541,7 @@ describe('superseded loop seam during MIDI loop recording', () => {
         const gesturePass = () => notePass() + captureGestureClock().seamsCrossed;
         await advanceUntil(() => schedulerSession.pendingSeam !== null);
         const plannedSeam = schedulerSession.pendingSeam!.seamAudioTime;
-        expect(closedPasses()).toEqual([expect.objectContaining({ recordingPassIndex: 0, endBeat: LOOP_BEATS })]);
+        expect(closedPasses()).toEqual([]);
 
         // The main thread stalls past the planned seam and through the whole
         // next pass (2 s): the audio crosses the planned seam and the one after
@@ -564,12 +561,12 @@ describe('superseded loop seam during MIDI loop recording', () => {
         expect(openTake().recordingPassIndex).toBe(2);
     });
 
-    it('counts the pending seam a newly scheduled seam supersedes and gives the pass after it its own take', async () => {
+    it('counts and stages the pending seam a newly scheduled seam supersedes without closing the incoming pass early', async () => {
         setGestureClockSource({ getAudioTimeSeconds: () => ctxTime.now, readNativeCursorBeats: () => null });
         const gesturePass = () => notePass() + captureGestureClock().seamsCrossed;
         await advanceUntil(() => schedulerSession.pendingSeam !== null);
         const plannedSeam = schedulerSession.pendingSeam!.seamAudioTime;
-        expect(closedPasses()).toEqual([expect.objectContaining({ recordingPassIndex: 0, endBeat: LOOP_BEATS })]);
+        expect(closedPasses()).toEqual([]);
 
         // The main thread stalls past the planned seam to 50 ms short of the
         // next one: the playhead stands at beat 3.9 of the pass the planned
@@ -583,12 +580,17 @@ describe('superseded loop seam during MIDI loop recording', () => {
         expect(notePass()).toBe(1);
         expect(passBeforeTick).toBe(1);
         expect(gesturePass()).toBe(passBeforeTick);
+        expect(closedPasses().map((take) => take.recordingPassIndex)).toEqual([0]);
+        expect(closedPasses().map((take) => take.endBeat)).toEqual([LOOP_BEATS]);
+        expect(openTake().recordingPassIndex).toBe(1);
+
+        await advanceUntil(() => schedulerSession.pendingSeam === null);
         expect(closedPasses().map((take) => take.recordingPassIndex)).toEqual([0, 1]);
         expect(closedPasses().map((take) => take.endBeat)).toEqual([LOOP_BEATS, LOOP_BEATS]);
         expect(openTake().recordingPassIndex).toBe(2);
     });
 
-    it('stages the pass a late wrap closed before the planned end of the pass it hands over at its seam', async () => {
+    it('stages the sounded seam and late wrap in pass order without speculatively closing the incoming pass', async () => {
         await advanceUntil(() => schedulerSession.pendingSeam !== null);
         const plannedSeam = schedulerSession.pendingSeam!.seamAudioTime;
         stageSpy.mockClear();
@@ -602,8 +604,9 @@ describe('superseded loop seam during MIDI loop recording', () => {
 
         expect(schedulerSession.pendingSeam?.seamAudioTime).toBeCloseTo(plannedSeam + 4, 9);
         expect(notePass()).toBe(2);
-        // In pass order: the pass the late wrap closed at the seam it crossed,
-        // then the planned end of the pass that now hands over.
+        // In pass order: the sounded seam first, then the pass the late wrap
+        // closed at the seam it crossed; the incoming pass stays open until its
+        // seam instant arrives.
         expect(
             stageSpy.mock.calls.map(([input]) => ({
                 plannedPassEnd: input.plannedPassEnd,
@@ -611,10 +614,10 @@ describe('superseded loop seam during MIDI loop recording', () => {
                 recordingPassIndex: input.recordingPassIndex,
             }))
         ).toEqual([
+            { plannedPassEnd: undefined, passEndContextSeconds: plannedSeam, recordingPassIndex: 0 },
             { plannedPassEnd: undefined, passEndContextSeconds: plannedSeam + 2, recordingPassIndex: 1 },
-            { plannedPassEnd: true, passEndContextSeconds: plannedSeam + 4, recordingPassIndex: 2 },
         ]);
-        expect(closedPasses().map((take) => take.recordingPassIndex)).toEqual([0, 1, 2]);
-        expect(openTake().recordingPassIndex).toBe(3);
+        expect(closedPasses().map((take) => take.recordingPassIndex)).toEqual([0, 1]);
+        expect(openTake().recordingPassIndex).toBe(2);
     });
 });

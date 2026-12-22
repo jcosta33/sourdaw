@@ -206,6 +206,7 @@ function stageLoopWrapTakes(
     passEndContextSeconds: number,
     boundary: {
         planned?: boolean;
+        startBeat?: number;
         endBeat?: number;
         nextPassStartBeat?: number;
         deferredClock?: boolean;
@@ -273,7 +274,7 @@ function stageLoopWrapTakes(
             trackId: track.id,
             clipId: recordingClip.id,
             name: `Take ${takeNum}`,
-            startBeat: current.loopStart,
+            startBeat: boundary.startBeat ?? current.loopStart,
             endBeat: boundary.endBeat ?? current.loopEnd,
             sourceOffsetBeats,
             plannedPassEnd: boundary.planned,
@@ -560,10 +561,24 @@ export function startPlayheadScheduler(
         // take was staged at detection, so the replacement only counts it. The
         // follow-action jump counts the seam it supersedes itself.
         let supersededSoundedSeams = 0;
+        const soundedMidiSeams: Array<{
+            seamAudioTime: number;
+            startBeat: number;
+            endBeat: number;
+            nextPassStartBeat: number;
+        }> = [];
         function supersedePendingSeam(): void {
             const pending = schedulerSession.pendingSeam;
             if (pending !== null && now >= pending.seamAudioTime) {
                 supersededSoundedSeams = 1;
+                if (activeRecordingRef.current.length > 0) {
+                    soundedMidiSeams.push({
+                        seamAudioTime: pending.seamAudioTime,
+                        startBeat: pending.destinationBeat,
+                        endBeat: pending.endBeat,
+                        nextPassStartBeat: pending.destinationBeat,
+                    });
+                }
             }
         }
         let editPassEndBeat: number | undefined;
@@ -573,28 +588,28 @@ export function startPlayheadScheduler(
         // like a jump's it must restore the stored controllers in force there.
         let reemitAfterEdit = false;
         const baseTempoChanged = current.tempo !== priorTempo && changes.length === 0;
-        let soundedTempoAdoptionBeat: number | null = null;
+        let soundedSeamBeat: number | null = null;
         if (tempoMapChanged || baseTempoChanged || loopChanged) {
             loopAudioSchedule.reset();
+            if (soundedSeam && now >= soundedSeam.seamAudioTime) {
+                soundedSeamBeat = beatAtSecondsFromAnchor(
+                    priorChanges,
+                    soundedSeam.destinationBeat,
+                    now - soundedSeam.seamAudioTime,
+                    priorTempo
+                );
+            }
             if (tempoMapChanged || baseTempoChanged) {
                 // Pending input follows the effective beat/time epoch. Owners
                 // whose first frame already sounded keep their frozen epoch.
                 // After a sounded seam, the old map carries its incoming pass
                 // up to this tick's teardown. The new browser tempo is adopted
                 // here, not when its optimistic store publication first appears.
-                if (soundedSeam && now >= soundedSeam.seamAudioTime) {
-                    soundedTempoAdoptionBeat = beatAtSecondsFromAnchor(
-                        priorChanges,
-                        soundedSeam.destinationBeat,
-                        now - soundedSeam.seamAudioTime,
-                        priorTempo
-                    );
-                }
-                const epochBeat = soundedTempoAdoptionBeat ?? playheadClockRef.beat;
+                const epochBeat = soundedSeamBeat ?? playheadClockRef.beat;
                 if (browserCapture) {
                     recordingLifecycle.observeCaptureClock(
                         epochBeat,
-                        soundedTempoAdoptionBeat === null ? playheadClockRef.audioTimeSeconds : now,
+                        soundedSeamBeat === null ? playheadClockRef.audioTimeSeconds : now,
                         true,
                         now,
                         secondsBetweenBeats(changes, 0, epochBeat, current.tempo)
@@ -652,20 +667,29 @@ export function startPlayheadScheduler(
             // [loopStart, loopEnd]. An edit that lands after the stale seam
             // instant has already carried the pass boundary — fall through to
             // an ordinary wrap.
-            if (schedulerSession.pendingSeam !== null && soundedTempoAdoptionBeat !== null) {
+            if (schedulerSession.pendingSeam !== null && soundedSeamBeat !== null) {
                 // A completed seam cannot be cancelled into the dying pass.
                 // Re-anchor backwards by the span the main integration below
                 // will advance, so the adopted epoch lands exactly on `now`.
+                const completedSeam = schedulerSession.pendingSeam;
                 schedulerSession.pendingSeam = null;
                 playheadClockRef.pendingLoopSeam = null;
                 playheadWrapCountRef.current += 1;
+                if (activeRecordingRef.current.length > 0) {
+                    soundedMidiSeams.push({
+                        seamAudioTime: completedSeam.seamAudioTime,
+                        startBeat: completedSeam.destinationBeat,
+                        endBeat: completedSeam.endBeat,
+                        nextPassStartBeat: completedSeam.destinationBeat,
+                    });
+                }
                 schedulerSession.accumulatedPosition = beatAtSecondsFromAnchor(
                     changes,
-                    soundedTempoAdoptionBeat,
+                    soundedSeamBeat,
                     -deltaSec,
                     current.tempo
                 );
-                schedulerSession.lastScheduledBeat = soundedTempoAdoptionBeat - REEMIT_EPSILON_BEATS;
+                schedulerSession.lastScheduledBeat = soundedSeamBeat - REEMIT_EPSILON_BEATS;
             } else if (schedulerSession.pendingSeam !== null) {
                 const { anchorAudioTime, anchorPosition } = schedulerSession.pendingSeam;
                 const audiblePositionAtEdit = beatAtSecondsFromAnchor(
@@ -900,6 +924,7 @@ export function startPlayheadScheduler(
             schedulerSession.pendingSeam = {
                 seamAudioTime,
                 destinationBeat: current.loopStart,
+                endBeat: current.loopEnd,
                 destinationSongSeconds: secondsBetweenBeats(changes, 0, current.loopStart, current.tempo),
                 anchorAudioTime: now,
                 anchorPosition: newPosition,
@@ -980,6 +1005,14 @@ export function startPlayheadScheduler(
                 // The relocation ends the pass it interrupts, after the pass the
                 // superseded seam already closed when its instant has passed
                 // uncounted.
+                if (now >= pending.seamAudioTime) {
+                    soundedMidiSeams.push({
+                        seamAudioTime: pending.seamAudioTime,
+                        startBeat: pending.destinationBeat,
+                        endBeat: pending.endBeat,
+                        nextPassStartBeat: pending.destinationBeat,
+                    });
+                }
                 jumpClosedRecordingPasses = now >= pending.seamAudioTime ? 2 : 1;
             }
             // The relocation supersedes the seam this tick may have scheduled.
@@ -1029,6 +1062,7 @@ export function startPlayheadScheduler(
                 schedulerSession.pendingSeam = {
                     seamAudioTime,
                     destinationBeat: current.loopStart,
+                    endBeat: current.loopEnd,
                     destinationSongSeconds: secondsBetweenBeats(changes, 0, current.loopStart, current.tempo),
                     anchorAudioTime: now,
                     anchorPosition: newPosition,
@@ -1112,15 +1146,19 @@ export function startPlayheadScheduler(
         // material *this* scheduler emitted, against its own clock (ADR 0039).
         // Counted beside the seam's own wrap, for the same reason: the
         // destination is the first position of the pass the count now names.
-        // A loop edit that cancelled the seam ends one pass too, which a late
-        // wrap at the edit has already counted.
         playheadWrapCountRef.current += supersededSoundedSeams + jumpClosedRecordingPasses;
-        if (capturedEditBoundary !== null && !lateWrap) {
-            playheadWrapCountRef.current += 1;
-        }
         if (schedulerSession.pendingSeam !== null && now >= schedulerSession.pendingSeam.seamAudioTime) {
+            const completedSeam = schedulerSession.pendingSeam;
             schedulerSession.pendingSeam = null;
             playheadClockRef.pendingLoopSeam = null;
+            if (activeRecordingRef.current.length > 0) {
+                soundedMidiSeams.push({
+                    seamAudioTime: completedSeam.seamAudioTime,
+                    startBeat: completedSeam.destinationBeat,
+                    endBeat: completedSeam.endBeat,
+                    nextPassStartBeat: completedSeam.destinationBeat,
+                });
+            }
             // The seam instant has passed: the pass the published clock has
             // shown until now ended, and `publishedBeat` below is the first
             // wrapped one. Counting here — not at the look-ahead seam
@@ -1603,12 +1641,12 @@ export function startPlayheadScheduler(
                 return;
             }
             let finalizePassClocks: Array<NonNullable<ReturnType<typeof stageRecordingTake>>> = [];
-            if (seam) {
+            if (seam && browserCapture) {
                 finalizePassClocks = stageLoopWrapTakes(
                     current,
                     seam.seamAudioTime,
                     { planned: true, deferredClock: true },
-                    browserCaptureKinds
+                    'audio'
                 );
             }
             const midiPreparation = preparedInitial.prepareMidiWindows();
@@ -1631,6 +1669,7 @@ export function startPlayheadScheduler(
                     anchorAudioTime: now,
                     anchorPosition: seam.passPosition,
                     destinationBeat: current.loopStart,
+                    endBeat: current.loopEnd,
                     destinationSongSeconds: secondsBetweenBeats(changes, 0, current.loopStart, current.tempo),
                 };
                 schedulerSession.lastLoopSeamAudioTime = seam.seamAudioTime;
@@ -1728,11 +1767,29 @@ export function startPlayheadScheduler(
         if (previouslyNative && browserCapture && !seam && schedulerSession.pendingSeam) {
             stageLoopWrapTakes(current, schedulerSession.pendingSeam.seamAudioTime, { planned: true }, 'audio');
         }
+        if (!openedRecording && activeRecordingRef.current.length > 0 && soundedMidiSeams.length > 0) {
+            const laterClosedAfterSounded =
+                (capturedJumpBoundary !== null ? 1 : 0) +
+                (lateWrap && lateWrapSeamAudioTime !== null && capturedJumpBoundary === null ? lateWrapSeams : 0);
+            for (const [index, entry] of soundedMidiSeams.entries()) {
+                stageLoopWrapTakes(
+                    current,
+                    entry.seamAudioTime,
+                    {
+                        startBeat: entry.startBeat,
+                        endBeat: entry.endBeat,
+                        nextPassStartBeat: entry.nextPassStartBeat,
+                        laterClosedPasses: laterClosedAfterSounded + (soundedMidiSeams.length - 1 - index),
+                    },
+                    'midi'
+                );
+            }
+        }
         if (capturedJumpBoundary !== null) {
             stageLoopWrapTakes(current, now, capturedJumpBoundary, browserCaptureKinds);
         }
         if (capturedEditBoundary !== null) {
-            stageLoopWrapTakes(current, now, capturedEditBoundary, browserCaptureKinds);
+            stageLoopWrapTakes(current, now, capturedEditBoundary, 'audio');
         }
         // #4905 — a wrap tick's pass-span takes are staged after the punch
         // checks above, on the same law as the seam path: a punch-out due at the
@@ -1745,8 +1802,7 @@ export function startPlayheadScheduler(
                 !lateWrap ||
                 lateWrapSeamAudioTime === null ||
                 activeRecordingRef.current.length === 0 ||
-                capturedJumpBoundary !== null ||
-                capturedEditBoundary !== null
+                capturedJumpBoundary !== null
             ) {
                 return;
             }
@@ -1761,7 +1817,7 @@ export function startPlayheadScheduler(
                         nextPassStartBeat: editPassEndBeat === undefined ? undefined : wrappedPassStartBeat,
                         laterClosedPasses: lateWrapSeams - 1 - seamIndex,
                     },
-                    browserCaptureKinds
+                    capturedEditBoundary !== null ? 'midi' : browserCaptureKinds
                 );
             }
         }
@@ -1777,8 +1833,8 @@ export function startPlayheadScheduler(
             if (seam.afterLateWrap) {
                 stageLateWrapPassTakes(seam.passPosition);
             }
-            if (!initial) {
-                stageLoopWrapTakes(current, seam.seamAudioTime, { planned: true }, browserCaptureKinds);
+            if (!initial && browserCapture) {
+                stageLoopWrapTakes(current, seam.seamAudioTime, { planned: true }, 'audio');
             }
             // Dying pass: the window remainder up to the seam, emitted against
             // the position the dying pass holds at `now`, so its last events
