@@ -125,7 +125,9 @@ async function recoverFailedTransition({
     }
     let recoveredState = previousState;
     try {
-        const loaded = await loadCrdtProject();
+        // A refused commit left the stored list in memory, so that load settles
+        // ownership as any other does.
+        const loaded = await loadCrdtProject({ branchListIsAuthoritative: committedRevision !== null });
         if (loaded) {
             recoveredState = branchStore.value ?? previousState;
         }

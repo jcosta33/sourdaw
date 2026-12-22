@@ -11,9 +11,11 @@ import { DOC_PREFIX_ROOT } from '../../models/CrdtDocumentTypes';
 import { automergeRepository } from '../../repositories/automergeRepository';
 import { branchStore, type BranchRecord, type BranchStoreState } from '../../stores/branchStore';
 import { captureActiveBranchReference } from '../captureActiveBranchReference';
+import { whenProjectLoadsSettled } from '../inFlightProjectLoads';
 
 import { branchSwitchTransport } from './branchSwitchTransport';
 import { runBranchLineageTransition } from './runBranchLineageTransition';
+import { runInBranchTransitionLock } from './runInBranchTransitionLock';
 import { saveActiveBranchSnapshot } from './saveActiveBranchSnapshot';
 
 function clearUndoHistoryAfterFailedTransition(): void {
@@ -122,6 +124,9 @@ function planBranchSwitch(branchId: string): BranchSwitchPlan | null {
  *   2. Load the target branch's snapshot into the root slot.
  * Legacy root-backed main records are migrated to a distinct backing document
  * the first time main becomes inactive.
+ *
+ * From before its final plan until its save or rollback settles, the switch
+ * holds the branch transition lock, so another tab's load waits for it.
  */
 export async function switchBranch(branchId: string): Promise<void> {
     if (!planBranchSwitch(branchId)) {
@@ -130,8 +135,17 @@ export async function switchBranch(branchId: string): Promise<void> {
 
     await branchSwitchTransport.read('switchBranch').stop();
 
-    // The stop awaits a recording commit, so another switch, fork or delete may
-    // have moved the branch state since the first plan.
+    await runInBranchTransitionLock(async () => {
+        // This tab's load may still be replacing the documents and the list.
+        await whenProjectLoadsSettled();
+        await switchAsPlanned(branchId);
+    });
+}
+
+/** Plans and applies the switch; nothing is awaited between the idle check and the root replace. */
+async function switchAsPlanned(branchId: string): Promise<void> {
+    // The stop and the waits can let another switch, fork, delete or load move
+    // the branch state since the first plan.
     const plan = planBranchSwitch(branchId);
     if (!plan) {
         return;

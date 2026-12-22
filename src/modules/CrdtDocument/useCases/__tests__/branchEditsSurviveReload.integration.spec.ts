@@ -4,11 +4,15 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
 
+import { BRANCH_TRANSITION_LOCK_NAME } from '../../repositories/withBranchStateLock';
+
 // Every module graph has to start with its own state, as every page load does.
 vi.mock('#/utils/HMR/createHmrPersistentState', () => ({
     createHmrPersistentState: <State>(_key: string, factory: () => State): State => factory(),
 }));
 vi.mock('../projection/projectProjection', () => ({ projectCrdtToStores: vi.fn() }));
+const { notifyUser } = vi.hoisted(() => ({ notifyUser: vi.fn() }));
+vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser }));
 
 type Edits = Record<string, boolean>;
 type HistoryEntry = {
@@ -23,12 +27,13 @@ type HistoryEntry = {
 };
 type ProjectRoot = { edits: Edits; actionHistory?: { entries: HistoryEntry[] } };
 
-type PageOptions = { locks?: Pick<LockManager, 'request'> };
+/** `locks: null` is a browser without the Web Locks API. */
+type PageOptions = { locks?: Pick<LockManager, 'request'> | null };
 
 /** A fresh module graph over the same IndexedDB and localStorage. */
 async function openPage({ locks = createControlledLockManager().locks }: PageOptions = {}) {
     vi.resetModules();
-    vi.stubGlobal('navigator', { ...navigator, locks });
+    vi.stubGlobal('navigator', { ...navigator, locks: locks ?? undefined });
     const { fillCrdtDocumentRegisteredPorts } = await import('../../__tests__/fillRegisteredPorts');
     const { openDatabase, STORE_NAME } = await import('../../repositories/crdtPersistence/helpers');
     const { loadPersistenceSnapshotFromIdb } =
@@ -304,6 +309,32 @@ async function listUnsavedFork(page: Page, branchId: string): Promise<void> {
         note: '',
     };
     await page.commitBranchList({ branches: [...branches, unsaved], activeBranchId: branchId });
+}
+
+/**
+ * Start `transition` and hold it once its branch list is committed. The returned
+ * call lets it go on and reports how it ended.
+ */
+async function holdAfterListCommit(page: Page, transition: () => Promise<unknown>): Promise<() => Promise<string>> {
+    const committed = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const commit = page.branchStateAuthority.commit.bind(page.branchStateAuthority);
+    const spy = vi.spyOn(page.branchStateAuthority, 'commit').mockImplementation(async (input) => {
+        spy.mockRestore();
+        const result = await commit(input);
+        committed.resolve();
+        await release.promise;
+        return result;
+    });
+    const ended = transition().then(
+        () => 'switched',
+        (error: unknown) => String(error)
+    );
+    await committed.promise;
+    return () => {
+        release.resolve();
+        return ended;
+    };
 }
 
 function soleRecoveredBranch(page: Page): string {
@@ -742,23 +773,27 @@ describe('branch edits across a reload', () => {
             return { featureId, finish };
         }
 
-        it('keeps every saved branch when the second tab stores the lineage first', async () => {
-            const { locks } = createControlledLockManager();
-            const { featureId, finish } = await holdSwitchAfterListCommit(locks);
-            const second = await reloadPage({ locks });
-            const recoveredId = soleRecoveredBranch(second);
+        it('makes the second tab wait, keeping the unsaved edit and adding no recovered branch', async () => {
+            const manager = createControlledLockManager();
+            const { featureId, finish } = await holdSwitchAfterListCommit(manager.locks);
+            const second = await openPage({ locks: manager.locks });
+            const stored = await second.storedRecords();
+            const requested = manager.nextRequest(BRANCH_TRANSITION_LOCK_NAME);
+            const loading = second.loadCrdtProject();
+            await requested;
+            await expect(second.storedRecords()).resolves.toEqual(stored);
 
-            const outcome = await finish();
+            await expect(finish()).resolves.toBe('switched');
+            await expect(loading).resolves.toBe(true);
 
-            expect(outcome).not.toBe('switched');
+            expect(second.recoveredBranches()).toEqual([]);
+            expect(second.branchState().activeBranchId).toBe('main');
             const reloaded = await reloadPage();
-            expect(reloaded.recoveredBranches().map(({ branchId }) => branchId)).toEqual([recoveredId]);
-            expect(reloaded.branchState().activeBranchId).toBe(recoveredId);
-            const [main, fork, recovered] = await readEveryBranch(reloaded, ['main', featureId, recoveredId]);
-            expect([main, fork]).toEqual([{ shared: true }, { shared: true }]);
-            // Only the saved edit is claimed here: the refused switch reloads the
-            // stored root over whatever tab A had not saved yet.
-            expect(recovered).toMatchObject({ shared: true, featureFirst: true });
+            expect(reloaded.recoveredBranches()).toEqual([]);
+            await expect(readEveryBranch(reloaded, ['main', featureId])).resolves.toEqual([
+                { shared: true },
+                { shared: true, featureFirst: true, unsaved: true },
+            ]);
         });
 
         it('adopts the finished switch when the root is saved before the second tab stores', async () => {
@@ -785,5 +820,292 @@ describe('branch edits across a reload', () => {
                 { shared: true, featureFirst: true, unsaved: true },
             ]);
         });
+    });
+
+    describe('when a second tab loads during a fork', () => {
+        /** Tab A, on the first fork with an unsaved edit, held after its second fork committed the list. */
+        async function holdForkAfterListCommit(locks: Pick<LockManager, 'request'>) {
+            const { page, featureId } = await saveEditOnForkedBranch({ locks });
+            page.edit('unsaved');
+            const finish = await holdAfterListCommit(page, () => page.forkProjectBranch('second'));
+            const secondForkId = page.branchState().activeBranchId;
+            return { featureId, secondForkId, finish };
+        }
+
+        const forked = { shared: true, featureFirst: true, unsaved: true };
+
+        async function expectForkKept(featureId: string, secondForkId: string): Promise<void> {
+            const reloaded = await reloadPage();
+            expect(reloaded.recoveredBranches()).toEqual([]);
+            expect(reloaded.branchState().activeBranchId).toBe(secondForkId);
+            expect(reloaded.edits()).toEqual(forked);
+            await expect(readEveryBranch(reloaded, ['main', featureId, secondForkId])).resolves.toEqual([
+                { shared: true },
+                forked,
+                forked,
+            ]);
+        }
+
+        it('makes the second tab wait for the fork to finish', async () => {
+            const manager = createControlledLockManager();
+            const { featureId, secondForkId, finish } = await holdForkAfterListCommit(manager.locks);
+            const second = await openPage({ locks: manager.locks });
+            const requested = manager.nextRequest(BRANCH_TRANSITION_LOCK_NAME);
+            const loading = second.loadCrdtProject();
+            await requested;
+
+            await expect(finish()).resolves.toBe('switched');
+            await expect(loading).resolves.toBe(true);
+
+            expect(second.recoveredBranches()).toEqual([]);
+            await expectForkKept(featureId, secondForkId);
+        });
+
+        it('adopts the finished fork when it is saved before the second tab decides', async () => {
+            const { locks } = createControlledLockManager();
+            const { featureId, secondForkId, finish } = await holdForkAfterListCommit(locks);
+            const second = await openPage({ locks });
+            const settled = second.branchStateAuthority.whenSettled.bind(second.branchStateAuthority);
+            const spy = vi.spyOn(second.branchStateAuthority, 'whenSettled').mockImplementation(async () => {
+                spy.mockRestore();
+                await finish();
+                await settled();
+            });
+
+            await expect(second.loadCrdtProject()).resolves.toBe(true);
+
+            expect(second.recoveredBranches()).toEqual([]);
+            await expectForkKept(featureId, secondForkId);
+        });
+    });
+
+    it('recovers one branch with all saved content when a tab dies mid-switch', async () => {
+        const { page, featureId } = await saveEditOnForkedBranch();
+        await holdAfterListCommit(page, () => page.switchBranch('main'));
+
+        // A dead tab's locks are released, so the next page's manager holds none.
+        const reloaded = await reloadPage();
+
+        const recoveredId = soleRecoveredBranch(reloaded);
+        await expect(readEveryBranch(reloaded, ['main', featureId, recoveredId])).resolves.toEqual([
+            { shared: true },
+            { shared: true },
+            { shared: true, featureFirst: true },
+        ]);
+    });
+
+    it.each<[string, (page: Page) => Promise<unknown>]>([
+        ['switch', (page) => page.switchBranch('main')],
+        ['fork', (page) => page.forkProjectBranch('second')],
+    ])('releases the transition lock when a %s fails partway', async (_name, transition) => {
+        const manager = createControlledLockManager();
+        const { page } = await saveEditOnForkedBranch({ locks: manager.locks });
+        await page.failNextWrite();
+
+        await expect(transition(page)).rejects.toThrow();
+
+        await page.commitBranchList({ ...page.branchState(), activeBranchId: 'main' });
+        const later = await reloadPage({ locks: manager.locks });
+        soleRecoveredBranch(later);
+    });
+
+    it('requests no transition lock for a load without a mismatch', async () => {
+        await saveEditOnForkedBranch();
+        const manager = createControlledLockManager();
+
+        await reloadPage({ locks: manager.locks });
+
+        expect(manager.requestedNames).not.toContain(BRANCH_TRANSITION_LOCK_NAME);
+    });
+
+    it('rolls a failed switch back without asking for the transition lock again', async () => {
+        const manager = createControlledLockManager();
+        const { page } = await saveEditOnForkedBranch({ locks: manager.locks });
+        const before = manager.requestedNames.filter((name) => name === BRANCH_TRANSITION_LOCK_NAME).length;
+        await page.failNextWrite();
+
+        await expect(page.switchBranch('main')).rejects.toThrow();
+
+        const after = manager.requestedNames.filter((name) => name === BRANCH_TRANSITION_LOCK_NAME).length;
+        expect(after - before).toBe(1);
+    });
+
+    /** Another tab's hold on the transition lock. */
+    async function holdTransitionLock(locks: Pick<LockManager, 'request'>): Promise<() => void> {
+        const held = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        void locks.request(BRANCH_TRANSITION_LOCK_NAME, async () => {
+            held.resolve();
+            await release.promise;
+        });
+        await held.promise;
+        return release.resolve;
+    }
+
+    const nextTask = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+    it('finishes a waiting load before a switch of the same tab plans', async () => {
+        const { featureId } = await crashBetweenListAndRoot();
+        const manager = createControlledLockManager();
+        const release = await holdTransitionLock(manager.locks);
+        const page = await openPage({ locks: manager.locks });
+        const requested = manager.nextRequest(BRANCH_TRANSITION_LOCK_NAME);
+        const loading = page.loadCrdtProject();
+        await requested;
+        const switching = page.switchBranch('main');
+        await nextTask();
+
+        release();
+        await expect(loading).resolves.toBe(true);
+        await switching;
+
+        const [recovered] = page.recoveredBranches();
+        const recoveredId = recovered?.branchId ?? '';
+        const reloaded = await reloadPage();
+        expect(reloaded.branchState().activeBranchId).toBe('main');
+        await expect(readEveryBranch(reloaded, [featureId, recoveredId, 'main'])).resolves.toEqual([
+            { shared: true, featureFirst: true },
+            { shared: true, mainOnly: true },
+            { shared: true },
+        ]);
+    });
+
+    it('finishes a load that starts while a switch of the same tab is waiting', async () => {
+        const { featureId } = await saveEditOnForkedBranch();
+        const manager = createControlledLockManager();
+        const page = await reloadPage({ locks: manager.locks });
+        const release = await holdTransitionLock(manager.locks);
+        const requested = manager.nextRequest(BRANCH_TRANSITION_LOCK_NAME);
+        const switching = page.switchBranch('main');
+        await requested;
+        await page.storeRootLineage('main');
+        const loading = page.loadCrdtProject();
+        await nextTask();
+
+        release();
+        await expect(loading).resolves.toBe(true);
+        await switching;
+
+        const [recovered] = page.recoveredBranches();
+        const recoveredId = recovered?.branchId ?? '';
+        const reloaded = await reloadPage();
+        await expect(readEveryBranch(reloaded, [featureId, recoveredId, 'main'])).resolves.toEqual([
+            { shared: true },
+            { shared: true, featureFirst: true },
+            { shared: true },
+        ]);
+    });
+
+    it('stores nothing and tells the user once while another tab holds the lock', async () => {
+        await crashBetweenListAndRoot();
+        const manager = createControlledLockManager();
+        const release = await holdTransitionLock(manager.locks);
+        const page = await openPage({ locks: manager.locks });
+        const stored = await page.storedRecords();
+        notifyUser.mockClear();
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        const requested = manager.nextRequest(BRANCH_TRANSITION_LOCK_NAME);
+        let settled = false;
+        const loading = page.loadCrdtProject().finally(() => {
+            settled = true;
+        });
+        await requested;
+
+        await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+
+        expect(settled).toBe(false);
+        expect(notifyUser.mock.calls).toEqual([
+            ['The project is busy in another tab. This tab will continue when it finishes.', 'info'],
+        ]);
+        vi.useRealTimers();
+        await expect(page.storedRecords()).resolves.toEqual(stored);
+        release();
+        await expect(loading).resolves.toBe(true);
+        soleRecoveredBranch(page);
+    });
+
+    it('still recovers a disputed root when there is no lock manager', async () => {
+        await crashBetweenListAndRoot();
+
+        const page = await reloadPage({ locks: null });
+
+        const recoveredId = soleRecoveredBranch(page);
+        await expect(page.storedLineage()).resolves.toBe(recoveredId);
+    });
+
+    it('makes a second tab queue its switch until the first one settles', async () => {
+        const manager = createControlledLockManager();
+        const { page, featureId } = await saveEditOnForkedBranch({ locks: manager.locks });
+        const second = await reloadPage({ locks: manager.locks });
+        page.edit('unsaved');
+        second.edit('unsavedInSecond');
+        const finish = await holdAfterListCommit(page, () => page.switchBranch('main'));
+        const stored = await second.storedRecords();
+        const list = JSON.stringify(window.localStorage);
+        const requested = manager.nextRequest(BRANCH_TRANSITION_LOCK_NAME);
+        const queued = second.switchBranch('main').then(
+            () => 'switched',
+            (error: unknown) => String(error)
+        );
+        await requested;
+        await nextTask();
+
+        await expect(second.storedRecords()).resolves.toEqual(stored);
+        expect(JSON.stringify(window.localStorage)).toBe(list);
+        expect(second.branchState().activeBranchId).toBe(featureId);
+        await expect(finish()).resolves.toBe('switched');
+        await queued;
+
+        const reloaded = await reloadPage();
+        const [main, fork] = await readEveryBranch(reloaded, ['main', featureId]);
+        expect(main).toEqual({ shared: true });
+        // Saved content and the first tab's edit; the second tab's unsaved one is not claimed.
+        expect(fork).toMatchObject({ shared: true, featureFirst: true, unsaved: true });
+    });
+
+    it.each<[string, (owner: Page) => Promise<void>]>([
+        [
+            'a live collaboration session',
+            async (owner) => {
+                const begun = await owner.branchStateAuthority.beginSession();
+                if (begun.status !== 'begun') {
+                    throw new Error(`Expected a session: ${begun.reason}`);
+                }
+                await owner.branchStateAuthority.projectSession(begun.handle, {
+                    ...owner.branchState(),
+                    activeBranchId: 'main',
+                });
+            },
+        ],
+        [
+            'a live project reset',
+            async (owner) => {
+                await owner.commitBranchList({ ...owner.branchState(), activeBranchId: 'main' });
+                const { authority } = await owner.readSnapshot();
+                const begun = await owner.branchStateAuthority.beginReset({
+                    old: authority,
+                    target: { ...authority, epoch: 'replacement' },
+                    intended: owner.branchState(),
+                });
+                expect(begun.status).toBe('begun');
+            },
+        ],
+    ])('writes nothing for a mismatch under %s, and the owner can still save', async (_name, takeList) => {
+        const manager = createControlledLockManager();
+        const { page: owner, featureId } = await saveEditOnForkedBranch({ locks: manager.locks });
+        await takeList(owner);
+        const second = await openPage({ locks: manager.locks });
+        const stored = await second.storedRecords();
+        const list = JSON.stringify(window.localStorage);
+        const requestsBefore = manager.requestedNames.length;
+
+        await expect(second.loadCrdtProject()).resolves.toBe(true);
+
+        expect(second.branchState().activeBranchId).toBe(featureId);
+        await expect(second.storedRecords()).resolves.toEqual(stored);
+        expect(JSON.stringify(window.localStorage)).toBe(list);
+        expect(manager.requestedNames.slice(requestsBefore)).not.toContain(BRANCH_TRANSITION_LOCK_NAME);
+        owner.edit('ownerAfter');
+        await expect(owner.persistCrdtProject()).resolves.toBeUndefined();
     });
 });

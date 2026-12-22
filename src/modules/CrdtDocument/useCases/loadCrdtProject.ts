@@ -1,5 +1,5 @@
-import { resetActionReplayAuthority } from '#/modules/Command/useCases';
 import { logger } from '#/infra/logger/appLogger';
+import { resetActionReplayAuthority } from '#/modules/Command/useCases';
 
 import { type DocumentBundle } from '../models/CrdtDocumentTypes';
 import { automergeRepository } from '../repositories/automergeRepository';
@@ -9,7 +9,9 @@ import { type CrdtPersistenceAuthority } from '../repositories/crdtPersistence/p
 import { saveAllToIdb, type SaveAllToIdbResult } from '../repositories/crdtPersistence/saveAllToIdb';
 import { sanitizePersistedActionHistoryBundle } from '../repositories/sanitizePersistedActionHistoryBundle';
 
-import { applyLoadedRootOwner, decideLoadedRootOwner } from './reconcileLoadedRootBranch';
+import { runInBranchTransitionLock } from './crdtBranching/runInBranchTransitionLock';
+import { trackProjectLoad } from './inFlightProjectLoads';
+import { applyLoadedRootOwner, decideLoadedRootOwner, isRootOwnerDisputed } from './reconcileLoadedRootBranch';
 import { runCrdtPersistenceLoad } from './runCrdtPersistenceLoad';
 import { whenBranchStateSettled } from './whenBranchStateSettled';
 
@@ -17,6 +19,14 @@ const MAX_SANITIZATION_ATTEMPTS = 3;
 const MAX_ROOT_OWNER_ATTEMPTS = MAX_SANITIZATION_ATTEMPTS;
 
 type StoredProject = { bundle: DocumentBundle; authority: CrdtPersistenceAuthority };
+
+type InstalledProject = StoredProject & { headsByDoc: Map<string, string[]> | undefined };
+
+/** `ownerId` is `null` when the list already agreed with the stored lineage. */
+type OwnedProject = InstalledProject & { ownerId: string | null };
+
+/** What to install next: the first read, or the one after another writer won. `null` ends the load. */
+type ReadProject = (conflicted: StoredProject | null) => Promise<InstalledProject | null>;
 
 /** `null` when the load lost the right to commit. */
 async function sanitizeStoredProject(stored: StoredProject, canCommit: () => boolean): Promise<StoredProject | null> {
@@ -45,6 +55,32 @@ async function sanitizeStoredProject(stored: StoredProject, canCommit: () => boo
     return { bundle, authority };
 }
 
+/** `null` when the load lost the right to commit. */
+async function installStoredProject(stored: StoredProject, canCommit: () => boolean): Promise<InstalledProject | null> {
+    const active = await sanitizeStoredProject(stored, canCommit);
+    if (!active || !canCommit()) {
+        return null;
+    }
+
+    const installed: { headsByDoc?: Map<string, string[]> } = {};
+    const committed = await automergeRepository.loadAll({
+        bundle: active.bundle,
+        shouldCommit: canCommit,
+        onInstalled: (headsByDoc) => {
+            installed.headsByDoc = headsByDoc;
+            resetActionReplayAuthority();
+        },
+    });
+    if (!committed || !canCommit()) {
+        return null;
+    }
+    // The active branch is only meaningful once the boot recovery has decided who
+    // owns the branch list. Read before it, the loaded root can be attributed to
+    // a branch an abandoned collaboration session projected.
+    await whenBranchStateSettled();
+    return { ...active, headsByDoc: installed.headsByDoc };
+}
+
 /**
  * Store the root's owner as its lineage. `null` when storage rejected the write:
  * the project still opens, and the queue keeps the lineage pending.
@@ -61,16 +97,78 @@ async function storeRootOwner(stored: StoredProject, ownerId: string): Promise<S
     }
 }
 
+/** Store and apply the owner of each read in turn, until no other writer got there first. */
+async function resolveRootOwner(read: ReadProject, canCommit: () => boolean): Promise<OwnedProject | null> {
+    let conflicted: StoredProject | null = null;
+    for (let attempt = 0; attempt < MAX_ROOT_OWNER_ATTEMPTS; attempt++) {
+        const installed = await read(conflicted);
+        if (!installed) {
+            return null;
+        }
+
+        const ownerId = decideLoadedRootOwner(installed.authority.rootLineage);
+        let authority = installed.authority;
+        if (ownerId !== null && ownerId !== authority.rootLineage) {
+            if (!canCommit()) {
+                return null;
+            }
+            const saved = await storeRootOwner(installed, ownerId);
+            if (!canCommit()) {
+                return null;
+            }
+            if (saved?.status === 'conflict') {
+                conflicted = { bundle: saved.bundle, authority: saved.authority };
+                continue;
+            }
+            authority = saved?.authority ?? authority;
+        }
+        if (ownerId !== null) {
+            applyLoadedRootOwner(ownerId);
+        }
+        return { ...installed, authority, ownerId };
+    }
+    throw new Error('[loadCrdtProject] Persisted project kept changing while its root branch was being stored');
+}
+
+/**
+ * The read that disputed the owner may be half of another tab's switch, so under
+ * the transition lock both the stored project and the branch list are read again.
+ */
+function readSettledProject(canCommit: () => boolean): ReadProject {
+    return async () => {
+        const snapshot = await loadPersistenceSnapshotFromIdb();
+        if (!snapshot?.bundle || !canCommit()) {
+            return null;
+        }
+        branchStateAuthority.hydrateFromDurableState();
+        return installStoredProject({ bundle: snapshot.bundle, authority: snapshot.authority }, canCommit);
+    };
+}
+
+/** Keep the branch list in memory: only the stored project is read again. */
+function readOverListInMemory(installed: InstalledProject, canCommit: () => boolean): ReadProject {
+    return (conflicted) =>
+        conflicted ? installStoredProject(conflicted, canCommit) : Promise.resolve<InstalledProject>(installed);
+}
+
 /**
  * Load a CRDT project from persistence (IndexedDB).
  * Returns true if a project was loaded, false if none was found.
  */
 type LoadCrdtProjectInput = {
     shouldCommit?: () => boolean;
+    /**
+     * Set by the rollback of a branch transition whose list commit landed: the
+     * list in memory is right, and storage still names the failed target.
+     */
+    branchListIsAuthoritative?: boolean;
 };
 
-export function loadCrdtProject({ shouldCommit }: LoadCrdtProjectInput = {}): Promise<boolean> {
-    return runCrdtPersistenceLoad(async ({ shouldCommit: shouldCommitQueue }) => {
+export function loadCrdtProject({
+    shouldCommit,
+    branchListIsAuthoritative = false,
+}: LoadCrdtProjectInput = {}): Promise<boolean> {
+    const load = runCrdtPersistenceLoad(async ({ shouldCommit: shouldCommitQueue }) => {
         function canCommit(): boolean {
             return shouldCommitQueue() && shouldCommit?.() !== false;
         }
@@ -87,58 +185,28 @@ export function loadCrdtProject({ shouldCommit }: LoadCrdtProjectInput = {}): Pr
             return { loaded: false, snapshot };
         }
 
-        let stored: StoredProject = { bundle: snapshot.bundle, authority: snapshot.authority };
-        for (let attempt = 0; attempt < MAX_ROOT_OWNER_ATTEMPTS; attempt++) {
-            const active = await sanitizeStoredProject(stored, canCommit);
-            if (!active || !canCommit()) {
-                return superseded;
-            }
-
-            const installed: { headsByDoc?: Map<string, string[]> } = {};
-            const committed = await automergeRepository.loadAll({
-                bundle: active.bundle,
-                shouldCommit: canCommit,
-                onInstalled: (headsByDoc) => {
-                    installed.headsByDoc = headsByDoc;
-                    resetActionReplayAuthority();
-                },
-            });
-            if (!committed || !canCommit()) {
-                return superseded;
-            }
-            // The active branch is only meaningful once the boot recovery has
-            // decided who owns the branch list. Read before it, the loaded root can
-            // be attributed to a branch an abandoned collaboration session projected.
-            await whenBranchStateSettled();
-
-            const ownerId = decideLoadedRootOwner(active.authority.rootLineage);
-            let authority = active.authority;
-            if (ownerId !== null && ownerId !== authority.rootLineage) {
-                if (!canCommit()) {
-                    return superseded;
-                }
-                const saved = await storeRootOwner(active, ownerId);
-                if (!canCommit()) {
-                    return superseded;
-                }
-                if (saved?.status === 'conflict') {
-                    // Another writer got there first, so both records are re-read.
-                    stored = { bundle: saved.bundle, authority: saved.authority };
-                    branchStateAuthority.hydrateFromDurableState();
-                    continue;
-                }
-                authority = saved?.authority ?? authority;
-            }
-            if (ownerId !== null) {
-                applyLoadedRootOwner(ownerId);
-            }
-            return {
-                loaded: true,
-                durableHeadsByDoc: installed.headsByDoc,
-                rootLineage: ownerId ?? undefined,
-                snapshot: { ...snapshot, authority, bundle: active.bundle },
-            };
+        const installed = await installStoredProject(
+            { bundle: snapshot.bundle, authority: snapshot.authority },
+            canCommit
+        );
+        if (!installed) {
+            return superseded;
         }
-        throw new Error('[loadCrdtProject] Persisted project kept changing while its root branch was being stored');
+
+        const owned =
+            !branchListIsAuthoritative && isRootOwnerDisputed(installed.authority.rootLineage)
+                ? await runInBranchTransitionLock(() => resolveRootOwner(readSettledProject(canCommit), canCommit))
+                : await resolveRootOwner(readOverListInMemory(installed, canCommit), canCommit);
+        if (!owned) {
+            return superseded;
+        }
+        return {
+            loaded: true,
+            durableHeadsByDoc: owned.headsByDoc,
+            rootLineage: owned.ownerId ?? undefined,
+            snapshot: { authority: owned.authority, bundle: owned.bundle },
+        };
     });
+    // A rollback's load belongs to the transition that would wait for it.
+    return branchListIsAuthoritative ? load : trackProjectLoad(load);
 }

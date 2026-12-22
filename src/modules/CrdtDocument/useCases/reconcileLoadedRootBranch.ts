@@ -3,6 +3,7 @@ import { valuesEqual } from '#/utils/structuralEquality';
 
 import { DOC_PREFIX_ROOT } from '../models/CrdtDocumentTypes';
 import { automergeRepository } from '../repositories/automergeRepository';
+import { branchStateAuthority } from '../repositories/branchStateAuthority';
 import { branchStore, type BranchRecord, type BranchStoreState } from '../stores/branchStore';
 
 import { getBranchBackingDocId } from './crdtBranching/getBranchBackingDocId';
@@ -42,14 +43,35 @@ function assignRootToBranch(state: BranchStoreState, ownerId: string): BranchSto
     return { branches: [...branches, createRecoveredBranch(ownerId)], activeBranchId: ownerId };
 }
 
+/** The list that disagrees with the stored lineage about the loaded root, or `null`. */
+function findDisagreeingList(rootLineage: string): BranchStoreState | null {
+    const state = branchStore.value;
+    if (!state || !automergeRepository.getDoc(DOC_PREFIX_ROOT) || state.activeBranchId === rootLineage) {
+        return null;
+    }
+    return state;
+}
+
+/**
+ * A disagreement another tab's switch could be in the middle of. While another
+ * instance owns the list no switch can run, so there is nothing to wait for.
+ */
+export function isRootOwnerDisputed(rootLineage: string): boolean {
+    return findDisagreeingList(rootLineage) !== null && !branchStateAuthority.isListOwnedElsewhere();
+}
+
 /**
  * The branch the loaded root belongs to, or `null` when the branch list already
  * agrees with the stored lineage. Changes nothing.
  */
 export function decideLoadedRootOwner(rootLineage: string): string | null {
-    const state = branchStore.value;
-    if (!state || !automergeRepository.getDoc(DOC_PREFIX_ROOT) || state.activeBranchId === rootLineage) {
+    const state = findDisagreeingList(rootLineage);
+    if (!state) {
         return null;
+    }
+    if (branchStateAuthority.isListOwnedElsewhere()) {
+        // Switches are refused, so no snapshot can be overwritten and nothing is stored.
+        return rootLineage;
     }
 
     const lineageBranch = findBranch(state, rootLineage);
