@@ -320,6 +320,41 @@ describe('removeAllTracks redo snapshot after a collaborator edit', () => {
         expect(projectDocument()).toEqual(beforeSecondRedo);
     });
 
+    it('leaves only the master track when a collaborator deleted every other track before the redo', async () => {
+        await removeAllTracks();
+        await undo();
+        applyPeerChange((doc) => {
+            for (let index = doc.tracks.tracks.length - 1; index >= 0; index--) {
+                if (doc.tracks.tracks[index]?.kind !== 'master') {
+                    doc.tracks.tracks.splice(index, 1);
+                }
+            }
+        });
+        expect(documentTrackIds()).toEqual(['master']);
+
+        await redo();
+        await undo();
+
+        expect(documentTrackIds()).toEqual(['master']);
+    });
+
+    it('keeps a track a collaborator deleted before the redo absent, and restores the rest', async () => {
+        await removeAllTracks();
+        await undo();
+        applyPeerChange((doc) => {
+            const index = doc.tracks.tracks.findIndex((candidate) => candidate.id === 'keys');
+            if (index < 0) {
+                throw new Error('Expected the document to hold track keys');
+            }
+            doc.tracks.tracks.splice(index, 1);
+        });
+        expect(documentTrackIds()).toEqual(['drums', 'bus', 'master']);
+
+        await redoThenUndo();
+
+        expect(documentTrackIds()).toEqual(['drums', 'bus', 'master']);
+    });
+
     it('returns the original project after undo, redo and undo with no collaborator edit', async () => {
         const original = projectDocument();
         expect(documentTrackIds()).toEqual(['keys', 'drums', 'bus', 'master']);
