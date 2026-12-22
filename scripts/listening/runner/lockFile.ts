@@ -145,12 +145,7 @@ function refuseExistingClaim(path: string, claim: string, isAlive: (pid: number)
     );
 }
 
-function takeOverStale(
-    path: string,
-    staleText: string,
-    content: LockContent,
-    isAlive: (pid: number) => boolean
-): void {
+function takeOverStale(path: string, staleText: string, content: LockContent, isAlive: (pid: number) => boolean): void {
     // The claim is named after the dead lock's text, so only its creator may replace that text,
     // and a later claimer of it reads different text. The lock path is never absent meanwhile,
     // so no fresh create can slip in.
@@ -186,7 +181,10 @@ export function acquireLock(path: string, scenario: string, isAlive = isProcessA
             throw new LockRefusal('live', `Another live capture holds ${path}: ${describeHolder(state.holder)}.`);
         }
         if (state.kind === 'unreadable') {
-            throw new LockRefusal('invalid', `${path} exists but is not a valid lock; remove it by hand after checking.`);
+            throw new LockRefusal(
+                'invalid',
+                `${path} exists but is not a valid lock; remove it by hand after checking.`
+            );
         }
         takeOverStale(path, text, content, isAlive);
         console.error(`Stale live-capture lock from ${describeHolder(state.holder)}; taking it over.`);

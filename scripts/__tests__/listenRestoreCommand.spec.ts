@@ -157,7 +157,10 @@ describe('pnpm listen:restore (#8651)', () => {
     it('makes no live-holder claim when the lock file is invalid and a record is readable', () => {
         const { events, lines, deps } = harness({
             acquire: () => {
-                throw new LockRefusal('invalid', '/lock exists but is not a valid lock; remove it by hand after checking.');
+                throw new LockRefusal(
+                    'invalid',
+                    '/lock exists but is not a valid lock; remove it by hand after checking.'
+                );
             },
         });
 

@@ -288,7 +288,9 @@ describe('taking over a stale live-capture lock (#8669)', () => {
         expect(held.tookOverStale).toEqual(JSON.parse(STALE));
         expect(scenarioOnLock()).toBe('next');
         expect(files()).toEqual([LOCK_NAME]);
-        expect(console.error).toHaveBeenCalledWith(expect.stringContaining(`Stale live-capture lock from pid ${DEAD_PID}`));
+        expect(console.error).toHaveBeenCalledWith(
+            expect.stringContaining(`Stale live-capture lock from pid ${DEAD_PID}`)
+        );
     });
 
     it('makes the lock visible only with its whole content', () => {
