@@ -2406,14 +2406,19 @@ describe('readExplicitProtections', () => {
                 expect(read.unresolved).toEqual([]);
             });
 
-            // "lower Keys" names a target, so the rest of the mix reads, and the stay clause it stands in
-            // cannot leave it out (#8573).
-            it('reads "lower Keys, the rest and Bass stay locked" as Bass kept and the rest unresolved', () => {
+            // "lower Keys" names a target, so the rest of the mix reads and leaves it out, though the stay
+            // clause's slot also holds that instruction (#8573).
+            it('reads "lower Keys, the rest and Bass stay locked" as every track but Keys kept', () => {
                 const read = readExplicitProtections('lower Keys, the rest and Bass stay locked', context);
 
-                expect(read.unresolved).toEqual(['the rest']);
+                expect(read.unresolved).toEqual([]);
                 expect(read.unreadHeldClauses).toEqual([]);
-                expect(read.protectedTrackIds).toContain(bass.id);
+                expect(read.protectedTrackIds.toSorted()).toEqual(
+                    context.tracks
+                        .map((track) => track.id)
+                        .filter((id) => id !== keys.id)
+                        .toSorted()
+                );
             });
 
             // A non-held closer ("alone", "unchanged") is consumed as before, whatever the members read.
