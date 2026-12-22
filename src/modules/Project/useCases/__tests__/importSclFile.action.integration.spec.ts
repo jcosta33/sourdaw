@@ -289,6 +289,7 @@ describe('importSclFile typed action and undo integration', () => {
             const importing = importSclFile();
             const transaction = runProjectLoadTransaction();
             await expect(transaction.prepare()).resolves.toBe(true);
+            let activated = true;
             if (replacement === 'same-id') {
                 const previousId = projectStore.value?.projectId;
                 resetCrdtProjectAuthority('Successor project');
@@ -301,9 +302,10 @@ describe('importSclFile typed action and undo integration', () => {
                     loading: false,
                     initialized: true,
                 });
-                expect(transaction.activate()).toBe(true);
+                activated = transaction.activate();
                 flushAutomergeStorageWrites();
             }
+            expect(activated).toBe(true);
             const prior = structuredClone(projectStore.value);
 
             selection.resolve([new File([reference.content], 'outgoing.scl')]);

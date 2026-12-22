@@ -103,12 +103,14 @@ describe('handleSetProjectTuning', () => {
         expect(description.label).toBe('Import Scala tuning: Meantone');
         expect(description.inverseAction).toEqual({ type: 'setProjectTuning', payload: { tuning: prior } });
         expect(description.redoAction).toEqual({ type: 'setProjectTuning', payload: { tuning: next } });
-        if (description.inverseAction?.type === 'setProjectTuning') {
-            expect(description.inverseAction.payload.tuning.frequencies).not.toBe(prior.frequencies);
-        }
-        if (description.redoAction?.type === 'setProjectTuning') {
-            expect(description.redoAction.payload.tuning.frequencies).not.toBe(next.frequencies);
-        }
+        const inverseAction = description.inverseAction;
+        const redoAction = description.redoAction;
+        const inverseFrequencies =
+            inverseAction?.type === 'setProjectTuning' ? inverseAction.payload.tuning.frequencies : undefined;
+        const redoFrequencies =
+            redoAction?.type === 'setProjectTuning' ? redoAction.payload.tuning.frequencies : undefined;
+        expect(inverseFrequencies).not.toBe(prior.frequencies);
+        expect(redoFrequencies).not.toBe(next.frequencies);
     });
 
     it('validates session entries strictly', () => {
