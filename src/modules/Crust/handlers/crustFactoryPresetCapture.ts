@@ -83,14 +83,17 @@ export function validCrustFactoryPresetCapture(payload: unknown): payload is Pay
     if (keys.length !== (metadataPresent ? 10 : 8)) {
         return false;
     }
-    if (
-        metadataPresent &&
-        (!isCrustFactoryPresetMetadata(payload.beforeMetadata) || !isCrustFactoryPresetMetadata(payload.afterMetadata))
-    ) {
-        return false;
+    let beforeMeta: CrustFactoryPresetMetadata | undefined;
+    let afterMeta: CrustFactoryPresetMetadata | undefined;
+    if (metadataPresent) {
+        const candidateBefore = payload.beforeMetadata;
+        const candidateAfter = payload.afterMetadata;
+        if (!isCrustFactoryPresetMetadata(candidateBefore) || !isCrustFactoryPresetMetadata(candidateAfter)) {
+            return false;
+        }
+        beforeMeta = candidateBefore;
+        afterMeta = candidateAfter;
     }
-    const beforeMeta = metadataPresent ? (payload.beforeMetadata as CrustFactoryPresetMetadata) : undefined;
-    const afterMeta = metadataPresent ? (payload.afterMetadata as CrustFactoryPresetMetadata) : undefined;
     return (
         presentString(payload.deviceId) &&
         presentString(payload.trackId) &&

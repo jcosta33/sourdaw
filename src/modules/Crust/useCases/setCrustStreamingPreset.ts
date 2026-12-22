@@ -1,86 +1,100 @@
-import { trackStore } from '#/modules/Arrangement/stores';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
 import { canonicalJson } from '#/utils/canonicalDigest';
 import { notifyUser } from '#/utils/Notification/notifyUser';
+import { valuesEqual } from '#/utils/structuralEquality';
 
 import { isCrustStreamingPreset } from '../models/CrustPatch';
 
-import { readCrustOwnerIdentities } from './readCrustFactoryPresetTarget';
+import { readCrustFactoryPresetTarget } from './readCrustFactoryPresetTarget';
 
 const latestChoiceByDevice = new Map<string, symbol>();
+const pendingByDevice = new Map<string, Promise<boolean>>();
 
 /**
  * Persist one addressed Crust device's loudness target (`streamingPreset`) in
- * its version-1 `deviceState` chunk. Guards only `deviceState` (not the full
- * device) so the panel's simultaneous `ceiling` parameter write can succeed.
+ * its version-1 `deviceState` chunk. Serializes rapid picks per device, guards
+ * against frozen/replaced/stale owners, and returns `true` only when committed
+ * while still the latest choice for `deviceId`.
  */
-export async function setCrustStreamingPreset(deviceId: string, presetId: string): Promise<void> {
+export function setCrustStreamingPreset(deviceId: string, presetId: string): Promise<boolean> {
     if (!isCrustStreamingPreset(presetId)) {
-        return;
-    }
-    const owner = trackStore.value?.tracks.find((track) =>
-        track.devices.some((candidate) => candidate.id === deviceId && candidate.type === 'crust')
-    );
-    const device = owner?.devices.find((candidate) => candidate.id === deviceId && candidate.type === 'crust');
-    if (!owner || !device) {
-        return;
-    }
-    const identities = readCrustOwnerIdentities(owner.id, deviceId);
-    if (!identities) {
-        return;
-    }
-    const prior = device.deviceState;
-    if (prior && prior.version !== 1) {
-        notifyUser('This Crust loudness target was saved by a newer version and cannot be changed here.', 'warning');
-        return;
+        return Promise.resolve(false);
     }
     const choice = Symbol();
     latestChoiceByDevice.set(deviceId, choice);
-    const projectIdentity = captureProjectIdentity();
-    const capturedObjectId = identities.deviceObjectId;
-    const capturedDeviceState = canonicalJson(prior ?? null);
-    try {
-        await executeUserAppAction(
-            {
-                type: 'setDeviceState',
-                payload: {
-                    deviceId,
-                    state: { version: 1, data: { ...prior?.data, streamingPreset: presetId } },
-                },
-            },
-            {
-                skipMacroRecording: true,
-                shouldExecute: () => {
-                    if (latestChoiceByDevice.get(deviceId) !== choice) {
-                        return false;
-                    }
-                    const currentOwner = trackStore.value?.tracks.find((track) =>
-                        track.devices.some((candidate) => candidate.id === deviceId && candidate.type === 'crust')
-                    );
-                    const currentDevice = currentOwner?.devices.find(
-                        (candidate) => candidate.id === deviceId && candidate.type === 'crust'
-                    );
-                    if (
-                        captureProjectIdentity() === projectIdentity &&
-                        currentOwner?.id === owner.id &&
-                        currentDevice?.type === 'crust' &&
-                        readCrustOwnerIdentities(owner.id, deviceId)?.deviceObjectId === capturedObjectId &&
-                        canonicalJson(currentDevice.deviceState ?? null) === capturedDeviceState
-                    ) {
-                        return true;
-                    }
-                    notifyUser(
-                        'This Crust device changed before the loudness target could be saved. Try again.',
-                        'warning'
-                    );
-                    return false;
-                },
+    const previous = pendingByDevice.get(deviceId);
+
+    const task = (async (): Promise<boolean> => {
+        try {
+            await previous?.catch(() => undefined);
+            if (latestChoiceByDevice.get(deviceId) !== choice) {
+                return false;
             }
-        );
-    } finally {
-        if (latestChoiceByDevice.get(deviceId) === choice) {
-            latestChoiceByDevice.delete(deviceId);
+            const owner = readCrustFactoryPresetTarget(deviceId);
+            if (!owner) {
+                notifyUser('Could not change the loudness target. The Crust device is no longer editable.', 'warning');
+                return false;
+            }
+            const prior = owner.state.deviceState;
+            if (prior && prior.version !== 1) {
+                notifyUser(
+                    'This Crust loudness target was saved by a newer version and cannot be changed here.',
+                    'warning'
+                );
+                return false;
+            }
+            const projectIdentity = captureProjectIdentity();
+            const capturedDeviceState = canonicalJson(prior ?? null);
+            let committed = false;
+            await executeUserAppAction(
+                {
+                    type: 'setDeviceState',
+                    payload: {
+                        deviceId,
+                        state: { version: 1, data: { ...prior?.data, streamingPreset: presetId } },
+                    },
+                },
+                {
+                    skipMacroRecording: true,
+                    onCommitted: () => {
+                        committed = true;
+                    },
+                    shouldExecute: () => {
+                        if (latestChoiceByDevice.get(deviceId) !== choice) {
+                            return false;
+                        }
+                        const current = readCrustFactoryPresetTarget(deviceId);
+                        if (
+                            captureProjectIdentity() === projectIdentity &&
+                            current !== null &&
+                            current.trackId === owner.trackId &&
+                            current.trackObjectId === owner.trackObjectId &&
+                            current.deviceObjectId === owner.deviceObjectId &&
+                            valuesEqual(current.deviceIds, owner.deviceIds) &&
+                            canonicalJson(current.state.deviceState ?? null) === capturedDeviceState
+                        ) {
+                            return true;
+                        }
+                        notifyUser(
+                            'This Crust device changed before the loudness target could be saved. Try again.',
+                            'warning'
+                        );
+                        return false;
+                    },
+                }
+            );
+            return committed && latestChoiceByDevice.get(deviceId) === choice;
+        } finally {
+            if (pendingByDevice.get(deviceId) === task) {
+                pendingByDevice.delete(deviceId);
+            }
+            if (latestChoiceByDevice.get(deviceId) === choice) {
+                latestChoiceByDevice.delete(deviceId);
+            }
         }
-    }
+    })();
+
+    pendingByDevice.set(deviceId, task);
+    return task;
 }

@@ -1,9 +1,6 @@
-import { type CrustStreamingPreset } from '../models/CrustPatch';
+import { type CrustPresetMetadataSnapshot } from '../models/CrustPatch';
 
-export type CrustFactoryPresetMetadata = {
-    presetName: string | null;
-    streamingPreset: CrustStreamingPreset | null;
-};
+export type CrustFactoryPresetMetadata = CrustPresetMetadataSnapshot;
 
 export type CrustFactoryPresetAction = {
     type: 'setCrustFactoryPreset';

@@ -301,11 +301,12 @@ export const CrustPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                                         active={patch.streamingPreset === preset.id}
                                         className="crust-window w-full rounded-md"
                                         onPress={() => {
-                                            void setCrustStreamingPreset(deviceId, preset.id);
-                                            if (preset.id !== 'custom') {
-                                                handleSetParam(CRUST_PARAM_IDS.ceiling, preset.tpCeiling);
-                                            }
                                             setOpenMenu(null);
+                                            void setCrustStreamingPreset(deviceId, preset.id).then((accepted) => {
+                                                if (accepted && preset.id !== 'custom') {
+                                                    handleSetParam(CRUST_PARAM_IDS.ceiling, preset.tpCeiling);
+                                                }
+                                            });
                                         }}
                                         role="option"
                                         aria-selected={patch.streamingPreset === preset.id}

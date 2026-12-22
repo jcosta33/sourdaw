@@ -25,7 +25,6 @@ import {
     captureDurableDocumentWitness,
     createCrdtDoc,
     getCrdtDoc,
-    mutateCrdtDoc,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
     resetCrdtProjectAuthority,
@@ -376,7 +375,7 @@ describe('Crust preset name and loudness target persistence across reload', () =
         });
 
         await act(() => undo());
-        expect(getDevice('a').deviceState).toBeUndefined();
+        expect(Object.hasOwn(getDevice('a'), 'deviceState')).toBe(false);
         expect(presetTrigger()).toHaveTextContent('Init');
         expect(targetTrigger()).toHaveTextContent('Spotify / Apple Music');
     });
@@ -429,6 +428,18 @@ describe('Crust preset name and loudness target persistence across reload', () =
         });
         expect(targetTrigger()).toHaveTextContent('YouTube');
         expect(presetTrigger()).toHaveTextContent('Init');
+
+        await act(() => redo());
+        expect(getDevice('a').deviceState).toEqual({
+            version: 1,
+            data: {
+                disclosureTier: 'shape',
+                presetName: 'Broadcast EBU R128',
+                streamingPreset: 'ebu_r128',
+            },
+        });
+        expect(targetTrigger()).toHaveTextContent('EBU R128');
+        expect(presetTrigger()).toHaveTextContent('Broadcast EBU R128');
     });
 
     it('falls back safely and refuses edits when deviceState version is unsupported (99)', async () => {
@@ -471,6 +482,7 @@ describe('Crust preset name and loudness target persistence across reload', () =
             );
         });
         expect(getDevice('a').deviceState).toEqual(futureState);
+        expect(getDevice('a').parameterValues.ceiling).toBeUndefined();
 
         notifications = [];
         await act(() => selectCrustFactoryPreset('a', 'loud-club'));
@@ -542,5 +554,71 @@ describe('Crust preset name and loudness target persistence across reload', () =
         simulateReload('b');
         expect(presetTrigger()).toHaveTextContent('Init');
         expect(targetTrigger()).toHaveTextContent('Amazon Music');
+    });
+
+    it('refuses Target edits on a frozen track and leaves both deviceState and ceiling unchanged', async () => {
+        await seedTrack([
+            {
+                id: 'track',
+                name: 'Master',
+                kind: 'audio',
+                frozen: true,
+                devices: [
+                    {
+                        id: 'a',
+                        name: 'Crust A',
+                        type: 'crust',
+                        bypassed: false,
+                        parameterValues: { gain: 1, ceiling: -0.5 },
+                        deviceState: { version: 1, data: { disclosureTier: 'shape', streamingPreset: 'spotify' } },
+                    },
+                ],
+            } as Track,
+        ]);
+        const beforeState = structuredClone(getDevice('a').deviceState);
+        render(<CrustPanel deviceId="a" />);
+
+        openTargetMenu();
+        fireEvent.click(screen.getByRole('option', { name: /Amazon Music/ }));
+
+        await waitFor(() => {
+            expect(notifications).toEqual(
+                expect.arrayContaining([
+                    expect.objectContaining({
+                        level: 'warning',
+                        message: 'Could not change the loudness target. The Crust device is no longer editable.',
+                    }),
+                ])
+            );
+        });
+        expect(getDevice('a').deviceState).toEqual(beforeState);
+        expect(getDevice('a').parameterValues.ceiling).toBe(-0.5);
+    });
+
+    it('serializes rapid Target selections so the latest pick wins without a conflict warning', async () => {
+        render(<CrustPanel deviceId="a" />);
+
+        const entered = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        const blocker = transactSnapshot(async () => {
+            entered.resolve();
+            await release.promise;
+        });
+        await entered.promise;
+
+        openTargetMenu();
+        fireEvent.click(screen.getByRole('option', { name: /Amazon Music/ }));
+        openTargetMenu();
+        fireEvent.click(screen.getByRole('option', { name: /YouTube/ }));
+
+        release.resolve();
+        await blocker;
+
+        await waitFor(() => {
+            expect(getDevice('a').deviceState?.data.streamingPreset).toBe('youtube');
+            expect(getDevice('a').parameterValues.ceiling).toBe(-1);
+            expect(targetTrigger()).toHaveTextContent('YouTube');
+        });
+        expect(notifications).toEqual([]);
     });
 });

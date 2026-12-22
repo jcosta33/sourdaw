@@ -193,7 +193,7 @@ export const handleSetCrustFactoryPreset = createHandler<'setCrustFactoryPreset'
     isNoop: ({ payload }) =>
         validCrustFactoryPresetCapture(payload) &&
         valuesEqual(payload.before, payload.after) &&
-        (!payload.beforeMetadata || valuesEqual(payload.beforeMetadata, payload.afterMetadata)) &&
+        (payload.beforeMetadata === undefined || valuesEqual(payload.beforeMetadata, payload.afterMetadata)) &&
         matchesSource(payload),
     validateSessionActionArguments: validCrustFactoryPresetCapture,
     validateSessionEntry: isCrustFactoryPresetSessionEntry,
