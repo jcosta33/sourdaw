@@ -839,6 +839,28 @@ describe('MIDI loop edits inside the playhead seam look-ahead (#5968)', () => {
         expect(soundedLoopSeamRef.current).toBeNull();
     });
 
+    it('stops Stop catch-up without staging pass 1 when pass 0 cannot stage on a collapsed loop', async () => {
+        const clip = beginMidiLoopRecording();
+        playheadClockRef.pendingLoopSeam = null;
+        soundedLoopSeamRef.current = {
+            generation: playheadClockRef.generation,
+            passIndex: 2,
+            loopStart: 8,
+            loopEnd: 12,
+        };
+        transportStore.set({ ...transportStore.value!, loopStart: 8, loopEnd: 8 });
+
+        await stopRecording(8.5, {
+            contextSeconds: ctxTime.now,
+            beatAtContextSeconds: () => 8.5,
+            midiPosition: { beat: 8.5, passIndex: 2 },
+        });
+        flushAutomergeStorageWrites();
+
+        expect(closedTakesFor(clip.id)).toEqual([]);
+        expect(takesFor(clip.id).some((take) => take.recordingPassIndex === 1)).toBe(false);
+    });
+
     it('refuses Stop catch-up without mutating takeLaneStore when the project root switched', async () => {
         const clip = beginMidiLoopRecording();
 
@@ -850,17 +872,20 @@ describe('MIDI loop edits inside the playhead seam look-ahead (#5968)', () => {
         resetCrdtProjectAuthority('root moved before stop catch-up');
         const takesAfterReset = structuredClone(takeLaneStore.value?.lanes);
         const setTakeLaneSpy = vi.spyOn(takeLaneStore, 'set');
-        const outcome = await stopRecording(stopPos.beat, {
-            contextSeconds: ctxTime.now,
-            beatAtContextSeconds: () => stopPos.beat,
-            midiPosition: stopPos,
-        });
+        try {
+            const outcome = await stopRecording(stopPos.beat, {
+                contextSeconds: ctxTime.now,
+                beatAtContextSeconds: () => stopPos.beat,
+                midiPosition: stopPos,
+            });
 
-        expect(outcome).toBe('refused');
-        expect(setTakeLaneSpy).not.toHaveBeenCalled();
-        expect(takeLaneStore.value?.lanes).toEqual(takesAfterReset);
-        expect(closedTakesFor(clip.id)).toEqual([]);
-        setTakeLaneSpy.mockRestore();
+            expect(outcome).toBe('refused');
+            expect(setTakeLaneSpy).not.toHaveBeenCalled();
+            expect(takeLaneStore.value?.lanes).toEqual(takesAfterReset);
+            expect(closedTakesFor(clip.id)).toEqual([]);
+        } finally {
+            setTakeLaneSpy.mockRestore();
+        }
     });
 
     it('stages no phantom pass when Stop lands before seamAudioTime', async () => {

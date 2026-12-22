@@ -231,7 +231,7 @@ function stageMissedMidiPass(input: {
     clip: Clip;
     transportState: NonNullable<typeof transportStore.value>;
     pass: number;
-}): void {
+}): boolean {
     const expectedPassIndex = input.pass + 1;
     const pending = playheadClockRef.pendingLoopSeam;
     const sounded = soundedLoopSeamRef.current;
@@ -244,7 +244,7 @@ function stageMissedMidiPass(input: {
     const startBeat = matchedSeam ? matchedSeam.loopStart : input.transportState.loopStart;
     const endBeat = matchedSeam ? matchedSeam.loopEnd : input.transportState.loopEnd;
     if (endBeat <= startBeat) {
-        return;
+        return false;
     }
     const takeNum =
         (takeLaneStore.value?.lanes.find((candidate) => candidate.trackId === input.trackId)?.takes.length ?? 0) + 1;
@@ -257,6 +257,7 @@ function stageMissedMidiPass(input: {
         sourceOffsetBeats: 0,
         recordingPassIndex: input.pass,
     });
+    return true;
 }
 
 function catchUpMidiClipPasses(input: {
@@ -278,12 +279,16 @@ function catchUpMidiClipPasses(input: {
         return;
     }
     for (let pass = openTake.recordingPassIndex; pass < input.relativePassIndex; pass++) {
-        stageMissedMidiPass({
-            trackId: input.trackId,
-            clip: input.clip,
-            transportState: input.transportState,
-            pass,
-        });
+        if (
+            !stageMissedMidiPass({
+                trackId: input.trackId,
+                clip: input.clip,
+                transportState: input.transportState,
+                pass,
+            })
+        ) {
+            break;
+        }
     }
 }
 
