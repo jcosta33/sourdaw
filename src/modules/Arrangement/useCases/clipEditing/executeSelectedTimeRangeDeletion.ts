@@ -33,6 +33,7 @@ import { timeOperationDependencies, type TimeOperationDependencies } from '../ti
 import { timeOperationStateCodec } from '../timeOperations/timeOperationStateCodec';
 
 import { consumedStretchFactor } from './consumedStretchFactor';
+import { cutEdgeFadeEntry } from './cutEdgeFadeEntry';
 import { prepareAudioClipCutFields } from './prepareAudioClipCutFields';
 import { prepareClipSplitSatellites } from './splitClipSatellites';
 
@@ -712,6 +713,7 @@ function planTrack(
                 ...clip,
                 endBeat: operation.startBeat,
                 name: `${clip.name} (L)`,
+                ...cutEdgeFadeEntry({ start: false, end: true }),
                 ...loopingMidiLengthEntry(clip),
                 ...leftSource,
             };
@@ -740,6 +742,7 @@ function planTrack(
                 id: identity.targetClipId,
                 startBeat: operation.endBeat,
                 name: `${clip.name} (R)`,
+                ...cutEdgeFadeEntry({ start: true, end: false }),
                 // The fragment plays on where the cut left off: the consumed
                 // span is timeline beats times the ratio, the same conversion
                 // the ordinary split and the warp cut below use.
@@ -783,7 +786,13 @@ function planTrack(
             if (!source) {
                 return null;
             }
-            finalClips.push({ ...clip, endBeat: operation.startBeat, ...loopingMidiLengthEntry(clip), ...source });
+            finalClips.push({
+                ...clip,
+                endBeat: operation.startBeat,
+                ...cutEdgeFadeEntry({ start: false, end: true }),
+                ...loopingMidiLengthEntry(clip),
+                ...source,
+            });
             changed = true;
             continue;
         }
@@ -815,6 +824,7 @@ function planTrack(
             finalClips.push({
                 ...clip,
                 startBeat: operation.endBeat,
+                ...cutEdgeFadeEntry({ start: true, end: false }),
                 // Same ratio conversion as the spanning fragment above: the
                 // head inside the deleted range is content the clip no longer
                 // plays.
