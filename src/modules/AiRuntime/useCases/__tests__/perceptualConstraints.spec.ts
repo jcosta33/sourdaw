@@ -5,6 +5,7 @@ import { registerSupportingServicePorts } from '#/app/registerSupportingServiceP
 import {
     applyGain,
     compress,
+    fadingPhraseInNoise,
     PHRASE_SAMPLE_RATE,
     phrasesWithFades,
     phrasesWithGaps,
@@ -1190,6 +1191,30 @@ describe('measured invariants before approval', () => {
         const range = evaluation.criteria.find((criterion) => criterion.metricId === 'dynamicRangeEstimate');
         expect(range?.baseline[0]).toBeCloseTo(39.31, 1);
         expect(range?.observed[0]).toBeCloseTo(39.31, 1);
+        expect(range?.status).toBe('verified');
+    });
+
+    it('reads a moved vocal take on its own frames, not where the baseline sang', async () => {
+        const dry = fadingPhraseInNoise(0, -75);
+        const moved = fadingPhraseInNoise(0.5, -75);
+        audio.renderTrackSubgraphOffline.mockImplementation(async (input: RenderInput) => {
+            const take = input.renderTracks.find((track) => track.id === 'vocal')?.clips[0];
+            const sung = take?.startBeat === 0 ? dry : moved;
+            return metricGoalAudioBuffer(
+                (time) => sung[Math.round(time * PHRASE_SAMPLE_RATE)] ?? 0,
+                sung.length / PHRASE_SAMPLE_RATE
+            );
+        });
+        const prompt = 'Move the Vocal take and keep the vocal intimate';
+        const compiled = compile(prompt, [
+            { type: 'moveClip', payload: { clipId: 'vocal-clip', trackId: 'vocal', startBeat: 1 } },
+        ]);
+
+        const { evaluation } = await measureBeforeApproval(prompt, compiled);
+
+        const range = evaluation.criteria.find((criterion) => criterion.metricId === 'dynamicRangeEstimate');
+        expect(range?.baseline[0]).toBeCloseTo(41.18, 1);
+        expect(range?.observed[0]).toBeCloseTo(40.62, 1);
         expect(range?.status).toBe('verified');
     });
 

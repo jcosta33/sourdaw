@@ -78,7 +78,7 @@ function framesToRead(positions: readonly (FrameLevels | null)[]): readonly Fram
     return soundingFrames;
 }
 
-/** Whether a frame position means the same stretch of the programme in both. */
+/** Whether every frame position exists in both. Equal shapes do not show that they hold the same performance. */
 function linesUp(programAudio: readonly ProgramAudioSource[], baselineAudio: readonly ProgramAudioSource[]): boolean {
     return (
         programAudio.length === baselineAudio.length &&
@@ -100,7 +100,8 @@ function framesCountedInBaseline(
 
 /**
  * The frame-percentile dynamic range of the supplied program audio, or `null`
- * when no frame sounds. Pass the audio it was changed from to compare the two.
+ * when no frame sounds. Pass `baselineAudio` to compare the two only when it is the same performance:
+ * the same material at the same times, changed in how it sounds.
  */
 export function measureDynamicRange(
     programAudio: readonly ProgramAudioSource[],
@@ -108,7 +109,8 @@ export function measureDynamicRange(
 ): number | null {
     const positions = measureFramePositions(programAudio);
     let frames: readonly FrameLevels[] = [];
-    // A change moves fading material across the floor, so both sides of a comparison read the baseline's frames.
+    // A change to the sound moves fading material across the floor, so the caller's baseline, which it
+    // promises is the same performance, picks the frames of both sides.
     if (baselineAudio !== undefined && linesUp(programAudio, baselineAudio)) {
         frames = framesCountedInBaseline(positions, measureFramePositions(baselineAudio));
     }

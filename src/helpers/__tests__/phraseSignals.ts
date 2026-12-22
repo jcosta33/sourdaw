@@ -67,6 +67,16 @@ export function phrasesWithFades(
     return out;
 }
 
+/** One phrase with a 150 ms fade, sung `delaySeconds` into a 5 s span of steady room noise. */
+export function fadingPhraseInNoise(delaySeconds: number, noiseDbfs: number): Float32Array {
+    const sung = phrasesWithFades(0.15, 2).slice(0, 5 * PHRASE_SAMPLE_RATE);
+    const delay = Math.round(delaySeconds * PHRASE_SAMPLE_RATE);
+    const out = new Float32Array(sung.length);
+    out.set(sung.subarray(0, sung.length - delay), delay);
+    addNoise(out, noiseDbfs);
+    return out;
+}
+
 export function applyGain(samples: Float32Array, gainDb: number): Float32Array {
     const gain = 10 ** (gainDb / 20);
     return samples.map((sample) => sample * gain);
