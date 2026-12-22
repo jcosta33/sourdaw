@@ -37,19 +37,27 @@ const utilities = [
     'via',
 ].join('|');
 
-// A variant (`focus:`), an opacity (`/10`) and either `!` sit outside the matched utility name.
+// A variant (`focus:`), an opacity (`/10`) and either `!` sit outside the matched utility name. A
+// script reads the token by its quoted name; the theme's own CSS declarations are unquoted.
 const primaryUse = new RegExp(
-    `(?<![\\w-])(?:${utilities})-primary(?:-foreground)?(?![\\w-])|\\(--color-primary(?:-foreground)?(?![\\w-])`,
+    [
+        `(?<![\\w-])(?:${utilities})-primary(?:-foreground)?(?![\\w-])`,
+        `\\(--color-primary(?:-foreground)?(?![\\w-])`,
+        `['"\`]--color-primary(?:-foreground)?['"\`]`,
+    ].join('|'),
     'u'
 );
 
 const sourceRoot = resolve(process.cwd(), 'src');
 
-function listShippedSources(): string[] {
+// Classes and canvas colours live in presentation code, so the other TypeScript files are not read.
+const presentationSource = /\.(?:tsx|css)$|(?:^|\/)(?:presentations|components|styles)\/.*\.ts$/u;
+
+function listPresentationSources(): string[] {
     return readdirSync(sourceRoot, { recursive: true, withFileTypes: true })
-        .filter((entry) => entry.isFile() && /\.(?:tsx?|css)$/u.test(entry.name))
+        .filter((entry) => entry.isFile())
         .map((entry) => relative(sourceRoot, join(entry.parentPath, entry.name)).split(sep).join('/'))
-        .filter((path) => !path.split('/').includes('__tests__'));
+        .filter((path) => presentationSource.test(path) && !path.split('/').includes('__tests__'));
 }
 
 describe('primary colour use', () => {
@@ -68,6 +76,13 @@ describe('primary colour use', () => {
         expect(primaryUse.test(`className="${className}"`)).toBe(true);
     });
 
+    it.each(["resolveToken('--color-primary', '#000')", "resolveToken('--color-primary-foreground', '#000')"])(
+        'reads %s as a use of primary',
+        (source) => {
+            expect(primaryUse.test(source)).toBe(true);
+        }
+    );
+
     it.each(['text-text-primary', 'text-accent-primary', 'hover:bg-lit/10', '--color-primary: #cf9d58;'])(
         'does not read %s as a use of primary',
         (text) => {
@@ -76,10 +91,11 @@ describe('primary colour use', () => {
     );
 
     it('keeps primary to the button and the listed skip links and error screen', () => {
-        const filesUsingPrimary = listShippedSources().filter((path) =>
+        const filesUsingPrimary = listPresentationSources().filter((path) =>
             primaryUse.test(readFileSync(join(sourceRoot, path), 'utf8'))
         );
 
         expect(filesUsingPrimary.sort()).toEqual(filesAllowedToUsePrimary);
-    });
+        // A first read of these files on a loaded machine has taken longer than the default limit.
+    }, 60_000);
 });

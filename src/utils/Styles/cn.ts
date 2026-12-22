@@ -3,7 +3,8 @@ import { extendTailwindMerge } from 'tailwind-merge';
 
 // tailwind-merge only knows Tailwind's own names, so the names tokens.css adds are listed here.
 // The token sizes set no line height, so they get their own group: in the stock `font-size` group a
-// later size would also drop an earlier `leading-*`.
+// later size would also drop an earlier `leading-*`. A token size that replaces a stock size also
+// removes that size's line height, as an arbitrary size does.
 const mergeClasses = extendTailwindMerge<'token-font-size'>({
     extend: {
         theme: {
