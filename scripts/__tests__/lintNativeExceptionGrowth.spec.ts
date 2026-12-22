@@ -388,4 +388,44 @@ describe('native growth command against Git merge base', { timeout: 30000 }, () 
         expect(result.status).toBe(1);
         expect(result.stderr).toContain('absent at merge base; cannot verify exemptions');
     });
+
+    it('uses an explicit base instead of an origin/main merge base that equals HEAD', () => {
+        dir = mkdtempSync(join(tmpdir(), 'native-exception-explicit-'));
+        const git = (...args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', timeout: 20_000 });
+        const write = (path: string, contents: string) => writeFileSync(join(dir, path), contents);
+        const commit = (message: string) => {
+            git('add', '-A');
+            git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-qm', message);
+        };
+        git('init', '-q');
+        write('eslint.size-baseline.mjs', 'export const sizeBaselineFiles = [];\n');
+        write('.oxlint-plugins.json', JSON.stringify({ rules: {}, overrides: [] }));
+        write('oxlint-quality-baseline.json', '{}');
+        write('.oxlintrc.json', JSON.stringify(config()));
+        commit('base');
+        const base = git('rev-parse', 'HEAD').trim();
+        const head = config();
+        override(head, 1).files.push('z.ts');
+        write('.oxlintrc.json', JSON.stringify(head));
+        commit('head adds exemption');
+        git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+
+        const entry = pathToFileURL(resolve('scripts/checkSizeBaselineShrinks.ts')).href;
+        const run = (explicitBase?: string) => {
+            const explicitArgument = explicitBase === undefined ? '' : `, ${JSON.stringify(explicitBase)}`;
+            return spawnSync(
+                process.execPath,
+                [
+                    '--input-type=module',
+                    '-e',
+                    `import { runSizeBaselineCheck } from ${JSON.stringify(entry)}; process.exitCode = await runSizeBaselineCheck(process.cwd()${explicitArgument});`,
+                ],
+                { cwd: dir, encoding: 'utf8', timeout: 20_000 }
+            );
+        };
+        expect(run()).toMatchObject({ status: 0, stderr: '' });
+        const explicit = run(base);
+        expect(explicit.status).toBe(1);
+        expect(explicit.stderr).toContain('z.ts: new func-style exemption');
+    });
 });

@@ -593,6 +593,48 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
         }
     );
 
+    it('records a note struck under a held pitch wheel with no bend of its own, through undo and redo', async () => {
+        const descriptors = Object.getOwnPropertyDescriptors(audioEngine.context);
+        Object.defineProperties(audioEngine.context, Object.getOwnPropertyDescriptors(createMockAudioContext()));
+        restorePunchHardware = () => {
+            for (const key of Object.keys(audioEngine.context)) {
+                if (!Object.hasOwn(descriptors, key)) {
+                    Reflect.deleteProperty(audioEngine.context, key);
+                }
+            }
+            Object.defineProperties(audioEngine.context, descriptors);
+        };
+        Object.defineProperty(audioEngine.context, 'currentTime', {
+            configurable: true,
+            get: () => mocks.audioClock.currentTime,
+        });
+        const event = (bytes: number[]) => ({ data: new Uint8Array(bytes), timeStamp: undefined });
+        const [clip] = startRecording(4);
+        if (!clip) {
+            throw new Error('expected a provisional MIDI clip');
+        }
+        await handleWebMidiMessage(event([0xe0, 0x00, 0x60]));
+        mocks.audioClock.currentTime = 0.5;
+        await handleWebMidiMessage(event([0x90, 60, 100]));
+        mocks.audioClock.currentTime = 1;
+        await handleWebMidiMessage(event([0x80, 60, 0]));
+
+        await stopPlayback();
+        flushAutomergeStorageWrites();
+
+        const notes = midiStore.value?.notesByClipId[clip.id] ?? [];
+        expect(notes).toHaveLength(1);
+        expect(notes[0]).not.toHaveProperty('pitchBend');
+        expect(notes[0]).not.toHaveProperty('pressure');
+        expect(notes[0]).not.toHaveProperty('slide');
+        expect(midiStore.value?.pitchBendByClipId[clip.id]?.map((row) => row.value)).toEqual([4096]);
+        expect(getCrdtDoc<{ midi?: typeof midiStore.value }>('root')?.midi?.notesByClipId[clip.id]).toEqual(notes);
+        await undo();
+        await redo();
+        expect(midiStore.value?.notesByClipId[clip.id]).toStrictEqual(notes);
+        await handleWebMidiMessage(event([0xe0, 0x00, 0x40]));
+    });
+
     it('seals a held MIDI note in the one Stop command before its key-up can arrive', async () => {
         const [provisional] = startRecording(4);
         if (!provisional) {

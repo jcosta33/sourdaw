@@ -9,15 +9,19 @@ export const handleResizeSection = createHandler<'resizeSection'>({
         return undefined;
     },
     describe: (action) => {
-        const prev = getMarkerState()?.sections.find((state) => state.id === action.payload.sectionId);
+        const sections = getMarkerState()?.sections ?? [];
+        const index = sections.findIndex((state) => state.id === action.payload.sectionId);
+        const prev = sections[index];
         if (!prev) {
             return { label: 'Resize section', inverseAction: null };
         }
         return {
             label: `Resize section "${prev.name}" (${prev.id}) from beats ${String(prev.startBeat)}–${String(prev.endBeat)} to beats ${String(action.payload.startBeat)}–${String(action.payload.endBeat)}`,
             inverseAction: {
-                type: 'resizeSection',
-                payload: { sectionId: prev.id, startBeat: prev.startBeat, endBeat: prev.endBeat },
+                type: 'restoreSectionBeats',
+                payload: {
+                    sections: [{ sectionId: prev.id, startBeat: prev.startBeat, endBeat: prev.endBeat, index }],
+                },
             },
         };
     },
