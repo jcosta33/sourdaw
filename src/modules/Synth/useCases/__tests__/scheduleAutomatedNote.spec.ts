@@ -99,7 +99,10 @@ function makeFakeContext() {
     class FakeStereoPanner {
         outputs: unknown[] = [];
         pan = makeParam();
-        constructor() {
+        constructor(_context?: unknown, options?: { pan: number }) {
+            if (options) {
+                this.pan.value = options.pan;
+            }
             panners.push(this);
         }
         connect(destination: unknown) {
@@ -814,5 +817,162 @@ describe('scheduleAutomatedNote advancing', () => {
 
         expect(graph.oscillators).toHaveLength(2);
         expect(graph.panners).toHaveLength(0);
+    });
+});
+
+/** What the lanes hold, each away from the value the device stores for the same parameter. */
+const laneValues: Record<BuiltinSynthAutomatableParam, number> = {
+    attack: 0.06,
+    decay: 0.1,
+    sustain: 0.6,
+    release: 0.1,
+    filterCutoff: 1200,
+    filterResonance: 4,
+    filterEnvAmount: 1500,
+    detune: 9,
+    gain: 0.5,
+    osc2Detune: 13,
+    osc2Mix: 0.35,
+    subOscLevel: 0.25,
+    noiseLevel: 0.4,
+    vibratoRate: 6,
+    vibratoDepth: 18,
+    stereoSpread: 0.7,
+};
+
+/** Every layer and vibrato on, so a followed voice and a static one build the same nodes. */
+const storedParams: BuiltinSynthParams = {
+    ...baseParams,
+    attack: 0.04,
+    decay: 0.2,
+    sustain: 0.3,
+    release: 0.2,
+    filterCutoff: 3000,
+    filterResonance: 1,
+    filterEnvAmount: 600,
+    detune: 2,
+    gain: 0.3,
+    osc2Detune: 4,
+    osc2Mix: 0.6,
+    subOscLevel: 0.5,
+    noiseLevel: 0.7,
+    vibratoRate: 3,
+    vibratoDepth: 8,
+    vibratoDelay: 0.05,
+    stereoSpread: 0.3,
+    filterVelocitySensitivity: 1,
+};
+
+/** A note on which velocity, clip gain, pitch, bend and pressure each change what is written. */
+const expressiveNote = {
+    destination,
+    pitch: 57,
+    startTime: 0,
+    velocity: 64,
+    clipGain: 0.5,
+    mpe: { pitchBend: 4096, pitchBendRangeSemitones: 12, pressure: 80 },
+};
+
+/** The value these scheduled events give the parameter at `time`, as Web Audio renders them. */
+function renderedAt(param: FakeParam, time: number): number {
+    let previous = { value: 0, time: 0 };
+    for (const event of param.events) {
+        if (event.time <= time + 1e-12) {
+            previous = event;
+            continue;
+        }
+        const progress = (time - previous.time) / (event.time - previous.time);
+        if (event.method === 'linearRampToValueAtTime') {
+            return previous.value + (event.value - previous.value) * progress;
+        }
+        if (event.method === 'exponentialRampToValueAtTime') {
+            return previous.value * (event.value / previous.value) ** progress;
+        }
+        return previous.value;
+    }
+    return previous.value;
+}
+
+/**
+ * The share of its value by which a followed voice may stand off the static one at `time`. It traces an
+ * exponential ramp with straight 5 ms segments: with x the ramp's exponent over one segment and
+ * m = (e^x - 1) / x, a chord of e^x leaves the curve by at most m * e^(1/m - 1) - 1. Elsewhere both
+ * voices write the same straight lines, so only rounding separates them.
+ */
+function allowedShare(reference: FakeParam, time: number): number {
+    const rounding = 1e-9;
+    const end = reference.events.findIndex((event) => event.time > time + 1e-12);
+    const ramp = reference.events[end];
+    const from = reference.events[end - 1];
+    if (!from || ramp?.method !== 'exponentialRampToValueAtTime') {
+        return rounding;
+    }
+    const exponent = (0.005 * Math.log(ramp.value / from.value)) / (ramp.time - from.time);
+    const slope = Math.expm1(exponent) / exponent;
+    return slope * Math.exp(1 / slope - 1) - 1 + rounding;
+}
+
+/** Where the two voices' AudioParams first differ, one line for each parameter that does. */
+function differences(followed: Graph, reference: Graph, until: number): string[] {
+    const followedAll = allParams(followed);
+    return allParams(reference).flatMap((expected, index) => {
+        for (let sample = 0; sample * 0.00025 <= until + 1e-9; sample++) {
+            const time = sample * 0.00025;
+            const want = renderedAt(expected, time);
+            const got = renderedAt(followedAll[index]!, time);
+            if (Math.abs(got - want) > Math.max(1, Math.abs(want)) * allowedShare(expected, time)) {
+                return [`parameter ${index} at ${time} s: ${got}, static ${want}`];
+            }
+        }
+        return [];
+    });
+}
+
+/** The oscillators whose detune the vibrato depth reaches. */
+function vibratoRouting(graph: Graph): number[] {
+    const depth = graph.gains.find((node) => node.outputs.includes(graph.oscillators[0]!.detune))!;
+    return depth.outputs.map((output) => graph.oscillators.findIndex((oscillator) => oscillator.detune === output));
+}
+
+describe.each([
+    { stage: 'attack', duration: 0.02 },
+    { stage: 'decay', duration: 0.09 },
+    { stage: 'sustain', duration: 0.5 },
+])('scheduleAutomatedNote against the static voice, released in its $stage', ({ duration }) => {
+    it.each([
+        ...everyParam.map((param) => ({ name: param, followed: [param] })),
+        { name: 'all', followed: everyParam },
+    ])('sounds as the static voice set to the lane values when following $name', ({ followed }) => {
+        const params = { ...storedParams };
+        for (const param of followed) {
+            params[param] = laneValues[param];
+        }
+        const reference = makeFakeContext();
+        scheduleNote(
+            reference.ctx,
+            destination,
+            expressiveNote.pitch,
+            expressiveNote.startTime,
+            duration,
+            expressiveNote.velocity,
+            params,
+            expressiveNote.mpe,
+            expressiveNote.clipGain
+        );
+        const graph = makeFakeContext();
+        const { advance } = scheduleAutomatedNote({
+            ...expressiveNote,
+            ctx: graph.ctx,
+            duration,
+            params: storedParams,
+            followedParams: new Set(followed),
+        });
+
+        renderAll(advance, (param) => laneValues[param]);
+
+        expect(allParams(graph)).toHaveLength(allParams(reference).length);
+        expect(differences(graph, reference, duration + params.release)).toEqual([]);
+        expect(vibratoRouting(reference)).toEqual([0, 1, 2]);
+        expect(vibratoRouting(graph)).toEqual([0, 1, 2]);
     });
 });

@@ -128,26 +128,40 @@ function makeSource() {
 
 function makeGraph() {
     const filters: { outputs: unknown[]; frequency: FakeParam; Q: FakeParam }[] = [];
+    const oscillators: { outputs: unknown[]; frequency: FakeParam; detune: FakeParam }[] = [];
+    const bufferSources: { outputs: unknown[] }[] = [];
+    const panners: { pan: FakeParam }[] = [];
     const ctx = {
         sampleRate: 48_000,
         get currentTime() {
             return now;
         },
         createGain: () => ({ ...makeNode(), gain: makeParam() }),
-        createOscillator: () => ({ ...makeSource(), type: 'sine', frequency: makeParam(), detune: makeParam() }),
+        createOscillator: () => {
+            const node = { ...makeSource(), type: 'sine', frequency: makeParam(), detune: makeParam() };
+            oscillators.push(node);
+            return node;
+        },
         createBiquadFilter: () => {
             const node = { ...makeNode(), type: 'lowpass', frequency: makeParam(), Q: makeParam() };
             filters.push(node);
             return node;
         },
-        createBufferSource: () => makeSource(),
+        createBufferSource: () => {
+            const node = makeSource();
+            bufferSources.push(node);
+            return node;
+        },
     } as unknown as AudioContext;
     const strip = { gainNode: { connect: () => {} }, deviceNodes: [] };
-    return { ctx, filters, strip };
+    return { ctx, filters, oscillators, bufferSources, panners, strip };
 }
 
 class FakeStereoPanner {
     pan = makeParam();
+    constructor() {
+        graph.panners.push(this);
+    }
     connect() {}
     disconnect() {}
 }
@@ -590,28 +604,181 @@ describe('scheduleMidiNotes with automation on the built-in synth', () => {
         expect(lastEvent(cutoffOf()).value).toBe(getSynthParamsFromDevices([]).filterCutoff);
     });
 
+    it('places a voice and reads its lane from the window anchor, not from a later context clock', async () => {
+        // The window's position stands for 0.5 s; the context has moved 60 ms past that.
+        now = 0.56;
+
+        await scheduleMidiNotes(
+            0,
+            0.4,
+            0,
+            new Set<string>(),
+            [],
+            defaultTransportState,
+            120,
+            undefined,
+            false,
+            undefined,
+            undefined,
+            0.5
+        );
+
+        expect(cutoffOf().events[0]).toMatchObject({ time: 0.5, value: expect.closeTo(500, 1) });
+        expect(lastEvent(cutoffOf()).time).toBeGreaterThan(0.69);
+        expect(lastEvent(cutoffOf()).time).toBeLessThan(0.7);
+        for (const event of cutoffOf().events) {
+            expect(event.value).toBeCloseTo(500 + 1000 * (event.time - 0.5), 1);
+        }
+    });
+
+    it('holds a sounding voice on the window start when the window skips ahead', async () => {
+        await playWindows(0, 2);
+        expectSweeping(0.19);
+
+        // Nothing ran from 0.2 s to 1 s; the next window opens on beat 2.
+        now = 1;
+        await play(2, 2.2, 2);
+
+        const skipped = cutoffOf().events.filter((event) => event.time >= 0.2 && event.time <= 1);
+        expect(skipped.length).toBeGreaterThan(0);
+        for (const event of skipped) {
+            expect(event.value, `cutoff at ${event.time} s`).toBeCloseTo(1500, 1);
+        }
+    });
+
+    it('holds a lane value inside the range the synth declares', async () => {
+        const resonance = synthDescriptor.parameters.find((parameter) => parameter.id === 'filterResonance')!;
+        setLanes(
+            lane({
+                parameterId: 'synth-1:filterResonance',
+                points: [{ beat: 0, value: 90_000, curve: 'linear', tension: 0 }],
+                minValue: 0,
+                maxValue: 90_000,
+            })
+        );
+
+        await playWindows(0, 1);
+
+        expect(lastEvent(graph.filters[0]!.Q).value).toBe(resonance.maxValue);
+    });
+
+    it('follows the lane of the first synth on the track, which is the one that plays', async () => {
+        setTrack(midiTrack({ devices: [synthDevice(), synthDevice({ id: 'synth-2' })] }));
+        setLanes(
+            lane(),
+            lane({
+                id: 'lane-2',
+                parameterId: 'synth-2:filterCutoff',
+                points: [{ beat: 0, value: 9000, curve: 'linear', tension: 0 }],
+            })
+        );
+
+        await playWindows(0, 2);
+
+        expectSweeping(0.19);
+    });
+
+    it('keeps reading its own synth when another one moves ahead of it mid-note', async () => {
+        const other = synthDevice({ id: 'synth-2', parameterValues: { ...STORED, filterCutoff: 9000 } });
+        setTrack(midiTrack({ devices: [synthDevice(), other] }));
+        await playWindows(0, 1);
+        expectSweeping(0.09);
+
+        setTrack(midiTrack({ devices: [other, synthDevice()] }));
+        await playWindows(1, 2);
+
+        expectSweeping(0.29);
+    });
+
+    it('finishes on the settings the synth held last, not those the note started with', async () => {
+        await playWindows(0, 1);
+        const stored = { ...STORED, filterCutoff: 4000 };
+        setTrack(midiTrack({ devices: [synthDevice({ parameterValues: stored })] }));
+        await playWindows(1, 1);
+        expectSweeping(0.19);
+
+        setTrack(midiTrack({ devices: [] }));
+        await playWindows(2, 1);
+
+        expect(lastEvent(cutoffOf()).value).toBe(4000);
+    });
+
+    it("opens a followed note's filter by the note's own pressure", async () => {
+        setNotes({ ...note('pressed', 0, 8), pressure: 127 } as ReturnType<typeof note>);
+
+        await playWindows(0, 1);
+
+        expect(followedSets()).toEqual([['filterCutoff']]);
+        // Full pressure adds 2000 Hz to what the lane reads.
+        expect(cutoffOf().events[0]!.value).toBeCloseTo(2500, 1);
+    });
+
+    it("scales a followed note's envelope by the clip gain", async () => {
+        setTrack(midiTrack({ clips: [midiClip({ gain: 0.5 })] }));
+
+        await playWindows(0, 2);
+
+        expect(followedSets()).toEqual([['filterCutoff']]);
+        // Velocity 127 at the stored gain of 0.3 peaks at 0.3, halved by the clip.
+        expect(Math.max(...envelopeOf().events.map((event) => event.value))).toBeCloseTo(0.15, 9);
+    });
+
     it('declares at least one automatable synth parameter', () => {
         expect(automatableParameters.length).toBeGreaterThan(0);
     });
 
+    /** The AudioParam each automatable parameter is heard through, on a voice with every layer. */
+    const ownAudioParam: Record<string, () => FakeParam> = {
+        attack: () => envelopeOf(),
+        decay: () => envelopeOf(),
+        sustain: () => envelopeOf(),
+        release: () => envelopeOf(),
+        gain: () => envelopeOf(),
+        filterCutoff: () => cutoffOf(),
+        filterEnvAmount: () => cutoffOf(),
+        filterResonance: () => graph.filters[0]!.Q,
+        detune: () => graph.oscillators[0]!.detune,
+        osc2Detune: () => graph.oscillators[1]!.detune,
+        osc2Mix: () => gainAfter(graph.oscillators[1]!),
+        subOscLevel: () => gainAfter(graph.oscillators[2]!),
+        noiseLevel: () => gainAfter(graph.bufferSources[0]!),
+        vibratoRate: () => graph.oscillators[3]!.frequency,
+        vibratoDepth: () => gainAfter(graph.oscillators[3]!),
+        stereoSpread: () => graph.panners[0]!.pan,
+    };
+
+    function gainAfter(source: { outputs: unknown[] }): FakeParam {
+        return (source.outputs[0] as { gain: FakeParam }).gain;
+    }
+
     it.each(automatableParameters.map((parameter) => [parameter.id, parameter] as const))(
-        'follows a lane on the %s parameter',
+        'moves the own AudioParam of %s with its lane',
         async (parameterId, parameter) => {
-            setLanes(
-                lane({
-                    parameterId: `synth-1:${parameterId}`,
-                    points: [
-                        { beat: 0, value: parameter.minValue, curve: 'linear', tension: 0 },
-                        { beat: 8, value: parameter.maxValue, curve: 'linear', tension: 0 },
-                    ],
-                    minValue: parameter.minValue,
-                    maxValue: parameter.maxValue,
-                })
-            );
+            const layered = { ...STORED, osc2Mix: 0.5, subOscLevel: 0.2, noiseLevel: 0.2, stereoSpread: 0.5 };
+            const parameterValues = { ...layered, vibratoRate: 5, vibratoDepth: 10 };
 
-            await playWindows(0, 1);
+            async function playLaneAt(value: number): Promise<ParamEvent[]> {
+                disposePlayheadScheduler();
+                graph = makeGraph();
+                setTrack(midiTrack({ devices: [synthDevice({ parameterValues })] }));
+                setNotes(note('short', 0, 1));
+                setLanes(
+                    lane({
+                        parameterId: `synth-1:${parameterId}`,
+                        points: [{ beat: 0, value, curve: 'linear', tension: 0 }],
+                        minValue: parameter.minValue,
+                        maxValue: parameter.maxValue,
+                    })
+                );
+                await playWindows(0, 7);
+                return ownAudioParam[parameterId]!().events;
+            }
 
-            expect(followedSets()).toEqual([[parameterId]]);
+            const low = await playLaneAt(parameter.minValue);
+            const high = await playLaneAt(parameter.maxValue);
+
+            expect(followedSets()).toEqual([[parameterId], [parameterId]]);
+            expect(high).not.toEqual(low);
         }
     );
 });

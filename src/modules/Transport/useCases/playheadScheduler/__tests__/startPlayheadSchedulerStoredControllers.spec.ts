@@ -437,6 +437,21 @@ describe('startPlayheadScheduler stored controller restore at a relocation', () 
     const pedalLane = () => [pedal('up-0', 0, 0), pedal('down', 127, 3.5), pedal('up-6', 0, 6)];
 
     describe('scheduled loop seam', () => {
+        it('keeps advancing a held synth voice through the seam, which leaves its sources sounding', async () => {
+            loadClip(pedalLane());
+            transportStoreState.value = playingState({ isLooping: true, loopStart: 2, loopEnd: 4 });
+            startPlayheadScheduler();
+            const advance = holdSynthVoice();
+
+            await runTicksUntil(() => schedulerSession.pendingSeam !== null);
+            await runTicksUntil(() => schedulerSession.pendingSeam === null);
+            const advancesAtSeam = advance.mock.calls.length;
+            await runTick();
+
+            expect(advancesAtSeam).toBeGreaterThan(0);
+            expect(advance).toHaveBeenCalledTimes(advancesAtSeam + 1);
+        });
+
         it('restores the value in force at the loop start for the incoming pass, then presses again at 3.5', async () => {
             loadClip(pedalLane());
             transportStoreState.value = playingState({ isLooping: true, loopStart: 2, loopEnd: 4 });
@@ -764,6 +779,24 @@ describe('startPlayheadScheduler stored controller restore at a relocation', () 
 
             // Only the row: a carried up sent beside it, in the same frame, could win over it.
             expect(framedCalls()).toEqual([{ position: 1, frame: frameOf(ctxTime.now) }]);
+        });
+    });
+
+    describe('session disposal', () => {
+        it('forgets a held synth voice, so the next session writes nothing to it', async () => {
+            loadClip(pedalLane());
+            transportStoreState.value = playingState();
+            startPlayheadScheduler();
+            const advance = holdSynthVoice();
+            await runTick();
+            expect(advance).toHaveBeenCalled();
+            advance.mockClear();
+
+            disposePlayheadScheduler();
+            startPlayheadScheduler();
+            await runTick();
+
+            expect(advance).not.toHaveBeenCalled();
         });
     });
 
