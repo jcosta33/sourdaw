@@ -1,8 +1,16 @@
 import { matchesJsonFingerprint } from '#/utils/jsonSemanticEquality';
 import { isRecord } from '#/utils/structuralEquality';
 
+import { withoutClipViewFields } from '../models/ClipViewFields';
 import { withSaveWrittenDeviceFieldsFrom } from '../models/SaveWrittenDeviceFields';
 import { withoutTrackViewFields } from '../models/TrackViewFields';
+
+function withoutClipViewFieldsInList(clips: unknown): unknown {
+    if (!Array.isArray(clips)) {
+        return clips;
+    }
+    return clips.map((clip: unknown) => (isRecord(clip) ? withoutClipViewFields(clip) : clip));
+}
 
 function withoutFieldsNoUndoProtects(track: unknown): unknown {
     if (!isRecord(track) || !Array.isArray(track.devices)) {
@@ -11,7 +19,18 @@ function withoutFieldsNoUndoProtects(track: unknown): unknown {
     const devices: unknown[] = track.devices.map((device: unknown) =>
         isRecord(device) ? withSaveWrittenDeviceFieldsFrom(device, {}) : device
     );
-    return { ...withoutTrackViewFields(track), devices };
+    const normalized: Record<string, unknown> = { ...withoutTrackViewFields(track), devices };
+    if (Array.isArray(track.clips)) {
+        normalized.clips = withoutClipViewFieldsInList(track.clips);
+    }
+    if (Array.isArray(track.alternatives)) {
+        normalized.alternatives = track.alternatives.map((alternative: unknown) =>
+            isRecord(alternative) && Array.isArray(alternative.clips)
+                ? { ...alternative, clips: withoutClipViewFieldsInList(alternative.clips) }
+                : alternative
+        );
+    }
+    return normalized;
 }
 
 function parseFingerprint(fingerprint: string): { valid: true; value: unknown } | { valid: false } {
