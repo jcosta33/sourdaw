@@ -24,6 +24,21 @@ type NotificationState = {
     history: AppNotification[];
 };
 
+function enqueueNotification(state: NotificationState, notification: AppNotification): NotificationState {
+    const queued = state.items.find((existing) => existing.message === notification.message);
+    // A repeat that has an action replaces the queued copy, whose action belongs to the earlier notice.
+    if (queued && !notification.action) {
+        return state;
+    }
+    const items = queued
+        ? state.items.map((existing) => (existing === queued ? notification : existing))
+        : [...state.items, notification];
+    return {
+        items,
+        history: [notification, ...state.history].slice(0, HISTORY_LIMIT),
+    };
+}
+
 function updateHistoryEntry(
     state: NotificationState,
     id: string,
@@ -81,20 +96,7 @@ export function useNotificationQueue(): {
                 action,
                 actionStatus: 'idle',
             };
-            setState((previous) => {
-                const queued = previous.items.find((existing) => existing.message === notification.message);
-                // A repeat that has an action replaces the queued copy, whose action belongs to the earlier notice.
-                if (queued && !notification.action) {
-                    return previous;
-                }
-                const items = queued
-                    ? previous.items.map((existing) => (existing === queued ? notification : existing))
-                    : [...previous.items, notification];
-                return {
-                    items,
-                    history: [notification, ...previous.history].slice(0, HISTORY_LIMIT),
-                };
-            });
+            setState((previous) => enqueueNotification(previous, notification));
         });
     }, []);
 
