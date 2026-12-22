@@ -176,17 +176,6 @@ const ChamberLed = ({ tone = 'cyan', ...props }: ComponentProps<typeof DawPlugin
     <DawPluginLed tone={tone} {...props} />
 );
 
-/**
- * A chip that refuses its write while the live algorithm cannot hear the
- * parameter behind it.
- *
- * `aria-disabled` rather than the `disabled` attribute: a disabled chip here is
- * always carrying a `title` that explains itself, and the HTML attribute would
- * take the chip out of the tab order and out of a screen reader's reach, which
- * would leave a keyboard user with a control that is dead *and* silent about
- * why. The click handler is guarded rather than removed so the refusal is the
- * component's behaviour and not an accident of how the parent spelled a prop.
- */
 const ShimmerStatusLed = ({ active, gate }: { active: boolean; gate: ChamberControlGate }): ReactElement => {
     if (!active) {
         return <ChamberLed>Shimmer off</ChamberLed>;
@@ -201,6 +190,17 @@ const ShimmerStatusLed = ({ active, gate }: { active: boolean; gate: ChamberCont
     return <ChamberLed>Shimmer on</ChamberLed>;
 };
 
+/**
+ * A chip that refuses its write while the live algorithm cannot hear the
+ * parameter behind it.
+ *
+ * `aria-disabled` rather than the `disabled` attribute: a disabled chip here is
+ * always carrying a `title` that explains itself, and the HTML attribute would
+ * take the chip out of the tab order and out of a screen reader's reach, which
+ * would leave a keyboard user with a control that is dead *and* silent about
+ * why. The click handler is guarded rather than removed so the refusal is the
+ * component's behaviour and not an accident of how the parent spelled a prop.
+ */
 const GatedChip = ({
     gate,
     onClick,
