@@ -146,6 +146,21 @@
     --color-control-fill-lavender-top: rgba(170, 135, 200, 0.95);
     --color-control-fill-lavender-bottom: rgba(170, 135, 200, 0.62);
 
+    /* Controls: a key is cut into the panel, brass fills the primary action and a cap is brushed metal that
+       stays below the panel edge. controlContrast.spec.ts measures the text and pointer pairs in both themes. */
+    --color-key-top: #090808;
+    --color-key-bottom: #161412;
+    --color-key-hover-top: #0f0e0d;
+    --color-key-hover-bottom: #201d1a;
+    --color-key-pressed: #030303;
+    --color-brass-top: #b5833f;
+    --color-brass-pressed-top: #a37535;
+    --color-brass-pressed-bottom: #c08f4c;
+    --color-cap-low: #2a2622;
+    --color-cap-mid: #3b352f;
+    --color-cap-high: #6a6056;
+    --color-cap-pointer: #ffeed6;
+
     /* Radii */
     --radius-micro: 2px;
     --radius-sm: 3px;
@@ -375,4 +390,15 @@
     --color-control-fill-peach-bottom: rgba(138, 85, 52, 0.66);
     --color-control-fill-lavender-top: rgba(108, 86, 140, 0.92);
     --color-control-fill-lavender-bottom: rgba(108, 86, 140, 0.68);
+
+    --color-key-top: #ddd6cb;
+    --color-key-bottom: #ebe5dc;
+    --color-key-hover-top: #e3dcd2;
+    --color-key-hover-bottom: #f3eee6;
+    --color-key-pressed: #d3cbbf;
+    --color-brass-pressed-bottom: #b5833f;
+    --color-cap-low: #b3a899;
+    --color-cap-mid: #c9bfb1;
+    --color-cap-high: #e4dccf;
+    --color-cap-pointer: #292521;
 }
