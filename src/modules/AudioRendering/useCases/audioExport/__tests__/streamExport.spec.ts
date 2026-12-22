@@ -526,7 +526,7 @@ describe('multi-target actual output', () => {
         expect(decoded.channels).toBe(2);
         expect(decoded.sample_rate).toBe(44100);
         expect(decoded.decode_warning_count).toBe(0);
-        expect(Math.abs(decoded.total_frames - 44100)).toBeLessThanOrEqual(2305);
+        expect(decoded.total_frames).toBe(44100);
     });
     it('awaits the real writable before beginning a later target and aborts cancellation', async () => {
         let release: () => void = () => {};

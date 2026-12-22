@@ -272,8 +272,7 @@ function expectRealMp3Bytes(
     expect(output.sample_rate).toBe(44100);
     expect(output.channels).toBe(channels);
     expect(output.decode_warning_count).toBe(0);
-    expect(output.total_frames).toBeGreaterThan(0);
-    expect(Math.abs(output.total_frames - 4608)).toBeLessThanOrEqual(2305);
+    expect(output.total_frames).toBe(4608);
     let frame = -1;
     for (let offset = 0; offset < bytes.length - 4; offset++) {
         if (bytes[offset] === 0xff && (bytes[offset + 1]! & 0xfe) === 0xfa) {
@@ -316,7 +315,7 @@ describe('real streaming codec bytes', () => {
             const decoded = decoder.decode_audio_bytes(bytes);
             expect(decoded.channels).toBe(2);
             expect(decoded.sample_rate).toBe(44100);
-            expect(Math.abs(decoded.total_frames - buffer.length)).toBeLessThan(2305);
+            expect(decoded.total_frames).toBe(buffer.length);
             const samples = decoded.take_samples();
             const rms = Math.sqrt(samples.reduce((sum, value) => sum + value * value, 0) / samples.length);
             expect(rms).toBeGreaterThan(0.6);
@@ -445,7 +444,7 @@ describe('replayable converted real codec bytes', () => {
             expect(output.sample_rate).toBe(rate);
             expect(output.channels).toBe(channels);
             expect(output.decode_warning_count).toBe(0);
-            expect(Math.abs(output.total_frames - 2 * rate)).toBeLessThanOrEqual(2305);
+            expect(output.total_frames).toBe(2 * rate);
             const pcm = output.take_samples();
             const rms = Math.sqrt(pcm.reduce((sum, sample) => sum + sample * sample, 0) / pcm.length);
             expect(rms).toBeGreaterThan(0.12);

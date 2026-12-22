@@ -386,7 +386,7 @@ describe.runIf(process.env.SOURDAW_EXPORT_CONFORMANCE === '1')('export conforman
         // normalisation is not achievable and that tolerance applies.
         // Baseline measured today: -0.59 LU for MP3 128 kbps and -0.45 LU for Vorbis, both low, because the
         // encoders' lowpass removes high-frequency energy that K-weighting counts. The true peak is logged
-        // for a human to judge. MP3 decoding adds a codec delay and padding, which does not affect loudness.
+        // for a human to judge.
         const noiseProgramme = twoSectionNoise({ loudDbfs: -28, quietDbfs: -58, loudSeconds: 10, quietSeconds: 10 });
 
         it.each([
