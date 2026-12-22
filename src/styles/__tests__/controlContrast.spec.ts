@@ -7,7 +7,7 @@ import { DawPluginChip } from '#/components/daw/DawPluginChip';
 import { Button } from '#/components/ui/button';
 
 import { gradientSurfaces, keyLightToken, litKeySurface, shortfalls, textColorToken } from '../testing/controlSurfaces';
-import { readThemeToken, THEMES, type Theme } from '../testing/themeTokens';
+import { contrastRatio, readThemeToken, THEMES, type Theme } from '../testing/themeTokens';
 
 const KEY_VARIANTS = ['default', 'secondary', 'surface', 'transport', 'danger', 'destructive'] as const;
 const FLAT_VARIANTS = ['outline', 'ghost'] as const;
@@ -41,6 +41,16 @@ function labelColorToken(theme: Theme, element: Element, prefix = ''): string {
     }
     throw new Error(`No label colour among: ${element.className}`);
 }
+
+describe('contrastRatio', () => {
+    it.each([
+        ['#000000', '#ffffff', 21],
+        ['#ffffff', '#000000', 21],
+        ['#808080', '#808080', 1],
+    ])('measures %s against %s as %s:1', (first, second, ratio) => {
+        expect(contrastRatio(first, second)).toBeCloseTo(ratio, 10);
+    });
+});
 
 describe.each(THEMES)('control contrast in %s', (theme) => {
     it.each(KEY_VARIANTS)(
