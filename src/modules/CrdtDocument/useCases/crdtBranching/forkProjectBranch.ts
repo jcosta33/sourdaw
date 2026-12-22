@@ -6,7 +6,6 @@ import { createBranchError } from '../../errors/BranchError';
 import { DOC_PREFIX_ROOT } from '../../models/CrdtDocumentTypes';
 import { automergeRepository } from '../../repositories/automergeRepository';
 import { branchStore, type BranchRecord } from '../../stores/branchStore';
-
 import { whenProjectLoadsSettled } from '../inFlightProjectLoads';
 
 import { runBranchLineageTransition } from './runBranchLineageTransition';

@@ -53,8 +53,11 @@ function findDisagreeingList(rootLineage: string): BranchStoreState | null {
 }
 
 /**
- * A disagreement another tab's switch could be in the middle of. While another
- * instance owns the list no switch can run, so there is nothing to wait for.
+ * A disagreement worth waiting out under the transition lock. While another
+ * instance's session or a pending reset holds the list, or the list cannot be
+ * read, this tab's switches are refused and its load names the owner in memory
+ * without storing it, so it does not wait, although a session's owner can
+ * still switch.
  */
 export function isRootOwnerDisputed(rootLineage: string): boolean {
     return findDisagreeingList(rootLineage) !== null && !branchStateAuthority.isListOwnedElsewhere();
@@ -64,13 +67,13 @@ export function isRootOwnerDisputed(rootLineage: string): boolean {
  * The branch the loaded root belongs to, or `null` when the branch list already
  * agrees with the stored lineage. Changes nothing.
  */
-export function decideLoadedRootOwner(rootLineage: string): string | null {
+export function decideLoadedRootOwner(rootLineage: string, branchListIsAuthoritative: boolean): string | null {
     const state = findDisagreeingList(rootLineage);
     if (!state) {
         return null;
     }
     if (branchStateAuthority.isListOwnedElsewhere()) {
-        // Switches are refused, so no snapshot can be overwritten and nothing is stored.
+        // This tab's switches are refused, so it overwrites no snapshot, and nothing is stored.
         return rootLineage;
     }
 
@@ -79,11 +82,15 @@ export function decideLoadedRootOwner(rootLineage: string): string | null {
         return rootLineage;
     }
     const activeBranch = findBranch(state, state.activeBranchId);
-    if (activeBranch && !hasSnapshot(activeBranch)) {
+    // A rollback whose list commit landed holds this tab's own previous list, so
+    // an active branch without a snapshot is the one this tab had already given
+    // the root to. An ordinary load cannot tell it from an unfinished fork.
+    if (branchListIsAuthoritative && activeBranch && !hasSnapshot(activeBranch)) {
         return activeBranch.branchId;
     }
-    // Both branches hold a snapshot the next switch would overwrite, and nothing
-    // stored proves which of them the root continues.
+    // The next switch from the lineage's branch would overwrite its snapshot, and
+    // nothing stored proves the root is the listed active branch's, even when
+    // that is a fork that never saved a snapshot of its own.
     return crypto.randomUUID();
 }
 

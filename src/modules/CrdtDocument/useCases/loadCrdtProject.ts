@@ -98,7 +98,11 @@ async function storeRootOwner(stored: StoredProject, ownerId: string): Promise<S
 }
 
 /** Store and apply the owner of each read in turn, until no other writer got there first. */
-async function resolveRootOwner(read: ReadProject, canCommit: () => boolean): Promise<OwnedProject | null> {
+async function resolveRootOwner(
+    read: ReadProject,
+    canCommit: () => boolean,
+    branchListIsAuthoritative: boolean
+): Promise<OwnedProject | null> {
     let conflicted: StoredProject | null = null;
     for (let attempt = 0; attempt < MAX_ROOT_OWNER_ATTEMPTS; attempt++) {
         const installed = await read(conflicted);
@@ -106,7 +110,7 @@ async function resolveRootOwner(read: ReadProject, canCommit: () => boolean): Pr
             return null;
         }
 
-        const ownerId = decideLoadedRootOwner(installed.authority.rootLineage);
+        const ownerId = decideLoadedRootOwner(installed.authority.rootLineage, branchListIsAuthoritative);
         let authority = installed.authority;
         if (ownerId !== null && ownerId !== authority.rootLineage) {
             if (!canCommit()) {
@@ -195,8 +199,14 @@ export function loadCrdtProject({
 
         const owned =
             !branchListIsAuthoritative && isRootOwnerDisputed(installed.authority.rootLineage)
-                ? await runInBranchTransitionLock(() => resolveRootOwner(readSettledProject(canCommit), canCommit))
-                : await resolveRootOwner(readOverListInMemory(installed, canCommit), canCommit);
+                ? await runInBranchTransitionLock(() =>
+                      resolveRootOwner(readSettledProject(canCommit), canCommit, branchListIsAuthoritative)
+                  )
+                : await resolveRootOwner(
+                      readOverListInMemory(installed, canCommit),
+                      canCommit,
+                      branchListIsAuthoritative
+                  );
         if (!owned) {
             return superseded;
         }

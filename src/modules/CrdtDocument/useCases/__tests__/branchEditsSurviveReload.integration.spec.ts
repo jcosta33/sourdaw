@@ -48,6 +48,8 @@ async function openPage({ locks = createControlledLockManager().locks }: PageOpt
     const { branchSwitchTransport } = await import('../crdtBranching/branchSwitchTransport');
     const { forkProjectBranch } = await import('../crdtBranching/forkProjectBranch');
     const { switchBranch } = await import('../crdtBranching/switchBranch');
+    const { mergeBranch } = await import('../crdtBranching/mergeBranch');
+    const { deleteBranch } = await import('../crdtBranching/deleteBranch');
     const { compactProject } = await import('../compactProject');
     const { loadCrdtProject } = await import('../loadCrdtProject');
     const { persistCrdtProject } = await import('../persistCrdtProject');
@@ -106,6 +108,8 @@ async function openPage({ locks = createControlledLockManager().locks }: PageOpt
         loadCrdtProject,
         persistCrdtProject,
         switchBranch,
+        mergeBranch,
+        deleteBranch,
         branchState,
         branchStateAuthority,
         readSnapshot,
@@ -272,12 +276,18 @@ async function saveEditOnForkedBranch({ prepare, ...options }: ForkedProjectOpti
     return { page, featureId };
 }
 
-/** The list names the fork while the stored root and lineage are Main's. */
-async function crashBetweenListAndRoot() {
+/** Main is active with a saved edit its snapshot, taken at the fork, does not hold. */
+async function saveEditOnMainSinceItsSnapshot() {
     const { page, featureId } = await saveEditOnForkedBranch();
     await page.switchBranch('main');
     page.edit('mainOnly');
     await page.persistCrdtProject();
+    return { page, featureId };
+}
+
+/** The list names the fork while the stored root and lineage are Main's. */
+async function crashBetweenListAndRoot() {
+    const { page, featureId } = await saveEditOnMainSinceItsSnapshot();
     await page.commitBranchList({ ...page.branchState(), activeBranchId: featureId });
     return { page, featureId };
 }
@@ -335,6 +345,39 @@ async function holdAfterListCommit(page: Page, transition: () => Promise<unknown
         release.resolve();
         return ended;
     };
+}
+
+/** The fork commits the list and is never let on to its document write, as when the tab dies. */
+async function dieMidFork(page: Page): Promise<string> {
+    await holdAfterListCommit(page, () => page.forkProjectBranch('second'));
+    return page.branchState().activeBranchId;
+}
+
+/**
+ * The fork's document write fails and the list cannot be written back, so storage
+ * keeps naming the fork. The tab lives on and saves one more edit.
+ */
+async function saveAfterForkThatCouldNotRollBackItsList() {
+    const { page, featureId } = await saveEditOnMainSinceItsSnapshot();
+    await page.failNextWrite();
+    const setItem = Storage.prototype.setItem;
+    let listWrites = 0;
+    const fullStorage = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+        listWrites++;
+        if (listWrites > 1) {
+            throw new DOMException('Storage is full', 'QuotaExceededError');
+        }
+        setItem.call(this, key, value);
+    });
+    await expect(page.forkProjectBranch('second')).rejects.toThrow();
+    fullStorage.mockRestore();
+    page.edit('later');
+    await page.persistCrdtProject();
+    return { featureId };
+}
+
+function listedIds(page: Page): string[] {
+    return page.branchState().branches.map(({ branchId }) => branchId);
 }
 
 function soleRecoveredBranch(page: Page): string {
@@ -513,22 +556,174 @@ describe('branch edits across a reload', () => {
         expect(reloaded.edits()).toEqual({ shared: true });
     });
 
-    it("opens the root as a listed later fork that was never saved, leaving Main's snapshot alone", async () => {
-        const { page } = await saveEditOnForkedBranch();
-        await page.switchBranch('main');
-        page.edit('mainOnly');
-        await page.persistCrdtProject();
-        await listUnsavedFork(page, 'second');
+    describe('when a later fork was listed but never finished saving', () => {
+        const mainSnapshot = { shared: true };
+        const featureContent = { shared: true, featureFirst: true };
+        const newerMain = { shared: true, mainOnly: true };
 
-        const reloaded = await reloadPage();
+        it("keeps the newer edits in one recovered branch across reloads and a save, leaving Main's snapshot", async () => {
+            const { page, featureId } = await saveEditOnMainSinceItsSnapshot();
+            await listUnsavedFork(page, 'second');
 
-        expect(reloaded.branchState().activeBranchId).toBe('second');
-        expect(reloaded.recoveredBranches()).toEqual([]);
-        await expect(reloaded.storedLineage()).resolves.toBe('second');
-        await expect(readEveryBranch(reloaded, ['main', 'second'])).resolves.toEqual([
-            { shared: true },
-            { shared: true, mainOnly: true },
-        ]);
+            const reloaded = await reloadPage();
+
+            const recoveredId = soleRecoveredBranch(reloaded);
+            expect(listedIds(reloaded)).toEqual(['main', featureId, 'second', recoveredId]);
+            expect(reloaded.edits()).toEqual(newerMain);
+            await expect(reloaded.storedLineage()).resolves.toBe(recoveredId);
+
+            const records = await reloaded.storedRecords();
+            const list = JSON.stringify(window.localStorage);
+            const state = reloaded.branchState();
+            await expect(reloaded.switchBranch('second')).rejects.toThrow('Branch document not found');
+            await expect(reloaded.mergeBranch('second')).rejects.toThrow('missing documents');
+            expect(reloaded.branchState()).toEqual(state);
+            expect(reloaded.edits()).toEqual(newerMain);
+            expect(reloaded.handle('branch_second')).toBeUndefined();
+            await expect(reloaded.storedRecords()).resolves.toEqual(records);
+            expect(JSON.stringify(window.localStorage)).toBe(list);
+
+            const again = await reloadPage();
+            expect(soleRecoveredBranch(again)).toBe(recoveredId);
+            again.edit('after');
+            await again.persistCrdtProject();
+            const third = await reloadPage();
+            expect(soleRecoveredBranch(third)).toBe(recoveredId);
+            await expect(readEveryBranch(third, ['main', featureId, recoveredId])).resolves.toEqual([
+                mainSnapshot,
+                featureContent,
+                { ...newerMain, after: true },
+            ]);
+        });
+
+        it('keeps the newer saved edits openable after the tab dies mid-fork and that fork is deleted', async () => {
+            const { page } = await saveEditOnMainSinceItsSnapshot();
+            const secondForkId = await dieMidFork(page);
+            await expect(page.storedLineage()).resolves.toBe('main');
+
+            const reloaded = await reloadPage();
+            await reloaded.switchBranch('main');
+            await reloaded.deleteBranch(secondForkId);
+            await reloaded.persistCrdtProject();
+            const again = await reloadPage();
+
+            expect(listedIds(again)).not.toContain(secondForkId);
+            await again.switchBranch('main');
+            await expect(readEveryBranch(again, listedIds(again))).resolves.toEqual([
+                mainSnapshot,
+                featureContent,
+                newerMain,
+            ]);
+        });
+
+        it('recovers the later edit too when the fork failed and the list rollback could not be written', async () => {
+            const { featureId } = await saveAfterForkThatCouldNotRollBackItsList();
+
+            const reloaded = await reloadPage();
+
+            const recoveredId = soleRecoveredBranch(reloaded);
+            const secondForkId = reloaded.branchState().branches.find(({ name }) => name === 'second')?.branchId ?? '';
+            const kept = { ...newerMain, later: true };
+            expect(listedIds(reloaded)).toEqual(['main', featureId, secondForkId, recoveredId]);
+            expect(reloaded.edits()).toEqual(kept);
+            await reloaded.switchBranch('main');
+            await reloaded.deleteBranch(secondForkId);
+            await reloaded.persistCrdtProject();
+            const again = await reloadPage();
+            expect(listedIds(again)).toEqual(['main', featureId, recoveredId]);
+            await expect(readEveryBranch(again, ['main', featureId, recoveredId])).resolves.toEqual([
+                mainSnapshot,
+                featureContent,
+                kept,
+            ]);
+        });
+
+        it('opens with storage unchanged while storage is still full, and recovers every edit on the next load', async () => {
+            const { featureId } = await saveAfterForkThatCouldNotRollBackItsList();
+            const kept = { ...newerMain, later: true };
+            const full = await openPage();
+            const records = await full.storedRecords();
+            const list = JSON.stringify(window.localStorage);
+            await full.failNextWrite();
+
+            await expect(full.loadCrdtProject()).resolves.toBe(true);
+
+            expect(full.edits()).toEqual(kept);
+            await expect(full.storedRecords()).resolves.toEqual(records);
+            expect(JSON.stringify(window.localStorage)).toBe(list);
+            const reloaded = await reloadPage();
+            const recoveredId = soleRecoveredBranch(reloaded);
+            await expect(readEveryBranch(reloaded, ['main', featureId, recoveredId])).resolves.toEqual([
+                mainSnapshot,
+                featureContent,
+                kept,
+            ]);
+        });
+
+        it('brings the newer edits back to Main by merging the recovered branch', async () => {
+            const { page, featureId } = await saveEditOnMainSinceItsSnapshot();
+            await dieMidFork(page);
+            const reloaded = await reloadPage();
+            const recoveredId = soleRecoveredBranch(reloaded);
+
+            await expect(reloaded.switchAndRead('main')).resolves.toEqual(mainSnapshot);
+            await reloaded.mergeBranch(recoveredId);
+            await reloaded.persistCrdtProject();
+            const again = await reloadPage();
+
+            expect(again.branchState().activeBranchId).toBe('main');
+            expect(again.edits()).toEqual(newerMain);
+            await expect(readEveryBranch(again, [featureId, recoveredId, 'main'])).resolves.toEqual([
+                featureContent,
+                newerMain,
+                newerMain,
+            ]);
+        });
+
+        it("keeps the root from another tab's unfinished fork when a refused switch brings in its list", async () => {
+            const { page, featureId } = await saveEditOnMainSinceItsSnapshot();
+            const secondForkId = await dieMidFork(await reloadPage());
+            // A dead tab's locks are released.
+            vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
+
+            await expect(page.switchBranch(featureId)).rejects.toThrow('conflict');
+
+            const recoveredId = soleRecoveredBranch(page);
+            expect(listedIds(page)).toEqual(['main', featureId, secondForkId, recoveredId]);
+            expect(page.edits()).toEqual(newerMain);
+            await page.deleteBranch(secondForkId);
+            await page.persistCrdtProject();
+            const reloaded = await reloadPage();
+            expect(listedIds(reloaded)).toEqual(['main', featureId, recoveredId]);
+            await expect(readEveryBranch(reloaded, ['main', featureId, recoveredId])).resolves.toEqual([
+                mainSnapshot,
+                featureContent,
+                newerMain,
+            ]);
+        });
+
+        it('forks again once that fork is deleted, leaving the recovered branch and Main unchanged', async () => {
+            const { page, featureId } = await saveEditOnMainSinceItsSnapshot();
+            const secondForkId = await dieMidFork(page);
+            const reloaded = await reloadPage();
+            const recoveredId = soleRecoveredBranch(reloaded);
+            await reloaded.switchBranch('main');
+            await reloaded.deleteBranch(secondForkId);
+
+            const thirdForkId = await reloaded.forkProjectBranch('third');
+            reloaded.edit('thirdOnly');
+            await reloaded.persistCrdtProject();
+            const again = await reloadPage();
+
+            expect(listedIds(again)).toEqual(['main', featureId, recoveredId, thirdForkId]);
+            expect(again.branchState().activeBranchId).toBe(thirdForkId);
+            await expect(readEveryBranch(again, ['main', featureId, recoveredId, thirdForkId])).resolves.toEqual([
+                mainSnapshot,
+                featureContent,
+                newerMain,
+                { ...mainSnapshot, thirdOnly: true },
+            ]);
+        });
     });
 
     it('stays on the outgoing branch without a recovered one when a switch cannot save', async () => {
@@ -682,6 +877,49 @@ describe('branch edits across a reload', () => {
                 { shared: true },
                 { shared: true, featureFirst: true },
                 root,
+            ]);
+        });
+
+        /** Returns the call that lets storage work again. */
+        type RefuseNextCommit = () => Promise<() => void>;
+
+        it.each<[string, string, RefuseNextCommit]>([
+            [
+                'the list cannot be written',
+                'write-failed',
+                async () => {
+                    const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+                        throw new DOMException('Storage is full', 'QuotaExceededError');
+                    });
+                    return () => full.mockRestore();
+                },
+            ],
+            [
+                'another tab committed the list first',
+                'conflict',
+                async () => {
+                    const other = await openPage();
+                    await other.commitBranchList(other.branchState());
+                    return () => {};
+                },
+            ],
+        ])('keeps one recovered branch when a switch is then refused because %s', async (_name, reason, refuse) => {
+            const { page, featureId } = await loadWithRejectedWrite();
+            const allowWrites = await refuse();
+
+            await expect(page.switchBranch('main')).rejects.toThrow(reason);
+
+            allowWrites();
+            const recoveredId = soleRecoveredBranch(page);
+            page.edit('afterRefusal');
+            await page.persistCrdtProject();
+            const reloaded = await reloadPage();
+            expect(soleRecoveredBranch(reloaded)).toBe(recoveredId);
+            expect(listedIds(reloaded)).toEqual(['main', featureId, recoveredId]);
+            await expect(readEveryBranch(reloaded, ['main', featureId, recoveredId])).resolves.toEqual([
+                { shared: true },
+                { shared: true, featureFirst: true },
+                { shared: true, mainOnly: true, afterRefusal: true },
             ]);
         });
     });
