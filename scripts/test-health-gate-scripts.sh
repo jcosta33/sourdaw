@@ -1778,9 +1778,9 @@ const artifactFreshnessIndex = nightlyStaticStepNames.indexOf('Artifact freshnes
 expect(
     artifactFreshnessIndex >= 0 &&
         nightlyStaticStepNames[artifactFreshnessIndex + 1] === 'Hosted installer systemd proof' &&
-        nightlyStaticStepNames[artifactFreshnessIndex + 2] === 'Fetch origin/main for the size baseline' &&
+        nightlyStaticStepNames[artifactFreshnessIndex + 2] === 'Resolve the Nightly size baseline base' &&
         nightlyStaticStepNames[artifactFreshnessIndex + 3] === 'Size baseline only shrinks',
-    'nightly static must run the systemd proof then the origin/main preflight then the size baseline'
+    'nightly static must run the systemd proof then the size baseline base preflight then the size baseline'
 );
 const nightlySystemdProof = stepNamed(nightlyStatic, 'Hosted installer systemd proof');
 expect(
@@ -1791,23 +1791,30 @@ expect(
         nightlySystemdProof?.['continue-on-error'] === undefined,
     'nightly static must run the hosted installer systemd proof with the PR env and command'
 );
-const nightlySizePreflight = stepNamed(nightlyStatic, 'Fetch origin/main for the size baseline');
-const nightlySizePreflightRun = nightlySizePreflight?.run ?? '';
+const nightlySizeBaselineBase = stepNamed(nightlyStatic, 'Resolve the Nightly size baseline base');
+const nightlySizeBaselineBaseRun = [
+    'set -euo pipefail',
+    "base=$(git rev-parse --verify --quiet 'HEAD^1^{commit}')",
+    'test -n "$base"',
+    'test "$base" != "$(git rev-parse --verify HEAD^{commit})"',
+    'git merge-base --is-ancestor "$base" HEAD',
+    "printf 'base=%s\\n' \"$base\" >> \"$GITHUB_OUTPUT\"",
+    '',
+].join('\n');
 expect(
-    nightlySizePreflightRun.startsWith('set -euo pipefail\n') &&
-        nightlySizePreflightRun.includes('git fetch') &&
-        nightlySizePreflightRun.includes('refs/heads/main:refs/remotes/origin/main') &&
-        nightlySizePreflightRun.includes('git rev-parse --verify') &&
-        nightlySizePreflightRun.includes('^{commit}') &&
-        nightlySizePreflightRun.includes('git merge-base HEAD refs/remotes/origin/main') &&
-        nightlySizePreflight?.if === undefined &&
-        nightlySizePreflight?.['continue-on-error'] === undefined,
-    'nightly static must fetch origin/main and verify its commit and merge base before the size baseline'
+    nightlySizeBaselineBase?.id === 'size-baseline-base' &&
+        nightlySizeBaselineBase?.run === nightlySizeBaselineBaseRun &&
+        nightlySizeBaselineBase?.if === undefined &&
+        nightlySizeBaselineBase?.['continue-on-error'] === undefined,
+    'nightly static must resolve HEAD^1 as the strict size baseline base with the exact pinned preflight run'
 );
 const nightlySizeBaseline = stepNamed(nightlyStatic, 'Size baseline only shrinks');
 expect(
     nightlySizeBaseline?.run === 'node scripts/checkSizeBaselineShrinks.ts' &&
         nightlySizeBaseline?.run === stepNamed(staticJob, 'Size baseline only shrinks')?.run &&
+        nightlySizeBaseline?.env?.SOURDAW_SIZE_BASELINE_BASE ===
+            '${{ steps.size-baseline-base.outputs.base }}' &&
+        Object.keys(nightlySizeBaseline?.env ?? {}).length === 1 &&
         nightlySizeBaseline?.if === undefined &&
         nightlySizeBaseline?.['continue-on-error'] === undefined &&
         stepNamed(nightlyStatic, 'Checkout')?.with?.['fetch-depth'] === 0,

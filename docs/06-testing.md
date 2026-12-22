@@ -1193,10 +1193,15 @@ loops, loudness normalisation on the written file, and headers, channel layout a
 Nightly carries the non-diff-specific proofs that pull-request validation also runs, with the
 same commands: the complete `native-linux` and `native-windows-crate` jobs, the macOS
 native-crate clippy step, the Windows audio-crate clippy and plugin-host test steps, the
-Hosted installer systemd proof, and `scripts/checkSizeBaselineShrinks.ts` against an
-`origin/main` merge base fetched by its own fail-closed preflight. The two new native legs join
-`nightly-report` needs but never `deploy-web` needs, because they validate the desktop shell
-rather than the web artifact.
+Hosted installer systemd proof, and `scripts/checkSizeBaselineShrinks.ts`. A scheduled checkout's
+`origin/main` equals `HEAD`, so an `origin/main` merge base would compare `HEAD` with itself.
+Nightly static's `Resolve the Nightly size baseline base` step therefore derives the immediately
+prior main revision from the first parent (`HEAD^1`), verifies it is a strict ancestor of `HEAD`,
+and passes it as `SOURDAW_SIZE_BASELINE_BASE`. The size-baseline, quality-budget and
+native-exception comparisons all use that explicit base. Pull-request validation keeps the
+default per-PR `origin/main` merge-base comparison. The two new native legs join `nightly-report`
+needs but never `deploy-web` needs, because they validate the desktop shell rather than the web
+artifact.
 
 The pull-request-only checks stay PR-only because they judge the pull request's base, head or
 payload: `dependency-review`, the PR diff secret scan (`pr-secrets`), native transport mutation

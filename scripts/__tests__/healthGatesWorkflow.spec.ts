@@ -171,14 +171,18 @@ const WINDOWS_AUDIO_CRATE_LINT_RUN =
 const WINDOWS_PLUGIN_HOST_TEST_RUN = 'cargo test --locked --package daw-plugin-host --all-features';
 const HOSTED_INSTALLER_SYSTEMD_STEP = 'Hosted installer systemd proof';
 const HOSTED_INSTALLER_SYSTEMD_RUN = 'pnpm test:run scripts/__tests__/hostedAptInstall.spec.ts --maxWorkers=2';
-const SIZE_BASELINE_PREFLIGHT_STEP = 'Fetch origin/main for the size baseline';
+const SIZE_BASELINE_BASE_STEP = 'Resolve the Nightly size baseline base';
+const SIZE_BASELINE_BASE_STEP_ID = 'size-baseline-base';
+const SIZE_BASELINE_BASE_REFERENCE = '${{ steps.size-baseline-base.outputs.base }}';
 const SIZE_BASELINE_STEP = 'Size baseline only shrinks';
 const SIZE_BASELINE_RUN = 'node scripts/checkSizeBaselineShrinks.ts';
-const SIZE_BASELINE_PREFLIGHT_RUN = [
+const SIZE_BASELINE_BASE_RUN = [
     'set -euo pipefail',
-    'git fetch --no-tags --no-recurse-submodules origin +refs/heads/main:refs/remotes/origin/main',
-    "git rev-parse --verify --quiet 'refs/remotes/origin/main^{commit}' >/dev/null",
-    'git merge-base HEAD refs/remotes/origin/main >/dev/null',
+    "base=$(git rev-parse --verify --quiet 'HEAD^1^{commit}')",
+    'test -n "$base"',
+    'test "$base" != "$(git rev-parse --verify HEAD^{commit})"',
+    'git merge-base --is-ancestor "$base" HEAD',
+    'printf \'base=%s\\n\' "$base" >> "$GITHUB_OUTPUT"',
     '',
 ].join('\n');
 const CARGO_INDEX_KEY =
@@ -2642,11 +2646,11 @@ function assertNightlyParityGaps(set: WorkflowSet): void {
     if (
         artifact < 0 ||
         staticNames[artifact + 1] !== HOSTED_INSTALLER_SYSTEMD_STEP ||
-        staticNames[artifact + 2] !== SIZE_BASELINE_PREFLIGHT_STEP ||
+        staticNames[artifact + 2] !== SIZE_BASELINE_BASE_STEP ||
         staticNames[artifact + 3] !== SIZE_BASELINE_STEP
     ) {
         throw new Error(
-            'nightly static must run the hosted installer systemd proof, then fetch origin/main, then check the size baseline'
+            'nightly static must run the hosted installer systemd proof, then resolve the size baseline base, then check the size baseline'
         );
     }
     const systemd = stepNamed(staticJob, HOSTED_INSTALLER_SYSTEMD_STEP);
@@ -2657,11 +2661,11 @@ function assertNightlyParityGaps(set: WorkflowSet): void {
     if (JSON.stringify(systemd.env) !== JSON.stringify(validationSystemd.env)) {
         throw new Error('nightly static must run the hosted installer systemd proof with the PR systemd env');
     }
-    const preflight = stepNamed(staticJob, SIZE_BASELINE_PREFLIGHT_STEP);
+    const baselineBase = stepNamed(staticJob, SIZE_BASELINE_BASE_STEP);
     const size = stepNamed(staticJob, SIZE_BASELINE_STEP);
-    if (preflight.run !== SIZE_BASELINE_PREFLIGHT_RUN) {
+    if (baselineBase.run !== SIZE_BASELINE_BASE_RUN || baselineBase.id !== SIZE_BASELINE_BASE_STEP_ID) {
         throw new Error(
-            'nightly static must fetch origin/main and verify its merge base with HEAD before the size baseline'
+            'nightly static must resolve the strict first-parent size baseline base and publish it from the pinned step id'
         );
     }
     if (
@@ -2670,13 +2674,18 @@ function assertNightlyParityGaps(set: WorkflowSet): void {
     ) {
         throw new Error('nightly static must run the PR size baseline command');
     }
-    for (const step of [systemd, preflight, size]) {
+    if (JSON.stringify(size.env) !== JSON.stringify({ SOURDAW_SIZE_BASELINE_BASE: SIZE_BASELINE_BASE_REFERENCE })) {
+        throw new Error('nightly size baseline must read the explicit base output into SOURDAW_SIZE_BASELINE_BASE');
+    }
+    for (const step of [systemd, baselineBase, size]) {
         if (step.if !== undefined || step['continue-on-error'] !== undefined) {
             throw new Error(`nightly static step ${String(step.name)} must stay unconditional and blocking`);
         }
     }
     if (recordAt(stepNamed(staticJob, 'Checkout'), 'with')['fetch-depth'] !== 0) {
-        throw new Error('nightly static Checkout must keep fetch-depth: 0 for the size baseline merge base');
+        throw new Error(
+            'nightly static Checkout must keep fetch-depth: 0 so the size baseline preflight can resolve HEAD^1'
+        );
     }
 
     const reportNeeds = arrayAt(jobAt(set.nightly, 'nightly-report'), 'needs');
@@ -5129,7 +5138,7 @@ describe('health gates workflow contract', () => {
             },
         ],
         [
-            'conditioned native-linux job',
+            'unconditioned native-linux job',
             (candidate: WorkflowSet) => {
                 delete jobAt(candidate.nightly, 'native-linux').if;
             },
@@ -5249,22 +5258,49 @@ describe('health gates workflow contract', () => {
             },
         ],
         [
-            'missing origin/main preflight step',
+            'missing Nightly size baseline base step',
             (candidate: WorkflowSet) => {
-                removeStepNamed(jobAt(candidate.nightly, 'static'), SIZE_BASELINE_PREFLIGHT_STEP);
+                removeStepNamed(jobAt(candidate.nightly, 'static'), SIZE_BASELINE_BASE_STEP);
             },
         ],
         [
-            'weakened origin/main preflight',
+            'replaced Nightly size baseline base resolution',
             (candidate: WorkflowSet) => {
-                stepNamed(jobAt(candidate.nightly, 'static'), SIZE_BASELINE_PREFLIGHT_STEP).run =
+                stepNamed(jobAt(candidate.nightly, 'static'), SIZE_BASELINE_BASE_STEP).run =
                     'git fetch origin refs/heads/main:refs/remotes/origin/main';
             },
         ],
         [
-            'conditioned origin/main preflight step',
+            'conditioned Nightly size baseline base step',
             (candidate: WorkflowSet) => {
-                stepNamed(jobAt(candidate.nightly, 'static'), SIZE_BASELINE_PREFLIGHT_STEP).if = 'false';
+                stepNamed(jobAt(candidate.nightly, 'static'), SIZE_BASELINE_BASE_STEP).if = 'false';
+            },
+        ],
+        [
+            'softened Nightly size baseline base step',
+            (candidate: WorkflowSet) => {
+                stepNamed(jobAt(candidate.nightly, 'static'), SIZE_BASELINE_BASE_STEP)['continue-on-error'] = true;
+            },
+        ],
+        [
+            'dropped Nightly size baseline base step id',
+            (candidate: WorkflowSet) => {
+                delete stepNamed(jobAt(candidate.nightly, 'static'), SIZE_BASELINE_BASE_STEP).id;
+            },
+        ],
+        [
+            'dropped size baseline explicit base env',
+            (candidate: WorkflowSet) => {
+                delete stepNamed(jobAt(candidate.nightly, 'static'), SIZE_BASELINE_STEP).env;
+            },
+        ],
+        [
+            'wrong size baseline explicit base output',
+            (candidate: WorkflowSet) => {
+                recordAt(
+                    stepNamed(jobAt(candidate.nightly, 'static'), SIZE_BASELINE_STEP),
+                    'env'
+                ).SOURDAW_SIZE_BASELINE_BASE = '${{ steps.other.outputs.base }}';
             },
         ],
         [
@@ -5286,12 +5322,12 @@ describe('health gates workflow contract', () => {
             },
         ],
         [
-            'swapped preflight and size baseline',
+            'swapped size baseline base and size baseline',
             (candidate: WorkflowSet) => {
                 const steps = arrayAt(jobAt(candidate.nightly, 'static'), 'steps');
-                const index = steps.findIndex((step) => asRecord(step, 'step').name === SIZE_BASELINE_PREFLIGHT_STEP);
-                const [preflight] = steps.splice(index, 1);
-                steps.splice(index + 1, 0, preflight);
+                const index = steps.findIndex((step) => asRecord(step, 'step').name === SIZE_BASELINE_BASE_STEP);
+                const [baselineBase] = steps.splice(index, 1);
+                steps.splice(index + 1, 0, baselineBase);
             },
         ],
         [
@@ -5332,10 +5368,13 @@ describe('health gates workflow contract', () => {
         expect(() => assertNightlyParityGaps(candidate)).toThrow();
     });
 
-    it('fails closed when the Nightly origin/main preflight cannot fetch, resolve or merge the baseline', () => {
-        const directory = mkdtempSync(join(tmpdir(), 'sourdaw-nightly-size-preflight-'));
+    it('derives the Nightly size baseline base from the strict first parent and fails closed without one', () => {
+        const directory = mkdtempSync(join(tmpdir(), 'sourdaw-nightly-size-base-'));
         try {
-            const preflightRun = stringAt(stepNamed(jobAt(nightly, 'static'), SIZE_BASELINE_PREFLIGHT_STEP), 'run');
+            expect(recordAt(stepNamed(jobAt(nightly, 'static'), SIZE_BASELINE_STEP), 'env')).toEqual({
+                SOURDAW_SIZE_BASELINE_BASE: SIZE_BASELINE_BASE_REFERENCE,
+            });
+            const baseRun = stringAt(stepNamed(jobAt(nightly, 'static'), SIZE_BASELINE_BASE_STEP), 'run');
             const gitEnv = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
             const commit = (cwd: string, message: string) =>
                 fixtureGit(cwd, [
@@ -5350,62 +5389,45 @@ describe('health gates workflow contract', () => {
                     '-m',
                     message,
                 ]);
+            const outputPath = join(directory, 'github-output');
             // A quick-failing bash can exit so fast that the bounded wrapper's
             // group cleanup races it; macOS briefly answers EPERM for the now-empty
             // group. A short background member keeps that cleanup deterministic
             // without changing the preflight's status or output.
-            const preflight = (cwd: string, extraEnv: NodeJS.ProcessEnv = {}) =>
-                spawnSync('bash', ['-c', `sleep 0.5 &\n${preflightRun}`], {
+            const resolveBase = (cwd: string) => {
+                writeFileSync(outputPath, '');
+                const result = spawnSync('bash', ['-c', `sleep 0.5 &\n${baseRun}`], {
                     cwd,
                     encoding: 'utf8',
-                    env: { ...process.env, ...gitEnv, ...extraEnv },
+                    env: { ...process.env, ...gitEnv, GITHUB_OUTPUT: outputPath },
                 });
+                return { status: result.status, stderr: result.stderr, output: readFileSync(outputPath, 'utf8') };
+            };
 
-            const origin = join(directory, 'origin');
-            mkdirSync(origin);
-            fixtureGit(origin, ['init', '--initial-branch=main']);
-            commit(origin, 'origin main');
-            const mainSha = fixtureGit(origin, ['rev-parse', 'HEAD']);
+            const history = join(directory, 'history');
+            mkdirSync(history);
+            fixtureGit(history, ['init', '--initial-branch=main']);
+            commit(history, 'first main revision');
+            const firstParent = fixtureGit(history, ['rev-parse', 'HEAD']);
+            commit(history, 'scheduled main revision');
+            const resolved = resolveBase(history);
+            expect(resolved.status, resolved.stderr).toBe(0);
+            expect(resolved.output).toBe(`base=${firstParent}\n`);
 
-            const work = join(directory, 'work');
-            fixtureGit(directory, ['clone', '--quiet', origin, work]);
-            commit(origin, 'origin main advances');
-            const advancedMainSha = fixtureGit(origin, ['rev-parse', 'HEAD']);
-            expect(advancedMainSha).not.toBe(mainSha);
-            const fetched = preflight(work);
-            expect(fetched.status, fetched.stderr).toBe(0);
-            expect(fixtureGit(work, ['rev-parse', 'refs/remotes/origin/main'])).toBe(advancedMainSha);
+            const single = join(directory, 'single');
+            mkdirSync(single);
+            fixtureGit(single, ['init', '--initial-branch=main']);
+            commit(single, 'only revision');
+            const noParent = resolveBase(single);
+            expect(noParent.status).not.toBe(0);
+            expect(noParent.output).toBe('');
 
-            fixtureGit(work, ['checkout', '--orphan', 'unrelated']);
-            commit(work, 'unrelated');
-            const noMergeBase = preflight(work);
-            expect(noMergeBase.status).not.toBe(0);
-
-            const emptyOrigin = join(directory, 'empty-origin');
-            mkdirSync(emptyOrigin);
-            fixtureGit(emptyOrigin, ['init', '--bare']);
-            const noOriginMain = join(directory, 'no-origin-main');
-            mkdirSync(noOriginMain);
-            fixtureGit(noOriginMain, ['init', '--initial-branch=main']);
-            commit(noOriginMain, 'candidate');
-            fixtureGit(noOriginMain, ['remote', 'add', 'origin', emptyOrigin]);
-            const failedFetch = preflight(noOriginMain);
-            expect(failedFetch.status).not.toBe(0);
-
-            const bin = join(directory, 'bin');
-            mkdirSync(bin);
-            const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
-            writeFileSync(
-                join(bin, 'git'),
-                ['#!/bin/sh', 'if [ "$1" = fetch ]; then exit 0; fi', `exec "${realGit}" "$@"`, ''].join('\n'),
-                { mode: 0o755 }
-            );
-            const unresolved = join(directory, 'unresolved');
-            mkdirSync(unresolved);
-            fixtureGit(unresolved, ['init', '--initial-branch=main']);
-            commit(unresolved, 'candidate');
-            const missingRef = preflight(unresolved, { PATH: `${bin}:${process.env.PATH ?? ''}` });
-            expect(missingRef.status).not.toBe(0);
+            const shallow = join(directory, 'shallow');
+            fixtureGit(directory, ['clone', '--quiet', '--depth', '1', `file://${history}`, shallow]);
+            expect(fixtureGit(shallow, ['rev-parse', '--is-shallow-repository'])).toBe('true');
+            const truncated = resolveBase(shallow);
+            expect(truncated.status).not.toBe(0);
+            expect(truncated.output).toBe('');
         } finally {
             rmSync(directory, { recursive: true, force: true });
         }

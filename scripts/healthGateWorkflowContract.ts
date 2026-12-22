@@ -127,7 +127,7 @@ const NATIVE_WINDOWS_CRATE_STEPS = [
     'Test the native crate',
 ] as const;
 const HOSTED_INSTALLER_SYSTEMD_STEP = 'Hosted installer systemd proof';
-const SIZE_BASELINE_PREFLIGHT_STEP = 'Fetch origin/main for the size baseline';
+const SIZE_BASELINE_BASE_STEP = 'Resolve the Nightly size baseline base';
 const SIZE_BASELINE_STEP = 'Size baseline only shrinks';
 const STATIC_SUITE_STEPS = [
     'Artifact freshness',
@@ -161,7 +161,7 @@ const NIGHTLY_PROPERTY_WALK_INDEX = STATIC_SUITE_STEPS.indexOf('Device write bou
 const NIGHTLY_STATIC_SUITE_STEPS = [
     STATIC_SUITE_STEPS[0],
     HOSTED_INSTALLER_SYSTEMD_STEP,
-    SIZE_BASELINE_PREFLIGHT_STEP,
+    SIZE_BASELINE_BASE_STEP,
     SIZE_BASELINE_STEP,
     ...STATIC_SUITE_STEPS.slice(1, NIGHTLY_PROPERTY_WALK_INDEX),
     'Edit and undo property walks',
