@@ -4,8 +4,9 @@
  * the committed clip through playback's own projection. Only the pointer hit tests and the grid are
  * doubled.
  */
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useRef } from 'react';
+
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';

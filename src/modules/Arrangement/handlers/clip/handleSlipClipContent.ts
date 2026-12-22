@@ -7,8 +7,8 @@ import { audioClipSlipOwner } from '../../useCases/clipEditing/audioClipSlipOwne
 import { audioClipSlipState, type AudioClipSlipCapture } from '../../useCases/clipEditing/audioClipSlipState';
 import { audioClipStartTrimState } from '../../useCases/clipEditing/audioClipStartTrimState';
 import { prepareAudioClipSlip } from '../../useCases/clipEditing/prepareAudioClipSlip';
-import { slipClipContent } from '../../useCases/clipEditing/slipClipContent';
 import { resolveSlipOffsetWrap } from '../../useCases/clipEditing/resolveSlipOffsetWrap';
+import { slipClipContent } from '../../useCases/clipEditing/slipClipContent';
 import { slippedMidiOffset } from '../../useCases/clipEditing/slippedMidiOffset';
 
 import { admitsBatchClipEdit } from './admitsBatchClipEdit';

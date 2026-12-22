@@ -184,7 +184,7 @@ type PassGrid = ReturnType<typeof resolveDrawnPassGrid>;
  * Where in its pass the clip plays a note: its content beat while the clip does
  * not loop, its phase in the anchored loop while it does, or null when the
  * loop's window leaves it silent. One window object serves every note, so the
- * per-frame loop allocates nothing.
+ * per-frame loop builds no window per note.
  */
 const createNotePhaseReader = (clip: InlineMidiGeometryClip, grid: PassGrid) => {
     const midiOffset = clip.midiOffsetBeats ?? 0;
