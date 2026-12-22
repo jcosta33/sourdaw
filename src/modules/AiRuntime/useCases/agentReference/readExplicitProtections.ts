@@ -581,6 +581,15 @@ function readNonSelectionReferences(
         );
 }
 
+/** Blanks, in the reference-blanked request, every character the quote scanner masked. */
+function blankQuotedText(blanked: string, prompt: string, scanned: string): string {
+    // Every scanner span and string slice uses UTF16 offsets, including the two units of an astral character.
+    return blanked
+        .split('')
+        .map((character, index) => (scanned[index] === prompt[index] ? character : ' '))
+        .join('');
+}
+
 function readProtectionClauses(
     prompt: string,
     context: ProjectContext,
@@ -589,11 +598,7 @@ function readProtectionClauses(
     const scanned = scanPromptQuotedText(prompt).maskedText;
     const references = readNonSelectionReferences(prompt, scanned, context);
     const blanked = blankRanges(prompt, references);
-    // Every scanner span and string slice uses UTF16 offsets, including the two units of an astral character.
-    const masked = blanked
-        .split('')
-        .map((character, index) => (scanned[index] === prompt[index] ? character : ' '))
-        .join('');
+    const masked = blankQuotedText(blanked, prompt, scanned);
     const vcaGroups = new Map((context.vcaGroups ?? []).map((group) => [group.id, group.trackIds]));
     // Keep each protection separate until its own carve-out is read, so it cannot relax an earlier clause.
     const readings: Accumulator[] = [];
