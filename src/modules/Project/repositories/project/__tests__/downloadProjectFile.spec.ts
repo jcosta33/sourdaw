@@ -4,6 +4,7 @@ import { desktopSaveDialog, isDesktopRuntime } from '#/utils/desktopBridge';
 
 import { saveProjectToFile } from '../../nativeProjectFiles/saveProjectToFile';
 import { downloadProjectFile } from '../downloadProjectFile';
+import { ProjectFileTooLargeError } from '../serializeProjectFile';
 
 vi.mock('#/utils/desktopBridge', () => ({
     isDesktopRuntime: vi.fn(),
@@ -66,7 +67,9 @@ describe('downloadProjectFile', () => {
         const appendChild = vi.spyOn(document.body, 'appendChild').mockImplementation((node) => node);
         const shouldWrite = vi.fn(() => false);
 
-        await expect(downloadProjectFile({ data: projectData, shouldWrite })).resolves.toBe('rejected-stale');
+        await expect(downloadProjectFile({ data: projectData, shouldWrite })).resolves.toEqual({
+            status: 'rejected-stale',
+        });
 
         expect(shouldWrite).toHaveBeenCalledOnce();
         expect(isDesktopRuntime).not.toHaveBeenCalled();
@@ -88,7 +91,7 @@ describe('downloadProjectFile', () => {
 
         expect(desktopSaveDialog).toHaveBeenCalled();
         expect(saveProjectToFile).toHaveBeenCalledWith('/path/to/save.sourdaw', projectData);
-        expect(outcome).toBe('written');
+        expect(outcome).toEqual({ status: 'written', fileName: 'save.sourdaw' });
     });
 
     it('rejects a desktop write when authority changes during the save dialog', async () => {
@@ -104,7 +107,7 @@ describe('downloadProjectFile', () => {
         shouldWrite = false;
         dialog.resolve('/path/to/stale.sourdaw');
 
-        await expect(download).resolves.toBe('rejected-stale');
+        await expect(download).resolves.toEqual({ status: 'rejected-stale' });
         expect(saveProjectToFile).not.toHaveBeenCalled();
     });
 
@@ -112,7 +115,9 @@ describe('downloadProjectFile', () => {
         vi.mocked(isDesktopRuntime).mockReturnValue(true);
         vi.mocked(desktopSaveDialog).mockResolvedValue(null);
 
-        await expect(downloadProjectFile({ data: projectData, shouldWrite: () => true })).resolves.toBe('cancelled');
+        await expect(downloadProjectFile({ data: projectData, shouldWrite: () => true })).resolves.toEqual({
+            status: 'cancelled',
+        });
 
         expect(saveProjectToFile).not.toHaveBeenCalled();
     });
@@ -124,6 +129,7 @@ describe('downloadProjectFile', () => {
             close: vi.fn(),
         };
         const mockHandle = {
+            name: 'My Song.sourdaw',
             createWritable: vi.fn().mockResolvedValue(mockWritable),
         };
         const showSaveFilePicker = vi.fn().mockResolvedValue(mockHandle);
@@ -134,7 +140,50 @@ describe('downloadProjectFile', () => {
         expect(showSaveFilePicker).toHaveBeenCalled();
         expect(mockWritable.write).toHaveBeenCalled();
         expect(mockWritable.close).toHaveBeenCalled();
-        expect(outcome).toBe('written');
+        expect(outcome).toEqual({ status: 'written', fileName: 'My Song.sourdaw' });
+    });
+
+    it('names the file chosen through a desktop path with Windows separators', async () => {
+        vi.mocked(isDesktopRuntime).mockReturnValue(true);
+        vi.mocked(desktopSaveDialog).mockResolvedValue('C:\\Music\\Takes\\final.sourdaw');
+
+        await expect(downloadProjectFile({ data: projectData, shouldWrite: () => true })).resolves.toEqual({
+            status: 'written',
+            fileName: 'final.sourdaw',
+        });
+    });
+
+    it.each(['AbortError', 'NotAllowedError'])(
+        'fails, without cancelling or downloading elsewhere, when writing the chosen file throws %s',
+        async (name) => {
+            vi.mocked(isDesktopRuntime).mockReturnValue(false);
+            const failure = new Error('disk went away');
+            failure.name = name;
+            const writable = { write: vi.fn().mockRejectedValue(failure), close: vi.fn(), abort: vi.fn() };
+            vi.stubGlobal(
+                'showSaveFilePicker',
+                vi.fn().mockResolvedValue({ name: 'a.sourdaw', createWritable: vi.fn().mockResolvedValue(writable) })
+            );
+
+            await expect(downloadProjectFile({ data: projectData, shouldWrite: () => true })).rejects.toBe(failure);
+
+            expect(URL.createObjectURL).not.toHaveBeenCalled();
+        }
+    );
+
+    it('reports a file too large to serialize as such, before asking where to write it', async () => {
+        vi.mocked(isDesktopRuntime).mockReturnValue(false);
+        const showSaveFilePicker = vi.fn();
+        vi.stubGlobal('showSaveFilePicker', showSaveFilePicker);
+        vi.spyOn(JSON, 'stringify').mockImplementation(() => {
+            throw new RangeError('Invalid string length');
+        });
+
+        await expect(downloadProjectFile({ data: projectData, shouldWrite: () => true })).rejects.toBeInstanceOf(
+            ProjectFileTooLargeError
+        );
+
+        expect(showSaveFilePicker).not.toHaveBeenCalled();
     });
 
     it('rejects a web write when authority changes during the save picker', async () => {
@@ -152,7 +201,7 @@ describe('downloadProjectFile', () => {
         shouldWrite = false;
         picker.resolve({ createWritable });
 
-        await expect(download).resolves.toBe('rejected-stale');
+        await expect(download).resolves.toEqual({ status: 'rejected-stale' });
         expect(createWritable).not.toHaveBeenCalled();
     });
 
@@ -175,7 +224,7 @@ describe('downloadProjectFile', () => {
         shouldWrite = false;
         writableTarget.resolve(writable);
 
-        await expect(download).resolves.toBe('rejected-stale');
+        await expect(download).resolves.toEqual({ status: 'rejected-stale' });
         expect(writable.abort).toHaveBeenCalledTimes(1);
         expect(writable.write).not.toHaveBeenCalled();
         expect(writable.close).not.toHaveBeenCalled();
@@ -200,7 +249,7 @@ describe('downloadProjectFile', () => {
         shouldWrite = false;
         writeResult.resolve();
 
-        await expect(download).resolves.toBe('rejected-stale');
+        await expect(download).resolves.toEqual({ status: 'rejected-stale' });
         expect(writable.abort).toHaveBeenCalledTimes(1);
         expect(writable.close).not.toHaveBeenCalled();
     });
@@ -211,7 +260,9 @@ describe('downloadProjectFile', () => {
         cancellation.name = 'AbortError';
         vi.stubGlobal('showSaveFilePicker', vi.fn().mockRejectedValue(cancellation));
 
-        await expect(downloadProjectFile({ data: projectData, shouldWrite: () => true })).resolves.toBe('cancelled');
+        await expect(downloadProjectFile({ data: projectData, shouldWrite: () => true })).resolves.toEqual({
+            status: 'cancelled',
+        });
 
         expect(URL.createObjectURL).not.toHaveBeenCalled();
     });
@@ -234,7 +285,7 @@ describe('downloadProjectFile', () => {
 
         expect(mockAnchor.click).toHaveBeenCalled();
         expect(mockAnchor.download).toBe('Test_Project.sourdaw');
-        expect(outcome).toBe('written');
+        expect(outcome).toEqual({ status: 'written', fileName: 'Test_Project.sourdaw' });
 
         vi.runAllTimers();
         expect(document.body.removeChild).toHaveBeenCalled();
@@ -264,7 +315,7 @@ describe('downloadProjectFile', () => {
         shouldWrite = false;
         picker.reject(new Error('picker failed'));
 
-        await expect(download).resolves.toBe('rejected-stale');
+        await expect(download).resolves.toEqual({ status: 'rejected-stale' });
         expect(mockAnchor.click).not.toHaveBeenCalled();
     });
 });

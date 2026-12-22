@@ -15,8 +15,8 @@ export type ExportDawProjectOutput = Promise<{
      * cache. They serialize as a `<Clip/>` with no `<Audio>` child, so the
      * destination DAW plays silence there — the caller has to say so (audit
      * M-263). `buildProjectData` cannot supply this: its own
-     * `missingBufferCount` is short-circuited to 0 under
-     * `includeAudioBuffers: false`, which is how this path calls it.
+     * `missingBufferCount` is always 0, because a built project carries no
+     * audio.
      */
     missingAudioCount: number;
 }>;

@@ -1,3 +1,4 @@
+import { createAudioExportTooLargeError } from '../errors/AudioExportTooLargeError';
 import { STORED_PCM_RANGE_BYTES } from '../models/AudioBufferStorageSchema';
 
 import type { OrdinaryStoredBuffer } from '../transformers/ordinaryStoredAudioPcm';
@@ -26,12 +27,23 @@ export async function float32ToBase64(arr: Float32Array): Promise<string> {
     let binary = '';
     let chunkIndex = 0;
     for (let index = 0; index < bytes.length; index += CHUNK) {
-        binary += String.fromCharCode.apply(null, Array.from(bytes.subarray(index, index + CHUNK)));
+        const chunk = bytes.subarray(index, index + CHUNK);
+        binary = buildText(() => binary + String.fromCharCode.apply(null, Array.from(chunk)));
         if (++chunkIndex % YIELD_EVERY === 0) {
             await new Promise<void>((resolve) => setTimeout(resolve, 0));
         }
     }
-    return btoa(binary);
+    return buildText(() => btoa(binary));
+}
+
+/** Turn bytes already in memory into text. That can only fail because the text
+ * is longer than this engine holds, whose limit and error differ by engine. */
+function buildText(build: () => string): string {
+    try {
+        return build();
+    } catch (error) {
+        throw createAudioExportTooLargeError(error);
+    }
 }
 
 /** Base64 pieces join without intermediate padding when non-final ranges end on 3-byte boundaries. */
@@ -44,13 +56,17 @@ async function blobPcmToBase64(blob: Blob): Promise<string> {
         if (bytes.length !== end - start) {
             throw new Error('Stored PCM range has an unexpected length');
         }
-        let binary = '';
-        for (let offset = 0; offset < bytes.length; offset += 8192) {
-            binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
-        }
-        encoded.push(btoa(binary));
+        encoded.push(
+            buildText(() => {
+                let binary = '';
+                for (let offset = 0; offset < bytes.length; offset += 8192) {
+                    binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
+                }
+                return btoa(binary);
+            })
+        );
     }
-    return encoded.join('');
+    return buildText(() => encoded.join(''));
 }
 
 export async function encodeStoredPcmChannels(data: OrdinaryStoredBuffer): Promise<string[]> {
