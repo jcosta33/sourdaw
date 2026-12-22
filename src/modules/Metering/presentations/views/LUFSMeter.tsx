@@ -275,13 +275,16 @@ export const LUFSMeter = ({ height = 160, width = 48, target = R128_TARGET_LUFS 
             ctx.textAlign = 'right';
             ctx.textBaseline = 'top';
             const labelX = drawWidth - 2;
+            // The patch never reaches left of the integrated bar, so it cannot cut that bar.
+            const labelPatchX = Math.max(INTEGRATED_BAR_X_PX + BAR_WIDTH_PX, labelX - SCALE_LABEL_WIDTH_PX);
+            const labelPatchWidth = labelX - labelPatchX;
             for (let db = maxLUFS; db >= minLUFS; db -= GRID_STEP_DB) {
                 const labelY = Math.round(lufsToY(db)) + SCALE_LABEL_OFFSET_PX;
                 const labelFits = labelY + SCALE_LABEL_HEIGHT_PX <= plotHeight;
                 if (db % labelStepDb === 0 && labelFits) {
                     // fillText does not clear, so a bed patch hides the target dashes behind the glyphs.
                     ctx.fillStyle = screenColor.bed();
-                    ctx.fillRect(labelX - SCALE_LABEL_WIDTH_PX, labelY, SCALE_LABEL_WIDTH_PX, SCALE_LABEL_HEIGHT_PX);
+                    ctx.fillRect(labelPatchX, labelY, labelPatchWidth, SCALE_LABEL_HEIGHT_PX);
                     ctx.fillStyle = screenColor.label();
                     ctx.fillText(`${db}`, labelX, labelY);
                 }

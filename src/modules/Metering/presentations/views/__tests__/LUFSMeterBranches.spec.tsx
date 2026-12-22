@@ -264,10 +264,20 @@ describe('LUFSMeter — canvas painting', () => {
         const { ops } = drawFrame();
         const targetIndex = ops.findIndex((op) => op.kind === 'stroke' && op.dash.length === 2);
         const labelIndex = ops.findIndex((op) => op.kind === 'fillText' && op.text === '-12');
-        // Default width 48: the 20px backing rect ends 2px short of the right edge, where labels are right-aligned.
-        const maskIndex = ops.findIndex((op) => op.kind === 'fillRect' && op.x === 48 - 2 - 20 && op.width === 20);
+        // Default width 48: the patch starts at the integrated bar's right edge (36) and reaches the label's right edge (46).
+        const maskIndex = ops.findIndex((op) => op.kind === 'fillRect' && op.x === 36 && op.width === 10);
         expect(labelIndex).toBeGreaterThan(-1);
         expect(maskIndex).toBeGreaterThan(targetIndex);
         expect(maskIndex).toBeLessThan(labelIndex);
+    });
+
+    it('never paints a label patch over the integrated bar', () => {
+        const { ops } = drawFrame();
+        const targetIndex = ops.findIndex((op) => op.kind === 'stroke' && op.dash.length === 2);
+        const INTEGRATED_BAR_RIGHT_PX = 26 + BAR_WIDTH_PX;
+        const overlapsIntegratedBar = ops
+            .slice(targetIndex + 1)
+            .some((op) => op.kind === 'fillRect' && op.x < INTEGRATED_BAR_RIGHT_PX);
+        expect(overlapsIntegratedBar).toBe(false);
     });
 });
