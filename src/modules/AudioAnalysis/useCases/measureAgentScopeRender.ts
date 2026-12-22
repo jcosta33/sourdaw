@@ -40,11 +40,14 @@ function objectiveMetricId(metric: AgentMeasurementMetricId): AgentObjectiveMetr
  * `AGENT_MEASUREMENT_METRIC_IDS` order.
  *
  * Every entry except `onsetCount` is the objective analysis's own entry for the
- * same id, unchanged. No series is returned: `onsetCount` replaces `onsetTimes`.
+ * same id, unchanged, except that a `dynamicRangeEstimate` given the `baseline`
+ * render `buffer` was changed from reads the frames that count there. No series
+ * is returned: `onsetCount` replaces `onsetTimes`.
  */
 export function measureAgentScopeRender(
     buffer: AudioBuffer,
-    metricIds: readonly AgentMeasurementMetricId[]
+    metricIds: readonly AgentMeasurementMetricId[],
+    baseline?: AudioBuffer
 ): AgentScopeMeasurements {
     const requested = new Set(metricIds);
     if (requested.size === 0) {
@@ -54,7 +57,8 @@ export function measureAgentScopeRender(
     const prepared = prepareAgentObjectiveBuffer(buffer);
     let dynamicRangeDb: number | null = null;
     if (objectives.has('dynamicRangeEstimate') && prepared.channels.length > 0) {
-        dynamicRangeDb = measureDynamicRange([prepareAgentObjectiveProgramme(prepared)]);
+        const baselineAudio = baseline && [prepareAgentObjectiveProgramme(prepareAgentObjectiveBuffer(baseline))];
+        dynamicRangeDb = measureDynamicRange([prepareAgentObjectiveProgramme(prepared)], baselineAudio);
     }
     let onsetTimesSec: number[] = [];
     if (objectives.has('onsetTimes') || objectives.has('transientDensity')) {

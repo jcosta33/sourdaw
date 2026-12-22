@@ -643,7 +643,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/AudioAnalysis/useCases/__tests__/agentObjectiveAnalysis.spec.ts",
-                    "digest": "9ac915481205845bd6a76d3f4283d8ff6a87853d641113b5a03c79364c5518a4"
+                    "digest": "df370f73bd6d695ea81c9cca66ab5ffea84d456cd05b79ccb25c73fe609ee7f1"
                 }
             ]
         },

@@ -35,9 +35,9 @@ function percentile(values: readonly number[], fraction: number): number {
     return sorted[index] ?? 0;
 }
 
-/** Peak and RMS of every frame that is not digitally silent. */
-function measureSoundingFrames(programAudio: readonly ProgramAudioSource[]): FrameLevels[] {
-    const frames: FrameLevels[] = [];
+/** Peak and RMS at every frame position, buffer after buffer; `null` where the frame is digitally silent. */
+function measureFramePositions(programAudio: readonly ProgramAudioSource[]): (FrameLevels | null)[] {
+    const positions: (FrameLevels | null)[] = [];
     for (const buffer of programAudio) {
         const mono = monoChannelAverage(buffer);
         for (let offset = 0; offset + FRAME_WINDOW <= mono.length; offset += FRAME_HOP) {
@@ -51,15 +51,16 @@ function measureSoundingFrames(programAudio: readonly ProgramAudioSource[]): Fra
                 frameSumSquares += sample * sample;
             }
             if (framePeak <= RENDER_SILENCE_LINEAR) {
+                positions.push(null);
                 continue;
             }
-            frames.push({
+            positions.push({
                 peakDb: 20 * Math.log10(framePeak),
                 rmsDb: 20 * Math.log10(Math.max(Math.sqrt(frameSumSquares / FRAME_WINDOW), RENDER_SILENCE_LINEAR)),
             });
         }
     }
-    return frames;
+    return positions;
 }
 
 /**
@@ -67,7 +68,8 @@ function measureSoundingFrames(programAudio: readonly ProgramAudioSource[]): Fra
  * likewise leaves levels under its -70 LUFS absolute gate out of a loudness range. Its relative gate is
  * omitted because on frames this short it would drop the quiet passages of a track with no gaps.
  */
-function framesToRead(soundingFrames: readonly FrameLevels[]): readonly FrameLevels[] {
+function framesToRead(positions: readonly (FrameLevels | null)[]): readonly FrameLevels[] {
+    const soundingFrames = positions.filter((frame) => frame !== null);
     const audibleFrames = soundingFrames.filter((frame) => frame.rmsDb >= SILENCE_FRAME_DBFS);
     if (audibleFrames.length > 0) {
         return audibleFrames;
@@ -76,12 +78,43 @@ function framesToRead(soundingFrames: readonly FrameLevels[]): readonly FrameLev
     return soundingFrames;
 }
 
+/** Whether a frame position means the same stretch of the programme in both. */
+function linesUp(programAudio: readonly ProgramAudioSource[], baselineAudio: readonly ProgramAudioSource[]): boolean {
+    return (
+        programAudio.length === baselineAudio.length &&
+        programAudio.every((buffer, index) => buffer.length === baselineAudio[index]?.length)
+    );
+}
+
+/** The sounding frames of the programme at the positions that count in its baseline. */
+function framesCountedInBaseline(
+    positions: readonly (FrameLevels | null)[],
+    baselinePositions: readonly (FrameLevels | null)[]
+): FrameLevels[] {
+    const counted = new Set(framesToRead(baselinePositions));
+    return baselinePositions.flatMap((baselineFrame, index) => {
+        const frame = positions[index];
+        return baselineFrame && counted.has(baselineFrame) && frame ? [frame] : [];
+    });
+}
+
 /**
  * The frame-percentile dynamic range of the supplied program audio, or `null`
- * when no frame sounds.
+ * when no frame sounds. Pass the audio it was changed from to compare the two.
  */
-export function measureDynamicRange(programAudio: readonly ProgramAudioSource[]): number | null {
-    const frames = framesToRead(measureSoundingFrames(programAudio));
+export function measureDynamicRange(
+    programAudio: readonly ProgramAudioSource[],
+    baselineAudio?: readonly ProgramAudioSource[]
+): number | null {
+    const positions = measureFramePositions(programAudio);
+    let frames: readonly FrameLevels[] = [];
+    // A change moves fading material across the floor, so both sides of a comparison read the baseline's frames.
+    if (baselineAudio !== undefined && linesUp(programAudio, baselineAudio)) {
+        frames = framesCountedInBaseline(positions, measureFramePositions(baselineAudio));
+    }
+    if (frames.length === 0) {
+        frames = framesToRead(positions);
+    }
     if (frames.length === 0) {
         return null;
     }

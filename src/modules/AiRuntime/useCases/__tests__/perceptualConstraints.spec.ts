@@ -2,7 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
-import { compress, PHRASE_SAMPLE_RATE, phrasesWithGaps } from '#/helpers/__tests__/phraseSignals';
+import {
+    applyGain,
+    compress,
+    PHRASE_SAMPLE_RATE,
+    phrasesWithFades,
+    phrasesWithGaps,
+} from '#/helpers/__tests__/phraseSignals';
 import { createTrack } from '#/modules/Arrangement/useCases';
 import { type renderTrackSubgraphOffline } from '#/modules/AudioEngine/useCases';
 import { getAutomationHandlers } from '#/modules/Automation/useCases';
@@ -1160,6 +1166,31 @@ describe('measured invariants before approval', () => {
         expect(range?.baseline[0]).toBeCloseTo(13.04, 1);
         expect(range?.observed[0]).toBeCloseTo(6.65, 1);
         expect(confirm.status).toBe('invalid');
+    });
+
+    it('does not count a plain level cut as a dynamic range change on a vocal with fading phrases', async () => {
+        // One phrase, its 150 ms fade and the rest of the 2 s gap.
+        const dry = phrasesWithFades(0.15, 2).slice(0, 5 * PHRASE_SAMPLE_RATE);
+        const wet = applyGain(dry, -3);
+        audio.renderTrackSubgraphOffline.mockImplementation(async (input: RenderInput) => {
+            const trim = input.renderTracks
+                .find((track) => track.id === 'vocal')
+                ?.devices.find((device) => device.id === 'vocal-trim')?.parameterValues['gain-level'];
+            const sung = trim === 0 ? dry : wet;
+            return metricGoalAudioBuffer(
+                (time) => sung[Math.round(time * PHRASE_SAMPLE_RATE)] ?? 0,
+                sung.length / PHRASE_SAMPLE_RATE
+            );
+        });
+        const prompt = 'Lower the Vocal Trim and keep the vocal intimate';
+        const compiled = compile(prompt, [setParameter('vocal-trim', 'gain-level', -3)]);
+
+        const { evaluation } = await measureBeforeApproval(prompt, compiled);
+
+        const range = evaluation.criteria.find((criterion) => criterion.metricId === 'dynamicRangeEstimate');
+        expect(range?.baseline[0]).toBeCloseTo(39.31, 1);
+        expect(range?.observed[0]).toBeCloseTo(39.31, 1);
+        expect(range?.status).toBe('verified');
     });
 
     it('rejects a high-band lift that shifts the low end share of the Bass, naming the band', async () => {

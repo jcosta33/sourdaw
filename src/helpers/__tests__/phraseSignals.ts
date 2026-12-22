@@ -42,6 +42,36 @@ export function phrasesWithGaps(gapSeconds: number, noiseDbfs: number | null = n
     return out;
 }
 
+/**
+ * The phrases of `phrasesWithGaps`, each one's last note fading into the gap after it: it decays
+ * exponentially with the time constant `fadeSeconds` from that note's -18 dBFS peak.
+ */
+export function phrasesWithFades(
+    fadeSeconds: number,
+    gapSeconds: number,
+    noiseDbfs: number | null = null
+): Float32Array {
+    const gap = Math.round(gapSeconds * PHRASE_SAMPLE_RATE);
+    const out = phrasesWithGaps(gapSeconds);
+    const sung = out.length / PHRASE_COUNT - gap;
+    for (let index = 0; index < PHRASE_COUNT; index++) {
+        for (let offset = 0; offset < gap; offset++) {
+            const level = 10 ** (-18 / 20) * Math.exp(-offset / (fadeSeconds * PHRASE_SAMPLE_RATE));
+            const phase = (2 * Math.PI * TONE_HZ * (sung + offset)) / PHRASE_SAMPLE_RATE;
+            out[index * (sung + gap) + sung + offset] = level * Math.sin(phase);
+        }
+    }
+    if (noiseDbfs !== null) {
+        addNoise(out, noiseDbfs);
+    }
+    return out;
+}
+
+export function applyGain(samples: Float32Array, gainDb: number): Float32Array {
+    const gain = 10 ** (gainDb / 20);
+    return samples.map((sample) => sample * gain);
+}
+
 /** 8:1 above -30 dBFS with a 1 ms attack and an 80 ms release, and no make-up gain. */
 export function compress(samples: Float32Array): Float32Array {
     const out = new Float32Array(samples.length);

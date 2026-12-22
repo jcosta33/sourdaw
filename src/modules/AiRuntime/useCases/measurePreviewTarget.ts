@@ -28,7 +28,7 @@ export function measurePreviewTarget(
 ): MeasuredPreview['targets'][number] {
     const analysisMetrics: ParsedArguments['metrics'] = [...new Set([...metrics, 'integratedLoudness' as const])];
     const baselineAll = measureAgentScopeRender(baseline.buffer, analysisMetrics);
-    const previewAll = measureAgentScopeRender(preview.buffer, analysisMetrics);
+    const previewAll = measureAgentScopeRender(preview.buffer, analysisMetrics, baseline.buffer);
     const requested = (measurements: typeof baselineAll) =>
         Object.fromEntries(
             metrics.flatMap((metric) => {

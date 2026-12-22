@@ -2,7 +2,13 @@ import Meyda from 'meyda';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { MockAudioBuffer } from '#/helpers/__tests__/audioContext.mock';
-import { compress, PHRASE_SAMPLE_RATE, phrasesWithGaps } from '#/helpers/__tests__/phraseSignals';
+import {
+    applyGain,
+    compress,
+    PHRASE_SAMPLE_RATE,
+    phrasesWithFades,
+    phrasesWithGaps,
+} from '#/helpers/__tests__/phraseSignals';
 import * as integratedLoudness from '#/utils/audioMetering/measureIntegratedLoudness';
 import * as windowedLoudness from '#/utils/audioMetering/measureMaxWindowedLoudness';
 import * as truePeak from '#/utils/audioMetering/measureTruePeak';
@@ -186,6 +192,20 @@ describe('measureAgentScopeRender', () => {
                 1
             );
         }
+    });
+
+    it('reads only the dynamic range against the baseline render it is given', () => {
+        const dry = applyGain(phrasesWithFades(0.15, 2), -16);
+        const baseline = phraseBuffer(dry);
+        const changed = phraseBuffer(applyGain(compress(dry), 9));
+        const metrics = getAgentMeasurementMetricIds();
+
+        const { dynamicRangeEstimate: alone, ...otherAlone } = measureAgentScopeRender(changed, metrics);
+        const { dynamicRangeEstimate: against, ...otherAgainst } = measureAgentScopeRender(changed, metrics, baseline);
+
+        expect(scalar(alone)).toBeCloseTo(28.78, 1);
+        expect(scalar(against)).toBeCloseTo(20.85, 1);
+        expect(otherAgainst).toEqual(otherAlone);
     });
 
     it('keeps a figure for a render below -70 dBFS throughout through both producers', () => {
