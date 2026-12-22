@@ -595,8 +595,8 @@ impl Vst3HostState {
     /// off the calling thread. First install wins; a second call changes
     /// nothing and reports `false`, so the wake cannot be hijacked mid-life.
     ///
-    /// A re-read asked for before this install had no wake to carry it, so one
-    /// is sent here.
+    /// A re-read or a component restart asked for before this install had no
+    /// wake to carry it, so one is sent here.
     pub fn set_request_notifier(&self, notifier: PluginHostRequestNotifier) -> bool {
         if self.request_notifier.set(notifier).is_err() {
             return false;
@@ -604,7 +604,7 @@ impl Vst3HostState {
         // Pairs with the fence in `record_restart`: a request raised on another
         // thread during this install is seen by one side or both.
         fence(Ordering::SeqCst);
-        if self.re_read_pending.load(Ordering::Acquire) {
+        if self.re_read_pending.load(Ordering::Acquire) || self.component_restart_pending() {
             if let Some(notify) = self.request_notifier.get() {
                 notify(PluginHostRequest::ComponentRestart);
             }
@@ -2140,6 +2140,38 @@ mod tests {
                 &[PluginHostRequest::ComponentRestart][..],
             ),
             (RestartFlags_::kLatencyChanged, &[][..]),
+        ] {
+            let context = Vst3HostContext::new();
+            context.state.record_restart(flags);
+            let requests = Arc::new(Mutex::new(Vec::new()));
+            let recorded = Arc::clone(&requests);
+
+            assert!(context.state.set_request_notifier(Box::new(move |request| {
+                recorded.lock().expect("request log").push(request);
+            })));
+
+            assert_eq!(
+                requests.lock().expect("request log").as_slice(),
+                expected,
+                "flag {flags:#x}"
+            );
+        }
+    }
+
+    /// A bus or reload restart raised before the wake is installed is carried
+    /// by the install.
+    #[test]
+    fn installing_the_wake_carries_a_component_restart_already_waiting() {
+        let one = &[PluginHostRequest::ComponentRestart][..];
+        for (flags, expected) in [
+            (RestartFlags_::kIoChanged, one),
+            (RestartFlags_::kReloadComponent, one),
+            (
+                RestartFlags_::kIoChanged | RestartFlags_::kParamTitlesChanged,
+                one,
+            ),
+            (RestartFlags_::kLatencyChanged, &[][..]),
+            (0, &[][..]),
         ] {
             let context = Vst3HostContext::new();
             context.state.record_restart(flags);
