@@ -207,12 +207,12 @@ export const ShortcutsSection = (): ReactElement => {
                         <DawUtilityPanel className="w-full">
                             <DawHeaderBand
                                 className="px-4 py-3"
-                                startSlot={<Keyboard className="size-3.5 text-primary" />}
+                                startSlot={<Keyboard className="size-3.5 text-lit" />}
                                 title={`Binding: ${editingDefinition.label}`}
                                 titleClassName="text-[11px] text-foreground normal-case tracking-normal"
                             />
                             <Stack align="center" gap={3} className="px-4 py-5 text-center">
-                                <Keyboard className="size-8 text-primary" />
+                                <Keyboard className="size-8 text-lit" />
                                 <p className="text-sm text-muted-foreground">Press the desired key combination.</p>
                                 <Button variant="ghost" size="sm" onClick={() => setEditingId(null)}>
                                     Cancel

@@ -51,11 +51,11 @@ export const ToggleRow = ({
             aria-checked={value}
             aria-label={label}
             aria-describedby={descriptionId}
-            className={`relative h-5 w-9 rounded-full transition-colors ${value ? 'bg-primary' : 'bg-muted/50'}`}
+            className={`relative h-5 w-9 rounded-full transition-colors ${value ? 'bg-lit/30' : 'bg-muted/50'}`}
             onClick={() => onChange(!value)}
         >
             <span
-                className={`absolute top-0.5 left-0.5 size-4 rounded-full bg-white transition-transform ${value ? 'translate-x-4' : ''}`}
+                className={`absolute top-0.5 left-0.5 size-4 rounded-full transition-transform ${value ? 'translate-x-4 bg-text-primary' : 'bg-white'}`}
             />
         </Button>
     </Row>

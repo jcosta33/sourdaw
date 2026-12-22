@@ -105,7 +105,7 @@ export const PreferencesDialog = ({ open, onClose, requestedSection }: Preferenc
                                     className={cn(
                                         'flex items-center justify-start gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors',
                                         section === item.id
-                                            ? 'bg-primary/10 font-medium text-primary'
+                                            ? 'bg-lit/10 font-medium text-lit'
                                             : 'text-muted-foreground hover:bg-muted/40 hover:text-foreground'
                                     )}
                                     onClick={() => setSection(item.id)}

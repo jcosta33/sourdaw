@@ -23,7 +23,7 @@ export function drawSilentRegions(input: DrawSilentRegionsInput): void {
     const endPx = window.endBeat * beatWidth;
     ctx.save();
     ctx.globalAlpha = 0.55;
-    ctx.fillStyle = resolveToken('--color-bg-panel', '#111111');
+    ctx.fillStyle = resolveToken('--color-bg-tray', '#111111');
     const beforeLeftPx = Math.max(0, view.leftPx);
     if (startPx > beforeLeftPx) {
         ctx.fillRect(beforeLeftPx, 0, startPx - beforeLeftPx, noteAreaHeight);

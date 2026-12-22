@@ -56,7 +56,7 @@ export const BounceOptionsDialog = ({
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="max-w-md p-0 overflow-hidden border-none bg-surface-dialog shadow-2xl">
+            <DialogContent className="max-w-md p-0 overflow-hidden border-none bg-surface-dialog">
                 <DialogHeader className="p-6 pb-0">
                     <DialogTitle className="text-xl font-bold tracking-tight text-foreground/95">
                         Bounce {track.name}
@@ -96,7 +96,7 @@ export const BounceOptionsDialog = ({
                                     }
                                 />
                                 <Stack gap={0.5}>
-                                    <span className="text-[11px] font-medium text-foreground group-hover:text-primary transition-colors">
+                                    <span className="text-[11px] font-medium text-text-secondary group-hover:text-text-primary transition-colors">
                                         Include Inserts
                                     </span>
                                     <span className="text-[9px] text-muted-foreground/60 leading-tight">
@@ -111,7 +111,7 @@ export const BounceOptionsDialog = ({
                                     onChange={(event) => setOptions({ ...options, includeSends: event.target.checked })}
                                 />
                                 <Stack gap={0.5}>
-                                    <span className="text-[11px] font-medium text-foreground group-hover:text-primary transition-colors">
+                                    <span className="text-[11px] font-medium text-text-secondary group-hover:text-text-primary transition-colors">
                                         Include Sends
                                     </span>
                                     <span className="text-[9px] text-muted-foreground/60 leading-tight">
@@ -128,7 +128,7 @@ export const BounceOptionsDialog = ({
                                     }
                                 />
                                 <Stack gap={0.5}>
-                                    <span className="text-[11px] font-medium text-foreground group-hover:text-primary transition-colors">
+                                    <span className="text-[11px] font-medium text-text-secondary group-hover:text-text-primary transition-colors">
                                         Include Automation
                                     </span>
                                     <span className="text-[9px] text-muted-foreground/60 leading-tight">
