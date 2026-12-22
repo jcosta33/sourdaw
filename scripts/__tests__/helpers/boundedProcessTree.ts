@@ -89,12 +89,34 @@ export function spawnBoundedSync(
     }
 }
 
-function killGroup(pid: number): void {
+export function killGroup(pid: number): void {
     try {
         killProcess(-pid, 'SIGKILL');
     } catch (error) {
-        if (!(error instanceof Error) || !('code' in error) || error.code !== 'ESRCH') {
+        if (!(error instanceof Error) || !('code' in error)) {
+            throw error;
+        }
+        // macOS answers EPERM, not ESRCH, while every member of the group has ended but is not yet reaped.
+        if (error.code !== 'ESRCH' && (error.code !== 'EPERM' || !hasOnlyEndedMembers(pid))) {
             throw error;
         }
     }
+}
+
+/** False when `ps` cannot say, so that a refusal is never hidden unexplained. */
+function hasOnlyEndedMembers(group: number): boolean {
+    const listing = spawnSync('ps', ['-A', '-o', 'pgid=,stat='], {
+        encoding: 'utf8',
+        killSignal: 'SIGKILL',
+        timeout: 5000,
+    });
+    return listing.status === 0 && /^\s*\d+\s+\S/m.test(listing.stdout) && !hasLiveMember(listing.stdout, group);
+}
+
+/** Reads `ps -o pgid=,stat=` rows; a state starting with Z has ended. */
+export function hasLiveMember(rows: string, group: number): boolean {
+    return rows.split('\n').some((row) => {
+        const [rowGroup, state] = row.trim().split(/\s+/);
+        return Number(rowGroup) === group && state !== undefined && !state.startsWith('Z');
+    });
 }

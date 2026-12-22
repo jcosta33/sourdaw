@@ -1,4 +1,4 @@
-import { type SpawnSyncOptionsWithStringEncoding, type SpawnSyncReturns } from 'node:child_process';
+import { spawn, type SpawnSyncOptionsWithStringEncoding, type SpawnSyncReturns } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, delimiter, dirname, extname, join, matchesGlob, relative, resolve, sep } from 'node:path';
@@ -42,7 +42,7 @@ import { parsePnpmLock } from '../pnpmLock';
 import { assertPullRequestGateWorkflows } from '../pullRequestGateWorkflowContract';
 import { assertJobLevelPermissions, assertWorkflowSecuritySurface } from '../workflowSecuritySurfaceContract';
 
-import { spawnBoundedSync } from './helpers/boundedProcessTree.ts';
+import { hasLiveMember, killGroup, spawnBoundedSync } from './helpers/boundedProcessTree.ts';
 
 /**
  * Ceiling for one child process tree. A guard that hangs fails within this
@@ -5508,13 +5508,9 @@ describe('health gates workflow contract', () => {
                     message,
                 ]);
             const outputPath = join(directory, 'github-output');
-            // A quick-failing bash can exit so fast that the bounded wrapper's
-            // group cleanup races it; macOS briefly answers EPERM for the now-empty
-            // group. A short background member keeps that cleanup deterministic
-            // without changing the preflight's status or output.
             const resolveBase = (cwd: string, extraEnv: NodeJS.ProcessEnv = {}) => {
                 writeFileSync(outputPath, '');
-                const result = spawnSync('bash', ['-c', `sleep 0.5 &\n${baseRun}`], {
+                const result = spawnSync('bash', ['-c', baseRun], {
                     cwd,
                     encoding: 'utf8',
                     env: { ...process.env, ...gitEnv, ...extraEnv, GITHUB_OUTPUT: outputPath },
@@ -7896,6 +7892,47 @@ describe('health gates workflow contract', () => {
                 const grandchild = Number(readFileSync(pidFile, 'utf8'));
                 await vi.waitFor(() => expect(isAlive(grandchild)).toBe(false), { timeout: 3000 });
             });
+        });
+
+        // Timeout: 3 spawns x SPAWN_CEILING_MS (the holder, the wait on ps, and killGroup's own ps).
+        it('accepts a group whose only member has ended and is not yet reaped', async () => {
+            await withPidFile(async (pidFile) => {
+                // Job control gives the job its own group, and `sleep` never reaps it.
+                // Its pid stays out of `pidFile`, whose leftover is signalled on cleanup.
+                const endedFile = `${pidFile}.ended`;
+                const holder = spawn('bash', ['-c', 'set -m; (exit 0) & echo $! > "$ENDED_FILE"; exec sleep 30'], {
+                    detached: true,
+                    stdio: 'ignore',
+                    env: { ...process.env, ENDED_FILE: endedFile },
+                });
+                try {
+                    let ended = 0;
+                    await vi.waitFor(
+                        () => {
+                            ended = Number(readFileSync(endedFile, 'utf8'));
+                            expect(ended).toBeGreaterThan(1);
+                            const row = spawnSync('ps', ['-o', 'pgid=,stat=', '-p', String(ended)], {
+                                encoding: 'utf8',
+                            });
+                            expect(row.stdout.trim()).toMatch(new RegExp(`^${String(ended)}\\s+Z`));
+                        },
+                        { timeout: SPAWN_CEILING_MS }
+                    );
+                    expect(() => killGroup(ended)).not.toThrow();
+                } finally {
+                    holder.kill('SIGKILL');
+                }
+            });
+        }, 30_000);
+
+        it('counts only a member of that exact group which has not ended as live', () => {
+            expect(hasLiveMember('  12 Z\n  12 Z+\n', 12)).toBe(false);
+            for (const state of ['S', 'R', 'Ss+']) {
+                expect(hasLiveMember(`  12 Z\n  12 ${state}\n`, 12), state).toBe(true);
+            }
+            expect(hasLiveMember('  12 Z\n  13 S\n', 12)).toBe(false);
+            expect(hasLiveMember(' 123 S\n', 12)).toBe(false);
+            expect(hasLiveMember('  12 S\n', 123)).toBe(false);
         });
     });
 });
