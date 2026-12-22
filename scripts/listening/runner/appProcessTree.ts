@@ -50,8 +50,27 @@ function parseRows(text: string): ProcessRow[] {
     return rows;
 }
 
-function listProcesses(): ProcessRow[] {
-    const result = spawnSync('ps', ['-A', '-o', 'pid=,ppid=,pgid=,stat='], { encoding: 'utf8', timeout: 2000 });
+export const PS_TIMEOUT_MS = 2000;
+
+/**
+ * This process is running, so a listing without it is truncated or wrong and proves nothing,
+ * least of all that another process is gone. Throws, so callers treat it as a list failure.
+ */
+export function assertListsThisProcess(rows: readonly ProcessRow[]): void {
+    if (!rows.some((row) => row.pid === process.pid)) {
+        throw new Error('the process listing does not contain this process');
+    }
+}
+
+/** The part of `spawnSync` the listing reads; a double in specs. */
+export type ListSpawn = (
+    command: string,
+    args: string[],
+    options: { encoding: 'utf8'; timeout: number }
+) => { error?: Error; status: number | null; stdout: string };
+
+export function listProcesses(timeoutMs: number = PS_TIMEOUT_MS, spawn: ListSpawn = spawnSync): ProcessRow[] {
+    const result = spawn('ps', ['-A', '-o', 'pid=,ppid=,pgid=,stat='], { encoding: 'utf8', timeout: timeoutMs });
     if (result.error !== undefined || result.status !== 0) {
         throw new Error(`ps failed: ${result.error?.message ?? `exit ${String(result.status)}`}`);
     }
@@ -64,7 +83,7 @@ const SLEEP_CELL = new Int32Array(new SharedArrayBuffer(4));
  * Under Vitest the real signal only reaches a process the test itself started (its parent
  * chain reaches the test process). A pid that is not listed is reported as already gone.
  */
-export function assertSignalAllowed(pid: number, list: () => ProcessRow[] = listProcesses): void {
+export function assertSignalAllowed(pid: number, list: () => ProcessRow[] = () => listProcesses()): void {
     if (!underTest()) {
         return;
     }
@@ -79,8 +98,22 @@ export function assertSignalAllowed(pid: number, list: () => ProcessRow[] = list
     }
 }
 
+/** The real dependencies, with the process listing bound to `psTimeoutMs` (and, in specs, a spawn double). */
+export function treeDependencies(psTimeoutMs: number = PS_TIMEOUT_MS, spawn: ListSpawn = spawnSync): TreeDependencies {
+    const list = (): ProcessRow[] => listProcesses(psTimeoutMs, spawn);
+    return {
+        ...DEFAULT_DEPENDENCIES,
+        list,
+        // Under Vitest the guard lists processes too, so it takes the same capped, injectable listing.
+        signal: (pid, group) => {
+            assertSignalAllowed(pid, list);
+            process.kill(group ? -pid : pid, 'SIGKILL');
+        },
+    };
+}
+
 const DEFAULT_DEPENDENCIES: TreeDependencies = {
-    list: listProcesses,
+    list: () => listProcesses(),
     signal: (pid, group) => {
         assertSignalAllowed(pid);
         process.kill(group ? -pid : pid, 'SIGKILL');
@@ -167,7 +200,7 @@ export function stopLaunchedApp(
     };
 }
 
-function escapeRegExp(text: string): string {
+export function escapeRegExp(text: string): string {
     return text.replaceAll(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 }
 
@@ -265,6 +298,7 @@ export function stopAppTree(
         let rows: ProcessRow[];
         try {
             rows = dependencies.list();
+            assertListsThisProcess(rows);
         } catch (error) {
             return { root, members: [...known], survivors: [...known], confirmed: false, error: describeError(error) };
         }

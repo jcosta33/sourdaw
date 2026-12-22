@@ -204,6 +204,7 @@ function createRenderContext(tracks: unknown[] | null) {
         changes: [],
         startBeat: 0,
         durationSeconds: 1,
+        regionEndSeconds: 1,
         tailSeconds: 0,
         projectMidiEvents: vi.fn(),
         selectMidiEventProbability: vi.fn(() => true),
@@ -738,6 +739,57 @@ describe('exportStems', () => {
         );
     });
 
+    it('schedules every stem against the context’s region end, not the tail-inclusive render length', async () => {
+        const toasterFolder = {
+            id: 'toaster-folder',
+            kind: 'folder',
+            disabled: false,
+            devices: [{ id: 'toaster-device', type: 'toaster' }],
+        };
+        const child = {
+            id: 'child',
+            kind: 'midi',
+            parentId: toasterFolder.id,
+            disabled: false,
+            devices: [],
+            freezeState: { status: 'unfrozen' },
+        };
+        // The region ends at 1 s and a 2 s tail follows it.
+        offlineRenderMocks.resolveRenderContext.mockReturnValue({
+            ...createRenderContext([toasterFolder, child]),
+            durationSeconds: 3,
+            regionEndSeconds: 1,
+            tailSeconds: 2,
+        });
+        offlineRenderMocks.createOfflineTrackStrip.mockResolvedValue({
+            inputNode: {},
+            faderNode: {},
+            panNode: {},
+            outputNode: { connect: vi.fn() },
+            deviceEntries: [],
+        });
+        offlineRenderMocks.renderWithTimeout.mockResolvedValue({ id: 'stem' });
+        vi.stubGlobal(
+            'OfflineAudioContext',
+            vi.fn(function OfflineContext() {
+                return {
+                    destination: {},
+                    createGain: () => ({ gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() }),
+                };
+            })
+        );
+
+        await exportStems(4);
+
+        expect(offlineRenderMocks.scheduleTrackClips).toHaveBeenCalledTimes(2);
+        // A grouped pad is scheduled without clips of its own.
+        for (const track of [toasterFolder, { ...child, clips: [] }]) {
+            expect(offlineRenderMocks.scheduleTrackClips).toHaveBeenCalledWith(
+                expect.objectContaining({ track, regionEndSeconds: 1, durationSeconds: 3 })
+            );
+        }
+    });
+
     it('isolates each grouped stem to pads owned by its Toaster parent', async () => {
         const parentA = {
             id: 'toaster-a',
@@ -1157,6 +1209,30 @@ describe('exportStems', () => {
             expect(kickStripCalls).toHaveLength(2);
             for (const call of kickStripCalls) {
                 expect(call[2]).toMatchObject({ cancellationSignal: expect.any(AbortSignal) });
+            }
+        });
+
+        it('schedules the key source against the region end too, not the tail-inclusive render length', async () => {
+            offlineRenderMocks.sidechainStore.value = {
+                routes: [{ sourceTrackId: 'kick', targetTrackId: 'bass', targetDeviceId: 'comp-1' }],
+            };
+            // The region ends at 1 s and a 2 s tail follows it.
+            offlineRenderMocks.resolveRenderContext.mockReturnValue({
+                ...createRenderContext(keyedPair()),
+                durationSeconds: 3,
+                regionEndSeconds: 1,
+                tailSeconds: 2,
+            });
+            primeStemRender();
+
+            await exportStems(4);
+
+            const kickSchedules = offlineRenderMocks.scheduleTrackClips.mock.calls.filter(
+                (call) => (call[0] as { track: { id: string } }).track.id === 'kick'
+            );
+            expect(kickSchedules).toHaveLength(2);
+            for (const call of kickSchedules) {
+                expect(call[0]).toMatchObject({ regionEndSeconds: 1 });
             }
         });
 

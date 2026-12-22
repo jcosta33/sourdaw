@@ -100,6 +100,10 @@ export const LEDGER_READERS: Readonly<Record<string, LedgerReader>> = {
         kind: 'excluded',
         reason: "imports runLint.ts's argument parser only; opens no ledger",
     },
+    'scripts/__tests__/reportPeakHeap.spec.ts': {
+        kind: 'excluded',
+        reason: "imports runLint.ts's environment builder only; opens no ledger",
+    },
     'scripts/__tests__/evidenceClosure.spec.ts': {
         kind: 'excluded',
         reason: 'reads synthetic fixture ledgers, not a merged-tree ledger',
@@ -256,7 +260,7 @@ const PINNED_STEPS: ReadonlyArray<{ readonly name: string; readonly env?: Unknow
     { name: 'Install dependencies', run: 'pnpm install --frozen-lockfile' },
     {
         name: 'Lint',
-        env: { SOURDAW_LINT_CONCURRENCY: 'auto', SOURDAW_LINT_THREADS: '0' },
+        env: { SOURDAW_LINT_CONCURRENCY: 'off', SOURDAW_LINT_THREADS: '0' },
         run: 'pnpm lint:full',
     },
     { name: 'Size baseline only shrinks', run: 'node scripts/checkSizeBaselineShrinks.ts' },

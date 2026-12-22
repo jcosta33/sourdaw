@@ -10,6 +10,7 @@ contract transform 2a699f256dc4a65c3fa328012aea8e18a0a347389d4690b229c7c3950a52d
 operation command addAdjustmentRegion 1 available
 operation command addAutomationLane 1 available
 operation command addAutomationPoint 1 available
+operation command addChordEvent 1 available
 operation command addClip 1 available
 operation command addDevice 1 available
 operation command addMarker 1 available

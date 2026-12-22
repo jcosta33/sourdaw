@@ -20,6 +20,7 @@ import { resolveZeroCrossingPosition } from '../timelineInteractions/snapToZeroC
 
 import { audioSourceAtBeat } from './audioSourceAtBeat';
 import { consumedStretchFactor } from './consumedStretchFactor';
+import { cutEdgeFadeEntry } from './cutEdgeFadeEntry';
 import { type PreparedClipSplit } from './preparedClipSplit';
 import { projectClipSplitSourceWindow } from './projectClipSplitSourceWindow';
 import { readClipSplitIdentityIds } from './readClipSplitIdentityIds';
@@ -209,7 +210,7 @@ export function prepareClipSplit({
         ...clip,
         endBeat: adjustedSplitBeat,
         name: `${clip.name} (L)`,
-        fadeOutBeats: 0,
+        ...cutEdgeFadeEntry({ start: false, end: true }),
         ...loopingMidiLengthEntry(clip),
     };
     // The right fragment's loop anchor follows its basis (#4988). A MIDI
@@ -242,7 +243,7 @@ export function prepareClipSplit({
         id: effectiveRightClipId,
         name: `${clip.name} (R)`,
         startBeat: adjustedSplitBeat,
-        fadeInBeats: 0,
+        ...cutEdgeFadeEntry({ start: true, end: false }),
         ...projectClipSplitSourceWindow(clip, adjustedSplitBeat),
         audioOffsetBeats: contentSplitBeats,
     };

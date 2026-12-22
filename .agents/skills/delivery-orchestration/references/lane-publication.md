@@ -75,7 +75,23 @@ refuses if the PR is no longer open when the push lands.
 `pnpm branch:prune [--apply] [--limit <n>] [--branch <name>]...` defaults to
 dry run and deletes only branches whose work reached `main`: every PR on the
 branch is closed and one merged into `main`. A branch whose PR closed unmerged,
-or merged into another base, is kept. Deletion is a compare-and-swap on the
+or merged into another base, is kept, with one exception: the head of a pull
+request that `pr:supersede` closed is deleted as superseded when all three hold.
+First, exactly one closed pull request on `main` heads the branch at its tip, and
+that pull request carries exactly one author-bot comment that parses as the
+canonical receipt. The receipt names a replacement that differs from the pull
+request and is merged into `main`. The pull request itself, not the replacement,
+must not have been reopened at or after the receipt. A comment from any other
+account, or an author-bot comment that does not parse exactly, is not counted.
+Second, GitHub's retained `refs/pull/<n>/head` equals the branch tip. Third, the
+delete is the same compare-and-swap below, preceded by a fresh re-read of the
+tip, listing and evidence. Evidence that is missing, fails the proof or cannot be
+read keeps the branch and is logged as `supersession unproven` with its reason;
+it never stops the run. A branch without exactly one closed pull request on
+`main` at its tip is not superseded: it keeps its ordinary class and gets no such
+line. A superseded branch follows the
+same open base-dependent, measurement-holder, `--branch` and `--limit` rules as a
+spent one. Deletion is a compare-and-swap on the
 branch tip, so a branch that moved since the read is kept. Each
 `--branch` narrows the run to that remote branch and refuses a name the remote
 does not list; pass your own spent branches so a prune never decides another
@@ -87,6 +103,10 @@ resolves that revision by SHA and squash delivery never lands the lane head on
 reported by name and skipped, so one stale table entry cannot abort the run; a
 branch that merely cannot be compared holds nothing and is passed over, while
 any comparison that cannot be answered still refuses and deletes nothing.
+Other branches are compared with a recorded revision only when a branch the run
+could delete holds it or cannot be compared with it. Another branch holding the
+revision counts as a survivor only when no `branch:prune` run could delete it,
+and its supersession evidence is read at that point.
 Ledger-measurement pair branches (`ledger-measurement/<head>/<main>`, exactly two full commit ids)
 belong to no pull request, so the merged-PR rule never reaches them. A pair branch is deleted once
 no run of it is queued or in progress and either its head is no open pull request's head (closed,

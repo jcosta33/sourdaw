@@ -171,7 +171,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/Command/useCases/__tests__/commandRegistryCompleteness.spec.ts",
-                    "digest": "b8216abeb102894de146ff88d9524e4f8d3ea6d6245b350b191aa9598a981a0d"
+                    "digest": "724c1ae0d46858d1be7af79502bdf022012b1ee088895659f003850d565f683f"
                 }
             ]
         },
@@ -183,7 +183,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/Command/useCases/__tests__/agentCommandCoverage.spec.ts",
-                    "digest": "4a86d1a362a155ae0ffb3c957a9517ef4b0bdc156fafb7c7787a2ea92f6f89a8"
+                    "digest": "017c006f1be9e8b4adabee56d77115f98dc08c24a2a93ddcf21fe99a55000d4a"
                 }
             ]
         },
@@ -551,7 +551,7 @@
             "fixtures": [
                 {
                     "path": "src/modules/AiRuntime/useCases/__tests__/compileArbitraryCommandList.spec.ts",
-                    "digest": "61c9a6aa6cb62e0f19335879f88f2b604a8c659010c87bb4b7dbe07eea9f9436"
+                    "digest": "1e5109cbea01851a334f0a329a558acfdc8427c319b65d31c06cb88d6c281132"
                 }
             ]
         },

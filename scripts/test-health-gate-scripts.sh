@@ -408,7 +408,6 @@ const prMergeControl = stepNamed(prSecrets, 'Validate PR merge diff secret scann
 const prMergeControlRun = prMergeControl?.run ?? '';
 const TOKEN_PATTERN = /GITHUB_TOKEN|GH_TOKEN|github\.token|\$\{\{\s*secrets\./iu;
 const secrets = nightly.jobs?.secrets;
-const requiredCodeql = workflow.jobs?.codeql;
 const unit = validationWorkflow.jobs?.unit;
 const nightlyUnit = nightly.jobs?.unit;
 const nightlyE2e = nightly.jobs?.e2e;
@@ -443,7 +442,7 @@ const gateNeeds = gate?.needs ?? [];
 // One entry, because the validation lane is one reusable workflow now. A
 // The reusable validation lane includes its own explicit selected-result
 // summary, so the outer Gate can require one result for that whole lane.
-const expectedGateNeeds = ['scope', 'validation', 'codeql'];
+const expectedGateNeeds = ['scope', 'validation'];
 const expectedValidationJobs = [
     'decide',
     'static',
@@ -458,7 +457,6 @@ const expectedValidationJobs = [
     'native-windows',
     'native-linux',
     'native-windows-crate',
-    'native-parity',
     'dependency-review',
     'pr-secrets',
     'validation-gate',
@@ -474,11 +472,11 @@ expect(scopePlan?.id === 'plan' && scopePlan?.run === 'node scripts/prValidation
     scopePlan?.env?.BASE_SHA === '${{ github.event.pull_request.base.sha }}' &&
     scopePlan?.env?.HEAD_SHA === '${{ github.event.pull_request.head.sha }}',
     'required scope must plan against immutable base and head SHAs');
-for (const name of ['profile', 'codeql', 'lint']) {
+for (const name of ['profile', 'lint']) {
     expect(scope?.outputs?.[name] === `\${{ steps.plan.outputs.${name} }}`,
         `required scope must export ${name} from its plan`);
 }
-expect(Object.keys(scope?.outputs ?? {}).length === 3, 'required scope must export exactly selected-check outputs');
+expect(Object.keys(scope?.outputs ?? {}).length === 2, 'required scope must export exactly selected-check outputs');
 expect(stepNamed(scope, 'Upload scope manifest')?.with?.path === 'pr-validation-scope.json' &&
     stepNamed(scope, 'Upload scope manifest')?.with?.['if-no-files-found'] === 'error',
     'required scope must publish its manifest or fail');
@@ -559,6 +557,12 @@ expect(
 expect(
     JSON.stringify(Object.keys(validationWorkflow.jobs ?? {})) === JSON.stringify(expectedValidationJobs),
     `validation.yml must hold exactly these jobs, in order: ${expectedValidationJobs.join(', ')}`
+);
+expect(
+    nightly.jobs?.['native-parity']?.name === 'Native parity (macOS)' &&
+        validationWorkflow.jobs?.['native-parity'] === undefined &&
+        !(validationWorkflow.jobs?.['validation-gate']?.needs ?? []).includes('native-parity'),
+    'the macOS native parity proof must live in Nightly native-parity, outside the required validation lane'
 );
 // The decide outputs reach callers only through this export list: deleting one
 // leaves the reusable caller with an empty output while the decide pins stay green.
@@ -851,24 +855,10 @@ expect(
     prMergeControl?.['working-directory'] === '${{ github.workspace }}',
     'merge-diff positive control must run outside the untrusted checkout'
 );
-expect(
-    requiredCodeql?.needs === 'scope' && requiredCodeql?.if === "needs.scope.outputs.codeql == 'true'",
-    'required CodeQL must consume the selected security scope'
-);
-// The SARIF upload is the only write this job needs: `contents: write` would
-// hand a pull-request workflow a token that can push, and dropping
-// `security-events: write` would fail the upload on the head.
-expect(
-    requiredCodeql?.permissions?.contents === 'read' &&
-        requiredCodeql?.permissions?.['security-events'] === 'write' &&
-        requiredCodeql?.permissions?.actions === 'read' &&
-        Object.keys(requiredCodeql?.permissions ?? {}).length === 3,
-    'the required CodeQL job must grant exactly contents: read, security-events: write, and actions: read'
-);
+// The pull-request workflow mints only read-scoped jobs: every job inherits the
+// workflow-level read-only grant. Nightly keeps the separate SARIF upload grant.
 for (const [jobId, job] of Object.entries(workflow.jobs ?? {})) {
-    if (jobId !== 'codeql') {
-        expect(job?.permissions === undefined, `required ${jobId} must inherit read-only workflow permissions`);
-    }
+    expect(job?.permissions === undefined, `required ${jobId} must inherit read-only workflow permissions`);
 }
 expect(nightlySecrets?.if === "needs.decide.outputs.heavy == 'true'", 'nightly secrets job must remain on the heavy path');
 expect(/^actions\/checkout@[0-9a-f]{40}$/u.test(trustedCheckout?.uses ?? ''), 'trusted scanner checkout action must be pinned to a full commit SHA');
@@ -1339,34 +1329,37 @@ expect(
 // `unit` reaches the required Gate through the validation lane it lives in, and
 // its shards fail their job, so a failing unit suite fails `Gate`.
 expect(expectedValidationJobs.includes('unit'), 'unit suite must stay inside the validation lane the required Gate depends on');
-expect(gateNeeds.includes('codeql'), 'CodeQL must decide Gate');
 expect(!gateNeeds.some((need) => /e2e|affected|browser/u.test(need)), 'no end-to-end job may decide Gate');
 expect(
     gateRun.includes('.scope.result == "success"') &&
         gateRun.includes('.validation.result == "success"') &&
-        gateRun.includes('.codeql.result == "success"') &&
-        gateRun.includes('.codeql.result == "skipped"') &&
+        !gateRun.toLowerCase().includes('codeql') &&
         !/e2e|affected|MATRIX/u.test(gateRun),
-    'Gate must require successful scope and validation and the exact CodeQL skip, with no end-to-end input'
+    'Gate must require successful scope and validation, with no CodeQL or end-to-end input'
 );
-const requiredResults = (codeql, overrides = {}) => JSON.stringify({
-    scope: { result: overrides.scope ?? 'success', outputs: { codeql } },
+const requiredResults = (overrides = {}) => JSON.stringify({
+    scope: { result: overrides.scope ?? 'success' },
     validation: { result: overrides.validation ?? 'success' },
-    codeql: { result: overrides.codeql ?? (codeql === 'true' ? 'success' : 'skipped') },
 });
 const gateStatus = (results) => workflowShellStatus(gateRun, { RESULTS: results, DRAFT: 'false' });
-expect(gateStatus(requiredResults('true')) === 0, 'selected CodeQL success must pass Gate');
-expect(gateStatus(requiredResults('false')) === 0, 'unselected CodeQL skip must pass Gate');
+expect(gateStatus(requiredResults()) === 0, 'successful scope and validation must pass Gate');
 for (const job of expectedGateNeeds) {
-    expect(gateStatus(requiredResults('true', { [job]: 'cancelled' })) !== 0,
-        `${job} cancellation must fail Gate`);
+    for (const outcome of ['failure', 'cancelled', 'skipped']) {
+        expect(gateStatus(requiredResults({ [job]: outcome })) !== 0,
+            `${job} ${outcome} must fail Gate`);
+    }
 }
-expect(gateStatus(requiredResults('false', { codeql: 'success' })) !== 0,
-    'unexpected CodeQL execution must fail Gate');
-const missingValidation = JSON.parse(requiredResults('true'));
+expect(gateStatus(JSON.stringify({
+    ...JSON.parse(requiredResults()),
+    codeql: { result: 'skipped' },
+})) !== 0, 'an unexpected CodeQL result must fail Gate');
+const missingValidation = JSON.parse(requiredResults());
 delete missingValidation.validation;
 expect(gateStatus(JSON.stringify(missingValidation)) !== 0, 'a missing validation result must fail Gate');
-const extraNeed = { ...JSON.parse(requiredResults('true')), affected: { result: 'success' } };
+const missingScope = JSON.parse(requiredResults());
+delete missingScope.scope;
+expect(gateStatus(JSON.stringify(missingScope)) !== 0, 'a missing scope result must fail Gate');
+const extraNeed = { ...JSON.parse(requiredResults()), affected: { result: 'success' } };
 expect(gateStatus(JSON.stringify(extraNeed)) !== 0, 'an unexpected extra need must fail Gate');
 // Pull-request CI runs no Playwright test; only the nightly does.
 for (const [file, candidate] of [['health-gates.yml', workflow], ['validation.yml', validationWorkflow]]) {
@@ -1389,7 +1382,6 @@ const draftGate = spawnSync('bash', ['-c', gateRun], {
         RESULTS: JSON.stringify({
             scope: { result: 'skipped', outputs: {} },
             validation: { result: 'skipped' },
-            codeql: { result: 'skipped' },
         }),
     },
 });
@@ -1401,7 +1393,7 @@ const passingDraft = spawnSync('bash', ['-c', gateRun], {
     env: {
         ...process.env,
         DRAFT: 'true',
-        RESULTS: requiredResults('false'),
+        RESULTS: requiredResults(),
     },
 });
 expect(

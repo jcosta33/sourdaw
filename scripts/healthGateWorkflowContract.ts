@@ -237,7 +237,6 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
     'health-gates.yml': {
         scope: [...SETUP_PNPM_NODE, 'Check changed files early', 'Plan affected checks', 'Upload scope manifest'],
         validation: null,
-        codeql: ['Checkout', 'Initialise CodeQL', 'Analyse'],
         gate: ['Require selected checks to succeed'],
     },
     'validation.yml': {
@@ -293,18 +292,6 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
             'Test the ALSA sequencer paths under the generic kernel',
         ],
         'native-windows-crate': NATIVE_WINDOWS_CRATE_STEPS,
-        'native-parity': [
-            'Checkout',
-            'Install the pinned Rust toolchain',
-            'Cache cargo build',
-            'Cache the cargo registry index',
-            'Set up pnpm',
-            'Set up Node',
-            'Install dependencies',
-            'Build the native addon',
-            'Require the built addon the parity specs probe for',
-            'Run the addon parity specs',
-        ],
         'dependency-review': ['Review dependency changes'],
         'pr-secrets': [
             'Checkout trusted scanner',
@@ -344,6 +331,18 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
             'Test the audio crates',
             'Test the native crate',
             'Native render invariance',
+        ],
+        'native-parity': [
+            'Checkout',
+            'Install the pinned Rust toolchain',
+            'Cache cargo build',
+            'Cache the cargo registry index',
+            'Set up pnpm',
+            'Set up Node',
+            'Install dependencies',
+            'Build the native addon',
+            'Require the built addon the parity specs probe for',
+            'Run the addon parity specs',
         ],
         'native-windows': [
             'Checkout',

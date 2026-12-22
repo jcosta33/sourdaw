@@ -16,6 +16,7 @@ function newRecord(): RunRecord {
         laneHead: 'head',
         buildInputs: [],
         lockPath: 'lock',
+        restorePath: 'restore',
     });
 }
 

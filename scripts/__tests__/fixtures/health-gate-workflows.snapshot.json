@@ -40,7 +40,6 @@
         "timeout-minutes": 32,
         "outputs": {
           "profile": "${{ steps.plan.outputs.profile }}",
-          "codeql": "${{ steps.plan.outputs.codeql }}",
           "lint": "${{ steps.plan.outputs.lint }}"
         },
         "steps": [
@@ -126,46 +125,12 @@
           "lint": "${{ needs.scope.outputs.lint }}"
         }
       },
-      "codeql": {
-        "name": "CodeQL",
-        "needs": "scope",
-        "if": "needs.scope.outputs.codeql == 'true'",
-        "runs-on": "ubuntu-latest",
-        "timeout-minutes": 45,
-        "permissions": {
-          "contents": "read",
-          "security-events": "write",
-          "actions": "read"
-        },
-        "steps": [
-          {
-            "name": "Checkout",
-            "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
-          },
-          {
-            "name": "Initialise CodeQL",
-            "uses": "github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066",
-            "with": {
-              "languages": "javascript-typescript",
-              "queries": "security-extended"
-            }
-          },
-          {
-            "name": "Analyse",
-            "uses": "github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066",
-            "with": {
-              "category": ".github/workflows/nightly.yml:codeql"
-            }
-          }
-        ]
-      },
       "gate": {
         "name": "Gate",
         "if": "${{ always() }}",
         "needs": [
           "scope",
-          "validation",
-          "codeql"
+          "validation"
         ],
         "runs-on": "ubuntu-latest",
         "timeout-minutes": 5,
@@ -177,7 +142,7 @@
               "RESULTS": "${{ toJSON(needs) }}",
               "DRAFT": "${{ github.event.pull_request.draft }}"
             },
-            "run": "set -euo pipefail\nif [ \"$DRAFT\" != \"false\" ]; then\n  printf '%s\\n' '::error title=Gate refused::pull request is a draft'\n  exit 1\nfi\nprintf '%s' \"$RESULTS\" | jq -e '\n  (keys | sort) == [\"codeql\", \"scope\", \"validation\"] and\n  .scope.result == \"success\" and .validation.result == \"success\" and\n  (if .scope.outputs.codeql == \"true\" then .codeql.result == \"success\"\n   elif .scope.outputs.codeql == \"false\" then .codeql.result == \"skipped\"\n   else false end)'\n"
+            "run": "set -euo pipefail\nif [ \"$DRAFT\" != \"false\" ]; then\n  printf '%s\\n' '::error title=Gate refused::pull request is a draft'\n  exit 1\nfi\nprintf '%s' \"$RESULTS\" | jq -e '\n  (keys | sort) == [\"scope\", \"validation\"] and\n  .scope.result == \"success\" and .validation.result == \"success\"'\n"
           }
         ]
       }
@@ -1120,74 +1085,6 @@
           }
         ]
       },
-      "native-parity": {
-        "name": "Native parity (macOS)",
-        "needs": "decide",
-        "if": "(needs.decide.outputs.rust == 'true' || needs.decide.outputs.web == 'true')",
-        "runs-on": "macos-latest",
-        "timeout-minutes": 60,
-        "steps": [
-          {
-            "name": "Checkout",
-            "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
-          },
-          {
-            "name": "Install the pinned Rust toolchain",
-            "run": "rustup show"
-          },
-          {
-            "name": "Cache cargo build",
-            "id": "rust-cache",
-            "uses": "Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0"
-          },
-          {
-            "name": "Cache the cargo registry index",
-            "id": "cargo-index",
-            "uses": "actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
-            "with": {
-              "path": "~/.cargo/registry/index",
-              "key": "cargo-index-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('Cargo.lock') }}",
-              "restore-keys": "cargo-index-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-\n"
-            }
-          },
-          {
-            "name": "Set up pnpm",
-            "uses": "./.github/actions/setup-pnpm",
-            "with": {
-              "package_json_file": "package.json"
-            }
-          },
-          {
-            "name": "Set up Node",
-            "timeout-minutes": 3,
-            "continue-on-error": true,
-            "uses": "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1",
-            "with": {
-              "node-version": "${{ env.NODE_VERSION }}",
-              "cache": "pnpm"
-            }
-          },
-          {
-            "name": "Install dependencies",
-            "run": "pnpm install --frozen-lockfile"
-          },
-          {
-            "name": "Build the native addon",
-            "run": "node scripts/buildNativeAddon.ts"
-          },
-          {
-            "name": "Require the built addon the parity specs probe for",
-            "run": "set -euo pipefail\naddon=crates/sourdaw-native/sourdaw-native.node\nif [ ! -f \"$addon\" ]; then\n  printf 'the parity specs probe %s and would skip: the build step left nothing there\\n' \"$addon\" >&2\n  exit 1\nfi\n"
-          },
-          {
-            "name": "Run the addon parity specs",
-            "env": {
-              "VITEST_MAX_WORKERS": 2
-            },
-            "run": "pnpm run test:run src/modules/AudioEngine/useCases/livePlayback/__tests__/projectLiveGraphProgrammeParity.spec.ts src/modules/AudioEngine/useCases/offlineRender/__tests__/renderOfflineNativeParity.spec.ts src/modules/AudioEngine/useCases/offlineRender/__tests__/liveOfflineNullTest.spec.ts"
-          }
-        ]
-      },
       "dependency-review": {
         "name": "Dependency review",
         "needs": "decide",
@@ -1282,7 +1179,6 @@
           "native-windows",
           "native-linux",
           "native-windows-crate",
-          "native-parity",
           "dependency-review",
           "pr-secrets"
         ],
@@ -1296,7 +1192,7 @@
               "RESULTS": "${{ toJSON(needs) }}",
               "PULL_REQUEST": "${{ github.event.pull_request != null }}"
             },
-            "run": "set -euo pipefail\nprintf '%s' \"$RESULTS\" | jq -e --arg pr \"$PULL_REQUEST\" '\n  def selected($flag):\n    if $flag == \"true\" then \"success\"\n    elif $flag == \"false\" then \"skipped\"\n    else error(\"missing scope verdict\") end;\n  (keys | sort) == ([\"decide\", \"static\", \"lint\", \"boundaries\", \"unit\", \"unit-coverage\", \"tooling-unit\", \"build\", \"rust\", \"native-macos\", \"native-windows\", \"native-linux\", \"native-windows-crate\", \"native-parity\", \"dependency-review\", \"pr-secrets\"] | sort) and\n  .decide.result == \"success\" and .static.result == \"success\" and\n  (.decide.outputs | [.rust, .server, .e2e, .web, .code, .tooling] | all(. == \"true\" or . == \"false\")) and\n  .lint.result == selected(.decide.outputs.code) and\n  .boundaries.result == selected(.decide.outputs.code) and\n  .unit.result == selected(.decide.outputs.web) and\n  .[\"unit-coverage\"].result == selected(.decide.outputs.web) and\n  .[\"tooling-unit\"].result == selected(.decide.outputs.tooling) and\n  .build.result == selected(.decide.outputs.web) and\n  .rust.result == selected(if .decide.outputs.rust == \"true\" or .decide.outputs.server == \"true\" then \"true\" else \"false\" end) and\n  .[\"native-macos\"].result == selected(.decide.outputs.rust) and\n  .[\"native-windows\"].result == selected(.decide.outputs.rust) and\n  .[\"native-linux\"].result == selected(.decide.outputs.rust) and\n  .[\"native-windows-crate\"].result == selected(.decide.outputs.rust) and\n  .[\"native-parity\"].result == selected(if .decide.outputs.rust == \"true\" or .decide.outputs.web == \"true\" then \"true\" else \"false\" end) and\n  .[\"dependency-review\"].result == selected($pr) and\n  .[\"pr-secrets\"].result == selected($pr)'\n"
+            "run": "set -euo pipefail\nprintf '%s' \"$RESULTS\" | jq -e --arg pr \"$PULL_REQUEST\" '\n  def selected($flag):\n    if $flag == \"true\" then \"success\"\n    elif $flag == \"false\" then \"skipped\"\n    else error(\"missing scope verdict\") end;\n  (keys | sort) == ([\"decide\", \"static\", \"lint\", \"boundaries\", \"unit\", \"unit-coverage\", \"tooling-unit\", \"build\", \"rust\", \"native-macos\", \"native-windows\", \"native-linux\", \"native-windows-crate\", \"dependency-review\", \"pr-secrets\"] | sort) and\n  .decide.result == \"success\" and .static.result == \"success\" and\n  (.decide.outputs | [.rust, .server, .e2e, .web, .code, .tooling] | all(. == \"true\" or . == \"false\")) and\n  .lint.result == selected(.decide.outputs.code) and\n  .boundaries.result == selected(.decide.outputs.code) and\n  .unit.result == selected(.decide.outputs.web) and\n  .[\"unit-coverage\"].result == selected(.decide.outputs.web) and\n  .[\"tooling-unit\"].result == selected(.decide.outputs.tooling) and\n  .build.result == selected(.decide.outputs.web) and\n  .rust.result == selected(if .decide.outputs.rust == \"true\" or .decide.outputs.server == \"true\" then \"true\" else \"false\" end) and\n  .[\"native-macos\"].result == selected(.decide.outputs.rust) and\n  .[\"native-windows\"].result == selected(.decide.outputs.rust) and\n  .[\"native-linux\"].result == selected(.decide.outputs.rust) and\n  .[\"native-windows-crate\"].result == selected(.decide.outputs.rust) and\n  .[\"dependency-review\"].result == selected($pr) and\n  .[\"pr-secrets\"].result == selected($pr)'\n"
           }
         ]
       }
@@ -1497,7 +1393,7 @@
           {
             "name": "Lint",
             "env": {
-              "SOURDAW_LINT_CONCURRENCY": "auto",
+              "SOURDAW_LINT_CONCURRENCY": "off",
               "SOURDAW_LINT_THREADS": "0"
             },
             "run": "pnpm lint:full"
@@ -1772,6 +1668,74 @@
           {
             "name": "Native render invariance",
             "run": "cargo test --package sourdaw-native --features napi-addon render_invariance -- --ignored"
+          }
+        ]
+      },
+      "native-parity": {
+        "name": "Native parity (macOS)",
+        "needs": "decide",
+        "if": "(needs.decide.outputs.rust == 'true' || needs.decide.outputs.web == 'true')",
+        "runs-on": "macos-latest",
+        "timeout-minutes": 60,
+        "steps": [
+          {
+            "name": "Checkout",
+            "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+          },
+          {
+            "name": "Install the pinned Rust toolchain",
+            "run": "rustup show"
+          },
+          {
+            "name": "Cache cargo build",
+            "id": "rust-cache",
+            "uses": "Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0"
+          },
+          {
+            "name": "Cache the cargo registry index",
+            "id": "cargo-index",
+            "uses": "actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+            "with": {
+              "path": "~/.cargo/registry/index",
+              "key": "cargo-index-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('Cargo.lock') }}",
+              "restore-keys": "cargo-index-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-\n"
+            }
+          },
+          {
+            "name": "Set up pnpm",
+            "uses": "./.github/actions/setup-pnpm",
+            "with": {
+              "package_json_file": "package.json"
+            }
+          },
+          {
+            "name": "Set up Node",
+            "timeout-minutes": 3,
+            "continue-on-error": true,
+            "uses": "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1",
+            "with": {
+              "node-version": "${{ env.NODE_VERSION }}",
+              "cache": "pnpm"
+            }
+          },
+          {
+            "name": "Install dependencies",
+            "run": "pnpm install --frozen-lockfile"
+          },
+          {
+            "name": "Build the native addon",
+            "run": "node scripts/buildNativeAddon.ts"
+          },
+          {
+            "name": "Require the built addon the parity specs probe for",
+            "run": "set -euo pipefail\naddon=crates/sourdaw-native/sourdaw-native.node\nif [ ! -f \"$addon\" ]; then\n  printf 'the parity specs probe %s and would skip: the build step left nothing there\\n' \"$addon\" >&2\n  exit 1\nfi\n"
+          },
+          {
+            "name": "Run the addon parity specs",
+            "env": {
+              "VITEST_MAX_WORKERS": 2
+            },
+            "run": "pnpm run test:run src/modules/AudioEngine/useCases/livePlayback/__tests__/projectLiveGraphProgrammeParity.spec.ts src/modules/AudioEngine/useCases/offlineRender/__tests__/renderOfflineNativeParity.spec.ts src/modules/AudioEngine/useCases/offlineRender/__tests__/liveOfflineNullTest.spec.ts"
           }
         ]
       },
@@ -2510,6 +2474,7 @@
           "rust",
           "collab-server",
           "native-macos",
+          "native-parity",
           "native-windows",
           "desktop-measure",
           "e2e",
@@ -3222,6 +3187,7 @@
           "scripts/installHarnessPlugin.ts",
           "scripts/nsisDefaultLifecycle.ts",
           "scripts/packagedAppSession.ts",
+          "scripts/packagedHarnessPlugin.ts",
           "scripts/packagedLegalPayload.ts",
           "scripts/packagedRuntimeObservation.ts",
           "scripts/releaseVersion.ts",
@@ -3443,7 +3409,7 @@
           {
             "name": "Lint",
             "env": {
-              "SOURDAW_LINT_CONCURRENCY": "auto",
+              "SOURDAW_LINT_CONCURRENCY": "off",
               "SOURDAW_LINT_THREADS": "0"
             },
             "run": "pnpm lint:full"
