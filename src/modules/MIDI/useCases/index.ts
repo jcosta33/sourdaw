@@ -2,7 +2,9 @@
 // Re-exports only from files within this folder. See docs/architecture/03-typescript-module.md §3.3.
 
 // ── Arpeggiator ───────────────────────────────────────────────────────────────
-export { arpeggiate } from './arpeggiator';
+export { matchesArpeggioProjection } from './matchesArpeggioProjection';
+export { projectArpeggio } from './projectArpeggio';
+export { readArpeggioSettings } from './readArpeggioSettings';
 
 export { stampChord } from './chordStamps/stampChord';
 export { removeNotesByIds } from './chordStamps/removeNotesByIds';
@@ -193,6 +195,7 @@ export { projectPianoRollTakeNotes } from './midiClipData/projectPianoRollTakeNo
 export { clearPianoRollSelection } from './clearPianoRollSelection';
 export { readPianoRollSelection } from './readPianoRollSelection';
 export { setPianoRollSelection } from './setPianoRollSelection';
+export { setPianoRollGridSnap } from './setPianoRollGridSnap';
 export { getMidiTransformProtocolContract } from './getMidiTransformProtocolContract';
 export { getMidiGrooveHandlers } from './getMidiGrooveHandlers';
 

@@ -237,7 +237,6 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
     'health-gates.yml': {
         scope: [...SETUP_PNPM_NODE, 'Check changed files early', 'Plan affected checks', 'Upload scope manifest'],
         validation: null,
-        codeql: ['Checkout', 'Initialise CodeQL', 'Analyse'],
         gate: ['Require selected checks to succeed'],
     },
     'validation.yml': {

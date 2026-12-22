@@ -2,7 +2,7 @@ import { useState } from 'react';
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { createPortal } from 'react-dom';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { Container } from '#/infra/di/Container';
@@ -34,6 +34,7 @@ import { defaultWorkspaceState, type WorkspaceState } from '../../../models/Work
 import { alphaNoticeStore } from '../../../stores/alphaNoticeStore';
 import { workspaceStore } from '../../../stores/workspaceStore';
 import { setWorkspaceEventBus } from '../../../useCases/workspaceEventBus';
+import { deliverToCaptureListeners } from '../../hooks/__tests__/helpers/trustedPointerDelivery';
 import { type ActiveDevicePanel } from '../../hooks/useActiveDevicePanel';
 import { useAppEventHandlers } from '../../hooks/useAppEventHandlers';
 import { useProjectState } from '../../hooks/useProjectState';
@@ -862,6 +863,35 @@ describe('AppShell', () => {
             rendered.rerender(<AppShell>Content</AppShell>);
             expect(screen.getByRole('tab', { name: 'Agent' })).toHaveAttribute('aria-selected', 'true');
             expect(screen.getByTestId('agent-workspace')).toHaveTextContent('requested-run');
+        });
+
+        it('blocks a repeat press on the dock tab strip after a first press made while the dock was closed', () => {
+            const addListener = vi.spyOn(window, 'addEventListener');
+            onTestFinished(() => addListener.mockRestore());
+            const press = (target: Node, timeStamp: number): Event =>
+                deliverToCaptureListeners(
+                    addListener,
+                    new PointerEvent('pointerdown', {
+                        cancelable: true,
+                        isPrimary: true,
+                        pointerId: 1,
+                        pointerType: 'mouse',
+                        clientX: 100,
+                        clientY: 600,
+                    }),
+                    target,
+                    { timeStamp }
+                );
+            vi.mocked(useWorkspaceState).mockReturnValue(createWorkspaceState({ mixerOpen: false }));
+            const { rerender } = render(<AppShell>Content</AppShell>);
+            expect(press(screen.getByRole('main'), 1000).defaultPrevented).toBe(false);
+
+            vi.mocked(useWorkspaceState).mockReturnValue(createWorkspaceState({ mixerOpen: true }));
+            rerender(<AppShell>Content</AppShell>);
+            const mixerTab = screen.getByRole('tab', { name: 'Mixer' });
+
+            expect(press(mixerTab, 1200).defaultPrevented).toBe(true);
+            expect(press(mixerTab, 1800).defaultPrevented).toBe(false);
         });
 
         it('shows the Agent bottom tab', () => {

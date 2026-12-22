@@ -6,7 +6,7 @@ import { Button } from '#/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '#/components/ui/dialog';
 import { Input } from '#/components/ui/input';
 import { useStore } from '#/infra/store/useStore';
-import { clipSelectionStore, trackStore } from '#/modules/Arrangement/stores';
+import { clipSelectionStore, timelineEditingStore, trackStore } from '#/modules/Arrangement/stores';
 import { automationStore } from '#/modules/Automation/stores';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { workspaceStore } from '#/modules/WorkspaceShell/stores';
@@ -172,13 +172,15 @@ export const CommandPalette = (): ReactElement | null => {
     const tracks = useStore(trackStore);
     const selection = useStore(clipSelectionStore);
     const automation = useStore(automationStore);
+    const timelineEditing = useStore(timelineEditingStore);
     const [query, setQuery] = useState('');
     const [selectedIndex, setSelectedIndex] = useState(0);
     // Session-only component state: recents never enter project or undo history.
     const [recentCommandIds, setRecentCommandIds] = useState<string[]>([]);
     const inputRef = useRef<HTMLInputElement>(null);
 
-    const groups = getCommandGroups(query, recentCommandIds, getCommandContext({ tracks, selection, automation }));
+    const context = getCommandContext({ tracks, selection, automation, timelineEditing });
+    const groups = getCommandGroups(query, recentCommandIds, context);
     const flattenedResults = groups.flatMap((group) => group.entries.map((entry) => entry.command));
 
     // Every keyboard and active-descendant lookup uses the same visual order
