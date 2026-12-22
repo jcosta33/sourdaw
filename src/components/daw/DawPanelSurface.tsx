@@ -1,4 +1,4 @@
-import { type CSSProperties, type HTMLAttributes, type ReactElement, type ReactNode } from 'react';
+import { type CSSProperties, type HTMLAttributes, type ReactElement, type ReactNode, type Ref } from 'react';
 
 import { Stack } from '#/components/layout';
 import { cn } from '#/utils/Styles/cn';
@@ -8,6 +8,7 @@ type DawPanelSurfaceProps = HTMLAttributes<HTMLDivElement> & {
     tone?: 'base' | 'dock' | 'tray';
     style?: CSSProperties;
     children: ReactNode;
+    ref?: Ref<HTMLDivElement>;
 };
 
 const TONE_CLASS_NAMES: Record<NonNullable<DawPanelSurfaceProps['tone']>, string> = {

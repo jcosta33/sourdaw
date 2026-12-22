@@ -16,7 +16,6 @@ import {
     AUTHOR_LOCK_REASON,
     assertRequiredRepository,
     assertTrustedExecutingBlob,
-    isAuthorBotNodeId,
     originMainBlob,
     removalLockPid,
     REQUIRED_BASE_BRANCH,
@@ -25,8 +24,18 @@ import {
 import { laneIsActive } from './laneActivity.ts';
 import { folderIsAbsent, runningOperation } from './laneOperationProbe.ts';
 import { fetchOrAcceptCompletedFetch } from './laneRemovalFetch.ts';
-import { PR_STATE, supersessionReplacement } from './prContract.ts';
+import { PR_STATE } from './prContract.ts';
 import { clearGuardFailureReceipt } from './resourceGuard.ts';
+import {
+    mergedTimestamp,
+    proveSupersession,
+    readPullRequestComments,
+    readPullRequestReopenedAt,
+    readReplacementPullRequest,
+    restPullRequestState,
+    type IssueComment,
+    type ReplacementPullRequest,
+} from './supersessionReceipt.ts';
 
 export type Worktree = {
     path: string;
@@ -50,20 +59,7 @@ export type PullRequest = {
     mergedAt: string | null;
 };
 
-export type IssueComment = {
-    body: string;
-    authorNodeId: string | null;
-    authorLogin: string | null;
-    authorType: string | null;
-    createdAt: string | null;
-};
-
-export type ReplacementPullRequest = {
-    number: number;
-    state: string;
-    baseRefName: string | null;
-    mergedAt: string | null;
-};
+export type { IssueComment, ReplacementPullRequest };
 
 export type LaneRemovalPort = {
     fetch: () => void;
@@ -415,43 +411,6 @@ type OwnershipSnapshot = {
     remoteHead?: string;
 };
 
-function mergedTimestamp(value: unknown): string | null {
-    if (
-        typeof value !== 'string' ||
-        !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value) ||
-        !Number.isFinite(Date.parse(value))
-    ) {
-        return null;
-    }
-    // Date.parse normalizes nonexistent dates such as February 30 instead of rejecting them.
-    const day = value.slice(0, 10);
-    return new Date(`${day}T00:00:00Z`).toISOString().slice(0, 10) === day ? value : null;
-}
-
-function restPullRequestState(state: unknown, mergedAt: unknown): string {
-    const normalized = typeof state === 'string' ? state.toUpperCase() : 'UNKNOWN';
-    if (normalized === PR_STATE.MERGED && mergedTimestamp(mergedAt) === null) {
-        return 'UNKNOWN';
-    }
-    return normalized === PR_STATE.CLOSED && mergedTimestamp(mergedAt) !== null ? PR_STATE.MERGED : normalized;
-}
-
-function assertNotReopenedSinceReceipt(number: number, receiptCreatedAt: string | null, port: LaneRemovalPort): void {
-    const receiptAt = mergedTimestamp(receiptCreatedAt);
-    if (receiptAt === null) {
-        refuse(`PR #${number} supersession receipt has no readable timestamp`);
-    }
-    for (const reopenedAt of port.reopenedAt(number)) {
-        const reopened = mergedTimestamp(reopenedAt);
-        if (reopened === null) {
-            refuse(`PR #${number} reopen history has an unreadable timestamp`);
-        }
-        if (Date.parse(reopened) >= Date.parse(receiptAt)) {
-            refuse(`PR #${number} was reopened after its supersession receipt`);
-        }
-    }
-}
-
 function assertMainMergeBase(number: number, baseRefName: string | null): void {
     if (baseRefName !== REQUIRED_BASE_BRANCH) {
         refuse(`PR #${number} is not proven merged into ${REQUIRED_BASE_BRANCH}`);
@@ -482,29 +441,11 @@ function assertMainMergeBase(number: number, baseRefName: string | null): void {
  * on `pr:supersede` verifying the head after it closes the pull request.
  */
 function supersededReplacement(number: number, port: LaneRemovalPort): { number: number; mergedAt: string } {
-    const receipts = port
-        .comments(number)
-        .filter((comment) => comment.authorType === 'Bot' && isAuthorBotNodeId(comment.authorNodeId))
-        .flatMap((comment) => {
-            const replacement = supersessionReplacement(comment.body);
-            return replacement === undefined ? [] : [{ replacement, createdAt: comment.createdAt }];
-        });
-    const [receipt] = receipts;
-    if (receipts.length !== 1 || receipt === undefined) {
-        refuse(`PR #${number} is closed without a supersession receipt`);
+    const proof = proveSupersession(number, port);
+    if (typeof proof === 'string') {
+        refuse(proof);
     }
-    const { replacement } = receipt;
-    if (replacement === number) {
-        refuse(`PR #${number} names itself as its replacement`);
-    }
-    assertNotReopenedSinceReceipt(number, receipt.createdAt, port);
-    const landed = port.replacement(replacement);
-    const mergedAt = mergedTimestamp(landed.mergedAt);
-    if (landed.number !== replacement || landed.state !== PR_STATE.MERGED || mergedAt === null) {
-        refuse(`PR #${number} was superseded by #${replacement}, which is not merged`);
-    }
-    assertMainMergeBase(landed.number, landed.baseRefName);
-    return { number: replacement, mergedAt };
+    return proof;
 }
 
 function validateOwnership(
@@ -1079,6 +1020,7 @@ export function shellPort(shell: ShellRunner = { capture, run }, root?: string):
         return cachedRepository;
     };
     const primaryRoot = root ?? resolvePrimaryRoot();
+    const gh = (args: string[]) => shell.capture('gh', args);
     return {
         fetch: () => fetchOrAcceptCompletedFetch(shell),
         repository,
@@ -1184,61 +1126,9 @@ export function shellPort(shell: ShellRunner = { capture, run }, root?: string):
                 throw error;
             }
         },
-        comments: (number) => {
-            const pages = parseJson<
-                Array<
-                    Array<{
-                        body: string;
-                        created_at?: unknown;
-                        user: { node_id: string; login: string; type: string } | null;
-                    }>
-                >
-            >(
-                shell.capture('gh', [
-                    'api',
-                    '--paginate',
-                    '--slurp',
-                    `repos/${repository()}/issues/${number}/comments?per_page=100`,
-                ]),
-                'pull-request comment query'
-            );
-            return pages.flat().map((comment) => ({
-                body: comment.body,
-                authorNodeId: comment.user?.node_id ?? null,
-                authorLogin: comment.user?.login ?? null,
-                authorType: comment.user?.type ?? null,
-                createdAt: typeof comment.created_at === 'string' ? comment.created_at : null,
-            }));
-        },
-        reopenedAt: (number) => {
-            const pages = parseJson<Array<Array<{ event?: unknown; created_at?: unknown }>>>(
-                shell.capture('gh', [
-                    'api',
-                    '--paginate',
-                    '--slurp',
-                    `repos/${repository()}/issues/${number}/events?per_page=100`,
-                ]),
-                'pull-request event query'
-            );
-            return pages
-                .flat()
-                .filter((event) => event.event === 'reopened')
-                .map((event) => (typeof event.created_at === 'string' ? event.created_at : ''));
-        },
-        replacement: (number) => {
-            const pullRequest = parseJson<{
-                number: number;
-                state?: string;
-                base?: { ref?: string | null } | null;
-                merged_at?: unknown;
-            }>(shell.capture('gh', ['api', `repos/${repository()}/pulls/${number}`]), `PR #${number} query`);
-            return {
-                number: pullRequest.number,
-                state: restPullRequestState(pullRequest.state, pullRequest.merged_at),
-                baseRefName: pullRequest.base?.ref ?? null,
-                mergedAt: mergedTimestamp(pullRequest.merged_at),
-            };
-        },
+        comments: (number) => readPullRequestComments(gh, repository(), number),
+        reopenedAt: (number) => readPullRequestReopenedAt(gh, repository(), number),
+        replacement: (number) => readReplacementPullRequest(gh, repository(), number),
         lock: (path, reason = `lane-remove:${process.pid}`) =>
             shell.run('git', ['worktree', 'lock', '--reason', reason, path]),
         unlock: (path) => shell.run('git', ['worktree', 'unlock', path]),
