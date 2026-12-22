@@ -361,7 +361,7 @@ describe('useTimelineInteractions — gesture cancellation', () => {
         beginMoveDrag(result);
 
         act(() => {
-            result.current.handleMouseLeave();
+            result.current.handleMouseLeave({ clientX: 200, clientY: 120 } as any);
         });
 
         expect(clipDragPreviewRef.current).toBeNull();
