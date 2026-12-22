@@ -241,7 +241,7 @@ pub struct ClapWrapper {
     withheld_midi: u32,
     /// Whether the withheld messages have already been reported.
     withheld_midi_reported: bool,
-    ///The display scale the host stated for this plugin's editor, or the
+    /// The display scale the host stated for this plugin's editor, or the
     /// default when none was stated before the editor opened.
     editor_content_scale: f64,
     /// Preallocated MIDI event scratch list. Cleared + refilled each block, never reallocated.
@@ -712,9 +712,10 @@ impl BlockHostWrites {
 /// land at the head of the next processed block, each parameter on the last
 /// value it was written, which is what the VST3 half does with its gesture
 /// queue. A write for a parameter the plugin moved itself during the failed
-/// call is not held: the plugin's value is newer. Notes are not held: one that sounds blocks after it was played is
-/// wrong, not late. Nor are the writes of a block that arrives while the
-/// wrapper is not activated: those are ignored, as they always were.
+/// call is not held: the plugin's value is newer. Notes are not held: one
+/// that sounds blocks after it was played is wrong, not late. Nor are the
+/// writes of a block that arrives while the wrapper is not activated: those
+/// are ignored, as they always were.
 ///
 /// Touched only through the wrapper's `&mut self` — by the thread that runs
 /// its blocks, or by a state load holding it exclusively — so it needs no
@@ -3111,12 +3112,12 @@ impl ClapWrapper {
     ///
     /// This block's own writes keep the first `MAX_PARAMETER_EVENTS` slots
     /// they always had; any past that are ignored. Writes held from blocks the
-    /// plugin was not handed or failed take the room left over, at time 0 ahead of
-    /// the block's own. A held write for a parameter this block writes at
-    /// sample 0 is dropped, because the block's value replaces it before any
-    /// sample uses it; one the block writes only later still leads the list,
-    /// so the samples before that write run on it. A held write that does not
-    /// fit stays held for the next processed block.
+    /// plugin was not handed or failed take the room left over, at time 0
+    /// ahead of the block's own. A held write for a parameter this block
+    /// writes at sample 0 is dropped, because the block's value replaces it
+    /// before any sample uses it; one the block writes only later still leads
+    /// the list, so the samples before that write run on it. A held write that
+    /// does not fit stays held for the next processed block.
     pub fn process_with_midi_and_parameters(
         &mut self,
         inputs: &[&[f32]],
