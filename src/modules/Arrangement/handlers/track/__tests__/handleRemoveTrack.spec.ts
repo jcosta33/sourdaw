@@ -700,8 +700,21 @@ describe('handleRemoveTrack', () => {
             expect(payload.sidechainRouteSnapshots).toEqual([removedSidechainRoute]);
             expect(payload.ownedModulatorSnapshots).toEqual([ownedModulator]);
             expect(payload.incomingModulationMappingSnapshots).toEqual([
-                { modulatorId: 'mod-survivor', mapping: incomingMapping },
+                {
+                    modulatorId: 'mod-survivor',
+                    mapping: incomingMapping,
+                    targetOrder: [
+                        { targetTrackId: 't1', targetDeviceId: 'device-1', targetParamId: 'cutoff' },
+                        { targetTrackId: 't3', targetDeviceId: 'device-1', targetParamId: 'gain' },
+                    ],
+                },
             ]);
+            expect(payload.listOrder).toEqual({
+                automationLaneIds: mocks.automationStoreValue.value?.lanes.map((lane) => lane.id),
+                takeLaneIds: ['take1', 'take2'],
+                sidechainRouteIds: ['sidechain-removed', 'sidechain-unrelated'],
+                modulatorIds: ['mod-owned', 'mod-survivor'],
+            });
         });
 
         it('captures the gain envelope and warp state of every clip on the removed track (regression #2108)', () => {
