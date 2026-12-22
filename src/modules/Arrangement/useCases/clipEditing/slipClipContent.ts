@@ -14,9 +14,9 @@ import { resolveSlipOffsetWrap } from './resolveSlipOffsetWrap';
  * Non-destructive: translates canonical audio source coordinates or midiOffsetBeats.
  * Clip boundaries stay fixed; a raising MIDI wrap translates stored coordinates.
  *
- * A looped MIDI clip stores the offset wrapped into the loop its window reads
- * (`resolveSlipOffsetWrap`): a slip that crosses the region end must not park a
- * raw figure one loop away from the material, where the anchored loop window
+ * A looped MIDI clip stores the offset wrapped into the loop-long span it already
+ * counts from (`resolveSlipOffsetWrap`): a slip that crosses the region end must
+ * not park a raw figure one loop away from the material, where the loop window
  * drops every row and the clip plays total silence.
  * The wrap is a forward-write law: a recorded inverse restores its captured
  * figure verbatim (a restoration, not a fresh slip), so a capture that is not
