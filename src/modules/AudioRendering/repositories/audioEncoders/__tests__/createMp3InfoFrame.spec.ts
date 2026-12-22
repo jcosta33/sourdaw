@@ -170,11 +170,13 @@ describe('createMp3InfoFrame', () => {
     });
 
     it.each([
-        { rate: 44100, channels: 2 as const, kbps: 128 },
-        { rate: 44100, channels: 1 as const, kbps: 96 },
-        { rate: 44100, channels: 2 as const, kbps: 320 },
-        { rate: 48000, channels: 2 as const, kbps: 192 },
-    ])('counts the frames and bytes LAME writes: $rate Hz, $channels ch, $kbps kbps', ({ rate, channels, kbps }) => {
+        { rate: 44100, channels: 2 as const, kbps: 128, tagBitRate: 128 },
+        { rate: 44100, channels: 1 as const, kbps: 96, tagBitRate: 96 },
+        // The tag has one byte for the bitrate, so it saturates.
+        { rate: 44100, channels: 2 as const, kbps: 320, tagBitRate: 255 },
+        { rate: 48000, channels: 2 as const, kbps: 192, tagBitRate: 192 },
+    ])('counts the frames and bytes LAME writes: $rate Hz, $channels ch, $kbps kbps', (row) => {
+        const { rate, channels, kbps, tagBitRate } = row;
         for (const frames of [0, 1, 575, 576, 577, 1152, 1153, 10000, 44100]) {
             const stream = encodeWithLame({ frames, channels, rate, kbps });
             const audio = walkFrames(stream, rate, kbps);
@@ -189,6 +191,7 @@ describe('createMp3InfoFrame', () => {
             expect({ frames, count: tag.frames }).toEqual({ frames, count: audio.length });
             expect({ frames, bytes: tag.byteCount }).toEqual({ frames, bytes: bytes.length + stream.length });
             expect(streamByteCount).toBe(tag.byteCount);
+            expect(tag.bitRate).toBe(tagBitRate);
             // The tag frame is an unpadded frame of the same stream.
             const [first] = audio;
             expect(tag.header).toEqual([0xff, 0xfb, first!.bytes[2]! & 0xfd, first!.bytes[3]]);

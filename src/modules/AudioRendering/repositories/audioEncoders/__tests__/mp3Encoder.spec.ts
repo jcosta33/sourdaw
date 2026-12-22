@@ -57,6 +57,20 @@ describe('mp3Encoder', () => {
         expect(result.subarray(417)).toEqual(audio);
     });
 
+    it('should reject a stream the Info frame does not describe', async () => {
+        const buffer = {
+            numberOfChannels: 1,
+            length: 2304,
+            sampleRate: 44100,
+            getChannelData: vi.fn().mockReturnValue(new Float32Array(2304).fill(0.1)),
+        };
+        // Once-implementations outrank the one the mock constructor installs.
+        mockEncoder.flush.mockImplementationOnce(() => new Uint8Array());
+
+        await expect(audioBufferToMp3(buffer)).rejects.toThrow(/bytes where \d+ were expected/);
+        expect(mockEncoder.flush).toHaveBeenCalledTimes(1);
+    });
+
     it('should call onProgress during encoding', async () => {
         const buffer = {
             numberOfChannels: 1,
