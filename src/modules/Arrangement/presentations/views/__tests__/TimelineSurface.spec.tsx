@@ -928,6 +928,44 @@ describe('TimelineSurface — drag leave & presence overlay', () => {
         expect(handleMouseUp).not.toHaveBeenCalled();
     });
 
+    it('keeps the drawn selection band on its starting beat and track as the view moves', () => {
+        vi.mocked(useTimelineInteractions).mockReturnValue({
+            handleMouseDown: vi.fn(),
+            handleMouseMove: vi.fn(),
+            handleMouseUp: vi.fn(),
+            handleMouseLeave: vi.fn(),
+            handleDoubleClick: vi.fn(),
+            handleContextMenu: vi.fn(),
+            handlePointerDown: vi.fn(),
+            handlePointerMove: vi.fn(),
+            handlePointerUp: vi.fn(),
+            handlePointerCancel: vi.fn(),
+            handleFileDrop: vi.fn(),
+            getCursor: vi.fn(() => 'default'),
+            setIsDragOver: vi.fn(),
+            isDragOver: false,
+            isImporting: false,
+            rubberBand: { start: { beat: 2, contentY: 100 }, end: { x: 300, y: 200 } },
+            contextMenu: null,
+            setContextMenu: vi.fn(),
+        });
+        const view = { scrollX: 0, scrollY: 0, pixelsPerBeat: 100, autoScrollEnabled: true };
+        const showView = (change: Partial<typeof view>) =>
+            act(() => {
+                zoomHandlers.timelineViewStoreRef.current?.set({ ...view, ...change });
+            });
+        showView({});
+        const { container } = renderWithTooltip(<TimelineSurface />);
+        const band = container.querySelector<HTMLElement>('[style*="left: 200px"]');
+        expect(band).toHaveStyle({ left: '200px', top: '100px', width: '100px', height: '100px' });
+
+        showView({ scrollX: 150, scrollY: 40 });
+        expect(band).toHaveStyle({ left: '50px', top: '60px', width: '250px', height: '140px' });
+
+        showView({ scrollX: 150, pixelsPerBeat: 200 });
+        expect(band).toHaveStyle({ left: '250px', top: '100px', width: '50px', height: '100px' });
+    });
+
     it('clears the drag-over state on drag leave when leaving the container', () => {
         const setIsDragOver = vi.fn();
         vi.mocked(useTimelineInteractions).mockReturnValue({

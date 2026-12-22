@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
+
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { assertSignalAllowed } from '../listening/runner/appProcessTree.ts';
 import { readDefaultDevice, readDefaultDeviceAsync, setDefaultOutput } from '../listening/runner/audioDevices.ts';
@@ -7,8 +9,23 @@ import { launchApp } from '../listening/runner/launchApp.ts';
 import { acquireLock, LIVE_CAPTURE_LOCK } from '../listening/runner/lockFile.ts';
 import { snapshotLocations } from '../listening/runner/registryVerification.ts';
 
+// No child process can start here, so a broken refusal cannot reach SwitchAudioSource.
+vi.mock('node:child_process', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('node:child_process')>()),
+    execFile: vi.fn(),
+    execFileSync: vi.fn(),
+    spawn: vi.fn(),
+    spawnSync: vi.fn(),
+}));
+
 // Each case calls a real default with no double injected: it must refuse before touching the host.
 describe('the host interlock under Vitest', () => {
+    afterEach(() => {
+        for (const start of [execFile, execFileSync, spawn, spawnSync]) {
+            expect(start).not.toHaveBeenCalled();
+        }
+    });
+
     it('knows it is running under Vitest', () => {
         expect(underTest()).toBe(true);
     });

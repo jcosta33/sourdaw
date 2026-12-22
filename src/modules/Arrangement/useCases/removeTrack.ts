@@ -61,6 +61,18 @@ function settleOnce(run: () => Promise<void>, isCurrent: () => boolean): () => P
     };
 }
 
+function removeTakeLanesOfTrack(trackId: string): void {
+    const state = takeLaneStore.value;
+    if (!state) {
+        return;
+    }
+    const lanes = state.lanes.filter((lane) => lane.trackId !== trackId);
+    // Writing an unchanged list would add the slot to a document that never had one.
+    if (lanes.length !== state.lanes.length) {
+        takeLaneStore.set({ lanes });
+    }
+}
+
 export const removeTrack = inject({ eventBus: ArrangementEventBus })(
     ({ eventBus }) =>
         function removeTrack(trackId: string, options: RemoveTrackOptions = {}): RemoveTrackResult {
@@ -112,12 +124,7 @@ export const removeTrack = inject({ eventBus: ArrangementEventBus })(
             removeClipSatelliteData(clipIds);
 
             // Clean up take lanes for this track
-            const takeLane = takeLaneStore.value;
-            if (takeLane) {
-                takeLaneStore.set({
-                    lanes: takeLane.lanes.filter((length) => length.trackId !== trackId),
-                });
-            }
+            removeTakeLanesOfTrack(trackId);
 
             // Clean up sidechain routes referencing this track
             const routes = getAllSidechainRoutes();

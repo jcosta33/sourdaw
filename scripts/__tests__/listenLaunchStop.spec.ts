@@ -70,6 +70,7 @@ describe('a launch whose pid was never learned', () => {
             laneHead: 'head',
             buildInputs: [],
             lockPath: 'lock',
+            restorePath: 'restore',
         });
         record.appTree = stopLaunchedApp({ appPid: null, launchStarted: true });
         record.outputHeld = settled.held;
