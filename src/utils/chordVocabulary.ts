@@ -28,3 +28,6 @@ export type ChordQualityName = (typeof CHORD_QUALITIES)[number];
 
 /** The shortest chord a track holds, in beats; shorter values are refused, not clamped. */
 export const MIN_CHORD_DURATION_BEATS = 0.25;
+
+/** How long a chord added without a stated duration lasts, in beats. */
+export const DEFAULT_CHORD_DURATION_BEATS = 4;

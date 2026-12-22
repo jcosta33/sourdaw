@@ -57,8 +57,12 @@ type ExactActionDescriber<Type extends AppActionType> = (
 ) => string;
 
 /** What the planned-action reading says about an action the card has no more exact words for. */
-function describeAsPlanned(action: AppAction, context: ProjectContext): string {
-    return describePlannedAction({ action, context });
+function describeAsPlanned(
+    action: AppAction,
+    context: ProjectContext,
+    actions: readonly AppAction[] = [action]
+): string {
+    return describePlannedAction({ action, context, actions });
 }
 
 function describeExactBus(action: ActionOf<'createBus'>): string | null {
