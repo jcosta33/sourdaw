@@ -18,8 +18,8 @@
  *
  * The delivery rejection cases hold the converter to DELIVERY_REJECTION_DB (-90 dB): aliases from
  * inputs at or above the output Nyquist when downsampling, and images when upsampling. This is
- * Sourdaw's own delivery target, stricter than AES17, which leaves (Nyquist .. fs - 20 kHz)
- * unspecified.
+ * Sourdaw's own delivery target, stricter than AES17, which leaves
+ * (Nyquist .. fs - upper band edge) unspecified.
  *
  * Every measurement reads the bytes `streamExport` wrote for a 32-bit float mono WAV target
  * (no dither, no quantisation), decoded with the shipped symphonia decoder.
@@ -76,6 +76,8 @@ const DELIVERY_REJECTION_DB = -90;
 const IMAGE_TONE_FRACTIONS = [0.92, 0.95, 0.97, 0.99, 0.998];
 const IMAGE_TONE_SECONDS = 0.25;
 const IMAGE_EDGE_SKIP = 512;
+/** Above this fraction the converter's transition band removes the tone itself, so no level is expected. */
+const IMAGE_TONE_AUDIBLE_FRACTION = 0.97;
 const TIMEOUT = 120_000;
 
 function upperBandEdge(input: number, output: number): number {
@@ -356,6 +358,8 @@ describe.runIf(process.env.SOURDAW_EXPORT_CONFORMANCE === '1')('export conforman
                 }
                 const levelDb = toDb(sum / WINDOW / TONE_POWER);
                 const inputHz = sweep.frequencyAt((start + WINDOW / 2) / output);
+                // NaN never wins the worst-window comparison, so it has to fail here.
+                expect(levelDb).not.toBeNaN();
                 if (levelDb > worstDb) {
                     worstDb = levelDb;
                     worstHz = inputHz;
@@ -383,6 +387,7 @@ describe.runIf(process.env.SOURDAW_EXPORT_CONFORMANCE === '1')('export conforman
         async (input, output) => {
             let worstDb = Number.NEGATIVE_INFINITY;
             let worstHz = 0;
+            let quietestToneAmplitude = Number.POSITIVE_INFINITY;
             for (const fraction of IMAGE_TONE_FRACTIONS) {
                 const hz = fraction * (input / 2);
                 // The first image of the tone must be representable at the output, or nothing is measured.
@@ -403,6 +408,10 @@ describe.runIf(process.env.SOURDAW_EXPORT_CONFORMANCE === '1')('export conforman
                     sum += (converted[frame]! - tone) ** 2;
                 }
                 const levelDb = toDb(sum / length / TONE_POWER);
+                expect(levelDb).not.toBeNaN();
+                if (fraction <= IMAGE_TONE_AUDIBLE_FRACTION) {
+                    quietestToneAmplitude = Math.min(quietestToneAmplitude, fit.amplitude);
+                }
                 if (levelDb > worstDb) {
                     worstDb = levelDb;
                     worstHz = hz;
@@ -412,6 +421,8 @@ describe.runIf(process.env.SOURDAW_EXPORT_CONFORMANCE === '1')('export conforman
                 `delivery image ${input}->${output}`,
                 `worst ${worstDb.toFixed(2)} dB re tone with the tone at ${worstHz.toFixed(0)} Hz`
             );
+            // A silent output leaves no residual, so the tone itself has to come through.
+            expect(quietestToneAmplitude).toBeGreaterThanOrEqual(0.1 * AMPLITUDE);
             expect(
                 worstDb,
                 `${input}->${output}: ${worstDb.toFixed(2)} dB with the tone at ${worstHz.toFixed(0)} Hz`

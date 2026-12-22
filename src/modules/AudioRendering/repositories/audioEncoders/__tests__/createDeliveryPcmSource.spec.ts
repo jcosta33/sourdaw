@@ -98,7 +98,7 @@ describe('delivery PCM source', () => {
     it.each([
         [48000, 44100, 147, 160],
         [44100, 96000, 320, 146],
-    ])('reuses bounded exact phase weights across channels and replays for %i -> %i', (...row) => {
+    ])('reuses phase weights across channels, replays and splits for %i -> %i', (...row) => {
         const [inputRate, outputRate, phases, taps] = row;
         const input = Float32Array.from({ length: 10000 }, (_, frame) => ((frame % 127) - 63) / 64);
         const channelCalls = [];
@@ -152,6 +152,12 @@ describe('delivery PCM source', () => {
         const sampleAt = (channel: number, frame: number) => {
             if (frame % 31 === 0) {
                 return Number.NaN;
+            }
+            if (frame % 37 === 5) {
+                return Number.POSITIVE_INFINITY;
+            }
+            if (frame % 41 === 11) {
+                return Number.NEGATIVE_INFINITY;
             }
             return Math.fround(((((frame % 1021) + channel * 137) % 1021) - 510) / 512);
         };
@@ -279,11 +285,44 @@ describe('delivery PCM source', () => {
     it.each([22050, 22250, 24000, 30000])('rejects the %i Hz alias by 90 dB for 96000 -> 44100', (hz) => {
         expect(downsampledGainDb(hz)).toBeLessThanOrEqual(-90);
     });
-    it('uses zero padded edges and refuses unbounded converted read requests', () => {
-        const original = source(48000, [new Float32Array([1, 0, 0])]);
-        const converted = createDeliveryPcmSource({ source: original, sampleRate: 44100, channels: 1 });
-        const values = readExportPcmBlock({ source: converted, start: 0, length: converted.length })[0]!;
-        expect(values.every(Number.isFinite)).toBe(true);
-        expect(() => readExportPcmBlock({ source: { ...converted, length: 8192 }, start: 0, length: 8192 })).toThrow();
+    it('duplicates a rate-converted mono source into both stereo channels', () => {
+        const input = Float32Array.from({ length: 1000 }, (_, frame) => ((frame % 127) - 63) / 64);
+        const convert = (channels: number) => {
+            const converted = createDeliveryPcmSource({
+                source: source(48000, [input]),
+                sampleRate: 44100,
+                channels,
+            });
+            return readExportPcmBlock({ source: converted, start: 0, length: converted.length });
+        };
+        const [mono] = convert(1);
+        const stereo = convert(2);
+        expect(Math.max(...mono!.map(Math.abs))).toBeGreaterThan(0.5);
+        expect(stereo).toEqual([mono, mono]);
+    });
+    it('treats frames outside the source as zeros', () => {
+        const samples = Float32Array.from({ length: 200 }, (_, frame) => ((frame % 17) - 8) / 16);
+        const padded = new Float32Array(samples.length + 1024);
+        padded.set(samples, 512);
+        const convert = (input: Float32Array) => {
+            const converted = createDeliveryPcmSource({
+                source: source(48000, [input]),
+                sampleRate: 96000,
+                channels: 1,
+            });
+            return readExportPcmBlock({ source: converted, start: 0, length: converted.length })[0]!;
+        };
+        const original = convert(samples);
+        // 512 input frames of padding shift the output by exactly 1024 frames.
+        expect(convert(padded).slice(1024, 1024 + original.length)).toEqual(original);
+    });
+    it('refuses a converted read longer than one block', () => {
+        const converted = createDeliveryPcmSource({
+            source: source(48000, [new Float32Array(8192)]),
+            sampleRate: 44100,
+            channels: 1,
+        });
+        expect(readExportPcmBlock({ source: converted, start: 0, length: 4096 })[0]).toHaveLength(4096);
+        expect(() => readExportPcmBlock({ source: converted, start: 0, length: 4097 })).toThrow(/window/i);
     });
 });
