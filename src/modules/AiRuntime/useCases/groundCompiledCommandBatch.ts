@@ -2,7 +2,7 @@ import { logger } from '#/infra/logger/appLogger';
 import { requiresAppActionConfirmation } from '#/modules/Command/useCases';
 import { doesProductionBriefAllowActionBatch } from '#/modules/Project/useCases';
 
-import { type AgentRunProviderProposal } from '../models/AgentRun';
+import { type AgentRunProviderProposal, type AgentRunScope } from '../models/AgentRun';
 import { type CreativeRequestAuthority } from '../models/CreativeInterpretation';
 import { type IntentResult } from '../models/IntentResult';
 import { type PerceptualConstraintReading } from '../models/PerceptualConstraint';
@@ -266,6 +266,21 @@ function recordPerceptualConstraints(
     return { ...facts, perceptualConstraints: reading };
 }
 
+function chooseProposalScope(
+    scope: AgentRunScope,
+    verifiedScope: AgentRunScope | undefined,
+    actions: IntentResult['actions']
+): AgentRunScope {
+    if (verifiedScope !== undefined) {
+        return verifiedScope;
+    }
+    if (hasAddedNoteOutsideRanges(actions, scope.targetRanges)) {
+        return scope;
+    }
+    // Beat ranges follow from the commands, so a model that omits or misstates them asks for nothing more.
+    return { ...scope, targetRanges: getPlannedActionTargetRanges(actions) };
+}
+
 function composeGroundedFields(
     input: GroundCompiledCommandBatchInput,
     bridged: Bridged,
@@ -283,22 +298,10 @@ function composeGroundedFields(
         requestProtectionFacts: input.requestProtections?.facts,
     });
     let effectiveProviderProposal = input.providerProposal;
-    if (effectiveProviderProposal !== null && verifiedProviderProposalScope !== undefined) {
+    if (effectiveProviderProposal !== null) {
         effectiveProviderProposal = {
             ...effectiveProviderProposal,
-            scope: verifiedProviderProposalScope,
-        };
-    } else if (
-        effectiveProviderProposal !== null &&
-        !hasAddedNoteOutsideRanges(guarded.actions, effectiveProviderProposal.scope.targetRanges)
-    ) {
-        // Beat ranges follow from the commands, so a model that omits or misstates them asks for nothing more.
-        effectiveProviderProposal = {
-            ...effectiveProviderProposal,
-            scope: {
-                ...effectiveProviderProposal.scope,
-                targetRanges: getPlannedActionTargetRanges(guarded.actions),
-            },
+            scope: chooseProposalScope(effectiveProviderProposal.scope, verifiedProviderProposalScope, guarded.actions),
         };
     }
     if (

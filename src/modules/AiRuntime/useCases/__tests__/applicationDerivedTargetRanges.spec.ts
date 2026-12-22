@@ -236,9 +236,10 @@ function scriptModel(plan: Plan): void {
             stoppingConditions: ['Stop.'],
         };
         const items = plan.calls.map((call, index) => ({ id: `item-${String(index)}`, ...call }));
-        const body = plan.asList
-            ? { list: { schemaVersion: 1, items }, plan: proposal }
-            : { commands: plan.calls, plan: proposal };
+        let body: Record<string, unknown> = { commands: plan.calls, plan: proposal };
+        if (plan.asList) {
+            body = { list: { schemaVersion: 1, items }, plan: proposal };
+        }
         return Promise.resolve(JSON.stringify([{ name: 'command.batch.propose', arguments: body }]));
     });
 }
