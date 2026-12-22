@@ -6,6 +6,7 @@ import {
     TRACK_KIND_NOUNS,
     type Token,
 } from './protectionObjectForms';
+import { type CollectiveTrackIds } from './readCollectiveProtectionMember';
 
 /**
  * The words that name the rest of the mix or a plural collectively. Deliberately without `all`, `any`,
@@ -80,20 +81,20 @@ const POSSESSIVE_PRONOUNS: ReadonlySet<string> = new Set(['everyone', 'everybody
  * a stay clause that a closing word closes) that reads as protecting nothing yet names its objects
  * collectively is reported unresolved. A protection naming its objects collectively must never be dropped:
  * it either protects what the closed lists read or refuses. It never fires in a prohibition or a carve-out,
- * and where the rest of the mix is inert (a refinement's text, `restTrackIds` null) it leaves the reading as it is.
+ * and where the rest of the mix is inert (a refinement's text, `rest` null) it leaves the reading as it is.
  * Returns the member it was given, or the unresolved reading that replaces it, naming it in the `original` words.
  */
 export function refuseUnreadCollectiveMember<Member extends { kind: string }>(
     member: Member,
     slot: { strict: boolean; lead: 'verb' | 'prohibition' | 'carve-out' | null },
     words: { tokens: readonly Token[]; original: readonly Token[] },
-    restTrackIds: readonly string[] | null
+    rest: CollectiveTrackIds | null
 ): Member | { kind: 'unbound'; text: string } {
     const { strict, lead } = slot;
     const { tokens, original } = words;
     const onlyNames = 'onlyNames' in member && member.onlyNames === true;
     const protectsNothing = member.kind === 'ignore' || (member.kind === 'bound' && !onlyNames);
-    const outOfScope = !strict || restTrackIds === null || (lead !== 'verb' && lead !== null);
+    const outOfScope = !strict || rest === null || (lead !== 'verb' && lead !== null);
     if (outOfScope || !protectsNothing || !speaksOfTracksAlone(tokens)) {
         return member;
     }

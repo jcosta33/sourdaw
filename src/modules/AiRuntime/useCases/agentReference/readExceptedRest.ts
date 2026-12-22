@@ -26,7 +26,7 @@ export function readExceptedRest(
     context: ProjectContext,
     collective: CollectiveReading
 ): ExceptedRestReading {
-    const restTrackIds = collective?.restTrackIds ?? null;
+    const restTrackIds = collective?.rest?.all ?? null;
     const trackIds = new Set(context.tracks.map((track) => track.id));
     const clauses = restTrackIds === null ? [] : exceptedRestClauses.readResolved(masked, references, trackIds);
     const kept = clauses.map((clause) => {

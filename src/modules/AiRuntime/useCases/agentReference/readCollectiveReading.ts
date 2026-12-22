@@ -3,20 +3,18 @@ import { type ProjectContext } from '../../models/ProjectContext';
 import { exceptedRestClauses } from './addExceptedRestProtection';
 import { blankRanges } from './blankRanges';
 import { namesRole } from './namesRole';
+import { type CollectiveTrackIds } from './readCollectiveProtectionMember';
 import { protectionMemberRanges } from './readProtectionMemberEnd';
 import { protectionSlots, type Range, type Slot } from './readProtectionSlots';
 import { readRequestTargetTrackIds } from './readRequestTargetTrackIds';
 import { RESERVED_SELECTION } from './readSelectionPhrases';
 
 /**
- * How collective members are read, or null where they read as ordinary words. `restTrackIds` is every track
- * the rest of the mix stands for, all but the ones the request edits, and `restBusIds` the buses among them;
- * both are null where the rest of the mix alone is inert (a refinement's text).
+ * How collective members are read, or null where they read as ordinary words. `rest` holds the tracks the rest
+ * of the mix stands for, all but the ones the request edits; it is null where the rest of the mix alone is
+ * inert (a refinement's text).
  */
-export type CollectiveReading = {
-    restTrackIds: readonly string[] | null;
-    restBusIds: readonly string[] | null;
-} | null;
+export type CollectiveReading = { rest: CollectiveTrackIds | null } | null;
 
 /** A member is read with the word before it, which is its verb when the slot starts after one. */
 function asksChange(masked: string, { start, end }: Range): boolean {
@@ -96,11 +94,9 @@ export function readCollectiveReading(input: {
         return null;
     }
     if (input.readsRestOfMix === false) {
-        return { restTrackIds: null, restBusIds: null };
+        return { rest: null };
     }
-    const rest = context.tracks.filter((track) => !edited.has(track.id));
-    return {
-        restTrackIds: rest.map((track) => track.id),
-        restBusIds: rest.filter((track) => track.kind === 'bus').map((track) => track.id),
-    };
+    const untouched = context.tracks.filter((track) => !edited.has(track.id));
+    const buses = untouched.filter((track) => track.kind === 'bus');
+    return { rest: { all: untouched.map((track) => track.id), buses: buses.map((track) => track.id) } };
 }

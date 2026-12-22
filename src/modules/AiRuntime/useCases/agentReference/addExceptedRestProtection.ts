@@ -71,8 +71,8 @@ function readExceptedTrackIds(
     for (const thing of masked.slice(clause.start, clause.end).matchAll(EXCEPTED_THING)) {
         const start = clause.start + thing.index;
         const end = start + thing[0].length;
-        const named = references
-            .filter((reference) => reference.start < end && reference.end > start)
+        const overlapping = references.filter((reference) => reference.start < end && reference.end > start);
+        const named = overlapping
             .flatMap((reference) => Array.from(reference.denotes))
             .filter((id) => trackIds.has(id));
         if (named.length === 0) {

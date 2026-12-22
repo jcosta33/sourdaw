@@ -236,11 +236,7 @@ function parseSlotMember(input: {
         return { member: family, tokens, complete: true };
     }
     if (slot.strict && reads !== null) {
-        const rest =
-            reads.restTrackIds === null || reads.restBusIds === null
-                ? null
-                : { all: reads.restTrackIds, buses: reads.restBusIds };
-        const collective = readCollectiveProtectionMember(tokens.slice(countLeadingVerbs(tokens)), rest);
+        const collective = readCollectiveProtectionMember(tokens.slice(countLeadingVerbs(tokens)), reads.rest);
         if (collective !== null) {
             return {
                 member: collective,
@@ -251,7 +247,7 @@ function parseSlotMember(input: {
     }
     const member = unboundOwner ?? readMember({ tokens, phrase, slot, possessive: raw.some(isPossessiveS), objects });
     const words = { tokens: raw.slice(countLeadingVerbs(raw)), original: original.slice(countLeadingVerbs(original)) };
-    const refused = refuseUnreadCollectiveMember(member, slot, words, reads?.restTrackIds ?? null);
+    const refused = refuseUnreadCollectiveMember(member, slot, words, reads?.rest ?? null);
     return { member: refused, tokens, complete: fullyStatesTrackMember(tokens) };
 }
 
