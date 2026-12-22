@@ -1,10 +1,13 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { initInputMonitoringProjectAccess } from '#/app/initInputMonitoringProjectAccess';
 import { registerDeviceStateCopiers } from '#/app/registerDeviceStateCopiers';
-import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
+import {
+    configureAutomergeStoragePort,
+    flushAutomergeStorageWrites,
+} from '#/infra/store/storage/createAutomergeStorage';
 import { clearHandlerRegistry, macroStore, registerHandlerMap } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -20,15 +23,17 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
+import { defaultPluginScanState, pluginScanStore } from '#/modules/PluginHost/stores';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { type Device } from '../../../models/Track';
 import { clipSelectionStore } from '../../../stores/clipSelectionStore';
-import { trackStore } from '../../../stores/trackStore';
+import { sanitizeTrackSnapshot, trackStore } from '../../../stores/trackStore';
 import { ArrangementEventBus, setArrangementEventBus } from '../../../useCases/arrangementEventBus';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
+import { hostedPluginProjectIdentity } from '../../../useCases/hostedPluginProjectIdentity';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
@@ -208,6 +213,70 @@ describe('undo and redo keep the portable id a save added to an older hosted dev
 
         await redo();
         expect(device(copyDeviceId)?.externalPluginPortableId).toBe(PORTABLE_ID);
+    });
+
+    // Redo paths compare a track row as JSON text against what the project reader emits.
+    it('keeps a freshly added device in the reader’s field order after a save and an undo', async () => {
+        pluginScanStore.set({
+            ...defaultPluginScanState,
+            scannedPlugins: [
+                {
+                    id: 'plugin-new',
+                    name: 'Reverb',
+                    vendor: 'Vendor',
+                    format: 'clap',
+                    category: 'effect',
+                    path: '/plugins/reverb.clap',
+                    version: '1.0',
+                    descriptor_id: 'com.vendor.reverb',
+                    num_inputs: 2,
+                    num_outputs: 2,
+                    num_parameters: 0,
+                    has_custom_ui: false,
+                },
+            ],
+        });
+        onTestFinished(() => pluginScanStore.set(defaultPluginScanState));
+        hostedPluginProjectIdentity.setProvider(() => 'project-1');
+        await run({ type: 'loadExternalPlugin', payload: { pluginId: 'plugin-new', trackId: 'track-1' } });
+        const added = tracks()[0]!.devices.at(-1)!;
+        expect(added.externalPluginPortableId).toBe(PORTABLE_ID);
+        clipSelectionStore.set({ selectedClipId: 'clip-1', selectedClipIds: ['clip-1'], marqueeSelection: null });
+        await run({ type: 'cutClip' });
+        await executeAppAction(
+            {
+                type: 'setExternalPluginState',
+                payload: {
+                    intent: 'capture',
+                    deviceId: added.id,
+                    stateChunk: CHUNK,
+                    expectedInstanceId: added.externalInstanceId!,
+                    expectedStateChunk: null,
+                    portableId: PORTABLE_ID,
+                },
+            },
+            { source: 'manual', skipMacroRecording: true }
+        );
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+
+        const row = tracks()[0]!;
+        const [canonical] = sanitizeTrackSnapshot({ tracks: [row], selectedTrackId: null }).tracks;
+        expect(device(added.id)?.externalStateChunk).toBe(CHUNK);
+        expect(JSON.stringify(row.devices)).toBe(JSON.stringify(canonical!.devices));
+        expect(JSON.stringify(row)).toBe(JSON.stringify(canonical));
+    });
+
+    it('re-emits a row written out of order in the reader’s field order once the write commits', () => {
+        const state = trackStore.value!;
+        const { externalStateChunk, ...rest } = olderDevice('plugin-1');
+        const outOfOrder: Device = { ...rest, externalPluginPortableId: PORTABLE_ID, externalStateChunk };
+
+        trackStore.set({ ...state, tracks: [{ ...state.tracks[0]!, devices: [outOfOrder] }] });
+
+        flushAutomergeStorageWrites();
+
+        expect(Object.keys(device('plugin-1')!).slice(-2)).toEqual(['externalStateChunk', 'externalPluginPortableId']);
     });
 
     it.each<[string, AppAction]>([

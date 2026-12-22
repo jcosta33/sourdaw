@@ -6,6 +6,7 @@ import {
 } from '#/modules/PluginHost/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 
+import { withSaveWrittenDeviceFieldsFrom } from '../../models/SaveWrittenDeviceFields';
 import { getTrackState } from '../../repositories/track/getTrackState';
 import { mapAllTracks } from '../../repositories/track/mapAllTracks';
 
@@ -59,16 +60,13 @@ function pushReplacementToHost(instanceId: string, stateChunk: string): () => Pr
     };
 }
 
-/** The chunk, then the portable id of the plugin that produced it, in the order the project reader emits them. */
+/** The new chunk, with the portable id of the plugin that produced it when the capture knows one. */
 function withCapturedState(device: Device, input: SetExternalPluginStateInput): Device {
-    const { externalPluginPortableId: storedPortableId, ...rest } = device;
-    const next: Device = { ...rest, externalStateChunk: input.stateChunk };
     const capturedPortableId = input.intent === 'capture' ? input.portableId : undefined;
-    const portableId = capturedPortableId ?? storedPortableId;
-    if (portableId !== undefined) {
-        next.externalPluginPortableId = portableId;
-    }
-    return next;
+    return withSaveWrittenDeviceFieldsFrom(device, {
+        externalStateChunk: input.stateChunk,
+        externalPluginPortableId: capturedPortableId ?? device.externalPluginPortableId,
+    });
 }
 
 /**
