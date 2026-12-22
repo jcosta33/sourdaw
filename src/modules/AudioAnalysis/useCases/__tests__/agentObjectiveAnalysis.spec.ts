@@ -498,11 +498,12 @@ describe('analyzeAgentRenderReceipt — level, loudness and spectral measurement
         expect(Math.abs(metric(receipt, 'samplePeak') - -90)).toBeLessThan(0.01);
     });
 
-    it('reports a render below -70 dBFS throughout as below the gate of the dynamic range estimate', () => {
+    it('keeps a dynamic range figure for a render below -70 dBFS throughout', () => {
         const faint = sineChannel(-80, SAMPLE_RATE * 2);
         const receipt = analyze([faint, faint]);
 
-        expect(entry(receipt, 'dynamicRangeEstimate')).toEqual({ status: 'unavailable', reason: 'below-gate' });
+        // A steady sine: its frame peak sits 3 dB above its frame RMS.
+        expect(metric(receipt, 'dynamicRangeEstimate')).toBeCloseTo(3, 0);
         expect(Math.abs(metric(receipt, 'samplePeak') - -80)).toBeLessThan(0.01);
     });
 

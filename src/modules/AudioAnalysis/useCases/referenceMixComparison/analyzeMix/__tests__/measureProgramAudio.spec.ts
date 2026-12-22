@@ -72,12 +72,23 @@ describe('the dynamic range estimate', () => {
         expect(dynamicRangeOf(source(dry), source(dry))).toBeCloseTo(mono, 2);
     });
 
-    it('has no figure when no frame reaches -70 dBFS', () => {
-        const faint = source(sine(-80, 1));
+    it('keeps the ungated figure for material that stays below -70 dBFS throughout', () => {
+        // The phrases 72 dB down, so every frame is under the floor; the figure is the one they read at full level.
+        const faint = phrasesWithGaps(0).map((sample) => sample * 10 ** (-72 / 20));
 
-        expect(measureDynamicRange([faint])).toBeNull();
-        expect(measureDynamicRange([source(new Float32Array(PHRASE_SAMPLE_RATE))])).toBeNull();
+        expect(measureDynamicRange([source(faint)])).toBeCloseTo(13.030263, 5);
+    });
+
+    it('reads faint material with digital silence around it like the same material without', () => {
+        const faint = phrasesWithGaps(2).map((sample) => sample * 10 ** (-72 / 20));
+
+        expect(measureDynamicRange([source(faint)])).toBeCloseTo(13.04, 1);
+    });
+
+    it('has no figure for digital silence or a buffer shorter than one frame', () => {
+        const silence = source(new Float32Array(PHRASE_SAMPLE_RATE));
+
+        expect(measureDynamicRange([silence])).toBeNull();
         expect(measureDynamicRange([source(sine(-20, 0.01))])).toBeNull();
-        expect(dynamicRangeOf(faint)).toBe(0);
     });
 });

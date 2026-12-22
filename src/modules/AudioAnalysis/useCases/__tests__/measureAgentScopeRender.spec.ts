@@ -188,18 +188,18 @@ describe('measureAgentScopeRender', () => {
         }
     });
 
-    it('reports a render below -70 dBFS throughout as below the gate through both producers', () => {
+    it('keeps a figure for a render below -70 dBFS throughout through both producers', () => {
         const buffer = toneBuffer(2, TONE_FRAMES);
         for (let channel = 0; channel < 2; channel++) {
             const samples = buffer.getChannelData(channel);
             samples.set(samples.map((sample) => sample * 10 ** (-57 / 20)));
         }
-        const unavailable = { status: 'unavailable', reason: 'below-gate' };
 
-        expect(measureAgentObjectiveBuffer(buffer).measurements.dynamicRangeEstimate).toEqual(unavailable);
-        expect(measureAgentScopeRender(buffer, ['dynamicRangeEstimate'])).toEqual({
-            dynamicRangeEstimate: unavailable,
-        });
+        // A steady sine at -80 dBFS: its frame peak sits 3 dB above its frame RMS.
+        expect(scalar(measureAgentObjectiveBuffer(buffer).measurements.dynamicRangeEstimate)).toBeCloseTo(3, 0);
+        expect(
+            scalar(measureAgentScopeRender(buffer, ['dynamicRangeEstimate']).dynamicRangeEstimate)
+        ).toBeCloseTo(3, 0);
     });
 
     it('keeps silence unavailable at every requested metric', () => {

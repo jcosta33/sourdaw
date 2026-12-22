@@ -18,9 +18,10 @@ import { SILENCE_FRAME_DBFS } from '../../../services/agentObjectiveAnalysis/mea
  *   certified loudness measurement.
  * - `dynamicRange` is the 95th-percentile frame peak minus the 10th-percentile
  *   frame RMS (2048-sample frames, 512-sample hop, channel-average mono), the
- *   same window the module's feature extractor uses. Only frames whose RMS
- *   reaches -70 dBFS count toward either percentile, the figure has no upper
- *   limit, and it is 0 when no frame counts.
+ *   same window the module's feature extractor uses. Digitally silent frames
+ *   never count. When any frame's RMS reaches -70 dBFS only those frames count
+ *   toward either percentile; otherwise every sounding frame does. The figure
+ *   has no upper limit, and it is 0 when no frame sounds.
  * - `stereoWidth` maps interchannel correlation to 0–1: identical channels → 0
  *   (mono), decorrelated channels → ~0.5. Mono files contribute no correlation.
  * - `frequencyProfile` is relative energy (0–1) per advertised band, computed
@@ -135,14 +136,11 @@ function measureFrequencyProfile(buffers: readonly ProgramAudioSource[]): Record
     return profile;
 }
 
-/**
- * The frame-percentile dynamic range of the supplied program audio, or `null`
- * when no frame reaches the silence floor.
- */
-export function measureDynamicRange(programAudio: readonly ProgramAudioSource[]): number | null {
-    const framePeakDb: number[] = [];
-    const frameRmsDb: number[] = [];
+type FrameLevels = { readonly peakDb: number; readonly rmsDb: number };
 
+/** Peak and RMS of every frame that is not digitally silent. */
+function measureSoundingFrames(programAudio: readonly ProgramAudioSource[]): FrameLevels[] {
+    const frames: FrameLevels[] = [];
     for (const buffer of programAudio) {
         const mono = monoChannelAverage(buffer);
         for (let offset = 0; offset + FRAME_WINDOW <= mono.length; offset += FRAME_HOP) {
@@ -155,24 +153,46 @@ export function measureDynamicRange(programAudio: readonly ProgramAudioSource[])
                 }
                 frameSumSquares += sample * sample;
             }
-            const rmsDb = 20 * Math.log10(Math.sqrt(frameSumSquares / FRAME_WINDOW));
-            // Gaps would otherwise decide the low percentile. EBU Tech 3342 likewise leaves levels under its
-            // -70 LUFS absolute gate out of a loudness range; its relative gate is omitted because on frames
-            // this short it would drop the quiet passages of a track with no gaps.
-            if (rmsDb < SILENCE_FRAME_DBFS) {
+            if (framePeak <= SILENCE_LINEAR) {
                 continue;
             }
-            framePeakDb.push(20 * Math.log10(framePeak));
-            frameRmsDb.push(rmsDb);
+            frames.push({
+                peakDb: 20 * Math.log10(framePeak),
+                rmsDb: 20 * Math.log10(Math.max(Math.sqrt(frameSumSquares / FRAME_WINDOW), SILENCE_LINEAR)),
+            });
         }
     }
+    return frames;
+}
 
-    if (frameRmsDb.length === 0) {
+/**
+ * The frames the dynamic range percentiles read. Gaps would otherwise decide the low one: EBU Tech 3342
+ * likewise leaves levels under its -70 LUFS absolute gate out of a loudness range. Its relative gate is
+ * omitted because on frames this short it would drop the quiet passages of a track with no gaps.
+ */
+function framesToRead(soundingFrames: readonly FrameLevels[]): readonly FrameLevels[] {
+    const audibleFrames = soundingFrames.filter((frame) => frame.rmsDb >= SILENCE_FRAME_DBFS);
+    if (audibleFrames.length > 0) {
+        return audibleFrames;
+    }
+    // A section faint throughout keeps a figure, since a missing one refuses a whole-mix run.
+    return soundingFrames;
+}
+
+/**
+ * The frame-percentile dynamic range of the supplied program audio, or `null`
+ * when no frame sounds.
+ */
+export function measureDynamicRange(programAudio: readonly ProgramAudioSource[]): number | null {
+    const frames = framesToRead(measureSoundingFrames(programAudio));
+    if (frames.length === 0) {
         return null;
     }
+    const peaksDb = frames.map((frame) => frame.peakDb);
+    const levelsDb = frames.map((frame) => frame.rmsDb);
     // No upper limit: room noise in a vocal's gaps puts real ranges above 40 dB, where a cap would
     // read the same before and after compression.
-    return Math.max(0, percentile(framePeakDb, 0.95) - percentile(frameRmsDb, 0.1));
+    return Math.max(0, percentile(peaksDb, 0.95) - percentile(levelsDb, 0.1));
 }
 
 /**

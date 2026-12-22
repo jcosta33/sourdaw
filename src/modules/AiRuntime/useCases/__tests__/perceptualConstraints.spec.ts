@@ -1158,7 +1158,7 @@ describe('measured invariants before approval', () => {
         expect(evaluation.reason).toMatch(/“keep the vocal intimate”: estimated dynamic range on “Vocal” moved from/u);
         const range = evaluation.criteria.find((criterion) => criterion.metricId === 'dynamicRangeEstimate');
         expect(range?.baseline[0]).toBeCloseTo(13.04, 1);
-        expect(range?.observed[0]).toBeCloseTo(10.54, 1);
+        expect(range?.observed[0]).toBeCloseTo(6.65, 1);
         expect(confirm.status).toBe('invalid');
     });
 

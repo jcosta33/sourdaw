@@ -28,7 +28,7 @@ const MINIMUM_LOUDNESS_SECONDS = 0.4;
 /** EBU Tech 3341 short-term and momentary windows. */
 const SHORT_TERM_WINDOW_SECONDS = 3;
 const MOMENTARY_WINDOW_SECONDS = 0.4;
-/** `measureDynamicRange` reads 2048-sample frames; a shorter render has none, which is not a gate rejection. */
+/** `measureDynamicRange` reads 2048-sample frames; a render shorter than one is too short, not silent. */
 const DYNAMIC_RANGE_FRAMES = 2048;
 
 export type BuildAgentObjectiveMeasurementsInput = {
@@ -37,7 +37,7 @@ export type BuildAgentObjectiveMeasurementsInput = {
     readonly sampleRate: number;
     readonly durationSeconds: number;
     readonly onsetTimesSec: readonly number[];
-    /** `measureDynamicRange` of the programme, or null when no frame reached its floor. */
+    /** `measureDynamicRange` of the programme, or null when no frame sounds. */
     readonly dynamicRangeDb: number | null;
 };
 
@@ -94,7 +94,7 @@ function dynamicRangeEntry(length: number, dynamicRangeDb: number | null): Agent
         return unavailable('too-short');
     }
     if (dynamicRangeDb === null) {
-        return unavailable('below-gate');
+        return unavailable('silent');
     }
     return measured('dB', dynamicRangeDb, 'estimated');
 }
