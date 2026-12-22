@@ -46,6 +46,7 @@ vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
         activateExternalPlugin: mocks.activateExternalPlugin,
         isFaustInstrumentModule: actual.isFaustInstrumentModule,
         isFaustModule: actual.isFaustModule,
+        findScannedPluginForDevice: actual.findScannedPluginForDevice,
         compileFaustDSP: actual.compileFaustDSP,
         createFaustNode: actual.createFaustNode,
         getFaustModuleLatencyMs: actual.getFaustModuleLatencyMs,
