@@ -512,6 +512,70 @@ fn a_resend_that_fails_beside_a_newer_mapped_value_is_counted_and_the_mapped_one
     assert_eq!(wrapper.host_state().dropped_parameter_edits(), 1);
 }
 
+/// The controller's value is newer than the failed write even when the queue
+/// has no room for it, so the failed one must not land in its place.
+#[test]
+fn a_mapped_value_from_a_block_never_handed_retires_a_waiting_one_even_when_it_is_lost() {
+    let _hint = PROCESS_REFUSAL_HINT_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let state = mapped_instrument();
+    let mut wrapper = load(&state, INSTRUMENT_CID);
+    render(&mut wrapper, 0.0, 128);
+    state.refuses_process.store(true, Ordering::Release);
+    process(&mut wrapper, &[], &[host_write(MOD_WHEEL_PARAM, 0.2, 0)]);
+    state.refuses_process.store(false, Ordering::Release);
+
+    let others: Vec<HostParameterUpdate> = (0..MAX_PARAMETER_QUEUES as ParamID)
+        .map(|index| host_write(1_000 + index, 0.5, 0))
+        .collect();
+    wrapper.processing.request_stop();
+    process(&mut wrapper, &[], &others);
+    process(&mut wrapper, &[message(2, control(1, 0), 5)], &[]);
+    wrapper.processing.request_start();
+    state.parameter_points.lock().expect("points").clear();
+    for _ in 0..4 {
+        process(&mut wrapper, &[], &[]);
+    }
+
+    let mod_wheel: Vec<_> = points(&state)
+        .into_iter()
+        .filter(|(param, ..)| *param == MOD_WHEEL_PARAM)
+        .collect();
+    assert_eq!(mod_wheel, []);
+    assert_eq!(wrapper.host_state().dropped_parameter_edits(), 1);
+}
+
+#[test]
+fn a_write_made_while_a_reactivation_is_refused_replaces_the_failed_one() {
+    let _hint = PROCESS_REFUSAL_HINT_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let state = mapped_instrument();
+    let mut wrapper = load(&state, INSTRUMENT_CID);
+    render(&mut wrapper, 0.0, 128);
+    state.refuses_process.store(true, Ordering::Release);
+    process(&mut wrapper, &[], &[host_write(1_000, 0.2, 0)]);
+    state.refuses_process.store(false, Ordering::Release);
+
+    switch_off(&mut wrapper, &state);
+    process(
+        &mut wrapper,
+        &[message(2, control(1, 127), 5)],
+        &[host_write(1_000, 0.9, 0)],
+    );
+    state.parameter_points.lock().expect("points").clear();
+    switch_on(&mut wrapper);
+    for _ in 0..3 {
+        process(&mut wrapper, &[], &[]);
+    }
+
+    let mut received = points(&state);
+    received.sort_by_key(|(param, ..)| *param);
+    assert_eq!(received, [(MOD_WHEEL_PARAM, 0, 1.0), (1_000, 0, 0.9)]);
+    assert_eq!(wrapper.host_state().dropped_parameter_edits(), 0);
+}
+
 fn host_write(param_id: ParamID, value: f64, sample_offset: u32) -> HostParameterUpdate {
     HostParameterUpdate {
         param_id,

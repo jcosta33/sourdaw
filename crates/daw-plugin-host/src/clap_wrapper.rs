@@ -3191,8 +3191,7 @@ impl ClapWrapper {
         parameter_updates: &[HostParameterUpdate],
         ports: ClapProcessPorts<'_>,
     ) {
-        if !self.activated
-            || self.plugin.is_null()
+        if self.plugin.is_null()
             || (midi_events.is_empty()
                 && parameter_updates.is_empty()
                 && self.held_host_writes.is_empty())
@@ -3464,6 +3463,7 @@ impl ClapWrapper {
         ports: ClapProcessPorts<'_>,
     ) {
         if !self.activated || self.plugin.is_null() {
+            self.keep_unhanded_writes(host_writes);
             copy_inputs_to_outputs(inputs, outputs, num_samples);
             return;
         }
@@ -3824,8 +3824,8 @@ impl ClapWrapper {
     }
 
     /// Say which values the plugin never took. Apart from the other
-    /// observations because `Drop` says these too: an offline instance gets no
-    /// reporting visit.
+    /// observations because `Drop` says these too: what it counts there has no
+    /// reporting visit left.
     fn report_dropped_values(&mut self) {
         for report in self.take_dropped_value_reports() {
             eprintln!("{report}");
@@ -5006,9 +5006,9 @@ impl Drop for ClapWrapper {
         // audio thread already stopped it — the normal case once the runtime
         // owner requests the stop first — this does nothing and counts nothing.
         self.force_stop_processing_off_audio_thread();
-        // An offline render has no block after its last one, so what still
-        // waits is lost from it.
-        if self.offline {
+        // An offline render has no block after its last one, and an inactive
+        // instance has no call left to take a value, so what still waits is lost.
+        if self.offline || !self.activated {
             let waiting = u32::try_from(self.held_host_writes.len()).unwrap_or(u32::MAX);
             self.held_host_writes.dropped = self.held_host_writes.dropped.saturating_add(waiting);
         }
@@ -12290,14 +12290,142 @@ mod tests {
         }
     }
 
-    /// An offline render has no later block, so what still waits is lost from
-    /// it. A live instance's project keeps its own values.
+    static REFUSES_ACTIVATE: std::sync::atomic::AtomicBool =
+        std::sync::atomic::AtomicBool::new(false);
+
+    unsafe extern "C" fn stub_activate_refusable(
+        _plugin: *const clap_plugin,
+        _sample_rate: f64,
+        _min_frames: u32,
+        _max_frames: u32,
+    ) -> bool {
+        !REFUSES_ACTIVATE.load(Ordering::Relaxed)
+    }
+
+    /// Leave the instance inactive the way a refused reactivation does.
+    fn switch_off(wrapper: &mut ClapWrapper) {
+        // SAFETY: the stub is a leaked box only this wrapper names.
+        let plugin = unsafe { &mut *(wrapper.plugin as *mut clap_plugin) };
+        plugin.activate = Some(stub_activate_refusable);
+        REFUSES_ACTIVATE.store(true, Ordering::Relaxed);
+        assert!(wrapper.reactivate_for_latency().is_err());
+        REFUSES_ACTIVATE.store(false, Ordering::Relaxed);
+        assert!(!wrapper.is_activated());
+    }
+
+    fn switch_on(wrapper: &mut ClapWrapper) {
+        wrapper
+            .reactivate_for_latency()
+            .expect("the stub activates again");
+    }
+
     #[test]
-    fn only_an_offline_instance_counts_waiting_writes_as_lost_when_it_drops() {
+    fn a_write_made_while_a_reactivation_is_refused_replaces_the_failed_one() {
+        let _guard = held_write_test_guard();
+        let _hint = refusal_hint_guard();
+        for layout in both_layouts() {
+            let mut wrapper = failing_recording_wrapper_over(layout);
+            failed_block(&mut wrapper, &[write(5, 0, 0.2)]);
+
+            switch_off(&mut wrapper);
+            assert_eq!(handed(&mut wrapper, &[write(5, 0, 0.9)]), Vec::new());
+            switch_on(&mut wrapper);
+
+            assert_eq!(handed(&mut wrapper, &[]), vec![(0, 5, 0.9)]);
+            assert_eq!(handed(&mut wrapper, &[]), Vec::new());
+            assert_eq!(wrapper.take_dropped_value_reports(), Vec::<String>::new());
+        }
+    }
+
+    #[test]
+    fn a_write_made_while_inactive_arrives_after_reactivation() {
+        let _guard = held_write_test_guard();
+        let _hint = refusal_hint_guard();
+        for layout in both_layouts() {
+            let mut wrapper = failing_recording_wrapper_over(layout);
+
+            switch_off(&mut wrapper);
+            assert_eq!(handed(&mut wrapper, &[write(5, 4, 0.9)]), Vec::new());
+            switch_on(&mut wrapper);
+
+            assert_eq!(handed(&mut wrapper, &[]), vec![(0, 5, 0.9)]);
+            assert_eq!(handed(&mut wrapper, &[]), Vec::new());
+        }
+    }
+
+    static INACTIVE_PLUGIN_CALLS: std::sync::atomic::AtomicUsize =
+        std::sync::atomic::AtomicUsize::new(0);
+
+    unsafe extern "C" fn counted_start_processing(_plugin: *const clap_plugin) -> bool {
+        INACTIVE_PLUGIN_CALLS.fetch_add(1, Ordering::Relaxed);
+        true
+    }
+
+    unsafe extern "C" fn counted_stop_processing(_plugin: *const clap_plugin) {
+        INACTIVE_PLUGIN_CALLS.fetch_add(1, Ordering::Relaxed);
+    }
+
+    unsafe extern "C" fn counted_process(
+        _plugin: *const clap_plugin,
+        _process: *const clap_process,
+    ) -> i32 {
+        INACTIVE_PLUGIN_CALLS.fetch_add(1, Ordering::Relaxed);
+        CLAP_PROCESS_ERROR
+    }
+
+    #[test]
+    fn an_inactive_block_holds_its_write_without_calling_the_plugin_or_allocating() {
+        let _guard = held_write_test_guard();
+        let _hint = refusal_hint_guard();
+        for layout in both_layouts() {
+            let mut wrapper = failing_recording_wrapper_over(layout);
+            switch_off(&mut wrapper);
+            // SAFETY: the stub is a leaked box only this wrapper names.
+            let plugin = unsafe { &mut *(wrapper.plugin as *mut clap_plugin) };
+            plugin.start_processing = Some(counted_start_processing);
+            plugin.stop_processing = Some(counted_stop_processing);
+            plugin.process = Some(counted_process);
+            INACTIVE_PLUGIN_CALLS.store(0, Ordering::Relaxed);
+
+            let before = crate::allocation_counter::allocation_count();
+            process_one_block_with_updates(&mut wrapper, &[write(5, 0, 0.9)]);
+            let after = crate::allocation_counter::allocation_count();
+
+            assert_eq!(after - before, 0);
+            assert_eq!(INACTIVE_PLUGIN_CALLS.load(Ordering::Relaxed), 0);
+            assert_eq!(wrapper.held_host_writes.len(), 1);
+        }
+    }
+
+    #[test]
+    fn restoring_state_while_inactive_clears_a_write_made_while_inactive() {
+        let _guard = held_write_test_guard();
+        let _hint = refusal_hint_guard();
+        for layout in both_layouts() {
+            let mut wrapper = failing_recording_wrapper_over(layout);
+            switch_off(&mut wrapper);
+            assert_eq!(handed(&mut wrapper, &[write(5, 0, 0.2)]), Vec::new());
+
+            AudioPlugin::set_state(&mut wrapper, &[])
+                .expect("a stub with no state extension loads");
+            switch_on(&mut wrapper);
+
+            assert_eq!(handed(&mut wrapper, &[]), Vec::new());
+            assert_eq!(handed(&mut wrapper, &[]), Vec::new());
+            assert!(wrapper.held_host_writes.is_empty());
+            assert_eq!(wrapper.take_dropped_value_reports(), Vec::<String>::new());
+        }
+    }
+
+    /// An offline render has no later block, and an inactive instance has no
+    /// later call, so what still waits is lost. A live active instance's
+    /// project keeps its own values.
+    #[test]
+    fn an_offline_or_inactive_instance_counts_waiting_writes_as_lost_when_it_drops() {
         const CHILD: &str = "SOURDAW_CLAP_OFFLINE_DROP_CHILD";
-        let name = "clap_wrapper::tests::only_an_offline_instance_counts_waiting_writes_as_lost_when_it_drops";
-        if let Ok(mode) = std::env::var(CHILD) {
-            let mode = if mode == "offline" {
+        let name = "clap_wrapper::tests::an_offline_or_inactive_instance_counts_waiting_writes_as_lost_when_it_drops";
+        if let Ok(case) = std::env::var(CHILD) {
+            let mode = if case == "offline" {
                 ProcessMode::Offline
             } else {
                 ProcessMode::Realtime
@@ -12308,11 +12436,14 @@ mod tests {
             let plugin = unsafe { &mut *(wrapper.plugin as *mut clap_plugin) };
             plugin.process = Some(stub_process_failing_or_recording);
             failed_block(&mut wrapper, &[write(5, 0, 0.2), write(6, 4, 0.3)]);
+            if case == "inactive" {
+                switch_off(&mut wrapper);
+            }
             drop(wrapper);
             return;
         }
 
-        for (mode, times) in [("offline", 1), ("live", 0)] {
+        for (mode, times) in [("offline", 1), ("live", 0), ("inactive", 1)] {
             let output = std::process::Command::new(std::env::current_exe().unwrap())
                 .args([name, "--exact", "--nocapture"])
                 .env(CHILD, mode)

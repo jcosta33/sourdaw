@@ -3201,9 +3201,9 @@ impl Drop for Vst3Wrapper {
         // plugin that created its view is still initialised.
         self.close_editor();
         self.force_stop_processing_off_audio_thread();
-        // An offline print has no block after its last one, so what still
-        // waits is lost from the render.
-        if self.process_mode == ProcessModes_::kOffline as int32 {
+        // An offline print has no block after its last one, and an inactive
+        // instance has no call left to take a value, so what still waits is lost.
+        if self.process_mode == ProcessModes_::kOffline as int32 || !self.activated {
             let state = &self.instance.host.state;
             // An edit waiting beside a failed write of its parameter is one
             // loss, not two.

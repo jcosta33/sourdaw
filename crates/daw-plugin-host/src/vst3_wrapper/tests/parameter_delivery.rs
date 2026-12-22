@@ -669,18 +669,26 @@ fn a_resend_that_fails_beside_a_newer_write_is_counted_and_the_newer_one_waits()
     assert_eq!(wrapper.host_state().dropped_parameter_edits(), 1);
 }
 
-/// An offline render has no later block, so what still waits is lost from it,
-/// once per parameter. A live instance's project keeps its own values.
+/// An offline render has no later block, and an inactive instance has no later
+/// call, so what still waits is lost, once per parameter. A live active
+/// instance's project keeps its own values.
 #[test]
-fn only_an_offline_instance_counts_waiting_writes_as_lost_when_it_drops() {
+fn an_offline_or_inactive_instance_counts_waiting_writes_as_lost_when_it_drops() {
     let _hint = refusal_hint_guard();
-    for (mode, lost) in [(ProcessMode::Offline, 2), (ProcessMode::Realtime, 0)] {
+    for (mode, inactive, lost) in [
+        (ProcessMode::Offline, false, 2),
+        (ProcessMode::Realtime, false, 0),
+        (ProcessMode::Realtime, true, 2),
+    ] {
         let state = FakeState::new();
         let mut wrapper = load_in_mode(&state, COMBINED_CID, mode);
         render(&mut wrapper, 0.0, FRAMES);
         failed_block(&mut wrapper, &state, &[write(0, 0.2, 0), write(1, 0.3, 0)]);
         // An edit waiting beside the failed write of its parameter is one loss.
         state.perform_edit_on(FIRST_ID, 0.9);
+        if inactive {
+            switch_off(&mut wrapper, &state);
+        }
         let host = wrapper.host_state();
         assert_eq!(host.dropped_parameter_edits(), 0);
 
@@ -717,6 +725,25 @@ fn restoring_state_clears_a_write_held_from_a_failed_block() {
 
     assert_eq!(block(&mut wrapper, &state, &[]), []);
     assert_eq!(block(&mut wrapper, &state, &[]), []);
+}
+
+#[test]
+fn restoring_state_while_inactive_clears_a_write_made_while_inactive() {
+    let _hint = refusal_hint_guard();
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+    let saved = wrapper.get_state().expect("the fake reports its state");
+    switch_off(&mut wrapper, &state);
+    assert_eq!(block(&mut wrapper, &state, &[write(0, 0.2, 0)]), []);
+
+    wrapper.set_state(&saved).expect("the fake takes its state");
+    switch_on(&mut wrapper);
+
+    assert_eq!(block(&mut wrapper, &state, &[]), []);
+    assert_eq!(block(&mut wrapper, &state, &[]), []);
+    let host = wrapper.host_state();
+    drop(wrapper);
+    assert_eq!(host.dropped_parameter_edits(), 0);
 }
 
 #[test]

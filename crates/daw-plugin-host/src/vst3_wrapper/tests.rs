@@ -159,6 +159,8 @@ struct FakeState {
 
     /// A processor that refuses to enter the processing state.
     refuses_processing_start: AtomicBool,
+    /// A component that refuses to become active again.
+    refuses_activation: AtomicBool,
     /// A processor that refuses to render the block it was handed, answering a
     /// failure tresult without writing an output buffer.
     refuses_process: AtomicBool,
@@ -1275,6 +1277,9 @@ macro_rules! fake_component_impls {
 
             unsafe fn setActive(&self, state: u8) -> tresult {
                 self.state.set_active_calls.fetch_add(1, Ordering::AcqRel);
+                if state != 0 && self.state.refuses_activation.load(Ordering::Acquire) {
+                    return kResultFalse;
+                }
                 self.state.active.store(state != 0, Ordering::Release);
                 if state != 0
                     && self
@@ -2360,6 +2365,21 @@ fn try_load(state: &Arc<FakeState>, class_id: TUID) -> Result<Vst3Wrapper, Vst3E
 fn load_in_mode(state: &Arc<FakeState>, class_id: TUID, mode: ProcessMode) -> Vst3Wrapper {
     Vst3Wrapper::activated_with_mode(instantiate(state, class_id), class_id, 48_000.0, mode)
         .expect("the fake plugin activates")
+}
+
+/// Leave the instance inactive the way a refused reactivation does.
+fn switch_off(wrapper: &mut Vst3Wrapper, state: &FakeState) {
+    state.refuses_activation.store(true, Ordering::Release);
+    wrapper
+        .reactivate_for_latency()
+        .expect_err("the fake refuses to become active");
+    state.refuses_activation.store(false, Ordering::Release);
+}
+
+fn switch_on(wrapper: &mut Vst3Wrapper) {
+    wrapper
+        .reactivate_for_latency()
+        .expect("the fake becomes active");
 }
 
 /// A plugin that offers the given editor. Without one, `createView` answers
