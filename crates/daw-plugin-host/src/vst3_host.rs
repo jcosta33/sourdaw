@@ -41,7 +41,7 @@ use crate::traits::{
 use std::collections::BTreeMap;
 use std::ffi::{c_void, CStr, CString};
 use std::sync::atomic::{
-    AtomicBool, AtomicI32, AtomicPtr, AtomicU32, AtomicU64, AtomicU8, Ordering,
+    fence, AtomicBool, AtomicI32, AtomicPtr, AtomicU32, AtomicU64, AtomicU8, Ordering,
 };
 use std::sync::{Arc, Mutex, OnceLock};
 use vst3::com_scrape_types::Guid;
@@ -594,8 +594,22 @@ impl Vst3HostState {
     /// Install the wake fired for every plugin-initiated ask this host answers
     /// off the calling thread. First install wins; a second call changes
     /// nothing and reports `false`, so the wake cannot be hijacked mid-life.
+    ///
+    /// A re-read asked for before this install had no wake to carry it, so one
+    /// is sent here.
     pub fn set_request_notifier(&self, notifier: PluginHostRequestNotifier) -> bool {
-        self.request_notifier.set(notifier).is_ok()
+        if self.request_notifier.set(notifier).is_err() {
+            return false;
+        }
+        // Pairs with the fence in `record_restart`: a request raised on another
+        // thread during this install is seen by one side or both.
+        fence(Ordering::SeqCst);
+        if self.re_read_pending.load(Ordering::Acquire) {
+            if let Some(notify) = self.request_notifier.get() {
+                notify(PluginHostRequest::ComponentRestart);
+            }
+        }
+        true
     }
 
     /// Record that the plugin's own state changed, then wake the observer.
@@ -669,13 +683,16 @@ impl Vst3HostState {
         self.re_read_pending.swap(false, Ordering::AcqRel)
     }
 
-    /// Writes and editor edits that will never reach the processor.
+    /// Writes and editor edits that will never reach the processor. Each
+    /// refused write counts, not each distinct parameter; what an offline
+    /// instance still holds when it drops counts once per waiting parameter.
     pub fn dropped_parameter_edits(&self) -> u32 {
         self.gestures.dropped.load(Ordering::Acquire)
     }
 
     /// Processor reports that will never reach the controller: the output list
-    /// or the store waiting for the control path had no room.
+    /// or the store waiting for the control path had no room. Each refused
+    /// report counts, not each distinct parameter.
     pub fn dropped_controller_updates(&self) -> u32 {
         self.controller_updates.dropped.load(Ordering::Acquire)
     }
@@ -854,6 +871,8 @@ impl Vst3HostState {
         // the UI thread, which VST3 binds the controller to; the parameter
         // rescan runs on a watcher thread.
         if reactivating != 0 || re_reading {
+            // Pairs with the fence in `set_request_notifier`.
+            fence(Ordering::SeqCst);
             if let Some(notify) = self.request_notifier.get() {
                 notify(PluginHostRequest::ComponentRestart);
             }
@@ -2103,6 +2122,34 @@ mod tests {
             assert!(!context.state.component_restart_pending());
             assert_eq!(context.state.take_component_restart(), 0);
             assert_eq!(context.state.unhandled_restart_flags(), 0);
+        }
+    }
+
+    /// A re-read asked for before the wake is installed is carried by the
+    /// install.
+    #[test]
+    fn installing_the_wake_carries_a_re_read_already_waiting() {
+        for (flags, expected) in [
+            (
+                RestartFlags_::kParamTitlesChanged,
+                &[PluginHostRequest::ComponentRestart][..],
+            ),
+            (RestartFlags_::kLatencyChanged, &[][..]),
+        ] {
+            let context = Vst3HostContext::new();
+            context.state.record_restart(flags);
+            let requests = Arc::new(Mutex::new(Vec::new()));
+            let recorded = Arc::clone(&requests);
+
+            assert!(context.state.set_request_notifier(Box::new(move |request| {
+                recorded.lock().expect("request log").push(request);
+            })));
+
+            assert_eq!(
+                requests.lock().expect("request log").as_slice(),
+                expected,
+                "flag {flags:#x}"
+            );
         }
     }
 

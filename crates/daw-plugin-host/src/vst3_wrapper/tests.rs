@@ -119,6 +119,11 @@ struct FakeState {
     /// During the next activation, make the meter writable and raise
     /// `kParamTitlesChanged`.
     retitle_during_activation: AtomicBool,
+    /// How many further reads of the parameter list end by making the meter
+    /// writable and raising `kParamTitlesChanged`.
+    retitles_during_read: AtomicI32,
+    /// Reads of the parameter list that reached its last entry.
+    controller_reads: AtomicI32,
     /// What the processor reports in every block's `outputParameterChanges`.
     output_reports: Mutex<Vec<(ParamID, f64)>>,
 
@@ -1466,6 +1471,17 @@ macro_rules! fake_controller_impls {
                 if result == kResultOk && self.state.meter_writable.load(Ordering::Acquire) {
                     // SAFETY: `kResultOk` means `info` is non-null and was just written.
                     unsafe { (*info).flags &= !ParameterFlags_::kIsReadOnly };
+                }
+                if param_index == 2 {
+                    self.state.controller_reads.fetch_add(1, Ordering::AcqRel);
+                    if self.state.retitles_during_read.load(Ordering::Acquire) > 0 {
+                        self.state
+                            .retitles_during_read
+                            .fetch_sub(1, Ordering::AcqRel);
+                        self.state.meter_writable.store(true, Ordering::Release);
+                        self.state
+                            .request_restart(RestartFlags_::kParamTitlesChanged);
+                    }
                 }
                 result
             }

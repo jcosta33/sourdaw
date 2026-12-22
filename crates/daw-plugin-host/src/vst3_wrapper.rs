@@ -1776,9 +1776,7 @@ impl Vst3Wrapper {
         wrapper.activate()?;
         // A plugin may ask for a re-read while activating, before the wake
         // that would carry it is installed.
-        if wrapper.instance.host.state.take_pending_re_read() {
-            wrapper.read_controller_caches();
-        }
+        wrapper.re_read_controller();
         Ok(wrapper)
     }
 
@@ -2111,28 +2109,38 @@ impl Vst3Wrapper {
         }
     }
 
-    /// Say once, per kind, how many parameter values were lost. Apart from the
-    /// other observations because `Drop` says these too: an offline instance
-    /// gets no reporting visit.
+    /// Say how many parameter values were lost. Apart from the other
+    /// observations because `Drop` says these too: an offline instance gets no
+    /// reporting visit.
     fn report_dropped_values(&mut self) {
+        for report in self.take_dropped_value_reports() {
+            eprintln!("{report}");
+        }
+    }
+
+    /// The lines saying how many writes and processor reports were refused,
+    /// each kind the first time it is asked after its first loss. **Control
+    /// path only.**
+    fn take_dropped_value_reports(&mut self) -> Vec<String> {
+        let mut reports = Vec::new();
         let edits = self.instance.host.state.dropped_parameter_edits();
         if edits != 0 && !self.dropped_edits_reported {
             self.dropped_edits_reported = true;
-            eprintln!(
+            reports.push(format!(
                 "[VST3] '{}': {edits} parameter edits so far never reached its processor",
                 self.instance.name()
-            );
+            ));
         }
 
         let lost = self.instance.host.state.dropped_controller_updates();
-        if lost == 0 || self.dropped_reports_reported {
-            return;
+        if lost != 0 && !self.dropped_reports_reported {
+            self.dropped_reports_reported = true;
+            reports.push(format!(
+                "[VST3] '{}': {lost} processor reports so far never reached the plugin's editor",
+                self.instance.name()
+            ));
         }
-        self.dropped_reports_reported = true;
-        eprintln!(
-            "[VST3] '{}': {lost} processor reports so far never reached the plugin's editor",
-            self.instance.name()
-        );
+        reports
     }
 
     /// Leave the processing state from a thread that is not the audio thread.
@@ -2470,11 +2478,29 @@ impl Vst3Wrapper {
     /// report; the cycle answers with that reason.
     pub fn apply_component_restart(&mut self) -> Result<bool, Vst3Error> {
         let reactivated = self.run_reactivation_passes();
-        // Taken before the read, so a flag raised during it stays waiting.
-        if self.instance.host.state.take_pending_re_read() {
+        self.re_read_controller();
+        reactivated
+    }
+
+    /// Read the controller again if a title or controller-map change is
+    /// waiting, leaving any bus change or reload waiting. **Control path, on
+    /// the UI thread.**
+    pub fn re_read_controller(&mut self) {
+        for _ in 0..MAX_COMPONENT_RESTART_PASSES {
+            // Taken before the read, so a flag raised during it is read again.
+            if !self.instance.host.state.take_pending_re_read() {
+                return;
+            }
             self.read_controller_caches();
         }
-        reactivated
+        if self.instance.host.state.take_pending_re_read() {
+            eprintln!(
+                "[VST3] '{}' asked for another controller re-read on all {} passes; \
+                 keeping what the last read answered and dropping the request",
+                self.instance.name(),
+                MAX_COMPONENT_RESTART_PASSES
+            );
+        }
     }
 
     fn run_reactivation_passes(&mut self) -> Result<bool, Vst3Error> {
@@ -2811,7 +2837,15 @@ impl Vst3Wrapper {
         // on a sample both wrote the controller's value is the one that stands.
         for &(param_id, offset, value) in &self.midi_parameter_scratch[..self.midi_parameter_count]
         {
-            if !self.parameter_changes.stage(param_id, offset, value) {
+            if self.parameter_changes.stage(param_id, offset, value) {
+                continue;
+            }
+            // A held host write later in this block than the controller's
+            // message is the newer value, so it keeps its slot.
+            let superseded = parameter_updates
+                .iter()
+                .any(|update| update.param_id == param_id && update.sample_offset > offset);
+            if !superseded {
                 self.instance
                     .host
                     .state

@@ -208,10 +208,42 @@ fn an_offline_instance_counts_the_writes_still_held_when_it_drops() {
     render(&mut wrapper, 0.0, FRAMES);
     block(&mut wrapper, &state, &writes(TABLE + 6));
     let host = wrapper.host_state();
+    assert_eq!(waiting(&host), 6, "six writes are held");
+    assert_eq!(host.dropped_parameter_edits(), 0);
 
     drop(wrapper);
 
     assert_eq!(host.dropped_parameter_edits(), 6);
+}
+
+#[test]
+fn each_kind_of_loss_is_reported_once_with_its_count() {
+    let _hint = refusal_hint_guard();
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+    block(&mut wrapper, &state, &writes(TABLE * 2 + 7));
+
+    let edits = wrapper.take_dropped_value_reports();
+
+    assert_eq!(edits.len(), 1, "{edits:?}");
+    assert!(edits[0].contains("7 parameter edits"), "{edits:?}");
+
+    *state.output_reports.lock().expect("reports") = (0..TABLE as ParamID + 6)
+        .map(|index| (FIRST_ID + index, 0.5))
+        .collect();
+    take_pending_process_refusal_signal();
+    block(&mut wrapper, &state, &[]);
+
+    assert!(
+        take_pending_process_refusal_signal(),
+        "a lost report asks the control path to report it"
+    );
+    let reports = wrapper.take_dropped_value_reports();
+    assert_eq!(reports.len(), 1, "{reports:?}");
+    assert!(reports[0].contains("6 processor reports"), "{reports:?}");
+
+    block(&mut wrapper, &state, &writes(TABLE * 2 + 1));
+    assert_eq!(wrapper.take_dropped_value_reports(), Vec::<String>::new());
 }
 
 #[test]
@@ -281,7 +313,56 @@ fn a_controller_map_change_is_re_read_with_no_reactivation() {
 }
 
 #[test]
+fn a_change_raised_during_a_read_is_read_again() {
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+    let reads = state.controller_reads.load(Ordering::Acquire);
+
+    state.retitles_during_read.store(1, Ordering::Release);
+    state.request_restart(RestartFlags_::kParamTitlesChanged);
+    assert_eq!(wrapper.apply_component_restart().ok(), Some(false));
+
+    assert_eq!(state.controller_reads.load(Ordering::Acquire) - reads, 2);
+    assert!(!wrapper.read_only_parameters.contains(&METER_PARAM));
+}
+
+#[test]
+fn a_plugin_that_retitles_on_every_read_is_read_a_bounded_number_of_times() {
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+    let reads = state.controller_reads.load(Ordering::Acquire);
+
+    state
+        .retitles_during_read
+        .store(i32::MAX, Ordering::Release);
+    state.request_restart(RestartFlags_::kParamTitlesChanged);
+    assert_eq!(wrapper.apply_component_restart().ok(), Some(false));
+
+    assert_eq!(
+        state.controller_reads.load(Ordering::Acquire) - reads,
+        MAX_COMPONENT_RESTART_PASSES as i32
+    );
+    assert!(!wrapper.host_state().take_pending_re_read());
+    assert!(!wrapper.read_only_parameters.contains(&METER_PARAM));
+}
+
+#[test]
+fn a_re_read_alone_leaves_a_bus_change_waiting() {
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+    state.meter_writable.store(true, Ordering::Release);
+    state.request_restart(RestartFlags_::kIoChanged | RestartFlags_::kParamTitlesChanged);
+
+    wrapper.re_read_controller();
+
+    assert!(!wrapper.read_only_parameters.contains(&METER_PARAM));
+    assert!(wrapper.host_state().component_restart_pending());
+    assert_eq!(state.set_active_calls.load(Ordering::Acquire), 1);
+}
+
+#[test]
 fn a_pending_re_read_runs_when_the_reactivation_beside_it_fails() {
+    let _hint = refusal_hint_guard();
     let state = FakeState::new();
     let mut wrapper = running(&state);
     assert!(wrapper.read_only_parameters.contains(&METER_PARAM));
@@ -323,9 +404,11 @@ fn a_component_with_no_controller_forwards_no_reports() {
     *state.output_reports.lock().expect("reports") = (0..TABLE as ParamID + 6)
         .map(|index| (FIRST_ID + index, 0.5))
         .collect();
+    let calls = state.process_calls.load(Ordering::Acquire);
 
     block(&mut wrapper, &state, &[]);
 
+    assert_eq!(state.process_calls.load(Ordering::Acquire), calls + 1);
     assert_eq!(observed(&wrapper), []);
     let host = wrapper.host_state();
     let mut updates = [HostParameterUpdate::default(); TABLE];
