@@ -83,17 +83,27 @@ function readClipDetectionTempo(clipId: string): { baseTempo: number; clipTempo:
         return undefined;
     }
     const startBeat = findClipStartBeat(clipId);
-    const clipTempo =
-        startBeat === undefined
-            ? baseTempo
-            : readTempoAtBeat({
-                  beat: startBeat,
-                  clock: { tempo: baseTempo, changes: tempoMapStore.value?.changes ?? [] },
-              });
+    let clipTempo = baseTempo;
+    if (startBeat !== undefined) {
+        clipTempo = readTempoAtBeat({
+            beat: startBeat,
+            clock: { tempo: baseTempo, changes: tempoMapStore.value?.changes ?? [] },
+        });
+    }
     if (!Number.isFinite(clipTempo) || clipTempo <= 0) {
         return undefined;
     }
     return { baseTempo, clipTempo };
+}
+
+function isTempoCurrent(clipId: string, initialTempo: { baseTempo: number; clipTempo: number } | undefined): boolean {
+    if (!initialTempo) {
+        return false;
+    }
+    return (
+        transportStore.value?.tempo === initialTempo.baseTempo &&
+        readClipDetectionTempo(clipId)?.clipTempo === initialTempo.clipTempo
+    );
 }
 
 function createDetectionAuthority(
@@ -136,7 +146,6 @@ function createDetectionAuthority(
         });
     };
     const isCurrent = (): boolean =>
-        initialTempo !== undefined &&
         !controller.signal.aborted &&
         !expired() &&
         transientDetectionLifecycle.owns(clipId, controller) &&
@@ -144,8 +153,7 @@ function createDetectionAuthority(
         elasticRootIdentityProviderState.captureRootIdentity === captureRootIdentity &&
         captureRootIdentity() === root &&
         getSettledProjectId() === projectId &&
-        transportStore.value?.tempo === initialTempo.baseTempo &&
-        readClipDetectionTempo(clipId)?.clipTempo === initialTempo.clipTempo;
+        isTempoCurrent(clipId, initialTempo);
     const dispose = (): void => {
         if (deadlineTimer !== undefined) {
             clearTimeout(deadlineTimer);

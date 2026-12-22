@@ -282,11 +282,9 @@ describe('product transient Worker source lifetime', () => {
 
         release.resolve();
         const result = await request;
-        if (result.status === 'complete') {
-            expect(result.isCurrent()).toBe(false);
-        } else {
-            expect(result).toEqual({ status: 'failed', code: 'cancelled' });
-        }
+        expect(result.status === 'complete' ? result.isCurrent() : result.code === 'cancelled').toBe(
+            result.status !== 'complete'
+        );
     });
 });
 
@@ -438,11 +436,14 @@ describe('scoped product preparation consumer', () => {
                 await vi.advanceTimersByTimeAsync(30_001);
             }
             deliverQueuedTask?.call(task.channel.port1, new MessageEvent('message'));
+            let expected: { status: 'failed'; code: 'analysis-timed-out' } | { status: 'consumed'; value: boolean } = {
+                status: 'consumed',
+                value: false,
+            };
             if (kind === 'deadline') {
-                expect(await request).toEqual({ status: 'failed', code: 'analysis-timed-out' });
-            } else {
-                expect(await request).toEqual({ status: 'consumed', value: false });
+                expected = { status: 'failed', code: 'analysis-timed-out' };
             }
+            expect(await request).toEqual(expected);
             expect(task.closeReceiver).toHaveBeenCalledOnce();
             expect(task.closeSender).toHaveBeenCalledOnce();
             expect(vi.getTimerCount()).toBe(0);
@@ -509,13 +510,16 @@ describe('scoped product preparation consumer', () => {
                 }
                 return ready.isCurrent();
             });
-            if (outcome === 'consumer-error') {
-                await expect(request).rejects.toThrow('consumer stopped');
-            } else if (outcome === 'refusal') {
-                expect(await request).toEqual({ status: 'failed', code: 'stale-source' });
-            } else {
-                expect(await request).toEqual({ status: 'consumed', value: true });
-            }
+            const settled = request.then(
+                (value) => ({ ok: true as const, value }),
+                (error: Error) => ({ ok: false as const, message: error.message })
+            );
+            const expectedByOutcome = {
+                'consumer-error': { ok: false, message: 'consumer stopped' },
+                refusal: { ok: true, value: { status: 'failed', code: 'stale-source' } },
+                success: { ok: true, value: { status: 'consumed', value: true } },
+            };
+            expect(await settled).toEqual(expectedByOutcome[outcome]);
             expect(subscribe).toHaveBeenCalledOnce();
             expect(unsubscribe).toHaveBeenCalledOnce();
         }

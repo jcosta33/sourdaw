@@ -283,28 +283,32 @@ describe('registered elastic marker operations', () => {
             route: 'addManualWarpMarker',
             add: (beat: number) => addManualWarpMarker({ clipId, beat }),
         },
-    ])(
-        'stamps the stepped clip-start tempo on first marker add via $route, preserves it, and restores absent state on undo',
-        async ({ route, add }) => {
-            placeClipAtBeat(4, [
-                { id: 'base', beat: 0, tempo: 120, curve: 'instant' },
-                { id: 'half', beat: 4, tempo: 60, curve: 'instant' },
-            ]);
+    ])('stamps the stepped clip-start tempo on first marker add via $route and preserves it', async ({ add }) => {
+        placeClipAtBeat(4, [
+            { id: 'base', beat: 0, tempo: 120, curve: 'instant' },
+            { id: 'half', beat: 4, tempo: 60, curve: 'instant' },
+        ]);
 
-            await add(1);
-            expect(getWarpState(clipId).originalTempo).toBe(60);
+        await add(1);
+        expect(getWarpState(clipId).originalTempo).toBe(60);
 
-            await add(2);
-            expect(getWarpState(clipId).originalTempo).toBe(60);
+        await add(2);
+        expect(getWarpState(clipId).originalTempo).toBe(60);
+    });
 
-            if (route === 'elasticAddMarker') {
-                await undo();
-                expect(getWarpState(clipId).originalTempo).toBe(60);
-                await undo();
-                expect(getStoredWarpState(clipId)).toBeUndefined();
-            }
-        }
-    );
+    it('restores absent warp state on undo after first stepped-tempo elasticAddMarker', async () => {
+        placeClipAtBeat(4, [
+            { id: 'base', beat: 0, tempo: 120, curve: 'instant' },
+            { id: 'half', beat: 4, tempo: 60, curve: 'instant' },
+        ]);
+
+        await executeAppAction({ type: 'elasticAddMarker', payload: { clipId, localBeat: 1 } });
+        await executeAppAction({ type: 'elasticAddMarker', payload: { clipId, localBeat: 2 } });
+        await undo();
+        expect(getWarpState(clipId).originalTempo).toBe(60);
+        await undo();
+        expect(getStoredWarpState(clipId)).toBeUndefined();
+    });
 
     it.each([
         {
