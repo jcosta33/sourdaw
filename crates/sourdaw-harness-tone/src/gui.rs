@@ -414,8 +414,12 @@ unsafe extern "C" fn set_size(_plugin: *const clap_plugin, width: u32, height: u
 
 /// One line on stderr. A failed write is ignored: `eprintln!` would panic,
 /// and this is called under `extern "C"`.
+///
+/// Written in one piece because stderr is unbuffered and other writers share
+/// the pipe; the leading newline ends any line they left unfinished.
 fn report(line: std::fmt::Arguments<'_>) {
-    let _ = writeln!(std::io::stderr(), "[harness-tone] {line}");
+    let message = format!("\n[harness-tone] {line}\n");
+    let _ = std::io::stderr().write_all(message.as_bytes());
 }
 
 unsafe extern "C" fn set_parent(plugin: *const clap_plugin, window: *const clap_window) -> bool {

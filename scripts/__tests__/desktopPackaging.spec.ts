@@ -528,7 +528,7 @@ describe('packagedLaunchCommand', () => {
 
 describe('harness editor embedding report', () => {
     it('is confirmed by the success line among other output', () => {
-        const output = 'booting\n[harness-tone] editor embedded in parent 0x2e00004\nshutting down\n';
+        const output = 'booting\npartial\n[harness-tone] editor embedded in parent 0x2e00004\nshutting down\n';
 
         expect(confirmsHarnessEmbedding(output)).toBe(true);
     });
