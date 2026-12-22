@@ -169,7 +169,7 @@ const DetectedTailLabel = ({
 }): ReactElement => {
     if (detected.clamped) {
         return (
-            <span className="text-[10px] text-amber-400">
+            <span className="text-[10px] text-accent-amber">
                 capped at {detected.seconds.toFixed(2)}s — this project needs a longer tail than one export can reserve,
                 so it will be cut short
             </span>
@@ -178,13 +178,13 @@ const DetectedTailLabel = ({
 
     if (detected.seconds < minimumSeconds) {
         return (
-            <span className="text-[10px] text-orange-400/70">
+            <span className="text-[10px] text-text-tertiary">
                 {minimumSeconds.toFixed(2)}s minimum ({detected.seconds.toFixed(2)}s detected)
             </span>
         );
     }
 
-    return <span className="text-[10px] text-orange-400/70">{detected.seconds.toFixed(2)}s detected</span>;
+    return <span className="text-[10px] text-text-tertiary">{detected.seconds.toFixed(2)}s detected</span>;
 };
 
 const AutoDetectedTailLabel = ({
@@ -1016,10 +1016,10 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
             return (
                 <Stack gap={1.5} className="animate-in fade-in duration-300">
                     <Row align="end" justify="between" className="text-xs">
-                        <span className={`font-medium ${progress === 100 ? 'text-green-400' : 'text-orange-400'}`}>
+                        <span className={`font-medium ${progress === 100 ? 'text-accent-mint' : 'text-lit'}`}>
                             {statusText}
                         </span>
-                        <span className="font-mono text-[10px] text-orange-500/50">{progress.toFixed(0)}%</span>
+                        <span className="font-mono text-[10px] text-text-tertiary">{progress.toFixed(0)}%</span>
                     </Row>
                     <div
                         className="h-2 w-full overflow-hidden rounded-full border border-border-hairline bg-surface-well shadow-inner"
@@ -1146,7 +1146,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
         >
             <DialogContent
                 aria-describedby={browserExportDescriptionId}
-                className="max-h-[calc(100vh-2rem)] w-[min(620px,calc(100vw-2rem))] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden rounded-xl border border-orange-900/40 bg-surface-base p-0 sm:max-w-[620px]"
+                className="max-h-[calc(100vh-2rem)] w-[min(620px,calc(100vw-2rem))] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden rounded-xl border border-border-soft bg-surface-base p-0 sm:max-w-[620px]"
                 showCloseButton={!exporting && progress !== 100}
             >
                 <DialogHeader
@@ -1154,7 +1154,6 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                     style={{
                         background: 'linear-gradient(180deg, rgba(120,53,15,0.4) 0%, rgba(10,10,10,1) 100%)',
                         boxShadow: 'inset 0 1px 0 rgba(251,146,60,0.1), inset 0 -1px rgba(251,146,60,0.05)',
-                        margin: '-1.5rem -1.5rem 0 -1.5rem',
                     }}
                 >
                     <div className="absolute inset-0 bg-[radial-gradient(circle_at_top,_var(--tw-gradient-stops))] from-amber-500/10 via-transparent to-transparent" />
@@ -1178,8 +1177,8 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                 data-testid="export-mode-mixdown"
                                 className={
                                     mode === 'mixdown'
-                                        ? 'w-full border-orange-500/30 bg-orange-700/20 text-orange-300 hover:bg-orange-700/30'
-                                        : 'w-full border-orange-900/40 text-muted-foreground hover:border-orange-500/20 hover:bg-orange-950/20 hover:text-orange-200'
+                                        ? 'w-full border-lit/50 bg-lit/10 text-lit hover:bg-lit/15'
+                                        : 'w-full border-border-soft text-text-secondary hover:border-lit/30 hover:bg-lit/5 hover:text-text-primary'
                                 }
                                 disabled={exporting}
                                 style={mode === 'mixdown' ? { boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.05)' } : {}}
@@ -1193,8 +1192,8 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                 data-testid="export-mode-stems"
                                 className={
                                     mode === 'stems'
-                                        ? 'w-full border-amber-500/30 bg-amber-700/20 text-amber-300 hover:bg-amber-700/30'
-                                        : 'w-full border-orange-900/40 text-muted-foreground hover:border-amber-500/20 hover:bg-amber-950/20 hover:text-amber-200'
+                                        ? 'w-full border-lit/50 bg-lit/10 text-lit hover:bg-lit/15'
+                                        : 'w-full border-border-soft text-text-secondary hover:border-lit/30 hover:bg-lit/5 hover:text-text-primary'
                                 }
                                 disabled={exporting}
                                 style={mode === 'stems' ? { boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.05)' } : {}}
@@ -1207,8 +1206,8 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                 onClick={() => setMode('render-to-clip')}
                                 className={
                                     mode === 'render-to-clip'
-                                        ? 'w-full border-amber-500/30 bg-amber-700/20 text-amber-300 hover:bg-amber-700/30'
-                                        : 'w-full border-orange-900/40 text-muted-foreground hover:border-amber-500/20 hover:bg-amber-950/20 hover:text-amber-200'
+                                        ? 'w-full border-lit/50 bg-lit/10 text-lit hover:bg-lit/15'
+                                        : 'w-full border-border-soft text-text-secondary hover:border-lit/30 hover:bg-lit/5 hover:text-text-primary'
                                 }
                                 disabled={exporting}
                                 style={
@@ -1283,7 +1282,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                     checked={autoTail}
                                     onChange={(e) => setAutoTail(e.target.checked)}
                                     disabled={exporting}
-                                    className="accent-orange-500"
+                                    className="accent-[var(--color-lit)]"
                                 />
                                 Auto-detect
                             </Row>
@@ -1309,7 +1308,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                 onChange={(e) => setRenderTargetTrackId(e.target.value)}
                                 disabled={exporting}
                                 aria-label="Target track"
-                                className="w-full rounded-md border border-border-hairline bg-surface-well px-2 py-1.5 text-xs text-foreground"
+                                className="h-7 w-full"
                             >
                                 <option value="new">New audio track</option>
                                 {audioTracks.map((t) => (
@@ -1651,7 +1650,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                 <Row
                                     key={`${entry.trackId}-${entry.deviceName}`}
                                     role="status"
-                                    className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-300"
+                                    className="rounded-lg border border-accent-amber/30 bg-accent-amber/10 px-3 py-2 text-xs text-accent-amber"
                                 >
                                     Toaster &quot;{entry.deviceName}&quot; on &quot;{entry.trackName}&quot; has a
                                     sequencer pattern that is not in the arrangement. Use To timeline on the device to
@@ -1684,7 +1683,7 @@ const RangeRadio = ({ label, value, activeValue, disabled, onChange }: RangeRadi
         <label
             className={`flex cursor-pointer items-center gap-2 rounded-md border px-2 py-1.5 text-compact transition-all ${
                 active
-                    ? 'border-orange-500/30 bg-orange-950/40 text-orange-200'
+                    ? 'border-lit/50 bg-lit/10 text-lit'
                     : 'border-border-hairline bg-surface-raised text-muted-foreground hover:border-border hover:text-foreground'
             } ${disabled ? 'cursor-not-allowed opacity-40' : ''}`}
         >
@@ -1695,7 +1694,7 @@ const RangeRadio = ({ label, value, activeValue, disabled, onChange }: RangeRadi
                 checked={active}
                 disabled={disabled}
                 onChange={() => onChange(value)}
-                className="accent-orange-500"
+                className="accent-[var(--color-lit)]"
             />
             {label}
         </label>
