@@ -2,7 +2,7 @@ import { type ProjectContext } from '../../models/ProjectContext';
 import { scanPromptQuotedText } from '../../transformers/promptParser/promptQuotedText';
 
 import { blankRanges } from './blankRanges';
-import { heldProtectReading } from './heldProtectReading';
+import { PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectReferences';
 import { protectionAccumulator, type Accumulator } from './protectionAccumulator';
 import { protectionCandidates } from './protectionCandidates';
 import {
@@ -17,9 +17,9 @@ import {
 } from './protectionObjectForms';
 import { protectsNothing } from './protectsNothing';
 import { heldCloserConsumption } from './readHeldCloserConsumption';
-import { protectionMember, type MemberReading } from './readProtectionMember';
+import { readPlainProtections } from './readPlainProtections';
 import { protectionMemberRanges, type MemberRange } from './readProtectionMemberEnd';
-import { protectionSlots, type ProtectionReader, type Range, type Slot } from './readProtectionSlots';
+import { protectionSlots, type Range, type Slot } from './readProtectionSlots';
 import { readRequestTargetTrackIds } from './readRequestTargetTrackIds';
 import { readRoleFamilyProtection, type RoleTrackIds } from './readRoleFamilyProtection';
 import { slotReferences, type NamedRange } from './readSlotReferences';
@@ -77,12 +77,44 @@ export type ProtectionReading = {
 
 const { isControl, readObjectForm, readTokens } = protectionObjectForms;
 const { createAccumulator, exemptControls, protectControls, readControlActions } = protectionAccumulator;
-const { countLeadingVerbs, fullyStatesTrackMember, isBoundToken, SELECTION_PHRASES } = protectionMember;
 
+const SELECTION_PHRASES: ReadonlyMap<string, 'any' | 'track'> = new Map([
+    ['it', 'any'],
+    ['its', 'any'],
+    ['this', 'any'],
+    ['this one', 'any'],
+    ['selected', 'any'],
+    ['selected one', 'any'],
+    ['current one', 'any'],
+    ['this track', 'track'],
+    ['this channel', 'track'],
+    ['selected track', 'track'],
+    ['selected channel', 'track'],
+    ['current track', 'track'],
+    ['current channel', 'track'],
+]);
 const RESERVED_SELECTION = new RegExp(
     `\\b(?:${[...SELECTION_PHRASES.keys()].toSorted((left, right) => right.length - left.length).join('|')})\\b`,
     'giu'
 );
+const PROTECTION_VERB_WORD = /^(?:leave|leaving|keep|keeping|preserve|preserving|retain|retaining)$/u;
+
+type MemberReading =
+    | { kind: 'ignore' }
+    | { kind: 'unbound'; text: string }
+    | { kind: 'position'; text: string }
+    | { kind: 'controls'; controls: string[] }
+    | { kind: 'bound'; controls: string[]; onlyNames: boolean }
+    | { kind: 'variant'; trackIds: string[] }
+    | { kind: 'family'; trackIds: string[]; controls: string[] }
+    | { kind: 'selection'; phrase: string; scope: 'any' | 'track'; controls: string[]; pronoun: boolean };
+
+function countLeadingVerbs(tokens: readonly Token[]): number {
+    const firstOther = tokens.findIndex((token) => !PROTECTION_VERB_WORD.test(token.lower));
+    return firstOther === -1 ? tokens.length : firstOther;
+}
+
+const isBoundToken = (token: Token) => token.text.includes(PROJECT_REFERENCE_MASK_GLYPH);
 
 type MemberInput = {
     tokens: readonly Token[];
@@ -95,7 +127,7 @@ type MemberInput = {
 /** What one member of a protection's list names: a position, a selection, a bound object, or an unbound object form. */
 function readMember(input: MemberInput): MemberReading {
     const { phrase, slot, possessive, objects } = input;
-    const tokens = input.tokens.slice(countLeadingVerbs(input.tokens, slot.readBy));
+    const tokens = input.tokens.slice(countLeadingVerbs(input.tokens));
     const lowered = tokens.map((token) => token.lower).join(' ');
     if (REST_OF_MIX.test(lowered) || PROJECT_SETTING.test(lowered)) {
         return { kind: 'ignore' };
@@ -153,6 +185,28 @@ type SlotMemberState = {
     lastOwner: { controls: string[] } | null;
 };
 
+/** Whether every token belongs to one track owner and its controls, or to a control waiting for its owner. */
+function fullyStatesTrackMember(tokens: readonly Token[]): boolean {
+    const words = tokens
+        .map((token) => token.lower)
+        .filter((word) => word !== 'the' && word !== 'my' && word !== 'your' && word !== 'our');
+    const owner = (parts: readonly string[]) => {
+        const [first, ...rest] = parts;
+        return (
+            SELECTION_PHRASES.has(parts.join(' ')) ||
+            (first !== undefined &&
+                first.includes(PROJECT_REFERENCE_MASK_GLYPH) &&
+                rest.every((word) => TRACK_KIND_NOUNS.has(word)))
+        );
+    };
+    const ofIndex = words.findIndex((word) => word === 'of' || word === 'on');
+    if (ofIndex >= 0) {
+        return ofIndex > 0 && words.slice(0, ofIndex).every(isControl) && owner(words.slice(ofIndex + 1));
+    }
+    const trailingControl = words.findLastIndex((word) => !isControl(word));
+    return words.length > 0 && (words.every(isControl) || owner(words.slice(0, trailingControl + 1)));
+}
+
 /** Track candidates named in full, with mixed object candidates kept outside consumed track-only spans. */
 function readBoundTrackMember(
     member: MemberReading,
@@ -203,7 +257,7 @@ function parseSlotMember(input: {
     const unboundOwner =
         slot.strict && incompleteQuotedOwner ? readObjectForm(original, raw.some(isPossessiveS), objects) : null;
     // A quoted member never names a family, so a quoted owner is read by the object forms alone.
-    const family = slot.strict ? readFamilyMember(tokens, familyTrackIds, slot.readBy) : null;
+    const family = slot.strict ? readFamilyMember(tokens, familyTrackIds) : null;
     if (family !== null) {
         return { member: family, tokens, complete: true };
     }
@@ -211,34 +265,9 @@ function parseSlotMember(input: {
     return { member, tokens, complete: fullyStatesTrackMember(tokens) };
 }
 
-/**
- * A member's reading. Where a `protect` rereads its members, one not read whole is read again up to the owner it opens
- * with, and one that is an instruction of its own is no member: null.
- */
-function readProtectedMember(
-    input: Parameters<typeof parseSlotMember>[0],
-    references: readonly NamedRange[],
-    rereads: boolean
-): ReturnType<typeof parseSlotMember> | null {
-    const parsed = parseSlotMember(input);
-    if (!rereads || parsed.complete) {
-        return parsed;
-    }
-    const owner = heldProtectReading.trimToOwner(input.masked, input.range, references);
-    const again = owner === null ? null : parseSlotMember({ ...input, range: owner });
-    if (again?.complete) {
-        return again;
-    }
-    return unreadHeldClauses.opensOwnAction(input.masked, input.range) ? null : parsed;
-}
-
 /** A member naming a role family, read after its protection verbs. */
-function readFamilyMember(
-    tokens: readonly Token[],
-    familyTrackIds: RoleTrackIds,
-    readBy: ProtectionReader
-): MemberReading | null {
-    const family = readRoleFamilyProtection(tokens.slice(countLeadingVerbs(tokens, readBy)), familyTrackIds);
+function readFamilyMember(tokens: readonly Token[], familyTrackIds: RoleTrackIds): MemberReading | null {
+    const family = readRoleFamilyProtection(tokens.slice(countLeadingVerbs(tokens)), familyTrackIds);
     if (family === null) {
         return null;
     }
@@ -392,18 +421,13 @@ function readSlotMembers(input: {
         pendingControls: [],
         lastOwner: null,
     };
-    const rereads = heldProtectReading.rereadsMembers(masked, slot);
     for (const range of bounds) {
         if (range.resetsOwner) {
             reading.complete &&= state.pendingControls.length === 0;
             state.pendingControls = [];
             state.lastOwner = null;
         }
-        const member = { prompt, blanked, masked, slot, range, objects, familyTrackIds };
-        const parsed = readProtectedMember(member, references, rereads);
-        if (parsed === null) {
-            continue;
-        }
+        const parsed = parseSlotMember({ prompt, blanked, masked, slot, range, objects, familyTrackIds });
         const before = readingSignature(state);
         const parkedBefore = reading.unreadContinuations.length;
         applySlotMember(state, range, parsed, references, trackIds);
@@ -585,7 +609,6 @@ function readProtectionClauses(
         resolveWorkflowTrackIds(context, 'protection-role', { all: [predicate] });
     const targetTrackIds = readRequestTargetTrackIds(references, slots, context, scanned);
     let wholeBeforeCarveOut: string[] = [];
-    const protectStretches: Range[] = [];
     const closerReads: { consumed: Range[]; withheld: Range[] }[] = [];
     const skippedStretches = heldCloserConsumption.skippedStretches(prompt, scanned, masked);
     for (const slot of slots) {
@@ -604,7 +627,6 @@ function readProtectionClauses(
             familyTrackIds,
         });
         skippedStretches.record(slot, reading);
-        protectStretches.push(...heldProtectReading.readClaimStretches(masked, slot, reading));
         for (const reference of reading.unresolved) {
             found.unresolved.add(reference);
         }
@@ -645,13 +667,20 @@ function readProtectionClauses(
             inertClauses.push(slot.clause);
         }
     }
-    const heldClauses = unreadHeldClauses.read({
+    const plain = readPlainProtections({
+        masked,
+        references,
+        context,
+        requireUniqueTrackOwners: options.requireUniqueTrackOwners,
+    });
+    readings.push(...plain.readings);
+    resolvedTrackClauses.push(...plain.resolvedTrackClauses);
+    const heldClauses = unreadHeldClauses.read(
         prompt,
         masked,
-        consumed: closerReads.flatMap((read) => read.consumed),
-        withheld: closerReads.flatMap((read) => read.withheld),
-        protectStretches,
-    });
+        closerReads.flatMap((read) => read.consumed),
+        closerReads.flatMap((read) => read.withheld)
+    );
     return { reading: composeProtectionReading(readings, resolvedTrackClauses, heldClauses), inertClauses };
 }
 

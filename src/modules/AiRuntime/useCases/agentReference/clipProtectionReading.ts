@@ -5,8 +5,7 @@ import { getSelectedClipReferenceIds } from '../../transformers/promptParser/sel
 import { blankRanges } from './blankRanges';
 import { normalizePromptText } from './groundingStrategies/normalizePromptText';
 import { CONNECTIVE_WORDS, CONVENTIONAL_WORDS, protectionObjectForms } from './protectionObjectForms';
-import { BASE_PROTECTION_VERB, protectionSlots, type Range, type Slot } from './readProtectionSlots';
-import { courtesyWords } from './readSelfClosingProtection';
+import { PROTECTION_VERB, protectionSlots, type Range, type Slot } from './readProtectionSlots';
 import { refinementRequestReading } from './refinementRequestReading';
 import { resolveAgentReference } from './resolveAgentReference';
 
@@ -20,21 +19,24 @@ type ProjectClip = ProjectContext['tracks'][number]['clips'][number];
 const protectionClauseBoundary = String.raw`(?:;|[.!?](?=\s|$))`;
 const protectionReferenceCharacter = String.raw`(?:(?!${protectionClauseBoundary})[\s\S])`;
 const protectionPattern = new RegExp(
-    String.raw`\b${BASE_PROTECTION_VERB}\s+(${protectionReferenceCharacter}+?)\s+unchanged\b`,
+    String.raw`\b${PROTECTION_VERB}\s+(${protectionReferenceCharacter}+?)\s+unchanged\b`,
     'giu'
 );
-const nextInstructionVerb = String.raw`(?:${BASE_PROTECTION_VERB}|set|change|adjust|add|create|make|mute|remove|delete|rename|insert|move|copy|duplicate|trim|split|glue|stretch|quantize|transpose|normalize|fade|route|solo|arm)`;
+const nextInstructionVerb = String.raw`(?:${PROTECTION_VERB}|set|change|adjust|add|create|make|mute|remove|delete|rename|insert|move|copy|duplicate|trim|split|glue|stretch|quantize|transpose|normalize|fade|route|solo|arm)`;
 const nextInstruction = String.raw`(?:(?:and|then)\s+)*${nextInstructionVerb}\b`;
 const exclusionPattern = new RegExp(
     String.raw`\b(?:excluding|except)\s+(${protectionReferenceCharacter}+?)(?=${protectionClauseBoundary}|,\s*(?=${nextInstruction})|\s+(?=(?:and|then)\s+${nextInstruction})|$)`,
     'giu'
 );
-const emptyProtectionPattern = new RegExp(String.raw`\b${BASE_PROTECTION_VERB}\s+unchanged\b`, 'iu');
-const protectionVerbPattern = new RegExp(String.raw`\b${BASE_PROTECTION_VERB}\b`, 'iu');
-const protectionClauseStartPattern = new RegExp(String.raw`^${BASE_PROTECTION_VERB}\b`, 'iu');
-const allProtectionVerbsPattern = new RegExp(String.raw`\b${BASE_PROTECTION_VERB}\b`, 'giu');
+const emptyProtectionPattern = new RegExp(String.raw`\b${PROTECTION_VERB}\s+unchanged\b`, 'iu');
+const protectionVerbPattern = new RegExp(String.raw`\b${PROTECTION_VERB}\b`, 'iu');
+const protectionClauseStartPattern = new RegExp(String.raw`^${PROTECTION_VERB}\b`, 'iu');
+const allProtectionVerbsPattern = new RegExp(String.raw`\b${PROTECTION_VERB}\b`, 'giu');
 const exclusionVerbPattern = /\b(?:excluding|except)\b/giu;
 const protectionClauseBoundaryPattern = new RegExp(protectionClauseBoundary, 'giu');
+// The courtesy words a request opens with ahead of its verb, any number in any order, joined by any run of
+// whitespace and punctuation, and nothing else.
+export const courtesyWords = String.raw`(?:please|can\s+you|could\s+you|would\s+you|just|now|ok|okay|actually|also|hi|hey|hello|thanks|thank\s+you|kindly|sorry)`;
 const courtesySeparators = String.raw`[\s,.!…–—-]*`;
 const courtesyOpeningPattern = new RegExp(
     String.raw`^${courtesySeparators}(?:${courtesyWords}(?![\p{L}\p{N}'])${courtesySeparators})*$`,
@@ -129,7 +131,7 @@ type NameBlanking = { text: string; names: Range[]; ambiguous: boolean };
  */
 function blankObjectNames(maskedText: string, prompt: string, context: ProjectContext): NameBlanking {
     const references = refinementRequestReading.references(prompt, refinementRequestReading.candidates(context));
-    const starts = protectionSlots.startRanges(maskedText, references, 'base');
+    const starts = protectionSlots.startRanges(maskedText, references);
     const insideStart = (reference: Range) =>
         starts.some((start) => reference.start >= start.start && reference.end <= start.end);
     const overlapsStart = (reference: Range) =>
@@ -179,7 +181,7 @@ function getProtectedReferenceTexts(prompt: string, context: ProjectContext): Pr
 
     const blanking = blankObjectNames(quoteScan.maskedText, prompt, context);
     complete &&= !blanking.ambiguous;
-    for (const slot of protectionSlots.read(blanking.text, blanking.names, 'base')) {
+    for (const slot of protectionSlots.read(blanking.text, blanking.names)) {
         const range = slot.completeRange;
         if (
             range === null ||

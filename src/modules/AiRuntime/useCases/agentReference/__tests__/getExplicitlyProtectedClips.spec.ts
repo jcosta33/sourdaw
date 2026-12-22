@@ -99,38 +99,6 @@ describe('getExplicitlyProtectedClips', () => {
         });
     });
 
-    describe('a verb or a self-closing clause that only the track reader reads', () => {
-        it('reads a preserve with no closing word as an unfinished clip protection', () => {
-            expect(getExplicitClipProtection('preserve Lead and rename Verse', context)).toEqual({
-                clips: [],
-                complete: false,
-            });
-        });
-
-        it.each([
-            'rename Verse while protecting Lead',
-            'rename Verse and protect the mix',
-            'rename Verse and protect the swing',
-            'mute Guitar, preserve Lead, please',
-            'protect Lead and rename Verse',
-        ])('reads "%s" as complete with no clips', (prompt) => {
-            expect(getExplicitClipProtection(prompt, context)).toEqual({ clips: [], complete: true });
-        });
-
-        it('reads a closed clip protection beside a purpose clause', () => {
-            expect(
-                getExplicitClipProtection('rename Verse to protect the mix and keep Lead unchanged', context)
-            ).toEqual({ clips: [{ id: lead.id, name: lead.name }], complete: true });
-        });
-
-        it('reads a request naming a hold time after "and" as complete with no clips', () => {
-            expect(getExplicitClipProtection('set the gate attack and hold time to 5 ms', context)).toEqual({
-                clips: [],
-                complete: true,
-            });
-        });
-    });
-
     describe('a protection joined to the next instruction by a bare and', () => {
         const alpha = createClip('clip-alpha', 'Alpha');
         const beta = createClip('clip-beta', 'Beta');
@@ -138,17 +106,6 @@ describe('getExplicitlyProtectedClips', () => {
         const alphaBeta = { ...context, tracks: [createTrack('track-pair', 'Pair', [alpha, beta])] };
         const alphaCopyBeta = { ...context, tracks: [createTrack('track-copy', 'Pair', [alpha, copyBeta])] };
         const alphaOnly = [{ id: alpha.id, name: alpha.name }];
-
-        it.each([
-            "don't touch Alpha, protect Beta",
-            "don't touch Alpha and protect Beta unchanged",
-            'without touching Alpha, protect Beta',
-        ])('reads a verb only the track reader knows as part of the prohibited list in "%s"', (prompt) => {
-            expect(getExplicitClipProtection(prompt, alphaBeta)).toEqual({
-                clips: [...alphaOnly, { id: beta.id, name: beta.name }],
-                complete: true,
-            });
-        });
 
         it.each([
             'leave Alpha alone and rename Beta',
