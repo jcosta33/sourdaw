@@ -2096,6 +2096,40 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
             expect(range()).toEqual({ startBeat: 4, endBeat: 6, trackIds: ['t2', 't3'] });
         });
 
+        it('leaves out a scrolled-out row ending on the top edge the drag leaves through', () => {
+            setupLanes('marquee');
+            changeView({ scrollY: 100 });
+            const { result } = renderInteractions();
+            mouseDown(result, 100, 150);
+            mouseMove(result, 300, 50);
+
+            mouseLeave(result, 300, -20);
+
+            expect(range()?.trackIds).toEqual(['t2', 't3']);
+        });
+
+        it('leaves out a row starting on the bottom edge the drag leaves through', () => {
+            setupLanes('marquee');
+            const { result } = renderInteractions();
+            mouseDown(result, 100, 350);
+            mouseMove(result, 300, 450);
+
+            mouseLeave(result, 300, 900);
+
+            expect(range()?.trackIds).toEqual(['t4', 't5']);
+        });
+
+        it('selects only its own row on a sideways drag along the first pixel of that row', () => {
+            setupLanes('marquee');
+            const { result } = renderInteractions();
+            mouseDown(result, 100, 200);
+            mouseMove(result, 500, 200);
+
+            mouseUp(result, 500, 200);
+
+            expect(range()?.trackIds).toEqual(['t3']);
+        });
+
         it('commits nothing when a press without a drag leaves the canvas', () => {
             setupLanes('marquee');
             const { result } = renderInteractions();

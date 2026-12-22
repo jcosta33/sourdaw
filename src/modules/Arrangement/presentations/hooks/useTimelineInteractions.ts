@@ -222,7 +222,7 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
         if (!rect) {
             return { x, y };
         }
-        return { x: Math.max(0, Math.min(rect.width, x)), y: Math.max(0, Math.min(rect.height, y)) };
+        return { x: Math.max(0, Math.min(rect.width, x)), y: Math.max(0, Math.min(rect.height - 1, y)) };
     };
 
     // ── Gesture cancellation (Escape / window blur / pointer leaving canvas) ──
@@ -841,7 +841,7 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
         let trackYOffset = 0;
         for (const track of model.tracks) {
             const h = getRenderedTrackExtent(track);
-            if (!(trackYOffset + h < top || trackYOffset > bottom)) {
+            if (!(trackYOffset + h <= top || trackYOffset > bottom)) {
                 hitTrackIds.push(track.id);
                 for (const clip of track.clips) {
                     if (clip.endBeat > leftBeat && clip.startBeat < rightBeat) {
