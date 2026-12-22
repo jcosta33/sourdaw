@@ -1613,6 +1613,74 @@ describe('AutomergeSync', () => {
         expect((live as Doc<SeededDoc>).projectMeta).toEqual({ projectId: hostId, name: 'Host rename' });
     });
 
+    it('applies nothing a refused peer had waiting, after the session has forgotten that peer', async () => {
+        const hostId = 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa';
+        const canonical = change(seedAmDoc(), (draft) => {
+            draft.projectMeta = { projectId: hostId, name: 'Host project' };
+        });
+        const branch = change(automergeInit<{ note?: string }>(), (draft) => {
+            draft.note = 'before';
+        });
+        let live: Doc<unknown> = clone(canonical, 'aaaaaaaaaaaaaaaa');
+        const branchLive: Doc<unknown> = clone(branch);
+        vi.mocked(getCrdtDoc).mockImplementation((docId) => (docId === 'root' ? live : branchLive));
+        vi.mocked(replaceCrdtDocInLineage).mockImplementation(({ id, doc }) => {
+            if (id === 'root') {
+                live = doc;
+            }
+        });
+        const prepared = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        const onUnrelatedProject = vi.fn(({ peerId }: { peerId: PeerId }) => sync.forgetPeer(peerId));
+        const sync: AutomergeSync = new AutomergeSync(makePeerManager(), {
+            getProtectedProjectId: () => hostId,
+            onUnrelatedProject,
+            prepareSyncPersistence: async () => {
+                prepared.resolve();
+                await release.promise;
+                return undefined;
+            },
+        });
+        const editBearingMessage = (remote: Doc<unknown>, local: Doc<unknown>): string =>
+            createPeerSyncMessages({ remote, local }).find(
+                (message) => decodeSyncMessage(base64ToBytes(message)).changes.length > 0
+            )!;
+        const editor = change(clone(canonical, 'bbbbbbbbbbbbbbbb'), (draft) => {
+            draft.peerProbe = 'editor edit';
+        });
+        const otherProject = change(clone(canonical, 'cccccccccccccccc'), (draft) => {
+            draft.projectMeta = { projectId: 'bbbbbbbb-bbbb-8bbb-8bbb-bbbbbbbbbbbb', name: 'Another song' };
+        });
+        const waitingRoot = change(clone(canonical, 'dddddddddddddddd'), (draft) => {
+            draft.projectMeta = { projectId: hostId, name: 'Refused peer rename' };
+        });
+        const waitingBranch = change(clone(branch), (draft) => {
+            draft.note = 'after';
+        });
+        const deliveries = [
+            { docId: 'root', message: editBearingMessage(otherProject, live) },
+            { docId: 'root', message: editBearingMessage(waitingRoot, live) },
+            { docId: 'branch_idea', message: editBearingMessage(waitingBranch, branchLive) },
+        ];
+
+        sync.receiveSync({
+            peerId: 'editor',
+            docId: 'root',
+            syncMessageBase64: editBearingMessage(editor, live),
+        });
+        await prepared.promise;
+        for (const { docId, message } of deliveries) {
+            sync.receiveSync({ peerId: 'stranger', docId, syncMessageBase64: message });
+        }
+        release.resolve();
+        await sync.flushPersistence();
+
+        expect(onUnrelatedProject).toHaveBeenCalledExactlyOnceWith({ peerId: 'stranger' });
+        expect(replaceCrdtDocInLineage).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'root' }));
+        expect((live as Doc<SeededDoc>).projectMeta).toEqual({ projectId: hostId, name: 'Host project' });
+        expect((live as Doc<SeededDoc>).peerProbe).toBe('editor edit');
+    });
+
     it('accepts a guest edit while the host already holds a conflicting project ID', async () => {
         const hostId = 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa';
         const canonical = change(seedAmDoc(), (draft) => {

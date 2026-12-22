@@ -37,6 +37,7 @@ import { collaborationStore } from '../../../stores/collaborationStore';
 import { createPeerSyncMessages } from '../../__tests__/peerSyncHandshake';
 import { joinSession } from '../joinSession';
 import { leaveSession } from '../leaveSession';
+import { sessionRuntimePrimitives } from '../sessionManagement';
 
 /**
  * The joiner runs the real session runtime against the real document
@@ -419,6 +420,59 @@ describe('joining with a project already open', () => {
 
         expect(opener.open).toHaveBeenCalledTimes(1);
         expect(getHeads(host.document)).toEqual(hostHeads);
+    });
+
+    it('opens a separately created project that carries the same project ID', async () => {
+        const host = createHost(createProject(JOINER_PROJECT, 'Night Drive', 'HostDrums'));
+        const hostBytes = save(host.document);
+
+        await connect();
+        await untilLive();
+
+        expect(opener.open).toHaveBeenCalledTimes(1);
+        expect(trackNames(openRoot())).toEqual(['HostDrums']);
+        expect(save(host.document)).toEqual(hostBytes);
+        expect(headsNamedToTheHost().filter((head) => changeHashes(joinerProject).includes(head))).toEqual([]);
+    });
+
+    it('does not go live when the opener leaves another document open', async () => {
+        const host = createHost(clone(hostProject));
+        const hostHeads = getHeads(host.document);
+        const heads = getHeads(openRoot());
+        opener.open.mockResolvedValueOnce('opened');
+
+        await connect();
+
+        const message = 'Could not open the shared project.';
+        await vi.waitFor(() => expect(collaborationStore.value?.error).toBe(message));
+        expect(collaborationStore.value).toMatchObject({ isEnabled: false, connectionStatus: 'error' });
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(message, 'error');
+        expect(getHeads(openRoot())).toEqual(heads);
+        expect(getHeads(host.document)).toEqual(hostHeads);
+    });
+
+    it('keeps the guest document and says why when the host root adopted is unrelated', async () => {
+        createHost(clone(joinerProject));
+        await connect();
+        await untilLive();
+        const heads = getHeads(openRoot());
+
+        sessionRuntimePrimitives.state.automergeSync!.adoptPeer({
+            peerId: 'host-peer',
+            syncState: initSyncState(),
+            receivedRoot: hostProject,
+        });
+
+        // The delivery waits for any persistence the join itself still holds.
+        await vi.waitFor(() =>
+            expect(collaborationStore.value).toMatchObject({
+                connectionStatus: 'disconnected',
+                error: 'Could not join: the host has a different project open. Your project was not changed.',
+                peers: [],
+            })
+        );
+        expect(getHeads(openRoot())).toEqual(heads);
+        expect(trackNames(openRoot())).toEqual(['MyBass']);
     });
 
     it('merges the offline edits of both sides when rejoining one project', async () => {

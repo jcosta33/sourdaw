@@ -1,4 +1,13 @@
-import { type Doc, change, clone, getHeads, init } from '@automerge/automerge';
+import {
+    type Doc,
+    change,
+    clone,
+    generateSyncMessage,
+    getHeads,
+    init,
+    initSyncState,
+    receiveSyncMessage,
+} from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -8,7 +17,7 @@ import {
     persistCrdtProject,
     removeCrdtDoc,
 } from '#/modules/CrdtDocument/useCases';
-import { transportStore } from '#/modules/Transport/stores';
+import { base64ToBytes, bytesToBase64 } from '#/utils/base64';
 
 import { type PeerId, type PeerMessage } from '../../models/CollaborationTypes';
 import { AutomergeSync } from '../automergeSync';
@@ -20,7 +29,9 @@ vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => ({
     persistCrdtProject: vi.fn().mockResolvedValue(undefined),
 }));
 
-type RootDocument = { tracks?: { tracks: { id: string; name: string }[] } };
+type RootDocument = {
+    tracks?: { tracks: { id: string; name: string; clips?: { id: string; assetHash: string }[] }[] };
+};
 
 function liveRoot(): Doc<RootDocument> {
     const doc = getCrdtDoc<RootDocument>('root');
@@ -113,19 +124,104 @@ describe('AutomergeSync separately created projects', () => {
         expect(persistCrdtProject).not.toHaveBeenCalled();
     });
 
-    it('keeps the host recording, and its project, when a peer with another project joins', async () => {
+    it("keeps the host's recorded take when a peer with another project joins", async () => {
         writeLocalProject();
-        const idle = transportStore.value!;
-        transportStore.set({ ...idle, isPlaying: true, isRecording: true });
+        const take = { id: 'take', assetHash: 'hash-take' };
+        mutateCrdtDoc<RootDocument>({
+            id: 'root',
+            changeFn: (draft) => {
+                draft.tracks!.tracks[1]!.clips = [take];
+            },
+        });
         const headsBefore = getHeads(liveRoot());
         const { sync, onUnrelatedProject } = createSync();
 
         await deliver(sync, createPeerSyncMessages({ remote: createSeparateProject(['Master']), local: liveRoot() }));
 
         expect(onUnrelatedProject).toHaveBeenCalledTimes(1);
-        expect(transportStore.value).toMatchObject({ isPlaying: true, isRecording: true });
+        expect(liveRoot().tracks?.tracks[1]?.clips).toEqual([take]);
         expect(getHeads(liveRoot())).toEqual(headsBefore);
-        transportStore.set(idle);
+    });
+
+    it('relays edits between two guests of one project while refusing a third with another', async () => {
+        writeLocalProject();
+        const guests = new Map<PeerId, ReturnType<typeof createGuest>>();
+        const onUnrelatedProject = vi.fn(({ peerId }: { peerId: PeerId }) => host.forgetPeer(peerId));
+        const host: AutomergeSync = new AutomergeSync(
+            {
+                getConnectedPeerIds: () => [...guests.keys()],
+                sendCrdtSync: ({ peerId, message }) => {
+                    if (message.type === 'crdt-sync') {
+                        queueMicrotask(() => guests.get(peerId)!.receive(message.data));
+                    }
+                },
+            },
+            { onUnrelatedProject }
+        );
+        function createGuest(peerId: PeerId, initial: Doc<RootDocument>) {
+            let document = initial;
+            let syncState = initSyncState();
+            function send(): void {
+                const [nextSyncState, message] = generateSyncMessage(document, syncState);
+                syncState = nextSyncState;
+                if (message) {
+                    const syncMessageBase64 = bytesToBase64(message);
+                    queueMicrotask(() => host.receiveSync({ peerId, docId: 'root', syncMessageBase64 }));
+                }
+            }
+            return {
+                get document(): Doc<RootDocument> {
+                    return document;
+                },
+                receive(data: string): void {
+                    [document, syncState] = receiveSyncMessage(document, syncState, base64ToBytes(data));
+                    send();
+                },
+                addTrack(name: string): void {
+                    document = change(document, (draft) => {
+                        draft.tracks!.tracks.push({ id: `peer-${name}`, name });
+                    });
+                    send();
+                },
+                join(): void {
+                    send();
+                },
+            };
+        }
+        const ada = createGuest('ada', clone(liveRoot()));
+        const bo = createGuest('bo', clone(liveRoot()));
+        const cy = createGuest('cy', createSeparateProject(['Master']));
+        guests.set('ada', ada).set('bo', bo).set('cy', cy);
+        host.start();
+        const sortedNames = (document: Doc<RootDocument>): string[] => trackNames(document).toSorted();
+
+        ada.join();
+        bo.join();
+        cy.join();
+        cy.addTrack('Cy');
+        ada.addTrack('Ada');
+        bo.addTrack('Bo');
+
+        const related = ['Ada', 'Bo', 'Drums', 'Master'];
+        await vi.waitFor(() => {
+            expect(sortedNames(liveRoot())).toEqual(related);
+            expect(sortedNames(ada.document)).toEqual(related);
+            expect(sortedNames(bo.document)).toEqual(related);
+            expect(onUnrelatedProject).toHaveBeenCalledExactlyOnceWith({ peerId: 'cy' });
+        });
+
+        cy.addTrack('CyLater');
+        ada.addTrack('AdaLater');
+
+        const relatedLater = ['Ada', 'AdaLater', 'Bo', 'Drums', 'Master'];
+        await vi.waitFor(() => {
+            expect(sortedNames(bo.document)).toEqual(relatedLater);
+            expect(sortedNames(liveRoot())).toEqual(relatedLater);
+            expect(sortedNames(ada.document)).toEqual(relatedLater);
+        });
+        expect(onUnrelatedProject).toHaveBeenCalledTimes(1);
+        await host.flushPersistence();
+        host.stop();
     });
 
     it('sends a refused peer no later local edit while another peer still receives it', async () => {

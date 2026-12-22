@@ -214,8 +214,9 @@ export type AutomergeSyncHooks = {
     onSyncQuarantineLifted?: (input: { peerId: PeerId }) => void;
     /**
      * Called when a peer's root delivery was refused because it belongs to a
-     * separately created project. Nothing from it was applied, and the root
-     * channel to this peer is closed.
+     * separately created project. Nothing from that delivery was applied, and
+     * nothing more is exchanged with this peer on any document until the
+     * session stops: `forgetPeer` does not reopen it.
      */
     onUnrelatedProject?: (input: { peerId: PeerId }) => void;
 };
@@ -412,6 +413,13 @@ export class AutomergeSync {
      */
     private quarantinedChannels = new Set<string>();
     /**
+     * Peers refused for having a separately created project. Kept apart from
+     * the quarantine, which `forgetPeer` lifts while deliveries the peer sent
+     * before the refusal may still be waiting. A rejoin needs a new invite,
+     * which mints a new peer ID.
+     */
+    private refusedPeerIds = new Set<PeerId>();
+    /**
      * Consecutive sanitation failures per `${peerId} ${docId}`. An entry only
      * exists while a channel is mid-streak: any delivery that sanitizes
      * deletes it, so faults separated by successful traffic never add up.
@@ -467,6 +475,7 @@ export class AutomergeSync {
         this.syncStates.clear();
         this.sendQueues.clear();
         this.quarantinedChannels.clear();
+        this.refusedPeerIds.clear();
         this.sanitationFailures.clear();
     }
 
@@ -737,7 +746,7 @@ export class AutomergeSync {
             logger.warn('[AutomergeSync] Dropping sync for unknown docId from peer', peerId, docId);
             return;
         }
-        if (this.quarantinedChannels.has(AutomergeSync.channelKey(peerId, docId))) {
+        if (this.isChannelClosed(peerId, docId)) {
             return;
         }
         const captured = this.hooks.captureSyncAcceptance?.({ peerId, docId });
@@ -807,7 +816,7 @@ export class AutomergeSync {
         }
         // A delivery deferred behind a barrier or transition was admitted
         // before its channel may have closed.
-        if (this.quarantinedChannels.has(AutomergeSync.channelKey(peerId, docId))) {
+        if (this.isChannelClosed(peerId, docId)) {
             return;
         }
         if (this.persistenceBarrierCount > 0) {
@@ -1467,10 +1476,14 @@ export class AutomergeSync {
         }
     }
 
+    private isChannelClosed(peerId: PeerId, docId: string): boolean {
+        return this.refusedPeerIds.has(peerId) || this.quarantinedChannels.has(AutomergeSync.channelKey(peerId, docId));
+    }
+
     /**
-     * Close the channel a separately created project arrived on. Not a
-     * quarantine report: that tells people to rejoin, which cannot relate the
-     * two projects.
+     * Refuse a peer whose separately created project arrived. Not a quarantine
+     * report: that tells people to rejoin, which cannot relate the two
+     * projects.
      */
     private refuseUnrelatedProject({
         peerId,
@@ -1483,7 +1496,7 @@ export class AutomergeSync {
     }): void {
         logger.warn('[AutomergeSync] Refusing a separately created project from peer', peerId, docId);
         peerStates.delete(docId);
-        this.quarantinedChannels.add(AutomergeSync.channelKey(peerId, docId));
+        this.refusedPeerIds.add(peerId);
         this.hooks.onUnrelatedProject?.({ peerId });
     }
 
@@ -1558,7 +1571,7 @@ export class AutomergeSync {
         const key = AutomergeSync.channelKey(peerId, docId);
         // Nothing is generated for a closed channel: this peer and this
         // document can no longer converge, so continuing to send is waste.
-        if (this.quarantinedChannels.has(key)) {
+        if (this.isChannelClosed(peerId, docId)) {
             return;
         }
         const previous = this.sendQueues.get(key) ?? Promise.resolve();
@@ -1589,7 +1602,7 @@ export class AutomergeSync {
         // the channel was open runs a turn later, and the channel can close in
         // between — the last failed delivery queues a reply and the next one
         // quarantines. A closed channel must not emit that reply.
-        if (this.quarantinedChannels.has(AutomergeSync.channelKey(peerId, docId))) {
+        if (this.isChannelClosed(peerId, docId)) {
             return;
         }
 
