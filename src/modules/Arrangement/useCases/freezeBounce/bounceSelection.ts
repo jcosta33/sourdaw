@@ -15,7 +15,6 @@ import { type Clip, type Track } from '../../models/Track';
 import { resolveEligibleClipWriteTarget } from '../../stores/resolveEligibleClipWriteTarget';
 import { trackStore, type TrackStoreState } from '../../stores/trackStore';
 import { audioSourceAtBeat } from '../clipEditing/audioSourceAtBeat';
-import { cutEdgeFadeEntry } from '../clipEditing/cutEdgeFadeEntry';
 import { collectTracksClipBufferIds } from '../timeOperations/collectTracksClipBufferIds';
 
 import { BOUNCE_SOURCE_CHANGED_MESSAGE } from './bounceAuthorityConstants';
@@ -335,7 +334,7 @@ export async function bounceSelection(
                         ...clip,
                         endBeat: startBeat,
                         name: `${clip.name} (L)`,
-                        ...cutEdgeFadeEntry({ start: false, end: true }),
+                        fadeOutBeats: 0,
                         ...bouncedLeftContentEntry(clip),
                     },
                     {
@@ -343,7 +342,7 @@ export async function bounceSelection(
                         id: rightClipId,
                         startBeat: endBeat,
                         name: `${clip.name} (R)`,
-                        ...cutEdgeFadeEntry({ start: true, end: false }),
+                        fadeInBeats: 0,
                         audioOffsetBeats: (clip.audioOffsetBeats ?? 0) + (endBeat - clip.startBeat),
                         ...rightSource,
                     }
@@ -363,12 +362,7 @@ export async function bounceSelection(
             if (clip.startBeat < startBeat) {
                 // Crosses the left edge: keep the left part; in-selection notes
                 // move to a throwaway id and are removed.
-                keptClips.push({
-                    ...clip,
-                    endBeat: startBeat,
-                    ...cutEdgeFadeEntry({ start: false, end: true }),
-                    ...bouncedLeftContentEntry(clip),
-                });
+                keptClips.push({ ...clip, endBeat: startBeat, fadeOutBeats: 0, ...bouncedLeftContentEntry(clip) });
                 if (clip.type === 'midi') {
                     const mediaSplit = startBeat - clip.startBeat + (clip.midiOffsetBeats ?? 0);
                     const discardId = `clip-bsel-discard-${crypto.randomUUID().slice(0, 8)}`;
@@ -395,7 +389,7 @@ export async function bounceSelection(
                 ...clip,
                 id: rightClipId,
                 startBeat: endBeat,
-                ...cutEdgeFadeEntry({ start: true, end: false }),
+                fadeInBeats: 0,
                 audioOffsetBeats: (clip.audioOffsetBeats ?? 0) + (endBeat - clip.startBeat),
                 ...rightSource,
             });
