@@ -81,6 +81,11 @@ function isRoutedToSoloedTrack(
     return isRoutedToSoloedTrack(outputTrack, allTracks, liveStripTrackIds, visited);
 }
 
+/** Whether an engaged solo still plays this strip in its own right. */
+function isListenedTo(track: Track, allTracks: readonly Track[], liveStripTrackIds: ReadonlySet<string>): boolean {
+    return track.soloed || track.soloSafe || isRoutedToSoloedTrack(track, allTracks, liveStripTrackIds);
+}
+
 /**
  * The strips a soloed strip is heard through: every output hop towards the
  * master from each engaging solo and, for a kit pad, from its kit folder, which
@@ -190,7 +195,7 @@ export function applySoloLogic({
             soloGatedTrackIds.add(track.id);
 
             const kitFolder = findKitFolder(track, tracks, liveStripTrackIds);
-            if (kitFolder && !kitFolder.soloed && !isRoutedToSoloedTrack(kitFolder, tracks, liveStripTrackIds)) {
+            if (kitFolder && !isListenedTo(kitFolder, tracks, liveStripTrackIds)) {
                 withheldPadTrackIds.add(track.id);
             }
         }

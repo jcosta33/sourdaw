@@ -253,10 +253,17 @@ describe('applySoloLogic', () => {
             expect(result.withheldPadTrackIds).toEqual(new Set());
         });
 
-        it('withholds the pads of a solo-safe kit while an unrelated track is soloed', () => {
-            const result = plan({ soloed: 'unrelated', kitSoloSafe: true });
+        it('withholds the pads of a kit that is not solo-safe while an unrelated track is soloed', () => {
+            const result = plan({ soloed: 'unrelated' });
 
             expect(result.withheldPadTrackIds).toEqual(new Set(['pad-a', 'pad-b']));
+        });
+
+        it.each(['unrelated', 'pad-a'])('withholds no pad of a solo-safe kit while %s is soloed', (soloed) => {
+            const result = plan({ soloed, kitSoloSafe: true });
+
+            expect(result.soloGatedTrackIds.has('pad-b')).toBe(true);
+            expect(result.withheldPadTrackIds).toEqual(new Set());
         });
     });
 

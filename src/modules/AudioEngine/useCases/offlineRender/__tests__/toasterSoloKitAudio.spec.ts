@@ -156,11 +156,11 @@ function clipFor(trackId: string): Track['clips'][number] {
  * `outputs` sends a pad elsewhere. `sink` is a muted bus: a pad sent there is
  * not heard dry, while its notes still reach the kit.
  */
-function session(soloed: readonly string[], outputs: Record<string, string>): Track[] {
+function session(soloed: readonly string[], outputs: Record<string, string>, soloSafe: readonly string[]): Track[] {
     const track = (id: string, kind: Track['kind'], over: Partial<Track>): Track => ({
         ...createTrack({ id, name: id, kind, withoutDefaultDevice: true }),
         gain: 1,
-        soloSafe: false,
+        soloSafe: soloSafe.includes(id),
         soloed: soloed.includes(id),
         ...over,
     });
@@ -185,11 +185,13 @@ async function renderKit({
     playing = PAD_IDS,
     sends = 0.8,
     outputs = {},
+    soloSafe = [],
 }: {
     soloed?: readonly string[];
     playing?: readonly string[];
     sends?: number;
     outputs?: Record<string, string>;
+    soloSafe?: readonly string[];
 }): Promise<KitRender> {
     postedPads = [];
     const notesByClipId = Object.fromEntries(
@@ -201,7 +203,7 @@ async function renderKit({
         ])
     );
     mocks.resolveRenderContext.mockReturnValue({
-        tracks: { tracks: session(soloed, outputs) },
+        tracks: { tracks: session(soloed, outputs, soloSafe) },
         midi: { probabilitySeed: 1, notesByClipId, ccByClipId: {}, pitchBendByClipId: {} },
         transport: null,
         defaultTempo: 120,
@@ -319,6 +321,13 @@ describe('exported Toaster kit under solo', () => {
         expect(soloed.pads).toEqual([0, 1, 2]);
         expectSameAudio(soloed.buffer, wetOnly.buffer);
         expect(nullTest({ a: soloed.buffer, b: withoutPadB.buffer }).residualPeakDbfs).toBeGreaterThan(-60);
+    });
+
+    it("keeps a solo-safe kit's reverb and delay while an unrelated track is soloed", async () => {
+        const soloed = await renderKit({ soloed: ['sink'], soloSafe: ['toaster', 'drums'] });
+
+        expect(soloed.pads).toEqual([0, 1, 2]);
+        expect(peakFrom(soloed.buffer, 0.8)).toBeGreaterThan(0.001);
     });
 
     it('plays every pad when nothing is soloed', async () => {
