@@ -254,7 +254,9 @@ export const DelayTaps = ({
     useEffect(() => {
         const canvas = canvasRef.current;
         const ctx = canvas?.getContext('2d');
-        if (!canvas || !ctx) return undefined;
+        if (!canvas || !ctx) {
+            return undefined;
+        }
         return observeThemeRedraw(() => {
             const showDragHint = isInteractive && !isDraggingRef.current;
             const hitPoints = drawDelayTaps(canvas, ctx, { time, feedback, mix, width, height, showDragHint });
@@ -265,7 +267,9 @@ export const DelayTaps = ({
 
     const handlePointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
         const canvas = canvasRef.current;
-        if (!onParamChange || !canvas) return;
+        if (!onParamChange || !canvas) {
+            return;
+        }
         const rect = canvas.getBoundingClientRect();
         dragTargetRef.current = pickDragTarget(
             event.clientX - rect.left,
@@ -281,7 +285,9 @@ export const DelayTaps = ({
     const handlePointerMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
         const canvas = canvasRef.current;
         const target = dragTargetRef.current;
-        if (!onParamChange || !isDraggingRef.current || !target || !canvas) return;
+        if (!onParamChange || !isDraggingRef.current || !target || !canvas) {
+            return;
+        }
         const rect = canvas.getBoundingClientRect();
         const point = { mx: event.clientX - rect.left, my: event.clientY - rect.top };
         const { paramId, value } = computeDraggedParam(target, point, { width, height });
@@ -290,7 +296,9 @@ export const DelayTaps = ({
 
     const handlePointerUp = (event: React.PointerEvent<HTMLCanvasElement>) => {
         const canvas = canvasRef.current;
-        if (!onParamChange || !canvas) return;
+        if (!onParamChange || !canvas) {
+            return;
+        }
         isDraggingRef.current = false;
         dragTargetRef.current = null;
         canvas.releasePointerCapture(event.pointerId);
