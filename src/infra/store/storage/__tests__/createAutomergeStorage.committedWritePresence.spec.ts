@@ -38,7 +38,7 @@ const deduplicateRows = (slot: RowSlot): RowSlot => {
             continue;
         }
         seen.add(row.id);
-        rows.push({ ...row });
+        rows.push({ id: row.id, name: row.name });
     }
     return { rows };
 };
