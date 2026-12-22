@@ -13899,20 +13899,6 @@
             "count": 1
         }
     },
-    "src/modules/MIDI/useCases/arpeggiator.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "eslint/max-params": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 3
-        }
-    },
     "src/modules/MIDI/useCases/chordStamps/stampChord.ts": {
         "eslint/max-params": {
             "count": 1
