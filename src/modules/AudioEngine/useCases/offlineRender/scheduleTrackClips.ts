@@ -230,6 +230,21 @@ function resolveRegionBoundSeconds(regionEndSeconds: number | undefined): number
     return regionEndSeconds ?? Number.POSITIVE_INFINITY;
 }
 
+/** Whether a Toaster pad stays out of the kit: muted where mutes are honoured, disabled, or withheld by solo. */
+function isPadKeptOutOfKit(
+    pad: Track,
+    honorMuted: boolean,
+    withheldPadTrackIds: ReadonlySet<string> | undefined
+): boolean {
+    if (honorMuted && pad.muted) {
+        return true;
+    }
+    if (pad.disabled) {
+        return true;
+    }
+    return withheldPadTrackIds?.has(pad.id) ?? false;
+}
+
 export async function scheduleTrackClips({
     captured,
     latency,
@@ -477,11 +492,8 @@ export async function scheduleTrackClips({
         const children = allTracks.filter((time) => time.parentId === track.id);
         for (let index = 0; index < children.length; index++) {
             const childTrack = children[index];
-            if (!childTrack || (honorMuted && childTrack.muted) || childTrack.disabled) {
-                continue;
-            }
             // Skipped after indexing, so the other pads keep their numbers.
-            if (withheldPadTrackIds?.has(childTrack.id)) {
+            if (!childTrack || isPadKeptOutOfKit(childTrack, honorMuted, withheldPadTrackIds)) {
                 continue;
             }
             const childClips = resolveTrackClipsWithComping(

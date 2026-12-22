@@ -102,8 +102,16 @@ function collectEnabledBusIds(tracks: readonly Track[]): ReadonlySet<string> {
     );
 }
 
-function shouldWithholdTrackMidi(track: Track, busTrackIds: ReadonlySet<string>): boolean {
+function shouldWithholdTrackMidi(
+    track: Track,
+    busTrackIds: ReadonlySet<string>,
+    withheldPadTrackIds: ReadonlySet<string>
+): boolean {
     if (track.disabled) {
+        return true;
+    }
+    // A frozen pad plays its own buffer, which its closed strip covers.
+    if (withheldPadTrackIds.has(track.id) && !frozenBufferIdOf(track)) {
         return true;
     }
     return track.muted && !track.sends.some((send) => send.preFader && busTrackIds.has(send.busId));
@@ -778,9 +786,7 @@ export async function scheduleMidiNotes(
                 onTrackComplete?.(track.id);
             }
         };
-        // A frozen pad plays its own buffer, which its closed strip covers.
-        const soloWithholdsPad = withheldPadTrackIds.has(track.id) && !frozenBufferIdOf(track);
-        if (shouldWithholdTrackMidi(track, busTrackIds) || soloWithholdsPad) {
+        if (shouldWithholdTrackMidi(track, busTrackIds, withheldPadTrackIds)) {
             noteStoredControllersTrackMuteWithheld(track.id);
             completeTrack();
             continue;

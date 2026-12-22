@@ -29,13 +29,6 @@ vi.mock('#/infra/release/deviceReleaseAdmission', async (importOriginal) => {
 const shouldPlayProbability = vi.hoisted(() => vi.fn((_input: { eventId: string }) => true));
 const registerScheduledSourceMock = vi.hoisted(() => vi.fn<(node: AudioScheduledSourceNode) => void>());
 
-// One double for the track store: the barrel the scheduler reads and the file
-// the solo reader behind that barrel reads must answer with the same session.
-const trackStoreDouble = vi.hoisted(() => ({ value: { tracks: [] as unknown[] } }));
-vi.mock('#/modules/Arrangement/stores/trackStore', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('#/modules/Arrangement/stores/trackStore')>()),
-    trackStore: trackStoreDouble,
-}));
 vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/Arrangement/stores')>();
     return {
@@ -63,7 +56,7 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
         takeLaneStore: actual.takeLaneStore,
         vcaGroupStore: actual.vcaGroupStore,
         readSoloWithheldPadTrackIds: actual.readSoloWithheldPadTrackIds,
-        trackStore: trackStoreDouble,
+        trackStore: actual.trackStore,
     };
 });
 vi.mock('#/modules/MIDI/stores', async (importOriginal) => ({
@@ -206,6 +199,11 @@ function midiClip(overrides: Record<string, unknown> = {}): Clip {
     } as Clip;
 }
 
+/** The session the scheduler and the real solo rule both read. */
+function publish(tracks: Track[]): void {
+    trackStore.set({ tracks, selectedTrackId: null, ghostClips: [] });
+}
+
 // Audit #4591 — a muted track's pre-fader (cue) sends keep feeding their bus:
 // the audio scheduler keeps such a track scheduled (FX-8 / #3651) and the
 // offline mixdown schedules it too (`resolveOfflineMixAudibility`). The MIDI
@@ -214,7 +212,7 @@ describe('scheduleMidiNotes — muted MIDI track with a pre-fader send', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         injectedWithheldDeviceTypes.clear();
-        (trackStore as { value: unknown }).value = { tracks: [] };
+        publish([]);
         (midiStore as { value: unknown }).value = null;
         (automationStore as { value: unknown }).value = null;
         (tempoMapStore as { value: unknown }).value = { changes: [] };
@@ -250,7 +248,7 @@ describe('scheduleMidiNotes — muted MIDI track with a pre-fader send', () => {
             sends: [{ id: 'send-1', busId: 'bus-verb', level: 1, preFader: true }],
         });
         const bus = midiTrack({ id: 'bus-verb', kind: 'bus', clips: [] });
-        (trackStore as { value: unknown }).value = { tracks: [synth, bus] };
+        publish([synth, bus]);
         (midiStore as { value: unknown }).value = {
             notesByClipId: { 'clip-1': [{ id: 'n1', pitch: 60, startBeat: 1, duration: 0.5, velocity: 100 }] },
         };
@@ -262,7 +260,7 @@ describe('scheduleMidiNotes — muted MIDI track with a pre-fader send', () => {
 
     it('still skips a muted MIDI track with no pre-fader send', async () => {
         const synth = midiTrack({ muted: true, clips: [midiClip()], sends: [] });
-        (trackStore as { value: unknown }).value = { tracks: [synth] };
+        publish([synth]);
         (midiStore as { value: unknown }).value = {
             notesByClipId: { 'clip-1': [{ id: 'n1', pitch: 60, startBeat: 1, duration: 0.5, velocity: 100 }] },
         };
@@ -280,7 +278,7 @@ describe('scheduleMidiNotes — muted MIDI track with a pre-fader send', () => {
             sends: [{ id: 'send-1', busId: 'bus-verb', level: 1, preFader: true }],
         });
         const bus = midiTrack({ id: 'bus-verb', kind: 'bus', disabled: false, clips: [] });
-        (trackStore as { value: unknown }).value = { tracks: [synth, bus] };
+        publish([synth, bus]);
         (midiStore as { value: unknown }).value = {
             notesByClipId: { 'clip-1': [{ id: 'n1', pitch: 60, startBeat: 1, duration: 0.5, velocity: 100 }] },
         };
@@ -298,7 +296,7 @@ describe('scheduleMidiNotes — muted MIDI track with a pre-fader send', () => {
             sends: [{ id: 'send-1', busId: 'bus-verb', level: 1, preFader: true }],
         });
         const bus = midiTrack({ id: 'bus-verb', kind: 'bus', disabled: true, clips: [] });
-        (trackStore as { value: unknown }).value = { tracks: [synth, bus] };
+        publish([synth, bus]);
         (midiStore as { value: unknown }).value = {
             notesByClipId: { 'clip-1': [{ id: 'n1', pitch: 60, startBeat: 1, duration: 0.5, velocity: 100 }] },
         };
@@ -350,11 +348,6 @@ describe('scheduleMidiNotes — Toaster pads under solo', () => {
             ...padIds.map((id) => padTrack(id, padOverrides[id])),
             { ...bus, id: 'drums', kind: 'bus', outputId: 'master', devices: [], freezeState: { status: 'unfrozen' } },
         ].map((track) => ({ ...track, soloed: soloed.includes(track.id) })) as unknown as Track[];
-    }
-
-    /** The scheduler asks the real solo rule which pads of this session to withhold. */
-    function publish(tracks: Track[]): void {
-        (trackStore as { value: unknown }).value = { tracks };
     }
 
     function scheduleWindow(fromBeat: number, scheduled: Set<string>) {

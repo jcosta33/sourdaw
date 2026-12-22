@@ -17,6 +17,7 @@ const PROCESSOR_MODULE_LOADERS = {
     'proof-chamber-processor': () => import('../worklets/proofChamberProcessor'),
     'proof-processor': () => import('../worklets/proofProcessor'),
     'recording-processor': () => import('../worklets/recordingProcessor'),
+    'toaster-processor': () => import('../worklets/toasterProcessor'),
 } as const;
 
 export type WorkletProcessorName = keyof typeof PROCESSOR_MODULE_LOADERS;

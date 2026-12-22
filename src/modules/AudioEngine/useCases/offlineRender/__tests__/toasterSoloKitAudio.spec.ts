@@ -22,6 +22,7 @@ import { createTrack } from '#/modules/Arrangement/useCases';
 import { createGrooveMidiEventProjector, shouldPlayMidiEvent } from '#/modules/MIDI/useCases';
 import { getToasterPresetDeviceState, prepareOfflineToaster } from '#/modules/Toaster/useCases';
 
+import { importWorkletProcessor } from '../../../testing/importWorkletProcessor';
 import { installWorkletGlobals, makeChannels } from '../../../testing/wasmViewGrowthHarness';
 import { configureAudioDeviceRuntimeSink } from '../../configureAudioDeviceRuntimeSink';
 
@@ -63,7 +64,7 @@ vi.mock('../renderWithTimeout', () => ({
 registerDeviceEnginePorts();
 
 const { registry } = installWorkletGlobals<ToasterProcessorLike>();
-await import('../../../worklets/toasterProcessor');
+await importWorkletProcessor('toaster-processor');
 const registered = registry.get('toaster-processor');
 if (!registered) {
     throw new Error('Expected toaster-processor registration');

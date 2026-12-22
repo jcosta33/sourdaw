@@ -13,6 +13,33 @@ type ApplySoloLogicUseCaseInput = {
     trackId?: string;
 };
 
+type ApplyStripActionsInput = {
+    plan: ReturnType<typeof calculateSoloLogic>;
+    applyActions: boolean;
+    trackId: string | undefined;
+};
+
+/** Writes the planned strip actions and returns the unity holds still owed afterwards. */
+function applyStripActions({ plan, applyActions, trackId }: ApplyStripActionsInput): ReadonlySet<string> {
+    const nextUnityHeldTrackIds = new Set(plan.unityHeldTrackIds);
+    for (const action of plan.actions) {
+        if (!applyActions || (trackId && action.trackId !== trackId)) {
+            // A fader gain that was not written back is still owed.
+            if (action.type === 'setGain' && unityHeldTrackIds.has(action.trackId)) {
+                nextUnityHeldTrackIds.add(action.trackId);
+            }
+            continue;
+        }
+        if (action.type === 'setGain') {
+            setTrackGain(action.trackId, action.gain);
+            continue;
+        }
+
+        setTrackMute(action.trackId, action.muted);
+    }
+    return nextUnityHeldTrackIds;
+}
+
 export function applySoloLogic({
     applyActions = true,
     resetSavedGains = false,
@@ -34,22 +61,7 @@ export function applySoloLogic({
         liveStripTrackIds,
     });
 
-    const nextUnityHeldTrackIds = new Set(result.unityHeldTrackIds);
-    for (const action of result.actions) {
-        if (!applyActions || (trackId && action.trackId !== trackId)) {
-            // A fader gain that was not written back is still owed.
-            if (action.type === 'setGain' && unityHeldTrackIds.has(action.trackId)) {
-                nextUnityHeldTrackIds.add(action.trackId);
-            }
-            continue;
-        }
-        if (action.type === 'setGain') {
-            setTrackGain(action.trackId, action.gain);
-            continue;
-        }
-
-        setTrackMute(action.trackId, action.muted);
-    }
+    const nextUnityHeldTrackIds = applyStripActions({ plan: result, applyActions, trackId });
 
     // FX-8 — the mute actions above cannot carry solo-in-place on their own. They
     // land on `postFaderGain`, which is downstream of the pre-fader send tap, so a
