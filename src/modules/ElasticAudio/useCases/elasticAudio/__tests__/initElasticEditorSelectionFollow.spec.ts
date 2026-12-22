@@ -14,11 +14,8 @@ function select(selectedClipId: string | null): void {
 
 /** Marker selection and detection state a reopen would reset. */
 function markEditorWork(): void {
-    elasticAudioStore.update((state) => ({
-        ...(state ?? defaultElasticAudioState),
-        selectedMarkerIds: ['marker'],
-        detected: true,
-    }));
+    const current = elasticAudioStore.value ?? defaultElasticAudioState;
+    elasticAudioStore.set({ ...current, selectedMarkerIds: ['marker'], detected: true });
 }
 
 const stops: (() => void)[] = [];
