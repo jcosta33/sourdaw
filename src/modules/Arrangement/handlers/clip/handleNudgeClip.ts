@@ -6,7 +6,7 @@ import {
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
-import { type ClipAutomationLaneActionSnapshot } from '../../events';
+import { type ClipAutomationLaneActionSnapshot } from '../../events/arrangementClipSnapshots';
 import { type Clip } from '../../models/Track';
 import { nudgeClip } from '../../useCases/clipEditing/nudgeClip';
 import { planClipNudge } from '../../useCases/clipEditing/planClipNudge';
@@ -273,15 +273,17 @@ export const handleNudgeClip = createHandler<'nudgeClip'>({
             const lanesBefore = projectClipAutomationLanes(alpha.payload.clipId, context);
             if (lanesBefore !== null) {
                 const delta = after.startBeat - before.startBeat;
-                let lanesAfter: ClipAutomationLaneActionSnapshot[];
+                let lanesAfter: ClipAutomationLaneActionSnapshot[] | null;
                 if (clip.locked) {
                     lanesAfter = lanesBefore;
                 } else if (alpha.payload.automationLanes !== undefined) {
-                    lanesAfter = getClipAutomationMoveState({
-                        clipId: alpha.payload.clipId,
-                        beatDelta: 0,
-                        lanes: alpha.payload.automationLanes,
-                    }).previous;
+                    lanesAfter = isExactClipAutomationMoveSnapshots(alpha.payload.automationLanes)
+                        ? getClipAutomationMoveState({
+                              clipId: alpha.payload.clipId,
+                              beatDelta: 0,
+                              lanes: alpha.payload.automationLanes,
+                          }).previous
+                        : null;
                 } else if (delta === 0) {
                     lanesAfter = lanesBefore;
                 } else {
@@ -291,10 +293,12 @@ export const handleNudgeClip = createHandler<'nudgeClip'>({
                         lanes: lanesBefore,
                     }).next;
                 }
-                inverse.expectedAutomationLanes = lanesAfter;
-                inverse.automationLanes = lanesBefore;
-                redo.expectedAutomationLanes = lanesBefore;
-                redo.automationLanes = lanesAfter;
+                if (lanesAfter !== null) {
+                    inverse.expectedAutomationLanes = lanesAfter;
+                    inverse.automationLanes = lanesBefore;
+                    redo.expectedAutomationLanes = lanesBefore;
+                    redo.automationLanes = lanesAfter;
+                }
             }
             return {
                 label,
