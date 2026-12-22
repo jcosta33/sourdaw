@@ -73,16 +73,17 @@ function setup() {
     return { ...hook, addListener, outside, portalled, control, mountDock, deliver, tap };
 }
 
-function expectSuppressed(...events: Event[]): void {
-    for (const event of events) {
-        expect([event.type, event.defaultPrevented, event.cancelBubble]).toEqual([event.type, true, true]);
-    }
+/** Each event's type, whether its default was prevented, and whether its propagation was stopped. */
+function outcomes(...events: Event[]): [string, boolean, boolean][] {
+    return events.map((event) => [event.type, event.defaultPrevented, event.cancelBubble]);
 }
 
-function expectAdmitted(...events: Event[]): void {
-    for (const event of events) {
-        expect([event.type, event.defaultPrevented, event.cancelBubble]).toEqual([event.type, false, false]);
-    }
+function suppressed(...types: string[]): [string, boolean, boolean][] {
+    return types.map((type) => [type, true, true]);
+}
+
+function admitted(...types: string[]): [string, boolean, boolean][] {
+    return types.map((type) => [type, false, false]);
 }
 
 afterEach(() => {
@@ -118,7 +119,9 @@ describe('a second press on a dock that the first press was not over', () => {
         const click = deliver('click', control, second);
         const doubleClick = deliver('dblclick', control, second);
 
-        expectSuppressed(pointerdown, pointerup, click, doubleClick);
+        expect(outcomes(pointerdown, pointerup, click, doubleClick)).toEqual(
+            suppressed('pointerdown', 'pointerup', 'click', 'dblclick')
+        );
     });
 
     it('suppresses the click of a prompt second press that the browser counts as a single click', () => {
@@ -133,7 +136,7 @@ describe('a second press on a dock that the first press was not over', () => {
             clientX: point.clientX + 15,
         });
 
-        expectSuppressed(click);
+        expect(outcomes(click)).toEqual(suppressed('click'));
     });
 
     it('holds back the moves of a blocked touch press until it is released', () => {
@@ -144,11 +147,13 @@ describe('a second press on a dock that the first press was not over', () => {
         const drag = { ...second, at: 1250, clientX: point.clientX + 40, buttons: 1 };
         deliver('pointerdown', control, second);
 
-        expectSuppressed(deliver('pointermove', control, drag), deliver('pointermove', control, drag));
-        expectAdmitted(deliver('pointermove', control, { ...drag, pointerId: 3 }));
-        expectAdmitted(deliver('pointermove', outside, drag));
+        expect(outcomes(deliver('pointermove', control, drag), deliver('pointermove', control, drag))).toEqual(
+            suppressed('pointermove', 'pointermove')
+        );
+        expect(outcomes(deliver('pointermove', control, { ...drag, pointerId: 3 }))).toEqual(admitted('pointermove'));
+        expect(outcomes(deliver('pointermove', outside, drag))).toEqual(admitted('pointermove'));
         deliver('pointerup', control, drag);
-        expectAdmitted(deliver('pointermove', control, drag));
+        expect(outcomes(deliver('pointermove', control, drag))).toEqual(admitted('pointermove'));
     });
 
     it('admits the moves once one shows the primary button is up and no release arrived', () => {
@@ -157,8 +162,40 @@ describe('a second press on a dock that the first press was not over', () => {
         mountDock();
         deliver('pointerdown', control, { at: 1200 });
 
-        expectAdmitted(deliver('pointermove', control, { at: 1300, buttons: 0 }));
-        expectAdmitted(deliver('pointermove', control, { at: 1350, buttons: 1 }));
+        expect(outcomes(deliver('pointermove', control, { at: 1300, buttons: 0 }))).toEqual(admitted('pointermove'));
+        expect(outcomes(deliver('pointermove', control, { at: 1350, buttons: 1 }))).toEqual(admitted('pointermove'));
+    });
+
+    it('keeps a drag held back when the right button joins the primary button', () => {
+        const { tap, deliver, outside, control, mountDock } = setup();
+        tap(outside, { at: 1000 });
+        mountDock();
+        deliver('pointerdown', control, { at: 1200 });
+
+        expect(outcomes(deliver('pointermove', control, { at: 1300, buttons: 3 }))).toEqual(suppressed('pointermove'));
+    });
+
+    it('releases a drag with only the right button down but still suppresses the click that follows', () => {
+        const { tap, deliver, outside, control, mountDock } = setup();
+        tap(outside, { at: 1000 });
+        mountDock();
+        deliver('pointerdown', control, { at: 1200 });
+
+        expect(outcomes(deliver('pointermove', control, { at: 1300, buttons: 2 }))).toEqual(admitted('pointermove'));
+        expect(outcomes(deliver('click', control, { at: 1400 }))).toEqual(suppressed('click'));
+    });
+
+    it.each([
+        ['an untrusted move', { isTrusted: false }],
+        ['a move of another pointer', { pointerId: 3 }],
+    ])('keeps holding the drag back after %s shows no button down', (_case, overrides) => {
+        const { tap, deliver, outside, control, mountDock } = setup();
+        tap(outside, { at: 1000 });
+        mountDock();
+        deliver('pointerdown', control, { at: 1200 });
+        deliver('pointermove', control, { at: 1300, buttons: 0, ...overrides });
+
+        expect(outcomes(deliver('pointermove', control, { at: 1350, buttons: 1 }))).toEqual(suppressed('pointermove'));
     });
 
     it.each([
@@ -171,7 +208,7 @@ describe('a second press on a dock that the first press was not over', () => {
         mountDock();
         deliver('pointerdown', control, { at: 1100, clientX: 400, ...overrides });
 
-        expectSuppressed(deliver('pointerdown', control, { at: 1200 }));
+        expect(outcomes(deliver('pointerdown', control, { at: 1200 }))).toEqual(suppressed('pointerdown'));
     });
 
     it('suppresses it when the dock was mounted elsewhere and grows under the pointer', () => {
@@ -182,7 +219,7 @@ describe('a second press on a dock that the first press was not over', () => {
 
         const { pointerdown, click } = tap(control, { at: 1200, detail: 2 });
 
-        expectSuppressed(pointerdown, click);
+        expect(outcomes(pointerdown, click)).toEqual(suppressed('pointerdown', 'click'));
     });
 
     it('blocks further fast presses and admits one after a pause', () => {
@@ -191,10 +228,14 @@ describe('a second press on a dock that the first press was not over', () => {
         mountDock();
         tap(control, { at: 1200, detail: 2 });
 
-        expectSuppressed(tap(control, { at: 1400, detail: 3 }).pointerdown);
-        expectSuppressed(tap(control, { at: 1900, detail: 4 }).pointerdown);
+        const third = tap(control, { at: 1400, detail: 3 });
+        const fourth = tap(control, { at: 1900, detail: 4 });
         const after = tap(control, { at: 2401 });
-        expectAdmitted(after.pointerdown, after.mousedown, after.click);
+
+        expect(outcomes(third.pointerdown, fourth.pointerdown)).toEqual(suppressed('pointerdown', 'pointerdown'));
+        expect(outcomes(after.pointerdown, after.mousedown, after.click)).toEqual(
+            admitted('pointerdown', 'mousedown', 'click')
+        );
     });
 
     it('suppresses the counted mouse events of a slow double-click but not its pointerdown', () => {
@@ -203,14 +244,21 @@ describe('a second press on a dock that the first press was not over', () => {
         mountDock();
 
         const slow = tap(control, { at: 1800, detail: 2 });
-        expectAdmitted(slow.pointerdown);
-        expectSuppressed(slow.mousedown, slow.click, deliver('dblclick', control, { at: 1800, detail: 2 }));
+        const slowDoubleClick = deliver('dblclick', control, { at: 1800, detail: 2 });
+        expect(outcomes(slow.pointerdown)).toEqual(admitted('pointerdown'));
+        expect(outcomes(slow.mousedown, slow.click, slowDoubleClick)).toEqual(
+            suppressed('mousedown', 'click', 'dblclick')
+        );
 
         const next = tap(control, { at: 3000 });
-        expectAdmitted(next.pointerdown, next.mousedown, next.click);
+        expect(outcomes(next.pointerdown, next.mousedown, next.click)).toEqual(
+            admitted('pointerdown', 'mousedown', 'click')
+        );
         const repeat = tap(control, { at: 3100, detail: 2 });
-        expectAdmitted(repeat.pointerdown, repeat.mousedown, repeat.click);
-        expectAdmitted(deliver('dblclick', control, { at: 3100, detail: 2 }));
+        const repeatDoubleClick = deliver('dblclick', control, { at: 3100, detail: 2 });
+        expect(outcomes(repeat.pointerdown, repeat.mousedown, repeat.click, repeatDoubleClick)).toEqual(
+            admitted('pointerdown', 'mousedown', 'click', 'dblclick')
+        );
     });
 });
 
@@ -223,8 +271,12 @@ describe('admitted input', () => {
         const second = tap(control, { at: 1200, pointerType, pointerId: 2, detail: 2 });
         const doubleClick = deliver('dblclick', control, { at: 1200, detail: 2 });
 
-        expectAdmitted(first.pointerdown, first.mousedown, first.click);
-        expectAdmitted(second.pointerdown, second.mousedown, second.click, doubleClick);
+        expect(outcomes(first.pointerdown, first.mousedown, first.click)).toEqual(
+            admitted('pointerdown', 'mousedown', 'click')
+        );
+        expect(outcomes(second.pointerdown, second.mousedown, second.click, doubleClick)).toEqual(
+            admitted('pointerdown', 'mousedown', 'click', 'dblclick')
+        );
     });
 
     it.each([
@@ -244,7 +296,7 @@ describe('admitted input', () => {
 
         const { pointerdown, mousedown, click } = tap(control, press);
 
-        expectAdmitted(pointerdown, mousedown, click);
+        expect(outcomes(pointerdown, mousedown, click)).toEqual(admitted('pointerdown', 'mousedown', 'click'));
     });
 
     // The dock's top edge is y 500: the first press misses it, the second is already over it.
@@ -264,7 +316,7 @@ describe('admitted input', () => {
             detail: 2,
         });
 
-        expectAdmitted(pointerdown, mousedown, click);
+        expect(outcomes(pointerdown, mousedown, click)).toEqual(admitted('pointerdown', 'mousedown', 'click'));
     });
 
     it('admits the counted mouse events of a slow second press on a still dock after a press just above it', () => {
@@ -274,8 +326,9 @@ describe('admitted input', () => {
 
         const second = { at: 1800, clientY: 502, detail: 2 };
         const { mousedown, click } = tap(control, second);
+        const doubleClick = deliver('dblclick', control, second);
 
-        expectAdmitted(mousedown, click, deliver('dblclick', control, second));
+        expect(outcomes(mousedown, click, doubleClick)).toEqual(admitted('mousedown', 'click', 'dblclick'));
     });
 
     it('admits a prompt press after a press on a portalled element drawn over the dock', () => {
@@ -285,7 +338,7 @@ describe('admitted input', () => {
 
         const { pointerdown, mousedown, click } = tap(control, { at: 1200, detail: 2 });
 
-        expectAdmitted(pointerdown, mousedown, click);
+        expect(outcomes(pointerdown, mousedown, click)).toEqual(admitted('pointerdown', 'mousedown', 'click'));
     });
 
     it.each([
@@ -299,7 +352,7 @@ describe('admitted input', () => {
         mountDock();
         const target = where === 'control' ? control : outside;
 
-        expectAdmitted(deliver('pointerdown', target, { at: 1200, ...overrides }));
+        expect(outcomes(deliver('pointerdown', target, { at: 1200, ...overrides }))).toEqual(admitted('pointerdown'));
     });
 
     it('delivers the moves of an admitted press', () => {
@@ -307,7 +360,9 @@ describe('admitted input', () => {
         mountDock();
         deliver('pointerdown', control, { at: 1000, pointerType: 'touch' });
 
-        expectAdmitted(deliver('pointermove', control, { at: 1050, pointerType: 'touch', buttons: 1 }));
+        const move = deliver('pointermove', control, { at: 1050, pointerType: 'touch', buttons: 1 });
+
+        expect(outcomes(move)).toEqual(admitted('pointermove'));
     });
 
     it.each([
@@ -325,7 +380,7 @@ describe('admitted input', () => {
 
         const { pointerdown, click } = tap(control, { ...blocked, at: 2000 });
 
-        expectAdmitted(pointerdown, click);
+        expect(outcomes(pointerdown, click)).toEqual(admitted('pointerdown', 'click'));
     });
 
     it('admits a keyboard click on a dock control right after an outside press', () => {
@@ -333,7 +388,7 @@ describe('admitted input', () => {
         tap(outside, { at: 1000 });
         mountDock();
 
-        expectAdmitted(deliver('click', control, { at: 1100, detail: 0 }));
+        expect(outcomes(deliver('click', control, { at: 1100, detail: 0 }))).toEqual(admitted('click'));
     });
 });
 
@@ -349,5 +404,5 @@ it('removes its listeners on unmount', () => {
     );
     expect(signals.length).toBeGreaterThan(0);
     expect(signals.every((signal) => signal.aborted)).toBe(true);
-    expectAdmitted(tap(control, { at: 1200 }).pointerdown);
+    expect(outcomes(tap(control, { at: 1200 }).pointerdown)).toEqual(admitted('pointerdown'));
 });
