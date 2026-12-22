@@ -1,5 +1,7 @@
 import { readSoloWithheldPadTrackIds, trackStore } from '#/modules/Arrangement/stores';
-import { hostsPadOutputs, resolveToasterPadBinding } from '#/modules/AudioEngine/useCases';
+
+import { hostsPadOutputs } from './deviceCapabilities/hostsPadOutputs';
+import { resolveToasterPadBinding } from './resolveToasterPadBinding';
 
 /** The pads of this device's kit whose hits the engaged solo withholds. */
 export function readSoloWithheldPadIndexes(deviceId: string): ReadonlySet<number> {

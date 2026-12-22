@@ -4,7 +4,7 @@
  * Handles: step triggers, probability, conditional triggers, swing, ratcheting, param locks.
  */
 
-import { getAudioTime } from '#/modules/AudioEngine/useCases';
+import { getAudioTime, readSoloWithheldPadIndexes } from '#/modules/AudioEngine/useCases';
 import { transportStore } from '#/modules/Transport/stores';
 
 import { type Pattern } from '../models/ToasterKit';
@@ -15,7 +15,6 @@ import { getEffectiveToasterPattern } from './getEffectiveToasterPattern';
 import { getSequencerPlaybackState } from './getSequencerPlaybackState';
 import { projectToasterPatternGroove } from './projectToasterPatternGroove';
 import { projectToasterStepEvents } from './projectToasterStepEvents';
-import { readSoloWithheldPadIndexes } from './readSoloWithheldPadIndexes';
 import { scheduleToasterHit } from './scheduleToasterHit';
 import { shouldTriggerSequencerStep } from './shouldTriggerSequencerStep';
 import { stopSequencer } from './stopSequencer';
