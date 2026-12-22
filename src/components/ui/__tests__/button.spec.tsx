@@ -36,6 +36,18 @@ describe('Button', () => {
         expect(button.className).not.toContain('daw-key');
     });
 
+    it('gives the xs size both its text size and its icon size', () => {
+        render(
+            <Button type="button" size="xs">
+                Small
+            </Button>
+        );
+
+        const button = screen.getByRole('button', { name: 'Small' });
+        expect(button).toHaveClass('text-[11px]');
+        expect(button).toHaveClass("[&_svg:not([class*='size-'])]:size-3");
+    });
+
     it('should forward an explicit menuitem role', () => {
         render(
             <Button type="button" variant="bare" size="bare" role="menuitem">
