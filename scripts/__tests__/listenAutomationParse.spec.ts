@@ -94,6 +94,27 @@ describe('automation expectations', () => {
         expect(errorsOf(expectation)).toContain(message);
     });
 
+    it.each([
+        ['as large as the change', 1.5, 1.5],
+        ['larger than the change', 1.4, 1.5],
+        ['larger than a falling change', -1.4, 1.5],
+    ])('refuses a change tolerance %s, which a flat signal would pass', (_name, expected, tolerance) => {
+        const errors = errorsOf({ ...CHANGE, expected, tolerance });
+
+        expect(errors).toContain('/expectations/0/tolerance: must be below the expected step size');
+    });
+
+    it.each([
+        ['a tolerance just below the change', 1.4, 1.39],
+        ['a holds-steady check expecting 0', 0, 3],
+    ])('accepts %s', (_name, expected, tolerance) => {
+        expect(errorsOf({ ...CHANGE, expected, tolerance })).toBe('');
+    });
+
+    it('still refuses a step expecting 0', () => {
+        expect(errorsOf({ ...STEP, expected: 0 })).toContain('/expectations/0/tolerance');
+    });
+
     it('still refuses a pass/fail discontinuity check on a demo and points to both reports', () => {
         const errors = errorsOf({ kind: 'absent', id: 'clean', capture: 'mix', event: 'discontinuities' });
 

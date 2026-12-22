@@ -119,6 +119,7 @@ export type ScenarioExpectation =
               event: ReportEvent;
           })
     | (AutomationBase & { kind: 'change'; before: BeatRange; after: BeatRange })
+    // A ramp shorter than about a quarter of the region (2 * windowBeats) can read as a step.
     | (AutomationBase & { kind: 'step'; atBeat: number; windowBeats: number; maxOffsetMs: number })
     | (ExpectationBase & {
           kind: 'null';

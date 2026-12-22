@@ -412,62 +412,61 @@ describe('listen command with automation expectations', () => {
 });
 
 /**
- * A measurement of what the click and discontinuity detectors see of a zipper: a 100 Hz sine at
- * amplitude 0.5 under a 2 s gain ramp from 0.2 to 1.0, smooth or held in steps.
+ * The fixture for zipper noise: a 97 Hz sine at amplitude 0.5 under a 250 ms gain ramp from 0 to 1,
+ * smooth or held for a number of samples. 97 Hz divides evenly into neither a render quantum nor the
+ * automation tick, so the held steps cannot all land on zero crossings.
  */
-describe('zipper noise against the click and discontinuity detectors', () => {
-    const rampAt = (seconds: number) => 0.2 + 0.4 * seconds;
+describe('zipper noise against the click detector', () => {
+    const PHASES = Array.from({ length: 8 }, (_, index) => (index * Math.PI) / 8);
 
-    function zipper(holdMs: number, phase: number): Float32Array {
-        const hold = secondsToSample(holdMs / 1000);
-        return Float32Array.from({ length: secondsToSample(2) }, (_, index) => {
-            const heldIndex = hold === 0 ? index : index - (index % hold);
-            const carrier = Math.sin((2 * Math.PI * 100 * index) / SAMPLE_RATE + phase);
-            return 0.5 * rampAt(heldIndex / SAMPLE_RATE) * carrier;
+    function zipper(holdSamples: number, phase: number): Float32Array {
+        const length = secondsToSample(0.25);
+        return Float32Array.from({ length }, (_, index) => {
+            const held = holdSamples === 0 ? index : index - (index % holdSamples);
+            return 0.5 * (held / length) * Math.sin((2 * Math.PI * 97 * index) / SAMPLE_RATE + phase);
         });
     }
 
-    function detected(signal: Float32Array) {
-        return {
-            clicks: measureClicks([signal], signal.length, SAMPLE_RATE).count,
-            discontinuities: measureDiscontinuities([signal], signal.length, SAMPLE_RATE).count,
-        };
+    function clickCounts(holdSamples: number): number[] {
+        return PHASES.map((phase) => {
+            const signal = zipper(holdSamples, phase);
+            return measureClicks([signal], signal.length, SAMPLE_RATE).count;
+        });
     }
 
-    // Held steps of 5, 10 and 20 ms start on the carrier's zero crossings at phase 0, where a gain
-    // jump moves no sample value, and on its peaks at phase pi/2.
-    const AT_CROSSINGS = 0;
-    const AT_PEAKS = Math.PI / 2;
-
-    // The discontinuity detector misses every one of these; the click detector misses the zipper
-    // whenever the held steps are short or land on zero crossings.
-    it.each([
-        { holdMs: 0, phase: AT_CROSSINGS, clicks: 0 },
-        { holdMs: 1, phase: AT_CROSSINGS, clicks: 0 },
-        { holdMs: 5, phase: AT_CROSSINGS, clicks: 0 },
-        { holdMs: 10, phase: AT_CROSSINGS, clicks: 0 },
-        { holdMs: 20, phase: AT_CROSSINGS, clicks: 0 },
-        { holdMs: 0, phase: AT_PEAKS, clicks: 0 },
-        { holdMs: 1, phase: AT_PEAKS, clicks: 0 },
-        { holdMs: 5, phase: AT_PEAKS, clicks: 1 },
-        { holdMs: 10, phase: AT_PEAKS, clicks: 199 },
-        { holdMs: 20, phase: AT_PEAKS, clicks: 99 },
-    ])('counts $clicks click(s) for $holdMs ms holds at phase $phase', ({ holdMs, phase, clicks }) => {
-        expect(detected(zipper(holdMs, phase))).toEqual({ clicks, discontinuities: 0 });
+    it('hears nothing in the clean ramp at any phase, with the second difference 20 dB under the floor', () => {
+        expect(clickCounts(0)).toEqual(PHASES.map(() => 0));
+        for (const phase of PHASES) {
+            const signal = zipper(0, phase);
+            let largest = 0;
+            for (let index = 2; index < signal.length; index++) {
+                const second = Math.abs(signal[index]! - 2 * signal[index - 1]! + signal[index - 2]!);
+                largest = Math.max(largest, second);
+            }
+            // Click detection needs a second difference of at least 1e-3.
+            expect(20 * Math.log10(1e-3 / largest)).toBeGreaterThan(20);
+        }
     });
 
-    it('leaves the clean ramp far below the click floor and ratio', () => {
-        const signal = zipper(0, AT_CROSSINGS);
-        const second = Array.from({ length: signal.length - 2 }, (_, index) =>
-            Math.abs(signal[index + 2]! - 2 * signal[index + 1]! + signal[index]!)
-        );
-        const largest = second.reduce((best, value) => Math.max(best, value), 0);
-        const at = second.indexOf(largest);
-        const context = second.slice(at - 240, at + 241).filter((_, index) => Math.abs(index - 240) > 24);
-        const rms = Math.sqrt(context.reduce((total, value) => total + value * value, 0) / context.length);
+    it.each([
+        ['one 128-sample render quantum', 128],
+        ['the 10 ms automation tick', 480],
+        ['a 20 ms hold', 960],
+    ])('hears %s at every phase', (_name, holdSamples) => {
+        expect(Math.min(...clickCounts(holdSamples))).toBeGreaterThan(0);
+    });
 
-        // Click detection needs at least 1e-3 and 8 times the local RMS.
-        expect(20 * Math.log10(1e-3 / largest)).toBeGreaterThan(20);
-        expect(largest / rms).toBeLessThan(2);
+    // Limits: it misses holds up to 48 samples, holds of 55 to 59, and one of 495 samples (a carrier period).
+    it.each([59, 495])('misses a %i-sample hold at some phase', (holdSamples) => {
+        expect(Math.min(...clickCounts(holdSamples))).toBe(0);
+    });
+
+    it('cannot replace the click detector with the discontinuity detector for a render quantum', () => {
+        const counts = PHASES.map((phase) => {
+            const signal = zipper(128, phase);
+            return measureDiscontinuities([signal], signal.length, SAMPLE_RATE).count;
+        });
+
+        expect(counts).toEqual(PHASES.map(() => 0));
     });
 });

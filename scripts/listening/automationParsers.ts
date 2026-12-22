@@ -41,6 +41,15 @@ export function parseBeatSpan(value: unknown, path: string, errors: Errors): Bea
     return { bpm, from, to };
 }
 
+/** Refuses a tolerance so wide that a signal which never moved would pass. */
+function admitsNoMovement(tolerance: number, expected: number, path: string, errors: Errors): boolean {
+    if (tolerance < Math.abs(expected)) {
+        return false;
+    }
+    fail(errors, `${path}/tolerance`, `must be below the expected step size (${Math.abs(expected)})`);
+    return true;
+}
+
 export function parseChange(source: Record<string, unknown>, path: string, errors: Errors, common: Common) {
     const keys = ['kind', 'id', 'capture', 'metric', 'bpm', 'before', 'after', 'expected', 'tolerance'];
     readObject(source, path, keys, errors);
@@ -62,6 +71,10 @@ export function parseChange(source: Record<string, unknown>, path: string, error
         expected === undefined ||
         tolerance === undefined
     ) {
+        return undefined;
+    }
+    // An expected change of 0 asks whether the measure holds steady.
+    if (expected !== 0 && admitsNoMovement(tolerance, expected, path, errors)) {
         return undefined;
     }
     return { kind: 'change' as const, ...common, metric, bpm, before, after, expected, tolerance };
@@ -88,8 +101,7 @@ export function parseStepExpectation(source: Record<string, unknown>, path: stri
     ) {
         return undefined;
     }
-    if (tolerance >= Math.abs(expected)) {
-        fail(errors, `${path}/tolerance`, `must be below the expected step size (${Math.abs(expected)})`);
+    if (admitsNoMovement(tolerance, expected, path, errors)) {
         return undefined;
     }
     const halfMs = (windowBeats * 60_000) / bpm;
