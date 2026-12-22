@@ -11,6 +11,7 @@ import { type KneadClipState, type PitchContour } from '#/modules/Knead/stores';
 import { updateClipKneadState } from '#/modules/Knead/useCases';
 import { setProjectKeyRoot, setProjectScaleName } from '#/modules/Project/useCases';
 import { KEY_NAMES, SCALE_NAMES, getScaleLabel } from '#/utils/Music/MusicalScale';
+import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { buildPitchCommitAction, correctPitchToScale } from '../kneadEdits';
 
@@ -176,6 +177,7 @@ const KneadEditorCommitControls = ({
     const handleCommitPitchEdit = (): void => {
         const action = buildPitchCommitAction(clipId, contour, kneadState, canCommitPitchEdit);
         if (!action) {
+            notifyUser("Can't commit the pitch edit: the analysis holds no usable notes.", 'warning');
             return;
         }
         // The action handler notifies the user on render failure and rethrows, so

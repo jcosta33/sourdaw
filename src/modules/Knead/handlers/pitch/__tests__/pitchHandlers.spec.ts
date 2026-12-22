@@ -134,6 +134,21 @@ describe('Command Pitch Handlers', () => {
             return trackStore.value!.tracks[0]!.clips[0]!;
         }
 
+        it('removes the file id when the pre-edit clip had none', async () => {
+            const state = trackStore.value!;
+            const track = state.tracks[0]!;
+            trackStore.set({ ...state, tracks: [{ ...track, clips: [committedClip] }] });
+
+            await handleRestoreClipFileId.execute({
+                type: 'restoreClipFileId',
+                payload: { clipId: 'c1', fileId: null, audioBufferId: 'buffer-c1' },
+            });
+
+            const restored = trackStore.value!.tracks[0]!.clips[0]!;
+            expect('fileId' in restored).toBe(false);
+            expect(restored.audioBufferId).toBe('buffer-c1');
+        });
+
         it('removes the buffer id when the pre-edit clip had none', async () => {
             const restored = await restoreOnto(null);
             expect(restored.fileId).toBe('orig.wav');

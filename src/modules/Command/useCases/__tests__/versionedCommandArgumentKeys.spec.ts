@@ -38,6 +38,14 @@ describe('versioned linked pattern replay arguments', () => {
             expect(validateVersionedCommandArguments('relinkClipAudioSources', { targets: [invalid] })).toBe(false);
         }
     });
+    it('admits a pitch-commit inverse for a clip with or without a source file', () => {
+        const payload = { clipId: 'clip', audioBufferId: 'source' };
+        expect(validateVersionedCommandArguments('restoreClipFileId', { ...payload, fileId: 'source.wav' })).toBe(true);
+        expect(validateVersionedCommandArguments('restoreClipFileId', { ...payload, fileId: null })).toBe(true);
+        expect(validateVersionedCommandArguments('restoreClipFileId', { ...payload, fileId: 4 })).toBe(false);
+        expect(validateVersionedCommandArguments('restoreClipFileId', payload)).toBe(false);
+    });
+
     it('admits captured scratch pad section ids and rejects a non-array capture', () => {
         expect(validateVersionedCommandArguments('captureScratchPad', { sectionIds: ['pad-one', 'pad-two'] })).toBe(
             true

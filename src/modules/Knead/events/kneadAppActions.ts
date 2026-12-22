@@ -33,7 +33,9 @@ export type KneadAppAction =
           type: 'restoreClipFileId';
           payload: {
               clipId: string;
-              fileId: string;
+              /** A string restores that file; `null` removes the clip's file id
+               *  (the pre-edit clip had none). */
+              fileId: string | null;
               /** A string restores that buffer; `null` removes the clip's buffer id
                *  (the pre-edit clip had none); absent leaves it untouched, which is
                *  how inverses recorded before `null` existed still behave. */

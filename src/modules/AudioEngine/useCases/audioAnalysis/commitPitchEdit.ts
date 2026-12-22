@@ -14,7 +14,8 @@ type PitchEditSegment = {
 };
 
 type CommitPitchEditInput = {
-    inputAudioPath: string;
+    /** Absent for audio that was never a file; the render then reads `audioBufferId`. */
+    inputAudioPath: string | undefined;
     outputAudioPath: string;
     outputAudioBufferId: string;
     audioBufferId?: string;
@@ -46,14 +47,17 @@ export async function commitPitchEdit({
     retuneSpeedMs = 25,
     formantPreserve = false,
 }: CommitPitchEditInput): CommitPitchEditOutput {
-    const didCommitNatively = await commitNativePitchEdit({
-        inputAudioPath,
-        outputAudioPath,
-        segments,
-        contour,
-        retuneSpeedMs,
-        formantPreserve,
-    });
+    // The native renderer reads its source from disk, so it needs an input path.
+    const didCommitNatively =
+        inputAudioPath !== undefined &&
+        (await commitNativePitchEdit({
+            inputAudioPath,
+            outputAudioPath,
+            segments,
+            contour,
+            retuneSpeedMs,
+            formantPreserve,
+        }));
 
     if (didCommitNatively) {
         // The native side rendered to disk, which is where the clip's file pointer
