@@ -32,6 +32,8 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         findPadOutputHost: actual.findPadOutputHost,
         hasPadOutputHost: actual.hasPadOutputHost,
+        hostsPadOutputs: actual.hostsPadOutputs,
+        resolveToasterPadBinding: actual.resolveToasterPadBinding,
         findMidiTransformDevice: actual.findMidiTransformDevice,
         isMidiTransformDevice: actual.isMidiTransformDevice,
         builtinSynthVoice: { read: vi.fn() },
