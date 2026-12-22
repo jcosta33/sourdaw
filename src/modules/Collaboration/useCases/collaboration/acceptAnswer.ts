@@ -193,6 +193,18 @@ function conflictsWithLocalPeer(answer: SignalingMessage, state: typeof collabor
     return state?.localPeerId === answer.peerId;
 }
 
+function requireCurrentJoinVersion(answer: Extract<SignalingMessage, { type: 'answer' }>): void {
+    // The answer is only cast after parsing, so the version is read as
+    // unknown input. Refused before the rekey and the SDP, which leaves the
+    // invite usable for an answer from an updated app.
+    const joinVersion: unknown = answer.joinVersion;
+    if (typeof joinVersion !== 'number' || joinVersion < JOIN_VERSION) {
+        throw createCollaborationError(
+            'This answer comes from an older version of Sourdaw that could overwrite your project. Ask them to update, then join again with the same invite.'
+        );
+    }
+}
+
 function rekeyPendingPeer(
     peerManager: PeerManager,
     answer: SignalingMessage,
@@ -243,15 +255,7 @@ export async function acceptAnswer(answerString: string): Promise<void> {
             throw createSupersededOperationError();
         }
 
-        // The answer is only cast after parsing, so the version is read as
-        // unknown input. Refused before the rekey and the SDP, which leaves the
-        // invite usable for an answer from an updated app.
-        const joinVersion: unknown = answer.joinVersion;
-        if (typeof joinVersion !== 'number' || joinVersion < JOIN_VERSION) {
-            throw createCollaborationError(
-                'This answer comes from an older version of Sourdaw that could overwrite your project. Ask them to update, then join again with the same invite.'
-            );
-        }
+        requireCurrentJoinVersion(answer);
 
         const state = collaborationStore.value;
         if (conflictsWithLocalPeer(answer, state)) {

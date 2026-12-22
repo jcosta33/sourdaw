@@ -1245,22 +1245,47 @@ function stopPlayheadBroadcast(): void {
 
 // -- Internal handlers --
 
+function routeSyncMessage(
+    owner: InstalledSessionOwner,
+    peerId: PeerId,
+    message: Extract<PeerMessage, { type: 'crdt-sync' }>
+): void {
+    if (owner.receiver) {
+        owner.receiver.receive({ peerId, message });
+        return;
+    }
+    // Route by docId to the appropriate subsystem
+    if (message.docId === DOC_ID_ASSET) {
+        void owner.assetTransfer?.handleMessage(peerId, message);
+    } else {
+        // A `__permissions__` doc used to be routed to a role manager here.
+        // That scaffold is gone (ADR 0016 ruling 4); AutomergeSync drops the
+        // docId as unknown, so a stale peer's role grant has no effect.
+        owner.automergeSync?.handlePeerMessage({ peerId, message });
+    }
+}
+
+function handlePeerLeave(
+    owner: InstalledSessionOwner,
+    peerId: PeerId,
+    message: Extract<PeerMessage, { type: 'peer-leave' }>
+): void {
+    // Only honor a self-leave: a peer may remove itself, never a third
+    // party. Without this a hostile joiner could eject any other peer by
+    // id (closing the underlying connection).
+    if (message.peerId === peerId) {
+        const hostLeft = collaborationStore.value?.peers.some((param) => param.id === peerId && param.isHost);
+        removePeer(owner, message.peerId);
+        if (hostLeft) {
+            owner.receiver?.hostLost();
+        }
+    }
+}
+
 type HandlePeerMessageInput = { peerId: PeerId; message: PeerMessage };
 function handlePeerMessage(owner: InstalledSessionOwner, { peerId, message }: HandlePeerMessageInput): void {
     if (message.type === 'crdt-sync') {
-        if (owner.receiver) {
-            owner.receiver.receive({ peerId, message });
-            return;
-        }
-        // Route by docId to the appropriate subsystem
-        if (message.docId === DOC_ID_ASSET) {
-            void owner.assetTransfer?.handleMessage(peerId, message);
-        } else {
-            // A `__permissions__` doc used to be routed to a role manager here.
-            // That scaffold is gone (ADR 0016 ruling 4); AutomergeSync drops the
-            // docId as unknown, so a stale peer's role grant has no effect.
-            owner.automergeSync?.handlePeerMessage({ peerId, message });
-        }
+        routeSyncMessage(owner, peerId, message);
     } else if (message.type === 'presence') {
         // Only surface presence from a peer the store already knows, and bound
         // the sender-supplied display fields so a hostile peer can't blow up
@@ -1292,16 +1317,7 @@ function handlePeerMessage(owner: InstalledSessionOwner, { peerId, message }: Ha
         const quarantinedPeerId = message.peerId === state.localPeerId ? peerId : message.peerId;
         setPeerSyncQuarantined(quarantinedPeerId, true);
     } else if (message.type === 'peer-leave') {
-        // Only honor a self-leave: a peer may remove itself, never a third
-        // party. Without this a hostile joiner could eject any other peer by
-        // id (closing the underlying connection).
-        if (message.peerId === peerId) {
-            const hostLeft = collaborationStore.value?.peers.some((param) => param.id === peerId && param.isHost);
-            removePeer(owner, message.peerId);
-            if (hostLeft) {
-                owner.receiver?.hostLost();
-            }
-        }
+        handlePeerLeave(owner, peerId, message);
     }
 }
 
