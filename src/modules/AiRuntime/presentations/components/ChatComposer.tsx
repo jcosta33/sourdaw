@@ -45,13 +45,12 @@ export const ChatComposer = ({
         placeholderText = 'Type a command to execute or generate...';
     }
 
-    let buttonVariant: 'default' | 'destructive' = 'default';
-    let buttonClassName = 'text-muted-foreground';
+    let buttonClassName = 'bg-transparent text-muted-foreground hover:bg-white/5';
     if (isGenerating) {
-        buttonVariant = 'destructive';
-        buttonClassName = '';
+        buttonClassName = 'border border-destructive/30 bg-destructive/20 text-destructive hover:bg-destructive/30';
     } else if (inputValue.trim()) {
-        buttonClassName = '';
+        buttonClassName =
+            'bg-[var(--color-accent-lavender)] text-white shadow-md shadow-[var(--color-accent-lavender)]/20 hover:bg-[var(--color-accent-lavender)]';
     }
 
     return (
