@@ -319,9 +319,9 @@
  * the recess instead of replacing it, whichever of the two rules comes last. */
 @utility daw-key {
     background: linear-gradient(180deg, var(--color-key-shade), rgba(0, 0, 0, 0)), var(--color-key-bottom);
-    border: 1px solid var(--color-shadow-edge);
-    border-top-color: var(--color-shadow-edge);
-    border-bottom-color: var(--color-shadow-edge);
+    border-width: 1px;
+    border-style: solid;
+    border-color: var(--color-shadow-edge);
     --tw-shadow: inset 0 1px 3px var(--color-recess-cut), 0 1px 0 var(--color-light-edge);
     box-shadow:
         var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000),
@@ -330,8 +330,8 @@
 
 @utility daw-key-hover {
     background: linear-gradient(180deg, var(--color-key-shade), rgba(0, 0, 0, 0)), var(--color-key-hover-bottom);
-    border-top-color: var(--color-shadow-edge);
-    border-bottom-color: var(--color-shadow-edge);
+    /* Sorts this before the `bg-*` classes; the edge itself stays the resting key's, or the caller's. */
+    border-width: 1px;
 }
 
 /* The label of a key that is on: its light, mixed toward the text colour far enough to stay readable.
@@ -353,9 +353,9 @@
             transparent 75%
         ),
         var(--color-key-pressed);
-    border: 1px solid var(--color-shadow-edge);
-    border-top-color: var(--color-shadow-edge);
-    border-bottom-color: var(--color-shadow-edge);
+    border-width: 1px;
+    border-style: solid;
+    border-color: var(--color-shadow-edge);
     --tw-shadow:
         inset 0 -1px 0 var(--key-light, var(--color-lit)), inset 0 1px 3px var(--color-recess-cut),
         0 1px 0 var(--color-light-edge);
@@ -364,7 +364,7 @@
         var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
 }
 
-/* The image only, so `bg-primary` stays underneath it. */
+/* The image only, so the button's primary fill class stays underneath it. */
 @utility daw-brass {
     background-image:
         repeating-linear-gradient(
@@ -398,9 +398,9 @@
 
 @utility daw-cap {
     background: linear-gradient(180deg, var(--color-cap-low), var(--color-cap-mid) 45%, var(--color-cap-high));
-    border: 1px solid var(--color-shadow-edge);
-    border-top-color: var(--color-shadow-edge);
-    border-bottom-color: var(--color-shadow-edge);
+    border-width: 1px;
+    border-style: solid;
+    border-color: var(--color-shadow-edge);
     --tw-shadow: inset 0 1px 3px var(--color-recess-cut), 0 1px 0 var(--color-light-edge);
     box-shadow:
         var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000),
