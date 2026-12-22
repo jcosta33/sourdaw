@@ -296,7 +296,7 @@ export const TransportControls = ({
                         aria-pressed={isRecording}
                         onClick={toggleRecording}
                         data-testid="transport-record"
-                        className={cn(!isRecording && anyTrackArmed && 'ring-1 ring-state-danger')}
+                        className={cn(!isRecording && anyTrackArmed && 'ring-1 ring-state-danger focus-visible:ring-2')}
                     >
                         <Circle
                             className={cn('size-3.5', isRecording ? 'fill-state-record' : 'text-text-primary')}
