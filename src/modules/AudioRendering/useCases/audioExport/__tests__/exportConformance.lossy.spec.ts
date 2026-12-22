@@ -66,6 +66,10 @@ const VORBIS: LossyCodec = {
     maxSeamExcessDb: 20,
 };
 
+// Seam error bound, MP3. Measured baseline with the gapless tag, 44.1 and 48 kHz: the seam error is
+// 0.42 to 2.11 dB above mid-loop and the largest 512-frame block of the profile is 4.51 dB. A
+// 256-frame dropout at the end of the loop measured +21.4 to +21.5 dB (largest block +27.3 to
+// +27.5 dB), so 12 dB separates the codec's own error from a real defect.
 const MP3: LossyCodec = {
     label: 'mp3',
     format: 'mp3',
@@ -82,7 +86,7 @@ const MP3: LossyCodec = {
         { outputChannels: 2, mp3BitRate: 192 },
         { outputChannels: 2, mp3BitRate: 320 },
     ],
-    maxSeamExcessDb: 20,
+    maxSeamExcessDb: 12,
 };
 
 // The product is loaded only here, and only when the gate is open.

@@ -3,6 +3,7 @@ import { Mp3Encoder } from '@breezystack/lamejs';
 import { type ExportAudioSource, type ExportByteWriter } from '../../models/ExportAudioSource';
 
 import { type PcmDitherOptions } from './convertFloatChannelsToPcm';
+import { createMp3InfoFrame } from './createMp3InfoFrame';
 import { createPcmBlockReader } from './createPcmBlockReader';
 
 export function audioBufferToMp3(
@@ -26,7 +27,13 @@ export async function audioBufferToMp3(
     dither?: PcmDitherOptions,
     writer?: ExportByteWriter
 ): Promise<Uint8Array | void> {
-    const numChannels = Math.min(buffer.numberOfChannels, 2);
+    const numChannels = buffer.numberOfChannels === 1 ? 1 : 2;
+    const info = createMp3InfoFrame({
+        sourceFrames: buffer.length,
+        channels: numChannels,
+        sampleRate: buffer.sampleRate,
+        bitRateKbps: bitRate,
+    });
     const encoder = new Mp3Encoder(numChannels, buffer.sampleRate, bitRate);
     const pcm = createPcmBlockReader({ source: buffer, bitDepth: 16, dither, channelLimit: 2 });
     const chunks: Uint8Array[] = [];
@@ -36,6 +43,13 @@ export async function audioBufferToMp3(
             return Promise.resolve();
         },
     };
+    let writtenBytes = 0;
+    const writeStream = async (bytes: Uint8Array) => {
+        writtenBytes += bytes.length;
+        await destination.write(bytes);
+    };
+    destination.checkCancelled?.();
+    await writeStream(info.bytes);
     for (let start = 0; start < buffer.length; start += 1152) {
         destination.checkCancelled?.();
         const block = pcm.read(1152);
@@ -43,7 +57,7 @@ export async function audioBufferToMp3(
         const right = numChannels === 2 ? Int16Array.from(block.channels[1]!) : undefined;
         const packet = encoder.encodeBuffer(left, right);
         if (packet.length > 0) {
-            await destination.write(packet);
+            await writeStream(packet);
         }
         onProgress?.((start + block.length) / Math.max(1, buffer.length));
         if ((start + block.length) % (1152 * 64) === 0) {
@@ -53,9 +67,13 @@ export async function audioBufferToMp3(
     destination.checkCancelled?.();
     const tail = encoder.flush();
     if (tail.length > 0) {
-        await destination.write(tail);
+        await writeStream(tail);
     }
     destination.checkCancelled?.();
+    // A wrong tag makes a player cut audio, so a stream it does not describe must not be delivered.
+    if (writtenBytes !== info.streamByteCount) {
+        throw new Error(`MP3 encoder wrote ${writtenBytes} bytes where ${info.streamByteCount} were expected.`);
+    }
     onProgress?.(1);
     if (!writer) {
         const result = new Uint8Array(chunks.reduce((sum, bytes) => sum + bytes.length, 0));

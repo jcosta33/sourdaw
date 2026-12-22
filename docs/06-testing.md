@@ -1184,5 +1184,5 @@ nightly `static` job runs them in its `Export conformance` step. Run them locall
 SOURDAW_EXPORT_CONFORMANCE=1 node scripts/resourceGuard.ts --profile focused -- pnpm test:run src/modules/AudioRendering/useCases/audioExport/__tests__/exportConformance
 ```
 
-They prove dither, sample-rate conversion, Vorbis alignment and gapless loops, loudness
-normalisation on the written file, and headers, channel layout and length.
+They prove dither, sample-rate conversion, Vorbis and MP3 alignment, exact length and gapless
+loops, loudness normalisation on the written file, and headers, channel layout and length.

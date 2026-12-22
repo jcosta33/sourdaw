@@ -23,17 +23,21 @@ import { audioBufferToWav } from '../wavEncoder';
 
 const capturedMp3Blocks: Int16Array[] = [];
 
-vi.mock('@breezystack/lamejs', () => ({
-    Mp3Encoder: vi.fn().mockImplementation(function () {
-        return {
-            encodeBuffer: (left: Int16Array) => {
-                capturedMp3Blocks.push(Int16Array.from(left));
-                return new Uint8Array([1]);
-            },
-            flush: () => new Uint8Array([2]),
-        };
-    }),
-}));
+vi.mock('@breezystack/lamejs', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('@breezystack/lamejs')>();
+    return {
+        Mp3Encoder: vi.fn().mockImplementation(function (channels: number, rate: number, bitrate: number) {
+            const encoder = new actual.Mp3Encoder(channels, rate, bitrate);
+            return {
+                encodeBuffer: (left: Int16Array, right?: Int16Array) => {
+                    capturedMp3Blocks.push(Int16Array.from(left));
+                    return encoder.encodeBuffer(left, right);
+                },
+                flush: () => encoder.flush(),
+            };
+        }),
+    };
+});
 
 /** A deliberately hot mix: peaks at 1.8 (well over full scale) so per-format
  *  clip-vs-normalize divergence shows up as different sample values. */
