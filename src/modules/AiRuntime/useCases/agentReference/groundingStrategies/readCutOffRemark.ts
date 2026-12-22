@@ -5,6 +5,7 @@ import { refinementRequestReading } from '../refinementRequestReading';
 
 import { getRetractionCues } from './getRetractionCues';
 import { PROJECT_REFERENCE_MASK_GLYPH } from './maskProjectReferences';
+import { readNegatedMakeIt } from './readNegatedMakeIt';
 import { normalizePromptText } from './normalizePromptText';
 import { type PromptClause } from './promptScope';
 import { restoreStandaloneRetractionCues } from './restoreStandaloneRetractionCues';
@@ -69,7 +70,11 @@ function readsExplicitProtection(masked: string): boolean {
  */
 export function readCutOffRemark(clause: PromptClause): 'retracts' | 'excepts' | 'other' {
     const maskedForCues = restoreStandaloneRetractionCues(clause.text, withoutEnclosedNames(clause.masked));
-    if (getRetractionCues(maskedForCues.toLocaleLowerCase()).length > 0) {
+    const text = maskedForCues.toLocaleLowerCase();
+    const cues = getRetractionCues(text);
+    // A limit cut off on its own withdraws nothing here; the whole request says whether it takes the level back.
+    const { complementIndexes } = readNegatedMakeIt(text, cues);
+    if (cues.some((cue) => !complementIndexes.has(cue.index))) {
         return 'retracts';
     }
     if (refinementRequestReading.statesNegation(clause) || readsExplicitProtection(clause.masked)) {

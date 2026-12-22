@@ -4,7 +4,7 @@ import { getCancellationCues } from './getCancellationCues';
 import { getNearestIntentAction } from './getNearestIntentAction';
 import { getPromptClauses } from './getPromptClauses';
 import { getReferencedCancellationAction } from './getReferencedCancellationAction';
-import { getRetractionCues } from './getRetractionCues';
+import { getCorrectionCues } from './getRetractionCues';
 import { resolveClauseActionIntent } from './resolveClauseActionIntent';
 
 type GroundingCatalog = ReturnType<typeof getExecutableAppActionGroundingCatalog>;
@@ -39,8 +39,7 @@ export function hasTrailingIntentCancellation(
     ) {
         return true;
     }
-    const correctionCues = getRetractionCues(searchableText).slice(explicitCues.length);
-    return correctionCues.some(
+    return getCorrectionCues(searchableText).some(
         (cue) =>
             getNearestIntentAction(searchableText, catalog, cue.index, plannedActionNames) === actionName &&
             !hasActionReplacementAfter(searchableText, cue.index + cue.text.length, actionName, catalog)

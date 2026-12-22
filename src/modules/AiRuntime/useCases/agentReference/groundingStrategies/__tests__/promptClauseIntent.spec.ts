@@ -122,6 +122,23 @@ describe('hasTrailingIntentCancellation', () => {
         );
     });
 
+    it.each([
+        "set tempo to 130, don't make it louder",
+        "set tempo to 130, don't make it any more aggressive",
+        'set tempo to 130, don’t make it too busy',
+    ])('does not read the limit in %j as a cancellation', (limited) => {
+        expect(hasTrailingIntentCancellation(limited, 'setTempo', catalog, ['setTempo'])).toBe(false);
+    });
+
+    it.each([
+        "set tempo to 130, don't make it",
+        "set tempo to 130, actually don't make it now",
+        'set tempo to 130, do not make it after all',
+        "set tempo to 130, don't make it louder, no wait",
+    ])('still reads %j as a cancellation', (cancelled) => {
+        expect(hasTrailingIntentCancellation(cancelled, 'setTempo', catalog, ['setTempo'])).toBe(true);
+    });
+
     it('does not attribute a cancellation cue that precedes every intent clause', () => {
         const cueBeforeIntentPrompt = 'cancel that command, then glue MIDI Intro and MIDI Verse clips';
 

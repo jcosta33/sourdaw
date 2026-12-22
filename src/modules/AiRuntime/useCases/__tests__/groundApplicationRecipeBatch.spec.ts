@@ -27,6 +27,17 @@ function ground(pairs: Parameters<typeof groundApplicationRecipeBatch>[0]['pairs
     });
 }
 
+function groundWarmVocal(recipeId: string, prompt: string) {
+    setTracks([createTrack({ id: VOCAL_ID, name: 'Lead Vocal' })]);
+    return groundApplicationRecipeBatch({
+        origin: 'application-recipe-spec',
+        pairs: [{ recipeId, targetId: VOCAL_ID, role: 'vocal' }],
+        context: getProjectContext(),
+        projectRevision: 'revision-application-recipes',
+        prompt,
+    });
+}
+
 function requireGrounded(result: ReturnType<typeof groundApplicationRecipeBatch>) {
     if (result.status !== 'grounded') {
         throw new Error(`Expected the batch to ground, got ${JSON.stringify(result)}`);
@@ -39,6 +50,22 @@ afterEach(() => {
 });
 
 describe('groundApplicationRecipeBatch', () => {
+    it.each(["make it punchy, don't make it warm", "make it punchy, don't make it any warmer", "don't make it warm"])(
+        'refuses a warm recipe for %j',
+        (prompt) => {
+            expect(groundWarmVocal('vocal-warm', prompt)).toMatchObject({ status: 'rejected' });
+        }
+    );
+
+    it.each([
+        ['vocal-punchy', "make it punchy, don't make it warm"],
+        ['vocal-warm', "make it warm, don't make it louder"],
+        ['vocal-warm', "make it warm, don't make it too warm"],
+        ['vocal-muddy', "clear it up, don't make it muddy"],
+    ])('grounds the %s recipe for %j', (recipeId, prompt) => {
+        expect(groundWarmVocal(recipeId, prompt)).toMatchObject({ status: 'grounded' });
+    });
+
     // vocal-bright inserts two devices and bass-warm one, so a slot sized from the wrong pair's
     // count, or a binding minted from a shared ordinal, cannot pass.
     it('grounds two recipes on two tracks with their own devices and one slot per track', () => {
