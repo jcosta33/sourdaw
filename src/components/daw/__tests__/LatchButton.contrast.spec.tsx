@@ -39,7 +39,7 @@ describe.each(THEMES)('LatchButton contrast in %s', (theme) => {
         expect(shortfalls(theme, labelColor(theme, button), surfaces, 4.5)).toEqual([]);
     });
 
-    it('paints the lit solo, mute, record and play labels at least 6.5 apart from each other in OKLab', () => {
+    it('keeps the painted labels of lit solo, mute, record and play at least 6.5 apart (labels only; signalColors.spec holds the signal colours to their own limit)', () => {
         const painted = NEIGHBOUR_VARIANTS.map((variant) => {
             const { unmount } = render(
                 <LatchButton active variant={variant}>
