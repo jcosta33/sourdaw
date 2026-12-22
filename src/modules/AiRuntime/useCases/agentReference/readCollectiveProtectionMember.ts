@@ -1,5 +1,12 @@
 import { PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectReferences';
-import { CONNECTIVE_WORDS, REST_OF_MIX, protectionObjectForms, type Token } from './protectionObjectForms';
+import {
+    CONNECTIVE_WORDS,
+    KEPT_INTENSIFIERS,
+    MIX_TAIL,
+    REST_OF_MIX,
+    protectionObjectForms,
+    type Token,
+} from './protectionObjectForms';
 
 /**
  * A plural pronoun or quantifier names no single object a protection could bind, and a protection must
@@ -15,6 +22,11 @@ const REST_OF_MIX_MORE =
     /^(?:(?:all|every|each)\s+(?:the\s+)?(?:tracks?|channels?|instruments?)|(?:every\s+other|the\s+other)\s+channels?|any\s+other\s+(?:tracks?|channels?)|any\s+of\s+the\s+other\s+(?:tracks|channels)|the\s+(?:whole|entire)\s+mix|all\s+of\s+the\s+mix|all\s+the\s+(?:others|rest)|everyone\s+else|the\s+(?:other|remaining)\s+ones)$/u;
 
 const OWNER_PREPOSITIONS: ReadonlySet<string> = new Set(['of', 'on']);
+/** The other buses, which the project can tell from its other tracks. */
+const OTHER_BUSES = /^the\s+(?:other|remaining)\s+(?:buses|busses)$/u;
+
+/** The tracks a collective may stand for: every track the request does not edit, and the buses among them. */
+export type CollectiveTrackIds = { all: readonly string[]; buses: readonly string[] };
 
 export type CollectiveProtectionMember =
     /** The rest of the mix: every track but the request's own targets. */
@@ -35,7 +47,7 @@ function readControlRun(words: readonly string[]): string[] | null {
 /** The subject of a member and the controls named before it by `of` or `on` ("the faders of the rest"). */
 function splitControlsAndSubject(words: readonly string[]): { controls: string[]; subject: string } | null {
     const whole = words.join(' ');
-    if (isRestOfMix(whole) || PLURAL_PRONOUN.test(whole)) {
+    if (isRestOfMix(whole) || PLURAL_PRONOUN.test(whole) || OTHER_BUSES.test(whole)) {
         return { controls: [], subject: whole };
     }
     const [first, ...others] = words;
@@ -52,16 +64,30 @@ function splitControlsAndSubject(words: readonly string[]): { controls: string[]
     return { controls, subject: words.slice(ofIndex + 1).join(' ') };
 }
 
+/** A member's words without what only stresses the keeping: an intensifier, and "in the mix". */
+function readKeptWords(tokens: readonly Token[]): string[] {
+    const words = tokens.map((token) => token.lower).filter((word) => !KEPT_INTENSIFIERS.includes(word));
+    return words.join(' ').replace(MIX_TAIL, '').split(' ');
+}
+
+/** The tracks a subject stands for, or null when it names no collective the project can resolve. */
+function readSubjectTrackIds(subject: string, rest: CollectiveTrackIds): readonly string[] | null {
+    if (isRestOfMix(subject)) {
+        return rest.all;
+    }
+    return OTHER_BUSES.test(subject) && rest.buses.length > 0 ? rest.buses : null;
+}
+
 /**
  * What a member that is the rest of the mix or a plural pronoun or quantifier, optionally with the
  * controls it names, keeps. Only a closed protection reads it (the caller passes strict slots), and a
  * quoted or named word is never one. Each form is a closed list entry, so "keep them punchy" or
- * "keep everything balanced" state a quality and read nothing. `restTrackIds` is null where the rest of
- * the mix is inert, which leaves it to the caller's own reading.
+ * "keep everything balanced" state a quality and read nothing. `rest` is null where the rest of the mix is
+ * inert, which leaves it to the caller's own reading.
  */
 export function readCollectiveProtectionMember(
     tokens: readonly Token[],
-    restTrackIds: readonly string[] | null
+    rest: CollectiveTrackIds | null
 ): CollectiveProtectionMember | null {
     if (
         tokens.length === 0 ||
@@ -69,16 +95,14 @@ export function readCollectiveProtectionMember(
     ) {
         return null;
     }
-    const reading = splitControlsAndSubject(tokens.map((token) => token.lower));
+    const reading = splitControlsAndSubject(readKeptWords(tokens));
     if (reading === null) {
         return null;
     }
-    const text = tokens.map((token) => token.text).join(' ');
-    if (isRestOfMix(reading.subject)) {
-        if (restTrackIds === null) {
-            return null;
-        }
-        return { kind: 'family', trackIds: [...restTrackIds], controls: reading.controls, restOfMix: true };
+    const trackIds = rest === null ? null : readSubjectTrackIds(reading.subject, rest);
+    if (trackIds !== null) {
+        return { kind: 'family', trackIds: [...trackIds], controls: reading.controls, restOfMix: true };
     }
+    const text = tokens.map((token) => token.text).join(' ');
     return PLURAL_PRONOUN.test(reading.subject) ? { kind: 'unbound', text } : null;
 }

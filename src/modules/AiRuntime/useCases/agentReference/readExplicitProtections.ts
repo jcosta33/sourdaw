@@ -1,7 +1,7 @@
 import { type ProjectContext } from '../../models/ProjectContext';
 import { scanPromptQuotedText } from '../../transformers/promptParser/promptQuotedText';
 
-import { addExceptedRestProtection } from './addExceptedRestProtection';
+import { addExceptedRestProtection, exceptedRestClauses, type ExceptedRest } from './addExceptedRestProtection';
 import { blankRanges } from './blankRanges';
 import { PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectReferences';
 import { protectionAccumulator, type Accumulator } from './protectionAccumulator';
@@ -236,7 +236,11 @@ function parseSlotMember(input: {
         return { member: family, tokens, complete: true };
     }
     if (slot.strict && reads !== null) {
-        const collective = readCollectiveProtectionMember(tokens.slice(countLeadingVerbs(tokens)), reads.restTrackIds);
+        const rest =
+            reads.restTrackIds === null || reads.restBusIds === null
+                ? null
+                : { all: reads.restTrackIds, buses: reads.restBusIds };
+        const collective = readCollectiveProtectionMember(tokens.slice(countLeadingVerbs(tokens)), rest);
         if (collective !== null) {
             return {
                 member: collective,
@@ -595,7 +599,19 @@ function readProtectionClauses(
     let wholeBeforeCarveOut: string[] = [];
     const closerReads: { consumed: Range[]; withheld: Range[] }[] = [];
     const skippedStretches = heldCloserConsumption.skippedStretches(prompt, scanned, masked);
-    for (const slot of slots) {
+    const excepted = readExceptedRest(masked, references, context, collective);
+    for (const clause of excepted.clauses) {
+        const kept = createAccumulator();
+        addExceptedRestProtection(kept, clause, excepted.restTrackIds);
+        readings.push(kept);
+        excepted.kept.push({ end: clause.end, found: kept });
+        resolvedTrackClauses.push({ start: clause.start, end: clause.end });
+        closerReads.push({ consumed: [clause], withheld: [] });
+    }
+    const readSlots = slots.filter(
+        (slot) => !excepted.clauses.some((clause) => exceptedRestClauses.isClosedPieceOf(slot, clause))
+    );
+    for (const slot of readSlots) {
         if (!slot.exempts) {
             found = createAccumulator();
             readings.push(found);
@@ -625,6 +641,9 @@ function readProtectionClauses(
         if (slot.exempts) {
             exemptControls(found, carvedFrom, reading.controls);
             exemptRestMembers(found, reading.bound);
+            for (const clause of excepted.kept.filter(({ end }) => end <= slot.start)) {
+                exemptRestMembers(clause.found, reading.bound);
+            }
         } else if (slot.strict) {
             // "Leave the Drums alone otherwise" keeps everything but the request's own targets.
             protectBoundMembers(reading.bound, found, targetTrackIds, slot.otherwise);
@@ -657,11 +676,20 @@ function readProtectionClauses(
         closerReads.flatMap((read) => read.consumed),
         closerReads.flatMap((read) => read.withheld)
     );
-    const reading = composeProtectionReading(readings, resolvedTrackClauses, heldClauses);
-    return {
-        reading: addExceptedRestProtection(reading, prompt, masked, Boolean(collective?.restTrackIds)),
-        inertClauses,
-    };
+    return { reading: composeProtectionReading(readings, resolvedTrackClauses, heldClauses), inertClauses };
+}
+
+/** The excepted clauses to read as the rest of the mix: none where the rest of the mix reads nothing. */
+function readExceptedRest(
+    masked: string,
+    references: readonly NamedRange[],
+    context: ProjectContext,
+    collective: CollectiveReading
+): { clauses: ExceptedRest[]; restTrackIds: readonly string[]; kept: { end: number; found: Accumulator }[] } {
+    const restTrackIds = collective?.restTrackIds ?? null;
+    const trackIds = new Set(context.tracks.map((track) => track.id));
+    const clauses = restTrackIds === null ? [] : exceptedRestClauses.readResolved(masked, references, trackIds);
+    return { clauses, restTrackIds: restTrackIds ?? [], kept: [] };
 }
 
 /** The protection reading every clause's accumulated protections add up to. */

@@ -163,8 +163,10 @@ function bridgeCompiledCalls(
         midiToneProtectionPrompt: getMidiToneProtectionPrompt(input, midiNoteEdit),
         refinementBasis: isOrdinaryBatch(input) ? input.refinementBasis : undefined,
         protectionFacts: readPriorProtectionFacts(input),
-        refines: isRefinement(input),
     };
+    if (isRefinement(input)) {
+        bridgeInput.refines = true;
+    }
     if (input.requestProtections !== undefined) {
         bridgeInput.requestProtections = input.requestProtections;
     }

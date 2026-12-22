@@ -10,10 +10,13 @@ import { RESERVED_SELECTION } from './readSelectionPhrases';
 
 /**
  * How collective members are read, or null where they read as ordinary words. `restTrackIds` is every track
- * the rest of the mix stands for, all but the ones the request edits, or null where it alone is inert (a
- * refinement's text).
+ * the rest of the mix stands for, all but the ones the request edits, and `restBusIds` the buses among them;
+ * both are null where the rest of the mix alone is inert (a refinement's text).
  */
-export type CollectiveReading = { restTrackIds: readonly string[] | null } | null;
+export type CollectiveReading = {
+    restTrackIds: readonly string[] | null;
+    restBusIds: readonly string[] | null;
+} | null;
 
 /** A member is read with the word before it, which is its verb when the slot starts after one. */
 function asksChange(masked: string, { start, end }: Range): boolean {
@@ -93,7 +96,11 @@ export function readCollectiveReading(input: {
         return null;
     }
     if (input.readsRestOfMix === false) {
-        return { restTrackIds: null };
+        return { restTrackIds: null, restBusIds: null };
     }
-    return { restTrackIds: context.tracks.map((track) => track.id).filter((id) => !edited.has(id)) };
+    const rest = context.tracks.filter((track) => !edited.has(track.id));
+    return {
+        restTrackIds: rest.map((track) => track.id),
+        restBusIds: rest.filter((track) => track.kind === 'bus').map((track) => track.id),
+    };
 }

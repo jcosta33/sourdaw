@@ -2852,22 +2852,42 @@ describe('a protection of the rest of the mix, a plural pronoun or the selected 
         }
     );
 
-    // The closed forms do not read "exactly", so the protection is refused rather than dropped and the request
-    // that grounded on main (where it protected nothing) is refused with the protection's own reason.
-    it.each(['keep everything else exactly as it is', 'keep everything else in the mix unchanged'])(
-        'refuses "turn the Vocals down 3 dB and %s", quoting the rest of the mix it could not read',
-        (protection) => {
-            const result = bridge(
-                [gainCall(vocals.id, { deltaDb: -3 })],
-                `turn the Vocals down 3 dB and ${protection}`
-            );
+    // A compiled list's own selector is held to the text left after the clauses the reader consumed, and
+    // "but Vocals" after a closed protection is not one of them, so that list is refused, as on main.
+    it.each([
+        ['keep everything else exactly as it is', 'grounded'],
+        ['keep everything else in the mix unchanged', 'grounded'],
+        ['leave everything but Vocals alone', 'grounded'],
+        ['leave everything alone but Vocals', 'rejected'],
+        ['everything except Vocals stays the same', 'grounded'],
+    ])('grounds the Vocals cut beside "%s", a compiled list being %s', (protection, listStatus) => {
+        const prompt = `turn the Vocals down 3 dB, ${protection}`;
 
-            expect(result.actions).toEqual([]);
-            expect(result.rejections).toEqual([
-                { index: 0, name: '<batch>', reason: expect.stringContaining('"everything else') },
-            ]);
-        }
-    );
+        const result = bridge([gainCall(vocals.id, { deltaDb: -3 })], prompt);
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([gainAction(vocals.id, { deltaDb: -3 })]);
+        expect(getApplicationProtectedObjects({ prompt, context: projectContext, actions: [] })).toContainEqual({
+            id: bass.id,
+            name: bass.name,
+        });
+        expect(groundGainList(prompt, [vocals])).toMatchObject({
+            status: 'grounded',
+            actions: [groundedGainAction(vocals, { deltaDb: -3 })],
+        });
+        expect(groundGainList(prompt, [vocals], projectContext, true).status).toBe(listStatus);
+    });
+
+    // A plural pronoun and a collective no project track answers to are all that may still refuse.
+    it.each([
+        ['keep each one unchanged', '"each one"'],
+        ['keep the other stuff unchanged', '"the other stuff"'],
+    ])('refuses "turn the Vocals down 3 dB and %s", quoting %s', (protection, quoted) => {
+        const result = bridge([gainCall(vocals.id, { deltaDb: -3 })], `turn the Vocals down 3 dB and ${protection}`);
+
+        expect(result.actions).toEqual([]);
+        expect(result.rejections).toEqual([{ index: 0, name: '<batch>', reason: expect.stringContaining(quoted) }]);
+    });
 
     it.each(['keep the selected tracks unchanged', 'keep the selected tracks as they are'])(
         'blocks a Bass change beside "turn the Bass down 3 dB and %s" with Bass selected',

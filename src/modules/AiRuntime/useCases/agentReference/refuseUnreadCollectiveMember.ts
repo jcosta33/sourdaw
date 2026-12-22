@@ -1,5 +1,11 @@
 import { PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectReferences';
-import { LEVEL_CONTROL_WORDS, TRACK_KIND_NOUNS, type Token } from './protectionObjectForms';
+import {
+    KEPT_INTENSIFIERS,
+    LEVEL_CONTROL_WORDS,
+    MIX_TAIL,
+    TRACK_KIND_NOUNS,
+    type Token,
+} from './protectionObjectForms';
 
 /**
  * The words that name the rest of the mix or a plural collectively. Deliberately without `all`, `any`,
@@ -36,11 +42,10 @@ const TRACK_CONTROLS: readonly string[] = [...LEVEL_CONTROL_WORDS, 'pan', 'mute'
 /** Every word, beside the markers, that a member about tracks and the mix alone is written with. */
 const MIX_WORDS: ReadonlySet<string> = new Set([
     ...['and', 'the', 'my', 'our', 'your', 'it', 'all', 'any', 'each', 'of', 's'],
-    ...['exactly', 'just', 'completely', 'totally'],
+    ...KEPT_INTENSIFIERS,
     ...TRACK_NOUNS,
     ...TRACK_CONTROLS.flatMap((control) => [control, `${control}s`]),
 ]);
-const MIX_TAIL = /\sin\sthe\smix$/u;
 
 function isProjectName(token: Token): boolean {
     return token.text.includes(PROJECT_REFERENCE_MASK_GLYPH);

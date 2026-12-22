@@ -296,13 +296,102 @@ describe('a protection of the selected tracks', () => {
     });
 });
 
+describe('a protection of the rest of the mix with an exception', () => {
+    it.each([
+        'leave everything but Vocals alone',
+        'leave everything alone but Vocals',
+        'everything except Vocals stays the same',
+        'leave everything else but Vocals alone',
+        'keep all but Vocals alone',
+        'leave everything but "Vocals" alone',
+        'everything besides Vocals stays unchanged',
+        'leave every track but Vocals alone',
+        'leave every other channel but Vocals alone',
+        'keep all tracks except Vocals unchanged',
+        'keep all the other channels except Vocals unchanged',
+        'keep the other tracks except Vocals unchanged',
+        'keep the rest of the mix except Vocals unchanged',
+        'keep the rest of the tracks except Vocals unchanged',
+        'leave everything in the mix but Vocals alone',
+        'keep everything, except Vocals, unchanged',
+        'leave everything (but Vocals) alone',
+        // Cut at "but", "Vocals unchanged" would otherwise protect the track the clause leaves out.
+        'keep everything but Vocals unchanged',
+        'leave everything but Vocals locked',
+        'keep the rest as-is',
+    ])('protects every track but the request\'s target in "%s"', (protection) => {
+        expect(readCore(`${CUT}${protection}`)).toEqual({ ...NOTHING, protectedTrackIds: REST_IDS });
+    });
+
+    it('leaves the excepted Bass out of the rest beside the Vocals target', () => {
+        expect(readCore(`${CUT}leave everything but Bass alone`)).toEqual({
+            ...NOTHING,
+            protectedTrackIds: [drums.id, master.id],
+        });
+    });
+
+    it('leaves out both the Drums target and the excepted Vocals', () => {
+        expect(readCore('turn the Drums down 3 dB and leave everything but Vocals alone')).toEqual({
+            ...NOTHING,
+            protectedTrackIds: [bass.id, master.id],
+        });
+    });
+
+    it('leaves out a track a later carve-out excepts from "keep the rest as-is"', () => {
+        expect(readCore(`${CUT}keep the rest as-is except Bass`)).toEqual({
+            ...NOTHING,
+            protectedTrackIds: [drums.id, master.id],
+        });
+    });
+
+    it('keeps the Bass protected beside an excepted clause', () => {
+        expect(readCore(`${CUT}keep the Bass unchanged and leave everything but Vocals alone`)).toEqual({
+            ...NOTHING,
+            protectedTrackIds: REST_IDS,
+        });
+    });
+
+    it('reads only the Bass clause beside an excepted clause when no target is named', () => {
+        expect(readCore('keep the Bass unchanged and leave everything but Vocals alone')).toEqual({
+            ...NOTHING,
+            protectedTrackIds: [bass.id],
+        });
+    });
+
+    // A role names no one track and an unknown name names none, so the clause reads as before.
+    it.each([
+        'leave everything except for the drum tracks, Bass and Vocals alone',
+        'leave everything but the guitars alone',
+        'leave everything but Cello alone',
+    ])('reads nothing from "%s"', (protection) => {
+        expect(readCore(`${CUT}${protection}`)).toEqual(NOTHING);
+    });
+});
+
+describe('a protection of the other buses', () => {
+    const reverb = createTrack('bus-reverb', 'Reverb', 'bus');
+    const withBus = { ...context, tracks: [drums, bass, vocals, reverb, master] };
+
+    it('protects the buses the request does not edit', () => {
+        expect(readCore(`${CUT}keep the other buses unchanged`, withBus)).toEqual({
+            ...NOTHING,
+            protectedTrackIds: [reverb.id],
+        });
+    });
+});
+
 // A protection naming its objects collectively is never dropped: it protects what the closed lists read,
-// or it refuses (#8573). Intensifiers and tails such as "exactly" and "in the mix" are #8574's, so they refuse.
+// or it refuses (#8573).
 describe('a collective protection the closed forms do not read', () => {
     it.each([
-        ['keep everything else in the mix unchanged', 'everything else in the mix'],
-        ['keep everything else exactly as it is', 'everything else exactly'],
-        ['keep the rest as-is', 'keep the rest as-is'],
+        'keep everything else in the mix unchanged',
+        'keep everything else exactly as it is',
+        'keep everything else completely unchanged',
+    ])('reads "%s" as the rest of the mix', (protection) => {
+        expect(readCore(`${CUT}${protection}`)).toEqual({ ...NOTHING, protectedTrackIds: REST_IDS });
+    });
+
+    it.each([
         ['leave it all else alone', 'it all else'],
         ['keep them both unchanged', 'them both'],
         ["keep the others' faders unchanged", 'the others faders'],
@@ -320,44 +409,6 @@ describe('a collective protection the closed forms do not read', () => {
         ['keep the rest of the Bass track unchanged', 'the rest of the Bass track'],
     ])('reports "%s" unresolved', (protection, phrase) => {
         expect(readCore(`${CUT}${protection}`)).toEqual({ ...NOTHING, unresolved: [phrase] });
-    });
-
-    it.each([
-        'leave everything but Vocals alone',
-        'leave everything else but Vocals alone',
-        'keep all but Vocals alone',
-        'leave everything but "Vocals" alone',
-        'leave everything except for the drum tracks, Bass and Vocals alone',
-        'everything besides Vocals stays unchanged',
-        'leave every track but Vocals alone',
-        'leave every other channel but Vocals alone',
-        'keep all tracks except Vocals unchanged',
-        'keep all the other channels except Vocals unchanged',
-        'keep the other tracks except Vocals unchanged',
-        'keep the rest of the mix except Vocals unchanged',
-        'keep the rest of the tracks except Vocals unchanged',
-        'leave everything in the mix but Vocals alone',
-        'keep everything, except Vocals, unchanged',
-        'leave everything (but Vocals) alone',
-    ])('reports the excepted clause "%s" unresolved', (protection) => {
-        expect(readCore(`${CUT}${protection}`)).toEqual({ ...NOTHING, unresolved: [protection] });
-    });
-
-    it('keeps the Bass protected and reports the excepted clause beside it unresolved', () => {
-        const prompt = `${CUT}keep the Bass unchanged and leave everything but Vocals alone`;
-
-        expect(readCore(prompt)).toEqual({
-            ...NOTHING,
-            protectedTrackIds: [bass.id],
-            unresolved: ['leave everything but Vocals alone'],
-        });
-    });
-
-    it('reads only the Bass clause beside an excepted clause when no target is named', () => {
-        expect(readCore('keep the Bass unchanged and leave everything but Vocals alone')).toEqual({
-            ...NOTHING,
-            protectedTrackIds: [bass.id],
-        });
     });
 
     // Ordinary requests with a collective word and no closed protection read exactly as they do on main (#8573).
