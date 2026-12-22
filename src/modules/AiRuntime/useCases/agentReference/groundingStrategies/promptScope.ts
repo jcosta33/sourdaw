@@ -1,3 +1,4 @@
+import { type ChordClauseReading } from './chordClauseReading';
 import { type StatedQuantity } from './readStatedQuantities';
 
 export type PromptClause = {
@@ -50,4 +51,6 @@ export type ActionPromptScope = PromptClause & {
      * membership rather than by a reference of its own.
      */
     sendSet?: true;
+    /** Set on a chord add's scope: what the chord's own clause of the request states, for the chord value rules. */
+    chordReading?: ChordClauseReading;
 };

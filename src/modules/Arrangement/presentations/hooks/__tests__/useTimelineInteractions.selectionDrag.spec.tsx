@@ -51,8 +51,6 @@ const mocks = vi.hoisted(() => {
         snapToZeroCrossing: vi.fn((_: unknown, beat: number) => beat),
         setPlayheadFromClick: vi.fn(),
         selectTrack: vi.fn(),
-        canvasXToBeat: vi.fn((x: number) => x / 100),
-        getContentY: vi.fn((y: number, scrollY: number) => y + scrollY),
         handleCutTool: vi.fn(),
         handleDrawTool: vi.fn(),
         handleAutomationTool: vi.fn(),
@@ -221,10 +219,6 @@ vi.mock('../../../useCases/timelineInteractions/setPlayheadFromClick', () => ({
     setPlayheadFromClick: mocks.setPlayheadFromClick,
 }));
 vi.mock('../../../useCases/toggleTrackState/selectTrack', () => ({ selectTrack: mocks.selectTrack }));
-vi.mock('../../helpers/timelineMouse', () => ({
-    canvasXToBeat: mocks.canvasXToBeat,
-    getContentY: mocks.getContentY,
-}));
 vi.mock('../../helpers/timelineTools', () => ({
     handleCutTool: mocks.handleCutTool,
     handleDrawTool: mocks.handleDrawTool,
@@ -356,7 +350,12 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
 
     const mouseUp = (result: ReturnType<typeof renderInteractions>['result'], x: number, y: number) =>
         act(() => {
-            result.current.handleMouseUp({ clientX: x, clientY: y } as any);
+            result.current.handleMouseUp({ button: 0, clientX: x, clientY: y } as any);
+        });
+
+    const mouseLeave = (result: ReturnType<typeof renderInteractions>['result'], x: number, y: number) =>
+        act(() => {
+            result.current.handleMouseLeave({ clientX: x, clientY: y } as any);
         });
 
     /** Two audio tracks: t1 holds c1 (0–4), t2 holds c2 (2–6); both selected, c1 primary. */
@@ -1305,9 +1304,7 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
             // The canvas is edge-to-edge with its container: the pointer
             // leaving it — not a mouse-up — is the ordinary way a lasso
             // drag extends past the visible timeline.
-            act(() => {
-                result.current.handleMouseLeave();
-            });
+            mouseLeave(result, 900, 150);
 
             expect(result.current.rubberBand).toBeNull();
             expect(clipSelectionStore.value?.selectedClipIds).toEqual(['c1', 'c2']);
@@ -1336,9 +1333,7 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
             mouseMove(result, 200, 120);
             expect(clipDragPreviewRef.current?.positions.get('c1')?.trackId).toBe('t2');
 
-            act(() => {
-                result.current.handleMouseLeave();
-            });
+            mouseLeave(result, 200, 120);
 
             expect(clipDragPreviewRef.current).toBeNull();
 
@@ -1629,7 +1624,7 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
             expect(clipSelectionStore.value?.marqueeSelection).toEqual(draggedRange);
         });
 
-        it('commits the last unrendered move when the pointer leaves the canvas', () => {
+        it('ends the range at the leave point, past the last unrendered move', () => {
             setupMarqueeWithEarlierRange();
             const { result } = renderInteractions();
 
@@ -1637,10 +1632,10 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
                 handlers.handleMouseDown(pointer(100, 20));
                 handlers.handleMouseMove(pointer(300, 120));
                 handlers.handleMouseMove(pointer(600, 120));
-                handlers.handleMouseLeave();
+                handlers.handleMouseLeave(pointer(800, 120));
             });
 
-            expect(clipSelectionStore.value?.marqueeSelection).toEqual({ ...draggedRange, endBeat: 6 });
+            expect(clipSelectionStore.value?.marqueeSelection).toEqual({ ...draggedRange, endBeat: 8 });
             expect(result.current.rubberBand).toBeNull();
         });
 
@@ -1685,9 +1680,7 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
             const { result } = renderInteractions();
             mouseDown(result, 100, 20);
             mouseMove(result, 300, 120);
-            act(() => {
-                result.current.handleMouseLeave();
-            });
+            mouseLeave(result, 300, 120);
             expect(clipSelectionStore.value?.marqueeSelection).toEqual(draggedRange);
 
             mouseUp(result, 300, 120);
@@ -1849,6 +1842,315 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
             act(() => commit!.undo());
             expect(clipOnTrack('t1', 'c1')).toMatchObject({ startBeat: 0, endBeat: 4 });
             expect(clipOnTrack('t2', 'c1')).toBeUndefined();
+        });
+    });
+
+    describe('a selection drag belongs to its press', () => {
+        const earlierRange = { startBeat: 7, endBeat: 8, trackIds: ['t6'] };
+
+        /**
+         * Stacked empty-lane tracks t1…tN; t1 holds c1 (2–3), c2 (4–5) and c3 (8–9).
+         * The canvas is 1000 × 500 at 100 px per beat.
+         */
+        const setupLanes = (tool: 'select' | 'marquee' | 'stretch', { count = 6, height = 100 } = {}) => {
+            const lane = (number: number, clips: { id: string; startBeat: number; endBeat: number }[]) => ({
+                id: `t${number}`,
+                kind: 'audio' as const,
+                height,
+                clips,
+            });
+            const tracks = [
+                lane(1, [
+                    { id: 'c1', startBeat: 2, endBeat: 3 },
+                    { id: 'c2', startBeat: 4, endBeat: 5 },
+                    { id: 'c3', startBeat: 8, endBeat: 9 },
+                ]),
+                ...Array.from({ length: count - 1 }, (_, index) => lane(index + 2, [])),
+            ];
+            mocks.workspaceStoreValue.value = { activeTool: tool, automationVisibility: 'hidden' };
+            mocks.buildTimelineRenderModel.mockReturnValue({ tracks, tempo: 120 });
+            clipSelectionStore.set({ ...defaultClipSelectionState, marqueeSelection: earlierRange });
+        };
+
+        const switchTool = (tool: 'select' | 'marquee') => {
+            mocks.workspaceStoreValue.value = { activeTool: tool, automationVisibility: 'hidden' };
+        };
+
+        const changeView = (change: { scrollX?: number; scrollY?: number; pixelsPerBeat?: number }) =>
+            act(() => {
+                const view = timelineViewStore.value!;
+                timelineViewStore.set({ ...view, ...change });
+            });
+
+        const buttonEvent = (button: number, x: number, y: number) =>
+            ({ button, clientX: x, clientY: y, preventDefault: vi.fn() }) as any;
+
+        const range = () => clipSelectionStore.value?.marqueeSelection;
+
+        it('keeps the start beat when the view scrolls sideways under a held Marquee drag', () => {
+            setupLanes('marquee');
+            const { result } = renderInteractions();
+            mouseDown(result, 200, 20);
+            mouseMove(result, 300, 120);
+
+            changeView({ scrollX: 400 });
+            mouseUp(result, 300, 120);
+
+            expect(range()).toEqual({ startBeat: 2, endBeat: 7, trackIds: ['t1', 't2'] });
+        });
+
+        it('keeps the start track when the view scrolls down under a held Marquee drag', () => {
+            setupLanes('marquee');
+            const { result } = renderInteractions();
+            mouseDown(result, 200, 20);
+            mouseMove(result, 300, 120);
+
+            changeView({ scrollY: 150 });
+            mouseUp(result, 300, 120);
+
+            expect(range()).toEqual({ startBeat: 2, endBeat: 3, trackIds: ['t1', 't2', 't3'] });
+        });
+
+        it('keeps the start beat when the view zooms under a held Marquee drag', () => {
+            setupLanes('marquee');
+            const { result } = renderInteractions();
+            mouseDown(result, 200, 20);
+            mouseMove(result, 300, 120);
+
+            changeView({ pixelsPerBeat: 200 });
+            mouseUp(result, 600, 120);
+
+            expect(range()).toEqual({ startBeat: 2, endBeat: 3, trackIds: ['t1', 't2'] });
+        });
+
+        it('selects every clip from the press beat after the view scrolls under a Select drag', () => {
+            setupLanes('select');
+            const { result } = renderInteractions();
+            mouseDown(result, 100, 20);
+            mouseMove(result, 300, 20);
+
+            changeView({ scrollX: 400 });
+            mouseUp(result, 300, 20);
+
+            expect(clipSelectionStore.value?.selectedClipIds).toEqual(['c1', 'c2']);
+        });
+
+        it('commits a time range when Select is chosen while a Marquee drag is held', () => {
+            setupLanes('marquee');
+            const { result } = renderInteractions();
+            mouseDown(result, 100, 20);
+            mouseMove(result, 500, 20);
+
+            switchTool('select');
+            mouseUp(result, 500, 20);
+
+            expect(range()).toEqual({ startBeat: 1, endBeat: 5, trackIds: ['t1'] });
+            expect(clipSelectionStore.value?.selectedClipIds).toEqual([]);
+        });
+
+        it.each(['select', 'stretch'] as const)(
+            'selects clips when Marquee is chosen while a %s drag is held',
+            (tool) => {
+                setupLanes(tool);
+                const { result } = renderInteractions();
+                mouseDown(result, 100, 20);
+                mouseMove(result, 500, 20);
+
+                switchTool('marquee');
+                mouseUp(result, 500, 20);
+
+                expect(clipSelectionStore.value?.selectedClipIds).toEqual(['c1', 'c2']);
+                expect(range()).toBeNull();
+            }
+        );
+
+        it('clears the range on a plain Marquee click when the tool changed while held', () => {
+            setupLanes('marquee');
+            const { result } = renderInteractions();
+            mouseDown(result, 100, 20);
+
+            switchTool('select');
+            mouseUp(result, 100, 20);
+
+            expect(range()).toBeNull();
+        });
+
+        it('keeps the range on a plain Select click when the tool changed while held', () => {
+            setupLanes('select');
+            const { result } = renderInteractions();
+            mouseDown(result, 100, 20);
+
+            switchTool('marquee');
+            mouseUp(result, 100, 20);
+
+            expect(range()).toEqual(earlierRange);
+        });
+
+        it.each([
+            { name: 'the middle button', button: 1, when: 'during the drag', moves: [300] },
+            { name: 'the right button', button: 2, when: 'during the drag', moves: [300] },
+            { name: 'the middle button', button: 1, when: 'before the first move', moves: [] },
+            { name: 'the right button', button: 2, when: 'before the first move', moves: [] },
+        ])('keeps the drag going when $name is pressed and released $when', ({ button, moves }) => {
+            setupLanes('marquee');
+            const { result } = renderInteractions();
+            mouseDown(result, 100, 20);
+            for (const x of moves) {
+                mouseMove(result, x, 20);
+            }
+
+            act(() => {
+                result.current.handleMouseDown(buttonEvent(button, 100, 20));
+                result.current.handleMouseUp(buttonEvent(button, 100, 20));
+            });
+
+            expect(range()).toEqual(earlierRange);
+            mouseMove(result, 500, 20);
+            expect(result.current.rubberBand).not.toBeNull();
+            mouseUp(result, 500, 20);
+            expect(range()).toEqual({ startBeat: 1, endBeat: 5, trackIds: ['t1'] });
+        });
+
+        it.each([
+            { when: 'during a drag', moves: [300] },
+            { when: 'on a press that has not moved', moves: [] },
+        ])('opens no menu for a right-button context menu $when and keeps the gesture', ({ moves }) => {
+            setupLanes('marquee');
+            const { result } = renderInteractions();
+            mouseDown(result, 100, 20);
+            for (const x of moves) {
+                mouseMove(result, x, 20);
+            }
+            const event = buttonEvent(2, 100, 20);
+
+            act(() => {
+                result.current.handleContextMenu(event);
+            });
+
+            expect(event.preventDefault).toHaveBeenCalled();
+            expect(result.current.contextMenu).toBeNull();
+            mouseMove(result, 500, 20);
+            mouseUp(result, 500, 20);
+            expect(range()).toEqual({ startBeat: 1, endBeat: 5, trackIds: ['t1'] });
+        });
+
+        it.each([
+            { name: 'a right-button context menu with no gesture held', button: 2, pressFirst: false },
+            { name: 'a primary-button context menu with no gesture held', button: 0, pressFirst: false },
+            {
+                name: 'a primary-button context menu after the Ctrl+click press that raised it',
+                button: 0,
+                pressFirst: true,
+            },
+        ])('opens the menu for $name', ({ button, pressFirst }) => {
+            setupLanes('select');
+            const { result } = renderInteractions();
+            if (pressFirst) {
+                mouseDown(result, 100, 20, { ctrlKey: true });
+            }
+
+            act(() => {
+                result.current.handleContextMenu(buttonEvent(button, 100, 20));
+            });
+
+            expect(result.current.contextMenu).toMatchObject({ kind: 'empty' });
+        });
+
+        it.each([
+            { name: 'release', end: mouseUp },
+            { name: 'leave', end: mouseLeave },
+        ])('ends the range at the $name point, beyond the last move received', ({ end }) => {
+            setupLanes('marquee');
+            const { result } = renderInteractions();
+            mouseDown(result, 100, 20);
+            mouseMove(result, 300, 20);
+
+            end(result, 800, 20);
+
+            expect(range()).toEqual({ startBeat: 1, endBeat: 8, trackIds: ['t1'] });
+        });
+
+        it('clamps a leave past the right and bottom edges to the canvas', () => {
+            setupLanes('marquee', { count: 12, height: 60 });
+            const { result } = renderInteractions();
+            mouseDown(result, 200, 20);
+            mouseMove(result, 300, 20);
+
+            mouseLeave(result, 1300, 900);
+
+            expect(range()).toEqual({
+                startBeat: 2,
+                endBeat: 10,
+                trackIds: ['t1', 't2', 't3', 't4', 't5', 't6', 't7', 't8', 't9'],
+            });
+        });
+
+        it('clamps a leave past the left and top edges to the canvas', () => {
+            setupLanes('marquee');
+            changeView({ scrollX: 400, scrollY: 150 });
+            const { result } = renderInteractions();
+            mouseDown(result, 200, 100);
+            mouseMove(result, 100, 50);
+
+            mouseLeave(result, -200, -120);
+
+            expect(range()).toEqual({ startBeat: 4, endBeat: 6, trackIds: ['t2', 't3'] });
+        });
+
+        it('leaves out a scrolled-out row ending on the top edge the drag leaves through', () => {
+            setupLanes('marquee');
+            changeView({ scrollY: 100 });
+            const { result } = renderInteractions();
+            mouseDown(result, 100, 150);
+            mouseMove(result, 300, 50);
+
+            mouseLeave(result, 300, -20);
+
+            expect(range()?.trackIds).toEqual(['t2', 't3']);
+        });
+
+        it('leaves out a row starting on the bottom edge the drag leaves through', () => {
+            setupLanes('marquee');
+            const { result } = renderInteractions();
+            mouseDown(result, 100, 350);
+            mouseMove(result, 300, 450);
+
+            mouseLeave(result, 300, 900);
+
+            expect(range()?.trackIds).toEqual(['t4', 't5']);
+        });
+
+        it('selects only its own row on a sideways drag along the first pixel of that row', () => {
+            setupLanes('marquee');
+            const { result } = renderInteractions();
+            mouseDown(result, 100, 200);
+            mouseMove(result, 500, 200);
+
+            mouseUp(result, 500, 200);
+
+            expect(range()?.trackIds).toEqual(['t3']);
+        });
+
+        it('commits nothing when a press without a drag leaves the canvas', () => {
+            setupLanes('marquee');
+            const { result } = renderInteractions();
+            mouseDown(result, 100, 20);
+
+            mouseLeave(result, 1300, 20);
+
+            expect(range()).toEqual(earlierRange);
+        });
+
+        it('treats a scroll under a still pointer as a click, not a drag', () => {
+            setupLanes('marquee');
+            const { result } = renderInteractions();
+            mouseDown(result, 200, 20);
+
+            changeView({ scrollX: 400 });
+            mouseMove(result, 202, 20);
+            mouseUp(result, 202, 20);
+
+            expect(range()).toBeNull();
         });
     });
 });
