@@ -12,7 +12,7 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { automationStore } from '#/modules/Automation/stores';
 import { setModulationDependencies } from '#/modules/Automation/useCases';
-import { clearHandlerRegistry, macroStore, registerHandlerMap } from '#/modules/Command/stores';
+import { clearHandlerRegistry, macroStore, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
     executeAppAction,
@@ -43,8 +43,9 @@ beforeEach(() => {
     fillCommandRegisteredPorts();
 });
 
+const notifyUserMock = vi.hoisted(() => vi.fn());
 vi.mock('#/utils/Notification/notifyUser', () => ({
-    notifyUser: vi.fn(),
+    notifyUser: notifyUserMock,
 }));
 
 class NoopArrangementEventBus extends ArrangementEventBus {
@@ -227,6 +228,7 @@ const collaboratorEdits = [
 
 describe('removeAllTracks redo snapshot after a collaborator edit', () => {
     beforeEach(() => {
+        notifyUserMock.mockClear();
         fillAudioEngineToken();
         fillCrdtDocumentRegisteredPorts();
         initInputMonitoringProjectAccess();
@@ -333,6 +335,10 @@ describe('removeAllTracks redo snapshot after a collaborator edit', () => {
         expect(documentTrackIds()).toEqual(['master']);
 
         await redo();
+        expect(notifyUserMock).toHaveBeenCalledWith(expect.stringContaining('Cannot redo'), 'warning');
+        expect(undoHistoryStore.value?.past).toEqual([]);
+        expect(undoHistoryStore.value?.future).toMatchObject([{ action: { type: 'removeAllTracks' } }]);
+
         await undo();
 
         expect(documentTrackIds()).toEqual(['master']);
