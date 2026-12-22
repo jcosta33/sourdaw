@@ -323,10 +323,34 @@ describe('step in level', () => {
     const shortRamp = (length: number) => (seconds: number) =>
         1 + Math.min(1, Math.max(0, (seconds - 2) / length + 0.5));
 
-    it('cannot tell a ramp of a quarter of the region from a step, but fails one of half the region', () => {
-        expect(judge([shaped(tone(), shortRamp(0.5))], gated).status).toBe('pass');
+    it('refuses a ramp of a quarter of the region on its inner halves, and one of half as a ramp', () => {
+        expect(judge([shaped(tone(), shortRamp(0.5))], gated).message).toContain('inner-half change (');
         expect(judge([shaped(tone(), shortRamp(1))], gated).message).toContain('ramp');
     });
+
+    it('cannot tell a ramp of a tenth of the region from a step', () => {
+        expect(judge([shaped(tone(), shortRamp(0.2))], gated).status).toBe('pass');
+    });
+
+    // 2.75 dB of jump and 2.25 dB of drift per 2-beat side: the sides average 5 dB apart, the levels at the event less.
+    it.each([1, -1])(
+        'does not pass a jump of under half the step carried there by drift (direction %d)',
+        (direction) => {
+            const atSeconds = (4 * 60) / 84;
+            const sideSeconds = (2 * 60) / 84;
+            const signal = shaped(sine(6, 440, 0.05), (seconds) => {
+                const drift = (2.25 * (seconds - atSeconds)) / sideSeconds;
+                const jump = seconds < atSeconds ? 0 : 2.75;
+                return 10 ** ((direction * (drift + jump)) / 20);
+            });
+            const step = { ...STEP, metric: 'levelDb', atBeat: 4, windowBeats: 2, maxOffsetMs: 30 };
+
+            const result = judge([signal], { ...step, expected: direction * 6, tolerance: 1 });
+
+            expect(result.status).toBe('fail');
+            expect(result.message).toMatch(/failed: inner-half change \([+-]\d\.\d\d dB\)$/u);
+        }
+    );
 });
 
 describe('step on unsteady material', () => {
@@ -351,7 +375,7 @@ describe('step on unsteady material', () => {
         const result = judge([accented({ ...deep, stepDb: 8.5 })], { ...step, maxOffsetMs: 100 });
 
         expect(result.status).toBe('fail');
-        expect(result.message).toContain('failed: too unsteady to place a step');
+        expect(result.message).toMatch(/failed: inner-half change \(\+7\.\d\d dB\), too unsteady to place a step/u);
     });
 
     it('refuses a true step on that rhythm, naming change as the way to check it', () => {
@@ -1066,7 +1090,9 @@ describe('step on rhythmic material', () => {
         const result = judge([shaped(groove(), stepGain(AT_SECONDS))], { ...step, windowBeats: 3 });
 
         expect(result.status).toBe('fail');
-        expect(result.message).toMatch(/failed: outer-half change \([^)]*\), too unsteady [^;]*: use change$/u);
+        expect(result.message).toMatch(
+            /failed: outer-half change \([^)]*\), inner-half change \([^)]*\), too unsteady [^;]*: use change$/u
+        );
     });
 });
 

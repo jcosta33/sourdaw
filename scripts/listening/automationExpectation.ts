@@ -12,7 +12,7 @@ const CHANGE_UNITS: Record<AutomationMetric, string> = { levelDb: 'dB', centroid
 
 /**
  * The largest of the shares swept (0.1, 0.15, 0.2) at which no swept late, wrong-sized or ramped case passed.
- * On steady signals, linear ramps up to about 0.3 of the region still pass as steps.
+ * On steady signals, linear ramps up to about a third of the region still pass as steps.
  */
 const MAX_SPREAD_SHARE = 0.15;
 
@@ -60,9 +60,16 @@ export function checkStep(expectation: StepExpectation, result: AutomationResult
     if (!within(result.change, expectation)) {
         failed.push(`change (${signed(result.change, 2)} ${unit})`);
     }
-    // One decaying hit moves the whole after side but not its second half.
-    if (!within(result.outerChange, expectation)) {
-        failed.push(`outer-half change (${signed(result.outerChange, 2)} ${unit})`);
+    // One decaying hit moves the whole after side but not its second half. Drift beside a smaller jump
+    // carries the sides apart, but the halves next to the event stay closer than the step.
+    const halves = [
+        { pair: 'outer', change: result.outerChange },
+        { pair: 'inner', change: result.innerChange },
+    ];
+    for (const { pair, change } of halves) {
+        if (!within(change, expectation)) {
+            failed.push(`${pair}-half change (${signed(change, 2)} ${unit})`);
+        }
     }
     // Material that varies about as much as the step leaves the split, and so the timing, to chance.
     const limit = MAX_SPREAD_SHARE * Math.abs(expectation.expected);
@@ -78,7 +85,7 @@ export function checkStep(expectation: StepExpectation, result: AutomationResult
     const timing = `split at ${result.splitSeconds.toFixed(3)} s (predicted ${result.predictedSeconds.toFixed(3)} s, offset ${signed(offsetMs, 0)} ms, limit ${expectation.maxOffsetMs} ms)`;
     const fits = `squared error: two levels ${result.stepError.toPrecision(3)}, straight line ${result.lineError.toPrecision(3)}`;
     const verdict = failed.length === 0 ? '' : `; failed: ${failed.join(', ')}`;
-    const changes = `${describeChange(result.change, expectation)}, outer halves ${signed(result.outerChange, 2)} ${unit}`;
+    const changes = `${describeChange(result.change, expectation)}, outer halves ${signed(result.outerChange, 2)} ${unit}, inner halves ${signed(result.innerChange, 2)} ${unit}`;
     return {
         passed: failed.length === 0,
         message: `${expectation.id}: ${timing}; ${changes}; ${fits}${verdict}`,

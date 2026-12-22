@@ -34,6 +34,8 @@ export type AutomationResult =
           change: number;
           /** The change between the first half of the before side and the second half of the after side. */
           outerChange: number;
+          /** The change between the second half of the before side and the first half of the after side. */
+          innerChange: number;
           /** Summed squared error of the best two-level fit and of a straight line, in dB squared. */
           stepError: number;
           lineError: number;
@@ -229,6 +231,30 @@ function lineError(points: readonly Point[]): number {
 
 type StepExpectation = Extract<ScenarioExpectation, { kind: 'step' }>;
 
+function firstHalf({ from, to }: Seconds): Seconds {
+    return { from, to: (from + to) / 2 };
+}
+
+function secondHalf({ from, to }: Seconds): Seconds {
+    return { from: (from + to) / 2, to };
+}
+
+/** The change from one half of the before side to one half of the after side. */
+function compareHalves(
+    capture: Capture,
+    pair: 'outer' | 'inner',
+    before: Seconds,
+    after: Seconds,
+    metric: AutomationMetric
+) {
+    return compareWindows(
+        capture,
+        { name: `the ${pair} half of the before side`, window: before },
+        { name: `the ${pair} half of the after side`, window: after },
+        metric
+    );
+}
+
 function measureStep(capture: Capture, expectation: StepExpectation, region: Seconds): AutomationResult {
     const samples = samplesOf(capture, region);
     if (!samples.ok) {
@@ -247,14 +273,14 @@ function measureStep(capture: Capture, expectation: StepExpectation, region: Sec
     if (!sides.ok) {
         return { kind: 'unavailable', reason: sides.reason };
     }
-    const outer = compareWindows(
-        capture,
-        { name: 'the outer half of the before side', window: { ...before, to: (before.from + before.to) / 2 } },
-        { name: 'the outer half of the after side', window: { ...after, from: (after.from + after.to) / 2 } },
-        expectation.metric
-    );
+    const { metric } = expectation;
+    const outer = compareHalves(capture, 'outer', firstHalf(before), secondHalf(after), metric);
     if (!outer.ok) {
         return { kind: 'unavailable', reason: outer.reason };
+    }
+    const inner = compareHalves(capture, 'inner', secondHalf(before), firstHalf(after), metric);
+    if (!inner.ok) {
+        return { kind: 'unavailable', reason: inner.reason };
     }
     const points = levelSeries(capture, samples);
     const split = bestSplit(points);
@@ -264,6 +290,7 @@ function measureStep(capture: Capture, expectation: StepExpectation, region: Sec
         predictedSeconds,
         change: sides.change,
         outerChange: outer.change,
+        innerChange: inner.change,
         stepError: split.error,
         lineError: lineError(points),
         spread: Math.sqrt(split.error / points.length),
