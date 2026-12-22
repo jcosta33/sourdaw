@@ -796,6 +796,8 @@ describe('project export snapshot consistency integration', () => {
 
         await expect(exportToDesktopPath()).resolves.toBe('refused');
 
+        // Refused before anything of the other project is read for packing.
+        expect(stages.audio).not.toHaveBeenCalled();
         expect(getProjectFileIoSaveDialogCallCount()).toBe(0);
         expect(getProjectFileIoNativeWrites()).toHaveLength(0);
         expect(notifyUser).toHaveBeenCalledExactlyOnceWith(OPENED_ELSEWHERE, 'error', retryAction());
