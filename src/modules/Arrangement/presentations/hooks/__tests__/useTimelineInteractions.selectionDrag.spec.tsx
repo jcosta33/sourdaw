@@ -1852,19 +1852,20 @@ describe('useTimelineInteractions — selection/drag commit core (real stores)',
          * The canvas is 1000 × 500 at 100 px per beat.
          */
         const setupLanes = (tool: 'select' | 'marquee' | 'stretch', { count = 6, height = 100 } = {}) => {
-            const tracks = Array.from({ length: count }, (_, index) => ({
-                id: `t${index + 1}`,
+            const lane = (number: number, clips: { id: string; startBeat: number; endBeat: number }[]) => ({
+                id: `t${number}`,
                 kind: 'audio' as const,
                 height,
-                clips:
-                    index === 0
-                        ? [
-                              { id: 'c1', startBeat: 2, endBeat: 3 },
-                              { id: 'c2', startBeat: 4, endBeat: 5 },
-                              { id: 'c3', startBeat: 8, endBeat: 9 },
-                          ]
-                        : [],
-            }));
+                clips,
+            });
+            const tracks = [
+                lane(1, [
+                    { id: 'c1', startBeat: 2, endBeat: 3 },
+                    { id: 'c2', startBeat: 4, endBeat: 5 },
+                    { id: 'c3', startBeat: 8, endBeat: 9 },
+                ]),
+                ...Array.from({ length: count - 1 }, (_, index) => lane(index + 2, [])),
+            ];
             mocks.workspaceStoreValue.value = { activeTool: tool, automationVisibility: 'hidden' };
             mocks.buildTimelineRenderModel.mockReturnValue({ tracks, tempo: 120 });
             clipSelectionStore.set({ ...defaultClipSelectionState, marqueeSelection: earlierRange });
