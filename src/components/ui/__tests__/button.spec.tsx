@@ -121,6 +121,23 @@ describe('Button', () => {
         expect(button).toHaveClass('active:text-text-primary');
     });
 
+    it.each(['secondary', 'ghost'] as const)(
+        'leaves a pressed %s button the text colour its caller gave',
+        (variant) => {
+            render(
+                <Button type="button" variant={variant} aria-pressed className="text-accent-mint">
+                    Solo
+                </Button>
+            );
+
+            const button = screen.getByRole('button', { name: 'Solo' });
+            const restingAndOnColours = Array.from(button.classList).filter((name) =>
+                /^(?:aria-(?:pressed|checked|selected):)?text-(?!\[11px\]$|xs$)/u.test(name)
+            );
+            expect(restingAndOnColours).toEqual(['text-accent-mint']);
+        }
+    );
+
     it('should forward click handlers', () => {
         const onClick = vi.fn();
         render(
