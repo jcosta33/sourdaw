@@ -342,16 +342,13 @@ function strumSelection(model: PianoRollContextMenuModel, direction: 'up' | 'dow
         return;
     }
     const ids = [...model.selectedNoteIds];
-    // Redo replays the transform by re-invoking it, so the seed is captured
-    // once here and handed to both calls. Without it a randomised strum would
-    // redo onto different offsets than the ones it undid.
-    const seed = generateSeed();
-    const originals = strumNotes(model.clipId, ids, 0.04, direction, seed);
+    const coveredWindows = model.takeProjection?.coveredWindows;
+    const originals = strumNotes(model.clipId, ids, 0.04, direction, coveredWindows);
     if (originals) {
         pushUndoEntry(
             `Strum ${direction}`,
             () => restoreStrumOriginals(model.clipId, originals),
-            () => strumNotes(model.clipId, ids, 0.04, direction, seed)
+            () => strumNotes(model.clipId, ids, 0.04, direction, coveredWindows)
         );
     }
 }
