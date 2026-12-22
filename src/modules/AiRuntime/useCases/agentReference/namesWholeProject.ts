@@ -17,7 +17,7 @@ const CHANGE = `(?!(?:(?:more|less) )?(?:${NOT_A_SOUND})(?: |$))${HOW}(?= |$)`;
 
 /** "make the mix sound a bit more open": the opening, what changes, and how. */
 const WHOLE_CHANGE = new RegExp(
-    `^(?:(?:${OPENING}) )*make (?:everything|${WHOLE}) (?:(?:sound|feel) )?(?:(?:${DEGREE}) )*${CHANGE}`,
+    `^(?:(?:${OPENING}) )*make ${WHOLE} (?:(?:sound|feel) )?(?:(?:${DEGREE}) )*${CHANGE}`,
     'u'
 );
 /** All that may follow: further changes, degrees, joiners, courtesy and the filler for a masked name. */
@@ -25,10 +25,10 @@ const NOTHING_ELSE = new RegExp(`^(?:(?:${CHANGE}|${DEGREE}|and|but|please|thank
 
 /**
  * Whether the request asks to change the whole mix, song or project. One certain form counts: the
- * request opens with "make", the whole project (or "everything") and how it changes, and says nothing
- * else after that. Every other wording stays on the selection. The caller masks what must not count
- * first: quoted text and project names, leaving a visible filler, then created objects and protection
- * clauses, leaving blanks.
+ * request opens with "make", the whole project and how it changes, and says nothing else after that.
+ * Every other wording stays on the selection. The caller masks what must not count first: quoted text
+ * and project names, leaving a visible filler, then created objects and protection clauses, leaving
+ * blanks.
  */
 export function namesWholeProject(text: string): boolean {
     const clauses = text.split(CLAUSE_BOUNDARY).map((clause) => normalizeAgentReferenceText(clause));

@@ -469,8 +469,6 @@ describe('creative catalog whole-mix targets', () => {
         'make the mix warmer and wider',
         'make the mix warmer and a bit wider',
         'make the mix warmer, please',
-        'make everything warmer',
-        'make everything a bit warmer',
         'please make the whole mix warmer',
         'can you make the mix warmer?',
         'can we make the mix warmer',
@@ -485,7 +483,7 @@ describe('creative catalog whole-mix targets', () => {
     it.each([
         'make the whole mix warmer but leave the bass alone',
         'make the mix warmer but leave the bass alone',
-        'make everything warmer except the bass',
+        'make the mix warmer except the bass',
     ])('offers every plannable track but the protected Bass for "%s"', (prompt) => {
         const catalog = prepare(prompt, mixContext());
 
@@ -551,6 +549,13 @@ describe('creative catalog whole-mix targets', () => {
         'make the mix quieter so solo stands out',
         'make the mix louder, not really',
         'make everything earlier',
+        'make everything warmer',
+        'make everything a bit warmer',
+        'make everything warmer except the bass',
+        'make everything more staccato',
+        'make everything more legato',
+        'make everything tighter',
+        'make everything softer',
         'the mix is too muddy',
         'warm up the mix',
         'give the mix more punch',
@@ -705,6 +710,27 @@ describe('creative catalog whole-mix targets', () => {
             ['track-guitar'],
             ['clip-riff'],
         ]);
+    });
+
+    it.each([
+        'make everything more staccato',
+        'make everything more legato',
+        'make everything tighter',
+        'make everything softer',
+    ])('offers the selected track and clip for "%s", whose everything is the clip\'s notes', (prompt) => {
+        const clipSelected = mixContext({ selectedClipId: 'clip-riff', selectedClipIds: ['clip-riff'] });
+        const catalog = prepare(prompt, clipSelected);
+
+        expect(provenances(catalog)).toEqual(['contextual-selection']);
+        expect(targetIds(catalog)).toEqual([['track-guitar'], ['clip-riff']]);
+    });
+
+    it('reaches every track for "make the mix tighter" with a clip selected', () => {
+        const clipSelected = mixContext({ selectedClipId: 'clip-riff', selectedClipIds: ['clip-riff'] });
+        const catalog = prepare('make the mix tighter', clipSelected);
+
+        expect(provenances(catalog)).toEqual(['agent-decided']);
+        expect(targetIds(catalog)).toEqual(EVERY_MIX_TRACK);
     });
 
     it.each(['make it warmer', 'make the mix warmer'])(
