@@ -55,6 +55,7 @@ function ownTrackFirst(longest: string): string {
 }
 
 const UNMUTE = `${LEAD} A muted clip can't be bounced: unmute it, then detect again.`;
+const RAISE_FADER = `${LEAD} The track's fader is at zero, so its bounce would be silent: raise it, then detect again.`;
 
 let notices: NotifyPayload[] = [];
 const bounce = vi.fn<(trackId: string) => HandlerExecutionResult>();
@@ -282,12 +283,12 @@ describe('Elastic editor on a source that is too long to read', () => {
         expect(notices[0]?.action).toBeUndefined();
     });
 
-    it('asks for an own track when the fader is at zero, which a bounce would print as silence', async () => {
+    it('asks to raise a fader at zero, which a bounce would print as silence', async () => {
         pullTrackFaderDown();
 
         await setElasticSensitivity(0.8);
 
-        expect(notices.map((notice) => notice.message)).toEqual([ownTrackFirst('1:55')]);
+        expect(notices.map((notice) => notice.message)).toEqual([RAISE_FADER]);
         expect(notices[0]?.action).toBeUndefined();
     });
 

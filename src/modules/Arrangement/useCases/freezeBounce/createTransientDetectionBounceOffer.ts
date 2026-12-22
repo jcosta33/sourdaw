@@ -30,7 +30,9 @@ type ReadableBounce = { kind: 'readable'; trackId: string; clip: Clip };
  * track fader, so a fader at zero prints silence. It prints the active lane from its first clip to
  * its last, and its tail can add to that.
  */
-function findReadableBounce(clipId: string): ReadableBounce | { kind: 'muted' } | { kind: 'unreadable' } {
+function findReadableBounce(
+    clipId: string
+): ReadableBounce | { kind: 'muted' } | { kind: 'fader-zero' } | { kind: 'unreadable' } {
     const track = trackStore.value?.tracks.find((candidate) => candidate.clips.some((clip) => clip.id === clipId));
     const clip = track?.clips.find((candidate) => candidate.id === clipId);
     if (!track || !clip) {
@@ -40,7 +42,7 @@ function findReadableBounce(clipId: string): ReadableBounce | { kind: 'muted' } 
         return { kind: 'muted' };
     }
     if (track.gain <= 0) {
-        return { kind: 'unreadable' };
+        return { kind: 'fader-zero' };
     }
     const compRegions = getTakeLaneForTrack(track.id)?.activeCompRegions ?? [];
     if (compRegions.some((region) => regionsOverlap(region, clip))) {
@@ -90,17 +92,18 @@ function createBounceAction(projectId: string, offered: ReadableBounce): Notific
 }
 
 /**
- * What to offer for a clip whose source is too long to detect: the bounce, unmuting the clip, or else
- * the longest part the user can put on its own track and bounce.
+ * What to offer for a clip whose source is too long to detect: the bounce, unmuting the clip, raising
+ * the track fader, or else the longest part the user can put on its own track and bounce.
  */
 export function createTransientDetectionBounceOffer(
     clipId: string
 ):
     | { kind: 'offered'; action: NotificationAction }
     | { kind: 'muted' }
+    | { kind: 'fader-zero' }
     | { kind: 'own-track'; longestPartSeconds: number } {
     const found = findReadableBounce(clipId);
-    if (found.kind === 'muted') {
+    if (found.kind === 'muted' || found.kind === 'fader-zero') {
         return found;
     }
     const projectId = getSettledProjectId();

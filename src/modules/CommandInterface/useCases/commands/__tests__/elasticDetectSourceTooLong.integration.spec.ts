@@ -68,9 +68,6 @@ function registerDetect(standIn?: {
 }): ReturnType<typeof vi.fn<() => Promise<unknown>>> {
     const handlers = getArrangementHandlers();
     const real = handlers.detectTransients;
-    if (!real) {
-        throw new Error('Expected the registered Detect handler');
-    }
     const settled = vi.fn<() => Promise<unknown>>();
     clearHandlerRegistry();
     if (standIn) {
@@ -111,13 +108,14 @@ function registerDetect(standIn?: {
 
 async function runPalette(
     entry: (typeof PALETTE_ENTRIES)[number],
-    settled: ReturnType<typeof registerDetect>
+    settled: ReturnType<typeof registerDetect>,
+    onCommitted?: () => void
 ): Promise<void> {
     const command = entry.commands.find((candidate) => candidate.id === entry.id);
     if (!command || typeof command.action !== 'function') {
         throw new Error(`Expected a callable action for ${entry.id}`);
     }
-    command.action();
+    command.action(onCommitted);
     await vi.waitFor(() => expect(settled).toHaveBeenCalled());
     await Promise.all(dispatched.runs);
 }
@@ -200,6 +198,18 @@ describe('palette Detect on a source that is too long to read', () => {
             { message: TOO_LONG, level: 'error' },
         ]);
         expect(notices[0]?.action?.label).toBe('Bounce to new track');
+    });
+
+    it.each(PALETTE_ENTRIES)('$id runs the commit callback for a committed detection only', async (entry) => {
+        const onCommitted = vi.fn<() => void>();
+
+        await runPalette(entry, registerDetect(), onCommitted);
+        expect(onCommitted).not.toHaveBeenCalled();
+
+        dispatched.runs.length = 0;
+        await runPalette(entry, registerDetect({ result: { status: 'written' } }), onCommitted);
+
+        expect(onCommitted).toHaveBeenCalledOnce();
     });
 
     it.each(PALETTE_ENTRIES)('$id keeps the repair warning, once', async (entry) => {
