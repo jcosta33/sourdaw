@@ -49,4 +49,27 @@ describe('getTimelineGridLines', () => {
         expect(getTimelineGridLines(0, 16, 20)).toBe(first);
         expect(getTimelineGridLines(1, 17, 20)).not.toBe(first);
     });
+
+    it('gives new lines for the same range after the meter map or the project meter changes', () => {
+        useMeter([]);
+        expect(strongBeats(getTimelineGridLines(0, 12, 20))).toEqual([0, 4, 8, 12]);
+
+        timeSignatureMapStore.set({ changes: [{ id: 'waltz', beat: 0, numerator: 3, denominator: 4 }] });
+        expect(strongBeats(getTimelineGridLines(0, 12, 20))).toEqual([0, 3, 6, 9, 12]);
+
+        useMeter([]);
+        const changes = timeSignatureMapStore.value!.changes;
+        getTimelineGridLines(0, 12, 20);
+        transportStore.set({ ...defaultTransportState, timeSignatureNumerator: 6, timeSignatureDenominator: 4 });
+
+        expect(timeSignatureMapStore.value!.changes).toBe(changes);
+        expect(strongBeats(getTimelineGridLines(0, 12, 20))).toEqual([0, 6, 12]);
+    });
+
+    it('gives new lines for the same range at another zoom', () => {
+        useMeter([]);
+        expect(getTimelineGridLines(0, 16, 20)).toHaveLength(17);
+
+        expect(getTimelineGridLines(0, 16, 9).map((line) => line.beat)).toEqual([0, 4, 8, 12, 16]);
+    });
 });

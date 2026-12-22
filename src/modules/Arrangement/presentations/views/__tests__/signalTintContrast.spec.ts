@@ -5,12 +5,21 @@ import { describe, expect, it } from 'vitest';
 
 import { MARKER_COLOR_PRESET_VALUES } from '#/utils/markerColorPalette';
 import { liftSignalColor, mixOklab, parseCssColor, type Rgba } from '#/utils/UI/signalInk';
+import { SIGNAL_TEXT_CLASS, SIGNAL_TINT_CLASS } from '#/utils/UI/signalTintStyle';
 
 import { SECTION_COLORS, TRACK_COLOR_PALETTE } from '../../../models/ColorPalette';
 
-// The weights signalTintStyle writes into its classes.
-const TINT_WEIGHT = 0.26;
-const TEXT_WEIGHT = 0.3;
+/** How much of the signal a class mixes into the token. */
+const signalWeight = (classes: string, token: string): number => {
+    const percent = new RegExp(`var\\(--signal\\)_(\\d+)%,var\\(${token}\\)`).exec(classes)?.[1];
+    if (!percent) {
+        throw new Error(`no signal mix into ${token} in ${classes}`);
+    }
+    return Number(percent) / 100;
+};
+
+const TINT_WEIGHT = signalWeight(SIGNAL_TINT_CLASS, '--color-bg-recess');
+const TEXT_WEIGHT = signalWeight(SIGNAL_TEXT_CLASS, '--color-text-primary');
 const AA_TEXT = 4.5;
 
 const tokensCss = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8');
