@@ -16,6 +16,11 @@ import { ADD_NOTES_MAX_NOTES_PER_COMMAND, MIDI_NOTE_MIN_DURATION_BEATS } from '#
 import { editMidiNotesCommand } from '../models/EditMidiNotesCommand';
 
 import {
+    chordTrackDescriptors,
+    chordTrackMutationIdempotenceByType,
+    chordTrackMutationIdentityRulesByType,
+} from './executableDescriptors/chordTrackDescriptors';
+import {
     type ExecutableAppActionDescriptor,
     type ExecutableAppActionMutationIdentityRule,
     type ExecutableAppActionParentTrackTargetCapability,
@@ -2911,6 +2916,7 @@ export const executableAppActionDescriptors = [
     ...yeastProcessorDescriptors,
     ...trackDisplayDescriptors,
     ...trackStateDescriptors,
+    ...chordTrackDescriptors,
     ...timelineEditDescriptors,
 ] as const satisfies readonly ExecutableAppActionDescriptor[];
 
@@ -3236,6 +3242,7 @@ export const executableAppActionMutationIdentityRulesByType = {
     ...yeastProcessorMutationIdentityRulesByType,
     ...trackDisplayMutationIdentityRulesByType,
     ...trackStateMutationIdentityRulesByType,
+    ...chordTrackMutationIdentityRulesByType,
     ...timelineEditMutationIdentityRulesByType,
 } as const satisfies Record<ExecutableAppActionType, readonly ExecutableAppActionMutationIdentityRule[]>;
 
@@ -3355,6 +3362,7 @@ export const executableAppActionMutationIdempotenceByType = {
     ...yeastProcessorMutationIdempotenceByType,
     ...trackDisplayMutationIdempotenceByType,
     ...trackStateMutationIdempotenceByType,
+    ...chordTrackMutationIdempotenceByType,
     ...timelineEditMutationIdempotenceByType,
 } as const satisfies Record<ExecutableAppActionType, boolean>;
 

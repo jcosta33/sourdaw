@@ -20,9 +20,8 @@ const CODEQL_PERMISSIONS = { contents: 'read', 'security-events': 'write', actio
 // workflow-level pin: `contents: write` on a validation leg would hand every
 // pull request a token that can push. Every job in every registered file
 // inherits the workflow-level grant except these, each pinned exactly: the
-// CodeQL SARIF uploads and the nightly failure reporter.
+// nightly CodeQL SARIF upload and the nightly failure reporter.
 export const JOB_PERMISSION_PINS: JobPins<Readonly<Record<string, string>>> = {
-    'health-gates.yml': { codeql: CODEQL_PERMISSIONS },
     'nightly.yml': { codeql: CODEQL_PERMISSIONS, 'nightly-report': { contents: 'read', issues: 'write' } },
     'nightly-evidence-report.yml': {
         validate: { actions: 'read', contents: 'read', 'security-events': 'read' },

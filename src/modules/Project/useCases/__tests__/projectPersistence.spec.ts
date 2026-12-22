@@ -170,7 +170,10 @@ vi.mock('#/modules/MIDI/useCases', async () => ({
     projectChannelBend: vi.fn(),
     adaptGrooveTemplateForConsumer: vi.fn(),
     appendMidiNotes: vi.fn(),
-    arpeggiate: vi.fn(),
+    getMidiClipNotesSnapshot: vi.fn(),
+    matchesArpeggioProjection: vi.fn(),
+    projectArpeggio: vi.fn(),
+    readArpeggioSettings: vi.fn(),
     isValidMidiNoteSnapshot: (
         await vi.importActual<typeof import('#/modules/MIDI/useCases')>('#/modules/MIDI/useCases')
     ).isValidMidiNoteSnapshot,

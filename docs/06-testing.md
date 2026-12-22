@@ -1055,7 +1055,7 @@ Do not:
 
 ## Required pull-request scope and nightly coverage
 
-`Gate` requires scope resolution, validation, and applicable CodeQL execution. The aggregate and
+`Gate` requires scope resolution and validation. The aggregate and
 its assertion step always run, including after cancellation, and reject cancelled or unexpectedly
 skipped dependencies. Every non-draft pull request runs that full path. A draft fails `Gate`
 without running the selected checks, because a skipped required check would pass.
@@ -1067,7 +1067,7 @@ that evidence; reviewers rely on those runs and the latest nightly.
 
 The deterministic selector in `scripts/prValidationScope.ts` reads the complete Git diff between
 immutable base/head revisions, including both rename paths. It publishes `pr-validation-scope`
-with the selected profile, CodeQL and lint plan and the reasons per path. Documentation and known
+with the selected profile and lint plan and the reasons per path. Documentation and known
 review tooling take the narrow profiles: a documentation-only pull request runs the standing static
 and security jobs; explicitly known review tooling also runs script types, lint, the script unit
 suite and review contracts. Application builds, application unit shards and native checks require a
@@ -1075,8 +1075,9 @@ product or unclassified change. Unknown scripts, build configuration and mixed p
 broad coverage. A change that touches only `tests/e2e/**` or `playwright.config.ts` still runs lint
 and boundaries. A forced full validation run and the nightly retain their full scope. An AI judgment
 cannot waive deterministic coverage. Missing selected files and malformed plans fail.
-CodeQL runs for JavaScript/TypeScript and relevant workflow or security configuration changes;
-the PR secret scan and dependency review remain in required validation even when CodeQL is skipped.
+Pull requests run no CodeQL analysis and get no per-pull-request introduced-alert comparison: the
+Nightly security-extended CodeQL job is the only CodeQL producer, so its findings are detected after
+merge. The PR secret scan and dependency review remain in required validation.
 
 ### Required PR lint
 
@@ -1184,5 +1185,5 @@ nightly `static` job runs them in its `Export conformance` step. Run them locall
 SOURDAW_EXPORT_CONFORMANCE=1 node scripts/resourceGuard.ts --profile focused -- pnpm test:run src/modules/AudioRendering/useCases/audioExport/__tests__/exportConformance
 ```
 
-They prove dither, sample-rate conversion, Vorbis alignment and gapless loops, loudness
-normalisation on the written file, and headers, channel layout and length.
+They prove dither, sample-rate conversion, Vorbis and MP3 alignment, exact length and gapless
+loops, loudness normalisation on the written file, and headers, channel layout and length.

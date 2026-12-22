@@ -52,6 +52,7 @@ export { adjustTempoPoint } from './tempoMapping/operations/adjustTempoPoint';
 
 export { panicAllNotes } from './transportControls/panicAllNotes';
 export { seekPlayhead } from './transportControls/seekPlayhead';
+export { seekWouldInterruptCapture } from './transportControls/seekWouldInterruptCapture';
 export { setCountInBars } from './transportControls/setCountInBars';
 export { setLoopEnabled } from './transportControls/setLoopEnabled';
 export { setLoopRegion } from './transportControls/setLoopRegion';
@@ -93,6 +94,7 @@ export { getTimelineRulerGrid } from './transportQueries/getTimelineRulerGrid';
 export { updateTransportState } from './transportQueries/updateTransportState';
 export { formatMusicalPosition } from './transportQueries/formatMusicalPosition';
 export { getBarNumberAtBeat } from './transportQueries/getBarNumberAtBeat';
+export { getMeterAtBeat } from './transportQueries/getMeterAtBeat';
 export { getLastBarNumberBeforeBeat } from './transportQueries/getLastBarNumberBeforeBeat';
 export { formatMusicalLength } from './transportQueries/formatMusicalLength';
 export { formatMusicalLengthParts } from './transportQueries/formatMusicalLengthParts';

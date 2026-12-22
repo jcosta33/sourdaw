@@ -12,6 +12,23 @@ function createMockAudioBuffer(channels: number, length: number, sampleRate: num
     } as unknown as AudioBuffer;
 }
 
+/** The RIFF chunks after `WAVE`; `offset` is where each chunk body starts. */
+function walkChunks(bytes: Uint8Array) {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const chunks: { id: string; size: number; offset: number }[] = [];
+    let offset = 12;
+    while (offset + 8 <= bytes.length) {
+        const size = view.getUint32(offset + 4, true);
+        chunks.push({ id: String.fromCharCode(...bytes.subarray(offset, offset + 4)), size, offset: offset + 8 });
+        offset += 8 + size + (size % 2);
+    }
+    return chunks;
+}
+
+function dataOffsetOf(view: DataView): number {
+    return walkChunks(new Uint8Array(view.buffer)).find(({ id }) => id === 'data')!.offset;
+}
+
 describe('audioBufferToWav', () => {
     beforeEach(() => {
         vi.useFakeTimers();
@@ -84,10 +101,106 @@ describe('audioBufferToWav', () => {
         // BitsPerSample
         expect(view.getUint16(34, true)).toBe(32);
 
-        // Data samples (offset is 46 for 32-bit Float as it has 2 extra bytes in fmt)
-        const dataOffset = 46;
+        // Data samples follow the 18-byte fmt chunk and the fact chunk.
+        const dataOffset = dataOffsetOf(view);
         expect(view.getFloat32(dataOffset, true)).toBe(0.5);
         expect(view.getFloat32(dataOffset + 4, true)).toBe(-0.5);
+    });
+
+    it('writes fmt, fact and data for 32-bit float, with fact holding frames per channel', async () => {
+        const buffer = createMockAudioBuffer(2, 7, 48000);
+
+        const promise = audioBufferToWav(buffer, 32);
+        vi.runAllTimers();
+        const bytes = new Uint8Array(await promise);
+        const chunks = walkChunks(bytes);
+
+        expect(chunks.map(({ id }) => id)).toEqual(['fmt ', 'fact', 'data']);
+        const fact = chunks[1]!;
+        expect(fact.size).toBe(4);
+        expect(new DataView(bytes.buffer).getUint32(fact.offset, true)).toBe(7);
+        expect(new DataView(bytes.buffer).getUint32(4, true)).toBe(bytes.length - 8);
+        expect(chunks[2]!.size).toBe(7 * 8);
+    });
+
+    it.each([16, 24] as const)('writes no fact chunk and a 44-byte header for %i-bit PCM', async (bitDepth) => {
+        const buffer = createMockAudioBuffer(2, 8, 48000);
+
+        const promise = audioBufferToWav(buffer, bitDepth);
+        vi.runAllTimers();
+        const chunks = walkChunks(new Uint8Array(await promise));
+
+        expect(chunks.map(({ id }) => id)).toEqual(['fmt ', 'data']);
+        expect(chunks[1]!.offset).toBe(44);
+    });
+
+    it('sizes an odd 24-bit data chunk with its pad in the RIFF and total lengths', async () => {
+        const buffer = createMockAudioBuffer(1, 3, 48000);
+        buffer.getChannelData(0).fill(-1);
+
+        const promise = audioBufferToWav(buffer, 24, undefined, { mode: 'none' });
+        vi.runAllTimers();
+        const bytes = new Uint8Array(await promise);
+        const data = walkChunks(bytes).at(-1)!;
+
+        expect(data).toMatchObject({ id: 'data', size: 9, offset: 44 });
+        expect(bytes.length).toBe(44 + 9 + 1);
+        expect(new DataView(bytes.buffer).getUint32(4, true)).toBe(bytes.length - 8);
+    });
+
+    it('streams the pad byte of odd-sized data to the writer', async () => {
+        const buffer = createMockAudioBuffer(1, 3, 48000);
+        buffer.getChannelData(0).fill(-1);
+        const written: number[] = [];
+
+        await audioBufferToWav(
+            buffer,
+            24,
+            undefined,
+            { mode: 'none' },
+            {
+                write: async (bytes) => {
+                    written.push(...bytes);
+                },
+            }
+        );
+        const collected = new Uint8Array(await audioBufferToWav(buffer, 24, undefined, { mode: 'none' }));
+
+        expect(written).toEqual([...collected]);
+        expect(written).toHaveLength(54);
+        expect(new DataView(new Uint8Array(written).buffer).getUint32(4, true)).toBe(54 - 8);
+    });
+
+    /** A silent source of any length: the declared peak keeps the encoder from reading it. */
+    function declaredSource(length: number) {
+        return {
+            length,
+            numberOfChannels: 1,
+            sampleRate: 48000,
+            samplePeak: 0,
+            getChannelData: () => new Float32Array(0),
+        };
+    }
+
+    // The writer refuses the header, so an admitted file stops before any PCM is read.
+    const refusingWriter = { write: () => Promise.reject(new Error('writer reached')) };
+
+    it.each([
+        // 58 header bytes + 4 * 1_073_741_812 is over the limit only once `fact` is counted.
+        [32, 1_073_741_812],
+        // 44 header bytes + 3 * 1_431_655_753 is exactly the limit; the pad byte goes over it.
+        [24, 1_431_655_753],
+    ] as const)('refuses a %i-bit mono file of %i frames as over RIFF32', async (bitDepth, length) => {
+        await expect(
+            audioBufferToWav(declaredSource(length), bitDepth, undefined, { mode: 'none' }, refusingWriter)
+        ).rejects.toThrow('exceeds RIFF32');
+    });
+
+    it('admits the longest 32-bit mono file whose RIFF size still fits', async () => {
+        // 58 + 4 * 1_073_741_811 - 8 = 0xffff_fffe.
+        await expect(
+            audioBufferToWav(declaredSource(1_073_741_811), 32, undefined, { mode: 'none' }, refusingWriter)
+        ).rejects.toThrow('writer reached');
     });
 
     it('should call onProgress during encoding', async () => {
@@ -122,7 +235,7 @@ describe('audioBufferToWav', () => {
         vi.runAllTimers();
         const view = new DataView(await promise);
 
-        const dataOffset = 46;
+        const dataOffset = dataOffsetOf(view);
         expect(view.getFloat32(dataOffset, true)).toBeCloseTo(1.0, 6); // 2.0 * 0.5
         expect(view.getFloat32(dataOffset + 4, true)).toBeCloseTo(-0.5, 6); // -1.0 * 0.5
         expect(view.getFloat32(dataOffset + 8, true)).toBeCloseTo(0.25, 6); // 0.5 * 0.5
@@ -139,7 +252,7 @@ describe('audioBufferToWav', () => {
         vi.runAllTimers();
         const view = new DataView(await promise);
 
-        const dataOffset = 46;
+        const dataOffset = dataOffsetOf(view);
         expect(view.getFloat32(dataOffset, true)).toBe(0.5);
         expect(view.getFloat32(dataOffset + 4, true)).toBe(-0.25);
         expect(view.getFloat32(dataOffset + 8, true)).toBe(0.75);
@@ -161,7 +274,7 @@ describe('audioBufferToWav', () => {
         vi.runAllTimers();
         const view = new DataView(await promise);
 
-        const dataOffset = 46;
+        const dataOffset = dataOffsetOf(view);
         expect(view.getFloat32(dataOffset, true)).toBe(0.5); // finite peak 0.5 ≤ 1 → unchanged
         expect(view.getFloat32(dataOffset + 4, true)).toBe(1); // +Infinity → clamped full scale
         expect(view.getFloat32(dataOffset + 8, true)).toBe(-0.25);
@@ -179,7 +292,7 @@ describe('audioBufferToWav', () => {
         vi.runAllTimers();
         const view = new DataView(await promise);
 
-        const dataOffset = 46;
+        const dataOffset = dataOffsetOf(view);
         expect(view.getFloat32(dataOffset, true)).toBe(0.5);
         expect(view.getFloat32(dataOffset + 4, true)).toBe(0); // NaN → silence
         expect(view.getFloat32(dataOffset + 8, true)).toBe(-0.75);
@@ -196,7 +309,7 @@ describe('audioBufferToWav', () => {
         vi.runAllTimers();
         const view = new DataView(await promise);
 
-        const dataOffset = 46;
+        const dataOffset = dataOffsetOf(view);
         expect(view.getFloat32(dataOffset, true)).toBeCloseTo(1.0, 6); // 2.0 * 0.5
         expect(view.getFloat32(dataOffset + 4, true)).toBe(1); // Infinity survives gain, clamps
         expect(view.getFloat32(dataOffset + 8, true)).toBeCloseTo(-0.5, 6); // -1.0 * 0.5
@@ -216,7 +329,7 @@ describe('audioBufferToWav', () => {
         vi.runAllTimers();
         const view = new DataView(await promise);
 
-        const dataOffset = 46;
+        const dataOffset = dataOffsetOf(view);
         expect(view.getFloat32(dataOffset, true)).toBe(1); // +Infinity → full scale
         expect(view.getFloat32(dataOffset + 4, true)).toBe(0); // NaN → silence
         expect(view.getFloat32(dataOffset + 8, true)).toBe(-1); // -Infinity → full scale
@@ -237,7 +350,7 @@ describe('audioBufferToWav', () => {
         const view = new DataView(await promise);
 
         // Interleaved frames: [ch0[0], ch1[0], ch0[1], ch1[1]], gain = 1/2.
-        const dataOffset = 46;
+        const dataOffset = dataOffsetOf(view);
         expect(view.getFloat32(dataOffset, true)).toBeCloseTo(0.25, 6); // 0.5 * 0.5
         expect(view.getFloat32(dataOffset + 4, true)).toBeCloseTo(1.0, 6); // 2.0 * 0.5
         expect(view.getFloat32(dataOffset + 8, true)).toBeCloseTo(-0.125, 6); // -0.25 * 0.5
