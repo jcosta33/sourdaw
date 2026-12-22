@@ -6,18 +6,29 @@ const executeUserAppAction = vi.hoisted(() => vi.fn().mockResolvedValue(undefine
 const { mockRemoveTrack } = vi.hoisted(() => ({
     mockRemoveTrack: vi.fn(),
 }));
-const { mockTrackStore, mockGetSelectedTrackId } = vi.hoisted(() => ({
+const { mockTrackStore, mockClipSelectionStore, mockGetSelectedTrackId } = vi.hoisted(() => ({
     mockTrackStore: {
         value: {
             tracks: [
                 {
                     id: 't1',
                     name: 'Track 1',
-                    groupId: 'grp-1',
+                    kind: 'audio',
+                    parentId: null as string | null,
+                    clips: [],
+                    groupId: 'grp-1' as string | null | undefined,
                     frozen: true,
                     freezeState: { status: 'frozen', frozenBufferId: 'buffer-1', freezeId: 'take-1', renderedAt: 123 },
                 },
             ],
+            selectedTrackId: 't1' as string | null,
+        },
+    },
+    mockClipSelectionStore: {
+        value: {
+            selectedClipId: null as string | null,
+            selectedClipIds: [] as string[],
+            marqueeSelection: null as null | { startBeat: number; endBeat: number; trackIds: string[] },
         },
     },
     mockGetSelectedTrackId: vi.fn<() => string | null>(() => 't1'),
@@ -36,6 +47,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
 }));
 vi.mock('#/modules/Arrangement/stores', () => ({
     trackStore: mockTrackStore,
+    clipSelectionStore: mockClipSelectionStore,
     resolveEligibleClipWriteTarget: vi.fn(() => ({ status: 'eligible', trackId: 't1' })),
 }));
 vi.mock('#/modules/Project/useCases', () => ({
@@ -66,6 +78,8 @@ function flush(): Promise<void> {
 describe('trackCommands — guarded action commands', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        mockTrackStore.value.selectedTrackId = 't1';
+        mockClipSelectionStore.value = { selectedClipId: null, selectedClipIds: [], marqueeSelection: null };
         mockGetSelectedTrackId.mockReturnValue('t1');
         mockConfirmUser.mockReset().mockResolvedValue(false);
         executeUserAppAction.mockReset().mockResolvedValue(undefined);
@@ -259,6 +273,7 @@ describe('trackCommands — guarded action commands', () => {
     });
 
     it('guarded commands do nothing when no track is selected', async () => {
+        mockTrackStore.value.selectedTrackId = null;
         mockGetSelectedTrackId.mockReturnValue(null);
         runAction('freeze-track');
         runAction('arm-track');

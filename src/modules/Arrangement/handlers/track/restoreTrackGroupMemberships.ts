@@ -1,6 +1,11 @@
 import { createHandler } from '#/utils/createHandler';
 
-import { type TrackGroupMembershipSnapshot } from '../../events/arrangementTrackAppActions';
+import {
+    type FolderGroupTrackSnapshot,
+    type TrackGroupMembershipSnapshot,
+    type TrackParentMembershipSnapshot,
+} from '../../events/arrangementTrackAppActions';
+import { createTrack, type Track } from '../../models/Track';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { setTrackStoreState } from '../../useCases/setTrackStoreState';
 
@@ -19,25 +24,210 @@ function membershipsMatch(memberships: readonly TrackGroupMembershipSnapshot[]):
     });
 }
 
+function parentsMatch(tracks: readonly Track[], parents: readonly TrackParentMembershipSnapshot[]): boolean {
+    return parents.every((entry) => {
+        const track = tracks.find((candidate) => candidate.id === entry.trackId);
+        return track !== undefined && track.parentId === entry.parentId;
+    });
+}
+
+function canRemoveFolder(
+    tracks: readonly Track[],
+    folderId: string,
+    expectedParents: readonly TrackParentMembershipSnapshot[] | undefined
+): boolean {
+    const folder = tracks.find((track) => track.id === folderId);
+    if (!folder || folder.kind !== 'folder') {
+        return false;
+    }
+    if (folder.devices.length > 0 || folder.clips.length > 0) {
+        return false;
+    }
+    const expectedChildIds = new Set((expectedParents ?? []).map((entry) => entry.trackId));
+    return tracks.every((track) => track.parentId !== folderId || expectedChildIds.has(track.id));
+}
+
+function canRestoreFolder(tracks: readonly Track[], snapshot: FolderGroupTrackSnapshot): boolean {
+    if (tracks.some((track) => track.id === snapshot.id)) {
+        return false;
+    }
+    if (snapshot.parentId !== null && !tracks.some((track) => track.id === snapshot.parentId)) {
+        return false;
+    }
+    return true;
+}
+
+function buildRestoredFolder(snapshot: FolderGroupTrackSnapshot): Track {
+    const base = createTrack({
+        id: snapshot.id,
+        name: snapshot.name,
+        kind: 'folder',
+        color: snapshot.color,
+        parentId: snapshot.parentId ?? undefined,
+        outputId: snapshot.outputId,
+        initialAlternativeId: snapshot.initialAlternativeId,
+    });
+    return {
+        ...base,
+        parentId: snapshot.parentId,
+        collapsed: snapshot.collapsed,
+        hidden: snapshot.hidden,
+        disabled: snapshot.disabled,
+        height: snapshot.height,
+        outputId: snapshot.outputId,
+        notes: snapshot.notes,
+    };
+}
+
+function reorderSubset(tracks: readonly Track[], targetOrder: readonly string[]): Track[] {
+    const targetIdSet = new Set(targetOrder);
+    const tracksById = new Map(tracks.map((track) => [track.id, track] as const));
+    const orderedSubset: Track[] = [];
+    for (const id of targetOrder) {
+        const track = tracksById.get(id);
+        if (track) {
+            orderedSubset.push(track);
+        }
+    }
+    let subsetCursor = 0;
+    return tracks.map((track) => {
+        if (!targetIdSet.has(track.id)) {
+            return track;
+        }
+        const replacement = orderedSubset[subsetCursor];
+        subsetCursor += 1;
+        return replacement ?? track;
+    });
+}
+
+function hasFolderGroupFields(payload: {
+    expectedParents?: readonly TrackParentMembershipSnapshot[];
+    replacementParents?: readonly TrackParentMembershipSnapshot[];
+    removeFolderId?: string;
+    restoreFolder?: FolderGroupTrackSnapshot;
+    replacementTrackOrder?: readonly string[];
+}): boolean {
+    return (
+        payload.expectedParents !== undefined ||
+        payload.replacementParents !== undefined ||
+        payload.removeFolderId !== undefined ||
+        payload.restoreFolder !== undefined ||
+        payload.replacementTrackOrder !== undefined
+    );
+}
+
 export const handleRestoreTrackGroupMemberships = createHandler<'restoreTrackGroupMemberships'>({
     execute: (action) => {
         const state = getTrackStoreState();
-        if (!state || !membershipsMatch(action.payload.expected)) {
+        const {
+            expected,
+            replacement,
+            expectedParents,
+            replacementParents,
+            removeFolderId,
+            restoreFolder,
+            replacementTrackOrder,
+        } = action.payload;
+
+        if (!state) {
             return { status: 'conflict' };
         }
-        const replacementByTrackId = new Map(
-            action.payload.replacement.map((membership) => [membership.trackId, membership] as const)
+        if (expected.length > 0 && !membershipsMatch(expected)) {
+            return { status: 'conflict' };
+        }
+        if (expectedParents && !parentsMatch(state.tracks, expectedParents)) {
+            return { status: 'conflict' };
+        }
+        if (removeFolderId !== undefined && !canRemoveFolder(state.tracks, removeFolderId, expectedParents)) {
+            return { status: 'conflict' };
+        }
+        if (restoreFolder && !canRestoreFolder(state.tracks, restoreFolder)) {
+            return { status: 'conflict' };
+        }
+
+        let nextTracks = [...state.tracks];
+        let nextSelectedTrackId = state.selectedTrackId;
+
+        if (removeFolderId !== undefined) {
+            const firstReparented = replacementParents?.[0]?.trackId ?? null;
+            nextTracks = nextTracks.filter((track) => track.id !== removeFolderId);
+            if (nextSelectedTrackId === removeFolderId) {
+                nextSelectedTrackId = firstReparented;
+            }
+        }
+
+        if (restoreFolder) {
+            const restored = buildRestoredFolder(restoreFolder);
+            const insertAt = Math.max(0, Math.min(restoreFolder.index, nextTracks.length));
+            nextTracks = [...nextTracks.slice(0, insertAt), restored, ...nextTracks.slice(insertAt)];
+        }
+
+        const replacementGroupByTrackId = new Map(
+            replacement.map((membership) => [membership.trackId, membership] as const)
         );
+        const replacementParentByTrackId = new Map(
+            (replacementParents ?? []).map((entry) => [entry.trackId, entry] as const)
+        );
+
+        nextTracks = nextTracks.map((track) => {
+            const nextGroup = replacementGroupByTrackId.get(track.id);
+            const nextParent = replacementParentByTrackId.get(track.id);
+            if (!nextGroup && !nextParent) {
+                return track;
+            }
+            return {
+                ...track,
+                ...(nextGroup ? { groupId: nextGroup.groupId } : {}),
+                ...(nextParent ? { parentId: nextParent.parentId } : {}),
+            };
+        });
+
+        if (replacementTrackOrder) {
+            nextTracks = reorderSubset(nextTracks, replacementTrackOrder);
+        }
+
         setTrackStoreState({
             ...state,
-            tracks: state.tracks.map((track) => {
-                const replacement = replacementByTrackId.get(track.id);
-                return replacement ? { ...track, groupId: replacement.groupId } : track;
-            }),
+            tracks: nextTracks,
+            selectedTrackId: nextSelectedTrackId,
         });
         return { status: 'written' };
     },
     describe: () => ({ label: 'Restore track group memberships', inverseAction: null }),
-    isNoop: (action) => membershipsMatch(action.payload.replacement),
+    isNoop: (action) => {
+        const state = getTrackStoreState();
+        if (!state) {
+            return false;
+        }
+        const { replacement, replacementParents, removeFolderId, restoreFolder, replacementTrackOrder } =
+            action.payload;
+        if (!hasFolderGroupFields(action.payload)) {
+            return membershipsMatch(replacement);
+        }
+        if (replacement.length > 0 && !membershipsMatch(replacement)) {
+            return false;
+        }
+        if (removeFolderId !== undefined && state.tracks.some((track) => track.id === removeFolderId)) {
+            return false;
+        }
+        if (restoreFolder && !state.tracks.some((track) => track.id === restoreFolder.id)) {
+            return false;
+        }
+        if (replacementParents && !parentsMatch(state.tracks, replacementParents)) {
+            return false;
+        }
+        if (replacementTrackOrder) {
+            const targetIdSet = new Set(replacementTrackOrder);
+            const liveSubset = state.tracks.filter((track) => targetIdSet.has(track.id)).map((track) => track.id);
+            const expectedSubset = replacementTrackOrder.filter((id) => state.tracks.some((track) => track.id === id));
+            if (
+                liveSubset.length !== expectedSubset.length ||
+                liveSubset.some((id, index) => id !== expectedSubset[index])
+            ) {
+                return false;
+            }
+        }
+        return true;
+    },
     undoable: false,
 });
