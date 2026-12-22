@@ -1679,6 +1679,13 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
     let committedSlotPresent = false;
     let projectionGeneration = 0;
     let acceptedAuthorityEpoch = 0;
+    type InFlightCommittedLocal = {
+        readonly execution: ClaimedAutomergeStorageWrite;
+        readonly pending: AdapterPendingWrite;
+        readonly generation: number;
+        readonly projectionEpoch: number;
+    };
+    let inFlightCommittedLocal: InFlightCommittedLocal | null = null;
     let inboundProjector:
         ((input: { value: TData | null; purpose: 'baseline' | 'visible' }) => TData | null) | undefined;
     const previewIdentity = Object.freeze({});
@@ -2402,6 +2409,18 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         acceptedAuthorityEpoch += 1;
     };
 
+    const resolveConflictLocalRuntimeSource = (): TData | null => {
+        if (
+            inFlightCommittedLocal !== null &&
+            inFlightCommittedLocal.execution.isCurrent() &&
+            inFlightCommittedLocal.generation === projectionGeneration &&
+            inFlightCommittedLocal.projectionEpoch === acceptedAuthorityEpoch
+        ) {
+            return inFlightCommittedLocal.pending.value;
+        }
+        return committedCacheValue;
+    };
+
     const recordWriteConflictAuthority = (pending: AdapterPendingWrite, claimRevision: number): void => {
         const execution = pending.claimedExecution;
         if (!execution?.isCurrent()) {
@@ -2431,8 +2450,9 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         if (!isCurrentProjection()) {
             return;
         }
-        if (preserveLocalRuntimeStateOnRecompute && projected !== null && committedCacheValue !== null) {
-            projected = keepLocalRuntimeState(projected, committedCacheValue, { keepLocalRuntimeState: true });
+        const conflictLocalSource = resolveConflictLocalRuntimeSource();
+        if (preserveLocalRuntimeStateOnRecompute && projected !== null && conflictLocalSource !== null) {
+            projected = keepLocalRuntimeState(projected, conflictLocalSource, { keepLocalRuntimeState: true });
         }
         if (!isCurrentProjection()) {
             return;
@@ -2458,11 +2478,11 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         });
     };
 
-    const recordCommittedWrite = (pending: AdapterPendingWrite, claimRevision: number): void => {
-        const execution = pending.claimedExecution;
-        if (!execution || !execution.isCurrent()) {
-            return;
-        }
+    const recordCurrentCommittedWrite = (
+        pending: AdapterPendingWrite,
+        claimRevision: number,
+        execution: ClaimedAutomergeStorageWrite
+    ): void => {
         const projectionEpoch = acceptedAuthorityEpoch;
         const generation = projectionGeneration;
         const isCurrentProjection = (): boolean =>
@@ -2532,6 +2552,25 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             return;
         }
         recomputeAndNotify(visibleBefore);
+    };
+
+    const recordCommittedWrite = (pending: AdapterPendingWrite, claimRevision: number): void => {
+        const execution = pending.claimedExecution;
+        if (!execution || !execution.isCurrent()) {
+            return;
+        }
+        const previousInFlightCommittedLocal = inFlightCommittedLocal;
+        inFlightCommittedLocal = {
+            execution,
+            pending,
+            generation: projectionGeneration,
+            projectionEpoch: acceptedAuthorityEpoch,
+        };
+        try {
+            recordCurrentCommittedWrite(pending, claimRevision, execution);
+        } finally {
+            inFlightCommittedLocal = previousInFlightCommittedLocal;
+        }
     };
 
     const createPendingWrite = (
