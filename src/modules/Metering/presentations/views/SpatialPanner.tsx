@@ -12,9 +12,8 @@ import {
     useState,
 } from 'react';
 
-import { DawMeterFrame } from '#/components/daw/DawMeterFrame';
-
 import { SCREEN_LABEL_FONT, screenColor } from '../renderers/screenPalette';
+import { ScreenFrame } from './ScreenFrame';
 
 /** Keyboard azimuth step in degrees — the slider's aria contract is operable via arrows. */
 const AZIMUTH_KEYBOARD_STEP_DEGREES = 15;
@@ -82,21 +81,6 @@ export const SpatialPanner = ({
         ctx.arc(cx, cy, maxRadius, 0, Math.PI * 2);
         ctx.stroke();
 
-        // Labels sit just inside the outer ring, each anchored to its own edge.
-        ctx.globalAlpha = 1;
-        ctx.fillStyle = screenColor.label();
-        ctx.font = SCREEN_LABEL_FONT;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'top';
-        ctx.fillText('F', cx, cy - maxRadius + LABEL_INSET);
-        ctx.textBaseline = 'bottom';
-        ctx.fillText('B', cx, cy + maxRadius - LABEL_INSET);
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'middle';
-        ctx.fillText('L', cx - maxRadius + LABEL_INSET, cy);
-        ctx.textAlign = 'right';
-        ctx.fillText('R', cx + maxRadius - LABEL_INSET, cy);
-
         // Listener dot at the centre.
         ctx.fillStyle = screenColor.label();
         ctx.beginPath();
@@ -129,6 +113,22 @@ export const SpatialPanner = ({
         ctx.beginPath();
         ctx.arc(sx, sy, 5, 0, Math.PI * 2);
         ctx.fill();
+
+        // Labels sit just inside the outer ring, each anchored to its own edge. Drawn last
+        // so the source line, halo and dot never cross them.
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = screenColor.label();
+        ctx.font = SCREEN_LABEL_FONT;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        ctx.fillText('F', cx, cy - maxRadius + LABEL_INSET);
+        ctx.textBaseline = 'bottom';
+        ctx.fillText('B', cx, cy + maxRadius - LABEL_INSET);
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('L', cx - maxRadius + LABEL_INSET, cy);
+        ctx.textAlign = 'right';
+        ctx.fillText('R', cx + maxRadius - LABEL_INSET, cy);
 
         // Readout at the bottom edge
         ctx.fillStyle = screenColor.label();
@@ -174,12 +174,12 @@ export const SpatialPanner = ({
     };
 
     return (
-        <DawMeterFrame overlay="radial">
+        <ScreenFrame>
             <canvas
                 ref={canvasRef}
                 width={size}
                 height={size}
-                className="block rounded cursor-crosshair focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                className="block rounded cursor-crosshair focus-visible:outline-2 focus-visible:-outline-offset-3 focus-visible:outline-ring"
                 aria-label={`Spatial panner: ${azimuth}° azimuth, ${(distance * 100).toFixed(0)}% distance`}
                 role="slider"
                 aria-valuenow={azimuth}
@@ -203,6 +203,6 @@ export const SpatialPanner = ({
                     dragging.current = false;
                 }}
             />
-        </DawMeterFrame>
+        </ScreenFrame>
     );
 };

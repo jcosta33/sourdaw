@@ -5,12 +5,12 @@
  */
 import { type ReactElement, useRef, useEffect } from 'react';
 
-import { DawMeterFrame } from '#/components/daw/DawMeterFrame';
 import { dbToYLiveAnalyser as dbToY, freqToLogX } from '#/components/daw/spectrumMath';
 import { getMasterAnalyser, getTrackAnalyser, getAudioSampleRate } from '#/modules/AudioEngine/useCases';
 import { METER_FLOOR_DB } from '#/utils/audioLevelLaw';
 
 import { SCREEN_LABEL_FONT, screenColor } from '../renderers/screenPalette';
+import { ScreenFrame } from './ScreenFrame';
 
 type SpectrumAnalyzerProps = {
     trackId?: string;
@@ -174,8 +174,8 @@ export const SpectrumAnalyzer = ({
             ctx.fillRect(0, 0, width, height);
 
             drawGrid(ctx, width, height, maxFreq);
-            drawLabels(ctx, width, height, maxFreq);
             drawTrace(ctx, width, height, maxFreq, freqData, sampleRate, color ?? screenColor.trace());
+            drawLabels(ctx, width, height, maxFreq);
 
             rafId = requestAnimationFrame(draw);
         };
@@ -185,7 +185,7 @@ export const SpectrumAnalyzer = ({
     }, [trackId, width, height, color]);
 
     return (
-        <DawMeterFrame>
+        <ScreenFrame>
             <canvas
                 ref={canvasRef}
                 width={width}
@@ -194,6 +194,6 @@ export const SpectrumAnalyzer = ({
                 aria-label="Spectrum analyzer"
                 role="img"
             />
-        </DawMeterFrame>
+        </ScreenFrame>
     );
 };

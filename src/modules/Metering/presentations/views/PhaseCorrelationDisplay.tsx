@@ -5,10 +5,10 @@
  */
 import { type ReactElement, useRef, useEffect } from 'react';
 
-import { DawMeterFrame } from '#/components/daw/DawMeterFrame';
 import { getMasterStereoAnalysers, PhaseCorrelationMeter as PhaseMeter } from '#/modules/AudioEngine/useCases';
 
 import { SCREEN_LABEL_FONT, screenColor } from '../renderers/screenPalette';
+import { ScreenFrame } from './ScreenFrame';
 
 type PhaseCorrelationDisplayProps = {
     width?: number;
@@ -132,7 +132,7 @@ export const PhaseCorrelationDisplay = ({ width = 160, height = 24 }: PhaseCorre
     }, [width, height]);
 
     return (
-        <DawMeterFrame>
+        <ScreenFrame>
             <div
                 role="meter"
                 aria-label="Phase correlation meter"
@@ -142,6 +142,6 @@ export const PhaseCorrelationDisplay = ({ width = 160, height = 24 }: PhaseCorre
             >
                 <canvas ref={canvasRef} width={width} height={height} className="block" aria-hidden="true" />
             </div>
-        </DawMeterFrame>
+        </ScreenFrame>
     );
 };

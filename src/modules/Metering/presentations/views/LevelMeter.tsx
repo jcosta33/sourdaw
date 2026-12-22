@@ -1,6 +1,5 @@
 import { type ReactElement, useEffect, useRef, useState } from 'react';
 
-import { DawMeterFrame } from '#/components/daw/DawMeterFrame';
 import { Stack } from '#/components/layout';
 import { getTrackPeakLevel, getMasterPeakLevel, VUMeter } from '#/modules/AudioEngine/useCases';
 import { METER_FLOOR_DB } from '#/utils/audioLevelLaw';
@@ -8,6 +7,7 @@ import { animationScheduler } from '#/utils/DOM/AnimationScheduler';
 import { cn } from '#/utils/Styles/cn';
 
 import { screenColor } from '../renderers/screenPalette';
+import { ScreenFrame } from './ScreenFrame';
 
 type LevelMeterProps = {
     trackId: string | null;
@@ -234,9 +234,9 @@ export const LevelMeter = ({ trackId, height = 'h-full', width = 'w-2' }: LevelM
                 ))}
             </Stack>
 
-            <DawMeterFrame overlay="vertical" ref={containerRef} className={cn('rounded-sm', width)}>
+            <ScreenFrame ref={containerRef} className={width}>
                 <canvas ref={canvasRef} className="absolute inset-0 block w-full h-full" />
-            </DawMeterFrame>
+            </ScreenFrame>
         </div>
     );
 };

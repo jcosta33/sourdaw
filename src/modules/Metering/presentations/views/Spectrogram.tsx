@@ -12,10 +12,10 @@
  */
 import { type ReactElement, useRef, useEffect } from 'react';
 
-import { DawMeterFrame } from '#/components/daw/DawMeterFrame';
 import { getMasterAnalyser, getTrackAnalyser } from '#/modules/AudioEngine/useCases';
 
 import { screenColor } from '../renderers/screenPalette';
+import { ScreenFrame } from './ScreenFrame';
 
 type SpectrogramProps = {
     trackId?: string;
@@ -208,7 +208,7 @@ export const Spectrogram = ({ trackId, width = 300, height = 100 }: SpectrogramP
     }, [trackId, width, height]);
 
     return (
-        <DawMeterFrame>
+        <ScreenFrame>
             <canvas
                 ref={canvasRef}
                 width={width}
@@ -217,6 +217,6 @@ export const Spectrogram = ({ trackId, width = 300, height = 100 }: SpectrogramP
                 aria-label="Spectrogram"
                 role="img"
             />
-        </DawMeterFrame>
+        </ScreenFrame>
     );
 };

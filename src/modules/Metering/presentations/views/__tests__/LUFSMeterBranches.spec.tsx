@@ -178,13 +178,14 @@ describe('LUFSMeter — canvas backing follows the delivered box on resize', () 
 
 const BAR_WIDTH_PX = 10;
 
-type DrawOp = { kind: 'fillRect'; x: number; width: number } | { kind: 'stroke'; dash: number[] };
+type DrawOp = { kind: 'fillRect'; x: number; width: number } | { kind: 'stroke'; dash: number[]; y: number };
 
 /** Renders one frame against a recording 2D context and returns the ops in paint order. */
 const drawFrame = (): { ops: DrawOp[]; shadowBlurWrites: number[] } => {
     const ops: DrawOp[] = [];
     const shadowBlurWrites: number[] = [];
     let dash: number[] = [];
+    let pathY = 0;
     const context = {
         fillStyle: '',
         strokeStyle: '',
@@ -196,14 +197,16 @@ const drawFrame = (): { ops: DrawOp[]; shadowBlurWrites: number[] } => {
         setTransform: vi.fn(),
         clearRect: vi.fn(),
         beginPath: vi.fn(),
-        moveTo: vi.fn(),
+        moveTo: (_x: number, y: number) => {
+            pathY = y;
+        },
         lineTo: vi.fn(),
         fillText: vi.fn(),
         setLineDash: (segments: number[]) => {
             dash = [...segments];
         },
         stroke: () => {
-            ops.push({ kind: 'stroke', dash });
+            ops.push({ kind: 'stroke', dash, y: pathY });
         },
         fillRect: (x: number, _y: number, width: number) => {
             ops.push({ kind: 'fillRect', x, width });
@@ -242,5 +245,13 @@ describe('LUFSMeter — canvas painting', () => {
         const targetIndex = ops.findIndex((op) => op.kind === 'stroke' && op.dash.length === 2);
         expect(barIndices.length).toBeGreaterThanOrEqual(3);
         expect(targetIndex).toBeGreaterThan(Math.max(...barIndices));
+    });
+
+    it('places the target line at the y for the default -14 LUFS target', () => {
+        // Default height 160 less the 13px label row leaves a 147px plot over -60..0 LUFS.
+        // -14 LUFS sits 14/60 of the way down: 147 * 14 / 60 = 34.3, rounded to 34, then +0.5.
+        const { ops } = drawFrame();
+        const targetOp = ops.find((op) => op.kind === 'stroke' && op.dash.length === 2);
+        expect(targetOp).toMatchObject({ kind: 'stroke', y: 34.5 });
     });
 });

@@ -74,8 +74,8 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     getTrackAnalyser: () => undefined,
 }));
 
-vi.mock('#/components/daw/DawMeterFrame', () => ({
-    DawMeterFrame: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+vi.mock('../ScreenFrame', () => ({
+    ScreenFrame: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
 
 const HEIGHT = 120;

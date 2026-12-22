@@ -5,10 +5,10 @@
  */
 import { type ReactElement, useRef, useEffect } from 'react';
 
-import { DawMeterFrame } from '#/components/daw/DawMeterFrame';
 import { getMasterAnalyser, getTrackAnalyser } from '#/modules/AudioEngine/useCases';
 
 import { screenColor } from '../renderers/screenPalette';
+import { ScreenFrame } from './ScreenFrame';
 
 type OscilloscopeProps = {
     trackId?: string;
@@ -119,8 +119,8 @@ export const Oscilloscope = ({ trackId, width = 200, height = 80, color }: Oscil
     }, [trackId, width, height, color]);
 
     return (
-        <DawMeterFrame>
+        <ScreenFrame>
             <canvas ref={canvasRef} width={width} height={height} className="block" aria-label="Oscilloscope" />
-        </DawMeterFrame>
+        </ScreenFrame>
     );
 };

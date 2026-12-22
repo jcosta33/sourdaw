@@ -43,7 +43,7 @@ describe('SpatialPanner', () => {
         const canvas = container.querySelector('canvas');
         expect(canvas).toHaveClass(
             'focus-visible:outline-2',
-            'focus-visible:-outline-offset-2',
+            'focus-visible:-outline-offset-3',
             'focus-visible:outline-ring'
         );
     });

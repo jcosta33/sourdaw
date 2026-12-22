@@ -5,9 +5,8 @@
  */
 import { type ReactElement, useRef, useEffect } from 'react';
 
-import { DawMeterFrame } from '#/components/daw/DawMeterFrame';
-
 import { SCREEN_LABEL_FONT, screenColor } from '../renderers/screenPalette';
+import { ScreenFrame } from './ScreenFrame';
 
 /** Fill under each frame is drawn at this fraction of the stroke alpha (40 of 255). */
 const FILL_ALPHA_SCALE = 40 / 255;
@@ -106,7 +105,7 @@ export const Wavetable3D = ({
     }, [frames, width, height, color]);
 
     return (
-        <DawMeterFrame>
+        <ScreenFrame>
             <canvas
                 ref={canvasRef}
                 width={width}
@@ -115,6 +114,6 @@ export const Wavetable3D = ({
                 aria-label="Wavetable 3D display"
                 role="img"
             />
-        </DawMeterFrame>
+        </ScreenFrame>
     );
 };

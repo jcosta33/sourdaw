@@ -143,4 +143,25 @@ describe('Goniometer — per-frame drawing', () => {
         expect(trail.methods.fillRect).toHaveBeenCalled();
         expect(visible.methods.drawImage).toHaveBeenCalledTimes(1);
     });
+
+    it('plots a known L/R sample at its M/S-rotated point on a size/2 centre with size*0.35 scale', () => {
+        // Size defaults to 120: centre 60, scale 42. L=0.6, R=0.2 gives
+        // S = (L-R)/√2 horizontally and M = (L+R)/√2 vertically.
+        getMasterStereoAnalysers.mockReturnValue({
+            left: makeAnalyser([0.6]),
+            right: makeAnalyser([0.2]),
+        });
+        renderWithTooltip(<Goniometer />);
+
+        const pointRects = trail.methods.fillRect.mock.calls.filter(([, , width]) => width === 1.5);
+        expect(pointRects).toHaveLength(1);
+        const [x, y] = pointRects[0]!;
+        // The analysers hand over Float32 samples, so the expected values use the same rounded inputs.
+        const left = Math.fround(0.6);
+        const right = Math.fround(0.2);
+        const side = (left - right) * Math.SQRT1_2;
+        const mid = (left + right) * Math.SQRT1_2;
+        expect(x).toBeCloseTo(60 + side * 42, 9);
+        expect(y).toBeCloseTo(60 - mid * 42, 9);
+    });
 });

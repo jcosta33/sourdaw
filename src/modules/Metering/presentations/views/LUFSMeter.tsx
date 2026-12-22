@@ -4,7 +4,6 @@
  */
 import { type ReactElement, useRef, useEffect, useState } from 'react';
 
-import { DawMeterFrame } from '#/components/daw/DawMeterFrame';
 import { DawReadoutRow } from '#/components/daw/DawReadoutRow';
 import { Stack } from '#/components/layout';
 import {
@@ -17,6 +16,7 @@ import {
 import { METER_FLOOR_DB, R128_TARGET_LUFS } from '#/utils/audioLevelLaw';
 
 import { SCREEN_LABEL_FONT, screenColor } from '../renderers/screenPalette';
+import { ScreenFrame } from './ScreenFrame';
 
 type LUFSMeterProps = {
     height?: number;
@@ -300,7 +300,7 @@ export const LUFSMeter = ({ height = 160, width = 48, target = R128_TARGET_LUFS 
 
     return (
         <Stack align="center" gap={1} className="h-full">
-            <DawMeterFrame overlay="vertical" className="min-h-0 flex-1">
+            <ScreenFrame className="min-h-0 flex-1">
                 <canvas
                     ref={canvasRef}
                     width={width}
@@ -309,7 +309,7 @@ export const LUFSMeter = ({ height = 160, width = 48, target = R128_TARGET_LUFS 
                     style={{ width, height }}
                     aria-label={`LUFS: Momentary ${momentary > -70 ? momentary.toFixed(1) : '-∞'}, Short-term ${shortTerm > -70 ? shortTerm.toFixed(1) : '-∞'}, Integrated ${integrated > -70 ? integrated.toFixed(1) : '-∞'}`}
                 />
-            </DawMeterFrame>
+            </ScreenFrame>
             <DawReadoutRow
                 className="w-full shrink-0 gap-1"
                 label="I"

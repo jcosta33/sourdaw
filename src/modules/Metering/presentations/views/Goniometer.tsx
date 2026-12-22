@@ -4,10 +4,10 @@
  */
 import { type ReactElement, useRef, useEffect } from 'react';
 
-import { DawMeterFrame } from '#/components/daw/DawMeterFrame';
 import { getMasterStereoAnalysers } from '#/modules/AudioEngine/useCases';
 
 import { SCREEN_LABEL_FONT, screenColor } from '../renderers/screenPalette';
+import { ScreenFrame } from './ScreenFrame';
 
 type GoniometerProps = {
     size?: number;
@@ -20,6 +20,7 @@ type Canvas2D = CanvasRenderingContext2D;
 const TRAIL_FADE_ALPHA = 0.1;
 const POINT_SIZE = 1.5;
 const POINT_ALPHA = 0.7;
+const TRAIL_FADE_COLOR = `rgba(0, 0, 0, ${TRAIL_FADE_ALPHA})`;
 
 /**
  * Rotate a genuine left/right sample pair 45° into the mid/side (M/S) axes the
@@ -69,14 +70,14 @@ const drawLabels = (ctx: Canvas2D, size: number, cy: number): void => {
 
     ctx.textBaseline = 'top';
     ctx.textAlign = 'center';
-    ctx.fillText('M', size / 2, 1);
+    ctx.fillText('M', size / 2, 3);
     ctx.textAlign = 'left';
-    ctx.fillText('L', 1, 1);
+    ctx.fillText('L', 3, 3);
     ctx.textAlign = 'right';
-    ctx.fillText('R', size - 1, 1);
+    ctx.fillText('R', size - 3, 3);
 
     ctx.textBaseline = 'middle';
-    ctx.fillText('S', size - 1, cy);
+    ctx.fillText('S', size - 3, cy);
 };
 
 const drawPoints = (
@@ -100,7 +101,7 @@ const drawPoints = (
 /** Fades the trail canvas in place so old points dim out over successive frames. */
 const fadeTrail = (trailCtx: Canvas2D, size: number): void => {
     trailCtx.globalCompositeOperation = 'destination-out';
-    trailCtx.fillStyle = `rgba(0, 0, 0, ${TRAIL_FADE_ALPHA})`;
+    trailCtx.fillStyle = TRAIL_FADE_COLOR;
     trailCtx.fillRect(0, 0, size, size);
     trailCtx.globalCompositeOperation = 'source-over';
 };
@@ -171,7 +172,7 @@ export const Goniometer = ({ size = 120, color }: GoniometerProps): ReactElement
     }, [size, color]);
 
     return (
-        <DawMeterFrame overlay="radial">
+        <ScreenFrame>
             <canvas
                 ref={canvasRef}
                 width={size}
@@ -180,6 +181,6 @@ export const Goniometer = ({ size = 120, color }: GoniometerProps): ReactElement
                 aria-label="Stereo goniometer"
                 role="img"
             />
-        </DawMeterFrame>
+        </ScreenFrame>
     );
 };

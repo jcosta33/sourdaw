@@ -1,7 +1,8 @@
 /**
  * Colours and label font for the dark instrument screens (spectrum analyzer and
- * other canvas meters). Each entry reads a `--color-screen-*` token at call time,
- * so a theme switch is picked up on the next frame.
+ * other canvas meters). The screen tokens are the same in both themes. The level
+ * meter gradient and spectrogram LUT are built when their effect runs, not per frame,
+ * so colours set from these tokens only refresh on remount.
  */
 import { resolveToken } from '#/utils/UI/resolveToken';
 
