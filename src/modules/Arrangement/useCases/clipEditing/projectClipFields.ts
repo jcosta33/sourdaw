@@ -7,8 +7,8 @@ import { clampClipGain } from '../../transformers/clampClipGain';
 import { assignClipLoopAnchors } from './assignClipLoopAnchors';
 import { planClipNudge } from './planClipNudge';
 import { planEndTrim } from './planEndTrim';
-import { readEndTrimLoopLengthWrite } from './readEndTrimLoopLengthWrite';
 import { planStartTrim } from './planStartTrim';
+import { readEndTrimLoopLengthWrite } from './readEndTrimLoopLengthWrite';
 import { slippedMidiOffset } from './slippedMidiOffset';
 
 type ActionOf<Type extends AppActionType> = Extract<AppAction, { type: Type }>;
