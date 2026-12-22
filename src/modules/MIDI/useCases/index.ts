@@ -95,6 +95,7 @@ export { resolveGrooveExtractionTemplateId } from './grooveTemplates/resolveGroo
 export { getGrooveTemplate } from './grooveTemplates/getGrooveTemplate';
 export { getSupportedGrooveSubdivisions } from './grooveTemplates/getSupportedGrooveSubdivisions';
 export { getStraightGrooveTemplateId } from './grooveTemplates/getStraightGrooveTemplateId';
+export { listApplicableGrooveTemplates } from './grooveTemplates/listApplicableGrooveTemplates';
 export { hydrateGrooveTemplates } from './grooveTemplates/hydrateGrooveTemplates';
 export { previewGrooveTemplate } from './grooveTemplates/previewGrooveTemplate';
 export { prepareGrooveExtraction } from './grooveTemplates/prepareGrooveExtraction';
