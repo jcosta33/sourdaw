@@ -14,6 +14,28 @@ export type CrustStereoMode = 'stereo' | 'ms';
 
 export type CrustDither = 'off' | 'tpdf16' | 'tpdf24' | 'powr1' | 'powr2' | 'powr3';
 
+/**
+ * Output word length implied by a dither mode, matching `DitherKind::implied_bit_depth`
+ * in `crates/daw-dsp/src/crust/params.rs`. Returns `null` when `outputBitDepth` is selectable.
+ */
+export function impliedCrustDitherBitDepth(dither: CrustDither): 16 | 24 | null {
+    if (dither === 'tpdf16') {
+        return 16;
+    }
+    if (dither === 'tpdf24') {
+        return 24;
+    }
+    return null;
+}
+
+/** Effective output word length for a dither mode without mutating stored `outputBitDepth`. */
+export function effectiveCrustOutputBitDepth(
+    dither: CrustDither,
+    outputBitDepth: CrustPatch['outputBitDepth']
+): CrustPatch['outputBitDepth'] {
+    return impliedCrustDitherBitDepth(dither) ?? outputBitDepth;
+}
+
 export type CrustScrollSpeed = 'slow' | 'normal' | 'fast';
 
 /** A newer or malformed project chunk is displayed at Play without reinterpretation. */
