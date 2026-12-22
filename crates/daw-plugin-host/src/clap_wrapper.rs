@@ -711,11 +711,12 @@ impl BlockHostWrites {
 /// them over, so such a block is the only place they exist. Held here they
 /// land at the head of the next processed block, each parameter on the last
 /// value it was written, which is what the VST3 half does with its gesture
-/// queue. A write for a parameter the plugin moved itself during the failed
-/// call is not held: the plugin's value is newer. Notes are not held: one
-/// that sounds blocks after it was played is wrong, not late. Nor are the
-/// writes of a block that arrives while the wrapper is not activated: those
-/// are ignored, as they always were.
+/// queue. A write is not held, or is let go, once the plugin states a newer
+/// value for its parameter: one of its own during a failed call, or any
+/// through `flush`. Notes are not held: one that sounds blocks after it was
+/// played is wrong, not late. Nor are the writes of a block that arrives
+/// while the wrapper is not activated: those are ignored, as they always
+/// were.
 ///
 /// Touched only through the wrapper's `&mut self` — by the thread that runs
 /// its blocks, or by a state load holding it exclusively — so it needs no
@@ -814,6 +815,25 @@ impl HeldHostWrites {
         self.count = kept;
     }
 
+    /// The writes waiting, oldest held first.
+    fn waiting(&self) -> &[HostParameterUpdate] {
+        &self.writes[..self.count]
+    }
+
+    /// Let go of the writes `marks` names, one bit per index of
+    /// [`Self::waiting`].
+    fn discard_marked(&mut self, marks: u64) {
+        let mut kept = 0;
+        for index in 0..self.count {
+            if marks & (1 << index) != 0 {
+                continue;
+            }
+            self.writes[kept] = self.writes[index];
+            kept += 1;
+        }
+        self.count = kept;
+    }
+
     /// Let go of the write held for `param_id`.
     fn discard(&mut self, param_id: u32) {
         let mut kept = 0;
@@ -865,42 +885,125 @@ struct HostWriteCapture<'a> {
     /// this same call is the plugin repeating back what it was told, not an
     /// edit the user made.
     written: &'a [clap_event_param_value],
-    /// Which of `written` the plugin last reported some other value for, one
-    /// bit per index. A failed call's writes are held for a later block, all
-    /// but these.
+    /// Which of `written` are for a parameter the plugin reported a value of
+    /// its own for, one bit per index. A failed call's writes are held for a
+    /// later block, all but these.
     moved: Cell<u64>,
+    /// The last value of its own the plugin reported for each parameter in
+    /// `written`, at the index of that parameter's first write.
+    own: [Cell<Option<f64>>; MAX_PARAMETER_EVENTS],
 }
 
 const _: () = assert!(MAX_PARAMETER_EVENTS <= u64::BITS as usize);
 
 impl HostWriteCapture<'_> {
-    /// Mark or clear the writes `event` answers. **RT-safe.**
+    /// Record `event` when it states a value of the plugin's own for a written
+    /// parameter: one that repeats none of the values written for it.
+    /// **RT-safe.**
     fn note_reported_value(&self, event: &PluginParameterEvent) {
         if !matches!(event.kind, PluginParameterEventKind::Value) {
             return;
         }
-        let Some(last) = self
-            .written
-            .iter()
-            .rfind(|write| write.param_id == event.param_id)
-        else {
-            return;
-        };
-        // At single precision, as a plugin holding `f32` parameters echoes.
-        let moved = last.value as f32 != event.value as f32;
-        let mut marks = self.moved.get();
+        let mut first = None;
+        let mut marks = 0;
         for (index, write) in self.written.iter().enumerate() {
             if write.param_id != event.param_id {
                 continue;
             }
-            if moved {
-                marks |= 1 << index;
-            } else {
-                marks &= !(1 << index);
+            // At single precision, as a plugin holding `f32` parameters echoes.
+            if write.value as f32 == event.value as f32 {
+                return;
+            }
+            first.get_or_insert(index);
+            marks |= 1 << index;
+        }
+        let Some(first) = first else {
+            return;
+        };
+        self.moved.set(self.moved.get() | marks);
+        self.own[first].set(Some(event.value));
+    }
+
+    /// Hand the host the plugin's own values, which the echo suppression
+    /// dropped along with the echoes. For a failed call only: a successful one
+    /// keeps every written parameter's report back. **RT-safe.**
+    fn forward_own_values(&self) {
+        for (write, own) in self.written.iter().zip(&self.own) {
+            if let Some(value) = own.get() {
+                // A full queue counts the loss itself.
+                self.queue
+                    .push(PluginParameterEvent::value(write.param_id, value));
             }
         }
-        self.moved.set(marks);
     }
+}
+
+/// An output list that notes which held writes' parameters the plugin reports a
+/// value for, on the way to the list that captures the events.
+struct NotingHeldReports<'a> {
+    inner: clap_output_events,
+    held: &'a [HostParameterUpdate],
+    /// One bit per index of `held`.
+    reported: Cell<u64>,
+}
+
+impl<'a> NotingHeldReports<'a> {
+    fn new(inner: clap_output_events, held: &'a [HostParameterUpdate]) -> Self {
+        Self {
+            inner,
+            held,
+            reported: Cell::new(0),
+        }
+    }
+
+    /// The list to hand the plugin, valid while `self` stays where it is.
+    fn list(&mut self) -> clap_output_events {
+        clap_output_events {
+            ctx: self as *mut Self as *mut c_void,
+            try_push: Some(noting_held_try_push),
+        }
+    }
+}
+
+/// Same real-time contract as [`output_events_try_push`].
+unsafe extern "C" fn noting_held_try_push(
+    list: *const clap_output_events,
+    event: *const clap_event_header,
+) -> bool {
+    if list.is_null() || event.is_null() {
+        return false;
+    }
+    // SAFETY: `list` is non-null (checked above) and is the list
+    // `NotingHeldReports::list` built for the current `flush` or `process` call.
+    let noting = unsafe { (*list).ctx } as *const NotingHeldReports;
+    if noting.is_null() {
+        return true;
+    }
+    // SAFETY: `ctx` is the caller's stack `NotingHeldReports`, which outlives the
+    // single call the list was handed to.
+    let noting = unsafe { &*noting };
+    // SAFETY: `event` is non-null (checked above) and CLAP requires it to point at a
+    // live event header for the duration of `try_push`.
+    let header = unsafe { &*event };
+    if header.space_id == CLAP_CORE_EVENT_SPACE_ID {
+        // SAFETY: CLAP's output-list contract is that `header` heads an
+        // allocation of `header.size` bytes.
+        if let Some(reported) = unsafe { read_output_event(header) } {
+            if matches!(reported.kind, PluginParameterEventKind::Value) {
+                for (index, write) in noting.held.iter().enumerate() {
+                    if write.param_id == reported.param_id {
+                        noting.reported.set(noting.reported.get() | 1 << index);
+                    }
+                }
+            }
+        }
+    }
+    let Some(try_push) = noting.inner.try_push else {
+        return true;
+    };
+    // SAFETY: the inner list is one this host built for the same call, and
+    // `event` is passed on as the plugin handed it over.
+    unsafe { try_push(&noting.inner, event) }
 }
 
 /// Build the output list for a call that may hand the plugin **host-written**
@@ -926,7 +1029,9 @@ impl HostWriteCapture<'_> {
 /// recorded value is then the one it wrote until the plugin's next edit or a
 /// parameter rescan re-reads the contract. Distinguishing a correction from an
 /// echo needs a comparison the CLAP event carries no basis for — the plugin
-/// reports the value, never whether it changed it.
+/// reports the value, never whether it changed it. A failed `process` call is
+/// the exception: a value matching none of the writes is forwarded once it has
+/// returned (see [`HostWriteCapture::forward_own_values`]).
 fn capture_host_write_events(capture: &mut HostWriteCapture) -> clap_output_events {
     clap_output_events {
         ctx: capture as *mut HostWriteCapture as *mut c_void,
@@ -2954,11 +3059,16 @@ impl ClapWrapper {
         let Some(flush) = params.flush else {
             return false;
         };
-        let out_events = capture_output_events(&self.parameter_events);
+        let captured = capture_output_events(&self.parameter_events);
+        let mut noting = NotingHeldReports::new(captured, self.held_host_writes.waiting());
+        let out_events = noting.list();
         // SAFETY: the extension's `flush`, matched as `Some`, on the live instance while
         // it is not processing (checked above), which CLAP makes a main-thread call; both
         // event lists outlive the call.
         unsafe { flush(self.plugin, &EMPTY_INPUT_EVENTS, &out_events) };
+        // A value the plugin states here is newer than any held for it.
+        let reported_held = noting.reported.get();
+        self.held_host_writes.discard_marked(reported_held);
         true
     }
 
@@ -3520,8 +3630,11 @@ impl ClapWrapper {
                     queue: &self.parameter_events,
                     written,
                     moved: Cell::new(0),
+                    own: [const { Cell::new(None) }; MAX_PARAMETER_EVENTS],
                 };
-                let out_events = capture_host_write_events(&mut capture);
+                let captured = capture_host_write_events(&mut capture);
+                let mut noting = NotingHeldReports::new(captured, self.held_host_writes.waiting());
+                let out_events = noting.list();
                 let process_data = clap_process {
                     steady_time: self.steady_time,
                     frames_count: n_samp as u32,
@@ -3538,12 +3651,17 @@ impl ClapWrapper {
                 // `process_data` and everything it points to outlive the call.
                 let status = unsafe { process_fn(self.plugin, &process_data) };
                 let moved = capture.moved.get();
+                let reported_held = noting.reported.get();
+                if process_failed(status) {
+                    capture.forward_own_values();
+                }
                 self.advance_steady_time(n_samp);
                 if process_failed(status) {
                     // A plugin with no audio ports wrote no audio to invalidate:
                     // the block passes through its slot either way, and the
                     // failure costs only the output events this call was made
                     // for. Its parameter writes go to a later block.
+                    self.held_host_writes.discard_marked(reported_held);
                     self.hold_host_writes(host_writes, moved);
                     self.latch_process_refusal();
                 } else {
@@ -3594,8 +3712,11 @@ impl ClapWrapper {
             queue: &self.parameter_events,
             written,
             moved: Cell::new(0),
+            own: [const { Cell::new(None) }; MAX_PARAMETER_EVENTS],
         };
-        let out_events = capture_host_write_events(&mut capture);
+        let captured = capture_host_write_events(&mut capture);
+        let mut noting = NotingHeldReports::new(captured, self.held_host_writes.waiting());
+        let out_events = noting.list();
         let process_data = clap_process {
             steady_time: self.steady_time,
             frames_count: n_samp as u32,
@@ -3615,9 +3736,14 @@ impl ClapWrapper {
         // pointer in `process_data` outlives the call.
         let status = unsafe { process_fn(self.plugin, &process_data) };
         let moved = capture.moved.get();
+        let reported_held = noting.reported.get();
+        if process_failed(status) {
+            capture.forward_own_values();
+        }
         self.advance_steady_time(n_samp);
 
         if process_failed(status) {
+            self.held_host_writes.discard_marked(reported_held);
             self.hold_host_writes(host_writes, moved);
             self.latch_process_refusal();
             // CLAP defines the error as "the plugin failed to process, and
@@ -4492,12 +4618,17 @@ impl AudioPlugin for ClapWrapper {
                 queue: &self.parameter_events,
                 written: std::slice::from_ref(&ctx.event),
                 moved: Cell::new(0),
+                own: [const { Cell::new(None) }; MAX_PARAMETER_EVENTS],
             };
-            let out_events = capture_host_write_events(&mut capture);
+            let captured = capture_host_write_events(&mut capture);
+            let mut noting = NotingHeldReports::new(captured, self.held_host_writes.waiting());
+            let out_events = noting.list();
             // SAFETY: the extension's `flush`, matched as `Some`, on the live non-null
             // instance; `input_events`, `ctx`, `capture` and `out_events` are stack
             // values that outlive the call, matching what their callbacks dereference.
             unsafe { flush(self.plugin, &input_events, &out_events) };
+            let reported_held = noting.reported.get();
+            self.held_host_writes.discard_marked(reported_held);
         }
     }
 
@@ -9802,6 +9933,7 @@ mod tests {
             queue: &queue,
             written: &written,
             moved: Cell::new(0),
+            own: [const { Cell::new(None) }; MAX_PARAMETER_EVENTS],
         };
         let list = capture_host_write_events(&mut capture);
         let value = param_value_event(2, 0.1);
@@ -11528,6 +11660,10 @@ mod tests {
     /// A plugin with audio ports whose `process` fails while [`FAILS_PROCESS`]
     /// is set, with nothing staged for it to report.
     fn failing_recording_wrapper() -> ClapWrapper {
+        failing_recording_wrapper_over(stub_audio_layout())
+    }
+
+    fn failing_recording_wrapper_over(layout: AudioBusLayout) -> ClapWrapper {
         // SAFETY: `clap_plugin` is raw pointers and `Option` fn pointers, for which
         // all-zero bytes are null and `None`.
         let mut plugin: clap_plugin = unsafe { mem::zeroed() };
@@ -11539,7 +11675,7 @@ mod tests {
         plugin.process = Some(stub_process_failing_or_recording);
         received_parameter_values();
         stage_emitted_events(Vec::new());
-        stub_wrapper(Box::into_raw(Box::new(plugin)) as *const clap_plugin)
+        stub_wrapper_over(layout, Box::into_raw(Box::new(plugin)))
     }
 
     fn failed_block(wrapper: &mut ClapWrapper, updates: &[HostParameterUpdate]) {
@@ -11614,5 +11750,162 @@ mod tests {
         assert!(reports[0].contains("10 parameter writes"), "{reports:?}");
         failed_block(&mut wrapper, &second);
         assert_eq!(wrapper.take_dropped_value_reports(), Vec::<String>::new());
+    }
+
+    // ── What a held value must yield to ─────────────────────────────────
+
+    fn long_block(wrapper: &mut ClapWrapper, updates: &[HostParameterUpdate]) {
+        let silence = [0.0f32; 128];
+        let (mut left, mut right) = ([0.0f32; 128], [0.0f32; 128]);
+        wrapper.process_with_parameter_updates(
+            &[&silence, &silence],
+            &mut [&mut left, &mut right],
+            128,
+            updates,
+        );
+    }
+
+    #[test]
+    fn a_value_reported_through_flush_while_stopped_replaces_the_held_one() {
+        let _guard = held_write_test_guard();
+        let _hint = PROCESS_REFUSAL_HINT_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut wrapper = failing_recording_wrapper();
+        wrapper.params_ext = &raw const EMITTING_PARAMS;
+        failed_block(&mut wrapper, &[write(5, 0, 0.2), write(6, 4, 0.3)]);
+        wrapper.processing.request_stop();
+        process_one_block_with_updates(&mut wrapper, &[]);
+
+        stage_emitted_events(vec![PluginParameterEvent::value(5, 0.9)]);
+        wrapper.host_state.request_parameters_flush();
+        assert!(wrapper.flush_parameters_off_audio_thread());
+        assert_eq!(
+            captured_events(&wrapper),
+            vec![PluginParameterEvent::value(5, 0.9)]
+        );
+        wrapper.processing.request_start();
+        process_one_block_with_updates(&mut wrapper, &[]);
+
+        assert_eq!(received_parameter_values(), vec![(0, 6, 0.3)]);
+    }
+
+    #[test]
+    fn a_value_of_the_plugins_own_reported_by_a_failed_call_reaches_the_project() {
+        let _guard = held_write_test_guard();
+        let _hint = PROCESS_REFUSAL_HINT_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut wrapper = failing_recording_wrapper();
+        stage_emitted_events(vec![PluginParameterEvent::value(5, 0.9)]);
+
+        failed_block(&mut wrapper, &[write(5, 0, 0.2), write(6, 4, 0.3)]);
+        process_one_block_with_updates(&mut wrapper, &[]);
+
+        assert_eq!(received_parameter_values(), vec![(0, 6, 0.3)]);
+        assert_eq!(
+            captured_events(&wrapper),
+            vec![PluginParameterEvent::value(5, 0.9)]
+        );
+    }
+
+    #[test]
+    fn an_echo_of_an_earlier_point_from_a_failed_call_is_not_the_plugins_own_value() {
+        let _guard = held_write_test_guard();
+        let _hint = PROCESS_REFUSAL_HINT_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut wrapper = failing_recording_wrapper();
+        stage_emitted_events(vec![PluginParameterEvent::value(5, 0.1)]);
+
+        FAILS_PROCESS.store(true, Ordering::Relaxed);
+        long_block(&mut wrapper, &[write(5, 0, 0.1), write(5, 100, 0.5)]);
+        FAILS_PROCESS.store(false, Ordering::Relaxed);
+        long_block(&mut wrapper, &[]);
+
+        assert_eq!(received_parameter_values(), vec![(0, 5, 0.5)]);
+        assert_eq!(captured_events(&wrapper), Vec::new());
+    }
+
+    #[test]
+    fn a_value_reported_by_set_parameters_flush_replaces_the_held_one() {
+        let _guard = held_write_test_guard();
+        let _hint = PROCESS_REFUSAL_HINT_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut wrapper = failing_recording_wrapper();
+        wrapper.params_ext = &raw const EMITTING_PARAMS;
+        failed_block(&mut wrapper, &[write(6, 0, 0.3), write(7, 4, 0.4)]);
+
+        stage_emitted_events(vec![PluginParameterEvent::value(6, 0.9)]);
+        AudioPlugin::set_parameter(&mut wrapper, 5, 0.5);
+        process_one_block_with_updates(&mut wrapper, &[]);
+
+        assert_eq!(received_parameter_values(), vec![(0, 7, 0.4)]);
+    }
+
+    #[test]
+    fn the_last_value_of_the_plugins_own_from_a_failed_call_is_what_the_project_hears() {
+        let _guard = held_write_test_guard();
+        let _hint = PROCESS_REFUSAL_HINT_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for layout in [stereo_layout(), AudioBusLayout::portless()] {
+            let mut plugin = failing_recording_wrapper_over(layout);
+            stage_emitted_events(vec![
+                PluginParameterEvent::value(5, 0.9),
+                PluginParameterEvent::value(5, 0.8),
+                PluginParameterEvent::value(5, 0.2),
+            ]);
+
+            failed_block(&mut plugin, &[write(5, 0, 0.2), write(5, 6, 0.7)]);
+            process_one_block_with_updates(&mut plugin, &[]);
+
+            assert_eq!(received_parameter_values(), Vec::new());
+            assert_eq!(
+                captured_events(&plugin),
+                vec![PluginParameterEvent::value(5, 0.8)]
+            );
+        }
+    }
+
+    #[test]
+    fn a_failed_call_reporting_a_held_write_that_did_not_fit_discards_it() {
+        let _guard = held_write_test_guard();
+        let _hint = PROCESS_REFUSAL_HINT_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let first: Vec<HostParameterUpdate> = (0..64).map(|id| write(id, 0, 0.25)).collect();
+        let second: Vec<HostParameterUpdate> = (100..110).map(|id| write(id, 0, 0.5)).collect();
+        for layout in [stereo_layout(), AudioBusLayout::portless()] {
+            let mut wrapper = failing_recording_wrapper_over(layout);
+            failed_block(&mut wrapper, &first);
+            // Ten of the first block's writes do not fit beside the second's.
+            stage_emitted_events(vec![PluginParameterEvent::value(60, 0.9)]);
+            failed_block(&mut wrapper, &second);
+            process_one_block_with_updates(&mut wrapper, &[]);
+            process_one_block_with_updates(&mut wrapper, &[]);
+
+            assert!(received_parameter_values()
+                .iter()
+                .all(|(_, param_id, _)| *param_id != 60));
+        }
+    }
+
+    #[test]
+    fn an_echo_from_a_successful_call_is_still_not_reported() {
+        let _guard = held_write_test_guard();
+        stage_emitted_events(vec![
+            PluginParameterEvent::value(5, 0.1),
+            PluginParameterEvent::value(9, 0.7),
+        ]);
+        let mut wrapper = stub_wrapper(echoing_plugin_ptr());
+
+        long_block(&mut wrapper, &[write(5, 0, 0.1), write(5, 100, 0.5)]);
+
+        assert_eq!(
+            captured_events(&wrapper),
+            vec![PluginParameterEvent::value(9, 0.7)]
+        );
     }
 }
