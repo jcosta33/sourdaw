@@ -1,6 +1,7 @@
 import { getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
 import { tempoMapStore } from '#/modules/Transport/stores';
 import { projectAudioLoopPassSegments } from '#/utils/audioSourceTime';
+import { CLIP_LOOP_WINDOW_BEAT_TOLERANCE } from '#/utils/clipLoopOrigin';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 import { hasExactAudioSourceFields } from '#/utils/hasExactAudioSourceFields';
 
@@ -15,6 +16,7 @@ import { resolveEligibleClipWriteTarget } from '../stores/resolveEligibleClipWri
 import { keyMigratedAutomationLanes } from './clip/keyMigratedAutomationLanes';
 import { readClipScopedAutomationLanes, type AutomationLaneValue } from './clip/readClipScopedAutomationLanes';
 import { consumedStretchFactor } from './clipEditing/consumedStretchFactor';
+import { cutEdgeFadeEntry } from './clipEditing/cutEdgeFadeEntry';
 import { getClipIdCensus } from './clipEditing/getClipIdCensus';
 import { prepareAudioClipCutFields } from './clipEditing/prepareAudioClipCutFields';
 import { liveTempoTimeline } from './liveTempoTimeline';
@@ -407,6 +409,10 @@ export function prepareStripSilence({
             id: newClipId,
             startBeat,
             endBeat,
+            ...cutEdgeFadeEntry({
+                start: startBeat > targetClip.startBeat + CLIP_LOOP_WINDOW_BEAT_TOLERANCE,
+                end: endBeat < targetClip.endBeat - CLIP_LOOP_WINDOW_BEAT_TOLERANCE,
+            }),
             // Compatibility only; canonical seconds and the original pass anchors govern playback.
             audioOffsetBeats: (region.sourceStartSeconds * liveTempoTimeline.tempoAtBeat(targetClip.startBeat)) / 60,
             ...source,
