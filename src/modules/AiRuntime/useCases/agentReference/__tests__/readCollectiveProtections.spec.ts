@@ -357,14 +357,15 @@ describe('a protection of the rest of the mix with an exception', () => {
     it('keeps the Bass protected beside an excepted clause', () => {
         expect(readCore(`${CUT}keep the Bass unchanged and leave everything but Vocals alone`)).toEqual({
             ...NOTHING,
-            protectedTrackIds: REST_IDS,
+            protectedTrackIds: [drums.id, master.id, bass.id],
         });
     });
 
-    it('reads only the Bass clause beside an excepted clause when no target is named', () => {
+    // An earlier "keep ..." clause is read as instructions, so the Bass it names stands as the named target.
+    it('counts the kept Bass as the named target of the excepted clause after it', () => {
         expect(readCore('keep the Bass unchanged and leave everything but Vocals alone')).toEqual({
             ...NOTHING,
-            protectedTrackIds: [bass.id],
+            protectedTrackIds: [drums.id, master.id, bass.id],
         });
     });
 

@@ -2991,6 +2991,113 @@ describe('a collective protection with an instruction after it protects nothing 
     });
 });
 
+// "keep it simple" has no closing word, so its slot runs on over the change stated after it.
+describe('only the final collective protection counts as one (#8573)', () => {
+    const vocalsCut = gainCall(vocals.id, { deltaDb: -3 });
+    const vocalsCutAction = gainAction(vocals.id, { deltaDb: -3 });
+    const drumsMute = { name: 'muteTrack', arguments: { trackId: drums.id, muted: true } };
+    const drumsMuteAction = { type: 'muteTrack', payload: { trackId: drums.id, muted: true } };
+    const protectedNames = (prompt: string) =>
+        getApplicationProtectedObjects({ prompt, context: projectContext, actions: [] }).map((object) => object.name);
+    const asideAndMute = 'turn the Vocals down 3 dB, keep it simple, mute Drums, keep everything else unchanged';
+
+    it('grounds both changes around an earlier "keep it simple"', () => {
+        const result = bridge([vocalsCut, drumsMute], asideAndMute);
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([vocalsCutAction, drumsMuteAction]);
+    });
+
+    it('grounds both changes of a compiled list around an earlier "keep it simple"', () => {
+        const items = [
+            { id: 'cut', name: 'setTrackGain', arguments: { deltaDb: -3 }, track: vocals.name },
+            { id: 'mute', name: 'muteTrack', arguments: { muted: true }, track: drums.name },
+        ];
+        const compiled = compileArbitraryCommandList({
+            context: projectContext,
+            revision: 'revision-coordinated-level',
+            calls: [
+                {
+                    name: 'command.batch.propose',
+                    arguments: {
+                        plan: {
+                            semantic: { classification: 'simple', uncertainty: [] },
+                            objective: asideAndMute,
+                            constraints: [],
+                            scope: {
+                                targetIds: [vocals.id, drums.id],
+                                targetRanges: [],
+                                protectedTargetIds: [],
+                                protectedRanges: [],
+                            },
+                            capabilityIds: [],
+                            assetIds: [],
+                            alternatives: [],
+                            validationStrategy: [],
+                            stoppingConditions: [],
+                        },
+                        list: {
+                            schemaVersion: 1,
+                            items: items.map(({ track, ...item }) => ({
+                                ...item,
+                                selector: {
+                                    targetArgument: 'trackId',
+                                    entity: 'track',
+                                    where: { name: track },
+                                    quantity: { unit: 'targets', exactly: 1 },
+                                },
+                            })),
+                        },
+                    },
+                },
+            ],
+        });
+        if (compiled.status !== 'accepted' || compiled.compilerEvidence === undefined) {
+            throw new Error(`Expected the list to compile: ${JSON.stringify(compiled)}`);
+        }
+
+        const result = bridgeGroundedLlmToolCalls({
+            calls: compiled.compilerEvidence.commands,
+            compilerEvidence: compiled.compilerEvidence,
+            context: projectContext,
+            projectRevision: 'revision-coordinated-level',
+            prompt: asideAndMute,
+        });
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([vocalsCutAction, drumsMuteAction]);
+    });
+
+    it('keeps an earlier "keep Bass unchanged" as the protection of the Bass', () => {
+        const bassMute = { name: 'muteTrack', arguments: { trackId: bass.id, muted: true } };
+        const prompt = 'mute Drums, keep Bass unchanged, keep everything else unchanged';
+        const asked = 'mute Drums, mute Bass, keep Bass unchanged, keep everything else unchanged';
+
+        expect(protectedNames(prompt)).toContain('Bass');
+        expect(bridge([drumsMute, bassMute], prompt).actions).toEqual([]);
+        expect(bridge([drumsMute, bassMute], asked).rejections).toEqual([
+            { index: 0, name: '<batch>', reason: expect.stringContaining('Request changes "Bass"') },
+        ]);
+    });
+
+    it('reads one aside with no instruction after it as on main', () => {
+        const prompt = 'turn the Vocals down 3 dB, preserving headroom, keep everything else unchanged';
+
+        const result = bridge([vocalsCut], prompt);
+
+        expect(result.rejections).toEqual([]);
+        expect(result.actions).toEqual([vocalsCutAction]);
+        expect(protectedNames(prompt)).toEqual([]);
+    });
+
+    it('leaves the Bass of an earlier "keep Bass punchy" out of the rest and still protects the Drums', () => {
+        const prompt = 'turn the Vocals down 3 dB, keep Bass punchy, keep everything else unchanged';
+
+        expect(protectedNames(prompt)).toContain('Drums');
+        expect(protectedNames(prompt)).not.toContain('Bass');
+    });
+});
+
 describe('a request that also points at something it does not name protects nothing collectively (#8573)', () => {
     const hit = { id: 'clip-hit', name: 'Hit', type: 'midi' as const, startBeat: 0, endBeat: 8, noteCount: 4 };
     const snare = createTrack({ id: 'track-snare', name: 'Snare', clips: [hit] });
@@ -3119,6 +3226,9 @@ describe('the rest of the mix stays protected beside a named target alone (#8573
     it.each([
         'turn the Vocals down 3 dB, everything else stays as it is',
         'turn the Vocals down 3 dB and the other tracks stay as they are',
+        // A clause before the protection that names no target of its own.
+        "don't change it, turn the Vocals down 3 dB and keep everything else unchanged",
+        'turn the Vocals down 3 dB, keep it simple and keep everything else unchanged',
     ])('grounds the Vocals cut and reads no protection in "%s", as on main', (prompt) => {
         const result = bridge([vocalsCut], prompt, mix);
 
@@ -3126,23 +3236,6 @@ describe('the rest of the mix stays protected beside a named target alone (#8573
         expect(result.actions).toEqual([gainAction(vocals.id, { deltaDb: -3 })]);
         expect(protectedNames(prompt)).toEqual([]);
     });
-
-    it.each(["don't change it, turn the Vocals down 3 dB and keep everything else unchanged"])(
-        'grounds the Vocals cut and protects every other track in "%s"',
-        (prompt) => {
-            for (const selectedTrackId of [bass.id, snare.id, null]) {
-                const context = { ...mix, selectedTrackId };
-
-                const result = bridge([vocalsCut], prompt, context);
-
-                expect(result.rejections).toEqual([]);
-                expect(result.actions).toEqual([gainAction(vocals.id, { deltaDb: -3 })]);
-                expect(
-                    getApplicationProtectedObjects({ prompt, context, actions: [] }).map((object) => object.name)
-                ).toEqual(['Drums', 'Bass', 'Snare', 'Master']);
-            }
-        }
-    );
 
     it('protects the Vocals alone when the stay clause asks for no change at all', () => {
         expect(protectedNames('Vocals and the other tracks stay as they are')).toEqual(['Vocals']);
@@ -3162,11 +3255,8 @@ describe('the rest of the mix stays protected beside a named target alone (#8573
     });
 
     // A selection phrase in a protection clause, its closing words included, points at nothing to change.
-    it.each([
-        'turn the Vocals down 3 dB and keep the rest as it is',
-        'turn the Vocals down 3 dB, keep it simple and keep everything else unchanged',
-    ])('keeps the selected Bass protected in "%s"', (prompt) => {
-        expect(protectedNames(prompt)).toContain('Bass');
+    it('keeps the selected Bass protected in "turn the Vocals down 3 dB and keep the rest as it is"', () => {
+        expect(protectedNames('turn the Vocals down 3 dB and keep the rest as it is')).toContain('Bass');
     });
 
     it('reads no protection in "turn the Vocals down 3 dB. The rest stays as it is", as on main', () => {

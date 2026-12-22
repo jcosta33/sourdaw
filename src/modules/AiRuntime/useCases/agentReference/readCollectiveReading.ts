@@ -99,13 +99,13 @@ function readInstructionClauses(instruction: string): Range[] {
 }
 
 /**
- * Whether the request, outside its protections, also points at something it does not name: a clause or a
+ * Whether the request, before its protection, also points at something it does not name: a clause or a
  * kind of track with no project name, a plural or the rest of the mix, the selection, a role or a VCA group.
  * Which tracks that changes is not read here, so none can be called untouched.
  */
 function pointsAtUnnamedTarget(
     masked: string,
-    protections: readonly Range[],
+    protectionStart: number,
     references: Parameters<typeof readRequestTargetTrackIds>[0],
     context: ProjectContext
 ): boolean {
@@ -115,24 +115,22 @@ function pointsAtUnnamedTarget(
         context.tracks.some((track) => denotesTrackOrContent(track, reference.denotes))
     );
     const unnamed = blankRanges(masked, references, ' ');
-    const instruction = blankRanges(blankRanges(unnamed, trackNames), protections, ' ');
+    const instruction = blankRanges(unnamed, trackNames).slice(0, protectionStart);
     if (readInstructionClauses(instruction).some((clause) => lacksOwnTarget(instruction, clause))) {
         return true;
     }
     const groupIds = new Set((context.vcaGroups ?? []).map((group) => group.id));
     const namesGroup = references.some(
-        (reference) =>
-            !protections.some(({ start, end }) => reference.start >= start && reference.end <= end) &&
-            Array.from(reference.denotes).some((id) => groupIds.has(id))
+        (reference) => reference.start < protectionStart && Array.from(reference.denotes).some((id) => groupIds.has(id))
     );
     return namesGroup || instruction.search(RESERVED_SELECTION) !== -1 || namesRole(instruction);
 }
 
 /**
  * The one gate for every collective reading. A request reads as it would without its collective members
- * unless its first collective protection is the last thing in it, it names a track to change outside its
- * protection clauses, since nothing else says what "else" or "them" leaves out, and every instruction there
- * names its own target.
+ * unless its first collective protection is the last thing in it and everything before that protection, an
+ * earlier "keep ..." clause included, names a track to change, since nothing else says what "else" or "them"
+ * leaves out, and names the target of each of its instructions.
  */
 export function readCollectiveReading(input: {
     references: Parameters<typeof readRequestTargetTrackIds>[0];
@@ -145,26 +143,35 @@ export function readCollectiveReading(input: {
     const { references, masked, slots, context, scanned } = input;
     // A slot with no opening words ("and the rest stays unchanged") may hold the change too, so it is read as
     // instructions.
-    const opened = slots.filter((slot) => slot.lead !== null);
-    const excepted = exceptedRestClauses.read(masked);
-    // Infinity where the request states no collective protection, which leaves nothing after it.
-    const protectionEnd = Math.min(
-        ...excepted.map((clause) => clause.end),
-        ...opened.flatMap((slot) => findCollectiveProtectionEnd(masked, slot) ?? [])
-    );
-    if (!exceptedRestClauses.endsRequest(masked.slice(protectionEnd))) {
+    const collective = [
+        ...exceptedRestClauses.read(masked),
+        ...slots
+            .filter((slot) => slot.lead !== null)
+            .flatMap((slot) => {
+                const end = findCollectiveProtectionEnd(masked, slot);
+                return end === null ? [] : [{ start: slot.clause.start, end }];
+            }),
+    ];
+    // The one that ends first, taken at its widest: any other either ends with it or follows it.
+    const [protection] = collective.toSorted((left, right) => left.end - right.end || left.start - right.start);
+    if (protection === undefined || !exceptedRestClauses.endsRequest(masked.slice(protection.end))) {
         return null;
     }
-    const { edited } = readRequestTargetTrackIds(references, [...opened, ...excepted], context, scanned);
-    const protections = [...opened.map((slot) => slot.clause), ...excepted];
-    if (edited.size === 0 || pointsAtUnnamedTarget(masked, protections, references, context)) {
+    // A slot runs on past a clause with no closing word ("keep it simple, mute Drums"), so no other one is read.
+    const { edited } = readRequestTargetTrackIds(
+        references,
+        [{ start: protection.start, end: masked.length }],
+        context,
+        scanned
+    );
+    if (edited.size === 0 || pointsAtUnnamedTarget(masked, protection.start, references, context)) {
         return null;
     }
     if (input.readsRestOfMix === false) {
         return { rest: null };
     }
     // All that can name a track after the protection is its exception, which the rest of the mix leaves out too.
-    const later = references.filter((reference) => reference.start >= protectionEnd);
+    const later = references.filter((reference) => reference.start >= protection.end);
     const exceptedIds = new Set(later.flatMap((reference) => Array.from(reference.denotes)));
     const untouched = context.tracks.filter(
         (track) => !edited.has(track.id) && !denotesTrackOrContent(track, exceptedIds)
