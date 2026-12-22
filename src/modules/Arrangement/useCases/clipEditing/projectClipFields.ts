@@ -6,7 +6,8 @@ import { clampClipGain } from '../../transformers/clampClipGain';
 
 import { assignClipLoopAnchors } from './assignClipLoopAnchors';
 import { planClipNudge } from './planClipNudge';
-import { planEndTrim, readEndTrimLoopLengthWrite } from './planEndTrim';
+import { planEndTrim } from './planEndTrim';
+import { readEndTrimLoopLengthWrite } from './readEndTrimLoopLengthWrite';
 import { planStartTrim } from './planStartTrim';
 import { slippedMidiOffset } from './slippedMidiOffset';
 

@@ -12,7 +12,7 @@ type StretchResult = Readonly<{
     stretchMode: Clip['stretchMode'];
 }>;
 
-const STRETCH_LOOP_KEYS = ['loopLength', 'loopOriginBeat', 'audioLoopPassOriginBeat'] as const;
+export const STRETCH_LOOP_KEYS = ['loopLength', 'loopOriginBeat', 'audioLoopPassOriginBeat'] as const;
 
 /**
  * The loop fields of a clip stretched from its start to `endBeat`, so the whole
@@ -53,21 +53,4 @@ export function planStretchLoopFields(clip: Clip, { endBeat, stretchMode }: Stre
         }
     }
     return fields;
-}
-
-/** The clip's own values of the fields `changed` names, for the snapshot that puts them back. */
-export function readStretchLoopFields(clip: StretchLoopFields, changed: StretchLoopFields): StretchLoopFields {
-    const fields: StretchLoopFields = {};
-    for (const key of STRETCH_LOOP_KEYS) {
-        const value = clip[key];
-        if (changed[key] !== undefined && value !== undefined) {
-            fields[key] = value;
-        }
-    }
-    return fields;
-}
-
-/** Whether the clip holds every loop field the snapshot carries. */
-export function stretchLoopFieldsMatch(clip: StretchLoopFields, expected: StretchLoopFields): boolean {
-    return STRETCH_LOOP_KEYS.every((key) => expected[key] === undefined || Object.is(clip[key], expected[key]));
 }

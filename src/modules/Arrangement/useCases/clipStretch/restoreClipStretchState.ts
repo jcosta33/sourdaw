@@ -1,7 +1,7 @@
 import { type ClipStretchStateSnapshot } from '../../events/arrangementClipAppActions';
 import { updateClip } from '../../repositories/track/updateClip';
 
-import { readStretchLoopFields } from './planStretchLoopFields';
+import { readStretchLoopFields } from './readStretchLoopFields';
 
 type RestoreClipStretchStateInput = {
     clipId: string;

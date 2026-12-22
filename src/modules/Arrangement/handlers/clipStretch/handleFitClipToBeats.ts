@@ -3,11 +3,8 @@ import { createHandler } from '#/utils/createHandler';
 import { type ClipStretchStateSnapshot } from '../../events/arrangementClipAppActions';
 import { fitClipToBeats } from '../../useCases/clipStretch/fitClipToBeats';
 import { clampRatio } from '../../useCases/clipStretch/helpers';
-import {
-    planStretchLoopFields,
-    readStretchLoopFields,
-    type StretchLoopFields,
-} from '../../useCases/clipStretch/planStretchLoopFields';
+import { planStretchLoopFields, type StretchLoopFields } from '../../useCases/clipStretch/planStretchLoopFields';
+import { readStretchLoopFields } from '../../useCases/clipStretch/readStretchLoopFields';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
