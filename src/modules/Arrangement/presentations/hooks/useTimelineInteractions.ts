@@ -8,6 +8,7 @@ import { preferencesStore } from '#/modules/Preferences/stores';
 import { seekWouldInterruptCapture } from '#/modules/Transport/useCases';
 import { type EditingTool, workspaceStore } from '#/modules/WorkspaceShell/stores';
 import { setWorkspaceMode } from '#/modules/WorkspaceShell/useCases';
+import { loopOriginEntry, shiftLoopOriginEntry } from '#/utils/clipLoopOrigin';
 import { clampMidiData7 } from '#/utils/midiData';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -27,7 +28,9 @@ import { audioClipSlipOffsetBeats } from '../../useCases/clipEditing/audioClipSl
 import { audioClipStartTrimState } from '../../useCases/clipEditing/audioClipStartTrimState';
 import { limitClipEndToSource } from '../../useCases/clipEditing/limitClipEndToSource';
 import { planEndTrim } from '../../useCases/clipEditing/planEndTrim';
+import { planStartTrim } from '../../useCases/clipEditing/planStartTrim';
 import { prepareAudioClipStartTrim } from '../../useCases/clipEditing/prepareAudioClipStartTrim';
+import { resolveSlipOffsetWrap } from '../../useCases/clipEditing/resolveSlipOffsetWrap';
 import { toggleInlineEditing } from '../../useCases/clipEditing/toggleInlineEditing';
 import { clearClipSelection } from '../../useCases/clipSelection/clearClipSelection';
 import { selectClip } from '../../useCases/clipSelection/selectClip';
@@ -624,12 +627,21 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
                 const preview = clipDragPreviewRef.current;
                 if (preview) {
                     const current = preview.positions.get(clipId);
-                    if (current) {
+                    const liveClip = trackStore.value?.tracks
+                        .flatMap((track) => track.clips)
+                        .find((clip) => clip.id === clipId);
+                    if (current && liveClip) {
+                        let midiOffsetBeats = current.midiOffsetBeats;
+                        if (clipType === 'midi') {
+                            // The preview moves no rows, so it takes the lift the commit gives them off the offset.
+                            const wrap = resolveSlipOffsetWrap(liveClip, newOffset);
+                            midiOffsetBeats = wrap.midiOffsetBeats - wrap.rowLiftBeats;
+                        }
                         preview.positions.set(clipId, {
                             ...current,
                             audioOffsetBeats: clipType === 'audio' ? newOffset : current.audioOffsetBeats,
                             audioSlipOffsetBeats: clipType === 'audio' ? newOffset : undefined,
-                            midiOffsetBeats: clipType === 'midi' ? newOffset : current.midiOffsetBeats,
+                            midiOffsetBeats,
                         });
                     }
                 }
@@ -688,9 +700,17 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
                         return;
                     }
                     const sourceFields = trimmed ? previewAudioSource(trimmed) : {};
+                    // A looped MIDI clip with no anchor gets one from the commit, which the drawing reads.
+                    const liveClip = trackStore.value?.tracks
+                        .flatMap((track) => track.clips)
+                        .find((clip) => clip.id === dragState.clipId);
+                    const planned = clipType === 'midi' && liveClip ? planStartTrim(liveClip, newStart) : null;
+                    const anchorFields =
+                        planned && planned !== 'refused' ? loopOriginEntry(planned.clip.loopOriginBeat) : {};
                     preview.positions.set(dragState.clipId, {
                         ...orig,
                         ...sourceFields,
+                        ...anchorFields,
                         startBeat: newStart,
                         audioOffsetBeats: (orig.audioOffsetBeats ?? 0) + delta,
                         midiOffsetBeats:
@@ -797,6 +817,8 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
                         trackId: destination.id,
                         startBeat,
                         endBeat: startBeat + duration,
+                        // The commit moves the loop anchor with the clip, and the drawing reads it.
+                        ...shiftLoopOriginEntry(orig, startBeat - orig.startBeat),
                     });
                 };
 
