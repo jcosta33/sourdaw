@@ -176,7 +176,8 @@ function pauseAt(stage: Stage) {
     stages[stage].mockClear();
     stages[stage].mockImplementationOnce(() => gate.promise);
     return {
-        reached: () => vi.waitFor(() => expect(stages[stage]).toHaveBeenCalled()),
+        // A real save or pack runs before the stage; the 1 s default ran out on a loaded machine.
+        reached: () => vi.waitFor(() => expect(stages[stage]).toHaveBeenCalled(), { timeout: 4_000 }),
         release: () => gate.resolve(),
         fail: (reason: unknown) => gate.reject(reason),
     };
