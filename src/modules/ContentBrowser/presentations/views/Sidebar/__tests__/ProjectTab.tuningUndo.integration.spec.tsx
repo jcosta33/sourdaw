@@ -14,15 +14,6 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import { clearUndoHistory, redo, undo } from '#/modules/Command/useCases';
-
-type UndoHistoryEntry = NonNullable<typeof undoHistoryStore.value>['past'][number];
-
-function expectActionEntry(entry: UndoHistoryEntry | undefined) {
-    if (entry?.kind !== 'action') {
-        throw new Error(`Expected action undo entry, received ${entry?.kind ?? 'undefined'}`);
-    }
-    return entry;
-}
 import {
     createCrdtDoc,
     registerCrdtStorageRuntime,
@@ -38,6 +29,15 @@ import {
 } from '#/modules/Project/useCases';
 
 import { ProjectTab } from '../ProjectTab';
+
+type UndoHistoryEntry = NonNullable<typeof undoHistoryStore.value>['past'][number];
+
+function expectActionEntry(entry: UndoHistoryEntry | undefined) {
+    if (entry?.kind !== 'action') {
+        throw new Error(`Expected action undo entry, received ${entry?.kind ?? 'undefined'}`);
+    }
+    return entry;
+}
 
 const INLINE_SCL_CONTENT = `${[
     '! custom.scl',

@@ -9,15 +9,6 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import { clearUndoHistory, describeAppActionRefusal, redo, undo } from '#/modules/Command/useCases';
-
-type UndoHistoryEntry = NonNullable<typeof undoHistoryStore.value>['past'][number];
-
-function expectActionEntry(entry: UndoHistoryEntry | undefined) {
-    if (entry?.kind !== 'action') {
-        throw new Error(`Expected action undo entry, received ${entry?.kind ?? 'undefined'}`);
-    }
-    return entry;
-}
 import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
 import {
     createCrdtDoc,
@@ -37,6 +28,15 @@ import { importSclFile } from '../importSclFile';
 import { runProjectLoadTransaction } from '../projectPersistence/helpers/runProjectLoadTransaction';
 import { setProjectIdentityTransitionDependencies } from '../projectPersistence/projectIdentityTransitionDependencies';
 import { initProjectDirtyTracking } from '../projectPersistence/saveProject/initProjectDirtyTracking';
+
+type UndoHistoryEntry = NonNullable<typeof undoHistoryStore.value>['past'][number];
+
+function expectActionEntry(entry: UndoHistoryEntry | undefined) {
+    if (entry?.kind !== 'action') {
+        throw new Error(`Expected action undo entry, received ${entry?.kind ?? 'undefined'}`);
+    }
+    return entry;
+}
 
 const mocks = vi.hoisted(() => ({
     pickFiles: vi.fn<() => Promise<File[] | null>>(),
