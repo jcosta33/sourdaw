@@ -415,6 +415,7 @@ describe('branch edits across a reload', () => {
     });
 
     afterEach(() => {
+        vi.useRealTimers();
         vi.restoreAllMocks();
         vi.unstubAllGlobals();
         window.localStorage.clear();
@@ -1237,6 +1238,188 @@ describe('branch edits across a reload', () => {
         ]);
     });
 
+    it('finishes a waiting load before a fork of the same tab starts from it', async () => {
+        const { featureId } = await crashBetweenListAndRoot();
+        const manager = createControlledLockManager();
+        const release = await holdTransitionLock(manager.locks);
+        const page = await openPage({ locks: manager.locks });
+        const requested = manager.nextRequest(BRANCH_TRANSITION_LOCK_NAME);
+        const loading = page.loadCrdtProject();
+        await requested;
+        const forking = page.forkProjectBranch('later');
+        await nextTask();
+
+        release();
+        await expect(loading).resolves.toBe(true);
+        const forkId = await forking;
+
+        const [recovered] = page.recoveredBranches();
+        const recoveredId = recovered?.branchId ?? '';
+        const reloaded = await reloadPage();
+        expect(reloaded.branchState().activeBranchId).toBe(forkId);
+        expect(listedIds(reloaded)).toEqual(['main', featureId, recoveredId, forkId]);
+        expect(reloaded.branchState().branches.at(-1)?.sourceBranchId).toBe(recoveredId);
+        await expect(readEveryBranch(reloaded, ['main', featureId, recoveredId, forkId])).resolves.toEqual([
+            { shared: true },
+            { shared: true, featureFirst: true },
+            { shared: true, mainOnly: true },
+            { shared: true, mainOnly: true },
+        ]);
+    });
+
+    /** Hold the page's next load that reaches its branch-state wait. */
+    function holdNextLoad(spy: { mockImplementationOnce: (held: () => Promise<void>) => unknown }) {
+        const reached = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        spy.mockImplementationOnce(async () => {
+            reached.resolve();
+            await release.promise;
+        });
+        return { reached: reached.promise, release: release.resolve };
+    }
+
+    it('keeps a waiting switch behind a second load that starts while it waits on the first', async () => {
+        const { featureId } = await saveEditOnForkedBranch();
+        const manager = createControlledLockManager();
+        const page = await reloadPage({ locks: manager.locks });
+        const branchStateWait = vi.spyOn(page.branchStateAuthority, 'whenSettled');
+        const first = holdNextLoad(branchStateWait);
+        const second = holdNextLoad(branchStateWait);
+        const firstLoad = page.loadCrdtProject();
+        await first.reached;
+        const requested = manager.nextRequest(BRANCH_TRANSITION_LOCK_NAME);
+        const switching = page.switchBranch('main');
+        await requested;
+        await nextTask();
+        const secondLoad = page.loadCrdtProject();
+
+        first.release();
+        await expect(firstLoad).resolves.toBe(false);
+        await second.reached;
+        await nextTask();
+
+        expect(page.branchState().activeBranchId).toBe(featureId);
+        expect(page.edits()).toEqual({ shared: true, featureFirst: true });
+        second.release();
+        await expect(secondLoad).resolves.toBe(true);
+        await switching;
+        const reloaded = await reloadPage();
+        expect(reloaded.branchState().activeBranchId).toBe('main');
+        await expect(readEveryBranch(reloaded, ['main', featureId])).resolves.toEqual([
+            { shared: true },
+            { shared: true, featureFirst: true },
+        ]);
+    });
+
+    it.each<[string, (page: Page) => Promise<string>, Edits]>([
+        ['switch', (page) => page.switchBranch('main').then(() => 'main'), { shared: true }],
+        ['fork', (page) => page.forkProjectBranch('second'), { shared: true, featureFirst: true }],
+    ])('adopts a %s another tab completed after this tab read the list', async (_name, transition, content) => {
+        const manager = createControlledLockManager();
+        const { page, featureId } = await saveEditOnForkedBranch({ locks: manager.locks });
+        const second = await openPage({ locks: manager.locks });
+        const activeId = await transition(page);
+        expect(second.branchState().activeBranchId).toBe(featureId);
+
+        await expect(second.loadCrdtProject()).resolves.toBe(true);
+
+        expect(second.recoveredBranches()).toEqual([]);
+        expect(second.branchState()).toEqual(page.branchState());
+        expect(second.branchState().activeBranchId).toBe(activeId);
+        expect(second.edits()).toEqual(content);
+        await expect(second.storedLineage()).resolves.toBe(activeId);
+    });
+
+    /** Set up with real timers; the returned call is the transition under test. */
+    type QuietTransition = () => Promise<() => Promise<unknown>>;
+
+    it.each<[string, QuietTransition]>([
+        [
+            'an uncontended switch',
+            async () => {
+                const { page } = await saveEditOnForkedBranch();
+                return () => page.switchBranch('main');
+            },
+        ],
+        [
+            'an uncontended fork',
+            async () => {
+                const { page } = await saveEditOnForkedBranch();
+                return () => page.forkProjectBranch('second');
+            },
+        ],
+        [
+            'an uncontended disputed load',
+            async () => {
+                await crashBetweenListAndRoot();
+                const page = await openPage();
+                return () => page.loadCrdtProject();
+            },
+        ],
+        [
+            'a switch granted before the notice is due',
+            async () => {
+                const manager = createControlledLockManager();
+                const { page } = await saveEditOnForkedBranch({ locks: manager.locks });
+                const release = await holdTransitionLock(manager.locks);
+                return async () => {
+                    const requested = manager.nextRequest(BRANCH_TRANSITION_LOCK_NAME);
+                    const switching = page.switchBranch('main');
+                    await requested;
+                    await vi.advanceTimersByTimeAsync(1_000);
+                    release();
+                    await switching;
+                };
+            },
+        ],
+    ])('shows no busy notice for %s', async (_name, arrange) => {
+        const transition = await arrange();
+        notifyUser.mockClear();
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+        await transition();
+        await vi.advanceTimersByTimeAsync(10_000);
+
+        expect(notifyUser).not.toHaveBeenCalled();
+    });
+
+    it('stores neither lineage nor documents while the list cannot be read', async () => {
+        const { page: writer } = await saveEditOnForkedBranch();
+        await writer.commitBranchList({ ...writer.branchState(), activeBranchId: 'main' });
+        const page = await openPage();
+        const records = await page.storedRecords();
+        const unreadable = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+            throw new DOMException('Access is denied', 'SecurityError');
+        });
+
+        await expect(page.loadCrdtProject()).resolves.toBe(true);
+        unreadable.mockRestore();
+
+        expect(page.edits()).toEqual({ shared: true, featureFirst: true });
+        await expect(page.storedRecords()).resolves.toEqual(records);
+    });
+
+    it('refuses a switch whose document write meets another lineage, and ends on what the reload chose', async () => {
+        const { page, featureId } = await saveEditOnForkedBranch();
+        const otherLineage = crypto.randomUUID();
+        await page.raceNextWrites({ times: 1, rootLineage: otherLineage });
+
+        await expect(page.switchBranch('main')).rejects.toThrow(/lineage/i);
+
+        const saved = { shared: true, featureFirst: true };
+        expect(soleRecoveredBranch(page)).toBe(otherLineage);
+        expect(page.edits()).toEqual(saved);
+        await page.persistCrdtProject();
+        const reloaded = await reloadPage();
+        expect(soleRecoveredBranch(reloaded)).toBe(otherLineage);
+        expect(listedIds(reloaded)).toEqual(['main', featureId, otherLineage]);
+        await expect(readEveryBranch(reloaded, ['main', featureId, otherLineage])).resolves.toEqual([
+            { shared: true },
+            { shared: true },
+            saved,
+        ]);
+    });
+
     it('finishes a load that starts while a switch of the same tab is waiting', async () => {
         const { featureId } = await saveEditOnForkedBranch();
         const manager = createControlledLockManager();
@@ -1278,7 +1461,9 @@ describe('branch edits across a reload', () => {
         });
         await requested;
 
-        await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
+        await vi.advanceTimersByTimeAsync(1_999);
+        expect(notifyUser).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(2);
 
         expect(settled).toBe(false);
         expect(notifyUser.mock.calls).toEqual([
