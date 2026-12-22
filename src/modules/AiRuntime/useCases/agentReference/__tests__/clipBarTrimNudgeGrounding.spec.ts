@@ -488,20 +488,57 @@ describe('bar-based clip trim and nudge grounding', () => {
                 ground('nudgeClip', { clipId: 'clip-verse', beats: 2 }, 'nudge clip Verse by 0.5 bars', crossing)
                     .actions
             ).toEqual([]);
+
+            // Negative fractional bar delta starting on a meter change (4/4 -> 3/4 at beat 8) uses the outgoing 4/4 meter.
+            const onChange = makeContext({ startBeat: 8, endBeat: 16 });
+            setMeter(onChange, [{ beat: 8, numerator: 3, denominator: 4 }]);
+            expect(
+                ground('nudgeClip', { clipId: 'clip-verse', beats: -2 }, 'nudge clip Verse by -0.5 bars', onChange)
+                    .actions
+            ).toEqual([{ type: 'nudgeClip', payload: { clipId: 'clip-verse', beats: -2 } }]);
+            expect(
+                ground('nudgeClip', { clipId: 'clip-verse', beats: -1.5 }, 'nudge clip Verse by -0.5 bars', onChange)
+                    .actions
+            ).toEqual([]);
+
+            // Negative fractional bar delta that would land before beat 0 fails closed.
+            const nearStart = makeContext({ startBeat: 1, endBeat: 16 });
+            setMeter(nearStart);
+            expect(
+                ground('nudgeClip', { clipId: 'clip-verse', beats: -2 }, 'nudge clip Verse by -0.5 bars', nearStart)
+                    .actions
+            ).toEqual([]);
         });
 
-        it('rejects ambiguous direction words on nudgeClip', () => {
+        it('handles integer bar deltas starting on a mid-bar meter change', () => {
+            const context = makeContext({ startBeat: 6, endBeat: 16 });
+            setMeter(context, [{ beat: 6, numerator: 3, denominator: 4 }]);
+
+            expect(
+                ground('nudgeClip', { clipId: 'clip-verse', beats: 3 }, 'nudge clip Verse by 1 bar', context).actions
+            ).toEqual([{ type: 'nudgeClip', payload: { clipId: 'clip-verse', beats: 3 } }]);
+            expect(
+                ground('nudgeClip', { clipId: 'clip-verse', beats: 5 }, 'nudge clip Verse by 1 bar', context).actions
+            ).toEqual([]);
+            expect(
+                ground('nudgeClip', { clipId: 'clip-verse', beats: -4 }, 'nudge clip Verse by -1 bar', context).actions
+            ).toEqual([]);
+        });
+
+        it('rejects ambiguous or contradictory direction words on nudgeClip', () => {
             const context = makeContext({ startBeat: 8, endBeat: 16 });
             setMeter(context);
 
-            expect(
-                ground(
-                    'nudgeClip',
-                    { clipId: 'clip-verse', beats: -8 },
-                    'nudge clip Verse back and forward 2 bars',
-                    context
-                ).actions
-            ).toEqual([]);
+            for (const [prompt, beats] of [
+                ['nudge clip Verse back and forward 2 bars', -8],
+                ['nudge clip Verse forward -2 bars', -8],
+                ['nudge clip Verse back +2 bars', 8],
+                ['nudge clip Verse left and right -2 bars', -8],
+            ] as const) {
+                const result = ground('nudgeClip', { clipId: 'clip-verse', beats }, prompt, context);
+                expect(result.actions).toEqual([]);
+                expect(result.rejections.map((r) => r.reason)).toEqual([getValueMismatchReason('beats')]);
+            }
         });
 
         it('fails closed when transportStore meter disagrees with context.timeSignature', () => {

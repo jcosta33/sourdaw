@@ -84,7 +84,10 @@ export function readBeatOrBarExpectedNumbers({
     const hasExplicitSign = /^[+-]/u.test(number.raw);
     const hasBackward = BACKWARD_DIRECTION_PATTERN.test(maskedScope);
     const hasForward = FORWARD_DIRECTION_PATTERN.test(maskedScope);
-    if (!hasExplicitSign && hasBackward && hasForward) {
+    if (hasBackward && hasForward) {
+        return null;
+    }
+    if (hasExplicitSign && ((hasBackward && rawValue > 0) || (hasForward && rawValue < 0))) {
         return null;
     }
     const signedValue = !hasExplicitSign && hasBackward ? -Math.abs(rawValue) : rawValue;
@@ -112,6 +115,17 @@ export function readBeatOrBarExpectedNumbers({
                 if (currentBarStart === null || targetBarStart === null) {
                     return null;
                 }
+                const activeSegmentStart =
+                    meter.changes
+                        .filter((change) => change.beat <= clip.startBeat + POSITION_EPSILON)
+                        .toSorted((left, right) => left.beat - right.beat)
+                        .at(-1)?.beat ?? 0;
+                if (activeSegmentStart > currentBarStart + POSITION_EPSILON) {
+                    if (signedValue < 0) {
+                        return null;
+                    }
+                    return [targetBarStart - activeSegmentStart];
+                }
                 return [targetBarStart - currentBarStart];
             }
             if (meter.changes.length > 0) {
@@ -125,10 +139,17 @@ export function readBeatOrBarExpectedNumbers({
         }
         const anchorBeat = clip?.startBeat ?? 0;
         const inForce = meter.changes
-            .filter((change) => change.beat <= anchorBeat + POSITION_EPSILON)
+            .filter((change) =>
+                signedValue < 0
+                    ? change.beat < anchorBeat - POSITION_EPSILON
+                    : change.beat <= anchorBeat + POSITION_EPSILON
+            )
             .toSorted((left, right) => left.beat - right.beat)
             .at(-1) ?? { numerator: meter.numerator, denominator: meter.denominator };
         const deltaBeats = signedValue * inForce.numerator * (4 / inForce.denominator);
+        if (anchorBeat + deltaBeats < -POSITION_EPSILON) {
+            return null;
+        }
         const spanStart = Math.min(anchorBeat, anchorBeat + deltaBeats);
         const spanEnd = Math.max(anchorBeat, anchorBeat + deltaBeats);
         const crossesChange = meter.changes.some(
