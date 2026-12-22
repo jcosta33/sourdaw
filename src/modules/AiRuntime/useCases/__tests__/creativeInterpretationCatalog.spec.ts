@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { projectContext } from '../../__tests__/trackRoutingDeviceFixture';
 import { type ProjectContext, type ProjectContextClip, type ProjectContextTrack } from '../../models/ProjectContext';
 import { admitCreativeInterpretation } from '../admitCreativeInterpretation';
 import { bridgeGroundedLlmToolCalls } from '../agentReference/bridgeGroundedLlmToolCalls';
@@ -60,6 +61,12 @@ function createContext(overrides: Partial<ProjectContext> = {}): ProjectContext 
 }
 
 const REVISION = 'revision-creative-catalog';
+
+const projectWith = (tracks: ProjectContextTrack[], selectedTrackId: string): ProjectContext => ({
+    ...projectContext,
+    tracks,
+    selectedTrackId,
+});
 
 describe('prepareCreativeInterpretationCatalog', () => {
     it('publishes Drums alone and retains the Bass prohibition even when Bass is selected', () => {
@@ -361,6 +368,106 @@ describe('prepareCreativeInterpretationCatalog', () => {
         });
 
         expect(catalog.unresolvedExplicitReferences).toEqual(['Horn Section']);
+        expect(catalog.modes).toEqual(['unresolved']);
+        expect(catalog.targets).toEqual([]);
+    });
+
+    it.each([
+        {
+            prompt: "Make it warmer, don't touch the bass, it's fine",
+            selectedTrackId: 'vocal',
+            protectedIds: ['bass'],
+        },
+        {
+            prompt: "Don't boost the vocal's highs, make the mix punchier",
+            selectedTrackId: 'drums',
+            protectedIds: [],
+        },
+    ])('reads apostrophes in words as part of the word: $prompt', ({ prompt, selectedTrackId, protectedIds }) => {
+        const catalog = prepareCreativeInterpretationCatalog({
+            prompt,
+            context: projectWith(
+                [track('bass', 'Bass'), track('vocal', 'Vocal'), track('drums', 'Drums')],
+                selectedTrackId
+            ),
+            projectRevision: REVISION,
+        });
+
+        expect(catalog.unresolvedExplicitReferences).toEqual([]);
+        expect(catalog.modes).not.toContain('unresolved');
+        expect(
+            catalog.constraints.flatMap((constraint) =>
+                constraint.kind === 'protect-object' ? [constraint.objectId] : []
+            )
+        ).toEqual(protectedIds);
+    });
+
+    it('reads no quoted name between two plural possessives', () => {
+        const catalog = prepareCreativeInterpretationCatalog({
+            prompt: "warm up the vocals' reverb and the drums' tone",
+            context: projectWith([track('bass', 'Bass'), track('vocals', 'Vocals'), track('drums', 'Drums')], 'bass'),
+            projectRevision: REVISION,
+        });
+
+        expect(catalog.unresolvedExplicitReferences).toEqual([]);
+        expect(catalog.modes).toEqual(['edit', 'create', 'read-only']);
+        expect(catalog.targets.map((target) => target.objectIds)).toEqual([['vocals'], ['drums']]);
+    });
+
+    it.each(["'Guitar'", '"Guitar"', '“Guitar”'])('targets the track named in quotes as %s', (quoted) => {
+        const catalog = prepareCreativeInterpretationCatalog({
+            prompt: `warm up ${quoted} a little`,
+            context: projectWith([track('bass', 'Bass'), track('guitar', 'Guitar')], 'bass'),
+            projectRevision: REVISION,
+        });
+
+        expect(catalog.unresolvedExplicitReferences).toEqual([]);
+        expect(catalog.targets.map((target) => target.objectIds)).toEqual([['guitar']]);
+    });
+
+    it.each(["'Banjo'", '"Banjo"', '“Banjo”'])('stays unresolved for a missing name quoted as %s', (quoted) => {
+        const catalog = prepareCreativeInterpretationCatalog({
+            prompt: `warm up ${quoted} a little`,
+            context: projectWith([track('bass', 'Bass')], 'bass'),
+            projectRevision: REVISION,
+        });
+
+        expect(catalog.unresolvedExplicitReferences).toEqual(['Banjo']);
+        expect(catalog.modes).toEqual(['unresolved']);
+        expect(catalog.targets).toEqual([]);
+    });
+
+    it('resolves a single-quoted name holding an apostrophe', () => {
+        const catalog = prepareCreativeInterpretationCatalog({
+            prompt: "warm up 'Joe's Bass' a little",
+            context: projectWith([track('joes', "Joe's Bass"), track('drums', 'Drums')], 'drums'),
+            projectRevision: REVISION,
+        });
+
+        expect(catalog.unresolvedExplicitReferences).toEqual([]);
+        expect(catalog.targets.map((target) => target.objectIds)).toEqual([['joes']]);
+    });
+
+    it('reports a missing single-quoted name holding an apostrophe whole', () => {
+        const catalog = prepareCreativeInterpretationCatalog({
+            prompt: "warm up 'Joe's Bass' a little",
+            context: projectWith([track('drums', 'Drums')], 'drums'),
+            projectRevision: REVISION,
+        });
+
+        expect(catalog.unresolvedExplicitReferences).toEqual(["Joe's Bass"]);
+        expect(catalog.modes).toEqual(['unresolved']);
+        expect(catalog.targets).toEqual([]);
+    });
+
+    it('stays unresolved for a missing quoted name beside apostrophes', () => {
+        const catalog = prepareCreativeInterpretationCatalog({
+            prompt: "don't touch the 'Banjo', it's fine",
+            context: projectWith([track('bass', 'Bass'), track('drums', 'Drums')], 'drums'),
+            projectRevision: REVISION,
+        });
+
+        expect(catalog.unresolvedExplicitReferences).toEqual(['Banjo']);
         expect(catalog.modes).toEqual(['unresolved']);
         expect(catalog.targets).toEqual([]);
     });
