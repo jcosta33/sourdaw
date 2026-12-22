@@ -464,8 +464,14 @@ describe('ProcessorParams', () => {
 
     it('renders default note filter Low and High readouts as MIDI note names', () => {
         renderFor('filter');
-        expectLegibleReadout('Low', 'C-1');
-        expectLegibleReadout('High', 'G9');
+        const lowReadout = getKnobReadout('Low');
+        const highReadout = getKnobReadout('High');
+        expect(lowReadout).toHaveTextContent('C-1');
+        expect(lowReadout).toHaveClass('text-nano', 'text-foreground', 'font-mono', 'tabular-nums');
+        expect(lowReadout).not.toHaveClass('text-[5px]', 'text-muted-foreground/40');
+        expect(highReadout).toHaveTextContent('G9');
+        expect(highReadout).toHaveClass('text-nano', 'text-foreground', 'font-mono', 'tabular-nums');
+        expect(highReadout).not.toHaveClass('text-[5px]', 'text-muted-foreground/40');
     });
 
     it('renders the transposer controls', () => {
