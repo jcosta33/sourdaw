@@ -114,6 +114,30 @@ describe('openProjectDirectoryFromPicker', () => {
         expect(mocks.notifyUser).not.toHaveBeenCalled();
     });
 
+    it('refuses an unusable folder with an error before any question or save', async () => {
+        branchStore.set(branchListFixture('Idea'));
+        mocks.beginProjectDirectorySelection.mockResolvedValue({ name: 'Downloads' });
+
+        await expect(openProjectDirectoryFromPicker()).resolves.toBe(false);
+
+        expect(mocks.notifyUser).toHaveBeenCalledWith('Could not open the project folder.', 'error');
+        expect(mocks.confirmUser).not.toHaveBeenCalled();
+        expect(mocks.saveProjectBeforeReplacement).not.toHaveBeenCalled();
+        expect(mocks.loadProject).not.toHaveBeenCalled();
+    });
+
+    it('does not ask about branches for an unusable folder after a failed load', async () => {
+        openProject.value = { dirty: false, initialized: true, loading: false };
+        projectLoadFailureStore.set({ message: 'The project failed to open.', projectName: 'Open Song' });
+        branchStore.set(branchListFixture('Idea'));
+        mocks.beginProjectDirectorySelection.mockResolvedValue({ name: 'Downloads' });
+
+        await expect(openProjectDirectoryFromPicker()).resolves.toBe(false);
+
+        expect(mocks.confirmUser).not.toHaveBeenCalled();
+        expect(mocks.loadProject).not.toHaveBeenCalled();
+    });
+
     it('pre-saves an open project whose mark reads clean', async () => {
         openProject.value = { dirty: false, initialized: true, loading: false };
 

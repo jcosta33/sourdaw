@@ -42,6 +42,10 @@ export async function openProjectDirectoryFromPicker(): Promise<boolean> {
         if (!isStillChosen()) {
             return false;
         }
+        // Before any question, so nobody agrees to lose work for a folder that cannot open.
+        if (!isCanonicalProjectId(root.name)) {
+            throw new Error('Choose the project folder inside the projects directory');
+        }
         // Every value of the disposition is truthy, `'stay'` included, so only an
         // explicit comparison can honor Cancel in either leave dialog.
         let outgoingProject: Awaited<ReturnType<typeof saveProjectBeforeReplacement>> = 'save-closed-takes';
@@ -54,9 +58,6 @@ export async function openProjectDirectoryFromPicker(): Promise<boolean> {
             return false;
         }
         const transaction = runProjectLoadTransaction();
-        if (!isCanonicalProjectId(root.name)) {
-            throw new Error('Choose the project folder inside the projects directory');
-        }
         const binding = { projectId: root.name, recentKey: '', root };
         const directory = await prepareProjectDirectoryRead(
             binding,
