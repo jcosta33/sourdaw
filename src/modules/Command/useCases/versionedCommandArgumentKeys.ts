@@ -5054,6 +5054,7 @@ const schemaDefinitions = [
     {
         type: 'object',
         properties: {
+            assetHash: 137,
             audioBufferId: 137,
             blobs: 632,
             clipId: 1,

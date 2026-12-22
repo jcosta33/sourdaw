@@ -23,6 +23,7 @@ const TRACK_ID = 'knead-source-track';
 const CLIP_ID = 'knead-source-clip';
 const SOURCE_BUFFER_ID = 'knead-source-pcm';
 const SOURCE_FILE = 'source.wav';
+const SOURCE_ASSET_HASH = 'knead-source-bytes';
 
 async function importRuntime() {
     // Enter one composition graph first: concurrent imports of these barrels
@@ -82,6 +83,7 @@ type ClipObservation = {
     id: string;
     fileId?: string;
     audioBufferId?: string;
+    assetHash?: string;
     kneadState?: { blobs: unknown[]; retuneSpeedMs?: number };
 };
 
@@ -286,6 +288,7 @@ describe('Knead committed pitch audio and project authority', () => {
                 name: 'No source file',
                 type: 'audio',
                 audioBufferId: SOURCE_BUFFER_ID,
+                assetHash: SOURCE_ASSET_HASH,
             },
         });
         expect((await runtime.knead.analyzeClipPitch(CLIP_ID)).status).toBe('analyzed');
@@ -305,6 +308,7 @@ describe('Knead committed pitch audio and project authority', () => {
         expect(before).toHaveLength(2);
         const sibling = before.find((clip) => clip.id !== CLIP_ID)!;
         expect(sibling.audioBufferId).toBe(SOURCE_BUFFER_ID);
+        expect(before.map((clip) => clip.assetHash)).toEqual([SOURCE_ASSET_HASH, SOURCE_ASSET_HASH]);
         const comped = () =>
             runtime.audio.resolveTrackClipsWithComping(
                 TRACK_ID,
@@ -351,21 +355,26 @@ describe('Knead committed pitch audio and project authority', () => {
         await settlePublishedPcm([SOURCE_BUFFER_ID, renderedId]);
         const rendered = expectShiftedPcm(renderedId);
         expect('fileId' in rawClip()).toBe(false);
+        // The hash names the original bytes; a peer resolving it would store them as the render.
+        expect('assetHash' in rawClip()).toBe(false);
+        expect('assetHash' in projectedClip()).toBe(false);
         expect(rawClips().find((clip) => clip.id === sibling.id)).toEqual(sibling);
         // Every fragment of the edited clip (before beat 1) sounds the render at its old offsets.
         expect(comped()).toEqual(
             compedBefore.map((fragment) =>
                 fragment.startBeat < 1
-                    ? { ...fragment, audioBufferId: renderedId, kneadState: expect.anything() }
+                    ? { ...fragment, audioBufferId: renderedId, assetHash: undefined, kneadState: expect.anything() }
                     : fragment
             )
         );
 
         await runtime.command.undo();
         expect(rawClips()).toStrictEqual(before);
+        expect(projectedClip().assetHash).toBe(SOURCE_ASSET_HASH);
         await runtime.command.redo();
         expect(rawClip().audioBufferId).toBe(renderedId);
         expect('fileId' in rawClip()).toBe(false);
+        expect('assetHash' in rawClip()).toBe(false);
         await settlePublishedPcm([SOURCE_BUFFER_ID, renderedId]);
 
         const renderedSamples = rendered.getChannelData(0).slice();
@@ -394,8 +403,10 @@ describe('Knead committed pitch audio and project authority', () => {
         for (const clip of [rawClip(), projectedClip()]) {
             expect(clip.audioBufferId).toBe(renderedId);
             expect(clip.fileId).toBeUndefined();
+            expect(clip.assetHash).toBeUndefined();
             expect(clip.kneadState?.blobs).toEqual([]);
         }
+        expect(rawClips().find((clip) => clip.id === sibling.id)?.assetHash).toBe(SOURCE_ASSET_HASH);
         expect(runtime.kneadStores.kneadStore.value?.clips[CLIP_ID]?.blobs).toEqual([]);
         expect(runtime.kneadStores.kneadStore.value?.contours[CLIP_ID]).toBeUndefined();
         expect(runtime.cache.audioBufferCache.get(renderedId)?.getChannelData(0)).toEqual(renderedSamples);

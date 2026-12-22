@@ -15,11 +15,11 @@ import { restoreClipPitchAnalysis } from '../../useCases/restoreClipPitchAnalysi
  */
 export const handleRestoreClipFileId = createHandler<'restoreClipFileId'>({
     execute: (action) => {
-        const { clipId, fileId, audioBufferId, blobs, contour } = action.payload;
+        const { clipId, fileId, audioBufferId, assetHash, blobs, contour } = action.payload;
         if (
             !kneadClipOperations
                 .read('restoreClipFileId')
-                .updateAudio(clipId, { kind: 'restore', fileId, audioBufferId })
+                .updateAudio(clipId, { kind: 'restore', fileId, audioBufferId, assetHash })
         ) {
             return { status: 'conflict' };
         }

@@ -40,6 +40,9 @@ export type KneadAppAction =
                *  (the pre-edit clip had none); absent leaves it untouched, which is
                *  how inverses recorded before `null` existed still behave. */
               audioBufferId?: string | null;
+              /** A string restores that asset hash; `null` removes it; absent
+               *  leaves it untouched, for inverses recorded without one. */
+              assetHash?: string | null;
               blobs?: KneadPitchBlobSnapshot[];
               contour?: PitchContourSnapshot;
           };

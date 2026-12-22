@@ -9,7 +9,12 @@ type AudioUpdate =
           fileId: string | undefined;
           audioBufferId: string;
       }
-    | { kind: 'restore'; fileId: string | null; audioBufferId: string | null | undefined };
+    | {
+          kind: 'restore';
+          fileId: string | null;
+          audioBufferId: string | null | undefined;
+          assetHash: string | null | undefined;
+      };
 
 /** `null` removes the file id rather than storing an empty one. */
 function withFileId<T extends { fileId?: string }>(clip: T, fileId: string | null) {
@@ -18,6 +23,22 @@ function withFileId<T extends { fileId?: string }>(clip: T, fileId: string | nul
         return withoutFile;
     }
     return { ...clip, fileId };
+}
+
+function withoutAssetHash<T extends { assetHash?: string }>(clip: T) {
+    const { assetHash: _previous, ...unhashed } = clip;
+    return unhashed;
+}
+
+/** `null` removes the hash; absent leaves the clip's own. */
+function withAssetHash<T extends { assetHash?: string }>(clip: T, assetHash: string | null | undefined) {
+    if (assetHash === undefined) {
+        return clip;
+    }
+    if (assetHash === null) {
+        return withoutAssetHash(clip);
+    }
+    return { ...clip, assetHash };
 }
 
 /** Update only an eligible audio clip's source pointers for a Knead operation. */
@@ -30,12 +51,14 @@ export function updateKneadClipAudio(clipId: string, update: AudioUpdate): boole
             if (clip.fileId !== update.expectedFileId || clip.audioBufferId !== update.expectedAudioBufferId) {
                 return null;
             }
+            // The hash names the original bytes, and a collaboration peer would resolve it for the render.
+            const unhashed = withoutAssetHash(clip);
             if (update.fileId === undefined) {
-                return { ...clip, audioBufferId: update.audioBufferId };
+                return { ...unhashed, audioBufferId: update.audioBufferId };
             }
-            return { ...clip, fileId: update.fileId, audioBufferId: update.audioBufferId };
+            return { ...unhashed, fileId: update.fileId, audioBufferId: update.audioBufferId };
         }
-        const restored = withFileId(clip, update.fileId);
+        const restored = withAssetHash(withFileId(clip, update.fileId), update.assetHash);
         if (update.audioBufferId === null) {
             const { audioBufferId: _previous, ...withoutBuffer } = restored;
             return withoutBuffer;

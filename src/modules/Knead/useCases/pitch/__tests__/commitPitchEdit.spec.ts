@@ -234,6 +234,7 @@ describe('commitPitchEdit through action dispatch', () => {
                     clipId: 'c1',
                     fileId: 'test.wav',
                     audioBufferId: 'buffer-c1',
+                    assetHash: null,
                     blobs: [storedBlob],
                     contour: storedContour,
                 },
@@ -692,15 +693,17 @@ describe('commitPitchEdit on a clip with no source file', () => {
         ['looped', { endBeat: 16, loopEnabled: true, loopLength: 4, loopOriginBeat: 0 }],
         ['stretched', { stretchMode: 'repitch', stretchRatio: 1.5 }],
     ])('repoints only the buffer of a %s clip, and undo and redo are exact', async (_kind, overrides) => {
-        seedClip(overrides);
+        seedClip({ assetHash: 'original-hash', ...overrides });
         residentBuffers.add(readClip().audioBufferId!);
         const before = structuredClone(readClip());
 
         await executeAppAction(commitAction('c1'));
 
-        const committed = { ...before, audioBufferId: RENDERED_BUFFER_ID, kneadState: expect.anything() };
+        const { assetHash: _originalHash, ...unhashed } = before;
+        const committed = { ...unhashed, audioBufferId: RENDERED_BUFFER_ID, kneadState: expect.anything() };
         expect(readClip()).toEqual(committed);
         expect('fileId' in readClip()).toBe(false);
+        expect('assetHash' in readClip()).toBe(false);
         expect(commitPitchEditMock.mock.calls[0]?.[0].inputAudioPath).toBeUndefined();
 
         await undo();
@@ -711,13 +714,34 @@ describe('commitPitchEdit on a clip with no source file', () => {
 
         expect(readClip()).toEqual(committed);
         expect('fileId' in readClip()).toBe(false);
+        expect('assetHash' in readClip()).toBe(false);
         expect(undoStore.value?.past).toHaveLength(1);
         expect(commitPitchEditMock).toHaveBeenCalledTimes(2);
     });
 
+    it('drops the asset hash of a clip that has a file, and undo restores it', async () => {
+        seedClip({ fileId: 'test.wav', assetHash: 'original-hash' });
+
+        await executeAppAction(commitAction('c1'));
+
+        expect('assetHash' in readClip()).toBe(false);
+
+        await undo();
+
+        expect(readClip().assetHash).toBe('original-hash');
+    });
+
     it('records that the clip had no file in the inverse', () => {
         expect(getPitchHandlers().commitPitchEdit.describe(commitAction('c1'))).toMatchObject({
-            inverseAction: { payload: { fileId: null, audioBufferId: 'buffer-c1' } },
+            inverseAction: { payload: { fileId: null, audioBufferId: 'buffer-c1', assetHash: null } },
+        });
+    });
+
+    it('records the asset hash of the original audio in the inverse', () => {
+        seedClip({ assetHash: 'original-hash' });
+
+        expect(getPitchHandlers().commitPitchEdit.describe(commitAction('c1'))).toMatchObject({
+            inverseAction: { payload: { assetHash: 'original-hash' } },
         });
     });
 

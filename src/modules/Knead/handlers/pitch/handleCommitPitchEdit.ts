@@ -40,6 +40,7 @@ export const handleCommitPitchEdit = createHandler<'commitPitchEdit'>({
                     // `null` records that the clip had no buffer, so undo removes the
                     // rendered one instead of leaving it (native renders need none).
                     audioBufferId: targetClip.audioBufferId ?? null,
+                    assetHash: targetClip.assetHash ?? null,
                     blobs,
                     ...(storedContour === undefined
                         ? {}
