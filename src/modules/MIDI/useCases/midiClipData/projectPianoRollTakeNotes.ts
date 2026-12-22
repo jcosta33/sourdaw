@@ -383,6 +383,15 @@ function appendProjectedNotes(
     }
 }
 
+/** What every comped region adds to, and the room its views ask for. */
+type RegionOutputs = {
+    notes: MidiNote[];
+    ownersByViewId: Map<string, FrozenPianoRollNoteOwner>;
+    frozenControllers: Array<PianoRollTakeNotes['frozenControllers'][number]>;
+    frozenPitchBends: Array<PianoRollTakeNotes['frozenPitchBends'][number]>;
+    takeRowRoom: ReturnType<typeof createTakeRowRoom>;
+};
+
 function projectRegionOccurrences(
     clip: ClipPlacement,
     {
@@ -392,21 +401,10 @@ function projectRegionOccurrences(
         toBeat,
     }: { region: SelectedRegion; regionIndex: number; fromBeat: number; toBeat: number },
     window: QueryWindow | undefined,
-    {
-        notes,
-        ownersByViewId,
-        frozenControllers,
-        frozenPitchBends,
-        takeRowRoom,
-    }: {
-        notes: MidiNote[];
-        ownersByViewId: Map<string, FrozenPianoRollNoteOwner>;
-        frozenControllers: Array<PianoRollTakeNotes['frozenControllers'][number]>;
-        frozenPitchBends: Array<PianoRollTakeNotes['frozenPitchBends'][number]>;
-        takeRowRoom: ReturnType<typeof createTakeRowRoom>;
-    }
+    outputs: RegionOutputs
 ): void {
     const { source } = region;
+    const { frozenControllers, frozenPitchBends } = outputs;
     for (const { absoluteOccurrenceIndex: occurrenceIndex } of frozenMidiTakeRepeats(
         source,
         region.fragment,
@@ -457,12 +455,7 @@ function projectRegionOccurrences(
         if (!projected) {
             throw new Error('Invalid frozen MIDI take window');
         }
-        appendProjectedNotes(
-            projected,
-            { region, occurrenceIndex, regionIndex },
-            { clip, window },
-            { notes, ownersByViewId, takeRowRoom }
-        );
+        appendProjectedNotes(projected, { region, occurrenceIndex, regionIndex }, { clip, window }, outputs);
     }
 }
 

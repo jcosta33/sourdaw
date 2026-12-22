@@ -1344,6 +1344,7 @@ describe('selected piano roll Command callbacks', () => {
         fireEvent.click(screen.getByText('↑ Up'));
 
         await expectTakeStarts(0, [4.98, 4.99]);
+        expect(takeStarts(0)[0]).toBe(4.98);
     });
 
     /** A looped clip from beat 0 with one take, read from source beat 0, comped over the given regions. */
