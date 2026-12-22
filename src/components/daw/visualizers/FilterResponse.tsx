@@ -355,6 +355,7 @@ export const FilterResponse = ({
     }, [cutoff, resonance, filterType, width, height, isInteractive]);
 
     const endDrag = (pointerId?: number): void => {
+        const hadDrag = isDraggingRef.current;
         isDraggingRef.current = false;
         dragReadoutRef.current = null;
         const canvas = canvasRef.current;
@@ -363,6 +364,9 @@ export const FilterResponse = ({
                 releasePointerCaptureSafely(canvas, pointerId);
             }
             canvas.style.cursor = isInteractive ? 'grab' : 'default';
+        }
+        if (!hadDrag) {
+            return;
         }
         drawRef.current();
     };
@@ -386,9 +390,9 @@ export const FilterResponse = ({
         }
         const { xPos, yPos } = scalePointerCoords(event, canvas, width, height);
         const next = computeFilterDrag(xPos, yPos, width, height);
+        dragReadoutRef.current = next;
         onParamChange('filterCutoff', next.cutoff);
         onParamChange('filterResonance', next.resonance);
-        dragReadoutRef.current = next;
         drawRef.current();
     };
 

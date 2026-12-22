@@ -36,6 +36,18 @@ const DARK_THEME_TOKENS = {
     '--color-meter-peakHold': 'rgba(255, 255, 255, 0.4)',
 } as const;
 
+const tokensToCss = (tokens: Record<string, string>): string =>
+    Object.entries(tokens)
+        .map(([name, value]) => `${name}: ${value};`)
+        .join(' ');
+
+const installThemeStylesheet = (): HTMLStyleElement => {
+    const styleEl = document.createElement('style');
+    styleEl.textContent = `:root.light { ${tokensToCss(LIGHT_THEME_TOKENS)} } :root.dark { ${tokensToCss(DARK_THEME_TOKENS)} }`;
+    document.head.append(styleEl);
+    return styleEl;
+};
+
 const applyTokens = (tokens: Record<string, string>): void => {
     resetResolvedTokenCache();
     for (const [name, value] of Object.entries(tokens)) {
@@ -153,41 +165,45 @@ describe('EQCurve', () => {
     });
 
     it('redraws with updated theme token colors when the document theme class changes', async () => {
-        applyTokens(LIGHT_THEME_TOKENS);
-        document.documentElement.classList.add('light');
+        const styleEl = installThemeStylesheet();
+        try {
+            resetResolvedTokenCache();
+            document.documentElement.classList.add('light');
 
-        const ctx = document.createElement('canvas').getContext('2d')!;
-        const addColorStopCalls: Array<[number, string]> = [];
-        vi.spyOn(ctx, 'createLinearGradient').mockImplementation(() => ({
-            addColorStop: vi.fn((offset: number, color: string) => {
-                addColorStopCalls.push([offset, color]);
-            }),
-        }));
+            const ctx = document.createElement('canvas').getContext('2d')!;
+            const addColorStopCalls: Array<[number, string]> = [];
+            vi.spyOn(ctx, 'createLinearGradient').mockImplementation(() => ({
+                addColorStop: vi.fn((offset: number, color: string) => {
+                    addColorStopCalls.push([offset, color]);
+                }),
+            }));
 
-        const textStyles: Array<{ text: string; fillStyle: string | CanvasGradient | CanvasPattern }> = [];
-        vi.spyOn(ctx, 'fillText').mockImplementation((text: string) => {
-            textStyles.push({ text, fillStyle: ctx.fillStyle });
-        });
+            const textStyles: Array<{ text: string; fillStyle: string | CanvasGradient | CanvasPattern }> = [];
+            vi.spyOn(ctx, 'fillText').mockImplementation((text: string) => {
+                textStyles.push({ text, fillStyle: ctx.fillStyle });
+            });
 
-        spyOnGetContext(ctx);
+            spyOnGetContext(ctx);
 
-        render(<EQCurve {...baseEqProps} width={320} height={140} onParamChange={vi.fn()} />);
-        expect(addColorStopCalls[0]).toEqual([0, '#dfd9d0']);
-        expect(textStyles.find((entry) => entry.text === 'drag bands')?.fillStyle).toBe('#4c4540');
+            render(<EQCurve {...baseEqProps} width={320} height={140} onParamChange={vi.fn()} />);
+            expect(addColorStopCalls[0]).toEqual([0, '#dfd9d0']);
+            expect(textStyles.find((entry) => entry.text === 'drag bands')?.fillStyle).toBe('#4c4540');
 
-        addColorStopCalls.length = 0;
-        textStyles.length = 0;
+            addColorStopCalls.length = 0;
+            textStyles.length = 0;
 
-        applyTokens(DARK_THEME_TOKENS);
-        document.documentElement.classList.remove('light');
-        document.documentElement.classList.add('dark');
+            document.documentElement.classList.remove('light');
+            document.documentElement.classList.add('dark');
 
-        await waitFor(() => {
-            expect(addColorStopCalls[0]).toEqual([0, '#0e0c0b']);
-            expect(addColorStopCalls[1]).toEqual([1, '#070503']);
-            expect(textStyles.find((entry) => entry.text === 'drag bands')?.fillStyle).toBe('#a3a3a3');
-            expect(textStyles.find((entry) => entry.text === 'L')?.fillStyle).toBe('#f1a54b');
-        });
+            await waitFor(() => {
+                expect(addColorStopCalls[0]).toEqual([0, '#0e0c0b']);
+                expect(addColorStopCalls[1]).toEqual([1, '#070503']);
+                expect(textStyles.find((entry) => entry.text === 'drag bands')?.fillStyle).toBe('#a3a3a3');
+                expect(textStyles.find((entry) => entry.text === 'L')?.fillStyle).toBe('#f1a54b');
+            });
+        } finally {
+            styleEl.remove();
+        }
     });
 
     it('reports active band changes and renders a live readout while dragging', () => {
@@ -237,6 +253,74 @@ describe('EQCurve', () => {
 
         const midLabel = textCoords.find((entry) => entry.text === 'M');
         expect(midLabel).toBeDefined();
-        expect(midLabel!.y).toBeGreaterThanOrEqual(12);
+        expect(midLabel!.y).toBe(17);
     });
+
+    it('uses compact frequency labels and omits 0 dB label at compact size', () => {
+        applyTokens(LIGHT_THEME_TOKENS);
+
+        const ctx = document.createElement('canvas').getContext('2d')!;
+        const texts: string[] = [];
+        vi.spyOn(ctx, 'fillText').mockImplementation((text: string) => {
+            texts.push(text);
+        });
+        spyOnGetContext(ctx);
+
+        render(<EQCurve {...baseEqProps} width={172} height={80} />);
+
+        expect(texts).toContain('100');
+        expect(texts).toContain('1k');
+        expect(texts).toContain('10k');
+        expect(texts).not.toContain('0 dB');
+    });
+
+    it('clamps band labels above bottom frequency scale labels on extreme cuts', () => {
+        applyTokens(LIGHT_THEME_TOKENS);
+
+        const ctx = document.createElement('canvas').getContext('2d')!;
+        const textCoords: Array<{ text: string; y: number }> = [];
+        vi.spyOn(ctx, 'fillText').mockImplementation((text: string, _x: number, y: number) => {
+            textCoords.push({ text, y });
+        });
+        spyOnGetContext(ctx);
+
+        render(
+            <EQCurve {...baseEqProps} lowFreq={100} lowGain={-24} width={416} height={140} onParamChange={vi.fn()} />
+        );
+
+        const lowLabel = textCoords.find((entry) => entry.text === 'L');
+        expect(lowLabel).toBeDefined();
+        expect(lowLabel!.y).toBeLessThanOrEqual(124);
+    });
+
+    it.each(['pointerCancel', 'lostPointerCapture'] as const)(
+        'clears active drag readout and notifies null on %s',
+        (eventType) => {
+            applyTokens(LIGHT_THEME_TOKENS);
+
+            const ctx = document.createElement('canvas').getContext('2d')!;
+            const texts: string[] = [];
+            vi.spyOn(ctx, 'fillText').mockImplementation((text: string) => {
+                texts.push(text);
+            });
+            spyOnGetContext(ctx);
+
+            const onActiveBandChange = vi.fn();
+            render(<EQCurve {...baseEqProps} onParamChange={vi.fn()} onActiveBandChange={onActiveBandChange} />);
+            const canvas = screen.getByRole('img', { name: 'EQ frequency response — drag band dots to adjust' });
+            if (!(canvas instanceof HTMLCanvasElement)) {
+                throw new TypeError('Expected EQCurve canvas');
+            }
+            installPointerCaptureMock(canvas);
+
+            fireEvent.pointerDown(canvas, { clientX: 113, clientY: 40, pointerId: 1 });
+            fireEvent.pointerMove(canvas, { clientX: 100, clientY: 20, pointerId: 1 });
+            expect(onActiveBandChange).toHaveBeenCalledWith('mid');
+
+            texts.length = 0;
+            fireEvent[eventType](canvas, { pointerId: 1 });
+            expect(onActiveBandChange).toHaveBeenLastCalledWith(null);
+            expect(texts).toContain('drag bands');
+        }
+    );
 });

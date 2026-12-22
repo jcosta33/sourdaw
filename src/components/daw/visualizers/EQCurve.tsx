@@ -237,6 +237,21 @@ const drawEQGrid = (
     ctx.setLineDash([]);
 };
 
+const computeBandLabelPosition = (
+    bx: number,
+    by: number,
+    dotR: number,
+    size: { width: number; height: number }
+): { labelX: number; labelY: number } => {
+    const labelX = Math.max(8, Math.min(size.width - 8, bx));
+    const aboveY = by - dotR - 4;
+    let labelY = aboveY < 12 ? by + dotR + 11 : aboveY;
+    if (aboveY < 12 && labelX < 100) {
+        labelY = Math.max(labelY, 24);
+    }
+    return { labelX, labelY: Math.min(labelY, size.height - 16) };
+};
+
 const drawEQBandDots = (
     ctx: CanvasRenderingContext2D,
     params: {
@@ -292,9 +307,7 @@ const drawEQBandDots = (
         }
 
         if (isInteractive) {
-            const labelX = Math.max(8, Math.min(width - 8, bx));
-            const aboveY = by - dotR - 4;
-            const labelY = aboveY < 12 ? by + dotR + 11 : aboveY;
+            const { labelX, labelY } = computeBandLabelPosition(bx, by, dotR, { width, height });
             ctx.fillStyle = color;
             ctx.font = `bold ${fontSize}px monospace`;
             ctx.textAlign = 'center';
@@ -453,8 +466,23 @@ export const EQCurve = ({
 }: EQCurveProps): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const activeDragRef = useRef<ActiveDragState | null>(null);
+    const onActiveBandChangeRef = useRef(onActiveBandChange);
     const drawRef = useRef<() => void>(() => {});
     const isInteractive = !!onParamChange;
+
+    useEffect(() => {
+        onActiveBandChangeRef.current = onActiveBandChange;
+    }, [onActiveBandChange]);
+
+    useEffect(
+        () => () => {
+            if (activeDragRef.current !== null) {
+                activeDragRef.current = null;
+                onActiveBandChangeRef.current?.(null);
+            }
+        },
+        []
+    );
 
     useEffect(() => {
         const canvas = canvasRef.current;
@@ -484,9 +512,10 @@ export const EQCurve = ({
             }
             canvas.style.cursor = isInteractive ? 'grab' : 'default';
         }
-        if (hadDrag) {
-            onActiveBandChange?.(null);
+        if (!hadDrag) {
+            return;
         }
+        onActiveBandChangeRef.current?.(null);
         drawRef.current();
     };
 
@@ -520,9 +549,9 @@ export const EQCurve = ({
         }
         const point = scalePointerCoords(event, canvas, width, height);
         const next = computeEqDrag(activeDrag.band, point, { width, height });
+        activeDragRef.current = next;
         onParamChange(BAND_FREQ_PARAMS[next.band], next.freq);
         onParamChange(BAND_GAIN_PARAMS[next.band], next.gain);
-        activeDragRef.current = next;
         drawRef.current();
     };
 
