@@ -11,6 +11,7 @@ import { activateExternalPlugin } from '../activateExternalPlugin';
 import { carriedExternalPluginStates } from '../carriedExternalPluginStates';
 import { clearLoadedExternalPlugins } from '../clearLoadedExternalPlugins';
 import { readExternalPluginStateForCapture } from '../readExternalPluginStateForCapture';
+import { resetExternalPluginRuntimeForGraphRebuild } from '../resetExternalPluginRuntimeForGraphRebuild';
 import { unloadPluginCarryingLiveState } from '../unloadPluginCarryingLiveState';
 import { unloadPluginsBeforeProjectSwitch } from '../unloadPluginsBeforeProjectSwitch';
 
@@ -166,6 +167,46 @@ describe('activating a plugin by its portable id', () => {
         await activate({ stateChunk: SAVED_CHUNK });
 
         expect(loadIds()).toEqual([SAVED_ID, SAVED_ID, 'com.vendor.reverb']);
+        expect(restoredBytes()).toEqual([LIVE_BYTES]);
+    });
+
+    it('keeps the edits of a plugin both times loaded by its descriptor id, with no scanned row', async () => {
+        mocks.loadPluginRepo.mockRejectedValueOnce(new Error('not in registry'));
+        await activate({ stateChunk: SAVED_CHUNK });
+        await removeWithUnsavedEdits();
+        mocks.loadPluginRepo.mockRejectedValueOnce(new Error('not in registry'));
+
+        await activate({ stateChunk: SAVED_CHUNK });
+
+        expect(loadIds()).toEqual([SAVED_ID, 'com.vendor.reverb', SAVED_ID, 'com.vendor.reverb']);
+        expect(restoredBytes()).toEqual([LIVE_BYTES]);
+        expect(mocks.notify).not.toHaveBeenCalled();
+        // The device's own id, so a capture has no id to add.
+        await expect(capturedPortableId()).resolves.toBe(PORTABLE_ID);
+    });
+
+    it('judges held edits by the plugin a taken-over load holds, not the id the device names by then', async () => {
+        scan(ScannedPluginDummy.create({ id: SAVED_ID }));
+        await activate({ stateChunk: SAVED_CHUNK });
+        await removeWithUnsavedEdits();
+        scan();
+        const secondLoad = Promise.withResolvers<unknown>();
+        mocks.loadPluginRepo.mockReset();
+        mocks.loadPluginRepo
+            .mockRejectedValueOnce(new Error('not in registry'))
+            .mockReturnValueOnce(secondLoad.promise);
+        onTestFinished(() => secondLoad.resolve({ instance_id: INSTANCE, parameters: [] }));
+        const overtaken = activate({ stateChunk: SAVED_CHUNK });
+        await vi.waitFor(() => expect(mocks.loadPluginRepo).toHaveBeenCalledTimes(2));
+        mocks.unloadPluginRepo.mockRejectedValueOnce(new Error('bridge down'));
+        const rebuild = resetExternalPluginRuntimeForGraphRebuild();
+        secondLoad.resolve({ instance_id: INSTANCE, parameters: [] });
+        await overtaken;
+        await expect(rebuild).rejects.toThrow('bridge down');
+
+        await activate({ portableId: 'clap:com.vendor.other', stateChunk: SAVED_CHUNK });
+
+        expect(mocks.loadPluginRepo).toHaveBeenCalledTimes(2);
         expect(restoredBytes()).toEqual([LIVE_BYTES]);
     });
 

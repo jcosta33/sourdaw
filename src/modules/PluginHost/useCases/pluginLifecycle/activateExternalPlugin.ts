@@ -452,7 +452,7 @@ async function runActivation(
         recordLoadedPortableId(instanceId, loaded.portableId);
         attachment = publishLoadedInstance(pluginId, instanceId, instance, onLatencyMs);
         if (instance.disposition === 'adopted') {
-            attempt.restoredCarry = takeCarriedState(instanceId, input, loaded.foundElsewhere);
+            attempt.restoredCarry = takeCarriedState(instanceId, input, loaded);
             clearExternalPluginRestoreFailure(instanceId);
             return attachment;
         }
@@ -462,7 +462,7 @@ async function runActivation(
 
     // Carry describes the plugin itself. A failed project restore leaves no
     // carry, and capture writes the same live state the carry would retain.
-    const carried = takeCarriedState(instanceId, input, loaded.foundElsewhere);
+    const carried = takeCarriedState(instanceId, input, loaded);
     if (carried !== undefined) {
         const result = await restoreCarriedState(instanceId, pluginId, carried, attempt);
         const outcome = settleCarriedRestore(result, carried, attempt, attachment);
