@@ -227,7 +227,7 @@ export const DelayTaps = ({
         const canvas = canvasRef.current;
         const ctx = canvas?.getContext('2d');
         if (!canvas || !ctx) {
-            return;
+            return undefined;
         }
 
         const draw = (): void => {
