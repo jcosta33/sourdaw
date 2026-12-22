@@ -835,14 +835,20 @@ describe('Arpeggiator', () => {
         }
 
         function chordEventsAt(timeSamples: number, type: 'noteOn' | 'noteOff', idPrefix: string): MidiEvent[] {
-            return CHORD_PITCHES_UNSORTED.map((note, index) => ({
-                timeSamples,
-                noteInstanceId: `${idPrefix}-${index}`,
-                kind:
-                    type === 'noteOn'
-                        ? { type: 'noteOn', channel: 0, note, velocity: 100 }
-                        : { type: 'noteOff', channel: 0, note },
-            }));
+            return CHORD_PITCHES_UNSORTED.map((note, index) => {
+                if (type === 'noteOn') {
+                    return {
+                        timeSamples,
+                        noteInstanceId: `${idPrefix}-${index}`,
+                        kind: { type: 'noteOn', channel: 0, note, velocity: 100 },
+                    };
+                }
+                return {
+                    timeSamples,
+                    noteInstanceId: `${idPrefix}-${index}`,
+                    kind: { type: 'noteOff', channel: 0, note },
+                };
+            });
         }
 
         function runChordThroughBlocks(
