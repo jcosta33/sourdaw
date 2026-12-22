@@ -43,7 +43,7 @@ describe('DawPickerRow', () => {
             render(<DawPickerRow heading="Item" active onClick={vi.fn()} />);
             const button = screen.getByRole('button', { name: 'Item' });
             expect(button.className).toContain('bg-lit/10');
-            expect(button.className).toContain('ring-lit/50');
+            expect(button.className).toContain('ring-lit');
         });
 
         it('applies the recessed hover class when active is false', () => {
@@ -51,6 +51,7 @@ describe('DawPickerRow', () => {
             const button = screen.getByRole('button', { name: 'Item' });
             expect(button.className).toContain('bg-bg-recess');
             expect(button.className).toContain('hover:bg-accent');
+            expect(button.className).toContain('hover:ring-border-active');
         });
 
         it('merges a custom className without clobbering the base variant classes', () => {

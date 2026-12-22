@@ -3,7 +3,11 @@ import { type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
 import { Row } from '#/components/layout';
 import { cn } from '#/utils/Styles/cn';
 
-import { RECESSED_SELECTED_CLASS_NAME, RECESSED_SURFACE_CLASS_NAME } from './recessedSurface';
+import {
+    RECESSED_HOVER_CLASS_NAME,
+    RECESSED_SELECTED_CLASS_NAME,
+    RECESSED_SURFACE_CLASS_NAME,
+} from './recessedSurface';
 
 export type DawFilterChipOption<Value extends string> = {
     value: Value;
@@ -93,7 +97,7 @@ export const DawFilterChipGroup = <Value extends string>({
                             RECESSED_SURFACE_CLASS_NAME,
                             isActive
                                 ? cn(RECESSED_SELECTED_CLASS_NAME, 'text-lit', option.activeClassName)
-                                : 'text-text-tertiary hover:bg-accent hover:text-foreground'
+                                : cn('text-text-tertiary hover:text-foreground', RECESSED_HOVER_CLASS_NAME)
                         )}
                     >
                         {option.icon}

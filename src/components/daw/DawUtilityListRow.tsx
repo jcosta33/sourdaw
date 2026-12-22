@@ -3,7 +3,11 @@ import { type ReactElement, type ReactNode } from 'react';
 import { Row } from '#/components/layout';
 import { cn } from '#/utils/Styles/cn';
 
-import { RECESSED_SELECTED_CLASS_NAME, RECESSED_SURFACE_CLASS_NAME } from './recessedSurface';
+import {
+    RECESSED_HOVER_CLASS_NAME,
+    RECESSED_SELECTED_CLASS_NAME,
+    RECESSED_SURFACE_CLASS_NAME,
+} from './recessedSurface';
 
 type DawUtilityListRowProps = {
     title: ReactNode;
@@ -50,7 +54,7 @@ export const DawUtilityListRow = ({
     const sharedClassName = cn(
         'mx-1 my-px w-[calc(100%-0.5rem)] px-2 py-1.5 text-left transition-colors',
         RECESSED_SURFACE_CLASS_NAME,
-        onPress ? 'hover:bg-accent' : '',
+        onPress && !active ? RECESSED_HOVER_CLASS_NAME : '',
         active ? RECESSED_SELECTED_CLASS_NAME : '',
         dimmed ? 'opacity-40' : '',
         className

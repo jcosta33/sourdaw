@@ -42,7 +42,9 @@ export const DawHeaderBand = ({
             <Row gap={2} className="min-w-0">
                 {startSlot}
                 {title !== undefined ? (
-                    <span className={cn('text-xs font-medium text-muted-foreground', titleClassName)}>{title}</span>
+                    <span className={cn('text-caption font-medium text-muted-foreground', titleClassName)}>
+                        {title}
+                    </span>
                 ) : null}
                 {children}
             </Row>
