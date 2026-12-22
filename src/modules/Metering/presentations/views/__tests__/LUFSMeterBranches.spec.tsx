@@ -178,7 +178,10 @@ describe('LUFSMeter — canvas backing follows the delivered box on resize', () 
 
 const BAR_WIDTH_PX = 10;
 
-type DrawOp = { kind: 'fillRect'; x: number; width: number } | { kind: 'stroke'; dash: number[]; y: number };
+type DrawOp =
+    | { kind: 'fillRect'; x: number; width: number }
+    | { kind: 'stroke'; dash: number[]; y: number }
+    | { kind: 'fillText'; text: string };
 
 /** Renders one frame against a recording 2D context and returns the ops in paint order. */
 const drawFrame = (): { ops: DrawOp[]; shadowBlurWrites: number[] } => {
@@ -201,7 +204,9 @@ const drawFrame = (): { ops: DrawOp[]; shadowBlurWrites: number[] } => {
             pathY = y;
         },
         lineTo: vi.fn(),
-        fillText: vi.fn(),
+        fillText: (text: string) => {
+            ops.push({ kind: 'fillText', text });
+        },
         setLineDash: (segments: number[]) => {
             dash = [...segments];
         },
@@ -253,5 +258,13 @@ describe('LUFSMeter — canvas painting', () => {
         const { ops } = drawFrame();
         const targetOp = ops.find((op) => op.kind === 'stroke' && op.dash.length === 2);
         expect(targetOp).toMatchObject({ kind: 'stroke', y: 34.5 });
+    });
+
+    it('paints the dB scale labels after the target line so the line never crosses them', () => {
+        const { ops } = drawFrame();
+        const targetIndex = ops.findIndex((op) => op.kind === 'stroke' && op.dash.length === 2);
+        const labelIndex = ops.findIndex((op) => op.kind === 'fillText' && op.text === '-12');
+        expect(labelIndex).toBeGreaterThan(-1);
+        expect(labelIndex).toBeGreaterThan(targetIndex);
     });
 });

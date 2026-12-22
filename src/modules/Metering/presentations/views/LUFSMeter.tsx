@@ -222,21 +222,12 @@ export const LUFSMeter = ({ height = 160, width = 48, target = R128_TARGET_LUFS 
             ctx.strokeStyle = screenColor.grid();
             ctx.lineWidth = 1;
             ctx.setLineDash([]);
-            ctx.font = SCREEN_LABEL_FONT;
-            ctx.fillStyle = screenColor.label();
-            ctx.textAlign = 'right';
-            ctx.textBaseline = 'top';
             for (let db = maxLUFS; db >= minLUFS; db -= GRID_STEP_DB) {
                 const lineY = Math.round(lufsToY(db));
                 ctx.beginPath();
                 ctx.moveTo(0, lineY + 0.5);
                 ctx.lineTo(drawWidth, lineY + 0.5);
                 ctx.stroke();
-                const labelY = lineY + SCALE_LABEL_OFFSET_PX;
-                const labelFits = labelY + SCALE_LABEL_HEIGHT_PX <= plotHeight;
-                if (db % labelStepDb === 0 && labelFits) {
-                    ctx.fillText(`${db}`, drawWidth - 2, labelY);
-                }
             }
 
             // Momentary bar
@@ -276,6 +267,19 @@ export const LUFSMeter = ({ height = 160, width = 48, target = R128_TARGET_LUFS 
             ctx.lineTo(drawWidth, targetY + 0.5);
             ctx.stroke();
             ctx.setLineDash([]);
+
+            // Scale labels after the target line so its dashes never cross a label
+            ctx.font = SCREEN_LABEL_FONT;
+            ctx.fillStyle = screenColor.label();
+            ctx.textAlign = 'right';
+            ctx.textBaseline = 'top';
+            for (let db = maxLUFS; db >= minLUFS; db -= GRID_STEP_DB) {
+                const labelY = Math.round(lufsToY(db)) + SCALE_LABEL_OFFSET_PX;
+                const labelFits = labelY + SCALE_LABEL_HEIGHT_PX <= plotHeight;
+                if (db % labelStepDb === 0 && labelFits) {
+                    ctx.fillText(`${db}`, drawWidth - 2, labelY);
+                }
+            }
 
             // Bar captions in the bottom row
             ctx.font = SCREEN_LABEL_FONT;
