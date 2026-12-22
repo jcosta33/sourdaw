@@ -11,12 +11,13 @@ type LatchButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
 };
 
 /** The light under a key that is on, by what the latch means. The label takes its colour from the light. */
+// The label shares keep the five labels readable and at least 8 apart in both themes.
 const ON_LIGHTS = {
-    lit: '[--key-light:var(--color-lit)]',
-    solo: '[--key-light:var(--color-state-solo)] [--key-label-tone:72%]',
-    mute: '[--key-light:var(--color-state-mute)]',
-    record: '[--key-light:var(--color-state-record)]',
-    play: '[--key-light:var(--color-state-play)]',
+    lit: '[--key-light:var(--color-lit)] [--key-label-tone:64%]',
+    solo: '[--key-light:var(--color-state-solo)] [--key-label-tone:84%]',
+    mute: '[--key-light:var(--color-state-mute)] [--key-label-tone:72%]',
+    record: '[--key-light:var(--color-state-record)] [--key-label-tone:90%]',
+    play: '[--key-light:var(--color-state-play)] [--key-label-tone:96%]',
 };
 
 /**

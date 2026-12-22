@@ -177,7 +177,7 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
     { name: '--color-key-bottom', darkValue: '#161412', lightValue: '#ebe5dc' },
     { name: '--color-key-hover-top', darkValue: '#0f0e0d', lightValue: '#e3dcd2' },
     { name: '--color-key-hover-bottom', darkValue: '#201d1a', lightValue: '#f3eee6' },
-    { name: '--color-key-pressed', darkValue: '#030303', lightValue: '#d8d1c6' },
+    { name: '--color-key-pressed', darkValue: '#030303', lightValue: '#e3dcd2' },
     { name: '--color-brass-top', darkValue: '#b5833f', lightValue: null },
     { name: '--color-brass-pressed-top', darkValue: '#a37535', lightValue: null },
     { name: '--color-brass-pressed-bottom', darkValue: '#c08f4c', lightValue: '#b5833f' },
