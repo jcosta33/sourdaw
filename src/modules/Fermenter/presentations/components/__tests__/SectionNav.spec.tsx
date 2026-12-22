@@ -36,7 +36,8 @@ describe('SectionNav', () => {
         }
     });
 
-    it('keeps each selected section’s accent styling', () => {
+    // The `aria-selected:` prefix lets the fill outrank the key's own selected state.
+    it('keeps each selected section’s accent fill and label', () => {
         const accents: Record<FermenterSection, string> = {
             osc: 'lavender',
             filter: 'cyan',
@@ -52,7 +53,7 @@ describe('SectionNav', () => {
         for (const [section, label] of SECTION_LABELS) {
             const { unmount } = renderSectionNav(section);
             expect(screen.getByRole('tab', { name: label })).toHaveClass(
-                `bg-[var(--color-accent-${accents[section]})]`,
+                `aria-selected:bg-[var(--color-accent-${accents[section]})]`,
                 'text-white'
             );
             for (const [unselectedSection, unselectedLabel] of SECTION_LABELS) {
@@ -60,7 +61,9 @@ describe('SectionNav', () => {
                     continue;
                 }
                 const unselectedTab = screen.getByRole('tab', { name: unselectedLabel });
-                expect(unselectedTab).not.toHaveClass(`bg-[var(--color-accent-${accents[unselectedSection]})]`);
+                expect(unselectedTab).not.toHaveClass(
+                    `aria-selected:bg-[var(--color-accent-${accents[unselectedSection]})]`
+                );
                 expect(unselectedTab).not.toHaveClass('text-white');
                 expect(unselectedTab).toHaveClass('text-muted-foreground');
             }

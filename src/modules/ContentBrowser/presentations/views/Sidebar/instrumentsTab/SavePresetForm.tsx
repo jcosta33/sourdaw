@@ -87,7 +87,7 @@ function SavePresetFields({
                 <Button
                     variant="default"
                     size="xs"
-                    className="text-[11px] h-7 px-3 bg-[var(--color-accent-orange)] text-orange-950 hover:bg-[var(--color-accent-orange)]/90"
+                    className="text-[11px] h-7 px-3"
                     onClick={onSave}
                     disabled={!name.trim()}
                 >

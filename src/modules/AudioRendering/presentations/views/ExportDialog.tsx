@@ -1084,7 +1084,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                     variant="destructive"
                     size="sm"
                     onClick={handleCancel}
-                    className="border border-red-900/50 bg-red-950 text-red-400 hover:bg-red-900 hover:text-red-200"
+                    className="border border-red-900/50 bg-red-950 text-red-200 hover:bg-red-900 hover:text-red-200"
                 >
                     <X className="mr-1 size-3.5" />
                     Cancel export
@@ -1178,7 +1178,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                 data-testid="export-mode-mixdown"
                                 className={
                                     mode === 'mixdown'
-                                        ? 'w-full border-orange-500/30 bg-orange-700/20 text-orange-300 hover:bg-orange-700/30'
+                                        ? 'w-full border-orange-500/30 bg-orange-700/20 hover:bg-orange-700/30'
                                         : 'w-full border-orange-900/40 text-muted-foreground hover:border-orange-500/20 hover:bg-orange-950/20 hover:text-orange-200'
                                 }
                                 disabled={exporting}
@@ -1193,7 +1193,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                 data-testid="export-mode-stems"
                                 className={
                                     mode === 'stems'
-                                        ? 'w-full border-amber-500/30 bg-amber-700/20 text-amber-300 hover:bg-amber-700/30'
+                                        ? 'w-full border-amber-500/30 bg-amber-700/20 hover:bg-amber-700/30'
                                         : 'w-full border-orange-900/40 text-muted-foreground hover:border-amber-500/20 hover:bg-amber-950/20 hover:text-amber-200'
                                 }
                                 disabled={exporting}
@@ -1207,7 +1207,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                 onClick={() => setMode('render-to-clip')}
                                 className={
                                     mode === 'render-to-clip'
-                                        ? 'w-full border-amber-500/30 bg-amber-700/20 text-amber-300 hover:bg-amber-700/30'
+                                        ? 'w-full border-amber-500/30 bg-amber-700/20 hover:bg-amber-700/30'
                                         : 'w-full border-orange-900/40 text-muted-foreground hover:border-amber-500/20 hover:bg-amber-950/20 hover:text-amber-200'
                                 }
                                 disabled={exporting}
