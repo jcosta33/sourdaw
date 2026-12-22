@@ -47,7 +47,7 @@ export function setCrustStreamingPreset(deviceId: string, presetId: string): Pro
             }
             const projectIdentity = captureProjectIdentity();
             const capturedDeviceState = canonicalJson(prior ?? null);
-            let committed = false;
+            const status: { committed: boolean } = { committed: false };
             try {
                 await executeUserAppAction(
                     {
@@ -60,7 +60,7 @@ export function setCrustStreamingPreset(deviceId: string, presetId: string): Pro
                     {
                         skipMacroRecording: true,
                         onCommitted: () => {
-                            committed = true;
+                            status.committed = true;
                         },
                         shouldExecute: () => {
                             if (latestChoiceByDevice.get(deviceId) !== choice) {
@@ -95,7 +95,7 @@ export function setCrustStreamingPreset(deviceId: string, presetId: string): Pro
                 notifyUser('Could not save the loudness target.', 'error');
                 return false;
             }
-            return committed && latestChoiceByDevice.get(deviceId) === choice;
+            return status.committed && latestChoiceByDevice.get(deviceId) === choice;
         } finally {
             if (pendingByDevice.get(deviceId) === task) {
                 pendingByDevice.delete(deviceId);

@@ -237,6 +237,15 @@ export const CrustPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
         setCeilingDraft(null);
     }
 
+    async function handleSelectStreamingPreset(preset: StreamingPreset): Promise<void> {
+        setOpenMenu(null);
+        const writeCeiling = preset.id !== 'custom' ? numeric.capture(CRUST_PARAM_IDS.ceiling) : null;
+        const accepted = await setCrustStreamingPreset(deviceId, preset.id);
+        if (accepted && writeCeiling) {
+            writeCeiling(preset.tpCeiling);
+        }
+    }
+
     return (
         <div className="crust-faceplate @container h-full min-h-0 text-foreground">
             <Stack
@@ -301,16 +310,7 @@ export const CrustPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                                         active={patch.streamingPreset === preset.id}
                                         className="crust-window w-full rounded-md"
                                         onPress={() => {
-                                            setOpenMenu(null);
-                                            const writeCeiling =
-                                                preset.id !== 'custom'
-                                                    ? numeric.capture(CRUST_PARAM_IDS.ceiling)
-                                                    : null;
-                                            void setCrustStreamingPreset(deviceId, preset.id).then((accepted) => {
-                                                if (accepted && writeCeiling) {
-                                                    writeCeiling(preset.tpCeiling);
-                                                }
-                                            });
+                                            void handleSelectStreamingPreset(preset);
                                         }}
                                         role="option"
                                         aria-selected={patch.streamingPreset === preset.id}
