@@ -15,7 +15,7 @@ import { isNativeProjectRuntimeAvailable } from '#/modules/Project/useCases';
 import { measureIntegratedLoudness } from '#/utils/audioMetering/measureIntegratedLoudness';
 import { measureTruePeak } from '#/utils/audioMetering/measureTruePeak';
 
-import { type ExportByteWriter } from '../../../models/ExportAudioSource';
+import { type ExportByteWriter, type ExportEncodeResult } from '../../../models/ExportAudioSource';
 import { loadExportSettings } from '../../../useCases/loadExportSettings';
 import * as normalizationUseCase from '../../../useCases/normalizeExportBuffer';
 import { renderToClip } from '../../../useCases/renderToClip';
@@ -101,7 +101,7 @@ type EncodeOgg = (
     progress: Parameters<WavEncoder>[2],
     writer: ExportByteWriter,
     signal?: AbortSignal
-) => Promise<void>;
+) => Promise<ExportEncodeResult>;
 type Commit = () => Promise<void>;
 type OfflineRenderOptions = Parameters<RenderOffline>[0];
 type Deferred<TValue> = {
@@ -174,9 +174,11 @@ const mocks = vi.hoisted((): ExportDialogMocks => {
         encodeFlac: vi.fn<EncodeFlac>(),
         encodeVorbis: vi.fn<EncodeOgg>(async (_source, _progress, writer) => {
             await writer.write(new Uint8Array([10]));
+            return { overGain: 1 };
         }),
         encodeOpus: vi.fn<EncodeOgg>(async (_source, _progress, writer) => {
             await writer.write(new Uint8Array([11]));
+            return { overGain: 1 };
         }),
         commit: vi.fn<Commit>(async () => {}),
         getAudioContext: vi.fn<() => BaseAudioContext | null>(() => null),

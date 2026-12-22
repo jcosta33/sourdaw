@@ -7,6 +7,8 @@ type ExportPcmShape = {
     readonly gain?: number;
     /** Raw finite sample peak, measured before gain by the complete target pass. */
     readonly samplePeak?: number;
+    /** The export asked for loudness normalisation, so peaks above full scale are still scaled down. */
+    readonly normalized?: boolean;
 };
 
 export type ExportAudioSource = ExportPcmShape &
@@ -18,4 +20,9 @@ export type ExportAudioSource = ExportPcmShape &
 export type ExportByteWriter = {
     write: (bytes: Uint8Array) => Promise<void>;
     checkCancelled?: () => void;
+};
+
+/** What a streaming encode applied to keep its file within full scale; 1 when it lowered nothing. */
+export type ExportEncodeResult = {
+    readonly overGain: number;
 };
