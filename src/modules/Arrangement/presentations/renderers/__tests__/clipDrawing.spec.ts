@@ -1,8 +1,10 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { applyTimelineTestTokens, removeTimelineTestTokens } from '../../../__tests__/timelineThemeTokens';
 import { type ClipRenderModel, type TimelineRenderModel } from '../../../models/TimelineRenderModel';
 import { drawClip } from '../clipDrawing';
 import { computeClipLabelLayout } from '../clipLabel';
+import { readTimelinePalette } from '../timelinePalette';
 
 type GetCachedAudioBufferMock = (input: { bufferId: string }) => AudioBuffer | null;
 
@@ -511,5 +513,80 @@ describe('drawClip (Coordinate Conventions)', () => {
         // The waveform starts on the clip's first beat: no leading gap.
         const firstWaveformLineTo = mockCtx.lineTo.mock.calls.find((args: number[]) => args[1] !== 2.5);
         expect(firstWaveformLineTo![0]).toBeCloseTo(50); // beat 2
+    });
+});
+
+describe('drawClip outlines and names', () => {
+    type Stroke = { color: string; dash: number[]; box: number[] };
+
+    const recording_ctx = () => {
+        const strokes: Stroke[] = [];
+        const texts: { text: string; color: string; alpha: number }[] = [];
+        let box: number[] = [];
+        let dash: number[] = [];
+        const ctx = {
+            globalAlpha: 1,
+            fillStyle: '',
+            strokeStyle: '',
+            lineWidth: 1,
+            lineDashOffset: 0,
+            font: '',
+            beginPath: vi.fn(),
+            roundRect: vi.fn((x: number, y: number, w: number, h: number) => {
+                box = [x, y, w, h];
+            }),
+            fill: vi.fn(),
+            fillRect: vi.fn(),
+            translate: vi.fn(),
+            measureText: vi.fn(() => ({ width: 10 })),
+            setLineDash: vi.fn((next: number[]) => {
+                dash = next;
+            }),
+            stroke: vi.fn(() => {
+                strokes.push({ color: ctx.strokeStyle, dash, box });
+            }),
+            fillText: vi.fn((text: string) => {
+                texts.push({ text, color: ctx.fillStyle, alpha: ctx.globalAlpha });
+            }),
+        };
+        return { ctx: ctx as unknown as CanvasRenderingContext2D, strokes, texts };
+    };
+    // Beats 2 to 6 at 25 px a beat on a 40 px row at y 0: the body is x 50, y 2, 100 by 36.
+    const clip_of = (overrides: Partial<ClipRenderModel>) =>
+        create_audio_clip({ audioBufferId: undefined, ...overrides });
+    const selected = create_test_model({ selectedClipIds: ['audio-clip-1'] });
+
+    beforeEach(applyTimelineTestTokens);
+    afterEach(removeTimelineTestTokens);
+
+    it.each([{ isGhost: true }, { isLinkedInstance: true }, { generating: true }])(
+        'keeps the dashes of %o inside the selection ring',
+        (kind) => {
+            const { ctx, strokes } = recording_ctx();
+
+            drawClip(ctx, clip_of(kind), selected, 0, 40);
+
+            const lit = readTimelinePalette().lit.css;
+            expect(strokes.find((stroke) => stroke.dash.length > 0)?.box).toEqual([51.5, 3.5, 97, 33]);
+            expect(strokes.find((stroke) => stroke.color === lit)?.box).toEqual([50, 2, 100, 36]);
+        }
+    );
+
+    it('keeps the dashes on the edge of a clip that is not selected', () => {
+        const { ctx, strokes } = recording_ctx();
+
+        drawClip(ctx, clip_of({ isGhost: true }), create_test_model(), 0, 40);
+
+        const dashed = strokes.filter((stroke) => stroke.dash.length > 0);
+        expect(dashed.map((stroke) => stroke.box)).toEqual([[50, 2, 100, 36]]);
+    });
+
+    it('fades the generating name on a muted track once, by its ink', () => {
+        const { ctx, texts } = recording_ctx();
+
+        drawClip(ctx, clip_of({ generating: true }), create_test_model(), 0, 40, true);
+
+        const ink = readTimelinePalette().clipNameInk(false, true).css;
+        expect(texts).toEqual([{ text: 'Generating...', color: ink, alpha: 1 }]);
     });
 });

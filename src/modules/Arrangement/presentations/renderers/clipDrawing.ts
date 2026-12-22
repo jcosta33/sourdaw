@@ -31,6 +31,7 @@ import {
     hintBarX,
     INLINE_BACKDROP_ALPHA,
     MIN_SEAM_SPACING_CSS_PX,
+    outlineInset,
     RESIZE_HANDLE_ALPHA,
     SELECTION_RING_CSS_PX,
     waveformGeometry,
@@ -129,6 +130,16 @@ export const drawClip = (
     const palette = readTimelinePalette();
     const ink = palette.clipInk(clipColor(clip, ''), clipInkVariant(clip.muted, isSelected));
     const alpha = clipAlpha(trackMuted);
+    const inset = outlineInset(isSelected);
+    const drawDashes = (color: string, dash: number[]): void => {
+        strokeClipOutline(ctx, x + inset, clipY + inset, w - inset * 2, clipH - inset * 2, color, dash);
+    };
+    const drawSelectionMark = (): void => {
+        strokeClipOutline(ctx, x, clipY, w, clipH, palette.lit.css, []);
+        if (w > 16) {
+            drawResizeHandles(ctx, palette.lit.css, x, clipY, w, clipH);
+        }
+    };
 
     if (clip.generating) {
         ctx.globalAlpha = generatingBodyAlpha(now) * alpha;
@@ -138,11 +149,18 @@ export const drawClip = (
 
         ctx.globalAlpha = alpha;
         ctx.lineDashOffset = -(now / 1000) * 20;
-        strokeClipOutline(ctx, x, clipY, w, clipH, ink.edge.css, [4, 4]);
+        drawDashes(ink.edge.css, [4, 4]);
         ctx.lineDashOffset = 0;
 
-        drawClipName(ctx, 'Generating...', palette.textPrimary.css, x, w, trackY, GENERATING_LABEL_FONT);
+        // The name ink carries the muted fade itself.
         ctx.globalAlpha = 1;
+        const nameInk = palette.clipNameInk(false, trackMuted).css;
+        drawClipName(ctx, 'Generating...', nameInk, x, w, trackY, GENERATING_LABEL_FONT);
+        if (isSelected) {
+            ctx.globalAlpha = alpha;
+            drawSelectionMark();
+            ctx.globalAlpha = 1;
+        }
         return;
     }
 
@@ -185,15 +203,12 @@ export const drawClip = (
 
     ctx.globalAlpha = alpha;
     if (clip.isGhost) {
-        strokeClipOutline(ctx, x, clipY, w, clipH, palette.ghost.css, [4, 3]);
+        drawDashes(palette.ghost.css, [4, 3]);
     } else if (clip.isLinkedInstance) {
-        strokeClipOutline(ctx, x, clipY, w, clipH, palette.linked.css, [3, 2]);
+        drawDashes(palette.linked.css, [3, 2]);
     }
     if (isSelected) {
-        strokeClipOutline(ctx, x, clipY, w, clipH, palette.lit.css, []);
-        if (w > 16) {
-            drawResizeHandles(ctx, palette.lit.css, x, clipY, w, clipH);
-        }
+        drawSelectionMark();
     }
     ctx.globalAlpha = 1;
 };

@@ -18,6 +18,8 @@ import { getTimelineGridLines } from './timelineGrid';
 import {
     COMP_REGION_ALPHA,
     EMPTY_TRACK_HINT,
+    emptyTrackTitle,
+    folderRowTitle,
     LOOP_TINT_ALPHA,
     PLAYHEAD_HALF_HEAD,
     PLAYHEAD_HEAD_HEIGHT,
@@ -25,7 +27,6 @@ import {
     TAKE_BORDER_ALPHA,
     TAKE_FILL_ALPHA,
     TAKE_ROW_HEIGHT,
-    TRACK_KIND_LABELS,
 } from './timelineRows';
 import { readTimelinePalette, type TimelinePalette } from './timelinePalette';
 
@@ -139,7 +140,7 @@ function drawRows(
         if (isFolder) {
             fillLaneText(
                 ctx,
-                track.name.toUpperCase(),
+                folderRowTitle(track),
                 palette.textSecondary.css,
                 10,
                 top + track.height / 2 + 4,
@@ -215,8 +216,7 @@ function drawClips(
 
         if (isSpanVisible(model, viewportHeight, y, h)) {
             if (track.clips.length === 0) {
-                const kindLabel = TRACK_KIND_LABELS[track.kind] ?? '';
-                const name = `${track.name}  ·  ${kindLabel}`;
+                const name = emptyTrackTitle(track);
                 fillLaneText(ctx, name, palette.textSecondary.css, 8, y + h / 2, width - 16);
                 fillLaneText(ctx, EMPTY_TRACK_HINT, palette.textTertiary.css, 8, y + h / 2 + 14, width - 16);
             }

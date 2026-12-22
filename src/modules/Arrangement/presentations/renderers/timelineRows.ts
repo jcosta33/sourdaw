@@ -1,6 +1,6 @@
 /** Row facts both timeline renderers draw from. */
 
-export const TRACK_KIND_LABELS: Record<string, string> = {
+const TRACK_KIND_LABELS: Record<string, string> = {
     audio: 'AUDIO',
     midi: 'MIDI',
     bus: 'BUS',
@@ -9,6 +9,19 @@ export const TRACK_KIND_LABELS: Record<string, string> = {
 };
 
 export const EMPTY_TRACK_HINT = 'Drop audio/MIDI here or use Draw tool';
+
+/** The words of a row say it is muted, so that colour is not the only sign. */
+function mutedSuffix(muted: boolean): string {
+    return muted ? '  ·  MUTED' : '';
+}
+
+export function emptyTrackTitle(track: { name: string; kind: string; muted: boolean }): string {
+    return `${track.name}  ·  ${TRACK_KIND_LABELS[track.kind] ?? ''}${mutedSuffix(track.muted)}`;
+}
+
+export function folderRowTitle(track: { name: string; muted: boolean }): string {
+    return `${track.name.toUpperCase()}${mutedSuffix(track.muted)}`;
+}
 
 export const SELECTED_ROW_ALPHA = 0.82;
 export const LOOP_TINT_ALPHA = 0.05;

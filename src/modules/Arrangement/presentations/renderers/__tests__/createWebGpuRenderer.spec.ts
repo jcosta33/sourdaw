@@ -2863,3 +2863,93 @@ describe('createWebGpuRenderer vertex budget', () => {
         expect(bars).toHaveLength(80);
     });
 });
+
+describe('createWebGpuRenderer rows, outlines and playhead', () => {
+    const frame = async (tracks: TrackRenderModel[], view: Partial<TimelineRenderModel> = {}) => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 400;
+        canvas.height = 120;
+        const handles = install_webgpu_mocks(canvas);
+        const inks: { text: string; color: string }[] = [];
+        handles.labelFillText.mockImplementation(function (this: { fillStyle: string }, text: string) {
+            inks.push({ text, color: this.fillStyle });
+        });
+        const renderer = await createWebGpuRenderer(canvas);
+        if (!renderer) {
+            throw new Error('expected WebGPU renderer');
+        }
+        renderer.render({ ...create_test_model(), tracks, pixelsPerBeat: 25, ...view });
+        return { rects: decode_rects(handles, canvas), inks };
+    };
+    const lit = () => readTimelinePalette().lit.rgba;
+
+    it('says MUTED on a muted empty track and a muted folder row, in the same ink', async () => {
+        const row = (index: number, changes: Partial<TrackRenderModel>): TrackRenderModel => ({
+            ...one_clip_track(index, 40, full_width_clip('unused')),
+            clips: [],
+            ...changes,
+        });
+
+        const { inks } = await frame([
+            row(0, { name: 'Keys', muted: true }),
+            row(1, { name: 'Drums', kind: 'folder', muted: true }),
+            row(2, { name: 'Bass' }),
+        ]);
+
+        const ink = readTimelinePalette().textSecondary.css;
+        expect(inks).toEqual(
+            expect.arrayContaining([
+                { text: 'Keys  ·  AUDIO  ·  MUTED', color: ink },
+                { text: 'DRUMS  ·  MUTED', color: ink },
+                { text: 'Bass  ·  AUDIO', color: ink },
+            ])
+        );
+    });
+
+    it.each([{ isGhost: true }, { isLinkedInstance: true }, { generating: true }])(
+        'rings a selected clip and keeps the dashes of %o inside the ring',
+        async (kind) => {
+            const clip = full_width_clip('c', { startBeat: 2, endBeat: 6, audioBufferId: undefined, ...kind });
+
+            const { rects } = await frame([one_clip_track(0, 40, clip)], { selectedClipIds: ['c'] });
+
+            // The body is x 50 to 150, y 2 to 38; the ring is 1.5 px of it.
+            const palette = readTimelinePalette();
+            let dash = 'isGhost' in kind ? palette.ghost.rgba : palette.linked.rgba;
+            if ('generating' in kind) {
+                dash = palette.clipInk('#336699', 'selected').edge.rgba;
+            }
+            const ring = rects_in(rects, lit(), 1);
+            expect(ring).toContainEqual(expect.objectContaining({ x1: 50, y1: 2, x2: 150, y2: 3.5 }));
+            const dashes = rects_in(rects, dash, 1).filter((rect) => rect.y2 - rect.y1 <= 4 || rect.x2 - rect.x1 <= 4);
+            expect(dashes.length).toBeGreaterThan(0);
+            for (const rect of dashes) {
+                expect(rect.x1).toBeGreaterThanOrEqual(51.5);
+                expect(rect.x2).toBeLessThanOrEqual(148.5);
+                expect(rect.y1).toBeGreaterThanOrEqual(3.5);
+                expect(rect.y2).toBeLessThanOrEqual(36.5);
+            }
+        }
+    );
+
+    it('writes the generating name of a muted track in the muted ink', async () => {
+        const clip = full_width_clip('c', { generating: true });
+
+        const { inks } = await frame([{ ...one_clip_track(0, 40, clip), muted: true }]);
+
+        const ink = readTimelinePalette().clipNameInk(false, true).css;
+        expect(inks).toContainEqual({ text: 'Generating...', color: ink });
+    });
+
+    it.each([
+        { playheadPosition: -0.08, shown: true },
+        { playheadPosition: -0.24, shown: false },
+        { playheadPosition: 16.08, shown: true },
+        { playheadPosition: 16.24, shown: false },
+    ])('draws the playhead head while any of it is on canvas: $playheadPosition', async (scene) => {
+        const { rects } = await frame([], { playheadPosition: scene.playheadPosition });
+
+        // The line and the head's one quad.
+        expect(rects_in(rects, lit(), 1)).toHaveLength(scene.shown ? 2 : 0);
+    });
+});

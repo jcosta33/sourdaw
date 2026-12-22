@@ -13,6 +13,8 @@ import { readTimelinePalette, type TimelinePalette } from './timelinePalette';
 import {
     COMP_REGION_ALPHA,
     EMPTY_TRACK_HINT,
+    emptyTrackTitle,
+    folderRowTitle,
     LOOP_TINT_ALPHA,
     PLAYHEAD_HALF_HEAD,
     PLAYHEAD_HEAD_HEIGHT,
@@ -20,7 +22,6 @@ import {
     TAKE_BORDER_ALPHA,
     TAKE_FILL_ALPHA,
     TAKE_ROW_HEIGHT,
-    TRACK_KIND_LABELS,
 } from './timelineRows';
 import {
     type AddTimelineLabel,
@@ -155,7 +156,7 @@ function drawRows(
 
         if (isFolder) {
             addLabel(
-                track.name.toUpperCase(),
+                folderRowTitle(track),
                 CLIP_LABEL_FONT,
                 palette.textSecondary.css,
                 10,
@@ -164,7 +165,7 @@ function drawRows(
             );
         } else if (track.clips.length === 0) {
             const middle = topCss + track.height / 2;
-            const name = `${track.name}  ·  ${TRACK_KIND_LABELS[track.kind] ?? ''}`;
+            const name = emptyTrackTitle(track);
             addLabel(name, CLIP_LABEL_FONT, palette.textSecondary.css, 8, middle, widthCss - 16);
             addLabel(EMPTY_TRACK_HINT, CLIP_LABEL_FONT, palette.textTertiary.css, 8, middle + 14, widthCss - 16);
         }
@@ -302,12 +303,13 @@ function drawPlayhead(
     { width, height, dpr }: FrameSize
 ): void {
     const x = Math.round((model.playheadPosition - model.viewportStartBeat) * model.pixelsPerBeat * dpr);
-    if (x < 0 || x > width) {
-        return;
-    }
     const thickness = Math.max(1, Math.round(dpr));
     const center = x + thickness / 2;
     const half = PLAYHEAD_HALF_HEAD * dpr;
+    // The head reaches either side of the line, so it can show while the line itself does not.
+    if (center + half <= 0 || center - half >= width) {
+        return;
+    }
     const headBottom = PLAYHEAD_HEAD_HEIGHT * dpr;
     const lit = palette.lit.rgba;
 

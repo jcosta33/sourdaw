@@ -50,6 +50,11 @@ export function clipDisplayName(clip: ClipRenderModel): string {
     return clip.isLinkedInstance ? `⧉ ${clip.name}` : clip.name;
 }
 
+/** How far inside its edge a clip's dashed outline runs: clear of the selection ring if it has one. */
+export function outlineInset(selected: boolean): number {
+    return selected ? SELECTION_RING_CSS_PX : 0;
+}
+
 /** The "generating" pulse, from a monotonic clock in ms. */
 export function generatingBodyAlpha(now: number): number {
     return (Math.sin(now / 150) + 1) * 0.15 + 0.1;

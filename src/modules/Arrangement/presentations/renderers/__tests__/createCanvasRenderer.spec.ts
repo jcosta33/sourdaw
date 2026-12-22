@@ -449,3 +449,36 @@ describe('createCanvasRenderer', () => {
         expect(drawn.map((clip) => clip.id)).not.toContain('var-off');
     });
 });
+
+describe('createCanvasRenderer muted rows', () => {
+    afterEach(() => {
+        removeTimelineTestTokens();
+        vi.restoreAllMocks();
+    });
+
+    it('says MUTED on a muted empty track and a muted folder row, in the same ink', () => {
+        applyTimelineTestTokens();
+        const { ctx, fillTextLog } = createMockCtx();
+        vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+            (() => ctx) as unknown as typeof HTMLCanvasElement.prototype.getContext
+        );
+        const renderer = createCanvasRenderer(document.createElement('canvas'));
+        renderer.resize(400, 200);
+
+        renderer.render(
+            createTestModel({
+                tracks: [
+                    createTestTrack({ id: 't0', index: 0, name: 'Keys', muted: true }),
+                    createTestTrack({ id: 'f0', index: 1, kind: 'folder', name: 'Drums', muted: true }),
+                    createTestTrack({ id: 't2', index: 2, name: 'Bass' }),
+                ],
+            })
+        );
+
+        const { textSecondary } = readTimelinePalette();
+        const ink_of = (text: string) => fillTextLog.find((entry) => entry.text === text)?.fillStyle;
+        expect(ink_of('Keys  ·  AUDIO  ·  MUTED')).toBe(textSecondary.css);
+        expect(ink_of('DRUMS  ·  MUTED')).toBe(textSecondary.css);
+        expect(ink_of('Bass  ·  AUDIO')).toBe(textSecondary.css);
+    });
+});
