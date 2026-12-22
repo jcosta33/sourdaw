@@ -1743,6 +1743,114 @@ expect(
         nightlyReportRun.includes('gh issue create --repo "$GITHUB_REPOSITORY"'),
     'every nightly reporter issue operation must target $GITHUB_REPOSITORY'
 );
+// The six non-diff-specific proofs Nightly now carries from PR validation,
+// pinned against the same commands and shape the validation lane runs.
+for (const jobId of ['native-linux', 'native-windows-crate']) {
+    expect(
+        JSON.stringify(nightly.jobs?.[jobId]) === JSON.stringify(validationWorkflow.jobs?.[jobId]),
+        `nightly ${jobId} must copy the complete validation ${jobId} job`
+    );
+}
+const nightlyJobIds = Object.keys(nightly.jobs ?? {});
+expect(
+    nightlyJobIds.indexOf('native-windows') < nightlyJobIds.indexOf('native-linux') &&
+        nightlyJobIds.indexOf('native-linux') < nightlyJobIds.indexOf('native-windows-crate') &&
+        nightlyJobIds.indexOf('native-windows-crate') < nightlyJobIds.indexOf('desktop-measure'),
+    'nightly native-crate jobs must sit after native-windows and before desktop-measure'
+);
+const nightlyMacosLint = stepNamed(nightly.jobs?.['native-macos'], 'Lint the native crate');
+expect(
+    nightlyMacosLint?.run === 'cargo clippy --package sourdaw-native --all-targets --features napi-addon' &&
+        nightlyMacosLint?.run ===
+            stepNamed(validationWorkflow.jobs?.['native-macos'], 'Lint the native crate')?.run &&
+        nightlyMacosLint?.env === undefined &&
+        nightlyMacosLint?.if === undefined &&
+        nightlyMacosLint?.['continue-on-error'] === undefined,
+    'nightly native-macos must run the PR native-crate clippy command without absent cache env or softening'
+);
+const nightlyWindowsAudioLint = stepNamed(nightly.jobs?.['native-windows'], 'Lint the Windows audio crates');
+const nightlyWindowsPluginHostTest = stepNamed(nightly.jobs?.['native-windows'], 'Test the plugin host crate');
+expect(
+    nightlyWindowsAudioLint?.run ===
+        'cargo clippy --package daw-engine --package daw-plugin-host --package sourdaw-harness-fx --all-targets --all-features' &&
+        nightlyWindowsAudioLint?.run ===
+            stepNamed(validationWorkflow.jobs?.['native-windows'], 'Lint the Windows audio crates')?.run &&
+        nightlyWindowsPluginHostTest?.run === 'cargo test --locked --package daw-plugin-host --all-features' &&
+        nightlyWindowsPluginHostTest?.run ===
+            stepNamed(validationWorkflow.jobs?.['native-windows'], 'Test the plugin host crate')?.run &&
+        nightlyWindowsAudioLint?.env === undefined &&
+        nightlyWindowsPluginHostTest?.env === undefined &&
+        nightlyWindowsAudioLint?.if === undefined &&
+        nightlyWindowsPluginHostTest?.if === undefined &&
+        nightlyWindowsAudioLint?.['continue-on-error'] === undefined &&
+        nightlyWindowsPluginHostTest?.['continue-on-error'] === undefined &&
+        !JSON.stringify(nightly.jobs?.['native-windows'] ?? {}).includes('cargo-index'),
+    'nightly native-windows must run the PR Windows clippy and plugin-host test commands without absent cache env or softening'
+);
+const nightlyStatic = nightly.jobs?.static;
+const nightlyStaticStepNames = (nightlyStatic?.steps ?? []).map((step) => step?.name);
+const artifactFreshnessIndex = nightlyStaticStepNames.indexOf('Artifact freshness');
+expect(
+    artifactFreshnessIndex >= 0 &&
+        nightlyStaticStepNames[artifactFreshnessIndex + 1] === 'Hosted installer systemd proof' &&
+        nightlyStaticStepNames[artifactFreshnessIndex + 2] === 'Resolve the Nightly size baseline base' &&
+        nightlyStaticStepNames[artifactFreshnessIndex + 3] === 'Size baseline only shrinks',
+    'nightly static must run the systemd proof then the size baseline base preflight then the size baseline'
+);
+const nightlySystemdProof = stepNamed(nightlyStatic, 'Hosted installer systemd proof');
+expect(
+    nightlySystemdProof?.run === 'pnpm test:run scripts/__tests__/hostedAptInstall.spec.ts --maxWorkers=2' &&
+        nightlySystemdProof?.env?.SOURDAW_SYSTEMD_TESTS === '1' &&
+        Object.keys(nightlySystemdProof?.env ?? {}).length === 1 &&
+        nightlySystemdProof?.if === undefined &&
+        nightlySystemdProof?.['continue-on-error'] === undefined,
+    'nightly static must run the hosted installer systemd proof with the PR env and command'
+);
+const nightlySizeBaselineBase = stepNamed(nightlyStatic, 'Resolve the Nightly size baseline base');
+const nightlySizeBaselineBaseRun = [
+    'set -euo pipefail',
+    'git fetch --no-tags --no-recurse-submodules origin +refs/heads/main:refs/remotes/origin/main',
+    'head=$(git rev-parse --verify HEAD^{commit})',
+    'base=$(git merge-base HEAD refs/remotes/origin/main)',
+    'if [ "$base" = "$head" ]; then',
+    "  base=$(git rev-parse --verify --quiet 'HEAD^1^{commit}')",
+    'fi',
+    'test -n "$base"',
+    'test "$base" != "$head"',
+    'git merge-base --is-ancestor "$base" HEAD',
+    "printf 'base=%s\\n' \"$base\" >> \"$GITHUB_OUTPUT\"",
+    '',
+].join('\n');
+expect(
+    nightlySizeBaselineBase?.id === 'size-baseline-base' &&
+        nightlySizeBaselineBase?.run === nightlySizeBaselineBaseRun &&
+        nightlySizeBaselineBase?.if === undefined &&
+        nightlySizeBaselineBase?.['continue-on-error'] === undefined,
+    'nightly static must resolve the size baseline base with the exact pinned preflight run'
+);
+const nightlySizeBaseline = stepNamed(nightlyStatic, 'Size baseline only shrinks');
+expect(
+    nightlySizeBaseline?.run === 'node scripts/checkSizeBaselineShrinks.ts' &&
+        nightlySizeBaseline?.run === stepNamed(staticJob, 'Size baseline only shrinks')?.run &&
+        nightlySizeBaseline?.env?.SOURDAW_SIZE_BASELINE_BASE ===
+            '${{ steps.size-baseline-base.outputs.base }}' &&
+        Object.keys(nightlySizeBaseline?.env ?? {}).length === 1 &&
+        nightlySizeBaseline?.if === undefined &&
+        nightlySizeBaseline?.['continue-on-error'] === undefined &&
+        stepNamed(nightlyStatic, 'Checkout')?.with?.['fetch-depth'] === 0,
+    'nightly static must run the PR size baseline command after a full-history checkout'
+);
+const nightlyReportNeeds = nightlyReport?.needs ?? [];
+const reportNativeWindowsIndex = nightlyReportNeeds.indexOf('native-windows');
+expect(
+    nightlyReportNeeds[reportNativeWindowsIndex + 1] === 'native-linux' &&
+        nightlyReportNeeds[reportNativeWindowsIndex + 2] === 'native-windows-crate',
+    'nightly-report must need both native-crate jobs directly after native-windows'
+);
+expect(
+    !deployWebNeeds.includes('native-linux') && !deployWebNeeds.includes('native-windows-crate'),
+    'deploy-web must not wait on the desktop native-crate legs'
+);
 
 const maliciousHelperMarker = `${process.env.TEST_TEMP_ROOT}/pr-owned-helper-invoked.log`;
 const workflowCommandLog = `${process.env.TEST_TEMP_ROOT}/workflow-secret-scan.log`;

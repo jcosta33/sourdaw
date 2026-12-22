@@ -12,7 +12,13 @@ import {
 import { recordEmergency } from './emergencyRecord';
 import { describeError, HarnessError, RecoveryRefusal } from './harnessError';
 import { prepareHost } from './hostPreparation';
-import { clearAfterRestore, writePendingRestore, type PendingRestore } from './pendingRestore';
+import {
+    clearAfterRestore,
+    isSameOwner,
+    readPendingRestore,
+    writePendingRestore,
+    type PendingRestore,
+} from './pendingRestore';
 
 import type { TreeStop } from './appProcessTree';
 import type { HeldLock } from './lockFile';
@@ -55,6 +61,8 @@ export type LiveWiring = {
     arm: () => void;
     /** The launch learned the app's pid: the emergency state and the record both follow it. */
     onAppPid: (pid: number) => void;
+    /** Saves an unconfirmed stop's survivors in this run's record; call once the output is settled. Never throws. */
+    saveSurvivors: (tree: TreeStop | null) => void;
     /** Settles the output, fills the run record, and retires the pending-restore record after a restore that read back ok. */
     settle: (tree: TreeStop | null) => void;
 };
@@ -81,7 +89,13 @@ function prepareOrRecordRefusal(deps: WiringDependencies, record: RunRecord, res
 export function createLiveWiring(init: WiringInit, overrides: Partial<WiringDependencies> = {}): LiveWiring {
     const deps: WiringDependencies = { ...DEFAULT_WIRING, ...overrides };
     const snapshot = prepareOrRecordRefusal(deps, init.record, init.restorePath);
-    const emergency: EmergencyState = { snapshot, appPid: null, launchStarted: false, lock: init.lock };
+    const emergency: EmergencyState = {
+        snapshot,
+        appPid: null,
+        launchStarted: false,
+        known: new Map(),
+        lock: init.lock,
+    };
     const current: { pending: PendingRestore } = {
         pending: {
             runnerPid: process.pid,
@@ -94,8 +108,34 @@ export function createLiveWiring(init: WiringInit, overrides: Partial<WiringDepe
             appPid: null,
         },
     };
+    /** After an unconfirmed stop, saves who may still be alive, so a later recovery refuses while one is. */
+    const saveSurvivors = (tree: TreeStop | null): void => {
+        if (tree === null || tree.confirmed || tree.survivors.length === 0) {
+            return;
+        }
+        const survivors = tree.survivors.map((pid) => ({ pid, start: emergency.known.get(pid) }));
+        current.pending = { ...current.pending, survivors };
+        try {
+            // The path is shared: only this run's record, or none (the output is held), may be written.
+            const state = readPendingRestore(init.restorePath);
+            if (
+                state.kind === 'unreadable' ||
+                (state.kind === 'pending' && !isSameOwner(state.pending, current.pending))
+            ) {
+                const found = state.kind === 'unreadable' ? 'not a valid record' : "another run's";
+                deps.log(
+                    `Left the pending-restore record ${init.restorePath} in place: it is ${found}, not this run's.`
+                );
+                return;
+            }
+            writePendingRestore(init.restorePath, current.pending);
+        } catch (error) {
+            deps.log(`Could not record the surviving processes in ${init.restorePath}: ${describeError(error)}`);
+        }
+    };
     const removeHandlers = deps.install(emergency, {
         onSettled: (outcome) => {
+            saveSurvivors(outcome.tree);
             recordEmergency(init.record, init.runDir, init.restorePath, current.pending, outcome, deps.log);
         },
     });
@@ -121,8 +161,10 @@ export function createLiveWiring(init: WiringInit, overrides: Partial<WiringDepe
                 deps.log(`Could not record the app pid in ${init.restorePath}: ${describeError(error)}`);
             }
         },
+        saveSurvivors,
         settle: (tree) => {
             const settled = settleOutput(snapshot, tree, deps.restore, deps.hold, deps.log);
+            saveSurvivors(tree);
             init.record.deviceRestore = settled.restore;
             init.record.outputHeld = settled.held;
             const clearFailure = clearAfterRestore(init.restorePath, settled, deps.log, current.pending);

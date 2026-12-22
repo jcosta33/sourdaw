@@ -73,10 +73,17 @@ export type ProtectionReading = {
         /** Every operation except these is protected when present. */
         exceptActionTypes?: string[];
     }>;
+    /**
+     * Where the request states the name of a track its protection keeps whole, when that name denotes one track and
+     * nothing else. Reported even when the clause around it is not consumed. A track protected only in part keeps its
+     * name readable, since the request may still edit it.
+     */
+    protectedNameRanges: Range[];
 };
 
 const { isControl, readObjectForm, readTokens } = protectionObjectForms;
-const { createAccumulator, exemptControls, protectControls, readControlActions } = protectionAccumulator;
+const { createAccumulator, exemptControls, protectBoundMembers, protectControls, readControlActions } =
+    protectionAccumulator;
 
 const SELECTION_PHRASES: ReadonlyMap<string, 'any' | 'track'> = new Map([
     ['it', 'any'],
@@ -230,11 +237,13 @@ function readBoundTrackMember(
     if (owners.length === 0) {
         return null;
     }
-    return {
-        member: { trackIds: owners, controls: [...member.controls], byName: true },
-        complete: owners.length === only.denotes.size,
-        uniqueOwner: only.denotes.size === 1,
-    };
+    const complete = owners.length === only.denotes.size;
+    const uniqueOwner = only.denotes.size === 1;
+    const bound: BoundMember = { trackIds: owners, controls: [...member.controls], byName: true };
+    if (complete && uniqueOwner) {
+        bound.nameRange = { start: only.start, end: only.end };
+    }
+    return { member: bound, complete, uniqueOwner };
 }
 
 function parseSlotMember(input: {
@@ -513,28 +522,6 @@ function readSelectionMembers(
     }
 }
 
-/**
- * What a bound track name protects: the whole track, or only the operations its controls name. A role
- * family beside a track the request names as its target means the rest of that family ("brighten the
- * Overheads but leave the drums alone"), and an `otherwise` clause exempts every member's targets.
- */
-function protectBoundMembers(
-    bound: readonly BoundMember[],
-    found: Accumulator,
-    targetTrackIds: ReadonlySet<string>,
-    otherwise: boolean
-): void {
-    for (const member of bound) {
-        const exemptsTargets = otherwise || !member.byName;
-        for (const trackId of member.trackIds.filter((id) => !exemptsTargets || !targetTrackIds.has(id))) {
-            protectControls(found, trackId, member.controls);
-            if (member.controls.length === 0 && member.byName) {
-                found.namedTrackIds.add(trackId);
-            }
-        }
-    }
-}
-
 function hasResolvedTrackOwners(reading: SlotReading, requireUniqueTrackOwners: boolean | undefined): boolean {
     return (
         reading.complete && (!requireUniqueTrackOwners || reading.uniqueTrackOwners) && reading.unresolved.length === 0
@@ -702,5 +689,6 @@ function composeProtectionReading(
             ...Array.from(reading.controls, ([trackId, actions]) => ({ trackId, actionTypes: [...actions] })),
             ...reading.complements,
         ]),
+        protectedNameRanges: readings.flatMap((reading) => reading.nameRanges),
     };
 }

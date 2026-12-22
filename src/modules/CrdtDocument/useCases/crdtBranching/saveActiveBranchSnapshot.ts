@@ -1,9 +1,10 @@
 import { clone as cloneDoc, type Doc } from '@automerge/automerge';
 
 import { createBranchError } from '../../errors/BranchError';
-import { DOC_PREFIX_ROOT } from '../../models/CrdtDocumentTypes';
 import { automergeRepository } from '../../repositories/automergeRepository';
 import { type BranchStoreState } from '../../stores/branchStore';
+
+import { getBranchBackingDocId } from './getBranchBackingDocId';
 
 type SaveActiveBranchSnapshotInput = {
     state: BranchStoreState;
@@ -17,8 +18,7 @@ export function saveActiveBranchSnapshot({ state, liveRoot }: SaveActiveBranchSn
         throw createBranchError(`Active branch not found: ${state.activeBranchId}`);
     }
 
-    const backingDocId =
-        activeBranch.rootDocId === DOC_PREFIX_ROOT ? `branch_${activeBranch.branchId}` : activeBranch.rootDocId;
+    const backingDocId = getBranchBackingDocId(activeBranch);
     const snapshot = cloneDoc(liveRoot);
     if (automergeRepository.hasDoc(backingDocId)) {
         automergeRepository.replaceDoc(backingDocId, snapshot);

@@ -5,7 +5,7 @@ export function moveMarker(markerId: string, newBeat: number): void {
     if (!state) {
         return;
     }
-    const beat = Math.max(0, Math.round(newBeat));
+    const beat = Math.max(0, newBeat);
     markerStore.set({
         ...state,
         markers: state.markers.map((message) => (message.id === markerId ? { ...message, beat } : message)),

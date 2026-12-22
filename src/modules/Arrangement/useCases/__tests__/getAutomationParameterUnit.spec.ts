@@ -309,6 +309,21 @@ describe('getAutomationParameterUnit', () => {
             ).toBe('dB');
         });
 
+        it("returns the unit of a moved plugin found by the device's portable id", () => {
+            seedPluginTrack();
+            const track = getTrackById('track-1')!;
+            track.devices[0]!.externalPluginPortableId = 'clap:plugin-a-descriptor';
+            externalPluginParameterStore.set({
+                byInstanceId: { 'inst-1': { engineAttached: true, parameters: [DRIVE] } },
+            });
+            pluginScanStore.set({
+                ...defaultPluginScanState,
+                scannedPlugins: [scannedPlugin('clap', { id: 'new-path-id' })],
+            });
+
+            expect(getAutomationParameterUnit({ trackId: 'track-1', parameterTargetId: 'device-plugin:3' })).toBe('dB');
+        });
+
         it('refuses a parameter id the instance never declared', () => {
             seedPluginTrack();
             externalPluginParameterStore.set({

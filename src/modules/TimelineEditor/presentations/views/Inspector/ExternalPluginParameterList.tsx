@@ -21,7 +21,7 @@ import {
     editExternalPluginParameter,
     formatExternalPluginParameterValue as askPluginForValueText,
     hasUnresolvedExternalPluginRestoreFailure,
-    isSupportedPluginFormat,
+    findScannedPluginForDevice,
     refreshExternalPluginParameters,
 } from '#/modules/PluginHost/useCases';
 import { transportStore } from '#/modules/Transport/stores';
@@ -370,9 +370,7 @@ export const ExternalPluginParameterList = ({ device }: ExternalPluginParameterL
     }, [visibleCount]);
 
     const instanceId = device.externalInstanceId;
-    const scanned = scanState.scannedPlugins
-        .filter((plugin) => isSupportedPluginFormat(plugin.format))
-        .find((plugin) => plugin.id === device.externalPluginId || plugin.descriptor_id === device.externalPluginId);
+    const scanned = findScannedPluginForDevice(device, scanState.scannedPlugins);
     const snapshot = instanceId ? parameterState.byInstanceId[instanceId] : undefined;
     const automatedParameterIds = parseAutomatedIdsKey(automatedIdsKey);
     useRefreshAfterAutomatedPlayback(instanceId, automatedIdsKey, isPlaying);
@@ -387,7 +385,7 @@ export const ExternalPluginParameterList = ({ device }: ExternalPluginParameterL
     if (status.kind !== 'list' || !instanceId || !snapshot) {
         return (
             <div className="px-1" role="status">
-                <MetaText>{status.kind === 'list' ? '' : status.message}</MetaText>
+                <MetaText className="break-words">{status.kind === 'list' ? '' : status.message}</MetaText>
             </div>
         );
     }

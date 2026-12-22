@@ -12,6 +12,7 @@ const hostedSnapshot: DeviceSnapshot = {
     externalPluginId: 'clap:com.example.synth',
     externalInstanceId: 'instance-7',
     externalStateChunk: 'c3RhdGU=',
+    externalPluginPortableId: 'clap:com.example.synth',
     deviceState: { version: 2, data: { mode: 'poly', steps: [1, 0, 1] } },
 };
 
@@ -36,6 +37,7 @@ describe('toPresetProjectDevices', () => {
             externalPluginId: 'clap:com.example.synth',
             externalInstanceId: 'instance-7',
             externalStateChunk: 'c3RhdGU=',
+            externalPluginPortableId: 'clap:com.example.synth',
             deviceState: { version: 2, data: { mode: 'poly', steps: [1, 0, 1] } },
         });
         expect(device?.deviceState).not.toBe(hostedSnapshot.deviceState);

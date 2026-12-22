@@ -66,8 +66,9 @@ describe('Arrangement Detect owns async admission and notification', () => {
         expect(mocks.notice).not.toHaveBeenCalled();
         expect(mocks.detect).toHaveBeenCalledWith('clip-1', sensitivity ?? 0.82, undefined, expect.any(Function));
         fail?.({ status: 'failed', code: 'analysis-failed' });
-        expect(await result).toEqual({ status: 'conflict', reason: 'Transient detection failed: analysis-failed' });
-        expect(mocks.notice).toHaveBeenCalledWith('Transient detection failed: analysis-failed', 'error');
+        const sentence = "Transient detection can't finish: the audio analysis failed. Try again.";
+        expect(await result).toEqual({ status: 'conflict', reason: sentence });
+        expect(mocks.notice).toHaveBeenCalledExactlyOnceWith(sentence, 'error');
         expect(handleDetectTransients.undoable).toBe(true);
     });
 });

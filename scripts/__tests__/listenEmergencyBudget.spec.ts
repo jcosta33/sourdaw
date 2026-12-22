@@ -102,6 +102,7 @@ describe('the emergency handlers', () => {
                 snapshot: { output: 'Built-in Speakers', input: 'Mic' },
                 appPid: 4242,
                 launchStarted: true,
+                known: new Map(),
                 ...stateOverrides,
                 lock: {
                     path: 'lock',

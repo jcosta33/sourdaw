@@ -601,6 +601,8 @@ export type ProjectDevice = {
     /** Opaque native-plugin state chunk (base64) persisted in the `.sourdaw` snapshot
      *  so a native plugin reopens with its saved state (PH-3). */
     externalStateChunk?: string;
+    /** `<format>:<descriptor_id>`, which finds the plugin after it moves. */
+    externalPluginPortableId?: string;
     /** Versioned device-owned state that `parameterValues` cannot express — pad
      *  names, enum strings, booleans, step sequences. Written and read by the owning
      *  module; this format carries it without interpreting it. */

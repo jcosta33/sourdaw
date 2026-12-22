@@ -327,7 +327,7 @@ describe('persistCrdtProject', () => {
         expect(automergeRepository.getDoc('root')).toMatchObject({ firstEdit: 'saved', nextEdit: 'saved' });
     });
 
-    it('exports an unrelated active branch restored after durable load instead of treating its heads as persisted', async () => {
+    it('keeps the durable root over an unrelated listed branch and treats its heads as persisted', async () => {
         automergeRepository.createProject('project');
         automergeRepository.changeDoc('root', (doc: Record<string, unknown>) => {
             doc.durableRoot = true;
@@ -336,7 +336,7 @@ describe('persistCrdtProject', () => {
         automergeRepository.changeDoc('branch_other', (doc: Record<string, unknown>) => {
             doc.branchOnly = true;
         });
-        const branchHeads = automergeRepository.getHeads('branch_other');
+        const rootHeads = automergeRepository.getHeads('root');
         const compact = compactProject();
         (await persistence.waitForTransaction('readwrite', 1)).complete();
         await compact;
@@ -361,26 +361,10 @@ describe('persistCrdtProject', () => {
         const reopening = loadCrdtProject();
         (await persistence.waitForTransaction('readonly', 1)).complete();
         expect(await reopening).toBe(true);
-        expect(automergeRepository.getHeads('root')).toEqual(branchHeads);
-        const saving = persistCrdtProject();
-        const transaction = await Promise.race([persistence.waitForTransaction('readwrite', 2), saving]);
-        if (!transaction) {
-            throw new Error('Persistence completed without a root incremental transaction');
-        }
-        const chunk = transaction.writes.find((write) => write.kind === 'add');
-        if (!chunk) {
-            throw new Error('Expected the restored root to be exported');
-        }
-        const standalone = loadIncremental(init<Record<string, unknown>>(), chunk.value);
-        try {
-            expect(getMissingDeps(standalone, [])).toEqual([]);
-            expect(getHeads(standalone)).toEqual(branchHeads);
-            expect(standalone.branchOnly).toBe(true);
-        } finally {
-            free(standalone);
-        }
-        transaction.complete();
-        await saving;
+        expect(automergeRepository.getHeads('root')).toEqual(rootHeads);
+        expect(branchStore.value?.activeBranchId).toBe('main');
+        await persistCrdtProject();
+        expect(persistence.getTransactions('readwrite')).toHaveLength(1);
     });
 
     it('does not seed a canceled durable load into the successor generation', async () => {

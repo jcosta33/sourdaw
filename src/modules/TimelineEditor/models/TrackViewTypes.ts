@@ -30,6 +30,7 @@ export type Device = {
     bypassed: boolean;
     parameterValues: Record<string, number>;
     externalPluginId?: string;
+    externalPluginPortableId?: string;
     externalInstanceId?: string;
 };
 

@@ -60,9 +60,12 @@ import {
 } from '../../../__tests__/timeEditMapFixture';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { markerStore } from '../../../stores/markerStore';
+import { persistDeviceParam } from '../../../stores/persistDeviceParam';
 import { trackStore } from '../../../stores/trackStore';
+import { toggleFolderCollapse } from '../../../useCases/folder/toggleFolderCollapse';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
 import { setTimeOperationDependencies } from '../../../useCases/timeOperations/timeOperationDependencies';
+import { toggleVariationLanes } from '../../../useCases/toggleTrackState/toggleVariationLanes';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
@@ -599,6 +602,160 @@ describe('Insert Time moves each tempo and meter change with the material on its
             expect(clipStart('bar-three')).toBe(10);
             expect(meterBeats()).toEqual([0, 6]);
             expect(readBarStartBeat({ bar: 3 })).toBe(10);
+        });
+    });
+
+    describe('a view change after it is no edit for undo or redo to refuse', () => {
+        const insertTime = {
+            type: 'insertTime' as const,
+            payload: { atBeat: AT_BEAT, durationBeats: DURATION_BEATS },
+        };
+
+        function readTrack(id: string) {
+            return trackStore.value?.tracks.find((track) => track.id === id);
+        }
+
+        function clipStart(): number | undefined {
+            return readTrack('track-1')?.clips[0]?.startBeat;
+        }
+
+        beforeEach(() => {
+            trackStore.set({
+                tracks: [
+                    TrackDummy.create({ id: 'folder', kind: 'folder' }),
+                    TrackDummy.create({
+                        id: 'track-1',
+                        kind: 'midi',
+                        clips: [
+                            ClipDummy.create({
+                                id: 'clip',
+                                trackId: 'track-1',
+                                type: 'midi',
+                                startBeat: AT_BEAT,
+                                endBeat: 16,
+                            }),
+                        ],
+                    }),
+                ],
+                selectedTrackId: 'track-1',
+                ghostClips: [],
+            });
+            flushAutomergeStorageWrites();
+        });
+
+        it.each([
+            {
+                name: 'showing and hiding variation lanes',
+                toggle: () => toggleVariationLanes('track-1'),
+                isOn: () => readTrack('track-1')?.showVariationLanes === true,
+            },
+            {
+                name: 'collapsing and expanding a folder',
+                toggle: () => toggleFolderCollapse('folder'),
+                isOn: () => readTrack('folder')?.collapsed === true,
+            },
+        ])('keeps $name as last set through undo and redo', async ({ toggle, isOn }) => {
+            await executeAppAction(insertTime);
+            toggle();
+            expect(isOn()).toBe(true);
+
+            await expect(undo()).resolves.toEqual({ headConsumed: true });
+            expect(clipStart()).toBe(AT_BEAT);
+            expect(isOn()).toBe(true);
+
+            toggle();
+            await redo();
+            expect(clipStart()).toBe(AT_BEAT + DURATION_BEATS);
+            expect(isOn()).toBe(false);
+        });
+
+        it('still refuses undo when the track itself changed as well', async () => {
+            await executeAppAction(insertTime);
+            toggleVariationLanes('track-1');
+            const state = trackStore.value!;
+            trackStore.set({
+                ...state,
+                tracks: state.tracks.map((track) => (track.id === 'track-1' ? { ...track, name: 'Renamed' } : track)),
+            });
+
+            await expect(undo()).resolves.toEqual({ headConsumed: false });
+            expect(readTrack('track-1')?.name).toBe('Renamed');
+            expect(clipStart()).toBe(AT_BEAT + DURATION_BEATS);
+        });
+
+        describe('beside the fields a save wrote on a hosted device', () => {
+            const SAVED = { externalStateChunk: 'bmV3', externalPluginPortableId: 'clap:com.vendor.reverb' };
+
+            function readDevice() {
+                return readTrack('track-1')?.devices[0];
+            }
+
+            /** Insert Time, then the save's state capture and a view change, neither of which has an undo entry. */
+            async function insertSaveAndShowLanes(): Promise<void> {
+                await executeAppAction(insertTime);
+                await executeAppAction(
+                    {
+                        type: 'setExternalPluginState',
+                        payload: {
+                            intent: 'capture',
+                            deviceId: 'hosted',
+                            stateChunk: SAVED.externalStateChunk,
+                            expectedInstanceId: 'hosted-instance',
+                            expectedStateChunk: 'b2xk',
+                            portableId: SAVED.externalPluginPortableId,
+                        },
+                    },
+                    { source: 'manual', skipMacroRecording: true }
+                );
+                toggleVariationLanes('track-1');
+                expect(readDevice()).toMatchObject(SAVED);
+                expect(readTrack('track-1')?.showVariationLanes).toBe(true);
+            }
+
+            beforeEach(() => {
+                const state = trackStore.value!;
+                const hosted = {
+                    id: 'hosted',
+                    name: 'Reverb',
+                    type: 'external-plugin',
+                    bypassed: false,
+                    parameterValues: {},
+                    externalPluginId: 'plugin-abc',
+                    externalInstanceId: 'hosted-instance',
+                    externalStateChunk: 'b2xk',
+                };
+                trackStore.set({
+                    ...state,
+                    tracks: state.tracks.map((track) =>
+                        track.id === 'track-1' ? { ...track, devices: [hosted] } : track
+                    ),
+                });
+                flushAutomergeStorageWrites();
+            });
+
+            it('undoes and redoes, keeping what the save wrote and the lanes shown', async () => {
+                await insertSaveAndShowLanes();
+
+                await expect(undo()).resolves.toEqual({ headConsumed: true });
+                expect(clipStart()).toBe(AT_BEAT);
+                expect(readDevice()).toMatchObject(SAVED);
+                expect(readTrack('track-1')?.showVariationLanes).toBe(true);
+
+                await redo();
+                expect(clipStart()).toBe(AT_BEAT + DURATION_BEATS);
+                expect(readDevice()).toMatchObject(SAVED);
+                expect(readTrack('track-1')?.showVariationLanes).toBe(true);
+            });
+
+            it('still refuses undo when a device parameter changed as well', async () => {
+                await insertSaveAndShowLanes();
+                persistDeviceParam('hosted', 'mix', 0.25);
+                flushAutomergeStorageWrites();
+
+                await expect(undo()).resolves.toEqual({ headConsumed: false });
+                expect(readDevice()?.parameterValues).toEqual({ mix: 0.25 });
+                expect(clipStart()).toBe(AT_BEAT + DURATION_BEATS);
+            });
         });
     });
 });

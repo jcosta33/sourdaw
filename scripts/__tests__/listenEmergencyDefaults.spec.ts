@@ -35,7 +35,7 @@ describe('the real emergency defaults (#8651)', () => {
     it('caps every process listing of the tree stop at the emergency timeout', () => {
         const { defaults, psTimeouts } = doubles();
 
-        const stop = defaults.stopTree(4242, 100);
+        const stop = defaults.stopTree(4242, 100, new Map());
 
         expect(stop.confirmed).toBe(true);
         expect(psTimeouts.length).toBeGreaterThan(0);
@@ -62,13 +62,34 @@ describe('the real emergency defaults (#8651)', () => {
             },
         });
 
-        const stop = defaults.stopTree(4242, EMERGENCY_TREE_STOP_MS);
+        const stop = defaults.stopTree(4242, EMERGENCY_TREE_STOP_MS, new Map());
 
         expect(stop.confirmed).toBe(false);
         expect(stop.survivors).toContain(4242);
         expect(clock.time).toBe(EMERGENCY_TREE_STOP_MS);
         expect(clock.signals).toBeGreaterThan(0);
         expect(EMERGENCY_TREE_STOP_MS).toBe(1500);
+    });
+
+    it('counts a process the run already saw, though the listing no longer links it to the app (#8965)', () => {
+        const clock = { time: 0 };
+        const defaults = emergencyDefaults({
+            spawn: () => ({
+                status: 0,
+                stdout: `${String(process.pid)} 1 ${String(process.pid)} S\n4243 1 4243 S\n`,
+            }),
+            tree: {
+                now: () => clock.time,
+                sleep: (ms) => {
+                    clock.time += ms;
+                },
+                signal: () => undefined,
+            },
+        });
+
+        const stop = defaults.stopTree(4242, 100, new Map([[4243, undefined]]));
+
+        expect(stop).toMatchObject({ confirmed: false, survivors: [4243] });
     });
 
     it('caps the switch of a restore at the emergency timeout', () => {

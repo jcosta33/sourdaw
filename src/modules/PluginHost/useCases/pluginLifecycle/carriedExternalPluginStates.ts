@@ -10,7 +10,12 @@
  * or its session really ends; a whole-runtime unload that can still be undone
  * (a refusable project switch, a cancellable session retirement) keeps it.
  */
-export type CarriedExternalPluginState = { pluginId: string; stateChunk: string };
+export type CarriedExternalPluginState = {
+    pluginId: string;
+    /** Of the scanned row the producing instance was loaded from, absent when none was known. */
+    portableId?: string;
+    stateChunk: string;
+};
 
 export const carriedExternalPluginStates = new Map<string, CarriedExternalPluginState>();
 

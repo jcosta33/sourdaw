@@ -227,6 +227,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     };
 });
 vi.mock('#/modules/Command/useCases', () => ({
+    isAppActionConflictError: vi.fn(() => false),
     commitUndoEntry: vi.fn(),
     createUndoEntry: vi.fn(),
     commitRedoInverseCapture: vi.fn(),
@@ -299,6 +300,8 @@ vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
     return {
         refreshExternalPluginTails: vi.fn(async () => {}),
         isFaustModule: actual.isFaustModule,
+        findScannedPluginForDevice: actual.findScannedPluginForDevice,
+        buildPortablePluginId: actual.buildPortablePluginId,
         isSupportedPluginFormat: actual.isSupportedPluginFormat,
         compileFaustDSP: actual.compileFaustDSP,
         createFaustNode: actual.createFaustNode,

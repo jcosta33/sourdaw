@@ -11,7 +11,7 @@ import { shouldCreateLiveTrackStrip, trackStore } from '#/modules/Arrangement/st
 import { applySoloLogic, projectTrackToLiveStrip } from '#/modules/Arrangement/useCases';
 import { hostsPadOutputs } from '#/modules/AudioEngine/useCases';
 import { pluginScanStore } from '#/modules/PluginHost/stores';
-import { isSupportedPluginFormat } from '#/modules/PluginHost/useCases';
+import { findScannedPluginForDevice } from '#/modules/PluginHost/useCases';
 import { ensureBusStrip, wireSidechainRoutes } from '#/modules/Routing/useCases';
 
 function hasAmbiguousBusOwner(tracks: NonNullable<typeof trackStore.value>['tracks']): boolean {
@@ -94,14 +94,11 @@ function buildStripProjection(
                 return;
             }
             const device = track.devices.find((candidate) => candidate.externalInstanceId === instanceId);
-            const reference = device?.externalPluginId;
-            if (reference === undefined) {
+            if (device?.externalPluginId === undefined) {
                 return;
             }
-            const plugin = pluginScanStore.value?.scannedPlugins.find(
-                (candidate) => candidate.id === reference || candidate.descriptor_id === reference
-            );
-            if (plugin && isSupportedPluginFormat(plugin.format) && plugin.category !== 'instrument') {
+            const plugin = findScannedPluginForDevice(device, pluginScanStore.value?.scannedPlugins ?? []);
+            if (plugin && plugin.category !== 'instrument') {
                 hostedEffectActivations.push({ instanceId, activation });
             }
         };

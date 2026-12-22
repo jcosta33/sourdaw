@@ -1,6 +1,5 @@
 import { clone as cloneDoc, type Doc } from '@automerge/automerge';
 
-import { isAppError } from '#/infra/errors/isAppError';
 import { logger } from '#/infra/logger/appLogger';
 import {
     captureAutomergeStorageTransactionScope,
@@ -14,6 +13,7 @@ import { branchStateAuthority } from '../../repositories/branchStateAuthority';
 import { branchStore, type BranchStoreState } from '../../stores/branchStore';
 import { compactProject } from '../compactProject';
 import { currentPersistenceReplacement } from '../currentPersistenceReplacement';
+import { heldRootLineage } from '../heldRootLineage';
 import { loadCrdtProject } from '../loadCrdtProject';
 import { projectCrdtToStores } from '../projection/projectProjection';
 
@@ -64,20 +64,6 @@ function restoreDocumentSnapshot({ id, doc }: DocumentSnapshot, capturedRootIden
     automergeRepository.insertDoc(id, cloneDoc(doc));
 }
 
-function getDurableBranchState(error: unknown, previousState: BranchStoreState): BranchStoreState {
-    if (!isAppError(error) || error._tag !== 'CrdtPersistenceRootLineageConflict') {
-        return previousState;
-    }
-    const durableRootLineage = error.durableRootLineage;
-    if (
-        typeof durableRootLineage !== 'string' ||
-        !previousState.branches.some(({ branchId }) => branchId === durableRootLineage)
-    ) {
-        return previousState;
-    }
-    return { ...previousState, activeBranchId: durableRootLineage };
-}
-
 function wasProjectReplaced(capturedReplacement: number): boolean {
     if (currentPersistenceReplacement() === capturedReplacement) {
         return false;
@@ -102,17 +88,17 @@ async function stopTransportForRollback(stopTransport: () => Promise<void>): Pro
 }
 
 async function recoverFailedTransition({
-    error,
     previousState,
     capturedRootIdentity,
     snapshots,
     committedRevision,
     capturedReplacement,
+    capturedRootOwnerId,
     stopTransportBeforeRollback,
 }: {
-    error: unknown;
     previousState: BranchStoreState;
     capturedRootIdentity: number;
+    capturedRootOwnerId: string;
     snapshots: DocumentSnapshot[];
     committedRevision: number | null;
     capturedReplacement: number;
@@ -135,11 +121,20 @@ async function recoverFailedTransition({
         restoreDocumentSnapshot(snapshot, capturedRootIdentity);
     }
 
+    // The reload attributes the stored root against this list, so a commit that
+    // landed has to be undone in memory before it, not after.
+    if (committedRevision !== null) {
+        branchStore.set(previousState);
+    }
     let recoveredState = previousState;
     try {
-        const loaded = await loadCrdtProject();
+        // A refused commit left the stored list in memory, so that load settles
+        // ownership as any other does.
+        const loaded = await loadCrdtProject({
+            rollbackRootOwnerId: committedRevision !== null ? capturedRootOwnerId : undefined,
+        });
         if (loaded) {
-            recoveredState = getDurableBranchState(error, previousState);
+            recoveredState = branchStore.value ?? previousState;
         }
     } catch (recoveryError) {
         logger.warn('[CrdtDocument] Failed to reload persistence after branch rollback:', recoveryError);
@@ -184,6 +179,9 @@ export async function runBranchTransition<TResult>({
         throw createBranchError('A branch transition is already in progress');
     }
 
+    // A rollback rests on what this tab knows, never on the stored list, so this
+    // is read from the queue's memory before the transition moves it.
+    const capturedRootOwnerId = heldRootLineage();
     flushAutomergeStorageWrites();
     const capturedRootIdentity = automergeRepository.getRootIdentityEpoch();
     const expectedRevision = branchStateAuthority.captureRevision();
@@ -228,12 +226,12 @@ export async function runBranchTransition<TResult>({
         // an unobserved rejection here would be reported as an unhandled one.
         void persistence?.catch(() => undefined);
         await recoverFailedTransition({
-            error,
             previousState,
             capturedRootIdentity,
             snapshots,
             committedRevision,
             capturedReplacement,
+            capturedRootOwnerId,
             stopTransportBeforeRollback,
         });
         throw error;

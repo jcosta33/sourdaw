@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
+import { ScannedPluginDummy } from '../../../__tests__/ScannedPluginDummy';
 import {
     defaultExternalPluginActivationState,
     externalPluginActivationStore,
 } from '../../../stores/externalPluginActivationStore';
 import { externalPluginParameterStore } from '../../../stores/externalPluginParameterStore';
 import { externalPluginTailStore } from '../../../stores/externalPluginTailStore';
+import { defaultPluginScanState, pluginScanStore } from '../../../stores/pluginScanStore';
 import { activateExternalPlugin } from '../activateExternalPlugin';
 import { clearExternalPluginRestoreFailure } from '../clearExternalPluginRestoreFailure';
 import { clearLoadedExternalPlugins } from '../clearLoadedExternalPlugins';
@@ -176,6 +178,40 @@ describe('activateExternalPlugin', () => {
         await expect(activation).resolves.toMatchObject({ status: 'failed', stage: 'attach' });
         expect(mocks.loadPluginRepo).not.toHaveBeenCalled();
         expect(externalPluginActivationStore.value?.byInstanceId['inst-1']).toBeUndefined();
+    });
+
+    it('completes a held adoption of a moved plugin loaded under its new row id', async () => {
+        pluginScanStore.set({
+            ...defaultPluginScanState,
+            scannedPlugins: [ScannedPluginDummy.create({ id: 'path-new' })],
+        });
+        onTestFinished(() => pluginScanStore.set(defaultPluginScanState));
+        const nativeLoad = Promise.withResolvers<unknown>();
+        onTestFinished(() => nativeLoad.resolve({}));
+        mocks.loadPluginRepo.mockReturnValueOnce(nativeLoad.promise);
+        const input = {
+            pluginId: 'path-old',
+            portableId: 'clap:com.vendor.reverb',
+            instanceId: 'inst-1',
+            reloadIdentity: { projectId: 'project', deviceId: 'device', isCurrent: () => true },
+            stateChunk: SAVED_CHUNK,
+        };
+        const activation = activateExternalPlugin(input);
+        await vi.waitFor(() => expect(mocks.loadPluginRepo).toHaveBeenCalledOnce());
+
+        mocks.unloadPluginRepo.mockRejectedValueOnce(new Error('rebuild unload refused'));
+        const rebuild = expect(resetExternalPluginRuntimeForGraphRebuild()).rejects.toThrow(/rebuild unload refused/u);
+        nativeLoad.resolve({
+            instance_id: 'inst-1',
+            plugin_id: 'path-new',
+            disposition: 'adopted',
+            engine_plugin_id: 19,
+            parameters: [],
+        });
+        await expect(activation).resolves.toMatchObject({ status: 'failed', stage: 'attach' });
+        await rebuild;
+
+        await expect(activateExternalPlugin(input)).resolves.toEqual({ status: 'active' });
     });
 
     it('refuses a held adoption after a rebuild leaves it behind and the saved chunk changes', async () => {
@@ -406,6 +442,9 @@ describe('activateExternalPlugin', () => {
     });
 
     it('publishes an error state when native activation fails', async () => {
+        // Scanned, so the refused load reports the native reason alone.
+        pluginScanStore.set({ ...defaultPluginScanState, scannedPlugins: [ScannedPluginDummy.create({ id: 'p' })] });
+        onTestFinished(() => pluginScanStore.set(defaultPluginScanState));
         mocks.loadPluginRepo.mockRejectedValueOnce(new Error('unsupported plugin format'));
 
         await activateExternalPlugin({ pluginId: 'p', instanceId: 'inst-1' });
@@ -413,7 +452,7 @@ describe('activateExternalPlugin', () => {
         await vi.waitFor(() =>
             expect(externalPluginActivationStore.value?.byInstanceId['inst-1']).toEqual({
                 status: 'error',
-                message: 'Error: unsupported plugin format',
+                message: 'unsupported plugin format',
             })
         );
     });
@@ -422,6 +461,9 @@ describe('activateExternalPlugin', () => {
     // before it creates anything. That refusal belongs to its own slot: a
     // sibling device rebuilt in the same generation still loads.
     it('shows a malformed instance id refusal on its own slot while a sibling device still loads', async () => {
+        // Scanned, so the refused load reports the native reason alone.
+        pluginScanStore.set({ ...defaultPluginScanState, scannedPlugins: [ScannedPluginDummy.create({ id: 'p' })] });
+        onTestFinished(() => pluginScanStore.set(defaultPluginScanState));
         const malformedInstanceId = 'i'.repeat(257);
         const refusal = 'plugin instance id is longer than 256 characters';
         mocks.loadPluginRepo.mockImplementation((_pluginId, instanceId) => {
@@ -436,11 +478,11 @@ describe('activateExternalPlugin', () => {
             activateExternalPlugin({ pluginId: 'p', instanceId: 'inst-sibling' }),
         ]);
 
-        expect(refused).toEqual({ status: 'failed', stage: 'load', reason: `Error: ${refusal}` });
+        expect(refused).toEqual({ status: 'failed', stage: 'load', reason: refusal });
         expect(sibling).toEqual({ status: 'active' });
         expect(externalPluginActivationStore.value?.byInstanceId[malformedInstanceId]).toEqual({
             status: 'error',
-            message: `Error: ${refusal}`,
+            message: refusal,
         });
         expect(externalPluginActivationStore.value?.byInstanceId['inst-sibling']).toEqual({ status: 'active' });
         expect(loadedExternalInstances.has(malformedInstanceId)).toBe(false);
@@ -456,7 +498,7 @@ describe('activateExternalPlugin', () => {
                 instanceId: 'inst-1',
                 stateChunk: SAVED_CHUNK,
             })
-        ).resolves.toEqual({ status: 'failed', stage: 'restore', reason: 'Error: state chunk rejected' });
+        ).resolves.toEqual({ status: 'failed', stage: 'restore', reason: 'state chunk rejected' });
         await expect(
             activateExternalPlugin({
                 pluginId: 'p',
@@ -481,7 +523,7 @@ describe('activateExternalPlugin', () => {
 
         expect(externalPluginActivationStore.value?.byInstanceId['inst-1']).toEqual({
             status: 'error',
-            message: 'compressor stopped responding; it is silent until it answers again or is reloaded.',
+            message: 'This plugin stopped responding; it is silent until it answers again or is reloaded.',
         });
     });
 
@@ -559,7 +601,7 @@ describe('activateExternalPlugin', () => {
                 instanceId: 'inst-1',
                 stateChunk: SAVED_CHUNK,
             })
-        ).resolves.toEqual({ status: 'failed', stage: 'restore', reason: 'Error: state chunk rejected' });
+        ).resolves.toEqual({ status: 'failed', stage: 'restore', reason: 'state chunk rejected' });
 
         expect(hasUnresolvedExternalPluginRestoreFailure('inst-1')).toBe(true);
     });
@@ -661,7 +703,7 @@ describe('activateExternalPlugin', () => {
                 instanceId: 'inst-1',
                 stateChunk: SAVED_CHUNK,
             })
-        ).resolves.toEqual({ status: 'failed', stage: 'restore', reason: 'Error: state chunk rejected' });
+        ).resolves.toEqual({ status: 'failed', stage: 'restore', reason: 'state chunk rejected' });
         expect(hasUnresolvedExternalPluginRestoreFailure('inst-1')).toBe(true);
 
         // The deliberate replacement path cleared the marker after its push to
@@ -677,7 +719,7 @@ describe('activateExternalPlugin', () => {
                 instanceId: 'inst-1',
                 stateChunk: SAVED_CHUNK,
             })
-        ).resolves.toEqual({ status: 'failed', stage: 'restore', reason: 'Error: replacement rejected again' });
+        ).resolves.toEqual({ status: 'failed', stage: 'restore', reason: 'replacement rejected again' });
         expect(hasUnresolvedExternalPluginRestoreFailure('inst-1')).toBe(true);
     });
 

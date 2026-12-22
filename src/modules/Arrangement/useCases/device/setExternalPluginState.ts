@@ -6,6 +6,7 @@ import {
 } from '#/modules/PluginHost/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 
+import { withSaveWrittenDeviceFieldsFrom } from '../../models/SaveWrittenDeviceFields';
 import { getTrackState } from '../../repositories/track/getTrackState';
 import { mapAllTracks } from '../../repositories/track/mapAllTracks';
 
@@ -59,6 +60,15 @@ function pushReplacementToHost(instanceId: string, stateChunk: string): () => Pr
     };
 }
 
+/** The new chunk, with the portable id of the plugin that produced it when the capture knows one. */
+function withCapturedState(device: Device, input: SetExternalPluginStateInput): Device {
+    const capturedPortableId = input.intent === 'capture' ? input.portableId : undefined;
+    return withSaveWrittenDeviceFieldsFrom(device, {
+        externalStateChunk: input.stateChunk,
+        externalPluginPortableId: capturedPortableId ?? device.externalPluginPortableId,
+    });
+}
+
 /**
  * Persist a native plugin's opaque state chunk (base64) onto its device in
  * project truth. The authoritative mutation behind the `setExternalPluginState`
@@ -98,7 +108,7 @@ export function setExternalPluginState(input: SetExternalPluginStateInput): Exte
     mapAllTracks((track) => ({
         ...track,
         devices: track.devices.map((candidate) =>
-            candidate.id === input.deviceId ? { ...candidate, externalStateChunk: input.stateChunk } : candidate
+            candidate.id === input.deviceId ? withCapturedState(candidate, input) : candidate
         ),
     }));
 

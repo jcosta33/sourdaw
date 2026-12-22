@@ -442,6 +442,62 @@ describe('ArrangementBar', () => {
             }
         });
 
+        // Drags the section named Intro at 10 px per beat, from one clientX to another.
+        const dragIntro = (bounds: Pick<ArrangementSection, 'startBeat' | 'endBeat'>, fromX: number, toX: number) => {
+            setSections([section({ id: 's1', name: 'Intro', ...bounds })]);
+            const listeners = captureWindowListeners();
+            try {
+                render(<ArrangementBar pixelsPerBeat={10} scrollX={0} />);
+                act(() => {
+                    fireEvent.mouseDown(screen.getByTitle('Intro'), { button: 0, clientX: fromX });
+                });
+                act(() => {
+                    listeners.move(toX);
+                });
+                act(() => {
+                    listeners.up();
+                });
+            } finally {
+                listeners.restore();
+            }
+        };
+
+        it('snaps a body drag that lands between beats to the nearest whole start', () => {
+            dragIntro({ startBeat: 0, endBeat: 16 }, 50, 96); // +4.6 beats
+
+            expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+                type: 'moveSection',
+                payload: { sectionId: 's1', startBeat: 5 },
+            });
+        });
+
+        it('snaps a right-edge drag to the nearest whole end and leaves a fractional start alone', () => {
+            dragIntro({ startBeat: 2.5, endBeat: 16 }, 160, 214); // end 21.4
+
+            expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+                type: 'resizeSection',
+                payload: { sectionId: 's1', startBeat: 2.5, endBeat: 21 },
+            });
+        });
+
+        it('snaps a left-edge drag to the nearest whole start and leaves the end alone', () => {
+            dragIntro({ startBeat: 8, endBeat: 24 }, 80, 106); // start 10.6
+
+            expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+                type: 'resizeSection',
+                payload: { sectionId: 's1', startBeat: 11, endBeat: 24 },
+            });
+        });
+
+        it('keeps a fractional end exactly while snapping a left-edge drag', () => {
+            dragIntro({ startBeat: 8, endBeat: 24.25 }, 80, 104); // start 10.4
+
+            expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+                type: 'resizeSection',
+                payload: { sectionId: 's1', startBeat: 10, endBeat: 24.25 },
+            });
+        });
+
         it('ignores a non-primary-button mousedown on a section', () => {
             setSections([section({ id: 's1', name: 'Intro', startBeat: 0, endBeat: 16 })]);
             const listeners = captureWindowListeners();

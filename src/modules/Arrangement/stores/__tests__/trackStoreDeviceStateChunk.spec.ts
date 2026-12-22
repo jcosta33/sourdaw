@@ -48,3 +48,41 @@ describe('sanitizeTrackSnapshot — native plugin state chunk', () => {
         expect(result.tracks[0]?.devices[0]?.externalStateChunk).toBeUndefined();
     });
 });
+
+describe('sanitizeTrackSnapshot — portable plugin id', () => {
+    const PORTABLE_ID = 'clap:urn:vendor:reverb';
+
+    it('keeps a well-formed portable id exactly as written', () => {
+        const result = sanitizeTrackSnapshot(
+            snapshotWithDevice({ ...deviceBase, externalPluginPortableId: PORTABLE_ID })
+        );
+        expect(result.tracks[0]?.devices[0]?.externalPluginPortableId).toBe(PORTABLE_ID);
+    });
+
+    it.each([42, '', 'clap', ':com.vendor.reverb', 'clap:'])(
+        'drops the malformed portable id %j and keeps the device',
+        (externalPluginPortableId) => {
+            const result = sanitizeTrackSnapshot(snapshotWithDevice({ ...deviceBase, externalPluginPortableId }));
+            const [device] = result.tracks[0]!.devices;
+            expect(device?.id).toBe('dev-1');
+            expect(device).not.toHaveProperty('externalPluginPortableId');
+        }
+    );
+
+    it('emits the device fields in the order the save writes them', () => {
+        const stored = {
+            ...deviceBase,
+            deviceState: { version: 1, data: { note: 'kept' } },
+            externalPluginPortableId: PORTABLE_ID,
+            externalStateChunk: 'YmluYXJ5',
+        };
+        const [device] = sanitizeTrackSnapshot(snapshotWithDevice(stored)).tracks[0]!.devices;
+
+        expect(Object.keys(device!).slice(-4)).toEqual([
+            'externalInstanceId',
+            'externalStateChunk',
+            'externalPluginPortableId',
+            'deviceState',
+        ]);
+    });
+});

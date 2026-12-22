@@ -40,6 +40,7 @@ import { handleMoveSection } from '../handleMoveSection';
 import { handleRenameMarker } from '../handleRenameMarker';
 import { handleReorderSection } from '../handleReorderSection';
 import { handleResizeSection } from '../handleResizeSection';
+import { handleRestoreSectionBeats } from '../handleRestoreSectionBeats';
 import { handleSetSectionColor } from '../handleSetSectionColor';
 
 const mockedGetMarkerState = vi.mocked(getMarkerState);
@@ -123,19 +124,65 @@ describe('handleResizeSection', () => {
         expect(resizeSection).toHaveBeenCalledWith('s1', 2, 20);
     });
 
-    it('inverts onto the captured prior range', () => {
+    it('inverts onto an exact restore of the prior range at its list position', () => {
         mockedGetMarkerState.mockReturnValue({
             markers: [],
-            sections: [{ id: 's1', startBeat: 0, endBeat: 16, name: 'Verse', color: '#111' }],
+            sections: [
+                { id: 's0', startBeat: 0, endBeat: 8, name: 'Intro', color: '#000' },
+                { id: 's1', startBeat: 8.5, endBeat: 16.25, name: 'Verse', color: '#111' },
+            ],
         });
         const { inverseAction } = handleResizeSection.describe({
             type: 'resizeSection',
-            payload: { sectionId: 's1', startBeat: 2, endBeat: 20 },
+            payload: { sectionId: 's1', startBeat: 10, endBeat: 20 },
         });
         expect(inverseAction).toEqual({
-            type: 'resizeSection',
-            payload: { sectionId: 's1', startBeat: 0, endBeat: 16 },
+            type: 'restoreSectionBeats',
+            payload: { sections: [{ sectionId: 's1', startBeat: 8.5, endBeat: 16.25, index: 1 }] },
         });
+    });
+});
+
+describe('handleRestoreSectionBeats', () => {
+    const liveSections = [
+        { id: 's1', startBeat: 0, endBeat: 8, name: 'Intro', color: '#111' },
+        { id: 's2', startBeat: 8.5, endBeat: 16.25, name: 'Verse', color: '#222' },
+    ];
+    const describeRestore = (sectionIds: readonly string[]) =>
+        handleRestoreSectionBeats.describe({
+            type: 'restoreSectionBeats',
+            payload: {
+                sections: sectionIds.map((sectionId, index) => ({ sectionId, startBeat: 40, endBeat: 48, index })),
+            },
+        });
+
+    it('inverts onto the current spans and list positions, in payload order', () => {
+        mockedGetMarkerState.mockReturnValue({ markers: [], sections: liveSections });
+
+        expect(describeRestore(['s2', 's1']).inverseAction).toEqual({
+            type: 'restoreSectionBeats',
+            payload: {
+                sections: [
+                    { sectionId: 's2', startBeat: 8.5, endBeat: 16.25, index: 1 },
+                    { sectionId: 's1', startBeat: 0, endBeat: 8, index: 0 },
+                ],
+            },
+        });
+    });
+
+    it('leaves a section that no longer exists out of the inverse', () => {
+        mockedGetMarkerState.mockReturnValue({ markers: [], sections: liveSections });
+
+        expect(describeRestore(['gone', 's2']).inverseAction).toEqual({
+            type: 'restoreSectionBeats',
+            payload: { sections: [{ sectionId: 's2', startBeat: 8.5, endBeat: 16.25, index: 1 }] },
+        });
+    });
+
+    it('carries no inverse when none of the sections exist', () => {
+        mockedGetMarkerState.mockReturnValue({ markers: [], sections: liveSections });
+
+        expect(describeRestore(['gone']).inverseAction).toBeNull();
     });
 });
 

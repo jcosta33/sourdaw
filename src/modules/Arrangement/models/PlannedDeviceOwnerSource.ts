@@ -1,3 +1,4 @@
+import { readPortablePluginId } from '#/utils/readPortablePluginId';
 import { isRecord } from '#/utils/structuralEquality';
 
 import { type PlannedDeviceOwnerSource } from './PlannedDeviceWrite';
@@ -55,6 +56,31 @@ function readChunk(value: unknown): DeviceStateChunk | null {
     return { version: value.version, data };
 }
 
+type ExternalPluginFields = Pick<
+    Device,
+    'externalPluginId' | 'externalInstanceId' | 'externalStateChunk' | 'externalPluginPortableId'
+>;
+
+/** The fields that name and restore a hosted plugin, or null when one the load depends on is malformed. */
+function readExternalFields(item: Record<string, unknown>): ExternalPluginFields | null {
+    const fields: ExternalPluginFields = {};
+    for (const key of ['externalPluginId', 'externalInstanceId', 'externalStateChunk'] as const) {
+        if (Object.hasOwn(item, key)) {
+            const entry = item[key];
+            if (typeof entry !== 'string') {
+                return null;
+            }
+            fields[key] = entry;
+        }
+    }
+    // Unlike its neighbors, a bad portable id costs only the id: the device still loads by its plugin id.
+    const portableId = readPortablePluginId(item.externalPluginPortableId);
+    if (portableId !== undefined) {
+        fields.externalPluginPortableId = portableId;
+    }
+    return fields;
+}
+
 function readDevice(item: unknown): Device | null {
     if (
         !isRecord(item) ||
@@ -87,16 +113,11 @@ function readDevice(item: unknown): Device | null {
         }
         device.deviceState = chunk;
     }
-    for (const key of ['externalPluginId', 'externalInstanceId', 'externalStateChunk'] as const) {
-        if (Object.hasOwn(item, key)) {
-            const entry = item[key];
-            if (typeof entry !== 'string') {
-                return null;
-            }
-            device[key] = entry;
-        }
+    const external = readExternalFields(item);
+    if (!external) {
+        return null;
     }
-    return device;
+    return { ...device, ...external };
 }
 
 /** Decode only the current owner fields planning reads; no defaults or snapshot migration. */

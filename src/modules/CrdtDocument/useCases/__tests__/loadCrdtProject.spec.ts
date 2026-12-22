@@ -1,4 +1,4 @@
-import { change, init, save } from '@automerge/automerge';
+import { change, init } from '@automerge/automerge';
 import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
@@ -123,33 +123,6 @@ describe('loadCrdtProject', () => {
         expect(resetActionReplayAuthority).not.toHaveBeenCalled();
     });
 
-    it('keeps the loaded root authoritative over an older active-branch snapshot', async () => {
-        const loadedRoot = save(
-            change(init<Record<string, unknown>>(), (document) => {
-                document.project = 'loaded';
-            })
-        );
-        const olderBranchSnapshot = save(
-            change(init<Record<string, unknown>>(), (document) => {
-                document.project = 'older';
-            })
-        );
-        const bundle = new Map([
-            ['root', loadedRoot],
-            ['branch_feat', olderBranchSnapshot],
-        ]);
-        mocks.loadPersistenceSnapshotFromIdb.mockResolvedValue({
-            authority: { epoch: 'test-project', revision: 1, rootLineage: 'main' },
-            bundle,
-        });
-
-        await expect(loadCrdtProject()).resolves.toBe(true);
-
-        const loadInput = mocks.loadAll.mock.calls[0]?.[0];
-        expect(loadInput?.bundle).toBe(bundle);
-        expect(loadInput?.shouldCommit).toEqual(expect.any(Function));
-    });
-
     it('does not restore branch state when repository commit is canceled', async () => {
         mocks.loadPersistenceSnapshotFromIdb.mockResolvedValue({
             authority: { epoch: 'test-project', revision: 1, rootLineage: 'main' },
@@ -186,8 +159,8 @@ describe('loadCrdtProject', () => {
     /**
      * The branch list an abandoned collaboration session projected is still the
      * durable one until the boot recovery puts the pre-session backup back. A
-     * load that resolves the active branch before that has happened opens the
-     * session's branch and makes it the live root.
+     * load that resolves the root's branch before that has happened attributes
+     * the root to the session's list.
      */
     describe('while the boot branch recovery is still pending', () => {
         const mainBranch = {
@@ -209,15 +182,19 @@ describe('loadCrdtProject', () => {
             branches: [mainBranch, { ...restoredBranch, rootDocId: 'branch_restored', sourceBranchId: 'main' }],
             activeBranchId: 'restored',
         };
-        const PROJECTED_DOC = { tag: 'projected' };
-        const RESTORED_DOC = { tag: 'restored' };
+        const sessionRoot = change(init<Record<string, unknown>>(), (document) => {
+            document.project = 'session';
+        });
+        const restoredSnapshot = change(init<Record<string, unknown>>(), (document) => {
+            document.project = 'restored';
+        });
 
         afterEach(() => {
             vi.unstubAllGlobals();
             window.localStorage.clear();
         });
 
-        it('resolves the active branch from the recovered list, not the one the session projected', async () => {
+        it("attributes the root against the recovered list, not the session's", async () => {
             window.localStorage.clear();
             window.localStorage.setItem(
                 'sourdaw-branch-state',
@@ -233,10 +210,10 @@ describe('loadCrdtProject', () => {
             const manager = createControlledLockManager();
             vi.stubGlobal('navigator', { ...navigator, locks: manager.locks });
             mocks.getDoc.mockImplementation((docId) => {
-                if (docId === 'branch_projected') {
-                    return PROJECTED_DOC;
+                if (docId === DOC_PREFIX_ROOT) {
+                    return sessionRoot;
                 }
-                return docId === 'branch_restored' ? RESTORED_DOC : undefined;
+                return docId === 'branch_restored' ? restoredSnapshot : undefined;
             });
 
             vi.resetModules();
@@ -256,12 +233,13 @@ describe('loadCrdtProject', () => {
             await settleBranchStateLocks();
 
             mocks.loadPersistenceSnapshotFromIdb.mockResolvedValue({
-                authority: { epoch: 'test-project', revision: 1, rootLineage: 'main' },
+                // The session switched to its own branch before it was abandoned.
+                authority: { epoch: 'test-project', revision: 1, rootLineage: 'projected' },
                 bundle: new Map<string, Uint8Array>(),
             });
             // Released a macrotask out, so a load that does not wait for the
-            // recovery reaches the active-branch slot while the store still
-            // holds the projected list.
+            // recovery attributes the root while the store still holds the
+            // projected list.
             mocks.loadAll.mockImplementation(() => {
                 setTimeout(releaseTransactionLock, 0);
                 return Promise.resolve(true);
@@ -270,9 +248,13 @@ describe('loadCrdtProject', () => {
             await expect(loadFreshGraph()).resolves.toBe(true);
 
             await expect(boot).resolves.toBe('restored');
-            expect(branchStore.value).toEqual(preSessionList);
-            expect(mocks.replaceDoc).toHaveBeenCalledTimes(1);
-            expect(mocks.replaceDoc).toHaveBeenCalledWith(DOC_PREFIX_ROOT, RESTORED_DOC);
+            expect(branchStore.value).toMatchObject({ activeBranchId: 'projected' });
+            expect(branchStore.value?.branches).toEqual([
+                { ...mainBranch, rootDocId: 'branch_main' },
+                preSessionList.branches[1],
+                expect.objectContaining({ branchId: 'projected', name: 'Recovered branch' }),
+            ]);
+            expect(mocks.replaceDoc).not.toHaveBeenCalled();
         });
     });
 });

@@ -1,5 +1,6 @@
 import { hostsPadOutputs } from '#/modules/AudioEngine/useCases';
 
+import { withSaveWrittenDeviceFieldsFrom } from '../../models/SaveWrittenDeviceFields';
 import { getTrackState } from '../../repositories/track/getTrackState';
 import { updateTrack } from '../../repositories/track/updateTrack';
 import { resolveEligibleDeviceWriteTarget } from '../../stores/resolveEligibleDeviceWriteTarget';
@@ -65,9 +66,7 @@ export function restoreDevice(
         ...(deviceSnapshot.externalInstanceId !== undefined
             ? { externalInstanceId: deviceSnapshot.externalInstanceId }
             : {}),
-        ...(deviceSnapshot.externalStateChunk !== undefined
-            ? { externalStateChunk: deviceSnapshot.externalStateChunk }
-            : {}),
+        ...withSaveWrittenDeviceFieldsFrom({}, deviceSnapshot),
         // Undoing a device removal has to bring its state back with it, or the
         // restored device reads as one that never wrote state and silently resets to
         // its module default — losing the kit the removal was supposed to be undoing.

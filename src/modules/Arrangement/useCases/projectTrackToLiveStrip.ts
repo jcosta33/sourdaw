@@ -86,6 +86,8 @@ function replayDeviceToLiveStrip({
         const reloadIdentity = captureHostedPluginReloadIdentity(projectId, trackId, device);
         const activation = activateExternalPlugin({
             pluginId: device.externalPluginId,
+            portableId: device.externalPluginPortableId,
+            pluginName: device.name,
             instanceId: device.externalInstanceId,
             stateChunk: device.externalStateChunk,
             reloadIdentity,

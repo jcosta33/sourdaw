@@ -1,4 +1,4 @@
-import { stopLaunchedApp, type TreeStop } from './appProcessTree';
+import { stopLaunchedApp, type KnownProcesses, type TreeStop } from './appProcessTree';
 import { describeError } from './harnessError';
 
 import type { LiveWiring } from './liveSessionWiring';
@@ -34,7 +34,7 @@ export type LiveRunParts = {
     /** Quits the app when it got as far as a window; a no-op when it did not. */
     quit: () => Promise<void>;
     /** The tree stop; the real `stopAppTree` unless a spec supplies one. */
-    stopTree?: (root: number) => TreeStop;
+    stopTree?: (root: number, known: KnownProcesses) => TreeStop;
 };
 
 export type LiveRun = {

@@ -913,6 +913,27 @@ describe('the rules a reading list must meet', () => {
 });
 
 describe('choosing one reading of the brief card', () => {
+    it('applies the protection the request states when the proposal left it out, before and after the choice', async () => {
+        const { card } = await ask(mixIntentWith(THREE_READINGS), 'make this mix warmer but leave the Bass alone');
+        expect(card.protectedUnchanged).toEqual([{ id: BASS_ID, name: 'Bass' }]);
+        expect(card.approvalSnapshot.briefReadings?.providerProposal?.scope.protectedTargetIds).toEqual([BASS_ID]);
+
+        await expect(
+            chooseVibeBriefReading({ confirmationId: card.id, readingId: readingIdOf(card, 'More low-mid body') })
+        ).resolves.toEqual({ status: 'chosen' });
+
+        const replacement = requireOnlyProposedCard();
+        expect(replacement.protectedUnchanged).toEqual([{ id: BASS_ID, name: 'Bass' }]);
+        const schedule = agentRunLifecycle.get(card.runId)?.plan?.batchSchedule;
+        if (schedule?.kind !== 'vibe-run') {
+            throw new TypeError('Expected the chosen reading to schedule a vibe run');
+        }
+        const batched =
+            readScheduledVibeRunPlan(schedule.serializedPlan)?.batches.flatMap((batch) => batch.targetIds) ?? [];
+        expect(batched.length).toBeGreaterThan(0);
+        expect(batched).not.toContain(BASS_ID);
+    });
+
     it.each([
         ['the first reading', 'Darker top end', ['dark']],
         ['the second reading', 'More low-mid body', ['warm']],

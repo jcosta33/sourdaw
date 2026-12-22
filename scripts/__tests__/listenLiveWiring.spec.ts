@@ -174,6 +174,26 @@ describe('the live session wiring a killed run depends on (#8651)', () => {
         });
     });
 
+    it('saves the survivors, with their start times, when the emergency settlement holds the output (#8965)', () => {
+        const { wiring, seen } = build();
+        wiring.arm();
+        wiring.emergency.known.set(4243, 'Tue Dec 22 10:00:00 2026');
+
+        seen.overrides?.onSettled?.({
+            reason: 'SIGTERM',
+            tree: { ...CONFIRMED, survivors: [4243], confirmed: false },
+            settled: { restore: { ok: true, readBack: 'BlackHole 2ch', error: null }, held: true },
+        });
+
+        expect(readPendingRestore(recordPath())).toMatchObject({
+            kind: 'pending',
+            pending: {
+                runnerPid: process.pid,
+                survivors: [{ pid: 4243, start: 'Tue Dec 22 10:00:00 2026' }],
+            },
+        });
+    });
+
     it('hands the handlers the very state the run keeps updating', () => {
         const { wiring, seen } = build();
 
@@ -214,6 +234,92 @@ describe('the live session wiring a killed run depends on (#8651)', () => {
             expect(outputs).toEqual(['hold']);
             expect(record.outputHeld).toBe(true);
             expect(readPendingRestore(recordPath()).kind).toBe('pending');
+        });
+
+        it('silences the output before it saves the survivors (#8965)', () => {
+            const atHold: unknown[] = [];
+            const { wiring } = build({
+                hold: () => {
+                    atHold.push(readPendingRestore(recordPath()));
+                    return { ok: true, readBack: 'BlackHole 2ch', error: null };
+                },
+            });
+            wiring.arm();
+
+            wiring.settle({ ...CONFIRMED, survivors: [4243], confirmed: false });
+
+            expect(atHold).toHaveLength(1);
+            expect(atHold[0]).not.toHaveProperty('pending.survivors');
+            expect(readPendingRestore(recordPath())).toMatchObject({ pending: { survivors: [{ pid: 4243 }] } });
+        });
+
+        it('saves nothing for an unconfirmed stop that names no survivor (#8965)', () => {
+            const { wiring } = build();
+            wiring.arm();
+
+            wiring.settle({ ...CONFIRMED, survivors: [], confirmed: false });
+
+            expect(readPendingRestore(recordPath())).not.toHaveProperty('pending.survivors');
+        });
+
+        it.each([
+            [
+                "another run's",
+                JSON.stringify({
+                    runnerPid: 70_001,
+                    startedAt: '2026-01-01T00:00:00.000Z',
+                    scenario: 'other',
+                    runDir: '/runs/other',
+                    restoreTo: 'Built-in Speakers',
+                    inputAtStart: 'Built-in Microphone',
+                    appMarker: '/other/electron/out/main.js',
+                    appPid: 70_002,
+                }),
+            ],
+            ['not a valid record', 'not json'],
+        ])('leaves a record that is %s alone and says so (#8965)', (what, text) => {
+            const lines: string[] = [];
+            const { wiring } = build({
+                log: (line) => {
+                    lines.push(line);
+                },
+            });
+            writeFileSync(recordPath(), text);
+
+            wiring.settle({ ...CONFIRMED, survivors: [4243], confirmed: false });
+
+            expect(readFileSync(recordPath(), 'utf8')).toBe(text);
+            expect(lines.join('\n')).toContain(`it is ${what}, not this run's`);
+        });
+
+        it('writes the survivors when the record is gone, as the output is held (#8965)', () => {
+            const { wiring } = build();
+
+            wiring.settle({ ...CONFIRMED, survivors: [4243], confirmed: false });
+
+            expect(readPendingRestore(recordPath())).toMatchObject({
+                kind: 'pending',
+                pending: { runnerPid: process.pid, survivors: [{ pid: 4243 }] },
+            });
+        });
+
+        it('logs a failed save of the survivors and still settles (#8965)', () => {
+            const blocker = join(state.directory, 'blocker');
+            writeFileSync(blocker, '');
+            const lines: string[] = [];
+            const { record, wiring } = build(
+                {
+                    log: (line) => {
+                        lines.push(line);
+                    },
+                },
+                join(blocker, 'restore.json')
+            );
+
+            wiring.settle({ ...CONFIRMED, survivors: [4243], confirmed: false });
+
+            expect(record.outputHeld).toBe(true);
+            expect(lines.join('\n')).toContain('Could not record the surviving processes');
         });
 
         it('restores and retires the record when no launch was started', () => {

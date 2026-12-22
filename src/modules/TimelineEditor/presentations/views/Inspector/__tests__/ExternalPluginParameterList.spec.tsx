@@ -282,6 +282,18 @@ describe('ExternalPluginParameterList', () => {
         expect(slider).toHaveValue('0.5');
     });
 
+    it('renders the parameters of a moved plugin that only its portable id finds', () => {
+        seed([parameter({ id: 7, name: 'Decay' })]);
+
+        render(
+            <ExternalPluginParameterList
+                device={{ ...device, externalPluginId: 'old-path', externalPluginPortableId: 'clap:com.vendor.reverb' }}
+            />
+        );
+
+        expect(screen.getByRole('slider', { name: 'Decay' })).toBeInTheDocument();
+    });
+
     it.each([
         { format: 'vst3', expected: '0.004' },
         { format: 'VST3', expected: '0.004' },
@@ -776,6 +788,25 @@ describe('ExternalPluginParameterList', () => {
         expect(screen.getByText(text)).toBeInTheDocument();
         expect(screen.queryByRole('slider')).not.toBeInTheDocument();
         expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
+    });
+
+    it('shows why a plugin that is not among the scanned ones did not load', () => {
+        const message =
+            'Reverb (CLAP) is not among the scanned plugins. Its settings are kept in the project. ' +
+            'Install it and scan plugin folders. Plugin com.vendor.reverb is not in the plugin registry.';
+        seed([], { status: 'error', message, snapshot: false });
+        pluginScanStore.set(defaultPluginScanState);
+        render(<ExternalPluginParameterList device={device} />);
+
+        expect(screen.getByText(`This plugin failed to load: ${message}`)).toBeVisible();
+    });
+
+    it.each(['loading', 'active'] as const)('says an %s instance with no scanned plugin is not loaded', (status) => {
+        seed([], { status, snapshot: false });
+        pluginScanStore.set(defaultPluginScanState);
+        render(<ExternalPluginParameterList device={device} />);
+
+        expect(screen.getByText('This plugin is not loaded, so its parameters are not listed.')).toBeVisible();
     });
 
     describe('following automation', () => {

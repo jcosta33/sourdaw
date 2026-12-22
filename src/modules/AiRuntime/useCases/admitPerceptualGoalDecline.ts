@@ -21,6 +21,7 @@ import { resolveAgentReference } from './agentReference/resolveAgentReference';
 import { resolveWholeMember } from './agentReference/resolveWholeMember';
 import { resolveWorkflowTrackIds } from './agentReference/resolveWorkflowTrackIds';
 import { readRoleFamilyWords } from './agentReference/roleFamilyWords';
+import { WHOLE_PROJECT_NOUNS } from './agentReference/wholeProjectWords';
 import { discoverMixRecipes } from './discoverMixRecipes';
 import { maskTrackReferences } from './maskTrackReferences';
 import { readFirstPerceptualTerm } from './readFirstPerceptualTerm';
@@ -43,7 +44,7 @@ type PerceptualGoal = { target: BoundPerceptualGoalTarget; terms: string[] };
 export type PerceptualGoalDeclineAdmission = { status: 'admitted' } | { status: 'refused'; reason: string };
 
 /** The complete scope phrases the project-wide `analysis.measure` scope answers to. */
-const PROJECT_SCOPE_WORDS = /^(?:the )?(?:project|mix|song)$/u;
+const PROJECT_SCOPE_WORDS = new RegExp(`^(?:the )?(?:${WHOLE_PROJECT_NOUNS.join('|')})$`, 'u');
 
 const ADMITTED: PerceptualGoalDeclineAdmission = { status: 'admitted' };
 

@@ -6,15 +6,26 @@ import { createBranchError } from '../../errors/BranchError';
 import { DOC_PREFIX_ROOT } from '../../models/CrdtDocumentTypes';
 import { automergeRepository } from '../../repositories/automergeRepository';
 import { branchStore, type BranchRecord } from '../../stores/branchStore';
+import { whenProjectLoadsSettled } from '../whenProjectLoadsSettled';
 
+import { getBranchBackingDocId } from './getBranchBackingDocId';
 import { runBranchLineageTransition } from './runBranchLineageTransition';
+import { runInBranchTransitionLock } from './runInBranchTransitionLock';
 import { saveActiveBranchSnapshot } from './saveActiveBranchSnapshot';
 
 /**
  * Fork the current project into a new branch.
  * Uses Automerge.clone() for a fast copy that shares history with the source.
  */
-export async function forkProjectBranch(name: string, note = ''): Promise<string> {
+export function forkProjectBranch(name: string, note = ''): Promise<string> {
+    return runInBranchTransitionLock(async () => {
+        // This tab's load may still be replacing the documents and the list.
+        await whenProjectLoadsSettled();
+        return forkActiveBranch(name, note);
+    });
+}
+
+function forkActiveBranch(name: string, note: string): Promise<string> {
     const state = branchStore.value;
     if (!state) {
         throw createBranchError('Branch store not initialized');
@@ -33,8 +44,7 @@ export async function forkProjectBranch(name: string, note = ''): Promise<string
     if (!activeBranch) {
         throw createBranchError(`Active branch not found: ${state.activeBranchId}`);
     }
-    const sourceBackingDocId =
-        activeBranch.rootDocId === DOC_PREFIX_ROOT ? `branch_${activeBranch.branchId}` : activeBranch.rootDocId;
+    const sourceBackingDocId = getBranchBackingDocId(activeBranch);
 
     const forkedDoc = cloneDoc(sourceDoc);
     return runBranchLineageTransition({

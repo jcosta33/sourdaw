@@ -5,7 +5,7 @@ import { getPluginState } from '../../repositories/pluginBridge/getPluginState';
 import { externalPluginActivationTasks } from './externalPluginActivationTasks';
 import { externalPluginRestoreFailures } from './externalPluginRestoreFailures';
 import { externalPluginStateCaptureAuthority } from './externalPluginStateCaptureAuthority';
-import { loadedExternalInstances } from './loadedExternalInstances';
+import { loadedExternalInstancePortableIds, loadedExternalInstances } from './loadedExternalInstances';
 import { preservationReason } from './preservationReason';
 import { serializePluginLifecycle } from './serializePluginLifecycle';
 
@@ -18,6 +18,8 @@ export function readExternalPluginStateForCapture(instanceId: string): Promise<
     | Readonly<{
           status: 'captured';
           stateChunk: string;
+          /** The portable id of the plugin that produced the state, when its scanned row was known at load. */
+          portableId?: string;
           authorityToken: object;
           isCurrent: () => boolean;
       }>
@@ -65,6 +67,7 @@ export function readExternalPluginStateForCapture(instanceId: string): Promise<
         return {
             status: 'captured' as const,
             stateChunk: bytesToBase64(bytes),
+            portableId: loadedExternalInstancePortableIds.get(instanceId),
             authorityToken,
             isCurrent: () =>
                 loadedExternalInstances.has(instanceId) &&

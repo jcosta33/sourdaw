@@ -241,8 +241,11 @@ afterEach(() => {
 });
 
 describe('a vibe run whose request excludes a role family', () => {
-    it('owns the drum tracks in the protected scope, so a proposal omitting them is refused', async () => {
-        scriptVibeBriefRoute({ descriptors: ['warm'] });
+    it.each([
+        { label: 'declares a target the application did not read', scope: { targetIds: [CRUSH_ID] } },
+        { label: 'declares protection the request never asked for', scope: { protectedTargetIds: ['track-keys'] } },
+    ])('refuses a proposal that $label', async ({ scope }) => {
+        scriptVibeBriefRoute({ descriptors: ['warm'], ...scope });
         await sendVibeMessage("make the mix warmer, but don't touch the drums", (prompt) => sendChatMessage(prompt));
 
         expect(proposedVibeCards()).toEqual([]);
@@ -251,11 +254,14 @@ describe('a vibe run whose request excludes a role family', () => {
         );
     });
 
-    it(
-        'schedules no batch touching a drum track and leaves every drum track byte-identical',
-        async () => {
+    it.each([
+        { label: 'declares the drum tracks protected', protectedTargetIds: DRUM_IDS },
+        { label: 'leaves the drum tracks out of its protected scope', protectedTargetIds: [] },
+    ])(
+        'schedules no batch touching a drum track and leaves every drum track byte-identical when the proposal $label',
+        async ({ protectedTargetIds }) => {
             admission.admitsOutOfTolerance = true;
-            scriptVibeBriefRoute({ descriptors: ['warm'], protectedTargetIds: DRUM_IDS });
+            scriptVibeBriefRoute({ descriptors: ['warm'], protectedTargetIds });
             await sendVibeMessage("make the mix warmer, but don't touch the drums", (prompt) =>
                 sendChatMessage(prompt)
             );

@@ -1,5 +1,6 @@
 import { type SemanticCommandListRoleFamily } from '../../models/SemanticCommandList';
 import { PROJECT_REFERENCE_MASK_GLYPH } from '../agentReference/groundingStrategies/maskProjectReferences';
+import { WHOLE_PROJECT_NOUNS, WHOLE_QUALIFIERS } from '../agentReference/wholeProjectWords';
 
 import {
     APOSTROPHE,
@@ -16,7 +17,14 @@ import { HYPHEN_OR_SPACE, words } from './words';
  * determiners, clause boundaries, negations, the verbs a clause turns on, and the object grammar.
  */
 
-export const MIX_WORDS = new Set(['mix', 'whole mix', 'song', 'whole song', 'project', 'master', 'master bus']);
+/** A project noun alone or said whole ("the entire mix"), except "project", which is only ever bare, beside the master. */
+export const MIX_WORDS = new Set([
+    ...WHOLE_PROJECT_NOUNS.flatMap((noun) =>
+        noun === 'project' ? [noun] : [noun, ...WHOLE_QUALIFIERS.map((qualifier) => `${qualifier} ${noun}`)]
+    ),
+    'master',
+    'master bus',
+]);
 export const ROLE_WORDS: ReadonlyMap<string, SemanticCommandListRoleFamily> = new Map([
     ['vocal', 'vocal'],
     ['vocals', 'vocal'],

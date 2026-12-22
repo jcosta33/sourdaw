@@ -39,12 +39,13 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
     checkQualityBudgetShrinks,
     checkSizeBaselineShrinks as checkSizeBaselineShrinksWith,
     isEntryModule,
+    runSizeBaselineCheck,
 } from '../checkSizeBaselineShrinks';
 import {
     countFileLines,
@@ -75,9 +76,15 @@ const CHILD_TIMEOUT_MS = 20_000;
 function runBoundedNode(
     args: string[],
     cwd: string,
-    timeoutMs: number
+    timeoutMs: number,
+    env?: NodeJS.ProcessEnv
 ): { status: number | null; stdout: string; stderr: string } {
-    const result = spawnSync(process.execPath, args, { cwd, encoding: 'utf8', timeout: timeoutMs });
+    const result = spawnSync(process.execPath, args, {
+        cwd,
+        encoding: 'utf8',
+        timeout: timeoutMs,
+        env: env === undefined ? process.env : { ...process.env, ...env },
+    });
     const command = `node ${args.join(' ').slice(0, 80)}`;
     if (result.error) {
         throw new Error(`${command} did not finish within ${timeoutMs} ms: ${result.error.message}`);
@@ -591,8 +598,8 @@ describe('size baseline list text', () => {
     });
 });
 
-function checkSizeBaselineShrinks(root: string): string[] {
-    return checkSizeBaselineShrinksWith(root);
+function checkSizeBaselineShrinks(root: string, explicitBase?: string): string[] {
+    return checkSizeBaselineShrinksWith(root, explicitBase);
 }
 
 describe('entry module detection', () => {
@@ -869,18 +876,82 @@ describe('size baseline check against the merge base', { timeout: CASE_TIMEOUT_M
         expect(checkSizeBaselineShrinks(dir)).toEqual([]);
     });
 
+    it('uses the explicit base for both the size baseline and quality budget even when origin/main equals HEAD', async () => {
+        const budgetPath = join(dir, 'oxlint-quality-baseline.json');
+        const count = (value: number) =>
+            JSON.stringify({ 'a.ts': { 'vitest/no-conditional-expect': { count: value } } });
+        writeFileSync(budgetPath, count(2));
+        commit('quality base');
+        const base = git('rev-parse', 'HEAD').trim();
+        writeFileSync(budgetPath, count(3));
+        writeBaseline(['a.ts', 'b.ts', 'z.ts'], { 'a.ts': 700, 'b.ts': 800, 'z.ts': 950 });
+        commit('head grows the size and quality baselines');
+        git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+        expect(checkSizeBaselineShrinks(dir)).toEqual([]);
+        expect(await checkQualityBudgetShrinks(dir)).toEqual([]);
+        expect(checkSizeBaselineShrinks(dir, base)).toContain(
+            'z.ts: added to the native size warning list; no file is ever added. Split the file below the size rules instead.'
+        );
+        expect(checkSizeBaselineShrinks(dir, 'HEAD^1')).toEqual(checkSizeBaselineShrinks(dir, base));
+        expect(await checkQualityBudgetShrinks(dir, base)).toContain(
+            'a.ts: vitest/no-conditional-expect budget increased from 2 to 3 in oxlint-quality-baseline.json.'
+        );
+        const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+        try {
+            await expect(runSizeBaselineCheck(dir, base)).resolves.toBe(1);
+            const reported = stderr.mock.calls.map((call) => String(call[0])).join('');
+            expect(reported).toContain('z.ts: added to the native size warning list');
+            expect(reported).toContain(
+                'a.ts: vitest/no-conditional-expect budget increased from 2 to 3 in oxlint-quality-baseline.json.'
+            );
+            stderr.mockClear();
+            await expect(runSizeBaselineCheck(dir, 'HEAD')).resolves.toBe(1);
+            expect(stderr.mock.calls.map((call) => String(call[0])).join('')).toContain(
+                'must be a strict ancestor of HEAD'
+            );
+        } finally {
+            stderr.mockRestore();
+        }
+    });
+
+    it('fails closed when an explicit base is empty or does not resolve to a commit', async () => {
+        expect(() => checkSizeBaselineShrinks(dir, 'missing-base')).toThrow(
+            'SOURDAW_SIZE_BASELINE_BASE "missing-base" does not resolve to a commit.'
+        );
+        await expect(checkQualityBudgetShrinks(dir, 'missing-base')).rejects.toThrow(
+            'SOURDAW_SIZE_BASELINE_BASE "missing-base" does not resolve to a commit.'
+        );
+        expect(() => checkSizeBaselineShrinks(dir, '   ')).toThrow('SOURDAW_SIZE_BASELINE_BASE must name a commit');
+    });
+
+    it('requires the explicit base to be a strict ancestor of HEAD', async () => {
+        expect(() => checkSizeBaselineShrinks(dir, 'HEAD')).toThrow('must be a strict ancestor of HEAD');
+        await expect(checkQualityBudgetShrinks(dir, 'HEAD')).rejects.toThrow('must be a strict ancestor of HEAD');
+        const originalBranch = git('rev-parse', '--abbrev-ref', 'HEAD').trim();
+        git('checkout', '-q', '-b', 'side');
+        writeFileSync(join(dir, 'side.txt'), 'x\n');
+        commit('side');
+        const side = git('rev-parse', 'HEAD').trim();
+        git('checkout', '-q', originalBranch);
+        expect(() => checkSizeBaselineShrinks(dir, side)).toThrow('is not an ancestor of HEAD');
+        await expect(checkQualityBudgetShrinks(dir, side)).rejects.toThrow('is not an ancestor of HEAD');
+    });
+
     describe('as a command', () => {
-        function runNode(args: string[]): { status: number | null; stdout: string; stderr: string } {
-            return runBoundedNode(args, dir, CHILD_TIMEOUT_MS);
+        function runNode(
+            args: string[],
+            env?: NodeJS.ProcessEnv
+        ): { status: number | null; stdout: string; stderr: string } {
+            return runBoundedNode(args, dir, CHILD_TIMEOUT_MS, env);
         }
 
-        function runCli(): { status: number; stdout: string; stderr: string } {
+        function runCli(env?: NodeJS.ProcessEnv): { status: number; stdout: string; stderr: string } {
             mkdirSync(join(dir, 'scripts'), { recursive: true });
             for (const name of ['checkSizeBaselineShrinks.ts', 'lintSizeCeilings.ts', 'lintQualityBudget.ts']) {
                 copyFileSync(resolve(__dirname, '..', name), join(dir, 'scripts', name));
             }
             writeFileSync(join(dir, 'oxlint-quality-baseline.json'), '{}\n');
-            const result = runNode(['scripts/checkSizeBaselineShrinks.ts']);
+            const result = runNode(['scripts/checkSizeBaselineShrinks.ts'], env);
             return { status: result.status ?? -1, stdout: result.stdout, stderr: result.stderr };
         }
 
@@ -1070,6 +1141,17 @@ describe('size baseline check against the merge base', { timeout: CASE_TIMEOUT_M
                     status: 0,
                     stdout: 'Size and lint quality baselines only shrink against the merge base.\n',
                 });
+            });
+
+            it('reads SOURDAW_SIZE_BASELINE_BASE from the environment', () => {
+                const base = git('rev-parse', 'HEAD').trim();
+                writeBaseline(['a.ts', 'b.ts', 'z.ts'], { 'a.ts': 700, 'b.ts': 800, 'z.ts': 950 });
+                commit('head grows the baseline');
+                git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+                expect(runCli().status).toBe(0);
+                const explicit = runCli({ SOURDAW_SIZE_BASELINE_BASE: base });
+                expect(explicit.status).toBe(1);
+                expect(explicit.stderr).toContain('z.ts: added to the native size warning list');
             });
         });
     });

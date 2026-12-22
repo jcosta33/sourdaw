@@ -15,6 +15,7 @@ import {
     type TrackCollectionFieldsSnapshot,
 } from '../../events/arrangementTrackSnapshots';
 import { type DeviceSnapshot } from '../../models/DeviceSnapshot';
+import { withSaveWrittenDeviceFieldsFrom } from '../../models/SaveWrittenDeviceFields';
 import { getHeldClips } from '../../models/TrackAlternativeClips';
 import {
     normalizeClipSatelliteEntry,
@@ -86,17 +87,18 @@ function deviceStateMatches(
  * churn, and restoring a stale pair would point a live device at the wrong plugin
  * instance.
  *
- * `externalStateChunk` is the one exclusion, and it is preserved rather than restored:
- * `restoredDevices` keeps the live chunk on the written device, so this guard is not
- * being asked about a value the write replaces. Comparing it instead would refuse
+ * `externalStateChunk` and `externalPluginPortableId`, which Save writes, are the
+ * exclusions, and they are preserved rather than restored: `restoredDevices` keeps the
+ * live values on the written device, so this guard is not being asked about a value the
+ * write replaces. Comparing the chunk instead would refuse
  * undos against churn no user authored — a plugin's opaque chunk can change with no
  * gesture behind it — and that trade is never worth making, because a refused undo is
  * silent and costs the whole stack.
  *
- * Skipping the comparison is only sound *because* the write skips the field too. It
- * cannot be made sound by the save path: `captureExternalPluginStates` compares each
- * host read against `capturedNativePluginStateCache` — this peer's own last read —
- * and skips before it ever looks at the store, so a chunk rolled back in the store
+ * Skipping the comparison is only sound *because* the write skips the fields too. It
+ * cannot be made sound by the save path: `captureExternalPluginStates` commits nothing
+ * over a differing stored chunk when `capturedNativePluginStateCache` — this peer's own
+ * last read — already holds the host's answer, so a chunk rolled back in the store
  * alone is never re-committed and reaches disk stale.
  */
 function deviceMatches(live: Device, expected: DeviceSnapshot): boolean {
@@ -377,10 +379,11 @@ function liveClipsById(track: Track): Map<string, Clip> {
  * overwrite; skipping a write for a field the guard did compare is a silent failure to
  * restore. The two halves are one rule — a field this write replaces must be a field the
  * guard compared — and `restoredDevices` is that rule applied to the only other
- * uncompared field the write touches, `Device.externalStateChunk`. It differs only in
- * which value survives: this one leaves live state alone because the snapshot has
- * nothing there to restore, while that one leaves live state alone because the snapshot's
- * value has no authority over a field nothing checked.
+ * uncompared fields the write touches, `Device.externalStateChunk` and
+ * `Device.externalPluginPortableId`. It differs only in which value survives: this one
+ * leaves live state alone because the snapshot has nothing there to restore, while that
+ * one leaves live state alone because the snapshot's values have no authority over fields
+ * nothing checked.
  */
 function restoredClips(
     clips: readonly ClipStateSnapshot[],
@@ -409,23 +412,22 @@ function liveDevicesById(track: Track): Map<string, Device> {
 }
 
 /**
- * The devices to write, which is the snapshot's devices except for
- * `externalStateChunk`.
+ * The devices to write, which is the snapshot's devices except for the save-written
+ * fields (`SaveWrittenDeviceFields`).
  *
  * Same asymmetry as `restoredClips`, reached from the other direction and for the same
- * rule: `deviceMatches` does not compare this field, so the write must not replace it.
- * Here the snapshot always carries a value rather than sometimes lacking one, so the
- * live chunk wins outright — including when the live device has no chunk at all, which
- * is why the key is dropped rather than left at the snapshot's value.
+ * rule: `deviceMatches` does not compare these fields, so the write must not replace
+ * them. The live values win outright, including a live device that has none.
  *
  * A snapshot device with no live counterpart is a device this restore is reinstating.
- * There is no live chunk to preserve, and the snapshot's is the only one in existence,
+ * There is no live value to preserve, and the snapshot's is the only one in existence,
  * so it is written as captured.
  *
- * Spread-and-override rather than a rebuilt literal, deliberately: the snapshot's
- * elements are whole cloned `Device` objects that merely satisfy `DeviceSnapshot`, and
- * naming the fields here would silently drop any field added to `Device` later — the
- * exact loss the comparator tables above are shaped to make impossible.
+ * Copied from the whole snapshot device rather than a rebuilt literal, deliberately: the
+ * snapshot's elements are whole cloned `Device` objects that merely satisfy
+ * `DeviceSnapshot`, and naming the fields here would silently drop any field added to
+ * `Device` later, the exact loss the comparator tables above are shaped to make
+ * impossible.
  */
 function restoredDevices(
     devices: readonly DeviceSnapshot[],
@@ -433,13 +435,7 @@ function restoredDevices(
 ): DeviceSnapshot[] {
     return devices.map((device) => {
         const liveDevice = liveByDeviceId.get(device.id);
-        if (liveDevice === undefined) {
-            return device;
-        }
-        const { externalStateChunk: _capturedChunk, ...withoutChunk } = device;
-        return liveDevice.externalStateChunk === undefined
-            ? withoutChunk
-            : { ...withoutChunk, externalStateChunk: liveDevice.externalStateChunk };
+        return liveDevice === undefined ? device : withSaveWrittenDeviceFieldsFrom(device, liveDevice);
     });
 }
 

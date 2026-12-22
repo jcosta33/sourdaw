@@ -17,6 +17,15 @@ export const BRANCH_SESSION_LOCK_PREFIX = 'sourdaw:branch-session:';
  */
 export const BRANCH_RESET_LOCK_PREFIX = 'sourdaw:branch-reset:';
 
+/**
+ * Held by a tab from before a switch or fork plans until its document save or
+ * rollback settles, and by a load while it settles who owns a disputed root.
+ * The origin stores one project, so one name is enough. A rollback's transport
+ * stop may take the audio storage lock while holding this one, which is safe
+ * only while the desktop app stays single-instance with one window.
+ */
+export const BRANCH_TRANSITION_LOCK_NAME = 'sourdaw:branch-transition';
+
 export type BranchStateLockOutcome<TResult> =
     | { status: 'ran'; value: Awaited<TResult> }
     | {

@@ -12,8 +12,8 @@ export function resizeSection(sectionId: string, newStartBeat: number, newEndBea
             if (state1.id !== sectionId) {
                 return state1;
             }
-            const startBeat = Math.max(0, Math.round(newStartBeat));
-            const endBeat = Math.max(startBeat + MIN_DURATION, Math.round(newEndBeat));
+            const startBeat = Math.max(0, newStartBeat);
+            const endBeat = Math.max(startBeat + MIN_DURATION, newEndBeat);
             return { ...state1, startBeat, endBeat };
         }),
     });

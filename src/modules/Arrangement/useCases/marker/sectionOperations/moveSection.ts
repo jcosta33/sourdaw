@@ -12,7 +12,7 @@ export function moveSection(sectionId: string, newStartBeat: number): void {
                 return state1;
             }
             const duration = state1.endBeat - state1.startBeat;
-            const startBeat = Math.max(0, Math.round(newStartBeat));
+            const startBeat = Math.max(0, newStartBeat);
             return { ...state1, startBeat, endBeat: startBeat + duration };
         }),
     });

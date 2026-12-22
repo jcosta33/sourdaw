@@ -42,7 +42,8 @@ type PersistedRootDocument = {
 };
 
 function authority(revision: number) {
-    return { epoch: 'epoch', revision, rootLineage: 'root-lineage' };
+    // The lineage agrees with the branch list, so no case here disputes the root's owner.
+    return { epoch: 'epoch', revision, rootLineage: MAIN_BRANCH_ID };
 }
 
 function create_persisted_bundle({ legacy = false, project = 'B' } = {}): Map<string, Uint8Array> {

@@ -83,6 +83,7 @@ export type ProjectDevice = {
     /** Opaque native-plugin state chunk (base64) carried through arrangement
      *  snapshots so per-arrangement native plugin state survives reopen (PH-3). */
     externalStateChunk?: string;
+    externalPluginPortableId?: string;
     /** Built-in device state `parameterValues` cannot express, versioned and owned
      *  by the device's own module. Carried verbatim; this layer never reads it. */
     deviceState?: ArrangementDeviceStateChunk;

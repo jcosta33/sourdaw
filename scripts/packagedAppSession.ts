@@ -379,7 +379,7 @@ async function findAppPage(browser: Browser): Promise<Page> {
     throw new Error(`no page at ${APP_URL_PREFIX} appeared within ${APP_READY_TIMEOUT_MS} ms`);
 }
 
-type ConnectedRenderer = { browser: Browser; page: Page; version: CdpVersion };
+type ConnectedRenderer = { browser: Browser; page: Page; version: CdpVersion; pageAppearedAt: number };
 
 async function connectToRenderer(
     port: number,
@@ -387,6 +387,7 @@ async function connectToRenderer(
     signal: AbortSignal
 ): Promise<ConnectedRenderer> {
     const target = await waitForAppPageTarget(port, signal);
+    const pageAppearedAt = performance.now();
     process.stdout.write(`page              ${target.url} "${target.title}"\n`);
 
     const version = await readCdpVersion(port, signal);
@@ -398,7 +399,7 @@ async function connectToRenderer(
         const page = await findAppPage(browser);
         await page.setViewportSize(DEFAULT_WINDOW_VIEWPORT);
         subscribeDiagnostics(page, diagnostics, () => activeStep);
-        return { browser, page, version };
+        return { browser, page, version, pageAppearedAt };
     } catch (error) {
         await browser.close();
         throw error;
@@ -452,6 +453,10 @@ export function capturePackagedAppOutput(child: ChildProcess) {
 export type PackagedApp = {
     page: Page;
     version: CdpVersion;
+    /** The process this session started: its id and the arguments it was given. */
+    spawned: { readonly pid: number | undefined; readonly args: readonly string[] };
+    /** From spawning the binary to its first page being listed. */
+    firstPageMs: number;
     /** Everything the packaged process has written to stdout and stderr so far. */
     output: () => string;
     /** Resolves after both output streams end, or yields no evidence if they fail to drain. */
@@ -485,6 +490,7 @@ export async function launchPackagedApp(
             `dropped override(s) ${dropped.join(', ')} — the packaged app loads only what its payload identity hashed\n`
         );
     }
+    const spawnedAt = performance.now();
     const child = spawn(binary, args, {
         stdio: ['ignore', 'pipe', 'pipe'],
         env: spawnEnv,
@@ -544,6 +550,8 @@ export async function launchPackagedApp(
     return {
         page: connected.page,
         version: connected.version,
+        spawned: { pid: child.pid, args },
+        firstPageMs: Math.round(connected.pageAppearedAt - spawnedAt),
         output,
         outputAfterClose,
         quitObserved: async () => {

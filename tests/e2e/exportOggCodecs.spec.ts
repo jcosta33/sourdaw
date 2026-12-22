@@ -170,8 +170,8 @@ for (const rate of [44100, 48000, 88200, 96000]) {
             page.on('pageerror', (error) => failures.push(error.message));
             const capture = await installFilePickerCapture(page, info.outputPath('actual-codecs.zip'));
             try {
-                // Whole project has a16-beat minimum. Put non-silent programme beyond
-                // that boundary so the measured final segment is the imported tail.
+                // Whole project ends at the last clip, so the measured final segment is
+                // the end of the imported programme.
                 const frames = rate * 8.5;
                 const dialog = await audibleProject(page, rate, channels, frames);
                 await dialog.getByTestId('export-format-ogg').click();

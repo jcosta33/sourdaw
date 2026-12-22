@@ -28,6 +28,39 @@ type NotificationHistoryEntryProps = {
     runAction: (id: string) => Promise<void>;
 };
 
+/** A notice's action button and how running it went, for the toast and its History entry. */
+const NotificationEntryAction = ({
+    entry,
+    runAction,
+}: Pick<NotificationHistoryEntryProps, 'entry' | 'runAction'>): ReactElement => (
+    <>
+        {entry.action ? (
+            <div className="mt-2">
+                <Button
+                    variant="outline"
+                    size="sm"
+                    className="pointer-events-auto"
+                    disabled={
+                        entry.actionStatus === 'running' ||
+                        entry.actionStatus === 'success' ||
+                        entry.actionStatus === 'stale'
+                    }
+                    onClick={() => {
+                        void runAction(entry.id);
+                    }}
+                >
+                    {entry.actionStatus === 'running' ? `${entry.action.label}…` : entry.action.label}
+                </Button>
+            </div>
+        ) : null}
+        {entry.actionFeedback ? (
+            <p className="mt-1 text-[11px] text-muted-foreground" role="status">
+                {entry.actionFeedback}
+            </p>
+        ) : null}
+    </>
+);
+
 const NotificationHistoryEntry = ({
     entry,
     dismissNotification,
@@ -50,29 +83,7 @@ const NotificationHistoryEntry = ({
                 <X />
             </Button>
         </Row>
-        {entry.action ? (
-            <div className="mt-2">
-                <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={
-                        entry.actionStatus === 'running' ||
-                        entry.actionStatus === 'success' ||
-                        entry.actionStatus === 'stale'
-                    }
-                    onClick={() => {
-                        void runAction(entry.id);
-                    }}
-                >
-                    {entry.actionStatus === 'running' ? `${entry.action.label}…` : entry.action.label}
-                </Button>
-            </div>
-        ) : null}
-        {entry.actionFeedback ? (
-            <p className="mt-1 text-[11px] text-muted-foreground" role="status">
-                {entry.actionFeedback}
-            </p>
-        ) : null}
+        <NotificationEntryAction entry={entry} runAction={runAction} />
     </li>
 );
 
@@ -179,6 +190,8 @@ export const NotificationToast = (): ReactElement | null => {
     const { items, history, unreadCount, dismissCurrent, dismissNotification, markAllRead, runAction } =
         useNotificationQueue();
     const current = items[0];
+    // Only the history copy of a notice follows how its action went.
+    const currentEntry = history.find((entry) => entry.id === current?.id);
     let levelSurface = 'border-border bg-surface-raised';
     if (current?.level === 'error') {
         levelSurface = 'border-[var(--color-state-danger)]/40 bg-[var(--color-state-danger)]/10';
@@ -227,6 +240,7 @@ export const NotificationToast = (): ReactElement | null => {
                             <X className="size-3" />
                         </Button>
                     </Row>
+                    {currentEntry ? <NotificationEntryAction entry={currentEntry} runAction={runAction} /> : null}
                     {items.length > 1 ? (
                         <p className="mt-1 text-[10px] text-muted-foreground">+{items.length - 1} more</p>
                     ) : null}

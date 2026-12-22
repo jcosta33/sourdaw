@@ -2,6 +2,7 @@ import { getVcaGroupsState, trackStore, type Track } from '#/modules/Arrangement
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { automationSlewTickSecondsForGrain } from '#/utils/automationSlew';
 import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
+import { TRACK_RENDER_CHANNEL_COUNT } from '#/utils/trackRenderChannelCount';
 
 import { clampRenderFrameCount } from '../../repositories/clampRenderFrameCount';
 import { connectOfflineSidechainRoutes } from '../../repositories/offlineRouting/connectOfflineSidechainRoutes';
@@ -211,7 +212,7 @@ export async function renderTrackSubgraphOffline({
         onWarning,
     });
     const durationSeconds = baseDurationSeconds + shiftFrames / sampleRate;
-    const offlineCtx = new OfflineAudioContext(2, baseFrameCount + shiftFrames, sampleRate);
+    const offlineCtx = new OfflineAudioContext(TRACK_RENDER_CHANNEL_COUNT, baseFrameCount + shiftFrames, sampleRate);
     // The frame scheduler for this context. One instance per
     // `OfflineAudioContext` comes back from the factory, so this path's Faust
     // devices share it rather than racing a second suspend for the same frame.
