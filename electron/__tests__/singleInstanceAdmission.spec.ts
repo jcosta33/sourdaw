@@ -389,13 +389,14 @@ describe('Electron main entry wiring', () => {
     });
 
     it.each([
-        { ozonePlatform: 'wayland', refusal: expect.stringContaining('--ozone-platform=x11') },
-        { ozonePlatform: 'x11', refusal: undefined },
+        { host: 'linux', ozonePlatform: 'wayland', refusal: expect.stringContaining('--ozone-platform=x11') },
+        { host: 'linux', ozonePlatform: 'x11', refusal: undefined },
+        { host: 'darwin', ozonePlatform: '', refusal: undefined },
     ])(
-        'tells the plugin window host whether editors embed when Linux runs on $ozonePlatform',
-        async ({ ozonePlatform, refusal }) => {
+        'tells the plugin window host whether editors embed on $host with the Ozone platform "$ozonePlatform"',
+        async ({ host, ozonePlatform, refusal }) => {
             const platform = Object.getOwnPropertyDescriptor(process, 'platform');
-            Object.defineProperty(process, 'platform', { value: 'linux', configurable: true });
+            Object.defineProperty(process, 'platform', { value: host, configurable: true });
             state.addonAvailable = true;
             state.ozonePlatform = ozonePlatform;
             try {
