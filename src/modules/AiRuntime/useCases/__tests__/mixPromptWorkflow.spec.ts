@@ -448,7 +448,7 @@ describe('mix prompt workflow', () => {
         configureAiWorkflowCommandPreflightFixture();
         vi.clearAllMocks();
         runtimeMocks.backend.value = 'webllm';
-        setProviderPlan(providerPlan);
+        setProviderPlan(providerPlan.map((call) => ({ name: call.name, arguments: { ...call.arguments } })));
         vi.stubGlobal('fetch', runtimeMocks.fetch);
         await cloudSession.clear();
         await cloudSession.replace_runtime({
@@ -483,7 +483,7 @@ describe('mix prompt workflow', () => {
         ];
         trackStore.set({ tracks, selectedTrackId: null, ghostClips: [] });
         automationStore.set({ lanes: [] });
-        transportStore.set(defaultTransportState);
+        transportStore.set({ ...defaultTransportState });
         runtimeMocks.gains.clear();
         runtimeMocks.pans.clear();
         runtimeMocks.mutes.clear();
@@ -510,7 +510,7 @@ describe('mix prompt workflow', () => {
         clearPendingActionConfirmations();
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         automationStore.set({ lanes: [] });
-        transportStore.set(defaultTransportState);
+        transportStore.set({ ...defaultTransportState });
         configureAutomergeStoragePort(null);
         await cloudSession.clear();
         removeCrdtDoc('root');
@@ -958,7 +958,7 @@ describe('mix prompt workflow', () => {
 
     it('rejects provider enlargement that targets the protected Drum Bus', async () => {
         setProviderPlan([
-            ...providerPlan,
+            ...providerPlan.map((call) => ({ name: call.name, arguments: { ...call.arguments } })),
             { name: 'muteTrack', arguments: { trackId: 'track-drum-bus', muted: true } },
         ]);
         const projectBefore = structuredClone(trackStore.value?.tracks);
@@ -1152,7 +1152,7 @@ describe('mix prompt workflow', () => {
                         trackId: 'track-lead-vocal',
                         parameterId: 'gain',
                         parameterName: 'Gain',
-                        points: structuredClone(beforePoints),
+                        points: beforePoints.map((point) => ({ ...point })),
                         objects: [],
                         visible: true,
                         enabled: true,
