@@ -911,6 +911,11 @@ describe('semantic light theme', () => {
             }
             // The chip is measured on its own key alone, which holds only while the lit key's last
             // background layer and every stop it is measured on are opaque: nothing behind shows.
+            for (const utility of ['daw-key', 'daw-key-on']) {
+                const body = new RegExp(`@utility ${utility} \\{([\\s\\S]*?)\\n\\}`, 'u').exec(mainStyles)?.[1];
+                expect(body, utility).toBeDefined();
+                expect(body, utility).not.toMatch(/(?<![\w-])(?:opacity|background-color|filter)\s*:/u);
+            }
             const litKeyRule = /@utility daw-key-on \{([\s\S]*?)\n\}/u.exec(mainStyles)?.[1] ?? '';
             const groundToken = /transparent 75%\s*\),\s*var\((--[\w-]+)\);/u.exec(litKeyRule)?.[1];
             if (groundToken === undefined) {

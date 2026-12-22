@@ -6,9 +6,27 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { contrastRatio, mix, readThemeToken, type Theme } from './themeTokens';
+import { contrastRatio, darkDeclarations, lightDeclarations, mix, readThemeToken, type Theme } from './themeTokens';
 
-const mainStylesheet = readFileSync(resolve(process.cwd(), 'src/styles/main.css'), 'utf8');
+function readStylesheet(name: string): string {
+    return readFileSync(resolve(process.cwd(), 'src/styles', name), 'utf8').replaceAll(/\/\*[\s\S]*?\*\//gu, '');
+}
+
+const mainStylesheet = readStylesheet('main.css');
+
+const KEY_DECLARATION = /(?<![\w-])--key-(?:label-tone|light-strength|light)\s*:/u;
+
+// The helpers read the tone and the strength from the two theme blocks of `tokens.css`, and the light
+// from the element's class. A declaration anywhere else would change what is painted unread.
+const tokensOutsideThemes = readStylesheet('tokens.css')
+    .replace(/^@theme\s*\{[^}]*\}/mu, '')
+    .replace(/^:root\.light\s*\{[^}]*\}/mu, '');
+if (KEY_DECLARATION.test(mainStylesheet) || KEY_DECLARATION.test(tokensOutsideThemes)) {
+    throw new Error('A rule declares a --key-* value where these helpers do not read it');
+}
+if (darkDeclarations.has('--key-light') || lightDeclarations.has('--key-light')) {
+    throw new Error('A theme declares --key-light, which these helpers read from the element alone');
+}
 
 /** A colour as it is painted, named for the failure message. */
 export type Painted = { readonly name: string; readonly color: string };
@@ -35,7 +53,11 @@ function gradientTokens(utility: string): string[] {
     if (stops === undefined) {
         throw new Error(`${utility} has no vertical gradient`);
     }
-    return Array.from(stops.matchAll(/var\((--[\w-]+)\)/gu), (match) => match[1] ?? '');
+    const tokens = Array.from(stops.matchAll(/var\((--[\w-]+)\)/gu), (match) => match[1] ?? '');
+    if (tokens.length < 2) {
+        throw new Error(`${utility} has fewer than two readable colour stops`);
+    }
+    return tokens;
 }
 
 export function gradientSurfaces(theme: Theme, utility: string): Surface[] {
@@ -45,22 +67,53 @@ export function gradientSurfaces(theme: Theme, utility: string): Surface[] {
     }));
 }
 
-/** The light a key is given by its `--key-light` class; the utility's own default otherwise. */
-export function keyLightToken(element: Element): string {
-    for (const className of element.classList) {
-        const token = /^\[--key-light:var\((--[\w-]+)\)\]$/u.exec(className)?.[1];
-        if (token !== undefined) {
-            return token;
-        }
+/**
+ * The value of the element's one `[property:value]` class. Any other class that sets the property,
+ * such as a variant-prefixed one, could change what is painted unread, so it throws.
+ */
+function ownValue(element: Element, property: string): string | undefined {
+    const setting = Array.from(element.classList).filter((className) => className.includes(`${property}:`));
+    const [className] = setting;
+    if (className === undefined) {
+        return undefined;
     }
-    return '--color-lit';
+    if (setting.length > 1 || !className.startsWith(`[${property}:`) || !className.endsWith(']')) {
+        throw new Error(`Cannot tell what ${setting.join(' ')} paints`);
+    }
+    return className.slice(property.length + 2, -1);
+}
+
+const KEY_LABEL_DECLARATION = /--color-key-label:\s*([^;]+);/u;
+
+/** The light a key has with no `--key-light` of its own, as both rules that paint it name it. */
+function fallbackLight(): string {
+    const rules = [KEY_LABEL_DECLARATION.exec(mainStylesheet)?.[1] ?? '', utilityBody('daw-key-on')];
+    const named = rules.map((rule) =>
+        Array.from(rule.matchAll(/var\(--key-light,\s*var\((--[\w-]+)\)\)/gu), (match) => match[1] ?? '')
+    );
+    const [token, ...others] = new Set(named.flat());
+    if (named.some((tokens) => tokens.length === 0) || token === undefined || others.length > 0) {
+        throw new Error('--color-key-label and daw-key-on do not agree on one fallback light');
+    }
+    return token;
+}
+
+/** The light a key is given by its `--key-light` class; the rules' own fallback otherwise. */
+export function keyLightToken(element: Element): string {
+    const own = ownValue(element, '--key-light');
+    if (own === undefined) {
+        return fallbackLight();
+    }
+    const token = /^var\((--[\w-]+)\)$/u.exec(own)?.[1];
+    if (token === undefined) {
+        throw new Error(`--key-light is not a token: ${own}`);
+    }
+    return token;
 }
 
 /** A themed percentage token: the element's own override of it where it has one, else the theme's. */
 function themedShare(theme: Theme, element: Element, token: string): number {
-    const own = Array.from(element.classList, (className) =>
-        className.startsWith(`[${token}:`) ? className.slice(token.length + 2, -1) : undefined
-    ).find((value) => value !== undefined);
+    const own = ownValue(element, token);
     const share = /^(\d+(?:\.\d+)?)%$/u.exec(own ?? readThemeToken(theme, token))?.[1];
     if (share === undefined) {
         throw new Error(`${token} is not a percentage`);

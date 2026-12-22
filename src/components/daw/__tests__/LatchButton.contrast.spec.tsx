@@ -8,9 +8,6 @@ import { LatchButton } from '../LatchButton';
 
 const KEY_VARIANTS = ['lit', 'solo', 'mute', 'record', 'play'] as const;
 
-/** The meanings that sit side by side on a channel strip and must be told apart by colour. */
-const NEIGHBOUR_VARIANTS = ['solo', 'mute', 'record', 'play'] as const;
-
 function labelColor(theme: Theme, button: HTMLElement): Painted {
     const label = button.querySelector('span');
     if (label === null) {
@@ -39,8 +36,8 @@ describe.each(THEMES)('LatchButton contrast in %s', (theme) => {
         expect(shortfalls(theme, labelColor(theme, button), surfaces, 4.5)).toEqual([]);
     });
 
-    it('keeps the painted labels of lit solo, mute, record and play at least 6.5 apart (labels only; signalColors.spec holds the signal colours to their own limit)', () => {
-        const painted = NEIGHBOUR_VARIANTS.map((variant) => {
+    it('keeps the painted labels of lit latches at least 8 apart, as signalColors.spec keeps their source colours', () => {
+        const painted = KEY_VARIANTS.map((variant) => {
             const { unmount } = render(
                 <LatchButton active variant={variant}>
                     {variant}
@@ -58,10 +55,10 @@ describe.each(THEMES)('LatchButton contrast in %s', (theme) => {
                     pair: `${first.variant}/${second.variant}`,
                     distance: colorDistance(first.color, second.color),
                 }))
-                .filter(({ distance }) => distance < 6.5)
+                .filter(({ distance }) => distance < 8)
         );
 
-        expect(painted).toHaveLength(4);
+        expect(painted).toHaveLength(5);
         expect(tooClose).toEqual([]);
     });
 
