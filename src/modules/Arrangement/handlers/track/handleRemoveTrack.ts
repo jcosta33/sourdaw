@@ -1,5 +1,3 @@
-import { commitRedoInverseCapture } from '#/modules/Command/useCases';
-import { captureDurableDocumentWitness, captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
 import { wireSidechainRoutes } from '#/modules/Routing/useCases';
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
@@ -21,25 +19,16 @@ import { publishTrackRemoved } from '../../useCases/publishTrackRemoved';
 import { readCreatedTrackIdFromAction } from '../../useCases/readCreatedTrackIdFromAction';
 import { removeTrack } from '../../useCases/removeTrack';
 import { removeTrackModulationReferences } from '../../useCases/removeTrackModulationReferences';
-import { captureClipReplayPublication } from '../clip/captureClipReplayPublication';
 import { getPlannedTrackState } from '../getPlannedTrackState';
 import { collectPlannedRemainingTracks } from '../projectTrackThroughPriorBatchActions';
 
 import { recordDiscardedPluginStates } from './discardedPluginStateCarry';
 import { readPlannedDisplayTrack } from './readPlannedDisplayTrack';
+import { rememberRedoInverse, stageRedoInverseCapture } from './trackRemovalRedoInverse';
 
 type RemoveTrackAction = Extract<AppAction, { type: 'removeTrack' }>;
 type RestoreTrackAction = Extract<AppAction, { type: 'restoreTrack' }>;
 type TrackRemovalSnapshot = NonNullable<ReturnType<typeof captureTrackRemovalSnapshot>>;
-type PendingRedoInverseCapture = {
-    readonly inverseAction: RestoreTrackAction;
-    readonly recordedRedo: NonNullable<HandlerValidationContext['recordedRedo']>;
-};
-
-// Batch descriptions precede every write. Keep the inverse this redo described
-// from the live row, then replace the history entry's first-run snapshot once
-// the removal commits, so the next undo restores what this redo removed.
-const pendingRedoInverseCaptures = new WeakMap<object, PendingRedoInverseCapture>();
 
 // Batch descriptions precede every write. Keep the admitted inverse object,
 // then fill it from the live post-prefix stores right before `removeTrack` runs.
@@ -184,28 +173,6 @@ function preservePriorRemovedRouting(projectedTrack: Track, trackId: string, con
         restoreRemovedSends(next.sends, stateBeforeRemoval.sends, new Set([removedId]));
     }
     return next;
-}
-
-/**
- * A redo describes a fresh snapshot from the row it removes. Stage that snapshot
- * before the removal writes, so the Command commit boundary replaces the entry's
- * first-run snapshot only once the redo's own publication is proved.
- */
-function stageRedoInverseCapture(action: RemoveTrackAction, context: HandlerValidationContext | undefined): void {
-    const pendingRedo = pendingRedoInverseCaptures.get(action);
-    pendingRedoInverseCaptures.delete(action);
-    if (pendingRedo?.recordedRedo.isCurrent() && context?.replaysRecordedHistory === true) {
-        commitRedoInverseCapture({
-            phase: 'stage',
-            action,
-            inverseAction: pendingRedo.inverseAction,
-            publicationAuthority: {
-                captureIdentity: captureProjectIdentity,
-                captureWitness: captureDurableDocumentWitness,
-                captureOwnedPublication: captureClipReplayPublication,
-            },
-        });
-    }
 }
 
 /**
@@ -395,9 +362,14 @@ export const handleRemoveTrack = createHandler<'removeTrack'>({
             pendingInverseCaptures.delete(action);
             return { status: 'conflict' };
         }
-        // A redo replays this removal under the entry's id with the first run's restore
-        // snapshot; a save since the undo moved the plugin state past it.
         const removedTrack = getTrackStoreState()?.tracks.find((track) => track.id === action.payload.trackId);
+        // A replay that removed nothing would return the entry to `past` with the first removal's snapshot.
+        if (!removedTrack && context?.replaysRecordedHistory === true) {
+            pendingInverseCaptures.delete(action);
+            return { status: 'conflict' };
+        }
+        // A redo runs under the entry's id. If its fresh snapshot is not installed, Undo
+        // restores an older one, which a save may have moved the plugin state past.
         if (removedTrack && context?.undoEntryId !== undefined) {
             recordDiscardedPluginStates(context.undoEntryId, [removedTrack]);
         }
@@ -485,8 +457,8 @@ export const handleRemoveTrack = createHandler<'removeTrack'>({
             payload: refreshedRestorePayload(snapshot, recordedRestore),
         };
         pendingInverseCaptures.set(alpha, inverseAction);
-        if (recordedRedo !== undefined && recordedRestore !== undefined && recordedRedo.isCurrent()) {
-            pendingRedoInverseCaptures.set(alpha, { inverseAction, recordedRedo });
+        if (recordedRestore !== undefined) {
+            rememberRedoInverse(alpha, inverseAction, recordedRedo);
         }
         return {
             label: `Remove track "${snapshot.trackName}"`,

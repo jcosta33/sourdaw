@@ -664,6 +664,90 @@ describe('bounceSelection', () => {
         expect(splitCall?.newClipId.startsWith('clip-bsel-')).toBe(true);
     });
 
+    describe.each(['audio', 'midi'] as const)('fades of the pieces kept from a %s clip', (type) => {
+        async function bounceFadedClip(
+            clip: Pick<Clip, 'startBeat' | 'endBeat' | 'fadeInBeats' | 'fadeOutBeats'>,
+            selection: { startBeat: number; endBeat: number }
+        ) {
+            const source = createAudioClip({ ...clip, id: 'faded', type });
+            setTrackStoreState({
+                tracks: [createAudioTrack({ kind: type, clips: [source] })],
+                selectedTrackId: 'track-1',
+            });
+            mocks.renderTrackOffline.mockResolvedValue(createTestAudioBuffer());
+
+            expect(await bounceSelection('track-1', selection.startBeat, selection.endBeat)).toBe(true);
+
+            return mocks.trackStore.value!.tracks[0]!.clips.map(
+                ({ startBeat, endBeat, fadeInBeats, fadeOutBeats }) => ({
+                    startBeat,
+                    endBeat,
+                    fadeInBeats,
+                    fadeOutBeats,
+                })
+            );
+        }
+
+        it('removes both fades at the cuts when the selection is inside the clip', async () => {
+            const clips = await bounceFadedClip(
+                { startBeat: 0, endBeat: 10, fadeInBeats: 1.5, fadeOutBeats: 2.5 },
+                { startBeat: 3, endBeat: 7 }
+            );
+
+            expect(clips).toEqual([
+                { startBeat: 0, endBeat: 3, fadeInBeats: 1.5, fadeOutBeats: 0 },
+                { startBeat: 7, endBeat: 10, fadeInBeats: 0, fadeOutBeats: 2.5 },
+                { startBeat: 3, endBeat: 7, fadeInBeats: 0, fadeOutBeats: 0 },
+            ]);
+        });
+
+        it('removes the fade-out of the piece kept left of the selection', async () => {
+            const clips = await bounceFadedClip(
+                { startBeat: 0, endBeat: 10, fadeInBeats: 1.5, fadeOutBeats: 2.5 },
+                { startBeat: 6, endBeat: 12 }
+            );
+
+            expect(clips).toEqual([
+                { startBeat: 0, endBeat: 6, fadeInBeats: 1.5, fadeOutBeats: 0 },
+                { startBeat: 6, endBeat: 12, fadeInBeats: 0, fadeOutBeats: 0 },
+            ]);
+        });
+
+        it('removes the fade-in of the piece kept right of the selection', async () => {
+            const clips = await bounceFadedClip(
+                { startBeat: 4, endBeat: 14, fadeInBeats: 1.5, fadeOutBeats: 2.5 },
+                { startBeat: 2, endBeat: 7 }
+            );
+
+            expect(clips).toEqual([
+                { startBeat: 7, endBeat: 14, fadeInBeats: 0, fadeOutBeats: 2.5 },
+                { startBeat: 2, endBeat: 7, fadeInBeats: 0, fadeOutBeats: 0 },
+            ]);
+        });
+
+        it('keeps an outer fade at full length when a selection edge lies inside it', async () => {
+            const clips = await bounceFadedClip(
+                { startBeat: 0, endBeat: 10, fadeInBeats: 4, fadeOutBeats: 3 },
+                { startBeat: 2, endBeat: 8 }
+            );
+
+            expect(clips).toEqual([
+                { startBeat: 0, endBeat: 2, fadeInBeats: 4, fadeOutBeats: 0 },
+                { startBeat: 8, endBeat: 10, fadeInBeats: 0, fadeOutBeats: 3 },
+                { startBeat: 2, endBeat: 8, fadeInBeats: 0, fadeOutBeats: 0 },
+            ]);
+        });
+
+        it('keeps no piece and no fade when the selection covers the whole clip', async () => {
+            const clips = await bounceFadedClip(
+                { startBeat: 2, endBeat: 8, fadeInBeats: 1.5, fadeOutBeats: 2.5 },
+                { startBeat: 2, endBeat: 8 }
+            );
+
+            expect(clips).toEqual([{ startBeat: 2, endBeat: 8, fadeInBeats: 0, fadeOutBeats: 0 }]);
+        });
+    });
+
     function keptFragment(): Clip {
         const written = mocks.trackStore.set.mock.calls.at(-1)?.[0];
         if (!written) {

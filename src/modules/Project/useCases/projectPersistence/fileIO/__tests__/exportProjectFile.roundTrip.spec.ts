@@ -385,6 +385,32 @@ describe('exportProjectFile round-trip shape', () => {
         expect(hydrateProjectMidi(saved).notesByClipId['clip-midi']).toEqual([note]);
     });
 
+    it('exports a note without a bend or pressure as one, apart from stored zeros and set values', async () => {
+        const base = { startBeat: 0, duration: 1, velocity: 100 };
+        midiStore.set({
+            probabilitySeed: 1,
+            notesByClipId: {
+                'clip-midi': [
+                    { ...base, id: 'absent', pitch: 60 },
+                    { ...base, id: 'zero', pitch: 62, pressure: 0, pitchBend: 0 },
+                    { ...base, id: 'bent', pitch: 64, pressure: 80, pitchBend: -2048, pitchBendRangeSemitones: 12 },
+                ],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+
+        await exportProjectFile();
+
+        const saved = written().midi;
+        for (const notes of [saved.notesByClipId['clip-midi'], hydrateProjectMidi(saved).notesByClipId['clip-midi']]) {
+            expect(notes?.[0]).not.toHaveProperty('pitchBend');
+            expect(notes?.[0]).not.toHaveProperty('pressure');
+            expect(notes?.[1]).toMatchObject({ pitchBend: 0, pressure: 0 });
+            expect(notes?.[2]).toMatchObject({ pitchBend: -2048, pressure: 80, pitchBendRangeSemitones: 12 });
+        }
+    });
+
     it('writes the live transport tempo into the export', async () => {
         await exportProjectFile();
         expect(written().transport.tempo).toBe(99);

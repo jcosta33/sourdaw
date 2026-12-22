@@ -351,4 +351,28 @@ describe('projectOpenAiStrictToolSchema', () => {
         expect(branches[1]?.type).toBe('null');
         expect(unitProperty.description).toBe('Unit for the value. Null when not applicable.');
     });
+
+    it('lets an optional property that had a type beside oneOf accept null through its own branch', () => {
+        const schema = tool({
+            type: 'object',
+            properties: { mode: { type: 'string', oneOf: [{ const: 'replace' }, { const: 'merge' }] } },
+            required: [],
+            additionalProperties: false,
+        });
+
+        const projected = projectOpenAiStrictToolSchema(schema);
+
+        expect(projected.function.parameters.properties.mode).toEqual({
+            anyOf: [
+                {
+                    anyOf: [
+                        { type: 'string', const: 'replace' },
+                        { type: 'string', const: 'merge' },
+                    ],
+                },
+                { type: 'null' },
+            ],
+            description: 'Null when not applicable.',
+        });
+    });
 });

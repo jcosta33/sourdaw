@@ -162,6 +162,30 @@ describe('hydrateArrangementStoreFromProjectData', () => {
         );
         expect(midiStore.value?.notesByClipId[track.clips[0].id]?.[0]).not.toHaveProperty('slide');
     });
+    it('keeps absent, stored-zero and non-zero bend and pressure apart on inline clip notes', () => {
+        const data = projectData();
+        const track = projectTrack('midi-track', 'unused');
+        const base = { pitch: 60, startBeat: 0, duration: 1, velocity: 100 };
+        track.clips[0] = {
+            ...track.clips[0]!,
+            type: 'midi',
+            notes: [
+                { ...base, id: 'absent' },
+                { ...base, id: 'zero', pressure: 0, pitchBend: 0 },
+                { ...base, id: 'bent', pressure: 80, pitchBend: -2048, pitchBendRangeSemitones: 12 },
+            ],
+        };
+        data.arrangement.tracks = [track];
+
+        hydrateArrangementStoreFromProjectData({ data });
+
+        const notes = midiStore.value?.notesByClipId[track.clips[0].id];
+        expect(notes?.[0]).not.toHaveProperty('pitchBend');
+        expect(notes?.[0]).not.toHaveProperty('pressure');
+        expect(notes?.[1]).toMatchObject({ pitchBend: 0, pressure: 0 });
+        expect(notes?.[2]).toMatchObject({ pitchBend: -2048, pressure: 80, pitchBendRangeSemitones: 12 });
+    });
+
     afterEach(() => {
         arrangementStore.set(structuredClone(defaultArrangementStoreState));
         trackStore.set({ tracks: [], selectedTrackId: null });
