@@ -68,6 +68,7 @@ import {
 import { tempoMapStore } from '../../stores/tempoMapStore';
 import { schedulerSession } from '../playheadScheduler/schedulerSession';
 
+import { createSynthAutomationWindow } from './createSynthAutomationWindow';
 import { detachSoundingNoteExpression } from './detachSoundingNoteExpression';
 import { getScheduledMidiNoteIndex, type ScheduledMidiNote } from './getScheduledMidiNoteIndex';
 import { holdNoteExpression } from './holdNoteExpression';
@@ -760,6 +761,18 @@ export async function scheduleMidiNotes(
         }
     };
     carrySoundingNotes();
+    const synthAutomation = createSynthAutomationWindow({
+        voice,
+        tracks,
+        lanes: automationLanes,
+        fromBeat,
+        toBeat,
+        eventSchedulingAnchor,
+        sampleFrameAtBeatOnTrack,
+        beatAtFrameOnTrack,
+    });
+    // Before any track is skipped: a muted, gapped or frozen track still has its voices sounding.
+    synthAutomation.advanceHeldVoices(isCurrent);
     for (const track of tracks) {
         if (!isCurrent()) {
             return;
@@ -1455,17 +1468,32 @@ export async function scheduleMidiNotes(
                             // bends by the depth the note was recorded at
                             // (audit MD-8).
                             const mpe = resolveScheduledMpeParams(note);
-                            const synthVoice = voice.scheduleNote(
-                                ctx,
-                                strip.gainNode,
-                                pitch,
-                                time,
-                                duration,
-                                projectedNote.velocity,
-                                synthParams!,
-                                mpe,
-                                noteGain
-                            );
+                            const synthVoice =
+                                synthAutomation.startFollowedNote({
+                                    track,
+                                    startBeat: noteStartBeat,
+                                    endBeat: noteEndBeat,
+                                    ctx,
+                                    destination: strip.gainNode,
+                                    pitch,
+                                    startTime: time,
+                                    duration,
+                                    velocity: projectedNote.velocity,
+                                    params: synthParams!,
+                                    mpe,
+                                    clipGain: noteGain,
+                                }) ??
+                                voice.scheduleNote(
+                                    ctx,
+                                    strip.gainNode,
+                                    pitch,
+                                    time,
+                                    duration,
+                                    projectedNote.velocity,
+                                    synthParams!,
+                                    mpe,
+                                    noteGain
+                                );
                             // Built-in synth and kit voices are bare
                             // oscillators; nothing else holds their handle, so
                             // without this a stop or a panic leaves them ringing

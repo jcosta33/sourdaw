@@ -40,7 +40,12 @@ type ProjectBuiltinSynthAutomationInput<Device extends BuiltinSynthAutomationDev
 };
 
 export type BuiltinSynthAutomation = {
-    parameterIds: ReadonlySet<string>;
+    /**
+     * The parameters some lane drives during a note spanning these beats. A lane
+     * with no source points drives none; a clip lane drives only a note that
+     * strictly overlaps its clip.
+     */
+    parametersDrivenDuring: (startBeat: number, endBeat: number) => ReadonlySet<string>;
     valueAtBeat: (parameterId: string, beat: number) => number;
 };
 
@@ -163,5 +168,26 @@ export function projectBuiltinSynthAutomation<Device extends BuiltinSynthAutomat
         return clipValue ?? trackValue ?? baseValue(parameterId);
     }
 
-    return { parameterIds: new Set(lanesByParameter.keys()), valueAtBeat };
+    function drivesNote(lane: BuiltinSynthAutomationLane, startBeat: number, endBeat: number): boolean {
+        if (resolveCurveSpan(lane, laneById) === 'empty') {
+            return false;
+        }
+        if (lane.clipId === undefined) {
+            return true;
+        }
+        const clip = clips.find((candidate) => candidate.id === lane.clipId);
+        return clip !== undefined && clip.startBeat < endBeat && clip.endBeat > startBeat;
+    }
+
+    function parametersDrivenDuring(startBeat: number, endBeat: number): ReadonlySet<string> {
+        const driven = new Set<string>();
+        for (const [parameterId, parameterLanes] of lanesByParameter) {
+            if (parameterLanes.some((lane) => drivesNote(lane, startBeat, endBeat))) {
+                driven.add(parameterId);
+            }
+        }
+        return driven;
+    }
+
+    return { parametersDrivenDuring, valueAtBeat };
 }

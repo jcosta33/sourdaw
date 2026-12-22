@@ -47,11 +47,16 @@ function project(lanes: readonly FixtureLane[], overrides: Partial<ProjectionInp
 
 const CUTOFF = 'synth-1:filterCutoff';
 
+/** The parameters driven during a note that spans the whole arrangement these cases use. */
+function drivenBy(projection: ReturnType<typeof project>, startBeat = 0, endBeat = 16): string[] {
+    return Array.from(projection?.parametersDrivenDuring(startBeat, endBeat) ?? []);
+}
+
 describe('projectBuiltinSynthAutomation', () => {
     it('follows a track lane addressed to the synth', () => {
         const projection = project([lane('a', CUTOFF, 800)]);
 
-        expect(Array.from(projection?.parameterIds ?? [])).toEqual(['filterCutoff']);
+        expect(drivenBy(projection)).toEqual(['filterCutoff']);
         expect(projection?.valueAtBeat('filterCutoff', 2)).toBe(800);
     });
 
@@ -115,9 +120,7 @@ describe('projectBuiltinSynthAutomation', () => {
         const overrides = { acceptsParameter: acceptsOnlySynthGain, baseValue: () => 0.3 };
 
         expect(project([lane('track', 'gain', 800)], overrides)).toBeNull();
-        expect(Array.from(project([lane('synth', 'synth-1:gain', 800)], overrides)?.parameterIds ?? [])).toEqual([
-            'gain',
-        ]);
+        expect(drivenBy(project([lane('synth', 'synth-1:gain', 800)], overrides))).toEqual(['gain']);
     });
 
     it('never reads a pan or send lane as a synth parameter', () => {
@@ -151,5 +154,52 @@ describe('projectBuiltinSynthAutomation', () => {
 
         expect(projection?.valueAtBeat('filterCutoff', 2)).toBe(800);
         expect(project([lane('other-device', 'delay-1:filterCutoff', 900)])).toBeNull();
+    });
+});
+
+describe('projectBuiltinSynthAutomation parametersDrivenDuring', () => {
+    // The fixture clip spans beats 4 to 8.
+    const clipLane = lane('clip-lane', CUTOFF, 900, { clipId: 'clip' });
+
+    it.each([
+        ['starts before the clip and ends inside it', 3, 5],
+        ['starts inside the clip and ends after it', 7, 9],
+        ['lies inside the clip', 5, 6],
+        ['contains the clip', 0, 16],
+    ])('counts a clip lane for a note that %s', (_name, startBeat, endBeat) => {
+        expect(drivenBy(project([clipLane]), startBeat, endBeat)).toEqual(['filterCutoff']);
+    });
+
+    it.each([
+        ['ends before the clip', 0, 3],
+        ['starts after the clip', 9, 12],
+        ['ends exactly on the clip start', 2, 4],
+        ['starts exactly on the clip end', 8, 10],
+    ])('leaves out a clip lane for a note that %s', (_name, startBeat, endBeat) => {
+        expect(drivenBy(project([clipLane]), startBeat, endBeat)).toEqual([]);
+    });
+
+    it('counts a track lane with material for any note', () => {
+        expect(drivenBy(project([lane('a', CUTOFF, 800)]), 100, 101)).toEqual(['filterCutoff']);
+    });
+
+    it('leaves out a lane linked to an empty or missing source', () => {
+        const empty = lane('empty', 'delay-1:filterCutoff', 4000, { points: [] });
+        const toEmpty = lane('to-empty', CUTOFF, 0, { points: [], linkedLaneId: 'empty' });
+        const toMissing = lane('to-missing', 'synth-1:gain', 0, { points: [], linkedLaneId: 'nowhere' });
+
+        expect(drivenBy(project([empty, toEmpty, toMissing]))).toEqual([]);
+    });
+
+    it('leaves out a disabled lane and keeps its enabled sibling parameter', () => {
+        const projection = project([lane('a', CUTOFF, 800, { enabled: false }), lane('b', 'synth-1:gain', 0.5)]);
+
+        expect(drivenBy(projection)).toEqual(['gain']);
+    });
+
+    it('still counts a lane that is being recorded', () => {
+        const projection = project([lane('a', CUTOFF, 800)], { isAutomationRecording: () => true });
+
+        expect(drivenBy(projection)).toEqual(['filterCutoff']);
     });
 });

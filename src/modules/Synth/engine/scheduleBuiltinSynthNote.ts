@@ -71,7 +71,9 @@ type AutomatedBuiltinSynthNote = {
 export function scheduleBuiltinSynthNote(
     input: ScheduleBuiltinSynthNoteInput & { automation: BuiltinSynthVoiceAutomation }
 ): AutomatedBuiltinSynthNote;
-export function scheduleBuiltinSynthNote(input: ScheduleBuiltinSynthNoteInput): BuiltinSynthSource;
+export function scheduleBuiltinSynthNote(
+    input: ScheduleBuiltinSynthNoteInput & { automation?: undefined }
+): BuiltinSynthSource;
 export function scheduleBuiltinSynthNote({
     ctx,
     destination,
