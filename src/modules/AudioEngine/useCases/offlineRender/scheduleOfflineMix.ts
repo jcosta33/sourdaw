@@ -60,6 +60,7 @@ export async function scheduleOfflineMix(args: ScheduleInput): Promise<AudioBuff
         tracks,
         midi,
         durationSeconds,
+        regionEndSeconds,
         defaultTempo,
         changes,
         projectMidiEvents,
@@ -100,6 +101,7 @@ export async function scheduleOfflineMix(args: ScheduleInput): Promise<AudioBuff
             sendAutomationParams: sendAutomationParamsByTrack.get(track.id),
             destination: masterGain,
             durationSeconds,
+            regionEndSeconds,
             defaultTempo,
             changes,
             projections: {

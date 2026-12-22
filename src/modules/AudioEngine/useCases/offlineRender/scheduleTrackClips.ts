@@ -59,6 +59,8 @@ import { createOfflineVoiceLeaf } from './createOfflineVoiceLeaf';
 import { deferOfflineVoiceCreation } from './deferOfflineVoiceCreation';
 import { drivesTrackMixer } from './drivesTrackMixer';
 import { getSourceOccurrenceOffset } from './getSourceOccurrenceOffset';
+import { type PedalMove } from './heldPedalLifts';
+import { liftPedalsHeldAt } from './liftPedalsHeldAt';
 import { type OfflineRenderSessionSource } from './OfflineRenderSource';
 import { projectOfflineAudioClipPlaybacks } from './projectOfflineAudioClipPlaybacks';
 import { projectOfflineYeastTrackNotes } from './projectOfflineYeastTrackNotes';
@@ -66,10 +68,16 @@ import { readPlayedFrozenBufferId } from './readPlayedFrozenBufferId';
 import { renderTempoTimeline } from './renderTempoTimeline';
 import { resolveTrackClipsWithComping, type ResolvedClip } from './resolveTrackClipsWithComping';
 import { scheduleOfflineClipSource } from './scheduleOfflineClipSource';
+import { scheduleOfflineFrozenBuffer } from './scheduleOfflineFrozenBuffer';
 import { selectedFrozenControllerRows } from './selectedFrozenControllerRows';
 import { selectedMidiWindows } from './selectedMidiWindows';
 import { selectOfflineNoteReceiver } from './selectOfflineNoteReceiver';
-import { type OfflineScheduleTally, type PendingNoteWorkletEvent, type PendingWorkletEvent } from './types';
+import {
+    type OfflineScheduleTally,
+    type PendingControlWorkletEvent,
+    type PendingNoteWorkletEvent,
+    type PendingWorkletEvent,
+} from './types';
 import { yieldToMain } from './yieldToMain';
 
 /**
@@ -136,6 +144,17 @@ export type ScheduleTrackClipsInput = {
     sendAutomationParams?: ReadonlyMap<string, AudioParam>;
     destination: AudioNode;
     durationSeconds: number;
+    /**
+     * Render-time seconds after which no new event starts (the region's musical
+     * end, before the tail, which only carries decay), before this strip's
+     * latency compensation. A note held across it is released there.
+     *
+     * The exports (mixdown and stems) pass it. Freeze, bounce and the other
+     * subgraph renders omit it, which leaves the strip unbounded: the tracks
+     * feeding their target play on past the target's end and still shape its
+     * tail.
+     */
+    regionEndSeconds?: number;
     defaultTempo: number;
     changes: TempoMapStoreState['changes'];
     projections: OfflineProjectionDependencies;
@@ -206,6 +225,11 @@ function readCompensationInput(
     return captured?.latency ?? latency;
 }
 
+/** A render with no region has no end for its material to reach. */
+function resolveRegionBoundSeconds(regionEndSeconds: number | undefined): number {
+    return regionEndSeconds ?? Number.POSITIVE_INFINITY;
+}
+
 export async function scheduleTrackClips({
     captured,
     latency,
@@ -219,6 +243,7 @@ export async function scheduleTrackClips({
     sendAutomationParams,
     destination,
     durationSeconds,
+    regionEndSeconds,
     defaultTempo,
     changes,
     projections,
@@ -276,6 +301,9 @@ export async function scheduleTrackClips({
     const regionStartSec = projectBeatToSeconds(regionStartBeat);
     const compensationInput = readCompensationInput(captured, latency);
     const compensationDelay = getCompensationDelay(track.id, undefined, undefined, compensationInput);
+    const regionBoundSeconds = resolveRegionBoundSeconds(regionEndSeconds);
+    // Where the region ends for this strip's delayed material.
+    const delayedRegionEndSeconds = regionBoundSeconds + compensationDelay;
 
     const allAutomationLanes = captured?.automationLanes ?? automationStore.value?.lanes ?? [];
     const buffers = captured?.buffers ?? audioBufferCache;
@@ -289,36 +317,18 @@ export async function scheduleTrackClips({
     if (playedFrozenBufferId !== null) {
         const frozenBuf = buffers.get(playedFrozenBufferId);
         if (frozenBuf) {
-            // Frozen buffers render from the track's earliest clip startBeat
-            // (scheduleFrozenTrack), not from timeline 0 — anchor the source
-            // the same way: region exports start (regionStart - trackStart)
-            // into the buffer; regions starting before the track content
-            // start the buffer later at offset 0.
-            const trackStartBeat = track.clips.length > 0 ? Math.min(...track.clips.map((clip) => clip.startBeat)) : 0;
-            const trackStartSec = projectPpqEndpoints({
-                startPpq: trackStartBeat,
-                endPpq: trackStartBeat,
+            scheduleOfflineFrozenBuffer({
+                offlineCtx,
+                track,
+                frozenBuffer: frozenBuf,
+                destinationNode: trackPreFaderTap ?? trackGainNode,
+                regionStartSec,
                 defaultTempo,
-                sampleRate: offlineCtx.sampleRate,
                 changes,
-            }).startSeconds;
-            const when = Math.max(0, trackStartSec - regionStartSec);
-            const bufferOffset = Math.max(0, regionStartSec - trackStartSec);
-            const remaining = frozenBuf.duration - bufferOffset;
-            if (remaining > 0) {
-                const source = offlineCtx.createBufferSource();
-                source.buffer = frozenBuf;
-                // The device chain is in the samples, so trackInputNode stays
-                // bypassed — but the buffer enters at the pre-fader tap, as
-                // live replay does (#4591): the tap sits upstream of every
-                // pre-fader send, so the buses keep their feed, and of the
-                // fader, so the direct path is unchanged.
-                source.connect(trackPreFaderTap ?? trackGainNode);
-                source.start(when, bufferOffset, remaining);
-                if (when + remaining > tallyStartSeconds) {
-                    tally?.scheduledBuffers.push(frozenBuf);
-                }
-            }
+                projectPpqEndpoints,
+                tally,
+                tallyStartSeconds,
+            });
         } else {
             onWarning?.(
                 `Track "${track.name}" is frozen but its frozen buffer is missing and will be silent in the export. ` +
@@ -583,6 +593,7 @@ export async function scheduleTrackClips({
     // instrument whose engine honours a stored controller carries one.
     const dispatchControl = instrumentEntry?.strategy.controlChange;
     const workletControlEvents: { time: number; controller: number; value: number; atClipClose: boolean }[] = [];
+    const droppedControlMoves: PedalMove[] = [];
     let noteCount = 0;
 
     function getScheduledArticulationId(articulation: string | undefined): number | undefined {
@@ -708,9 +719,10 @@ export async function scheduleTrackClips({
             const rawStartSec = note.startSamples / offlineCtx.sampleRate + compensationDelay;
             const rawEndSec = note.endSamples / offlineCtx.sampleRate + compensationDelay;
             const startTime = Math.max(0, rawStartSec - regionStartSec);
-            const endTime = Math.min(durationSeconds, rawEndSec - regionStartSec);
+            // A note held across the region end is released there, as the live loop seam releases it.
+            const endTime = Math.min(durationSeconds, delayedRegionEndSeconds, rawEndSec - regionStartSec);
             const duration = endTime - startTime;
-            if (startTime >= durationSeconds || duration <= 0) {
+            if (startTime >= durationSeconds || startTime >= delayedRegionEndSeconds || duration <= 0) {
                 continue;
             }
 
@@ -1004,7 +1016,9 @@ export async function scheduleTrackClips({
                 iterations,
                 sampleRate: offlineCtx.sampleRate,
                 blockStartSamples: Math.floor(regionStartSec * offlineCtx.sampleRate),
-                blockEndSamples: Math.ceil((regionStartSec + durationSeconds) * offlineCtx.sampleRate),
+                blockEndSamples: Math.ceil(
+                    (regionStartSec + Math.min(regionBoundSeconds, durationSeconds)) * offlineCtx.sampleRate
+                ),
                 defaultTempo,
                 changes,
                 projectMidiEvents,
@@ -1105,7 +1119,8 @@ export async function scheduleTrackClips({
                         continue;
                     }
                     const time = Math.max(0, startSamples / offlineCtx.sampleRate + compensationDelay - regionStartSec);
-                    if (time >= durationSeconds) {
+                    if (time >= durationSeconds || time >= delayedRegionEndSeconds) {
+                        droppedControlMoves.push({ time, controller: controller.controller, value: controller.value });
                         continue;
                     }
                     clipControlEvents.push({ time, controller: controller.controller, value: controller.value });
@@ -1242,6 +1257,7 @@ export async function scheduleTrackClips({
                 regionStartBeat,
                 regionStartSec,
                 durationSeconds,
+                regionEndSeconds,
                 compensationDelay,
                 projectBeatToSeconds,
                 resolveTempoAtBeat: resolveClipTempo,
@@ -1257,6 +1273,7 @@ export async function scheduleTrackClips({
                     startSec: playback.startSec,
                     bufferOffsetSec: playback.bufferOffsetSec,
                     playDuration: playback.playDuration,
+                    cutAfterSec: playback.cutAfterSec,
                     playbackRate: playback.playbackRate,
                     clipGainValue: playback.clipGainValue,
                     envelope: playback.envelope,
@@ -1272,12 +1289,16 @@ export async function scheduleTrackClips({
     }
 
     if (dispatchControl && pendingWorkletEvents) {
-        for (const { atClipClose, ...event } of workletControlEvents) {
-            pendingWorkletEvents.push({
-                type: atClipClose ? 'closing-control' : 'control',
-                dispatch: dispatchControl,
-                ...event,
-            });
+        const controlEvents = workletControlEvents.map(({ atClipClose, ...event }): PendingControlWorkletEvent => {
+            return { type: atClipClose ? 'closing-control' : 'control', dispatch: dispatchControl, ...event };
+        });
+        if (delayedRegionEndSeconds < durationSeconds) {
+            controlEvents.push(
+                ...liftPedalsHeldAt(controlEvents, droppedControlMoves, delayedRegionEndSeconds, dispatchControl)
+            );
+        }
+        for (const controlEvent of controlEvents) {
+            pendingWorkletEvents.push(controlEvent);
         }
     }
 

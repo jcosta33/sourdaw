@@ -243,6 +243,7 @@ describe('a recorded controller-only take, rendered by the offline export schedu
             trackPanNode: {} as StereoPannerNode,
             destination: {} as AudioNode,
             durationSeconds: 60,
+            regionEndSeconds: 60,
             defaultTempo: 120,
             changes: [],
             projections: {

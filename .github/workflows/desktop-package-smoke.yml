@@ -32,6 +32,7 @@ on:
       - scripts/installHarnessPlugin.ts
       - scripts/nsisDefaultLifecycle.ts
       - scripts/packagedAppSession.ts
+      - scripts/packagedHarnessPlugin.ts
       - scripts/packagedLegalPayload.ts
       - scripts/packagedRuntimeObservation.ts
       - scripts/releaseVersion.ts

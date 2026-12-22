@@ -1170,20 +1170,24 @@ enum ClipMaterial {
 
 /// Which stretch of a longer parent clip this clip sounds.
 ///
-/// A producer that cuts one clip into parts at a loop seam (`src/modules/AudioEngine`,
-/// `splitPlaybackAtLoopSeam`) sends each part as a window onto the whole
-/// parent, so the fade, the source read and the gain are evaluated at the
-/// part's position inside the parent rather than as a clip of their own: a
-/// fade that spans a cut keeps its slope across it, and the parts together
-/// sound exactly the frames the parent would. The placement's
-/// `source_offset_frames` is the parent's, and its `length_frames` is the
-/// window's own.
+/// A producer that cuts a clip (`src/modules/AudioEngine`: at a loop seam,
+/// `splitPlaybackAtLoopSeam`, or at the region end of an export) sends each
+/// part as a window onto the whole parent, so the fade, the source read and the
+/// gain are evaluated at the part's position inside the parent rather than as a
+/// clip of their own: a fade that spans a cut keeps its slope across it, and
+/// the parts together sound exactly the frames the parent would. The
+/// placement's `source_offset_frames` is the parent's, and its `length_frames`
+/// is the window's own.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ClipWindow {
     /// Frames from the parent's first frame to the window's first frame.
     pub parent_offset: u64,
     /// The parent clip's whole length, which its fades are resolved against.
     pub parent_length: u64,
+    /// Frames at the window's end over which its level also ramps linearly to
+    /// zero, on top of the parent's fades, so a cut that nothing continues does
+    /// not click. Held to the window's length; `0` for a cut that continues.
+    pub closing_fade_frames: u64,
 }
 
 impl TimelineClip {
@@ -1205,6 +1209,7 @@ impl TimelineClip {
             window: ClipWindow {
                 parent_offset: 0,
                 parent_length: placement.length_frames,
+                closing_fade_frames: 0,
             },
         })
     }
@@ -1232,6 +1237,7 @@ impl TimelineClip {
             window: ClipWindow {
                 parent_offset: 0,
                 parent_length: placement.length_frames,
+                closing_fade_frames: 0,
             },
         });
         Some((clip, reader))
@@ -1359,10 +1365,13 @@ impl TimelineClip {
         }
         let active_end = active.end;
         let parent_length = self.window.parent_length;
+        let window_length = self.placement.length_frames;
+        let closing = self.window.closing_fade_frames;
         let head = self.playback.fade.head_frames(parent_length);
         let tail = self.playback.fade.tail_frames(parent_length);
         for frame in active {
-            let offset = self.window.parent_offset + (frame - self.placement.start_frame);
+            let position = frame - self.placement.start_frame;
+            let offset = self.window.parent_offset + position;
             let source_frame = self.placement.source_offset_frames.saturating_add(offset);
             if source_frame >= source.length() {
                 source.count_gap(false);
@@ -1371,8 +1380,9 @@ impl TimelineClip {
             let sample = source.sample(source_frame);
             source.count_gap(sample.is_none());
             if let Some([sample_left, sample_right]) = sample {
-                let level =
-                    self.playback.gain * clip_fade_envelope(offset, parent_length, head, tail);
+                let level = self.playback.gain
+                    * clip_fade_envelope(offset, parent_length, head, tail)
+                    * window_closing_envelope(position, window_length, closing);
                 let out = (frame - block_start) as usize;
                 left[out] += sample_left * level;
                 right[out] += sample_right * level;
@@ -1416,7 +1426,8 @@ impl TimelineClip {
         for frame in active {
             // Fades and the source read are the parent's: a window is a stretch
             // of the parent clip, never a clip of its own.
-            let parent_offset = window.parent_offset + (frame - start);
+            let position = frame - start;
+            let parent_offset = window.parent_offset + position;
             // Unity keeps whole-sample indexing rather than interpolating a
             // fraction that is exactly zero: an unresampled clip must reach the
             // mix bit for bit, and interpolation through `f64` would not
@@ -1437,7 +1448,12 @@ impl TimelineClip {
             };
 
             let level = self.playback.gain
-                * clip_fade_envelope(parent_offset, window.parent_length, head, tail);
+                * clip_fade_envelope(parent_offset, window.parent_length, head, tail)
+                * window_closing_envelope(
+                    position,
+                    self.placement.length_frames,
+                    window.closing_fade_frames,
+                );
             let out = (frame - block_start) as usize;
             left[out] += sample_left * level;
             right[out] += sample_right * level;
@@ -1503,6 +1519,19 @@ fn clip_fade_envelope(offset: u64, length: u64, head: u64, tail: u64) -> f32 {
         envelope *= (length - offset) as f32 / tail as f32;
     }
     envelope
+}
+
+/// The close a cut window puts on its own last frames: full until `closing`
+/// frames remain before its end, then linear towards zero there. `position` is
+/// inside the window.
+#[inline]
+fn window_closing_envelope(position: u64, window_length: u64, closing: u64) -> f32 {
+    let closing = closing.min(window_length);
+    let remaining = window_length - position;
+    if remaining >= closing {
+        return 1.0;
+    }
+    remaining as f32 / closing as f32
 }
 
 /// One send from a strip — a track or a bus — to a bus.
@@ -3046,6 +3075,7 @@ impl TimelineGraph {
         clip.window = ClipWindow {
             parent_offset: 0,
             parent_length: placement.length_frames,
+            closing_fade_frames: 0,
         };
     }
 
@@ -4561,6 +4591,113 @@ mod tests {
                 scratch_right[index] = self.emits;
             }
         }
+    }
+
+    const CUT_PARENT_FRAMES: u64 = 800;
+    /// Drawn fades of 400 frames at each end of an 800-frame parent.
+    const DRAWN_FADES: ClipFade = ClipFade {
+        fade_in_frames: Some(400),
+        fade_out_frames: Some(400),
+        micro_fade_frames: 0,
+    };
+
+    /// The frames a window of a constant parent prints, past its own end.
+    fn print_window(
+        fade: ClipFade,
+        parent_offset: u64,
+        window_length: u64,
+        closing_fade_frames: u64,
+    ) -> Vec<f32> {
+        let clip = TimelineClip::new(
+            9,
+            vec![0.5; CUT_PARENT_FRAMES as usize].into(),
+            [].into(),
+            placement(0, 0, window_length),
+            ClipPlayback {
+                gain: 1.0,
+                fade,
+                playback_rate: 1.0,
+            },
+        )
+        .with_window(ClipWindow {
+            parent_offset,
+            parent_length: CUT_PARENT_FRAMES,
+            closing_fade_frames,
+        })
+        .expect("the window sits inside its parent");
+        let mut left = vec![0.0; CUT_PARENT_FRAMES as usize];
+        let mut right = vec![0.0; CUT_PARENT_FRAMES as usize];
+        clip.render_into(0, CUT_PARENT_FRAMES as usize, &mut left, &mut right);
+        assert_eq!(left, right);
+        left
+    }
+
+    /// `cut` sounds `parent`'s frames until the last `closing` of its
+    /// `length`, ramps them to zero over those, and is silent after.
+    fn assert_closes(cut: &[f32], parent: &[f32], length: usize, closing: usize) {
+        let ramp_start = length - closing;
+        assert_eq!(cut[..ramp_start], parent[..ramp_start]);
+        for frame in ramp_start..length {
+            let expected = parent[frame] * (length - frame) as f32 / closing as f32;
+            assert!(
+                (cut[frame] - expected).abs() < 1e-7,
+                "frame {frame}: {} against {expected}",
+                cut[frame]
+            );
+        }
+        assert!(cut[length..].iter().all(|sample| *sample == 0.0));
+    }
+
+    #[test]
+    fn a_closing_fade_leaves_the_drawn_fades_of_the_parent_until_it_begins() {
+        let parent = print_window(DRAWN_FADES, 0, CUT_PARENT_FRAMES, 0);
+        assert_eq!((parent[200], parent[400], parent[600]), (0.25, 0.5, 0.25));
+        // Inside the drawn fade-out, inside the drawn fade-in, and late in
+        // the fade-out.
+        for length in [600, 300, 700] {
+            let cut = print_window(DRAWN_FADES, 0, length as u64, 144);
+            assert_closes(&cut, &parent, length, 144);
+            assert!(cut[length - 1] < 0.005, "{length}: {}", cut[length - 1]);
+        }
+    }
+
+    #[test]
+    fn a_closing_fade_closes_a_clip_with_no_fades_of_its_own() {
+        let parent = print_window(ClipFade::NONE, 0, CUT_PARENT_FRAMES, 0);
+
+        let cut = print_window(ClipFade::NONE, 0, 600, 144);
+
+        assert_eq!(cut[455], 0.5);
+        assert_closes(&cut, &parent, 600, 144);
+    }
+
+    #[test]
+    fn a_closing_fade_longer_than_its_window_is_held_to_the_window() {
+        let parent = print_window(ClipFade::NONE, 0, CUT_PARENT_FRAMES, 0);
+
+        let cut = print_window(ClipFade::NONE, 0, 96, 144);
+
+        assert_eq!(cut[0], 0.5);
+        assert_closes(&cut, &parent, 96, 96);
+    }
+
+    #[test]
+    fn a_closing_fade_ends_at_the_windows_end_wherever_the_window_starts_in_its_parent() {
+        let cut = print_window(ClipFade::NONE, 100, 500, 50);
+
+        assert_eq!(cut[449], 0.5);
+        assert_eq!(cut[475], 0.25);
+        assert_eq!(cut[500], 0.0);
+    }
+
+    #[test]
+    fn a_window_without_a_closing_fade_sounds_the_parents_frames_unchanged() {
+        let parent = print_window(DRAWN_FADES, 0, CUT_PARENT_FRAMES, 0);
+
+        let cut = print_window(DRAWN_FADES, 0, 600, 0);
+
+        assert_eq!(cut[..600], parent[..600]);
+        assert!(cut[600..].iter().all(|sample| *sample == 0.0));
     }
 
     fn placement(start_frame: u64, source_offset_frames: u64, length_frames: u64) -> ClipPlacement {
@@ -6192,6 +6329,7 @@ mod tests {
             .with_window(ClipWindow {
                 parent_offset: from,
                 parent_length: self.length_frames,
+                closing_fade_frames: 0,
             })
             .expect("the window lies inside its parent")
         }
@@ -6328,6 +6466,7 @@ mod tests {
             .with_window(ClipWindow {
                 parent_offset: 801,
                 parent_length: 1_000,
+                closing_fade_frames: 0,
             })
             .is_none());
     }

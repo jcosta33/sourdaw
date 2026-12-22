@@ -171,6 +171,7 @@ async function scheduleTrack(
         trackPanNode: makeAudioNode() as StereoPannerNode,
         destination: makeAudioNode(),
         durationSeconds: 2,
+        regionEndSeconds: 2,
         defaultTempo: 120,
         changes: [],
         projections: {
