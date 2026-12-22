@@ -52,6 +52,7 @@ export { adjustTempoPoint } from './tempoMapping/operations/adjustTempoPoint';
 
 export { panicAllNotes } from './transportControls/panicAllNotes';
 export { seekPlayhead } from './transportControls/seekPlayhead';
+export { seekWouldEndTake } from './transportControls/seekWouldEndTake';
 export { setCountInBars } from './transportControls/setCountInBars';
 export { setLoopEnabled } from './transportControls/setLoopEnabled';
 export { setLoopRegion } from './transportControls/setLoopRegion';
