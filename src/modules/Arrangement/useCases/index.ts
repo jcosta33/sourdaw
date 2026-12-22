@@ -289,6 +289,7 @@ export { toggleRippleEditing } from './timelineEditing/toggleRippleEditing';
 export { setSnapValue } from './timelineEditing/setSnapValue';
 export { setAutomationSubLanes } from './timelineEditing/setAutomationSubLanes';
 export { setShowHiddenTracks } from './timelineEditing/setShowHiddenTracks';
+export { getInlineAutomationLaneIds } from './getInlineAutomationLaneIds';
 export { getTracksShownInViews } from './getTracksShownInViews';
 export { getHiddenTrackIds } from './getHiddenTrackIds';
 export { selectTrackRevealingHidden } from './toggleTrackState/selectTrackRevealingHidden';

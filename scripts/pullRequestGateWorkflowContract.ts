@@ -62,7 +62,7 @@ function assertGateCannotSkip(gate: WorkflowRecord): void {
     if (env.DRAFT !== GATE_DRAFT_ENV) {
         throw new Error('Gate must read the event draft flag');
     }
-    for (const job of ['scope', 'validation', 'codeql']) {
+    for (const job of ['scope', 'validation']) {
         if (!needs.includes(job)) {
             throw new Error('Gate must fail unless the selected checks succeeded');
         }

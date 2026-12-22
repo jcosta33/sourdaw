@@ -3312,7 +3312,7 @@
             "count": 29
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 51
+            "count": 50
         },
         "sourdaw-craft/no-long-array-chain": {
             "count": 5
@@ -3324,7 +3324,7 @@
             "count": 3
         },
         "typescript/no-non-null-assertion": {
-            "count": 26
+            "count": 25
         }
     },
     "src/modules/AiRuntime/useCases/agentReference/bridgeSharedVocalFxBusesPlan.ts": {
@@ -5762,11 +5762,6 @@
     "src/modules/Arrangement/presentations/hooks/__tests__/useTimelineInteractions.gestureCancel.spec.tsx": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
-        }
-    },
-    "src/modules/Arrangement/presentations/hooks/__tests__/useTimelineInteractions.selectionDrag.spec.tsx": {
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 2
         }
     },
     "src/modules/Arrangement/presentations/hooks/__tests__/useTimelineInteractions.spec.tsx": {
@@ -9813,9 +9808,6 @@
         }
     },
     "src/modules/AudioRendering/repositories/audioEncoders/mp3Encoder.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "eslint/max-params": {
             "count": 2
         },
@@ -12787,11 +12779,6 @@
             "count": 2
         }
     },
-    "src/modules/ElasticAudio/useCases/elasticAudio/detectTransientsForClip.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/ElasticAudio/useCases/elasticAudio/readTransientOnsetSource.ts": {
         "eslint/complexity": {
             "count": 4
@@ -13899,20 +13886,6 @@
     "src/modules/MIDI/useCases/__tests__/shouldPlayMidiEvent.spec.ts": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
-        }
-    },
-    "src/modules/MIDI/useCases/arpeggiator.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "eslint/max-params": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 3
         }
     },
     "src/modules/MIDI/useCases/chordStamps/stampChord.ts": {

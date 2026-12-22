@@ -4,7 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
     clipSelectionStore,
     defaultClipSelectionState,
+    defaultTimelineEditingState,
     defaultTrackState,
+    timelineEditingStore,
     trackStore,
     type Clip,
 } from '#/modules/Arrangement/stores';
@@ -50,7 +52,7 @@ const lane: AutomationLane = {
 
 function setClips(clips: Clip[]): void {
     const track = createTrack({ id: 'track', name: 'Track', kind: 'midi', withoutDefaultDevice: true });
-    trackStore.set({ ...defaultTrackState, tracks: [{ ...track, clips }] });
+    trackStore.set({ ...defaultTrackState, tracks: [{ ...track, clips }], selectedTrackId: 'track' });
 }
 
 function search(query: string): HTMLElement {
@@ -65,6 +67,7 @@ describe('CommandPalette live context', () => {
         setClips([clip]);
         clipSelectionStore.set({ ...defaultClipSelectionState, selectedClipId: clip.id, selectedClipIds: [clip.id] });
         automationStore.set({ lanes: [] });
+        timelineEditingStore.set(defaultTimelineEditingState);
     });
 
     afterEach(() => {
@@ -73,6 +76,7 @@ describe('CommandPalette live context', () => {
         trackStore.set(defaultTrackState);
         clipSelectionStore.set(defaultClipSelectionState);
         automationStore.set({ lanes: [] });
+        timelineEditingStore.set(defaultTimelineEditingState);
     });
 
     it('refreshes availability when the selected clip disappears, without changing the selection store', () => {
@@ -134,6 +138,43 @@ describe('CommandPalette live context', () => {
         expect(option).toHaveAttribute('aria-disabled', 'false');
         act(() => automationStore.set({ lanes: [] }));
         expect(option).toHaveAttribute('aria-disabled', 'true');
-        expect(option).toHaveAccessibleName(/Create an automation lane first/);
+        expect(option).toHaveAccessibleName(/Create an automation lane on the selected track first/);
+    });
+
+    it('refreshes automation availability when only the selected track changes', () => {
+        const tracks = ['track', 'other'].map((id) =>
+            createTrack({ id, name: id, kind: 'midi', withoutDefaultDevice: true })
+        );
+        const selectTrack = (selectedTrackId: string | null) =>
+            trackStore.set({ ...defaultTrackState, tracks, selectedTrackId });
+        selectTrack('other');
+        automationStore.set({ lanes: [lane] });
+        render(<CommandPalette />);
+        const option = search('Scale Automation');
+        expect(option).toHaveAttribute('aria-disabled', 'true');
+        expect(option).toHaveAccessibleName(/Create an automation lane on the selected track first/);
+
+        act(() => selectTrack('track'));
+        expect(option).toHaveAttribute('aria-disabled', 'false');
+
+        act(() => selectTrack(null));
+        expect(option).toHaveAttribute('aria-disabled', 'true');
+        expect(option).toHaveAccessibleName(/Select a track first/);
+        fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter' });
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+    });
+
+    it('refreshes automation availability when inline automation is toggled', () => {
+        automationStore.set({ lanes: [lane, { ...lane, id: 'pan', parameterId: 'pan', collapsed: true }] });
+        render(<CommandPalette />);
+        const option = search('Scale Automation');
+        expect(option).toHaveAttribute('aria-disabled', 'false');
+
+        act(() => timelineEditingStore.set({ ...defaultTimelineEditingState, automationVisibility: 'overlay' }));
+        expect(option).toHaveAttribute('aria-disabled', 'true');
+        expect(option).toHaveAccessibleName(/Turn off Inline automation and expand only the lane you want to change/);
+
+        act(() => timelineEditingStore.set(defaultTimelineEditingState));
+        expect(option).toHaveAttribute('aria-disabled', 'false');
     });
 });

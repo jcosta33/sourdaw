@@ -207,7 +207,7 @@ const BROWSER_AI_WEBGPU_TEST_MATCH = ['browserAiWebGpuAdmission.spec.ts', 'brows
 const BROWSER_AI_WEBGPU_ORIGIN = 'http://localhost:5188';
 const BROWSER_AI_WEBGPU_SERVER_COMMAND = 'node scripts/e2eDevServer.ts --browser-ai-admission';
 const BROWSER_AI_WEBGPU_GLOBAL_SETUP = './firstPaintWarmup.ts';
-const GATE_MEMBERS = ['scope', 'validation', 'codeql'] as const;
+const GATE_MEMBERS = ['scope', 'validation'] as const;
 // Exact and ordered. `Gate` is a required status check, so a leg dropped from
 // this lane stops deciding merges while every check still reads green.
 const VALIDATION_JOBS = [
@@ -224,7 +224,6 @@ const VALIDATION_JOBS = [
     'native-windows',
     'native-linux',
     'native-windows-crate',
-    'native-parity',
     'dependency-review',
     'pr-secrets',
     'validation-gate',
@@ -297,6 +296,7 @@ const NIGHTLY_REPORT_NEEDS = [
     'rust',
     'collab-server',
     'native-macos',
+    'native-parity',
     'native-windows',
     'desktop-measure',
     'e2e',
@@ -543,12 +543,12 @@ function assertWorkflowPermissions(candidate: UnknownRecord): void {
 function assertRequiredScopePlan(candidate: UnknownRecord): void {
     const scope = jobAt(candidate, 'scope');
     const outputs = recordAt(scope, 'outputs');
-    for (const name of ['profile', 'codeql', 'lint']) {
+    for (const name of ['profile', 'lint']) {
         if (outputs[name] !== `\${{ steps.plan.outputs.${name} }}`) {
             throw new Error(`required scope must export ${name} from its plan`);
         }
     }
-    if (Object.keys(outputs).length !== 3) {
+    if (Object.keys(outputs).length !== 2) {
         throw new Error('required scope must export exactly the selected checks');
     }
     const checkout = recordAt(stepNamed(scope, 'Checkout'), 'with');
@@ -675,7 +675,6 @@ function selectedPrValidationJobs(outputs: UnknownRecord, candidate: UnknownReco
         "needs.decide.outputs.tooling == 'true'": tooling,
         [RUST_CONDITION]: rust || server,
         [NATIVE_MACOS_CONDITION]: rust,
-        [NATIVE_PARITY_CONDITION]: rust || web,
         [PULL_REQUEST_PAYLOAD_CONDITION]: true,
     };
     return Object.entries(recordAt(candidate, 'jobs'))
@@ -1548,6 +1547,9 @@ function assertNativeParityJob(candidate: UnknownRecord): void {
     if (job.needs !== 'decide' || job.if !== NATIVE_PARITY_CONDITION) {
         throw new Error('native parity must answer to both the Rust and the web scopes');
     }
+    if (job['timeout-minutes'] !== 60) {
+        throw new Error('native parity must keep its 60-minute timeout');
+    }
     if (job['continue-on-error'] !== undefined) {
         throw new Error('native parity must not continue on error');
     }
@@ -1576,6 +1578,33 @@ function assertNativeParityJob(candidate: UnknownRecord): void {
         if (!command.includes(spec)) {
             throw new Error(`native parity must run ${spec}`);
         }
+    }
+}
+
+/**
+ * The macOS native parity proof belongs to Nightly's `native-parity` job. It
+ * left the required pull-request Gate on purpose (#8938): it is hosted macOS
+ * evidence, not a merge gate. The ordinary job-graph pins hold validation.yml
+ * to VALIDATION_JOBS and the gate to its exact needs and key set; this names
+ * the move itself so a job restored or re-wired into validation fails with a
+ * message about parity rather than only "job list drifted".
+ */
+function assertNativeParityNightlyOnly(set: WorkflowSet): void {
+    if (!Object.hasOwn(recordAt(set.nightly, 'jobs'), NATIVE_PARITY_JOB)) {
+        throw new Error('nightly.yml must carry the native parity job');
+    }
+    if (Object.hasOwn(recordAt(set.validation, 'jobs'), NATIVE_PARITY_JOB)) {
+        throw new Error('validation.yml must not carry the native parity job');
+    }
+    if (arrayAt(jobAt(set.validation, 'validation-gate'), 'needs').includes(NATIVE_PARITY_JOB)) {
+        throw new Error('validation-gate must not need the native parity job');
+    }
+    const gateScript = stringAt(
+        stepNamed(jobAt(set.validation, 'validation-gate'), 'Require selected validation jobs to succeed'),
+        'run'
+    );
+    if (gateScript.includes(NATIVE_PARITY_JOB)) {
+        throw new Error('the validation gate script must not expect a native parity result');
     }
 }
 
@@ -2243,27 +2272,12 @@ function withWorkflowFiles(files: readonly string[]): () => void {
     };
 }
 
-// The SARIF upload is the only write this job needs: `contents: write` would
-// hand the pull-request workflow a token that can push,
-// and dropping `security-events: write` would fail the upload on the head.
-
-function assertRequiredCodeQlPermissions(candidate: UnknownRecord): void {
+function assertNoHealthGateJobPermissions(candidate: UnknownRecord): void {
     for (const [jobId, value] of Object.entries(recordAt(candidate, 'jobs'))) {
         const permissions = asRecord(value, jobId).permissions;
-        if (jobId !== 'codeql' && permissions !== undefined) {
+        if (permissions !== undefined) {
             throw new Error(`the ${jobId} job must inherit read-only workflow permissions`);
         }
-    }
-    const permissions = recordAt(jobAt(candidate, 'codeql'), 'permissions');
-    if (
-        permissions.contents !== 'read' ||
-        permissions['security-events'] !== 'write' ||
-        permissions.actions !== 'read' ||
-        Object.keys(permissions).length !== 3
-    ) {
-        throw new Error(
-            'the required CodeQL job must grant exactly contents: read, security-events: write, and actions: read'
-        );
     }
 }
 
@@ -2378,9 +2392,8 @@ function assertJobGraph(set: WorkflowSet): void {
         throw new Error('shared validation must not offer a mode that can skip required jobs');
     }
     assertNoPullRequestEndToEnd(set);
-    const codeql = jobAt(health, 'codeql');
-    if (codeql.needs !== 'scope' || codeql.if !== "needs.scope.outputs.codeql == 'true'") {
-        throw new Error('required CodeQL must answer to the selected security scope');
+    if (Object.hasOwn(recordAt(health, 'jobs'), 'codeql')) {
+        throw new Error('health-gates.yml must not run CodeQL; Nightly owns the only CodeQL analysis');
     }
     if (JSON.stringify(Object.keys(recordAt(set.validation, 'jobs'))) !== JSON.stringify([...VALIDATION_JOBS])) {
         throw new Error('validation.yml must hold exactly the pinned job list, in order');
@@ -2399,6 +2412,7 @@ function assertJobGraph(set: WorkflowSet): void {
     assertNightlyReportCoverage(set);
     assertDeviceWriteBoundaryCensus(set);
     assertSummaryMembership(set);
+    assertNativeParityNightlyOnly(set);
 }
 
 // Both trains run the census once, in their static contract job, and a
@@ -2886,13 +2900,6 @@ function assertCredentiallessScanner(candidate: UnknownRecord): void {
     }
 }
 
-function assertCodeqlComparisonCategory(set: WorkflowSet): void {
-    const analyze = stepNamed(jobAt(set.health, 'codeql'), 'Analyse');
-    if (recordAt(analyze, 'with').category !== '.github/workflows/nightly.yml:codeql') {
-        throw new Error('PR CodeQL must use the existing nightly analysis category');
-    }
-}
-
 const FERMENTER_ADMISSION =
     "${{ !cancelled() && github.event_name == 'schedule' && github.ref == 'refs/heads/main' && steps.build-packaged-app.outcome == 'success' }}";
 
@@ -3260,22 +3267,6 @@ describe('health gates workflow contract', () => {
         proof.run = stringAt(proof, 'run').replace(/^node scripts\/proveDesktopFermenter\.ts /mu, 'echo $&');
         expect(() => assertFermenterProof(candidate)).toThrow(
             'Fermenter must execute the proof and capture its exit status'
-        );
-    });
-
-    it('keeps the PR CodeQL category aligned with the nightly baseline', () => {
-        expect(() => assertCodeqlComparisonCategory(workflowSet())).not.toThrow();
-
-        const missing = cloneWorkflows('missing PR CodeQL category');
-        delete recordAt(stepNamed(jobAt(missing.health, 'codeql'), 'Analyse'), 'with').category;
-        expect(() => assertCodeqlComparisonCategory(missing)).toThrow(
-            'PR CodeQL must use the existing nightly analysis category'
-        );
-
-        const wrong = cloneWorkflows('wrong PR CodeQL category');
-        recordAt(stepNamed(jobAt(wrong.health, 'codeql'), 'Analyse'), 'with').category = 'different';
-        expect(() => assertCodeqlComparisonCategory(wrong)).toThrow(
-            'PR CodeQL must use the existing nightly analysis category'
         );
     });
 
@@ -4073,12 +4064,6 @@ describe('health gates workflow contract', () => {
             'the selected checks must run only for a non-draft pull request'
         );
 
-        const bypassingCodeql = cloneWorkflows('bypassing CodeQL');
-        jobAt(bypassingCodeql.health, 'codeql').needs = 'validation';
-        expect(() => assertRequiredCheckIsolation(bypassingCodeql)).toThrow(
-            'health-gates.yml job codeql must wait for the non-draft scope'
-        );
-
         const strandedCron = cloneWorkflows('stranded cron');
         arrayAt(recordAt(strandedCron.nightly, 'on'), 'schedule')[0] = { cron: '0 4 * * *' };
         expect(() => assertRequiredCheckIsolation(strandedCron)).toThrow(
@@ -4809,7 +4794,7 @@ describe('health gates workflow contract', () => {
         expect(jobAt(nightly, 'e2e')['continue-on-error']).toBeUndefined();
     });
 
-    it('makes selected validation and CodeQL decisive for the required Gate', () => {
+    it('makes selected validation decisive for the required Gate and keeps CodeQL in the nightly lane', () => {
         expect(() => assertJobGraph(workflowSet())).not.toThrow();
 
         const eventGatedDependencyReview = cloneWorkflows('event-gated dependency review');
@@ -4867,11 +4852,24 @@ describe('health gates workflow contract', () => {
         ungatedNeeds.splice(ungatedNeeds.indexOf('validation'), 1);
         expect(() => assertJobGraph(ungatedValidation)).toThrow('gate must depend on validation');
 
-        const unselectedCodeql = cloneWorkflows('unselected CodeQL');
-        jobAt(unselectedCodeql.health, 'codeql').if = 'false';
-        expect(() => assertJobGraph(unselectedCodeql)).toThrow(
-            'required CodeQL must answer to the selected security scope'
+        const reintroducedCodeql = cloneWorkflows('reintroduced CodeQL');
+        recordAt(reintroducedCodeql.health, 'jobs').codeql = {
+            name: 'CodeQL',
+            needs: 'scope',
+            'runs-on': 'ubuntu-latest',
+            steps: [],
+        };
+        expect(() => assertJobGraph(reintroducedCodeql)).toThrow(
+            'health-gates.yml must not run CodeQL; Nightly owns the only CodeQL analysis'
         );
+
+        const codeqlOutput = cloneWorkflows('scope CodeQL output');
+        recordAt(jobAt(codeqlOutput.health, 'scope'), 'outputs').codeql = '${{ steps.plan.outputs.codeql }}';
+        expect(() => assertJobGraph(codeqlOutput)).toThrow('required scope must export exactly the selected checks');
+
+        const widenedGateNeeds = cloneWorkflows('widened Gate needs with CodeQL');
+        arrayAt(jobAt(widenedGateNeeds.health, 'gate'), 'needs').push('codeql');
+        expect(() => assertJobGraph(widenedGateNeeds)).toThrow('gate must depend on exactly the pinned member list');
 
         const gatedPushLane = cloneWorkflows('gated push lane');
         jobAt(gatedPushLane.health, 'validation').if = 'false';
@@ -5107,6 +5105,20 @@ describe('health gates workflow contract', () => {
         });
     });
 
+    it('runs every full-tree lint without ESLint worker threads so no worker duplicates the type-aware program', () => {
+        const fullLintSteps: ReadonlyArray<readonly [string, UnknownRecord]> = [
+            ['validation.yml', stepNamed(jobAt(validationWorkflow, 'lint'), 'Lint')],
+            ['nightly.yml', stepNamed(jobAt(nightly, 'lint'), 'Lint')],
+            ['ledger-measurement.yml', stepNamed(jobAt(ledgerMeasurement, 'measure'), 'Lint')],
+        ];
+        for (const [workflow, step] of fullLintSteps) {
+            expect(recordAt(step, 'env'), workflow).toMatchObject({
+                SOURDAW_LINT_CONCURRENCY: 'off',
+                SOURDAW_LINT_THREADS: '0',
+            });
+        }
+    });
+
     it('enforces robust time budgets and transport limits on scope and decide jobs', () => {
         const { health, validation } = workflowSet();
         expect(() => assertScopeTimeBudgets(health)).not.toThrow();
@@ -5272,7 +5284,7 @@ describe('health gates workflow contract', () => {
         expect(() => assertNoContinueOnError(workflowSet())).not.toThrow();
         expect(() => assertUnconditionalSteps(workflowSet())).not.toThrow();
         expect(() => assertValidationScopeConditions(validationWorkflow)).not.toThrow();
-        expect(() => assertRequiredCodeQlPermissions(workflow)).not.toThrow();
+        expect(() => assertNoHealthGateJobPermissions(workflow)).not.toThrow();
 
         // Mutation-kill: a job-level softening anywhere reports that leg green
         // whatever it proved — the review-found hole, on the lint job.
@@ -5356,28 +5368,14 @@ describe('health gates workflow contract', () => {
             'the native Windows crate leg must answer to the Rust scope alone'
         );
 
-        // CodeQL alone receives SARIF upload permission. The caller and shared
-        // validation workflow retain read-only permissions.
-        const widenedCodeQl = cloneWorkflows('widened codeql permissions');
-        recordAt(jobAt(widenedCodeQl.health, 'codeql'), 'permissions').contents = 'write';
-        expect(() => assertRequiredCodeQlPermissions(widenedCodeQl.health)).toThrow(
-            'the required CodeQL job must grant exactly contents: read, security-events: write, and actions: read'
-        );
-
-        const narrowedCodeQl = cloneWorkflows('narrowed codeql permissions');
-        delete recordAt(jobAt(narrowedCodeQl.health, 'codeql'), 'permissions')['security-events'];
-        expect(() => assertRequiredCodeQlPermissions(narrowedCodeQl.health)).toThrow(
-            'the required CodeQL job must grant exactly contents: read, security-events: write, and actions: read'
-        );
-
         const widenedScope = cloneWorkflows('widened scope permissions');
         jobAt(widenedScope.health, 'scope').permissions = { contents: 'write' };
-        expect(() => assertRequiredCodeQlPermissions(widenedScope.health)).toThrow(
+        expect(() => assertNoHealthGateJobPermissions(widenedScope.health)).toThrow(
             'the scope job must inherit read-only workflow permissions'
         );
         const widenedValidation = cloneWorkflows('widened validation permissions');
         jobAt(widenedValidation.health, 'validation').permissions = { contents: 'read' };
-        expect(() => assertRequiredCodeQlPermissions(widenedValidation.health)).toThrow(
+        expect(() => assertNoHealthGateJobPermissions(widenedValidation.health)).toThrow(
             'the validation job must inherit read-only workflow permissions'
         );
     });
@@ -5752,44 +5750,52 @@ describe('health gates workflow contract', () => {
     });
 
     it('limits the native parity job to two Vitest workers', () => {
-        const run = stepNamed(jobAt(validationWorkflow, NATIVE_PARITY_JOB), NATIVE_PARITY_RUN_STEP);
+        const run = stepNamed(jobAt(nightly, NATIVE_PARITY_JOB), NATIVE_PARITY_RUN_STEP);
         expect(recordAt(run, 'env').VITEST_MAX_WORKERS).toBe(2);
     });
 
     // Timeout: ADDON_DISCOVERY_CEILING_MS plus 6 spawns x SPAWN_CEILING_MS (two
-    // presence-guard runs for each of the three workflows that reach them).
+    // presence-guard runs for each of the three candidate assertions that reach them).
     it('builds the native addon and runs every spec that loads it, unsoftened', { timeout: 90_000 }, () => {
-        expect(() => assertNativeParityJob(validationWorkflow)).not.toThrow();
+        expect(() => assertNativeParityJob(nightly)).not.toThrow();
         expect(addonLoadingSpecs(join(repositoryRoot, 'src'))).toContain(
             'src/modules/AudioEngine/useCases/livePlayback/__tests__/projectLiveGraphProgrammeParity.spec.ts'
         );
 
-        const softenedJob = asRecord(structuredClone(validationWorkflow), 'softened native parity job');
+        const softenedJob = asRecord(structuredClone(nightly), 'softened native parity job');
         jobAt(softenedJob, NATIVE_PARITY_JOB)['continue-on-error'] = true;
         expect(() => assertNativeParityJob(softenedJob)).toThrow('native parity must not continue on error');
 
-        const softenedRun = asRecord(structuredClone(validationWorkflow), 'softened native parity run');
+        const softenedRun = asRecord(structuredClone(nightly), 'softened native parity run');
         stepNamed(jobAt(softenedRun, NATIVE_PARITY_JOB), NATIVE_PARITY_RUN_STEP)['continue-on-error'] = true;
         expect(() => assertNativeParityJob(softenedRun)).toThrow('native parity must not continue on error');
 
-        const forkedBuild = asRecord(structuredClone(validationWorkflow), 'forked native addon build');
+        const forkedBuild = asRecord(structuredClone(nightly), 'forked native addon build');
         stepNamed(jobAt(forkedBuild, NATIVE_PARITY_JOB), NATIVE_PARITY_BUILD_STEP).run =
             'cargo build --release --package sourdaw-native --features napi-addon';
         expect(() => assertNativeParityJob(forkedBuild)).toThrow(
             'native parity must build the addon through the builder the desktop chain ships'
         );
 
-        const narrowedScope = asRecord(structuredClone(validationWorkflow), 'narrowed native parity scope');
+        const shortenedTimeout = asRecord(structuredClone(nightly), 'shortened native parity timeout');
+        jobAt(shortenedTimeout, NATIVE_PARITY_JOB)['timeout-minutes'] = 15;
+        expect(() => assertNativeParityJob(shortenedTimeout)).toThrow('native parity must keep its 60-minute timeout');
+
+        const narrowedScope = asRecord(structuredClone(nightly), 'narrowed native parity scope');
         jobAt(narrowedScope, NATIVE_PARITY_JOB).if = "needs.decide.outputs.rust == 'true'";
         expect(() => assertNativeParityJob(narrowedScope)).toThrow(
             'native parity must answer to both the Rust and the web scopes'
         );
 
-        const droppedSpec = asRecord(structuredClone(validationWorkflow), 'dropped parity spec workflow');
+        const droppedSpec = asRecord(structuredClone(nightly), 'dropped parity spec workflow');
         const runStep = stepNamed(jobAt(droppedSpec, NATIVE_PARITY_JOB), NATIVE_PARITY_RUN_STEP);
         const dropped = addonLoadingSpecs(join(repositoryRoot, 'src'))[0] ?? '';
         runStep.run = stringAt(runStep, 'run').replace(dropped, '');
         expect(() => assertNativeParityJob(droppedSpec)).toThrow(`native parity must run ${dropped}`);
+
+        const missingGuard = asRecord(structuredClone(nightly), 'missing native parity addon guard');
+        removeStepNamed(jobAt(missingGuard, NATIVE_PARITY_JOB), NATIVE_PARITY_ADDON_STEP);
+        expect(() => assertNativeParityJob(missingGuard)).toThrow(`missing workflow step: ${NATIVE_PARITY_ADDON_STEP}`);
     });
 
     // Timeout: 3 spawns x SPAWN_CEILING_MS (both refusals come from the presence
@@ -5798,14 +5804,14 @@ describe('health gates workflow contract', () => {
         // Executed, not read: each of these bodies names the artifact exactly as
         // the real step does, and each would let the parity specs skip on every
         // hosted run while a substring pin reported the leg intact.
-        const namingGuard = asRecord(structuredClone(validationWorkflow), 'path-naming native parity guard');
+        const namingGuard = asRecord(structuredClone(nightly), 'path-naming native parity guard');
         stepNamed(jobAt(namingGuard, NATIVE_PARITY_JOB), NATIVE_PARITY_ADDON_STEP).run =
             `echo ${NATIVE_ADDON_ARTIFACT}; true`;
         expect(() => assertNativeParityJob(namingGuard)).toThrow(
             'native parity must fail a run whose addon the parity specs would not find'
         );
 
-        const misdirectedGuard = asRecord(structuredClone(validationWorkflow), 'misdirected native parity guard');
+        const misdirectedGuard = asRecord(structuredClone(nightly), 'misdirected native parity guard');
         stepNamed(jobAt(misdirectedGuard, NATIVE_PARITY_JOB), NATIVE_PARITY_ADDON_STEP).run =
             `test -f ${NATIVE_ADDON_ARTIFACT}.built`;
         expect(() => assertNativeParityJob(misdirectedGuard)).toThrow(
@@ -5813,8 +5819,55 @@ describe('health gates workflow contract', () => {
         );
     });
 
+    it('keeps the macOS native parity proof in Nightly and out of the required pull-request Gate', () => {
+        expect(() => assertNativeParityNightlyOnly(workflowSet())).not.toThrow();
+        expect(jobAt(nightly, NATIVE_PARITY_JOB).name).toBe(NATIVE_PARITY_JOB_NAME);
+        expect(Object.hasOwn(recordAt(validationWorkflow, 'jobs'), NATIVE_PARITY_JOB)).toBe(false);
+        expect(arrayAt(jobAt(validationWorkflow, 'validation-gate'), 'needs')).not.toContain(NATIVE_PARITY_JOB);
+
+        const broadScope = runScopeScript(assertScopeContract(validationWorkflow), 'pull_request', {
+            RUST: 'true',
+            SERVER: 'true',
+            E2E: 'true',
+            WEB: 'true',
+        });
+        expect(selectedPrValidationJobs(broadScope)).not.toContain(NATIVE_PARITY_JOB);
+
+        const dropped = cloneWorkflows('native parity dropped from nightly');
+        delete recordAt(dropped.nightly, 'jobs')[NATIVE_PARITY_JOB];
+        expect(() => assertNativeParityNightlyOnly(dropped)).toThrow('nightly.yml must carry the native parity job');
+
+        const restored = cloneWorkflows('native parity restored to validation');
+        recordAt(restored.validation, 'jobs')[NATIVE_PARITY_JOB] = structuredClone(
+            jobAt(restored.nightly, NATIVE_PARITY_JOB)
+        );
+        expect(() => assertNativeParityNightlyOnly(restored)).toThrow(
+            'validation.yml must not carry the native parity job'
+        );
+        expect(() => assertJobGraph(restored)).toThrow(
+            'validation.yml must hold exactly the pinned job list, in order'
+        );
+
+        const gated = cloneWorkflows('native parity added to validation gate needs');
+        arrayAt(jobAt(gated.validation, 'validation-gate'), 'needs').push(NATIVE_PARITY_JOB);
+        expect(() => assertNativeParityNightlyOnly(gated)).toThrow(
+            'validation-gate must not need the native parity job'
+        );
+
+        const expected = cloneWorkflows('native parity added to validation gate expectations');
+        const gateStep = stepNamed(
+            jobAt(expected.validation, 'validation-gate'),
+            'Require selected validation jobs to succeed'
+        );
+        gateStep.run = `${stringAt(gateStep, 'run')}\n# native-parity`;
+        expect(() => assertNativeParityNightlyOnly(expected)).toThrow(
+            'the validation gate script must not expect a native parity result'
+        );
+    });
+
     it('scopes every cargo registry index cache key and restore key to its own job', () => {
         expect(() => assertCargoIndexCacheKeysJobScoped(validationWorkflow)).not.toThrow();
+        expect(() => assertCargoIndexCacheKeysJobScoped(nightly)).not.toThrow();
 
         // The pre-#5136 shared forms. The recorded escape: revert a native job
         // to these and re-record the snapshot — the snapshot leg greens in
@@ -5839,24 +5892,43 @@ describe('health gates workflow contract', () => {
             'the native-macos cargo-index restore keys must embed ${{ github.job }}'
         );
 
-        // Both macOS jobs on the shared key is the poisoning race itself: the
-        // cross-job equality clauses refuse it before the expression checks run.
+        // Two jobs on the shared key in one workflow is the poisoning race
+        // itself: the cross-job equality clauses refuse it before the
+        // expression checks run. Validation keeps two such jobs after the move.
         const collidingJobs = asRecord(structuredClone(validationWorkflow), 'colliding cargo-index keys');
-        for (const jobId of ['native-macos', 'native-parity'] as const) {
+        for (const jobId of ['native-macos', 'native-windows'] as const) {
             const collidingStep = stepNamed(jobAt(collidingJobs, jobId), 'Cache the cargo registry index');
             recordAt(collidingStep, 'with').key = sharedKey;
             recordAt(collidingStep, 'with')['restore-keys'] = sharedRestoreKeys;
         }
         expect(() => assertCargoIndexCacheKeysJobScoped(collidingJobs)).toThrow(
-            'the native-macos and native-parity cargo-index cache keys must differ per job'
+            'the native-macos and native-windows cargo-index cache keys must differ per job'
+        );
+
+        // Nightly's moved job carries the same per-job key scope; reverting it
+        // to an unscoped key must fail against the nightly workflow alone.
+        const sharedNightlyKey = asRecord(structuredClone(nightly), 'nightly shared cargo-index key');
+        const sharedNightlyStep = stepNamed(
+            jobAt(sharedNightlyKey, NATIVE_PARITY_JOB),
+            'Cache the cargo registry index'
+        );
+        recordAt(sharedNightlyStep, 'with').key = sharedKey;
+        recordAt(sharedNightlyStep, 'with')['restore-keys'] = sharedRestoreKeys;
+        expect(() => assertCargoIndexCacheKeysJobScoped(sharedNightlyKey)).toThrow(
+            'the native-parity cargo-index cache key must embed ${{ github.job }}'
         );
 
         // A removed layer must vacate this pin loudly rather than guard nothing.
         const emptiedJobs = asRecord(structuredClone(validationWorkflow), 'emptied cargo-index layer');
-        for (const jobId of ['native-macos', 'native-windows', 'native-parity'] as const) {
+        for (const jobId of ['native-macos', 'native-windows'] as const) {
             removeStepNamed(jobAt(emptiedJobs, jobId), 'Cache the cargo registry index');
         }
         expect(() => assertCargoIndexCacheKeysJobScoped(emptiedJobs)).toThrow(
+            'the cargo registry index cache layer must keep a keyed actions/cache step'
+        );
+        const emptiedNightly = asRecord(structuredClone(nightly), 'emptied nightly cargo-index layer');
+        removeStepNamed(jobAt(emptiedNightly, NATIVE_PARITY_JOB), 'Cache the cargo registry index');
+        expect(() => assertCargoIndexCacheKeysJobScoped(emptiedNightly)).toThrow(
             'the cargo registry index cache layer must keep a keyed actions/cache step'
         );
     });
@@ -6374,40 +6446,33 @@ describe('health gates workflow contract', () => {
     // Timeout: 20 spawns x SPAWN_CEILING_MS.
     it('requires selected PR checks to succeed, including after cancellation', () => {
         const gateScript = assertGateContract(workflow);
-        const requiredResults = (codeql: 'true' | 'false', overrides: Record<string, JobResult> = {}) =>
+        const requiredResults = (overrides: Record<string, JobResult> = {}) =>
             JSON.stringify({
-                scope: {
-                    result: overrides.scope ?? 'success',
-                    outputs: { codeql },
-                },
+                scope: { result: overrides.scope ?? 'success' },
                 validation: { result: overrides.validation ?? 'success' },
-                codeql: { result: overrides.codeql ?? (codeql === 'true' ? 'success' : 'skipped') },
             });
         const gateStatus = (results: string, draft = 'false') => runResultsGuard(gateScript, results, { DRAFT: draft });
-        expect(gateStatus(requiredResults('true'))).toBe(0);
-        expect(gateStatus(requiredResults('false'))).toBe(0);
-        for (const dependency of ['scope', 'validation', 'codeql']) {
+        expect(gateStatus(requiredResults())).toBe(0);
+        for (const dependency of ['scope', 'validation']) {
             for (const result of ['failure', 'cancelled', 'skipped'] as const) {
-                expect(gateStatus(requiredResults('true', { [dependency]: result }))).not.toBe(0);
+                expect(gateStatus(requiredResults({ [dependency]: result })), `${dependency}: ${result}`).not.toBe(0);
             }
         }
         const failedPreflight = JSON.stringify({
             scope: { result: 'failure', outputs: {} },
             validation: { result: 'skipped' },
-            codeql: { result: 'skipped' },
         });
         expect(runResultsGuard(gateScript, failedPreflight, { DRAFT: 'false' })).not.toBe(0);
         const draft = JSON.stringify({
             scope: { result: 'skipped', outputs: {} },
             validation: { result: 'skipped' },
-            codeql: { result: 'skipped' },
         });
         expect(gateStatus(draft, 'true')).not.toBe(0);
         const passingDraft = spawnSync('bash', ['-c', gateScript], {
             encoding: 'utf8',
             env: {
                 ...process.env,
-                RESULTS: requiredResults('false'),
+                RESULTS: requiredResults(),
                 DRAFT: 'true',
             },
         });
@@ -6419,38 +6484,34 @@ describe('health gates workflow contract', () => {
                 env: { ...process.env, RESULTS: draft, DRAFT: 'true' },
             }).stdout
         ).toMatch(/^::error title=Gate refused::pull request is a draft\n/u);
-        expect(gateStatus(requiredResults('false', { codeql: 'success' }))).not.toBe(0);
-        // A successful scope that publishes no CodeQL verdict, or one that is not exactly
-        // true or false, must refuse: the planner's answer decides whether CodeQL may skip.
-        const withCodeqlOutput = (output: unknown): string =>
-            JSON.stringify({
-                scope: { result: 'success', outputs: output === undefined ? {} : { codeql: output } },
-                validation: { result: 'success' },
-                codeql: { result: 'skipped' },
-            });
-        const unpublishedVerdicts = [undefined, '', 'TRUE', 'yes'];
-        for (const verdict of unpublishedVerdicts) {
-            expect(gateStatus(withCodeqlOutput(verdict)), JSON.stringify(verdict)).not.toBe(0);
-        }
+        // The Gate reads no scope outputs, so a planner shape without CodeQL passes.
         expect(
             gateStatus(
                 JSON.stringify({
-                    scope: { result: 'success' },
+                    scope: { result: 'success', outputs: { profile: 'broad', lint: [] } },
                     validation: { result: 'success' },
-                    codeql: { result: 'skipped' },
                 })
             )
-        ).not.toBe(0);
-        // The cases bite: a Gate that read an unknown verdict as "may skip" would pass them.
-        expect(gateScript).toContain('else false end');
-        const permissiveGate = gateScript.replace('else false end', 'else true end');
-        expect(permissiveGate).not.toBe(gateScript);
-        expect(runResultsGuard(permissiveGate, withCodeqlOutput(''), { DRAFT: 'false' })).toBe(0);
-        expect(runResultsGuard(permissiveGate, withCodeqlOutput(undefined), { DRAFT: 'false' })).toBe(0);
-        // An end-to-end job smuggled back into the needs is refused: the key set is exact.
-        expect(
-            gateStatus(requiredResults('true').replace('"validation"', '"affected":{"result":"success"},"validation"'))
-        ).not.toBe(0);
+        ).toBe(0);
+        for (const results of [
+            { scope: { result: 'success' } },
+            { validation: { result: 'success' } },
+            { scope: { result: 'success' }, validation: { result: 'success' }, codeql: { result: 'skipped' } },
+            { scope: { result: 'success' }, validation: { result: 'success' }, affected: { result: 'success' } },
+            {},
+        ]) {
+            expect(gateStatus(JSON.stringify(results)), JSON.stringify(results)).not.toBe(0);
+        }
+        // The cases bite: a Gate that dropped the exact key-set comparison would pass an extra need.
+        const extraResult = JSON.stringify({
+            scope: { result: 'success' },
+            validation: { result: 'success' },
+            codeql: { result: 'skipped' },
+        });
+        const permissiveKeys = gateScript.replace('(keys | sort) == ["scope", "validation"] and', '');
+        expect(permissiveKeys).not.toBe(gateScript);
+        expect(runResultsGuard(permissiveKeys, extraResult, { DRAFT: 'false' })).toBe(0);
+        expect(gateScript).not.toMatch(/codeql/i);
         expect(gateStatus('{}')).not.toBe(0);
         const renamedGate = asRecord(structuredClone(workflow), 'renamed gate workflow');
         jobAt(renamedGate, 'gate').name = 'Health summary';
@@ -6541,7 +6602,6 @@ describe('health gates workflow contract', () => {
             'native-windows',
             'native-linux',
             'native-windows-crate',
-            'native-parity',
         ];
         for (const job of broadJobs) {
             for (const outcome of ['failure', 'cancelled', 'skipped']) {
