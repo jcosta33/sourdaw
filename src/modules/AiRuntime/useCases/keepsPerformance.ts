@@ -1,5 +1,5 @@
 import { getExecutableAppActionEffect } from '#/modules/Command/useCases';
-import { getYeastHandlers } from '#/modules/Yeast/useCases';
+import { type AppActionType } from '#/utils/handlerContract';
 
 type ActionEffect = NonNullable<ReturnType<typeof getExecutableAppActionEffect>>;
 type EffectDimension = ActionEffect['dimensions'][number];
@@ -14,9 +14,18 @@ const SOUND_ONLY_DIMENSIONS: ReadonlySet<EffectDimension> = new Set([
     'protection',
 ]);
 
+// Command declares a Yeast rack edit as processing, but its processors arpeggiate, repeat and shift notes.
+const YEAST_RACK_OPERATIONS: ReadonlySet<string> = new Set([
+    'addYeastProcessor',
+    'removeYeastProcessor',
+    'reorderYeastProcessor',
+    'setYeastArpPattern',
+    'setYeastProcessorBypass',
+    'setYeastProcessorParam',
+] satisfies AppActionType[]);
+
 function keepsOperationPerformance(operation: string): boolean {
-    // Command declares a Yeast rack edit as processing, but its processors arpeggiate, repeat and shift notes.
-    if (Object.hasOwn(getYeastHandlers(), operation)) {
+    if (YEAST_RACK_OPERATIONS.has(operation)) {
         return false;
     }
     const effect = getExecutableAppActionEffect(operation);
