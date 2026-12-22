@@ -7,6 +7,7 @@ import { unzipSync } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { installStemSpoolStorage } from '../../../__tests__/installStemSpoolStorage';
 import { joinBytes, useRealOggWorkerTransport } from '../../../testing/oggCodecTestWorker';
@@ -33,6 +34,7 @@ const render_ = vi.hoisted(() => ({
     stems: [] as unknown[],
     failed: [] as string[],
     rendered: [] as string[],
+    warnings: [] as string[],
     cancelled: false,
     afterStem: undefined as (() => void) | undefined,
 }));
@@ -49,6 +51,9 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
             stems.map((stem) => stem.id),
             { frameCount: first.length, channelCount: first.numberOfChannels }
         );
+        for (const warning of render_.warnings) {
+            run.onWarning?.(warning);
+        }
         for (const [index, stem] of stems.entries()) {
             if (render_.cancelled) {
                 throw new Error('Export cancelled');
@@ -191,7 +196,8 @@ describe('one gain across a stem export', () => {
         storage = installStemSpoolStorage();
         useRealOggWorkerTransport();
         Element.prototype.scrollIntoView = vi.fn();
-        Object.assign(render_, { failed: [], rendered: [], cancelled: false, afterStem: undefined });
+        Object.assign(render_, { failed: [], rendered: [], warnings: [], cancelled: false, afterStem: undefined });
+        vi.mocked(notifyUser).mockReset();
     });
 
     afterEach(() => {
@@ -337,6 +343,64 @@ describe('one gain across a stem export', () => {
             expect(output.close).not.toHaveBeenCalled();
         }
     );
+
+    /** Each time the toast claims completion with warnings, how many stems were still waiting on disk. */
+    function watchCompletionToast(): number[] {
+        const waiting: number[] = [];
+        vi.mocked(notifyUser).mockImplementation((message) => {
+            if (message.startsWith('Export completed with 2 warnings')) {
+                waiting.push(storage.files().length);
+            }
+        });
+        return waiting;
+    }
+
+    it('reports completion with warnings once, after the held files were written', async () => {
+        render_.warnings = ['first warning', 'second warning'];
+        const waiting = watchCompletionToast();
+
+        await exported([quiet(), loud()]);
+
+        expect(waiting).toEqual([0]);
+    });
+
+    it.each([
+        ['fails', 'Export failed.'],
+        ['is cancelled', 'Export cancelled.'],
+    ])('claims no completion when writing the held stems %s', async (outcome, status) => {
+        render_.warnings = ['first warning', 'second warning'];
+        const waiting = watchCompletionToast();
+        const cancel = () => {
+            const button = screen.queryByRole('button', { name: 'Cancel export' });
+            if (button) {
+                fireEvent.click(button);
+            }
+        };
+        const output = browserOutput(() => {
+            if (outcome === 'fails') {
+                throw new Error('The disk is full.');
+            }
+            queueMicrotask(cancel);
+        });
+        start([quiet(), loud()]);
+        exportNow();
+
+        expect(await screen.findAllByText(status, {}, { timeout: 30_000 })).not.toHaveLength(0);
+        await waitFor(() => expect(output.abort).toHaveBeenCalled());
+        expect(render_.rendered).toHaveLength(2);
+        expect(waiting).toEqual([]);
+    });
+
+    it('refuses before the first stem renders when temporary storage cannot be opened', async () => {
+        storage.controls.refuseDirectory = true;
+        const output = browserOutput();
+        start([quiet(), loud()]);
+        exportNow();
+
+        expect(await screen.findAllByText(/temporary space.*could not be used/i)).not.toHaveLength(0);
+        expect(render_.rendered).toEqual([]);
+        expect(output.close).not.toHaveBeenCalled();
+    });
 
     it('says temporary space is needed when storage fills up, and commits nothing', async () => {
         storage.controls.refuseWrites = true;

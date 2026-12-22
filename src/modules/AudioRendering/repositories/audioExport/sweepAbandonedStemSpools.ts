@@ -20,11 +20,16 @@ export async function sweepAbandonedStemSpools(): Promise<void> {
             }
         }
         for (const { name, owner } of leftovers) {
-            await navigator.locks.request(`${STEM_SPOOL_LOCK_PREFIX}${owner}`, { ifAvailable: true }, async (lock) => {
-                if (lock) {
-                    await root.removeEntry(name);
-                }
-            });
+            try {
+                const lockName = `${STEM_SPOOL_LOCK_PREFIX}${owner}`;
+                await navigator.locks.request(lockName, { ifAvailable: true }, async (lock) => {
+                    if (lock) {
+                        await root.removeEntry(name);
+                    }
+                });
+            } catch (error) {
+                logger.debug(`Abandoned stem spool ${name} was not removed`, error);
+            }
         }
     } catch (error) {
         logger.debug('Abandoned stem spools were not swept', error);

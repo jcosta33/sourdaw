@@ -74,12 +74,13 @@ export function createStemSet(input: {
     return {
         /** Whether stems wait for the whole set before any file is written. */
         holds,
-        /** Call before the first stem renders: refuses a set that cannot fit on disk. */
+        /** Call before the first stem renders: refuses a set that cannot fit on disk, and opens the spool. */
         async plan(shape: { stemCount: number; frameCount: number; channelCount: number }): Promise<void> {
             input.checkCancelled();
             await sweepAbandonedStemSpools();
             if (holds) {
                 await assertStemSpoolSpace(shape.stemCount * shape.frameCount * shape.channelCount);
+                spool = await openStemSpool(input.checkCancelled);
             }
         },
         /** Take one borrowed stem; it is free again once this resolves. */
@@ -88,7 +89,9 @@ export function createStemSet(input: {
                 await input.write(source, stem);
                 return;
             }
-            spool ??= await openStemSpool(input.checkCancelled);
+            if (!spool) {
+                throw new Error('A stem set must be planned before it takes a stem.');
+            }
             const peak = await measureScaledPeak(source, input.layOut(source), input.checkCancelled);
             setPeak = Math.max(setPeak, peak);
             held.push({ stem, spooled: await spool.write(source) });

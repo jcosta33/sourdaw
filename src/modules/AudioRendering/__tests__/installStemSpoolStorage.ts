@@ -14,7 +14,15 @@ export function installStemSpoolStorage() {
     const controls: {
         estimate: (() => Promise<StorageEstimate>) | undefined;
         refuseWrites: boolean;
-    } = { estimate: async () => ({ quota: 2 ** 40, usage: 0 }), refuseWrites: false };
+        refuseDirectory: boolean;
+        /** Files the platform will not remove. */
+        stuck: string[];
+    } = {
+        estimate: async () => ({ quota: 2 ** 40, usage: 0 }),
+        refuseWrites: false,
+        refuseDirectory: false,
+        stuck: [],
+    };
     const reads: string[] = [];
     const created: string[] = [];
     const locks = createControlledLockManager();
@@ -68,6 +76,9 @@ export function installStemSpoolStorage() {
             return { createWritable: () => createWritable(name), getFile: () => getFile(name) };
         },
         removeEntry: async (name: string) => {
+            if (controls.stuck.includes(name)) {
+                throw new DOMException(`${name} is in use.`, 'NoModificationAllowedError');
+            }
             if (!names.delete(name)) {
                 throw new DOMException(`${name} was not found.`, 'NotFoundError');
             }
@@ -79,7 +90,12 @@ export function installStemSpoolStorage() {
     };
 
     const storage = {
-        getDirectory: async () => root,
+        getDirectory: async () => {
+            if (controls.refuseDirectory) {
+                throw new DOMException('Storage is not available here.', 'SecurityError');
+            }
+            return root;
+        },
         get estimate() {
             return controls.estimate;
         },

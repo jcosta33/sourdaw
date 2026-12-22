@@ -881,7 +881,11 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                         stemWarnings.add(message);
                     }),
                 });
-                if (stemWarnings.size > 0) {
+                if (endedCancelled()) {
+                    return;
+                }
+                await stemSet.writeHeld();
+                if (stemWarnings.size > 0 && !endedCancelled()) {
                     notifyUser(
                         stemWarnings.size === 1
                             ? `Export warning: ${[...stemWarnings][0]}`
@@ -889,10 +893,6 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                         'warning'
                     );
                 }
-                if (endedCancelled()) {
-                    return;
-                }
-                await stemSet.writeHeld();
             } else {
                 setStatusText('Rendering mixdown…');
                 // Accumulate warnings and emit a single summary toast to avoid notification spam
