@@ -849,6 +849,9 @@ describe('branch edits across a reload', () => {
         it('makes the second tab wait for the fork to finish', async () => {
             const manager = createControlledLockManager();
             const { featureId, secondForkId, finish } = await holdForkAfterListCommit(manager.locks);
+            await expect(
+                manager.locks.request(BRANCH_TRANSITION_LOCK_NAME, { ifAvailable: true }, (lock) => lock === null)
+            ).resolves.toBe(true);
             const second = await openPage({ locks: manager.locks });
             const requested = manager.nextRequest(BRANCH_TRANSITION_LOCK_NAME);
             const loading = second.loadCrdtProject();
