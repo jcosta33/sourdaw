@@ -222,6 +222,17 @@ async function auditionBothSides(page: Page, batch: number) {
     const status = card.getByRole('status');
     await expect(status).toHaveText('Stopped');
     await closeActionHistoryOverlay(page);
+    const target = card.getByRole('combobox', { name: 'Audition target' });
+    const targetIds = await target
+        .locator('option')
+        .evaluateAll((options) => options.map((option) => option.getAttribute('value') ?? ''));
+    expect(targetIds.length, `batch ${String(batch)} offers a comparison target`).toBeGreaterThan(0);
+    // Reversed, so the first target is the one left selected for the audition below.
+    for (const targetId of targetIds.toReversed()) {
+        await target.selectOption(targetId);
+        await expect(card.getByRole('button', { name: 'Baseline', exact: true })).toBeEnabled();
+        await expect(card.getByRole('button', { name: 'Proposal', exact: true })).toBeEnabled();
+    }
     const startsBefore = (await startedSources(page)).length;
     for (const [button, label] of [
         ['Baseline', 'Playing baseline'],

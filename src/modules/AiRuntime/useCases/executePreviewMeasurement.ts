@@ -1,11 +1,15 @@
-import { renderAgentPreviewMeasurementScope, retainAgentMeasurementRenders } from '#/modules/AudioRendering/useCases';
+import { renderAgentPreviewMeasurementScope, retainAgentAuditionPair } from '#/modules/AudioRendering/useCases';
 import {
     previewVersionedCommandBatchEnvelope,
     type parseVersionedCommandBatchEnvelope,
 } from '#/modules/Command/useCases';
 
 import { ANALYSIS_MEASURE_TOOL_NAME } from '../models/AgentToolCatalogNames';
-import { ANALYSIS_MEASURE_MAX_WARNING_LENGTH, ANALYSIS_MEASURE_MAX_WARNINGS } from '../models/AnalysisMeasureLimits';
+import {
+    ANALYSIS_MEASURE_MAX_TARGETS,
+    ANALYSIS_MEASURE_MAX_WARNING_LENGTH,
+    ANALYSIS_MEASURE_MAX_WARNINGS,
+} from '../models/AnalysisMeasureLimits';
 import { type AnalysisMeasureRead } from '../models/AnalysisMeasureRead';
 import { type ApplicationToolReceipt } from '../models/ApplicationOwnedTool';
 import { type CreativeRequestAuthority } from '../models/CreativeInterpretation';
@@ -22,6 +26,7 @@ import { type ToolCallResult } from '../models/ToolCallResult';
 import { readAgentResourceLimits } from '../stores/agentResourceLimitsStore';
 
 import { artifactOf } from './artifactOf';
+import { hasAuditionLoudness } from './auditionProofValues';
 import { beginMeasurementRun } from './beginMeasurementRun';
 import { compilePreviewMeasurementProposal } from './compilePreviewMeasurementProposal';
 import { digestCommandBatchContent } from './digestCommandBatchContent';
@@ -96,9 +101,8 @@ function pairTargets(rendered: RenderedPreview): Array<[RenderedTarget, Rendered
     return pairs.length === rendered.preview.targets.length ? pairs : null;
 }
 
-function boundedWarnings(rendered: RenderedPreview, retentionWarnings: readonly string[]): string[] {
-    // Retention lines lead: the cap cuts from the end, and a cited render left unnamed is the worse loss.
-    return [...retentionWarnings, ...rendered.baseline.warnings, ...rendered.preview.warnings]
+function boundedWarnings(rendered: RenderedPreview): string[] {
+    return [...rendered.baseline.warnings, ...rendered.preview.warnings]
         .slice(0, ANALYSIS_MEASURE_MAX_WARNINGS)
         .map((warning) => warning.slice(0, ANALYSIS_MEASURE_MAX_WARNING_LENGTH));
 }
@@ -113,7 +117,6 @@ function successRead(
         batchContentHash: string;
         recipeSource?: MeasuredPreview['recipeSource'];
         targets: MeasuredPreview['targets'];
-        retentionWarnings: readonly string[];
     }
 ): AnalysisMeasureRead {
     return measuredPreviewRead({
@@ -136,7 +139,7 @@ function successRead(
         })),
         baselineSeconds: rendered.baseline.rangeSeconds,
         previewSeconds: rendered.preview.rangeSeconds,
-        warnings: boundedWarnings(rendered, measured.retentionWarnings),
+        warnings: boundedWarnings(rendered),
     });
 }
 
@@ -272,13 +275,6 @@ async function renderPreview(
     }
 }
 
-function renderedRenders(rendered: RenderedPreview) {
-    return [...rendered.baseline.targets, ...rendered.preview.targets].map((target) => ({
-        contentAddress: target.artifact.contentAddress,
-        buffer: target.buffer,
-    }));
-}
-
 type PreparedPreview = Extract<ReturnType<typeof previewVersionedCommandBatchEnvelope>, { status: 'previewed' }>;
 type MeasuredBatch = {
     batch: CompiledProposal;
@@ -350,6 +346,32 @@ function releaseWorkspaces(prepared: readonly PreparedBatch[]): void {
     }
 }
 
+/**
+ * Keeps one pair per target of the whole batch, the only one an audition plays. Called only once every
+ * batch reports, so a measurement that stops or throws first leaves the store as it was.
+ */
+function retainAuditionPairs(input: ExecutePreviewMeasurementInput, whole: MeasuredBatch | undefined): void {
+    if (whole === undefined) {
+        return;
+    }
+    for (const [index, [baseline, preview]] of whole.pairs.entries()) {
+        const audition = whole.targets[index]!.audition;
+        if (audition === undefined || !hasAuditionLoudness(audition)) {
+            continue;
+        }
+        retainAgentAuditionPair({
+            candidates: [
+                {
+                    baseline: { contentAddress: baseline.artifact.contentAddress, buffer: baseline.buffer },
+                    preview: { contentAddress: preview.artifact.contentAddress, buffer: preview.buffer },
+                },
+            ],
+            sourceRevision: input.projectRevision,
+            pairsSharing: ANALYSIS_MEASURE_MAX_TARGETS,
+        });
+    }
+}
+
 /** Render and reduce every batch in order; the first that stops ends the measurement and releases the rest. */
 async function measureBatches(
     input: ExecutePreviewMeasurementInput,
@@ -366,11 +388,7 @@ async function measureBatches(
         }
         measured.push(result.measured);
     }
-    // Retained only now every batch reports, so one that stops or throws first leaves the store as it was.
-    const retentionWarnings = retainAgentMeasurementRenders({
-        renders: measured.flatMap((entry) => renderedRenders(entry.rendered)),
-        sourceRevision: input.projectRevision,
-    });
+    retainAuditionPairs(input, measured.at(-1));
     const reads = measured.map((entry) =>
         successRead(input, entry.rendered, entry.pairs, {
             beats,
@@ -378,7 +396,6 @@ async function measureBatches(
             recipeSource: entry.batch.recipeSource,
             batchContentHash: digestCommandBatchContent(entry.batch.envelope),
             targets: entry.targets,
-            retentionWarnings,
         })
     );
     return { status: 'measured', reads };

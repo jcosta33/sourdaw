@@ -7,43 +7,20 @@ import { getPendingActionConfirmation } from '../stores/pendingActionConfirmatio
 
 import { agentRunLifecycle } from './agentRunLifecycle';
 import { approvedProjectRevision } from './approvedProjectRevision';
+import { hasAuditionLoudness, hasExactKeys, isProofRecord, readAuditionLoudness } from './auditionProofValues';
 import { digestCommandBatchContent } from './digestCommandBatchContent';
 import { getAgentApprovalView } from './getAgentApprovalView';
 import { metricGoalStateCodec } from './metricGoalStateCodec';
-
-function record(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function exactKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
-    return keys.every((key) => Object.hasOwn(value, key)) && Object.keys(value).every((key) => keys.includes(key));
-}
-
-function loudness(value: unknown): number | null {
-    if (
-        !record(value) ||
-        !exactKeys(value, ['status', 'metricVersion', 'unit', 'value', 'confidence']) ||
-        value.status !== 'measured' ||
-        value.metricVersion !== 1 ||
-        value.unit !== 'LUFS' ||
-        (value.confidence !== 'exact' && value.confidence !== 'estimated') ||
-        typeof value.value !== 'number' ||
-        !Number.isFinite(value.value)
-    ) {
-        return null;
-    }
-    return value.value;
-}
 
 type RetainedArtifact = NonNullable<ReturnType<typeof getAgentMeasurementArtifact>>;
 
 function renderAddress(value: unknown, route: string): { render: Record<string, unknown>; address: string } | null {
     if (
-        !record(value) ||
-        !exactKeys(value, ['route', 'artifact', 'sampleRate', 'frameCount', 'channelCount', 'durationSeconds']) ||
+        !isProofRecord(value) ||
+        !hasExactKeys(value, ['route', 'artifact', 'sampleRate', 'frameCount', 'channelCount', 'durationSeconds']) ||
         value.route !== route ||
-        !record(value.artifact) ||
-        !exactKeys(value.artifact, ['contentAddress']) ||
+        !isProofRecord(value.artifact) ||
+        !hasExactKeys(value.artifact, ['contentAddress']) ||
         typeof value.artifact.contentAddress !== 'string' ||
         value.artifact.contentAddress.length === 0
     ) {
@@ -52,6 +29,7 @@ function renderAddress(value: unknown, route: string): { render: Record<string, 
     return { render: value, address: value.artifact.contentAddress };
 }
 
+/** The artifact describes the measured render; its buffer is that whole render or an excerpt inside it. */
 function hasExactGeometry(value: Record<string, unknown>, artifact: RetainedArtifact): boolean {
     return (
         value.sampleRate === artifact.sampleRate &&
@@ -59,9 +37,11 @@ function hasExactGeometry(value: Record<string, unknown>, artifact: RetainedArti
         value.channelCount === artifact.channelCount &&
         value.durationSeconds === artifact.durationSeconds &&
         artifact.sampleRate === artifact.buffer.sampleRate &&
-        artifact.frameCount === artifact.buffer.length &&
         artifact.channelCount === artifact.buffer.numberOfChannels &&
-        artifact.durationSeconds === artifact.buffer.duration &&
+        Number.isSafeInteger(artifact.firstFrame) &&
+        artifact.firstFrame >= 0 &&
+        artifact.buffer.length >= 1 &&
+        artifact.firstFrame + artifact.buffer.length <= artifact.frameCount &&
         Number.isFinite(artifact.sampleRate) &&
         artifact.sampleRate > 0 &&
         Number.isSafeInteger(artifact.frameCount) &&
@@ -87,11 +67,29 @@ function retained(value: unknown, route: string, revision: string) {
 
 function sameRender(value: unknown, route: string, contentAddress: string): boolean {
     return (
-        record(value) &&
+        isProofRecord(value) &&
         value.route === route &&
-        record(value.artifact) &&
+        isProofRecord(value.artifact) &&
         value.artifact.contentAddress === contentAddress
     );
+}
+
+/** Both kept sides cover the same fraction of their own measured render, each end to within a frame. */
+function coversSameStretch(baseline: RetainedArtifact, proposed: RetainedArtifact): boolean {
+    const ratio = proposed.frameCount / baseline.frameCount;
+    const startDrift = baseline.firstFrame * ratio - proposed.firstFrame;
+    const baselineEnd = baseline.firstFrame + baseline.buffer.length;
+    const proposedEnd = proposed.firstFrame + proposed.buffer.length;
+    const endDrift = baselineEnd * ratio - proposedEnd;
+    return Math.abs(startDrift) <= 1 && Math.abs(endDrift) <= 1;
+}
+
+/** How long the kept stretch is when it is not the whole measured render. */
+function readExcerptSeconds(baseline: RetainedArtifact): number | null {
+    if (baseline.firstFrame === 0 && baseline.buffer.length === baseline.frameCount) {
+        return null;
+    }
+    return baseline.buffer.length / baseline.sampleRate;
 }
 
 const unavailable = (reason: string) => ({ status: 'unavailable' as const, reason });
@@ -229,8 +227,8 @@ function readProofTarget(proof: Proof, context: ProofContext) {
     if (
         target === undefined ||
         source === undefined ||
-        !record(target.audition) ||
-        !exactKeys(target.audition, [
+        !isProofRecord(target.audition) ||
+        !hasExactKeys(target.audition, [
             'baseline',
             'preview',
             'baselineIntegratedLoudness',
@@ -264,7 +262,7 @@ function readReceiptTarget(proof: Proof, provenance: Provenance, context: ProofC
         receipt.revision !== context.revision ||
         receipt.turn !== provenance.turn ||
         !receiptOriginMatches(receipt, provenance) ||
-        !record(receipt.data) ||
+        !isProofRecord(receipt.data) ||
         receipt.data.kind !== 'analysis-measurement' ||
         receipt.data.subject !== 'preview' ||
         !Array.isArray(receipt.data.targets)
@@ -272,8 +270,8 @@ function readReceiptTarget(proof: Proof, provenance: Provenance, context: ProofC
         return null;
     }
     const targets: unknown[] = receipt.data.targets;
-    const target = targets.find((entry) => record(entry) && entry.targetId === context.targetId);
-    return record(target) ? target : null;
+    const target = targets.find((entry) => isProofRecord(entry) && entry.targetId === context.targetId);
+    return isProofRecord(target) ? target : null;
 }
 
 function matchedPair(input: {
@@ -316,6 +314,7 @@ function matchedPair(input: {
         baseline: { buffer: baseline.buffer, gain: baselineGain, lufs: baselineLufs },
         preview: { buffer: proposed.buffer, gain: proposedGain, lufs: proposedLufs },
         matchLufs,
+        excerptSeconds: readExcerptSeconds(baseline),
     };
 }
 
@@ -332,11 +331,12 @@ function resolveProof(proof: Proof, context: ProofContext) {
     const route = target.targetKind === 'master' ? 'mixdown' : 'isolated-subgraph';
     const baseline = retained(audition.baseline, route, context.revision);
     const proposed = retained(audition.preview, route, context.revision);
-    const baselineLufs = loudness(audition.baselineIntegratedLoudness);
-    const proposedLufs = loudness(audition.previewIntegratedLoudness);
+    const baselineLufs = readAuditionLoudness(audition.baselineIntegratedLoudness);
+    const proposedLufs = readAuditionLoudness(audition.previewIntegratedLoudness);
     if (
         baseline === null ||
         proposed === null ||
+        !coversSameStretch(baseline, proposed) ||
         baselineLufs === null ||
         proposedLufs === null ||
         !sameRender(source.baseline, route, baseline.contentAddress) ||
@@ -347,6 +347,21 @@ function resolveProof(proof: Proof, context: ProofContext) {
         return null;
     }
     return matchedPair({ baseline, proposed, baselineLufs, proposedLufs, context, receiptDigest: proof.receiptDigest });
+}
+
+/** Why no proof resolved: the target was never loud enough to match, or its audio is gone. */
+function describeUnplayableTarget(proofs: readonly Proof[], context: ProofContext): string {
+    const matchable = proofs.some((proof) => {
+        if (proof.preview.batchContentHash !== context.hash) {
+            return false;
+        }
+        const audition = proof.preview.targets.find((target) => target.targetId === context.targetId)?.audition;
+        return audition !== undefined && hasAuditionLoudness(audition);
+    });
+    if (matchable) {
+        return 'The audio for this comparison is no longer kept. You can still confirm, or ask for the change again to hear it.';
+    }
+    return 'Nothing to compare here: this part is silent or too quiet, before or after the change.';
 }
 
 /** Resolve only canonical receipt-backed resources; caller figures and addresses are never inputs. */
@@ -361,5 +376,5 @@ export function resolveMeasuredPreviewAudition(input: AuditionInput) {
             return pair;
         }
     }
-    return unavailable('The exact retained audio pair or finite loudness match is unavailable.');
+    return unavailable(describeUnplayableTarget(proposal.state.proofs, proposal.context));
 }

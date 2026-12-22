@@ -109,6 +109,9 @@ export function MeasuredPreviewAudition(input: AuditionProps) {
             {selected?.available === true ? (
                 <p>{`Loudness matched at ${selected.matchedLufs.toFixed(1)} LUFS`}</p>
             ) : null}
+            {selected?.available === true && selected.excerptSeconds !== null ? (
+                <p>{`Plays the loudest ${String(Math.round(selected.excerptSeconds))} seconds of the measured part`}</p>
+            ) : null}
             <div className="flex gap-1">
                 <Button
                     type="button"

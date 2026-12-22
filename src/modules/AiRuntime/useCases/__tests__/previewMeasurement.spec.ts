@@ -15,6 +15,7 @@ import {
     setArrangementEventBus,
 } from '#/modules/Arrangement/useCases';
 import * as audioAnalysisUseCases from '#/modules/AudioAnalysis/useCases';
+import { agentMeasurementArtifactStore } from '#/modules/AudioRendering/stores';
 import { clearAgentMeasurementArtifacts, getAgentMeasurementArtifact } from '#/modules/AudioRendering/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
@@ -857,6 +858,133 @@ describe('receipt-backed retained audition through the admitted prompt caller', 
             status: 'unavailable',
             reason: 'Measure the exact current proposal before auditioning it.',
         });
+    });
+});
+
+const NO_LONGER_KEPT = {
+    status: 'unavailable',
+    reason: 'The audio for this comparison is no longer kept. You can still confirm, or ask for the change again to hear it.',
+};
+
+async function proposeAuditionedDrums() {
+    scriptMeasureThenAdoptTurns(captureProjectRevision(), proposalOf(lowerGain(DRUMS_GAIN_ID, -6)));
+    const result = await submitAdmittedPromptRequest({
+        prompt: PROMPT,
+        source: 'prompt-bar',
+        requiresConfirmation: true,
+    });
+    if (result.status !== 'awaiting-approval') {
+        throw new Error(`Actual prompt admission failed: ${result.status}`);
+    }
+    return { confirmationId: result.confirmationId, targetId: 'drums' };
+}
+
+function keptPair(input: { confirmationId: string; targetId: string }) {
+    const resolved = resolveMeasuredPreviewAudition(input);
+    if (resolved.status !== 'available') {
+        throw new Error(resolved.reason);
+    }
+    return resolved;
+}
+
+/** Stands in for retention's excerpt: the named kept render now holds only these frames of the measured one. */
+function cutKeptRender(buffer: AudioBuffer, firstFrame: number, frameCount: number): void {
+    const artifacts = agentMeasurementArtifactStore.value?.artifacts ?? [];
+    const cut = artifacts.map((artifact) => {
+        if (artifact.buffer !== buffer) {
+            return artifact;
+        }
+        const { sampleRate, channelCount } = artifact;
+        const excerpt = sineBuffer(0.5, sampleRate, frameCount / sampleRate, channelCount);
+        return { ...artifact, firstFrame, buffer: excerpt };
+    });
+    agentMeasurementArtifactStore.set({ artifacts: cut });
+}
+
+describe('what a measured comparison can still play', () => {
+    it('plays an excerpt cut alike from both sides and states how much it holds', async () => {
+        const input = await proposeAuditionedDrums();
+        const whole = keptPair(input);
+        expect(whole.excerptSeconds).toBeNull();
+
+        cutKeptRender(whole.baseline.buffer, 24_000, 48_000);
+        cutKeptRender(whole.preview.buffer, 24_000, 48_000);
+
+        expect(keptPair(input).excerptSeconds).toBe(1);
+        expect(getMeasuredPreviewAuditionView({ confirmationId: input.confirmationId }).targets[0]).toMatchObject({
+            available: true,
+            excerptSeconds: 1,
+        });
+    });
+
+    it.each([
+        { label: 'starts elsewhere', firstFrame: 48_000, frameCount: 48_000 },
+        { label: 'ends elsewhere', firstFrame: 24_000, frameCount: 24_000 },
+        { label: 'runs past the measured render', firstFrame: 72_000, frameCount: 48_000 },
+    ])('refuses an excerpt pair whose proposal side $label', async ({ firstFrame, frameCount }) => {
+        const input = await proposeAuditionedDrums();
+        const whole = keptPair(input);
+
+        cutKeptRender(whole.baseline.buffer, 24_000, 48_000);
+        cutKeptRender(whole.preview.buffer, firstFrame, frameCount);
+
+        expect(resolveMeasuredPreviewAudition(input)).toEqual(NO_LONGER_KEPT);
+    });
+
+    it('plays two renders of different lengths whole, or cut to the same fraction of each', async () => {
+        engine.renderTrackSubgraphOffline
+            .mockReset()
+            .mockResolvedValueOnce(sineBuffer(0.5, 48_000, 2, 2))
+            .mockResolvedValueOnce(sineBuffer(0.25, 44_100, 1.5, 1));
+        const input = await proposeAuditionedDrums();
+        const whole = keptPair(input);
+        expect(whole.excerptSeconds).toBeNull();
+
+        cutKeptRender(whole.baseline.buffer, 24_000, 48_000);
+        cutKeptRender(whole.preview.buffer, 16_538, 33_075);
+
+        expect(keptPair(input).excerptSeconds).toBe(1);
+    });
+
+    it('says a part with no finite loudness on one side has nothing to compare', async () => {
+        engine.renderTrackSubgraphOffline
+            .mockReset()
+            .mockResolvedValueOnce(sineBuffer(0.5))
+            .mockResolvedValueOnce(sineBuffer(0));
+        const input = await proposeAuditionedDrums();
+
+        expect(resolveMeasuredPreviewAudition(input)).toEqual({
+            status: 'unavailable',
+            reason: 'Nothing to compare here: this part is silent or too quiet, before or after the change.',
+        });
+        expect(agentMeasurementArtifactStore.value?.artifacts).toEqual([]);
+    });
+
+    it('says the audio is no longer kept once the store has dropped it', async () => {
+        const input = await proposeAuditionedDrums();
+        keptPair(input);
+
+        clearAgentMeasurementArtifacts();
+
+        expect(resolveMeasuredPreviewAudition(input)).toEqual(NO_LONGER_KEPT);
+    });
+
+    it('keeps a pending card’s pair through a measurement of the project', async () => {
+        const input = await proposeAuditionedDrums();
+        const kept = agentMeasurementArtifactStore.value?.artifacts;
+        engine.renderTrackSubgraphOffline.mockReset().mockResolvedValue(sineBuffer(0.1));
+
+        const read = await measure({
+            scope: DRUMS_SCOPE,
+            range: RANGE,
+            metrics: ['integratedLoudness'],
+            subject: 'project',
+        });
+
+        expect(read.receipt).toMatchObject({ status: 'success' });
+        expect(engine.renderTrackSubgraphOffline).toHaveBeenCalledTimes(1);
+        expect(agentMeasurementArtifactStore.value?.artifacts).toEqual(kept);
+        keptPair(input);
     });
 });
 

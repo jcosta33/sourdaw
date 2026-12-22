@@ -227,6 +227,7 @@ const RESET_EXPECTATIONS: Record<string, readonly Expectation[]> = {
                             frameCount: 48_000,
                             channelCount: 2,
                             durationSeconds: 1,
+                            firstFrame: 0,
                             byteSize: 384_000,
                             buffer: {} as AudioBuffer,
                         },

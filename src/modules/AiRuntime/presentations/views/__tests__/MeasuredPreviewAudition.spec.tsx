@@ -3,7 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MeasuredPreviewAudition } from '../MeasuredPreviewAudition';
 
-const mocks = vi.hoisted(() => ({ start: vi.fn(), stop: vi.fn(), selections: [] as readonly string[][] }));
+const mocks = vi.hoisted(() => ({
+    start: vi.fn(),
+    stop: vi.fn(),
+    selections: [] as readonly string[][],
+    excerptSeconds: null as number | null,
+}));
 vi.mock('../../../useCases/startMeasuredPreviewAudition', () => ({
     startMeasuredPreviewAudition: mocks.start,
 }));
@@ -29,6 +34,7 @@ vi.mock('../../../useCases/getMeasuredPreviewAuditionView', () => ({
                     baselineLufs: -10,
                     proposalLufs: -16,
                     matchedLufs: -16,
+                    excerptSeconds: mocks.excerptSeconds,
                     reason: available ? null : 'Re-preview the selected actions to obtain their exact measured audio.',
                 },
             ],
@@ -42,6 +48,7 @@ describe('connected measured audition controls', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mocks.selections = [];
+        mocks.excerptSeconds = null;
         mocks.start.mockResolvedValue({ status: 'playing' });
         mocks.stop.mockResolvedValue({ status: 'stopped' });
     });
@@ -69,6 +76,14 @@ describe('connected measured audition controls', () => {
             selectedIntentGroupIds: ['gain', 'trim'],
             surface: 'chat',
         });
+    });
+
+    it('says how much of the measured part an excerpt plays, and nothing when it plays all of it', () => {
+        const view = render(<MeasuredPreviewAudition {...input} />);
+        expect(screen.queryByText(/^Plays the loudest/u)).toBeNull();
+        mocks.excerptSeconds = 42.6;
+        view.rerender(<MeasuredPreviewAudition {...input} selectedIntentGroupIds={['gain', 'trim']} />);
+        expect(screen.getByText('Plays the loudest 43 seconds of the measured part')).toBeInTheDocument();
     });
 
     it('disables stale full-batch PCM after its caller selects only a subset', () => {

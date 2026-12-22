@@ -64,7 +64,7 @@ vi.mock('#/modules/AudioRendering/useCases', () => ({
     renderAgentPreviewMeasurementScope: vi.fn(),
     renderAgentMeasurementWindows: vi.fn(),
     renderAgentPreviewMeasurementWindows: vi.fn(),
-    retainAgentMeasurementRenders: vi.fn(),
+    retainAgentAuditionPair: vi.fn(),
     retryAgentProjectSectionRenders: mocks.retryRenders,
 }));
 

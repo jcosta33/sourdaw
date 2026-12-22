@@ -20,4 +20,4 @@ export { renderAgentPreviewMeasurementWindows } from './renderAgentPreviewMeasur
 export { getAgentMeasurementArtifact } from './getAgentMeasurementArtifact';
 export { getAgentMeasurementArtifacts } from './getAgentMeasurementArtifacts';
 export { clearAgentMeasurementArtifacts } from './clearAgentMeasurementArtifacts';
-export { retainAgentMeasurementRenders } from './retainAgentMeasurementRenders';
+export { retainAgentAuditionPair } from './retainAgentAuditionPair';

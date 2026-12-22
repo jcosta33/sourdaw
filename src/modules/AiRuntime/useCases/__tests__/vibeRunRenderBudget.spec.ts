@@ -6,7 +6,7 @@ import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomer
 import { adjustmentLayerStore, type AdjustmentLayer } from '#/modules/Arrangement/stores';
 import { measureAgentScopeRender } from '#/modules/AudioAnalysis/useCases';
 import { type renderTrackSubgraphOffline } from '#/modules/AudioEngine/useCases';
-import { getAgentMeasurementArtifacts, retainAgentMeasurementRenders } from '#/modules/AudioRendering/useCases';
+import { getAgentMeasurementArtifacts, retainAgentAuditionPair } from '#/modules/AudioRendering/useCases';
 import { registerHandlerMap } from '#/modules/Command/stores';
 import { captureProjectRevision } from '#/modules/CrdtDocument/useCases';
 import { getProjectHandlers } from '#/modules/Project/useCases';
@@ -21,6 +21,7 @@ import { configureAgentResourceLimits } from '../configureAgentResourceLimits';
 import { confirmPendingChatActions } from '../confirmPendingChatActions';
 import { countMeasurementUnitWork } from '../countMeasurementUnitWork';
 import { getProjectContext } from '../getProjectContext';
+import { getMeasuredPreviewAuditionView } from '../getMeasuredPreviewAuditionView';
 import { generateToolPlanningOutcome } from '../llmOrchestration/inference';
 import { measureProjectUnit } from '../measureProjectUnit';
 import { planMetricMeasurementRequests } from '../planMetricMeasurementRequests';
@@ -208,6 +209,24 @@ describe('the render count of a vibe run', () => {
             openVibeProject(DRUM_KIT, sections);
             const executed = await readExecutedRenders(['warm']);
             expect({ fit, executed }).toEqual({ fit: RUN_RENDERS, executed: RUN_RENDERS });
+        },
+        WHOLE_RUN_TIMEOUT_MS
+    );
+
+    it(
+        'keeps a playable comparison for every target on a three-target batch card',
+        async () => {
+            openVibeProject(DRUM_KIT, EIGHT_SECTIONS);
+            // A level of its own per track, so no two targets render the same samples and share one kept render.
+            audio.renderTrackSubgraphOffline.mockImplementation(async (input) => {
+                const index = DRUM_KIT.findIndex((track) => track.id === input.targetTrackId);
+                return renderVibeTimeline(input, () => 1 - index * 0.2);
+            });
+            await readExecutedRenders(['warm']);
+            const view = getMeasuredPreviewAuditionView({ confirmationId: requireOnlyProposedVibeCard().id });
+            expect(
+                view.targets.map(({ targetName, available, reason }) => ({ targetName, available, reason }))
+            ).toEqual(DRUM_KIT.map(({ name }) => ({ targetName: name, available: true, reason: null })));
         },
         WHOLE_RUN_TIMEOUT_MS
     );
@@ -499,9 +518,11 @@ describe('a measurement unit that does not finish', () => {
 
     /** One render already retained, so "unchanged" is a store that still holds it and nothing else. */
     function seedRetainedRender() {
-        retainAgentMeasurementRenders({
-            renders: [{ contentAddress: 'seeded-render', buffer: metricGoalAudioBuffer(() => 0.5, 1) }],
+        const render = { contentAddress: 'seeded-render', buffer: metricGoalAudioBuffer(() => 0.5, 1) };
+        retainAgentAuditionPair({
+            candidates: [{ baseline: render, preview: render }],
             sourceRevision: captureProjectRevision(),
+            pairsSharing: 1,
         });
         expect(readRetained()).toHaveLength(1);
         return readRetained();
