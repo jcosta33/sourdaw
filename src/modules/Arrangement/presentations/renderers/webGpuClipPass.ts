@@ -26,8 +26,10 @@ import {
     hintBarHalfHeight,
     hintBarX,
     INLINE_BACKDROP_ALPHA,
+    MIN_SEAM_SPACING_CSS_PX,
     RESIZE_HANDLE_ALPHA,
     SELECTION_RING_CSS_PX,
+    waveformGeometry,
 } from './clipAppearance';
 import { CLIP_LABEL_FONT, computeClipLabelLayout, GENERATING_LABEL_FONT } from './clipLabel';
 import { type ClipInk, type TimelinePalette } from './timelinePalette';
@@ -61,8 +63,6 @@ type ClipPassInput = {
 
 type ClipBox = { left: number; right: number; top: number; bottom: number };
 
-/** Loop seams closer than this would fill the clip solid. */
-const MIN_SEAM_SPACING_CSS_PX = 4;
 const LOOP_ARC_SEGMENTS = 8;
 
 export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, addLabel }: ClipPassInput) {
@@ -213,6 +213,11 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
                     return;
                 }
                 batch.rect(x, y, x + noteWidth, y + noteHeight, ink.content.rgba, alpha);
+                // An edge on the left keeps two touching notes of one pitch apart.
+                const noteEdge = Math.max(1, dpr / 2);
+                if (isInline && noteWidth > noteEdge * 2) {
+                    batch.rect(x, y, x + noteEdge, y + noteHeight, ink.edge.rgba, alpha);
+                }
             }
         );
     }
@@ -223,14 +228,16 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
         buffer: AudioBuffer,
         box: ClipBox,
         ink: ClipInk,
+        trackTop: number,
+        trackHeight: number,
         alpha: number
     ): void {
-        if (box.right - box.left < 4) {
+        if (box.right - box.left < 4 * dpr) {
             return;
         }
-        const midY = box.top + (box.bottom - box.top) / 2;
-        const padding = CLIP_PADDING_CSS_PX * dpr;
-        const amplitude = (box.bottom - box.top - padding * 2) * 0.35;
+        const { midY, amplitude } = waveformGeometry(trackTop, trackHeight, dpr);
+        const first = box.left + CLIP_PADDING_CSS_PX * dpr;
+        const last = box.right - CLIP_PADDING_CSS_PX * dpr;
         const occurrences = getAudioWaveformOccurrences({
             clip,
             model,
@@ -251,15 +258,12 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
             const positions = getAudioWaveformPeakPositions({ clip, model, occurrence, binCount: peaks.length });
             for (let index = 0; index < peaks.length; index++) {
                 const peakHeight = (peaks[index] ?? 0) * amplitude;
-                if (peakHeight > 0.5) {
-                    batch.rect(
-                        positions[index]! * dpr,
-                        midY - peakHeight,
-                        positions[index + 1]! * dpr,
-                        midY + peakHeight,
-                        ink.content.rgba,
-                        alpha
-                    );
+                const from = Math.max(positions[index]! * dpr, first);
+                const to = Math.min(positions[index + 1]! * dpr, last);
+                if (peakHeight > 0.5 && to > from) {
+                    const top = Math.max(midY - peakHeight, box.top);
+                    const bottom = Math.min(midY + peakHeight, box.bottom);
+                    batch.rect(from, top, to, bottom, ink.content.rgba, alpha);
                 }
             }
         }
@@ -354,7 +358,7 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
         if (clip.type === 'midi' && (clip.midiNotes.length > 0 || clip.isInlineEditing)) {
             drawMidiNotes(clip, box, ink, trackTop, trackHeight, alpha);
         } else if (clip.type === 'audio' && clip.audioBufferId && buffer) {
-            drawWaveform(clip, clip.audioBufferId, buffer, box, ink, alpha);
+            drawWaveform(clip, clip.audioBufferId, buffer, box, ink, trackTop, trackHeight, alpha);
         } else if (detail === CLIP_DETAIL.full) {
             drawHintBars(box, ink, trackTop, trackHeight, alpha);
         }

@@ -936,7 +936,8 @@ describe('createWebGpuRenderer audio waveform cache reads', () => {
             startSample: 0,
             endSample: 288000,
         });
-        expect(decode_waveform_rect_left_edges(handles, canvas)).toEqual([100, 125, 150]);
+        // The first bin starts on beat 4, x 100, and is cut to the clip's 2 px padding.
+        expect(decode_waveform_rect_left_edges(handles, canvas)).toEqual([102, 125, 150]);
     });
 
     it('draws the pre-roll as leading silence and shortens the material for a negative offset (#2519)', async () => {
@@ -1952,7 +1953,7 @@ describe('audio waveform span parity across renderers (#2519)', () => {
         const canvasPeaksCall = mocks.getCachedAudioBufferWaveformPeaks.mock.calls.at(-1)![0];
         // Only the waveform draws with lineTo here.
         const firstWaveformX = canvasCtx.lineTo.mock.calls[0]![0];
-        const canvasGapPx = firstWaveformX - (50 + 2);
+        const canvasGapPx = firstWaveformX - 50;
 
         // WebGPU, at dpr 1 so its device px are the canvas renderer's CSS px.
         const canvas = document.createElement('canvas');
@@ -1991,7 +1992,8 @@ describe('audio waveform span parity across renderers (#2519)', () => {
             expect(gpuPeaksCall.startSample).toBe(startSample);
             expect(gpuPeaksCall.endSample).toBe(endSample);
             expect(canvasGapPx).toBeCloseTo(gapPx);
-            expect(gpuGapPx).toBeCloseTo(gapPx);
+            // The GPU pass cuts its quads to the padded box Canvas clips its path to.
+            expect(gpuGapPx).toBeCloseTo(Math.max(gapPx, 2));
         }
     );
 
@@ -2015,6 +2017,84 @@ describe('audio waveform span parity across renderers (#2519)', () => {
 
         expect(canvasReads).toBe(0);
         expect(mocks.getCachedAudioBufferWaveformPeaks).not.toHaveBeenCalled();
+    });
+
+    /** The model's one clip through both renderers, 16 beats of it across a 400 px canvas. */
+    const draw_both = async (clip_changes: Partial<ClipRenderModel>) => {
+        const base = create_test_model();
+        const track = base.tracks[0]!;
+        const clip = { ...track.clips[0]!, ...clip_changes };
+        const model = {
+            ...base,
+            viewportStartBeat: 0,
+            viewportEndBeat: 16,
+            pixelsPerBeat: 25,
+            tracks: [{ ...track, height: 48, clips: [clip] }],
+        };
+
+        const ctx = create_canvas_2d_stub();
+        drawClip(ctx, clip, model, 0, 48);
+
+        const canvas = document.createElement('canvas');
+        canvas.width = 400;
+        canvas.height = 80;
+        const handles = install_webgpu_mocks(canvas);
+        const renderer = await createWebGpuRenderer(canvas);
+        if (!renderer) {
+            throw new Error('expected WebGPU renderer');
+        }
+        renderer.render(model);
+        const content = rects_in(decode_rects(handles, canvas), content_ink('#336699'), 1);
+        return { ctx, content };
+    };
+
+    it('centres a waveform at one height and reach, inside the same padded box', async () => {
+        mocks.getCachedAudioBuffer.mockReturnValue(create_test_audio_buffer(48_000, 480_000));
+        mocks.getCachedAudioBufferWaveformPeaks.mockReturnValue(new Float32Array([0.6, 0.6, 0.6, 0.6]));
+
+        const { ctx, content } = await draw_both({ startBeat: 2, endBeat: 6, color: '#336699' });
+
+        const points: Array<[number, number]> = ctx.lineTo.mock.calls;
+        const xs = points.map(([x]) => x);
+        const ys = points.map(([, y]) => y);
+        // Peaks sit on their true beats; the box they are cut to is padded 2 px.
+        expect(xs).toEqual([50, 75, 100, 125, 125, 100, 75, 50]);
+        expect(content.map((rect) => rect.x1)).toEqual([52, 75, 100, 125]);
+        expect(ctx.rect).toHaveBeenCalledWith(52, 2, 96, 44);
+        expect(Math.min(...content.map((rect) => rect.x1))).toBeCloseTo(52, 3);
+        expect(Math.max(...content.map((rect) => rect.x2))).toBeCloseTo(148, 3);
+        expect(Math.min(...content.map((rect) => rect.y1))).toBeCloseTo(Math.min(...ys), 3);
+        expect(Math.max(...content.map((rect) => rect.y2))).toBeCloseTo(Math.max(...ys), 3);
+    });
+
+    /** Where each renderer starts a seam: at the top of the padded box, y 2. */
+    const seam_xs = ({ ctx, content }: Awaited<ReturnType<typeof draw_both>>) => ({
+        canvas: ctx.moveTo.mock.calls.filter(([, y]: [number, number]) => y === 2).map(([x]: [number]) => x),
+        gpu: content.filter((rect) => rect.y1 === 2 && rect.x2 - rect.x1 === 1).map((rect) => rect.x1),
+    });
+
+    it('draws no seams for a loop too short to tell them apart', async () => {
+        const drawn = await draw_both({
+            startBeat: 0,
+            endBeat: 8,
+            color: '#336699',
+            loopEnabled: true,
+            loopLength: 0.1,
+        });
+
+        expect(seam_xs(drawn)).toEqual({ canvas: [], gpu: [] });
+    });
+
+    it('draws the seams of a long clip only across the canvas', async () => {
+        const drawn = await draw_both({
+            startBeat: 0,
+            endBeat: 400,
+            color: '#336699',
+            loopEnabled: true,
+            loopLength: 4,
+        });
+
+        expect(seam_xs(drawn)).toEqual({ canvas: [100, 200, 300], gpu: [100, 200, 300] });
     });
 });
 
@@ -2137,6 +2217,26 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
         expect(notes.map((rect) => [rect.x1, rect.y1, rect.x2 - rect.x1])).toEqual(
             expected.map(([x, y, width]) => [expect.closeTo(x, 3), expect.closeTo(y, 3), expect.closeTo(width, 3)])
         );
+    });
+
+    it('edges each inline note on the left, so two touching notes stay apart', async () => {
+        const rects = await render_midi(
+            midi_model({
+                isInlineEditing: true,
+                notes: [
+                    { id: 'first', pitch: 60, startBeat: 0, duration: 1 },
+                    { id: 'second', pitch: 60, startBeat: 1, duration: 1 },
+                ],
+            })
+        );
+
+        const edge = readTimelinePalette().clipInk('#446688', 'rest').edge.rgba;
+        const noteStarts = note_rects(rects).map((rect) => rect.x1);
+        const edgeStarts = rects_in(rects, edge)
+            .filter((rect) => rect.x2 - rect.x1 === 1)
+            .map((rect) => rect.x1);
+        expect(noteStarts).toHaveLength(2);
+        expect(edgeStarts).toEqual(noteStarts);
     });
 
     it('draws the pitch grid for an inline clip with no notes', async () => {

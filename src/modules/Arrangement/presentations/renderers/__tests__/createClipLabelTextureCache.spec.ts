@@ -232,6 +232,16 @@ describe('createClipLabelTextureCache', () => {
         expect(fillTextAll.mock.calls[0]?.[3]).toBe(40);
     });
 
+    it('cuts a name at the whole width the Canvas renderer cuts at, whatever was cached first', () => {
+        const { fillTextAll } = install_offscreen_canvas_stub(ten_px_per_character);
+        const cache = makeCache();
+
+        cache.acquire({ ...INK, text: 'LongLabel', maxWidthCssPx: 50, dpr: 1 });
+        cache.acquire({ ...INK, text: 'LongLabel', maxWidthCssPx: 49.6, dpr: 1 });
+
+        expect(fillTextAll.mock.calls.map((call) => call[0])).toEqual(['Long…', 'Lon…']);
+    });
+
     it('rasterises again when the font or the fill changes', () => {
         const cache = makeCache();
 
@@ -290,7 +300,7 @@ describe('createClipLabelTextureCache', () => {
         cache.acquire({ ...INK, text: 'Kick', maxWidthCssPx: 100.3, dpr: 1 });
         cache.acquire({ ...INK, text: 'Kick', maxWidthCssPx: 100.49, dpr: 1 });
 
-        // Both round to 100 → same key → one allocation.
+        // Both floor to 100 → same key → one allocation.
         expect(handles.device.createTexture).toHaveBeenCalledTimes(1);
     });
 

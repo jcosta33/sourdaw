@@ -12,11 +12,15 @@ export const HINT_BAR_ALPHA = 0.35;
 export const FADE_WEDGE_ALPHA = 0.45;
 export const INLINE_BACKDROP_ALPHA = 0.5;
 export const RESIZE_HANDLE_ALPHA = 0.8;
+/** Loop seams closer than this would fill the clip solid. */
+export const MIN_SEAM_SPACING_CSS_PX = 4;
 
 const MUTED_CLIP_BODY_ALPHA = 0.38;
 const GHOST_BODY_ALPHA = 0.4;
 const MUTED_TRACK_ALPHA = 0.6;
 const MAX_HINT_BARS = 80;
+const WAVEFORM_CENTRE_DROP_CSS_PX = 4;
+const WAVEFORM_PEAK_SHARE = 0.35;
 
 export function clipColor(clip: ClipRenderModel, trackColor: string): string {
     return clip.color || trackColor || TRACK_COLOR_PALETTE[0];
@@ -49,6 +53,21 @@ export function clipDisplayName(clip: ClipRenderModel): string {
 /** The "generating" pulse, from a monotonic clock in ms. */
 export function generatingBodyAlpha(now: number): number {
     return (Math.sin(now / 150) + 1) * 0.15 + 0.1;
+}
+
+/**
+ * A waveform's centre line, below the name, and the reach of a full-scale peak either side of it.
+ * The row is given in any unit; `pxScale` is that unit's size of one CSS px.
+ */
+export function waveformGeometry(
+    trackTop: number,
+    trackHeight: number,
+    pxScale: number
+): { midY: number; amplitude: number } {
+    return {
+        midY: trackTop + trackHeight / 2 + WAVEFORM_CENTRE_DROP_CSS_PX * pxScale,
+        amplitude: (trackHeight - CLIP_PADDING_CSS_PX * 2 * pxScale) * WAVEFORM_PEAK_SHARE,
+    };
 }
 
 /** Placeholder bars of a clip with no loaded content. The count never grows with the clip's length. */

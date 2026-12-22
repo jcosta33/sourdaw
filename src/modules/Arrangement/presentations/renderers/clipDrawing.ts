@@ -30,8 +30,10 @@ import {
     hintBarHalfHeight,
     hintBarX,
     INLINE_BACKDROP_ALPHA,
+    MIN_SEAM_SPACING_CSS_PX,
     RESIZE_HANDLE_ALPHA,
     SELECTION_RING_CSS_PX,
+    waveformGeometry,
 } from './clipAppearance';
 import { CLIP_LABEL_FONT, computeClipLabelLayout, fitClipLabel, GENERATING_LABEL_FONT } from './clipLabel';
 import { type ClipInk, readTimelinePalette, type TimelinePalette } from './timelinePalette';
@@ -216,17 +218,24 @@ const drawClipLoopMarkers = (
 
     const { pixelsPerBeat } = model;
     const loopPixels = loopLen * pixelsPerBeat;
+    if (loopPixels < MIN_SEAM_SPACING_CSS_PX) {
+        drawLoopIcon(ctx, color, clipX, trackY, clipW, padding);
+        return;
+    }
+    const visibleRight = (model.viewportEndBeat - model.viewportStartBeat) * pixelsPerBeat;
 
     ctx.strokeStyle = color;
     ctx.lineWidth = 1;
     ctx.setLineDash([3, 3]);
 
     let markerX = clipX + loopPixels;
-    while (markerX < clipX + clipW) {
-        ctx.beginPath();
-        ctx.moveTo(markerX, trackY + padding);
-        ctx.lineTo(markerX, trackY + trackHeight - padding);
-        ctx.stroke();
+    while (markerX < Math.min(clipX + clipW, visibleRight)) {
+        if (markerX >= 0) {
+            ctx.beginPath();
+            ctx.moveTo(markerX, trackY + padding);
+            ctx.lineTo(markerX, trackY + trackHeight - padding);
+            ctx.stroke();
+        }
         markerX += loopPixels;
     }
 
@@ -434,8 +443,7 @@ const drawWaveformPeaks = (
         return;
     }
 
-    const midY = trackY + trackHeight / 2 + 4;
-    const amplitude = (trackHeight - padding * 2) * 0.35;
+    const { midY, amplitude } = waveformGeometry(trackY, trackHeight, 1);
 
     ctx.save();
     // Clip to clip bounds
@@ -456,14 +464,14 @@ const drawWaveformPeaks = (
         }
         const positions = getAudioWaveformPeakPositions({ clip, model, occurrence, binCount: peaks.length });
         ctx.beginPath();
-        ctx.moveTo(positions[0]! + padding, midY);
+        ctx.moveTo(positions[0]!, midY);
         for (let index = 0; index < peaks.length; index++) {
             const peak = peaks[index] ?? 0;
-            ctx.lineTo(positions[index]! + padding, midY - peak * amplitude);
+            ctx.lineTo(positions[index]!, midY - peak * amplitude);
         }
         for (let index = peaks.length - 1; index >= 0; index--) {
             const peak = peaks[index] ?? 0;
-            ctx.lineTo(positions[index]! + padding, midY + peak * amplitude);
+            ctx.lineTo(positions[index]!, midY + peak * amplitude);
         }
         ctx.closePath();
         ctx.fill();

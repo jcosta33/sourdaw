@@ -267,7 +267,7 @@ describe('createCanvasRenderer', () => {
         expect(ctx.setLineDash).toHaveBeenCalledWith([4, 4]);
     });
 
-    it('draws a lifted selected row and a folder row of fixed height in the folder ink, named', () => {
+    it('draws a lifted selected row and a folder row at its model height in the folder ink, named', () => {
         const tracks = [
             createTestTrack({ id: 't0', index: 0, height: 40 }),
             createTestTrack({ id: 't1', index: 1, height: 40 }),
@@ -284,7 +284,7 @@ describe('createCanvasRenderer', () => {
         expect(rowFills(40)).toEqual([lane.css, selectedRow.css]);
 
         const folderBackground = fillRectLog.find((entry) => entry.fillStyle === folderRow.css);
-        expect(folderBackground?.h).toBe(26); // fixed regardless of the model's 60px height
+        expect(folderBackground?.h).toBe(60);
         expect(fillTextLog.some((entry) => entry.text === 'DRUMS BUS')).toBe(true);
     });
 

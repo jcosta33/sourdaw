@@ -10,7 +10,6 @@ export const TRACK_KIND_LABELS: Record<string, string> = {
 
 export const EMPTY_TRACK_HINT = 'Drop audio/MIDI here or use Draw tool';
 
-export const FOLDER_ROW_HEIGHT = 26;
 export const SELECTED_ROW_ALPHA = 0.82;
 export const LOOP_TINT_ALPHA = 0.05;
 export const PLAYHEAD_HALF_HEAD = 4;

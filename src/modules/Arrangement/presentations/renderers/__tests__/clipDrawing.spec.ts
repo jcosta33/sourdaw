@@ -436,7 +436,7 @@ describe('drawClip (Coordinate Conventions)', () => {
             endSample: 288000,
         });
         const waveform = mockCtx.lineTo.mock.calls.filter((args: number[]) => args[1] !== 2.5);
-        expect(waveform.slice(0, 3).map((point: number[]) => point[0])).toEqual([102, 127, 152]);
+        expect(waveform.slice(0, 3).map((point: number[]) => point[0])).toEqual([100, 125, 150]);
     });
 
     it('should not read waveform peaks when the cached audio buffer is missing', () => {
@@ -476,7 +476,7 @@ describe('drawClip (Coordinate Conventions)', () => {
         const waveformLineTos = mockCtx.lineTo.mock.calls.filter((args: number[]) => args[1] !== 2.5);
         expect(waveformLineTos).toHaveLength(2);
         for (const [xCoord] of waveformLineTos) {
-            expect(xCoord).toBeCloseTo(50 + 2 + 25); // x + padding + pre-roll
+            expect(xCoord).toBeCloseTo(50 + 25); // clip x + pre-roll, where that beat lies
         }
     });
 
@@ -494,7 +494,7 @@ describe('drawClip (Coordinate Conventions)', () => {
     it('keeps a zero offset drawing the full clip width with no leading silence', () => {
         // Anchor for the non-negative path: identical window and geometry to
         // the pre-fix renderer (offset 0 → start 0, full 2 s of material,
-        // waveform starting at the clip's left inset).
+        // waveform starting on the clip's first beat).
         mocks.getCachedAudioBuffer.mockReturnValue(create_test_audio_buffer());
         mocks.getCachedAudioBufferWaveformPeaks.mockReturnValue(new Float32Array([0.5]));
 
@@ -508,8 +508,8 @@ describe('drawClip (Coordinate Conventions)', () => {
             endSample: 96_000,
         });
 
-        // The waveform starts at the clip's left inset: no leading gap.
+        // The waveform starts on the clip's first beat: no leading gap.
         const firstWaveformLineTo = mockCtx.lineTo.mock.calls.find((args: number[]) => args[1] !== 2.5);
-        expect(firstWaveformLineTo![0]).toBeCloseTo(50 + 2); // x + padding
+        expect(firstWaveformLineTo![0]).toBeCloseTo(50); // beat 2
     });
 });

@@ -18,7 +18,6 @@ import { getTimelineGridLines } from './timelineGrid';
 import {
     COMP_REGION_ALPHA,
     EMPTY_TRACK_HINT,
-    FOLDER_ROW_HEIGHT,
     LOOP_TINT_ALPHA,
     PLAYHEAD_HALF_HEAD,
     PLAYHEAD_HEAD_HEIGHT,
@@ -130,21 +129,20 @@ function drawRows(
             continue;
         }
         const isFolder = track.kind === 'folder';
-        const rowHeight = isFolder ? FOLDER_ROW_HEIGHT : track.height;
 
         ctx.fillStyle = isFolder ? palette.folderRow.css : palette.lane.css;
-        ctx.fillRect(0, top, width, rowHeight);
+        ctx.fillRect(0, top, width, track.height);
         if (track.id === model.selectedTrackId) {
-            fillWithAlpha(ctx, palette.selectedRow.css, SELECTED_ROW_ALPHA, 0, top, width, rowHeight);
+            fillWithAlpha(ctx, palette.selectedRow.css, SELECTED_ROW_ALPHA, 0, top, width, track.height);
         }
-        fillWithAlpha(ctx, palette.rowLine.css, 1, 0, top + rowHeight - 1, width, 1);
+        fillWithAlpha(ctx, palette.rowLine.css, 1, 0, top + track.height - 1, width, 1);
         if (isFolder) {
             fillLaneText(
                 ctx,
                 track.name.toUpperCase(),
                 palette.textSecondary.css,
                 10,
-                top + rowHeight / 2 + 4,
+                top + track.height / 2 + 4,
                 width - 20
             );
         }

@@ -355,7 +355,8 @@ export function createClipLabelTextureCache({
             // and dpr 1 / width 2 / "3foo" the same key, which serves one clip
             // the other's raster. NUL is the delimiter because it is the one
             // character a clip name cannot smuggle past the name field.
-            const quantisedWidth = Math.round(maxWidthCssPx);
+            // The same whole width `fitClipLabel` cuts at.
+            const quantisedWidth = Math.floor(maxWidthCssPx);
             const key = `${dpr}\u0000${quantisedWidth}\u0000${font}\u0000${fill}\u0000${text}`;
 
             const cached = entries.get(key);
