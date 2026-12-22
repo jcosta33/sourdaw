@@ -467,7 +467,8 @@ describe('a constant offset is not sound', () => {
     });
 
     it('places a quiet step on an offset far louder than it', () => {
-        const quiet = shaped(sine(4, 440, 0.01), stepGain(2));
+        // 2.5 cycles fill a level frame, so on unfiltered samples the offset swings each frame by more than the step.
+        const quiet = shaped(sine(4, 125, 0.01), stepGain(2));
         const signal = Float32Array.from(quiet, (value) => value + 0.2);
 
         const result = judge([signal], {
