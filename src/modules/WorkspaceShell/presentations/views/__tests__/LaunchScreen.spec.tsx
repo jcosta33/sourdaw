@@ -343,10 +343,15 @@ describe('LaunchScreen', () => {
             await waitFor(() => expect(entry.replacement).toHaveBeenCalledOnce());
         });
 
-        it('shows the loading view once a dropped-file import is approved', async () => {
+        it('shows the loading view only once a dropped-file import is approved', async () => {
+            let approveReplacement: () => void = () => {
+                throw new Error('The drop handed the import no approval callback.');
+            };
             mocks.importDroppedLaunchFiles.mockImplementation(
                 ({ onReplacementApproved }: { onReplacementApproved?: () => void }) => {
-                    onReplacementApproved?.();
+                    if (onReplacementApproved) {
+                        approveReplacement = onReplacementApproved;
+                    }
                     return new Promise(() => {});
                 }
             );
@@ -356,7 +361,13 @@ describe('LaunchScreen', () => {
                 dataTransfer: { files: [new File(['audio'], 'drums.wav', { type: 'audio/wav' })] },
             });
 
-            await waitFor(() => expect(screen.getByText(/Preparing/)).toBeInTheDocument());
+            await waitFor(() => expect(mocks.importDroppedLaunchFiles).toHaveBeenCalledOnce());
+            expect(screen.queryByText(/Preparing/)).not.toBeInTheDocument();
+            expect(screen.getByRole('button', { name: /New Project/ })).toBeInTheDocument();
+            act(() => {
+                approveReplacement();
+            });
+            expect(screen.getByText(/Preparing/)).toBeInTheDocument();
             expect(screen.queryByRole('button', { name: /New Project/ })).not.toBeInTheDocument();
         });
 
