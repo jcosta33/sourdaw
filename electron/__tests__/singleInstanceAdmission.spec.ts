@@ -147,7 +147,7 @@ vi.mock('../native.js', async (importOriginal) => {
     const actual = await importOriginal<typeof import('../native.js')>();
     return {
         ...actual,
-        loadNativeAddon: (): never => {
+        loadNativeAddon: (): Record<string, never> => {
             state.nativeLoads();
             if (state.addonAvailable) {
                 return {};
