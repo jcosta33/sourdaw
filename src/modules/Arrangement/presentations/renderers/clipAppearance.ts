@@ -1,0 +1,65 @@
+/** What a clip looks like, decided once for both timeline renderers. Sizes are CSS px. */
+
+import { TRACK_COLOR_PALETTE } from '../../models/ColorPalette';
+import { type ClipRenderModel } from '../../models/TimelineRenderModel';
+
+import { type ClipInkVariant } from './timelinePalette';
+
+export const CLIP_PADDING_CSS_PX = 2;
+export const CLIP_CORNER_RADIUS_CSS_PX = 2;
+export const SELECTION_RING_CSS_PX = 1.5;
+export const HINT_BAR_ALPHA = 0.35;
+export const FADE_WEDGE_ALPHA = 0.45;
+export const INLINE_BACKDROP_ALPHA = 0.5;
+export const RESIZE_HANDLE_ALPHA = 0.8;
+
+const MUTED_CLIP_BODY_ALPHA = 0.38;
+const GHOST_BODY_ALPHA = 0.4;
+const MUTED_TRACK_ALPHA = 0.6;
+const MAX_HINT_BARS = 80;
+
+export function clipColor(clip: ClipRenderModel, trackColor: string): string {
+    return clip.color || trackColor || TRACK_COLOR_PALETTE[0];
+}
+
+export function clipInkVariant(muted: boolean, selected: boolean): ClipInkVariant {
+    if (muted) {
+        return selected ? 'mutedSelected' : 'muted';
+    }
+    return selected ? 'selected' : 'rest';
+}
+
+/** Alpha of everything in the clip, which a muted track lowers. */
+export function clipAlpha(trackMuted: boolean): number {
+    return trackMuted ? MUTED_TRACK_ALPHA : 1;
+}
+
+/** Alpha of the clip body relative to the rest of the clip. */
+export function clipBodyAlpha(clip: ClipRenderModel): number {
+    if (clip.muted) {
+        return MUTED_CLIP_BODY_ALPHA;
+    }
+    return clip.isGhost ? GHOST_BODY_ALPHA : 1;
+}
+
+export function clipDisplayName(clip: ClipRenderModel): string {
+    return clip.isLinkedInstance ? `⧉ ${clip.name}` : clip.name;
+}
+
+/** The "generating" pulse, from a monotonic clock in ms. */
+export function generatingBodyAlpha(now: number): number {
+    return (Math.sin(now / 150) + 1) * 0.15 + 0.1;
+}
+
+/** Placeholder bars of a clip with no loaded content. The count never grows with the clip's length. */
+export function hintBarCount(clipWidth: number): number {
+    return clipWidth > 20 ? Math.min(Math.floor(clipWidth / 2), MAX_HINT_BARS) : 0;
+}
+
+export function hintBarX(clipX: number, clipWidth: number, index: number, count: number): number {
+    return clipX + CLIP_PADDING_CSS_PX + (index / count) * (clipWidth - CLIP_PADDING_CSS_PX * 2);
+}
+
+export function hintBarHalfHeight(x: number, clipHeight: number): number {
+    return Math.abs(Math.sin(x * 0.7) * Math.cos(x * 0.3 + 1.5)) * clipHeight * 0.25;
+}
