@@ -8,7 +8,7 @@ export function warnLiveStatesLost(deviceNames: ReadonlySet<string | undefined>)
     if (deviceNames.size === 0) {
         return;
     }
-    const listed = [...deviceNames].filter((name) => name !== undefined);
+    const listed = Array.from(deviceNames).filter((name) => name !== undefined);
     if (listed.length < deviceNames.size) {
         listed.push(listed.length === 0 ? 'a plugin' : 'another plugin');
     }
