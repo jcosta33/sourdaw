@@ -10,19 +10,15 @@ import { DawTabStrip, type DawTabStripItem } from '#/components/daw/DawTabStrip'
 export type FermenterSection = 'osc' | 'filter' | 'env' | 'mod' | 'fx' | 'layers' | 'flow' | 'scene' | 'spectrum';
 
 const SECTIONS: readonly DawTabStripItem<FermenterSection>[] = [
-    { id: 'osc', label: 'Oscillator', activeClassName: 'aria-selected:bg-[var(--color-accent-lavender)] text-white' },
-    { id: 'filter', label: 'Filter', activeClassName: 'aria-selected:bg-[var(--color-accent-cyan)] text-white' },
-    { id: 'env', label: 'Envelopes', activeClassName: 'aria-selected:bg-[var(--color-accent-mint)] text-white' },
-    { id: 'mod', label: 'Modulation', activeClassName: 'aria-selected:bg-[var(--color-accent-peach)] text-white' },
-    { id: 'fx', label: 'Effects', activeClassName: 'aria-selected:bg-[var(--color-accent-lavender)] text-white' },
-    { id: 'layers', label: 'Layers', activeClassName: 'aria-selected:bg-[var(--color-accent-mint)] text-white' },
-    { id: 'flow', label: 'Signal Flow', activeClassName: 'aria-selected:bg-[var(--color-accent-cyan)] text-white' },
-    {
-        id: 'scene',
-        label: 'Scene Morph',
-        activeClassName: 'aria-selected:bg-[var(--color-accent-lavender)] text-white',
-    },
-    { id: 'spectrum', label: 'Spectrum', activeClassName: 'aria-selected:bg-[var(--color-accent-peach)] text-white' },
+    { id: 'osc', label: 'Oscillator', activeClassName: '[--key-light:var(--color-accent-lavender)] text-key-label' },
+    { id: 'filter', label: 'Filter', activeClassName: '[--key-light:var(--color-accent-cyan)] text-key-label' },
+    { id: 'env', label: 'Envelopes', activeClassName: '[--key-light:var(--color-accent-mint)] text-key-label' },
+    { id: 'mod', label: 'Modulation', activeClassName: '[--key-light:var(--color-accent-peach)] text-key-label' },
+    { id: 'fx', label: 'Effects', activeClassName: '[--key-light:var(--color-accent-lavender)] text-key-label' },
+    { id: 'layers', label: 'Layers', activeClassName: '[--key-light:var(--color-accent-mint)] text-key-label' },
+    { id: 'flow', label: 'Signal Flow', activeClassName: '[--key-light:var(--color-accent-cyan)] text-key-label' },
+    { id: 'scene', label: 'Scene Morph', activeClassName: '[--key-light:var(--color-accent-lavender)] text-key-label' },
+    { id: 'spectrum', label: 'Spectrum', activeClassName: '[--key-light:var(--color-accent-peach)] text-key-label' },
 ];
 
 type SectionNavProps = {
