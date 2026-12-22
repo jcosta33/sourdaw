@@ -351,3 +351,104 @@ fn a_later_write_to_another_parameter_does_not_hold_back_a_mapped_controller() {
         vec![(MOD_WHEEL_PARAM, 0, 1.0)]
     );
 }
+
+/// What one block carries: its channel messages and its host writes.
+type Block<'a> = (&'a [HostMidiEvent], &'a [HostParameterUpdate]);
+
+/// Offer each block while the plugin refuses to start, then answer what the
+/// first block it is handed carries.
+fn served_after_refused_blocks(refused: &[Block]) -> Vec<(ParamID, int32, f64)> {
+    let state = mapped_instrument();
+    state
+        .refuses_processing_start
+        .store(true, Ordering::Release);
+    let mut wrapper = load(&state, INSTRUMENT_CID);
+    for &(events, updates) in refused {
+        process(&mut wrapper, events, updates);
+    }
+    assert_eq!(state.process_calls.load(Ordering::Acquire), 0);
+    state
+        .refuses_processing_start
+        .store(false, Ordering::Release);
+
+    process(&mut wrapper, &[], &[]);
+
+    points(&state)
+}
+
+fn mod_wheel_write(value: f64, sample_offset: u32) -> HostParameterUpdate {
+    HostParameterUpdate {
+        param_id: MOD_WHEEL_PARAM,
+        value,
+        sample_offset,
+    }
+}
+
+#[test]
+fn a_mapped_controller_on_a_refused_block_lands_at_the_head_of_the_first_served_block() {
+    assert_eq!(
+        served_after_refused_blocks(&[(&[message(2, control(1, 127), 40)], &[])]),
+        vec![(MOD_WHEEL_PARAM, 0, 1.0)]
+    );
+}
+
+#[test]
+fn a_later_host_write_wins_over_a_mapped_controller_on_a_refused_block() {
+    assert_eq!(
+        served_after_refused_blocks(&[(
+            &[message(2, control(1, 127), 40)],
+            &[mod_wheel_write(0.9, 100)]
+        )]),
+        vec![(MOD_WHEEL_PARAM, 0, 0.9)]
+    );
+}
+
+#[test]
+fn the_last_mapped_value_wins_over_an_earlier_host_write_on_a_refused_block() {
+    assert_eq!(
+        served_after_refused_blocks(&[(
+            &[
+                message(2, control(1, 0), 30),
+                message(2, control(1, 127), 40)
+            ],
+            &[mod_wheel_write(0.25, 20)]
+        )]),
+        vec![(MOD_WHEEL_PARAM, 0, 1.0)]
+    );
+}
+
+#[test]
+fn a_mapped_value_on_a_later_refused_block_wins() {
+    assert_eq!(
+        served_after_refused_blocks(&[
+            (&[message(2, control(1, 127), 40)], &[]),
+            (&[message(2, control(1, 0), 5)], &[]),
+        ]),
+        vec![(MOD_WHEEL_PARAM, 0, 0.0)]
+    );
+}
+
+#[test]
+fn a_mapped_controller_on_a_block_refused_for_its_layout_lands_once_the_layout_routes() {
+    let _guard = PROCESS_REFUSAL_HINT_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let state = mapped_instrument();
+    let mut wrapper = load(&state, INSTRUMENT_CID);
+    render(&mut wrapper, 0.0, 128);
+    let routable = state.buses.lock().expect("bus mutex").inputs.clone();
+    state.buses.lock().expect("bus mutex").inputs = vec![FakeBus::main(SIX_CHANNELS)];
+    state.refuses_arrangements.store(true, Ordering::Release);
+    state.request_restart(RestartFlags_::kIoChanged);
+    assert!(wrapper.apply_component_restart().is_err());
+    state.parameter_points.lock().expect("points").clear();
+
+    process(&mut wrapper, &[message(2, control(1, 127), 40)], &[]);
+    state.buses.lock().expect("bus mutex").inputs = routable;
+    state.refuses_arrangements.store(false, Ordering::Release);
+    state.request_restart(RestartFlags_::kIoChanged);
+    assert!(wrapper.apply_component_restart().is_ok());
+    process(&mut wrapper, &[], &[]);
+
+    assert_eq!(points(&state), vec![(MOD_WHEEL_PARAM, 0, 1.0)]);
+}

@@ -2760,20 +2760,45 @@ impl Vst3Wrapper {
         Arc::clone(&self.output_notes)
     }
 
-    /// Queue the engine's writes for a block the plugin is not handed, so they
-    /// land on the first block that reaches the processor. They go in as host
-    /// writes, which take precedence over a gesture for the same parameter
-    /// exactly as they would have inside the block. They are late by then, so
-    /// they land at the head of that block, each parameter on the last value
-    /// its points reached.
+    /// Queue the engine's writes and the block's mapped controller values for a
+    /// block the plugin is not handed, so they land on the first block that
+    /// reaches the processor. They go in as host writes, which take precedence
+    /// over a gesture for the same parameter exactly as they would have inside
+    /// the block. They are late by then, so they land at the head of that
+    /// block, each parameter on the last value its points reached.
     ///
     /// RT-safe: the queue coalesces into preallocated slots without a lock.
-    fn hold_host_parameter_updates(&self, parameter_updates: &[HostParameterUpdate]) {
+    fn hold_block_parameter_writes(&self, parameter_updates: &[HostParameterUpdate]) {
         for update in parameter_updates {
             self.instance
                 .host
                 .state
                 .queue_host_parameter_write(update.param_id, update.value);
+        }
+        for &(param_id, offset, value) in &self.midi_parameter_scratch[..self.midi_parameter_count]
+        {
+            self.hold_mapped_value(parameter_updates, param_id, offset, value);
+        }
+    }
+
+    /// Queue a mapped controller's value for a later block, unless a host write
+    /// to the same parameter later in this block than the controller's message
+    /// is the newer value and keeps the slot. **RT-safe.**
+    fn hold_mapped_value(
+        &self,
+        parameter_updates: &[HostParameterUpdate],
+        param_id: ParamID,
+        offset: u32,
+        value: f64,
+    ) {
+        let superseded = parameter_updates
+            .iter()
+            .any(|update| update.param_id == param_id && update.sample_offset > offset);
+        if !superseded {
+            self.instance
+                .host
+                .state
+                .queue_host_parameter_write(param_id, value);
         }
     }
 
@@ -2840,19 +2865,8 @@ impl Vst3Wrapper {
         // on a sample both wrote the controller's value is the one that stands.
         for &(param_id, offset, value) in &self.midi_parameter_scratch[..self.midi_parameter_count]
         {
-            if self.parameter_changes.stage(param_id, offset, value) {
-                continue;
-            }
-            // A held host write later in this block than the controller's
-            // message is the newer value, so it keeps its slot.
-            let superseded = parameter_updates
-                .iter()
-                .any(|update| update.param_id == param_id && update.sample_offset > offset);
-            if !superseded {
-                self.instance
-                    .host
-                    .state
-                    .queue_host_parameter_write(param_id, value);
+            if !self.parameter_changes.stage(param_id, offset, value) {
+                self.hold_mapped_value(parameter_updates, param_id, offset, value);
             }
         }
     }
@@ -2908,7 +2922,7 @@ impl Vst3Wrapper {
         detector: Option<(HostedDetectorBinding, &[f32])>,
     ) {
         if self.layout_refusal.is_some() || !self.activated {
-            self.hold_host_parameter_updates(parameter_updates);
+            self.hold_block_parameter_writes(parameter_updates);
             if self.layout_refusal.is_some() {
                 self.pass_failed_block(inputs, outputs, num_samples);
             } else {
@@ -2934,7 +2948,7 @@ impl Vst3Wrapper {
                 self.processing_start_refused = true;
                 signal_pending_service_change();
             }
-            self.hold_host_parameter_updates(parameter_updates);
+            self.hold_block_parameter_writes(parameter_updates);
             Self::pass_through(inputs, outputs, num_samples);
             return;
         }
