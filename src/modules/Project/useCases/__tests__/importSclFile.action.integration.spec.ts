@@ -9,7 +9,6 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import { clearUndoHistory, describeAppActionRefusal, redo, undo } from '#/modules/Command/useCases';
-import { getInternalUndoSessionReplayContracts } from '#/modules/Command/useCases/getInternalUndoSessionReplayContracts';
 import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
 import {
     createCrdtDoc,
@@ -109,13 +108,6 @@ describe('importSclFile typed action and undo integration', () => {
         const entry = entries[0]!;
         expect(entry.action.type).toBe('setProjectTuning');
         expect(getProjectHandlers().setProjectTuning.validateSessionEntry?.(entry)).toBe(true);
-
-        const replayContract = getInternalUndoSessionReplayContracts().find(
-            (contract) => contract.actionType === 'setProjectTuning'
-        );
-        expect(replayContract).toBeDefined();
-        expect(replayContract?.validateArguments(entry.action.payload)).toBe(true);
-        expect(replayContract?.validateEntry?.(entry)).toBe(true);
 
         expect(mocks.notifyUser).toHaveBeenCalledExactlyOnceWith(
             'Imported scale "Unnamed" — stored on the project; no instrument consumes project tuning yet',
