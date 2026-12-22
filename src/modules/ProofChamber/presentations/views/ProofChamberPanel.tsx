@@ -187,6 +187,20 @@ const ChamberLed = ({ tone = 'cyan', ...props }: ComponentProps<typeof DawPlugin
  * why. The click handler is guarded rather than removed so the refusal is the
  * component's behaviour and not an accident of how the parent spelled a prop.
  */
+const ShimmerStatusLed = ({ active, gate }: { active: boolean; gate: ChamberControlGate }): ReactElement => {
+    if (!active) {
+        return <ChamberLed>Shimmer off</ChamberLed>;
+    }
+    if (gate.isInert) {
+        return (
+            <ChamberLed tone="neutral" title={gate.explanation ?? undefined}>
+                Shimmer inactive
+            </ChamberLed>
+        );
+    }
+    return <ChamberLed>Shimmer on</ChamberLed>;
+};
+
 const GatedChip = ({
     gate,
     onClick,
@@ -1078,13 +1092,7 @@ export const ProofChamberPanel = ({ deviceId }: { deviceId: string }): ReactElem
                                 </DawPluginReadoutList>
                                 <Row wrap gap={1}>
                                     <ChamberLed>{params.freeze ? 'Freeze on' : 'Freeze off'}</ChamberLed>
-                                    {params.shimmer && shimmerGate.isInert ? (
-                                        <ChamberLed tone="neutral" title={shimmerGate.explanation ?? undefined}>
-                                            Shimmer inactive
-                                        </ChamberLed>
-                                    ) : (
-                                        <ChamberLed>{params.shimmer ? 'Shimmer on' : 'Shimmer off'}</ChamberLed>
-                                    )}
+                                    <ShimmerStatusLed active={params.shimmer} gate={shimmerGate} />
                                 </Row>
                             </SectionCard>
                         </div>
