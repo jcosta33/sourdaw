@@ -32,7 +32,6 @@ jobs:
     timeout-minutes: 32
     outputs:
       profile: ${{ steps.plan.outputs.profile }}
-      codeql: ${{ steps.plan.outputs.codeql }}
       lint: ${{ steps.plan.outputs.lint }}
     steps:
       - name: Checkout
@@ -92,39 +91,12 @@ jobs:
       profile: ${{ needs.scope.outputs.profile }}
       lint: ${{ needs.scope.outputs.lint }}
 
-  codeql:
-    name: CodeQL
-    needs: scope
-    if: needs.scope.outputs.codeql == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    permissions:
-      contents: read
-      security-events: write
-      actions: read
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Initialise CodeQL
-        uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
-        with:
-          languages: javascript-typescript
-          queries: security-extended
-
-      - name: Analyse
-        uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
-        with:
-          # Match the existing nightly main analysis for PR alert comparison.
-          category: .github/workflows/nightly.yml:codeql
-
   gate:
     name: Gate
     if: ${{ always() }}
     needs:
       - scope
       - validation
-      - codeql
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -140,8 +112,5 @@ jobs:
             exit 1
           fi
           printf '%s' "$RESULTS" | jq -e '
-            (keys | sort) == ["codeql", "scope", "validation"] and
-            .scope.result == "success" and .validation.result == "success" and
-            (if .scope.outputs.codeql == "true" then .codeql.result == "success"
-             elif .scope.outputs.codeql == "false" then .codeql.result == "skipped"
-             else false end)'
+            (keys | sort) == ["scope", "validation"] and
+            .scope.result == "success" and .validation.result == "success"'

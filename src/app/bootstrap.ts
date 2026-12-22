@@ -96,6 +96,7 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { setCrumbsEventBus } from '#/modules/Crumbs/stores';
 import { initCrumbsDeviceStatePersistence, syncCrumbsNativeInstances } from '#/modules/Crumbs/useCases';
+import { initElasticEditorSelectionFollow } from '#/modules/ElasticAudio/useCases';
 import { findFermenterDevice, setFermenterMappedParam, setFermenterDependencies } from '#/modules/Fermenter/useCases';
 import { initGrandBouleDocumentReconciliation } from '#/modules/GrandBoule/useCases';
 import { initGrinderSubscribers } from '#/modules/Grinder/useCases';
@@ -480,6 +481,7 @@ function startProjectObservers(): void {
     });
     initStalenessDetection();
     initTimelineViewReconciliation();
+    initElasticEditorSelectionFollow();
 
     // Registered for the life of the process, so deadline-evidence reading has
     // main-thread long-task coverage from startup regardless of what is mounted.

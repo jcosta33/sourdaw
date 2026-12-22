@@ -4,6 +4,7 @@ import { restoreMidiClipData } from '#/modules/MIDI/useCases';
 import { ensureBusStrip, restoreSidechainRoutes, wireSidechainRoutes } from '#/modules/Routing/useCases';
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
+import { resolveCapturedInsertionIndex } from '#/utils/resolveCapturedInsertionIndex';
 import { runAllAsyncEffects } from '#/utils/runEffects';
 
 import { getHeldClips } from '../../models/TrackAlternativeClips';
@@ -52,6 +53,7 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
             sidechainRouteSnapshots,
             ownedModulatorSnapshots,
             incomingModulationMappingSnapshots,
+            listOrder,
         } = alpha.payload;
 
         const state = getTrackStoreState();
@@ -72,7 +74,7 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
         });
 
         if (automationLaneSnapshots.length > 0) {
-            restoreAutomationLanes(automationLaneSnapshots);
+            restoreAutomationLanes(automationLaneSnapshots, listOrder?.automationLaneIds);
         }
 
         for (const entry of clipSatellites) {
@@ -99,16 +101,19 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
             // was absent, and a second lane for one track is dead state that
             // `getTakeLaneForTrack` and the comp resolver never read (#4527).
             for (const lane of restored.takeLanes) {
-                insertTakeLane(lane, takeLaneStore.value?.lanes.length ?? 0);
+                const laneIds = takeLaneStore.value?.lanes.map(({ id }) => id) ?? [];
+                insertTakeLane(lane, resolveCapturedInsertionIndex(laneIds, lane.id, listOrder?.takeLaneIds));
             }
         }
 
         restoreTrackModulationReferences({
             ownedModulators: ownedModulatorSnapshots,
             incomingMappings: incomingModulationMappingSnapshots,
+            capturedModulatorOrder: listOrder?.modulatorIds,
         });
         const finalizeSidechainRestore = restoreSidechainRoutes(sidechainRouteSnapshots, {
             deferRuntimeEffect: true,
+            capturedRouteOrder: listOrder?.sidechainRouteIds,
         });
         const undoEntryId = context?.undoEntryId;
         return {

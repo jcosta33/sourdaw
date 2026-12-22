@@ -330,12 +330,19 @@ export async function bounceSelection(
                 // The fragment anchor follows the basis it creates (#4988):
                 // `bouncedRightContentEntry`.
                 keptClips.push(
-                    { ...clip, endBeat: startBeat, name: `${clip.name} (L)`, ...bouncedLeftContentEntry(clip) },
+                    {
+                        ...clip,
+                        endBeat: startBeat,
+                        name: `${clip.name} (L)`,
+                        fadeOutBeats: 0,
+                        ...bouncedLeftContentEntry(clip),
+                    },
                     {
                         ...clip,
                         id: rightClipId,
                         startBeat: endBeat,
                         name: `${clip.name} (R)`,
+                        fadeInBeats: 0,
                         audioOffsetBeats: (clip.audioOffsetBeats ?? 0) + (endBeat - clip.startBeat),
                         ...rightSource,
                     }
@@ -355,7 +362,7 @@ export async function bounceSelection(
             if (clip.startBeat < startBeat) {
                 // Crosses the left edge: keep the left part; in-selection notes
                 // move to a throwaway id and are removed.
-                keptClips.push({ ...clip, endBeat: startBeat, ...bouncedLeftContentEntry(clip) });
+                keptClips.push({ ...clip, endBeat: startBeat, fadeOutBeats: 0, ...bouncedLeftContentEntry(clip) });
                 if (clip.type === 'midi') {
                     const mediaSplit = startBeat - clip.startBeat + (clip.midiOffsetBeats ?? 0);
                     const discardId = `clip-bsel-discard-${crypto.randomUUID().slice(0, 8)}`;
@@ -382,6 +389,7 @@ export async function bounceSelection(
                 ...clip,
                 id: rightClipId,
                 startBeat: endBeat,
+                fadeInBeats: 0,
                 audioOffsetBeats: (clip.audioOffsetBeats ?? 0) + (endBeat - clip.startBeat),
                 ...rightSource,
             });

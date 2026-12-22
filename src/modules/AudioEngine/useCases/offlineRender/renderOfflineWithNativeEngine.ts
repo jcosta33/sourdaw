@@ -79,9 +79,11 @@ import { automationStore } from '#/modules/Automation/stores';
 import { getAutomationLaneCeiling } from '#/modules/Automation/useCases';
 import { defaultTransportState, type TempoMapStoreState, transportStore } from '#/modules/Transport/stores';
 import { automationSlewTickSecondsForGrain } from '#/utils/automationSlew';
+import { MICRO_FADE_SECONDS } from '#/utils/clipFadeScheduleClamp';
 
 import { getAudioDeviceRuntimeSink } from '../../engine/audioDeviceRuntimeSink';
 import {
+    type AudioGraphClipWindow,
     type AudioGraphCommand,
     type AudioGraphParameterTarget,
     type AudioGraphParameterWrite,
@@ -98,6 +100,7 @@ import { audioBufferCache } from '../../stores/audioBufferCache';
 import { getCompensationDelay } from '../latencyCompensation/compensation/getCompensationDelay';
 import { nativeBuiltinAutomation } from '../livePlayback/nativeBuiltinAutomation';
 import { nativeDeviceParameterLaw } from '../livePlayback/nativeDeviceParameterLaw';
+import { secondsToFrames } from '../livePlayback/secondsToFrames';
 
 import { admitNativeClipExpansion, MAX_NATIVE_TRACK_CLIPS } from './admitNativeClipExpansion';
 import { answerNativeRenderFailure } from './answerNativeRenderFailure';
@@ -127,6 +130,12 @@ export type NativeOfflineRenderInput = Readonly<{
     sampleRate: number;
     frameCount: number;
     durationSeconds: number;
+    /**
+     * Render-time seconds after which no event starts: the musical end of the
+     * region, before the tail the render runs on. Before each strip's latency
+     * compensation, which the projections add.
+     */
+    regionEndSeconds: number;
     /**
      * The project master level, already bounded by the caller to the fader
      * law's own range — `0` up to `FADER_MAX_GAIN`, not `0…1`. The master fader
@@ -197,10 +206,38 @@ function writeCommands(
 type ResolvedClip = ReturnType<typeof resolveTrackClipsWithComping>[number];
 type PlayableClipSource = { sourceId: string; buffer: AudioBuffer };
 
+type ClipPlaybackProjection = ReturnType<typeof projectOfflineAudioClipPlaybacks>[number];
+
+/**
+ * A playback the region end cuts goes whole, so its fades keep the uncut clip's
+ * shape, and sounds through a window that ends at the cut and closes itself.
+ */
+function regionCutWindow(playback: ClipPlaybackProjection, sampleRate: number): { window?: AudioGraphClipWindow } {
+    if (playback.cutAfterSec === undefined) {
+        return {};
+    }
+    const parentFrames = secondsToFrames(playback.playDuration, sampleRate);
+    const toFrame = Math.min(parentFrames, secondsToFrames(playback.cutAfterSec, sampleRate));
+    // The engine refuses an empty window and declines the whole render; a playback this short has no frames to cut.
+    if (toFrame === 0) {
+        return {};
+    }
+    return {
+        window: {
+            fromFrame: 0,
+            toFrame,
+            atFrame: secondsToFrames(playback.startSec, sampleRate),
+            sampleRate,
+            closingFadeFrames: Math.min(toFrame, secondsToFrames(MICRO_FADE_SECONDS, sampleRate)),
+        },
+    };
+}
+
 function scheduleClipCommand(
     trackId: string,
     source: PlayableClipSource,
-    playback: ReturnType<typeof projectOfflineAudioClipPlaybacks>[number]
+    playback: ClipPlaybackProjection,
+    sampleRate: number
 ): AudioGraphCommand {
     return {
         kind: 'schedule-clip',
@@ -213,6 +250,7 @@ function scheduleClipCommand(
             playbackRate: playback.playbackRate,
             gain: playback.clipGainValue,
             fade: projectNativeClipFade(playback),
+            ...regionCutWindow(playback, sampleRate),
         },
     };
 }
@@ -225,6 +263,7 @@ export async function renderOfflineWithNativeEngine(
         sampleRate,
         frameCount,
         durationSeconds,
+        regionEndSeconds,
         masterGainValue,
         defaultTempo,
         changes,
@@ -333,7 +372,7 @@ export async function renderOfflineWithNativeEngine(
                 track,
                 hostedRuntime,
                 source,
-                durationSeconds: frameCount / sampleRate,
+                regionEndSeconds,
                 compensationDelaySeconds: compensationDelay,
             }),
         };
@@ -448,6 +487,7 @@ export async function renderOfflineWithNativeEngine(
                 regionStartBeat,
                 regionStartSec,
                 durationSeconds,
+                regionEndSeconds,
                 compensationDelay,
                 projectBeatToSeconds,
                 resolveTempoAtBeat: resolveClipTempo,
@@ -462,7 +502,7 @@ export async function renderOfflineWithNativeEngine(
             }
             remainingClipSlots -= playbacks.length;
 
-            commands.push(...playbacks.map((playback) => scheduleClipCommand(track.id, source, playback)));
+            commands.push(...playbacks.map((playback) => scheduleClipCommand(track.id, source, playback, sampleRate)));
         }
         return { outcome: 'converted', commands };
     }
