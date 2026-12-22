@@ -2704,8 +2704,10 @@ describe('createWebGpuRenderer frames that outgrow the first vertex buffer', () 
                 );
             // One waveform quad per peak bin, at most 2000 bins to a clip.
             const waveform_quads = Math.min(width, 2000) - 4;
-            expect(in_row(0, '#336699').length).toBeGreaterThanOrEqual(waveform_quads);
-            expect(in_row(faded_row, '#336699').length).toBeGreaterThanOrEqual(waveform_quads);
+            const short_rows = tracks
+                .map((_, row) => row)
+                .filter((row) => row !== inline_row && in_row(row, '#336699').length < waveform_quads);
+            expect(short_rows).toEqual([]);
             expect(in_row(inline_row, '#446688').filter((rect) => rect.upright)).toHaveLength(2);
             expect(in_row(faded_row, '#336699').filter((rect) => !rect.upright)).toHaveLength(1);
         }
@@ -2964,8 +2966,8 @@ describe('createWebGpuRenderer rows, outlines and playhead', () => {
         const ink = readTimelinePalette().textSecondary.css;
         expect(inks).toEqual(
             expect.arrayContaining([
-                { text: 'Keys  ·  AUDIO  ·  MUTED', color: ink },
-                { text: 'DRUMS  ·  MUTED', color: ink },
+                { text: 'MUTED  ·  Keys  ·  AUDIO', color: ink },
+                { text: 'MUTED  ·  DRUMS', color: ink },
                 { text: 'Bass  ·  AUDIO', color: ink },
             ])
         );
@@ -3015,6 +3017,24 @@ describe('createWebGpuRenderer rows, outlines and playhead', () => {
             );
             expect(seams).toHaveLength(quads);
             expect(Math.max(...seams.map((rect) => rect.y2 - rect.y1))).toBeCloseTo(height, 3);
+        }
+    );
+
+    it.each([{ isGhost: true }, { isLinkedInstance: true }, { generating: true }])(
+        'draws only the ring on a selected 2 px clip with %o',
+        async (kind) => {
+            // 0.08 beats at 25 px a beat: the clip spans x 50 to 52.
+            const clip = full_width_clip('c', { startBeat: 2, endBeat: 2.08, audioBufferId: undefined, ...kind });
+
+            const { rects } = await frame([one_clip_track(0, 40, clip)], { selectedClipIds: ['c'] });
+
+            const palette = readTimelinePalette();
+            let dash = 'isGhost' in kind ? palette.ghost.rgba : palette.linked.rgba;
+            if ('generating' in kind) {
+                dash = palette.clipInk('#336699', 'selected').edge.rgba;
+            }
+            expect(rects_in(rects, dash, 1)).toEqual([]);
+            expect(rects_in(rects, lit(), 1)).toContainEqual(expect.objectContaining({ x1: 50, x2: 52, y1: 2 }));
         }
     );
 

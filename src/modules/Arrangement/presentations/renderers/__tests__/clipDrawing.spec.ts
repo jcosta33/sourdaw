@@ -578,6 +578,19 @@ describe('drawClip outlines and names', () => {
         }
     );
 
+    it.each([{ isGhost: true }, { isLinkedInstance: true }, { generating: true }])(
+        'draws only the ring on a selected 2 px clip with %o',
+        (kind) => {
+            const { ctx, strokes } = recording_ctx();
+
+            // 0.08 beats at 25 px a beat.
+            drawClip(ctx, clip_of({ ...kind, endBeat: 2.08 }), selected, 0, 40);
+
+            expect(strokes.filter((stroke) => stroke.dash.length > 0)).toEqual([]);
+            expect(strokes.map((stroke) => stroke.color)).toContain(readTimelinePalette().lit.css);
+        }
+    );
+
     it('keeps the dashes on the edge of a clip that is not selected', () => {
         const { ctx, strokes } = recording_ctx();
 

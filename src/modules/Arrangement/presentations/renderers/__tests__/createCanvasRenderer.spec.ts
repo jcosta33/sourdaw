@@ -477,8 +477,26 @@ describe('createCanvasRenderer muted rows', () => {
 
         const { textSecondary } = readTimelinePalette();
         const ink_of = (text: string) => fillTextLog.find((entry) => entry.text === text)?.fillStyle;
-        expect(ink_of('Keys  ·  AUDIO  ·  MUTED')).toBe(textSecondary.css);
-        expect(ink_of('DRUMS  ·  MUTED')).toBe(textSecondary.css);
+        expect(ink_of('MUTED  ·  Keys  ·  AUDIO')).toBe(textSecondary.css);
+        expect(ink_of('MUTED  ·  DRUMS')).toBe(textSecondary.css);
         expect(ink_of('Bass  ·  AUDIO')).toBe(textSecondary.css);
+    });
+
+    it('still says MUTED when a long name is cut to fit the row', () => {
+        applyTimelineTestTokens();
+        const { ctx, fillTextLog } = createMockCtx();
+        vi.mocked(ctx.measureText).mockImplementation((text) => ({ width: text.length * 7 }) as TextMetrics);
+        vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+            (() => ctx) as unknown as typeof HTMLCanvasElement.prototype.getContext
+        );
+        const renderer = createCanvasRenderer(document.createElement('canvas'));
+        renderer.resize(200, 200);
+        const name = 'Upright piano, second take, close pair';
+
+        renderer.render(createTestModel({ tracks: [createTestTrack({ id: 't0', index: 0, name, muted: true })] }));
+
+        const title = fillTextLog.find((entry) => entry.text.startsWith('MUTED'))?.text;
+        expect(title).toMatch(/^MUTED {2}· {2}Upright.*…$/);
+        expect(title).not.toContain(name);
     });
 });

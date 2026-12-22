@@ -61,9 +61,13 @@ export function seamStroke(spacingCssPx: number): { solid: boolean; alphaShare: 
     return { solid, alphaShare: solid ? 0.5 : 1 };
 }
 
-/** How far inside its edge a clip's dashed outline runs: clear of the selection ring if it has one. */
-export function outlineInset(selected: boolean): number {
-    return selected ? SELECTION_RING_CSS_PX : 0;
+/**
+ * How far inside its edge a clip's dashed outline runs: clear of the selection ring if it has one.
+ * Null when the clip is too small to hold an outline that far in, and then only the ring is drawn.
+ */
+export function outlineInset(selected: boolean, clipWidth: number, clipHeight: number): number | null {
+    const inset = selected ? SELECTION_RING_CSS_PX : 0;
+    return inset * 2 < Math.min(clipWidth, clipHeight) ? inset : null;
 }
 
 /** The "generating" pulse, from a monotonic clock in ms. */

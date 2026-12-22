@@ -513,17 +513,19 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
         const isSelected = clip.id === model.selectedClipId || model.selectedClipIds.includes(clip.id);
         const ink = palette.clipInk(clipColor(clip, trackColor), clipInkVariant(clip.muted, isSelected));
         const alpha = clipAlpha(trackMuted);
-        const inset = outlineInset(isSelected) * dpr;
-        const dashBox = {
-            left: box.left + inset,
-            right: box.right - inset,
-            top: box.top + inset,
-            bottom: box.bottom - inset,
+        const inset = outlineInset(isSelected, (box.right - box.left) / dpr, (box.bottom - box.top) / dpr);
+        const outline = (color: ClipInk['edge'], dashCss: number, gapCss: number, shift = 0): void => {
+            if (inset === null) {
+                return;
+            }
+            const by = inset * dpr;
+            const dashBox = { left: left + by, right: right - by, top: box.top + by, bottom: box.bottom - by };
+            dashedOutline(dashBox, color, dashCss, gapCss, alpha, shift);
         };
 
         if (clip.generating) {
             batch.rect(box.left, box.top, box.right, box.bottom, ink.edge.rgba, generatingBodyAlpha(now) * alpha);
-            dashedOutline(dashBox, ink.edge, 4, 4, alpha, (now / 1000) * 20 * dpr);
+            outline(ink.edge, 4, 4, (now / 1000) * 20 * dpr);
             if (isSelected) {
                 drawSelection(box, alpha);
             }
@@ -536,9 +538,9 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
         const contentAlpha = alpha * (clip.isGhost ? 0.6 : 1);
         drawContent(clip, box, ink, trackTop, trackHeight, contentAlpha, content);
         if (clip.isGhost) {
-            dashedOutline(dashBox, palette.ghost, 4, 3, alpha);
+            outline(palette.ghost, 4, 3);
         } else if (clip.isLinkedInstance) {
-            dashedOutline(dashBox, palette.linked, 3, 2, alpha);
+            outline(palette.linked, 3, 2);
         }
         if (isSelected) {
             drawSelection(box, alpha);

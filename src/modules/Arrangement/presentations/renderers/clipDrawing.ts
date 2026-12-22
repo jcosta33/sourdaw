@@ -132,8 +132,11 @@ export const drawClip = (
     const palette = readTimelinePalette();
     const ink = palette.clipInk(clipColor(clip, ''), clipInkVariant(clip.muted, isSelected));
     const alpha = clipAlpha(trackMuted);
-    const inset = outlineInset(isSelected);
+    const inset = outlineInset(isSelected, w, clipH);
     const drawDashes = (color: string, dash: number[]): void => {
+        if (inset === null) {
+            return;
+        }
         strokeClipOutline(ctx, x + inset, clipY + inset, w - inset * 2, clipH - inset * 2, color, dash);
     };
     const drawSelectionMark = (): void => {
