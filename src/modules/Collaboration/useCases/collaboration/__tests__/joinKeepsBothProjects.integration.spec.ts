@@ -447,6 +447,35 @@ describe('joining with a project already open', () => {
         expect(notifyUser).toHaveBeenCalledExactlyOnceWith(entered, 'info');
     });
 
+    it('keeps a second join going when the first one stops after it started', async () => {
+        createHost(clone(hostProject));
+        const switching = Promise.withResolvers<void>();
+        opener.gate = switching.promise;
+        await connect();
+        await vi.waitFor(() => expect(opener.open).toHaveBeenCalledTimes(1));
+
+        await join();
+        switching.resolve();
+        // The first join was already awaiting this answer, so it has queued its
+        // end by now; the empty step below runs only after that end has.
+        await expect(opener.open.mock.results[0]!.value).resolves.toBe('superseded');
+        await sessionRuntimePrimitives.runLifecycle(() => Promise.resolve());
+
+        expect(collaborationStore.value).toMatchObject({
+            isEnabled: true,
+            sessionId: 'session-1',
+            connectionStatus: 'connecting',
+            error: null,
+        });
+
+        currentConnection().callbacks.onConnected('host-peer');
+        await untilLive();
+
+        expect(collaborationStore.value).toMatchObject({ isEnabled: true, connectionStatus: 'connected', error: null });
+        expect(trackNames(openRoot())).toEqual(['HostDrums']);
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(entered, 'info');
+    });
+
     it('reports both the switch and the failure when the session cannot start', async () => {
         createHost(clone(hostProject));
         vi.mocked(setupProjectionBridge).mockImplementationOnce(() => {
