@@ -11,6 +11,6 @@ describe('DawCompactSelect', () => {
                 <option value="b">B</option>
             </DawCompactSelect>
         );
-        expect(screen.getByRole('combobox', { name: 'Shape' })).toHaveClass('bg-surface-inset');
+        expect(screen.getByRole('combobox', { name: 'Shape' })).toHaveClass('daw-inset-surface');
     });
 });

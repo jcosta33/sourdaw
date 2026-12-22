@@ -288,9 +288,15 @@ export const DawTabStrip = <TId extends string>({
                             aria-selected={selected}
                             aria-controls={panelId}
                             tabIndex={item.id === tabStopId ? 0 : -1}
-                            variant={selected ? 'secondary' : 'ghost'}
-                            size="xs"
-                            className={cn(tabClassName, item.className, selected ? item.activeClassName : undefined)}
+                            variant="bare"
+                            size="bare"
+                            className={cn(
+                                'flex h-6 shrink-0 items-center gap-1 rounded-sm px-2 text-caption font-medium text-text-tertiary hover:text-text-primary',
+                                tabClassName,
+                                item.className,
+                                selected ? 'text-text-primary shadow-[inset_0_-1.5px_0_var(--color-lit)]' : undefined,
+                                selected ? item.activeClassName : undefined
+                            )}
                             onClick={() => onChange(item.id)}
                             onFocus={handleTabFocus}
                             onBlur={handleTabBlur}

@@ -15,7 +15,14 @@ describe('DawDialogSection', () => {
         const body = section.firstElementChild;
 
         expect(section.tagName).toBe('SECTION');
-        expect(section).toHaveClass('overflow-hidden', 'rounded-lg', 'border', 'border-white/8', 'bg-white/[0.03]');
+        expect(section).toHaveClass(
+            'overflow-hidden',
+            'rounded-lg',
+            'border',
+            'border-transparent',
+            'bg-bg-recess',
+            'shadow-elevation-inset'
+        );
         expect(section.children).toHaveLength(1);
         expect(section.querySelector('.border-b')).not.toBeInTheDocument();
         expect(body).toHaveClass('body-hook', 'px-3', 'py-3');
@@ -42,7 +49,14 @@ describe('DawDialogSection', () => {
         const actions = header?.children.item(1);
 
         expect(section.children).toHaveLength(2);
-        expect(header).toHaveClass('flex', 'items-center', 'justify-between', 'gap-3', 'border-b', 'border-white/6');
+        expect(header).toHaveClass(
+            'flex',
+            'items-center',
+            'justify-between',
+            'gap-3',
+            'border-b',
+            'border-border-soft'
+        );
         expect(Array.from(headerContent?.children ?? [], (child) => child.textContent)).toEqual(['Export', 'WAV']);
         expect(actions).toHaveClass('shrink-0');
         expect(actions).toHaveTextContent('Choose');
@@ -61,13 +75,9 @@ describe('DawDialogSection', () => {
         const header = section.firstElementChild;
         const title = screen.getByText('Danger zone');
 
-        expect(section).toHaveClass(
-            'border-orange-900/30',
-            'bg-surface-base/50',
-            'shadow-[inset_0_1px_0_rgba(251,146,60,0.05)]'
-        );
-        expect(header).toHaveClass('border-orange-900/25');
-        expect(title).toHaveClass('text-orange-300/85');
+        expect(section).toHaveClass('border-lit/25', 'bg-bg-recess', 'shadow-elevation-inset');
+        expect(header).toHaveClass('border-lit/25');
+        expect(title).toHaveClass('text-lit');
     });
 
     it('renders a stable header shape for each individual optional header slot', () => {
@@ -138,7 +148,7 @@ describe('DawDialogSection', () => {
         const body = section.firstElementChild;
 
         expect(section).toHaveClass('overflow-visible', 'rounded-none', 'border-0', 'bg-black');
-        expect(section).not.toHaveClass('overflow-hidden', 'rounded-lg', 'border', 'bg-white/[0.03]');
+        expect(section).not.toHaveClass('overflow-hidden', 'rounded-lg', 'border', 'bg-bg-recess');
         expect(body).toHaveClass('body-hook', 'px-6', 'py-5');
         expect(body).not.toHaveClass('px-3', 'py-3');
     });

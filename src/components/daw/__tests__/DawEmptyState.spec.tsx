@@ -30,7 +30,7 @@ describe('DawEmptyState', () => {
 
     it('should wrap icon in muted foreground container', () => {
         render(<DawEmptyState title="T" icon={<span data-testid="ico">i</span>} />);
-        expect(screen.getByTestId('ico').parentElement).toHaveClass('text-muted-foreground/55');
+        expect(screen.getByTestId('ico').parentElement).toHaveClass('text-text-tertiary');
     });
 
     it('should not render an icon row when icon is omitted', () => {
@@ -52,7 +52,7 @@ describe('DawEmptyState', () => {
         const root = container.firstElementChild as HTMLElement;
         expect(root).toHaveClass('gap-1.5', 'p-4');
         expect(screen.getByText('Title')).toHaveClass('text-xs');
-        expect(screen.getByText('Desc')).toHaveClass('text-[10px]');
+        expect(screen.getByText('Desc')).toHaveClass('text-caption');
     });
 
     it('should merge custom className onto the root', () => {

@@ -387,23 +387,34 @@ describe('semantic light theme', () => {
         return placeholderClass;
     };
 
+    const PLACEHOLDER_FOREGROUND_TOKENS = new Map<string, string>([
+        ['muted-foreground', '--color-muted-foreground'],
+        ['text-primary', '--color-text-primary'],
+        ['text-tertiary', '--color-text-tertiary'],
+    ]);
+
     const placeholderColor = (
         placeholderClass: string,
         background: string,
         readColor: ThemeColorReader = readLightColor
     ): string => {
-        const match = /^placeholder:text-(muted-foreground|text-primary)(?:\/(\d+))?$/u.exec(placeholderClass);
+        const match = /^placeholder:text-(muted-foreground|text-primary|text-tertiary)(?:\/(\d+))?$/u.exec(
+            placeholderClass
+        );
         if (match === null) {
             throw new Error(`Unsupported search placeholder foreground: ${placeholderClass}`);
         }
-        const token = match[1] === 'muted-foreground' ? '--color-muted-foreground' : '--color-text-primary';
+        const token = PLACEHOLDER_FOREGROUND_TOKENS.get(match[1]);
+        if (token === undefined) {
+            throw new Error(`Unmapped search placeholder foreground: ${placeholderClass}`);
+        }
         const foreground = readColor(token);
         return match[2] === undefined ? foreground : composite(foreground, background, Number(match[2]) / 100);
     };
 
     it('keeps the shared default search placeholder opaque and readable on its inset surface', () => {
         const placeholderClass = renderedPlaceholderClass();
-        expect(placeholderClass).toBe('placeholder:text-muted-foreground');
+        expect(placeholderClass).toBe('placeholder:text-text-tertiary');
 
         const background = readLightColor('--color-bg-panelInset');
         expect(contrast(placeholderColor(placeholderClass, background), background)).toBeGreaterThanOrEqual(4.5);
@@ -423,7 +434,7 @@ describe('semantic light theme', () => {
         expect(searchRoute).toContain('variant="ghost"');
         const routeInputClass = /\binputClassName="([^"]*)"/u.exec(searchRoute)?.[1];
         const placeholderClass = renderedPlaceholderClass({ variant: 'ghost', inputClassName: routeInputClass });
-        expect(placeholderClass).toBe('placeholder:text-muted-foreground');
+        expect(placeholderClass).toBe('placeholder:text-text-tertiary');
 
         const background = readLightColor('--surface-base');
         expect(contrast(placeholderColor(placeholderClass, background), background)).toBeGreaterThanOrEqual(4.5);
@@ -434,9 +445,10 @@ describe('semantic light theme', () => {
         background: string,
         readColor: ThemeColorReader = readLightColor
     ): string => {
-        const match = /^(?:placeholder:)?text-(white|muted-foreground|text-primary|text-disabled)(?:\/(\d+))?$/u.exec(
-            foregroundClass
-        );
+        const match =
+            /^(?:placeholder:)?text-(white|muted-foreground|text-primary|text-disabled|text-tertiary)(?:\/(\d+))?$/u.exec(
+                foregroundClass
+            );
         if (match === null) {
             throw new Error(`Unsupported control foreground: ${foregroundClass}`);
         }
@@ -512,14 +524,19 @@ describe('semantic light theme', () => {
             throw new Error('Expected the compact textarea to render');
         }
         const classes = (textarea.getAttribute('class') ?? '').split(/\s+/u).filter(Boolean);
-        expect(classes).toContain('bg-surface-inset');
+        expect(classes).toContain('daw-inset-surface');
         const foregroundClass = classes.findLast((name) => name.startsWith('placeholder:text-'));
         if (foregroundClass === undefined) {
             throw new Error('Missing final compact textarea placeholder foreground');
         }
-        const background = readLightColor('--color-surface-inset');
-        expect(contrast(controlForeground(foregroundClass, background), background)).toBeGreaterThanOrEqual(4.5);
-        expect(foregroundClass).toBe('placeholder:text-muted-foreground');
+        expect(foregroundClass).toBe('placeholder:text-text-tertiary');
+        for (const [stop, background] of Object.entries(dawInsetSurfaceStops())) {
+            const placeholderForeground = controlForeground(foregroundClass, background);
+            expect(
+                contrast(placeholderForeground, background),
+                `Compact textarea placeholder on ${stop}: ${placeholderForeground} over ${background}`
+            ).toBeGreaterThanOrEqual(4.5);
+        }
     });
 
     it.each([
@@ -538,7 +555,7 @@ describe('semantic light theme', () => {
         if (foregroundClass === undefined) {
             throw new Error('Missing final shared input placeholder foreground');
         }
-        expect(foregroundClass).toBe('placeholder:text-text-primary/85');
+        expect(foregroundClass).toBe('placeholder:text-text-tertiary');
 
         const enteredForeground = readColor('--color-text-primary');
         for (const [stop, background] of Object.entries(dawInsetSurfaceStops(readColor))) {

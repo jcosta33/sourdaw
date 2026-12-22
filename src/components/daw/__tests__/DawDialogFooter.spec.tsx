@@ -23,7 +23,7 @@ describe('DawDialogFooter', () => {
             'items-center',
             'justify-between',
             'border-t',
-            'border-white/8',
+            'border-border-soft',
             'bg-surface-base/45',
             'px-4',
             'py-3'
@@ -52,11 +52,7 @@ describe('DawDialogFooter', () => {
             </DawDialogFooter>
         );
 
-        expect(screen.getByTestId('dialog-footer')).toHaveClass(
-            'border-orange-900/30',
-            'bg-surface-base/55',
-            'shadow-[inset_0_1px_0_rgba(251,146,60,0.06)]'
-        );
+        expect(screen.getByTestId('dialog-footer')).toHaveClass('border-t', 'border-lit/25', 'bg-surface-base/55');
     });
 
     it('forwards native props, events, and styles', () => {
@@ -100,7 +96,7 @@ describe('DawDialogFooter', () => {
         expect(footer).not.toHaveClass(
             'gap-2',
             'justify-between',
-            'border-white/8',
+            'border-border-soft',
             'bg-surface-base/45',
             'px-4',
             'py-3'

@@ -30,7 +30,7 @@ const SIZE_ICON_CLASS: Record<NonNullable<DawSearchInputProps['size']>, string> 
 };
 
 const VARIANT_CLASS: Record<NonNullable<DawSearchInputProps['variant']>, string> = {
-    default: 'rounded border border-border/40 bg-surface-inset shadow-none focus-within:border-ring',
+    default: 'rounded-sm daw-inset-surface focus-within:border-ring',
     ghost: 'bg-transparent border-transparent',
 };
 
@@ -71,14 +71,14 @@ export const DawSearchInput = ({
                 className
             )}
         >
-            <Search className={cn('shrink-0 text-muted-foreground/55', SIZE_ICON_CLASS[size])} aria-hidden="true" />
+            <Search className={cn('shrink-0 text-text-tertiary', SIZE_ICON_CLASS[size])} aria-hidden="true" />
             <input
                 type={type}
                 value={value}
                 onChange={(event) => onChange(event.target.value)}
                 onKeyDown={handleKeyDown}
                 className={cn(
-                    'min-w-0 flex-1 bg-transparent text-foreground outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden',
+                    'min-w-0 flex-1 bg-transparent text-foreground outline-none placeholder:text-text-tertiary [&::-webkit-search-cancel-button]:hidden',
                     SIZE_TEXT_CLASS[size],
                     inputClassName
                 )}
@@ -89,7 +89,7 @@ export const DawSearchInput = ({
                     type="button"
                     onClick={handleClear}
                     aria-label="Clear search"
-                    className="shrink-0 rounded p-0.5 text-muted-foreground/55 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                    className="shrink-0 rounded-sm p-0.5 text-text-tertiary hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                 >
                     <X className="size-3" aria-hidden="true" />
                 </button>

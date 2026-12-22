@@ -14,19 +14,18 @@ type DawDialogSectionProps = HTMLAttributes<HTMLElement> & {
 };
 
 const TONE_CLASS_NAMES: Record<NonNullable<DawDialogSectionProps['tone']>, string> = {
-    neutral:
-        'border-white/8 bg-white/[0.03] shadow-[inset_0_1px_0_rgba(255,255,255,0.03),inset_0_-1px_0_rgba(0,0,0,0.22)]',
-    warm: 'border-orange-900/30 bg-surface-base/50 shadow-[inset_0_1px_0_rgba(251,146,60,0.05)]',
+    neutral: 'border-transparent bg-bg-recess shadow-elevation-inset',
+    warm: 'border-lit/25 bg-bg-recess shadow-elevation-inset',
 };
 
 const HEADER_TONE_CLASS_NAMES: Record<NonNullable<DawDialogSectionProps['tone']>, string> = {
-    neutral: 'border-white/6',
-    warm: 'border-orange-900/25',
+    neutral: 'border-border-soft',
+    warm: 'border-lit/25',
 };
 
 const TITLE_TONE_CLASS_NAMES: Record<NonNullable<DawDialogSectionProps['tone']>, string> = {
-    neutral: 'text-foreground/85',
-    warm: 'text-orange-300/85',
+    neutral: 'text-foreground',
+    warm: 'text-lit',
 };
 
 export const DawDialogSection = ({
@@ -48,7 +47,7 @@ export const DawDialogSection = ({
                             {title}
                         </DawEyebrowLabel>
                     ) : null}
-                    {detail ? <div className="mt-0.5 text-[10px] text-muted-foreground/75">{detail}</div> : null}
+                    {detail ? <div className="mt-0.5 text-caption text-text-tertiary">{detail}</div> : null}
                 </div>
                 {actions ? <div className="shrink-0">{actions}</div> : null}
             </Row>

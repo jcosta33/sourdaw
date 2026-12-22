@@ -9,8 +9,8 @@ type DawUtilityNoticeProps = HTMLAttributes<HTMLDivElement> & {
 };
 
 const TONE_CLASS_NAMES: Record<NonNullable<DawUtilityNoticeProps['tone']>, string> = {
-    neutral: 'border border-border/40 bg-surface-raised/80',
-    dashed: 'border border-dashed border-border/50 bg-transparent',
+    neutral: 'border border-transparent bg-bg-recess shadow-elevation-inset',
+    dashed: 'border border-dashed border-border-soft bg-transparent',
 };
 
 export const DawUtilityNotice = ({
@@ -24,7 +24,7 @@ export const DawUtilityNotice = ({
         align="start"
         gap={2}
         className={cn(
-            'rounded-md p-3 text-[10px] leading-relaxed text-muted-foreground',
+            'rounded-md p-3 text-caption leading-relaxed text-muted-foreground',
             TONE_CLASS_NAMES[tone],
             className
         )}
