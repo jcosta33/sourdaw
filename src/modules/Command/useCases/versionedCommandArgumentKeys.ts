@@ -5960,8 +5960,9 @@ const schemaDefinitions = [
             modulatorIds: 2,
             sidechainRouteIds: 2,
             takeLaneIds: 2,
+            trackIds: 2,
         },
-        required: ['automationLaneIds', 'modulatorIds', 'sidechainRouteIds', 'takeLaneIds'],
+        required: ['automationLaneIds', 'modulatorIds', 'sidechainRouteIds', 'takeLaneIds', 'trackIds'],
         additionalProperties: false,
     },
     {

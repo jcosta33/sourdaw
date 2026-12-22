@@ -78,14 +78,14 @@ export function captureTrackRemovalSnapshot(
     context?: HandlerMaterializationContext
 ): RestoreTrackPayloadSnapshot | null {
     const trackState = getTrackStoreState();
-    const trackIndex = trackState?.tracks.findIndex((track) => track.id === trackId) ?? -1;
-    const track = trackIndex >= 0 ? trackState?.tracks[trackIndex] : undefined;
+    const tracks = trackState?.tracks ?? [];
+    const track = tracks.find((candidate) => candidate.id === trackId);
     if (!track) {
         return null;
     }
 
     const trackSnapshot = structuredClone(track);
-    const remainingTracks = trackState?.tracks.filter((candidate) => candidate.id !== trackId) ?? [];
+    const remainingTracks = tracks.filter((candidate) => candidate.id !== trackId);
     const routingPatches = buildRoutingPatchesForRemoval({
         removedTrackId: trackId,
         removedOutputId: track.outputId,
@@ -138,7 +138,7 @@ export function captureTrackRemovalSnapshot(
         trackKind: track.kind,
         trackGain: track.gain,
         trackParentId: track.parentId,
-        trackIndex,
+        trackIndex: tracks.indexOf(track),
         wasSelected: trackState?.selectedTrackId === trackId,
         routingPatches,
         automationLaneSnapshots,
@@ -150,6 +150,7 @@ export function captureTrackRemovalSnapshot(
         sidechainRouteSnapshots,
         ...captureModulationSnapshots(trackId, modulators),
         listOrder: {
+            trackIds: tracks.map((candidate) => candidate.id),
             automationLaneIds: autoState?.lanes.map((lane) => lane.id) ?? [],
             takeLaneIds,
             sidechainRouteIds: sidechainRoutes.map((route) => route.id),

@@ -710,6 +710,7 @@ describe('handleRemoveTrack', () => {
                 },
             ]);
             expect(payload.listOrder).toEqual({
+                trackIds: [track.id, routedSurvivor.id],
                 automationLaneIds: mocks.automationStoreValue.value?.lanes.map((lane) => lane.id),
                 takeLaneIds: ['take1', 'take2'],
                 sidechainRouteIds: ['sidechain-removed', 'sidechain-unrelated'],

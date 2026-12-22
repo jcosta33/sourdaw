@@ -76,6 +76,7 @@ const noActionHistoryMetadataPort = {
 
 type RootDocument = {
     actionHistory?: unknown;
+    tracks: { tracks: { id: string; name: string }[] };
     automation: { lanes: ReturnType<typeof lane>[] };
     takeLanes?: { lanes: { id: string }[] };
     sidechainRoutes?: { routes: { id: string }[] };
@@ -171,6 +172,35 @@ function laneOrder() {
 
 function inBoth(...laneIds: string[]) {
     return { document: laneIds, store: laneIds };
+}
+
+/** The track ids in the raw document and in its store projection. */
+function trackOrder() {
+    return {
+        document: rootDocument().tracks.tracks.map((track) => track.id),
+        store: trackStore.value?.tracks.map((track) => track.id),
+    };
+}
+
+/** A collaborator puts a new track `n` in front of the others. */
+function addPeerTrackAtFront(): void {
+    const template = Automerge.toJS(rootDocument()).tracks.tracks[0];
+    if (!template) {
+        throw new Error('Expected a track to copy');
+    }
+    applyPeerChange((doc) => {
+        doc.tracks.tracks.unshift({ ...template, id: 'n', name: 'n' });
+    });
+}
+
+/** A collaborator deletes these tracks. */
+function deletePeerTracks(...trackIds: string[]): void {
+    applyPeerChange((doc) => {
+        for (const trackId of trackIds) {
+            const index = doc.tracks.tracks.findIndex((track) => track.id === trackId);
+            doc.tracks.tracks.splice(index, 1);
+        }
+    });
 }
 
 function remove(trackId: string): Promise<void> {
@@ -379,6 +409,39 @@ describe('removeTrack undo returns removed rows to their places', () => {
         await undo();
 
         expect(laneOrder()).toEqual(inBoth('p1', 'p2', 'a1', 'c1', 'a2'));
+    });
+
+    it.each([
+        { edit: 'adds a track at the front', change: addPeerTrackAtFront, expected: ['n', 'p', 'q', 'a', 'b', 'c'] },
+        {
+            edit: 'deletes an earlier track',
+            change: () => deletePeerTracks('p'),
+            expected: ['q', 'a', 'b', 'c'],
+        },
+        {
+            edit: 'deletes every earlier track',
+            change: () => deletePeerTracks('p', 'q'),
+            expected: ['a', 'b', 'c'],
+        },
+    ])('puts a track back beside its neighbours after a collaborator $edit', async ({ change, expected }) => {
+        seedTracks('p', 'q', 'a', 'b', 'c');
+
+        await remove('a');
+        change();
+        await undo();
+
+        expect(trackOrder()).toEqual({ document: expected, store: expected });
+    });
+
+    it('puts two tracks removed together back beside their neighbours after a collaborator edit', async () => {
+        seedTracks('p', 'a', 'q', 'b', 'c');
+
+        await removeInOneBatch('a', 'b');
+        addPeerTrackAtFront();
+        await undo();
+
+        const expected = ['n', 'p', 'a', 'q', 'b', 'c'];
+        expect(trackOrder()).toEqual({ document: expected, store: expected });
     });
 
     it('keeps send order when a bus is removed together with the track sending to it', async () => {

@@ -264,6 +264,7 @@ describe('handleRestoreTrack', () => {
             midiPitchBendByClipId: { 'clip-b': [], 'clip-d': [] },
             takeLaneSnapshots: [takeLane('take-restored', 'track-1')],
             listOrder: {
+                trackIds: ['track-1'],
                 automationLaneIds: ['lane-restored', 'lane-survivor'],
                 takeLaneIds: ['take-restored', 'take-survivor'],
                 sidechainRouteIds: ['route-survivor'],
