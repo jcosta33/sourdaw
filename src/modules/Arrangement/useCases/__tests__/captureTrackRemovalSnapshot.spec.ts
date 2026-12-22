@@ -335,7 +335,7 @@ describe('captureTrackRemovalSnapshot', () => {
         ]);
         expect(snapshot.listOrder).toEqual({
             trackIds: ['t1', 't2'],
-            automationLaneIds: mocks.automationStoreValue.value?.lanes.map((lane) => lane.id),
+            automationLaneIds: [removedAutomationLane.id, unrelatedAutomationLane.id],
             takeLaneIds: ['take1', 'take2'],
             sidechainRouteIds: ['sidechain-removed', 'sidechain-unrelated'],
             modulatorIds: ['mod-owned', 'mod-survivor'],

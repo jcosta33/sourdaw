@@ -362,6 +362,11 @@ describe('removeTrack undo returns removed rows to their places', () => {
         expect(takeLaneStore.value?.lanes).toEqual(before.takeLanes?.lanes);
         expect(sidechainStore.value?.routes).toEqual(before.sidechainRoutes?.routes);
         expect(modulationStore.value?.modulators).toEqual(before.modulation?.modulators);
+
+        await redo();
+        expect(trackOrder()).toEqual({ document: ['b', 'c'], store: ['b', 'c'] });
+        await undo();
+        expect(projectDocument()).toEqual(before);
     });
 
     it('returns lanes to their places after a grouped removal of two tracks', async () => {
@@ -473,11 +478,11 @@ describe('removeTrack undo returns removed rows to their places', () => {
         seedTracks('a', 'b');
         seedLanes('a1', 'b1');
         await remove('a');
-        const inverse = undoHistoryStore.value?.past.at(-1)?.inverseAction;
-        if (inverse?.type !== 'restoreTrack') {
+        const entry = undoHistoryStore.value?.past.at(-1);
+        if (entry?.kind !== 'action' || entry.inverseAction?.type !== 'restoreTrack') {
             throw new Error('Expected the removal to record a restoreTrack inverse');
         }
-        const { listOrder: _listOrder, ...legacyPayload } = inverse.payload;
+        const { listOrder: _listOrder, ...legacyPayload } = entry.inverseAction.payload;
 
         await executeAppAction({ type: 'restoreTrack', payload: legacyPayload }, { source: 'manual' });
 

@@ -153,6 +153,7 @@ export type TrackClipStateSnapshot = {
      */
     readonly retiredTakeLanes?: readonly RetiredTakeLaneSnapshot[];
 };
+
 /** The id order of each list `removeTrack` takes rows out of, as it was before the removal. */
 export type RemovedTrackListOrderSnapshot = {
     readonly trackIds: readonly string[];
