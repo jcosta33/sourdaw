@@ -3763,6 +3763,15 @@ impl ClapWrapper {
         reports
     }
 
+    /// Say which values never reached the plugin. Apart from the other
+    /// observations because `Drop` says these too: an offline instance gets no
+    /// reporting visit.
+    fn report_dropped_values(&mut self) {
+        for report in self.take_dropped_value_reports() {
+            eprintln!("{report}");
+        }
+    }
+
     /// Say out loud what the audio thread recorded.
     ///
     /// The audio thread cannot report anything itself — it may not allocate or
@@ -3770,9 +3779,7 @@ impl ClapWrapper {
     /// to read. Latched, so a plugin that fails every block still produces one
     /// line.
     fn report_plugin_observations(&mut self) {
-        for report in self.take_dropped_value_reports() {
-            eprintln!("{report}");
-        }
+        self.report_dropped_values();
         if !self.process_refused || self.process_refusal_reported {
             return;
         }
@@ -4934,6 +4941,7 @@ impl Drop for ClapWrapper {
         // audio thread already stopped it — the normal case once the runtime
         // owner requests the stop first — this does nothing and counts nothing.
         self.force_stop_processing_off_audio_thread();
+        self.report_dropped_values();
 
         if !self.plugin.is_null() {
             // SAFETY: non-null (checked above); the instance `self` owns is still live,
@@ -11351,6 +11359,46 @@ mod tests {
         );
         process_events(&mut wrapper, &keys_around_channel_messages(), &[]);
         assert_eq!(wrapper.take_dropped_value_reports(), Vec::<String>::new());
+    }
+
+    /// An offline instance gets no reporting visit, so its drop is the only
+    /// place its losses can be said. Run in a child process, whose standard
+    /// error holds nothing but this instance's lines.
+    #[test]
+    fn a_dropped_instance_says_each_loss_it_had_not_reported_once() {
+        const CHILD: &str = "SOURDAW_CLAP_DROP_REPORT_CHILD";
+        let name =
+            "clap_wrapper::tests::a_dropped_instance_says_each_loss_it_had_not_reported_once";
+        if let Ok(reported) = std::env::var(CHILD) {
+            let mut wrapper = stub_wrapper(stub_plugin_ptr());
+            wrapper.held_host_writes.dropped = 2;
+            wrapper.withheld_midi = 3;
+            if reported == "live" {
+                wrapper.report_plugin_observations();
+            }
+            drop(wrapper);
+            return;
+        }
+
+        for reported in ["never", "live"] {
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([name, "--exact", "--nocapture"])
+                .env(CHILD, reported)
+                .output()
+                .unwrap();
+            let said = String::from_utf8_lossy(&output.stderr);
+            assert!(output.status.success(), "{said}");
+            assert_eq!(
+                said.matches("2 parameter writes").count(),
+                1,
+                "{reported}: {said}"
+            );
+            assert_eq!(
+                said.matches("3 controller").count(),
+                1,
+                "{reported}: {said}"
+            );
+        }
     }
 
     // ── Host writes of a failed `process` call ──────────────────────────
