@@ -1,8 +1,13 @@
 import { type HandlerSessionActionEntry } from '#/utils/handlerContract';
 import { hasExactAudioSourceFields } from '#/utils/hasExactAudioSourceFields';
+import { boundStretchRatio } from '#/utils/stretchRatioBound';
 import { isRecord, valuesEqual } from '#/utils/structuralEquality';
 
 import { DEFAULT_CROSSFADE_BEATS } from '../../useCases/clipEditing/crossfadeClips';
+import { isSameClipAudioSource } from '../../useCases/clipEditing/isSameClipAudioSource';
+
+const MIN_STRETCH_FACTOR = boundStretchRatio(0);
+const MAX_STRETCH_FACTOR = boundStretchRatio(Infinity);
 
 const PAYLOAD_KEYS = ['clipAId', 'clipBId', 'expected', 'replacement'] as const;
 const SNAPSHOT_KEYS = [
@@ -80,6 +85,18 @@ function isCrossfadeSnapshot(value: unknown): value is CrossfadeSnapshot {
     return value.clipBAudioSource === undefined || isValidAudioSource(value.clipBAudioSource);
 }
 
+function crossfadeSnapshotsEffectivelyMatch(left: CrossfadeSnapshot, right: CrossfadeSnapshot): boolean {
+    return (
+        left.clipAEndBeat === right.clipAEndBeat &&
+        left.clipAFadeOutBeats === right.clipAFadeOutBeats &&
+        left.clipBStartBeat === right.clipBStartBeat &&
+        left.clipBFadeInBeats === right.clipBFadeInBeats &&
+        left.clipBAudioOffsetBeats === right.clipBAudioOffsetBeats &&
+        left.clipBMidiOffsetBeats === right.clipBMidiOffsetBeats &&
+        isSameClipAudioSource(left.clipBAudioSource ?? {}, right.clipBAudioSource ?? {})
+    );
+}
+
 export function isRestoreCrossfadeClipsPayload(payload: unknown): payload is {
     clipAId: string;
     clipBId: string;
@@ -99,7 +116,7 @@ export function isRestoreCrossfadeClipsPayload(payload: unknown): payload is {
     if (!isCrossfadeSnapshot(payload.expected) || !isCrossfadeSnapshot(payload.replacement)) {
         return false;
     }
-    return !valuesEqual(payload.expected, payload.replacement);
+    return !crossfadeSnapshotsEffectivelyMatch(payload.expected, payload.replacement);
 }
 
 function optionalPresenceMatches(previous: CrossfadeSnapshot, next: CrossfadeSnapshot): boolean {
@@ -107,34 +124,83 @@ function optionalPresenceMatches(previous: CrossfadeSnapshot, next: CrossfadeSna
     return keys.every((key) => (previous[key] !== undefined) === (next[key] !== undefined));
 }
 
-function crossfadeTransitionMatches(
+function audioOffsetBoundsHold(previous: CrossfadeSnapshot, next: CrossfadeSnapshot, clipBDelta: number): boolean {
+    if (previous.clipBAudioOffsetBeats === undefined || next.clipBAudioOffsetBeats === undefined) {
+        return true;
+    }
+    if (clipBDelta === 0) {
+        return next.clipBAudioOffsetBeats === previous.clipBAudioOffsetBeats;
+    }
+    const floor = Math.min(0, previous.clipBAudioOffsetBeats);
+    const minOffset = Math.max(floor, previous.clipBAudioOffsetBeats + clipBDelta * MAX_STRETCH_FACTOR);
+    const maxOffset = Math.max(floor, previous.clipBAudioOffsetBeats + clipBDelta * MIN_STRETCH_FACTOR);
+    return next.clipBAudioOffsetBeats >= minOffset && next.clipBAudioOffsetBeats <= maxOffset;
+}
+
+function hasIllegalZeroPreRollRetreat(previous: CrossfadeSnapshot, clipBDelta: number): boolean {
+    const prevBeatOffset = previous.clipBAudioOffsetBeats ?? 0;
+    const prevSource = previous.clipBAudioSource;
+    if (prevSource !== undefined && !Object.hasOwn(prevSource, 'audioOffsetSeconds') && prevBeatOffset <= 0) {
+        return true;
+    }
+    const prevSecOffset = prevSource?.audioOffsetSeconds;
+    const noRetreatRoom = prevSource === undefined || (typeof prevSecOffset === 'number' && prevSecOffset <= 0);
+    return prevBeatOffset <= 0 && noRetreatRoom && clipBDelta !== 0;
+}
+
+function crossfadeGeometryMatches(
     previous: CrossfadeSnapshot,
     next: CrossfadeSnapshot,
     durationBeats: number
 ): boolean {
     const halfDuration = durationBeats / 2;
     const overlap = next.clipAEndBeat - next.clipBStartBeat;
-    const geometryValid =
+    return (
         next.clipAEndBeat === previous.clipAEndBeat + halfDuration &&
         next.clipBStartBeat <= previous.clipBStartBeat &&
         next.clipBStartBeat >= Math.max(0, previous.clipBStartBeat - halfDuration) &&
         overlap >= 0 &&
         next.clipAFadeOutBeats === overlap &&
-        next.clipBFadeInBeats === overlap;
-    if (!geometryValid || !optionalPresenceMatches(previous, next)) {
+        next.clipBFadeInBeats === overlap
+    );
+}
+
+function crossfadeLoopOriginAndMidiHold(
+    previous: CrossfadeSnapshot,
+    next: CrossfadeSnapshot,
+    clipBDelta: number
+): boolean {
+    if (
+        previous.clipBLoopOriginBeat !== undefined &&
+        (next.clipBAudioSource !== undefined || clipBDelta === 0) &&
+        next.clipBLoopOriginBeat !== previous.clipBLoopOriginBeat
+    ) {
+        return false;
+    }
+    if (previous.clipBMidiOffsetBeats !== undefined) {
+        const expectedMidiOffset = Math.max(0, previous.clipBMidiOffsetBeats + clipBDelta);
+        return next.clipBMidiOffsetBeats === expectedMidiOffset;
+    }
+    return true;
+}
+
+function crossfadeTransitionMatches(
+    previous: CrossfadeSnapshot,
+    next: CrossfadeSnapshot,
+    durationBeats: number
+): boolean {
+    const clipBDelta = next.clipBStartBeat - previous.clipBStartBeat;
+    if (!crossfadeGeometryMatches(previous, next, durationBeats) || !optionalPresenceMatches(previous, next)) {
         return false;
     }
     if (next.clipBAudioSource !== undefined && !Object.hasOwn(next.clipBAudioSource, 'audioOffsetSeconds')) {
         return false;
     }
-    if (previous.clipBMidiOffsetBeats !== undefined) {
-        const expectedMidiOffset = Math.max(
-            0,
-            previous.clipBMidiOffsetBeats + (next.clipBStartBeat - previous.clipBStartBeat)
-        );
-        return next.clipBMidiOffsetBeats === expectedMidiOffset;
-    }
-    return true;
+    return (
+        !hasIllegalZeroPreRollRetreat(previous, clipBDelta) &&
+        audioOffsetBoundsHold(previous, next, clipBDelta) &&
+        crossfadeLoopOriginAndMidiHold(previous, next, clipBDelta)
+    );
 }
 
 const ACTION_KEYS = ['clipAId', 'clipBId', 'durationBeats'] as const;

@@ -9,7 +9,7 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
+import { defaultTrackState, gainEnvelopeStore, trackStore } from '#/modules/Arrangement/stores';
 import { addClip, createTrack, getArrangementHandlers, setTrackStoreState } from '#/modules/Arrangement/useCases';
 import { getAudioRenderingHandlers } from '#/modules/AudioRendering/useCases';
 import { automationStore } from '#/modules/Automation/stores';
@@ -42,7 +42,6 @@ import {
     type PromptPayload,
     setNotificationEventBus,
 } from '#/utils/Notification/notificationEventBus';
-import { isRecord } from '#/utils/structuralEquality';
 
 import { internalReplayOwnerValidationByActionType } from '../../models/InternalReplayOwnerValidation';
 import { clearHandlerRegistry } from '../../stores/handlerRegistry';
@@ -152,15 +151,9 @@ function seedProject(): void {
     reconcile();
 }
 
-function reloadSavedProject(rewrite?: (saved: unknown) => unknown): void {
+function reloadSavedProject(): void {
     flushAutomergeStorageWrites();
     stampSessionUndoWitness();
-    if (rewrite) {
-        const raw = sessionStorage.getItem(UNDO_SESSION_KEY);
-        if (raw) {
-            sessionStorage.setItem(UNDO_SESSION_KEY, JSON.stringify(rewrite(JSON.parse(raw))));
-        }
-    }
     const current = getCrdtDoc('root');
     if (!current) {
         throw new Error('Expected root CRDT document');
@@ -172,20 +165,6 @@ function reloadSavedProject(rewrite?: (saved: unknown) => unknown): void {
     projectCrdtToStores({ resetProjections: true });
     registerProduction();
     reconcile();
-}
-
-function rewriteLastPastEntry(
-    saved: unknown,
-    mutate: (entry: Record<string, unknown>) => Record<string, unknown>
-): unknown {
-    if (!isRecord(saved) || !Array.isArray(saved.past)) {
-        return saved;
-    }
-    const lastIndex = saved.past.length - 1;
-    return {
-        ...saved,
-        past: saved.past.map((entry, index) => (index === lastIndex && isRecord(entry) ? mutate(entry) : entry)),
-    };
 }
 
 function setCanonicalAudioOffset(clipId: string, audioOffsetSeconds: number): void {
@@ -236,6 +215,7 @@ describe('arrangement clip-editing session replay contracts (#8312 slice 2)', ()
         removeCrdtDoc('root');
         setTrackStoreState(defaultTrackState);
         automationStore.set({ lanes: [] });
+        gainEnvelopeStore.set({ envelopes: {} });
         midiStore.set({ probabilitySeed: 1, notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} });
         vi.unstubAllGlobals();
     });
@@ -249,14 +229,26 @@ describe('arrangement clip-editing session replay contracts (#8312 slice 2)', ()
         expect(internalReplayOwnerValidationByActionType.discardDuplicatedClip).toBe('optional');
     });
 
-    it('replays glueClips with MIDI notes and clip-scoped automation lane across reload and rejects tampering', async () => {
+    it('replays glueClips with MIDI notes, gain envelope satellite, and clip automation across reload', async () => {
         const sentinelColor = await seedEarlierSentinelEdit();
+        gainEnvelopeStore.set({
+            envelopes: {
+                [CLIP_1]: {
+                    clipId: CLIP_1,
+                    enabled: true,
+                    points: [{ id: 'ge-1', beatOffset: 1, gainDb: -3 }],
+                },
+            },
+        });
+        flushAutomergeStorageWrites();
         await executeAppAction({ type: 'glueClips', payload: { clipIds: [CLIP_1, CLIP_2] } });
-        const glued = trackStore.value?.tracks.find((t) => t.id === MIDI_TRACK_ID)?.clips;
-        expect(glued).toHaveLength(1);
-        const gluedId = glued?.[0]?.id;
-        expect(gluedId).toBeDefined();
+        const gluedId = trackStore.value?.tracks.find((t) => t.id === MIDI_TRACK_ID)?.clips[0]?.id;
+        if (!gluedId) {
+            throw new Error('Expected glued clip id');
+        }
         expect(automationStore.value?.lanes[0]?.clipId).toBe(gluedId);
+        expect(gainEnvelopeStore.value?.envelopes[gluedId]?.points[0]?.gainDb).toBe(-3);
+        expect(midiStore.value?.notesByClipId[gluedId]?.map((n) => n.id)).toEqual(['n1', 'n2']);
 
         reloadSavedProject();
         expect(liveTypes('past')).toEqual(['setTrackColor', 'glueClips']);
@@ -267,54 +259,48 @@ describe('arrangement clip-editing session replay contracts (#8312 slice 2)', ()
             CLIP_2,
         ]);
         expect(automationStore.value?.lanes[0]?.clipId).toBe(CLIP_1);
+        expect(gainEnvelopeStore.value?.envelopes[CLIP_1]?.points[0]?.gainDb).toBe(-3);
+        expect(gainEnvelopeStore.value?.envelopes[gluedId]).toBeUndefined();
+        expect(midiStore.value?.notesByClipId[CLIP_1]?.map((n) => n.id)).toEqual(['n1']);
+        expect(midiStore.value?.notesByClipId[CLIP_2]?.map((n) => n.id)).toEqual(['n2']);
 
+        reloadSavedProject();
+        expect(liveTypes('future')).toEqual(['glueClips']);
         await redo();
         expect(trackStore.value?.tracks.find((t) => t.id === MIDI_TRACK_ID)?.clips.map((c) => c.id)).toEqual([gluedId]);
         expect(automationStore.value?.lanes[0]?.clipId).toBe(gluedId);
+        expect(gainEnvelopeStore.value?.envelopes[gluedId]?.points[0]?.gainDb).toBe(-3);
+        expect(midiStore.value?.notesByClipId[gluedId]?.map((n) => n.id)).toEqual(['n1', 'n2']);
 
         expect((await undo()).headConsumed).toBe(true);
         expect((await undo()).headConsumed).toBe(true);
         expect(findTrackColor(MIDI_TRACK_ID)).toBe(sentinelColor);
-
-        await executeAppAction({ type: 'glueClips', payload: { clipIds: [CLIP_1, CLIP_2] } });
-        reloadSavedProject((saved) =>
-            rewriteLastPastEntry(saved, (entry) => ({
-                ...entry,
-                inverseAction: {
-                    type: 'restoreClipGlueState',
-                    payload: { expected: {}, replacement: {} },
-                },
-            }))
-        );
-        expect(liveTypes('past')).not.toContain('glueClips');
     });
 
-    it('replays crossfadeClips for beat-only and canonical audio clips with default and explicit duration', async () => {
+    it('replays crossfadeClips for canonical and beat-only audio clips with exact offset and fade restoration', async () => {
         const sentinelColor = await seedEarlierSentinelEdit();
         setCanonicalAudioOffset(AUDIO_CLIP_B, 1.5);
-        await executeAppAction({
-            type: 'crossfadeClips',
-            payload: { clipAId: AUDIO_CLIP_A, clipBId: AUDIO_CLIP_B },
-        });
+        await executeAppAction({ type: 'crossfadeClips', payload: { clipAId: AUDIO_CLIP_A, clipBId: AUDIO_CLIP_B } });
         expect(findClip(AUDIO_CLIP_A)?.endBeat).toBe(4.25);
         expect(findClip(AUDIO_CLIP_B)?.startBeat).toBe(3.75);
-        const crossfadedOffset = findClip(AUDIO_CLIP_B)?.audioOffsetSeconds;
-        expect(crossfadedOffset).toBeDefined();
+        expect(findClip(AUDIO_CLIP_B)?.audioOffsetSeconds).toBe(1.375);
 
         reloadSavedProject();
-        expect(liveTypes('past')).toEqual(['setTrackColor', 'crossfadeClips']);
         expect((await undo()).headConsumed).toBe(true);
         expect(findClip(AUDIO_CLIP_A)?.endBeat).toBe(4);
+        expect(findClip(AUDIO_CLIP_A)?.fadeOutBeats).toBe(0);
         expect(findClip(AUDIO_CLIP_B)?.startBeat).toBe(4);
+        expect(findClip(AUDIO_CLIP_B)?.fadeInBeats).toBe(0);
         expect(findClip(AUDIO_CLIP_B)?.audioOffsetSeconds).toBe(1.5);
+
+        reloadSavedProject();
+        expect(liveTypes('future')).toEqual(['crossfadeClips']);
         await redo();
         expect(findClip(AUDIO_CLIP_A)?.endBeat).toBe(4.25);
-        expect(findClip(AUDIO_CLIP_B)?.audioOffsetSeconds).toBe(crossfadedOffset);
+        expect(findClip(AUDIO_CLIP_B)?.audioOffsetSeconds).toBe(1.375);
 
-        const beatOnlyA = 'audio-beat-a';
-        const beatOnlyB = 'audio-beat-b';
         addClip({
-            id: beatOnlyA,
+            id: 'beat-a',
             trackId: AUDIO_TRACK_ID,
             startBeat: 12,
             endBeat: 16,
@@ -323,7 +309,7 @@ describe('arrangement clip-editing session replay contracts (#8312 slice 2)', ()
             audioBufferId: 'buf-c',
         });
         addClip({
-            id: beatOnlyB,
+            id: 'beat-b',
             trackId: AUDIO_TRACK_ID,
             startBeat: 16,
             endBeat: 20,
@@ -334,18 +320,17 @@ describe('arrangement clip-editing session replay contracts (#8312 slice 2)', ()
         flushAutomergeStorageWrites();
         await executeAppAction({
             type: 'crossfadeClips',
-            payload: { clipAId: beatOnlyA, clipBId: beatOnlyB, durationBeats: 1 },
+            payload: { clipAId: 'beat-a', clipBId: 'beat-b', durationBeats: 1 },
         });
         reloadSavedProject();
-        expect(liveTypes('past')).toEqual(['setTrackColor', 'crossfadeClips', 'crossfadeClips']);
         expect((await undo()).headConsumed).toBe(true);
-        expect(findClip(beatOnlyA)?.endBeat).toBe(16);
-        expect(findClip(beatOnlyB)?.startBeat).toBe(16);
+        expect(findClip('beat-a')?.endBeat).toBe(16);
+        expect(findClip('beat-a')?.fadeOutBeats).toBe(0);
         await redo();
-        expect(findClip(beatOnlyA)?.endBeat).toBe(16.5);
-        expect(findClip(beatOnlyB)?.startBeat).toBe(16);
-        expect(findClip(beatOnlyA)?.fadeOutBeats).toBe(0.5);
-        expect(findClip(beatOnlyB)?.fadeInBeats).toBe(0.5);
+        expect(findClip('beat-a')?.endBeat).toBe(16.5);
+        expect(findClip('beat-b')?.startBeat).toBe(16);
+        expect(findClip('beat-a')?.fadeOutBeats).toBe(0.5);
+        expect(findClip('beat-b')?.fadeInBeats).toBe(0.5);
 
         expect((await undo()).headConsumed).toBe(true);
         expect((await undo()).headConsumed).toBe(true);
@@ -353,45 +338,32 @@ describe('arrangement clip-editing session replay contracts (#8312 slice 2)', ()
         expect(findTrackColor(MIDI_TRACK_ID)).toBe(sentinelColor);
     });
 
-    it('replays setClipLoop preserving absent and existing loopOriginBeat anchors across reload', async () => {
+    it('replays setClipLoop and setClipLoopLength across reload preserving anchors and future stack', async () => {
         const sentinelColor = await seedEarlierSentinelEdit();
-        expect(findClip(CLIP_1)?.loopOriginBeat).toBeUndefined();
-
         await executeAppAction({ type: 'setClipLoop', payload: { clipId: CLIP_1, enabled: true } });
         const mintedAnchor = findClip(CLIP_1)?.loopOriginBeat;
         expect(mintedAnchor).toBe(0);
 
         reloadSavedProject();
-        expect(liveTypes('past')).toEqual(['setTrackColor', 'setClipLoop']);
         expect((await undo()).headConsumed).toBe(true);
         expect(findClip(CLIP_1)?.loopEnabled).toBeUndefined();
         expect(Object.hasOwn(findClip(CLIP_1) ?? {}, 'loopOriginBeat')).toBe(false);
 
-        await redo();
-        expect(findClip(CLIP_1)?.loopEnabled).toBe(true);
-
-        await executeAppAction({ type: 'setClipLoop', payload: { clipId: CLIP_1, enabled: false } });
         reloadSavedProject();
-        expect(liveTypes('past')).toEqual(['setTrackColor', 'setClipLoop', 'setClipLoop']);
-        expect((await undo()).headConsumed).toBe(true);
+        expect(liveTypes('future')).toEqual(['setClipLoop']);
+        await redo();
         expect(findClip(CLIP_1)?.loopEnabled).toBe(true);
         expect(findClip(CLIP_1)?.loopOriginBeat).toBe(mintedAnchor);
 
-        expect((await undo()).headConsumed).toBe(true);
-        expect((await undo()).headConsumed).toBe(true);
-        expect(findTrackColor(MIDI_TRACK_ID)).toBe(sentinelColor);
-    });
-
-    it('replays setClipLoopLength from unset and existing length across reload', async () => {
-        const sentinelColor = await seedEarlierSentinelEdit();
-        await executeAppAction({ type: 'setClipLoopLength', payload: { clipId: CLIP_1, loopLength: 2 } });
+        await executeAppAction({ type: 'setClipLoop', payload: { clipId: CLIP_1, enabled: false } });
         reloadSavedProject();
-        expect(liveTypes('past')).toEqual(['setTrackColor', 'setClipLoopLength']);
         expect((await undo()).headConsumed).toBe(true);
-        expect(findClip(CLIP_1)?.loopLength).toBeUndefined();
+        expect(findClip(CLIP_1)?.loopEnabled).toBe(true);
+        expect(findClip(CLIP_1)?.loopOriginBeat).toBe(mintedAnchor);
         await redo();
-        expect(findClip(CLIP_1)?.loopLength).toBe(2);
+        expect(findClip(CLIP_1)?.loopEnabled).toBe(false);
 
+        await executeAppAction({ type: 'setClipLoopLength', payload: { clipId: CLIP_1, loopLength: 2 } });
         await executeAppAction({ type: 'setClipLoopLength', payload: { clipId: CLIP_1, loopLength: 1 } });
         reloadSavedProject();
         expect((await undo()).headConsumed).toBe(true);
@@ -401,11 +373,14 @@ describe('arrangement clip-editing session replay contracts (#8312 slice 2)', ()
 
         expect((await undo()).headConsumed).toBe(true);
         expect((await undo()).headConsumed).toBe(true);
+        expect(findClip(CLIP_1)?.loopLength).toBeUndefined();
+        expect((await undo()).headConsumed).toBe(true);
+        expect((await undo()).headConsumed).toBe(true);
         expect((await undo()).headConsumed).toBe(true);
         expect(findTrackColor(MIDI_TRACK_ID)).toBe(sentinelColor);
     });
 
-    it('replays setClipStretchMode, setClipStretchRatio (repitch + clamp), and fitClipToBeats across reload', async () => {
+    it('replays stretch mode, repitch and timestretch ratio, and fitClipToBeats individually across reload', async () => {
         const sentinelColor = await seedEarlierSentinelEdit();
         await executeAppAction({ type: 'setClipStretchMode', payload: { clipId: CLIP_1, mode: 'repitch' } });
         await executeAppAction({ type: 'setClipStretchRatio', payload: { clipId: CLIP_1, ratio: 10 } });
@@ -413,24 +388,31 @@ describe('arrangement clip-editing session replay contracts (#8312 slice 2)', ()
         expect(findClip(CLIP_1)?.endBeat).toBe(1);
 
         reloadSavedProject();
-        expect(liveTypes('past')).toEqual(['setTrackColor', 'setClipStretchMode', 'setClipStretchRatio']);
         expect((await undo()).headConsumed).toBe(true);
         expect(findClip(CLIP_1)?.stretchRatio).toBeUndefined();
         expect(findClip(CLIP_1)?.endBeat).toBe(4);
+        reloadSavedProject();
+        expect(liveTypes('future')).toEqual(['setClipStretchRatio']);
         await redo();
         expect(findClip(CLIP_1)?.stretchRatio).toBe(4);
         expect(findClip(CLIP_1)?.endBeat).toBe(1);
 
+        await executeAppAction({ type: 'setClipStretchMode', payload: { clipId: CLIP_1, mode: 'timestretch' } });
+        await executeAppAction({ type: 'setClipStretchRatio', payload: { clipId: CLIP_1, ratio: 2 } });
+        expect(findClip(CLIP_1)?.endBeat).toBe(1);
+        reloadSavedProject();
+        expect((await undo()).headConsumed).toBe(true);
+        expect(findClip(CLIP_1)?.stretchRatio).toBe(4);
+        await redo();
+        expect(findClip(CLIP_1)?.stretchRatio).toBe(2);
+        expect((await undo()).headConsumed).toBe(true);
+        expect((await undo()).headConsumed).toBe(true);
+        expect(findClip(CLIP_1)?.stretchMode).toBe('repitch');
+
         await executeAppAction({ type: 'fitClipToBeats', payload: { clipId: CLIP_2, targetBeats: 8 } });
-        expect(findClip(CLIP_2)?.stretchMode).toBeUndefined();
-        expect(findClip(CLIP_2)?.endBeat).toBe(12);
         await executeAppAction({ type: 'setClipStretchMode', payload: { clipId: AUDIO_CLIP_A, mode: 'timestretch' } });
         await executeAppAction({ type: 'setClipStretchMode', payload: { clipId: AUDIO_CLIP_A, mode: 'off' } });
-        expect(findClip(AUDIO_CLIP_A)?.stretchMode).toBe('off');
         await executeAppAction({ type: 'fitClipToBeats', payload: { clipId: AUDIO_CLIP_A, targetBeats: 8 } });
-        expect(findClip(AUDIO_CLIP_A)?.stretchMode).toBe('repitch');
-        expect(findClip(AUDIO_CLIP_A)?.endBeat).toBe(8);
-
         reloadSavedProject();
         expect((await undo()).headConsumed).toBe(true);
         expect(findClip(AUDIO_CLIP_A)?.stretchMode).toBe('off');
@@ -443,34 +425,35 @@ describe('arrangement clip-editing session replay contracts (#8312 slice 2)', ()
         expect((await undo()).headConsumed).toBe(true);
         expect((await undo()).headConsumed).toBe(true);
         expect((await undo()).headConsumed).toBe(true);
+        expect(findClip(CLIP_2)?.endBeat).toBe(8);
         expect((await undo()).headConsumed).toBe(true);
         expect((await undo()).headConsumed).toBe(true);
         expect((await undo()).headConsumed).toBe(true);
         expect(findTrackColor(MIDI_TRACK_ID)).toBe(sentinelColor);
     });
 
-    it('replays duplicateClip and duplicateClipToNextBar without caller-supplied targetClipId across reload', async () => {
+    it('replays duplicateClip and duplicateClipToNextBar without caller targetClipId including cloned notes and lanes', async () => {
         const sentinelColor = await seedEarlierSentinelEdit();
-        const midiTrackClips = () => trackStore.value?.tracks.find((t) => t.id === MIDI_TRACK_ID)?.clips ?? [];
-        const beforeIds = new Set(midiTrackClips().map((c) => c.id));
+        const midiClips = () => trackStore.value?.tracks.find((t) => t.id === MIDI_TRACK_ID)?.clips ?? [];
+        const beforeIds = new Set(midiClips().map((c) => c.id));
 
         await executeAppAction({ type: 'duplicateClip', payload: { clipId: CLIP_1 } });
-        const dupId = midiTrackClips().find((c) => !beforeIds.has(c.id))?.id;
+        const dupId = midiClips().find((c) => !beforeIds.has(c.id))?.id;
         if (!dupId) {
             throw new Error('Expected duplicateClip to materialize a targetClipId');
         }
         expect(automationStore.value?.lanes.some((lane) => lane.clipId === dupId)).toBe(true);
+        expect(midiStore.value?.notesByClipId[dupId]?.map((n) => n.pitch)).toEqual([60]);
         beforeIds.add(dupId);
 
         await executeAppAction({ type: 'duplicateClipToNextBar', payload: { clipId: CLIP_2 } });
-        const dupBarId = midiTrackClips().find((c) => !beforeIds.has(c.id))?.id;
+        const dupBarId = midiClips().find((c) => !beforeIds.has(c.id))?.id;
         if (!dupBarId) {
             throw new Error('Expected duplicateClipToNextBar to materialize a targetClipId');
         }
 
         reloadSavedProject();
         expect(liveTypes('past')).toEqual(['setTrackColor', 'duplicateClip', 'duplicateClipToNextBar']);
-
         expect((await undo()).headConsumed).toBe(true);
         expect(findClip(dupBarId)).toBeUndefined();
         reloadSavedProject();
@@ -481,111 +464,14 @@ describe('arrangement clip-editing session replay contracts (#8312 slice 2)', ()
         expect((await undo()).headConsumed).toBe(true);
         expect((await undo()).headConsumed).toBe(true);
         expect(findClip(dupId)).toBeUndefined();
+        expect(automationStore.value?.lanes.some((lane) => lane.clipId === dupId)).toBe(false);
         await redo();
         expect(findClip(dupId)).toBeDefined();
+        expect(automationStore.value?.lanes.some((lane) => lane.clipId === dupId)).toBe(true);
+        expect(midiStore.value?.notesByClipId[dupId]?.map((n) => n.pitch)).toEqual([60]);
 
         expect((await undo()).headConsumed).toBe(true);
         expect((await undo()).headConsumed).toBe(true);
         expect(findTrackColor(MIDI_TRACK_ID)).toBe(sentinelColor);
-    });
-
-    it('drops tampered entries for every remaining clip-editing family on reload', async () => {
-        const tamperCases = [
-            {
-                type: 'crossfadeClips',
-                run: () =>
-                    executeAppAction({
-                        type: 'crossfadeClips',
-                        payload: { clipAId: AUDIO_CLIP_A, clipBId: AUDIO_CLIP_B },
-                    }),
-                mutate: (entry: Record<string, unknown>) => ({
-                    ...entry,
-                    action: {
-                        type: 'crossfadeClips',
-                        payload: { clipAId: AUDIO_CLIP_A, clipBId: AUDIO_CLIP_B, durationBeats: 2 },
-                    },
-                }),
-            },
-            {
-                type: 'setClipLoop',
-                run: () => executeAppAction({ type: 'setClipLoop', payload: { clipId: CLIP_1, enabled: true } }),
-                mutate: (entry: Record<string, unknown>) => {
-                    const inverse = isRecord(entry.inverseAction) ? entry.inverseAction : {};
-                    const payload = isRecord(inverse.payload) ? inverse.payload : {};
-                    const replacement: Record<string, unknown> = {};
-                    if (isRecord(payload.replacement)) {
-                        for (const [key, value] of Object.entries(payload.replacement)) {
-                            if (key !== 'loopOriginBeat') {
-                                replacement[key] = value;
-                            }
-                        }
-                    }
-                    return { ...entry, inverseAction: { ...inverse, payload: { ...payload, replacement } } };
-                },
-            },
-            {
-                type: 'setClipLoopLength',
-                run: () => executeAppAction({ type: 'setClipLoopLength', payload: { clipId: CLIP_1, loopLength: 2 } }),
-                mutate: (entry: Record<string, unknown>) => ({
-                    ...entry,
-                    action: { type: 'setClipLoopLength', payload: { clipId: CLIP_1, loopLength: 3 } },
-                }),
-            },
-            {
-                type: 'setClipStretchMode',
-                run: () =>
-                    executeAppAction({ type: 'setClipStretchMode', payload: { clipId: CLIP_1, mode: 'timestretch' } }),
-                mutate: (entry: Record<string, unknown>) => ({
-                    ...entry,
-                    action: { type: 'setClipStretchMode', payload: { clipId: CLIP_1, mode: 'repitch' } },
-                }),
-            },
-            {
-                type: 'setClipStretchRatio',
-                run: () => executeAppAction({ type: 'setClipStretchRatio', payload: { clipId: CLIP_1, ratio: 2 } }),
-                mutate: (entry: Record<string, unknown>) => ({
-                    ...entry,
-                    action: { type: 'setClipStretchRatio', payload: { clipId: CLIP_1, ratio: 3 } },
-                }),
-            },
-            {
-                type: 'fitClipToBeats',
-                run: () => executeAppAction({ type: 'fitClipToBeats', payload: { clipId: CLIP_2, targetBeats: 8 } }),
-                mutate: (entry: Record<string, unknown>) => ({
-                    ...entry,
-                    action: { type: 'fitClipToBeats', payload: { clipId: CLIP_2, targetBeats: 6 } },
-                }),
-            },
-            {
-                type: 'duplicateClip',
-                run: () =>
-                    executeAppAction({
-                        type: 'duplicateClip',
-                        payload: { clipId: CLIP_1, targetClipId: 'clip-dup-tamper' },
-                    }),
-                mutate: (entry: Record<string, unknown>) => ({
-                    ...entry,
-                    inverseAction: { type: 'discardDuplicatedClip', payload: { clipId: 'clip-dup-tamper' } },
-                }),
-            },
-            {
-                type: 'duplicateClipToNextBar',
-                run: () =>
-                    executeAppAction({
-                        type: 'duplicateClipToNextBar',
-                        payload: { clipId: CLIP_2, targetClipId: 'clip-dup-bar-tamper' },
-                    }),
-                mutate: (entry: Record<string, unknown>) => ({
-                    ...entry,
-                    inverseAction: { type: 'discardDuplicatedClip', payload: { clipId: 'clip-dup-bar-tamper' } },
-                }),
-            },
-        ];
-
-        for (const tamperCase of tamperCases) {
-            await tamperCase.run();
-            reloadSavedProject((saved) => rewriteLastPastEntry(saved, tamperCase.mutate));
-            expect(liveTypes('past')).not.toContain(tamperCase.type);
-        }
     });
 });

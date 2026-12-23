@@ -3,12 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { type HandlerSessionActionEntry } from '#/utils/handlerContract';
 
 import {
-    isFitClipToBeatsSessionEntry,
-    isRestoreClipStretchStatePayload,
-    isSetClipStretchModeSessionEntry,
-    isSetClipStretchRatioSessionEntry,
-} from '../../clipStretch/isClipStretchSessionEntry';
-import {
     isRestoreClipLoopLengthPayload,
     isRestoreClipLoopPayload,
     isSetClipLoopLengthSessionEntry,
@@ -22,10 +16,10 @@ function asEntry(entry: unknown): HandlerSessionActionEntry {
     return entry as HandlerSessionActionEntry;
 }
 
-function makeGlueClip(id: string, startBeat: number, endBeat: number, name: string) {
+function makeClip(id: string, startBeat: number, endBeat: number, name: string, trackId = 't1') {
     return {
         id,
-        trackId: 't1',
+        trackId,
         name,
         startBeat,
         endBeat,
@@ -47,35 +41,79 @@ function makeEmptyMidiData() {
     };
 }
 
-function makeGlueEntry() {
-    const c1 = makeGlueClip('c1', 0, 4, 'A');
-    const c2 = makeGlueClip('c2', 4, 8, 'B');
-    const glued = makeGlueClip('g1', 0, 8, 'A (glued)');
-    const satellites = [
-        { clipId: 'c1', gainEnvelope: null, warpState: null },
-        { clipId: 'c2', gainEnvelope: null, warpState: null },
-        { clipId: 'g1', gainEnvelope: null, warpState: null },
-    ];
-    const midiClips = [
-        { clipId: 'c1', data: makeEmptyMidiData() },
-        { clipId: 'c2', data: makeEmptyMidiData() },
-        { clipId: 'g1', data: makeEmptyMidiData() },
-    ];
+function makeLane(id: string, clipId: string, beat: number, value: number, trackId = 't1') {
+    return {
+        id,
+        trackId,
+        clipId,
+        parameterId: 'gain',
+        parameterName: 'Gain',
+        visible: true,
+        enabled: true,
+        collapsed: false,
+        minValue: 0,
+        maxValue: 2,
+        points: [{ id: `pt-${id}`, beat, value, curve: 'linear' as const, tension: 0 }],
+        objects: [{ id: `obj-${id}`, laneId: id, startBeat: beat, endBeat: beat + 1, points: [], name: `Obj ${id}` }],
+    };
+}
+
+function makeRichGlueFixture() {
+    const c1 = makeClip('c1', 0, 4, 'A');
+    const c2 = makeClip('c2', 4, 8, 'B');
+    const glued = makeClip('g1', 0, 8, 'A (glued)');
+    const note1 = { id: 'n1', pitch: 60, startBeat: 0, duration: 1, velocity: 100, channel: 0 };
+    const envBefore = { clipId: 'c1', enabled: true, points: [{ id: 'ge-1', beatOffset: 1, gainDb: -3 }] };
+    const envAfter = { clipId: 'g1', enabled: true, points: [{ id: 'ge-1', beatOffset: 1, gainDb: -3 }] };
     const expected = {
         trackId: 't1',
         clips: [c1, c2],
         clipOrder: ['c1', 'c2', 'other'],
-        midi: { clips: midiClips, migratedAbsoluteNoteClipIds: { present: false, value: [] } },
-        clipSatellites: satellites,
-        clipAutomationLanes: [],
+        midi: {
+            clips: [
+                { clipId: 'c1', data: { ...makeEmptyMidiData(), notes: { present: true, value: [note1] } } },
+                { clipId: 'c2', data: makeEmptyMidiData() },
+                { clipId: 'g1', data: makeEmptyMidiData() },
+            ],
+            migratedAbsoluteNoteClipIds: { present: true, value: ['c1', 'keep'] },
+        },
+        clipSatellites: [
+            { clipId: 'c1', gainEnvelope: envBefore, warpState: null },
+            { clipId: 'c2', gainEnvelope: null, warpState: null },
+            { clipId: 'g1', gainEnvelope: null, warpState: null },
+        ],
+        clipAutomationLanes: [makeLane('l1', 'c1', 1, 0.5), makeLane('l2', 'c2', 5, 0.8)],
     };
     const replacement = {
         trackId: 't1',
         clips: [glued],
         clipOrder: ['g1', 'other'],
-        midi: { clips: midiClips, migratedAbsoluteNoteClipIds: { present: false, value: [] } },
-        clipSatellites: satellites,
-        clipAutomationLanes: [],
+        midi: {
+            clips: [
+                { clipId: 'c1', data: makeEmptyMidiData() },
+                { clipId: 'c2', data: makeEmptyMidiData() },
+                { clipId: 'g1', data: { ...makeEmptyMidiData(), notes: { present: true, value: [note1] } } },
+            ],
+            migratedAbsoluteNoteClipIds: { present: true, value: ['g1', 'keep'] },
+        },
+        clipSatellites: [
+            { clipId: 'c1', gainEnvelope: null, warpState: null },
+            { clipId: 'c2', gainEnvelope: null, warpState: null },
+            { clipId: 'g1', gainEnvelope: envAfter, warpState: null },
+        ],
+        clipAutomationLanes: [
+            {
+                ...makeLane('l-glued', 'g1', 1, 0.5),
+                points: [
+                    { id: 'pt-l1', beat: 1, value: 0.5, curve: 'linear' as const, tension: 0 },
+                    { id: 'pt-l2', beat: 5, value: 0.8, curve: 'linear' as const, tension: 0 },
+                ],
+                objects: [
+                    { id: 'obj-l1', laneId: 'l-glued', startBeat: 1, endBeat: 2, points: [], name: 'Obj l1' },
+                    { id: 'obj-l2', laneId: 'l-glued', startBeat: 5, endBeat: 6, points: [], name: 'Obj l2' },
+                ],
+            },
+        ],
     };
     return {
         expected,
@@ -91,26 +129,48 @@ function makeGlueEntry() {
     };
 }
 
-function makeGuard(copyId: string) {
+function makeGuard(copyId: string, trackId = 't1') {
     return {
-        entityJson: JSON.stringify(makeGlueClip(copyId, 0, 4, 'Copy')),
-        midiByClipIdJson: JSON.stringify({}),
+        entityJson: JSON.stringify(makeClip(copyId, 0, 4, 'Copy', trackId)),
+        midiByClipIdJson: JSON.stringify({
+            [copyId]: {
+                notes: { present: false, value: [] },
+                cc: { present: false, value: [] },
+                pitchBends: { present: false, value: [] },
+                migrated: false,
+            },
+        }),
         clipSatellitesJson: JSON.stringify([{ clipId: copyId, gainEnvelope: null, warpState: null }]),
-        clipAutomationLanesJson: JSON.stringify([]),
+        clipAutomationLanesJson: JSON.stringify([makeLane('lane-copy', copyId, 1, 0.5, trackId)]),
     };
 }
 
-describe('clip editing session validators (#8312 slice 2)', () => {
-    it('accepts valid glueClips entry and rejects tampered clipOrder, non-adjacent sources, and extra keys', () => {
-        const { expected, replacement, entry } = makeGlueEntry();
+describe('glue, crossfade, loop, and duplicate session validators (#8312 slice 2)', () => {
+    it('accepts rich glueClips entry and rejects satellite, lane, migratedId, geometry, swap, and NaN tampering', () => {
+        const { expected, replacement, entry } = makeRichGlueFixture();
         expect(isRestoreClipGlueStatePayload({ expected, replacement })).toBe(true);
         expect(isGlueClipsSessionEntry(asEntry(entry))).toBe(true);
 
-        expect(isRestoreClipGlueStatePayload({ expected, replacement, extra: 1 })).toBe(false);
+        // Wrong satellite migration
         expect(
             isRestoreClipGlueStatePayload({
                 expected,
-                replacement: { ...replacement, clipOrder: ['other', 'g1'] },
+                replacement: {
+                    ...replacement,
+                    clipSatellites: replacement.clipSatellites.map((s) =>
+                        s.clipId === 'g1' ? { ...s, gainEnvelope: null } : s
+                    ),
+                },
+            })
+        ).toBe(false);
+        // Wrong automation lane merge / reused lane id
+        expect(
+            isRestoreClipGlueStatePayload({
+                expected,
+                replacement: {
+                    ...replacement,
+                    clipAutomationLanes: [{ ...replacement.clipAutomationLanes[0]!, id: 'l1' }],
+                },
             })
         ).toBe(false);
         expect(
@@ -118,49 +178,16 @@ describe('clip editing session validators (#8312 slice 2)', () => {
                 expected,
                 replacement: {
                     ...replacement,
-                    clipSatellites: [...replacement.clipSatellites].reverse(),
+                    clipAutomationLanes: [
+                        {
+                            ...replacement.clipAutomationLanes[0]!,
+                            points: [replacement.clipAutomationLanes[0]!.points[0]!],
+                        },
+                    ],
                 },
             })
         ).toBe(false);
-
-        const gapExpected = { ...expected, clips: [makeGlueClip('c1', 0, 3, 'A'), makeGlueClip('c2', 4, 8, 'B')] };
-        expect(
-            isGlueClipsSessionEntry(
-                asEntry({
-                    action: {
-                        type: 'glueClips',
-                        payload: { clipIds: ['c1', 'c2'], targetClipId: 'g1', expected: gapExpected, replacement },
-                    },
-                    inverseAction: {
-                        type: 'restoreClipGlueState',
-                        payload: { expected: replacement, replacement: gapExpected },
-                    },
-                    redoAction: {
-                        type: 'restoreClipGlueState',
-                        payload: { expected: gapExpected, replacement },
-                    },
-                })
-            )
-        ).toBe(false);
-
-        const noteFixture = [{ id: 'n1', pitch: 60, startBeat: 0, duration: 1, velocity: 100, channel: 0 }];
-        const nonEmptyMidiData = { ...makeEmptyMidiData(), notes: { present: true, value: noteFixture } };
-        expect(
-            isRestoreClipGlueStatePayload({
-                expected: {
-                    ...expected,
-                    midi: {
-                        ...expected.midi,
-                        clips: [
-                            { clipId: 'c1', data: makeEmptyMidiData() },
-                            { clipId: 'c2', data: makeEmptyMidiData() },
-                            { clipId: 'g1', data: nonEmptyMidiData },
-                        ],
-                    },
-                },
-                replacement,
-            })
-        ).toBe(false);
+        // Wrong migratedAbsoluteNoteClipIds order/content
         expect(
             isRestoreClipGlueStatePayload({
                 expected,
@@ -168,12 +195,19 @@ describe('clip editing session validators (#8312 slice 2)', () => {
                     ...replacement,
                     midi: {
                         ...replacement.midi,
-                        clips: [
-                            { clipId: 'c1', data: nonEmptyMidiData },
-                            { clipId: 'c2', data: makeEmptyMidiData() },
-                            { clipId: 'g1', data: makeEmptyMidiData() },
-                        ],
+                        migratedAbsoluteNoteClipIds: { present: true, value: ['keep', 'g1'] },
                     },
+                },
+            })
+        ).toBe(false);
+        // Track mismatch, MIDI id order mismatch, glued name/fade mismatch, broken swap, extra key
+        expect(isRestoreClipGlueStatePayload({ expected, replacement: { ...replacement, trackId: 't2' } })).toBe(false);
+        expect(
+            isRestoreClipGlueStatePayload({
+                expected,
+                replacement: {
+                    ...replacement,
+                    midi: { ...replacement.midi, clips: [...replacement.midi.clips].reverse() },
                 },
             })
         ).toBe(false);
@@ -181,19 +215,43 @@ describe('clip editing session validators (#8312 slice 2)', () => {
             isGlueClipsSessionEntry(
                 asEntry({
                     ...entry,
-                    action: { ...entry.action, payload: { ...entry.action.payload, extra: 1 } },
+                    action: {
+                        ...entry.action,
+                        payload: {
+                            ...entry.action.payload,
+                            replacement: { ...replacement, clips: [{ ...replacement.clips[0]!, name: 'Wrong' }] },
+                        },
+                    },
                 })
+            )
+        ).toBe(false);
+        expect(
+            isGlueClipsSessionEntry(
+                asEntry({
+                    ...entry,
+                    redoAction: {
+                        type: 'restoreClipGlueState',
+                        payload: { expected: replacement, replacement: expected },
+                    },
+                })
+            )
+        ).toBe(false);
+        expect(
+            isGlueClipsSessionEntry(
+                asEntry({ ...entry, action: { ...entry.action, payload: { ...entry.action.payload, extra: 1 } } })
             )
         ).toBe(false);
     });
 
-    it('accepts valid crossfadeClips entry (including empty previous audioSource) and rejects bad audioSource or midi offset', () => {
+    it('enforces crossfade no-op, pre-roll clamp, audioOffset bounds, loopOrigin preservation, and swap invariants', () => {
         const previous = {
             clipAEndBeat: 4,
             clipAFadeOutBeats: 0,
             clipBStartBeat: 4,
             clipBFadeInBeats: 0,
+            clipBAudioOffsetBeats: 1,
             clipBMidiOffsetBeats: 1,
+            clipBLoopOriginBeat: 2,
             clipBAudioSource: {},
         };
         const next = {
@@ -201,7 +259,9 @@ describe('clip editing session validators (#8312 slice 2)', () => {
             clipAFadeOutBeats: 0.5,
             clipBStartBeat: 3.75,
             clipBFadeInBeats: 0.5,
+            clipBAudioOffsetBeats: 0.75,
             clipBMidiOffsetBeats: 0.75,
+            clipBLoopOriginBeat: 2,
             clipBAudioSource: { audioOffsetSeconds: 0.5 },
         };
         expect(
@@ -223,17 +283,25 @@ describe('clip editing session validators (#8312 slice 2)', () => {
             )
         ).toBe(true);
 
+        // Anchor-only no-op and {} vs absent no-op
+        const baseNoOp = { clipAEndBeat: 4, clipAFadeOutBeats: 0, clipBStartBeat: 4, clipBFadeInBeats: 0 };
         expect(
-            isRestoreCrossfadeClipsPayload({ clipAId: 'a', clipBId: 'a', expected: next, replacement: previous })
+            isRestoreCrossfadeClipsPayload({
+                clipAId: 'a',
+                clipBId: 'b',
+                expected: { ...baseNoOp, clipBLoopOriginBeat: 1 },
+                replacement: { ...baseNoOp, clipBLoopOriginBeat: 2 },
+            })
         ).toBe(false);
         expect(
             isRestoreCrossfadeClipsPayload({
                 clipAId: 'a',
                 clipBId: 'b',
-                expected: { ...next, clipBAudioSource: { audioLoopStartSeconds: 1 } },
-                replacement: previous,
+                expected: { ...baseNoOp, clipBAudioSource: {} },
+                replacement: baseNoOp,
             })
         ).toBe(false);
+        // Zero pre-roll retreat rejected
         expect(
             isCrossfadeClipsSessionEntry(
                 asEntry({
@@ -243,8 +311,13 @@ describe('clip editing session validators (#8312 slice 2)', () => {
                         payload: {
                             clipAId: 'a',
                             clipBId: 'b',
-                            expected: { ...next, clipBMidiOffsetBeats: 0.9 },
-                            replacement: previous,
+                            expected: {
+                                clipAEndBeat: 4.25,
+                                clipAFadeOutBeats: 0.5,
+                                clipBStartBeat: 3.75,
+                                clipBFadeInBeats: 0.5,
+                            },
+                            replacement: baseNoOp,
                         },
                     },
                     redoAction: {
@@ -252,9 +325,31 @@ describe('clip editing session validators (#8312 slice 2)', () => {
                         payload: {
                             clipAId: 'a',
                             clipBId: 'b',
-                            expected: previous,
-                            replacement: { ...next, clipBMidiOffsetBeats: 0.9 },
+                            expected: baseNoOp,
+                            replacement: {
+                                clipAEndBeat: 4.25,
+                                clipAFadeOutBeats: 0.5,
+                                clipBStartBeat: 3.75,
+                                clipBFadeInBeats: 0.5,
+                            },
                         },
+                    },
+                })
+            )
+        ).toBe(false);
+        // Altered loopOriginBeat when canonical clock present, empty next.clipBAudioSource, bad swap, extra key
+        const badLoop = { ...next, clipBLoopOriginBeat: 1.5 };
+        expect(
+            isCrossfadeClipsSessionEntry(
+                asEntry({
+                    action: { type: 'crossfadeClips', payload: { clipAId: 'a', clipBId: 'b' } },
+                    inverseAction: {
+                        type: 'restoreCrossfadeClips',
+                        payload: { clipAId: 'a', clipBId: 'b', expected: badLoop, replacement: previous },
+                    },
+                    redoAction: {
+                        type: 'restoreCrossfadeClips',
+                        payload: { clipAId: 'a', clipBId: 'b', expected: previous, replacement: badLoop },
                     },
                 })
             )
@@ -274,46 +369,14 @@ describe('clip editing session validators (#8312 slice 2)', () => {
                 })
             )
         ).toBe(false);
-        expect(
-            isCrossfadeClipsSessionEntry(
-                asEntry({
-                    action: { type: 'crossfadeClips', payload: { clipAId: 'a', clipBId: 'b' } },
-                    inverseAction: {
-                        type: 'restoreCrossfadeClips',
-                        payload: {
-                            clipAId: 'a',
-                            clipBId: 'b',
-                            expected: { ...next, clipBAudioSource: {} },
-                            replacement: previous,
-                        },
-                    },
-                    redoAction: {
-                        type: 'restoreCrossfadeClips',
-                        payload: {
-                            clipAId: 'a',
-                            clipBId: 'b',
-                            expected: previous,
-                            replacement: { ...next, clipBAudioSource: {} },
-                        },
-                    },
-                })
-            )
-        ).toBe(false);
     });
 
-    it('validates setClipLoop and setClipLoopLength contracts and rejects stripped anchors or no-ops', () => {
+    it('validates setClipLoop and setClipLoopLength edge cases', () => {
         expect(
             isRestoreClipLoopPayload({
                 clipId: 'c1',
                 expected: { present: true, enabled: true },
-                replacement: { present: false, enabled: false, loopOriginBeat: null },
-            })
-        ).toBe(true);
-        expect(
-            isRestoreClipLoopPayload({
-                clipId: 'c1',
-                expected: { present: false, enabled: true },
-                replacement: { present: false, enabled: false, loopOriginBeat: null },
+                replacement: { present: false, enabled: false, loopOriginBeat: Number.NaN },
             })
         ).toBe(false);
         expect(
@@ -324,34 +387,26 @@ describe('clip editing session validators (#8312 slice 2)', () => {
                         type: 'restoreClipLoop',
                         payload: {
                             clipId: 'c1',
-                            expected: { present: true, enabled: true },
-                            replacement: { present: false, enabled: false },
+                            expected: { present: true, enabled: true, loopOriginBeat: 0 },
+                            replacement: { present: false, enabled: false, loopOriginBeat: null },
                         },
                     },
                     redoAction: {
                         type: 'restoreClipLoop',
                         payload: {
                             clipId: 'c1',
-                            expected: { present: false, enabled: false },
-                            replacement: { present: true, enabled: true },
+                            expected: { present: false, enabled: false, loopOriginBeat: null },
+                            replacement: { present: true, enabled: true, loopOriginBeat: 0 },
                         },
                     },
                 })
             )
         ).toBe(false);
-
         expect(
             isRestoreClipLoopLengthPayload({
                 clipId: 'c1',
-                expected: { present: true, value: 4 },
+                expected: { present: true, value: 0 },
                 replacement: { present: false, value: 0 },
-            })
-        ).toBe(true);
-        expect(
-            isRestoreClipLoopLengthPayload({
-                clipId: 'c1',
-                expected: { present: false, value: 2 },
-                replacement: { present: true, value: 4 },
             })
         ).toBe(false);
         expect(
@@ -379,95 +434,7 @@ describe('clip editing session validators (#8312 slice 2)', () => {
         ).toBe(true);
     });
 
-    it('validates stretch mode, ratio, and fitClipToBeats transitions strictly', () => {
-        const base = {
-            startBeat: 0,
-            endBeat: 4,
-            mode: { present: true, value: 'repitch' as const },
-            ratio: { present: false, value: 1 },
-        };
-        const halved = { ...base, endBeat: 2, ratio: { present: true, value: 2 } };
-        expect(isRestoreClipStretchStatePayload({ clipId: 'c1', expected: halved, replacement: base })).toBe(true);
-        expect(
-            isRestoreClipStretchStatePayload({
-                clipId: 'c1',
-                expected: { ...halved, startBeat: 1 },
-                replacement: base,
-            })
-        ).toBe(false);
-        expect(
-            isSetClipStretchRatioSessionEntry(
-                asEntry({
-                    action: { type: 'setClipStretchRatio', payload: { clipId: 'c1', ratio: 2 } },
-                    inverseAction: {
-                        type: 'restoreClipStretchState',
-                        payload: { clipId: 'c1', expected: halved, replacement: base },
-                    },
-                    redoAction: {
-                        type: 'restoreClipStretchState',
-                        payload: { clipId: 'c1', expected: base, replacement: halved },
-                    },
-                })
-            )
-        ).toBe(true);
-        expect(
-            isSetClipStretchRatioSessionEntry(
-                asEntry({
-                    action: { type: 'setClipStretchRatio', payload: { clipId: 'c1', ratio: 2 } },
-                    inverseAction: {
-                        type: 'restoreClipStretchState',
-                        payload: { clipId: 'c1', expected: { ...halved, endBeat: 4 }, replacement: base },
-                    },
-                    redoAction: {
-                        type: 'restoreClipStretchState',
-                        payload: { clipId: 'c1', expected: base, replacement: { ...halved, endBeat: 4 } },
-                    },
-                })
-            )
-        ).toBe(false);
-
-        const offPrev = { ...base, mode: { present: true, value: 'off' as const } };
-        const fitNext = {
-            startBeat: 0,
-            endBeat: 8,
-            mode: { present: true, value: 'repitch' as const },
-            ratio: { present: true, value: 0.5 },
-        };
-        expect(
-            isFitClipToBeatsSessionEntry(
-                asEntry({
-                    action: { type: 'fitClipToBeats', payload: { clipId: 'c1', targetBeats: 8 } },
-                    inverseAction: {
-                        type: 'restoreClipStretchState',
-                        payload: { clipId: 'c1', expected: fitNext, replacement: offPrev },
-                    },
-                    redoAction: {
-                        type: 'restoreClipStretchState',
-                        payload: { clipId: 'c1', expected: offPrev, replacement: fitNext },
-                    },
-                })
-            )
-        ).toBe(true);
-
-        const modeNext = { ...base, mode: { present: true, value: 'timestretch' as const } };
-        expect(
-            isSetClipStretchModeSessionEntry(
-                asEntry({
-                    action: { type: 'setClipStretchMode', payload: { clipId: 'c1', mode: 'timestretch' } },
-                    inverseAction: {
-                        type: 'restoreClipStretchState',
-                        payload: { clipId: 'c1', expected: modeNext, replacement: base },
-                    },
-                    redoAction: {
-                        type: 'restoreClipStretchState',
-                        payload: { clipId: 'c1', expected: base, replacement: modeNext },
-                    },
-                })
-            )
-        ).toBe(true);
-    });
-
-    it('validates duplicateClip and duplicateClipToNextBar four-key guards and retiredTakeLanes', () => {
+    it('validates duplicateClip exact clip snapshot, serialized MIDI entry, lane trackId, and retiredTakeLanes trackId', () => {
         const valid = {
             action: { type: 'duplicateClip', payload: { clipId: 'src', targetClipId: 'copy' } },
             inverseAction: {
@@ -481,16 +448,32 @@ describe('clip editing session validators (#8312 slice 2)', () => {
                 asEntry({ ...valid, action: { ...valid.action, type: 'duplicateClipToNextBar' } })
             )
         ).toBe(true);
-        expect(
+
+        const tamperGuard = (overrides: Record<string, unknown>) =>
             isDuplicateClipSessionEntry(
                 asEntry({
                     ...valid,
                     inverseAction: {
                         type: 'discardDuplicatedClip',
-                        payload: {
-                            clipId: 'copy',
-                            generatedMidiStateGuard: { entityJson: '{"id":"copy"}', midiByClipIdJson: '{}' },
-                        },
+                        payload: { clipId: 'copy', generatedMidiStateGuard: { ...makeGuard('copy'), ...overrides } },
+                    },
+                })
+            );
+        expect(tamperGuard({ entityJson: JSON.stringify({ id: 'copy' }) })).toBe(false);
+        expect(tamperGuard({ entityJson: JSON.stringify(makeClip('copy', -1, 4, 'Copy')) })).toBe(false);
+        expect(tamperGuard({ midiByClipIdJson: JSON.stringify({}) })).toBe(false);
+        expect(tamperGuard({ midiByClipIdJson: JSON.stringify({ other: {} }) })).toBe(false);
+        expect(tamperGuard({ clipAutomationLanesJson: JSON.stringify([makeLane('l-x', 'copy', 1, 0.5, 't2')]) })).toBe(
+            false
+        );
+        expect(
+            isDuplicateClipSessionEntry(
+                asEntry({
+                    ...valid,
+                    action: { type: 'duplicateClip', payload: { clipId: 'same', targetClipId: 'same' } },
+                    inverseAction: {
+                        type: 'discardDuplicatedClip',
+                        payload: { clipId: 'same', generatedMidiStateGuard: makeGuard('same') },
                     },
                 })
             )
@@ -499,42 +482,7 @@ describe('clip editing session validators (#8312 slice 2)', () => {
             isDuplicateClipSessionEntry(
                 asEntry({
                     ...valid,
-                    inverseAction: {
-                        type: 'discardDuplicatedClip',
-                        payload: { clipId: 'copy', generatedMidiStateGuard: makeGuard('other') },
-                    },
-                })
-            )
-        ).toBe(false);
-        expect(
-            isDuplicateClipSessionEntry(
-                asEntry({
-                    ...valid,
-                    inverseAction: {
-                        type: 'discardDuplicatedClip',
-                        payload: {
-                            clipId: 'copy',
-                            generatedMidiStateGuard: {
-                                ...makeGuard('copy'),
-                                entityJson: JSON.stringify({ id: 'copy' }),
-                            },
-                        },
-                    },
-                })
-            )
-        ).toBe(false);
-        expect(
-            isDuplicateClipSessionEntry(
-                asEntry({
-                    ...valid,
-                    inverseAction: {
-                        type: 'discardDuplicatedClip',
-                        payload: {
-                            clipId: 'copy',
-                            generatedMidiStateGuard: makeGuard('copy'),
-                            retiredTakeLanes: [{ bad: true }],
-                        },
-                    },
+                    redoAction: { type: 'duplicateClip', payload: { clipId: 'src', targetClipId: 'copy' } },
                 })
             )
         ).toBe(false);

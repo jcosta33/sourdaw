@@ -1,14 +1,16 @@
 import { isExactAutomationLaneSnapshots } from '#/modules/Automation/useCases';
+import { isExactMidiClipDataActionSnapshot } from '#/modules/MIDI/useCases';
 import { type HandlerSessionActionEntry } from '#/utils/handlerContract';
 import { isRecord } from '#/utils/structuralEquality';
 
-import { isClipShape } from '../../stores/isExactClipSnapshot';
+import { isExactClipSnapshot } from '../../stores/isExactClipSnapshot';
 import { clipSatelliteStateCodec } from '../../useCases/timeOperations/clipSatelliteStateCodec';
 import { isRetiredTakeLanes } from '../isRetiredTakeLanes';
 
 const ACTION_KEYS = ['clipId', 'targetClipId'] as const;
 const INVERSE_KEYS = ['clipId', 'generatedMidiStateGuard', 'retiredTakeLanes'] as const;
 const GUARD_KEYS = ['entityJson', 'midiByClipIdJson', 'clipSatellitesJson', 'clipAutomationLanesJson'] as const;
+const SERIALIZED_MIDI_ENTRY_KEYS = ['notes', 'cc', 'pitchBends', 'migrated'] as const;
 
 function isNonEmptyString(value: unknown): value is string {
     return typeof value === 'string' && value.length > 0;
@@ -42,29 +44,61 @@ function readGuardStrings(value: unknown): GuardStrings | null {
     return { entityJson, midiByClipIdJson, clipSatellitesJson, clipAutomationLanesJson };
 }
 
-function isCreatedClipStateGuard(value: unknown, copyId: string): boolean {
+function isValidSerializedMidiMap(midiByClipId: unknown, copyId: string): boolean {
+    if (!isRecord(midiByClipId) || !hasExactKeys(midiByClipId, [copyId])) {
+        return false;
+    }
+    const entry = midiByClipId[copyId];
+    if (!isRecord(entry) || !hasExactKeys(entry, SERIALIZED_MIDI_ENTRY_KEYS) || typeof entry.migrated !== 'boolean') {
+        return false;
+    }
+    return isExactMidiClipDataActionSnapshot({
+        notes: entry.notes,
+        controlChanges: entry.cc,
+        pitchBends: entry.pitchBends,
+    });
+}
+
+function areGuardSatellitesAndLanesValid(
+    satellites: unknown,
+    lanes: unknown,
+    copyId: string,
+    trackId: string
+): boolean {
+    const decoded = clipSatelliteStateCodec.decodeEntries(satellites);
+    const satellitesValid = decoded !== null && decoded.length === 1 && decoded[0]?.clipId === copyId;
+    const lanesValid =
+        isExactAutomationLaneSnapshots(lanes) &&
+        lanes.every((lane) => lane.clipId === copyId && lane.trackId === trackId);
+    return satellitesValid && lanesValid;
+}
+
+function readValidatedGuardTrackId(value: unknown, copyId: string): string | null {
     const strings = readGuardStrings(value);
     if (!strings) {
-        return false;
+        return null;
     }
     try {
         const entity: unknown = JSON.parse(strings.entityJson);
+        if (
+            !isRecord(entity) ||
+            !isNonEmptyString(entity.trackId) ||
+            !isExactClipSnapshot(entity, copyId, entity.trackId)
+        ) {
+            return null;
+        }
         const midiByClipId: unknown = JSON.parse(strings.midiByClipIdJson);
         const satellites: unknown = JSON.parse(strings.clipSatellitesJson);
         const lanes: unknown = JSON.parse(strings.clipAutomationLanesJson);
-        const decodedSatellites = clipSatelliteStateCodec.decodeEntries(satellites);
-        return (
-            isClipShape(entity) &&
-            entity.id === copyId &&
-            isRecord(midiByClipId) &&
-            decodedSatellites !== null &&
-            decodedSatellites.length === 1 &&
-            decodedSatellites[0]?.clipId === copyId &&
-            isExactAutomationLaneSnapshots(lanes) &&
-            lanes.every((lane) => lane.clipId === copyId)
-        );
+        if (
+            !isValidSerializedMidiMap(midiByClipId, copyId) ||
+            !areGuardSatellitesAndLanesValid(satellites, lanes, copyId, entity.trackId)
+        ) {
+            return null;
+        }
+        return entity.trackId;
     } catch {
-        return false;
+        return null;
     }
 }
 
@@ -86,15 +120,15 @@ function isValidDuplicateInversePayload(payload: unknown, copyId: string): boole
         return false;
     }
     const keysAllowed = Object.keys(payload).every((key) => (INVERSE_KEYS as readonly string[]).includes(key));
-    if (
-        !keysAllowed ||
-        payload.clipId !== copyId ||
-        !isCreatedClipStateGuard(payload.generatedMidiStateGuard, copyId)
-    ) {
+    if (!keysAllowed || payload.clipId !== copyId) {
+        return false;
+    }
+    const trackId = readValidatedGuardTrackId(payload.generatedMidiStateGuard, copyId);
+    if (trackId === null) {
         return false;
     }
     if (Object.hasOwn(payload, 'retiredTakeLanes') && payload.retiredTakeLanes !== undefined) {
-        return isRetiredTakeLanes(payload.retiredTakeLanes, copyId);
+        return isRetiredTakeLanes(payload.retiredTakeLanes, copyId, trackId);
     }
     return true;
 }

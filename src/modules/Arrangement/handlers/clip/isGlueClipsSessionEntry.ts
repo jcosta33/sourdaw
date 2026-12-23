@@ -11,6 +11,11 @@ import { isPlainMidiGlueClip } from '../../useCases/clipEditing/isPlainMidiGlueC
 import { clipSatelliteStateCodec } from '../../useCases/timeOperations/clipSatelliteStateCodec';
 
 import { hasFiniteNumbers } from './hasFiniteNumbers';
+import {
+    glueAutomationLanesTransitionMatches,
+    glueMidiTransitionMatches,
+    glueSatellitesTransitionMatches,
+} from './isGlueClipsTransitionValid';
 
 const PAYLOAD_KEYS = ['expected', 'replacement'] as const;
 const SNAPSHOT_KEYS = ['trackId', 'clips', 'clipOrder', 'midi', 'clipSatellites', 'clipAutomationLanes'] as const;
@@ -149,39 +154,6 @@ function clipOrderTransitionMatches(before: ClipGlueActionSnapshot, after: ClipG
     return replaced && jsonValuesEqual(expectedOrder, after.clipOrder);
 }
 
-type GlueMidiClipData = ClipGlueActionSnapshot['midi']['clips'][number]['data'];
-
-function isAbsentMidiClipData(data: GlueMidiClipData): boolean {
-    return (
-        !data.notes.present &&
-        data.notes.value.length === 0 &&
-        !data.controlChanges.present &&
-        data.controlChanges.value.length === 0 &&
-        !data.pitchBends.present &&
-        data.pitchBends.value.length === 0
-    );
-}
-
-function midiGlueLifecycleMatches(
-    before: ClipGlueActionSnapshot,
-    after: ClipGlueActionSnapshot,
-    sourceIdSet: ReadonlySet<string>,
-    gluedId: string
-): boolean {
-    const gluedEntryBefore = before.midi.clips.find((item) => item.clipId === gluedId);
-    if (!gluedEntryBefore || !isAbsentMidiClipData(gluedEntryBefore.data)) {
-        return false;
-    }
-    if (before.midi.migratedAbsoluteNoteClipIds.value.includes(gluedId)) {
-        return false;
-    }
-    const sourcesCleared = after.midi.clips
-        .filter((item) => sourceIdSet.has(item.clipId))
-        .every((item) => isAbsentMidiClipData(item.data));
-    const sourcesNotMigrated = after.midi.migratedAbsoluteNoteClipIds.value.every((id) => !sourceIdSet.has(id));
-    return sourcesCleared && sourcesNotMigrated;
-}
-
 function resolveGlueDirection(
     expected: ClipGlueActionSnapshot,
     replacement: ClipGlueActionSnapshot
@@ -214,12 +186,26 @@ function crossSnapshotInvariantsHold(expected: ClipGlueActionSnapshot, replaceme
     if (!direction) {
         return false;
     }
-    const sourceIdSet = new Set(direction.before.clips.map((clip) => clip.id));
-    const unionIds = [...sourceIdSet, direction.gluedId];
+    const sortedSources = direction.before.clips.toSorted(
+        (left, right) => left.startBeat - right.startBeat || left.id.localeCompare(right.id)
+    );
+    const sortedSourceIds = sortedSources.map((clip) => clip.id);
+    const firstSourceId = sortedSourceIds[0];
+    const sourceIdSet = new Set(sortedSourceIds);
+    if (!firstSourceId || !hasSameIdSet([...sourceIdSet, direction.gluedId], affectedSet)) {
+        return false;
+    }
     return (
-        hasSameIdSet(unionIds, affectedSet) &&
         clipOrderTransitionMatches(direction.before, direction.after) &&
-        midiGlueLifecycleMatches(direction.before, direction.after, sourceIdSet, direction.gluedId)
+        glueMidiTransitionMatches(direction.before, direction.after, sourceIdSet, direction.gluedId) &&
+        glueSatellitesTransitionMatches({
+            before: direction.before,
+            after: direction.after,
+            firstSourceId,
+            sourceIdSet,
+            gluedId: direction.gluedId,
+        }) &&
+        glueAutomationLanesTransitionMatches(direction.before, direction.after, sortedSourceIds, direction.gluedId)
     );
 }
 
@@ -305,6 +291,9 @@ export function isGlueClipsSessionEntry(entry: HandlerSessionActionEntry): boole
         return false;
     }
     const { clipIds, targetClipId, expected, replacement } = entry.action.payload;
+    if (!hasFiniteNumbers(entry.action.payload)) {
+        return false;
+    }
     if (
         !isRestoreClipGlueStatePayload(entry.inverseAction.payload) ||
         !isRestoreClipGlueStatePayload(entry.redoAction.payload)
