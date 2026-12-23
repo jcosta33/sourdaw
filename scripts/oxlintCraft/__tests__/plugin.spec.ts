@@ -34,6 +34,7 @@ describe('sourdaw-craft plugin surface', () => {
             'no-json-parse-stringify',
             'no-long-array-chain',
             'no-positional-boolean-flags',
+            'no-shared-component-restyle',
             'no-silent-catch',
             'no-spread-clone-array-method',
             'no-useless-clone-spread',

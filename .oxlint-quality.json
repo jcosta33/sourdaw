@@ -80,6 +80,18 @@
             }
         },
         {
+            "files": ["src/**/*.tsx"],
+            "excludeFiles": [
+                "**/*.{spec,test,mock}.tsx",
+                "**/__tests__/**",
+                "src/**/testing/**",
+                "src/components/{ui,daw}/**"
+            ],
+            "rules": {
+                "sourdaw-craft/no-shared-component-restyle": "error"
+            }
+        },
+        {
             "files": ["src/{app,components,helpers,infra,modules,routes,utils}/**/*.{ts,tsx}"],
             "excludeFiles": [
                 "**/*.d.ts",

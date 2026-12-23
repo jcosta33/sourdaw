@@ -17,6 +17,7 @@ export type CraftRuleId =
     | 'no-fixed-test-sleep'
     | 'no-invalid-vitest-expect'
     | 'no-positional-boolean-flags'
+    | 'no-shared-component-restyle'
     | 'no-silent-catch';
 
 declare const plugin: {
