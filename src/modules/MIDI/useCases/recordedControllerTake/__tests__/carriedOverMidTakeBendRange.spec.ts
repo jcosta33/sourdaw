@@ -269,10 +269,11 @@ describe('carried-over clip whose earlier commit lands mid-take (#5534)', () => 
         expect(storedRangesAt(1, 1.5, 3)).toEqual([12, 2, 12]);
     });
 
-    it('keeps Take B early rows intact when retiring Take A after planning declared them', () => {
+    it('keeps Take B early rows intact and strips Take A changeover declarations when retiring Take A after planning', async () => {
         declareRange(0, 12);
         beginTake();
         recordBend(CLIP, 1);
+        recordBend(CLIP, 3);
         const retireTakeA = captureRecordedControllerRetirement(CLIP);
         const takeARowIds = (recordedControllerTakeState.buffers.get(CLIP)?.pitchBend ?? []).map((row) => row.id);
 
@@ -288,6 +289,74 @@ describe('carried-over clip whose earlier commit lands mid-take (#5534)', () => 
         const remaining = recordedControllerTakeState.buffers.get(CLIP);
         expect(remaining?.pitchBend.map((row) => row.id)).toEqual([takeBEarlyBendId]);
         expect(remaining?.pitchBend.some((row) => takeARowIds.includes(row.id))).toBe(false);
-        expect(remaining?.cc.length).toBeGreaterThan(0);
+        expect(remaining?.cc).toEqual([]);
+
+        recordBend(CLIP, 3.5);
+        transportStore.set({ ...transportStore.value!, isRecording: false });
+        await endRecordedControllerTake();
+
+        expect(storedRangesAt(1.5, 3.5)).toEqual([2, 2]);
+    });
+
+    it('replays a suffix bend after a loop wrap under the arrival-order live state, not the beat-end state', async () => {
+        declareRange(0, 12);
+        beginTake();
+
+        declareRange(0, 2);
+        sendNullRpn(0);
+        beginTake();
+        const rpnFive: [number, number][] = [
+            [RPN_MSB, 0],
+            [RPN_LSB, 0],
+            [DATA_MSB, 5],
+            [DATA_LSB, 0],
+        ];
+        const rpnTwelve: [number, number][] = [
+            [RPN_MSB, 0],
+            [RPN_LSB, 0],
+            [DATA_MSB, 12],
+            [DATA_LSB, 0],
+        ];
+        // Pass 1 at beat 3.0 sets RPN 0 = 5, then loop wraps to pass 2 at beat 0.5 setting RPN 0 = 12.
+        send(0, ...rpnFive);
+        recordCc(CLIP, 3.0, ...rpnFive);
+        send(0, ...rpnTwelve);
+        recordCc(CLIP, 0.5, ...rpnTwelve);
+
+        const prepared = prepareRecordedControllersCommit({ clip: spanOf(CLIP) });
+        recordBend(CLIP, 1.0);
+        prepared.write();
+        await prepared.finish();
+
+        transportStore.set({ ...transportStore.value!, isRecording: false });
+        await endRecordedControllerTake();
+
+        expect(storedRangesAt(1.0)).toEqual([12]);
+    });
+
+    it('does not emit duplicate changeover declarations when endRecordedControllerTake runs between describe and finish', async () => {
+        declareRange(0, 12);
+        beginTake();
+        recordBend(CLIP, 1);
+        recordBend(CLIP, 3);
+
+        declareRange(0, 2);
+        sendNullRpn(0);
+        beginTake();
+        recordBend(CLIP, 1.5);
+
+        const prepared = prepareRecordedControllersCommit({ clip: spanOf(CLIP) });
+        recordBend(CLIP, 3.5);
+        transportStore.set({ ...transportStore.value!, isRecording: false });
+        await endRecordedControllerTake();
+
+        prepared.write();
+        await prepared.finish();
+
+        expect(storedRangesAt(1, 1.5, 3, 3.5)).toEqual([12, 2, 12, 2]);
+        const rpnMsbAtSuffix = (mocks.midi.value?.ccByClipId[CLIP] ?? []).filter(
+            (row) => row.beat === 3.5 && row.controller === RPN_MSB && row.value === 0
+        );
+        expect(rpnMsbAtSuffix).toHaveLength(1);
     });
 });

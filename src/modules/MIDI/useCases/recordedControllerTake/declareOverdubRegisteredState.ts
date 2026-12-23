@@ -7,10 +7,8 @@ import { declareChannelState, isRegisteredParameterController } from '../../serv
 import { declareRegisteredStateInBuffer } from './declareRegisteredStateInBuffer';
 
 function replayRegisteredStateAfter(startState: readonly MidiCC[], addedCc: readonly MidiCC[]): MidiCC[] {
-    const sorted = addedCc
-        .filter((row) => isRegisteredParameterController(row.controller))
-        .toSorted((left, right) => left.beat - right.beat);
-    const channels = new Set([...startState.map((row) => row.channel), ...sorted.map((row) => row.channel)]);
+    const rpnCc = addedCc.filter((row) => isRegisteredParameterController(row.controller));
+    const channels = new Set([...startState.map((row) => row.channel), ...rpnCc.map((row) => row.channel)]);
     const stateAfter: MidiCC[] = [];
     for (const channel of [...channels].sort((first, second) => first - second)) {
         const state = createMidiChannelControllerState();
@@ -19,7 +17,7 @@ function replayRegisteredStateAfter(startState: readonly MidiCC[], addedCc: read
                 applyRegisteredParameterChange(state, row.controller, row.value);
             }
         }
-        for (const row of sorted) {
+        for (const row of rpnCc) {
             if (row.channel === channel) {
                 applyRegisteredParameterChange(state, row.controller, row.value);
             }
@@ -57,6 +55,7 @@ export function declareOverdubRegisteredState(clipId: string): void {
     }
     const startState = carriedOver?.declared?.stateAfter ?? buffer.registeredStateAtFirstRow ?? [];
     const rawOverdubCc = buffer.cc.slice(takeStart.cc);
+    const rawIds = new Set(rawOverdubCc.map((row) => row.id));
     declareRegisteredStateInBuffer({
         clipId,
         buffer,
@@ -65,10 +64,17 @@ export function declareOverdubRegisteredState(clipId: string): void {
         overdubStartState: startState,
     });
     if (carriedOver) {
+        const insertedIds = new Set(carriedOver.declared?.insertedIds ?? []);
+        for (const row of buffer.cc.slice(takeStart.cc)) {
+            if (!rawIds.has(row.id)) {
+                insertedIds.add(row.id);
+            }
+        }
         carriedOver.declared = {
             cc: buffer.cc.length,
             pitchBend: buffer.pitchBend.length,
             stateAfter: replayRegisteredStateAfter(startState, rawOverdubCc),
+            insertedIds,
         };
     }
 }

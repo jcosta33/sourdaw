@@ -55,6 +55,10 @@ export function prepareRecordedControllersCommit(input: Parameters<typeof planRe
         }
         buffer?.cc.splice(0, ccIds.length);
         buffer?.pitchBend.splice(0, bendIds.length);
+        if (buffer && carried?.declared) {
+            const { insertedIds } = carried.declared;
+            buffer.cc = buffer.cc.filter((row) => !insertedIds.has(row.id));
+        }
         const hasSuffix = !!buffer && (buffer.notes.length > 0 || buffer.cc.length > 0 || buffer.pitchBend.length > 0);
         if (hasSuffix && stateAfterDeclared !== undefined) {
             buffer.registeredStateAtFirstRow = stateAfterDeclared;
