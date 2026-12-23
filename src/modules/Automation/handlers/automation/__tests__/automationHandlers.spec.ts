@@ -1,9 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { defaultTrackState } from '#/modules/Arrangement/stores';
+import {
+    createTrack,
+    getAutomationParameterRange,
+    getAutomationParameterUnavailableReason,
+    setTrackStoreState,
+} from '#/modules/Arrangement/useCases';
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 
 import { addAutomationLane } from '../../../useCases/automation/addAutomationLane';
 import { addAutomationPoint } from '../../../useCases/automation/addAutomationPoint';
+import { setAutomationParameterRangeResolver } from '../../../useCases/automation/automationParameterRangeDependencies';
 import { quantizeAutomationBeats } from '../../../useCases/automation/quantizeAutomationBeats';
 import { removeAutomationPoint } from '../../../useCases/automation/removeAutomationPoint';
 import { removeAutomationPointById } from '../../../useCases/automation/removeAutomationPointById';
@@ -35,6 +43,11 @@ vi.mock('../../../useCases/getAutomationStoreState', () => ({ getAutomationStore
 describe('Automation Handlers', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        setAutomationParameterRangeResolver(getAutomationParameterRange, getAutomationParameterUnavailableReason);
+        setTrackStoreState({
+            ...defaultTrackState,
+            tracks: [createTrack({ id: 't1', name: 'Track 1', kind: 'audio', withoutDefaultDevice: true })],
+        });
         vi.mocked(getAutomationStoreState).mockReturnValue({
             lanes: [
                 {
@@ -58,9 +71,9 @@ describe('Automation Handlers', () => {
     it('handleAddAutomationLane should delegate to addAutomationLane', () => {
         void handleAddAutomationLane.execute({
             type: 'addAutomationLane',
-            payload: { trackId: 't1', parameterId: 'gain', parameterName: 'Gain', laneId: 'lane-1' },
+            payload: { trackId: 't1', parameterId: 'pan', parameterName: 'Pan', laneId: 'lane-1' },
         });
-        expect(addAutomationLane).toHaveBeenCalledWith('t1', 'gain', 'Gain', 'lane-1');
+        expect(addAutomationLane).toHaveBeenCalledWith('t1', 'pan', 'Pan', 'lane-1');
     });
 
     it('keeps the authored lane id on a no-op replay action', () => {
@@ -130,7 +143,18 @@ describe('Automation Handlers', () => {
 
         expect(description.inverseAction).toEqual({
             type: 'removeAutomationPoint',
-            payload: { laneId: 'l1', pointIndex: 1, pointId: 'point-2' },
+            payload: {
+                laneId: 'l1',
+                pointIndex: 1,
+                pointId: 'point-2',
+                expectedPoint: {
+                    id: 'point-2',
+                    beat: 8,
+                    value: 0.75,
+                    curve: 'linear',
+                    tension: 0,
+                },
+            },
         });
     });
 

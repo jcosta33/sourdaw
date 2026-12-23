@@ -1,10 +1,15 @@
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction } from '#/utils/handlerContract';
 
+import { type AutomationPointSnapshot } from '../../events/automationSnapshots';
+import { type AutomationLane, type AutomationPoint } from '../../models/Automation';
+import { is_exact_automation_point } from '../../stores/automationStore';
 import { removeAutomationPoint } from '../../useCases/automation/removeAutomationPoint';
 import { removeAutomationPointById } from '../../useCases/automation/removeAutomationPointById';
 import { getAutomationStoreState } from '../../useCases/getAutomationStoreState';
 
+import { automationPointSnapshotsMatch } from './automationPointSnapshotsMatch';
+import { clonePoint, projectLaneForTransform } from './automationTransformUndo';
 import {
     isRemoveAutomationPointPayload,
     isRemoveAutomationPointSessionEntry,
@@ -14,11 +19,36 @@ type RemoveAutomationPointPayload = {
     laneId: string;
     pointIndex: number;
     pointId?: string;
+    expectedPoint?: AutomationPointSnapshot;
 };
 
-function getTargetPoint(payload: RemoveAutomationPointPayload) {
-    const state = getAutomationStoreState();
-    const lane = state?.lanes.find((candidate) => candidate.id === payload.laneId);
+function hasValidOptionalExpectedPoint(payload: RemoveAutomationPointPayload): boolean {
+    if (payload.expectedPoint === undefined) {
+        return true;
+    }
+    return (
+        is_exact_automation_point(payload.expectedPoint) &&
+        (payload.pointId === undefined || payload.expectedPoint.id === payload.pointId)
+    );
+}
+
+function targetMatchesExpectedPoint(
+    point: AutomationPoint,
+    expectedPoint: AutomationPointSnapshot,
+    payloadPointId: string | undefined
+): boolean {
+    if (payloadPointId === undefined && expectedPoint.id === undefined) {
+        const withoutId = clonePoint(point);
+        delete withoutId.id;
+        return automationPointSnapshotsMatch([withoutId], [expectedPoint]);
+    }
+    return automationPointSnapshotsMatch([point], [expectedPoint]);
+}
+
+function getTargetPointFromLane(
+    lane: AutomationLane | undefined,
+    payload: RemoveAutomationPointPayload
+): AutomationPoint | undefined {
     if (!lane) {
         return undefined;
     }
@@ -29,6 +59,12 @@ function getTargetPoint(payload: RemoveAutomationPointPayload) {
         return undefined;
     }
     return lane.points[payload.pointIndex];
+}
+
+function getTargetPoint(payload: RemoveAutomationPointPayload): AutomationPoint | undefined {
+    const state = getAutomationStoreState();
+    const lane = state?.lanes.find((candidate) => candidate.id === payload.laneId);
+    return getTargetPointFromLane(lane, payload);
 }
 
 function createAddAutomationPointInversePayload(
@@ -58,24 +94,49 @@ function createAddAutomationPointInversePayload(
 }
 
 export const handleRemoveAutomationPoint = createHandler<'removeAutomationPoint'>({
+    canReportConflict: true,
     // An identified point that is already gone, or that an earlier member of the batch adds, needs
     // no admission from the store: removing it can only ever remove that point, and a point that
     // is gone leaves nothing to remove, so execute writes nothing. An index names whichever point
     // sits in that slot, so a missing one is refused.
-    validate: (action) => action.payload.pointId !== undefined || getTargetPoint(action.payload) !== undefined,
-    // Only an identified point survives divergence as the same point; an index
-    // names whichever point a concurrent edit has moved into that slot.
-    canReapplyAfterDivergence: (action) => action.payload.pointId !== undefined,
+    validate: (action, context) => {
+        if (!hasValidOptionalExpectedPoint(action.payload)) {
+            return false;
+        }
+        if (action.payload.pointId !== undefined) {
+            return true;
+        }
+        const projected = projectLaneForTransform(action.payload.laneId, context);
+        if (!projected.projectable) {
+            return true;
+        }
+        return projected.lane !== undefined && getTargetPointFromLane(projected.lane, action.payload) !== undefined;
+    },
+    // An identified point or one pinned by expectedPoint survives divergence as the same point; an
+    // unguarded index names whichever point a concurrent edit has moved into that slot.
+    canReapplyAfterDivergence: (action) =>
+        hasValidOptionalExpectedPoint(action.payload) &&
+        (action.payload.pointId !== undefined || action.payload.expectedPoint !== undefined),
     execute: (action) => {
         const point = getTargetPoint(action.payload);
+        if (action.payload.expectedPoint !== undefined) {
+            if (
+                !hasValidOptionalExpectedPoint(action.payload) ||
+                !point ||
+                !targetMatchesExpectedPoint(point, action.payload.expectedPoint, action.payload.pointId)
+            ) {
+                return { status: 'conflict' };
+            }
+        }
         if (!point) {
-            return;
+            return action.payload.pointId === undefined ? { status: 'conflict' } : { status: 'no-write' };
         }
         if (action.payload.pointId) {
             removeAutomationPointById(action.payload.laneId, action.payload.pointId);
-            return;
+            return { status: 'written' };
         }
         removeAutomationPoint(action.payload.laneId, point.beat);
+        return { status: 'written' };
     },
     // Runs PRE-execute (see executeAppAction). The inverse of removing a point is
     // re-adding it. `removeAutomationPoint` deletes every point at the target beat,
@@ -83,10 +144,13 @@ export const handleRemoveAutomationPoint = createHandler<'removeAutomationPoint'
     // in the lane — otherwise sibling points at the same beat would be lost on undo
     // and could not be restored. When duplicates exist we omit the inverse rather than
     // emit a lossy one.
-    describe: (action) => {
-        const state = getAutomationStoreState();
-        const lane = state?.lanes.find((candidate) => candidate.id === action.payload.laneId);
-        const point = getTargetPoint(action.payload);
+    describe: (action, context) => {
+        const projected = projectLaneForTransform(action.payload.laneId, context);
+        if (!projected.projectable) {
+            return { label: 'Remove automation point' };
+        }
+        const lane = projected.lane;
+        const point = getTargetPointFromLane(lane, action.payload);
         if (!lane || !point) {
             return { label: 'Remove automation point' };
         }
@@ -138,6 +202,8 @@ export const handleRemoveAutomationPoint = createHandler<'removeAutomationPoint'
                 },
             };
         }
+        const isRecordedReplay = context?.recordedRedo !== undefined || context?.replaysRecordedHistory === true;
+        stampExpectedPointForForwardRemoval(action.payload, point, isRecordedReplay);
         return {
             label: 'Remove automation point',
             inverseAction: {
@@ -150,3 +216,13 @@ export const handleRemoveAutomationPoint = createHandler<'removeAutomationPoint'
     validateSessionEntry: isRemoveAutomationPointSessionEntry,
     undoable: true,
 });
+
+function stampExpectedPointForForwardRemoval(
+    payload: RemoveAutomationPointPayload,
+    point: AutomationPoint,
+    isRecordedReplay: boolean
+): void {
+    if (!isRecordedReplay && payload.expectedPoint === undefined) {
+        payload.expectedPoint = clonePoint(point);
+    }
+}
