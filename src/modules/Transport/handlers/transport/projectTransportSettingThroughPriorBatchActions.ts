@@ -46,55 +46,67 @@ export function projectTimeSignatureThroughPriorBatchActions(
     return projected;
 }
 
+function applySetLoopEnabledToProjection(projected: TransportState, enabled: boolean): TransportState {
+    if (!enabled) {
+        return { ...projected, isLooping: false };
+    }
+    const region = resolveLoopEnableRegion(projected);
+    if (region) {
+        return { ...projected, ...region, isLooping: true };
+    }
+    if (projected.loopEnd > projected.loopStart) {
+        return { ...projected, isLooping: true };
+    }
+    return projected;
+}
+
+function applyLoopActionToProjection(projected: TransportState, action: AppAction): TransportState {
+    if (
+        action.type === 'setTimeSignature' &&
+        isValidTimeSignature(action.payload.numerator, action.payload.denominator)
+    ) {
+        return {
+            ...projected,
+            timeSignatureNumerator: action.payload.numerator,
+            timeSignatureDenominator: action.payload.denominator,
+        };
+    }
+    if (action.type === 'setLoopEnabled') {
+        return applySetLoopEnabledToProjection(projected, action.payload.enabled);
+    }
+    if (action.type === 'toggleLoop') {
+        const next = resolveNextLoopRegion(projected);
+        return next ? { ...projected, ...next } : projected;
+    }
+    if (
+        action.type === 'setLoopRegion' &&
+        Number.isFinite(action.payload.startBeat) &&
+        Number.isFinite(action.payload.endBeat)
+    ) {
+        const bounds = normalizeLoopRegionBounds(action.payload.startBeat, action.payload.endBeat);
+        return {
+            ...projected,
+            ...bounds,
+            isLooping: bounds.loopEnd > bounds.loopStart ? projected.isLooping : false,
+        };
+    }
+    if (
+        action.type === 'restoreLoopRegion' &&
+        isValidLoopRegion(action.payload.expected) &&
+        isValidLoopRegion(action.payload.replacement)
+    ) {
+        return { ...projected, ...action.payload.replacement };
+    }
+    return projected;
+}
+
 export function projectLoopStateThroughPriorBatchActions(
     live: TransportState,
     context: HandlerValidationContext | undefined
 ): TransportState {
     let projected = live;
     for (const action of priorActions(context)) {
-        if (
-            action.type === 'setTimeSignature' &&
-            isValidTimeSignature(action.payload.numerator, action.payload.denominator)
-        ) {
-            projected = {
-                ...projected,
-                timeSignatureNumerator: action.payload.numerator,
-                timeSignatureDenominator: action.payload.denominator,
-            };
-        } else if (action.type === 'setLoopEnabled') {
-            if (!action.payload.enabled) {
-                projected = { ...projected, isLooping: false };
-            } else {
-                const region = resolveLoopEnableRegion(projected);
-                if (region) {
-                    projected = { ...projected, ...region, isLooping: true };
-                } else if (projected.loopEnd > projected.loopStart) {
-                    projected = { ...projected, isLooping: true };
-                }
-            }
-        } else if (action.type === 'toggleLoop') {
-            const next = resolveNextLoopRegion(projected);
-            if (next) {
-                projected = { ...projected, ...next };
-            }
-        } else if (
-            action.type === 'setLoopRegion' &&
-            Number.isFinite(action.payload.startBeat) &&
-            Number.isFinite(action.payload.endBeat)
-        ) {
-            const bounds = normalizeLoopRegionBounds(action.payload.startBeat, action.payload.endBeat);
-            projected = {
-                ...projected,
-                ...bounds,
-                isLooping: bounds.loopEnd > bounds.loopStart ? projected.isLooping : false,
-            };
-        } else if (
-            action.type === 'restoreLoopRegion' &&
-            isValidLoopRegion(action.payload.expected) &&
-            isValidLoopRegion(action.payload.replacement)
-        ) {
-            projected = { ...projected, ...action.payload.replacement };
-        }
+        projected = applyLoopActionToProjection(projected, action);
     }
     return projected;
 }

@@ -5,8 +5,18 @@ import { getTransportState } from '../../useCases/transportQueries/getTransportS
 
 import { projectTimeSignatureThroughPriorBatchActions } from './projectTransportSettingThroughPriorBatchActions';
 
+type TimeSignature = { numerator: number; denominator: number };
+
+function readCurrentTimeSignature(): TimeSignature | null {
+    const state = getTransportState();
+    if (!state) {
+        return null;
+    }
+    return { numerator: state.timeSignatureNumerator, denominator: state.timeSignatureDenominator };
+}
+
 function matchesExpectedTimeSignature(
-    current: { numerator: number; denominator: number } | null,
+    current: TimeSignature | null,
     payload: { expectedNumerator?: number; expectedDenominator?: number }
 ): boolean {
     if (payload.expectedNumerator !== undefined && current?.numerator !== payload.expectedNumerator) {
@@ -26,72 +36,54 @@ export const handleSetTimeSignature = createHandler<'setTimeSignature'>({
         if (action.payload.expectedNumerator === undefined && action.payload.expectedDenominator === undefined) {
             return true;
         }
-        const state = getTransportState();
-        if (!state) {
+        const current = readCurrentTimeSignature();
+        if (!current) {
             return false;
         }
-        const projected = projectTimeSignatureThroughPriorBatchActions(
-            { numerator: state.timeSignatureNumerator, denominator: state.timeSignatureDenominator },
-            context
-        );
+        const projected = projectTimeSignatureThroughPriorBatchActions(current, context);
         return matchesExpectedTimeSignature(projected, action.payload);
     },
     execute: (action) => {
-        const state = getTransportState();
-        const current = state
-            ? { numerator: state.timeSignatureNumerator, denominator: state.timeSignatureDenominator }
-            : null;
-        if (!matchesExpectedTimeSignature(current, action.payload)) {
+        if (!matchesExpectedTimeSignature(readCurrentTimeSignature(), action.payload)) {
             return { status: 'conflict' };
         }
         setTimeSignature(action.payload.numerator, action.payload.denominator);
         return { status: 'written' };
     },
     isNoop: (action) => {
-        const state = getTransportState();
-        const current = state
-            ? { numerator: state.timeSignatureNumerator, denominator: state.timeSignatureDenominator }
-            : null;
+        const current = readCurrentTimeSignature();
         if (!matchesExpectedTimeSignature(current, action.payload)) {
             return false;
         }
-        return (
-            state?.timeSignatureNumerator === action.payload.numerator &&
-            state.timeSignatureDenominator === action.payload.denominator
-        );
+        return current?.numerator === action.payload.numerator && current.denominator === action.payload.denominator;
     },
     describe: (action, context) => {
-        const state = getTransportState();
-        const previous = state
-            ? projectTimeSignatureThroughPriorBatchActions(
-                  { numerator: state.timeSignatureNumerator, denominator: state.timeSignatureDenominator },
-                  context
-              )
-            : null;
+        const label = `Set time signature ${action.payload.numerator}/${action.payload.denominator}`;
+        const current = readCurrentTimeSignature();
+        if (!current) {
+            return { label, inverseAction: null };
+        }
+        const previous = projectTimeSignatureThroughPriorBatchActions(current, context);
         return {
-            label: `Set time signature ${action.payload.numerator}/${action.payload.denominator}`,
-            inverseAction: previous
-                ? {
-                      type: 'setTimeSignature',
-                      payload: {
-                          numerator: previous.numerator,
-                          denominator: previous.denominator,
-                          expectedNumerator: action.payload.numerator,
-                          expectedDenominator: action.payload.denominator,
-                      },
-                  }
-                : null,
-            redoAction: previous
-                ? {
-                      type: 'setTimeSignature',
-                      payload: {
-                          numerator: action.payload.numerator,
-                          denominator: action.payload.denominator,
-                          expectedNumerator: previous.numerator,
-                          expectedDenominator: previous.denominator,
-                      },
-                  }
-                : undefined,
+            label,
+            inverseAction: {
+                type: 'setTimeSignature',
+                payload: {
+                    numerator: previous.numerator,
+                    denominator: previous.denominator,
+                    expectedNumerator: action.payload.numerator,
+                    expectedDenominator: action.payload.denominator,
+                },
+            },
+            redoAction: {
+                type: 'setTimeSignature',
+                payload: {
+                    numerator: action.payload.numerator,
+                    denominator: action.payload.denominator,
+                    expectedNumerator: previous.numerator,
+                    expectedDenominator: previous.denominator,
+                },
+            },
         };
     },
     undoable: true,

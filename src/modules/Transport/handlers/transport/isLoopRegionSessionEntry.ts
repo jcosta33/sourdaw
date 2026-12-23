@@ -114,6 +114,22 @@ function isValidSetLoopEnabledPayload(payload: unknown): payload is { enabled: b
     );
 }
 
+function isGuardedToggleRedoAction(
+    redoAction: HandlerSessionActionEntry['redoAction'],
+    enabled: boolean,
+    actionExpected: boolean | undefined
+): boolean {
+    if (redoAction?.type !== 'setLoopEnabled' || !isValidSetLoopEnabledPayload(redoAction.payload)) {
+        return false;
+    }
+    const matchesActionExpected = actionExpected === undefined || actionExpected === !enabled;
+    return (
+        matchesActionExpected &&
+        redoAction.payload.enabled === enabled &&
+        redoAction.payload.expectedEnabled === !enabled
+    );
+}
+
 function isPlainToggleLoopEnabledEntry(
     entry: HandlerSessionActionEntry,
     enabled: boolean,
@@ -127,19 +143,11 @@ function isPlainToggleLoopEnabledEntry(
     ) {
         return false;
     }
-    const isLegacyUnguarded =
-        inverseAction.payload.expectedEnabled === undefined && redoAction === undefined && actionExpected === undefined;
-    if (isLegacyUnguarded) {
-        return true;
+    const inverseExpected = inverseAction.payload.expectedEnabled;
+    if (inverseExpected === undefined) {
+        return redoAction === undefined && actionExpected === undefined;
     }
-    return (
-        inverseAction.payload.expectedEnabled === enabled &&
-        redoAction?.type === 'setLoopEnabled' &&
-        isValidSetLoopEnabledPayload(redoAction.payload) &&
-        redoAction.payload.enabled === enabled &&
-        redoAction.payload.expectedEnabled === !enabled &&
-        (actionExpected === undefined || actionExpected === !enabled)
-    );
+    return inverseExpected === enabled && isGuardedToggleRedoAction(redoAction, enabled, actionExpected);
 }
 
 function isEmptyRegionEnableLoopEntry(
