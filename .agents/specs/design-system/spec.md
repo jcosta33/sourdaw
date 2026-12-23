@@ -60,10 +60,11 @@ in warm paper-toned metal.
 - Detached, knob caps and fader caps only: their own metal, lit from above, sitting in a black seat.
 
 A key is an inlay whose face sits level with the sheet, darkest at the top and meeting the sheet's
-tone at the bottom; it must not be lighter than its sheet at the top. Warmth must come from brass,
-lamps, readouts, cap metal, and text, not from panels, gaps, or empty working areas.
+tone at the bottom; it must not be lighter than its sheet at the top. The primary action is the one
+exception, a key filled with matte brass. Warmth must come from brass, lamps, readouts, cap metal,
+and text; no warmth is added to panels, gaps, or empty working areas beyond the metal's own tone.
 
-Verify with: `manual` — render the component gallery in both themes and confirm each element is one of the five kinds and meets that kind's requirements, keys are no lighter than their sheet at the top, and panels, gaps, and empty working areas carry no warmth of their own
+Verify with: `manual` — render the component gallery in both themes and confirm each element is one of the five kinds and meets that kind's requirements, keys other than the primary action are no lighter than their sheet at the top, and panels, gaps, and empty working areas carry no warmth beyond the metal's own tone
 
 ### AC-004 — Signal colors follow DAW conventions
 
@@ -162,11 +163,11 @@ Verify with: `manual` — confirm the UI and mono font stacks, the size steps, t
 
 The spec must record its implementation status: which utilities and tokens exist today
 (`daw-panel-surface`/`daw-inset-surface` in `src/styles/main.css`, tokens in `tokens.css`), what is
-done well (shared sheet and inlay edges via `@utility`), where the code does not yet meet AC-003
-(menus and dialogs drawn a step lighter with a cast shadow, and keys drawn with `daw-panel-surface`
-lighter at the top), and a pointer to the not-implemented and needs-refactoring items.
+done well (shared sheet and inlay edges via `@utility`), and a pointer to the not-implemented and
+needs-refactoring items. The shared styles that do not yet meet AC-003 are listed in
+`docs/design-system.md`.
 
-Verify with: `manual` — read the implementation-status section and confirm it names the existing utilities/tokens, the done-well assessment, both AC-003 gaps, and a pointer to the gap inventory
+Verify with: `manual` — read the implementation-status section and confirm it names the existing utilities/tokens, the done-well assessment, and a pointer to the gap inventory, and that the list in `docs/design-system.md` matches the code
 
 ### AC-016 — Level meters follow the named ballistics
 

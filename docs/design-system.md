@@ -18,11 +18,19 @@ The interface is one sheet of deep black, slightly warm metal. Every element is 
 
 Menus and dialogs are the same metal as every other sheet. The dark around them separates them, not a lighter tone.
 
-A key is an inlay whose face sits level with the sheet: darkest at the top, meeting the sheet's tone at the bottom. A key lighter than its sheet at the top is wrong.
+A key is an inlay whose face sits level with the sheet: darkest at the top, meeting the sheet's tone at the bottom. A key lighter than its sheet at the top is wrong. The primary action is the one exception: a key filled with matte brass.
 
-Warmth comes from brass, lamps, readouts, cap metal and text, not from panels, gaps or empty working areas.
+Warmth comes from brass, lamps, readouts, cap metal and text. No warmth is added to panels, gaps or empty working areas beyond the metal's own tone.
 
-These rules bind shared tokens and new work, and some code does not follow them yet. `daw-floating-surface` still draws menus, popovers and tooltips a step lighter with a cast shadow, and the dialog primitive does the same through `--surface-dialog` and `--shadow-elevation-modal`. Keys drawn with `daw-panel-surface` or the `transport` button variant are still lighter at the top, and `daw-empty-state-surface` is filled a step lighter than `--color-bg-well`.
+These rules bind shared tokens and new work; the shared styles below do not follow them yet.
+
+- Menus, popovers and tooltips (`daw-floating-surface`): a step lighter than the sheet, with a cast shadow.
+- Dialogs: the same, through `--surface-dialog` and `--shadow-elevation-modal`; the workspace size uses `--surface-raised`.
+- Keys: lighter at the top when drawn with `daw-panel-surface` or as the `transport` or `destructive` button; `transport` and `destructive` also cast a small shadow. The `outline` button has a flat face under a lit top edge.
+- Inlays: `daw-inset-surface` and `daw-control-strip` lay a faint light tint over the well tone, and `daw-empty-state-surface` is filled a step lighter.
+- Device faceplates and windows in `main.css`: some carry coloured tints and glows, faceplates on the sheet itself and windows over their inset ground.
+
+The slider rail keeps a full light outline on purpose, so that it stays visible against the sheet.
 
 Compose shadows from the colour tokens (`--color-recess-cut`, `--color-shadow-edge`, `--color-light-edge`, `--color-cast-shadow`), never from literal colours, so both themes follow. The light theme uses the same construction.
 
