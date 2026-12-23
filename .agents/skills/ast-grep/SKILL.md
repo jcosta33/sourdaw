@@ -48,8 +48,3 @@ Each recipe needs a second run with `--lang tsx` wherever the shape can occur in
 - Real-time assertion macro: `pnpm exec ast-grep run --lang rust -p 'debug_assert!($$$ARGS)' crates`.
 
 To count matches, append `--json=compact` and pipe through `python3 -c "import json,sys; print(len(json.load(sys.stdin)))"`.
-
-## References
-
-- [AGENTS.md](../../../AGENTS.md) — Checks section: the structural-search contract.
-- `.claude/settings.json` — this change's denies: the ast-grep wildcard family and launcher shapes, wholesale denial of the deprecated `sg` alias, and `pnpm dlx` of the package.

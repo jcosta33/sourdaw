@@ -1288,3 +1288,218 @@ describe('reconcileCrdtSlot authorship compares rows as the document stores them
         expect(reconcileOverPeerDeletion({ baseA, storedA: storedA ?? baseA, desiredA })).toStrictEqual(['A', 'B']);
     });
 });
+
+describe('reconcileCrdtSlot captured presence under ambiguous collections (#6883)', () => {
+    it('keeps a peer-deleted uniquely held row deleted when an unrelated row is duplicated in captured presence', () => {
+        const row: Row = { id: 'a', name: 'a0' };
+        const doc: Doc = { slot: { rows: [] } };
+
+        reconcileCrdtSlot({
+            doc,
+            key: 'slot',
+            baseValue: { rows: [row] },
+            value: { rows: [row] },
+            documentPresence: {
+                slot: {
+                    rows: [row, { id: 'b', name: 'b0' }, { id: 'b', name: 'b1' }],
+                },
+            },
+        });
+
+        expect(slotOf(doc).rows).toStrictEqual([]);
+    });
+
+    it.each([
+        { label: 'an empty captured snapshot', capturedRows: [] },
+        {
+            label: 'an unrelated duplicate only',
+            capturedRows: [
+                { id: 'b', name: 'b0' },
+                { id: 'b', name: 'b1' },
+            ],
+        },
+    ])('lands a genuinely absent seed row under $label', ({ capturedRows }) => {
+        const row: Row = { id: 'a', name: 'a0' };
+        const doc: Doc = { slot: { rows: [] } };
+
+        reconcileCrdtSlot({
+            doc,
+            key: 'slot',
+            baseValue: { rows: [row] },
+            value: { rows: [row] },
+            documentPresence: { slot: { rows: capturedRows } },
+        });
+
+        expect(slotOf(doc).rows).toStrictEqual([row]);
+    });
+
+    it('keeps a peer-deleted row deleted when no document presence snapshot was captured', () => {
+        const row: Row = { id: 'a', name: 'a0' };
+        const doc: Doc = { slot: { rows: [] } };
+
+        reconcileCrdtSlot({
+            doc,
+            key: 'slot',
+            baseValue: { rows: [row] },
+            value: { rows: [row] },
+            documentPresence: undefined,
+        });
+
+        expect(slotOf(doc).rows).toStrictEqual([]);
+    });
+
+    it.each([
+        { label: 'an id-less record', badElement: { name: 'no-id' } },
+        { label: 'a null element', badElement: null },
+    ])('retains captured presence and uncertainty when the snapshot contains $label', ({ badElement }) => {
+        const row: Row = { id: 'a', name: 'a0' };
+        const seed: Row = { id: 'seed', name: 's0' };
+        const docWithDeletedA: Doc = { slot: { rows: [] } };
+        const docWithAbsentSeed: Doc = { slot: { rows: [] } };
+        const capturedPresence: CrdtSlotPresence = { slot: { rows: [row, badElement] } };
+
+        reconcileCrdtSlot({
+            doc: docWithDeletedA,
+            key: 'slot',
+            baseValue: { rows: [row] },
+            value: { rows: [row] },
+            documentPresence: capturedPresence,
+        });
+        reconcileCrdtSlot({
+            doc: docWithAbsentSeed,
+            key: 'slot',
+            baseValue: { rows: [seed] },
+            value: { rows: [seed] },
+            documentPresence: capturedPresence,
+        });
+
+        expect(slotOf(docWithDeletedA).rows).toStrictEqual([]);
+        expect(slotOf(docWithAbsentSeed).rows).toStrictEqual([]);
+    });
+
+    it('retains uncertainty when the captured collection is neither an array nor undefined', () => {
+        const row: Row = { id: 'a', name: 'a0' };
+        const doc: Doc = { slot: { rows: [] } };
+
+        reconcileCrdtSlot({
+            doc,
+            key: 'slot',
+            baseValue: { rows: [row] },
+            value: { rows: [row] },
+            documentPresence: { slot: { rows: { legacy: true } } },
+        });
+
+        expect(slotOf(doc).rows).toStrictEqual([]);
+    });
+
+    it('keeps a duplicated row deleted when the peer deleted it', () => {
+        const doc: Doc = { slot: { rows: [] } };
+
+        reconcileCrdtSlot({
+            doc,
+            key: 'slot',
+            baseValue: { rows: [{ id: 'b', name: 'b0' }] },
+            value: { rows: [{ id: 'b', name: 'b0' }] },
+            documentPresence: {
+                slot: {
+                    rows: [
+                        { id: 'a', name: 'a0' },
+                        { id: 'b', name: 'b0' },
+                        { id: 'b', name: 'b1' },
+                    ],
+                },
+            },
+        });
+
+        expect(slotOf(doc).rows).toStrictEqual([]);
+    });
+
+    it('keeps nested peer-deleted fields deleted while still landing an absent nested seed in a uniquely held row', () => {
+        type MetaRow = { id: string; name: string; meta?: string; seed?: string };
+        const doc: Doc = {
+            slot: {
+                rows: [
+                    { id: 'a', name: 'a0' },
+                    { id: 'b', name: 'b0' },
+                ],
+            },
+        };
+        const baseRows: MetaRow[] = [
+            { id: 'a', name: 'a0', meta: 'mA', seed: 'sA' },
+            { id: 'b', name: 'b0', meta: 'mB' },
+        ];
+
+        reconcileCrdtSlot({
+            doc,
+            key: 'slot',
+            baseValue: { rows: baseRows },
+            value: { rows: baseRows },
+            documentPresence: {
+                slot: {
+                    rows: [
+                        { id: 'a', name: 'a0', meta: 'mA' },
+                        { id: 'b', name: 'b0', meta: 'mB0' },
+                        { id: 'b', name: 'b1', meta: 'mB1' },
+                    ],
+                },
+            },
+        });
+
+        expect((doc.slot as { rows: MetaRow[] }).rows).toStrictEqual([
+            { id: 'a', name: 'a0', seed: 'sA' },
+            { id: 'b', name: 'b0' },
+        ]);
+    });
+
+    it('preserves peer edits, peer order, and surviving Automerge row identities without resurrecting deleted row a', () => {
+        const initial = from<AutomergeSlotDoc>({
+            slot: {
+                rows: [
+                    { id: 'a', name: 'a0' },
+                    { id: 'b', name: 'b0' },
+                    { id: 'b', name: 'b1' },
+                    { id: 'c', name: 'c0' },
+                ],
+            },
+        });
+        const capturedPresence: CrdtSlotPresence = { slot: structuredClone(initial.slot) };
+        const baseRows: Row[] = [
+            { id: 'a', name: 'a0' },
+            { id: 'b', name: 'b0' },
+            { id: 'c', name: 'c0' },
+        ];
+        const peerDoc = change(initial, (draft) => {
+            draft.slot.rows.splice(0, 1); // delete a
+            draft.slot.rows.splice(1, 1); // drop duplicate b1
+            draft.slot.rows[0]!.name = 'b-peer';
+            const movedB: Row = { id: draft.slot.rows[0]!.id, name: draft.slot.rows[0]!.name };
+            draft.slot.rows.splice(0, 1);
+            draft.slot.rows.push(movedB); // reorder [c, b]
+        });
+        const cObjectId = getObjectId(peerDoc.slot.rows[0]);
+        const bObjectId = getObjectId(peerDoc.slot.rows[1]);
+
+        const result = change(peerDoc, (draft) => {
+            reconcileCrdtSlot({
+                doc: draft,
+                key: 'slot',
+                baseValue: { rows: baseRows },
+                value: {
+                    rows: [
+                        { id: 'a', name: 'a0' },
+                        { id: 'b', name: 'b0' },
+                        { id: 'c', name: 'c0' },
+                    ],
+                },
+                documentPresence: capturedPresence,
+            });
+        });
+
+        expect(plainRows(result)).toStrictEqual([
+            { id: 'c', name: 'c0' },
+            { id: 'b', name: 'b-peer' },
+        ]);
+        expect(getObjectId(result.slot.rows[0])).toBe(cObjectId);
+        expect(getObjectId(result.slot.rows[1])).toBe(bObjectId);
+    });
+});
