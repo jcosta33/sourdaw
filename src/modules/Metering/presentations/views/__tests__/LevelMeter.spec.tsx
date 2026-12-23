@@ -393,6 +393,25 @@ describe('LevelMeter', () => {
             expect(sizer!.style.height).toBe('59px');
         });
     });
+    it('caps the backing store at a device ratio of 2', () => {
+        vi.stubGlobal('devicePixelRatio', 3);
+        try {
+            const { container } = renderWithTooltip(<LevelMeter trackId={null} />);
+            const canvas = container.querySelector('canvas')!;
+            // The resize double reports an 8px wide column: 8 x 2 = 16 backing pixels, not 8 x 3.
+            expect(canvas.width).toBe(16);
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it('puts 4px (gap-1) between the scale numbers and the meter, not 1px', () => {
+        const { container } = renderWithTooltip(<LevelMeter trackId={null} />);
+        const meter = container.querySelector('[role="meter"]');
+        expect(meter).toHaveClass('gap-1');
+        expect(meter).not.toHaveClass('gap-px');
+    });
+
     it.each([null, 'track-17'])('forwards the exact scheduler frame to the %s peak query', (trackId) => {
         renderWithTooltip(<LevelMeter trackId={trackId} />);
         expect(mocks.scheduledTick).not.toBeNull();

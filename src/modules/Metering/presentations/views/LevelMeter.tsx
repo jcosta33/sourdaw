@@ -5,6 +5,7 @@ import { METER_FLOOR_DB } from '#/utils/audioLevelLaw';
 import { animationScheduler } from '#/utils/DOM/AnimationScheduler';
 import { cn } from '#/utils/Styles/cn';
 
+import { screenDeviceRatio } from '../renderers/screenCanvas';
 import { screenColor } from '../renderers/screenPalette';
 import { ScreenFrame } from './ScreenFrame';
 
@@ -118,10 +119,10 @@ export const LevelMeter = ({ trackId, height = 'h-full', width = 'w-2' }: LevelM
             for (const entry of entries) {
                 w = entry.contentRect.width;
                 h = entry.contentRect.height;
-                const dpr = window.devicePixelRatio || 1;
-                canvas.width = w * dpr;
-                canvas.height = h * dpr;
-                ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+                const ratio = screenDeviceRatio();
+                canvas.width = w * ratio;
+                canvas.height = h * ratio;
+                ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
                 rebuildGradient();
                 setMeasuredHeight(h);
             }
@@ -254,7 +255,7 @@ export const LevelMeter = ({ trackId, height = 'h-full', width = 'w-2' }: LevelM
     return (
         <div
             ref={meterRef}
-            className={cn('flex gap-px', height)}
+            className={cn('flex gap-1', height)}
             role="meter"
             aria-label="Level meter"
             aria-valuemin={MIN_DB}

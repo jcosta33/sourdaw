@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { sizeScreenCanvas } from '../screenCanvas';
+import { screenDeviceRatio, sizeScreenCanvas } from '../screenCanvas';
 
 /**
  * `sizeScreenCanvas` owns the device-pixel sizing of a screen canvas: the
@@ -13,6 +13,27 @@ const createCtx = () => {
     const setTransform = vi.fn();
     return { ctx: { setTransform } as unknown as CanvasRenderingContext2D, setTransform };
 };
+
+describe('screenDeviceRatio', () => {
+    let originalDevicePixelRatio: number;
+
+    beforeEach(() => {
+        originalDevicePixelRatio = window.devicePixelRatio;
+    });
+
+    afterEach(() => {
+        window.devicePixelRatio = originalDevicePixelRatio;
+    });
+
+    it('is the device ratio up to 2, and 1 when none is reported', () => {
+        window.devicePixelRatio = 1.5;
+        expect(screenDeviceRatio()).toBe(1.5);
+        window.devicePixelRatio = 3;
+        expect(screenDeviceRatio()).toBe(2);
+        window.devicePixelRatio = 0;
+        expect(screenDeviceRatio()).toBe(1);
+    });
+});
 
 describe('sizeScreenCanvas', () => {
     let originalDevicePixelRatio: number;
