@@ -130,6 +130,62 @@ export function isValidAddAutomationPointPayload(payload: unknown): payload is A
     return presentLevelKeys.length === 1 && levelKey !== undefined && isFiniteNumber(payload[levelKey]);
 }
 
+function controlPointMatches(
+    left: { readonly x: number; readonly y: number } | undefined,
+    right: { readonly x: number; readonly y: number } | undefined
+): boolean {
+    return left?.x === right?.x && left?.y === right?.y;
+}
+
+function expectedPointMatchesAddPayload(
+    expectedPoint: NonNullable<RemoveAutomationPointPayload['expectedPoint']>,
+    addPayload: AddAutomationPointPayload
+): boolean {
+    if (
+        expectedPoint.id !== addPayload.pointId ||
+        expectedPoint.beat !== addPayload.beat ||
+        expectedPoint.curve !== (addPayload.curve ?? 'linear') ||
+        expectedPoint.tension !== (addPayload.tension ?? 0) ||
+        expectedPoint.stairSteps !== addPayload.stairSteps ||
+        !controlPointMatches(expectedPoint.cp1, addPayload.cp1) ||
+        !controlPointMatches(expectedPoint.cp2, addPayload.cp2)
+    ) {
+        return false;
+    }
+    return addPayload.value === undefined || expectedPoint.value === addPayload.value;
+}
+
+function toInversePointSnapshot(inverse: AddAutomationPointPayload) {
+    const snapshot: {
+        id?: string;
+        beat: number;
+        value: number;
+        curve: string;
+        tension: number;
+        stairSteps?: number;
+        cp1?: { x: number; y: number };
+        cp2?: { x: number; y: number };
+    } = {
+        beat: inverse.beat,
+        value: inverse.value ?? Number.NaN,
+        curve: inverse.curve ?? '',
+        tension: inverse.tension ?? Number.NaN,
+    };
+    if (inverse.pointId !== undefined) {
+        snapshot.id = inverse.pointId;
+    }
+    if (inverse.stairSteps !== undefined) {
+        snapshot.stairSteps = inverse.stairSteps;
+    }
+    if (inverse.cp1 !== undefined) {
+        snapshot.cp1 = inverse.cp1;
+    }
+    if (inverse.cp2 !== undefined) {
+        snapshot.cp2 = inverse.cp2;
+    }
+    return snapshot;
+}
+
 export function isAddAutomationPointSessionEntry(entry: HandlerSessionActionEntry): boolean {
     const { action, inverseAction, redoAction } = entry;
     if (
@@ -150,7 +206,7 @@ export function isAddAutomationPointSessionEntry(entry: HandlerSessionActionEntr
     }
     const expectedPoint = inverseAction.payload.expectedPoint;
     if (expectedPoint !== undefined) {
-        return expectedPoint.id === action.payload.pointId && expectedPoint.beat === action.payload.beat;
+        return expectedPointMatchesAddPayload(expectedPoint, action.payload);
     }
     return true;
 }
@@ -199,7 +255,9 @@ function isLinkedFollowerRemovePair(
     return (
         hasMatchingPresencePair(actionPayload.laneId, inv, redo) &&
         ownersMatch(inv.owner, redo.owner) &&
-        hasMatchingPointSnapshots(actionPayload.pointId, inv, redo)
+        hasMatchingPointSnapshots(actionPayload.pointId, inv, redo) &&
+        (actionPayload.expectedPoint === undefined ||
+            automationPointSnapshotsMatch([actionPayload.expectedPoint], [inv.point]))
     );
 }
 
@@ -221,7 +279,7 @@ function isValidUnlinkedRemoveInverse(
         return false;
     }
     if (actionPayload.expectedPoint !== undefined) {
-        return actionPayload.expectedPoint.beat === inverse.beat && actionPayload.expectedPoint.value === inverse.value;
+        return automationPointSnapshotsMatch([actionPayload.expectedPoint], [toInversePointSnapshot(inverse)]);
     }
     return true;
 }

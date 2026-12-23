@@ -33,12 +33,17 @@ export const handleScaleAutomation = createHandler<'scaleAutomation'>({
     },
     // Pre-execute snapshot of the lane's points; undo restores them. See
     // describeGuardedLaneTransformUndo.
-    describe: (alpha) =>
-        describeGuardedLaneTransformUndo(alpha, `Scale automation ×${alpha.payload.factor}`, {
-            type: 'scale',
-            factor: alpha.payload.factor,
-            anchor: alpha.payload.anchor,
-        }),
+    describe: (alpha, context) =>
+        describeGuardedLaneTransformUndo(
+            alpha,
+            `Scale automation ×${alpha.payload.factor}`,
+            {
+                type: 'scale',
+                factor: alpha.payload.factor,
+                anchor: alpha.payload.anchor,
+            },
+            context
+        ),
     validateSessionEntry: isLaneTransformSessionEntry,
     previewExecution: 'isolated-project',
     requiresAbortCompensation: false,

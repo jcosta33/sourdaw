@@ -33,12 +33,17 @@ export const handleStretchAutomation = createHandler<'stretchAutomation'>({
     },
     // Pre-execute snapshot of the lane's points; undo restores them. See
     // describeGuardedLaneTransformUndo.
-    describe: (alpha) =>
-        describeGuardedLaneTransformUndo(alpha, `Stretch automation ×${alpha.payload.factor}`, {
-            type: 'stretch',
-            factor: alpha.payload.factor,
-            anchorBeat: alpha.payload.anchorBeat,
-        }),
+    describe: (alpha, context) =>
+        describeGuardedLaneTransformUndo(
+            alpha,
+            `Stretch automation ×${alpha.payload.factor}`,
+            {
+                type: 'stretch',
+                factor: alpha.payload.factor,
+                anchorBeat: alpha.payload.anchorBeat,
+            },
+            context
+        ),
     validateSessionEntry: isLaneTransformSessionEntry,
     previewExecution: 'isolated-project',
     requiresAbortCompensation: false,

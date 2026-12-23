@@ -2,6 +2,7 @@ import { createHandler } from '#/utils/createHandler';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { type AutomationPointSnapshot } from '../../events/automationSnapshots';
+import { type AutomationPoint } from '../../models/Automation';
 import { is_exact_automation_point } from '../../stores/automationStore';
 import { removeAutomationPoint } from '../../useCases/automation/removeAutomationPoint';
 import { removeAutomationPointById } from '../../useCases/automation/removeAutomationPointById';
@@ -29,6 +30,19 @@ function hasValidOptionalExpectedPoint(payload: RemoveAutomationPointPayload): b
         is_exact_automation_point(payload.expectedPoint) &&
         (payload.pointId === undefined || payload.expectedPoint.id === payload.pointId)
     );
+}
+
+function targetMatchesExpectedPoint(
+    point: AutomationPoint,
+    expectedPoint: AutomationPointSnapshot,
+    payloadPointId: string | undefined
+): boolean {
+    if (payloadPointId === undefined && expectedPoint.id === undefined) {
+        const withoutId = clonePoint(point);
+        delete withoutId.id;
+        return automationPointSnapshotsMatch([withoutId], [expectedPoint]);
+    }
+    return automationPointSnapshotsMatch([point], [expectedPoint]);
 }
 
 function getTargetPoint(payload: RemoveAutomationPointPayload) {
@@ -92,7 +106,7 @@ export const handleRemoveAutomationPoint = createHandler<'removeAutomationPoint'
             if (
                 !hasValidOptionalExpectedPoint(action.payload) ||
                 !point ||
-                !automationPointSnapshotsMatch([point], [action.payload.expectedPoint])
+                !targetMatchesExpectedPoint(point, action.payload.expectedPoint, action.payload.pointId)
             ) {
                 return { status: 'conflict' };
             }
@@ -113,7 +127,7 @@ export const handleRemoveAutomationPoint = createHandler<'removeAutomationPoint'
     // in the lane — otherwise sibling points at the same beat would be lost on undo
     // and could not be restored. When duplicates exist we omit the inverse rather than
     // emit a lossy one.
-    describe: (action) => {
+    describe: (action, context) => {
         const state = getAutomationStoreState();
         const lane = state?.lanes.find((candidate) => candidate.id === action.payload.laneId);
         const point = getTargetPoint(action.payload);
@@ -168,9 +182,8 @@ export const handleRemoveAutomationPoint = createHandler<'removeAutomationPoint'
                 },
             };
         }
-        if (action.payload.expectedPoint === undefined) {
-            action.payload.expectedPoint = clonePoint(point);
-        }
+        const isRecordedReplay = context?.recordedRedo !== undefined || context?.replaysRecordedHistory === true;
+        stampExpectedPointForForwardRemoval(action.payload, point, isRecordedReplay);
         return {
             label: 'Remove automation point',
             inverseAction: {
@@ -183,3 +196,13 @@ export const handleRemoveAutomationPoint = createHandler<'removeAutomationPoint'
     validateSessionEntry: isRemoveAutomationPointSessionEntry,
     undoable: true,
 });
+
+function stampExpectedPointForForwardRemoval(
+    payload: RemoveAutomationPointPayload,
+    point: AutomationPoint,
+    isRecordedReplay: boolean
+): void {
+    if (!isRecordedReplay && payload.expectedPoint === undefined) {
+        payload.expectedPoint = clonePoint(point);
+    }
+}

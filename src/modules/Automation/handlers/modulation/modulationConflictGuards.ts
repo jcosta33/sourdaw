@@ -1,4 +1,5 @@
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
+import { isRecord } from '#/utils/structuralEquality';
 
 import { type ModulatorMappingSnapshot, type ModulatorSnapshot } from '../../events/automationAppActions';
 import { modulationStore } from '../../stores/modulationStore';
@@ -78,7 +79,10 @@ export function cloneModulatorSnapshot(id: string, modulator: Omit<ModulatorSnap
     };
 }
 
-export function sameMappingTarget(left: MappingTargetSnapshot, right: MappingTargetSnapshot): boolean {
+export function sameMappingTarget(left: unknown, right: unknown): boolean {
+    if (!isRecord(left) || !isRecord(right)) {
+        return false;
+    }
     return (
         left.targetTrackId === right.targetTrackId &&
         left.targetDeviceId === right.targetDeviceId &&
@@ -86,11 +90,11 @@ export function sameMappingTarget(left: MappingTargetSnapshot, right: MappingTar
     );
 }
 
-export function mappingsMatch(left: ModulatorMappingSnapshot, right: ModulatorMappingSnapshot): boolean {
-    return sameMappingTarget(left, right) && left.amount === right.amount;
+export function mappingsMatch(left: unknown, right: unknown): boolean {
+    return isRecord(left) && isRecord(right) && sameMappingTarget(left, right) && left.amount === right.amount;
 }
 
-function lfoConfigsMatch(left: LfoConfig, right: LfoConfig): boolean {
+function lfoConfigsMatch(left: LfoConfig, right: Record<string, unknown>): boolean {
     return (
         left.waveform === right.waveform &&
         left.rate === right.rate &&
@@ -100,7 +104,7 @@ function lfoConfigsMatch(left: LfoConfig, right: LfoConfig): boolean {
     );
 }
 
-function envelopeConfigsMatch(left: EnvelopeConfig, right: EnvelopeConfig): boolean {
+function envelopeConfigsMatch(left: EnvelopeConfig, right: Record<string, unknown>): boolean {
     return (
         left.attack === right.attack &&
         left.decay === right.decay &&
@@ -110,16 +114,22 @@ function envelopeConfigsMatch(left: EnvelopeConfig, right: EnvelopeConfig): bool
     );
 }
 
-function stepConfigsMatch(left: StepConfig, right: StepConfig): boolean {
+function stepConfigsMatch(left: StepConfig, right: Record<string, unknown>): boolean {
+    const rightSteps = right.steps;
     return (
+        Array.isArray(left.steps) &&
+        Array.isArray(rightSteps) &&
         left.rate === right.rate &&
         left.smooth === right.smooth &&
-        left.steps.length === right.steps.length &&
-        left.steps.every((step, index) => step === right.steps[index])
+        left.steps.length === rightSteps.length &&
+        left.steps.every((step, index) => step === rightSteps[index])
     );
 }
 
-function configsMatch(left: ModulatorSnapshot['config'], right: ModulatorSnapshot['config']): boolean {
+function configsMatch(left: ModulatorSnapshot['config'], right: unknown): boolean {
+    if (!isRecord(left) || !isRecord(right)) {
+        return false;
+    }
     if (left.kind === 'lfo' && right.kind === 'lfo') {
         return lfoConfigsMatch(left, right);
     }
@@ -132,7 +142,14 @@ function configsMatch(left: ModulatorSnapshot['config'], right: ModulatorSnapsho
     return false;
 }
 
-export function modulatorsMatch(actual: ModulatorSnapshot, expected: ModulatorSnapshot): boolean {
+export function modulatorsMatch(actual: ModulatorSnapshot, expected: unknown): boolean {
+    if (!isRecord(actual) || !isRecord(expected) || !Array.isArray(actual.mappings)) {
+        return false;
+    }
+    const expectedMappings = expected.mappings;
+    if (!Array.isArray(expectedMappings)) {
+        return false;
+    }
     return (
         actual.id === expected.id &&
         actual.name === expected.name &&
@@ -140,18 +157,18 @@ export function modulatorsMatch(actual: ModulatorSnapshot, expected: ModulatorSn
         actual.enabled === expected.enabled &&
         actual.kind === expected.kind &&
         configsMatch(actual.config, expected.config) &&
-        actual.mappings.length === expected.mappings.length &&
+        actual.mappings.length === expectedMappings.length &&
         actual.mappings.every((mapping, index) => {
-            const expectedMapping = expected.mappings[index];
+            const expectedMapping: unknown = expectedMappings[index];
             return expectedMapping !== undefined && mappingsMatch(mapping, expectedMapping);
         })
     );
 }
 
-export function modulatorMatchesExpectedPatch(
-    modulator: ModulatorSnapshot,
-    expectedPatch: ModulatorPatchSnapshot
-): boolean {
+export function modulatorMatchesExpectedPatch(modulator: ModulatorSnapshot, expectedPatch: unknown): boolean {
+    if (!isRecord(modulator) || !isRecord(expectedPatch)) {
+        return false;
+    }
     if (expectedPatch.name !== undefined && modulator.name !== expectedPatch.name) {
         return false;
     }
@@ -196,20 +213,11 @@ function applyMappingAddition(projected: ModulatorSnapshot, mapping: ModulatorMa
     };
 }
 
-function applyBatchActionToModulator(
-    projected: ModulatorSnapshot | undefined,
+function applyExistingModulatorAction(
+    projected: ModulatorSnapshot,
     candidate: AppAction,
     modulatorId: string
-): ModulatorSnapshot | undefined {
-    if (candidate.type === 'addModulator' && candidate.payload.modulatorId === modulatorId) {
-        return cloneModulatorSnapshot(modulatorId, candidate.payload.modulator);
-    }
-    if (candidate.type === 'removeModulator' && candidate.payload.modulatorId === modulatorId) {
-        return undefined;
-    }
-    if (!projected) {
-        return undefined;
-    }
+): ModulatorSnapshot {
     if (candidate.type === 'updateModulator' && candidate.payload.modulatorId === modulatorId) {
         return applyModulatorPatch(projected, candidate.payload.patch);
     }
@@ -223,6 +231,23 @@ function applyBatchActionToModulator(
         };
     }
     return projected;
+}
+
+function applyBatchActionToModulator(
+    projected: ModulatorSnapshot | undefined,
+    candidate: AppAction,
+    modulatorId: string
+): ModulatorSnapshot | undefined {
+    if (candidate.type === 'addModulator' && candidate.payload.modulatorId === modulatorId && !projected) {
+        return cloneModulatorSnapshot(modulatorId, candidate.payload.modulator);
+    }
+    if (candidate.type === 'removeModulator' && candidate.payload.modulatorId === modulatorId) {
+        return undefined;
+    }
+    if (!projected) {
+        return undefined;
+    }
+    return applyExistingModulatorAction(projected, candidate, modulatorId);
 }
 
 export function projectModulatorState(

@@ -117,6 +117,8 @@ function createFixture(title: string, actionType: string, action: AppAction, rea
             expect(automationStore.value).toEqual(seeded.automation);
             expect(modulationStore.value).toEqual(seeded.modulation);
             expect(trackStore.value).toEqual(seeded.tracks);
+            expect(markerStore.value).toEqual(seeded.markers);
+            expect(transportStore.value).toEqual(seeded.transport);
         },
         cleanup: () => {
             if (saved) {

@@ -33,11 +33,16 @@ export const handleThinAutomation = createHandler<'thinAutomation'>({
     },
     // Pre-execute snapshot of the lane's points; undo restores them. See
     // describeGuardedLaneTransformUndo.
-    describe: (alpha) =>
-        describeGuardedLaneTransformUndo(alpha, 'Thin automation points', {
-            type: 'thin',
-            tolerance: alpha.payload.tolerance,
-        }),
+    describe: (alpha, context) =>
+        describeGuardedLaneTransformUndo(
+            alpha,
+            'Thin automation points',
+            {
+                type: 'thin',
+                tolerance: alpha.payload.tolerance,
+            },
+            context
+        ),
     validateSessionEntry: isLaneTransformSessionEntry,
     previewExecution: 'isolated-project',
     requiresAbortCompensation: false,

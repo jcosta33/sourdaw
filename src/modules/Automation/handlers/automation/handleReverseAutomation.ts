@@ -33,7 +33,8 @@ export const handleReverseAutomation = createHandler<'reverseAutomation'>({
     },
     // Pre-execute snapshot of the lane's points; undo restores them. See
     // describeGuardedLaneTransformUndo.
-    describe: (alpha) => describeGuardedLaneTransformUndo(alpha, 'Reverse automation', { type: 'reverse' }),
+    describe: (alpha, context) =>
+        describeGuardedLaneTransformUndo(alpha, 'Reverse automation', { type: 'reverse' }, context),
     validateSessionEntry: isLaneTransformSessionEntry,
     previewExecution: 'isolated-project',
     requiresAbortCompensation: false,

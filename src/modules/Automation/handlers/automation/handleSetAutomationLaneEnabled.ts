@@ -23,7 +23,7 @@ function projectLaneState(laneId: string, context?: HandlerValidationContext): P
         return projected;
     }
     for (const candidate of context.actions.slice(0, context.actionIndex)) {
-        if (candidate.type === 'addAutomationLane' && candidate.payload.laneId === laneId) {
+        if (candidate.type === 'addAutomationLane' && candidate.payload.laneId === laneId && !projected) {
             projected = { parameterName: candidate.payload.parameterName, enabled: true };
         } else if (candidate.type === 'removeAutomationLane' && candidate.payload.laneId === laneId) {
             projected = undefined;
@@ -44,7 +44,7 @@ function getLabel(enabled: boolean, parameterName?: string): string {
 
 export const handleSetAutomationLaneEnabled = createHandler<'setAutomationLaneEnabled'>({
     canReportConflict: true,
-    canReapplyAfterDivergence: (action) => action.payload.expectedEnabled !== undefined,
+    canReapplyAfterDivergence: (action) => typeof action.payload.expectedEnabled === 'boolean',
     validate: (action, context) => {
         if (action.payload.expectedEnabled === undefined) {
             return true;

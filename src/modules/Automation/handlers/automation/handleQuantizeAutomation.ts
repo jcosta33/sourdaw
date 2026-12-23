@@ -33,11 +33,16 @@ export const handleQuantizeAutomation = createHandler<'quantizeAutomation'>({
     },
     // Pre-execute snapshot of the lane's points; undo restores them. See
     // describeGuardedLaneTransformUndo.
-    describe: (alpha) =>
-        describeGuardedLaneTransformUndo(alpha, `Quantize automation to ${alpha.payload.gridSize} beats`, {
-            type: 'quantize',
-            gridSize: alpha.payload.gridSize,
-        }),
+    describe: (alpha, context) =>
+        describeGuardedLaneTransformUndo(
+            alpha,
+            `Quantize automation to ${alpha.payload.gridSize} beats`,
+            {
+                type: 'quantize',
+                gridSize: alpha.payload.gridSize,
+            },
+            context
+        ),
     validateSessionEntry: isLaneTransformSessionEntry,
     previewExecution: 'isolated-project',
     requiresAbortCompensation: false,

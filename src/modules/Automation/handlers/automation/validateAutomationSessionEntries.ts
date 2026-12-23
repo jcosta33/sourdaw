@@ -114,13 +114,12 @@ export function isLaneTransformSessionEntry(entry: HandlerSessionActionEntry): b
         return false;
     }
     if (Object.hasOwn(action.payload, 'expectedPoints')) {
-        if (!isRestorableAutomationPointSet(action.payload.expectedPoints)) {
+        if (inverseAction === null || !isRestorableAutomationPointSet(action.payload.expectedPoints)) {
             return false;
         }
         if (
-            inverseAction !== null &&
-            (inverseAction.type !== 'restoreAutomationLanePoints' ||
-                !automationPointSnapshotsMatch(action.payload.expectedPoints, inverseAction.payload.points))
+            inverseAction.type !== 'restoreAutomationLanePoints' ||
+            !automationPointSnapshotsMatch(action.payload.expectedPoints, inverseAction.payload.points)
         ) {
             return false;
         }

@@ -532,6 +532,10 @@ describe('the saved-history contracts of automation undo entries', () => {
                 action: withExpectedPoints([LATER_POINT, POINT]),
                 inverseAction,
             },
+            'forward expectedPoints with null inverse': {
+                action: withExpectedPoints([POINT, LATER_POINT]),
+                inverseAction: null,
+            },
             'a redo': { action, inverseAction, redoAction: action },
         });
     });

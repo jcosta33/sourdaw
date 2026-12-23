@@ -1,7 +1,8 @@
-import { gainLaneLevelLaw, type LevelResolution, resolveLevelFields } from '#/utils/audioLevelLaw';
+import { FADER_MAX_GAIN, gainLaneLevelLaw, type LevelResolution, resolveLevelFields } from '#/utils/audioLevelLaw';
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
+import { is_exact_automation_point } from '../../stores/automationStore';
 import { addAutomationPoint } from '../../useCases/automation/addAutomationPoint';
 import { automationParameterUnavailableReasonPort } from '../../useCases/automation/automationParameterRangeDependencies';
 import { getAutomationLaneCeiling } from '../../useCases/automation/getAutomationLaneCeiling';
@@ -154,6 +155,103 @@ function countEarlierBatchPointsBefore(action: AddAutomationPointAction, context
     ).length;
 }
 
+const LANE_MUTATING_ACTION_TYPES: ReadonlySet<AppAction['type']> = new Set([
+    'addAutomationPoint',
+    'removeAutomationPoint',
+    'restoreAutomationLanePoints',
+    'insertAutomationLanePoints',
+    'scaleAutomation',
+    'stretchAutomation',
+    'invertAutomation',
+    'reverseAutomation',
+    'thinAutomation',
+    'quantizeAutomation',
+]);
+
+function hasEarlierLaneMutation(action: AddAutomationPointAction, context: HandlerValidationContext): boolean {
+    const lane = findLane(action.payload.laneId);
+    const producer = findEarlierLaneProducer(action, context);
+    const trackId = lane?.trackId ?? producer?.payload.trackId;
+    const parameterId = lane?.parameterId ?? producer?.payload.parameterId;
+    return earlierBatchActions(context).some((candidate) => {
+        if (LANE_MUTATING_ACTION_TYPES.has(candidate.type)) {
+            return (
+                'payload' in candidate &&
+                candidate.payload !== undefined &&
+                'laneId' in candidate.payload &&
+                candidate.payload.laneId === action.payload.laneId
+            );
+        }
+        return (
+            candidate.type === 'automateParameterRange' &&
+            !lane?.clipId &&
+            trackId !== undefined &&
+            parameterId !== undefined &&
+            candidate.payload.trackId === trackId &&
+            candidate.payload.parameterId === parameterId
+        );
+    });
+}
+
+function resolveExpectedInverseLinearValue(
+    action: AddAutomationPointAction,
+    context: HandlerValidationContext | undefined
+): number | null {
+    if (action.payload.deltaDb !== undefined && context && hasEarlierLaneMutation(action, context)) {
+        return null;
+    }
+    const requested = requestedValue(action);
+    if (requested.ok) {
+        return requested.linear;
+    }
+    if (action.payload.valueDb !== undefined && !findLane(action.payload.laneId) && context) {
+        const producer = findEarlierLaneProducer(action, context);
+        if (producer?.payload.parameterId === 'gain') {
+            const law = gainLaneLevelLaw({ minValue: 0, maxValue: FADER_MAX_GAIN });
+            const resolved = resolveLevelFields({ absoluteDb: action.payload.valueDb }, 0, law);
+            return resolved.ok ? resolved.linear : null;
+        }
+    }
+    return null;
+}
+
+function buildExpectedInversePoint(
+    action: AddAutomationPointAction,
+    pointId: string,
+    context: HandlerValidationContext | undefined
+) {
+    const linear = resolveExpectedInverseLinearValue(action, context);
+    if (linear === null) {
+        return undefined;
+    }
+    const candidate: {
+        id: string;
+        beat: number;
+        value: number;
+        curve: string;
+        tension: number;
+        stairSteps?: number;
+        cp1?: { x: number; y: number };
+        cp2?: { x: number; y: number };
+    } = {
+        id: pointId,
+        beat: action.payload.beat,
+        value: linear,
+        curve: action.payload.curve ?? 'linear',
+        tension: action.payload.tension ?? 0,
+    };
+    if (action.payload.stairSteps !== undefined) {
+        candidate.stairSteps = action.payload.stairSteps;
+    }
+    if (action.payload.cp1 !== undefined) {
+        candidate.cp1 = { x: action.payload.cp1.x, y: action.payload.cp1.y };
+    }
+    if (action.payload.cp2 !== undefined) {
+        candidate.cp2 = { x: action.payload.cp2.x, y: action.payload.cp2.y };
+    }
+    return is_exact_automation_point(candidate) ? candidate : undefined;
+}
+
 /**
  * Where this point lands among its lane's points once every earlier member of
  * the batch has run, or null when no lane will be there to hold it.
@@ -217,37 +315,7 @@ export const handleAddAutomationPoint = createHandler<'addAutomationPoint'>({
             return { label: 'Add automation point' };
         }
         const pointId = ensurePointId(action);
-        const requested = requestedValue(action);
-        let expectedPoint:
-            | {
-                  id: string;
-                  beat: number;
-                  value: number;
-                  curve: string;
-                  tension: number;
-                  stairSteps?: number;
-                  cp1?: { x: number; y: number };
-                  cp2?: { x: number; y: number };
-              }
-            | undefined;
-        if (requested.ok) {
-            expectedPoint = {
-                id: pointId,
-                beat: action.payload.beat,
-                value: requested.linear,
-                curve: action.payload.curve ?? 'linear',
-                tension: action.payload.tension ?? 0,
-            };
-            if (action.payload.stairSteps !== undefined) {
-                expectedPoint.stairSteps = action.payload.stairSteps;
-            }
-            if (action.payload.cp1 !== undefined) {
-                expectedPoint.cp1 = { x: action.payload.cp1.x, y: action.payload.cp1.y };
-            }
-            if (action.payload.cp2 !== undefined) {
-                expectedPoint.cp2 = { x: action.payload.cp2.x, y: action.payload.cp2.y };
-            }
-        }
+        const expectedPoint = buildExpectedInversePoint(action, pointId, context);
         const inversePayload: Extract<AppAction, { type: 'removeAutomationPoint' }>['payload'] = {
             laneId: action.payload.laneId,
             pointIndex: insertedIndex,
