@@ -828,17 +828,12 @@ async function retainPunchFailureDiagnostics(page: Page, testInfo: TestInfo, nam
                     stopSent: state && 'stopSent' in state ? state.stopSent : null,
                 };
                 try {
-                    const [transport, playhead, wraps, sessions, scheduler, timing, audio] = await Promise.all([
-                        import('/src/modules/Transport/stores/transportStore.ts'),
-                        import('/src/modules/Transport/stores/playheadClockRef.ts'),
-                        import('/src/modules/Transport/stores/playheadWrapCountRef.ts'),
-                        import('/src/modules/AudioEngine/repositories/audioRecorder/recordingSession.ts'),
-                        import('/src/modules/Transport/useCases/playheadScheduler/schedulerSession.ts'),
-                        import('/src/modules/Transport/useCases/playheadScheduler/schedulerTimingDiagnostics.ts'),
-                        import('/src/modules/AudioEngine/useCases/engineAccess/getAudioContext.ts'),
+                    const [transportStores, transportUseCases, audioUseCases] = await Promise.all([
+                        import('/src/modules/Transport/stores/index.ts'),
+                        import('/src/modules/Transport/useCases/index.ts'),
+                        import('/src/modules/AudioEngine/useCases/index.ts'),
                     ]);
-                    const session = scheduler.schedulerSession;
-                    const engineContext = audio.getAudioContext();
+                    const engineContext = audioUseCases.getAudioContext();
                     return {
                         capture,
                         engineContext: describeContext(engineContext),
@@ -847,31 +842,12 @@ async function retainPunchFailureDiagnostics(page: Page, testInfo: TestInfo, nam
                             recordingMatchesAdmission: context === admissionContext,
                             admissionMatchesEngine: admissionContext === engineContext,
                         },
-                        transport: transport.transportStore.value,
-                        playheadBeat: playhead.playheadClockRef.beat,
-                        wrapCount: wraps.playheadWrapCountRef.current,
-                        recordingSessions: Array.from(sessions.activeSessions, ([trackId, recording]) => ({
-                            trackId,
-                            status: recording.status,
-                            captureSampleRate: recording.captureSampleRate,
-                            producerStopFrameCount: recording.producerStopFrameCount,
-                            recordingNodeContext: describeContext(recording.recordingNode?.context),
-                            sourceNodeContext: describeContext(recording.sourceNode?.context),
-                        })).slice(0, 16),
-                        scheduler: {
-                            generation: session.generation,
-                            discontinuityEpoch: session.discontinuityEpoch,
-                            workerPresent: session.worker !== null,
-                            tickInFlight: session.tickInFlight,
-                            lastTickTime: session.lastTickTime,
-                            accumulatedPosition: session.accumulatedPosition,
-                            lastScheduledBeat: session.lastScheduledBeat,
-                            punchRecordingActive: session.punchRecordingActive,
-                            pendingSeam: session.pendingSeam,
-                            lastLoopSignature: session.lastLoopSignature,
-                            activeAudioSources: session.activeAudioSources.length,
-                        },
-                        timing: timing.schedulerTimingDiagnostics.snapshot(),
+                        transport: transportStores.transportStore.value,
+                        playheadBeat: transportStores.playheadClockRef.beat,
+                        wrapCount: transportStores.playheadWrapCountRef.current,
+                        recordingSessions: audioUseCases.getRecordingSessionDiagnostics(),
+                        scheduler: transportUseCases.getSchedulerSessionDiagnostics(),
+                        timing: transportUseCases.getSchedulerTimingDiagnostics(),
                     };
                 } catch (error) {
                     return { capture, storeDiagnosticError: String(error) };
