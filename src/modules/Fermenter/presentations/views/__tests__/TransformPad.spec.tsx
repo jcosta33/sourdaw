@@ -1,5 +1,5 @@
 import { render, screen, fireEvent } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { TransformPad } from '../TransformPad';
 
@@ -41,10 +41,17 @@ vi.mock('../../../useCases/fermenterQueries/helpers', () => ({
 
 describe('TransformPad', () => {
     const mockDeviceId = 'device-123';
+    let originalGetContext: typeof HTMLCanvasElement.prototype.getContext;
 
     beforeEach(() => {
+        originalGetContext = HTMLCanvasElement.prototype.getContext;
         vi.clearAllMocks();
         bilinearPatchMock.mockReturnValue({ name: 'Morphed', cutoff: 800 });
+    });
+
+    afterEach(() => {
+        HTMLCanvasElement.prototype.getContext = originalGetContext;
+        vi.restoreAllMocks();
     });
 
     it('renders the scene-morph header and a 160x160 canvas', () => {
@@ -147,5 +154,103 @@ describe('TransformPad', () => {
         const call = bilinearPatchMock.mock.calls[bilinearPatchMock.mock.calls.length - 1]!;
         expect(call[4]).toBe(0); // x clamped to 0
         expect(call[5]).toBe(1); // y clamped to 1
+    });
+
+    it('renders legible corner labels over an opaque dark base and updates the blend readout', () => {
+        const ops: Array<{ op: string; args: unknown[] }> = [];
+        const grad = { addColorStop: () => {} };
+        const ctx = {
+            canvas: {},
+            setTransform: () => {},
+            scale: () => {},
+            clearRect: () => {},
+            createLinearGradient: () => grad,
+            createRadialGradient: () => grad,
+            fillRect: (...args: unknown[]) => ops.push({ op: 'fillRect', args: [ctx.fillStyle, ...args] }),
+            beginPath: () => {},
+            moveTo: () => {},
+            lineTo: () => {},
+            stroke: () => {},
+            fill: () => {},
+            arc: (...args: unknown[]) => ops.push({ op: 'arc', args }),
+            measureText: (text: string) => ({ width: text.length * 6 }),
+            fillText: (text: string, ...args: unknown[]) =>
+                ops.push({ op: 'fillText', args: [text, ctx.font, ctx.fillStyle, ...args] }),
+            save: () => {},
+            translate: () => {},
+            rotate: () => {},
+            restore: () => {},
+            fillStyle: '',
+            strokeStyle: '',
+            lineWidth: 1,
+            font: '',
+            textAlign: 'start',
+        };
+        // @ts-expect-error — jsdom stub covers only the '2d' path; overloaded return type intentionally incomplete
+        HTMLCanvasElement.prototype.getContext = function getContext(this: HTMLCanvasElement, id: string) {
+            if (id === '2d') {
+                (ctx as unknown as { canvas: HTMLCanvasElement }).canvas = this;
+                return ctx;
+            }
+            return null;
+        };
+
+        vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+            width: 160,
+            height: 160,
+            left: 0,
+            top: 0,
+            right: 160,
+            bottom: 160,
+            x: 0,
+            y: 0,
+            toJSON: () => ({}),
+        });
+
+        const { container } = render(<TransformPad deviceId={mockDeviceId} />);
+
+        // Header uses readable 10px text without /55 fading
+        const header = screen.getByText('Four corners');
+        expect(header.className).toContain('text-[10px]');
+        expect(header.className).not.toContain('text-muted-foreground/55');
+
+        // Opaque dark base is painted before the diagonal gradient
+        const firstFillRectIndex = ops.findIndex((entry) => entry.op === 'fillRect');
+        expect(firstFillRectIndex).toBeGreaterThanOrEqual(0);
+        expect(ops[firstFillRectIndex]!.args).toEqual(['#101218', 0, 0, 160, 160]);
+
+        const gradientFillIndex = ops.findIndex(
+            (entry, index) => index > firstFillRectIndex && entry.op === 'fillRect' && entry.args[0] === grad
+        );
+        expect(gradientFillIndex).toBeGreaterThan(firstFillRectIndex);
+
+        // Full stripped corner labels drawn after the puck arc with high-contrast 10px font
+        const puckArcIndex = ops.findIndex((entry) => entry.op === 'arc');
+        expect(puckArcIndex).toBeGreaterThanOrEqual(0);
+
+        for (const label of ['Init', 'Supersaw', 'Dark Drone', 'Acid Bass']) {
+            const labelIndex = ops.findIndex((entry) => entry.op === 'fillText' && entry.args[0] === label);
+            expect(labelIndex).toBeGreaterThan(puckArcIndex);
+            expect(ops[labelIndex]!.args[1]).toBe('500 10px system-ui');
+            expect(ops[labelIndex]!.args[2]).toBe('#f1f5f9');
+        }
+
+        // Initial center position (0.5, 0.5) shows 25% for each corner
+        const readout = container.querySelector('[aria-live="polite"]');
+        expect(readout).not.toBeNull();
+        expect(readout!.textContent).toContain('Init');
+        expect(readout!.textContent).toContain('Supersaw');
+        expect(readout!.textContent).toContain('Dark Drone');
+        expect(readout!.textContent).toContain('Acid Bass');
+        expect(readout!.textContent.match(/25%/g)).toHaveLength(4);
+
+        const canvas = document.querySelector('canvas')!;
+        // Drag to top-left (0, 0) → Init 100%
+        fireEvent.pointerDown(canvas, { clientX: 0, clientY: 0, pointerId: 1 });
+        expect(readout!.textContent).toContain('Init100%');
+
+        // Drag to top-right (160, 0) → Supersaw 100%
+        fireEvent.pointerMove(canvas, { clientX: 160, clientY: 0, pointerId: 1 });
+        expect(readout!.textContent).toContain('Supersaw100%');
     });
 });
