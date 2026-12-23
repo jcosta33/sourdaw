@@ -1,4 +1,4 @@
-import { Float64, getObjectId } from '@automerge/automerge';
+import { Float64, getObjectId } from '@automerge/automerge/slim';
 
 type MutableContainer = { [key: string]: unknown };
 
