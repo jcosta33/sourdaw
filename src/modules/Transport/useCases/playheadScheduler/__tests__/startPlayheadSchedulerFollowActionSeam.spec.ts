@@ -45,7 +45,13 @@ const audioContextStub = {
     },
     createGain: () => ({
         connect: noop,
-        gain: { value: 1, cancelScheduledValues: noop, cancelAndHoldAtTime: noop, setValueAtTime: noop, linearRampToValueAtTime: noop },
+        gain: {
+            value: 1,
+            cancelScheduledValues: noop,
+            cancelAndHoldAtTime: noop,
+            setValueAtTime: noop,
+            linearRampToValueAtTime: noop,
+        },
     }),
 };
 
@@ -80,15 +86,8 @@ vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => ({
 }));
 vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Arrangement/stores')>()),
-    appendClipToTrack: vi.fn<typeof import('#/modules/Arrangement/stores').appendClipToTrack>(),
-    clipSelectionStore: { value: null },
-    resolveEligibleClipWriteTarget: vi.fn<typeof import('#/modules/Arrangement/stores').resolveEligibleClipWriteTarget>(
-        () => ({ status: 'ineligible' })
-    ),
-    updateClipInStore: vi.fn(() => false),
     adjustmentLayerStore: { value: null },
     gainEnvelopeStore: { value: null },
-    getTrackEligibility: vi.fn(),
     markerStore: { value: null },
     vcaGroupStore: { value: null },
     warpStateStore: { value: null },
@@ -101,8 +100,6 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
     takeLaneStore: { value: { lanes: [] } },
     activeRecordingRef: { current: [] },
     getGainEnvelopeSeries: () => null,
-    persistDeviceParam: vi.fn(),
-    resolveEligibleDeviceWriteTarget: vi.fn(),
 }));
 vi.mock('#/modules/MIDI/stores', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/MIDI/stores')>()),
@@ -111,10 +108,6 @@ vi.mock('#/modules/MIDI/stores', async (importOriginal) => ({
             return midiStoreState.value;
         },
     },
-}));
-vi.mock('#/modules/MIDI/useCases', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('#/modules/MIDI/useCases')>()),
-    resetMidiState: vi.fn(),
 }));
 vi.mock('../../../stores/transportStore', () => ({
     transportStore: {
@@ -127,7 +120,11 @@ vi.mock('../../../stores/transportStore', () => ({
     },
 }));
 vi.mock('../../../stores/tempoMapStore', () => ({
-    tempoMapStore: { get value() { return tempoMapStoreState.value; } },
+    tempoMapStore: {
+        get value() {
+            return tempoMapStoreState.value;
+        },
+    },
 }));
 vi.mock('../../../stores/timeSignatureMapStore', () => ({ timeSignatureMapStore: { value: { changes: [] } } }));
 vi.mock('#/modules/Toaster/stores', () => ({ toasterStore: { value: null } }));
@@ -271,7 +268,14 @@ async function tickAt(audioTimeSeconds: number, options?: { expectStopped?: bool
     );
 }
 
-const createClipBase = (id: string, trackId: string, startBeat: number, endBeat: number) => ({
+type FollowActionKind = 'stop' | 'play_next';
+const createClipBase = (
+    id: string,
+    trackId: string,
+    startBeat: number,
+    endBeat: number,
+    followAction?: FollowActionKind
+) => ({
     id,
     trackId,
     name: id,
@@ -282,40 +286,33 @@ const createClipBase = (id: string, trackId: string, startBeat: number, endBeat:
     gain: 1,
     locked: false,
     muted: false,
+    ...(followAction ? { followAction } : {}),
 });
-
-function makeAudioClip(
+const makeAudioClip = (
     id: string,
     trackId: string,
     bufferId: string,
     startBeat: number,
     endBeat: number,
-    followAction?: 'stop' | 'play_next'
-) {
-    return {
-        ...createClipBase(id, trackId, startBeat, endBeat),
-        type: 'audio' as const,
-        audioBufferId: bufferId,
-        audioOffsetSeconds: 0.375,
-        color: '#abcdef',
-        ...(followAction ? { followAction } : {}),
-    };
-}
-
-function makeMidiClip(
+    followAction?: FollowActionKind
+) => ({
+    ...createClipBase(id, trackId, startBeat, endBeat, followAction),
+    type: 'audio' as const,
+    audioBufferId: bufferId,
+    audioOffsetSeconds: 0.375,
+    color: '#abcdef',
+});
+const makeMidiClip = (
     id: string,
     trackId: string,
     startBeat: number,
     endBeat: number,
-    followAction?: 'stop' | 'play_next'
-) {
-    return {
-        ...createClipBase(id, trackId, startBeat, endBeat),
-        type: 'midi' as const,
-        color: '#fedcba',
-        ...(followAction ? { followAction } : {}),
-    };
-}
+    followAction?: FollowActionKind
+) => ({
+    ...createClipBase(id, trackId, startBeat, endBeat, followAction),
+    type: 'midi' as const,
+    color: '#fedcba',
+});
 
 function startTransport(loopStart: number, loopEnd: number, tempo = 120) {
     transportStoreState.value = {
@@ -399,7 +396,9 @@ const seedMidiTrack = (
     ccByClipId: Record<string, unknown[]> = {}
 ) => {
     const track = createTrack({ id: 'm1', name: 'midi', kind: 'midi', withoutDefaultDevice: true });
-    track.devices = [{ id: 'piano', name: 'Grand Boule', type: 'grand-boule', category: 'instrument', enabled: true, params: {} }];
+    track.devices = [
+        { id: 'piano', name: 'Grand Boule', type: 'grand-boule', category: 'instrument', enabled: true, params: {} },
+    ];
     trackStripStub.deviceNodes = [{ deviceId: 'piano', grandBouleControls }];
     track.clips = clips;
     midiStoreState.value = { notesByClipId, ccByClipId, pitchBendByClipId: {}, probabilitySeed: 1 };
@@ -543,7 +542,9 @@ describe('playhead scheduler follow actions during early loop handover (#6369)',
         const discardIndex = controllerEvents.indexOf('discard');
         expect(discardIndex).toBeGreaterThanOrEqual(0);
         expect(
-            controllerEvents.slice(discardIndex + 1).some((event) => event.startsWith('sustain:') && event.endsWith(':stored'))
+            controllerEvents
+                .slice(discardIndex + 1)
+                .some((event) => event.startsWith('sustain:') && event.endsWith(':stored'))
         ).toBe(true);
     });
 
@@ -577,16 +578,13 @@ describe('playhead scheduler follow actions during early loop handover (#6369)',
                 { id: 't2', beat: 2, tempo: 60, curve: 'instant' },
             ],
         };
-        seedMidiTrack(
-            [makeMidiClip('mc1', 'm1', 0, 0.5, 'play_next'), makeMidiClip('mc2', 'm1', 3.7, 4.2)],
-            {
-                mc1: [{ id: 'n1', pitch: 60, startBeat: 0.05, duration: 0.05, velocity: 100, probability: 100 }],
-                mc2: [
-                    { id: 'n-in', pitch: 64, startBeat: 0.02, duration: 0.05, velocity: 100, probability: 100 },
-                    { id: 'n-past', pitch: 76, startBeat: 0.35, duration: 0.05, velocity: 100, probability: 100 },
-                ],
-            }
-        );
+        seedMidiTrack([makeMidiClip('mc1', 'm1', 0, 0.5, 'play_next'), makeMidiClip('mc2', 'm1', 3.7, 4.2)], {
+            mc1: [{ id: 'n1', pitch: 60, startBeat: 0.05, duration: 0.05, velocity: 100, probability: 100 }],
+            mc2: [
+                { id: 'n-in', pitch: 64, startBeat: 0.02, duration: 0.05, velocity: 100, probability: 100 },
+                { id: 'n-past', pitch: 76, startBeat: 0.35, duration: 0.05, velocity: 100, probability: 100 },
+            ],
+        });
         startTransport(0, 4, 240);
         await tickAt(10);
         grandBouleControls.noteOn.mockClear();
