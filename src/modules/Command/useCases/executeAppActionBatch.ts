@@ -685,6 +685,7 @@ export const executeAppActionBatch: ExecuteAppActionBatch = inject({ logger })(
                     admissionMaterializedActions.push(undefined);
                     continue;
                 }
+                const suppliedEnvelope = options?.commandEnvelopes?.[actionIndex];
                 try {
                     admissionMaterializedActions.push({
                         action: materializeCommandHandlerArguments(action, handler, {
@@ -699,6 +700,7 @@ export const executeAppActionBatch: ExecuteAppActionBatch = inject({ logger })(
                             ...(recordedRedos.get(action) !== undefined
                                 ? { recordedRedo: recordedRedos.get(action) }
                                 : {}),
+                            hasCommandEnvelope: suppliedEnvelope !== undefined,
                         }),
                         handler,
                     });
@@ -787,6 +789,7 @@ export const executeAppActionBatch: ExecuteAppActionBatch = inject({ logger })(
                             ...(recordedRedos.get(requestedAction) !== undefined
                                 ? { recordedRedo: recordedRedos.get(requestedAction) }
                                 : {}),
+                            hasCommandEnvelope: suppliedEnvelope !== undefined,
                         });
                     }
                     if (

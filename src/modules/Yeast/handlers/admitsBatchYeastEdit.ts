@@ -2,7 +2,7 @@ import { type AppAction, type HandlerValidationContext } from '#/utils/handlerCo
 
 import { ARP_PATTERN_PARAM_PREFIX } from '../models/ArpPattern';
 
-import { editsSameRack } from './rackState';
+import { editsSameRack, RACK_WIDE_ACTION_TYPES } from './rackState';
 
 type YeastEditType =
     'setYeastProcessorParam' | 'setYeastProcessorBypass' | 'reorderYeastProcessor' | 'setYeastArpPattern';
@@ -14,34 +14,6 @@ const YEAST_EDIT_TYPES: ReadonlySet<AppAction['type']> = new Set<AppAction['type
     'setYeastProcessorBypass',
     'reorderYeastProcessor',
     'setYeastArpPattern',
-]);
-
-/**
- * Actions that rewrite the rack a Yeast edit targets without naming a processor: a project swap, replayed
- * history, and the actions that change which track or device the active rack resolves to. No projection plans
- * their effect, so a Yeast edit never shares a batch with one.
- */
-const RACK_WIDE_ACTION_TYPES: ReadonlySet<AppAction['type']> = new Set<AppAction['type']>([
-    'newProject',
-    'loadPreset',
-    'restoreProjectVersion',
-    'repairProjectData',
-    'importDawProject',
-    'removeAllTracks',
-    'restoreTracks',
-    'undo',
-    'redo',
-    'playMacro',
-    'selectTrack',
-    'addTrack',
-    'removeTrack',
-    'restoreTrack',
-    'duplicateTrack',
-    'discardCreatedTrack',
-    'addDevice',
-    'removeDevice',
-    'restoreDevice',
-    'reorderDevices',
 ]);
 
 function isArpPatternParam(action: AppAction): boolean {
