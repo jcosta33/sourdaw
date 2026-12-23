@@ -1266,14 +1266,6 @@
             "count": 2
         }
     },
-    "src/components/daw/visualizers/ReverbDecay.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 2
-        }
-    },
     "src/components/ui/DragResizeHandle.tsx": {
         "eslint/complexity": {
             "count": 1
