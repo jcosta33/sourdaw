@@ -7,7 +7,7 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
+import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore, undoStore } from '#/modules/Command/stores';
 import { clearUndoHistory, executeAppAction, executeAppActionBatch, redo, undo } from '#/modules/Command/useCases';
 import {
     createCrdtDoc,
@@ -194,7 +194,7 @@ describe('Transport undo conflict guards and grouped replay', () => {
         );
 
         expect(result.status === 'rejected' ? result.reason : result.status).toBe('committed');
-        const pastEntries = undoStore.value?.past ?? [];
+        const pastEntries = undoHistoryStore.value?.past ?? [];
         expect(pastEntries).toHaveLength(11);
         const recorded = pastEntries.map((entry) => {
             if (entry.kind !== 'action') {
