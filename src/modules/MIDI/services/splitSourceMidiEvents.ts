@@ -367,13 +367,19 @@ function assembleRetainedLeft<TRow extends SplitEventRow>(
     return left;
 }
 
-function synthesizeSingleRetainedWindow<TRow extends SplitEventRow>(
-    input: SynthesizeRetainedWindowsInput<TRow>,
-    windowIndex: number,
-    window: RetainedWindowSpan,
-    coveredSourceIndices: Set<number>,
-    stateInLeft: TRow[]
-): { synthesized: TRow[]; carry: RetainedWindowCarry<TRow> } {
+function synthesizeSingleRetainedWindow<TRow extends SplitEventRow>({
+    input,
+    windowIndex,
+    window,
+    coveredSourceIndices,
+    stateInLeft,
+}: {
+    input: SynthesizeRetainedWindowsInput<TRow>;
+    windowIndex: number;
+    window: RetainedWindowSpan;
+    coveredSourceIndices: Set<number>;
+    stateInLeft: TRow[];
+}): { synthesized: TRow[]; carry: RetainedWindowCarry<TRow> } {
     function createWindowId(key: number | string) {
         return `${input.idPrefix}:${input.command.sourceClipId}:retain:${input.command.targetClipId}:${windowIndex}:${key}`;
     }
@@ -435,7 +441,13 @@ function synthesizeRetainedWindows<TRow extends SplitEventRow>(
                 stateInLeft.push(row);
             }
         }
-        const entry = synthesizeSingleRetainedWindow(input, windowIndex, window, coveredSourceIndices, stateInLeft);
+        const entry = synthesizeSingleRetainedWindow({
+            input,
+            windowIndex,
+            window,
+            coveredSourceIndices,
+            stateInLeft,
+        });
         synthesizedCount += entry.synthesized.length;
         synthesizedByWindow.push(entry.synthesized);
         retainedCarries.push(entry.carry);
@@ -464,14 +476,21 @@ type PartitionedSplitEvents<TRow extends SplitEventRow> =
           inForceAtCut: Map<string, IndexedEvent<TRow>>;
       };
 
-function partitionSplitEvents<TRow extends SplitEventRow>(
-    events: readonly TRow[],
-    command: SplitSourceEventsCommand,
-    keptEnd: number,
-    laneKey: (event: TRow) => string,
-    stateMessages: StateMessageCarry<TRow> | undefined,
-    createRightId: (key: number | string) => string
-): PartitionedSplitEvents<TRow> {
+function partitionSplitEvents<TRow extends SplitEventRow>({
+    events,
+    command,
+    keptEnd,
+    laneKey,
+    stateMessages,
+    createRightId,
+}: {
+    events: readonly TRow[];
+    command: SplitSourceEventsCommand;
+    keptEnd: number;
+    laneKey: (event: TRow) => string;
+    stateMessages: StateMessageCarry<TRow> | undefined;
+    createRightId: (key: number | string) => string;
+}): PartitionedSplitEvents<TRow> {
     const originalLeft: TRow[] = [];
     const originalLeftIndices = new Set<number>();
     const moved: TRow[] = [];
@@ -527,7 +546,7 @@ export function splitSourceEvents<TRow extends SplitEventRow>({
     function createRightId(key: number | string) {
         return `${idPrefix}:${command.targetClipId}:${key}`;
     }
-    const partitioned = partitionSplitEvents(events, command, keptEnd, laneKey, stateMessages, createRightId);
+    const partitioned = partitionSplitEvents({ events, command, keptEnd, laneKey, stateMessages, createRightId });
     if (partitioned.status === 'rejected') {
         return { status: 'rejected' };
     }
