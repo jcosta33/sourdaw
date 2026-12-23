@@ -300,18 +300,24 @@ function hasValidStemsArray(stems: unknown, folderId: string): boolean {
     return true;
 }
 
+function hasValidImportStemSetHeader(value: Record<string, unknown>): boolean {
+    return (
+        isNonEmptyString(value.selectionId) &&
+        isNonEmptyString(value.groupName) &&
+        isFinitePositive(value.projectTempo) &&
+        isOptionalField(value, 'folderColor', (field) => typeof field === 'string') &&
+        isOptionalField(value, 'folderAlternativeId', isNonEmptyString)
+    );
+}
+
 function isValidImportStemSetPayload(value: unknown): value is ImportStemSetActionPayload {
     if (!isPlainRecord(value) || !hasAllowedKeys(value, IMPORT_REQUIRED_KEYS, IMPORT_OPTIONAL_KEYS)) {
         return false;
     }
-    const validHeader =
-        isNonEmptyString(value.selectionId) &&
-        isNonEmptyString(value.groupName) &&
-        isFinitePositive(value.projectTempo) &&
-        isNonEmptyString(value.folderId) &&
-        isOptionalField(value, 'folderColor', (field) => typeof field === 'string') &&
-        isOptionalField(value, 'folderAlternativeId', isNonEmptyString);
-    return validHeader && hasValidStemsArray(value.stems, value.folderId);
+    if (!isNonEmptyString(value.folderId) || !hasValidImportStemSetHeader(value)) {
+        return false;
+    }
+    return hasValidStemsArray(value.stems, value.folderId);
 }
 
 function stemClipMatchesSnapshot(

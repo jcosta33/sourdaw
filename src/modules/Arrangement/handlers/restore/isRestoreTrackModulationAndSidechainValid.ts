@@ -51,21 +51,29 @@ function isFiniteNumber(value: unknown): value is number {
     return typeof value === 'number' && Number.isFinite(value);
 }
 
+function hasValidSidechainTargets(route: Record<string, unknown>, trackId: string): boolean {
+    if (
+        !isNonEmptyString(route.sourceTrackId) ||
+        !isNonEmptyString(route.targetTrackId) ||
+        !isNonEmptyString(route.targetDeviceId) ||
+        !isNonEmptyString(route.targetParameterId)
+    ) {
+        return false;
+    }
+    return route.sourceTrackId === trackId || route.targetTrackId === trackId;
+}
+
 function isValidSidechainRoute(route: unknown, trackId: string): { id: string; pairKey: string } | null {
     if (!isPlainRecord(route) || !hasAllowedKeys(route, SIDECHAIN_ROUTE_KEYS)) {
         return null;
     }
-    const validIds =
-        isNonEmptyString(route.id) &&
-        isNonEmptyString(route.sourceTrackId) &&
-        isNonEmptyString(route.targetTrackId) &&
-        isNonEmptyString(route.targetDeviceId) &&
-        isNonEmptyString(route.targetParameterId);
-    if (!validIds || !isFiniteNumber(route.gain) || route.gain < 0) {
+    if (!isNonEmptyString(route.id) || !isFiniteNumber(route.gain) || route.gain < 0) {
         return null;
     }
-    const touchesTrack = route.sourceTrackId === trackId || route.targetTrackId === trackId;
-    return touchesTrack ? { id: route.id, pairKey: JSON.stringify([route.sourceTrackId, route.targetDeviceId]) } : null;
+    if (!hasValidSidechainTargets(route, trackId)) {
+        return null;
+    }
+    return { id: route.id, pairKey: JSON.stringify([route.sourceTrackId, route.targetDeviceId]) };
 }
 
 export function isValidSidechainRoutes(value: unknown, trackId: string): string[] | null {

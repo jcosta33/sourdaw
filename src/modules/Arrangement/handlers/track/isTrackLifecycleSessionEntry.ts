@@ -407,12 +407,14 @@ function readValidCreateBusAction(payload: unknown): ValidCreateBusAction | null
         return null;
     }
     const expectedGain = readExpectedBusGain(payload);
-    const hasStrings =
-        typeof payload.name === 'string' &&
-        isNonEmptyString(payload.busId) &&
-        typeof payload.color === 'string' &&
-        isNonEmptyString(payload.initialAlternativeId);
-    if (!hasStrings || expectedGain === null || !hasValidCreateBusExpectations(payload)) {
+    if (
+        expectedGain === null ||
+        typeof payload.name !== 'string' ||
+        !isNonEmptyString(payload.busId) ||
+        typeof payload.color !== 'string' ||
+        !isNonEmptyString(payload.initialAlternativeId) ||
+        !hasValidCreateBusExpectations(payload)
+    ) {
         return null;
     }
     return {

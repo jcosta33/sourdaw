@@ -312,10 +312,11 @@ function validateRestoreCollections(
         return null;
     }
     const takeLaneIds = readValidatedTakeLaneIds(payload.takeLaneSnapshots, trackId);
-    const lanesValid =
-        isExactAutomationLaneSnapshots(payload.automationLaneSnapshots) &&
-        payload.automationLaneSnapshots.every((lane) => lane.trackId === trackId);
-    if (!takeLaneIds || !lanesValid) {
+    if (
+        !takeLaneIds ||
+        !isExactAutomationLaneSnapshots(payload.automationLaneSnapshots) ||
+        !payload.automationLaneSnapshots.every((lane) => lane.trackId === trackId)
+    ) {
         return null;
     }
     const ownedModulatorIds = isValidOwnedModulators(payload.ownedModulatorSnapshots, trackId);
