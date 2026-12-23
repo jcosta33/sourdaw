@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
 
+import { screenColor } from '../../renderers/screenPalette';
 import { LevelMeter } from '../LevelMeter';
 
 const mocks = vi.hoisted(() => ({
@@ -11,6 +12,7 @@ const mocks = vi.hoisted(() => ({
     register: vi.fn(),
     unregister: vi.fn(),
     scheduledTick: null as ((currentTime: DOMHighResTimeStamp, deltaMs: number) => void) | null,
+    observedHeight: 100,
 }));
 
 vi.mock('#/modules/AudioEngine/useCases', async () => {
@@ -50,7 +52,7 @@ class LevelMeterResizeObserver {
             [
                 {
                     target,
-                    contentRect: DOMRectReadOnly.fromRect({ width: 8, height: 100 }),
+                    contentRect: DOMRectReadOnly.fromRect({ width: 8, height: mocks.observedHeight }),
                 } as ResizeObserverEntry,
             ],
             this
@@ -72,6 +74,7 @@ describe('LevelMeter', () => {
         mocks.getMasterPeakLevel.mockReturnValue(0);
         mocks.getTrackPeakLevel.mockReturnValue(0);
         mocks.scheduledTick = null;
+        mocks.observedHeight = 100;
         globalThis.ResizeObserver = LevelMeterResizeObserver;
     });
 
@@ -302,6 +305,64 @@ describe('LevelMeter', () => {
             // The deep-black bed spanning the full meter — the frame the
             // unavailable case must not produce.
             expect(fillRectSpy.mock.calls).toContainEqual([0, 0, 8, 100]);
+        });
+    });
+
+    describe('unlit segments and scale marks', () => {
+        const labelFor = (container: HTMLElement, text: string): HTMLElement => {
+            const label = [...container.querySelectorAll<HTMLElement>('[role="meter"] span')].find(
+                (span) => span.textContent === text
+            );
+            expect(label).toBeDefined();
+            return label!;
+        };
+
+        it('fills the whole column with the unlit colour before the measured levels are drawn', () => {
+            const canvasContext = document.createElement('canvas').getContext('2d');
+            expect(canvasContext).not.toBeNull();
+            const painted: { args: number[]; style: unknown }[] = [];
+            vi.spyOn(canvasContext!, 'fillRect').mockImplementation((x, y, w, h) => {
+                painted.push({ args: [x, y, w, h], style: canvasContext!.fillStyle });
+            });
+
+            mocks.getMasterPeakLevel.mockReturnValue(0.5);
+            renderWithTooltip(<LevelMeter trackId={null} />);
+            mocks.scheduledTick!(0, 16);
+
+            const unlitIndex = painted.findIndex((call) => call.style === screenColor.grid());
+            const firstMeasuredIndex = painted.findIndex(
+                (call) => call.style !== screenColor.grid() && call.style !== screenColor.bed()
+            );
+            expect(unlitIndex).toBeGreaterThanOrEqual(0);
+            expect(painted[unlitIndex]!.args).toEqual([0, 0, 8, 100]);
+            expect(unlitIndex).toBeLessThan(firstMeasuredIndex);
+        });
+
+        it('centres each scale mark on its dB height and keeps the end marks inside the column', () => {
+            const { container } = renderWithTooltip(<LevelMeter trackId={null} />);
+
+            expect(labelFor(container, '0').style.top).toBe('0%');
+            // The floor is METER_FLOOR_DB (-60 dB), so each mark sits at (floor - db) / floor.
+            expect(labelFor(container, '-6').style.top).toBe('10%');
+            expect(labelFor(container, '-12').style.top).toBe('20%');
+            expect(labelFor(container, '-24').style.top).toBe('40%');
+            expect(labelFor(container, '-48').style.top).toBe('80%');
+
+            expect(labelFor(container, '-12').style.transform).toBe('translateY(-50%)');
+            expect(labelFor(container, '0').style.transform).toBe('translateY(0px)');
+            expect(labelFor(container, '-48').style.transform).toBe('translateY(-100%)');
+        });
+
+        it('hides a scale mark that would sit on the one above it, and keeps it in the DOM', () => {
+            // At 40px the marks sit at 0, 4, 8, 16 and 32px: -6 and -12 would overlap.
+            mocks.observedHeight = 40;
+            const { container } = renderWithTooltip(<LevelMeter trackId={null} />);
+
+            expect(labelFor(container, '0').classList.contains('invisible')).toBe(false);
+            expect(labelFor(container, '-6').classList.contains('invisible')).toBe(true);
+            expect(labelFor(container, '-12').classList.contains('invisible')).toBe(true);
+            expect(labelFor(container, '-24').classList.contains('invisible')).toBe(false);
+            expect(labelFor(container, '-48').classList.contains('invisible')).toBe(false);
         });
     });
     it.each([null, 'track-17'])('forwards the exact scheduler frame to the %s peak query', (trackId) => {

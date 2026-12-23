@@ -1,6 +1,5 @@
 import { type ReactElement, useEffect, useRef, useState } from 'react';
 
-import { Stack } from '#/components/layout';
 import { getTrackPeakLevel, getMasterPeakLevel, VUMeter } from '#/modules/AudioEngine/useCases';
 import { METER_FLOOR_DB } from '#/utils/audioLevelLaw';
 import { animationScheduler } from '#/utils/DOM/AnimationScheduler';
@@ -31,8 +30,45 @@ const linearToDb = (linear: number): number => {
 
 const dbToPercent = (db: number): number => Math.max(0, Math.min(100, ((db - MIN_DB) / (0 - MIN_DB)) * 100));
 
+/** Line height of a scale mark (`text-[11px] leading-none`): closer marks would collide. */
+const DB_MARK_HEIGHT_PX = 11;
+
+type DbMarkPlacement = {
+    db: number;
+    topPercent: number;
+    translate: string;
+    visible: boolean;
+};
+
+/**
+ * Places each scale mark at its dB height inside a column of `heightPx`. The
+ * first and last marks are pushed inside the column; a mark that would sit
+ * within one line of the last visible mark above it is hidden, not removed.
+ */
+const placeDbMarks = (heightPx: number): DbMarkPlacement[] => {
+    const lastMarkIndex = DB_MARKS.length - 1;
+    let lastVisibleY = Number.NEGATIVE_INFINITY;
+    return DB_MARKS.map((db, index) => {
+        const topPercent = 100 - dbToPercent(db);
+        const y = (topPercent / 100) * heightPx;
+        const visible = y - lastVisibleY >= DB_MARK_HEIGHT_PX;
+        if (visible) {
+            lastVisibleY = y;
+        }
+        let translate = 'translateY(-50%)';
+        if (index === 0) {
+            translate = 'translateY(0)';
+        } else if (index === lastMarkIndex) {
+            translate = 'translateY(-100%)';
+        }
+        return { db, topPercent, translate, visible };
+    });
+};
+
 export const LevelMeter = ({ trackId, height = 'h-full', width = 'w-2' }: LevelMeterProps): ReactElement => {
     const [schedulerId] = useState(() => `meter-${crypto.randomUUID()}`);
+    /** Height of the measured meter column, for placing the scale marks. Changes only on resize. */
+    const [measuredHeight, setMeasuredHeight] = useState(0);
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
     /** The `role="meter"` element, updated imperatively alongside the canvas. */
@@ -86,6 +122,7 @@ export const LevelMeter = ({ trackId, height = 'h-full', width = 'w-2' }: LevelM
                 canvas.height = h * dpr;
                 ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
                 rebuildGradient();
+                setMeasuredHeight(h);
             }
         });
         resizeObserver.observe(container);
@@ -172,6 +209,11 @@ export const LevelMeter = ({ trackId, height = 'h-full', width = 'w-2' }: LevelM
                 ctx.fillStyle = screenColor.bed();
                 ctx.fillRect(0, 0, w, h);
 
+                // Unlit segments: the whole column in the grid tone, so the
+                // LED gaps below cut it into segments the level then lights.
+                ctx.fillStyle = screenColor.grid();
+                ctx.fillRect(0, 0, w, h);
+
                 // §184.x — use cached gradient (rebuilt only on resize).
                 // RMS — dimmer background fill
                 const rmsY = h - (h * rmsPct) / 100;
@@ -223,16 +265,20 @@ export const LevelMeter = ({ trackId, height = 'h-full', width = 'w-2' }: LevelM
             aria-valuenow={MIN_DB}
             aria-valuetext="unavailable"
         >
-            <Stack justify="between" shrink={false} className="py-0.5 pr-px min-h-0 overflow-hidden">
-                {DB_MARKS.map((db) => (
+            <div className="relative w-6 shrink-0 min-h-0 overflow-hidden">
+                {placeDbMarks(measuredHeight).map(({ db, topPercent, translate, visible }) => (
                     <span
                         key={db}
-                        className="text-[11px] leading-none text-muted-foreground text-right tabular-nums block"
+                        className={cn(
+                            'absolute right-0 text-[11px] leading-none text-muted-foreground text-right tabular-nums',
+                            !visible && 'invisible'
+                        )}
+                        style={{ top: `${topPercent}%`, transform: translate }}
                     >
                         {db}
                     </span>
                 ))}
-            </Stack>
+            </div>
 
             <ScreenFrame ref={containerRef} className={width}>
                 <canvas ref={canvasRef} className="absolute inset-0 block w-full h-full" />
