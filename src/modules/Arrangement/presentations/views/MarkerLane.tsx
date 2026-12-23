@@ -258,7 +258,7 @@ export const MarkerLane = ({ pixelsPerBeat, scrollX }: MarkerLaneProps): ReactEl
                         }}
                     >
                         <Stack
-                            className="h-full w-[2px] shrink-0 cursor-ew-resizebg-[var(--signal)] hover:w-[4px] hover:-ml-[1px] transition-all"
+                            className="h-full w-[2px] shrink-0 cursor-ew-resize bg-[var(--signal)] hover:w-[4px] hover:-ml-[1px] transition-all"
                             onMouseDown={(event) => handleMarkerDragStartStable(event, marker)}
                         >
                             {null}

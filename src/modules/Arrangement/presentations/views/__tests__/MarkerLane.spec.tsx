@@ -85,6 +85,7 @@ describe('MarkerLane', () => {
         expect(screen.getByTitle('Chorus')).toHaveStyle({ maxWidth: '380px' });
         expect(screen.getByTitle('Outro').style.maxWidth).toBe('');
         expect(screen.getByText('Verse')).toBeInTheDocument();
+        expect(screen.getByTitle('Verse').firstElementChild).toHaveClass('cursor-ew-resize', 'bg-[var(--signal)]');
     });
 
     it('shows only the flag when the next marker leaves no room for a letter and an ellipsis', () => {
