@@ -60,44 +60,47 @@ function applySetLoopEnabledToProjection(projected: TransportState, enabled: boo
     return projected;
 }
 
+function applySetLoopRegionToProjection(projected: TransportState, startBeat: number, endBeat: number): TransportState {
+    if (!Number.isFinite(startBeat) || !Number.isFinite(endBeat)) {
+        return projected;
+    }
+    const bounds = normalizeLoopRegionBounds(startBeat, endBeat);
+    return {
+        ...projected,
+        ...bounds,
+        isLooping: bounds.loopEnd > bounds.loopStart ? projected.isLooping : false,
+    };
+}
+
 function applyLoopActionToProjection(projected: TransportState, action: AppAction): TransportState {
-    if (
-        action.type === 'setTimeSignature' &&
-        isValidTimeSignature(action.payload.numerator, action.payload.denominator)
-    ) {
-        return {
-            ...projected,
-            timeSignatureNumerator: action.payload.numerator,
-            timeSignatureDenominator: action.payload.denominator,
-        };
+    switch (action.type) {
+        case 'setTimeSignature': {
+            if (!isValidTimeSignature(action.payload.numerator, action.payload.denominator)) {
+                return projected;
+            }
+            return {
+                ...projected,
+                timeSignatureNumerator: action.payload.numerator,
+                timeSignatureDenominator: action.payload.denominator,
+            };
+        }
+        case 'setLoopEnabled':
+            return applySetLoopEnabledToProjection(projected, action.payload.enabled);
+        case 'toggleLoop': {
+            const next = resolveNextLoopRegion(projected);
+            return next ? { ...projected, ...next } : projected;
+        }
+        case 'setLoopRegion':
+            return applySetLoopRegionToProjection(projected, action.payload.startBeat, action.payload.endBeat);
+        case 'restoreLoopRegion': {
+            if (!isValidLoopRegion(action.payload.expected) || !isValidLoopRegion(action.payload.replacement)) {
+                return projected;
+            }
+            return { ...projected, ...action.payload.replacement };
+        }
+        default:
+            return projected;
     }
-    if (action.type === 'setLoopEnabled') {
-        return applySetLoopEnabledToProjection(projected, action.payload.enabled);
-    }
-    if (action.type === 'toggleLoop') {
-        const next = resolveNextLoopRegion(projected);
-        return next ? { ...projected, ...next } : projected;
-    }
-    if (
-        action.type === 'setLoopRegion' &&
-        Number.isFinite(action.payload.startBeat) &&
-        Number.isFinite(action.payload.endBeat)
-    ) {
-        const bounds = normalizeLoopRegionBounds(action.payload.startBeat, action.payload.endBeat);
-        return {
-            ...projected,
-            ...bounds,
-            isLooping: bounds.loopEnd > bounds.loopStart ? projected.isLooping : false,
-        };
-    }
-    if (
-        action.type === 'restoreLoopRegion' &&
-        isValidLoopRegion(action.payload.expected) &&
-        isValidLoopRegion(action.payload.replacement)
-    ) {
-        return { ...projected, ...action.payload.replacement };
-    }
-    return projected;
 }
 
 export function projectLoopStateThroughPriorBatchActions(
