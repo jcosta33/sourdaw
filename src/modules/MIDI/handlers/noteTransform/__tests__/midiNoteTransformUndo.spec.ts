@@ -850,12 +850,14 @@ describe('grouped non-atomic MIDI note-edit batches (#7475)', () => {
         configureAutomergeStoragePort(null);
     });
 
+    type ActionHistoryEntry = Extract<NonNullable<typeof undoHistoryStore.value>['past'][number], { kind: 'action' }>;
+
     function expectBatchRoundTrip(
         before: MidiNote[],
         expectedAfter: MidiNote[],
         expectedGroupLabel: string
     ): {
-        undoEntries: NonNullable<typeof undoHistoryStore.value>['past'];
+        undoEntries: ActionHistoryEntry[];
     } {
         expect(currentNotes()).toEqual(expectedAfter);
         expect(expectedAfter).not.toEqual(before);
@@ -863,13 +865,18 @@ describe('grouped non-atomic MIDI note-edit batches (#7475)', () => {
         expect(undoEntries).toHaveLength(2);
         const groupId = undoEntries[0]?.groupId;
         expect(groupId).toBeDefined();
+        const actionEntries: ActionHistoryEntry[] = [];
         for (const entry of undoEntries) {
             expect(entry.groupId).toBe(groupId);
             expect(entry.groupLabel).toBe(expectedGroupLabel);
+            if (entry.kind !== 'action') {
+                throw new Error(`Expected action undo entry, got ${entry.kind}`);
+            }
             expect(entry.inverseAction).toBeDefined();
             expect(entry.redoAction).toBeDefined();
+            actionEntries.push(entry);
         }
-        return { undoEntries };
+        return { undoEntries: actionEntries };
     }
 
     it('undoes and redoes [transposeNotes, scaleVelocities] and the reverse order in one step', async () => {
