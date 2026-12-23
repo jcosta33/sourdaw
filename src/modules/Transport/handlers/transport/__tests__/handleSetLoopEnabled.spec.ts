@@ -81,6 +81,20 @@ describe('handleSetLoopEnabled', () => {
         });
     });
 
+    it('returns null inverse when the projected state already matches the requested enabled value', () => {
+        vi.mocked(getTransportState).mockReturnValue({
+            ...defaultTransportState,
+            loopStart: 4,
+            loopEnd: 12,
+            isLooping: false,
+        });
+
+        expect(handleSetLoopEnabled.describe({ type: 'setLoopEnabled', payload: { enabled: false } })).toEqual({
+            label: 'Disable loop',
+            inverseAction: null,
+        });
+    });
+
     it('is a no-op only when the requested enabled state already matches project truth', () => {
         expect(handleSetLoopEnabled.isNoop?.({ type: 'setLoopEnabled', payload: { enabled: false } })).toBe(true);
         expect(handleSetLoopEnabled.isNoop?.({ type: 'setLoopEnabled', payload: { enabled: true } })).toBe(false);

@@ -51,6 +51,9 @@ export const handleSetLoopEnabled = createHandler<'setLoopEnabled'>({
         const previous = projectLoopStateThroughPriorBatchActions(live, context);
         const region = action.payload.enabled ? resolveLoopEnableRegion(previous) : null;
         if (!region) {
+            if (previous.isLooping === action.payload.enabled) {
+                return { label, inverseAction: null };
+            }
             return {
                 label,
                 inverseAction: {

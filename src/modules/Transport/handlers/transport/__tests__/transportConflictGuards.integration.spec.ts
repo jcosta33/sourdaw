@@ -182,73 +182,160 @@ describe('Transport undo conflict guards and grouped replay', () => {
                 { type: 'setTimeSignature', payload: { numerator: 6, denominator: 8 } },
                 { type: 'setMetronomeEnabled', payload: { enabled: true } },
                 { type: 'setMetronomeEnabled', payload: { enabled: false } },
+                { type: 'setMetronomeEnabled', payload: { enabled: true } },
                 { type: 'setPunchEnabled', payload: { enabled: true } },
                 { type: 'setPunchEnabled', payload: { enabled: false } },
+                { type: 'setPunchEnabled', payload: { enabled: true } },
                 { type: 'setLoopEnabled', payload: { enabled: true } },
                 { type: 'setLoopEnabled', payload: { enabled: false } },
+                { type: 'setLoopEnabled', payload: { enabled: true } },
             ],
             { groupId: 'grouped-transport-conflict-guards' }
         );
 
         expect(result.status === 'rejected' ? result.reason : result.status).toBe('committed');
-        expect(transportStore.value).toMatchObject({
+        const pastEntries = undoStore.value?.past ?? [];
+        expect(pastEntries).toHaveLength(11);
+        const recorded = pastEntries.map((entry) => {
+            if (entry.kind !== 'action') {
+                throw new Error('Expected action undo entries');
+            }
+            return { inverseAction: entry.inverseAction, redoAction: entry.redoAction };
+        });
+        expect(recorded[1]).toEqual({
+            inverseAction: {
+                type: 'setTimeSignature',
+                payload: { numerator: 3, denominator: 4, expectedNumerator: 6, expectedDenominator: 8 },
+            },
+            redoAction: {
+                type: 'setTimeSignature',
+                payload: { numerator: 6, denominator: 8, expectedNumerator: 3, expectedDenominator: 4 },
+            },
+        });
+        expect(recorded[3]).toEqual({
+            inverseAction: { type: 'setMetronomeEnabled', payload: { enabled: true, expectedEnabled: false } },
+            redoAction: { type: 'setMetronomeEnabled', payload: { enabled: false, expectedEnabled: true } },
+        });
+        expect(recorded[4]).toEqual({
+            inverseAction: { type: 'setMetronomeEnabled', payload: { enabled: false, expectedEnabled: true } },
+            redoAction: { type: 'setMetronomeEnabled', payload: { enabled: true, expectedEnabled: false } },
+        });
+        expect(recorded[6]).toEqual({
+            inverseAction: { type: 'setPunchEnabled', payload: { enabled: true, expectedEnabled: false } },
+            redoAction: { type: 'setPunchEnabled', payload: { enabled: false, expectedEnabled: true } },
+        });
+        expect(recorded[7]).toEqual({
+            inverseAction: { type: 'setPunchEnabled', payload: { enabled: false, expectedEnabled: true } },
+            redoAction: { type: 'setPunchEnabled', payload: { enabled: true, expectedEnabled: false } },
+        });
+        expect(recorded[9]).toEqual({
+            inverseAction: { type: 'setLoopEnabled', payload: { enabled: true, expectedEnabled: false } },
+            redoAction: { type: 'setLoopEnabled', payload: { enabled: false, expectedEnabled: true } },
+        });
+        expect(recorded[10]).toEqual({
+            inverseAction: { type: 'setLoopEnabled', payload: { enabled: false, expectedEnabled: true } },
+            redoAction: { type: 'setLoopEnabled', payload: { enabled: true, expectedEnabled: false } },
+        });
+
+        const expectedAfter = {
             timeSignatureNumerator: 6,
             timeSignatureDenominator: 8,
+            metronomeEnabled: true,
+            punchInEnabled: true,
+            loopStart: 0,
+            loopEnd: 8,
+            isLooping: true,
+        };
+        const expectedBefore = {
+            timeSignatureNumerator: 4,
+            timeSignatureDenominator: 4,
             metronomeEnabled: false,
             punchInEnabled: false,
             loopStart: 0,
             loopEnd: 8,
             isLooping: false,
-        });
-        expect(readCrdtTransport()).toMatchObject({
-            timeSignatureNumerator: 6,
-            timeSignatureDenominator: 8,
-            metronomeEnabled: false,
-            punchInEnabled: false,
-            loopStart: 0,
-            loopEnd: 8,
-            isLooping: false,
-        });
+        };
+
+        expect(transportStore.value).toMatchObject(expectedAfter);
+        expect(readCrdtTransport()).toMatchObject(expectedAfter);
 
         await undo();
-        expect(transportStore.value).toMatchObject({
-            timeSignatureNumerator: 4,
-            timeSignatureDenominator: 4,
-            metronomeEnabled: false,
-            punchInEnabled: false,
-            loopStart: 0,
-            loopEnd: 8,
-            isLooping: false,
-        });
-        expect(readCrdtTransport()).toMatchObject({
-            timeSignatureNumerator: 4,
-            timeSignatureDenominator: 4,
-            metronomeEnabled: false,
-            punchInEnabled: false,
-            loopStart: 0,
-            loopEnd: 8,
-            isLooping: false,
-        });
+        expect(transportStore.value).toMatchObject(expectedBefore);
+        expect(readCrdtTransport()).toMatchObject(expectedBefore);
 
         await redo();
-        expect(transportStore.value).toMatchObject({
-            timeSignatureNumerator: 6,
-            timeSignatureDenominator: 8,
-            metronomeEnabled: false,
-            punchInEnabled: false,
-            loopStart: 0,
-            loopEnd: 8,
-            isLooping: false,
+        expect(transportStore.value).toMatchObject(expectedAfter);
+        expect(readCrdtTransport()).toMatchObject(expectedAfter);
+    });
+
+    it.each([
+        { label: 'grouped batch', options: { groupId: 'empty-loop-group' } },
+        { label: 'atomic compensated batch', options: { groupId: 'empty-loop-atomic', requireCompensation: true } },
+    ])(
+        'commits, undoes, and redoes [setTimeSignature(3/4), setLoopEnabled(true)] on an empty 0..0 loop region ($label)',
+        async ({ options }) => {
+            transportStore.set({
+                ...defaultTransportState,
+                timeSignatureNumerator: 4,
+                timeSignatureDenominator: 4,
+                loopStart: 0,
+                loopEnd: 0,
+                isLooping: false,
+            });
+            flushAutomergeStorageWrites();
+
+            const result = await executeAppActionBatch(
+                [
+                    { type: 'setTimeSignature', payload: { numerator: 3, denominator: 4 } },
+                    { type: 'setLoopEnabled', payload: { enabled: true } },
+                ],
+                options
+            );
+            expect(result.status === 'rejected' ? result.reason : result.status).toBe('committed');
+
+            const expectedAfter = {
+                timeSignatureNumerator: 3,
+                timeSignatureDenominator: 4,
+                loopStart: 0,
+                loopEnd: 3,
+                isLooping: true,
+            };
+            const expectedBefore = {
+                timeSignatureNumerator: 4,
+                timeSignatureDenominator: 4,
+                loopStart: 0,
+                loopEnd: 0,
+                isLooping: false,
+            };
+            expect(transportStore.value).toMatchObject(expectedAfter);
+            expect(readCrdtTransport()).toMatchObject(expectedAfter);
+
+            await undo();
+            expect(transportStore.value).toMatchObject(expectedBefore);
+            expect(readCrdtTransport()).toMatchObject(expectedBefore);
+
+            await redo();
+            expect(transportStore.value).toMatchObject(expectedAfter);
+            expect(readCrdtTransport()).toMatchObject(expectedAfter);
+        }
+    );
+
+    it('admits guarded restorePunchRegion compensation inside an atomic batch', async () => {
+        transportStore.set({ ...defaultTransportState, punchInBeat: 4, punchOutBeat: 12 });
+        flushAutomergeStorageWrites();
+
+        const result = await executeAppActionBatch([{ type: 'setPunchIn', payload: { beat: 6 } }], {
+            groupId: 'punch-atomic',
+            requireCompensation: true,
         });
-        expect(readCrdtTransport()).toMatchObject({
-            timeSignatureNumerator: 6,
-            timeSignatureDenominator: 8,
-            metronomeEnabled: false,
-            punchInEnabled: false,
-            loopStart: 0,
-            loopEnd: 8,
-            isLooping: false,
-        });
+        expect(result.status === 'rejected' ? result.reason : result.status).toBe('committed');
+        expect(transportStore.value).toMatchObject({ punchInBeat: 6, punchOutBeat: 12 });
+
+        await undo();
+        expect(transportStore.value).toMatchObject({ punchInBeat: 4, punchOutBeat: 12 });
+
+        await redo();
+        expect(transportStore.value).toMatchObject({ punchInBeat: 6, punchOutBeat: 12 });
     });
 
     it('projects prior setLoopRegion, setTimeSignature, and toggleMetronome actions when describing guarded inverses', () => {

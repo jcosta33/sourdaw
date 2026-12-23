@@ -1,10 +1,12 @@
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { type TransportState } from '../../models/TransportState';
+import { createPunchRegionPatch } from '../../useCases/transportControls/punchRegion';
 import { resolveLoopEnableRegion } from '../../useCases/transportControls/resolveLoopEnableRegion';
 import { resolveNextLoopRegion } from '../../useCases/transportControls/resolveNextLoopRegion';
 
 import { isValidLoopRegion, normalizeLoopRegionBounds } from './isLoopRegionSessionEntry';
+import { isValidPunchRegion, type PunchRegion } from './isPunchRegionSessionEntry';
 
 const VALID_TIME_SIGNATURE_DENOMINATORS = new Set([2, 4, 8, 16]);
 
@@ -140,6 +142,48 @@ export function projectPunchEnabledThroughPriorBatchActions(
         } else if (action.type === 'togglePunch') {
             projected = !projected;
         }
+    }
+    return projected;
+}
+
+function applyPunchEdgeToProjection(projected: PunchRegion, beat: number, edge: 'in' | 'out'): PunchRegion {
+    const patch = createPunchRegionPatch({ current: projected, beat, edge });
+    if (patch === null) {
+        return projected;
+    }
+    return {
+        punchInBeat: patch.punchInBeat ?? projected.punchInBeat,
+        punchOutBeat: patch.punchOutBeat ?? projected.punchOutBeat,
+    };
+}
+
+function applyPunchRegionActionToProjection(projected: PunchRegion, action: AppAction): PunchRegion {
+    switch (action.type) {
+        case 'setPunchIn':
+            return applyPunchEdgeToProjection(projected, action.payload.beat, 'in');
+        case 'setPunchOut':
+            return applyPunchEdgeToProjection(projected, action.payload.beat, 'out');
+        case 'restorePunchRegion': {
+            if (!isValidPunchRegion(action.payload.expected) || !isValidPunchRegion(action.payload.replacement)) {
+                return projected;
+            }
+            return {
+                punchInBeat: action.payload.replacement.punchInBeat,
+                punchOutBeat: action.payload.replacement.punchOutBeat,
+            };
+        }
+        default:
+            return projected;
+    }
+}
+
+export function projectPunchRegionThroughPriorBatchActions(
+    live: PunchRegion,
+    context: HandlerValidationContext | undefined
+): PunchRegion {
+    let projected = live;
+    for (const action of priorActions(context)) {
+        projected = applyPunchRegionActionToProjection(projected, action);
     }
     return projected;
 }
