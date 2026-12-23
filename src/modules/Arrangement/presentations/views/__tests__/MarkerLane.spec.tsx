@@ -94,9 +94,10 @@ describe('MarkerLane', () => {
         renderWithTooltip(<MarkerLane pixelsPerBeat={12} scrollX={0} />);
 
         const close = screen.getByTitle('Verse');
-        expect(screen.queryByText('Verse')).not.toBeInTheDocument();
         expect(close.querySelector('svg')).not.toBeNull();
-        expect(screen.getByText('Chorus')).toBeInTheDocument();
+        // Screen readers still get the name.
+        expect(screen.getByText('Verse')).toHaveClass('sr-only');
+        expect(screen.getByText('Chorus')).not.toHaveClass('sr-only');
     });
 
     it('keeps the full width of the name field while editing', () => {

@@ -291,8 +291,14 @@ export const MarkerLane = ({ pixelsPerBeat, scrollX }: MarkerLaneProps): ReactEl
                                     }}
                                 />
                             ) : null}
-                            {!isEditing && showsName ? (
-                                <span className="text-[11px] leading-[14px] font-medium truncate max-w-[120px]">
+                            {!isEditing ? (
+                                <span
+                                    className={
+                                        showsName
+                                            ? 'text-[11px] leading-[14px] font-medium truncate max-w-[120px]'
+                                            : 'sr-only'
+                                    }
+                                >
                                     {marker.name}
                                 </span>
                             ) : null}
