@@ -3,26 +3,37 @@ import { createHandler } from '#/utils/createHandler';
 import { invertAutomation } from '../../useCases/automation/invertAutomation';
 import { getAutomationStoreState } from '../../useCases/getAutomationStoreState';
 
-import { describeLaneTransformUndo } from './automationTransformUndo';
-import { findFollowerLaneRefusal } from './followerLaneRefusal';
+import {
+    canReapplyTransformAfterDivergence,
+    describeGuardedLaneTransformUndo,
+    findTransformConflict,
+    isTransformExpectedPointsDiverged,
+    validateTransformAction,
+} from './automationTransformUndo';
 import { isLaneTransformSessionEntry } from './validateAutomationSessionEntries';
 
 export const handleInvertAutomation = createHandler<'invertAutomation'>({
+    canReportConflict: true,
+    validate: validateTransformAction,
+    canReapplyAfterDivergence: canReapplyTransformAfterDivergence,
     execute: (alpha) => {
-        const followerRefusal = findFollowerLaneRefusal(alpha.payload.laneId);
-        if (followerRefusal) {
-            return { status: 'conflict', reason: followerRefusal };
+        const conflict = findTransformConflict(alpha);
+        if (conflict) {
+            return conflict;
         }
         invertAutomation(alpha.payload.laneId);
-        return undefined;
+        return { status: 'written' };
     },
     isNoop: (action) => {
+        if (isTransformExpectedPointsDiverged(action)) {
+            return false;
+        }
         const lane = getAutomationStoreState()?.lanes.find((candidate) => candidate.id === action.payload.laneId);
         return !lane || lane.points.length === 0;
     },
     // Pre-execute snapshot of the lane's points; undo restores them. See
-    // describeLaneTransformUndo.
-    describe: (alpha) => describeLaneTransformUndo(alpha.payload.laneId, 'Invert automation', { type: 'invert' }),
+    // describeGuardedLaneTransformUndo.
+    describe: (alpha) => describeGuardedLaneTransformUndo(alpha, 'Invert automation', { type: 'invert' }),
     validateSessionEntry: isLaneTransformSessionEntry,
     previewExecution: 'isolated-project',
     requiresAbortCompensation: false,

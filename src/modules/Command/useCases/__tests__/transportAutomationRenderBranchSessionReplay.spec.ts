@@ -1185,9 +1185,42 @@ describe('transport, automation, audio rendering, and drum preview branch sessio
                         payload: { laneId: LANE_ID, pointIndex: 0, pointId: 'other-pt' },
                     },
                 },
+                {
+                    ...validAdd,
+                    inverseAction: {
+                        type: 'removeAutomationPoint',
+                        payload: { laneId: LANE_ID, pointIndex: 0, pointId: 'p1', expectedPoint: null },
+                    },
+                },
+                {
+                    ...validAdd,
+                    inverseAction: {
+                        type: 'removeAutomationPoint',
+                        payload: {
+                            laneId: LANE_ID,
+                            pointIndex: 0,
+                            pointId: 'p1',
+                            expectedPoint: { id: 'p1', beat: 9, value: 0.5, curve: 'linear', tension: 0 },
+                        },
+                    },
+                },
             ]) {
                 expect(validateUntypedEntry(validateAddEntry, bad)).toBe(false);
             }
+            expect(
+                validateUntypedEntry(validateAddEntry, {
+                    ...validAdd,
+                    inverseAction: {
+                        type: 'removeAutomationPoint',
+                        payload: {
+                            laneId: LANE_ID,
+                            pointIndex: 0,
+                            pointId: 'p1',
+                            expectedPoint: { id: 'p1', beat: 2, value: 0.5, curve: 'linear', tension: 0 },
+                        },
+                    },
+                })
+            ).toBe(true);
 
             const validRemoveUnlinked = {
                 action: { type: 'removeAutomationPoint', payload: { laneId: LANE_ID, pointIndex: 0, pointId: 'p1' } },
@@ -1197,6 +1230,30 @@ describe('transport, automation, audio rendering, and drum preview branch sessio
                 },
             };
             expect(validateUntypedEntry(validateRemoveEntry, validRemoveUnlinked)).toBe(true);
+            expect(
+                validateUntypedEntry(validateRemoveEntry, {
+                    ...validRemoveUnlinked,
+                    action: {
+                        ...validRemoveUnlinked.action,
+                        payload: {
+                            ...validRemoveUnlinked.action.payload,
+                            expectedPoint: { id: 'p1', beat: 2, value: 0.5, curve: 'linear', tension: 0 },
+                        },
+                    },
+                })
+            ).toBe(true);
+            expect(
+                validateUntypedEntry(validateRemoveEntry, {
+                    ...validRemoveUnlinked,
+                    action: {
+                        ...validRemoveUnlinked.action,
+                        payload: {
+                            ...validRemoveUnlinked.action.payload,
+                            expectedPoint: { id: 'p1', beat: 2, value: 0.99, curve: 'linear', tension: 0 },
+                        },
+                    },
+                })
+            ).toBe(false);
             expect(
                 validateUntypedEntry(validateRemoveEntry, {
                     action: validRemoveUnlinked.action,

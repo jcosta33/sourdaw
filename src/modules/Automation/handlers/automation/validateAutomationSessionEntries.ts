@@ -4,6 +4,7 @@ import { automationPointSnapshotsMatch } from './automationPointSnapshotsMatch';
 import {
     isRemoveAutomationLanePayload,
     isRestoreAutomationLanePointsPayload,
+    isRestorableAutomationPointSet,
 } from './validateRangeWriteSessionEntries';
 
 /**
@@ -111,6 +112,18 @@ export function isLaneTransformSessionEntry(entry: HandlerSessionActionEntry): b
     const { action, inverseAction, redoAction } = entry;
     if (!isLaneTransform(action) || redoAction !== undefined) {
         return false;
+    }
+    if (Object.hasOwn(action.payload, 'expectedPoints')) {
+        if (!isRestorableAutomationPointSet(action.payload.expectedPoints)) {
+            return false;
+        }
+        if (
+            inverseAction !== null &&
+            (inverseAction.type !== 'restoreAutomationLanePoints' ||
+                !automationPointSnapshotsMatch(action.payload.expectedPoints, inverseAction.payload.points))
+        ) {
+            return false;
+        }
     }
     if (inverseAction === null) {
         return true;

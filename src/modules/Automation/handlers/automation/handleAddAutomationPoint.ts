@@ -174,14 +174,26 @@ function findInsertedPointIndex(
 }
 
 export const handleAddAutomationPoint = createHandler<'addAutomationPoint'>({
+    canReportConflict: true,
     admitForwardDispatch: findFreshPointRefusal,
     validate: (action, context) => findAddAutomationPointRefusal(action, context) === null,
     validationRefusalReason: findAddAutomationPointRefusal,
     execute: (action) => {
-        const lane = findLane(action.payload.laneId);
+        const state = getAutomationStoreState();
+        const lane = state?.lanes.find((candidate) => candidate.id === action.payload.laneId);
         const followerRefusal = lane ? findFollowerRefusal(lane) : null;
         if (followerRefusal) {
             return { status: 'conflict', reason: followerRefusal };
+        }
+        if (state !== null && !lane) {
+            return { status: 'conflict', reason: `Automation lane is unavailable: ${action.payload.laneId}` };
+        }
+        if (
+            lane &&
+            action.payload.pointId !== undefined &&
+            lane.points.some((point) => point.id === action.payload.pointId)
+        ) {
+            return { status: 'conflict' };
         }
         const requested = requestedValue(action);
         if (!requested.ok) {
@@ -205,11 +217,50 @@ export const handleAddAutomationPoint = createHandler<'addAutomationPoint'>({
             return { label: 'Add automation point' };
         }
         const pointId = ensurePointId(action);
+        const requested = requestedValue(action);
+        let expectedPoint:
+            | {
+                  id: string;
+                  beat: number;
+                  value: number;
+                  curve: string;
+                  tension: number;
+                  stairSteps?: number;
+                  cp1?: { x: number; y: number };
+                  cp2?: { x: number; y: number };
+              }
+            | undefined;
+        if (requested.ok) {
+            expectedPoint = {
+                id: pointId,
+                beat: action.payload.beat,
+                value: requested.linear,
+                curve: action.payload.curve ?? 'linear',
+                tension: action.payload.tension ?? 0,
+            };
+            if (action.payload.stairSteps !== undefined) {
+                expectedPoint.stairSteps = action.payload.stairSteps;
+            }
+            if (action.payload.cp1 !== undefined) {
+                expectedPoint.cp1 = { x: action.payload.cp1.x, y: action.payload.cp1.y };
+            }
+            if (action.payload.cp2 !== undefined) {
+                expectedPoint.cp2 = { x: action.payload.cp2.x, y: action.payload.cp2.y };
+            }
+        }
+        const inversePayload: Extract<AppAction, { type: 'removeAutomationPoint' }>['payload'] = {
+            laneId: action.payload.laneId,
+            pointIndex: insertedIndex,
+            pointId,
+        };
+        if (expectedPoint) {
+            inversePayload.expectedPoint = expectedPoint;
+        }
         return {
             label: 'Add automation point',
             inverseAction: {
                 type: 'removeAutomationPoint',
-                payload: { laneId: action.payload.laneId, pointIndex: insertedIndex, pointId },
+                payload: inversePayload,
             },
         };
     },

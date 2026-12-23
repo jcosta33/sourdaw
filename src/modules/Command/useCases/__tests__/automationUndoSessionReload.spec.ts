@@ -478,8 +478,32 @@ describe('the saved-history contracts of automation undo entries', () => {
             payload: { laneId: LANE_ID, points: [POINT, LATER_POINT], expectedPoints: [LATER_POINT] },
         } satisfies AppAction;
 
+        const withExpectedPoints = (expectedPoints: readonly (typeof POINT | typeof LATER_POINT)[]): AppAction => {
+            switch (action.type) {
+                case 'reverseAutomation':
+                    return { ...action, payload: { ...action.payload, expectedPoints } };
+                case 'invertAutomation':
+                    return { ...action, payload: { ...action.payload, expectedPoints } };
+                case 'scaleAutomation':
+                    return { ...action, payload: { ...action.payload, expectedPoints } };
+                case 'stretchAutomation':
+                    return { ...action, payload: { ...action.payload, expectedPoints } };
+                case 'thinAutomation':
+                    return { ...action, payload: { ...action.payload, expectedPoints } };
+                case 'quantizeAutomation':
+                    return { ...action, payload: { ...action.payload, expectedPoints } };
+            }
+            throw new Error('Unexpected automation transform');
+        };
+
         expect(validate({ action, inverseAction })).toBe(true);
         expect(validate({ action, inverseAction: null })).toBe(true);
+        expect(
+            validate({
+                action: withExpectedPoints([POINT, LATER_POINT]),
+                inverseAction,
+            })
+        ).toBe(true);
         expectRefusals(validate, {
             'an undo of another type': {
                 action,
@@ -499,6 +523,14 @@ describe('the saved-history contracts of automation undo entries', () => {
                     ...inverseAction,
                     payload: { ...inverseAction.payload, points: [LATER_POINT, POINT] },
                 },
+            },
+            'mismatched forward expectedPoints': {
+                action: withExpectedPoints([POINT]),
+                inverseAction,
+            },
+            'malformed forward expectedPoints': {
+                action: withExpectedPoints([LATER_POINT, POINT]),
+                inverseAction,
             },
             'a redo': { action, inverseAction, redoAction: action },
         });

@@ -1,22 +1,62 @@
 import { createHandler } from '#/utils/createHandler';
+import { type HandlerValidationContext } from '#/utils/handlerContract';
 
-import { modulationStore } from '../../stores/modulationStore';
-import { removeMapping } from '../../useCases/modulation/removeMapping';
+import { removeMapping, type MappingTarget } from '../../useCases/modulation/removeMapping';
+
+import {
+    cloneMappingSnapshot,
+    cloneMappingTarget,
+    mappingsMatch,
+    projectModulatorState,
+    sameMappingTarget,
+} from './modulationConflictGuards';
+
+function findMapping(modulatorId: string, target: MappingTarget, context?: HandlerValidationContext) {
+    const modulator = projectModulatorState(modulatorId, context);
+    const existingMapping = modulator?.mappings.find((mapping) => sameMappingTarget(mapping, target));
+    return { modulator, existingMapping };
+}
 
 export const handleRemoveMapping = createHandler<'removeMapping'>({
-    execute: (action) => {
-        removeMapping(action.payload.modulatorId, action.payload.target);
-        return undefined;
+    canReportConflict: true,
+    canReapplyAfterDivergence: (action) => action.payload.expectedMapping !== undefined,
+    validate: (action, context) => {
+        if (action.payload.expectedMapping === undefined) {
+            return true;
+        }
+        const { modulator, existingMapping } = findMapping(action.payload.modulatorId, action.payload.target, context);
+        return (
+            modulator !== undefined &&
+            existingMapping !== undefined &&
+            mappingsMatch(existingMapping, action.payload.expectedMapping)
+        );
     },
-    describe: (action) => {
-        const prev = modulationStore.value?.modulators
-            .find((modulator) => modulator.id === action.payload.modulatorId)
-            ?.mappings.find(
-                (mapping) =>
-                    mapping.targetTrackId === action.payload.target.targetTrackId &&
-                    mapping.targetDeviceId === action.payload.target.targetDeviceId &&
-                    mapping.targetParamId === action.payload.target.targetParamId
-            );
+    isNoop: (action) => {
+        const { modulator, existingMapping } = findMapping(action.payload.modulatorId, action.payload.target);
+        if (
+            action.payload.expectedMapping !== undefined &&
+            (!modulator || !existingMapping || !mappingsMatch(existingMapping, action.payload.expectedMapping))
+        ) {
+            return false;
+        }
+        return !modulator || !existingMapping;
+    },
+    execute: (action) => {
+        const { modulator, existingMapping } = findMapping(action.payload.modulatorId, action.payload.target);
+        if (
+            action.payload.expectedMapping !== undefined &&
+            (!modulator || !existingMapping || !mappingsMatch(existingMapping, action.payload.expectedMapping))
+        ) {
+            return { status: 'conflict' };
+        }
+        if (!modulator || !existingMapping) {
+            return { status: 'no-write' };
+        }
+        removeMapping(action.payload.modulatorId, action.payload.target);
+        return { status: 'written' };
+    },
+    describe: (action, context) => {
+        const { existingMapping: prev } = findMapping(action.payload.modulatorId, action.payload.target, context);
         if (!prev) {
             return { label: 'Remove modulation mapping' };
         }
@@ -27,7 +67,16 @@ export const handleRemoveMapping = createHandler<'removeMapping'>({
                 type: 'addMapping',
                 payload: {
                     modulatorId: action.payload.modulatorId,
-                    mapping: prev,
+                    mapping: cloneMappingSnapshot(prev),
+                    expectedAbsent: true,
+                },
+            },
+            redoAction: {
+                type: 'removeMapping',
+                payload: {
+                    modulatorId: action.payload.modulatorId,
+                    target: cloneMappingTarget(action.payload.target),
+                    expectedMapping: cloneMappingSnapshot(prev),
                 },
             },
         };
