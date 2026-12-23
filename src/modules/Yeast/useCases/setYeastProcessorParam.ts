@@ -59,8 +59,10 @@ function withParam(
 type YeastParamWrite = { name: string; value: number };
 
 /** Chord Memory's learn and clear are commands to the running processor, never stored parameters. */
+export const CHORD_MEMORY_COMMAND_PARAMS: ReadonlySet<string> = new Set(['learn', 'clear']);
+
 function isChordMemoryCommand(processor: YeastProcessorInfo, name: string): boolean {
-    return processor.type === 'chordMemory' && (name === 'learn' || name === 'clear');
+    return processor.type === 'chordMemory' && CHORD_MEMORY_COMMAND_PARAMS.has(name);
 }
 
 function isGrooveAmount(processor: YeastProcessorInfo, name: string): boolean {

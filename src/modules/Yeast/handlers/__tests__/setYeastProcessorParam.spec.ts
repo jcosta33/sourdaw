@@ -27,6 +27,7 @@ vi.mock('../../stores/yeastStore', () => ({
     LEGACY_SHARED_RACK_DEVICE_ID: '__legacy_shared_rack__',
 }));
 vi.mock('../../useCases/setYeastProcessorParam', () => ({
+    CHORD_MEMORY_COMMAND_PARAMS: new Set(['learn', 'clear']),
     GROOVE_AMOUNT_PARAM: 'amount',
     setYeastProcessorParam: mocks.setParamUseCase,
 }));
@@ -44,6 +45,16 @@ function rackWith(processors: YeastState['processors']): YeastState {
 
 function filterProcessor(): YeastState['processors'][number] {
     return { id: 'filter-1', type: 'filter', name: 'Filter', bypassed: false, params: { gate: 0.8 } };
+}
+
+function chordMemoryProcessor(): YeastState['processors'][number] {
+    return {
+        id: 'cm-1',
+        type: 'chordMemory',
+        name: 'Chord Memory',
+        bypassed: false,
+        params: { transpose_mode: 1 },
+    };
 }
 
 describe('handleSetYeastProcessorParam', () => {
@@ -112,6 +123,102 @@ describe('handleSetYeastProcessorParam', () => {
         expect(mocks.setParamUseCase).not.toHaveBeenCalled();
         expect(mocks.setGrooveTemplateUseCase).not.toHaveBeenCalled();
         expect(mocks.storeValue.value?.processors[0]?.params?.amount).toBe(0.5);
+    });
+
+    it.each(['learn', 'clear'])(
+        'reports no-write for Chord Memory %s command without calling the use case',
+        async (paramId) => {
+            seedRack(rackWith([chordMemoryProcessor()]));
+
+            const result = await handleSetYeastProcessorParam.execute({
+                type: 'setYeastProcessorParam',
+                payload: { processorId: 'cm-1', paramId, value: 1 },
+            });
+
+            expect(result).toEqual({ status: 'no-write' });
+            expect(mocks.setParamUseCase).not.toHaveBeenCalled();
+            expect(mocks.storeValue.value?.processors[0]?.params).toEqual({ transpose_mode: 1 });
+        }
+    );
+
+    it('treats Chord Memory learn and clear commands as noops while keeping durable params active', () => {
+        seedRack(rackWith([chordMemoryProcessor()]));
+
+        expect(
+            handleSetYeastProcessorParam.isNoop?.({
+                type: 'setYeastProcessorParam',
+                payload: { processorId: 'cm-1', paramId: 'learn', value: 1 },
+            })
+        ).toBe(true);
+        expect(
+            handleSetYeastProcessorParam.isNoop?.({
+                type: 'setYeastProcessorParam',
+                payload: { processorId: 'cm-1', paramId: 'clear', value: 1 },
+            })
+        ).toBe(true);
+        expect(
+            handleSetYeastProcessorParam.isNoop?.({
+                type: 'setYeastProcessorParam',
+                payload: { processorId: 'cm-1', paramId: 'transpose_mode', value: 0 },
+            })
+        ).toBe(false);
+    });
+
+    it.each(['learn', 'clear'])('refuses validating Chord Memory %s command on a live processor', (paramId) => {
+        seedRack(rackWith([chordMemoryProcessor()]));
+
+        const action = {
+            type: 'setYeastProcessorParam' as const,
+            payload: { processorId: 'cm-1', paramId, value: 1 },
+        };
+
+        expect(
+            handleSetYeastProcessorParam.validate!(action, {
+                actions: [action],
+                actionIndex: 0,
+            })
+        ).toBe(false);
+    });
+
+    it.each(['learn', 'clear'])(
+        'refuses validating Chord Memory %s command on a processor added earlier in the batch',
+        (paramId) => {
+            seedRack(rackWith([]));
+            const addAction = {
+                type: 'addYeastProcessor' as const,
+                payload: { processorId: 'cm-1', type: 'chordMemory' as const, name: 'Chord Memory' },
+            };
+            const editAction = {
+                type: 'setYeastProcessorParam' as const,
+                payload: { processorId: 'cm-1', paramId, value: 1 },
+            };
+
+            expect(
+                handleSetYeastProcessorParam.validate!(editAction, {
+                    actions: [addAction, editAction],
+                    actionIndex: 1,
+                })
+            ).toBe(false);
+        }
+    );
+
+    it('still validates and writes durable Chord Memory parameters', async () => {
+        seedRack(rackWith([chordMemoryProcessor()]));
+        const action = {
+            type: 'setYeastProcessorParam' as const,
+            payload: { processorId: 'cm-1', paramId: 'transpose_mode', value: 0, expectedValue: 1 },
+        };
+
+        expect(
+            handleSetYeastProcessorParam.validate!(action, {
+                actions: [action],
+                actionIndex: 0,
+            })
+        ).toBe(true);
+
+        const result = await handleSetYeastProcessorParam.execute(action);
+        expect(result).toEqual({ status: 'written' });
+        expect(mocks.setParamUseCase).toHaveBeenCalledWith('yeast-1', 'cm-1', { name: 'transpose_mode', value: 0 });
     });
 
     it('is a noop when the live value already equals the request', () => {
