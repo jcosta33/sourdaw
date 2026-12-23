@@ -24,6 +24,7 @@ function idSequenceMatches(liveIds: readonly string[], expected: readonly { read
 }
 
 export const handleRestoreScratchPadState = createHandler<'restoreScratchPadState'>({
+    canReportConflict: true,
     execute: (action) => {
         const padState = scratchPadStore.value;
         const markerState = markerStore.value;

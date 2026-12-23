@@ -310,6 +310,7 @@ export const plannedOwnerProjectorByActionType: {
     createProjectFromTemplate: projectEveryOwner,
     setProductionBrief: projectEveryOwner,
     repairProjectData: projectEveryOwner,
+    setProjectTuning: projectEveryOwner,
     createVcaGroup: projectEveryOwner,
     assignToVca: projectEveryOwner,
     removeFromVca: projectEveryOwner,

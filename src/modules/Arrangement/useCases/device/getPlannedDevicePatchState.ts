@@ -396,6 +396,7 @@ export const plannedDeviceWriteStepByActionType: {
     createProjectFromTemplate: commandStep,
     setProductionBrief: commandStep,
     repairProjectData: commandStep,
+    setProjectTuning: commandStep,
     createVcaGroup: commandStep,
     assignToVca: commandStep,
     removeFromVca: commandStep,

@@ -299,6 +299,7 @@ export const trackCreationByActionType: { readonly [Type in AppActionType]: Trac
     createProjectFromTemplate: 'unplanned',
     setProductionBrief: 'none',
     repairProjectData: 'none',
+    setProjectTuning: 'none',
     createVcaGroup: 'none',
     assignToVca: 'none',
     removeFromVca: 'none',

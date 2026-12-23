@@ -1,7 +1,7 @@
-import { type SpawnSyncOptionsWithStringEncoding, type SpawnSyncReturns } from 'node:child_process';
+import { spawn, type SpawnSyncOptionsWithStringEncoding, type SpawnSyncReturns } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, delimiter, dirname, extname, join, relative, resolve, sep } from 'node:path';
+import { basename, delimiter, dirname, extname, join, matchesGlob, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
@@ -42,7 +42,7 @@ import { parsePnpmLock } from '../pnpmLock';
 import { assertPullRequestGateWorkflows } from '../pullRequestGateWorkflowContract';
 import { assertJobLevelPermissions, assertWorkflowSecuritySurface } from '../workflowSecuritySurfaceContract';
 
-import { spawnBoundedSync } from './helpers/boundedProcessTree.ts';
+import { hasLiveMember, killGroup, spawnBoundedSync } from './helpers/boundedProcessTree.ts';
 
 /**
  * Ceiling for one child process tree. A guard that hangs fails within this
@@ -159,6 +159,7 @@ const NATIVE_CRATE_DEPENDENCY_KEY =
 // under a generic kernel in a guest; the seed only builds, so it stops before.
 const NATIVE_LINUX_GUEST_TEST_STEP = 'Test the ALSA sequencer paths under the generic kernel';
 const NATIVE_LINUX_GUEST_STEPS = [
+    'Prepare sequencer guest tools',
     'Install sequencer guest tools',
     'Fetch a generic kernel with the ALSA sequencer',
     'Unpack the verified guest kernel',
@@ -825,6 +826,31 @@ function scopeFilterPatterns(candidate: UnknownRecord, scope: string): string[] 
 
 function unclassifiedPatterns(candidate: UnknownRecord): string[] {
     return scopeFilterPatterns(candidate, 'unclassified');
+}
+
+// The pinned paths-filter action matches hidden files with any wildcard;
+// `matchesGlob` has no such option, so both sides spell the leading dot out.
+function withVisibleDots(value: string): string {
+    return value.replaceAll(/(^|\/)\./gu, '$1dot-');
+}
+
+// The verdicts `Resolve scope` reads for a pull request changing `paths`, under
+// the `some-with-excludes` rule `scopeFilterPatterns` requires: a path counts
+// when a plain pattern matches it and no negated pattern does.
+function pathFilterVerdicts(paths: readonly string[]): Record<string, string> {
+    return Object.fromEntries(
+        PATHS_FILTER_VERDICT_ENV.map(([variable, scope]) => {
+            const patterns = scopeFilterPatterns(validationWorkflow, scope);
+            const matches = (path: string, pattern: string) =>
+                matchesGlob(withVisibleDots(path), withVisibleDots(pattern));
+            const claimed = paths.some(
+                (path) =>
+                    patterns.some((pattern) => !pattern.startsWith('!') && matches(path, pattern)) &&
+                    !patterns.some((pattern) => pattern.startsWith('!') && matches(path, pattern.slice(1)))
+            );
+            return [variable, String(claimed)];
+        })
+    );
 }
 
 // A gate script no decide scope claims is invisible to the classifier, so a
@@ -4572,6 +4598,58 @@ describe('health gates workflow contract', () => {
         );
     });
 
+    // Lint and boundaries police the TypeScript debt ledgers; no Rust, server or
+    // native job reads one. Timeout: 6 spawns x SPAWN_CEILING_MS.
+    it('selects the web scope and no Rust or native job for a lint or boundary ledger change', () => {
+        const scopeScript = assertScopeContract(validationWorkflow);
+        for (const ledger of [
+            'eslint-suppressions.json',
+            'oxlint-quality-baseline.json',
+            '.dependency-cruiser-known-violations-contract-reexports.json',
+        ]) {
+            for (const [paths, e2e] of [
+                [[ledger], 'false'],
+                [[ledger, 'src/app/bootstrap.ts'], 'true'],
+            ] as const) {
+                const scope = runScopeScript(scopeScript, 'pull_request', pathFilterVerdicts(paths));
+                expect(scope, paths.join(' + ')).toEqual({
+                    heavy: 'false',
+                    rust: 'false',
+                    server: 'false',
+                    e2e,
+                    web: 'true',
+                    code: 'true',
+                    tooling: 'false',
+                });
+                expect(selectedPrValidationJobs(scope), paths.join(' + ')).toEqual([
+                    'decide',
+                    'static',
+                    'lint',
+                    'boundaries',
+                    'build',
+                    'dependency-review',
+                    'pr-secrets',
+                ]);
+            }
+        }
+    }, 60_000);
+
+    // Timeout: 4 spawns x SPAWN_CEILING_MS.
+    it('forces every scope for a root file no filter names, alone or beside a ledger', () => {
+        const scopeScript = assertScopeContract(validationWorkflow);
+        for (const paths of [
+            ['unclaimed-baseline.json'],
+            ['.unclaimed-rc'],
+            ['eslint-suppressions.json', 'unclaimed-baseline.json'],
+            ['config/eslint-suppressions.json'],
+        ]) {
+            expect(
+                runScopeScript(scopeScript, 'pull_request', pathFilterVerdicts(paths)),
+                paths.join(' + ')
+            ).toMatchObject({ rust: 'true', server: 'true', e2e: 'true', web: 'true', code: 'true' });
+        }
+    }, 40_000);
+
     it('uses the affected profile to skip app jobs for known tooling and agent documentation', () => {
         const scopeScript = assertScopeContract(validationWorkflow);
         const tooling = runScopeScript(scopeScript, 'pull_request', {
@@ -5407,6 +5485,7 @@ describe('health gates workflow contract', () => {
         expect(() => assertNightlyParityGaps(candidate)).toThrow();
     });
 
+    // Timeout: 52 spawns x SPAWN_CEILING_MS (44 git, 7 bash, 1 sh).
     it('keeps the origin/main merge base for dispatched branches and falls back to HEAD^1 only when it equals HEAD', () => {
         const directory = mkdtempSync(join(tmpdir(), 'sourdaw-nightly-size-base-'));
         try {
@@ -5429,13 +5508,9 @@ describe('health gates workflow contract', () => {
                     message,
                 ]);
             const outputPath = join(directory, 'github-output');
-            // A quick-failing bash can exit so fast that the bounded wrapper's
-            // group cleanup races it; macOS briefly answers EPERM for the now-empty
-            // group. A short background member keeps that cleanup deterministic
-            // without changing the preflight's status or output.
             const resolveBase = (cwd: string, extraEnv: NodeJS.ProcessEnv = {}) => {
                 writeFileSync(outputPath, '');
-                const result = spawnSync('bash', ['-c', `sleep 0.5 &\n${baseRun}`], {
+                const result = spawnSync('bash', ['-c', baseRun], {
                     cwd,
                     encoding: 'utf8',
                     env: { ...process.env, ...gitEnv, ...extraEnv, GITHUB_OUTPUT: outputPath },
@@ -5542,7 +5617,7 @@ describe('health gates workflow contract', () => {
         } finally {
             rmSync(directory, { recursive: true, force: true });
         }
-    });
+    }, 520_000);
 
     // The listing names whatever outlives the static job's steps (#7656). It
     // runs last whatever the earlier steps concluded, prints command names
@@ -5773,6 +5848,7 @@ describe('health gates workflow contract', () => {
         );
     });
 
+    // Timeout: 11 spawns x SPAWN_CEILING_MS.
     it('runs focused lint only for a plan bound to the checkout and keeps lint failures visible', () => {
         const git = spawnSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' });
         expect(git.status, git.stderr).toBe(0);
@@ -5821,7 +5897,7 @@ describe('health gates workflow contract', () => {
         } finally {
             rmSync(directory, { recursive: true, force: true });
         }
-    });
+    }, 110_000);
 
     it('lets a refused or stalled setup-node cache restore fall through to an uncached install', () => {
         expect(() => assertCacheRestoreFallsThrough(workflowSet())).not.toThrow();
@@ -6666,9 +6742,16 @@ describe('health gates workflow contract', () => {
             actionPath
         );
         const steps = recordAt(action, 'runs');
-        const restore = stepNamed(steps, 'Look up the exact guest kernel archive cache');
-        const acquire = stepNamed(steps, 'Verify or download the guest kernel archives');
+        const resolveStep = stepNamed(steps, 'Resolve the guest archive identity');
+        const restore = stepNamed(steps, 'Look up the exact guest archive cache');
+        const acquire = stepNamed(steps, 'Verify or download the guest archives');
         const save = stepNamed(steps, 'Save the verified archives for other pull requests');
+        // One action serves both sets; the kernel is the default and keeps its cache path.
+        expect(recordAt(action, 'inputs').set).toMatchObject({ default: 'kernel' });
+        for (const step of [resolveStep, acquire]) {
+            expect(recordAt(step, 'env').ARCHIVE_SET).toBe('${{ inputs.set }}');
+            expect(step.run).toContain('--set "$ARCHIVE_SET"');
+        }
         expect(restore.uses).toBe('actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9');
         expect(save.uses).toBe('actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9');
         expect(restore.with).toEqual({
@@ -6676,19 +6759,14 @@ describe('health gates workflow contract', () => {
             'lookup-only': '${{ inputs.seed-cache }}',
         });
         expect(save.with).toEqual({
-            path: '${{ runner.temp }}/guest-kernel-archives',
+            path: '${{ runner.temp }}/guest-${{ inputs.set }}-archives',
             key: '${{ steps.resolve.outputs.key }}',
         });
         expect(save.if).toBe(
             "inputs.seed-cache == 'true' && github.ref == 'refs/heads/main' && steps.archives.outputs.cache-hit != 'true'"
         );
         expect(acquire.if).toBe("inputs.seed-cache != 'true' || steps.archives.outputs.cache-hit != 'true'");
-        expect(arrayAt(steps, 'steps')).toEqual([
-            stepNamed(steps, 'Resolve the guest kernel archive identity'),
-            restore,
-            acquire,
-            save,
-        ]);
+        expect(arrayAt(steps, 'steps')).toEqual([resolveStep, restore, acquire, save]);
 
         const seed = jobAt(guestKernelCache, 'seed');
         expect(guestKernelCache.permissions).toEqual({ contents: 'read' });
@@ -6699,20 +6777,51 @@ describe('health gates workflow contract', () => {
         expect(seed.if).toBe("github.ref == 'refs/heads/main'");
         expect(seed['runs-on']).toBe('ubuntu-latest');
         expect(stepNamed(seed, 'Seed the generic guest kernel archive cache')).toMatchObject({
+            if: '${{ !cancelled() }}',
             uses: actionPath,
             with: { 'seed-cache': 'true' },
         });
 
-        const consumer = jobAt(validationWorkflow, 'native-linux');
-        const fetch = stepNamed(consumer, 'Fetch a generic kernel with the ALSA sequencer');
-        expect(fetch.uses).toBe(actionPath);
-        expect(fetch.with).toBeUndefined();
-        const unpack = stepNamed(consumer, 'Unpack the verified guest kernel');
-        expect(unpack.env).toEqual({
-            KERNEL_VERSION: '${{ steps.guest-kernel.outputs.kernel }}',
-            KERNEL_ARCHIVES: '${{ steps.guest-kernel.outputs.directory }}',
+        expect(stepNamed(seed, 'Seed the guest tools archive cache')).toMatchObject({
+            uses: actionPath,
+            with: { set: 'tools', 'seed-cache': 'true' },
         });
-        expect(unpack.run).toContain('snd-seq.ko*');
+
+        // Two sets, each with a cold download's full time, and the small one
+        // first so a slow kernel download cannot cost the tools their seed.
+        expect(seed['timeout-minutes']).toBe(35);
+        const seedSteps = arrayAt(seed, 'steps').map((step) => asRecord(step, 'seed step').name);
+        expect(seedSteps.slice(-2)).toEqual([
+            'Seed the guest tools archive cache',
+            'Seed the generic guest kernel archive cache',
+        ]);
+
+        // The simulated tool list depends on what is already installed, so the
+        // seed prepares its runner with the consumers' exact command or never hits.
+        const preparation = stepNamed(seed, 'Install ALSA development headers').run;
+        expect(preparation).toContain('apt-get install -y libasound2-dev python3-apt');
+        for (const workflow of [validationWorkflow, nightly]) {
+            const consumer = jobAt(workflow, 'native-linux');
+            expect(stepNamed(consumer, 'Install ALSA development headers').run).toBe(preparation);
+
+            const prepare = stepNamed(consumer, 'Prepare sequencer guest tools');
+            expect(prepare).toMatchObject({ uses: actionPath, with: { set: 'tools' }, 'timeout-minutes': 15 });
+            const install = stepNamed(consumer, 'Install sequencer guest tools');
+            expect(install.env).toEqual({ GUEST_TOOLS: '${{ steps.guest-tools.outputs.directory }}' });
+            expect(prepare.id).toBe('guest-tools');
+            expect(install.run).toBe(
+                'sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- /usr/bin/python3 scripts/guestKernelArchives.py install --directory "$GUEST_TOOLS"'
+            );
+            const fetch = stepNamed(consumer, 'Fetch a generic kernel with the ALSA sequencer');
+            expect(fetch).toMatchObject({ uses: actionPath, 'timeout-minutes': 15 });
+            expect(fetch.with).toBeUndefined();
+            const unpack = stepNamed(consumer, 'Unpack the verified guest kernel');
+            expect(unpack.env).toEqual({
+                KERNEL_VERSION: '${{ steps.guest-kernel.outputs.kernel }}',
+                KERNEL_ARCHIVES: '${{ steps.guest-kernel.outputs.directory }}',
+            });
+            expect(unpack.run).toContain('snd-seq.ko*');
+        }
 
         for (const path of [join(actionPath.slice(2), 'action.yml'), 'scripts/guestKernelArchives.py']) {
             expect(scopeFilterPatterns(validationWorkflow, 'rust')).toContain(path);
@@ -7784,6 +7893,97 @@ describe('health gates workflow contract', () => {
                 const grandchild = Number(readFileSync(pidFile, 'utf8'));
                 await vi.waitFor(() => expect(isAlive(grandchild)).toBe(false), { timeout: 3000 });
             });
+        });
+
+        // Timeout: 3 spawns x SPAWN_CEILING_MS (the holder, the wait on ps, and killGroup's own ps).
+        it('accepts a group whose only member has ended and is not yet reaped', async () => {
+            await withPidFile(async (pidFile) => {
+                // Job control gives the job its own group. It must end after bash has
+                // become `sleep`, which never reaps it: bash would reap one that ended sooner.
+                // Its pid stays out of `pidFile`, whose leftover is signalled on cleanup.
+                const endedFile = `${pidFile}.ended`;
+                const holder = spawn('bash', ['-c', 'set -m; sleep 1 & echo $! > "$ENDED_FILE"; exec sleep 30'], {
+                    detached: true,
+                    stdio: 'ignore',
+                    env: { ...process.env, ENDED_FILE: endedFile },
+                });
+                try {
+                    let ended = 0;
+                    await vi.waitFor(
+                        () => {
+                            ended = Number(readFileSync(endedFile, 'utf8'));
+                            expect(ended).toBeGreaterThan(1);
+                            const row = spawnSync('ps', ['-o', 'pgid=,stat=', '-p', String(ended)], {
+                                encoding: 'utf8',
+                            });
+                            expect(row.stdout.trim()).toMatch(new RegExp(`^${String(ended)}\\s+Z`));
+                        },
+                        { timeout: SPAWN_CEILING_MS }
+                    );
+                    expect(() => killGroup(ended)).not.toThrow();
+                } finally {
+                    holder.kill('SIGKILL');
+                }
+            });
+        }, 30_000);
+
+        it('counts only a member of that exact group which has not ended as live', () => {
+            expect(hasLiveMember('  12 Z\n  12 Z+\n', 12)).toBe(false);
+            for (const state of ['S', 'R', 'Ss+']) {
+                expect(hasLiveMember(`  12 Z\n  12 ${state}\n`, 12), state).toBe(true);
+            }
+            expect(hasLiveMember('  12 Z\n  13 S\n', 12)).toBe(false);
+            expect(hasLiveMember(' 123 S\n', 12)).toBe(false);
+            expect(hasLiveMember('  12 S\n', 123)).toBe(false);
+        });
+
+        // Fakes only: no case below signals a real group.
+        const refusedKill = (code: string, status: number | null = 0, stdout = '') => {
+            const refusal = Object.assign(new Error(`kill ${code}`), { code });
+            const listGroups = vi.fn(() => ({ status, stdout }));
+            const signal = () => {
+                throw refusal;
+            };
+            let thrown: unknown;
+            try {
+                killGroup(12, { signal, listGroups });
+            } catch (error) {
+                thrown = error;
+            }
+            return { refusal, thrown, listings: listGroups.mock.calls.length };
+        };
+
+        it('throws the refusal when the group has a live member', () => {
+            const { refusal, thrown } = refusedKill('EPERM', 0, '  12 Z\n  12 S\n');
+            expect(thrown).toBe(refusal);
+        });
+
+        it('throws the refusal when ps fails or runs out of time', () => {
+            for (const status of [1, null]) {
+                const { refusal, thrown } = refusedKill('EPERM', status, '  12 Z\n');
+                expect(thrown, String(status)).toBe(refusal);
+            }
+        });
+
+        it('throws the refusal when ps lists nothing', () => {
+            const { refusal, thrown } = refusedKill('EPERM', 0, '');
+            expect(thrown).toBe(refusal);
+        });
+
+        it('accepts the refusal when no listed member of the group is live', () => {
+            for (const rows of ['  12 Z\n  13 S\n', '  13 S\n']) {
+                expect(refusedKill('EPERM', 0, rows).thrown, rows).toBeUndefined();
+            }
+        });
+
+        it('accepts a group that is already gone without listing', () => {
+            expect(refusedKill('ESRCH')).toMatchObject({ thrown: undefined, listings: 0 });
+        });
+
+        it('throws any other refusal without listing', () => {
+            const { refusal, thrown, listings } = refusedKill('EINVAL', 0, '  12 Z\n');
+            expect(thrown).toBe(refusal);
+            expect(listings).toBe(0);
         });
     });
 });

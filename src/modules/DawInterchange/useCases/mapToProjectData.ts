@@ -1,5 +1,7 @@
 import { defaultTransportState } from '#/modules/Transport/stores';
 import { clampFaderGain } from '#/utils/audioLevelLaw';
+import { deduplicateTrackIds } from '#/utils/deduplicateTrackIds';
+import { breakTrackParentCycles } from '#/utils/trackParentCycles';
 
 import {
     type DawProjectImportWarning,
@@ -301,6 +303,18 @@ export function mapToProjectData(input: MapToProjectDataInput): ProjectData {
         });
     }
 
+    const dedupedTracks = deduplicateTrackIds(tracks);
+    const resolvedMasterId = dedupedTracks.find((track) => track.kind === 'master')?.id ?? masterTrackId;
+    let routedTracks = dedupedTracks;
+    if (resolvedMasterId !== masterTrackId) {
+        routedTracks = dedupedTracks.map((track) => {
+            if (track.kind !== 'master' && track.outputId === masterTrackId) {
+                return { ...track, outputId: resolvedMasterId };
+            }
+            return track;
+        });
+    }
+    const normalizedTracks = breakTrackParentCycles(routedTracks);
     const automation: ProjectAutomation = { lanes: [] };
     const midi: ProjectMidi = { notesByClipId, ccByClipId: {}, pitchBendByClipId: {} };
     const markers: ProjectMarker[] = parsed.markers.map((marker, index) => ({
@@ -347,7 +361,7 @@ export function mapToProjectData(input: MapToProjectDataInput): ProjectData {
             preRollBars: 1,
             masterGain: defaultTransportState.masterGain,
         },
-        arrangement: { tracks },
+        arrangement: { tracks: normalizedTracks },
         automation,
         midi,
         mixer: { master: { gain: 0.8, pan: 0 }, buses: [] },

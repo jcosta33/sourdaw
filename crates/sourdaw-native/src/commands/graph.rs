@@ -153,6 +153,7 @@
 //! counted drop.
 
 use crate::commands::crumbs::{self, CrumbsState};
+use crate::commands::engine_transport::{transport_maps_commands, TransportMapsPayload};
 use crate::commands::graph_refusals::{
     EngineNotRendering, GraphRefusal, MappingFault, QueueCapacityRefusal, ValueRefusal,
 };
@@ -866,6 +867,10 @@ pub enum GraphCommandPayload {
     /// at a frame.
     #[serde(rename_all = "camelCase")]
     SetMasterGain { gain: f64 },
+    /// Replace the engine's tempo map, meter map, and loop region inside the
+    /// same fenced batch as clip and MIDI replacement (#7741). Live-only.
+    #[serde(rename_all = "camelCase")]
+    SetTransportMaps { maps: TransportMapsPayload },
 }
 
 #[derive(Debug, Deserialize)]
@@ -914,6 +919,7 @@ fn grand_boule_preview_addresses(
 }
 
 pub(super) const GRAND_BOULE_PREVIEW_LIVE_ONLY: &str = "Grand Boule preview is live-only";
+pub(super) const TRANSPORT_MAPS_LIVE_ONLY: &str = "set-transport-maps is live-only";
 
 fn grand_boule_preview_generation(incarnation: &str, effect_id: usize) -> String {
     let mut hash = Sha256::new();
@@ -1293,8 +1299,8 @@ pub struct ClipPlaybackPayload {
     /// The loop passes this playback sounds on. Absent means every pass,
     /// which is what an offline render and every playback that does not meet
     /// a loop seam ask for.
-    #[serde(default)]
-    pub pass_scope: Option<ClipPassScopePayload>,
+    #[serde(default, deserialize_with = "deserialize_pass_scope")]
+    pub pass_scope: ClipPassScopePayload,
     /// The stretch of this playback that sounds, and where: a part a loop
     /// seam or an export's region end cuts from it. Absent means the whole
     /// playback.
@@ -1323,12 +1329,21 @@ pub struct ClipWindowPayload {
 
 /// Mirror of the contract's `AudioGraphClipPassScope`; any other value fails
 /// the batch's decode rather than playing on a pass nobody asked for.
-#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum ClipPassScopePayload {
+    #[default]
     EveryPass,
     EntryPass,
     AfterWrap,
+}
+
+fn deserialize_pass_scope<'de, D>(deserializer: D) -> Result<ClipPassScopePayload, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    ClipPassScopePayload::deserialize(deserializer)
+        .map_err(|err| serde::de::Error::custom(format!("passScope: {err}")))
 }
 
 impl From<ClipPassScopePayload> for ClipPassScope {
@@ -1482,6 +1497,11 @@ pub struct GraphApplyResultPayload {
     /// on every variant that carries it, refusal included.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub attached_crumbs: Option<Vec<AttachedCrumbsPayload>>,
+    /// The effective loop state after the last `set-transport-maps` in this
+    /// batch (mirrors `TransportMapsApplied::loop_enabled`). Absent when the
+    /// batch carried no `set-transport-maps`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub loop_enabled: Option<bool>,
 }
 
 /// One instance an engine start took over, as the caller reads it.
@@ -1572,6 +1592,7 @@ impl GraphApplyResultPayload {
             reports: None,
             attached_plugins: None,
             attached_crumbs: None,
+            loop_enabled: None,
         }
     }
 
@@ -1619,6 +1640,7 @@ impl GraphApplyResultPayload {
             reports: Some(reports),
             attached_plugins: Some(attached_plugins),
             attached_crumbs: None,
+            loop_enabled: None,
         }
     }
 
@@ -1643,6 +1665,7 @@ impl GraphApplyResultPayload {
             reports: Some(reports),
             attached_plugins: None,
             attached_crumbs: None,
+            loop_enabled: None,
         }
     }
 
@@ -1666,6 +1689,7 @@ impl GraphApplyResultPayload {
             reports: Some(reports),
             attached_plugins: None,
             attached_crumbs: None,
+            loop_enabled: None,
         }
     }
 }
@@ -2736,6 +2760,7 @@ fn proven_popped(
 struct MappedBatch {
     ops: Vec<GraphCommand>,
     reports: Vec<StripReportPayload>,
+    loop_enabled: Option<bool>,
 }
 
 // `GraphCommand` carries whole clips and has no `Debug`; tests only need
@@ -2746,6 +2771,7 @@ impl std::fmt::Debug for MappedBatch {
             .debug_struct("MappedBatch")
             .field("ops", &self.ops.len())
             .field("reports", &self.reports)
+            .field("loop_enabled", &self.loop_enabled)
             .finish()
     }
 }
@@ -5090,6 +5116,7 @@ fn map_batch(
     let mut budgets = QueueBudgets::seeded_from(registry);
 
     let mut playing = false;
+    let mut loop_enabled = None;
     for (index, command) in batch.commands.iter().enumerate() {
         if let GraphCommandPayload::SetTransport { playing: next, .. } = command {
             playing = *next;
@@ -5114,6 +5141,10 @@ fn map_batch(
             &mut touched,
         ) {
             refusals.push((index, reason));
+        } else if matches!(command, GraphCommandPayload::SetTransportMaps { .. }) {
+            if let Some(GraphCommand::SetLoopRegion(region)) = ops.last() {
+                loop_enabled = Some(region.active_end().is_some());
+            }
         }
     }
 
@@ -5136,7 +5167,11 @@ fn map_batch(
     // touched strip's chain really holds after everything applied, never an
     // echo of any one command's request.
     let reports = strip_reports(registry, &touched)?;
-    Ok(MappedBatch { ops, reports })
+    Ok(MappedBatch {
+        ops,
+        reports,
+        loop_enabled,
+    })
 }
 
 fn resolve_route_target(
@@ -6628,6 +6663,13 @@ fn map_command(
             });
             Ok(())
         }
+
+        GraphCommandPayload::SetTransportMaps { maps } => {
+            let (map_ops, _) =
+                transport_maps_commands(maps, sample_rate).map_err(GraphRefusal::TransportMaps)?;
+            ops.extend(map_ops);
+            Ok(())
+        }
     }
 }
 
@@ -6817,7 +6859,7 @@ fn map_schedule_clip(
     // The user's rate and the material's own sample-rate conversion both read
     // as "source frames per rendered frame", so they compose by
     // multiplication into one field the engine already knows how to play.
-    let effective_rate = rate * f64::from(sample.sample_rate / sample_rate);
+    let effective_rate = (rate * f64::from(sample.sample_rate / sample_rate)) as f32;
     if !effective_rate.is_finite() || effective_rate <= 0.0 {
         return Err(GraphRefusal::ClipRateUnrenderable);
     }
@@ -6911,9 +6953,7 @@ fn map_schedule_clip(
         },
     ));
 
-    let scope = playback
-        .pass_scope
-        .map_or(ClipPassScope::EveryPass, Into::into);
+    let scope = ClipPassScope::from(playback.pass_scope);
     let fade = ClipFade {
         fade_in_frames,
         fade_out_frames,
@@ -6922,18 +6962,12 @@ fn map_schedule_clip(
     let actual_playback = ClipPlayback {
         gain: gain as f32,
         fade,
-        playback_rate: effective_rate as f32,
+        playback_rate: effective_rate,
     };
     let clip_id = registry.allocate_node_id();
     let realized = RealizedClip {
         id: clip_id,
-        material: if actual_playback.playback_rate.is_finite()
-            && actual_playback.playback_rate > 0.0
-        {
-            material_identity.cloned()
-        } else {
-            None
-        },
+        material: material_identity.cloned(),
         placement,
         window,
         fade: actual_playback.fade,
@@ -7998,6 +8032,7 @@ pub(super) async fn apply_live_batch(
     // reaches, this one included.
     .reporting_attached_crumbs(attached_crumbs.named_with(&attached_crumbs_this_batch));
     applied.engine_id = Some(engine_id.to_string());
+    applied.loop_enabled = mapped.loop_enabled;
     if !native_receipts.is_empty() {
         applied.grinder_models = Some(native_receipts);
     }
@@ -8235,6 +8270,15 @@ fn map_probe_batch(
     {
         return result_json(&GraphApplyResultPayload::rejected(
             "Imported native NAM is live-only; offline NAM remains gated".into(),
+        ));
+    }
+    if prior_commands
+        .iter()
+        .chain(batch.commands.iter())
+        .any(|command| matches!(command, GraphCommandPayload::SetTransportMaps { .. }))
+    {
+        return result_json(&GraphApplyResultPayload::rejected(
+            TRANSPORT_MAPS_LIVE_ONLY.into(),
         ));
     }
     let prior_len = prior_commands.len() as u64;
@@ -8736,6 +8780,13 @@ pub(crate) async fn render_graph_offline_with(
         )
     }) {
         return Err(GraphRefusal::InputMonitorLiveOnly);
+    }
+    if batch
+        .commands
+        .iter()
+        .any(|command| matches!(command, GraphCommandPayload::SetTransportMaps { .. }))
+    {
+        return Err(GraphRefusal::TransportMapsLiveOnly);
     }
     if !OFFLINE_RENDER_SAMPLE_RATES.contains(&sample_rate) {
         return Err(GraphRefusal::OfflineSampleRateOutOfRange { sample_rate });
@@ -9937,6 +9988,21 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_null_or_wrong_typed_clip_pass_scope_refuses_the_batch() {
+        for raw_scope in [json!(null), json!(123)] {
+            let mut value = clip_with_pass_scope(None);
+            value["commands"][1]["playback"]["passScope"] = raw_scope.clone();
+            let refusal = parse_batch(value)
+                .err()
+                .unwrap_or_else(|| panic!("passScope {raw_scope} must refuse"));
+            assert!(
+                refusal.to_string().contains("passScope"),
+                "passScope {raw_scope}: {refusal}"
+            );
+        }
+    }
+
     /// A faded parent playback a second long from 1 s, entering its source
     /// half a second in, with `extra` merged into it.
     fn windowed_clip_batch(extra: Value) -> Value {
@@ -10356,6 +10422,60 @@ mod tests {
             assert!(
                 refusal.to_string().contains("unknown variant"),
                 "passScope {wire:?}: {refusal}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_clip_rate_that_overflows_or_underflows_f32_refuses_as_unrenderable() {
+        let clip_batch = |rate: f64| {
+            batch(json!([
+                { "kind": "create-track-strip", "trackId": "t1", "name": "T", "state": strip_state(1.0),
+                  "devices": [], "honorMuted": true, "contributesAudio": true },
+                { "kind": "schedule-clip", "playback": {
+                    "trackId": "t1", "source": { "sourceId": "source-a" },
+                    "startTime": 0, "sourceOffsetSeconds": 0, "durationSeconds": 1,
+                    "playbackRate": rate, "gain": 1, "fade": { "microFadeSeconds": 0 } } }
+            ]))
+        };
+
+        for (label, rate, engine_sample_rate) in [
+            ("f32 overflow", 1e300_f64, 48_000.0_f32),
+            ("f32 underflow", 1e-300_f64, 48_000.0_f32),
+            ("sample-rate-ratio f32 overflow", 3.0e38_f64, 24_000.0_f32),
+        ] {
+            let refusal = map_unbound_batch(
+                &clip_batch(rate),
+                &mut GraphRegistry::default(),
+                &sample_pool(),
+                engine_sample_rate,
+            )
+            .expect_err(&format!("{label} must refuse"));
+            assert!(
+                refusal.contains("effective rate is not renderable"),
+                "{label}: {refusal}"
+            );
+        }
+
+        for valid_rate in [1.5_f64, f32::MAX as f64] {
+            let mapped = map_unbound_batch(
+                &clip_batch(valid_rate),
+                &mut GraphRegistry::default(),
+                &sample_pool(),
+                48_000.0,
+            )
+            .unwrap_or_else(|refusal| panic!("valid rate {valid_rate} must map: {refusal}"));
+            let playback_rate = mapped
+                .ops
+                .iter()
+                .find_map(|op| match op {
+                    GraphCommand::AddClip(_, clip) => Some(clip.playback().playback_rate),
+                    _ => None,
+                })
+                .expect("the batch must add its clip");
+            assert!(
+                playback_rate.is_finite() && playback_rate > 0.0,
+                "valid rate {valid_rate} produced {playback_rate}"
             );
         }
     }
@@ -24110,5 +24230,279 @@ mod tests {
                 "native offline block-step frame {frame}"
             );
         }
+    }
+
+    fn transport_maps_json(start_seconds: f64, end_seconds: f64, enabled: bool) -> Value {
+        json!({
+            "kind": "set-transport-maps",
+            "maps": {
+                "tempo": [{ "startSeconds": 0.0, "beatsPerMinute": 120.0 }],
+                "timeSignature": [{ "startSeconds": 0.0, "numerator": 4, "denominator": 4 }],
+                "loopRegion": {
+                    "enabled": enabled,
+                    "startSeconds": start_seconds,
+                    "endSeconds": end_seconds
+                }
+            }
+        })
+    }
+
+    #[test]
+    fn set_transport_maps_shares_one_fence_with_clip_and_midi_replacement() {
+        let state = AppState::default();
+        let crumbs = CrumbsState::default();
+        let (engine, mut command_rx, _adoption) =
+            daw_engine::engine_handle_for_command_capture(128).unwrap();
+        *state.engine.lock().unwrap() = Some(engine);
+
+        let samples: Arc<[f32]> = Arc::from(vec![0.25_f32; 48_000]);
+        state.timeline_samples.lock().unwrap().insert(
+            "source-a".to_string(),
+            TimelineSample {
+                left: Arc::clone(&samples),
+                right: samples,
+                sample_rate: 48_000.0,
+            },
+        );
+        let mut setup_commands = strip_with_device("d-ferm", "fermenter", json!({}))
+            .as_array()
+            .unwrap()
+            .clone();
+        setup_commands.push(json!({
+            "kind": "schedule-clip",
+            "playback": {
+                "trackId": "t1",
+                "source": { "sourceId": "source-a" },
+                "startTime": 0.0,
+                "sourceOffsetSeconds": 0.0,
+                "durationSeconds": 0.5,
+                "playbackRate": 1.0,
+                "gain": 1.0,
+                "fade": { "microFadeSeconds": 0.0 }
+            }
+        }));
+        let setup = block_on_test(apply_graph_commands(
+            json!({
+                "schemaVersion": 1,
+                "commands": setup_commands
+            }),
+            &state,
+            &crumbs,
+        ))
+        .expect("setup batch resolves");
+        assert_eq!(setup["application"], "applied", "setup refused: {setup}");
+        let setup_admitted = setup["admittedBatch"]
+            .as_u64()
+            .expect("setup batch reports admittedBatch");
+        let _ = drain_counting_fences(&mut command_rx);
+
+        let batch = json!({
+            "schemaVersion": 1,
+            "commands": [
+                transport_maps_json(1.0, 3.0, true),
+                { "kind": "clear-clips", "trackId": "t1" },
+                {
+                    "kind": "schedule-clip",
+                    "playback": {
+                        "trackId": "t1",
+                        "source": { "sourceId": "source-a" },
+                        "startTime": 1.0,
+                        "sourceOffsetSeconds": 0.0,
+                        "durationSeconds": 0.5,
+                        "playbackRate": 1.0,
+                        "gain": 1.0,
+                        "fade": { "microFadeSeconds": 0.0 }
+                    }
+                },
+                {
+                    "kind": "clear-midi",
+                    "trackId": "t1",
+                    "deviceId": "d-ferm",
+                    "fromTime": 0.0,
+                    "toTime": null
+                },
+                {
+                    "kind": "schedule-midi",
+                    "trackId": "t1",
+                    "deviceId": "d-ferm",
+                    "probabilitySeed": 1,
+                    "notes": [
+                        { "time": 1.0, "note": 60, "velocity": 100, "channel": 0, "isNoteOn": true },
+                        { "time": 1.5, "note": 60, "velocity": 0, "channel": 0, "isNoteOn": false }
+                    ]
+                }
+            ]
+        });
+
+        let applied = block_on_test(apply_graph_commands(batch, &state, &crumbs))
+            .expect("combined loop batch resolves");
+        assert_eq!(
+            applied["application"], "applied",
+            "combined refused: {applied}"
+        );
+        assert_eq!(applied["loopEnabled"], json!(true));
+        assert_eq!(applied["admittedBatch"].as_u64(), Some(setup_admitted + 1));
+
+        let mut drained = Vec::new();
+        while let Ok(command) = command_rx.pop() {
+            drained.push(command);
+        }
+        let fences = drained
+            .iter()
+            .filter(|command| matches!(command, GraphCommand::BeginBatch { .. }))
+            .count();
+        assert_eq!(fences, 1, "expected exactly one BeginBatch fence");
+
+        let maps_at = drained
+            .iter()
+            .position(|command| matches!(command, GraphCommand::SetTransportMaps(_)))
+            .expect("SetTransportMaps missing from fence");
+        let loop_at = drained
+            .iter()
+            .position(|command| matches!(command, GraphCommand::SetLoopRegion(_)))
+            .expect("SetLoopRegion missing from fence");
+        let remove_clip_at = drained
+            .iter()
+            .position(|command| matches!(command, GraphCommand::RemoveClip(_, _)))
+            .expect("RemoveClip missing from fence");
+        let clip_at = drained
+            .iter()
+            .position(|command| matches!(command, GraphCommand::AddClip(_, _)))
+            .expect("AddClip missing from fence");
+        let clear_midi_at = drained
+            .iter()
+            .position(|command| matches!(command, GraphCommand::ClearMidiNotes { .. }))
+            .expect("ClearMidiNotes missing from fence");
+        let schedule_midi_at = drained
+            .iter()
+            .position(|command| matches!(command, GraphCommand::ScheduleMidiNotes { .. }))
+            .expect("ScheduleMidiNotes missing from fence");
+
+        assert!(
+            maps_at < loop_at,
+            "SetTransportMaps must precede SetLoopRegion"
+        );
+        assert!(
+            loop_at < remove_clip_at,
+            "SetLoopRegion must precede RemoveClip"
+        );
+        assert!(remove_clip_at < clip_at, "RemoveClip must precede AddClip");
+        assert!(
+            loop_at < clear_midi_at,
+            "SetLoopRegion must precede ClearMidiNotes"
+        );
+        assert!(
+            clear_midi_at < schedule_midi_at,
+            "ClearMidiNotes must precede ScheduleMidiNotes"
+        );
+
+        let too_short_loop = block_on_test(apply_graph_commands(
+            json!({
+                "schemaVersion": 1,
+                "commands": [transport_maps_json(1.0, 1.0 + 511.0 / 48_000.0, true)]
+            }),
+            &state,
+            &crumbs,
+        ))
+        .expect("511-frame loop batch resolves");
+        assert_eq!(
+            too_short_loop["application"], "applied",
+            "511-frame loop refused: {too_short_loop}"
+        );
+        assert_eq!(too_short_loop["loopEnabled"], json!(false));
+        let _ = drain_counting_fences(&mut command_rx);
+
+        let min_loop = block_on_test(apply_graph_commands(
+            json!({
+                "schemaVersion": 1,
+                "commands": [transport_maps_json(1.0, 1.0 + 512.0 / 48_000.0, true)]
+            }),
+            &state,
+            &crumbs,
+        ))
+        .expect("512-frame loop batch resolves");
+        assert_eq!(
+            min_loop["application"], "applied",
+            "512-frame loop refused: {min_loop}"
+        );
+        assert_eq!(min_loop["loopEnabled"], json!(true));
+        let _ = drain_counting_fences(&mut command_rx);
+
+        let batches_before_invalid = state.graph.lock().unwrap().batches_sent;
+        let invalid = block_on_test(apply_graph_commands(
+            json!({
+                "schemaVersion": 1,
+                "commands": [
+                    {
+                        "kind": "set-transport-maps",
+                        "maps": {
+                            "tempo": [{ "startSeconds": 0.0, "beatsPerMinute": 0.0 }],
+                            "timeSignature": [{ "startSeconds": 0.0, "numerator": 4, "denominator": 4 }],
+                            "loopRegion": { "enabled": true, "startSeconds": 1.0, "endSeconds": 3.0 }
+                        }
+                    },
+                    { "kind": "clear-clips", "trackId": "t1" }
+                ]
+            }),
+            &state,
+            &crumbs,
+        ))
+        .expect("invalid combined batch resolves to rejection");
+        assert_eq!(invalid["acceptance"], "rejected");
+        assert_eq!(invalid["application"], "not-applied");
+        assert_eq!(drain_counting_fences(&mut command_rx), 0);
+        assert_eq!(
+            state.graph.lock().unwrap().batches_sent,
+            batches_before_invalid
+        );
+    }
+
+    #[test]
+    fn set_transport_maps_is_refused_on_offline_paths() {
+        let state = AppState::default();
+        let batch_json = json!({
+            "schemaVersion": 1,
+            "commands": [transport_maps_json(1.0, 3.0, true)]
+        });
+
+        let mapped = block_on_test(map_graph_batch(
+            json!([]),
+            batch_json.clone(),
+            48_000.0,
+            None,
+            &state,
+        ))
+        .expect("map_graph_batch resolves to rejection payload");
+        assert_eq!(mapped["acceptance"], "rejected");
+        assert_eq!(mapped["application"], "not-applied");
+        assert_eq!(
+            mapped["reason"],
+            json!(TRANSPORT_MAPS_LIVE_ONLY),
+            "expected live-only refusal reason, got: {mapped}"
+        );
+
+        let mapped_prior = block_on_test(map_graph_batch(
+            json!([transport_maps_json(1.0, 3.0, true)]),
+            json!({ "schemaVersion": 1, "commands": [track_strip("t1")] }),
+            48_000.0,
+            None,
+            &state,
+        ))
+        .expect("map_graph_batch refuses set-transport-maps in prior_commands");
+        assert_eq!(mapped_prior["acceptance"], "rejected");
+        assert_eq!(mapped_prior["application"], "not-applied");
+        assert_eq!(mapped_prior["reason"], json!(TRANSPORT_MAPS_LIVE_ONLY));
+
+        let rendered = block_on_test(render_graph_offline(
+            batch_json,
+            64,
+            48_000.0,
+            None,
+            None,
+            &NoWindowHost,
+            &state,
+        ));
+        let err = rendered.expect_err("offline render must refuse set-transport-maps");
+        assert_eq!(err, TRANSPORT_MAPS_LIVE_ONLY);
     }
 }

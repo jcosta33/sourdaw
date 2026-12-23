@@ -231,6 +231,9 @@ const desktopPackageSmoke = parse(
 const ledgerMeasurement = parse(
     readFileSync(`${process.env.REPO_ROOT}/.github/workflows/ledger-measurement.yml`, 'utf8')
 );
+const guestKernelCache = parse(
+    readFileSync(`${process.env.REPO_ROOT}/.github/workflows/guest-kernel-cache.yml`, 'utf8')
+);
 assertHostedQuantumMeasurementWorkflow(hostedQuantumMeasurement);
 assertHostedWasmWorkflow(hostedWasm);
 assertLedgerMeasurementWorkflow(ledgerMeasurement);
@@ -1668,7 +1671,7 @@ expect(
     'the skip report must read the decision reason the production-revision step published'
 );
 // A step-level `if` can skip, and a skipped step fails nothing: the job then
-// succeeds having never run the proof. Every step condition in the four
+// succeeds having never run the proof. Every step condition in the swept
 // workflows must be one of these exact, individually pinned exceptions — the
 // shard-failure reporters and blob uploads above, and the deploy legs pinned
 // beside their job. An `if` anywhere else retires a proof by flipping the
@@ -1682,6 +1685,7 @@ for (const [file, parsed] of [
     ['wasm-artifacts.yml', hostedWasm],
     ['desktop-package-smoke.yml', desktopPackageSmoke],
     ['ledger-measurement.yml', ledgerMeasurement],
+    ['guest-kernel-cache.yml', guestKernelCache],
 ]) {
     for (const [id, job] of Object.entries(parsed.jobs ?? {})) {
         for (const step of job?.steps ?? []) {

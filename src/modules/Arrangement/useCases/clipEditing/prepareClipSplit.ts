@@ -25,6 +25,7 @@ import { type PreparedClipSplit } from './preparedClipSplit';
 import { projectClipSplitSourceWindow } from './projectClipSplitSourceWindow';
 import { readClipSplitIdentityIds } from './readClipSplitIdentityIds';
 import { prepareClipSplitSatellites } from './splitClipSatellites';
+import { stripCutEdgeMicroFades } from './stripCutEdgeMicroFades';
 
 function snapshotTakeReKeyTransitions(
     transitions: ReturnType<typeof captureClipSplitTakeReKeyTransitions>
@@ -206,13 +207,16 @@ export function prepareClipSplit({
         reservedIdentityIds,
     });
 
-    const leftClip: Clip = {
-        ...clip,
-        endBeat: adjustedSplitBeat,
-        name: `${clip.name} (L)`,
-        ...cutEdgeFadeEntry({ start: false, end: true }),
-        ...loopingMidiLengthEntry(clip),
-    };
+    const leftClip: Clip = stripCutEdgeMicroFades(
+        {
+            ...clip,
+            endBeat: adjustedSplitBeat,
+            name: `${clip.name} (L)`,
+            ...cutEdgeFadeEntry({ start: false, end: true }),
+            ...loopingMidiLengthEntry(clip),
+        },
+        { start: false, end: true }
+    );
     // The right fragment's loop anchor follows its basis (#4988). A MIDI
     // fragment of a clip that does not loop re-bases its notes (offset 0,
     // notes shifted down by the split) into a fresh media basis the source's
@@ -238,15 +242,18 @@ export function prepareClipSplit({
     // Carried unshifted, a stretched split displaces the region by
     // `timelineSplitDelta * (stretch - 1)` source beats and the fragment
     // enters on the wrong material at the cut.
-    const rightClip: Clip = {
-        ...clip,
-        id: effectiveRightClipId,
-        name: `${clip.name} (R)`,
-        startBeat: adjustedSplitBeat,
-        ...cutEdgeFadeEntry({ start: true, end: false }),
-        ...projectClipSplitSourceWindow(clip, adjustedSplitBeat),
-        audioOffsetBeats: contentSplitBeats,
-    };
+    const rightClip: Clip = stripCutEdgeMicroFades(
+        {
+            ...clip,
+            id: effectiveRightClipId,
+            name: `${clip.name} (R)`,
+            startBeat: adjustedSplitBeat,
+            ...cutEdgeFadeEntry({ start: true, end: false }),
+            ...projectClipSplitSourceWindow(clip, adjustedSplitBeat),
+            audioOffsetBeats: contentSplitBeats,
+        },
+        { start: true, end: false }
+    );
     if (capturesAudioSource) {
         Object.assign(leftClip, leftSource);
         Object.assign(rightClip, rightSource);
@@ -287,31 +294,25 @@ export function prepareClipSplit({
         capturesAudioSource,
         audioSourceTempoAtStart
     );
-    const prepared = {
+    return {
         adjustedMediaSplit,
         previous,
         next,
         rightClipId: effectiveRightClipId,
         targetNoteIds: midiPlan.targetNoteIds,
+        takeReKeyTransitions: snapshotTakeReKeyTransitions(
+            captureClipSplitTakeReKeyTransitions({
+                sourceClip: structuredClone(clip),
+                trackId: track.id,
+                clipId,
+                rightClipId: effectiveRightClipId,
+                splitBeat: adjustedSplitBeat,
+                clipStartBeat: clip.startBeat,
+                clipEndBeat: clip.endBeat,
+                lanes: owners?.takeLanes,
+                timeline,
+                sourceMidi: midiPlan.previousSource,
+            })
+        ),
     };
-    if (capturesAudioSource) {
-        return {
-            ...prepared,
-            takeReKeyTransitions: snapshotTakeReKeyTransitions(
-                captureClipSplitTakeReKeyTransitions({
-                    sourceClip: structuredClone(clip),
-                    trackId: track.id,
-                    clipId,
-                    rightClipId: effectiveRightClipId,
-                    splitBeat: adjustedSplitBeat,
-                    clipStartBeat: clip.startBeat,
-                    clipEndBeat: clip.endBeat,
-                    lanes: owners?.takeLanes,
-                    timeline,
-                    sourceMidi: midiPlan.previousSource,
-                })
-            ),
-        };
-    }
-    return prepared;
 }

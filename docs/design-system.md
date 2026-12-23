@@ -6,15 +6,23 @@ Use the development-only [`/dev/control-gallery`](../src/routes/dev.control-gall
 
 Start with the semantic custom properties in [`src/styles/tokens.css`](../src/styles/tokens.css). Apply the shared surface utilities from [`src/styles/main.css`](../src/styles/main.css) instead of introducing a new palette or one-off panel treatment.
 
-Panels are flat near-black plates with a hairline edge. Controls, screens and wells are cut into the plate: a dark inner shadow, a dark edge line and a faint lip of light below. Nothing sticks out. Only floating surfaces (menus, popovers, dialogs) cast a shadow, so they separate from what is behind them.
+The interface is one sheet of deep black, slightly warm metal. Every element is exactly one of five kinds, chosen before it is styled. The light theme uses the same five kinds in warm paper-toned metal.
 
-| Depth    | Utilities                                                                                                                                            |
-| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Plate    | `daw-panel-surface`, `daw-header-band`                                                                                                               |
-| Recessed | `daw-inset-surface`, `daw-readout-well`, `daw-control-strip`, `daw-display-surface`, `daw-empty-state-surface`, `daw-analysis-card`, `channel-inset` |
-| Floating | `daw-floating-surface`                                                                                                                               |
+| Kind     | What it is                                                     | How it is drawn                                                                                                                           | Shared utilities                                                                                                                                     |
+| -------- | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Gap      | The space behind and between sheets                            | Flat, pure `#000` in the dark theme, from `--surface-deep`. No glow, gradient or tint.                                                    | None. It is the app background.                                                                                                                      |
+| Sheet    | A panel, bar, strip, dialog or menu                            | A quiet top-to-bottom tone from `--surface-plate-top` to `--surface-base` with one fine light edge. No bezel, thick frame or drop shadow. | `daw-panel-surface`, `daw-floating-surface`                                                                                                          |
+| Raised   | A header, selected row or lip pressed up out of the same sheet | The same metal, at most one step lighter, with a fine light top edge. No outline all round, no shadow beneath, no change of metal colour. | `daw-header-band`                                                                                                                                    |
+| Inlay    | A screen, field, tab list, device tile, meter or key slot      | True black to `--color-bg-well`, dark along the top inside edge, with one fine light line along the bottom edge.                          | `daw-inset-surface`, `daw-readout-well`, `daw-control-strip`, `daw-display-surface`, `daw-empty-state-surface`, `daw-analysis-card`, `channel-inset` |
+| Detached | A knob cap or fader cap, and nothing else                      | Its own metal, lit from above, sitting in a black seat.                                                                                   | None.                                                                                                                                                |
 
-A display face is a recessed screen.
+Menus and dialogs are the same metal as every other sheet. The dark around them separates them, not a lighter tone.
+
+A key is an inlay whose face sits level with the sheet: darkest at the top, meeting the sheet's tone at the bottom. A key lighter than its sheet at the top is wrong.
+
+Warmth comes from brass, lamps, readouts, cap metal and text, not from panels, gaps or empty working areas.
+
+These rules bind shared tokens and new work, and some code does not follow them yet. `daw-floating-surface` still draws menus, popovers and tooltips a step lighter with a cast shadow, and the dialog primitive does the same through `--surface-dialog` and `--shadow-elevation-modal`. Keys drawn with `daw-panel-surface` or the `transport` button variant are still lighter at the top, and `daw-empty-state-surface` is filled a step lighter than `--color-bg-well`.
 
 Compose shadows from the colour tokens (`--color-recess-cut`, `--color-shadow-edge`, `--color-light-edge`, `--color-cast-shadow`), never from literal colours, so both themes follow. The light theme uses the same construction.
 

@@ -790,6 +790,7 @@ describe('bounceTrack async authority and source guards', () => {
         projectStore.set({ ...projectStore.value!, updatedAt: projectStore.value!.updatedAt + 1000 });
         flushAutomergeStorageWrites();
         const before = rawTracks();
+        expect(before[1]?.clips[0]?.muted).toBe(false);
 
         const rendered = pcmBuffer();
         gate.release(rendered);
@@ -800,7 +801,11 @@ describe('bounceTrack async authority and source guards', () => {
         expect(after).toHaveLength(3);
         expect(after[0]?.name).toBe('Peer Renamed');
         expect(after[1]?.id).toBe('track-1');
+        expect(after[1]?.muted).toBe(false);
+        expect(after[1]?.clips[0]?.muted).toBe(true);
         expect(after[2]?.name).toBe('Source (bounce)');
+        expect(after[2]?.muted).toBe(false);
+        expect(after[2]?.clips[0]?.muted).toBe(false);
         const bufferId = after[2]?.clips[0]?.audioBufferId;
         expect(bufferId).toBeDefined();
         expect(getCachedAudioBuffer({ bufferId: bufferId! })).toBe(rendered);
@@ -1523,12 +1528,15 @@ describe('bounceTrack async authority and source guards', () => {
         const after = rawTracks();
         expect(after).toHaveLength(3);
         expect(after[1]?.name).toBe('Renamed Source');
+        expect(after[1]?.muted).toBe(false);
+        expect(after[1]?.clips[0]?.muted).toBe(true);
         expect(after[2]?.name).toBe('Renamed Source (bounce)');
 
         await undo();
         flushAutomergeStorageWrites();
         expect(rawTracks()).toHaveLength(2);
         expect(rawTracks()[1]?.name).toBe('Renamed Source');
+        expect(rawTracks()[1]?.clips[0]?.muted).toBe(false);
 
         await redo();
         flushAutomergeStorageWrites();
@@ -2679,6 +2687,8 @@ describe('bounceTrack async authority and source guards', () => {
         const after = rawTracks();
         expect(after).toHaveLength(3);
         expect(after[1]?.name).toBe('Post-Bounce Name');
+        expect(after[1]?.muted).toBe(false);
+        expect(after[1]?.clips[0]?.muted).toBe(true);
         expect(after[2]?.id).not.toBe('track-1');
     });
 

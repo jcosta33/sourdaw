@@ -18,3 +18,12 @@ export const loadedExternalInstances = new Set<string>();
  * records which plugin produced it, and names that plugin when the read fails.
  */
 export const loadedExternalInstancePluginIds = new Map<string, string>();
+
+/** The device name each instance was activated for, which is what a message to the musician calls it. */
+export const loadedExternalInstancePluginNames = new Map<string, string>();
+
+/**
+ * The portable id of the scanned row each loaded instance was loaded from, absent
+ * when no row was known. A capture writes it beside the state that plugin produced.
+ */
+export const loadedExternalInstancePortableIds = new Map<string, string>();

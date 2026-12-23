@@ -357,6 +357,15 @@ describe('compiling perceptual constraints', () => {
         ]);
     });
 
+    it.each(['entire mix', 'entire song'])('holds the whole mix for "the %s"', (object) => {
+        expect(
+            compilePerceptualConstraints(`don't touch the low end of the ${object}`, getProjectContext())
+        ).toMatchObject({
+            constraints: [{ constraintId: 'low-end-untouched-v1', scope: { kind: 'mix' } }],
+            unsupported: [],
+        });
+    });
+
     it('compiles "keep the vocal intimate" to excluded ambience and held level and dynamics on the vocal', () => {
         const reading = compilePerceptualConstraints(
             'make this sound like a late-night lo-fi hip hop record but keep the vocal intimate',

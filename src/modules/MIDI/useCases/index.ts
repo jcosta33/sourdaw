@@ -36,6 +36,7 @@ export { discardRecordedControllers } from './recordedControllerTake/discardReco
 export { endRecordedControllerTake } from './recordedControllerTake/endRecordedControllerTake';
 export { isOverdubLanding } from './recordedControllerTake/isOverdubLanding';
 export { planRecordedControllers } from './recordedControllerTake/planRecordedControllers';
+export { takePendingOverdubPass } from './recordedControllerTake/takePendingOverdubPass';
 export { waitForOverdubLanding } from './recordedControllerTake/waitForOverdubLanding';
 
 // ── File I/O ──────────────────────────────────────────────────────────────────
@@ -57,6 +58,7 @@ export { duplicateMidiClipData } from './midiClipData/duplicateMidiClipData';
 export { glueMidiClipData } from './midiClipData/glueMidiClipData';
 export { canPrepareMidiClipGlueState } from './midiClipData/canPrepareMidiClipGlueState';
 export { prepareMidiClipFanOutState } from './midiClipData/prepareMidiClipFanOutState';
+export { isValidMidiClipGlueTransition } from './midiClipData/isValidMidiClipGlueTransition';
 export { prepareMidiClipGlueState } from './midiClipData/prepareMidiClipGlueState';
 export { projectMidiClipWindow } from './midiClipData/projectMidiClipWindow';
 export { projectFrozenMidiTakeWindow } from './midiClipData/projectFrozenMidiTakeWindow';

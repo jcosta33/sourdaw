@@ -280,6 +280,8 @@ export type ProjectClip = {
     sourceKeyRoot?: number;
     sourceScaleName?: string;
     overrides?: Record<string, boolean>;
+    skipMicroFadeIn?: boolean;
+    skipMicroFadeOut?: boolean;
     // MIDI specific
     notes?: ProjectMidiNote[];
     kneadState?: ProjectClipKneadState;
@@ -296,11 +298,10 @@ export type ProjectMidiPitchBend = {
     beat: number;
     value: number;
     channel: number;
-    /**
-     * Present and true on a bend the recorder captured from a channel's wheel with MPE off: it moves only the
-     * notes of its channel. Absent, as on every bend saved before bends were scoped, the bend moves every note.
-     */
+    /** True on a wheel bend recorded with MPE off (moves only its channel); absent moves every note. */
     channelScoped?: boolean;
+    /** True on an MPE toggle row: applies only to notes struck at or after the switch. */
+    noteStartOnly?: boolean;
 };
 
 export type ProjectMidi = {
@@ -601,6 +602,8 @@ export type ProjectDevice = {
     /** Opaque native-plugin state chunk (base64) persisted in the `.sourdaw` snapshot
      *  so a native plugin reopens with its saved state (PH-3). */
     externalStateChunk?: string;
+    /** `<format>:<descriptor_id>`, which finds the plugin after it moves. */
+    externalPluginPortableId?: string;
     /** Versioned device-owned state that `parameterValues` cannot express — pad
      *  names, enum strings, booleans, step sequences. Written and read by the owning
      *  module; this format carries it without interpreting it. */

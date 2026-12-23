@@ -40,8 +40,17 @@ type Props = {
     onStrokeEnd?: () => void;
 };
 
-const STEP_WIDTH = 28;
+const STEP_WIDTH = 36;
 const STEP_HEIGHT = 60;
+
+/** Whether this runtime is macOS, where Ctrl+left-click opens a context menu. */
+function isMacPlatform(): boolean {
+    return typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform || '');
+}
+
+function isPrimaryPaintPress(event: React.PointerEvent<HTMLDivElement>): boolean {
+    return event.button === 0 && !(event.ctrlKey && isMacPlatform());
+}
 
 /** Cycle order and readout for the step type. `random` re-picks from the pool every pass. */
 const STEP_TYPE_CYCLE: readonly { type: StepType; glyph: string; label: string }[] = [
@@ -128,7 +137,7 @@ export const StepPatternEditor = ({
     return (
         <Stack gap={1} onPointerUp={endStroke} onPointerCancel={endStroke} onPointerLeave={endStroke}>
             {/* Step grid */}
-            <Row align="stretch" className="gap-px overflow-x-auto pb-1">
+            <Row align="stretch" className="gap-1 overflow-x-auto pb-1">
                 {steps.map((step, index) => {
                     const isPlaying = index === currentStep;
                     const velNorm = step.velocity / 127;
@@ -181,8 +190,8 @@ export const StepPatternEditor = ({
                     return (
                         <div
                             key={index}
-                            className={`flex flex-col items-center gap-0 cursor-pointer select-none ${isPlaying ? 'ring-1 ring-[var(--color-accent-peach)]' : ''}`}
-                            style={{ width: STEP_WIDTH, opacity: step.active ? probOpacity : 0.2 }}
+                            className={`flex flex-col items-center gap-0.5 select-none ${isPlaying ? 'ring-1 ring-[var(--color-accent-peach)] rounded-sm' : ''}`}
+                            style={{ width: STEP_WIDTH }}
                         >
                             {/* Which note of the held chord this step takes. */}
                             <Button
@@ -191,10 +200,10 @@ export const StepPatternEditor = ({
                                 type="button"
                                 aria-label={`Step ${index + 1} note selector`}
                                 title={`Note selector: ${selectorEntry.label}`}
-                                className="text-[6px] leading-none text-muted-foreground/50 hover:text-foreground cursor-pointer"
+                                className="flex min-h-6 w-full items-center justify-center rounded-sm border border-border/30 bg-surface-base/50 font-medium leading-none text-muted-foreground hover:border-border/60 hover:text-foreground cursor-pointer"
                                 onClick={() => cycleNoteSelector(index)}
                             >
-                                {selectorEntry.glyph}
+                                <span className="text-nano leading-none">{selectorEntry.glyph}</span>
                             </Button>
                             {/* Velocity bar. Pressing starts a paint stroke;
                                 dragging across cells repaints each one it
@@ -210,8 +219,15 @@ export const StepPatternEditor = ({
                                     aria-label={`Step ${index + 1}`}
                                     aria-pressed={step.active}
                                     className="relative bg-surface-inset rounded-sm overflow-hidden"
-                                    style={{ width: STEP_WIDTH - 4, height: STEP_HEIGHT }}
+                                    style={{
+                                        width: STEP_WIDTH - 4,
+                                        height: STEP_HEIGHT,
+                                        opacity: step.active ? probOpacity : 0.2,
+                                    }}
                                     onPointerDown={(event) => {
+                                        if (!isPrimaryPaintPress(event)) {
+                                            return;
+                                        }
                                         beginStroke();
                                         paintVelocity(index, event);
                                     }}
@@ -230,6 +246,7 @@ export const StepPatternEditor = ({
                                     }}
                                     onContextMenu={(event) => {
                                         event.preventDefault();
+                                        endStroke();
                                         toggleStep(index);
                                     }}
                                 >
@@ -258,11 +275,11 @@ export const StepPatternEditor = ({
                                 type="button"
                                 aria-label={`Step ${index + 1} type`}
                                 title={`Step type: ${stepTypeEntry.label}`}
-                                className={`text-[6px] leading-none cursor-pointer hover:text-foreground ${isPlaying ? 'text-[var(--color-accent-peach)]' : 'text-muted-foreground/40'}`}
+                                className={`flex min-h-6 w-full items-center justify-center gap-0.5 rounded-sm border border-border/30 bg-surface-base/50 font-medium leading-none cursor-pointer hover:border-border/60 hover:text-foreground ${isPlaying ? 'text-[var(--color-accent-peach)] font-semibold' : 'text-muted-foreground'}`}
                                 onClick={() => cycleStepType(index)}
                             >
-                                {index + 1}
-                                {stepTypeEntry.glyph}
+                                <span className="text-nano tabular-nums leading-none">{index + 1}</span>
+                                <span className="text-nano leading-none">{stepTypeEntry.glyph}</span>
                             </Button>
                         </div>
                     );

@@ -467,6 +467,7 @@ const addActionSourceOwnersByActionType: {
     createProjectFromTemplate: addNoOwners,
     setProductionBrief: addNoOwners,
     repairProjectData: addNoOwners,
+    setProjectTuning: addNoOwners,
     createVcaGroup: addNoOwners,
     assignToVca: addNoOwners,
     removeFromVca: addNoOwners,

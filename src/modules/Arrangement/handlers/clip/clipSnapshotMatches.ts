@@ -198,6 +198,8 @@ const CLIP_FIELD_COMPARATORS: ClipFieldComparators = {
     isInlineEditing: notCompared,
     parentClipId: (live, expected) => live.parentClipId === expected.parentClipId,
     isLinkedInstance: (live, expected) => live.isLinkedInstance === expected.isLinkedInstance,
+    skipMicroFadeIn: (live, expected) => live.skipMicroFadeIn === expected.skipMicroFadeIn,
+    skipMicroFadeOut: (live, expected) => live.skipMicroFadeOut === expected.skipMicroFadeOut,
     sourceKeyRoot: (live, expected) => live.sourceKeyRoot === expected.sourceKeyRoot,
     sourceScaleName: (live, expected) => live.sourceScaleName === expected.sourceScaleName,
     overrides: (live, expected) => structuralValueMatches(live.overrides, expected.overrides),

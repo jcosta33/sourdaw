@@ -5,6 +5,7 @@ import { setPunchOut } from '../../useCases/transportControls/setPunchOut';
 import { getTransportState } from '../../useCases/transportQueries/getTransportState';
 
 import { createPunchRegionRestoreAction } from './createPunchRegionRestoreAction';
+import { isSetPunchOutSessionEntry } from './isPunchRegionSessionEntry';
 
 function isPunchOutNoop(beat: number): boolean {
     const current = getTransportState();
@@ -53,6 +54,7 @@ function describePunchOutChange(beat: number) {
 export const handleSetPunchOut = createHandler<'setPunchOut'>({
     execute: (alpha) => ({ status: setPunchOut(alpha.payload.beat) ? 'written' : 'no-write' }),
     describe: (alpha) => describePunchOutChange(alpha.payload.beat),
+    validateSessionEntry: isSetPunchOutSessionEntry,
     isNoop: (action) => isPunchOutNoop(action.payload.beat),
     undoable: true,
 });

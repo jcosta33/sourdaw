@@ -1,3 +1,5 @@
+import type { WarpStateLike } from '#/utils/audioWarpMap';
+
 export type TimelineRenderModel = {
     dataDirty: boolean;
     tracks: TrackRenderModel[];
@@ -86,6 +88,7 @@ export type ClipRenderModel = {
     /** Source seconds consumed per destination second while stretch is enabled. */
     stretchRatio?: number;
     stretchMode?: 'off' | 'repitch' | 'timestretch';
+    warp?: WarpStateLike;
     loopEnabled?: boolean;
     loopLength?: number;
     midiOffsetBeats?: number;
@@ -110,6 +113,7 @@ export type AudioWaveformProgrammePart = Pick<
     | 'clipStartTempo'
     | 'stretchRatio'
     | 'stretchMode'
+    | 'warp'
     | 'loopEnabled'
     | 'loopLength'
 >;

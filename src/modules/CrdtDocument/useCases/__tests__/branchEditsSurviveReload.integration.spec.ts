@@ -59,7 +59,12 @@ async function openPage({ locks = createControlledLockManager().locks }: PageOpt
     const { persistCrdtProject } = await import('../persistCrdtProject');
 
     fillCrdtDocumentRegisteredPorts();
-    branchSwitchTransport.configure({ isIdle: () => true, stop: () => Promise.resolve() });
+    branchSwitchTransport.configure({
+        isIdle: () => true,
+        stop: () => Promise.resolve(),
+        hasActiveRecording: () => false,
+        stopRecording: () => Promise.resolve(),
+    });
     branchStateAuthority.hydrateFromDurableState();
     await branchStateAuthority.settleBoot();
 

@@ -15,7 +15,7 @@ sources:
 Give every Sourdaw surface one shared token set — surface elevation, border tiers, signal
 and state colors, pastel accents, typography, and edge-lighting rules — so a new panel,
 plugin, or control draws from tokens instead of hand-picked values, on a `#000` canvas where
-depth reads through recessed edges and plate edges.
+every element reads as part of one sheet of metal.
 
 ## Non-goals
 
@@ -40,12 +40,30 @@ hard-coded surface hex in TSX.
 
 Verify with: `manual` — grep TSX sources for raw surface hex literals and confirm none remain
 
-### AC-003 — Depth reads through recess and plate edge
+### AC-003 — Every element is one of five kinds of metal
 
-A panel must separate from the canvas through its surface token and hairline plate edge, and
-controls, screens, and wells must read as cut into it. Only floating surfaces cast a shadow.
+The interface must read as one sheet of deep black, slightly warm metal, in which every element is
+exactly one of five kinds, chosen before it is styled. The light theme must use the same five kinds
+in warm paper-toned metal.
 
-Verify with: `manual` — render the component gallery on a #000 canvas and confirm plates separate by their edges, controls read as recessed, and only floating surfaces cast a shadow
+- Gap, the space behind and between sheets: flat, pure `#000` in the dark theme, with no glow,
+  gradient, or tint.
+- Sheet, a panel, bar, strip, dialog, or menu: a quiet top-to-bottom tone from
+  `--surface-plate-top` to `--surface-base` with one fine light edge, and no bezel, thick frame, or
+  drop shadow. Menus and dialogs are the same metal, separated by the dark around them rather than
+  a lighter tone.
+- Raised, a header, selected row, or lip pressed up out of the same sheet: the same metal, at most
+  one step lighter, with a fine light top edge, and no outline all round, shadow beneath, or change
+  of metal colour.
+- Inlay, a screen, field, tab list, device tile, meter, or key slot: true black to
+  `--color-bg-well`, dark along the top inside edge, with one fine light line along the bottom edge.
+- Detached, knob caps and fader caps only: their own metal, lit from above, sitting in a black seat.
+
+A key is an inlay whose face sits level with the sheet, darkest at the top and meeting the sheet's
+tone at the bottom; it must not be lighter than its sheet at the top. Warmth must come from brass,
+lamps, readouts, cap metal, and text, not from panels, gaps, or empty working areas.
+
+Verify with: `manual` — render the component gallery in both themes and confirm each element is one of the five kinds and meets that kind's requirements, keys are no lighter than their sheet at the top, and panels, gaps, and empty working areas carry no warmth of their own
 
 ### AC-004 — Signal colors follow DAW conventions
 
@@ -82,10 +100,11 @@ Verify with: `manual` — open the component inventory and confirm every control
 ### AC-008 — Faders and sliders follow the physical-throw model
 
 A vertical fader must emulate the 100mm throw as a 160–200px track height with a 22px dark
-slot, a recessed cap that carries a colour line, a logarithmic dB scale (+12 to -∞ with 0 dB at ~70%
-travel), an adjacent green/yellow/red level meter, and horizontal sliders at 80–120px × 6px.
+slot, a detached cap sitting in the slot that carries a colour line, a logarithmic dB scale
+(+12 to -∞ with 0 dB at ~70% travel), an adjacent green/yellow/red level meter, and horizontal
+sliders at 80–120px × 6px.
 
-Verify with: `manual` — render a fader and confirm track height, slot width, recessed cap, dB markings with unity at ~70%, meter thresholds, and horizontal-slider dimensions
+Verify with: `manual` — render a fader and confirm track height, slot width, detached cap sitting in the slot, dB markings with unity at ~70%, meter thresholds, and horizontal-slider dimensions
 
 ### AC-009 — Transport controls follow their spec
 
@@ -143,10 +162,11 @@ Verify with: `manual` — confirm the UI and mono font stacks, the size steps, t
 
 The spec must record its implementation status: which utilities and tokens exist today
 (`daw-panel-surface`/`daw-inset-surface` in `src/styles/main.css`, tokens in `tokens.css`), what is
-done well (consistently applied plate and recess edges via `@utility`), and a pointer to the not-implemented
-and needs-refactoring items.
+done well (shared sheet and inlay edges via `@utility`), where the code does not yet meet AC-003
+(menus and dialogs drawn a step lighter with a cast shadow, and keys drawn with `daw-panel-surface`
+lighter at the top), and a pointer to the not-implemented and needs-refactoring items.
 
-Verify with: `manual` — read the implementation-status section and confirm it names the existing utilities/tokens, the done-well assessment, and a pointer to the gap inventory
+Verify with: `manual` — read the implementation-status section and confirm it names the existing utilities/tokens, the done-well assessment, both AC-003 gaps, and a pointer to the gap inventory
 
 ### AC-016 — Level meters follow the named ballistics
 

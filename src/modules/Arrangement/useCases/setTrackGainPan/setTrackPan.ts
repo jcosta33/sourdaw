@@ -2,11 +2,12 @@ import { setTrackPan as engineSetTrackPan, updateDeviceParam } from '#/modules/A
 import { recordAutomationValue } from '#/modules/Automation/useCases';
 import { captureGestureBeat, transportStore } from '#/modules/Transport/stores';
 
+import { PAN_FIELD_FULL_SCALE } from '../../models/Track';
 import { getTrackById } from '../../repositories/track/getTrackById';
 import { updateTrack } from '../../repositories/track/updateTrack';
 import { getAllTracks } from '../getAllTracks';
 
-import { clampTrackPan, PAN_FIELD_FULL_SCALE } from './clampTrackPan';
+import { clampTrackPan } from './clampTrackPan';
 import { syncToasterPadParam } from './helpers';
 import { type AutomationRecordingOptions, maybeRecordAutomation } from './maybeRecordAutomation';
 

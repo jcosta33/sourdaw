@@ -9,6 +9,7 @@ import { prepareDuplicateClipTargetId } from '../../useCases/clip/prepareDuplica
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
+import { isDuplicateClipSessionEntry } from './isDuplicateClipSessionEntry';
 import { prepareCreatedClipRedoGuard } from './prepareCreatedClipRedoGuard';
 import { stampCreatedClipStateGuard } from './stampCreatedClipStateGuard';
 import { admitWriteTargets, findWriteProtectionRefusal } from './writeProtection';
@@ -157,5 +158,6 @@ export const handleDuplicateClip = createHandler<'duplicateClip'>({
         };
     },
     isNoop: isDuplicateClipNoop,
+    validateSessionEntry: isDuplicateClipSessionEntry,
     undoable: true,
 });

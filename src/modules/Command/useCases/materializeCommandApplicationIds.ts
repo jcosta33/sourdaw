@@ -459,6 +459,7 @@ const applicationIdMaterializerByActionType: {
     createProjectFromTemplate: materializeByIdRule,
     setProductionBrief: materializeByIdRule,
     repairProjectData: materializeByIdRule,
+    setProjectTuning: materializeByIdRule,
     createVcaGroup: materializeByIdRule,
     assignToVca: materializeByIdRule,
     removeFromVca: materializeByIdRule,

@@ -2450,11 +2450,16 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             });
             flushAutomergeStorageWrites();
 
-            const result = await runAsBatch([
-                { type: 'scaleVelocities', payload: { clipId: 'clip-a', curve: 'compress' } },
-            ]);
+            // Omit requireCompensation so executeAppActionBatch reaches handleScaleVelocities.validate instead of rejecting pre-validation as uncompensable.
+            const result = await executeAppActionBatch(
+                [{ type: 'scaleVelocities', payload: { clipId: 'clip-a', curve: 'compress' } }],
+                { groupId: 'agent-velocity' }
+            );
 
-            expect(result.status).not.toBe('committed');
+            expect(result).toMatchObject({
+                status: 'conflicted',
+                reason: expect.stringContaining('Clip "clip-a" is not a writable MIDI clip'),
+            });
             expect(clipNotes()).toEqual(SEEDED_NOTES);
             expect(undoStore.value?.past ?? []).toEqual([]);
         });
@@ -6956,7 +6961,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             if (anchored) {
                 await executeAppAction(
                     { type: 'setClipLoop', payload: { clipId: 'clip-b', enabled: true } },
-                    { source: 'manual' }
+                    { source: 'manual', skipUndo: true }
                 );
                 expect(clipOnTrack(TRACK_ID, 'clip-b')?.loopOriginBeat).toBe(4);
             } else {
@@ -7136,7 +7141,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
         projectCrdtToStores();
         await executeAppAction(
             { type: 'setClipLoop', payload: { clipId: 'clip-b', enabled: true } },
-            { source: 'manual' }
+            { source: 'manual', skipUndo: true }
         );
         expect(clipOnTrack(TRACK_ID, 'clip-b')?.loopOriginBeat).toBe(4);
         await executeAppAction(
@@ -12180,12 +12185,12 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             projectCrdtToStores();
             await executeAppAction(
                 { type: 'setClipLoop', payload: { clipId: 'clip-a', enabled: true } },
-                { source: 'manual' }
+                { source: 'manual', skipUndo: true }
             );
             if (!enabled) {
                 await executeAppAction(
                     { type: 'setClipLoop', payload: { clipId: 'clip-a', enabled: false } },
-                    { source: 'manual' }
+                    { source: 'manual', skipUndo: true }
                 );
             }
             expect(clipOnTrack(TRACK_ID, 'clip-a')?.loopOriginBeat).toBe(0);

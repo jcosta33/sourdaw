@@ -8,6 +8,7 @@ import { duplicateClipToNextBar } from '../../useCases/clip/duplicateClipToNextB
 import { prepareDuplicateClipTargetId } from '../../useCases/clip/prepareDuplicateClipTargetId';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
+import { isDuplicateClipToNextBarSessionEntry } from './isDuplicateClipSessionEntry';
 import { prepareCreatedClipRedoGuard } from './prepareCreatedClipRedoGuard';
 import { stampCreatedClipStateGuard } from './stampCreatedClipStateGuard';
 import { admitWriteTargets, findWriteProtectionRefusal } from './writeProtection';
@@ -122,5 +123,6 @@ export const handleDuplicateClipToNextBar = createHandler<'duplicateClipToNextBa
         };
     },
     isNoop: isDuplicateClipToNextBarNoop,
+    validateSessionEntry: isDuplicateClipToNextBarSessionEntry,
     undoable: true,
 });

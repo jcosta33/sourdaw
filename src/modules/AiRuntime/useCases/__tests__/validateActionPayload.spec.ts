@@ -157,6 +157,7 @@ const guardedPayloadContractCases = [
             { trackId: 'track-1' },
             { notes: 'a' },
             { trackId: 'track-1', notes: 'x'.repeat(2001) },
+            { trackId: 'track-1', notes: '🎵'.repeat(2001) },
             { trackId: 'track-1', notes: 'a', expectedNotes: 'b' },
             { trackId: 'track-1', notes: 'a', extra: true },
         ],
@@ -1414,6 +1415,60 @@ describe('validateActionPayload / PAYLOAD_VALIDATORS', () => {
         });
     });
 
+    describe('setTimeSignature', () => {
+        it('should accept valid numerator and denominator payloads', () => {
+            const guard = PAYLOAD_VALIDATORS.setTimeSignature;
+            expect(guard).not.toBe('unchecked');
+            if (guard === 'unchecked') {
+                return;
+            }
+            expect(guard({ numerator: 1, denominator: 2 })).toBe(true);
+            expect(guard({ numerator: 4, denominator: 4 })).toBe(true);
+            expect(guard({ numerator: 7, denominator: 8 })).toBe(true);
+            expect(guard({ numerator: 32, denominator: 16 })).toBe(true);
+        });
+
+        it('should reject out-of-range numerator and invalid denominator', () => {
+            const guard = PAYLOAD_VALIDATORS.setTimeSignature;
+            expect(guard).not.toBe('unchecked');
+            if (guard === 'unchecked') {
+                return;
+            }
+            expect(guard({ numerator: 0, denominator: 4 })).toBe(false);
+            expect(guard({ numerator: 33, denominator: 4 })).toBe(false);
+            expect(guard({ numerator: Number.NaN, denominator: 4 })).toBe(false);
+            expect(guard({ numerator: 4, denominator: 1 })).toBe(false);
+            expect(guard({ numerator: 4, denominator: 3 })).toBe(false);
+            expect(guard({ numerator: 4, denominator: 32 })).toBe(false);
+        });
+
+        it('should reject missing keys', () => {
+            const guard = PAYLOAD_VALIDATORS.setTimeSignature;
+            expect(guard).not.toBe('unchecked');
+            if (guard === 'unchecked') {
+                return;
+            }
+            expect(guard({})).toBe(false);
+            expect(guard({ numerator: 4 })).toBe(false);
+            expect(guard({ denominator: 4 })).toBe(false);
+        });
+
+        it('should reject internal undo/redo conflict guard keys and unknown extra keys', () => {
+            const guard = PAYLOAD_VALIDATORS.setTimeSignature;
+            expect(guard).not.toBe('unchecked');
+            if (guard === 'unchecked') {
+                return;
+            }
+            expect(guard({ numerator: 4, denominator: 4, expectedNumerator: 4 })).toBe(false);
+            expect(guard({ numerator: 4, denominator: 4, expectedDenominator: 4 })).toBe(false);
+            expect(guard({ numerator: 4, denominator: 4, expectedNumerator: 4, expectedDenominator: 4 })).toBe(false);
+            expect(guard({ numerator: 4, denominator: 4, expectedNumerator: undefined })).toBe(false);
+            expect(guard({ numerator: 4, denominator: 4, extra: true })).toBe(false);
+            expect(guard({ numerator: 4, denominator: 4, extra: undefined })).toBe(false);
+            expect(guard({ numerator: 4, denominator: 4, [Symbol('extra')]: true })).toBe(false);
+        });
+    });
+
     describe('addAutomationLane', () => {
         it('should accept the provider payload and reject replay-only lane identities', () => {
             const guard = PAYLOAD_VALIDATORS.addAutomationLane;
@@ -1937,6 +1992,19 @@ describe('validateActionPayload / PAYLOAD_VALIDATORS', () => {
 
         it('should mark saveProject as unchecked', () => {
             expect(PAYLOAD_VALIDATORS.saveProject).toBe('unchecked');
+        });
+    });
+
+    describe('setTrackNotes', () => {
+        it('counts astral characters as single code points for setTrackNotes', () => {
+            const guard = PAYLOAD_VALIDATORS.setTrackNotes;
+            expect(guard).not.toBe('unchecked');
+            if (guard === 'unchecked') {
+                return;
+            }
+            expect(guard({ trackId: 'track-1', notes: '🎵'.repeat(1500) })).toBe(true);
+            expect(guard({ trackId: 'track-1', notes: '🎵'.repeat(2000) })).toBe(true);
+            expect(guard({ trackId: 'track-1', notes: '🎵'.repeat(2001) })).toBe(false);
         });
     });
 

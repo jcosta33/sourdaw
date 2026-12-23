@@ -38,6 +38,10 @@ function presetToPatch(presetId: string): FermenterPatch {
     return patch;
 }
 
+function getCornerWeights(x: number, y: number): [number, number, number, number] {
+    return [(1 - x) * (1 - y), x * (1 - y), (1 - x) * y, x * y];
+}
+
 export const TransformPad = ({ deviceId }: TransformPadProps): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const [puck, setPuck] = useState({ x: 0.5, y: 0.5 });
@@ -78,14 +82,17 @@ export const TransformPad = ({ deviceId }: TransformPadProps): ReactElement => {
         context.scale(dpr, dpr);
         context.clearRect(0, 0, PAD_SIZE, PAD_SIZE);
 
+        context.fillStyle = '#101218';
+        context.fillRect(0, 0, PAD_SIZE, PAD_SIZE);
+
         const gradient = context.createLinearGradient(0, 0, PAD_SIZE, PAD_SIZE);
-        gradient.addColorStop(0, 'rgba(127,184,196,0.12)');
-        gradient.addColorStop(0.5, 'rgba(18,18,24,0.92)');
-        gradient.addColorStop(1, 'rgba(168,155,196,0.12)');
+        gradient.addColorStop(0, 'rgba(127,184,196,0.22)');
+        gradient.addColorStop(0.5, 'rgba(16,18,24,0.0)');
+        gradient.addColorStop(1, 'rgba(168,155,196,0.22)');
         context.fillStyle = gradient;
         context.fillRect(0, 0, PAD_SIZE, PAD_SIZE);
 
-        context.strokeStyle = 'rgba(255,255,255,0.05)';
+        context.strokeStyle = 'rgba(255,255,255,0.08)';
         context.lineWidth = 1;
         for (let index = 1; index < 4; index += 1) {
             const offset = (index / 4) * PAD_SIZE;
@@ -96,18 +103,6 @@ export const TransformPad = ({ deviceId }: TransformPadProps): ReactElement => {
             context.lineTo(PAD_SIZE, offset);
             context.stroke();
         }
-
-        context.font = '8px system-ui';
-        context.fillStyle = 'rgba(255,255,255,0.28)';
-        const labels = corners.map((patch) => patch.name.replace('Fermenter — ', '').slice(0, 8));
-        context.textAlign = 'left';
-        context.fillText(labels[0] ?? '', 6, 13);
-        context.textAlign = 'right';
-        context.fillText(labels[1] ?? '', PAD_SIZE - 6, 13);
-        context.textAlign = 'left';
-        context.fillText(labels[2] ?? '', 6, PAD_SIZE - 6);
-        context.textAlign = 'right';
-        context.fillText(labels[3] ?? '', PAD_SIZE - 6, PAD_SIZE - 6);
 
         const puckX = puck.x * PAD_SIZE;
         const puckY = puck.y * PAD_SIZE;
@@ -122,10 +117,33 @@ export const TransformPad = ({ deviceId }: TransformPadProps): ReactElement => {
         context.beginPath();
         context.arc(puckX, puckY, 5, 0, Math.PI * 2);
         context.fill();
-        context.strokeStyle = 'rgba(255,255,255,0.45)';
+        context.strokeStyle = 'rgba(255,255,255,0.7)';
         context.lineWidth = 1;
         context.stroke();
+
+        const labels = corners.map((patch) => patch.name.replace('Fermenter — ', ''));
+        const pad = 5;
+        const pillHeight = 14;
+        const drawCornerLabel = (label: string, x: number, y: number, align: 'left' | 'right'): void => {
+            context.font = '500 10px system-ui';
+            const pillWidth = context.measureText(label).width + 6;
+            const pillX = align === 'left' ? x : x - pillWidth;
+            context.fillStyle = 'rgba(10, 12, 16, 0.82)';
+            context.fillRect(pillX, y, pillWidth, pillHeight);
+            context.fillStyle = '#f1f5f9';
+            context.textAlign = align;
+            context.fillText(label, align === 'left' ? pillX + 3 : pillX + pillWidth - 3, y + 10.5);
+        };
+
+        drawCornerLabel(labels[0] ?? '', pad, pad, 'left');
+        drawCornerLabel(labels[1] ?? '', PAD_SIZE - pad, pad, 'right');
+        drawCornerLabel(labels[2] ?? '', pad, PAD_SIZE - pad - pillHeight, 'left');
+        drawCornerLabel(labels[3] ?? '', PAD_SIZE - pad, PAD_SIZE - pad - pillHeight, 'right');
     }, [corners, puck]);
+
+    const cornerLabels = corners.map((patch) => patch.name.replace('Fermenter — ', ''));
+    const weights = getCornerWeights(puck.x, puck.y);
+    const maxWeight = Math.max(...weights);
 
     return (
         <Stack gap={1.5}>
@@ -133,11 +151,11 @@ export const TransformPad = ({ deviceId }: TransformPadProps): ReactElement => {
                 <div className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
                     Scene morph
                 </div>
-                <div className="text-[8px] text-muted-foreground/55">Four corners</div>
+                <div className="text-[10px] text-muted-foreground">Four corners</div>
             </Row>
             <canvas
                 ref={canvasRef}
-                className="rounded-[16px] border border-white/8"
+                className="rounded-[16px] border border-border/40"
                 style={{
                     width: PAD_SIZE,
                     height: PAD_SIZE,
@@ -161,6 +179,23 @@ export const TransformPad = ({ deviceId }: TransformPadProps): ReactElement => {
                     setDragging(false);
                 }}
             />
+            <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 px-1 text-[10px] tabular-nums" aria-live="polite">
+                {cornerLabels.map((label, index) => {
+                    const weight = weights[index] ?? 0;
+                    const isDominant = weight === maxWeight;
+                    return (
+                        <div
+                            key={label}
+                            className={`flex items-center justify-between gap-1 ${
+                                isDominant ? 'font-semibold text-foreground' : 'text-muted-foreground'
+                            }`}
+                        >
+                            <span className="truncate">{label}</span>
+                            <span>{Math.round(weight * 100)}%</span>
+                        </div>
+                    );
+                })}
+            </div>
         </Stack>
     );
 };

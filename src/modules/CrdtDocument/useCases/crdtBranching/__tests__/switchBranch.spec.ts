@@ -158,7 +158,12 @@ vi.mock('#/modules/Command/useCases', () => ({
     restoreUndoHistory: mocks.restoreUndoHistory,
 }));
 
-branchSwitchTransport.configure({ isIdle: mocks.isTransportIdle, stop: mocks.stopPlayback });
+branchSwitchTransport.configure({
+    isIdle: mocks.isTransportIdle,
+    stop: mocks.stopPlayback,
+    hasActiveRecording: () => false,
+    stopRecording: () => Promise.resolve(),
+});
 
 describe('switchBranch', () => {
     beforeEach(() => {

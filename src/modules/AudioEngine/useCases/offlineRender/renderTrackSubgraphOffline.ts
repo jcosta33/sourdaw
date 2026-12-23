@@ -22,9 +22,10 @@ import { MIN_RENDER_TIMEOUT_MS, RENDER_TIMEOUT_MULTIPLIER } from './constants';
 import { createOfflineAdjustmentBusChain, type OfflineAdjustmentBus } from './createOfflineAdjustmentBusChain';
 import { createOfflineTrackStrip } from './createOfflineTrackStrip';
 import { createScheduleTally } from './createScheduleTally';
-import { cropHistoryFromRenderedBuffer } from './cropHistoryFromRenderedBuffer';
+import { cropAndReportRenderedBuffer } from './cropAndReportRenderedBuffer';
 import { destroyOfflineDeviceStrategies } from './destroyOfflineDeviceStrategies';
 import { EMPTY_MIDI_STATE } from './emptyOfflineMidiState';
+import { type RenderedEdgeInfo } from './hasPreEdgeSoundInBuffer';
 import { resolveTrackAdjustmentComposition } from './offlineAdjustmentLayers';
 import { planSubgraphPrintedLatency } from './planSubgraphPrintedLatency';
 import { prepareOfflineContext } from './prepareOfflineContext';
@@ -114,6 +115,8 @@ type RenderTrackSubgraphOfflineInput = {
      * silent while *anything* upstream was scheduled is the interesting case.
      */
     onScheduled?: (tally: OfflineScheduleTally) => void;
+    /** Reports whether the rendered frames immediately before the crop start contain sound or a 3 ms fade-out residual. */
+    onRenderedEdge?: (edge: RenderedEdgeInfo) => void;
     abortSignal?: AbortSignal;
     /**
      * The document to render in place of the live project — an isolated
@@ -155,6 +158,7 @@ export async function renderTrackSubgraphOffline({
     onProgress,
     onWarning,
     onScheduled,
+    onRenderedEdge,
     abortSignal,
     source,
 }: RenderTrackSubgraphOfflineInput): Promise<AudioBuffer | null> {
@@ -583,11 +587,8 @@ export async function renderTrackSubgraphOffline({
         });
 
         onProgress?.(1);
-        return cropHistoryFromRenderedBuffer({
-            buffer,
-            historyFrameCount: cropPrintedLatency === true ? historyFrameCount + shiftFrames : historyFrameCount,
-            outputFrameCount: cropPrintedLatency === true ? outputFrameCount : outputFrameCount + shiftFrames,
-        });
+        const args = { buffer, cropPrintedLatency, historyFrameCount, shiftFrames, outputFrameCount, onRenderedEdge };
+        return cropAndReportRenderedBuffer(args);
     } finally {
         destroyOfflineDeviceStrategies(deviceEntriesByTrack);
     }
