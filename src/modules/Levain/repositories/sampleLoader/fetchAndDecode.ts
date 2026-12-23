@@ -14,8 +14,11 @@ function throwIfAborted(signal: AbortSignal | undefined): void {
 }
 
 function assertNotHtmlResponse(url: string, response: Response): void {
-    const contentType = response.headers?.get('content-type');
-    const mediaType = contentType?.split(';', 1)[0]?.trim().toLowerCase();
+    const contentType = response.headers.get('content-type');
+    if (contentType === null) {
+        return;
+    }
+    const mediaType = contentType.split(';', 1)[0]?.trim().toLowerCase();
     if (mediaType === 'text/html' || mediaType === 'application/xhtml+xml') {
         throw new Error(`Sample file not found: ${url} (received ${contentType})`);
     }

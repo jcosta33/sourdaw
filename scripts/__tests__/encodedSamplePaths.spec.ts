@@ -79,7 +79,7 @@ function createMiddleware(mode: 'server' | 'preview', root: string): Connect.Nex
     const configResolved = plugin.configResolved;
     if (typeof configResolved === 'function') {
         const configContext = {} as unknown as ThisParameterType<typeof configResolved>;
-        configResolved.call(configContext, config);
+        void configResolved.call(configContext, config);
     }
 
     const fakeServer = {
@@ -93,11 +93,11 @@ function createMiddleware(mode: 'server' | 'preview', root: string): Connect.Nex
 
     if (mode === 'server' && typeof plugin.configureServer === 'function') {
         const serverContext = {} as unknown as ThisParameterType<typeof plugin.configureServer>;
-        plugin.configureServer.call(serverContext, fakeServer as unknown as ViteDevServer);
+        void plugin.configureServer.call(serverContext, fakeServer as unknown as ViteDevServer);
     }
     if (mode === 'preview' && typeof plugin.configurePreviewServer === 'function') {
         const previewContext = {} as unknown as ThisParameterType<typeof plugin.configurePreviewServer>;
-        plugin.configurePreviewServer.call(previewContext, fakeServer as unknown as PreviewServer);
+        void plugin.configurePreviewServer.call(previewContext, fakeServer as unknown as PreviewServer);
     }
 
     if (!captured) {
@@ -112,7 +112,7 @@ async function invoke(
     method = 'GET'
 ): Promise<{ response: RecordedResponse; nextCalled: boolean }> {
     const response = new RecordedResponse();
-    let nextCalled = false;
+    const state = { nextCalled: false };
 
     const finished = new Promise<void>((resolve) => {
         response.once('finish', () => resolve());
@@ -120,13 +120,13 @@ async function invoke(
     });
 
     middleware({ url, method } as unknown as IncomingMessage, response as unknown as ServerResponse, () => {
-        nextCalled = true;
+        state.nextCalled = true;
     });
 
-    if (!nextCalled) {
+    if (!state.nextCalled) {
         await finished;
     }
-    return { response, nextCalled };
+    return { response, nextCalled: state.nextCalled };
 }
 
 describe('encodedSamplePaths', () => {

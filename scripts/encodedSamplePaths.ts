@@ -1,7 +1,8 @@
 import { createReadStream, statSync, type Stats } from 'node:fs';
+import type { OutgoingHttpHeaders } from 'node:http';
 import { extname, resolve, sep } from 'node:path';
 
-import type { Connect, OutgoingHttpHeaders, Plugin, ResolvedConfig } from 'vite';
+import type { Connect, Plugin, ResolvedConfig } from 'vite';
 
 const SAMPLES_PREFIX = '/samples/';
 
