@@ -1908,6 +1908,74 @@ test('finishes an edited automatic mixed punch at its original sounded out and r
         expect(editedAt.beat, 'the real marker UI must commit before the earlier edited out').toBeLessThan(
             editedOutBeat
         );
+        const editObservation: { mirror: Awaited<ReturnType<typeof automaticPunchProjectOwner>> | null } = {
+            mirror: null,
+        };
+        await expect
+            .poll(async () => {
+                const owner = await automaticPunchProjectOwner(page);
+                const nonRecordingPast = owner.past.filter((entry) => entry.family.type !== 'commitRecording');
+                if (nonRecordingPast.length <= setupMirror.past.length) {
+                    return false;
+                }
+                editObservation.mirror = {
+                    ...owner,
+                    past: nonRecordingPast,
+                    pastLength: nonRecordingPast.length,
+                };
+                return true;
+            })
+            .toBe(true);
+        const postEditMirror = editObservation.mirror;
+        if (!postEditMirror) {
+            throw new Error('Automatic punch edit did not record a post-edit undo mirror');
+        }
+        expect(postEditMirror.past.slice(0, setupMirror.past.length)).toEqual(setupMirror.past);
+        const editEntries = postEditMirror.past.slice(setupMirror.past.length);
+        expect(editEntries).toHaveLength(1);
+        expect(editEntries[0]).toEqual({
+            family: {
+                actionVersion: 1,
+                clipId: null,
+                groupId: null,
+                inverseClipId: null,
+                inverseType: 'restorePunchRegion',
+                inverseVersion: 1,
+                redoClipId: null,
+                redoType: 'restorePunchRegion',
+                redoVersion: 1,
+                type: 'setPunchOut',
+            },
+            snapshot: {
+                action: {
+                    payload: { beat: editedOutBeat },
+                    type: 'setPunchOut',
+                },
+                actionOperationVersion: 1,
+                id: expect.any(String),
+                inverseAction: {
+                    payload: {
+                        expected: { punchInBeat: PUNCH_IN, punchOutBeat: editedOutBeat },
+                        replacement: { punchInBeat: PUNCH_IN, punchOutBeat: outBeat },
+                    },
+                    type: 'restorePunchRegion',
+                },
+                inverseActionOperationVersion: 1,
+                kind: 'action',
+                label: `Set punch out at beat ${editedOutBeat}`,
+                redoAction: {
+                    payload: {
+                        expected: { punchInBeat: PUNCH_IN, punchOutBeat: outBeat },
+                        replacement: { punchInBeat: PUNCH_IN, punchOutBeat: editedOutBeat },
+                    },
+                    type: 'restorePunchRegion',
+                },
+                redoActionOperationVersion: 1,
+                source: 'manual',
+                timestamp: expect.any(Number),
+            },
+        });
+        expect(postEditMirror.future).toEqual([]);
         await expect(page.getByTestId('transport-record')).toHaveAttribute('aria-pressed', 'false', {
             timeout: 10_000,
         });
@@ -2058,7 +2126,7 @@ test('finishes an edited automatic mixed punch at its original sounded out and r
                 })
                 .toEqual({
                     owned: true,
-                    baseline: setupMirror.past,
+                    baseline: postEditMirror.past,
                     recordings: undone ? [] : expectedRecordingFamily,
                     future: undone ? expectedRecordingFamily : [],
                 });
