@@ -794,7 +794,22 @@ async function retainPunchFailureDiagnostics(page: Page, testInfo: TestInfo, nam
                 const samples: unknown = state && 'samples' in state ? state.samples : null;
                 const events: unknown = state && 'events' in state ? state.events : null;
                 const contextIds = new Map<AudioContext, number>();
-                const describeContext = (candidate: unknown) => {
+                const buildCapture = (describe: (candidate: unknown) => unknown) => ({
+                    wallTimeMs: Date.now(),
+                    performanceTimeMs: performance.now(),
+                    performanceTimeOriginMs: performance.timeOrigin,
+                    context: describe(context),
+                    admissionContext: describe(admissionContext),
+                    controlWords: control instanceof Int32Array ? Array.from(control) : null,
+                    admission: state && 'admission' in state ? state.admission : null,
+                    firstFrame: state && 'firstFrame' in state ? state.firstFrame : null,
+                    sampleCount: Array.isArray(samples) ? samples.length : null,
+                    samples: Array.isArray(samples) ? samples.slice(-512) : null,
+                    events: Array.isArray(events) ? events.slice(-64) : null,
+                    readDiagnostics: state && 'readDiagnostics' in state ? state.readDiagnostics : null,
+                    stopSent: state && 'stopSent' in state ? state.stopSent : null,
+                });
+                const describeFallbackContext = (candidate: unknown) => {
                     if (!(candidate instanceof AudioContext)) {
                         return null;
                     }
@@ -812,21 +827,6 @@ async function retainPunchFailureDiagnostics(page: Page, testInfo: TestInfo, nam
                         outputLatency: candidate.outputLatency,
                     };
                 };
-                const capture = {
-                    wallTimeMs: Date.now(),
-                    performanceTimeMs: performance.now(),
-                    performanceTimeOriginMs: performance.timeOrigin,
-                    context: describeContext(context),
-                    admissionContext: describeContext(admissionContext),
-                    controlWords: control instanceof Int32Array ? Array.from(control) : null,
-                    admission: state && 'admission' in state ? state.admission : null,
-                    firstFrame: state && 'firstFrame' in state ? state.firstFrame : null,
-                    sampleCount: Array.isArray(samples) ? samples.length : null,
-                    samples: Array.isArray(samples) ? samples.slice(-512) : null,
-                    events: Array.isArray(events) ? events.slice(-64) : null,
-                    readDiagnostics: state && 'readDiagnostics' in state ? state.readDiagnostics : null,
-                    stopSent: state && 'stopSent' in state ? state.stopSent : null,
-                };
                 try {
                     const [transportStores, transportUseCases, audioUseCases] = await Promise.all([
                         import('/src/modules/Transport/stores/index.ts'),
@@ -834,8 +834,9 @@ async function retainPunchFailureDiagnostics(page: Page, testInfo: TestInfo, nam
                         import('/src/modules/AudioEngine/useCases/index.ts'),
                     ]);
                     const engineContext = audioUseCases.getAudioContext();
+                    const describeContext = audioUseCases.describeAudioContextDiagnostic;
                     return {
-                        capture,
+                        capture: buildCapture(describeContext),
                         engineContext: describeContext(engineContext),
                         contextIdentity: {
                             recordingMatchesEngine: context === engineContext,
@@ -850,7 +851,7 @@ async function retainPunchFailureDiagnostics(page: Page, testInfo: TestInfo, nam
                         timing: transportUseCases.getSchedulerTimingDiagnostics(),
                     };
                 } catch (error) {
-                    return { capture, storeDiagnosticError: String(error) };
+                    return { capture: buildCapture(describeFallbackContext), storeDiagnosticError: String(error) };
                 }
             }),
             new Promise<never>((_resolve, reject) => {

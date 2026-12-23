@@ -141,4 +141,28 @@ describe('getSchedulerSessionDiagnostics', () => {
 
         expect(schedulerSession.pendingSeam.destinationBeat).toBe(0);
     });
+
+    it('preserves destinationSongSeconds absence and zero value on pendingSeam snapshots', () => {
+        schedulerSession.pendingSeam = {
+            seamAudioTime: 6,
+            destinationBeat: 0,
+            endBeat: 4,
+            anchorAudioTime: 5.9,
+            anchorPosition: 3.9,
+        };
+        const omittedSnapshot = getSchedulerSessionDiagnostics();
+        expect(omittedSnapshot.pendingSeam).not.toBeNull();
+        expect('destinationSongSeconds' in omittedSnapshot.pendingSeam!).toBe(false);
+
+        schedulerSession.pendingSeam = {
+            seamAudioTime: 6,
+            destinationBeat: 0,
+            endBeat: 4,
+            destinationSongSeconds: 0,
+            anchorAudioTime: 5.9,
+            anchorPosition: 3.9,
+        };
+        const zeroSnapshot = getSchedulerSessionDiagnostics();
+        expect(zeroSnapshot.pendingSeam?.destinationSongSeconds).toBe(0);
+    });
 });

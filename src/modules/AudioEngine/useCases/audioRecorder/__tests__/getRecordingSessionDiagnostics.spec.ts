@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { activeSessions, type RecordingSession } from '../../../repositories/audioRecorder/recordingSession';
+import { describeAudioContextDiagnostic } from '../../engineAccess/describeAudioContextDiagnostic';
 import { getRecordingSessionDiagnostics } from '../getRecordingSessionDiagnostics';
 
 class FakeAudioContext {
@@ -123,6 +124,12 @@ describe('getRecordingSessionDiagnostics', () => {
             })
         );
 
+        const expectedPrimaryId = describeAudioContextDiagnostic(primaryContext)?.id;
+        const expectedSecondaryId = describeAudioContextDiagnostic(secondaryContext)?.id;
+        expect(expectedPrimaryId).toBeDefined();
+        expect(expectedSecondaryId).toBeDefined();
+        expect(expectedSecondaryId).not.toBe(expectedPrimaryId);
+
         const snapshots = getRecordingSessionDiagnostics();
 
         expect(snapshots).toEqual([
@@ -132,7 +139,7 @@ describe('getRecordingSessionDiagnostics', () => {
                 captureSampleRate: 48_000,
                 producerStopFrameCount: 2048,
                 recordingNodeContext: {
-                    id: 1,
+                    id: expectedPrimaryId,
                     state: 'running',
                     currentTime: 4.5,
                     sampleRate: 48_000,
@@ -140,7 +147,7 @@ describe('getRecordingSessionDiagnostics', () => {
                     outputLatency: 0.01,
                 },
                 sourceNodeContext: {
-                    id: 1,
+                    id: expectedPrimaryId,
                     state: 'running',
                     currentTime: 4.5,
                     sampleRate: 48_000,
@@ -154,7 +161,7 @@ describe('getRecordingSessionDiagnostics', () => {
                 captureSampleRate: 44_100,
                 producerStopFrameCount: null,
                 recordingNodeContext: {
-                    id: 2,
+                    id: expectedSecondaryId,
                     state: 'suspended',
                     currentTime: 0.25,
                     sampleRate: 44_100,
@@ -210,5 +217,8 @@ describe('getRecordingSessionDiagnostics', () => {
             'track-2',
         ]);
         expect(getRecordingSessionDiagnostics(0)).toEqual([]);
+        expect(getRecordingSessionDiagnostics(-1)).toEqual([]);
+        expect(getRecordingSessionDiagnostics(2.9).map((item) => item.trackId)).toEqual(['track-0', 'track-1']);
+        expect(getRecordingSessionDiagnostics(Number.NaN)).toHaveLength(16);
     });
 });

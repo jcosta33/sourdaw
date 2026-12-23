@@ -125,6 +125,7 @@ export { updateMidiFxParam } from './deviceControls/updateMidiFxParam';
 export { importScoringTuning } from './deviceControls/importScoringTuning';
 
 export { getAudioContext } from './engineAccess/getAudioContext';
+export { describeAudioContextDiagnostic } from './engineAccess/describeAudioContextDiagnostic';
 export { createAudioEngine } from './engineAccess/createAudioEngine';
 export { AudioEngineToken, registerAudioEngine } from './engineAccess/audioEngineToken';
 export { readAudioEngine } from './engineAccess/readAudioEngine';
