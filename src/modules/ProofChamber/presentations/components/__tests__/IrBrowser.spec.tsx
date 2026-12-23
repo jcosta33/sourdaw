@@ -139,10 +139,14 @@ describe('IrBrowser — drop interaction state', () => {
     it('uses readable contrast classes for heading and drop prompt', () => {
         render(<IrBrowser onFileDrop={vi.fn()} onIrLoaded={vi.fn()} />);
         const heading = screen.getByText('Impulse Response');
-        expect(heading.getAttribute('class') ?? '').not.toContain('text-muted-foreground/50');
+        const headingClass = heading.getAttribute('class') ?? '';
+        expect(headingClass).toContain('text-muted-foreground');
+        expect(headingClass).not.toContain('text-muted-foreground/50');
 
         const prompt = screen.getByText('Drop WAV, AIFF or FLAC here').parentElement;
-        expect(prompt?.getAttribute('class') ?? '').not.toContain('text-muted-foreground/40');
+        const promptClass = prompt?.getAttribute('class') ?? '';
+        expect(promptClass).toContain('text-muted-foreground');
+        expect(promptClass).not.toContain('text-muted-foreground/40');
     });
 
     it('paints the IR waveform with resolved theme tokens and redraws on theme class change', async () => {
@@ -185,12 +189,13 @@ describe('IrBrowser — drop interaction state', () => {
                     waveform: [0.5, 0.3, 0.8],
                 })
             );
-            render(<IrBrowser onFileDrop={onFileDrop} onIrLoaded={vi.fn()} />);
+            const { unmount } = render(<IrBrowser onFileDrop={onFileDrop} onIrLoaded={vi.fn()} />);
             fireEvent.drop(getDropZone(), { dataTransfer: { files: [makeFile('theme.wav')] } });
 
             await waitFor(() => {
                 expect(fillStyles).toContain('#111111');
                 expect(strokeStyles).toContain('#00aaaa');
+                expect(strokeStyles).toContain('#333333');
             });
 
             fillStyles.length = 0;
@@ -203,6 +208,14 @@ describe('IrBrowser — drop interaction state', () => {
                 expect(fillStyles).toContain('#f5f5f5');
                 expect(strokeStyles).toContain('#005577');
             });
+
+            unmount();
+            fillStyles.length = 0;
+            strokeStyles.length = 0;
+            root.classList.toggle('light');
+            await new Promise((resolve) => queueMicrotask(() => resolve(undefined)));
+            expect(fillStyles).toEqual([]);
+            expect(strokeStyles).toEqual([]);
         } finally {
             root.classList.remove('light');
             if (previousInset) {

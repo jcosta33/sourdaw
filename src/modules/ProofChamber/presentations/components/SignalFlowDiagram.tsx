@@ -33,13 +33,13 @@ const SECONDARY = 'var(--color-text-secondary)';
 
 function buildPlateFlow({ shimmer, freeze }: { shimmer: boolean; freeze: boolean }): FlowGraph {
     const nodes: FlowNode[] = [
-        { id: 'in', label: 'Input', x: 58, y: 58, active: !freeze, color: CYAN },
-        { id: 'bw', label: 'BW Filter', x: 174, y: 58, active: true, color: CYAN },
-        { id: 'diff', label: '4× Diffuser', x: 292, y: 58, active: true, color: CYAN },
-        { id: 'tank_l', label: 'Tank L', x: 422, y: 28, active: true, color: LAVENDER },
-        { id: 'tank_r', label: 'Tank R', x: 422, y: 88, active: true, color: LAVENDER },
-        { id: 'taps', label: '14 Taps', x: 562, y: 58, active: true, color: CYAN },
-        { id: 'out', label: 'Stereo Out', x: 696, y: 58, active: true, color: CYAN },
+        { id: 'in', label: 'Input', x: 52, y: 58, active: !freeze, color: CYAN },
+        { id: 'bw', label: 'BW Filter', x: 160, y: 58, active: true, color: CYAN },
+        { id: 'diff', label: '4× Diffuser', x: 268, y: 58, active: true, color: CYAN },
+        { id: 'tank_l', label: 'Tank L', x: 426, y: 28, active: true, color: LAVENDER },
+        { id: 'tank_r', label: 'Tank R', x: 426, y: 88, active: true, color: LAVENDER },
+        { id: 'taps', label: '14 Taps', x: 584, y: 58, active: true, color: CYAN },
+        { id: 'out', label: 'Stereo Out', x: 702, y: 58, active: true, color: CYAN },
     ];
     const edges: FlowEdge[] = [
         { from: 'in', to: 'bw' },
@@ -53,7 +53,7 @@ function buildPlateFlow({ shimmer, freeze }: { shimmer: boolean; freeze: boolean
         { from: 'taps', to: 'out' },
     ];
     if (shimmer) {
-        nodes.push({ id: 'shim', label: 'Shimmer', x: 562, y: 108, active: true, color: PEACH });
+        nodes.push({ id: 'shim', label: 'Shimmer', x: 584, y: 108, active: true, color: PEACH });
         edges.push({ from: 'tank_l', to: 'shim' }, { from: 'shim', to: 'tank_r' });
     }
     return { nodes, edges };
@@ -195,10 +195,10 @@ function getCurveGeometry(
     const midX = (x1 + x2) / 2;
     const midY = (y1 + y2) / 2;
     if (curve === 'left') {
-        return { cx: midX - 28, cy: midY, labelX: midX - 18, labelY: midY + 3, textAnchor: 'end' };
+        return { cx: midX - 22, cy: midY, labelX: midX - 10, labelY: midY + 3, textAnchor: 'end' };
     }
     if (curve === 'right') {
-        return { cx: midX + 28, cy: midY, labelX: midX + 18, labelY: midY + 3, textAnchor: 'start' };
+        return { cx: midX + 22, cy: midY, labelX: midX + 10, labelY: midY + 3, textAnchor: 'start' };
     }
     const offset = curve === 'above' ? -22 : 22;
     const cy = midY + offset;
@@ -331,7 +331,7 @@ export const SignalFlowDiagram = ({
                         <text
                             x={node.x}
                             y={node.y + 0.5}
-                            fill={node.active ? node.color : 'var(--color-text-tertiary)'}
+                            fill={node.active ? node.color : SECONDARY}
                             fontSize="11.5"
                             textAnchor="middle"
                             dominantBaseline="middle"
