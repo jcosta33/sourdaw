@@ -3,8 +3,10 @@ import { describe, expect, it } from 'vitest';
 import {
     findInlineMidiNoteAt,
     forEachMidiNoteRect,
+    isMidiFrameDrawable,
     resolveInlineMidiPointer,
     resolveInlineNoteBeat,
+    resolveMidiClipFrame,
     resolveMidiPitchWindow,
     type InlineMidiFrame,
     type InlineMidiGeometryClip,
@@ -90,6 +92,36 @@ describe('resolveMidiPitchWindow', () => {
         const window = resolveMidiPitchWindow([note('a', 60, 0, 1), note('b', 64, 1, 1)], false, 40);
 
         expect(window).toMatchObject({ minPitch: 60, maxPitch: 64, pitchRange: 4 });
+    });
+});
+
+describe('resolveMidiClipFrame', () => {
+    // A row of 80 at y 100: the clip spans 102 to 178 in CSS px.
+    it.each([1, 2])('stops a closed preview 3 px above the clip bottom at %d device px to one', (scale) => {
+        const frame = resolveMidiClipFrame(false, 0, 100, 100 * scale, 80 * scale, scale);
+
+        expect(frame.contentTop).toBe(118 * scale);
+        expect(frame.contentTop + frame.contentHeight).toBe(175 * scale);
+    });
+
+    it.each([1, 2])('leaves the inline area on the clip padding at %d device px to one', (scale) => {
+        const frame = resolveMidiClipFrame(true, 0, 100, 100 * scale, 80 * scale, scale);
+
+        expect(frame.contentTop).toBe(102 * scale);
+        expect(frame.contentTop + frame.contentHeight).toBe(178 * scale);
+    });
+
+    // The header and the clip padding take 20 px, so a row of 24 has exactly the smallest note area.
+    it.each([
+        { trackHeight: 23, height: 3, drawable: false },
+        { trackHeight: 24, height: 4, drawable: true },
+        { trackHeight: 26, height: 4, drawable: true },
+        { trackHeight: 28, height: 5, drawable: true },
+    ])('gives up the clearance first on a row of $trackHeight', ({ trackHeight, height, drawable }) => {
+        const frame = resolveMidiClipFrame(false, 0, 100, 0, trackHeight);
+
+        expect(frame.contentHeight).toBe(height);
+        expect(isMidiFrameDrawable(frame)).toBe(drawable);
     });
 });
 

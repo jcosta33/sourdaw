@@ -59,10 +59,13 @@ export const MIN_MIDI_CONTENT_HEIGHT = 4;
 
 const CLIP_PADDING = 2;
 const PREVIEW_HEADER_HEIGHT = 18;
+/** Room between a closed clip's lowest notes and its bottom edge. */
+const PREVIEW_BOTTOM_GAP = 3;
 
 /**
  * Where a MIDI clip's note area sits inside its track row: padded on every side
- * while inline editing, under the clip header otherwise. Every renderer and the
+ * while inline editing, under the clip header and clear of the bottom edge
+ * otherwise. A row too short for both gives up that clearance first. Every renderer and the
  * hit test place the area from here. `pixelScale` converts the CSS-pixel insets
  * for a renderer working in device pixels.
  */
@@ -75,8 +78,10 @@ export const resolveMidiClipFrame = (
     pixelScale = 1
 ): InlineMidiFrame => {
     const top = (inline ? CLIP_PADDING : PREVIEW_HEADER_HEIGHT) * pixelScale;
-    const bottom = CLIP_PADDING * pixelScale;
-    return { x, width, contentTop: trackY + top, contentHeight: trackHeight - top - bottom };
+    const room = trackHeight - top - CLIP_PADDING * pixelScale;
+    const spare = Math.max(0, room - MIN_MIDI_CONTENT_HEIGHT * pixelScale);
+    const gap = inline ? 0 : Math.min(PREVIEW_BOTTOM_GAP * pixelScale, spare);
+    return { x, width, contentTop: trackY + top, contentHeight: room - gap };
 };
 
 /** False when the note area is too short to draw, so nothing in it can be hit. */

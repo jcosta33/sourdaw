@@ -3111,6 +3111,31 @@ describe('createWebGpuRenderer rows, outlines and playhead', () => {
         }
     });
 
+    it.each([1, 2])("ends the lowest preview note 3 px above the clip's bottom at dpr %d", async (dpr) => {
+        set_device_pixel_ratio(dpr);
+        try {
+            const clip = full_width_clip('c', {
+                startBeat: 2,
+                endBeat: 6,
+                type: 'midi',
+                audioBufferId: undefined,
+                midiNotes: [
+                    { id: 'lo', pitch: 60, startBeat: 0, duration: 1 },
+                    { id: 'hi', pitch: 64, startBeat: 2, duration: 1 },
+                ],
+            });
+
+            const { rects } = await frame([one_clip_track(0, 40, clip)]);
+
+            const notes = rects_in(rects, content_ink('#336699'), 1);
+            expect(notes).toHaveLength(2);
+            // The clip ends at 38 CSS px.
+            expect(Math.max(...notes.map((note) => note.y2))).toBeCloseTo((38 - 3) * dpr, 3);
+        } finally {
+            set_device_pixel_ratio(original_device_pixel_ratio);
+        }
+    });
+
     it('leaves a clip no wider than two corner radii square', async () => {
         // 0.16 beats at 25 px a beat: the clip spans x 50 to 54.
         const clip = full_width_clip('c', { startBeat: 2, endBeat: 2.16, audioBufferId: undefined });

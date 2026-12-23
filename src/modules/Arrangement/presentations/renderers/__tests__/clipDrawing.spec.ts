@@ -217,10 +217,10 @@ describe('drawClip (Coordinate Conventions)', () => {
 
             drawClip(mockCtx, clip, create_test_model(), 0, 80);
 
-            // Preview area starts under the 18px header: height 80 - 2 - 18 = 60, split in two rows for a single pitch,
-            // and the note takes the lower one: y = 18 + 60 - 60 / 2 = 48.
+            // Preview area starts under the 18px header and stops 3px above the clip's bottom edge at 78: height 57,
+            // split in two rows for a single pitch, and the note takes the lower one: y = 18 + 57 - 57 / 2 = 46.5.
             const noteCall = mockCtx.fillRect.mock.calls.find((args: number[]) => args[0] === 212.5);
-            expect(noteCall).toEqual([212.5, 48, 25, 30]);
+            expect(noteCall).toEqual([212.5, 46.5, 25, 28.5]);
         });
     });
 
