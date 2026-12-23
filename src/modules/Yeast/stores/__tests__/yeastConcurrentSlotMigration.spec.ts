@@ -273,6 +273,13 @@ describe('Yeast concurrent slot migration and rack creation (#8641)', () => {
             expect(getConflicts(getSlotRacks(mergedPeer.getDoc()), 'device-1')).toBeUndefined();
             expect(processorIds(mergedView.readRack('device-1'))).toEqual(['left', 'right']);
             expect(processorIds(mergedView.readRack('device-2'))).toEqual(['other']);
+
+            const readerPeer = createPeer(clone(mergedPeer.getDoc()));
+            const readerView = createDeviceView({ activeDeviceId: 'device-1', firstDeviceId: 'device-0' });
+            configureAutomergeStoragePort(readerPeer.port);
+            expect(readerView.hydrate()).toBe(true);
+            expect(processorIds(readerView.get())).toEqual(['left', 'right']);
+            expect(processorIds(readerView.readRack('device-2'))).toEqual(['other']);
         }
 
         // Case 2: write directly to device-1 without calling hydrate() first.
@@ -505,6 +512,130 @@ describe('Yeast concurrent slot migration and rack creation (#8641)', () => {
             } finally {
                 preview.release();
             }
+        }
+    });
+
+    it('merges nested racks[deviceId] conflicts inside a top-level conflict on frozen reads, previews, and writes', () => {
+        const legacyDoc = createV1LegacyDoc([createProcessor('legacy')]);
+
+        // Branch A: convert v1 -> v2 on device-0, then two sub-peers concurrently create device-2.
+        const peerA = createPeer(clone(legacyDoc));
+        const viewA = createDeviceView({ activeDeviceId: 'device-0', firstDeviceId: 'device-1' });
+        configureAutomergeStoragePort(peerA.port);
+        viewA.hydrate();
+        viewA.set(createState([createProcessor('d0')]));
+        flushAutomergeStorageWrites();
+
+        const peerA1 = createPeer(clone(peerA.getDoc()));
+        const viewA1 = createDeviceView({ activeDeviceId: 'device-2', firstDeviceId: 'device-1' });
+        configureAutomergeStoragePort(peerA1.port);
+        viewA1.hydrate();
+        viewA1.set(createState([createProcessor('left')]));
+        flushAutomergeStorageWrites();
+
+        const peerA2 = createPeer(clone(peerA.getDoc()));
+        const viewA2 = createDeviceView({ activeDeviceId: 'device-2', firstDeviceId: 'device-1' });
+        configureAutomergeStoragePort(peerA2.port);
+        viewA2.hydrate();
+        viewA2.set(createState([createProcessor('right')]));
+        flushAutomergeStorageWrites();
+
+        const branchA = merge(peerA1.getDoc(), peerA2.getDoc());
+
+        // Branch B: concurrently convert v1 -> v2 by adopting legacy into device-1.
+        const peerB = createPeer(clone(legacyDoc));
+        const viewB = createDeviceView({ activeDeviceId: 'device-1', firstDeviceId: 'device-1' });
+        configureAutomergeStoragePort(peerB.port);
+        viewB.hydrate();
+        viewB.set(createState([createProcessor('legacy'), createProcessor('p1')]));
+        flushAutomergeStorageWrites();
+
+        for (const mergedDoc of bothMergeDirections(branchA, peerB.getDoc())) {
+            const preview = createAutomergeStoragePreview(new Map([['root', mergedDoc]]));
+            try {
+                preview.scope(() => {
+                    const previewView = createDeviceView({ activeDeviceId: 'device-2', firstDeviceId: 'device-1' });
+                    expect(processorIds(previewView.get())).toEqual(['left', 'right']);
+                    expect(processorIds(previewView.readRack('device-2'))).toEqual(['left', 'right']);
+                });
+            } finally {
+                preview.release();
+            }
+
+            const mergedPeer = createPeer(mergedDoc);
+            const mergedView = createDeviceView({ activeDeviceId: 'device-2', firstDeviceId: 'device-1' });
+            configureAutomergeStoragePort(mergedPeer.port);
+
+            expect(mergedView.hydrate()).toBe(true);
+            expect(processorIds(mergedView.get())).toEqual(['left', 'right']);
+            expect(processorIds(mergedView.readRack('device-2'))).toEqual(['left', 'right']);
+            expect(processorIds(mergedView.readRack('device-1'))).toEqual(['legacy', 'p1']);
+            expect(processorIds(mergedView.readRack('device-0'))).toEqual(['d0']);
+            expect(mergedView.listRackDeviceIds()).not.toContain(LEGACY_SHARED_RACK_DEVICE_ID);
+
+            const existing = mergedView.get()?.processors ?? [];
+            mergedView.set(createState([...existing, createProcessor('after')]));
+            flushAutomergeStorageWrites();
+
+            expect(getConflicts(mergedPeer.getDoc(), 'yeast')).toBeUndefined();
+            expect(getConflicts(getSlotRacks(mergedPeer.getDoc()), 'device-2')).toBeUndefined();
+            expect(getSlotRacks(mergedPeer.getDoc())).not.toHaveProperty(LEGACY_SHARED_RACK_DEVICE_ID);
+
+            const readerPeer = createPeer(clone(mergedPeer.getDoc()));
+            const readerView = createDeviceView({ activeDeviceId: 'device-2', firstDeviceId: 'device-1' });
+            configureAutomergeStoragePort(readerPeer.port);
+            expect(readerView.hydrate()).toBe(true);
+            expect(processorIds(readerView.get())).toEqual(['left', 'right', 'after']);
+            expect(processorIds(readerView.readRack('device-1'))).toEqual(['legacy', 'p1']);
+            expect(processorIds(readerView.readRack('device-0'))).toEqual(['d0']);
+        }
+    });
+
+    it('preserves parked legacy processors when deleting the parked key alongside a nested conflict on another device', () => {
+        const baseline = createV2Baseline('device-1', [createProcessor('leg')]);
+        const withParkedLegacy = change(clone(baseline), (draft) => {
+            const racks = getSlotRacks(draft);
+            racks[LEGACY_SHARED_RACK_DEVICE_ID] = {
+                schemaVersion: 1,
+                processors: {
+                    leg: { deleted: false, order: 0, value: createProcessor('leg') },
+                    extra: { deleted: false, order: 1, value: createProcessor('extra') },
+                },
+            };
+        });
+
+        const peerA = createPeer(clone(withParkedLegacy));
+        const viewA = createDeviceView({ activeDeviceId: 'device-3', firstDeviceId: 'device-1' });
+        configureAutomergeStoragePort(peerA.port);
+        viewA.hydrate();
+        viewA.set(createState([createProcessor('d3-left')]));
+        flushAutomergeStorageWrites();
+
+        const peerB = createPeer(clone(withParkedLegacy));
+        const viewB = createDeviceView({ activeDeviceId: 'device-3', firstDeviceId: 'device-1' });
+        configureAutomergeStoragePort(peerB.port);
+        viewB.hydrate();
+        viewB.set(createState([createProcessor('d3-right')]));
+        flushAutomergeStorageWrites();
+
+        for (const mergedDoc of bothMergeDirections(peerA.getDoc(), peerB.getDoc())) {
+            const mergedPeer = createPeer(mergedDoc);
+            const mergedView = createDeviceView({ activeDeviceId: 'device-2', firstDeviceId: 'device-1' });
+            configureAutomergeStoragePort(mergedPeer.port);
+            mergedView.set(createState([createProcessor('d2')]));
+            flushAutomergeStorageWrites();
+
+            expect(getConflicts(getSlotRacks(mergedPeer.getDoc()), 'device-3')).toBeUndefined();
+            expect(getSlotRacks(mergedPeer.getDoc())).not.toHaveProperty(LEGACY_SHARED_RACK_DEVICE_ID);
+
+            const readerPeer = createPeer(clone(mergedPeer.getDoc()));
+            const readerView = createDeviceView({ activeDeviceId: 'device-1', firstDeviceId: 'device-1' });
+            configureAutomergeStoragePort(readerPeer.port);
+            expect(readerView.hydrate()).toBe(true);
+            expect(processorIds(readerView.get())).toEqual(['leg', 'extra']);
+            expect(processorIds(readerView.readRack('device-2'))).toEqual(['d2']);
+            expect(processorIds(readerView.readRack('device-3'))).toEqual(['d3-left', 'd3-right']);
+            expect(readerView.listRackDeviceIds()).not.toContain(LEGACY_SHARED_RACK_DEVICE_ID);
         }
     });
 });

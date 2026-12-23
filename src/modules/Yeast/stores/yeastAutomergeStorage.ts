@@ -538,6 +538,7 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
             current,
             reconciledSlotState,
             deviceId,
+            firstDeviceId: resolveFirstYeastDeviceId(),
             slotSchemaVersion: YEAST_SLOT_SCHEMA_VERSION,
             legacyDeviceId: LEGACY_SHARED_RACK_DEVICE_ID,
             isSlotState: isSlotCrdtState,
