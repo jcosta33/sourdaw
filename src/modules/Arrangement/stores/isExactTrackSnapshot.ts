@@ -267,21 +267,34 @@ function isRenderSettings(value: unknown): boolean {
     );
 }
 
+const FREEZE_STRING_FIELDS = [
+    'freezeId',
+    'frozenBufferId',
+    'frozenAudioHash',
+    'sourceContentHash',
+    'deviceChainHash',
+    'errorMessage',
+] as const;
+
+function isStringField(field: unknown): boolean {
+    return typeof field === 'string';
+}
+
+function isNonNegativeFinite(field: unknown): boolean {
+    return isFiniteNumber(field) && field >= 0;
+}
+
 function isFreezeState(value: unknown): boolean {
+    if (!isPlainRecord(value) || !hasAllowedKeys(value, REQUIRED_FREEZE_KEYS, OPTIONAL_FREEZE_KEYS)) {
+        return false;
+    }
     return (
-        isPlainRecord(value) &&
-        hasAllowedKeys(value, REQUIRED_FREEZE_KEYS, OPTIONAL_FREEZE_KEYS) &&
         typeof value.status === 'string' &&
         FREEZE_STATUSES.has(value.status) &&
-        isOptionalField(value, 'freezeId', (field) => typeof field === 'string') &&
-        isOptionalField(value, 'frozenBufferId', (field) => typeof field === 'string') &&
-        isOptionalField(value, 'frozenAudioHash', (field) => typeof field === 'string') &&
-        isOptionalField(value, 'sourceContentHash', (field) => typeof field === 'string') &&
-        isOptionalField(value, 'deviceChainHash', (field) => typeof field === 'string') &&
+        FREEZE_STRING_FIELDS.every((key) => isOptionalField(value, key, isStringField)) &&
         isOptionalField(value, 'renderSettings', isRenderSettings) &&
-        isOptionalField(value, 'compensationSeconds', (field) => isFiniteNumber(field) && field >= 0) &&
-        isOptionalField(value, 'renderProgress', (field) => isFiniteNumber(field) && field >= 0) &&
-        isOptionalField(value, 'errorMessage', (field) => typeof field === 'string') &&
+        isOptionalField(value, 'compensationSeconds', isNonNegativeFinite) &&
+        isOptionalField(value, 'renderProgress', isNonNegativeFinite) &&
         isOptionalField(value, 'renderedAt', isFiniteNumber)
     );
 }
@@ -321,11 +334,21 @@ function hasValidTrackBooleans(value: Record<string, unknown>): boolean {
     );
 }
 
-function hasValidTrackRangesAndEnums(value: Record<string, unknown>): boolean {
+function hasValidTrackEnums(value: Record<string, unknown>): boolean {
     return (
         typeof value.name === 'string' &&
         typeof value.kind === 'string' &&
         TRACK_KINDS.has(value.kind) &&
+        typeof value.inputMonitoring === 'string' &&
+        INPUT_MONITORING_MODES.has(value.inputMonitoring) &&
+        typeof value.automationMode === 'string' &&
+        AUTOMATION_MODES.has(value.automationMode)
+    );
+}
+
+function hasValidTrackRangesAndEnums(value: Record<string, unknown>): boolean {
+    return (
+        hasValidTrackEnums(value) &&
         isFiniteNumber(value.gain) &&
         value.gain >= 0 &&
         isFiniteNumber(value.pan) &&
@@ -333,11 +356,7 @@ function hasValidTrackRangesAndEnums(value: Record<string, unknown>): boolean {
         value.pan <= 1 &&
         isFiniteNumber(value.height) &&
         value.height >= MIN_TRACK_HEIGHT &&
-        value.height <= MAX_TRACK_HEIGHT &&
-        typeof value.inputMonitoring === 'string' &&
-        INPUT_MONITORING_MODES.has(value.inputMonitoring) &&
-        typeof value.automationMode === 'string' &&
-        AUTOMATION_MODES.has(value.automationMode)
+        value.height <= MAX_TRACK_HEIGHT
     );
 }
 
@@ -366,26 +385,34 @@ function hasValidTrackScalars(value: Record<string, unknown>, trackId: string): 
     );
 }
 
+function readValidTrackIdentity(value: unknown, expectedTrackId?: string): string | null {
+    if (!isPlainRecord(value) || !hasAllowedKeys(value, REQUIRED_TRACK_KEYS, OPTIONAL_TRACK_KEYS)) {
+        return null;
+    }
+    if (!isNonEmptyString(value.id) || (expectedTrackId !== undefined && value.id !== expectedTrackId)) {
+        return null;
+    }
+    return value.id;
+}
+
 /**
  * Validates that a value matches the exact `Track` store shape with no extra keys,
  * valid scalar bounds, unique member identities, and clip/alternative ownership.
  */
 export function isExactTrackSnapshot(value: unknown, expectedTrackId?: string): value is Track {
-    if (!isPlainRecord(value) || !hasAllowedKeys(value, REQUIRED_TRACK_KEYS, OPTIONAL_TRACK_KEYS)) {
+    const trackId = readValidTrackIdentity(value, expectedTrackId);
+    if (trackId === null || !isPlainRecord(value)) {
         return false;
     }
-    if (!isNonEmptyString(value.id) || (expectedTrackId !== undefined && value.id !== expectedTrackId)) {
-        return false;
-    }
-    if (!hasValidTrackScalars(value, value.id) || !isNonEmptyString(value.activeAlternativeId)) {
+    if (!hasValidTrackScalars(value, trackId) || !isNonEmptyString(value.activeAlternativeId)) {
         return false;
     }
     return (
-        isTrackClipsArray(value.clips, value.id) &&
+        isTrackClipsArray(value.clips, trackId) &&
         isDevicesArray(value.devices) &&
         isSendsArray(value.sends) &&
         isMidiFxArray(value.midiFx) &&
         isFreezeState(value.freezeState) &&
-        isAlternativesArray(value.alternatives, value.id, value.activeAlternativeId)
+        isAlternativesArray(value.alternatives, trackId, value.activeAlternativeId)
     );
 }

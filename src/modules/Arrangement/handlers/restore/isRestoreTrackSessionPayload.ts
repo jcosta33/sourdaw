@@ -96,6 +96,20 @@ function isUniqueNonEmptyStringArray(value: unknown): value is string[] {
     return true;
 }
 
+function readValidSendBusId(send: unknown): string | null {
+    if (
+        !isPlainRecord(send) ||
+        !hasAllowedKeys(send, SEND_KEYS) ||
+        !isNonEmptyString(send.busId) ||
+        !isFiniteNumber(send.level) ||
+        send.level < 0 ||
+        typeof send.preFader !== 'boolean'
+    ) {
+        return null;
+    }
+    return send.busId;
+}
+
 function isValidRoutingState(value: unknown): boolean {
     if (!isPlainRecord(value) || !hasAllowedKeys(value, ROUTING_STATE_KEYS)) {
         return false;
@@ -105,18 +119,11 @@ function isValidRoutingState(value: unknown): boolean {
     }
     const busIds = new Set<string>();
     for (const send of value.sends) {
-        if (
-            !isPlainRecord(send) ||
-            !hasAllowedKeys(send, SEND_KEYS) ||
-            !isNonEmptyString(send.busId) ||
-            !isFiniteNumber(send.level) ||
-            send.level < 0 ||
-            typeof send.preFader !== 'boolean' ||
-            busIds.has(send.busId)
-        ) {
+        const busId = readValidSendBusId(send);
+        if (busId === null || busIds.has(busId)) {
             return false;
         }
-        busIds.add(send.busId);
+        busIds.add(busId);
     }
     return true;
 }
@@ -280,6 +287,18 @@ function hasValidRestoreScalars(payload: Record<string, unknown>): payload is Re
     );
 }
 
+function readValidatedTakeLaneIds(value: unknown, trackId: string): string[] | null {
+    if (!isDenseArray(value)) {
+        return null;
+    }
+    const decodedTakeLanes = decodeExactTakeLaneSnapshots(value);
+    if (!decodedTakeLanes || !decodedTakeLanes.every((lane) => isNonEmptyString(lane.id) && lane.trackId === trackId)) {
+        return null;
+    }
+    const takeLaneIds = decodedTakeLanes.map((lane) => lane.id);
+    return hasUniqueIds(takeLaneIds) ? takeLaneIds : null;
+}
+
 function validateRestoreCollections(
     payload: Record<string, unknown>,
     trackId: string
@@ -289,22 +308,14 @@ function validateRestoreCollections(
     ownedModulatorIds: Set<string>;
     automationLaneIds: string[];
 } | null {
-    if (!isExactTrackSnapshot(payload.trackSnapshot, trackId) || !isDenseArray(payload.takeLaneSnapshots)) {
+    if (!isExactTrackSnapshot(payload.trackSnapshot, trackId)) {
         return null;
     }
-    const decodedTakeLanes = decodeExactTakeLaneSnapshots(payload.takeLaneSnapshots);
-    const takeLaneIds = decodedTakeLanes?.map((lane) => lane.id) ?? [];
-    if (
-        !decodedTakeLanes ||
-        !decodedTakeLanes.every((lane) => isNonEmptyString(lane.id) && lane.trackId === trackId) ||
-        !hasUniqueIds(takeLaneIds)
-    ) {
-        return null;
-    }
-    if (
-        !isExactAutomationLaneSnapshots(payload.automationLaneSnapshots) ||
-        !payload.automationLaneSnapshots.every((lane) => lane.trackId === trackId)
-    ) {
+    const takeLaneIds = readValidatedTakeLaneIds(payload.takeLaneSnapshots, trackId);
+    const lanesValid =
+        isExactAutomationLaneSnapshots(payload.automationLaneSnapshots) &&
+        payload.automationLaneSnapshots.every((lane) => lane.trackId === trackId);
+    if (!takeLaneIds || !lanesValid) {
         return null;
     }
     const ownedModulatorIds = isValidOwnedModulators(payload.ownedModulatorSnapshots, trackId);
@@ -402,6 +413,40 @@ function addAllOrFail(target: Set<string>, items: Iterable<string>): boolean {
     return true;
 }
 
+type SeenRestoreIds = {
+    trackIds: Set<string>;
+    clipIds: Set<string>;
+    automationLaneIds: Set<string>;
+    takeLaneIds: Set<string>;
+    modulatorIds: Set<string>;
+};
+
+function claimRestoreBatchIds(restore: unknown, seen: SeenRestoreIds): boolean {
+    if (!isRestoreTrackSessionPayload(restore)) {
+        return false;
+    }
+    const restored = decodeRestoredTrackRows(restore);
+    if (!restored) {
+        return false;
+    }
+    return (
+        addAllOrFail(seen.trackIds, [restore.trackId]) &&
+        addAllOrFail(seen.clipIds, restored.ownClipIds) &&
+        addAllOrFail(
+            seen.automationLaneIds,
+            restore.automationLaneSnapshots.map((lane) => lane.id)
+        ) &&
+        addAllOrFail(
+            seen.takeLaneIds,
+            restored.takeLanes.map((lane) => lane.id)
+        ) &&
+        addAllOrFail(
+            seen.modulatorIds,
+            restore.ownedModulatorSnapshots.map((modulator) => modulator.id)
+        )
+    );
+}
+
 /**
  * Validates the owner-only `restoreTracks` payload and enforces cross-restore
  * disjointness for tracks, held clips, automation lanes, take lanes, and owned modulators.
@@ -414,36 +459,12 @@ export function isRestoreTracksSessionPayload(payload: unknown): payload is Rest
     if (payload.restores.length === 0) {
         return false;
     }
-    const trackIds = new Set<string>();
-    const clipIds = new Set<string>();
-    const automationLaneIds = new Set<string>();
-    const takeLaneIds = new Set<string>();
-    const modulatorIds = new Set<string>();
-
-    for (const restore of payload.restores) {
-        if (!isRestoreTrackSessionPayload(restore)) {
-            return false;
-        }
-        const restored = decodeRestoredTrackRows(restore);
-        if (
-            !restored ||
-            !addAllOrFail(trackIds, [restore.trackId]) ||
-            !addAllOrFail(clipIds, restored.ownClipIds) ||
-            !addAllOrFail(
-                automationLaneIds,
-                restore.automationLaneSnapshots.map((lane) => lane.id)
-            ) ||
-            !addAllOrFail(
-                takeLaneIds,
-                restored.takeLanes.map((lane) => lane.id)
-            ) ||
-            !addAllOrFail(
-                modulatorIds,
-                restore.ownedModulatorSnapshots.map((modulator) => modulator.id)
-            )
-        ) {
-            return false;
-        }
-    }
-    return true;
+    const seen: SeenRestoreIds = {
+        trackIds: new Set<string>(),
+        clipIds: new Set<string>(),
+        automationLaneIds: new Set<string>(),
+        takeLaneIds: new Set<string>(),
+        modulatorIds: new Set<string>(),
+    };
+    return payload.restores.every((restore) => claimRestoreBatchIds(restore, seen));
 }

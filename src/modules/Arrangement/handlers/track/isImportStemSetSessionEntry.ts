@@ -172,10 +172,7 @@ function isValidStemGuard(
     );
 }
 
-function parseAndValidateDiscardGuards(payload: unknown): {
-    folder: NonNullable<ParsedGuardTrack['track']>;
-    stems: Array<NonNullable<ParsedGuardTrack['track']>>;
-} | null {
+function readDiscardTargetIds(payload: unknown): { folderId: string; targetIds: string[]; guards: unknown[] } | null {
     if (!isPlainRecord(payload) || !hasAllowedKeys(payload, DISCARD_KEYS)) {
         return null;
     }
@@ -195,19 +192,34 @@ function parseAndValidateDiscardGuards(payload: unknown): {
     ) {
         return null;
     }
-    const folderGuard = parseGuardEntry(payload.guards[0], payload.folderId);
+    return { folderId: payload.folderId, targetIds, guards: payload.guards };
+}
+
+function parseAndValidateDiscardGuards(payload: unknown): {
+    folder: NonNullable<ParsedGuardTrack['track']>;
+    stems: Array<NonNullable<ParsedGuardTrack['track']>>;
+} | null {
+    const target = readDiscardTargetIds(payload);
+    if (!target) {
+        return null;
+    }
+    const folderGuard = parseGuardEntry(target.guards[0], target.folderId);
     if (!isValidFolderGuard(folderGuard)) {
         return null;
     }
     const stemTracks: Array<NonNullable<ParsedGuardTrack['track']>> = [];
     const clipIds = new Set<string>();
-    for (let index = 1; index < targetIds.length; index += 1) {
-        const stemTrackId = targetIds[index]!;
-        const stemGuard = parseGuardEntry(payload.guards[index], stemTrackId);
-        if (!isValidStemGuard(stemGuard, stemTrackId, payload.folderId, clipIds)) {
+    for (let index = 1; index < target.targetIds.length; index += 1) {
+        const stemTrackId = target.targetIds[index];
+        const stemGuard = stemTrackId ? parseGuardEntry(target.guards[index], stemTrackId) : null;
+        if (!stemTrackId || !isValidStemGuard(stemGuard, stemTrackId, target.folderId, clipIds)) {
             return null;
         }
-        clipIds.add(stemGuard.track.clips[0]!.id);
+        const clip = stemGuard.track.clips[0];
+        if (!clip) {
+            return null;
+        }
+        clipIds.add(clip.id);
         stemTracks.push(stemGuard.track);
     }
     return { folder: folderGuard.track, stems: stemTracks };
@@ -241,11 +253,8 @@ function hasValidStemOptionalFields(value: Record<string, unknown>): boolean {
     );
 }
 
-function isValidStemSnapshot(value: unknown, folderId: string): value is StemSnapshot {
-    if (!isPlainRecord(value) || !hasAllowedKeys(value, STEM_REQUIRED_KEYS, STEM_OPTIONAL_KEYS)) {
-        return false;
-    }
-    const validIdsAndRole =
+function hasValidStemIdFields(value: Record<string, unknown>, folderId: string): boolean {
+    return (
         isNonEmptyString(value.stemId) &&
         isNonEmptyString(value.sourceName) &&
         typeof value.role === 'string' &&
@@ -254,32 +263,30 @@ function isValidStemSnapshot(value: unknown, folderId: string): value is StemSna
         isNonEmptyString(value.trackId) &&
         value.trackId !== folderId &&
         isNonEmptyString(value.trackName) &&
-        isNonEmptyString(value.clipId);
-    return validIdsAndRole && hasValidStemMetrics(value) && hasValidStemOptionalFields(value);
+        isNonEmptyString(value.clipId)
+    );
 }
 
-function isValidImportStemSetPayload(value: unknown): value is ImportStemSetActionPayload {
-    if (!isPlainRecord(value) || !hasAllowedKeys(value, IMPORT_REQUIRED_KEYS, IMPORT_OPTIONAL_KEYS)) {
-        return false;
-    }
-    if (
-        !isNonEmptyString(value.selectionId) ||
-        !isNonEmptyString(value.groupName) ||
-        !isFinitePositive(value.projectTempo) ||
-        !isNonEmptyString(value.folderId) ||
-        !isOptionalField(value, 'folderColor', (field) => typeof field === 'string') ||
-        !isOptionalField(value, 'folderAlternativeId', isNonEmptyString) ||
-        !isDenseArray(value.stems) ||
-        value.stems.length === 0
-    ) {
+function isValidStemSnapshot(value: unknown, folderId: string): value is StemSnapshot {
+    return (
+        isPlainRecord(value) &&
+        hasAllowedKeys(value, STEM_REQUIRED_KEYS, STEM_OPTIONAL_KEYS) &&
+        hasValidStemIdFields(value, folderId) &&
+        hasValidStemMetrics(value) &&
+        hasValidStemOptionalFields(value)
+    );
+}
+
+function hasValidStemsArray(stems: unknown, folderId: string): boolean {
+    if (!isDenseArray(stems) || stems.length === 0) {
         return false;
     }
     const stemIds = new Set<string>();
     const trackIds = new Set<string>();
     const clipIds = new Set<string>();
-    for (const stem of value.stems) {
+    for (const stem of stems) {
         if (
-            !isValidStemSnapshot(stem, value.folderId) ||
+            !isValidStemSnapshot(stem, folderId) ||
             stemIds.has(stem.stemId) ||
             trackIds.has(stem.trackId) ||
             clipIds.has(stem.clipId)
@@ -293,32 +300,61 @@ function isValidImportStemSetPayload(value: unknown): value is ImportStemSetActi
     return true;
 }
 
+function isValidImportStemSetPayload(value: unknown): value is ImportStemSetActionPayload {
+    if (!isPlainRecord(value) || !hasAllowedKeys(value, IMPORT_REQUIRED_KEYS, IMPORT_OPTIONAL_KEYS)) {
+        return false;
+    }
+    const validHeader =
+        isNonEmptyString(value.selectionId) &&
+        isNonEmptyString(value.groupName) &&
+        isFinitePositive(value.projectTempo) &&
+        isNonEmptyString(value.folderId) &&
+        isOptionalField(value, 'folderColor', (field) => typeof field === 'string') &&
+        isOptionalField(value, 'folderAlternativeId', isNonEmptyString);
+    return validHeader && hasValidStemsArray(value.stems, value.folderId);
+}
+
+function stemClipMatchesSnapshot(
+    clip: NonNullable<ParsedGuardTrack['track']>['clips'][number],
+    stem: StemSnapshot,
+    projectTempo: number
+): boolean {
+    const expectedAssetHash = stem.assetHash ? stem.assetHash : undefined;
+    return (
+        clip.id === stem.clipId &&
+        clip.name === stem.trackName &&
+        clip.startBeat === 0 &&
+        clip.endBeat === (stem.durationSeconds * stem.sourceTempo) / 60 &&
+        clip.audioBufferId === stem.audioBufferId &&
+        clip.assetHash === expectedAssetHash &&
+        clip.stretchMode === 'timestretch' &&
+        clip.stretchRatio === projectTempo / stem.sourceTempo
+    );
+}
+
 function stemGuardMatchesSnapshot(
     track: NonNullable<ParsedGuardTrack['track']>,
     stem: StemSnapshot,
     projectTempo: number
 ): boolean {
     const clip = track.clips[0];
-    if (!clip) {
-        return false;
-    }
-    const expectedEndBeat = (stem.durationSeconds * stem.sourceTempo) / 60;
-    const expectedStretchRatio = projectTempo / stem.sourceTempo;
-    const expectedAssetHash = stem.assetHash ? stem.assetHash : undefined;
-    return (
+    const trackMatches =
         track.name === stem.trackName &&
         track.gain === stem.trackGain &&
         track.pan === stem.trackPan &&
         (!stem.trackColor || track.color === stem.trackColor) &&
-        (!stem.trackAlternativeId || track.activeAlternativeId === stem.trackAlternativeId) &&
-        clip.id === stem.clipId &&
-        clip.name === stem.trackName &&
-        clip.startBeat === 0 &&
-        clip.endBeat === expectedEndBeat &&
-        clip.audioBufferId === stem.audioBufferId &&
-        clip.assetHash === expectedAssetHash &&
-        clip.stretchMode === 'timestretch' &&
-        clip.stretchRatio === expectedStretchRatio
+        (!stem.trackAlternativeId || track.activeAlternativeId === stem.trackAlternativeId);
+    return clip !== undefined && trackMatches && stemClipMatchesSnapshot(clip, stem, projectTempo);
+}
+
+function folderMatchesImportPayload(
+    folder: NonNullable<ParsedGuardTrack['track']>,
+    actionPayload: ImportStemSetActionPayload
+): boolean {
+    return (
+        folder.name === actionPayload.groupName &&
+        (!actionPayload.folderColor || folder.color === actionPayload.folderColor) &&
+        (!actionPayload.folderAlternativeId || folder.activeAlternativeId === actionPayload.folderAlternativeId)
     );
 }
 
@@ -331,27 +367,23 @@ export function isImportStemSetSessionEntry(entry: HandlerSessionActionEntry): b
         return false;
     }
     const actionPayload = entry.action.payload;
-    if (!isValidImportStemSetPayload(actionPayload) || !valuesEqual(entry.redoAction.payload, actionPayload)) {
-        return false;
-    }
     const inversePayload = entry.inverseAction.payload;
     const parsed = parseAndValidateDiscardGuards(inversePayload);
-    if (!parsed) {
-        return false;
-    }
     if (
-        inversePayload.folderId !== actionPayload.folderId ||
-        !valuesEqual(
-            inversePayload.stemTrackIds,
-            actionPayload.stems.map((stem) => stem.trackId)
-        )
+        !parsed ||
+        !isValidImportStemSetPayload(actionPayload) ||
+        !valuesEqual(entry.redoAction.payload, actionPayload)
     ) {
         return false;
     }
+    const stemIdsMatch = valuesEqual(
+        inversePayload.stemTrackIds,
+        actionPayload.stems.map((stem) => stem.trackId)
+    );
     if (
-        parsed.folder.name !== actionPayload.groupName ||
-        (actionPayload.folderColor && parsed.folder.color !== actionPayload.folderColor) ||
-        (actionPayload.folderAlternativeId && parsed.folder.activeAlternativeId !== actionPayload.folderAlternativeId)
+        inversePayload.folderId !== actionPayload.folderId ||
+        !stemIdsMatch ||
+        !folderMatchesImportPayload(parsed.folder, actionPayload)
     ) {
         return false;
     }

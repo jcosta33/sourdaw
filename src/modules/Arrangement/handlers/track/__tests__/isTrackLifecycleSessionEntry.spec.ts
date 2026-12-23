@@ -234,17 +234,23 @@ describe('isCreateBusSessionEntry', () => {
             gain: initialGain ?? 0.8,
             initialAlternativeId: 'alt-bus-1',
         });
+        const actionPayload: {
+            name: string;
+            busId: string;
+            color: string;
+            initialAlternativeId: string;
+            initialGain?: number;
+        } = {
+            name: 'Reverb',
+            busId: 'bus-1',
+            color: '#ff6600',
+            initialAlternativeId: 'alt-bus-1',
+        };
+        if (initialGain !== undefined) {
+            actionPayload.initialGain = initialGain;
+        }
         return {
-            action: {
-                type: 'createBus',
-                payload: {
-                    name: 'Reverb',
-                    busId: 'bus-1',
-                    color: '#ff6600',
-                    initialAlternativeId: 'alt-bus-1',
-                    ...(initialGain !== undefined ? { initialGain } : {}),
-                },
-            },
+            action: { type: 'createBus', payload: actionPayload },
             inverseAction: {
                 type: 'discardCreatedTrack',
                 payload: {

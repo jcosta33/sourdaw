@@ -51,6 +51,23 @@ function isFiniteNumber(value: unknown): value is number {
     return typeof value === 'number' && Number.isFinite(value);
 }
 
+function isValidSidechainRoute(route: unknown, trackId: string): { id: string; pairKey: string } | null {
+    if (!isPlainRecord(route) || !hasAllowedKeys(route, SIDECHAIN_ROUTE_KEYS)) {
+        return null;
+    }
+    const validIds =
+        isNonEmptyString(route.id) &&
+        isNonEmptyString(route.sourceTrackId) &&
+        isNonEmptyString(route.targetTrackId) &&
+        isNonEmptyString(route.targetDeviceId) &&
+        isNonEmptyString(route.targetParameterId);
+    if (!validIds || !isFiniteNumber(route.gain) || route.gain < 0) {
+        return null;
+    }
+    const touchesTrack = route.sourceTrackId === trackId || route.targetTrackId === trackId;
+    return touchesTrack ? { id: route.id, pairKey: JSON.stringify([route.sourceTrackId, route.targetDeviceId]) } : null;
+}
+
 export function isValidSidechainRoutes(value: unknown, trackId: string): string[] | null {
     if (!isDenseArray(value)) {
         return null;
@@ -58,26 +75,12 @@ export function isValidSidechainRoutes(value: unknown, trackId: string): string[
     const routeIds = new Set<string>();
     const sourceDevicePairs = new Set<string>();
     for (const route of value) {
-        if (
-            !isPlainRecord(route) ||
-            !hasAllowedKeys(route, SIDECHAIN_ROUTE_KEYS) ||
-            !isNonEmptyString(route.id) ||
-            !isNonEmptyString(route.sourceTrackId) ||
-            !isNonEmptyString(route.targetTrackId) ||
-            !isNonEmptyString(route.targetDeviceId) ||
-            !isNonEmptyString(route.targetParameterId) ||
-            !isFiniteNumber(route.gain) ||
-            route.gain < 0
-        ) {
+        const parsed = isValidSidechainRoute(route, trackId);
+        if (!parsed || routeIds.has(parsed.id) || sourceDevicePairs.has(parsed.pairKey)) {
             return null;
         }
-        const pairKey = JSON.stringify([route.sourceTrackId, route.targetDeviceId]);
-        const touchesTrack = route.sourceTrackId === trackId || route.targetTrackId === trackId;
-        if (!touchesTrack || routeIds.has(route.id) || sourceDevicePairs.has(pairKey)) {
-            return null;
-        }
-        routeIds.add(route.id);
-        sourceDevicePairs.add(pairKey);
+        routeIds.add(parsed.id);
+        sourceDevicePairs.add(parsed.pairKey);
     }
     return [...routeIds];
 }
@@ -153,34 +156,41 @@ function isValidModulationMapping(value: unknown): string | null {
     return readTargetKey(value);
 }
 
+function readValidOwnedModulatorId(modulator: unknown, trackId: string): string | null {
+    if (
+        !isPlainRecord(modulator) ||
+        !hasAllowedKeys(modulator, MODULATOR_KEYS) ||
+        !isNonEmptyString(modulator.id) ||
+        typeof modulator.name !== 'string' ||
+        modulator.trackId !== trackId ||
+        typeof modulator.enabled !== 'boolean' ||
+        !isValidModulatorConfig(modulator.config, modulator.kind) ||
+        !isDenseArray(modulator.mappings)
+    ) {
+        return null;
+    }
+    const targets = new Set<string>();
+    for (const mapping of modulator.mappings) {
+        const targetKey = isValidModulationMapping(mapping);
+        if (targetKey === null || targets.has(targetKey)) {
+            return null;
+        }
+        targets.add(targetKey);
+    }
+    return modulator.id;
+}
+
 export function isValidOwnedModulators(value: unknown, trackId: string): Set<string> | null {
     if (!isDenseArray(value)) {
         return null;
     }
     const modulatorIds = new Set<string>();
     for (const modulator of value) {
-        if (
-            !isPlainRecord(modulator) ||
-            !hasAllowedKeys(modulator, MODULATOR_KEYS) ||
-            !isNonEmptyString(modulator.id) ||
-            typeof modulator.name !== 'string' ||
-            modulator.trackId !== trackId ||
-            typeof modulator.enabled !== 'boolean' ||
-            !isValidModulatorConfig(modulator.config, modulator.kind) ||
-            !isDenseArray(modulator.mappings) ||
-            modulatorIds.has(modulator.id)
-        ) {
+        const modulatorId = readValidOwnedModulatorId(modulator, trackId);
+        if (modulatorId === null || modulatorIds.has(modulatorId)) {
             return null;
         }
-        const targets = new Set<string>();
-        for (const mapping of modulator.mappings) {
-            const targetKey = isValidModulationMapping(mapping);
-            if (targetKey === null || targets.has(targetKey)) {
-                return null;
-            }
-            targets.add(targetKey);
-        }
-        modulatorIds.add(modulator.id);
+        modulatorIds.add(modulatorId);
     }
     return modulatorIds;
 }
@@ -203,33 +213,28 @@ function isValidTargetOrder(value: unknown): boolean {
     return true;
 }
 
+function isValidIncomingMappingEntry(entry: unknown, trackId: string, ownedModulatorIds: ReadonlySet<string>): boolean {
+    if (
+        !isPlainRecord(entry) ||
+        !hasAllowedKeys(entry, INCOMING_MAPPING_REQUIRED_KEYS, INCOMING_MAPPING_OPTIONAL_KEYS) ||
+        !isNonEmptyString(entry.modulatorId) ||
+        ownedModulatorIds.has(entry.modulatorId) ||
+        isValidModulationMapping(entry.mapping) === null ||
+        !isPlainRecord(entry.mapping) ||
+        entry.mapping.targetTrackId !== trackId
+    ) {
+        return false;
+    }
+    const hasTargetOrder = Object.hasOwn(entry, 'targetOrder') && entry.targetOrder !== undefined;
+    return !hasTargetOrder || isValidTargetOrder(entry.targetOrder);
+}
+
 export function isValidIncomingMappings(
     value: unknown,
     trackId: string,
     ownedModulatorIds: ReadonlySet<string>
 ): boolean {
-    if (!isDenseArray(value)) {
-        return false;
-    }
-    for (const entry of value) {
-        if (
-            !isPlainRecord(entry) ||
-            !hasAllowedKeys(entry, INCOMING_MAPPING_REQUIRED_KEYS, INCOMING_MAPPING_OPTIONAL_KEYS) ||
-            !isNonEmptyString(entry.modulatorId) ||
-            ownedModulatorIds.has(entry.modulatorId) ||
-            isValidModulationMapping(entry.mapping) === null ||
-            !isPlainRecord(entry.mapping) ||
-            entry.mapping.targetTrackId !== trackId
-        ) {
-            return false;
-        }
-        if (
-            Object.hasOwn(entry, 'targetOrder') &&
-            entry.targetOrder !== undefined &&
-            !isValidTargetOrder(entry.targetOrder)
-        ) {
-            return false;
-        }
-    }
-    return true;
+    return (
+        isDenseArray(value) && value.every((entry) => isValidIncomingMappingEntry(entry, trackId, ownedModulatorIds))
+    );
 }

@@ -139,6 +139,17 @@ function hasMatchingRemoveTrackGuards(
     return matchesClipIdGuards(payload, track) && matchesVcaGuards(payload, track);
 }
 
+function readValidRemoveTrackAction(payload: unknown): (Record<string, unknown> & { trackId: string }) | null {
+    if (
+        !isPlainRecord(payload) ||
+        !hasAllowedKeys(payload, REMOVE_TRACK_REQUIRED_KEYS, REMOVE_TRACK_OPTIONAL_KEYS) ||
+        !isNonEmptyString(payload.trackId)
+    ) {
+        return null;
+    }
+    return payload as Record<string, unknown> & { trackId: string };
+}
+
 export function isRemoveTrackSessionEntry(entry: HandlerSessionActionEntry): boolean {
     if (
         entry.action.type !== 'removeTrack' ||
@@ -147,33 +158,23 @@ export function isRemoveTrackSessionEntry(entry: HandlerSessionActionEntry): boo
     ) {
         return false;
     }
-    const actionPayload = entry.action.payload;
-    if (
-        !isPlainRecord(actionPayload) ||
-        !hasAllowedKeys(actionPayload, REMOVE_TRACK_REQUIRED_KEYS, REMOVE_TRACK_OPTIONAL_KEYS) ||
-        !isNonEmptyString(actionPayload.trackId)
-    ) {
-        return false;
-    }
+    const actionPayload = readValidRemoveTrackAction(entry.action.payload);
     const inverse = entry.inverseAction.payload;
-    if (!isRestoreTrackSessionPayload(inverse) || inverse.trackId !== actionPayload.trackId) {
+    if (!actionPayload || !isRestoreTrackSessionPayload(inverse) || inverse.trackId !== actionPayload.trackId) {
         return false;
     }
     const track = decodeTrackSnapshot(inverse.trackSnapshot);
     if (!track || !hasMatchingRemoveTrackGuards(actionPayload, track)) {
         return false;
     }
-    if (inverse.batchRestoreTracks === undefined) {
-        const patchesValid = inverse.routingPatches.every(
-            (patch) =>
-                !routingStateReferencesTrack(patch.expected, actionPayload.trackId) &&
-                routingStateReferencesTrack(patch.replacement, actionPayload.trackId)
-        );
-        if (!patchesValid) {
-            return false;
-        }
+    if (inverse.batchRestoreTracks !== undefined) {
+        return true;
     }
-    return true;
+    return inverse.routingPatches.every(
+        (patch) =>
+            !routingStateReferencesTrack(patch.expected, actionPayload.trackId) &&
+            routingStateReferencesTrack(patch.replacement, actionPayload.trackId)
+    );
 }
 
 function matchesMidiChannelGuard(channel: unknown, restoreMap: Record<string, unknown>, clipId: string): boolean {
@@ -319,22 +320,18 @@ export function isDuplicateTrackSessionEntry(entry: HandlerSessionActionEntry): 
         return false;
     }
     const targetTrackId = readValidDuplicateTargetId(entry.action.payload);
-    if (targetTrackId === null) {
-        return false;
-    }
-    const guard = readValidDuplicateGuard(entry.inverseAction.payload, targetTrackId);
+    const guard = targetTrackId !== null ? readValidDuplicateGuard(entry.inverseAction.payload, targetTrackId) : null;
     const redoPayload = entry.redoAction.payload;
-    if (!guard || !isRestoreTracksSessionPayload(redoPayload) || redoPayload.restores.length !== 1) {
+    if (!targetTrackId || !guard || !isRestoreTracksSessionPayload(redoPayload) || redoPayload.restores.length !== 1) {
         return false;
     }
-    const restore = redoPayload.restores[0]!;
-    if (
-        !isCleanDuplicateRestore(restore, targetTrackId) ||
-        !matchesJsonFingerprint(restore.trackSnapshot, guard.entityJson)
-    ) {
+    const [restore] = redoPayload.restores;
+    if (!restore || !isCleanDuplicateRestore(restore, targetTrackId)) {
         return false;
     }
-    const decodedTrack = decodeTrackSnapshot(restore.trackSnapshot);
+    const decodedTrack = matchesJsonFingerprint(restore.trackSnapshot, guard.entityJson)
+        ? decodeTrackSnapshot(restore.trackSnapshot)
+        : null;
     if (!decodedTrack) {
         return false;
     }
@@ -370,34 +367,32 @@ type ValidCreateBusAction = {
     expectedGain: number;
 };
 
+function hasValidCreateBusExpectations(payload: Record<string, unknown>): boolean {
+    const hasNames =
+        Object.hasOwn(payload, 'expectedAbsentTrackNames') && payload.expectedAbsentTrackNames !== undefined;
+    const namesValid =
+        !hasNames ||
+        (isDenseArray(payload.expectedAbsentTrackNames) &&
+            payload.expectedAbsentTrackNames.every((item) => typeof item === 'string'));
+    const hasOutputs = Object.hasOwn(payload, 'expectedTrackOutputs') && payload.expectedTrackOutputs !== undefined;
+    return namesValid && (!hasOutputs || hasValidExpectedTrackOutputs(payload.expectedTrackOutputs));
+}
+
 function readValidCreateBusAction(payload: unknown): ValidCreateBusAction | null {
-    if (
-        !isPlainRecord(payload) ||
-        !hasAllowedKeys(payload, CREATE_BUS_REQUIRED_KEYS, CREATE_BUS_OPTIONAL_KEYS) ||
-        typeof payload.name !== 'string' ||
-        !isNonEmptyString(payload.busId) ||
-        typeof payload.color !== 'string' ||
-        !isNonEmptyString(payload.initialAlternativeId)
-    ) {
+    if (!isPlainRecord(payload) || !hasAllowedKeys(payload, CREATE_BUS_REQUIRED_KEYS, CREATE_BUS_OPTIONAL_KEYS)) {
         return null;
     }
+    const hasStrings =
+        typeof payload.name === 'string' &&
+        isNonEmptyString(payload.busId) &&
+        typeof payload.color === 'string' &&
+        isNonEmptyString(payload.initialAlternativeId);
     const expectedGain =
         Object.hasOwn(payload, 'initialGain') && payload.initialGain !== undefined
             ? payload.initialGain
             : DEFAULT_BUS_GAIN;
-    if (typeof expectedGain !== 'number' || !Number.isFinite(expectedGain) || expectedGain < 0) {
-        return null;
-    }
-    const absentNamesValid =
-        !Object.hasOwn(payload, 'expectedAbsentTrackNames') ||
-        payload.expectedAbsentTrackNames === undefined ||
-        (isDenseArray(payload.expectedAbsentTrackNames) &&
-            payload.expectedAbsentTrackNames.every((item) => typeof item === 'string'));
-    const trackOutputsValid =
-        !Object.hasOwn(payload, 'expectedTrackOutputs') ||
-        payload.expectedTrackOutputs === undefined ||
-        hasValidExpectedTrackOutputs(payload.expectedTrackOutputs);
-    if (!absentNamesValid || !trackOutputsValid) {
+    const validGain = typeof expectedGain === 'number' && Number.isFinite(expectedGain) && expectedGain >= 0;
+    if (!hasStrings || !validGain || !hasValidCreateBusExpectations(payload)) {
         return null;
     }
     return {
@@ -432,31 +427,14 @@ function readValidCreateBusGuard(
     return { entityJson: guard.entityJson, midiByClipIdJson: guard.midiByClipIdJson };
 }
 
-export function isCreateBusSessionEntry(entry: HandlerSessionActionEntry): boolean {
-    if (
-        entry.action.type !== 'createBus' ||
-        entry.inverseAction?.type !== 'discardCreatedTrack' ||
-        entry.redoAction !== undefined
-    ) {
-        return false;
-    }
-    const action = readValidCreateBusAction(entry.action.payload);
-    if (!action) {
-        return false;
-    }
-    const guard = readValidCreateBusGuard(entry.inverseAction.payload, action.busId);
-    if (!guard) {
-        return false;
-    }
+function busGuardMatchesAction(
+    guard: { entityJson: string; midiByClipIdJson: string },
+    action: ValidCreateBusAction
+): boolean {
     const midiParsed = parseJsonString(guard.midiByClipIdJson);
     const entityParsed = parseJsonString(guard.entityJson);
-    if (
-        !midiParsed.valid ||
-        !isPlainRecord(midiParsed.value) ||
-        Object.keys(midiParsed.value).length > 0 ||
-        !entityParsed.valid ||
-        !isExactTrackSnapshot(entityParsed.value, action.busId)
-    ) {
+    const emptyMidi = midiParsed.valid && isPlainRecord(midiParsed.value) && Object.keys(midiParsed.value).length === 0;
+    if (!emptyMidi || !entityParsed.valid || !isExactTrackSnapshot(entityParsed.value, action.busId)) {
         return false;
     }
     const bus = entityParsed.value;
@@ -469,4 +447,17 @@ export function isCreateBusSessionEntry(entry: HandlerSessionActionEntry): boole
         bus.clips.length === 0 &&
         bus.gain === action.expectedGain
     );
+}
+
+export function isCreateBusSessionEntry(entry: HandlerSessionActionEntry): boolean {
+    if (
+        entry.action.type !== 'createBus' ||
+        entry.inverseAction?.type !== 'discardCreatedTrack' ||
+        entry.redoAction !== undefined
+    ) {
+        return false;
+    }
+    const action = readValidCreateBusAction(entry.action.payload);
+    const guard = action ? readValidCreateBusGuard(entry.inverseAction.payload, action.busId) : null;
+    return action !== null && guard !== null && busGuardMatchesAction(guard, action);
 }
