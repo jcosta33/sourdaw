@@ -6,6 +6,8 @@ import { setClipStretchRatio } from '../../useCases/clipStretch/setClipStretchRa
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
+import { isSetClipStretchRatioSessionEntry } from './isClipStretchSessionEntry';
+
 type StretchableClip = {
     endBeat: number;
     startBeat: number;
@@ -73,5 +75,6 @@ export const handleSetClipStretchRatio = createHandler<'setClipStretchRatio'>({
             .find((candidate) => candidate.id === action.payload.clipId);
         return clip ? Object.is(clip.stretchRatio ?? 1, clampRatio(action.payload.ratio)) : false;
     },
+    validateSessionEntry: isSetClipStretchRatioSessionEntry,
     undoable: true,
 });

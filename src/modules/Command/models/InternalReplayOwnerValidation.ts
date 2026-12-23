@@ -50,6 +50,11 @@ export const internalReplayOwnerValidationByActionType = {
     deleteDrumPreviewBranches: 'required',
     restoreSoloSafe: 'required',
     removeOverdubControllers: 'required',
+    restoreClipGlueState: 'required',
+    restoreCrossfadeClips: 'required',
+    restoreClipLoop: 'required',
+    restoreClipLoopLength: 'required',
+    restoreClipStretchState: 'required',
 } as const satisfies Readonly<Record<string, InternalReplayOwnerValidation>>;
 
 export type InternalReplayActionType = keyof typeof internalReplayOwnerValidationByActionType;

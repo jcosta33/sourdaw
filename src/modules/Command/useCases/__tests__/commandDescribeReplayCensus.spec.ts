@@ -25,33 +25,21 @@ import { getExecutableCommandRegistration } from '../getExecutableCommandRegistr
 import { getInternalUndoSessionReplayContracts } from '../getInternalUndoSessionReplayContracts';
 import { registerProductionCommandHandlers } from '../registerProductionCommandHandlers';
 
-// #8312: 16 pre-existing executable commands emitting uncontracted inverse/redo types.
+// #8312: 9 pre-existing executable commands emitting uncontracted inverse/redo types.
 const PRE_EXISTING_MISSING_REPLAY_CONTRACTS = [
     'addAdjustmentRegion',
     'assignToVca',
     'clearSolos',
     'createVcaGroup',
-    'crossfadeClips',
     'duplicateTrack',
-    'fitClipToBeats',
-    'glueClips',
     'importStemSet',
     'removeFromVca',
     'removeTrack',
-    'setClipLoop',
-    'setClipLoopLength',
-    'setClipStretchMode',
-    'setClipStretchRatio',
     'setVcaGain',
 ].sort();
 
 // #8312: pre-existing executable commands still missing a whole-entry session validator.
-const PRE_EXISTING_MISSING_ENTRY_VALIDATORS = [
-    'createBus',
-    'duplicateClip',
-    'duplicateClipToNextBar',
-    'duplicateTrack',
-].sort();
+const PRE_EXISTING_MISSING_ENTRY_VALIDATORS = ['createBus', 'duplicateTrack'].sort();
 
 const PRODUCTION_HANDLER_MAP_FILES = [
     'src/modules/Arrangement/useCases/getArrangementHandlers.ts',
