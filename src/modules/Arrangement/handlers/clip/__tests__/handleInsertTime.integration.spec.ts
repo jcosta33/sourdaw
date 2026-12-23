@@ -26,6 +26,7 @@ import {
 } from '#/modules/Command/useCases';
 import {
     createCrdtDoc,
+    getCrdtDoc,
     getDrumPreviewBranchHandlers,
     mutateCrdtDoc,
     projectCrdtToStores,
@@ -1130,6 +1131,170 @@ describe('Insert Time moves each tempo and meter change with the material on its
                 await expect(undo()).resolves.toEqual({ headConsumed: false });
                 expect(readDevice()?.parameterValues).toEqual({ mix: 0.25 });
                 expect(clipStart()).toBe(AT_BEAT + DURATION_BEATS);
+            });
+        });
+
+        describe('markers and sections during concurrent disjoint edits', () => {
+            it('preserves disjoint peer marker and section additions across Insert Time undo and redo', async () => {
+                type MarkerDoc = {
+                    markers: NonNullable<typeof markerStore.value>;
+                };
+
+                trackStore.set({
+                    tracks: [
+                        TrackDummy.create({
+                            id: 'track-1',
+                            kind: 'midi',
+                            clips: [
+                                ClipDummy.create({
+                                    id: 'clip',
+                                    trackId: 'track-1',
+                                    type: 'midi',
+                                    startBeat: AT_BEAT,
+                                    endBeat: 16,
+                                }),
+                            ],
+                        }),
+                    ],
+                    selectedTrackId: 'track-1',
+                    ghostClips: [],
+                });
+                markerStore.set({
+                    markers: [
+                        { id: 'm-before', beat: 2, name: 'Before', color: '#111111' },
+                        { id: 'm-after', beat: AT_BEAT, name: 'After', color: '#222222' },
+                    ],
+                    sections: [{ id: 'sec-span', startBeat: 0, endBeat: 12, name: 'Verse', color: '#333333' }],
+                });
+                flushAutomergeStorageWrites();
+
+                const originalMarkers = structuredClone(markerStore.value!);
+
+                await executeAppAction({
+                    type: 'insertTime',
+                    payload: { atBeat: AT_BEAT, durationBeats: DURATION_BEATS },
+                });
+                const insertedMarkers = structuredClone(markerStore.value!);
+                expect(insertedMarkers.markers).toEqual([
+                    { id: 'm-before', beat: 2, name: 'Before', color: '#111111' },
+                    { id: 'm-after', beat: AT_BEAT + DURATION_BEATS, name: 'After', color: '#222222' },
+                ]);
+                expect(insertedMarkers.sections).toEqual([
+                    { id: 'sec-span', startBeat: 0, endBeat: 12 + DURATION_BEATS, name: 'Verse', color: '#333333' },
+                ]);
+
+                const peerMarker = { id: 'peer-m', beat: 1, name: 'Peer', color: '#444444' };
+                const peerSection = { id: 'peer-sec', startBeat: 20, endBeat: 24, name: 'Outro', color: '#555555' };
+                mutateCrdtDoc<MarkerDoc>({
+                    id: 'root',
+                    changeFn: (project) => {
+                        project.markers.markers.push(peerMarker);
+                        project.markers.sections.push(peerSection);
+                    },
+                });
+                flushAutomergeStorageWrites();
+
+                await expect(undo()).resolves.toEqual({ headConsumed: true });
+                expect(markerStore.value).toEqual({
+                    markers: [...originalMarkers.markers, peerMarker],
+                    sections: [...originalMarkers.sections, peerSection],
+                });
+                expect(getCrdtDoc<MarkerDoc>('root')?.markers).toEqual({
+                    markers: [...originalMarkers.markers, peerMarker],
+                    sections: [...originalMarkers.sections, peerSection],
+                });
+                expect(trackStore.value?.tracks[0]?.clips[0]).toMatchObject({ startBeat: AT_BEAT, endBeat: 16 });
+
+                await redo();
+                expect(markerStore.value).toEqual({
+                    markers: [...insertedMarkers.markers, peerMarker],
+                    sections: [...insertedMarkers.sections, peerSection],
+                });
+                expect(getCrdtDoc<MarkerDoc>('root')?.markers).toEqual({
+                    markers: [...insertedMarkers.markers, peerMarker],
+                    sections: [...insertedMarkers.sections, peerSection],
+                });
+                expect(trackStore.value?.tracks[0]?.clips[0]).toMatchObject({
+                    startBeat: AT_BEAT + DURATION_BEATS,
+                    endBeat: 16 + DURATION_BEATS,
+                });
+            });
+
+            it.each([
+                {
+                    name: 'peer edits a shifted marker',
+                    applyConflict: () => {
+                        mutateCrdtDoc<{ markers: NonNullable<typeof markerStore.value> }>({
+                            id: 'root',
+                            changeFn: (project) => {
+                                const shifted = project.markers.markers.find((m) => m.id === 'm-after');
+                                if (!shifted) {
+                                    throw new Error('Expected shifted marker m-after');
+                                }
+                                shifted.name = 'Renamed';
+                            },
+                        });
+                    },
+                },
+                {
+                    name: 'peer edits a stretched section',
+                    applyConflict: () => {
+                        mutateCrdtDoc<{ markers: NonNullable<typeof markerStore.value> }>({
+                            id: 'root',
+                            changeFn: (project) => {
+                                const sec = project.markers.sections.find((s) => s.id === 'sec-span');
+                                if (!sec) {
+                                    throw new Error('Expected stretched section sec-span');
+                                }
+                                sec.name = 'Renamed Section';
+                            },
+                        });
+                    },
+                },
+            ])('refuses Insert Time undo atomically when $name', async ({ applyConflict }) => {
+                trackStore.set({
+                    tracks: [
+                        TrackDummy.create({
+                            id: 'track-1',
+                            kind: 'midi',
+                            clips: [
+                                ClipDummy.create({
+                                    id: 'clip',
+                                    trackId: 'track-1',
+                                    type: 'midi',
+                                    startBeat: AT_BEAT,
+                                    endBeat: 16,
+                                }),
+                            ],
+                        }),
+                    ],
+                    selectedTrackId: 'track-1',
+                    ghostClips: [],
+                });
+                markerStore.set({
+                    markers: [
+                        { id: 'm-before', beat: 2, name: 'Before', color: '#111111' },
+                        { id: 'm-after', beat: AT_BEAT, name: 'After', color: '#222222' },
+                    ],
+                    sections: [{ id: 'sec-span', startBeat: 0, endBeat: 12, name: 'Verse', color: '#333333' }],
+                });
+                flushAutomergeStorageWrites();
+
+                await executeAppAction({
+                    type: 'insertTime',
+                    payload: { atBeat: AT_BEAT, durationBeats: DURATION_BEATS },
+                });
+                applyConflict();
+                flushAutomergeStorageWrites();
+
+                const markersBefore = structuredClone(markerStore.value);
+                const clipsBefore = structuredClone(trackStore.value?.tracks[0]?.clips);
+                const historyBefore = undoStore.value;
+
+                await expect(undo()).resolves.toEqual({ headConsumed: false });
+                expect(markerStore.value).toEqual(markersBefore);
+                expect(trackStore.value?.tracks[0]?.clips).toEqual(clipsBefore);
+                expect(undoStore.value).toBe(historyBefore);
             });
         });
     });

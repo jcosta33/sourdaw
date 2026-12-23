@@ -70,6 +70,7 @@ import {
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { createTake, createTakeLane, type Take, type TakeLane } from '../../../models/TakeLane';
 import { gainEnvelopeStore } from '../../../stores/gainEnvelopeStore';
+import { markerStore } from '../../../stores/markerStore';
 import { takeLaneStore, type TakeLaneStoreState } from '../../../stores/takeLaneStore';
 import { trackStore, type TrackStoreState } from '../../../stores/trackStore';
 import { setWarpState, warpStateStore } from '../../../stores/warpStates';
@@ -2084,4 +2085,258 @@ describe('Delete Time take ownership through Command and CRDT', () => {
             expect(undoStore.value).toBe(historyBeforeUndo);
         }
     );
+
+    it('preserves disjoint markers and sections across Delete Time undo, redo, and binary reopen', async () => {
+        type MarkerDoc = {
+            markers: NonNullable<typeof markerStore.value>;
+            tempoMap: NonNullable<typeof tempoMapStore.value>;
+            timeSignatureMap: NonNullable<typeof timeSignatureMapStore.value>;
+            tracks: TrackStoreState;
+        };
+
+        hydrateProductionContracts();
+        trackStore.set({
+            tracks: [
+                TrackDummy.create({
+                    id: 'track-1',
+                    kind: 'midi',
+                    clips: [
+                        ClipDummy.create({
+                            id: 'clip-after',
+                            trackId: 'track-1',
+                            type: 'midi',
+                            startBeat: 8,
+                            endBeat: 12,
+                        }),
+                    ],
+                }),
+            ],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        });
+        markerStore.set({
+            markers: [
+                { id: 'm-1', beat: 1, name: 'Before', color: '#111111' },
+                { id: 'm-4', beat: 4, name: 'Inside', color: '#222222' },
+                { id: 'm-8', beat: 8, name: 'After', color: '#333333' },
+            ],
+            sections: [{ id: 'sec-span', startBeat: 0, endBeat: 10, name: 'Verse', color: '#444444' }],
+        });
+        tempoMapStore.set({
+            changes: [
+                { id: 't-0', beat: 0, tempo: 120, curve: 'linear' },
+                { id: 't-8', beat: 8, tempo: 180, curve: 'instant' },
+            ],
+        });
+        timeSignatureMapStore.set({
+            changes: [
+                { id: 'ts-0', beat: 0, numerator: 4, denominator: 4 },
+                { id: 'ts-8', beat: 8, numerator: 3, denominator: 4 },
+            ],
+        });
+        flushAutomergeStorageWrites();
+
+        const originalMarkers = structuredClone(markerStore.value!);
+        const originalTempo = structuredClone(tempoMapStore.value!);
+        const originalMeters = structuredClone(timeSignatureMapStore.value!);
+
+        await executeAppAction({ type: 'deleteTime', payload: { startBeat: 2, endBeat: 6 } });
+        const deletedMarkers = structuredClone(markerStore.value!);
+        expect(deletedMarkers.markers).toEqual([
+            { id: 'm-1', beat: 1, name: 'Before', color: '#111111' },
+            { id: 'm-8', beat: 4, name: 'After', color: '#333333' },
+        ]);
+        expect(deletedMarkers.sections).toHaveLength(2);
+        expect(deletedMarkers.sections[0]).toEqual({
+            id: 'sec-span',
+            startBeat: 0,
+            endBeat: 2,
+            name: 'Verse (L)',
+            color: '#444444',
+        });
+        expect(deletedMarkers.sections[1]).toMatchObject({
+            startBeat: 2,
+            endBeat: 6,
+            name: 'Verse (R)',
+            color: '#444444',
+        });
+        const deletedTempo = structuredClone(tempoMapStore.value!);
+        const deletedMeters = structuredClone(timeSignatureMapStore.value!);
+
+        await vi.waitFor(() => expect(countUndoEntriesIn(sessionStorage.getItem('sourdaw-undo-session'))).toBe(1));
+        const doc = getCrdtDoc<MarkerDoc>('root')!;
+        replaceCrdtDocInLineage({ id: 'root', doc: Automerge.load<MarkerDoc>(Automerge.save(doc)) });
+        projectCrdtToStores({ resetProjections: true });
+        hydrateProductionContracts();
+
+        await executeAppAction(
+            {
+                type: 'addMarker',
+                payload: { markerId: 'peer-m-05', beat: 0.5, name: 'Peer', color: '#555555' },
+            },
+            { skipUndo: true }
+        );
+        const peerSection = {
+            id: 'peer-sec',
+            startBeat: 12,
+            endBeat: 16,
+            name: 'Outro',
+            color: '#666666',
+        };
+        mutateCrdtDoc<MarkerDoc>({
+            id: 'root',
+            changeFn: (project) => {
+                project.markers.sections.push(peerSection);
+            },
+        });
+        flushAutomergeStorageWrites();
+
+        const expectedUndoneMarkers = {
+            markers: [...originalMarkers.markers, { id: 'peer-m-05', beat: 0.5, name: 'Peer', color: '#555555' }],
+            sections: [...originalMarkers.sections, peerSection],
+        };
+        const expectedRedoneMarkers = {
+            markers: [...deletedMarkers.markers, { id: 'peer-m-05', beat: 0.5, name: 'Peer', color: '#555555' }],
+            sections: [...deletedMarkers.sections, peerSection],
+        };
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+        expect(markerStore.value).toEqual(expectedUndoneMarkers);
+        expect(getCrdtDoc<MarkerDoc>('root')?.markers).toEqual(expectedUndoneMarkers);
+        expect(clips()[0]).toMatchObject({ id: 'clip-after', startBeat: 8, endBeat: 12 });
+        expect(tempoMapStore.value).toEqual(originalTempo);
+        expect(timeSignatureMapStore.value).toEqual(originalMeters);
+
+        await redo();
+        expect(markerStore.value).toEqual(expectedRedoneMarkers);
+        expect(getCrdtDoc<MarkerDoc>('root')?.markers).toEqual(expectedRedoneMarkers);
+        expect(clips()[0]).toMatchObject({ id: 'clip-after', startBeat: 4, endBeat: 8 });
+        expect(tempoMapStore.value).toEqual(deletedTempo);
+        expect(timeSignatureMapStore.value).toEqual(deletedMeters);
+    });
+
+    it.each([
+        {
+            name: 'peer edits a shifted marker',
+            applyConflict: () => {
+                mutateCrdtDoc<{ markers: NonNullable<typeof markerStore.value> }>({
+                    id: 'root',
+                    changeFn: (project) => {
+                        const shifted = project.markers.markers.find((m) => m.id === 'm-8');
+                        if (!shifted) {
+                            throw new Error('Expected shifted marker m-8');
+                        }
+                        shifted.name = 'Renamed';
+                    },
+                });
+            },
+        },
+        {
+            name: 'peer deletes a shifted marker',
+            applyConflict: () => {
+                mutateCrdtDoc<{ markers: NonNullable<typeof markerStore.value> }>({
+                    id: 'root',
+                    changeFn: (project) => {
+                        const index = project.markers.markers.findIndex((m) => m.id === 'm-8');
+                        if (index === -1) {
+                            throw new Error('Expected shifted marker m-8');
+                        }
+                        project.markers.markers.splice(index, 1);
+                    },
+                });
+            },
+        },
+        {
+            name: 'peer edits the left split section',
+            applyConflict: () => {
+                mutateCrdtDoc<{ markers: NonNullable<typeof markerStore.value> }>({
+                    id: 'root',
+                    changeFn: (project) => {
+                        const left = project.markers.sections.find((s) => s.id === 'sec-span');
+                        if (!left) {
+                            throw new Error('Expected left split section sec-span');
+                        }
+                        left.name = 'Edited L';
+                    },
+                });
+            },
+        },
+        {
+            name: 'peer edits the right split section',
+            applyConflict: () => {
+                mutateCrdtDoc<{ markers: NonNullable<typeof markerStore.value> }>({
+                    id: 'root',
+                    changeFn: (project) => {
+                        const right = project.markers.sections.find((s) => s.id !== 'sec-span');
+                        if (!right) {
+                            throw new Error('Expected right split section');
+                        }
+                        right.name = 'Edited R';
+                    },
+                });
+            },
+        },
+        {
+            name: 'peer deletes the right split section',
+            applyConflict: () => {
+                mutateCrdtDoc<{ markers: NonNullable<typeof markerStore.value> }>({
+                    id: 'root',
+                    changeFn: (project) => {
+                        const index = project.markers.sections.findIndex((s) => s.id !== 'sec-span');
+                        if (index === -1) {
+                            throw new Error('Expected right split section');
+                        }
+                        project.markers.sections.splice(index, 1);
+                    },
+                });
+            },
+        },
+    ])('refuses Delete Time undo atomically when $name', async ({ applyConflict }) => {
+        hydrateProductionContracts();
+        trackStore.set({
+            tracks: [
+                TrackDummy.create({
+                    id: 'track-1',
+                    kind: 'midi',
+                    clips: [
+                        ClipDummy.create({
+                            id: 'clip-after',
+                            trackId: 'track-1',
+                            type: 'midi',
+                            startBeat: 8,
+                            endBeat: 12,
+                        }),
+                    ],
+                }),
+            ],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        });
+        markerStore.set({
+            markers: [
+                { id: 'm-1', beat: 1, name: 'Before', color: '#111111' },
+                { id: 'm-4', beat: 4, name: 'Inside', color: '#222222' },
+                { id: 'm-8', beat: 8, name: 'After', color: '#333333' },
+            ],
+            sections: [{ id: 'sec-span', startBeat: 0, endBeat: 10, name: 'Verse', color: '#444444' }],
+        });
+        flushAutomergeStorageWrites();
+
+        await executeAppAction({ type: 'deleteTime', payload: { startBeat: 2, endBeat: 6 } });
+        applyConflict();
+        flushAutomergeStorageWrites();
+
+        const markersBeforeUndo = structuredClone(markerStore.value);
+        const clipsBeforeUndo = structuredClone(clips());
+        const historyBeforeUndo = undoStore.value;
+        const docBeforeUndo = structuredClone(
+            getCrdtDoc<{ markers: NonNullable<typeof markerStore.value> }>('root')?.markers
+        );
+
+        await expect(undo()).resolves.toEqual({ headConsumed: false });
+        expect(markerStore.value).toEqual(markersBeforeUndo);
+        expect(getCrdtDoc<{ markers: NonNullable<typeof markerStore.value> }>('root')?.markers).toEqual(docBeforeUndo);
+        expect(clips()).toEqual(clipsBeforeUndo);
+        expect(undoStore.value).toBe(historyBeforeUndo);
+    });
 });
