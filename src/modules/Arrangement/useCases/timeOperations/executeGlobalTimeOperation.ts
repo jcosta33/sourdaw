@@ -10,8 +10,8 @@ import { type ClipSatelliteMigration, type ClipSatelliteTransition } from '../..
 import { markerStore, type MarkerStoreState } from '../../stores/markerStore';
 import { removeClipSatelliteData } from '../clip/removeClipSatelliteData';
 import { cutEdgeFadeEntry } from '../clipEditing/cutEdgeFadeEntry';
-import { stripCutEdgeMicroFades } from '../clipEditing/stripCutEdgeMicroFades';
 import { prepareAudioClipCutFields } from '../clipEditing/prepareAudioClipCutFields';
+import { stripCutEdgeMicroFades } from '../clipEditing/stripCutEdgeMicroFades';
 import { applyTakeReKeyTransitions } from '../comping/applyTakeReKeyTransitions';
 import { captureRetiredTakeLanes } from '../comping/captureRetiredTakeLanes';
 import { captureTrackTakeReKeyTransitions } from '../comping/captureTrackTakeReKeyTransitions';

@@ -14,9 +14,9 @@ import { type AutomationLaneValue } from '../clip/readClipScopedAutomationLanes'
 import { relocateAudioSourceTimeFields } from '../clip/relocateAudioSourceTimeFields';
 import { consumedStretchFactor } from '../clipEditing/consumedStretchFactor';
 import { cutEdgeFadeEntry } from '../clipEditing/cutEdgeFadeEntry';
-import { stripCutEdgeMicroFades } from '../clipEditing/stripCutEdgeMicroFades';
 import { prepareAudioClipCutFields } from '../clipEditing/prepareAudioClipCutFields';
 import { prepareClipSplitSatellites } from '../clipEditing/splitClipSatellites';
+import { stripCutEdgeMicroFades } from '../clipEditing/stripCutEdgeMicroFades';
 import { captureTakeReKeyTransitions } from '../comping/captureTakeReKeyTransitions';
 import { type TakeReKeyClipWindow, type TakeReKeyLaneTransition } from '../comping/takeReKeyTransition';
 import { liveTempoTimeline } from '../liveTempoTimeline';

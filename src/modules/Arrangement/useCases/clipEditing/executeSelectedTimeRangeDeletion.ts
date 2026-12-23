@@ -34,9 +34,9 @@ import { timeOperationStateCodec } from '../timeOperations/timeOperationStateCod
 
 import { consumedStretchFactor } from './consumedStretchFactor';
 import { cutEdgeFadeEntry } from './cutEdgeFadeEntry';
-import { stripCutEdgeMicroFades } from './stripCutEdgeMicroFades';
 import { prepareAudioClipCutFields } from './prepareAudioClipCutFields';
 import { prepareClipSplitSatellites } from './splitClipSatellites';
+import { stripCutEdgeMicroFades } from './stripCutEdgeMicroFades';
 
 type MidiPreparation = ReturnType<TimeOperationDependencies['prepareMidiGlobalTimeTransaction']>;
 type MidiReplayPlan = MidiPreparation['replayPlan'];
