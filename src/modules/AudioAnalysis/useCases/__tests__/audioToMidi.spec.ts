@@ -675,9 +675,9 @@ describe('audioToMidi trimmed source entry context', () => {
             )
         );
 
-        expect(await audioToMidi({ clipId: 'c1', trackId: 't1', sensitivity: 0.1, mode: 'pitched', targetPitch: 36 })).toBe(
-            true
-        );
+        expect(
+            await audioToMidi({ clipId: 'c1', trackId: 't1', sensitivity: 0.1, mode: 'pitched', targetPitch: 36 })
+        ).toBe(true);
         const emitted = notes();
         expect(emitted).toHaveLength(1);
         expect(emitted[0]!.beat).toBeCloseTo(0, 5);
