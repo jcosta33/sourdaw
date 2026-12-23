@@ -17,6 +17,7 @@ describe('Input', () => {
         render(<Input type="number" aria-label="Num" />);
         expect(screen.getByRole('spinbutton', { name: 'Num' })).toHaveAttribute('type', 'number');
     });
+
     it.each(['text', 'number'])('preserves composition and forwards other keys for %s inputs', (type) => {
         const parentKeyDown = vi.fn();
         const onKeyDown = vi.fn();
