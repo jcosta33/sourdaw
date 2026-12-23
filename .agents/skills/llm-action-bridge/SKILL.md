@@ -67,7 +67,7 @@ The shape is: AI proposes → validation → confirm if required → execute →
 
 **Why:** bulk delete from a bad parse is worse than a refused action.
 
-**Enforced by:** `src/modules/Command/useCases/__tests__/commandRegistryCompleteness.spec.ts` (confirmation required whenever risk is not `bounded-reversible` for every registered command; does not verify confirmation reason text; `appActionExecutionPolicy.spec.ts` and `commandApprovalBoundary.spec.ts` cover execution policy and approval binding, not the registration map).
+**Enforced by:** `src/modules/Command/useCases/__tests__/commandRegistryCompleteness.spec.ts` (confirmation required whenever risk is not `bounded-reversible` for every registered command; does not verify confirmation reason text; `src/modules/Command/useCases/__tests__/appActionExecutionPolicy.spec.ts` and `src/modules/Command/useCases/__tests__/commandApprovalBoundary.spec.ts` cover execution policy and approval binding, not the registration map).
 
 ### 8. Make AI execution observable
 

@@ -23,7 +23,7 @@ The RT path is `DeviceRenderer::render_with_timing` in `crates/daw-engine/src/au
 
 **Why:** any of these can take longer than a device period, and a missed deadline is an audible dropout.
 
-**Enforced by:** `assert_no_alloc` guards in `crates/daw-engine` (`apply_alloc_guards`, `compensation_render_alloc_guards`, timeline/capture/retrospective tests) and `crates/sourdaw-native` (`CrumbsPluginSlot`); does not guard `HostedPluginSlot`, `crates/daw-plugin-host`, or locks, blocking, syscalls and logging.
+**Enforced by:** `assert_no_alloc` guards in `crates/daw-engine` (`src/scheduler.rs`, `src/audio_thread.rs`, `src/timeline.rs`, `src/capture.rs`, `src/retrospective.rs`) and `crates/sourdaw-native` (`CrumbsPluginSlot`); does not guard `HostedPluginSlot`, `crates/daw-plugin-host`, or locks, blocking, syscalls and logging.
 
 ### 2. Change the graph only through `GraphCommand` on the command ring
 
@@ -69,7 +69,7 @@ Put allocation guards in a `#[cfg(debug_assertions)]` module: `disable_release` 
 
 **Why:** offline is the null-test oracle for live playback; one implementation means a difference is a transport defect.
 
-The shared `fader_parity.json` cases are exercised by `commands/graph/tests/fader_parity.rs` through the mapped live master gesture and scheduler PCM. The export parity spec exercises saved master levels through both render paths. A live gesture uses a 10 ms exponential time constant (covering about 63% of the remaining change in one time constant); export starts at the settled saved level and carries recorded automation separately.
+The shared `fader_parity.json` cases are exercised by `crates/sourdaw-native/src/commands/graph/tests/fader_parity.rs` through the mapped live master gesture and scheduler PCM. The export parity spec exercises saved master levels through both render paths. A live gesture uses a 10 ms exponential time constant (covering about 63% of the remaining change in one time constant); export starts at the settled saved level and carries recorded automation separately.
 
 ### 9. Teardown order is field order
 

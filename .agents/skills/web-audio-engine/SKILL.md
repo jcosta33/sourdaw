@@ -52,7 +52,7 @@ Update the changed parameter, the changed routing edge, the affected nodes. Neve
 
 Rebuild the graph from project truth. Never piggyback on live playback state or UI timing.
 
-Own and release offline graph and resampling resources at their operation boundaries. Use `AudioBuffer` for PCM allocation. Honor cancellation signals cleanly, settle promises and release buffers/contexts on abort or error, and keep adapter teardown isolated from live state.
+Own and release offline graph and resampling resources at their operation boundaries. A graph builder owns each device strategy until it hands the completed chain to the render, releasing acquired strategies on a failed build; after handoff, the render releases them on every terminal path. Use `AudioBuffer` for PCM allocation. `OfflineAudioContext` has no general close or abort operation: honor cancellation checkpoints and signals where supported, and once a one-shot render starts, let it settle before releasing its source. Each operation keeps its own sample-rate, frame-rounding, and cancellation rules.
 
 **Why:** the live engine carries transient runtime state; reusing it makes exports non-deterministic.
 

@@ -40,7 +40,7 @@ Feature A never mutates feature B’s project slice. Cross-feature intent goes t
 
 **Why:** multi-writer truth makes undo, CRDT, and collaboration undefined.
 
-**Enforced by:** Oxlint `sourdaw/no-foreign-store-write` (error) flags calls to `set` or `update` on recognized foreign store instances and local const aliases. Exported write-bearing functions, indirect callbacks and wrappers require review. Owner operations must preserve transaction and lifecycle, without introducing heavier barrel cycles.
+**Enforced by:** Oxlint `sourdaw/no-foreign-store-write` (**error**) flags calls to `set` or `update` on recognized foreign store instances and local const aliases; does not catch exported write-bearing functions, indirect callbacks, or wrappers. Owner operations must preserve transaction and lifecycle, without introducing heavier barrel cycles.
 
 ### 3. Stores are a public read contract, not a write API for business truth
 

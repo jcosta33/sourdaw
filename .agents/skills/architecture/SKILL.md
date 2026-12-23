@@ -41,7 +41,7 @@ import { addTrack } from '#/modules/Arrangement/useCases/addTrack';
 import { type Track } from '#/modules/Arrangement/models/Track';
 ```
 
-Enforced by `cross-module-index-only`, `contract-barrel-scope`, `no-models-repos-transformers-in-index`, and the test-inclusive cruise.
+**Enforced by:** `cross-module-index-only`, `contract-barrel-scope`, `no-models-repos-transformers-in-index`, and the test-inclusive cruise.
 
 **Why:** the barrel is the curated public surface. A deep import freezes private layout and lets model changes cascade across modules.
 
@@ -70,7 +70,7 @@ presentations/  →  useCases/  →  repositories/ | stores/ | services/
 
 - Business/IO never imports `presentations/` (`business-no-presentations`).
 - Only `useCases/` orchestrate `repositories/` (`usecases-only-write-boundary-to-repositories`).
-- One-shot file read or extraction workers acting as I/O adapters belong to a repository, with cancellation, deadline and teardown. The use case supplies business authority.
+- Dedicated worker entries live in `workers/` (or `src/infra/<area>/workers/`) with shared protocol types in `models/`, started via `new Worker(new URL('…', import.meta.url))` rather than direct or Vite `?worker` imports (`module-runtime-no-worker-imports`); in-process worker test doubles live in `testing/`. One-shot file read or extraction workers acting as I/O adapters belong to a repository, with cancellation, deadline and teardown; the use case supplies business authority.
 - Repositories never import any module's `useCases|handlers|presentations` (`repositories-no-business`), and avoid foreign stores/events; same-module store access stays a thin adapter.
 - Models, events, services, validators, and transformers stay pure (`*-are-pure` / `*-must-stay-pure`). Keep vendor and library runtime handles out of them and public data payloads; a module may call the library it owns. Type-only references inside that module are allowed, as are React types in presentation.
 - Replay and projection computations use recorded identities, times and seeds; creation boundaries may
