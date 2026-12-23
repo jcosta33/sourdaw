@@ -115,6 +115,7 @@ describe('AI generation conflict guards and redo step-over', () => {
     });
 
     afterEach(() => {
+        llmMocks.llmGenerateNotes.mockReset();
         clearUndoHistory();
         resetActionReplayAuthority();
         clearHandlerRegistry();
@@ -310,10 +311,57 @@ describe('AI generation conflict guards and redo step-over', () => {
             ],
             selectedTrackId: 't-drums',
         });
+        const beforeCollisionNotes = structuredClone(midiStore.value?.notesByClipId[clip.id]);
         await redo({ stepOverConflicts: false });
         expect(undoHistoryStore.value?.future).toHaveLength(1);
         expect(notifications.some((note) => note.message.includes('Cannot redo'))).toBe(true);
         expect(clipsOnTrack('t-drums')[0]?.name).toBe('Edited Fill');
+        expect(midiStore.value?.notesByClipId[clip.id]).toEqual(beforeCollisionNotes);
+    });
+
+    it('conflicts on created-track generateFill redo without leaving an orphan track on clip collision or new Drums track', async () => {
+        setTrackStoreState({ ...defaultTrackState, tracks: [], selectedTrackId: null });
+        await executeAppAction({ type: 'generateFill', payload: { atBeat: 0, durationBeats: 2 } });
+        const createdTrack = trackStore.value?.tracks[0];
+        const createdClip = createdTrack?.clips[0];
+        if (!createdTrack || !createdClip) {
+            throw new Error('Expected generateFill to create a Drums track and clip');
+        }
+        expect((await undo()).headConsumed).toBe(true);
+        expect(trackStore.value?.tracks).toHaveLength(0);
+
+        // Collision in ghostClips must refuse atomically with zero created track.
+        setTrackStoreState({
+            ...defaultTrackState,
+            tracks: [],
+            ghostClips: [{ ...createdClip, name: 'Ghost Collision' }],
+            selectedTrackId: null,
+        });
+        await redo({ stepOverConflicts: false });
+        expect(trackStore.value?.tracks).toHaveLength(0);
+        expect(undoHistoryStore.value?.future).toHaveLength(1);
+
+        // Collision in an inactive alternative clip must refuse atomically with zero created track.
+        const peerTrack = {
+            ...createTrack({ id: 't-peer', name: 'Keys', kind: 'midi' }),
+            alternatives: [{ id: 'alt-peer', name: 'Alt', clips: [{ ...createdClip, trackId: 't-peer' }] }],
+        };
+        setTrackStoreState({ ...defaultTrackState, tracks: [peerTrack], ghostClips: [], selectedTrackId: 't-peer' });
+        await redo({ stepOverConflicts: false });
+        expect(trackStore.value?.tracks.map((track) => track.id)).toEqual(['t-peer']);
+        expect(undoHistoryStore.value?.future).toHaveLength(1);
+
+        // Collaborator creates a Drums MIDI track after undo: redo must conflict rather than duplicate Drums.
+        const peerDrums = createTrack({ id: 't-peer-drums', name: 'Drums', kind: 'midi' });
+        setTrackStoreState({
+            ...defaultTrackState,
+            tracks: [peerDrums],
+            ghostClips: [],
+            selectedTrackId: 't-peer-drums',
+        });
+        await redo({ stepOverConflicts: false });
+        expect(trackStore.value?.tracks.map((track) => track.id)).toEqual(['t-peer-drums']);
+        expect(undoHistoryStore.value?.future).toHaveLength(1);
     });
 
     it('marks generateAllTransitions as canReportConflict and conflicts on redo when sections are deleted or moved', async () => {

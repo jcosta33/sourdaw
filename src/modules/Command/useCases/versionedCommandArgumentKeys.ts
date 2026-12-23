@@ -987,8 +987,9 @@ const schemaDefinitions = [
             folderId: 1,
             name: 1,
             parentId: 137,
+            trackJson: 1,
         },
-        required: ['childIds', 'color', 'folderId', 'name', 'parentId'],
+        required: ['childIds', 'color', 'folderId', 'name', 'parentId', 'trackJson'],
         additionalProperties: false,
     },
     {

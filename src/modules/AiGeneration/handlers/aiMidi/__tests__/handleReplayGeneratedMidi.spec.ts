@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { sanitizeTrackSnapshot } from '#/modules/Arrangement/stores';
+import { createTrack } from '#/modules/Arrangement/useCases';
 import { type MidiClipNoteSnapshot } from '#/modules/MIDI/events';
 
 import { handleReplayGeneratedMidi } from '../handleReplayGeneratedMidi';
@@ -36,6 +38,9 @@ const sourceClip = {
 };
 const sourceNotes = [{ id: 'source-note', pitch: 60, startBeat: 0, duration: 1, velocity: 100 }];
 const generatedNotes = [{ id: 'generated-note', pitch: 36, startBeat: 0, duration: 1, velocity: 90 }];
+function makeTrack(id: string, clips: unknown[], extra: Record<string, unknown> = {}) {
+    return { id, kind: 'midi', clips, alternatives: [], devices: [], midiFx: [], ...extra };
+}
 const invalidCurves: Array<{ name: string; note: MidiClipNoteSnapshot }> = [
     {
         name: 'duration endpoint',
@@ -88,9 +93,7 @@ const invalidCurves: Array<{ name: string; note: MidiClipNoteSnapshot }> = [
 describe('handleReplayGeneratedMidi', () => {
     beforeEach(() => {
         vi.clearAllMocks();
-        mocks.getTrackStoreState.mockReturnValue({
-            tracks: [{ id: 'source-track', kind: 'midi', clips: [sourceClip] }],
-        });
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [makeTrack('source-track', [sourceClip])] });
     });
 
     it('refuses a generated expression endpoint before creating a clip', async () => {
@@ -286,10 +289,7 @@ describe('handleReplayGeneratedMidi', () => {
     it('conflicts before writing when a generated clip id now exists anywhere', async () => {
         mocks.hasDurableMidiGenerationResult.mockReturnValue(true);
         mocks.getTrackStoreState.mockReturnValue({
-            tracks: [
-                { id: 'source-track', kind: 'midi', clips: [sourceClip] },
-                { id: 'foreign-track', kind: 'midi', clips: [{ id: 'generated-clip' }] },
-            ],
+            tracks: [makeTrack('source-track', [sourceClip]), makeTrack('foreign-track', [{ id: 'generated-clip' }])],
         });
 
         const result = await handleReplayGeneratedMidi.execute({
@@ -382,51 +382,71 @@ describe('handleReplayGeneratedMidi', () => {
         ).toBe(true);
 
         mocks.getTrackStoreState.mockReturnValue({
-            tracks: [{ id: 'source-track', kind: 'midi', clips: [sourceClip, { id: 'generated-clip' }] }],
+            tracks: [makeTrack('source-track', [sourceClip, { id: 'generated-clip' }])],
         });
         mocks.hasDurableMidiGenerationResult.mockReturnValueOnce(true);
         expect(
             handleReplayGeneratedMidi.validate?.(createClipAction, { actions: [createClipAction], actionIndex: 0 })
         ).toBe(false);
 
+        const generatedClip = { ...sourceClip, id: 'generated-clip', trackId: 'generated-track', name: 'Generated' };
+        const canonicalGeneratedTrack = sanitizeTrackSnapshot({
+            tracks: [
+                {
+                    ...createTrack({ id: 'generated-track', name: 'Generated', kind: 'midi' }),
+                    clips: [generatedClip],
+                },
+            ],
+            selectedTrackId: null,
+        }).tracks[0]!;
         const createTrackAction = {
             type: 'replayGeneratedMidi' as const,
             payload: {
                 operation: {
                     kind: 'create-track' as const,
                     source: { trackId: 'source-track', clip: sourceClip, notes: sourceNotes },
-                    trackJson: JSON.stringify({
-                        id: 'generated-track',
-                        kind: 'midi',
-                        clips: [
-                            {
-                                id: 'generated-clip',
-                                trackId: 'generated-track',
-                                name: 'Generated',
-                                startBeat: 0,
-                                endBeat: 4,
-                                type: 'midi',
-                            },
-                        ],
-                    }),
+                    trackJson: JSON.stringify(canonicalGeneratedTrack),
                     trackIndex: 1,
-                    clip: { ...sourceClip, id: 'generated-clip', trackId: 'generated-track', name: 'Generated' },
+                    clip: generatedClip,
                     notes: generatedNotes,
                 },
             },
         };
-        mocks.getTrackStoreState.mockReturnValue({
-            tracks: [{ id: 'source-track', kind: 'midi', clips: [sourceClip] }],
-        });
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [makeTrack('source-track', [sourceClip])] });
         mocks.hasDurableMidiGenerationResult.mockReturnValueOnce(true);
         expect(
             handleReplayGeneratedMidi.validate?.(createTrackAction, { actions: [createTrackAction], actionIndex: 0 })
         ).toBe(true);
 
+        // Non-canonical trackJson must fail validate and canReapplyAfterDivergence stays false for malformed ops.
+        const nonCanonicalAction = {
+            ...createTrackAction,
+            payload: {
+                operation: {
+                    ...createTrackAction.payload.operation,
+                    trackJson: JSON.stringify({ id: 'generated-track', kind: 'midi', clips: [generatedClip] }),
+                },
+            },
+        };
+        mocks.hasDurableMidiGenerationResult.mockReturnValueOnce(true);
+        expect(
+            handleReplayGeneratedMidi.validate?.(nonCanonicalAction, { actions: [nonCanonicalAction], actionIndex: 0 })
+        ).toBe(false);
+
+        // ghostClips collision must fail validate.
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [makeTrack('source-track', [sourceClip])],
+            ghostClips: [generatedClip],
+        });
+        mocks.hasDurableMidiGenerationResult.mockReturnValueOnce(true);
+        expect(
+            handleReplayGeneratedMidi.validate?.(createTrackAction, { actions: [createTrackAction], actionIndex: 0 })
+        ).toBe(false);
+
+        // Inactive alternative clip collision must fail validate.
         mocks.getTrackStoreState.mockReturnValue({
             tracks: [
-                { id: 'source-track', kind: 'midi', clips: [sourceClip] },
-                { id: 'generated-track', kind: 'midi', clips: [] },
+                makeTrack('source-track', [sourceClip], { alternatives: [{ id: 'alt-peer', clips: [generatedClip] }] }),
             ],
         });
         mocks.hasDurableMidiGenerationResult.mockReturnValueOnce(true);
@@ -434,9 +454,83 @@ describe('handleReplayGeneratedMidi', () => {
             handleReplayGeneratedMidi.validate?.(createTrackAction, { actions: [createTrackAction], actionIndex: 0 })
         ).toBe(false);
 
+        // Internal device ID collision against live track must fail validate.
+        const trackDeviceId = canonicalGeneratedTrack.devices[0]!.id;
         mocks.getTrackStoreState.mockReturnValue({
-            tracks: [{ id: 'source-track', kind: 'midi', clips: [sourceClip] }],
+            tracks: [makeTrack('source-track', [sourceClip], { devices: [{ id: trackDeviceId }] })],
         });
+        mocks.hasDurableMidiGenerationResult.mockReturnValueOnce(true);
+        expect(
+            handleReplayGeneratedMidi.validate?.(createTrackAction, { actions: [createTrackAction], actionIndex: 0 })
+        ).toBe(false);
+
+        // Invalid create-clip span must fail both validate and canReapplyAfterDivergence.
+        const badSpanCreateClip = {
+            ...createClipAction,
+            payload: {
+                operation: {
+                    ...createClipAction.payload.operation,
+                    clip: { ...createClipAction.payload.operation.clip, startBeat: 4, endBeat: 4 },
+                },
+            },
+        };
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [makeTrack('source-track', [sourceClip])] });
+        mocks.hasDurableMidiGenerationResult.mockReturnValueOnce(true);
+        expect(
+            handleReplayGeneratedMidi.validate?.(badSpanCreateClip, { actions: [badSpanCreateClip], actionIndex: 0 })
+        ).toBe(false);
+        expect(
+            handleReplayGeneratedMidi.canReapplyAfterDivergence?.(badSpanCreateClip, {
+                actions: [badSpanCreateClip],
+                actionIndex: 0,
+            })
+        ).toBe(false);
+
+        // Malformed create-clip targetTrackId mismatch and create-track invalid JSON/negative index fail canReapplyAfterDivergence.
+        const mismatchedTargetClip = {
+            ...createClipAction,
+            payload: {
+                operation: {
+                    ...createClipAction.payload.operation,
+                    targetTrackId: 'other-track',
+                },
+            },
+        };
+        expect(
+            handleReplayGeneratedMidi.canReapplyAfterDivergence?.(mismatchedTargetClip, {
+                actions: [mismatchedTargetClip],
+                actionIndex: 0,
+            })
+        ).toBe(false);
+        expect(
+            handleReplayGeneratedMidi.canReapplyAfterDivergence?.(
+                {
+                    ...createTrackAction,
+                    payload: { operation: { ...createTrackAction.payload.operation, trackJson: '{bad' } },
+                },
+                { actions: [createTrackAction], actionIndex: 0 }
+            )
+        ).toBe(false);
+        expect(
+            handleReplayGeneratedMidi.canReapplyAfterDivergence?.(
+                {
+                    ...createTrackAction,
+                    payload: { operation: { ...createTrackAction.payload.operation, trackIndex: -1 } },
+                },
+                { actions: [createTrackAction], actionIndex: 0 }
+            )
+        ).toBe(false);
+
+        // Existing track ID collision must fail validate.
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [makeTrack('source-track', [sourceClip]), makeTrack('generated-track', [])],
+        });
+        mocks.hasDurableMidiGenerationResult.mockReturnValueOnce(true);
+        expect(
+            handleReplayGeneratedMidi.validate?.(createTrackAction, { actions: [createTrackAction], actionIndex: 0 })
+        ).toBe(false);
+
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [makeTrack('source-track', [sourceClip])] });
         for (const badIndex of [-1, 2, 0.5]) {
             const outOfRangeAction = {
                 ...createTrackAction,

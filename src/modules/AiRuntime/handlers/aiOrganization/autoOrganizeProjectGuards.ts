@@ -2,10 +2,11 @@ import { sanitizeTrackSnapshot, type Track, type TrackStoreState } from '#/modul
 
 import {
     type AiRuntimeAppAction,
-    type AutoOrganizeFolderGuardSnapshot,
     type AutoOrganizeFolderRestoreSnapshot,
     type AutoOrganizeTrackStateSnapshot,
 } from '../../events/aiRuntimeAppActions';
+
+import { arePostMutationParentsAcyclic, expectedFolderMatchesLive } from './autoOrganizeFolderChecks';
 
 export type AutoOrganizeProjectAction = Extract<AiRuntimeAppAction, { type: 'autoOrganizeProject' }>;
 export type AutoOrganizePayload = AutoOrganizeProjectAction['payload'];
@@ -55,6 +56,17 @@ function reorderSubset(tracks: readonly Track[], targetOrder: readonly string[])
     });
 }
 
+function isRestoreFolderEmpty(folder: Track): boolean {
+    return (
+        folder.kind === 'folder' &&
+        folder.clips.length === 0 &&
+        folder.devices.length === 0 &&
+        folder.midiFx.length === 0 &&
+        folder.sends.length === 0 &&
+        folder.alternatives.every((alternative) => alternative.clips.length === 0)
+    );
+}
+
 function parseRestoreFolder(snapshot: AutoOrganizeFolderRestoreSnapshot): Track | null {
     if (!Number.isInteger(snapshot.index) || snapshot.index < 0) {
         return null;
@@ -72,10 +84,8 @@ function parseRestoreFolder(snapshot: AutoOrganizeFolderRestoreSnapshot): Track 
     const folder = normalized.tracks[0];
     if (
         !folder ||
-        folder.kind !== 'folder' ||
         folder.id !== snapshot.folderId ||
-        folder.clips.length > 0 ||
-        folder.devices.length > 0 ||
+        !isRestoreFolderEmpty(folder) ||
         JSON.stringify(folder) !== snapshot.trackJson
     ) {
         return null;
@@ -107,14 +117,6 @@ function collectTrackIdentities(track: Track): {
         deviceIds.add(midiFx.id);
     }
     return { clipIds, deviceIds, alternativeIds };
-}
-
-function hasIncomingRouting(tracks: readonly Track[], folderId: string): boolean {
-    return tracks.some(
-        (track) =>
-            track.id !== folderId &&
-            (track.outputId === folderId || track.sends.some((send) => send.busId === folderId))
-    );
 }
 
 type SeenIdentities = {
@@ -213,6 +215,25 @@ function areFolderFieldsValid(payload: AutoOrganizePayload): boolean {
     );
 }
 
+function orderMatchesPostMutationSet(payload: AutoOrganizePayload): boolean {
+    const expectedOrder = payload.expectedTrackOrder ?? [];
+    const replacementOrder = payload.replacementTrackOrder ?? [];
+    const expectedSet = new Set(expectedOrder);
+    for (const removedId of payload.removeFolderIds ?? []) {
+        if (!expectedSet.has(removedId)) {
+            return false;
+        }
+        expectedSet.delete(removedId);
+    }
+    for (const restored of payload.restoreFolders ?? []) {
+        if (expectedSet.has(restored.folderId)) {
+            return false;
+        }
+        expectedSet.add(restored.folderId);
+    }
+    return setsEqual(expectedSet, new Set(replacementOrder));
+}
+
 function areTrackOrdersValid(payload: AutoOrganizePayload): boolean {
     const { expectedTrackOrder, replacementTrackOrder } = payload;
     if (expectedTrackOrder === undefined && replacementTrackOrder === undefined) {
@@ -221,7 +242,9 @@ function areTrackOrdersValid(payload: AutoOrganizePayload): boolean {
     if (!expectedTrackOrder || !replacementTrackOrder) {
         return false;
     }
-    return hasUniqueIds(expectedTrackOrder) && hasUniqueIds(replacementTrackOrder);
+    return (
+        hasUniqueIds(expectedTrackOrder) && hasUniqueIds(replacementTrackOrder) && orderMatchesPostMutationSet(payload)
+    );
 }
 
 function hasAnyGuardedMutation(payload: AutoOrganizePayload): boolean {
@@ -238,34 +261,6 @@ export function isValidGuardedAutoOrganizePayload(payload: AutoOrganizePayload):
         return false;
     }
     return areTrackPairsValid(payload) && areFolderFieldsValid(payload) && areTrackOrdersValid(payload);
-}
-
-function folderHasNoAddedContent(folder: Track): boolean {
-    return (
-        folder.devices.length === 0 &&
-        folder.clips.length === 0 &&
-        folder.midiFx.length === 0 &&
-        folder.sends.length === 0
-    );
-}
-
-function expectedFolderMatchesLive(tracks: readonly Track[], expected: AutoOrganizeFolderGuardSnapshot): boolean {
-    const folder = tracks.find((track) => track.id === expected.folderId);
-    if (
-        !folder ||
-        folder.kind !== 'folder' ||
-        folder.name !== expected.name ||
-        folder.color !== expected.color ||
-        folder.parentId !== expected.parentId ||
-        !folderHasNoAddedContent(folder) ||
-        hasIncomingRouting(tracks, expected.folderId)
-    ) {
-        return false;
-    }
-    const liveChildIds = new Set(
-        tracks.filter((track) => track.parentId === expected.folderId).map((track) => track.id)
-    );
-    return setsEqual(liveChildIds, new Set(expected.childIds));
 }
 
 function canRestoreAllFolders(
@@ -344,6 +339,21 @@ function replacementTracksValid(
     );
 }
 
+function postMutationStateValid(
+    trackState: TrackStoreState,
+    tracksById: ReadonlyMap<string, Track>,
+    payload: AutoOrganizePayload
+): boolean {
+    const postMutationTrackIds = buildPostMutationTrackIds(trackState.tracks, payload);
+    if (!canRestoreAllFolders(trackState, payload.restoreFolders ?? [], postMutationTrackIds)) {
+        return false;
+    }
+    if (!replacementTracksValid(tracksById, payload.replacementTracks ?? [], postMutationTrackIds)) {
+        return false;
+    }
+    return arePostMutationParentsAcyclic(trackState.tracks, payload, parseRestoreFolder);
+}
+
 export function canApplyGuardedAutoOrganize(trackState: TrackStoreState | null, payload: AutoOrganizePayload): boolean {
     if (!trackState || !isValidGuardedAutoOrganizePayload(payload)) {
         return false;
@@ -358,11 +368,7 @@ export function canApplyGuardedAutoOrganize(trackState: TrackStoreState | null, 
     if (payload.expectedTrackOrder && !trackOrderMatches(trackState.tracks, payload.expectedTrackOrder)) {
         return false;
     }
-    const postMutationTrackIds = buildPostMutationTrackIds(trackState.tracks, payload);
-    if (!canRestoreAllFolders(trackState, payload.restoreFolders ?? [], postMutationTrackIds)) {
-        return false;
-    }
-    return replacementTracksValid(tracksById, payload.replacementTracks ?? [], postMutationTrackIds);
+    return postMutationStateValid(trackState, tracksById, payload);
 }
 
 function resolveSelectedTrackAfterFolderRemoval(

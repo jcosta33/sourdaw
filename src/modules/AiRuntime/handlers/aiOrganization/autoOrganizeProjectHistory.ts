@@ -76,6 +76,7 @@ function collectCreatedFolderSnapshots(
         const childIds = afterTracks
             .filter((candidate) => candidate.parentId === track.id)
             .map((candidate) => candidate.id);
+        const trackJson = JSON.stringify(track);
         removeFolderIds.push(track.id);
         expectedFolders.push({
             folderId: track.id,
@@ -83,11 +84,12 @@ function collectCreatedFolderSnapshots(
             color: track.color,
             parentId: track.parentId,
             childIds,
+            trackJson,
         });
         restoreFolders.push({
             folderId: track.id,
             index,
-            trackJson: JSON.stringify(track),
+            trackJson,
         });
     }
     return { expectedFolders, removeFolderIds, restoreFolders };

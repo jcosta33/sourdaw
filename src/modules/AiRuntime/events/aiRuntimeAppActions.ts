@@ -11,6 +11,7 @@ export type AutoOrganizeFolderGuardSnapshot = {
     color: string;
     parentId: string | null;
     childIds: string[];
+    trackJson: string;
 };
 
 export type AutoOrganizeFolderRestoreSnapshot = {

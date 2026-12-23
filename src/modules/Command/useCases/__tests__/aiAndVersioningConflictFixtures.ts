@@ -1,5 +1,6 @@
 import { expect } from 'vitest';
 
+import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
     configureAutomergeStoragePort,
@@ -11,6 +12,7 @@ import { midiStore } from '#/modules/MIDI/stores';
 import { type AppAction } from '#/utils/handlerContract';
 import {
     type ConfirmPayload,
+    NotificationEventBus,
     type NotifyPayload,
     type PromptPayload,
     setNotificationEventBus,
@@ -274,17 +276,23 @@ function createMaterializedGeneratorFixture(
         | 'generateChordProgression'
         | 'generateFill'
         | 'generateAllTransitions',
-    action: AppAction,
+    createAction: () => AppAction,
     seedSections?: boolean
 ): Slice1DivergedFixture {
     let saved: SavedArrangementState | null = null;
     let snapshotBeforeRefusal: SavedArrangementState | null = null;
+    let previousBus: Parameters<typeof setNotificationEventBus>[0] | null = null;
 
     return {
         title: `${actionType} refuses re-execution after its materialized clip diverges`,
         actionType,
         createDivergedAction: async () => {
             saved = saveArrangementState();
+            try {
+                previousBus = Container.get(NotificationEventBus);
+            } catch {
+                previousBus = null;
+            }
             setNotificationEventBus(createEventBus<NotificationEvents>());
             seedDrumTrack();
             if (seedSections) {
@@ -296,6 +304,7 @@ function createMaterializedGeneratorFixture(
                     ],
                 });
             }
+            const action = createAction();
             const handler = getCommandHandler(action);
             if (!handler) {
                 throw new Error(`Expected registered handler for ${actionType}`);
@@ -324,9 +333,16 @@ function createMaterializedGeneratorFixture(
         verifyRefusalNonEffects: () => {
             expect(trackStore.value).toEqual(snapshotBeforeRefusal?.tracks);
             expect(midiStore.value).toEqual(snapshotBeforeRefusal?.midi);
+            expect(markerStore.value).toEqual(snapshotBeforeRefusal?.markers);
         },
         cleanup: () => {
             restoreArrangementState(saved);
+            if (previousBus) {
+                setNotificationEventBus(previousBus);
+            } else {
+                Container.clear();
+            }
+            previousBus = null;
             saved = null;
             snapshotBeforeRefusal = null;
         },
@@ -373,25 +389,25 @@ export const AI_AND_VERSIONING_CONFLICT_FIXTURES: readonly Slice1DivergedFixture
     createReplayReplaceNotesFixture(),
     createReplayCreateClipFixture(),
     createReplayCreateTrackFixture(),
-    createMaterializedGeneratorFixture('generateDrumPattern', {
+    createMaterializedGeneratorFixture('generateDrumPattern', () => ({
         type: 'generateDrumPattern',
         payload: { style: 'rock', trackId: 'ai-drums', startBeat: 0, seed: 42 },
-    }),
-    createMaterializedGeneratorFixture('generateMelody', {
+    })),
+    createMaterializedGeneratorFixture('generateMelody', () => ({
         type: 'generateMelody',
         payload: { style: 'simple', trackId: 'ai-drums', startBeat: 0, seed: 42 },
-    }),
-    createMaterializedGeneratorFixture('generateChordProgression', {
+    })),
+    createMaterializedGeneratorFixture('generateChordProgression', () => ({
         type: 'generateChordProgression',
         payload: { style: 'pop', trackId: 'ai-drums', startBeat: 0, seed: 42 },
-    }),
-    createMaterializedGeneratorFixture('generateFill', {
+    })),
+    createMaterializedGeneratorFixture('generateFill', () => ({
         type: 'generateFill',
         payload: { atBeat: 8, durationBeats: 2, style: 'descending' },
-    }),
+    })),
     createMaterializedGeneratorFixture(
         'generateAllTransitions',
-        { type: 'generateAllTransitions', payload: undefined },
+        () => ({ type: 'generateAllTransitions', payload: undefined }),
         true
     ),
     createAutoOrganizeConflictFixture(),

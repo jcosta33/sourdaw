@@ -6,7 +6,13 @@ import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandl
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
-import { defaultTrackState, markerStore, trackStore, type Track } from '#/modules/Arrangement/stores';
+import {
+    defaultTrackState,
+    markerStore,
+    sanitizeTrackSnapshot,
+    trackStore,
+    type Track,
+} from '#/modules/Arrangement/stores';
 import { addClip, createTrack, setArrangementEventBus, setTrackStoreState } from '#/modules/Arrangement/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { clearHandlerRegistry, getHandlerMap, macroStore, undoHistoryStore } from '#/modules/Command/stores';
@@ -177,9 +183,15 @@ describe('autoOrganizeProject conflict guards and undo/redo', () => {
             ),
         });
 
+        const beforeUndoTracks = structuredClone(trackStore.value);
+        const beforeUndoOrder = trackOrder();
+        const beforeUndoPast = structuredClone(undoHistoryStore.value?.past);
+
         const result = await undo({ stepOverConflicts: false });
         expect(result.headConsumed).toBe(false);
-        expect(trackById('t-1')).toMatchObject({ name: 'Peer Kick', color: '#ff9900' });
+        expect(trackStore.value).toEqual(beforeUndoTracks);
+        expect(trackOrder()).toEqual(beforeUndoOrder);
+        expect(undoHistoryStore.value?.past).toEqual(beforeUndoPast);
     });
 
     it('rejects payloads that mix non-empty tracks with guarded replay fields', async () => {
@@ -200,10 +212,22 @@ describe('autoOrganizeProject conflict guards and undo/redo', () => {
         expect(trackById('t-1')?.name).toBe('Track 1');
     });
 
-    it('conflicts on undo when a collaborator adds a clip, device, midiFx, send, child track, or incoming routing to a created folder', async () => {
-        const scenarios = ['clip', 'device', 'midiFx', 'send', 'child', 'routing'] as const;
+    it('conflicts on undo when a collaborator adds content, references, or mix changes to a created folder', async () => {
+        const scenarios = [
+            'clip',
+            'device',
+            'midiFx',
+            'send',
+            'alternativeClip',
+            'child',
+            'routing',
+            'midiOutputTrackId',
+            'automationLane',
+            'folderMixProp',
+        ] as const;
         for (const scenario of scenarios) {
             seedProjectTracks();
+            automationStore.set({ lanes: [] });
             clearUndoHistory();
             await executeAppAction({
                 type: 'autoOrganizeProject',
@@ -271,6 +295,35 @@ describe('autoOrganizeProject conflict guards and undo/redo', () => {
                         };
                     }),
                 });
+            } else if (scenario === 'alternativeClip') {
+                const canonicalFolder = sanitizeTrackSnapshot({
+                    tracks: [
+                        {
+                            ...folder,
+                            alternatives: [
+                                {
+                                    id: 'alt-folder',
+                                    name: 'Alt',
+                                    clips: [
+                                        {
+                                            id: 'alt-clip',
+                                            trackId: folder.id,
+                                            startBeat: 0,
+                                            endBeat: 4,
+                                            name: 'Alt Clip',
+                                            type: 'midi',
+                                        },
+                                    ],
+                                },
+                            ],
+                        },
+                    ],
+                    selectedTrackId: null,
+                }).tracks[0]!;
+                setTrackStoreState({
+                    ...trackStore.value!,
+                    tracks: trackStore.value!.tracks.map((track) => (track.id === folder.id ? canonicalFolder : track)),
+                });
             } else if (scenario === 'child') {
                 const peerTrack = {
                     ...createTrack({ id: 't-peer', name: 'Peer Child', kind: 'midi' }),
@@ -280,19 +333,102 @@ describe('autoOrganizeProject conflict guards and undo/redo', () => {
                     ...trackStore.value!,
                     tracks: [...trackStore.value!.tracks, peerTrack],
                 });
-            } else {
+            } else if (scenario === 'routing') {
                 setTrackStoreState({
                     ...trackStore.value!,
                     tracks: trackStore.value!.tracks.map((track) =>
                         track.id === 't-2' ? { ...track, outputId: folder.id } : track
                     ),
                 });
+            } else if (scenario === 'midiOutputTrackId') {
+                setTrackStoreState({
+                    ...trackStore.value!,
+                    tracks: trackStore.value!.tracks.map((track) =>
+                        track.id === 't-2' ? { ...track, midiOutputTrackId: folder.id } : track
+                    ),
+                });
+            } else if (scenario === 'automationLane') {
+                automationStore.set({
+                    lanes: [
+                        {
+                            id: 'lane-folder',
+                            trackId: folder.id,
+                            parameterId: 'gain',
+                            parameterName: 'Gain',
+                            points: [],
+                            objects: [],
+                            visible: true,
+                            enabled: true,
+                            collapsed: false,
+                            minValue: 0,
+                            maxValue: 1,
+                        },
+                    ],
+                });
+            } else {
+                setTrackStoreState({
+                    ...trackStore.value!,
+                    tracks: trackStore.value!.tracks.map((track) =>
+                        track.id === folder.id ? { ...track, muted: true } : track
+                    ),
+                });
             }
 
+            const beforeTracks = structuredClone(trackStore.value);
+            const beforePast = structuredClone(undoHistoryStore.value?.past);
             const result = await undo({ stepOverConflicts: false });
             expect(result.headConsumed, scenario).toBe(false);
-            expect(trackById(folder.id), scenario).toBeDefined();
+            expect(trackStore.value, scenario).toEqual(beforeTracks);
+            expect(undoHistoryStore.value?.past, scenario).toEqual(beforePast);
         }
+    });
+
+    it('rejects mismatched track orders and cyclic or non-folder parentId links', async () => {
+        const handler = getHandlerMap().autoOrganizeProject;
+        const mismatchedOrderAction = {
+            type: 'autoOrganizeProject' as const,
+            payload: {
+                tracks: [],
+                expectedTracks: [{ trackId: 't-1', name: 'Track 1', color: '#111111', parentId: null }],
+                replacementTracks: [{ trackId: 't-1', name: 'Kick', color: '#111111', parentId: null }],
+                expectedTrackOrder: ['t-1', 't-2'],
+                replacementTrackOrder: ['t-1', 't-3'],
+            },
+        };
+        expect(
+            handler?.canReapplyAfterDivergence?.(mismatchedOrderAction, {
+                actions: [mismatchedOrderAction],
+                actionIndex: 0,
+            })
+        ).toBe(false);
+        expect(await handler?.execute(mismatchedOrderAction)).toEqual({ status: 'conflict' });
+
+        // Non-folder parentId must refuse.
+        const nonFolderParentAction = {
+            type: 'autoOrganizeProject' as const,
+            payload: {
+                tracks: [],
+                expectedTracks: [{ trackId: 't-1', name: 'Track 1', color: '#111111', parentId: null }],
+                replacementTracks: [{ trackId: 't-1', name: 'Track 1', color: '#111111', parentId: 't-2' }],
+            },
+        };
+        expect(await handler?.execute(nonFolderParentAction)).toEqual({ status: 'conflict' });
+
+        // Cyclic folder parentIds must refuse.
+        const folderA = { ...createTrack({ id: 'f-a', name: 'A', kind: 'folder' }), parentId: null };
+        const folderB = { ...createTrack({ id: 'f-b', name: 'B', kind: 'folder' }), parentId: 'f-a' };
+        setTrackStoreState({ ...defaultTrackState, tracks: [folderA, folderB], selectedTrackId: 'f-a' });
+        const cycleAction = {
+            type: 'autoOrganizeProject' as const,
+            payload: {
+                tracks: [],
+                expectedTracks: [{ trackId: 'f-a', name: 'A', color: folderA.color, parentId: null }],
+                replacementTracks: [{ trackId: 'f-a', name: 'A', color: folderA.color, parentId: 'f-b' }],
+            },
+        };
+        const beforeTracks = structuredClone(trackStore.value);
+        expect(await handler?.execute(cycleAction)).toEqual({ status: 'conflict' });
+        expect(trackStore.value).toEqual(beforeTracks);
     });
 
     it('conflicts on redo when a collaborator edits a track or collides with a created folder ID', async () => {
@@ -306,16 +442,34 @@ describe('autoOrganizeProject conflict guards and undo/redo', () => {
         }
         expect((await undo()).headConsumed).toBe(true);
 
-        // Collision with the created folder id.
-        const colliding = createTrack({ id: folder.id, name: 'Collaborator Track', kind: 'audio' });
+        // Case 1: Collaborator renames t-1 between undo and redo.
         setTrackStoreState({
             ...trackStore.value!,
-            tracks: [...trackStore.value!.tracks, colliding],
+            tracks: trackStore.value!.tracks.map((track) =>
+                track.id === 't-1' ? { ...track, name: 'Peer Rename' } : track
+            ),
         });
+        const beforeEditRedoTracks = structuredClone(trackStore.value);
+        const beforeEditRedoFuture = structuredClone(undoHistoryStore.value?.future);
         await redo({ stepOverConflicts: false });
-        expect(undoHistoryStore.value?.future).toHaveLength(1);
-        expect(trackById(folder.id)?.name).toBe('Collaborator Track');
-        expect(trackById('t-1')?.name).toBe('Track 1');
+        expect(trackStore.value).toEqual(beforeEditRedoTracks);
+        expect(undoHistoryStore.value?.future).toEqual(beforeEditRedoFuture);
+
+        // Case 2: Revert t-1 rename and collide with the created folder id.
+        setTrackStoreState({
+            ...trackStore.value!,
+            tracks: [
+                ...trackStore.value!.tracks.map((track) =>
+                    track.id === 't-1' ? { ...track, name: 'Track 1' } : track
+                ),
+                createTrack({ id: folder.id, name: 'Collaborator Track', kind: 'audio' }),
+            ],
+        });
+        const beforeCollideRedoTracks = structuredClone(trackStore.value);
+        const beforeCollideRedoFuture = structuredClone(undoHistoryStore.value?.future);
+        await redo({ stepOverConflicts: false });
+        expect(trackStore.value).toEqual(beforeCollideRedoTracks);
+        expect(undoHistoryStore.value?.future).toEqual(beforeCollideRedoFuture);
     });
 
     it('still undoes autoOrganizeProject cleanly when an unrelated collaborator track was added afterward', async () => {
