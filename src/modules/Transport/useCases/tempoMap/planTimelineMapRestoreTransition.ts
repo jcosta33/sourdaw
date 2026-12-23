@@ -201,11 +201,7 @@ function currentMatchesWriteGuards<TRuntime extends MapRow, TEncoded>(
     return true;
 }
 
-function reorderTouchedBeatSlice<TRuntime extends MapRow>(
-    merged: TRuntime[],
-    beatKey: number,
-    desiredIds: readonly string[]
-): boolean {
+function reorderTouchedBeatSlice(merged: MapRow[], beatKey: number, desiredIds: readonly string[]): boolean {
     const startIndex = merged.findIndex((row) => normalizeBeatKey(row.beat) === beatKey);
     if (desiredIds.length === 0) {
         return startIndex === -1;
@@ -226,7 +222,7 @@ function reorderTouchedBeatSlice<TRuntime extends MapRow>(
         return false;
     }
 
-    const sliceById = new Map<string, TRuntime>();
+    const sliceById = new Map<string, MapRow>();
     for (let index = startIndex; index < endIndex; index += 1) {
         const row = merged[index];
         if (!row) {
