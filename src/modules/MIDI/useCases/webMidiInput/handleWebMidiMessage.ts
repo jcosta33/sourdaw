@@ -13,6 +13,8 @@ import { memberExpressionGeneration } from '../../repositories/webMidi/memberExp
 import { parseWebMidiMessage } from '../../repositories/webMidi/messageHandlers';
 import { activeNotes } from '../../repositories/webMidi/state';
 
+import { admitQueuedControlChange } from './admitQueuedControlChange';
+import { admitQueuedPitchBend } from './admitQueuedPitchBend';
 import { captureCompensatedRecordingPosition } from './captureCompensatedRecordingPosition';
 import { captureEventPositionAt } from './captureEventBeat';
 import { captureRecordingMemberExpression } from './captureRecordingMemberExpression';
@@ -72,6 +74,45 @@ function currentGeneration(): number {
         dispatchGeneration = generation;
     }
     return generation;
+}
+
+function hasPendingChannelWork(channel: number): boolean {
+    currentGeneration();
+    return channelTails.has(channel);
+}
+
+function admitQueuedCcDispatchTime(
+    channel: number,
+    cc: number,
+    value: number,
+    timeStamp: CapturedInputEventTime
+): CapturedInputEventTime {
+    const admittedTime = admitControllerTime(timeStamp);
+    if (!hasPendingChannelWork(channel)) {
+        return admittedTime;
+    }
+    const admittedControlChange = admitQueuedControlChange({ channel, cc, value, timeStamp: admittedTime });
+    if (!admittedControlChange) {
+        return admittedTime;
+    }
+    return { ...admittedTime, admittedControlChange };
+}
+
+function admitQueuedPitchBendDispatchTime(
+    channel: number,
+    lsb: number,
+    msb: number,
+    timeStamp: CapturedInputEventTime
+): CapturedInputEventTime {
+    const admittedTime = admitControllerTime(timeStamp);
+    if (!hasPendingChannelWork(channel)) {
+        return admittedTime;
+    }
+    const admittedPitchBend = admitQueuedPitchBend({ channel, lsb, msb, timeStamp: admittedTime });
+    if (!admittedPitchBend) {
+        return admittedTime;
+    }
+    return { ...admittedTime, admittedPitchBend };
 }
 
 function logHandlerFailure(error: unknown): void {
@@ -326,9 +367,9 @@ export function handleWebMidiMessage(event: WebMidiInputMessage): Promise<void> 
             if (message.cc === CC_RESET_ALL_CONTROLLERS) {
                 admitResetAllControllers(channel);
             }
-            const admittedTime = admitControllerTime(timeStamp);
+            const dispatchTime = admitQueuedCcDispatchTime(channel, message.cc, message.value, timeStamp);
             return dispatchExpressionHandler(channel, () => {
-                handleWebMidiCC(channel, message.cc, message.value, admittedTime);
+                handleWebMidiCC(channel, message.cc, message.value, dispatchTime);
             });
         }
         case 'channelPressure':
@@ -344,9 +385,9 @@ export function handleWebMidiMessage(event: WebMidiInputMessage): Promise<void> 
                 timeStamp
             );
             admitPitchBend(channel, message.lsb, message.msb);
-            const admittedTime = admitControllerTime(timeStamp);
+            const dispatchTime = admitQueuedPitchBendDispatchTime(channel, message.lsb, message.msb, timeStamp);
             return dispatchExpressionHandler(channel, () => {
-                handleWebMidiPitchBend(channel, message.lsb, message.msb, admittedTime);
+                handleWebMidiPitchBend(channel, message.lsb, message.msb, dispatchTime);
             });
         }
     }
