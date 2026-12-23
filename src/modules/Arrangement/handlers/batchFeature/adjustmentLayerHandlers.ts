@@ -1,4 +1,5 @@
 import { type ActionHandler, type AppAction } from '#/utils/handlerContract';
+import { matchesJsonFingerprint } from '#/utils/jsonSemanticEquality';
 
 import { type AdjustmentLayer, adjustmentLayerStore } from '../../stores/adjustmentLayer';
 import { commitAdjustmentLayerMutation } from '../../useCases/adjustmentLayer/commitAdjustmentLayerMutation';
@@ -36,7 +37,10 @@ type AdjustmentLayerMutationAction = Extract<
 >;
 type RestoreAdjustmentLayerMutationAction = Extract<AppAction, { type: 'restoreAdjustmentLayerMutation' }>;
 
+const ADJUSTMENT_LAYER_CONFLICT_REASON = 'Adjustment-layer state changed after this action was committed';
+
 const pendingInverseActions = new WeakMap<object, RestoreAdjustmentLayerMutationAction>();
+const pendingRedoActions = new WeakMap<object, AdjustmentLayerMutationAction>();
 
 function cloneLayer(layer: AdjustmentLayer): AdjustmentLayer {
     return {
@@ -47,30 +51,63 @@ function cloneLayer(layer: AdjustmentLayer): AdjustmentLayer {
     };
 }
 
-function createInverseAction(): RestoreAdjustmentLayerMutationAction {
+function createInverseAction(layers: AdjustmentLayer[]): RestoreAdjustmentLayerMutationAction {
     return {
         type: 'restoreAdjustmentLayerMutation',
         payload: {
-            layers: adjustmentLayerStore.value?.layers.map(cloneLayer) ?? [],
+            layers: layers.map(cloneLayer),
             expectedLayersFingerprint: '',
             freezeTransitions: [],
         },
     };
 }
 
+function hasExpectedLayersFingerprint(
+    action: AdjustmentLayerMutationAction
+): action is AdjustmentLayerMutationAction & { payload: { expectedLayersFingerprint: string } } {
+    return 'expectedLayersFingerprint' in action.payload && action.payload.expectedLayersFingerprint !== undefined;
+}
+
 function withFreezeStaleness<Action extends AdjustmentLayerMutationAction>(
-    handler: ActionHandler<Action>
+    handler: ActionHandler<Action>,
+    options?: { attachRedoGuard?: boolean }
 ): ActionHandler<Action> {
-    return {
+    const attachRedoGuard = options?.attachRedoGuard ?? true;
+    const wrapped: ActionHandler<Action> = {
         ...handler,
         undoable: true,
         describe: (action) => {
             const description = handler.describe(action);
-            const inverseAction = createInverseAction();
+            const beforeLayers = adjustmentLayerStore.value?.layers ?? [];
+            const inverseAction = createInverseAction(beforeLayers);
             pendingInverseActions.set(action, inverseAction);
-            return { ...description, inverseAction };
+            if (!attachRedoGuard) {
+                return { ...description, inverseAction };
+            }
+            const expectedLayersFingerprint = JSON.stringify(beforeLayers);
+            const redoAction = {
+                ...action,
+                payload: {
+                    ...action.payload,
+                    expectedLayersFingerprint,
+                },
+            } as Action;
+            pendingRedoActions.set(action, redoAction);
+            return { ...description, inverseAction, redoAction };
         },
         execute: (action, context) => {
+            if (
+                attachRedoGuard &&
+                hasExpectedLayersFingerprint(action) &&
+                !matchesJsonFingerprint(
+                    adjustmentLayerStore.value?.layers ?? [],
+                    action.payload.expectedLayersFingerprint
+                )
+            ) {
+                pendingInverseActions.delete(action);
+                pendingRedoActions.delete(action);
+                return { status: 'conflict', reason: ADJUSTMENT_LAYER_CONFLICT_REASON };
+            }
             const inverseAction = pendingInverseActions.get(action);
             if (!inverseAction) {
                 throw new Error(`Missing undo snapshot for ${action.type}`);
@@ -86,18 +123,36 @@ function withFreezeStaleness<Action extends AdjustmentLayerMutationAction>(
                         return undefined;
                     },
                 });
+                if (attachRedoGuard && action.type === 'createAdjustmentLayer' && action.payload.layerId) {
+                    const pendingRedo = pendingRedoActions.get(action);
+                    if (pendingRedo && pendingRedo.type === 'createAdjustmentLayer') {
+                        pendingRedo.payload.layerId = action.payload.layerId;
+                    }
+                }
+                return { status: 'written' };
             } finally {
                 pendingInverseActions.delete(action);
+                pendingRedoActions.delete(action);
             }
         },
     };
+    if (attachRedoGuard) {
+        wrapped.canReportConflict = true;
+    }
+    return wrapped;
 }
 
-const addAdjustmentRegionWithFreezeStaleness = withFreezeStaleness(handleAddAdjustmentRegion);
-const removeAdjustmentRegionWithFreezeStaleness = withFreezeStaleness(handleRemoveAdjustmentRegion);
+const addAdjustmentRegionWithFreezeStaleness = withFreezeStaleness(handleAddAdjustmentRegion, {
+    attachRedoGuard: false,
+});
+const removeAdjustmentRegionWithFreezeStaleness = withFreezeStaleness(handleRemoveAdjustmentRegion, {
+    attachRedoGuard: false,
+});
 
 const addAdjustmentRegionHandler: ActionHandler<Extract<AppAction, { type: 'addAdjustmentRegion' }>> = {
     undoable: true,
+    canReapplyAfterDivergence: (action) =>
+        Boolean(action.payload.regionId) && handleAddAdjustmentRegion.canReapplyAfterDivergence?.(action) === true,
     validate: (action, context) => {
         if (!action.payload.expectedLayer || !action.payload.regionId) {
             return context.actions.length === 1;

@@ -70,16 +70,13 @@ describe('SectionNav', () => {
         }
     });
 
-    it('keeps the selected tab on its key label and drops the old white hover label', () => {
-        for (const [section, label] of [
-            ['osc', 'Oscillator'],
-            ['flow', 'Signal Flow'],
-        ] as Array<[FermenterSection, string]>) {
+    it('keeps the selected label its lit colour on hover while unselected tabs use foreground hover text', () => {
+        for (const [section, label] of SECTION_LABELS) {
             const { unmount } = renderSectionNav(section);
             const selectedTab = screen.getByRole('tab', { name: label });
             expect(selectedTab).toHaveAttribute('aria-selected', 'true');
-            expect(selectedTab).toHaveClass('text-key-label');
-            expect(selectedTab).not.toHaveClass('hover:text-white');
+            expect(selectedTab).toHaveClass('hover:text-key-label');
+            expect(selectedTab).not.toHaveClass('hover:text-foreground');
 
             for (const [unselectedSection, unselectedLabel] of SECTION_LABELS) {
                 if (unselectedSection === section) {
@@ -88,7 +85,7 @@ describe('SectionNav', () => {
                 const unselectedTab = screen.getByRole('tab', { name: unselectedLabel });
                 expect(unselectedTab).toHaveAttribute('aria-selected', 'false');
                 expect(unselectedTab).toHaveClass('hover:text-foreground');
-                expect(unselectedTab).not.toHaveClass('hover:text-white');
+                expect(unselectedTab).not.toHaveClass('hover:text-key-label');
             }
             unmount();
         }

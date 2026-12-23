@@ -511,7 +511,10 @@ describe('project strip initialization before bus facade and send publication', 
     it('rejects ambiguous bus ownership before creating any facade', () => {
         const tracks = tracksWithSends();
         const duplicateBus = { ...tracks[1]!, name: 'Duplicate bus owner' };
-        installTracks([...tracks, duplicateBus]);
+        // Restore deduplicates track IDs. Exercise the unsanitized store projection
+        // directly, as the legacy-kind and projector admission specs do.
+        configureAutomergeStoragePort(null);
+        trackStore.set({ tracks: [...tracks, duplicateBus], selectedTrackId: null });
         expect(trackStore.value?.tracks.filter((track) => track.id === 'first-bus')).toHaveLength(2);
         expect(ensureTrackStrips()).toMatchObject({
             status: 'failed',
@@ -543,7 +546,10 @@ describe('project strip initialization before bus facade and send publication', 
         source.sends = [{ busId: target.id, level: 0.5, preFader: false }];
         const originalOwner = ambiguous === 'source' ? source : target;
         const duplicateOwner = { ...originalOwner, name: 'Duplicate routing owner' };
-        installTracks([source, target, duplicateOwner]);
+        // Restore deduplicates track IDs. Exercise the unsanitized store projection
+        // directly, as the legacy-kind and projector admission specs do.
+        configureAutomergeStoragePort(null);
+        trackStore.set({ tracks: [source, target, duplicateOwner], selectedTrackId: null });
         expect(ensureTrackStrips().status).toBe('failed');
         expect(facades).toEqual([]);
         expect(audioEngine.getTrackStrip(ambiguous === 'source' ? source.id : target.id)).toBeUndefined();

@@ -15,9 +15,11 @@ sources:
 Give every premium device its own drawing and accent on the shared industrial-dark
 surfaces, so a user can tell two apart at a glance while the family stays cohesive. A
 premium device is a built-in device with its own editor panel
-(`src/modules/WorkspaceShell/models/DevicePanelByDeviceType.ts`). Stock devices share one
-look: a recessed item with a small warm-metal icon and a one-line description, with no
-gradients or drawings.
+(`src/modules/WorkspaceShell/models/DevicePanelByDeviceType.ts`). Stock devices should share
+one look: a recessed item with a small warm-metal icon and a one-line description, with no
+gradients or drawings. The browser's stock effect items do not follow it yet: each is a
+gradient card with an outline and a shadow, has no icon, and shows its category and parameter
+count instead of a description.
 
 ## Non-goals
 
@@ -27,17 +29,26 @@ gradients or drawings.
 
 ## Requirements
 
+These criteria are targets, and this spec is still in progress. A criterion can be unmet even where
+it does not say so; known gaps are named where they matter.
+
 ### AC-001 — Each premium device defines a namespaced accent token
 
 Every premium device must declare its primary accent color as a namespaced CSS variable
 (e.g. `--plugin-grinder-accent`).
+
+No device declares such a variable yet. The browser items in
+`src/modules/ContentBrowser/presentations/components/Sidebar/InstrumentCard.tsx` use the shared
+`--color-accent-*` variables from `src/styles/tokens.css`, except Grand Boule, which uses Tailwind's
+neutral greys; their icon glows, and tints in the device faceplates in `src/styles/main.css`, are
+literal colours.
 
 Verify with: `manual` — grep `src/styles/main.css` for each premium device's namespaced accent variable
 
 ### AC-002 — Premium accents are unique and keep their distance
 
 Every premium accent must be unique, and any two must be at least 0.045 apart in OKLab in
-both themes. Identity must never rest on hue alone: each device's drawing differs too. These
+both themes. Identity must never rest on hue alone: each device's drawing must differ too. These
 pairs do not yet meet the limit: Gluten and Crumbs, which share lavender, in both themes; and
 Toaster and Crust in the light theme. These distances were measured on the accents in
 `src/modules/ContentBrowser/presentations/components/Sidebar/InstrumentCard.tsx`; other places
@@ -63,6 +74,9 @@ Verify with: `manual` — confirm `src/styles/main.css` defines them for each pr
 
 Each premium device's browser item must show the device's own drawing in its accent, with no
 accent bar and no faceplate-themed icon container.
+
+Not built yet: no premium device has its own drawing in the browser. Each item shows a library
+icon in an accent-tinted box with a glow.
 
 Verify with: `manual` — open the browser and confirm each premium item shows its drawing in its accent
 
@@ -92,7 +106,7 @@ Verify with: `manual` — confirm Fermenter is sage (not mint), Dutch Oven is am
 - `src/styles/main.css` (per-device faceplate, window, and tab utilities)
 - `src/styles/tokens.css` (accent tokens)
 - `src/modules/ContentBrowser/presentations/components/Sidebar/InstrumentCard.tsx` (the premium
-  browser items' accents and their drawings)
+  browser items' accents and icons)
 
 ## Dropped from sources
 

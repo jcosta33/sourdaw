@@ -1,3 +1,4 @@
+import { copyPartialFadeEndpoints, type PartialClipFadeEndpoints } from '#/utils/clipFadeEnvelope';
 import { loopOriginEntry } from '#/utils/clipLoopOrigin';
 
 import { getNextClipId } from '../../repositories/clipIdCounter';
@@ -39,7 +40,7 @@ type AddClipInput = {
     followAction?: FollowAction;
     skipMicroFadeIn?: boolean;
     skipMicroFadeOut?: boolean;
-};
+} & PartialClipFadeEndpoints;
 
 function captureAudioTimeFields(input: AddClipInput) {
     const audioTimeFields: Pick<
@@ -151,6 +152,7 @@ export function addClip(input: AddClipInput): Clip | null {
         isGhost: input.isGhost,
         ...captureSkipMicroFadeFields(input),
     };
+    copyPartialFadeEndpoints(input, clip);
 
     updateTrack(input.trackId, (time) => ({ ...time, clips: [...time.clips, clip] }));
 

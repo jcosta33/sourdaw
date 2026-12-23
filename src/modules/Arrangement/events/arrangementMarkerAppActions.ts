@@ -12,9 +12,13 @@ export type ArrangementMarkerAppAction =
               index?: number;
               beforeId?: string;
               afterId?: string;
+              expectedAbsent?: true;
           };
       }
-    | { type: 'removeMarker'; payload: { markerId: string } }
+    | {
+          type: 'removeMarker';
+          payload: { markerId: string; expectedBeat?: number; expectedName?: string; expectedColor?: string };
+      }
     | { type: 'setMarkerColor'; payload: { markerId: string; color: string; expectedColor?: string } }
     | {
           type: 'addSection';
@@ -30,16 +34,38 @@ export type ArrangementMarkerAppAction =
               index?: number;
               beforeId?: string;
               afterId?: string;
+              expectedAbsent?: true;
           };
       }
-    | { type: 'removeSection'; payload: { sectionId: string } }
-    | { type: 'renameSection'; payload: { sectionId: string; name: string } }
-    | { type: 'renameMarker'; payload: { markerId: string; name: string } }
+    | {
+          type: 'removeSection';
+          payload: {
+              sectionId: string;
+              expectedStartBeat?: number;
+              expectedEndBeat?: number;
+              expectedName?: string;
+              expectedColor?: string;
+          };
+      }
+    | { type: 'renameSection'; payload: { sectionId: string; name: string; expectedName?: string } }
+    | { type: 'renameMarker'; payload: { markerId: string; name: string; expectedName?: string } }
     | { type: 'moveMarker'; payload: { markerId: string; beat: number; expectedBeat?: number } }
     | { type: 'moveSection'; payload: { sectionId: string; startBeat: number; expectedStartBeat?: number } }
-    | { type: 'resizeSection'; payload: { sectionId: string; startBeat: number; endBeat: number } }
-    | { type: 'setSectionColor'; payload: { sectionId: string; color: string } }
-    | { type: 'reorderSection'; payload: { sectionId: string; direction: 'left' | 'right' } }
+    | {
+          type: 'resizeSection';
+          payload: {
+              sectionId: string;
+              startBeat: number;
+              endBeat: number;
+              expectedStartBeat?: number;
+              expectedEndBeat?: number;
+          };
+      }
+    | { type: 'setSectionColor'; payload: { sectionId: string; color: string; expectedColor?: string } }
+    | {
+          type: 'reorderSection';
+          payload: { sectionId: string; direction: 'left' | 'right'; expectedNeighborId?: string };
+      }
     | {
           /** Internal guarded inverse for `reorderSection` and `resizeSection`:
            *  restores each named section's exact prior beat span and, where the

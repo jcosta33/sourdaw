@@ -1177,7 +1177,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                     </p>
                 </DialogHeader>
 
-                <DawDialogBody scrollable className="gap-4 bg-transparent px-6 py-5 scroll-pb-5">
+                <DawDialogBody scrollable className="gap-4 px-6 py-5 scroll-pb-5">
                     <BrowserExportUnavailableNotice unavailable={browserExportUnavailable} />
                     <DawDialogSection tone="warm" title="Export type">
                         <DawKeySlot fullWidth>

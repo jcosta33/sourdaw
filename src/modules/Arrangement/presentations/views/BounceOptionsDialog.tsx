@@ -174,7 +174,7 @@ export const BounceOptionsDialog = ({
                     </Grid>
                 </DawDialogBody>
 
-                <DawDialogFooter align="end" className="bg-surface-base/80">
+                <DawDialogFooter align="end">
                     <Button variant="ghost" size="sm" onClick={() => onOpenChange(false)}>
                         Cancel
                     </Button>
