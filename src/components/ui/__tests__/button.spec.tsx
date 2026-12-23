@@ -1,9 +1,25 @@
+import { type ComponentProps } from 'react';
+
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
 import { Button } from '../button';
 
+/** Compile-time cases: the type check fails here if a boxed look ever takes the unpadded `inline` size. */
+function exerciseInlineSize(): void {
+    // @ts-expect-error -- the inline size needs the link look named.
+    void ({ size: 'inline' } satisfies ComponentProps<typeof Button>);
+    // @ts-expect-error -- the default look does not take the inline size.
+    void ({ variant: 'default', size: 'inline' } satisfies ComponentProps<typeof Button>);
+    void ({ variant: 'link', size: 'inline' } satisfies ComponentProps<typeof Button>);
+    void ({ variant: 'link', size: 'default' } satisfies ComponentProps<typeof Button>);
+}
+
 describe('Button', () => {
+    it('takes the inline size only with the link look', () => {
+        expect(exerciseInlineSize).not.toThrow();
+    });
+
     it('should render as a button with default data attributes', () => {
         render(<Button type="button">Save</Button>);
         const button = screen.getByRole('button', { name: 'Save' });

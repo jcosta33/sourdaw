@@ -83,6 +83,13 @@ function selectionClassName(variant: string | null, props: ComponentProps<'butto
     return undefined;
 }
 
+type ButtonStyle = VariantProps<typeof buttonVariants>;
+
+/** The `inline` size has no padding, so a boxed look would put its label against the edges: only `link` takes it. */
+type ButtonLook =
+    | { variant: 'link'; size?: ButtonStyle['size'] }
+    | { variant?: ButtonStyle['variant']; size?: Exclude<ButtonStyle['size'], 'inline'> };
+
 function Button({
     className,
     variant = 'default',
@@ -92,7 +99,7 @@ function Button({
     grow = false,
     ...props
 }: ComponentProps<'button'> &
-    VariantProps<typeof buttonVariants> & {
+    ButtonLook & {
         asChild?: boolean;
         fullWidth?: boolean;
         /** Take an equal share of the free space in a flex parent. */

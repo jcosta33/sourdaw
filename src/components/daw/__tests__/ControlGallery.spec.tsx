@@ -114,6 +114,16 @@ describe('ControlGallery', () => {
         }
     });
 
+    it('draws the inline size only as a link inside a sentence', () => {
+        render(<ControlGallery tokenCss={tokenSource} />);
+        const inline = within(screen.getByRole('region', { name: 'Button' }))
+            .getAllByRole('button')
+            .filter((button) => button.getAttribute('data-size') === 'inline');
+
+        expect(inline.map((button) => button.getAttribute('data-variant'))).toEqual(['link']);
+        expect(inline[0]?.parentElement?.textContent).not.toBe(inline[0]?.textContent);
+    });
+
     it('keeps interactions local and exposes visible state changes', () => {
         render(<ControlGallery tokenCss={tokenSource} />);
         const toggle = screen.getByRole('button', { name: 'Gallery bypass' });

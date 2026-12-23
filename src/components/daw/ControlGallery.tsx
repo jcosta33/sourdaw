@@ -54,7 +54,7 @@ const LED_TONES = [
 ] as const;
 const KNOB_SIZES = ['sm', 'md', 'lg', 'xl'] as const;
 const BUTTON_VARIANTS = ['default', 'primary', 'ghost', 'destructive', 'ghost-danger', 'link'] as const;
-const BUTTON_SIZES = ['xs', 'sm', 'default', 'inline'] as const;
+const BUTTON_SIZES = ['xs', 'sm', 'default'] as const;
 const SLOT_CHOICES = ['Left', 'Centre', 'Right'] as const;
 const SWATCHES = [
     { value: 'var(--color-text-primary)', label: 'Text colour' },
@@ -223,6 +223,13 @@ function ButtonGallery(): ReactElement {
                     </Button>
                 ))}
             </div>
+            <p className="text-[11px] text-text-secondary">
+                A downloaded model stays in storage until you{' '}
+                <Button variant="link" size="inline">
+                    remove it
+                </Button>
+                .
+            </p>
         </GallerySection>
     );
 }
