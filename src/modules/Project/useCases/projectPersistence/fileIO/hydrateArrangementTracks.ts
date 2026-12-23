@@ -1,3 +1,4 @@
+import { deduplicateTrackIds } from '#/utils/deduplicateTrackIds';
 import { settleFreezingSnapshot } from '#/utils/settleFreezingSnapshot';
 import { breakTrackParentCycles } from '#/utils/trackParentCycles';
 
@@ -135,5 +136,5 @@ function hydrateTrack(track: HydratableProjectTrack): ProjectTrack {
 }
 
 export function hydrateArrangementTracks(tracks: readonly HydratableProjectTrack[]): ProjectTrack[] {
-    return breakTrackParentCycles(tracks.map(hydrateTrack));
+    return breakTrackParentCycles(deduplicateTrackIds([...tracks]).map(hydrateTrack));
 }

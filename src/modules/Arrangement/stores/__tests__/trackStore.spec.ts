@@ -345,4 +345,40 @@ describe('trackStore', () => {
 
         expect(trackStore.value?.tracks[0]?.clips[0]?.fileId).toBe('project/audio/recording-1.wav');
     });
+
+    it('should deterministically deduplicate crossed-parent duplicate track ids, break parent cycles, and update renamed clip trackIds', () => {
+        const duplicated_tracks = [
+            TrackDummy.create({ id: 'a', name: 'A1', kind: 'folder', parentId: 'b' }),
+            TrackDummy.create({ id: 'b', name: 'B1', kind: 'folder', parentId: 'a' }),
+            TrackDummy.create({
+                id: 'a',
+                name: 'A2',
+                kind: 'audio',
+                parentId: 'missing',
+                clips: [create_valid_clip({ id: 'clip-a2', trackId: 'a' })],
+            }),
+            TrackDummy.create({ id: 'b', name: 'B2', kind: 'audio', parentId: null }),
+        ];
+
+        const first_sanitized = sanitizeTrackSnapshot({ tracks: duplicated_tracks });
+        const second_sanitized = sanitizeTrackSnapshot({ tracks: duplicated_tracks });
+
+        expect(first_sanitized.tracks).toHaveLength(4);
+        expect(new Set(first_sanitized.tracks.map((track) => track.id)).size).toBe(4);
+        expect(first_sanitized.tracks.map((track) => track.id)).toEqual(
+            second_sanitized.tracks.map((track) => track.id)
+        );
+
+        const [a1, b1, a2] = first_sanitized.tracks;
+        expect(a1?.parentId === null || b1?.parentId === null).toBe(true);
+        expect(a2?.id).not.toBe('a');
+        expect(a2?.clips[0]?.trackId).toBe(a2?.id);
+
+        fake_doc.tracks = { tracks: duplicated_tracks };
+        trackStore.hydrate();
+
+        expect(trackStore.value?.tracks).toHaveLength(4);
+        expect(new Set(trackStore.value?.tracks.map((track) => track.id)).size).toBe(4);
+        expect(trackStore.value?.tracks[2]?.clips[0]?.trackId).toBe(trackStore.value?.tracks[2]?.id);
+    });
 });

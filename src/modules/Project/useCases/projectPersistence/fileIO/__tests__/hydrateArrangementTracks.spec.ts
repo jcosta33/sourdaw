@@ -64,3 +64,49 @@ describe('hydrateArrangementTracks parent cycles', () => {
         expect(hydrated.map((track) => track.parentId)).toEqual([null, 'folder']);
     });
 });
+
+describe('hydrateArrangementTracks duplicate track ids', () => {
+    it('deduplicates crossed-parent duplicate ids, breaks the cycle, preserves all tracks, and updates renamed clip trackIds', () => {
+        const hydrated = hydrateArrangementTracks([
+            { id: 'a', name: 'A1', kind: 'folder', clips: [], parentId: 'b' },
+            { id: 'b', name: 'B1', kind: 'folder', clips: [], parentId: 'a' },
+            {
+                id: 'a',
+                name: 'A2',
+                kind: 'audio',
+                parentId: 'missing',
+                clips: [
+                    {
+                        id: 'clip-a2',
+                        trackId: 'a',
+                        name: 'A2 Clip',
+                        startBeat: 0,
+                        endBeat: 4,
+                        type: 'audio',
+                        fadeInBeats: 0,
+                        fadeOutBeats: 0,
+                        gain: 1,
+                        color: '',
+                        locked: false,
+                        muted: false,
+                    },
+                ],
+            },
+            { id: 'b', name: 'B2', kind: 'audio', clips: [], parentId: null },
+        ]);
+
+        expect(hydrated).toHaveLength(4);
+        const ids = hydrated.map((track) => track.id);
+        expect(new Set(ids).size).toBe(4);
+        expect(hydrated.map((track) => track.name)).toEqual(['A1', 'B1', 'A2', 'B2']);
+
+        const [a1, b1, a2, b2] = hydrated;
+        expect(a1?.id).toBe('a');
+        expect(b1?.id).toBe('b');
+        expect(a1?.parentId === null || b1?.parentId === null).toBe(true);
+        expect(a2?.id).not.toBe('a');
+        expect(a2?.clips[0]?.trackId).toBe(a2?.id);
+        expect(a2?.activeAlternativeId).not.toBe(a1?.activeAlternativeId);
+        expect(b2?.id).not.toBe('b');
+    });
+});

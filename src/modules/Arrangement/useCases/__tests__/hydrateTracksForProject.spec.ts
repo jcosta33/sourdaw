@@ -1,0 +1,29 @@
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { trackStore } from '../../stores/trackStore';
+import { hydrateTracksForProject } from '../hydrateTracksForProject';
+
+describe('hydrateTracksForProject', () => {
+    afterEach(() => {
+        trackStore.set({ tracks: [], selectedTrackId: null });
+    });
+
+    it('deduplicates duplicate track ids, generates distinct default alternatives, and breaks parent cycles on hydration', () => {
+        hydrateTracksForProject({
+            tracks: [
+                { id: 'a', name: 'A1', kind: 'folder', parentId: 'b' },
+                { id: 'b', name: 'B1', kind: 'folder', parentId: 'a' },
+                { id: 'a', name: 'A2', kind: 'audio', parentId: 'missing' },
+                { id: 'b', name: 'B2', kind: 'audio', parentId: null },
+            ],
+        });
+
+        const tracks = trackStore.value?.tracks ?? [];
+        expect(tracks).toHaveLength(4);
+        expect(new Set(tracks.map((track) => track.id)).size).toBe(4);
+        expect(new Set(tracks.map((track) => track.activeAlternativeId)).size).toBe(4);
+        expect(tracks.map((track) => track.name)).toEqual(['A1', 'B1', 'A2', 'B2']);
+        expect(tracks[0]?.parentId === null || tracks[1]?.parentId === null).toBe(true);
+        expect(trackStore.value?.selectedTrackId).toBeNull();
+    });
+});
