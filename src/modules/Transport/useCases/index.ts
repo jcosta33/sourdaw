@@ -4,6 +4,7 @@
 export { ensureTrackStrips } from './ensureTrackStrips';
 export { repairRuntimeGraphFromProject } from './repairRuntimeGraphFromProject';
 export { getSchedulerTimingDiagnostics } from './getSchedulerTimingDiagnostics';
+export { getSchedulerSessionDiagnostics } from './getSchedulerSessionDiagnostics';
 export { reconcileVcaGroupRuntimeGain } from './scheduling/applyAutomation/reconcileVcaGroupRuntimeGain';
 export { reconcileVcaRuntimeGain } from './scheduling/applyAutomation/reconcileVcaRuntimeGain';
 // Published for display: the inspector follows automation playback from the value the scheduler delivered.
