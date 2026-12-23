@@ -144,10 +144,11 @@ function isValidFolderGuard(folderGuard: ParsedGuardTrack | null): folderGuard i
     track: NonNullable<ParsedGuardTrack['track']>;
     midiByClipId: Record<string, unknown>;
 } {
-    const track = folderGuard?.track;
+    if (!folderGuard || !folderGuard.track) {
+        return false;
+    }
+    const { track } = folderGuard;
     return (
-        track !== null &&
-        track !== undefined &&
         track.kind === 'folder' &&
         track.parentId === null &&
         track.clips.length === 0 &&
