@@ -83,18 +83,17 @@ const {
     preferencesStoreMock: { value: null as Partial<Preferences> | null, set: vi.fn() },
     takeLaneStoreMock: { value: null as TakeLaneStoreState | null },
     warpStateStoreMock: {
-        value:
-            {
-                states: {} as Record<
-                    string,
-                    {
-                        enabled: boolean;
-                        originalTempo: number | null;
-                        markers: Array<{ id: string; originalBeat: number; warpedBeat: number }>;
-                        stretchMode: string;
-                    }
-                >,
-            } | null,
+        value: { states: {} } as {
+            states: Record<
+                string,
+                {
+                    enabled: boolean;
+                    originalTempo: number | null;
+                    markers: Array<{ id: string; originalBeat: number; warpedBeat: number }>;
+                    stretchMode: string;
+                }
+            >;
+        } | null,
     },
 }));
 
