@@ -72,7 +72,7 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
     { name: '--color-timeline-grid-bar', darkValue: 'rgba(255, 255, 255, 0.08)', lightValue: 'rgba(61, 50, 42, 0.16)' },
     {
         name: '--color-timeline-grid-beat',
-        darkValue: 'rgba(255, 255, 255, 0.025)',
+        darkValue: 'rgba(255, 255, 255, 0.035)',
         lightValue: 'rgba(61, 50, 42, 0.07)',
     },
     {
