@@ -1,12 +1,12 @@
 import { type ComponentProps, type ReactElement } from 'react';
 
+import { type ClosedProps } from '#/components/closedProps';
 import { cn } from '#/utils/Styles/cn';
 
 import { Button } from './button';
 
-type SwitchProps = Omit<
-    ComponentProps<'button'>,
-    'aria-checked' | 'children' | 'className' | 'onClick' | 'role' | 'style' | 'type'
+type SwitchProps = ClosedProps<
+    Omit<ComponentProps<'button'>, 'aria-checked' | 'children' | 'onClick' | 'role' | 'type'>
 > & {
     checked: boolean;
     onCheckedChange: (checked: boolean) => void;

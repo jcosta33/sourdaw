@@ -29,6 +29,7 @@ import { FilterResponse } from '../daw/visualizers/FilterResponse';
 import { OscillatorWaveform } from '../daw/visualizers/OscillatorWaveform';
 import { ReverbDecay } from '../daw/visualizers/ReverbDecay';
 import { BipolarSlider } from '../ui/bipolar-slider';
+import { Switch } from '../ui/switch';
 import { TooltipContent } from '../ui/tooltip';
 
 function exerciseStylingRefusals(): void {
@@ -140,6 +141,10 @@ function exerciseStylingRefusals(): void {
     void ('p-4' satisfies ComponentProps<typeof ReverbDecay>['className']);
     // @ts-expect-error -- ReverbDecay owns its inline style.
     void ({ color: 'red' } satisfies ComponentProps<typeof ReverbDecay>['style']);
+    // @ts-expect-error -- Switch owns its classes.
+    void ('p-4' satisfies ComponentProps<typeof Switch>['className']);
+    // @ts-expect-error -- Switch owns its inline style.
+    void ({ color: 'red' } satisfies ComponentProps<typeof Switch>['style']);
     // @ts-expect-error -- TooltipContent owns its classes.
     void ('p-4' satisfies ComponentProps<typeof TooltipContent>['className']);
     // @ts-expect-error -- TooltipContent owns its inline style.
@@ -181,6 +186,7 @@ describe('closed components', () => {
             MixerStripValue,
             OscillatorWaveform,
             ReverbDecay,
+            Switch,
             TooltipContent,
             ValueField,
         ];
