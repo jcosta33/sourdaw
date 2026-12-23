@@ -311,27 +311,31 @@ function isCleanDuplicateRestore(
     );
 }
 
-export function isDuplicateTrackSessionEntry(entry: HandlerSessionActionEntry): boolean {
-    if (
-        entry.action.type !== 'duplicateTrack' ||
-        entry.inverseAction?.type !== 'discardCreatedTrack' ||
-        entry.redoAction?.type !== 'restoreTracks'
-    ) {
-        return false;
-    }
-    const targetTrackId = readValidDuplicateTargetId(entry.action.payload);
-    const guard = targetTrackId !== null ? readValidDuplicateGuard(entry.inverseAction.payload, targetTrackId) : null;
-    const redoPayload = entry.redoAction.payload;
-    if (!targetTrackId || !guard || !isRestoreTracksSessionPayload(redoPayload) || redoPayload.restores.length !== 1) {
+function isDuplicateTrackEntryShape(entry: HandlerSessionActionEntry): boolean {
+    return (
+        entry.action.type === 'duplicateTrack' &&
+        entry.inverseAction?.type === 'discardCreatedTrack' &&
+        entry.redoAction?.type === 'restoreTracks'
+    );
+}
+
+function matchesDuplicateRestore(
+    redoPayload: unknown,
+    guard: { entityJson: string; midiByClipIdJson: string; clipAutomationLanesJson: string },
+    targetTrackId: string
+): boolean {
+    if (!isRestoreTracksSessionPayload(redoPayload) || redoPayload.restores.length !== 1) {
         return false;
     }
     const [restore] = redoPayload.restores;
-    if (!restore || !isCleanDuplicateRestore(restore, targetTrackId)) {
+    if (
+        !restore ||
+        !isCleanDuplicateRestore(restore, targetTrackId) ||
+        !matchesJsonFingerprint(restore.trackSnapshot, guard.entityJson)
+    ) {
         return false;
     }
-    const decodedTrack = matchesJsonFingerprint(restore.trackSnapshot, guard.entityJson)
-        ? decodeTrackSnapshot(restore.trackSnapshot)
-        : null;
+    const decodedTrack = decodeTrackSnapshot(restore.trackSnapshot);
     if (!decodedTrack) {
         return false;
     }
@@ -344,6 +348,18 @@ export function isDuplicateTrackSessionEntry(entry: HandlerSessionActionEntry): 
             new Set(ownClipIds)
         )
     );
+}
+
+export function isDuplicateTrackSessionEntry(entry: HandlerSessionActionEntry): boolean {
+    if (!isDuplicateTrackEntryShape(entry)) {
+        return false;
+    }
+    const targetTrackId = readValidDuplicateTargetId(entry.action.payload);
+    if (targetTrackId === null) {
+        return false;
+    }
+    const guard = readValidDuplicateGuard(entry.inverseAction?.payload, targetTrackId);
+    return guard !== null && matchesDuplicateRestore(entry.redoAction?.payload, guard, targetTrackId);
 }
 
 function hasValidExpectedTrackOutputs(value: unknown): boolean {
@@ -378,21 +394,25 @@ function hasValidCreateBusExpectations(payload: Record<string, unknown>): boolea
     return namesValid && (!hasOutputs || hasValidExpectedTrackOutputs(payload.expectedTrackOutputs));
 }
 
+function readExpectedBusGain(payload: Record<string, unknown>): number | null {
+    const expectedGain =
+        Object.hasOwn(payload, 'initialGain') && payload.initialGain !== undefined
+            ? payload.initialGain
+            : DEFAULT_BUS_GAIN;
+    return typeof expectedGain === 'number' && Number.isFinite(expectedGain) && expectedGain >= 0 ? expectedGain : null;
+}
+
 function readValidCreateBusAction(payload: unknown): ValidCreateBusAction | null {
     if (!isPlainRecord(payload) || !hasAllowedKeys(payload, CREATE_BUS_REQUIRED_KEYS, CREATE_BUS_OPTIONAL_KEYS)) {
         return null;
     }
+    const expectedGain = readExpectedBusGain(payload);
     const hasStrings =
         typeof payload.name === 'string' &&
         isNonEmptyString(payload.busId) &&
         typeof payload.color === 'string' &&
         isNonEmptyString(payload.initialAlternativeId);
-    const expectedGain =
-        Object.hasOwn(payload, 'initialGain') && payload.initialGain !== undefined
-            ? payload.initialGain
-            : DEFAULT_BUS_GAIN;
-    const validGain = typeof expectedGain === 'number' && Number.isFinite(expectedGain) && expectedGain >= 0;
-    if (!hasStrings || !validGain || !hasValidCreateBusExpectations(payload)) {
+    if (!hasStrings || expectedGain === null || !hasValidCreateBusExpectations(payload)) {
         return null;
     }
     return {
