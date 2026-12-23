@@ -8,6 +8,7 @@ import { projectMasterGainThroughPriorBatchActions } from './projectMasterGainTh
 import { toMasterGainExecutionResult } from './toMasterGainExecutionResult';
 
 export const handleRestoreMasterGain = createHandler<'restoreMasterGain'>({
+    canReportConflict: true,
     canReapplyAfterDivergence: () => true,
     validate: (action, context) => {
         const liveGain = transportStore.value?.masterGain;

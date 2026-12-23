@@ -56,6 +56,8 @@ function assessRequest(action: SetMasterGainAction, context: HandlerValidationCo
 }
 
 export const handleSetMasterGain = createHandler<'setMasterGain'>({
+    canReportConflict: true,
+    canReapplyAfterDivergence: (action) => action.payload.expectedPercent !== undefined,
     validate: (action, context) => assessRequest(action, context).admitted,
     validationRefusalReason: (action, context) => {
         const assessment = assessRequest(action, context);
