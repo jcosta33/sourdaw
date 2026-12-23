@@ -68,8 +68,47 @@ function holdsProcessor(rack: AddressedRack | null, processorId: string): rack i
     return rack !== null && findProcessor(rack.state, processorId) !== undefined;
 }
 
+/**
+ * Actions that rewrite the rack a Yeast edit targets without naming a processor: a project swap, replayed
+ * history, and the actions that change which track or device the active rack resolves to. No projection plans
+ * their effect, so a Yeast edit never shares a batch with one, and a device-less action after one cannot know
+ * which device it targets.
+ */
+export const RACK_WIDE_ACTION_TYPES: ReadonlySet<AppAction['type']> = new Set<AppAction['type']>([
+    'newProject',
+    'loadPreset',
+    'restoreProjectVersion',
+    'repairProjectData',
+    'importDawProject',
+    'removeAllTracks',
+    'restoreTracks',
+    'undo',
+    'redo',
+    'playMacro',
+    'selectTrack',
+    'addTrack',
+    'removeTrack',
+    'restoreTrack',
+    'duplicateTrack',
+    'discardCreatedTrack',
+    'addDevice',
+    'removeDevice',
+    'restoreDevice',
+    'reorderDevices',
+]);
+
 /** The slice of a handler context that tells a replay of recorded history from a fresh request. */
 type ReplayContext = Pick<HandlerValidationContext, 'replaysRecordedHistory' | 'recordedRedo'>;
+
+/** Replay context plus optional batch position so device-less actions refuse an earlier rack-wide step. */
+type RackResolutionContext = ReplayContext & Partial<Pick<HandlerValidationContext, 'actions' | 'actionIndex'>>;
+
+function hasEarlierRackWideAction(context: RackResolutionContext | undefined): boolean {
+    if (!context?.actions || context.actionIndex === undefined || context.actions.length < 2) {
+        return false;
+    }
+    return context.actions.slice(0, context.actionIndex).some((other) => RACK_WIDE_ACTION_TYPES.has(other.type));
+}
 
 /** Whether the command replays recorded history (undo, redo, revert) rather than running a fresh request. */
 export function replaysRecordedHistory(context: ReplayContext | undefined): boolean {
@@ -115,10 +154,13 @@ export function resolveRecordedProcessorRack(payload: ProcessorAddress): Address
  */
 export function resolveProcessorRack(
     payload: ProcessorAddress,
-    context: ReplayContext | undefined
+    context: RackResolutionContext | undefined
 ): AddressedRack | null {
     if (payload.deviceId !== undefined || replaysRecordedHistory(context)) {
         return resolveRecordedProcessorRack(payload);
+    }
+    if (hasEarlierRackWideAction(context)) {
+        return null;
     }
     const rack = readActiveProjectRack();
     return holdsProcessor(rack, payload.processorId) ? rack : null;
@@ -157,8 +199,11 @@ export function bindFreshRackDevice(
  */
 export function resolveDescribedProcessorRack(
     payload: ProcessorAddress,
-    context: ReplayContext | undefined
+    context: RackResolutionContext | undefined
 ): AddressedRack | null {
+    if (payload.deviceId === undefined && !replaysRecordedHistory(context) && hasEarlierRackWideAction(context)) {
+        return null;
+    }
     return resolveProcessorRack(payload, context) ?? resolveRecordedProcessorRack(payload);
 }
 
@@ -183,7 +228,7 @@ export function resolveNoopProcessorRack(
 }
 
 /** A remove's restore leg, or an add replayed by undo or redo, rather than a fresh add. */
-function replaysRecordedAdd(payload: AddAddress, context: HandlerValidationContext | undefined): boolean {
+function replaysRecordedAdd(payload: AddAddress, context: ReplayContext | undefined): boolean {
     return payload.restore !== undefined || replaysRecordedHistory(context);
 }
 
@@ -203,11 +248,14 @@ function readActiveProjectRack(): AddressedRack | null {
  * holds the processor. With several racks, with no Yeast device, or with a deleted device's rack
  * still stored, such history cannot prove which device it came from, so it resolves to no rack.
  */
-export function resolveAddRack(payload: AddAddress, context?: HandlerValidationContext): AddressedRack | null {
+export function resolveAddRack(payload: AddAddress, context?: RackResolutionContext): AddressedRack | null {
     if (payload.deviceId !== undefined) {
         return readRackOf(payload.deviceId);
     }
     if (!replaysRecordedAdd(payload, context)) {
+        if (hasEarlierRackWideAction(context)) {
+            return null;
+        }
         return readActiveProjectRack();
     }
     if (projectRacks().some((rack) => findProcessor(rack.state, payload.processorId))) {

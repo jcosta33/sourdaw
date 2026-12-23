@@ -470,6 +470,34 @@ describe('executeAppActionBatch', () => {
         expect(execute).not.toHaveBeenCalled();
     });
 
+    it('passes hasCommandEnvelope to canonicalization-loop materialization when envelopes are supplied', async () => {
+        const seen: Array<boolean | undefined> = [];
+        registerHandlerMap({
+            setEditingTool: createHandler<SetEditingToolAction>({
+                execute: vi.fn(),
+                materializeCommandArguments: (_action, context) => {
+                    seen.push(context?.hasCommandEnvelope);
+                },
+            }),
+        });
+        const action: SetEditingToolAction = { type: 'setEditingTool', payload: { tool: 'select' } };
+        const envelope = createExecutionCommandEnvelope({
+            action,
+            expectedEffect: 'Batch action',
+            options: { groupId: 'canonical-envelope' },
+        }).envelope;
+
+        await expect(
+            executeAppActionBatch([action], {
+                commandEnvelopes: [envelope],
+                groupId: 'canonical-envelope',
+            })
+        ).resolves.toMatchObject({ status: 'committed' });
+        await expect(executeAppActionBatch([action])).resolves.toMatchObject({ status: 'committed' });
+
+        expect(seen).toEqual([true, false]);
+    });
+
     it('passes the exact execution signal through the command boundary to project handlers', async () => {
         const action: SetEditingToolAction = { type: 'setEditingTool', payload: { tool: 'marquee' } };
         const controller = new AbortController();

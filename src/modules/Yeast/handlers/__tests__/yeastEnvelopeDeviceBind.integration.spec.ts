@@ -247,4 +247,102 @@ describe('Yeast addYeastProcessor command envelope device binding', () => {
             },
         });
     });
+
+    function seedTwoYeastTracksSelectedA(): void {
+        trackStore.set({
+            tracks: [midiTrack(TRACK_A, DEVICE_A), midiTrack(TRACK_B, DEVICE_B)],
+            selectedTrackId: TRACK_A,
+            ghostClips: [],
+        });
+        yeastStore.hydrate();
+        setActiveYeastDevice(null);
+    }
+
+    function compileAnyEnvelope(action: AppAction, groupId: string) {
+        return createVersionedCommandEnvelope({
+            action,
+            availableDeviceVersions: {},
+            expectedEffect: action.type,
+            normalizedProjectRevision: 'rev-1',
+            objectReferences: [],
+            parameterUnits: [],
+            reason: 'Test envelope batch order',
+            time: [],
+            groupId,
+        });
+    }
+
+    it('conflicts when a device-less addYeastProcessor envelope follows removeTrack in a batch', async () => {
+        seedTwoYeastTracksSelectedA();
+        const removeA: AppAction = { type: 'removeTrack', payload: { trackId: TRACK_A } };
+        const addAction = addProcessorAction();
+        const result = await executeAppActionBatch([removeA, addAction], {
+            commandEnvelopes: [compileAnyEnvelope(removeA, GROUP_ID), compileAnyEnvelope(addAction, GROUP_ID)],
+            groupId: GROUP_ID,
+        });
+        flushAutomergeStorageWrites();
+
+        expect(result.status).toBe('conflicted');
+        expect(readYeastRack(DEVICE_A).processors).toEqual([]);
+        expect(readYeastRack(DEVICE_B).processors).toEqual([]);
+    });
+
+    it('conflicts when a device-less removeYeastProcessor envelope follows removeTrack in a batch', async () => {
+        seedTwoYeastTracksSelectedA();
+        await executeAppAction(addProcessorAction({ deviceId: DEVICE_A }));
+        await executeAppAction(addProcessorAction({ deviceId: DEVICE_B }));
+        flushAutomergeStorageWrites();
+        setActiveYeastDevice(null);
+
+        const removeA: AppAction = { type: 'removeTrack', payload: { trackId: TRACK_A } };
+        const expectedProcessor = readYeastRack(DEVICE_A).processors[0]!;
+        const removeAction: AppAction = {
+            type: 'removeYeastProcessor',
+            payload: {
+                processorId: PROCESSOR_ID,
+                expectedProcessor,
+                expectedIndex: 0,
+            },
+        };
+
+        const result = await executeAppActionBatch([removeA, removeAction], {
+            commandEnvelopes: [compileAnyEnvelope(removeA, GROUP_ID), compileAnyEnvelope(removeAction, GROUP_ID)],
+            groupId: GROUP_ID,
+        });
+        flushAutomergeStorageWrites();
+
+        expect(result.status).toBe('conflicted');
+        expect(readYeastRack(DEVICE_A).processors.map((processor) => processor.id)).toEqual([PROCESSOR_ID]);
+        expect(readYeastRack(DEVICE_B).processors.map((processor) => processor.id)).toEqual([PROCESSOR_ID]);
+    });
+
+    it('commits a device-less addYeastProcessor envelope when addTrack follows it in a batch', async () => {
+        seedTwoYeastTracksSelectedA();
+        const addAction = addProcessorAction();
+        const addTrackAction: AppAction = {
+            type: 'addTrack',
+            payload: { id: 'extra-track', kind: 'midi', name: 'Extra', select: false },
+        };
+        const result = await executeAppActionBatch([addAction, addTrackAction], {
+            commandEnvelopes: [compileAnyEnvelope(addAction, GROUP_ID), compileAnyEnvelope(addTrackAction, GROUP_ID)],
+            groupId: GROUP_ID,
+        });
+        flushAutomergeStorageWrites();
+
+        expect(result.status).toBe('committed');
+        expect(readYeastRack(DEVICE_A).processors.map((processor) => processor.id)).toEqual([PROCESSOR_ID]);
+        expect(readYeastRack(DEVICE_B).processors).toEqual([]);
+        expect(undoHistoryStore.value?.past).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({
+                    kind: 'action',
+                    groupId: GROUP_ID,
+                    inverseAction: expect.objectContaining({
+                        type: 'removeYeastProcessor',
+                        payload: expect.objectContaining({ processorId: PROCESSOR_ID, deviceId: DEVICE_A }),
+                    }),
+                }),
+            ])
+        );
+    });
 });
