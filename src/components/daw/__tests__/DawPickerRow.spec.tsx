@@ -42,16 +42,19 @@ describe('DawPickerRow', () => {
         it('applies the active recessed selection class when active is true', () => {
             render(<DawPickerRow heading="Item" active onClick={vi.fn()} />);
             const button = screen.getByRole('button', { name: 'Item' });
-            expect(button.className).toContain('bg-lit/10');
-            expect(button.className).toContain('ring-lit');
+            expect(button.className).toContain('bg-surface-raised');
+            expect(button.className).toContain('var(--color-light-edge)');
+            expect(button.className).toContain('text-text-primary');
+            expect(button.className).toContain('inset_2px_0_0_var(--color-lit)');
         });
 
         it('applies the recessed hover class when active is false', () => {
             render(<DawPickerRow heading="Item" onClick={vi.fn()} />);
             const button = screen.getByRole('button', { name: 'Item' });
             expect(button.className).toContain('bg-bg-recess');
-            expect(button.className).toContain('hover:bg-accent');
-            expect(button.className).toContain('hover:ring-border-active');
+            expect(button.className).toContain('hover:bg-surface-panel');
+            expect(button.className).toContain('hover:text-text-primary');
+            expect(button.className).not.toContain('inset_2px_0_0_var(--color-lit)');
         });
 
         it('merges a custom className without clobbering the base variant classes', () => {
@@ -59,7 +62,7 @@ describe('DawPickerRow', () => {
             const button = screen.getByRole('button', { name: 'Item' });
             expect(button.className).toContain('my-custom');
             // active variant class survives the merge
-            expect(button.className).toContain('bg-lit/10');
+            expect(button.className).toContain('bg-surface-raised');
         });
     });
 

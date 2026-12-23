@@ -3,11 +3,8 @@ import { type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
 import { Row } from '#/components/layout';
 import { cn } from '#/utils/Styles/cn';
 
-import {
-    RECESSED_HOVER_CLASS_NAME,
-    RECESSED_SELECTED_CLASS_NAME,
-    RECESSED_SURFACE_CLASS_NAME,
-} from './recessedSurface';
+import { RECESSED_SURFACE_CLASS_NAME } from './recessedSurface';
+import { FOCUS_ROW_CLASS_NAME, HOVER_ROW_CLASS_NAME, SELECTED_ROW_CLASS_NAME } from './rowState';
 
 export type DawFilterChipOption<Value extends string> = {
     value: Value;
@@ -93,11 +90,12 @@ export const DawFilterChipGroup = <Value extends string>({
                         tabIndex={index === tabStopIndex ? 0 : -1}
                         onClick={() => onValueChange(option.value)}
                         className={cn(
-                            'flex cursor-pointer items-center gap-1 border border-transparent px-2.5 py-1 text-caption font-medium outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring',
+                            'flex cursor-pointer items-center gap-1 border border-transparent px-2.5 py-1 text-caption font-medium outline-none transition-colors',
                             RECESSED_SURFACE_CLASS_NAME,
+                            FOCUS_ROW_CLASS_NAME,
                             isActive
-                                ? cn(RECESSED_SELECTED_CLASS_NAME, 'text-lit', option.activeClassName)
-                                : cn('text-text-tertiary hover:text-foreground', RECESSED_HOVER_CLASS_NAME)
+                                ? cn(SELECTED_ROW_CLASS_NAME, 'text-lit', option.activeClassName)
+                                : cn('text-text-tertiary hover:text-foreground', HOVER_ROW_CLASS_NAME)
                         )}
                     >
                         {option.icon}

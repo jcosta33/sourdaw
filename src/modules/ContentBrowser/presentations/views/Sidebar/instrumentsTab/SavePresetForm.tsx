@@ -64,7 +64,7 @@ function SavePresetFields({
                 <Button
                     variant="ghost"
                     size="icon-xs"
-                    className="h-7 w-7 hover:bg-surface-overlay"
+                    className="h-7 w-7 hover:bg-accent"
                     onClick={onCancel}
                     aria-label="Cancel"
                 >

@@ -3,11 +3,8 @@ import { type ReactElement, type ReactNode } from 'react';
 import { Row } from '#/components/layout';
 import { cn } from '#/utils/Styles/cn';
 
-import {
-    RECESSED_HOVER_CLASS_NAME,
-    RECESSED_SELECTED_CLASS_NAME,
-    RECESSED_SURFACE_CLASS_NAME,
-} from './recessedSurface';
+import { RECESSED_SURFACE_CLASS_NAME } from './recessedSurface';
+import { FOCUS_ROW_CLASS_NAME, HOVER_ROW_CLASS_NAME, SELECTED_ROW_CLASS_NAME } from './rowState';
 
 type DawPickerRowProps = {
     heading: ReactNode;
@@ -48,7 +45,8 @@ export const DawPickerRow = ({
         'group my-px w-full text-left transition-all',
         RECESSED_SURFACE_CLASS_NAME,
         compact ? 'px-2 py-1.5' : 'px-3 py-2',
-        active ? RECESSED_SELECTED_CLASS_NAME : RECESSED_HOVER_CLASS_NAME,
+        active ? SELECTED_ROW_CLASS_NAME : HOVER_ROW_CLASS_NAME,
+        FOCUS_ROW_CLASS_NAME,
         className
     );
 

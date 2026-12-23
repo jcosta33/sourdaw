@@ -3,7 +3,8 @@ import { type HTMLAttributes, type ReactElement, type ReactNode } from 'react';
 import { Row, Stack } from '#/components/layout';
 import { cn } from '#/utils/Styles/cn';
 
-import { RECESSED_HOVER_CLASS_NAME, RECESSED_SURFACE_CLASS_NAME } from './recessedSurface';
+import { RECESSED_SURFACE_CLASS_NAME } from './recessedSurface';
+import { FOCUS_ROW_CLASS_NAME, HOVER_ROW_CLASS_NAME } from './rowState';
 
 type DawPickerCardProps = HTMLAttributes<HTMLDivElement> & {
     media?: ReactNode;
@@ -29,7 +30,8 @@ export const DawPickerCard = ({
         className={cn(
             'group overflow-hidden transition-all duration-200',
             RECESSED_SURFACE_CLASS_NAME,
-            RECESSED_HOVER_CLASS_NAME,
+            HOVER_ROW_CLASS_NAME,
+            FOCUS_ROW_CLASS_NAME,
             className
         )}
         {...props}
