@@ -626,9 +626,9 @@ describe('updateNativeLiveGraphSessionTransportMaps single engine batch (#7741)'
             return reply.promise;
         });
         const replacementBackend: AudioGraphBackend = {
-            kind: 'native-live',
+            backendId: 'native/live',
             apply: vi.fn(() => Promise.resolve(appliedResult({ loopEnabled: true }))),
-            dispose: vi.fn(() => Promise.resolve()),
+            dispose: () => undefined,
         };
         const replacementRegion: EngineLoopRegion = { enabled: true, startSeconds: 4, endSeconds: 6 };
         nativeLiveGraphSession.loopRegion = { enabled: false, startSeconds: 1, endSeconds: 2 };
