@@ -56,6 +56,7 @@ describe('SpatialPanner', () => {
             lineTo: vi.fn(),
             stroke: vi.fn(),
             fill: vi.fn(),
+            setTransform: vi.fn(),
             fillText: (text: string, x: number, y: number) => {
                 texts.push({ text, x, y, align: ctx.textAlign, baseline: ctx.textBaseline });
             },
@@ -81,6 +82,41 @@ describe('SpatialPanner', () => {
             baseline: 'top',
         });
         expect(texts.some((entry) => entry.text.includes('%') && entry.text.includes('°'))).toBe(false);
+    });
+
+    it('backs the canvas at the device ratio and sizes it once per size, not on each source move', () => {
+        vi.stubGlobal('devicePixelRatio', 2);
+        const setTransform = vi.fn();
+        const fakeContext = new Proxy(
+            {},
+            {
+                get: (_target, key) => {
+                    if (key === 'setTransform') {
+                        return setTransform;
+                    }
+                    return key === 'shadowBlur' ? 0 : vi.fn();
+                },
+                set: () => true,
+            }
+        );
+        vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+            () => fakeContext as unknown as CanvasRenderingContext2D
+        );
+        try {
+            const { container, rerender } = render(<SpatialPanner size={120} azimuth={0} distance={0.5} />);
+            const canvas = container.querySelector('canvas')!;
+            expect(canvas.width).toBe(240);
+            expect(canvas.height).toBe(240);
+            expect(canvas.style.width).toBe('120px');
+            expect(canvas.style.height).toBe('120px');
+            expect(setTransform).toHaveBeenCalledWith(2, 0, 0, 2, 0, 0);
+            expect(setTransform).toHaveBeenCalledTimes(1);
+
+            rerender(<SpatialPanner size={120} azimuth={90} distance={0.5} />);
+            expect(setTransform).toHaveBeenCalledTimes(1);
+        } finally {
+            vi.unstubAllGlobals();
+        }
     });
 
     it('keeps a focus-visible outline inside the canvas so keyboard focus stays visible', () => {

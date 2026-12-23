@@ -12,6 +12,7 @@ import {
     useState,
 } from 'react';
 
+import { sizeScreenCanvas } from '../renderers/screenCanvas';
 import { SCREEN_INSET_PX, SCREEN_LABEL_FONT, screenColor } from '../renderers/screenPalette';
 import { ScreenFrame } from './ScreenFrame';
 
@@ -46,6 +47,15 @@ export const SpatialPanner = ({
     const cx = size / 2;
     const cy = size / 2;
     const maxRadius = size * 0.42;
+
+    // Sized on size changes only: the draw effect below reruns on every source move.
+    useEffect(() => {
+        const canvas = canvasRef.current;
+        const ctx = canvas?.getContext('2d');
+        if (canvas && ctx) {
+            sizeScreenCanvas(canvas, ctx, size, size);
+        }
+    }, [size]);
 
     useEffect(() => {
         const canvas = canvasRef.current;
@@ -179,6 +189,7 @@ export const SpatialPanner = ({
                 ref={canvasRef}
                 width={size}
                 height={size}
+                style={{ width: `${size}px`, height: `${size}px` }}
                 className="block cursor-crosshair focus-visible:outline-2 focus-visible:-outline-offset-3 focus-visible:outline-ring"
                 aria-label={`Spatial panner: ${azimuth}° azimuth, ${(distance * 100).toFixed(0)}% distance`}
                 role="slider"
