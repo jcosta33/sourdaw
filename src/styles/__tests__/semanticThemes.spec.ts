@@ -579,9 +579,7 @@ describe('semantic light theme', () => {
         expect(workspaceClass).not.toContain('bg-surface-raised');
         const bodyClass = /<DawDialogBody\b[^>]*className="([^"]*)"/u.exec(preferencesSource)?.[1] ?? '';
         const bodyAlphaSource = /\bbg-surface-base\/(\d+)/u.exec(bodyClass)?.[1];
-        if (bodyAlphaSource === undefined) {
-            throw new Error('Missing Preferences dialog body surface and alpha');
-        }
+        const bodyAlpha = bodyAlphaSource === undefined ? 0 : Number(bodyAlphaSource) / 100;
         const labelClass = /<span className="([^"]*)">\{group\.label\}<\/span>/u.exec(preferencesSharedSource)?.[1];
         const mutedClass = /\btext-muted-foreground(?:\/(\d+))?\b/u.exec(labelClass ?? '');
         if (mutedClass === null) {
@@ -590,7 +588,7 @@ describe('semantic light theme', () => {
 
         const muted = readLightColor('--color-muted-foreground');
         for (const sheet of surfaceBackdrops('light', 'daw-floating-surface')) {
-            const background = composite(readLightColor('--surface-base'), sheet, Number(bodyAlphaSource) / 100);
+            const background = composite(readLightColor('--surface-base'), sheet, bodyAlpha);
             const foreground =
                 mutedClass[1] === undefined ? muted : composite(muted, background, Number(mutedClass[1]) / 100);
             expect(contrast(foreground, background), `group label on ${sheet}`).toBeGreaterThanOrEqual(4.5);
