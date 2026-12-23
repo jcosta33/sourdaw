@@ -127,7 +127,7 @@ vi.mock('../../engine/TrackNode', () => {
                 precedingDeviceIds?: readonly string[],
                 parameterIds: readonly string[] = []
             ) => {
-                if (type === 'grand-boule' || injectedWithheldDeviceTypes.has(type)) {
+                if (injectedWithheldDeviceTypes.has(type)) {
                     return false;
                 }
                 if (
