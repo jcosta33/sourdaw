@@ -98,6 +98,28 @@ function hasSafePlanStructure(payload: unknown): boolean {
     );
 }
 
+function inverseBranchesMatchCandidates(
+    inverse: DeleteDrumPreviewBranchesPayload,
+    forward: Extract<AppAction, { type: 'createDrumPreviewBranches' }>['payload']
+): boolean {
+    if (
+        inverse.ownerId !== forward.ownerId ||
+        inverse.expectedSourceBranchId !== forward.expectedSourceBranchId ||
+        inverse.branches.length !== forward.candidates.length
+    ) {
+        return false;
+    }
+    return inverse.branches.every((branch, index) => {
+        const candidate = forward.candidates[index];
+        return (
+            candidate !== undefined &&
+            branch.branchId === candidate.branchId &&
+            branch.branchName === candidate.branchName &&
+            branch.rootDocId === candidate.rootDocId
+        );
+    });
+}
+
 export function isCreateDrumPreviewBranchesSessionEntry(entry: HandlerSessionActionEntry): boolean {
     const { action, inverseAction, redoAction } = entry;
     if (
@@ -110,23 +132,8 @@ export function isCreateDrumPreviewBranchesSessionEntry(entry: HandlerSessionAct
     ) {
         return false;
     }
-    const forward = action.payload;
-    const inverse = inverseAction.payload;
-    if (
-        inverse.ownerId !== forward.ownerId ||
-        inverse.expectedSourceBranchId !== forward.expectedSourceBranchId ||
-        inverse.branches.length !== forward.candidates.length
-    ) {
-        return false;
-    }
-    const branchesMatchCandidates = inverse.branches.every((branch, index) => {
-        const candidate = forward.candidates[index];
-        return (
-            candidate !== undefined &&
-            branch.branchId === candidate.branchId &&
-            branch.branchName === candidate.branchName &&
-            branch.rootDocId === candidate.rootDocId
-        );
-    });
-    return branchesMatchCandidates && valuesEqual(redoAction.payload, action.payload);
+    return (
+        inverseBranchesMatchCandidates(inverseAction.payload, action.payload) &&
+        valuesEqual(redoAction.payload, action.payload)
+    );
 }

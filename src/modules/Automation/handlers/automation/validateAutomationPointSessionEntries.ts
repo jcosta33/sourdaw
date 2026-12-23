@@ -69,10 +69,7 @@ export function isRemoveAutomationPointPayload(payload: unknown): payload is Rem
     );
 }
 
-function hasValidOptionalAddPointFields(payload: Record<string, unknown>): boolean {
-    if (payload.pointId !== undefined && !isNonEmptyString(payload.pointId)) {
-        return false;
-    }
+function hasValidOptionalShapeFields(payload: Record<string, unknown>): boolean {
     if (payload.curve !== undefined && (typeof payload.curve !== 'string' || !AUTOMATION_CURVES.has(payload.curve))) {
         return false;
     }
@@ -82,6 +79,10 @@ function hasValidOptionalAddPointFields(payload: Record<string, unknown>): boole
     if (payload.stairSteps !== undefined && (!isFiniteNumber(payload.stairSteps) || payload.stairSteps < 0)) {
         return false;
     }
+    return true;
+}
+
+function hasValidOptionalControlPoints(payload: Record<string, unknown>): boolean {
     if (payload.cp1 !== undefined && !isExactControlPoint(payload.cp1)) {
         return false;
     }
@@ -89,6 +90,13 @@ function hasValidOptionalAddPointFields(payload: Record<string, unknown>): boole
         return false;
     }
     return true;
+}
+
+function hasValidOptionalAddPointFields(payload: Record<string, unknown>): boolean {
+    if (payload.pointId !== undefined && !isNonEmptyString(payload.pointId)) {
+        return false;
+    }
+    return hasValidOptionalShapeFields(payload) && hasValidOptionalControlPoints(payload);
 }
 
 export function isValidAddAutomationPointPayload(payload: unknown): payload is AddAutomationPointPayload {
@@ -105,7 +113,8 @@ export function isValidAddAutomationPointPayload(payload: unknown): payload is A
         return false;
     }
     const presentLevelKeys = LEVEL_KEYS.filter((key) => payload[key] !== undefined);
-    return presentLevelKeys.length === 1 && isFiniteNumber(payload[presentLevelKeys[0]!]);
+    const levelKey = presentLevelKeys[0];
+    return presentLevelKeys.length === 1 && levelKey !== undefined && isFiniteNumber(payload[levelKey]);
 }
 
 export function isAddAutomationPointSessionEntry(entry: HandlerSessionActionEntry): boolean {
@@ -129,6 +138,32 @@ export function isAddAutomationPointSessionEntry(entry: HandlerSessionActionEntr
     );
 }
 
+type RestorePresencePayload = Extract<AppAction, { type: 'restoreAutomationPointPresence' }>['payload'];
+
+function hasMatchingPresencePair(laneId: string, inv: RestorePresencePayload, redo: RestorePresencePayload): boolean {
+    return (
+        inv.laneId === laneId &&
+        redo.laneId === laneId &&
+        inv.expectedPresence === 'absent' &&
+        inv.replacementPresence === 'present' &&
+        redo.expectedPresence === 'present' &&
+        redo.replacementPresence === 'absent'
+    );
+}
+
+function hasMatchingPointSnapshots(
+    actionPointId: string | undefined,
+    inv: RestorePresencePayload,
+    redo: RestorePresencePayload
+): boolean {
+    return (
+        inv.equalBeatIndex === redo.equalBeatIndex &&
+        automationPointSnapshotsMatch([inv.point], [redo.point]) &&
+        automationPointSnapshotsMatch(inv.expectedEqualBeatPoints, redo.expectedEqualBeatPoints) &&
+        (actionPointId === undefined || inv.point.id === actionPointId)
+    );
+}
+
 function isLinkedFollowerRemovePair(
     actionPayload: RemoveAutomationPointPayload,
     inverseAction: HandlerSessionActionEntry['inverseAction'],
@@ -145,17 +180,9 @@ function isLinkedFollowerRemovePair(
     const inv = inverseAction.payload;
     const redo = redoAction.payload;
     return (
-        inv.laneId === actionPayload.laneId &&
-        redo.laneId === actionPayload.laneId &&
-        inv.expectedPresence === 'absent' &&
-        inv.replacementPresence === 'present' &&
-        redo.expectedPresence === 'present' &&
-        redo.replacementPresence === 'absent' &&
+        hasMatchingPresencePair(actionPayload.laneId, inv, redo) &&
         ownersMatch(inv.owner, redo.owner) &&
-        inv.equalBeatIndex === redo.equalBeatIndex &&
-        automationPointSnapshotsMatch([inv.point], [redo.point]) &&
-        automationPointSnapshotsMatch(inv.expectedEqualBeatPoints, redo.expectedEqualBeatPoints) &&
-        (actionPayload.pointId === undefined || inv.point.id === actionPayload.pointId)
+        hasMatchingPointSnapshots(actionPayload.pointId, inv, redo)
     );
 }
 

@@ -15,6 +15,44 @@ function hasValidCandidateActorId(branchId: string): boolean {
     return /^[0-9a-f]{32}$/u.test(branchId.replaceAll('-', ''));
 }
 
+type PlanPayload = CreateDrumPreviewBranchesAction['payload'];
+
+function hasValidExpectedDocuments(expectedDocuments: PlanPayload['expectedDocuments']): boolean {
+    return (
+        expectedDocuments.length > 0 &&
+        new Set(expectedDocuments.map(({ docId }) => docId)).size === expectedDocuments.length &&
+        expectedDocuments.some(({ docId }) => docId === DOC_PREFIX_ROOT)
+    );
+}
+
+function hasValidSectionBounds(payload: PlanPayload): boolean {
+    return (
+        payload.sectionId.length > 0 &&
+        payload.sectionName.length > 0 &&
+        Number.isFinite(payload.sectionStartBeat) &&
+        Number.isFinite(payload.sectionEndBeat) &&
+        payload.sectionEndBeat > payload.sectionStartBeat
+    );
+}
+
+function hasValidCandidates(candidates: PlanPayload['candidates']): boolean {
+    if (
+        candidates.length !== 3 ||
+        new Set(candidates.map(({ branchId }) => branchId)).size !== 3 ||
+        new Set(candidates.map(({ rootDocId }) => rootDocId)).size !== 3
+    ) {
+        return false;
+    }
+    return candidates.every(
+        (candidate, index) =>
+            candidate.branchId.length > 0 &&
+            hasValidCandidateActorId(candidate.branchId) &&
+            candidate.rootDocId === `branch_${candidate.branchId}` &&
+            candidate.recipe === EXPECTED_RECIPES[index] &&
+            candidate.branchName === EXPECTED_NAMES[index]
+    );
+}
+
 export function hasValidDrumPreviewBranchPlanShape(action: CreateDrumPreviewBranchesAction): boolean {
     const { payload } = action;
     return (
@@ -22,24 +60,8 @@ export function hasValidDrumPreviewBranchPlanShape(action: CreateDrumPreviewBran
         Number.isFinite(payload.createdAt) &&
         payload.expectedSourceBranchId.length > 0 &&
         payload.expectedBranchState.activeBranchId === payload.expectedSourceBranchId &&
-        payload.expectedDocuments.length > 0 &&
-        new Set(payload.expectedDocuments.map(({ docId }) => docId)).size === payload.expectedDocuments.length &&
-        payload.expectedDocuments.some(({ docId }) => docId === DOC_PREFIX_ROOT) &&
-        payload.sectionId.length > 0 &&
-        payload.sectionName.length > 0 &&
-        Number.isFinite(payload.sectionStartBeat) &&
-        Number.isFinite(payload.sectionEndBeat) &&
-        payload.sectionEndBeat > payload.sectionStartBeat &&
-        payload.candidates.length === 3 &&
-        new Set(payload.candidates.map(({ branchId }) => branchId)).size === 3 &&
-        new Set(payload.candidates.map(({ rootDocId }) => rootDocId)).size === 3 &&
-        payload.candidates.every(
-            (candidate, index) =>
-                candidate.branchId.length > 0 &&
-                hasValidCandidateActorId(candidate.branchId) &&
-                candidate.rootDocId === `branch_${candidate.branchId}` &&
-                candidate.recipe === EXPECTED_RECIPES[index] &&
-                candidate.branchName === EXPECTED_NAMES[index]
-        )
+        hasValidExpectedDocuments(payload.expectedDocuments) &&
+        hasValidSectionBounds(payload) &&
+        hasValidCandidates(payload.candidates)
     );
 }

@@ -171,6 +171,38 @@ function createRecordingReplayContracts(): readonly SessionActionContract[] {
     ];
 }
 
+function createTransportRenderBranchAndPointReplayContracts(): readonly SessionActionContract[] {
+    return [
+        {
+            actionType: 'removeAutomationPoint',
+            operationVersion: 1,
+            role: 'forward',
+            validateArguments: (payload: unknown) =>
+                validateVersionedCommandArguments('removeAutomationPoint', payload) &&
+                getHandlerByType('removeAutomationPoint')?.validateSessionActionArguments?.(payload) === true,
+            validateEntry: (entry) => getHandlerByType('removeAutomationPoint')?.validateSessionEntry?.(entry) === true,
+        },
+        createInternalReplayContract('restorePunchRegion'),
+        createInternalReplayContract('restoreMasterGain'),
+        createInternalReplayContract('removeRenderedProjectSections'),
+        createInternalReplayContract('deleteDrumPreviewBranches'),
+    ];
+}
+
+function createCapturedDeviceReplayContracts(): readonly SessionActionContract[] {
+    return [
+        createCapturedDeviceReplayContract('setBacteriaFactoryPatch'),
+        createCapturedDeviceReplayContract('setCrustFactoryPreset'),
+        createCapturedDeviceReplayContract('setGlutenFactoryPreset'),
+        createCapturedDeviceReplayContract('setGrandBouleDeviceState'),
+        createCapturedDeviceReplayContract('setGrinderFactoryPreset'),
+        createCapturedDeviceReplayContract('setLevainIdentity'),
+        createCapturedDeviceReplayContract('setProofPatchSelection'),
+        createCapturedDeviceReplayContract('setToasterFactoryKit'),
+        createCapturedDeviceReplayContract('setToasterMasterGain'),
+    ];
+}
+
 /**
  * Local actions and internal inverse actions are replayable session state, not
  * provider operations. Keep these contracts separate from executable discovery
@@ -190,15 +222,7 @@ export function getInternalUndoSessionReplayContracts(): readonly SessionActionC
                 getHandlerByType('insertAutomationLanePoints')?.validateSessionEntry?.(entry) === true,
             restoreEntry: (entry) => getHandlerByType('insertAutomationLanePoints')?.restoreSessionEntry?.(entry),
         },
-        createCapturedDeviceReplayContract('setBacteriaFactoryPatch'),
-        createCapturedDeviceReplayContract('setCrustFactoryPreset'),
-        createCapturedDeviceReplayContract('setGlutenFactoryPreset'),
-        createCapturedDeviceReplayContract('setGrandBouleDeviceState'),
-        createCapturedDeviceReplayContract('setGrinderFactoryPreset'),
-        createCapturedDeviceReplayContract('setLevainIdentity'),
-        createCapturedDeviceReplayContract('setProofPatchSelection'),
-        createCapturedDeviceReplayContract('setToasterFactoryKit'),
-        createCapturedDeviceReplayContract('setToasterMasterGain'),
+        ...createCapturedDeviceReplayContracts(),
         createInternalReplayContract('discardRecording'),
         createInternalReplayContract('restoreRecording'),
         createOwnerEntryReplayContract('editTempoMap'),
@@ -227,19 +251,7 @@ export function getInternalUndoSessionReplayContracts(): readonly SessionActionC
         ...createLoopAndSoloSafeReplayContracts(),
         ...createTransportBarsReplayContracts(),
         ...createTransportToggleReplayContracts(),
-        {
-            actionType: 'removeAutomationPoint',
-            operationVersion: 1,
-            role: 'forward',
-            validateArguments: (payload: unknown) =>
-                validateVersionedCommandArguments('removeAutomationPoint', payload) &&
-                getHandlerByType('removeAutomationPoint')?.validateSessionActionArguments?.(payload) === true,
-            validateEntry: (entry) => getHandlerByType('removeAutomationPoint')?.validateSessionEntry?.(entry) === true,
-        },
-        createInternalReplayContract('restorePunchRegion'),
-        createInternalReplayContract('restoreMasterGain'),
-        createInternalReplayContract('removeRenderedProjectSections'),
-        createInternalReplayContract('deleteDrumPreviewBranches'),
+        ...createTransportRenderBranchAndPointReplayContracts(),
         createInternalReplayContract('discardCreatedTrack'),
         createInternalReplayContract('discardDuplicatedClip'),
         createInternalReplayContract('discardDrawnClip'),

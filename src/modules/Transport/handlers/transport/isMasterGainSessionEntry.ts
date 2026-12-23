@@ -55,27 +55,29 @@ function readOptionalNumber(value: unknown): number | undefined {
     return typeof value === 'number' ? value : undefined;
 }
 
-export function isSetMasterGainSessionEntry(entry: HandlerSessionActionEntry): boolean {
-    const { action } = entry;
+function isValidSetMasterGainPayload(payload: unknown): payload is Record<string, unknown> {
     if (
-        action.type !== 'setMasterGain' ||
-        !isRecord(action.payload) ||
-        !Object.keys(action.payload).every((key) => SET_MASTER_GAIN_ALLOWED_KEYS.has(key)) ||
-        !hasValidOptionalFiniteField(action.payload, 'gain') ||
-        !hasValidOptionalFiniteField(action.payload, 'gainDb') ||
-        !hasValidOptionalFiniteField(action.payload, 'deltaDb')
+        !isRecord(payload) ||
+        !Object.keys(payload).every((key) => SET_MASTER_GAIN_ALLOWED_KEYS.has(key)) ||
+        !hasValidOptionalFiniteField(payload, 'gain') ||
+        !hasValidOptionalFiniteField(payload, 'gainDb') ||
+        !hasValidOptionalFiniteField(payload, 'deltaDb')
     ) {
         return false;
     }
-    const hasExpectedPercent = action.payload.expectedPercent !== undefined;
-    if (hasExpectedPercent && !isMasterGainPercent(action.payload.expectedPercent)) {
+    return payload.expectedPercent === undefined || isMasterGainPercent(payload.expectedPercent);
+}
+
+export function isSetMasterGainSessionEntry(entry: HandlerSessionActionEntry): boolean {
+    const { action } = entry;
+    if (action.type !== 'setMasterGain' || !isValidSetMasterGainPayload(action.payload)) {
         return false;
     }
     const pair = extractRestoreMasterGainPair(entry);
     if (!pair) {
         return false;
     }
-    if (hasExpectedPercent && action.payload.expectedPercent !== pair.before) {
+    if (action.payload.expectedPercent !== undefined && action.payload.expectedPercent !== pair.before) {
         return false;
     }
     const resolved = resolveLevelFields(

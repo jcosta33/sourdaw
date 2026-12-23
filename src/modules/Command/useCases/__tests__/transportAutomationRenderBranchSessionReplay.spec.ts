@@ -319,8 +319,8 @@ function primeDrumPreviewFixture(): Extract<AppAction, { type: 'createDrumPrevie
             branchName: EXPECTED_BRANCH_NAMES[index]!,
             rootDocId: `branch_${branchId}`,
             recipe,
-            snareNotes: snareCandidate.map((note) => ({ ...note })),
-            hiHatNotes: hiHatCandidate.map((note) => ({ ...note })),
+            snareNotes: [...snareCandidate],
+            hiHatNotes: [...hiHatCandidate],
         };
     });
 
@@ -847,7 +847,7 @@ describe('transport, automation, audio rendering, and drum preview branch sessio
                 'createDrumPreviewBranches'
             );
 
-            const parsed = JSON.parse(serialized!) as SavedHistory;
+            const parsed = savedHistory();
             const tampered = rewriteLastPastEntry(parsed, (entry) => {
                 const inv = entry.inverseAction;
                 if (!isRecord(inv) || !isRecord(inv.payload) || !Array.isArray(inv.payload.branches)) {

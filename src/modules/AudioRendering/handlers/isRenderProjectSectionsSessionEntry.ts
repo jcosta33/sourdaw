@@ -29,6 +29,28 @@ function isDenseNonEmptyArray(value: unknown): value is unknown[] {
     return true;
 }
 
+function hasValidJobTiming(startBeat: unknown, endBeat: unknown, tailSeconds: unknown): boolean {
+    return (
+        typeof startBeat === 'number' &&
+        Number.isFinite(startBeat) &&
+        typeof endBeat === 'number' &&
+        Number.isFinite(endBeat) &&
+        endBeat > startBeat &&
+        typeof tailSeconds === 'number' &&
+        Number.isFinite(tailSeconds) &&
+        tailSeconds >= 0
+    );
+}
+
+function hasValidJobSampleRate(sampleRate: unknown): boolean {
+    return (
+        typeof sampleRate === 'number' &&
+        Number.isInteger(sampleRate) &&
+        sampleRate >= MIN_RENDER_JOB_SAMPLE_RATE &&
+        sampleRate <= MAX_RENDER_JOB_SAMPLE_RATE
+    );
+}
+
 export function isRenderProjectSectionJob(value: unknown): value is RenderProjectSectionJobSnapshot {
     if (!isRecord(value) || Object.keys(value).length !== JOB_KEYS.length) {
         return false;
@@ -41,18 +63,8 @@ export function isRenderProjectSectionJob(value: unknown): value is RenderProjec
         isNonEmptyString(jobId) &&
         isNonEmptyString(sectionId) &&
         typeof sectionName === 'string' &&
-        typeof startBeat === 'number' &&
-        Number.isFinite(startBeat) &&
-        typeof endBeat === 'number' &&
-        Number.isFinite(endBeat) &&
-        endBeat > startBeat &&
-        typeof sampleRate === 'number' &&
-        Number.isInteger(sampleRate) &&
-        sampleRate >= MIN_RENDER_JOB_SAMPLE_RATE &&
-        sampleRate <= MAX_RENDER_JOB_SAMPLE_RATE &&
-        typeof tailSeconds === 'number' &&
-        Number.isFinite(tailSeconds) &&
-        tailSeconds >= 0
+        hasValidJobTiming(startBeat, endBeat, tailSeconds) &&
+        hasValidJobSampleRate(sampleRate)
     );
 }
 
@@ -86,19 +98,8 @@ function jobsMatch(a: RenderProjectSectionJobSnapshot, b: RenderProjectSectionJo
     );
 }
 
-export function isRemoveRenderedProjectSectionsPayload(
-    payload: unknown
-): payload is { sectionIds: string[]; jobs: RenderProjectSectionJobSnapshot[] } {
-    if (
-        !isRecord(payload) ||
-        Object.keys(payload).length !== 2 ||
-        !Object.hasOwn(payload, 'sectionIds') ||
-        !Object.hasOwn(payload, 'jobs')
-    ) {
-        return false;
-    }
-    const { sectionIds, jobs } = payload;
-    if (!isDenseNonEmptyArray(sectionIds) || !isDenseNonEmptyArray(jobs) || sectionIds.length !== jobs.length) {
+function hasMatchingUniqueJobs(sectionIds: readonly unknown[], jobs: readonly unknown[]): boolean {
+    if (sectionIds.length !== jobs.length) {
         return false;
     }
     const jobIds = new Set<string>();
@@ -118,6 +119,21 @@ export function isRemoveRenderedProjectSectionsPayload(
     return true;
 }
 
+export function isRemoveRenderedProjectSectionsPayload(
+    payload: unknown
+): payload is { sectionIds: string[]; jobs: RenderProjectSectionJobSnapshot[] } {
+    if (
+        !isRecord(payload) ||
+        Object.keys(payload).length !== 2 ||
+        !Object.hasOwn(payload, 'sectionIds') ||
+        !Object.hasOwn(payload, 'jobs')
+    ) {
+        return false;
+    }
+    const { sectionIds, jobs } = payload;
+    return isDenseNonEmptyArray(sectionIds) && isDenseNonEmptyArray(jobs) && hasMatchingUniqueJobs(sectionIds, jobs);
+}
+
 export function isRenderProjectSectionsSessionEntry(entry: HandlerSessionActionEntry): boolean {
     const { action, inverseAction, redoAction } = entry;
     if (
@@ -135,6 +151,9 @@ export function isRenderProjectSectionsSessionEntry(entry: HandlerSessionActionE
         forward.sectionIds.length === inverse.sectionIds.length &&
         forward.sectionIds.every((sectionId, index) => sectionId === inverse.sectionIds[index]) &&
         forward.jobs.length === inverse.jobs.length &&
-        forward.jobs.every((job, index) => jobsMatch(job, inverse.jobs[index]!))
+        forward.jobs.every((job, index) => {
+            const inverseJob = inverse.jobs[index];
+            return inverseJob !== undefined && jobsMatch(job, inverseJob);
+        })
     );
 }
