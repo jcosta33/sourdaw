@@ -160,6 +160,9 @@ vi.mock('#/modules/MIDI/useCases', async () => ({
     isExactMidiClipDataActionSnapshot: (
         await vi.importActual<typeof import('#/modules/MIDI/useCases')>('#/modules/MIDI/useCases')
     ).isExactMidiClipDataActionSnapshot,
+    isValidMidiClipGlueTransition: (
+        await vi.importActual<typeof import('#/modules/MIDI/useCases')>('#/modules/MIDI/useCases')
+    ).isValidMidiClipGlueTransition,
     decodeMidiClipDataSnapshots: vi.fn(() => null),
     projectDrumPreviewCandidateNotes: vi.fn(() => {
         throw new Error('Unexpected projectDrumPreviewCandidateNotes in this fixture');

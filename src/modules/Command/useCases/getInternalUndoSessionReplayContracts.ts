@@ -189,6 +189,16 @@ function createTransportRenderBranchAndPointReplayContracts(): readonly SessionA
     ];
 }
 
+function createClipEditingReplayContracts(): readonly SessionActionContract[] {
+    return [
+        createInternalReplayContract('restoreClipGlueState'),
+        createInternalReplayContract('restoreCrossfadeClips'),
+        createInternalReplayContract('restoreClipLoop'),
+        createInternalReplayContract('restoreClipLoopLength'),
+        createInternalReplayContract('restoreClipStretchState'),
+    ];
+}
+
 function createCapturedDeviceReplayContracts(): readonly SessionActionContract[] {
     return [
         createCapturedDeviceReplayContract('setBacteriaFactoryPatch'),
@@ -252,6 +262,7 @@ export function getInternalUndoSessionReplayContracts(): readonly SessionActionC
         ...createTransportBarsReplayContracts(),
         ...createTransportToggleReplayContracts(),
         ...createTransportRenderBranchAndPointReplayContracts(),
+        ...createClipEditingReplayContracts(),
         createInternalReplayContract('discardCreatedTrack'),
         createInternalReplayContract('discardDuplicatedClip'),
         createInternalReplayContract('discardDrawnClip'),

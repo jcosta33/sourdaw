@@ -171,6 +171,7 @@ vi.mock('#/modules/MIDI/useCases', () => ({
     replaceFrozenMidiTakeRow: vi.fn<typeof import('#/modules/MIDI/useCases').replaceFrozenMidiTakeRow>(),
     captureEventPositionAt: vi.fn<typeof import('#/modules/MIDI/useCases').captureEventPositionAt>(),
     isExactMidiClipDataActionSnapshot: mocks.isExactMidiClipDataActionSnapshot,
+    isValidMidiClipGlueTransition: vi.fn(() => false),
     decodeMidiClipDataSnapshots: vi.fn(() => null),
     setWebMidiRuntimeEventBus: mocks.setWebMidiRuntimeEventBus,
     projectClipControllerEvents: vi.fn(),

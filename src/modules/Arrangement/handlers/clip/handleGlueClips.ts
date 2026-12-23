@@ -7,6 +7,8 @@ import { prepareClipGlue } from '../../useCases/clipEditing/prepareClipGlue';
 import { restoreClipGlueState } from '../../useCases/clipEditing/restoreClipGlueState';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
+import { isGlueClipsSessionEntry } from './isGlueClipsSessionEntry';
+
 type GlueClipsAction = Extract<AppAction, { type: 'glueClips' }>;
 
 type GluePlan = NonNullable<ReturnType<typeof prepareClipGlue>>;
@@ -94,5 +96,6 @@ export const handleGlueClips = createHandler<'glueClips'>({
     },
     previewExecution: 'isolated-project',
     requiresAbortCompensation: false,
+    validateSessionEntry: isGlueClipsSessionEntry,
     undoable: true,
 });

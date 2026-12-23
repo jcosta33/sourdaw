@@ -7,6 +7,8 @@ import { restoreCrossfadeClips } from '../../useCases/clipEditing/restoreCrossfa
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
+import { isRestoreCrossfadeClipsPayload } from './isCrossfadeClipsSessionEntry';
+
 type ReadCrossfadeSnapshotInput = {
     clipA: { endBeat: number; fadeOutBeats: number };
     clipB: Clip;
@@ -105,5 +107,6 @@ export const handleRestoreCrossfadeClips = createHandler<'restoreCrossfadeClips'
         }
         return snapshotsMatch({ left: readCrossfadeSnapshot({ clipA, clipB }), right: action.payload.replacement });
     },
+    validateSessionActionArguments: isRestoreCrossfadeClipsPayload,
     undoable: false,
 });

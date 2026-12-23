@@ -13930,17 +13930,6 @@
             "count": 6
         }
     },
-    "src/modules/MIDI/useCases/midiClipData/prepareMidiClipGlueState.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 2
-        }
-    },
     "src/modules/MIDI/useCases/midiClipData/replaceFrozenMidiTakeRow.ts": {
         "eslint/complexity": {
             "count": 2
