@@ -117,6 +117,17 @@ function readRows(clipId: string): ClipRows {
  * pass added, Redo restores the same rows with the same ids.
  */
 describe('overdubbed controller rows and undo', () => {
+    let onNotify: ((payload: unknown) => void) | null = null;
+    const notificationBus = {
+        emit: (event: string, payload: unknown) => {
+            if (event === 'ui.notify' && onNotify) {
+                onNotify(payload);
+            }
+            return Promise.resolve();
+        },
+        on: () => () => {},
+    };
+
     beforeEach(() => {
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('overdub controller undo integration');
@@ -158,7 +169,8 @@ describe('overdubbed controller rows and undo', () => {
         });
         resetMidiState();
         setWebMidiRuntimeEventBus({ eventBus: { emit: () => Promise.resolve(), on: () => () => {} } });
-        setNotificationEventBus({ emit: () => Promise.resolve(), on: () => () => {} });
+        onNotify = null;
+        setNotificationEventBus(notificationBus);
     });
 
     afterEach(async () => {
@@ -581,6 +593,8 @@ describe('overdubbed controller rows and undo', () => {
     }
 
     describe('under a production brief lock', () => {
+        const notifications: unknown[] = [];
+
         /** Lock a timeline range, with the admission the app installs at bootstrap. */
         function lockRange(startBeat: number, endBeat: number): void {
             productionBriefAdmissionPort.setGuard(productionBriefActionBatchAdmission.capture);
@@ -600,7 +614,15 @@ describe('overdubbed controller rows and undo', () => {
             });
         }
 
+        beforeEach(() => {
+            notifications.length = 0;
+            onNotify = (payload) => {
+                notifications.push(payload);
+            };
+        });
+
         afterEach(() => {
+            onNotify = null;
             productionBriefAdmissionPort.setGuard(() => ({ allowsCurrent: () => true }));
             projectStore.set(structuredClone(defaultProjectStoreState));
         });
@@ -614,6 +636,7 @@ describe('overdubbed controller rows and undo', () => {
 
             expect(readRows(clipId).cc.length).toBeGreaterThan(1);
             expect(readRows(clipId).pitchBend).toHaveLength(2);
+            expect(notifications).toEqual([]);
         });
 
         it('refuses an overdub into a clip the lock covers and leaves its rows as the take left them', async () => {
@@ -633,6 +656,10 @@ describe('overdubbed controller rows and undo', () => {
 
             expect(readRows(clipId)).toEqual(takeRows);
             expect(undoHistoryStore.value?.past ?? []).toHaveLength(1);
+            expect(notifications).toContainEqual({
+                message: 'Overdub recording could not be saved — its controller data was not kept.',
+                level: 'warning',
+            });
             warn.mockRestore();
         });
     });

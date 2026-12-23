@@ -61,6 +61,10 @@ vi.mock('#/modules/Command/useCases', () => ({
     },
 }));
 
+vi.mock('#/utils/Notification/notifyUser', () => ({
+    notifyUser: vi.fn(),
+}));
+
 const { midiLearnRouting } = await import('../../webMidiInput/midiLearnRouting');
 midiLearnRouting.configure({
     getMidiLearnState: () => mocks.learnState.value,
