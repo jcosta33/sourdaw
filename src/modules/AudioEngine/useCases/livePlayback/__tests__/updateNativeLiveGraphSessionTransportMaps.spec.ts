@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
     setEngineTransportMaps: vi.fn(),
     readBuffer: vi.fn(),
     readLiveMidiProgramme: vi.fn(),
+    rearmAutomation: vi.fn(),
     warn: vi.fn(),
     notifyUser: vi.fn(),
 }));
@@ -24,6 +25,9 @@ vi.mock('../../../repositories/engineTransport/setEngineTransportMaps', () => ({
 }));
 vi.mock('../readLiveMidiProgramme', () => ({
     readLiveMidiProgramme: mocks.readLiveMidiProgramme,
+}));
+vi.mock('../rearmNativeLiveAutomationWriterInPlace', () => ({
+    rearmNativeLiveAutomationWriterInPlace: mocks.rearmAutomation,
 }));
 vi.mock('../../../stores/audioBufferCache', () => ({
     audioBufferCache: { get: mocks.readBuffer },
@@ -212,6 +216,7 @@ function defaultMidiProgramme() {
 
 beforeEach(() => {
     mocks.setEngineTransportMaps.mockReset();
+    mocks.rearmAutomation.mockReset();
     mocks.warn.mockReset();
     mocks.notifyUser.mockReset();
     mocks.readBuffer.mockReturnValue({ duration: 10, length: 480_000, sampleRate: SAMPLE_RATE, numberOfChannels: 2 });
@@ -611,5 +616,69 @@ describe('updateNativeLiveGraphSessionTransportMaps single engine batch (#7741)'
         expect(batches.map((batch) => batch.commands.map((command) => command.kind))).toEqual([['set-transport-maps']]);
         expect(nativeLiveGraphSession.loopRegion).toEqual(movedDisabled);
         expect(nativeLiveGraphSession.loopEnabled).toBe(false);
+    });
+
+    it('declines unchanged-loop updates when abandoned and replaced mid-flight', async () => {
+        const applyStarted = Promise.withResolvers<void>();
+        const reply = Promise.withResolvers<AudioGraphApplyResult>();
+        installAudioAndMidiSession(() => {
+            applyStarted.resolve();
+            return reply.promise;
+        });
+        const replacementBackend: AudioGraphBackend = {
+            kind: 'native-live',
+            apply: vi.fn(() => Promise.resolve(appliedResult({ loopEnabled: true }))),
+            dispose: vi.fn(() => Promise.resolve()),
+        };
+        const replacementRegion: EngineLoopRegion = { enabled: true, startSeconds: 4, endSeconds: 6 };
+        nativeLiveGraphSession.loopRegion = { enabled: false, startSeconds: 1, endSeconds: 2 };
+        nativeLiveGraphSession.loopEnabled = false;
+
+        const update = updateNativeLiveGraphSessionTransportMaps({
+            transportMaps: mapsWith({ enabled: false, startSeconds: 3, endSeconds: 5 }),
+        });
+        await applyStarted.promise;
+        nativeLiveGraphSession.backend = replacementBackend;
+        nativeLiveGraphSession.loopRegion = replacementRegion;
+        nativeLiveGraphSession.loopEnabled = true;
+        reply.resolve(appliedResult({ loopEnabled: false, admittedBatch: 22 }));
+
+        const result = await update;
+        expect(result.outcome).toBe('declined');
+        expect(nativeLiveGraphSession.loopRegion).toEqual(replacementRegion);
+        expect(nativeLiveGraphSession.loopEnabled).toBe(true);
+        expect(mocks.rearmAutomation).not.toHaveBeenCalled();
+    });
+
+    it('marks pendingRearm when a clean MIDI refusal is followed by an uncertain non-MIDI fallback', async () => {
+        const batches: AudioGraphCommandBatch[] = [];
+        installAudioAndMidiSession((batch) => {
+            batches.push(batch);
+            if (batches.length === 1) {
+                return Promise.resolve({
+                    acceptance: 'rejected',
+                    application: 'not-applied',
+                    reason: 'midi refused',
+                });
+            }
+            return Promise.resolve({
+                acceptance: 'accepted',
+                application: 'needs-reconcile',
+                compensation: 'not-attempted',
+                reason: 'partial',
+                runtimeRevision: 1,
+                reports: [],
+            });
+        });
+        nativeLiveMidiWriter.pendingRearm = false;
+
+        const result = await updateNativeLiveGraphSessionTransportMaps({ transportMaps: mapsWith(LOOP) });
+
+        expect(result.outcome).toBe('declined');
+        expect(batches).toHaveLength(2);
+        expect(batches[0]?.commands.some((command) => command.kind === 'clear-midi')).toBe(true);
+        expect(batches[1]?.commands.some((command) => command.kind === 'clear-midi')).toBe(false);
+        expect(nativeLiveMidiWriter.pendingRearm).toBe(true);
+        expect(nativeLiveMidiWriter.loopBatchInFlight).toBe(false);
     });
 });

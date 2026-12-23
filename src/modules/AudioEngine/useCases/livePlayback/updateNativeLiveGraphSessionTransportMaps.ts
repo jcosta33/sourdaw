@@ -168,6 +168,7 @@ function settleUncertainAttempt(input: {
     owner: AudioGraphBackend;
     clipPlan: LoopPlan['clipPlan'];
     attempt: LoopAttempt;
+    hadMidiFailure: boolean;
     captureMutation: ReturnType<typeof nativeRecordingCaptureClockState.beginMutation>;
 }): void {
     if (input.attempt.withClips && input.clipPlan.kind === 'ready') {
@@ -175,7 +176,11 @@ function settleUncertainAttempt(input: {
     } else {
         invalidateFlatClock(input.owner);
     }
-    if (input.attempt.withMidi && nativeLiveMidiWriter.pass) {
+    if (
+        nativeLiveGraphSession.backend === input.owner &&
+        (input.attempt.withMidi || input.hadMidiFailure) &&
+        nativeLiveMidiWriter.pass
+    ) {
         nativeLiveMidiWriter.pendingRearm = true;
     }
     nativeRecordingCaptureClockState.settleMutation(input.captureMutation, 'unknown');
@@ -201,6 +206,7 @@ async function runLoopAttempts(input: {
                 owner: input.owner,
                 clipPlan: input.plan.clipPlan,
                 attempt,
+                hadMidiFailure: midiRefusalReason !== null || input.plan.midiPrepFailed,
                 captureMutation: input.captureMutation,
             });
             throw error;
@@ -222,6 +228,7 @@ async function runLoopAttempts(input: {
                 owner: input.owner,
                 clipPlan: input.plan.clipPlan,
                 attempt,
+                hadMidiFailure: midiRefusalReason !== null || input.plan.midiPrepFailed,
                 captureMutation: input.captureMutation,
             });
             return { kind: 'declined', reason: result.reason };
@@ -306,6 +313,10 @@ async function applyUnchangedLoopMaps(input: {
         nativeRecordingCaptureClockState.settleMutation(input.captureMutation, outcome);
         return { outcome: 'declined', reason: result.reason };
     }
+    if (nativeLiveGraphSession.backend !== input.owner) {
+        nativeRecordingCaptureClockState.settleMutation(input.captureMutation, 'unknown');
+        return { outcome: 'declined', reason: 'session abandoned while loop update was in flight' };
+    }
     const effectiveLoopEnabled = result.loopEnabled ?? input.predictedLoopEnabled;
     const unexpectedLoopChange = effectiveLoopEnabled !== nativeLiveGraphSession.loopEnabled;
     commitMapsState({
@@ -375,6 +386,7 @@ async function commitAppliedLoopOutcome(input: {
     const { outcome, plan, owner } = input;
     reportAttachedPlugins(outcome.result);
     if (nativeLiveGraphSession.backend !== owner) {
+        nativeRecordingCaptureClockState.settleMutation(input.captureMutation, 'unknown');
         return { outcome: 'declined', reason: 'session abandoned while loop update was in flight' };
     }
     const effectiveLoopEnabled = outcome.result.loopEnabled ?? input.predictedLoopEnabled;
@@ -389,7 +401,7 @@ async function commitAppliedLoopOutcome(input: {
     settleCommittedClips(owner, plan.clipPlan, outcome.withClips, outcome.clipRefusalReason);
     const midiCommit = settleCommittedMidi(plan, outcome.withMidi, outcome.midiRefusalReason);
     if (!midiCommit.committed) {
-        restorePendingRearm(input.hadPendingMidiRearm);
+        restorePendingRearm(input.hadPendingMidiRearm, owner);
     }
     rearmAutomationSafely(outcome.result.admittedBatch);
     if (midiCommit.owedClearEpoch !== null) {
@@ -398,8 +410,8 @@ async function commitAppliedLoopOutcome(input: {
     return buildUpdatedResult(input.request.recordingGeometry, outcome.result.admittedBatch);
 }
 
-function restorePendingRearm(hadPendingMidiRearm: boolean): void {
-    if (hadPendingMidiRearm && nativeLiveMidiWriter.pass) {
+function restorePendingRearm(hadPendingMidiRearm: boolean, owner: AudioGraphBackend): void {
+    if (nativeLiveGraphSession.backend === owner && hadPendingMidiRearm && nativeLiveMidiWriter.pass) {
         nativeLiveMidiWriter.pendingRearm = true;
     }
 }
@@ -428,13 +440,13 @@ async function applyChangedLoopMaps(input: {
             captureMutation: input.captureMutation,
         });
     } catch (error) {
-        restorePendingRearm(hadPendingMidiRearm);
+        restorePendingRearm(hadPendingMidiRearm, input.owner);
         throw error;
     } finally {
         nativeLiveMidiWriter.loopBatchInFlight = false;
     }
     if (outcome.kind === 'declined') {
-        restorePendingRearm(hadPendingMidiRearm);
+        restorePendingRearm(hadPendingMidiRearm, input.owner);
         return { outcome: 'declined', reason: outcome.reason };
     }
     return commitAppliedLoopOutcome({

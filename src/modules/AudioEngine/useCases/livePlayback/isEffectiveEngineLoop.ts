@@ -24,5 +24,5 @@ export function isEffectiveEngineLoop(region: EngineLoopRegion | null, sampleRat
     if (!Number.isSafeInteger(startFrame) || !Number.isSafeInteger(endFrame)) {
         return false;
     }
-    return endFrame >= startFrame + MIN_NATIVE_LOOP_FRAMES;
+    return endFrame - startFrame >= MIN_NATIVE_LOOP_FRAMES;
 }
