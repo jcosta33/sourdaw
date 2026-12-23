@@ -18,6 +18,7 @@ import {
     clearUndoHistory,
     executeAppAction,
     executeAppActionBatch,
+    executeUserAppAction,
     getMacroHandlers,
     redo,
     resetActionReplayAuthority,
@@ -900,5 +901,42 @@ describe('stripSilence satellite migration (ledger #2108)', () => {
         for (const segmentId of segmentIds) {
             expect(getEnvelope(segmentId)).toBeUndefined();
         }
+    });
+
+    it('notifies the handler conflict reason when a locked clip refuses user-dispatched stripSilence', async () => {
+        const notificationBus = createEventBus<NotificationEvents>();
+        const notifications: NotifyPayload[] = [];
+        const unsubscribe = notificationBus.on('ui.notify', (payload) => {
+            notifications.push(payload);
+        });
+        setNotificationEventBus(notificationBus);
+
+        const state = trackStore.value!;
+        trackStore.set({
+            ...state,
+            tracks: [
+                {
+                    ...state.tracks[0]!,
+                    clips: state.tracks[0]!.clips.map((clip) => ({ ...clip, locked: true })),
+                },
+            ],
+        });
+        flushAutomergeStorageWrites();
+        const tracksBefore = structuredClone(trackStore.value!.tracks);
+
+        try {
+            await expect(
+                executeUserAppAction({ type: 'stripSilence', payload: { clipId: 'clip-1', minDuration: 0.1 } })
+            ).resolves.toBeUndefined();
+        } finally {
+            unsubscribe();
+        }
+
+        expect(notifications).toEqual([
+            { action: undefined, message: 'Strip silence was refused: The clip is locked.', level: 'warning' },
+        ]);
+        expect(trackStore.value!.tracks).toEqual(tracksBefore);
+        expect(undoStore.value?.past ?? []).toHaveLength(0);
+        expect(undoStore.value?.future ?? []).toHaveLength(0);
     });
 });
