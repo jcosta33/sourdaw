@@ -288,7 +288,11 @@ function collectLaneCarriesBefore<TRow extends SplitEventRow>(
         }
         const key = laneKey(event);
         const current = inForce.get(key);
-        if (!current || current.event.beat < event.beat || (current.event.beat === event.beat && current.sourceIndex < sourceIndex)) {
+        if (
+            !current ||
+            current.event.beat < event.beat ||
+            (current.event.beat === event.beat && current.sourceIndex < sourceIndex)
+        ) {
             inForce.set(key, { event, sourceIndex });
         }
     }
@@ -313,6 +317,37 @@ function partitionLeftBuckets<TRow extends SplitEventRow>(
     return buckets;
 }
 
+type SynthesizeRetainedWindowsInput<TRow extends SplitEventRow> = {
+    events: TRow[];
+    originalLeft: TRow[];
+    originalLeftIndices: ReadonlySet<number>;
+    windows: readonly RetainedWindowSpan[];
+    command: SplitSourceEventsCommand;
+    laneKey: (event: TRow) => string;
+    carriesInRecordedOrder: boolean;
+    idPrefix: string;
+    stateMessages: StateMessageCarry<TRow> | undefined;
+};
+
+function assembleRetainedLeft<TRow extends SplitEventRow>(
+    buckets: readonly TRow[][],
+    synthesizedByWindow: readonly TRow[][],
+    retainedCarries: RetainedWindowCarry<TRow>[]
+): TRow[] {
+    const left: TRow[] = [];
+    for (const [windowIndex, synthesized] of synthesizedByWindow.entries()) {
+        left.push(...(buckets[windowIndex] ?? []));
+        const synthOffset = left.length;
+        const carryMeta = retainedCarries[windowIndex];
+        if (carryMeta) {
+            carryMeta.carriedLeftIndices = carryMeta.carriedLeftIndices.map((offset) => synthOffset + offset);
+        }
+        left.push(...synthesized);
+    }
+    left.push(...(buckets[synthesizedByWindow.length] ?? []));
+    return left;
+}
+
 function synthesizeRetainedWindows<TRow extends SplitEventRow>({
     events,
     originalLeft,
@@ -323,20 +358,7 @@ function synthesizeRetainedWindows<TRow extends SplitEventRow>({
     carriesInRecordedOrder,
     idPrefix,
     stateMessages,
-}: {
-    events: TRow[];
-    originalLeft: TRow[];
-    originalLeftIndices: ReadonlySet<number>;
-    windows: readonly RetainedWindowSpan[];
-    command: SplitSourceEventsCommand;
-    laneKey: (event: TRow) => string;
-    carriesInRecordedOrder: boolean;
-    idPrefix: string;
-    stateMessages: StateMessageCarry<TRow> | undefined;
-}): {
-    left: TRow[];
-    retainedWindows: RetainedWindowCarry<TRow>[];
-} {
+}: SynthesizeRetainedWindowsInput<TRow>): { left: TRow[]; retainedWindows: RetainedWindowCarry<TRow>[] } {
     const buckets = partitionLeftBuckets(originalLeft, windows);
     const coveredSourceIndices = new Set(originalLeftIndices);
     const synthesizedByWindow: TRow[][] = [];
@@ -345,15 +367,11 @@ function synthesizeRetainedWindows<TRow extends SplitEventRow>({
     let synthesizedCount = 0;
 
     for (const [windowIndex, window] of windows.entries()) {
-        const bucketBefore = buckets[windowIndex] ?? [];
-        if (stateMessages) {
-            for (const row of bucketBefore) {
-                if (stateMessages.isStateMessage(row)) {
-                    stateInLeft.push(row);
-                }
+        for (const row of buckets[windowIndex] ?? []) {
+            if (stateMessages?.isStateMessage(row)) {
+                stateInLeft.push(row);
             }
         }
-
         function createWindowId(key: number | string) {
             return `${idPrefix}:${command.sourceClipId}:retain:${command.targetClipId}:${windowIndex}:${key}`;
         }
@@ -369,7 +387,6 @@ function synthesizeRetainedWindows<TRow extends SplitEventRow>({
             coveredSourceIndices.add(sourceIndex);
             return { ...event, id: createWindowId(sourceIndex), beat: window.start };
         });
-
         const currentState = stateMessages
             ? stateInLeft.filter((row) => row.beat < window.start).toSorted((left, right) => left.beat - right.beat)
             : [];
@@ -387,7 +404,6 @@ function synthesizeRetainedWindows<TRow extends SplitEventRow>({
             ownRows,
             createId: createWindowId,
         }) ?? { origin: [], beforeMoved: [] };
-
         const synthesized = [...declared.origin, ...carriedLaneRows, ...declared.beforeMoved];
         synthesizedCount += synthesized.length;
         synthesizedByWindow.push(synthesized);
@@ -408,19 +424,10 @@ function synthesizeRetainedWindows<TRow extends SplitEventRow>({
             retainedWindows: retainedCarries,
         };
     }
-
-    const left: TRow[] = [];
-    for (const [windowIndex, synthesized] of synthesizedByWindow.entries()) {
-        left.push(...(buckets[windowIndex] ?? []));
-        const synthOffset = left.length;
-        const carryMeta = retainedCarries[windowIndex];
-        if (carryMeta) {
-            carryMeta.carriedLeftIndices = carryMeta.carriedLeftIndices.map((offset) => synthOffset + offset);
-        }
-        left.push(...synthesized);
-    }
-    left.push(...(buckets[windows.length] ?? []));
-    return { left, retainedWindows: retainedCarries };
+    return {
+        left: assembleRetainedLeft(buckets, synthesizedByWindow, retainedCarries),
+        retainedWindows: retainedCarries,
+    };
 }
 
 /**

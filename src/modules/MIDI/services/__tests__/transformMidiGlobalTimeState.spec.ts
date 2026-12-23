@@ -1681,7 +1681,9 @@ describe('transformMidiGlobalTimeState split controllers and pitch bends', () =>
             const readRange = createStoredBendRangeReader(sourceCcs);
             expect(readRange(0, 1)).toBe(12);
             expect(readRange(0, 9)).toBe(24);
-            expect(sourceCcs).toContainEqual(expect.objectContaining({ beat: 8, controller: 1, value: 99, channel: 0 }));
+            expect(sourceCcs).toContainEqual(
+                expect.objectContaining({ beat: 8, controller: 1, value: 99, channel: 0 })
+            );
 
             const bends = projectChannelBend({
                 clips: [
@@ -1699,10 +1701,7 @@ describe('transformMidiGlobalTimeState split controllers and pitch bends', () =>
         it('preserves the recorded bend range of a pitch bend carried into a retained window and restores the window-head range before window end', () => {
             const prepared = state({
                 ccByClipId: {
-                    source: [
-                        ...nullTerminatedRange(0, 12, 0, 'keep'),
-                        ...nullTerminatedRange(5, 24, 0, 'gap'),
-                    ],
+                    source: [...nullTerminatedRange(0, 12, 0, 'keep'), ...nullTerminatedRange(5, 24, 0, 'gap')],
                 },
                 pitchBendByClipId: {
                     source: [pitchBend('pb-gap', 4, 4096, 0), pitchBend('pb-window', 9, 2048, 0)],
@@ -1753,10 +1752,7 @@ describe('transformMidiGlobalTimeState split controllers and pitch bends', () =>
         it('keeps dual carried pitch bends (unscoped and channel-scoped) at distinct sub-frame beats with their own recorded ranges', () => {
             const prepared = state({
                 ccByClipId: {
-                    source: [
-                        ...nullTerminatedRange(0, 12, 0, 'keep'),
-                        ...nullTerminatedRange(5, 24, 0, 'gap'),
-                    ],
+                    source: [...nullTerminatedRange(0, 12, 0, 'keep'), ...nullTerminatedRange(5, 24, 0, 'gap')],
                 },
                 pitchBendByClipId: {
                     source: [
@@ -1808,12 +1804,7 @@ describe('transformMidiGlobalTimeState split controllers and pitch bends', () =>
             const ownPb = pitchBend('own-pb', 8, 3000, 0);
             const prepared = state({
                 ccByClipId: {
-                    source: [
-                        ...nullTerminatedRange(5, 24, 0, 'gap'),
-                        cc('gap-cc', 5, 99, 1, 0),
-                        ownCc,
-                        ownRpn,
-                    ],
+                    source: [...nullTerminatedRange(5, 24, 0, 'gap'), cc('gap-cc', 5, 99, 1, 0), ownCc, ownRpn],
                 },
                 pitchBendByClipId: {
                     source: [pitchBend('gap-pb', 5, 1000, 0), ownPb],
@@ -1950,8 +1941,16 @@ describe('transformMidiGlobalTimeState split controllers and pitch bends', () =>
                 splitBeat: 3,
                 retainOnSourceWindows: [{ start: 8, end: 12 }],
             };
-            const first = transformMidiGlobalTimeState({ state: sameLengthPrepared, commands: [command], targetNoteIds: [] });
-            const second = transformMidiGlobalTimeState({ state: sameLengthPrepared, commands: [command], targetNoteIds: [] });
+            const first = transformMidiGlobalTimeState({
+                state: sameLengthPrepared,
+                commands: [command],
+                targetNoteIds: [],
+            });
+            const second = transformMidiGlobalTimeState({
+                state: sameLengthPrepared,
+                commands: [command],
+                targetNoteIds: [],
+            });
             expect(first.state.ccByClipId.source).not.toBe(sameLengthSource);
             expect(first.state.ccByClipId.source).toEqual([
                 expect.objectContaining({ beat: 8, controller: 1, value: 99, channel: 0 }),
