@@ -79,14 +79,16 @@ function makeReproTake(
     controlChanges: MidiCC[];
     pitchBends: MidiPitchBend[];
 } {
+    const pitchBends: MidiPitchBend[] = [];
+    if (options?.includeCarriedBend) {
+        pitchBends.push({ id: `${prefix}-bend-carry`, value: 4096, beat: 1.2, channel: 0 });
+    }
     return {
         controlChanges: [
             ...declareRange(`${prefix}-r12`, 12, 0.1, { closeNull: true }),
             ...declareRange(`${prefix}-r2`, 2, 1.3),
         ],
-        pitchBends: options?.includeCarriedBend
-            ? [{ id: `${prefix}-bend-carry`, value: 4096, beat: 1.2, channel: 0 }]
-            : [],
+        pitchBends,
     };
 }
 

@@ -182,10 +182,10 @@ export function declareOpeningRegisteredParameterMessages({
     for (const channel of new Set([...targetByChannel.keys(), ...currentByChannel.keys()])) {
         const currentState = currentByChannel.get(channel) ?? createMidiChannelControllerState();
         const targetState = targetByChannel.get(channel) ?? createMidiChannelControllerState();
-        const withRange =
-            hasRegisteredParameterState(currentState) && targetState.bendRangeSemitones === undefined
-                ? { ...targetState, bendRangeSemitones: STANDARD_BEND_RANGE_SEMITONES }
-                : targetState;
+        let withRange = targetState;
+        if (hasRegisteredParameterState(currentState) && targetState.bendRangeSemitones === undefined) {
+            withRange = { ...targetState, bendRangeSemitones: STANDARD_BEND_RANGE_SEMITONES };
+        }
         const reached = withNullSelection(currentState, withRange);
         declared.push(...declareChannelState(reached).map((message) => ({ ...message, channel })));
     }
