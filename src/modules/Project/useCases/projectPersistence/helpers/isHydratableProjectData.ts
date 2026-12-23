@@ -556,7 +556,7 @@ function isMidiPitchBend(value: unknown): boolean {
     return (
         isRecord(value) &&
         hasType({ record: value, keys: ['beat', 'value', 'channel'], type: 'number' }) &&
-        (value.channelScoped === undefined || typeof value.channelScoped === 'boolean')
+        ['channelScoped', 'noteStartOnly'].every((k) => value[k] === undefined || typeof value[k] === 'boolean')
     );
 }
 

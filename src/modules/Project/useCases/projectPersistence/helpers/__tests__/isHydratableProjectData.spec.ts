@@ -246,6 +246,29 @@ describe('isHydratableProjectData', () => {
         );
     });
 
+    it('accepts boolean noteStartOnly on pitch bends and rejects non-boolean values', () => {
+        const base = buildValidProjectData();
+        const withBends = (bends: unknown[]) => ({
+            ...base,
+            midi: { notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: { 'clip-1': bends } },
+        });
+
+        expect(
+            isHydratableProjectData(
+                withBends([
+                    { beat: 2, value: 0, channel: 0, noteStartOnly: true },
+                    { beat: 2, value: 4096, channel: 1, channelScoped: true, noteStartOnly: false },
+                ])
+            )
+        ).toBe(true);
+        expect(isHydratableProjectData(withBends([{ beat: 2, value: 0, channel: 0, noteStartOnly: 'yes' }]))).toBe(
+            false
+        );
+        expect(isHydratableProjectData(withBends([{ beat: 2, value: 0, channel: 0, noteStartOnly: null }]))).toBe(
+            false
+        );
+    });
+
     it('accepts a note recorded in a later pass', () => {
         const base = buildValidProjectData();
         const note = { id: 'recorded', pitch: 60, startBeat: 0, duration: 1, velocity: 100, recordingPassIndex: 2 };

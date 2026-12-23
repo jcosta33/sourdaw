@@ -9091,11 +9091,6 @@
             "count": 1
         }
     },
-    "src/modules/AudioEngine/useCases/noteExpression/findChannelBendInForce.ts": {
-        "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
     "src/modules/AudioEngine/useCases/noteExpression/startNoteExpression.ts": {
         "eslint/complexity": {
             "count": 1

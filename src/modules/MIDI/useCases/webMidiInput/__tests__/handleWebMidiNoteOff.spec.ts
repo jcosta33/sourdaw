@@ -1165,6 +1165,36 @@ describe('handleWebMidiNoteOff', () => {
         expect(captured[0]?.note.pitchBendRangeSemitones).toBe(12);
     });
 
+    it('retains captured MPE expression when a held note is released after MPE is switched off', async () => {
+        mpe_enabled.value = false;
+        const captured: Array<{ note: Record<string, unknown> }> = [];
+        const create_midi_note = vi.fn(() => ({ id: 'n', pitch: 60, startBeat: 4, duration: 2, velocity: 80 }));
+        const append_recorded_midi_note = vi.fn<(input: { clipId: string; note: Record<string, unknown> }) => void>(
+            (input) => {
+                captured.push({ note: input.note });
+            }
+        );
+        const fn = handleWebMidiNoteOff._factory(
+            make_dependencies({ createMidiNote: create_midi_note, appendRecordedMidiNote: append_recorded_midi_note })
+        );
+        activeNotes.set(createWebMidiNoteKey(1, 60), {
+            channel: 1,
+            note: 60,
+            velocity: 80,
+            trackId: 'track-1',
+            instrumentTrackId: 'track-1',
+            startTime: 1,
+            startBeat: 4,
+            pitchBend: -4096,
+            pitchBendRangeSemitones: 12,
+        });
+
+        await fn(1, 60, 0);
+
+        expect(captured[0]?.note.pitchBend).toBe(-4096);
+        expect(captured[0]?.note.pitchBendRangeSemitones).toBe(12);
+    });
+
     it('leaves the range absent when the note carries no bend at all', async () => {
         mpe_enabled.value = true;
         const captured: Array<{ note: Record<string, unknown> }> = [];
@@ -1193,7 +1223,7 @@ describe('handleWebMidiNoteOff', () => {
         expect(captured[0]?.note.pitchBendRangeSemitones).toBeUndefined();
     });
 
-    it('does not attach MPE expression when MPE is disabled', async () => {
+    it('does not attach MPE expression when the note captured none', async () => {
         mpe_enabled.value = false;
         const captured: Array<{ note: Record<string, unknown> }> = [];
         const create_midi_note = vi.fn(() => ({ id: 'n', pitch: 60, startBeat: 4, duration: 2, velocity: 80 }));
@@ -1205,8 +1235,6 @@ describe('handleWebMidiNoteOff', () => {
         const fn = handleWebMidiNoteOff._factory(
             make_dependencies({ createMidiNote: create_midi_note, appendRecordedMidiNote: append_recorded_midi_note })
         );
-        // Even though the live note carried expression, MPE is off so the recorded note must
-        // carry only pitch/start/duration/velocity.
         activeNotes.set(createWebMidiNoteKey(0, 60), {
             channel: 0,
             note: 60,
@@ -1215,9 +1243,6 @@ describe('handleWebMidiNoteOff', () => {
             instrumentTrackId: 'track-1',
             startTime: 1,
             startBeat: 4,
-            pressure: 42,
-            slide: 30,
-            pitchBend: -100,
         });
 
         await fn(0, 60, 0);

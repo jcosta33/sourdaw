@@ -347,14 +347,14 @@ export type ProjectMidiPitchBend = {
     beat: number;
     channel: number;
     channelScoped?: boolean;
+    noteStartOnly?: boolean;
 };
 
 export type ProjectMidiState = {
     notesByClipId: Record<string, ProjectMidiNote[]>;
     ccByClipId: Record<string, ProjectMidiCC[]>;
     pitchBendByClipId: Record<string, ProjectMidiPitchBend[]>;
-    /** Durable MIDI store field the sync writer embeds wholesale into this
-     * section (see syncArrangement); absent in the explicit 3-key build. */
+    /** Durable MIDI store field embedded wholesale by syncArrangement; absent in the 3-key build. */
     probabilitySeed?: number;
     /** Coordinate format of the stored note positions; absent means a pre-stamp snapshot. */
     noteCoordinateFormat?: 'clip-relative';

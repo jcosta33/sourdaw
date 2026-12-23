@@ -298,11 +298,10 @@ export type ProjectMidiPitchBend = {
     beat: number;
     value: number;
     channel: number;
-    /**
-     * Present and true on a bend the recorder captured from a channel's wheel with MPE off: it moves only the
-     * notes of its channel. Absent, as on every bend saved before bends were scoped, the bend moves every note.
-     */
+    /** True on a wheel bend recorded with MPE off (moves only its channel); absent moves every note. */
     channelScoped?: boolean;
+    /** True on an MPE toggle row: applies only to notes struck at or after the switch. */
+    noteStartOnly?: boolean;
 };
 
 export type ProjectMidi = {
