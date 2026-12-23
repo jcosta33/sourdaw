@@ -371,6 +371,10 @@
     box-shadow:
         var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000),
         var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+    /* Forced colours drop the lamp and every shadow, so the edge is what still says on. */
+    @media (forced-colors: active) {
+        border-color: Highlight;
+    }
 }
 
 /* A pressed key shows a short lamp (`daw-key-on`). A switch that is on and a selected tab are places
@@ -392,6 +396,9 @@
     box-shadow:
         var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000),
         var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+    @media (forced-colors: active) {
+        border-color: Highlight;
+    }
 }
 
 /* The image only, so the button's primary fill class stays underneath it. */
@@ -411,6 +418,22 @@
         var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
 }
 
+/* Brass under the pointer: the same metal, both stops lifted. */
+@utility daw-brass-hover {
+    background-image:
+        repeating-linear-gradient(
+            0deg,
+            rgb(255 240 214 / 0.045) 0 0.5px,
+            transparent 0.5px 1.5px,
+            rgb(79 38 9 / 0.06) 1.5px 2px
+        ),
+        linear-gradient(
+            180deg,
+            color-mix(in srgb, var(--color-brass-top), white 7%),
+            color-mix(in srgb, var(--color-primary), white 7%)
+        );
+}
+
 @utility daw-brass-pressed {
     background-image:
         repeating-linear-gradient(
@@ -424,6 +447,10 @@
     box-shadow:
         var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000),
         var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+    /* The shorthand, as in `daw-brass`: `border-color` would sort this under the `bg-*` classes. */
+    @media (forced-colors: active) {
+        border: 1px solid Highlight;
+    }
 }
 
 @utility daw-cap {

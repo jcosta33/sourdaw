@@ -93,12 +93,15 @@ describe('primary colour use', () => {
         }
     );
 
-    it('lets only the brass utility use primary in main.css', () => {
-        const mainStyles = readFileSync(join(sourceRoot, 'styles/main.css'), 'utf8');
-        const brass = /@utility daw-brass \{[\s\S]*?\n\}/u.exec(mainStyles)?.[0] ?? '';
+    it('lets only the brass utilities use primary in main.css', () => {
+        let others = readFileSync(join(sourceRoot, 'styles/main.css'), 'utf8');
+        for (const utility of ['daw-brass', 'daw-brass-hover']) {
+            const brass = new RegExp(`@utility ${utility} \\{[\\s\\S]*?\\n\\}`, 'u').exec(others)?.[0] ?? '';
+            expect(brass).toMatch(primaryUse);
+            others = others.replace(brass, '');
+        }
 
-        expect(brass).toMatch(primaryUse);
-        expect(mainStyles.replace(brass, '')).not.toMatch(primaryUse);
+        expect(others).not.toMatch(primaryUse);
     });
 
     it('keeps primary to the button and the listed skip links and error screen', () => {

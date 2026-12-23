@@ -82,6 +82,19 @@ describe('LatchButton — meaning of the light', () => {
         expect(btn).toHaveAttribute('data-active', 'true');
         expect(btn).not.toHaveClass('daw-key', 'daw-key-on');
     });
+
+    it('lightens the brass under the pointer, except where it is disabled', () => {
+        render(
+            <LatchButton variant="primary" disabled>
+                Play
+            </LatchButton>
+        );
+        // A disabled latch takes no pointer events, so its hover rule cannot match.
+        expect(screen.getByRole('button', { name: 'Play' })).toHaveClass(
+            'hover:daw-brass-hover',
+            'disabled:pointer-events-none'
+        );
+    });
 });
 
 describe('LatchButton — sizes', () => {

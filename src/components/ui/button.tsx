@@ -24,7 +24,7 @@ const buttonVariants = cva(
             variant: {
                 default: NEUTRAL_KEY,
                 primary:
-                    'bg-primary daw-brass text-primary-foreground active:daw-brass-pressed disabled:border-border-soft disabled:bg-surface-inset disabled:bg-none disabled:text-text-secondary disabled:opacity-100 disabled:shadow-none',
+                    'bg-primary daw-brass text-primary-foreground hover:daw-brass-hover active:daw-brass-pressed disabled:border-border-soft disabled:bg-surface-inset disabled:bg-none disabled:text-text-secondary disabled:opacity-100 disabled:shadow-none',
                 destructive: DANGER_KEY,
                 outline: QUIET_KEY,
                 secondary: NEUTRAL_KEY,

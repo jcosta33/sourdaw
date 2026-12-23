@@ -53,19 +53,30 @@ function utilityBody(utility: string): string {
     return body;
 }
 
-/** The tokens the utility's plain (not repeating) vertical gradient runs through. */
-function gradientTokens(utility: string): string[] {
-    const stops = /(?<!repeating-)linear-gradient\(\s*180deg,((?:[^()]|\([^()]*\))*)\)/u.exec(
+/** One stop of a gradient: a token, and the share of white mixed into it. */
+type Stop = { readonly token: string; readonly white: number };
+
+// A token on its own or lifted toward white, with an optional position.
+const TOKEN_STOP =
+    /^(?:var\((--[\w-]+)\)|color-mix\(\s*in srgb,\s*var\((--[\w-]+)\),\s*white (\d+)%\s*\))(?:\s+[\d.]+%)?$/u;
+
+/** The stops the utility's plain (not repeating) vertical gradient runs through. */
+function gradientStops(utility: string): Stop[] {
+    const body = /(?<!repeating-)linear-gradient\(\s*180deg,((?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)/u.exec(
         utilityBody(utility)
     )?.[1];
-    if (stops === undefined) {
+    if (body === undefined) {
         throw new Error(`${utility} has no vertical gradient`);
     }
-    const tokens = Array.from(stops.matchAll(/var\((--[\w-]+)\)/gu), (match) => match[1] ?? '');
-    if (tokens.length < 2) {
+    const stops = body.split(/,(?![^()]*(?:\([^()]*\)[^()]*)*\))/u).flatMap((part) => {
+        const [, plain, mixed, white] = TOKEN_STOP.exec(part.trim()) ?? [];
+        const token = plain ?? mixed;
+        return token === undefined ? [] : [{ token, white: Number(white ?? 0) / 100 }];
+    });
+    if (stops.length < 2) {
         throw new Error(`${utility} has fewer than two readable colour stops`);
     }
-    return tokens;
+    return stops;
 }
 
 /**
@@ -110,9 +121,9 @@ export function gradientSurfaces(theme: Theme, utility: string): Surface[] {
             { name: `${utility} bottom`, color: bottom },
         ];
     }
-    return gradientTokens(utility).map((token) => ({
-        name: `${utility} ${token}`,
-        color: readThemeToken(theme, token),
+    return gradientStops(utility).map(({ token, white }) => ({
+        name: white === 0 ? `${utility} ${token}` : `${utility} ${token} with ${white * 100}% white`,
+        color: mix('#ffffff', readThemeToken(theme, token), white),
     }));
 }
 
@@ -338,6 +349,13 @@ export const CONTROL_FACES: readonly ControlFace[] = [
         utility: 'daw-brass',
         element: primaryButton,
         surfaces: (theme) => gradientSurfaces(theme, 'daw-brass'),
+        foreground: faceLabelColor,
+        minimum: 4.5,
+    },
+    {
+        utility: 'daw-brass-hover',
+        element: primaryButton,
+        surfaces: (theme) => gradientSurfaces(theme, 'daw-brass-hover'),
         foreground: faceLabelColor,
         minimum: 4.5,
     },

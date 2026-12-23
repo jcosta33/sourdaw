@@ -100,6 +100,7 @@ export const DawPluginChip = ({
             className={cn(
                 'inline-flex items-center justify-center font-medium transition-[background-color,border-color,color,box-shadow]',
                 'disabled:pointer-events-none disabled:opacity-45',
+                'focus:outline-none focus-visible:ring-1 focus-visible:ring-ring',
                 SIZE_CLASS_NAMES[size],
                 SHAPE_CLASS_NAMES[shape],
                 caps ? 'uppercase tracking-[0.18em]' : '',

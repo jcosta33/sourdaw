@@ -47,7 +47,8 @@ export function LatchButton({
     let keyClassName: string;
     let labelClassName: string;
     if (variant === 'primary') {
-        keyClassName = 'bg-primary daw-brass active:daw-brass-pressed data-[active=true]:daw-brass-pressed';
+        keyClassName =
+            'bg-primary daw-brass hover:daw-brass-hover active:daw-brass-pressed data-[active=true]:daw-brass-pressed';
         labelClassName = 'text-primary-foreground';
     } else if (active) {
         keyClassName = cn('daw-key-on', ON_LIGHTS[variant]);

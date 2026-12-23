@@ -163,7 +163,7 @@ function SliderThumbNode({
             <span
                 aria-hidden="true"
                 className={cn(
-                    'daw-cap pointer-events-none relative block rounded-micro transition-shadow group-focus-visible/thumb:ring-2 group-focus-visible/thumb:ring-ring',
+                    'daw-cap pointer-events-none relative block rounded-micro transition-shadow group-hover/thumb:ring-2 group-hover/thumb:ring-accent-cyan/25 group-focus-visible/thumb:ring-2 group-focus-visible/thumb:ring-ring',
                     // The line marks the value along the axis the thumb travels, and the cap turns with it.
                     "after:absolute after:bg-cap-pointer after:content-['']",
                     vertical

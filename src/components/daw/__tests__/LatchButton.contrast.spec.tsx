@@ -105,7 +105,11 @@ describe.each(THEMES)('LatchButton contrast in %s', (theme) => {
             </LatchButton>
         );
         const button = screen.getByRole('button', { name: 'Play' });
-        const surfaces = [...gradientSurfaces(theme, 'daw-brass'), ...gradientSurfaces(theme, 'daw-brass-pressed')];
+        const surfaces = [
+            ...gradientSurfaces(theme, 'daw-brass'),
+            ...gradientSurfaces(theme, 'daw-brass-hover'),
+            ...gradientSurfaces(theme, 'daw-brass-pressed'),
+        ];
 
         expect(shortfalls(theme, labelColor(theme, button), surfaces, 4.5)).toEqual([]);
     });

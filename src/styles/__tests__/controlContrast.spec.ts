@@ -217,10 +217,14 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
     it('keeps the brass label of the primary Button at 4.5:1 or better on every stop', () => {
         render(createElement(Button, { variant: 'primary' }, 'primary'));
         const button = screen.getByRole('button', { name: 'primary' });
-        expect(button).toHaveClass('daw-brass', 'active:daw-brass-pressed');
-        const surfaces = [...gradientSurfaces(theme, 'daw-brass'), ...gradientSurfaces(theme, 'daw-brass-pressed')];
+        expect(button).toHaveClass('daw-brass', 'hover:daw-brass-hover', 'active:daw-brass-pressed');
+        const surfaces = [
+            ...gradientSurfaces(theme, 'daw-brass'),
+            ...gradientSurfaces(theme, 'daw-brass-hover'),
+            ...gradientSurfaces(theme, 'daw-brass-pressed'),
+        ];
 
-        expect(surfaces).toHaveLength(4);
+        expect(surfaces).toHaveLength(6);
         expect(shortfalls(theme, labelColor(theme, button), surfaces, 4.5)).toEqual([]);
     });
 
