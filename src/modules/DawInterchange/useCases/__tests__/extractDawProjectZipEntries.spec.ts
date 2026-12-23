@@ -390,7 +390,11 @@ describe('extractDawProjectZipEntries', () => {
     });
 
     it('accepts a null-prototype reply record and terminates once', async () => {
-        const promise = extractDawProjectZipEntries({ bytes: new Uint8Array([1]), phase: 'header', restrictLimits: {} });
+        const promise = extractDawProjectZipEntries({
+            bytes: new Uint8Array([1]),
+            phase: 'header',
+            restrictLimits: {},
+        });
         const worker = ControlledWorker.instances[0];
         assert(worker);
         worker.respond(Object.assign(Object.create(null), { type: 'success', entries: {} }));
