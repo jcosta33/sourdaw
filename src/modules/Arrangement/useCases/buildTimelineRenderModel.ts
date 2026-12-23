@@ -23,7 +23,6 @@ import { getAlternativeClips } from '../models/TrackAlternativeClips';
 import { activeRecordingRef } from '../stores/activeRecordingRef';
 import { clipDragPreviewRef } from '../stores/clipDragPreviewRef';
 import { clipSelectionStore } from '../stores/clipSelectionStore';
-import { inlineMidiNotePreviewRef } from '../stores/inlineMidiNotePreviewRef';
 import { takeLaneStore } from '../stores/takeLaneStore';
 import { getTimelineTrackHeightMode, getTimelineTrackHeightScale } from '../stores/timelineTrackHeightPreference';
 import { timelineViewStore } from '../stores/timelineViewStore';
@@ -31,6 +30,7 @@ import { trackStore } from '../stores/trackStore';
 import { warpStateStore } from '../stores/warpStates';
 import { getVisibleTimelineTracks } from '../transformers/getVisibleTimelineTracks';
 
+import { applyInlineMidiNotePreview } from './applyInlineMidiNotePreview';
 import { audioProgrammePart } from './audioProgrammePart';
 import { captureWaveformTimeline } from './captureWaveformTimeline';
 import { prepareAudioClipSlip } from './clipEditing/prepareAudioClipSlip';
@@ -163,52 +163,6 @@ const renderCache: {
 // `playheadPosition`, and the scheduler advances the ref alone.)
 function renderAffectingTransport(transport: { tempo: number } | null | undefined): number | null {
     return transport?.tempo ?? null;
-}
-
-function applyInlineMidiNotePreview(cachedModel: TimelineRenderModel): TimelineRenderModel {
-    const notePreview = inlineMidiNotePreviewRef.current;
-    if (!notePreview) {
-        return cachedModel;
-    }
-
-    let changed = false;
-    const tracks = cachedModel.tracks.map((track) => {
-        let trackChanged = false;
-        const clips = track.clips.map((clip) => {
-            if (clip.id !== notePreview.clipId) {
-                return clip;
-            }
-
-            let noteChanged = false;
-            const midiNotes = clip.midiNotes.map((note) => {
-                if (note.id !== notePreview.noteId) {
-                    return note;
-                }
-                noteChanged = true;
-                return { ...note, pitch: notePreview.pitch, startBeat: notePreview.startBeat };
-            });
-
-            if (!noteChanged) {
-                return clip;
-            }
-
-            changed = true;
-            trackChanged = true;
-            return { ...clip, midiNotes };
-        });
-
-        if (!trackChanged) {
-            return track;
-        }
-
-        return { ...track, clips };
-    });
-
-    if (!changed) {
-        return cachedModel;
-    }
-
-    return { ...cachedModel, tracks, dataDirty: true };
 }
 
 type InlineAutomationSnapshot = ReturnType<typeof readInlineAutomationSnapshot>;
