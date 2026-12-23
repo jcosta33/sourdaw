@@ -104,11 +104,22 @@ describe('mapMidiVelocitiesByCurve', () => {
             maxVelocity: 127,
         }).map((n) => n.velocity);
 
+        expect(velocities).toHaveLength(127);
         for (let i = 0; i < velocities.length - 1; i += 1) {
-            expect(velocities[i], `velocity ${i + 1} <= ${i + 2}`).toBeLessThanOrEqual(velocities[i + 1]);
+            const current = velocities.at(i);
+            const next = velocities.at(i + 1);
+            if (current === undefined || next === undefined) {
+                throw new Error(`Expected velocities at indices ${i} and ${i + 1}`);
+            }
+            expect(current, `velocity ${i + 1} <= ${i + 2}`).toBeLessThanOrEqual(next);
         }
         for (let i = 0; i < velocities.length; i += 1) {
-            expect(velocities[i] + velocities[126 - i], `symmetry at ${i + 1}`).toBe(128);
+            const low = velocities.at(i);
+            const high = velocities.at(126 - i);
+            if (low === undefined || high === undefined) {
+                throw new Error(`Expected velocities at indices ${i} and ${126 - i}`);
+            }
+            expect(low + high, `symmetry at ${i + 1}`).toBe(128);
         }
     });
 });
