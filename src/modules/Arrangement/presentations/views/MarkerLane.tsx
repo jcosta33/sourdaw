@@ -38,6 +38,11 @@ type DragState = {
 } | null;
 
 export const MARKER_LANE_HEIGHT = 20;
+/** Clear space between a marker's label and the next marker's line. */
+const MARKER_LABEL_CLEARANCE = 4;
+/** Line, gap, padding, flag, gap, one letter with an ellipsis, padding: less than this shows the flag alone. */
+const MIN_NAMED_MARKER_WIDTH = 50;
+const MARKER_LINE_WIDTH = 2;
 
 const defaultMarkerState: MarkerStoreState = { markers: [], sections: [] };
 
@@ -196,6 +201,10 @@ export const MarkerLane = ({ pixelsPerBeat, scrollX }: MarkerLaneProps): ReactEl
         setEditing(null);
     };
 
+    const shownBeat = (marker: Marker): number =>
+        dragPreview?.markerId === marker.id ? dragPreview.beat : marker.beat;
+    const orderedBeats = markers.map(shownBeat).toSorted((first, second) => first - second);
+
     return (
         <TimelineChromeSurface
             ref={laneRef}
@@ -209,7 +218,7 @@ export const MarkerLane = ({ pixelsPerBeat, scrollX }: MarkerLaneProps): ReactEl
         >
             {markers.map((marker) => {
                 const isDragging = dragPreview?.markerId === marker.id;
-                const displayBeat = isDragging ? dragPreview.beat : marker.beat;
+                const displayBeat = shownBeat(marker);
                 const left = displayBeat * pixelsPerBeat - scrollX;
                 // Cull markers outside the lane's actual width; fall back to a
                 // permissive bound until the lane has been measured.
@@ -219,15 +228,25 @@ export const MarkerLane = ({ pixelsPerBeat, scrollX }: MarkerLaneProps): ReactEl
                 }
 
                 const isEditing = editing?.markerId === marker.id;
+                // The label ends before the next marker's line, which never takes this marker's own.
+                const nextBeat = orderedBeats.find((beat) => beat > displayBeat);
+                let room: number | undefined;
+                if (nextBeat !== undefined && !isEditing) {
+                    const nextLeft = Math.max(0, nextBeat * pixelsPerBeat - scrollX);
+                    room = Math.max(MARKER_LINE_WIDTH, nextLeft - Math.max(0, left) - MARKER_LABEL_CLEARANCE);
+                }
+                const showsName = room === undefined || room >= MIN_NAMED_MARKER_WIDTH;
 
                 return (
                     <Row
                         gap={1}
-                        className="absolute top-0 bottom-0 group"
+                        // The name field keeps its full width over the markers after it.
+                        className={cn('absolute top-0 bottom-0 group', isEditing && 'z-10')}
                         key={marker.id}
                         style={{
                             ...signalColorStyle(marker.color),
                             left: Math.max(0, left),
+                            maxWidth: room,
                             opacity: isDragging ? 0.7 : 1,
                             transition: isDragging ? 'none' : 'left 0.1s ease-out',
                         }}
@@ -239,7 +258,7 @@ export const MarkerLane = ({ pixelsPerBeat, scrollX }: MarkerLaneProps): ReactEl
                         }}
                     >
                         <Stack
-                            className="h-full w-[2px] cursor-ew-resize bg-[var(--signal)] hover:w-[4px] hover:-ml-[1px] transition-all"
+                            className="h-full w-[2px] shrink-0 cursor-ew-resizebg-[var(--signal)] hover:w-[4px] hover:-ml-[1px] transition-all"
                             onMouseDown={(event) => handleMarkerDragStartStable(event, marker)}
                         >
                             {null}
@@ -247,12 +266,12 @@ export const MarkerLane = ({ pixelsPerBeat, scrollX }: MarkerLaneProps): ReactEl
                         <Row
                             gap={1}
                             className={cn(
-                                'rounded-micro px-1.5 py-0.5 cursor-grab active:cursor-grabbing hover:brightness-110',
+                                'min-w-0 overflow-hidden rounded-micro px-1.5 py-0.5 cursor-grab active:cursor-grabbing hover:brightness-110',
                                 SIGNAL_TINT_CLASS
                             )}
                             onMouseDown={(event) => handleMarkerDragStartStable(event, marker)}
                         >
-                            <Flag className="size-2.5" />
+                            <Flag className="size-2.5 shrink-0" />
                             {isEditing ? (
                                 <DawCompactInput
                                     ref={inputRef}
@@ -271,11 +290,12 @@ export const MarkerLane = ({ pixelsPerBeat, scrollX }: MarkerLaneProps): ReactEl
                                         }
                                     }}
                                 />
-                            ) : (
+                            ) : null}
+                            {!isEditing && showsName ? (
                                 <span className="text-[11px] leading-[14px] font-medium truncate max-w-[120px]">
                                     {marker.name}
                                 </span>
-                            )}
+                            ) : null}
                         </Row>
                     </Row>
                 );
