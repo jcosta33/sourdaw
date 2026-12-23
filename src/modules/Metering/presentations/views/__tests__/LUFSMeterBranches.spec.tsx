@@ -373,4 +373,12 @@ describe('LUFSMeter — readout inside the screen', () => {
         expect(frame).toHaveClass('h-full', 'w-full');
         expect(frame?.parentElement).toHaveClass('h-full', 'w-full');
     });
+
+    it('beside keeps the Integrated label and value together, right of the bars', () => {
+        render(<LUFSMeter readout="beside" />);
+        const readout = screen.getByText('Integrated').closest('.w-44');
+        expect(readout).not.toBeNull();
+        expect(readout).toContainElement(screen.getByText('-∞ LUFS'));
+        expect(readout).not.toHaveClass('flex-1');
+    });
 });
