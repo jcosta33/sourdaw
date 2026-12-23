@@ -152,8 +152,8 @@ describe('ScratchPadView', () => {
 
         expect(screen.getByText('Rename')).toBeInTheDocument();
         expect(screen.getByText('Color')).toBeInTheDocument();
-        expect(screen.getByText('Move Left')).toBeDisabled();
-        expect(screen.getByText('Move Right')).not.toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Move Left' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Move Right' })).not.toBeDisabled();
         expect(screen.getByText('Delete')).toBeInTheDocument();
     });
 
@@ -229,5 +229,57 @@ describe('ScratchPadView', () => {
         fireEvent.contextMenu(screen.getByText('Verse'));
 
         expect(screen.getByText('Delete').closest('[role="menu"]')).not.toBeNull();
+    });
+
+    const openSectionMenu = (): { opener: HTMLElement; menu: HTMLElement } => {
+        mockScratchPadState = { sections: [sectionA] };
+        render(<ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />);
+        const opener = screen.getByRole('button', { name: 'Close scratch pad' });
+        opener.focus();
+        fireEvent.contextMenu(screen.getByText('Verse'));
+        return { opener, menu: screen.getByRole('menu') };
+    };
+
+    it('moves focus into the context menu when it opens', () => {
+        const { menu } = openSectionMenu();
+
+        expect(menu).toHaveFocus();
+    });
+
+    it('closes the context menu on Escape', () => {
+        const { menu } = openSectionMenu();
+
+        fireEvent.keyDown(menu, { key: 'Escape' });
+
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    });
+
+    it('returns focus to where it was when the context menu closes', () => {
+        const { opener } = openSectionMenu();
+        const rename = screen.getByText('Rename').closest('button')!;
+        rename.focus();
+
+        fireEvent.keyDown(rename, { key: 'Escape' });
+
+        expect(opener).toHaveFocus();
+    });
+
+    it('closes the context menu opened from a focused control on an outside click', () => {
+        openSectionMenu();
+
+        fireEvent.mouseDown(document.body);
+
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    });
+
+    it('leaves focus in the name field after Rename, not on the opener', () => {
+        openSectionMenu();
+        const rename = screen.getByText('Rename').closest('button')!;
+        rename.focus();
+
+        fireEvent.click(rename);
+
+        expect(screen.getByRole('textbox')).toHaveFocus();
+        expect(executeUserAppAction).not.toHaveBeenCalled();
     });
 });
