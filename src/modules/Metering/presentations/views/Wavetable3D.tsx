@@ -5,6 +5,7 @@
  */
 import { type ReactElement, useRef, useEffect } from 'react';
 
+import { sizeScreenCanvas } from '../renderers/screenCanvas';
 import { SCREEN_INSET_PX, SCREEN_LABEL_FONT, screenColor } from '../renderers/screenPalette';
 import { ScreenFrame } from './ScreenFrame';
 
@@ -40,6 +41,15 @@ export const Wavetable3D = ({
 }: Wavetable3DProps): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const frames = inputFrames ?? generateDefaultFrames();
+
+    // Sized on box changes only: frames are rebuilt on every render when no prop is given.
+    useEffect(() => {
+        const canvas = canvasRef.current;
+        const ctx = canvas?.getContext('2d');
+        if (canvas && ctx) {
+            sizeScreenCanvas(canvas, ctx, width, height);
+        }
+    }, [width, height]);
 
     useEffect(() => {
         const canvas = canvasRef.current;
@@ -99,6 +109,7 @@ export const Wavetable3D = ({
                 ref={canvasRef}
                 width={width}
                 height={height}
+                style={{ width: `${width}px`, height: `${height}px` }}
                 className="block"
                 aria-label="Wavetable 3D display"
                 role="img"

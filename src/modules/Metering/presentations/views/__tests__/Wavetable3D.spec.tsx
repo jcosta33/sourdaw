@@ -11,6 +11,7 @@ describe('Wavetable3D', () => {
     let labels: string[];
     let labelPositions: [string, number, number][];
     let fillCalls: number;
+    let transforms: number[][];
     let originalGetContext: typeof HTMLCanvasElement.prototype.getContext;
 
     beforeEach(() => {
@@ -18,6 +19,7 @@ describe('Wavetable3D', () => {
         labels = [];
         labelPositions = [];
         fillCalls = 0;
+        transforms = [];
         originalGetContext = HTMLCanvasElement.prototype.getContext;
         HTMLCanvasElement.prototype.getContext = (() => {
             let points: Point[] = [];
@@ -25,6 +27,9 @@ describe('Wavetable3D', () => {
                 clearRect: vi.fn(),
                 fillRect: vi.fn(),
                 closePath: vi.fn(),
+                setTransform: (...args: number[]) => {
+                    transforms.push(args);
+                },
                 fill: () => {
                     fillCalls += 1;
                 },
@@ -55,6 +60,26 @@ describe('Wavetable3D', () => {
     afterEach(() => {
         cleanup();
         HTMLCanvasElement.prototype.getContext = originalGetContext;
+    });
+
+    it('backs the canvas at the device ratio and sizes it once per box, not on each redraw', () => {
+        vi.stubGlobal('devicePixelRatio', 2);
+        try {
+            const { container, rerender } = render(
+                <Wavetable3D frames={[new Float32Array([-1, 0, 1, 0])]} width={200} height={150} />
+            );
+            const canvas = container.querySelector('canvas')!;
+            expect(canvas.width).toBe(400);
+            expect(canvas.height).toBe(300);
+            expect(canvas.style.width).toBe('200px');
+            expect(canvas.style.height).toBe('150px');
+            expect(transforms).toEqual([[2, 0, 0, 2, 0, 0]]);
+
+            rerender(<Wavetable3D frames={[new Float32Array([1, 0, -1, 0])]} width={200} height={150} />);
+            expect(transforms).toHaveLength(1);
+        } finally {
+            vi.unstubAllGlobals();
+        }
     });
 
     it('strokes each frame without a fill beneath it', () => {
