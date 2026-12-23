@@ -75,9 +75,6 @@ function setTracks(tracks: Track[]): void {
     trackStore.set({
         tracks,
         selectedTrackId: null,
-        selectedTrackIds: [],
-        selectedClipId: null,
-        selectedClipIds: [],
     });
 }
 
