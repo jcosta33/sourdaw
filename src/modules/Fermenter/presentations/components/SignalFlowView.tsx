@@ -472,14 +472,14 @@ function useScrollOverflow(contentWidth: number) {
     useEffect(() => {
         const scroller = scrollRef.current;
         if (!scroller) {
-            return;
+            return undefined;
         }
         const sync = (): void => {
             setScrollState(measureScrollOverflow(scroller));
         };
         sync();
         if (typeof ResizeObserver === 'undefined') {
-            return;
+            return undefined;
         }
         const resizeObserver = new ResizeObserver(sync);
         resizeObserver.observe(scroller);
