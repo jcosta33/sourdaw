@@ -7,14 +7,20 @@ import { type SourceWithFade } from '../../models/SourceWithFade';
  */
 export function cutSource(src: SourceWithFade, ctx: BaseAudioContext, stopAt = ctx.currentTime + 0.005): void {
     const now = ctx.currentTime;
+    const end = Math.max(now, stopAt);
     try {
         if (src.fadeGainNode) {
-            const fadeStart = Math.max(stopAt - 0.005, now);
-            src.fadeGainNode.gain.cancelScheduledValues(now);
-            src.fadeGainNode.gain.setValueAtTime(src.fadeGainNode.gain.value, fadeStart);
-            src.fadeGainNode.gain.linearRampToValueAtTime(0, stopAt);
+            const fadeStart = Math.max(end - 0.005, now);
+            const { gain } = src.fadeGainNode;
+            if (typeof gain.cancelAndHoldAtTime === 'function') {
+                gain.cancelAndHoldAtTime(fadeStart);
+            } else {
+                gain.cancelScheduledValues(fadeStart);
+                gain.setValueAtTime(gain.value, fadeStart);
+            }
+            gain.linearRampToValueAtTime(0, end);
         }
-        src.stop(stopAt);
+        src.stop(end);
     } catch {
         /* already stopped */
     }
