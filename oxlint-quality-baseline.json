@@ -8315,11 +8315,8 @@
         }
     },
     "src/modules/AudioEngine/repositories/nativeGraph/serializeAudioGraphCommand.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 8
+            "count": 7
         },
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 3
