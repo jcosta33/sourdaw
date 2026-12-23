@@ -275,18 +275,19 @@ export const TimelineMinimap = ({ height = TIMELINE_MINIMAP_DEFAULT_HEIGHT }: Ti
         const boundedViewportStart = Math.max(0, Math.min(canvasWidth, viewportStartPx));
         const boundedViewportWidth = Math.max(0, Math.min(viewportWidthPx, canvasWidth - boundedViewportStart));
 
-        // The visible range: a faint wash inside a thin frame.
-        const frameColor = resolveToken('--color-text-secondary', UNSTYLED_TOKEN_COLOR);
+        // The visible range: a barely-there wash inside a fine neutral edge.
+        const frameColor = resolveToken('--color-text-tertiary', UNSTYLED_TOKEN_COLOR);
         ctx.fillStyle = frameColor;
-        ctx.globalAlpha = 0.08;
+        ctx.globalAlpha = 0.04;
         ctx.fillRect(boundedViewportStart, 0, boundedViewportWidth, activeHeight);
-        ctx.globalAlpha = 1;
 
         if (boundedViewportWidth > 1) {
             ctx.strokeStyle = frameColor;
             ctx.lineWidth = 1;
+            ctx.globalAlpha = 0.5;
             ctx.strokeRect(boundedViewportStart + 0.5, 0.5, boundedViewportWidth - 1, activeHeight - 1);
         }
+        ctx.globalAlpha = 1;
     }, [tracks, sections, pixelsPerBeat, scrollX, timelineViewportWidth, canvasMetrics, activeHeight, themeRevision]);
 
     useLayoutEffect(() => {

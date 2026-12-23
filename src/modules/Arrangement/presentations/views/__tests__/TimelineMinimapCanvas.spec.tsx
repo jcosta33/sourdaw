@@ -267,6 +267,30 @@ describe('TimelineMinimap canvas sizing and drawing', () => {
         );
     });
 
+    it('marks the visible range with a half-strength neutral edge and a faint wash', () => {
+        document.documentElement.style.setProperty('--color-text-tertiary', '#123456');
+        const paints: { style: string; alpha: number }[] = [];
+        context.fillRect.mockImplementation(() => {
+            paints.push({ style: context.fillStyle, alpha: context.globalAlpha });
+        });
+        context.strokeRect.mockImplementation(() => {
+            paints.push({ style: context.strokeStyle, alpha: context.globalAlpha });
+        });
+
+        try {
+            render(<TimelineMinimap height={28} />);
+
+            expect(paints.slice(-2)).toEqual([
+                { style: '#123456', alpha: 0.04 },
+                { style: '#123456', alpha: 0.5 },
+            ]);
+        } finally {
+            context.fillRect.mockReset();
+            context.strokeRect.mockReset();
+            document.documentElement.style.removeProperty('--color-text-tertiary');
+        }
+    });
+
     it('draws the viewport highlight over the timeline span, not the minimap width', () => {
         cssWidth = 400;
         stores.view = { ...stores.view, viewportWidth: 240 };
