@@ -1177,11 +1177,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                 aria-pressed={mode === 'mixdown'}
                                 onClick={() => setMode('mixdown')}
                                 data-testid="export-mode-mixdown"
-                                className={
-                                    mode === 'mixdown'
-                                        ? 'w-full'
-                                        : 'w-full border-orange-900/40 text-muted-foreground hover:border-orange-500/20 hover:bg-orange-950/20 hover:text-orange-200'
-                                }
+                                className="w-full"
                                 disabled={exporting}
                             >
                                 Mixdown <span className="ml-1 text-[10px] opacity-60">(Whole loaf)</span>
@@ -1192,11 +1188,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                 aria-pressed={mode === 'stems'}
                                 onClick={() => setMode('stems')}
                                 data-testid="export-mode-stems"
-                                className={
-                                    mode === 'stems'
-                                        ? 'w-full'
-                                        : 'w-full border-orange-900/40 text-muted-foreground hover:border-amber-500/20 hover:bg-amber-950/20 hover:text-amber-200'
-                                }
+                                className="w-full"
                                 disabled={exporting}
                             >
                                 Stems <span className="ml-1 text-[10px] opacity-60">(Slices)</span>
@@ -1206,11 +1198,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                 size="sm"
                                 aria-pressed={mode === 'render-to-clip'}
                                 onClick={() => setMode('render-to-clip')}
-                                className={
-                                    mode === 'render-to-clip'
-                                        ? 'w-full'
-                                        : 'w-full border-orange-900/40 text-muted-foreground hover:border-amber-500/20 hover:bg-amber-950/20 hover:text-amber-200'
-                                }
+                                className="w-full"
                                 disabled={exporting}
                             >
                                 Render to clip <span className="ml-1 text-[10px] opacity-60">(Inline)</span>
