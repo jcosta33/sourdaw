@@ -13,8 +13,8 @@ type MechanicalSwitchProps = {
 /**
  * MechanicalSwitch
  *
- * A rocker set into a well. On, the rocker sits up and a short line lights above it; off, it sits down
- * and the line is dark.
+ * A piece of the sheet raised in a black inlay. On, it sits up and the light under the key fills the
+ * inlay below it; off, it sits down and the inlay is dark.
  */
 export function MechanicalSwitch({
     checked,
@@ -37,21 +37,17 @@ export function MechanicalSwitch({
                 aria-checked={checked}
                 onClick={() => onChange(!checked)}
                 className={cn(
-                    'daw-inset-surface relative overflow-hidden rounded-sm',
+                    'relative overflow-hidden rounded-sm',
+                    checked ? 'daw-key-on' : 'daw-readout-well',
                     'focus:outline-none focus-visible:ring-1 focus-visible:ring-border-focus',
                     sizeConfig[size]
                 )}
             >
                 <div
                     className={cn(
-                        'daw-cap absolute inset-x-[1px] h-[62%] rounded-micro',
+                        'absolute inset-x-[1px] h-[62%] rounded-micro',
+                        'border border-border-soft border-t-[var(--color-switch-edge)] [background:linear-gradient(180deg,var(--surface-plate-top),var(--surface-base))]',
                         checked ? 'top-[5px]' : 'bottom-[1px]'
-                    )}
-                />
-                <div
-                    className={cn(
-                        'absolute top-[2px] left-1/2 h-0.5 w-1.5 -translate-x-1/2 rounded-full transition-[background-color] duration-fast',
-                        checked ? 'bg-lit' : 'bg-border-soft'
                     )}
                 />
             </button>

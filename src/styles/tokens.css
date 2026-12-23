@@ -168,6 +168,8 @@
     --color-fader-cap-lower: #443d35;
     --color-fader-cap-bottom: #645a4f;
     --color-fader-cap-cut: rgba(0, 0, 0, 0.8);
+    /* The top edge of a switch's moving part, which alone sets it off from its inlay. */
+    --color-switch-edge: #8a7f72;
     /* A key that is on: how strong the light under it is, and how much of that light its label keeps
        before the text colour takes over. */
     --key-light-strength: 20%;
@@ -420,6 +422,7 @@
     --color-fader-cap-lower: #d1c8bb;
     --color-fader-cap-bottom: #e4dccf;
     --color-fader-cap-cut: rgba(70, 55, 40, 0.34);
+    --color-switch-edge: #6b6158;
     --key-light-strength: 12%;
     --key-label-tone: 80%;
 }

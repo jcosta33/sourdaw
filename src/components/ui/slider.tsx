@@ -13,6 +13,7 @@ function Slider({
     trackClassName,
     rangeClassName,
     thumbClassName,
+    thumbCapClassName,
     defaultValue,
     value,
     onValueChange,
@@ -31,7 +32,10 @@ function Slider({
 }: ComponentProps<typeof SliderPrimitive.Root> & {
     trackClassName?: string;
     rangeClassName?: string;
+    /** The box that is dragged, which is the hit area and takes its place from its size. */
     thumbClassName?: string;
+    /** The metal drawn inside that box. */
+    thumbCapClassName?: string;
 }) {
     const computeValues = (): number[] => {
         if (value !== null && value !== undefined) {
@@ -73,6 +77,9 @@ function Slider({
                 data-slot="slider-track"
                 className={cn(
                     'relative grow overflow-hidden rounded-full border border-control-rail-edge bg-surface-inset shadow-[inset_0_1px_2px_rgba(0,0,0,0.45)] data-[orientation=horizontal]:h-1.5 data-[orientation=horizontal]:w-full data-[orientation=vertical]:h-full data-[orientation=vertical]:w-1.5',
+                    // The slot is black but for its light lower edge, or its right edge when it stands.
+                    'data-[orientation=horizontal]:border-t-[var(--color-shadow-edge)] data-[orientation=horizontal]:border-x-[var(--color-shadow-edge)]',
+                    'data-[orientation=vertical]:border-y-[var(--color-shadow-edge)] data-[orientation=vertical]:border-l-[var(--color-shadow-edge)]',
                     trackClassName
                 )}
             >
@@ -96,6 +103,8 @@ function Slider({
                     canEdit={onValueChange !== undefined}
                     commitValue={gesture.commitValue}
                     thumbClassName={thumbClassName}
+                    thumbCapClassName={thumbCapClassName}
+                    vertical={props.orientation === 'vertical'}
                     ariaLabel={ariaLabel}
                     ariaLabelledBy={ariaLabelledBy}
                 />
@@ -113,6 +122,8 @@ function SliderThumbNode({
     canEdit,
     commitValue,
     thumbClassName,
+    thumbCapClassName,
+    vertical,
     ariaLabel,
     ariaLabelledBy,
 }: {
@@ -125,6 +136,8 @@ function SliderThumbNode({
     canEdit: boolean;
     commitValue: (value: number[]) => void;
     thumbClassName?: string;
+    thumbCapClassName?: string;
+    vertical: boolean;
     ariaLabel?: string;
     ariaLabelledBy?: string;
 }) {
@@ -137,11 +150,7 @@ function SliderThumbNode({
             aria-label={ariaLabel}
             aria-labelledby={ariaLabelledBy}
             className={cn(
-                'daw-cap relative block size-4 shrink-0 rounded-[4px] cursor-pointer outline-none transition-[color,box-shadow] focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50',
-                // The centre line marks the value along the axis the thumb travels.
-                "after:pointer-events-none after:absolute after:bg-cap-pointer after:content-['']",
-                'data-[orientation=horizontal]:after:inset-y-[3px] data-[orientation=horizontal]:after:left-1/2 data-[orientation=horizontal]:after:w-px data-[orientation=horizontal]:after:-translate-x-1/2',
-                'data-[orientation=vertical]:after:inset-x-[3px] data-[orientation=vertical]:after:top-1/2 data-[orientation=vertical]:after:h-px data-[orientation=vertical]:after:-translate-y-1/2',
+                'group/thumb relative flex size-4 shrink-0 items-center justify-center cursor-pointer outline-none disabled:pointer-events-none disabled:opacity-50',
                 thumbClassName
             )}
             onPointerDown={(event) => {
@@ -158,6 +167,18 @@ function SliderThumbNode({
                 setIsEditing(true);
             }}
         >
+            <span
+                aria-hidden="true"
+                className={cn(
+                    'daw-cap pointer-events-none relative block rounded-micro transition-shadow group-focus-visible/thumb:ring-2 group-focus-visible/thumb:ring-ring',
+                    // The line marks the value along the axis the thumb travels, and the cap turns with it.
+                    "after:absolute after:bg-cap-pointer after:content-['']",
+                    vertical
+                        ? 'h-2 w-3.5 after:inset-x-[2px] after:top-1/2 after:h-px after:-translate-y-1/2'
+                        : 'h-3.5 w-2 after:inset-y-[2px] after:left-1/2 after:w-px after:-translate-x-1/2',
+                    thumbCapClassName
+                )}
+            />
             {isEditing ? (
                 <input
                     autoFocus

@@ -71,6 +71,15 @@ function gradientTokens(utility: string): string[] {
 // A shading gradient over one ground colour, which a caller's `bg-*` class replaces.
 const SHADED_GROUND = /background:\s*linear-gradient\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\),\s*var\(--[\w-]+\);/u;
 
+/** The one ground colour of a utility whose background is a single token. */
+export function flatSurface(theme: Theme, utility: string): Surface {
+    const token = /background:\s*var\((--[\w-]+)\);/u.exec(utilityBody(utility))?.[1];
+    if (token === undefined) {
+        throw new Error(`${utility} has no single ground colour`);
+    }
+    return { name: `${utility} ${token}`, color: readThemeToken(theme, token) };
+}
+
 export function gradientSurfaces(theme: Theme, utility: string): Surface[] {
     if (SHADED_GROUND.test(utilityBody(utility))) {
         const [top, bottom] = surfaceBackdrops(theme, utility);

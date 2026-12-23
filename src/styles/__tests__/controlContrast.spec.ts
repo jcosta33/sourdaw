@@ -5,10 +5,13 @@ import { describe, expect, it } from 'vitest';
 
 import { DawPluginChip } from '#/components/daw/DawPluginChip';
 import { DawPluginLed } from '#/components/daw/DawPluginLed';
+import { MechanicalSwitch } from '#/components/daw/MechanicalSwitch';
 import { Button } from '#/components/ui/button';
+import { Switch } from '#/components/ui/switch';
 
 import {
     CONTROL_FACES,
+    flatSurface,
     gradientSurfaces,
     litKeySurface,
     shortfalls,
@@ -164,6 +167,38 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
 
         expect(surfaces).toHaveLength(3);
         expect(shortfalls(theme, tokenColor(theme, '--color-cap-pointer'), surfaces, 3)).toEqual([]);
+    });
+
+    it.each(
+        [
+            {
+                name: 'Switch',
+                element: (checked: boolean) =>
+                    createElement(Switch, { checked, onCheckedChange: () => undefined, 'aria-label': 'Snap' }),
+            },
+            {
+                name: 'MechanicalSwitch',
+                element: (checked: boolean) => createElement(MechanicalSwitch, { checked, onChange: () => undefined }),
+            },
+        ].flatMap(({ name, element }) => [true, false].map((checked) => ({ name, element, checked })))
+    )("keeps the $name moving part's edge at 3:1 or better on its track (on: $checked)", ({ element, checked }) => {
+        render(element(checked));
+        const track = screen.getByRole('switch');
+        const edges = [...track.querySelectorAll('*')]
+            .flatMap((part) => [...part.classList])
+            .map((className) => /^border-t-\[var\((--[\w-]+)\)\]$/u.exec(className)?.[1])
+            .filter((token) => token !== undefined);
+        const [edge, ...others] = edges;
+        if (edge === undefined || others.length > 0) {
+            throw new Error('Expected one moving part with a top edge');
+        }
+        expect(track).toHaveClass(checked ? 'daw-key-on' : 'daw-readout-well');
+        // Lit, the edge can sit on the brightest of the light or on the bare ground beside it.
+        const grounds = checked
+            ? [litKeySurface(theme, track), tokenColor(theme, '--color-key-pressed')]
+            : [flatSurface(theme, 'daw-readout-well')];
+
+        expect(shortfalls(theme, tokenColor(theme, edge), grounds, 3)).toEqual([]);
     });
 
     it("keeps the cap pointer at 3:1 or better against every shade of the fader's own cap face", () => {

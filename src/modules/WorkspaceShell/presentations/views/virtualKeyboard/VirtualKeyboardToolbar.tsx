@@ -120,7 +120,8 @@ const VelocityControl = ({ velocity }: { velocity: number }): ReactElement => (
             className="w-16"
             trackClassName="h-1 border border-control-rail-edge bg-surface-inset shadow-[inset_0_1px_2px_rgba(0,0,0,0.45)]"
             rangeClassName="[background:linear-gradient(180deg,var(--color-control-fill-lavender-top)_0%,var(--color-control-fill-lavender-bottom)_100%)]"
-            thumbClassName="size-3 rounded-[3px]"
+            thumbClassName="size-3"
+            thumbCapClassName="h-2.5 w-1.5"
             aria-label="Note velocity"
             onValueChange={(values) => {
                 const nextValue = values[0];

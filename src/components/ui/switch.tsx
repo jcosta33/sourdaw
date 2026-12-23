@@ -9,7 +9,7 @@ type SwitchProps = Omit<ComponentProps<'button'>, 'aria-checked' | 'children' | 
     onCheckedChange: (checked: boolean) => void;
 };
 
-/** An on/off control: a metal thumb sliding in a recessed track, with a lit line in the track when on. */
+/** An on/off control: a piece of the sheet sliding in a black inlay, which the light under it fills when on. */
 export function Switch({ checked, onCheckedChange, className, ...props }: SwitchProps): ReactElement {
     return (
         <Button
@@ -18,21 +18,15 @@ export function Switch({ checked, onCheckedChange, className, ...props }: Switch
             type="button"
             role="switch"
             aria-checked={checked}
-            className={cn('daw-inset-surface relative h-5 w-9 rounded-full', className)}
+            className={cn('relative h-5 w-9 rounded-full', checked ? 'daw-key-on' : 'daw-readout-well', className)}
             onClick={() => onCheckedChange(!checked)}
             {...props}
         >
             <span
                 aria-hidden="true"
                 className={cn(
-                    'absolute top-1/2 left-[5px] h-0.5 w-2 -translate-y-1/2 rounded-full',
-                    checked && 'bg-lit'
-                )}
-            />
-            <span
-                aria-hidden="true"
-                className={cn(
-                    'daw-cap absolute top-px left-px size-4 rounded-full transition-transform duration-fast',
+                    'absolute top-px left-px size-4 rounded-full transition-transform duration-fast',
+                    'border border-border-soft border-t-[var(--color-switch-edge)] [background:linear-gradient(180deg,var(--surface-plate-top),var(--surface-base))]',
                     checked && 'translate-x-4'
                 )}
             />
