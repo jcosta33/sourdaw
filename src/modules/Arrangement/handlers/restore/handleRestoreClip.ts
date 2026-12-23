@@ -288,6 +288,9 @@ function batchMembersAreIndependent(action: RestoreClipAction, context: HandlerV
 }
 
 export const handleRestoreClip = createHandler<'restoreClip'>({
+    canReportConflict: true,
+    canReapplyAfterDivergence: (action) =>
+        isRestoreClipSessionPayload(action.payload) && Object.hasOwn(action.payload, 'retiredTakeLanes'),
     validateSessionActionArguments: isRestoreClipSessionPayload,
     // Grouped undo replays every inverse of the gesture as one batch; this
     // preflight keeps that batch honest. Single-entry undo never calls validate.

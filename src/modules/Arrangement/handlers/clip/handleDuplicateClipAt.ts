@@ -79,7 +79,32 @@ function findDestinationProtectionRefusal(action: DuplicateClipAtAction): string
     return findWriteProtectionRefusal({ trackIds: [action.payload.destinationTrackId] });
 }
 
+function findDuplicateAtExecutionConflict(
+    action: DuplicateClipAtAction,
+    targetClipId: string
+): { status: 'conflict'; reason?: string } | null {
+    if (!Number.isFinite(action.payload.startBeat) || action.payload.startBeat < 0) {
+        return { status: 'conflict' };
+    }
+    const sourceTarget = resolveEligibleClipWriteTarget({ clipId: action.payload.clipId });
+    if (sourceTarget.status !== 'eligible' || !('clipId' in sourceTarget)) {
+        return { status: 'conflict' };
+    }
+    if (resolveEligibleClipWriteTarget({ trackId: action.payload.destinationTrackId }).status !== 'eligible') {
+        return { status: 'conflict' };
+    }
+    const protectionRefusal = findDestinationProtectionRefusal(action);
+    if (protectionRefusal !== null) {
+        return { status: 'conflict', reason: protectionRefusal };
+    }
+    if (targetClipId.length === 0 || resolveEligibleClipWriteTarget({ clipId: targetClipId }).status !== 'missing') {
+        return { status: 'conflict' };
+    }
+    return null;
+}
+
 export const handleDuplicateClipAt = createHandler<'duplicateClipAt'>({
+    canReportConflict: true,
     admitForwardDispatch: admitWriteTargets((action: DuplicateClipAtAction) => ({
         trackIds: [action.payload.destinationTrackId],
     })),
@@ -88,6 +113,9 @@ export const handleDuplicateClipAt = createHandler<'duplicateClipAt'>({
     // destination track eligible, copy id still fresh — and refuses the whole
     // batch on a hazard. Single-action dispatch never calls validate.
     validate: (action, context) => {
+        if (!Number.isFinite(action.payload.startBeat) || action.payload.startBeat < 0) {
+            return false;
+        }
         const sourceTarget = resolveEligibleClipWriteTarget({ clipId: action.payload.clipId });
         if (sourceTarget.status !== 'eligible' || !('clipId' in sourceTarget)) {
             return false;
@@ -108,8 +136,12 @@ export const handleDuplicateClipAt = createHandler<'duplicateClipAt'>({
         ensureTargetClipId(action);
     },
     prepareAbort: (action) => () => createdClipMidiCapture({ phase: 'discard', action }),
-    execute: (action) => {
+    execute: (action, context) => {
         const state = getDuplicateClipAtState(action);
+        const conflict = findDuplicateAtExecutionConflict(action, state.targetClipId);
+        if (conflict !== null) {
+            return conflict;
+        }
         const capture = createdClipMidiCapture({ phase: 'prepare', action, clipId: state.targetClipId });
         try {
             const created = duplicateClipCore({
@@ -121,6 +153,9 @@ export const handleDuplicateClipAt = createHandler<'duplicateClipAt'>({
             });
             if (!created) {
                 capture?.discard();
+                if (context?.replaysRecordedHistory === true) {
+                    return { status: 'conflict' };
+                }
                 return toHandlerExecutionResult(false);
             }
             capture?.complete();

@@ -1,6 +1,6 @@
 import { commitRedoInverseCapture } from '#/modules/Command/useCases';
 import { createHandler } from '#/utils/createHandler';
-import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
+import { type AppAction, type HandlerNoopContext, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { type GeneratedMidiStateGuard } from '../../events/arrangementClipSnapshots';
 import { resolveEligibleClipWriteTarget } from '../../stores/resolveEligibleClipWriteTarget';
@@ -46,7 +46,10 @@ function getDuplicateClipState(action: DuplicateClipAction): DuplicateClipState 
     return state;
 }
 
-function isDuplicateClipNoop(action: DuplicateClipAction): boolean {
+function isDuplicateClipNoop(action: DuplicateClipAction, context?: HandlerNoopContext): boolean {
+    if (context?.replaysRecordedHistory === true) {
+        return false;
+    }
     const sourceTarget = resolveEligibleClipWriteTarget({ clipId: action.payload.clipId });
     if (sourceTarget.status !== 'eligible' || !('clipId' in sourceTarget)) {
         return true;
@@ -102,6 +105,7 @@ function batchLeavesOwningTrackInPlace(action: DuplicateClipAction, context: Han
 }
 
 export const handleDuplicateClip = createHandler<'duplicateClip'>({
+    canReportConflict: true,
     admitForwardDispatch: admitWriteTargets((action: DuplicateClipAction) => {
         const trackId = findOwningTrackId(action.payload.clipId);
         return trackId === undefined ? {} : { trackIds: [trackId] };
@@ -118,13 +122,33 @@ export const handleDuplicateClip = createHandler<'duplicateClip'>({
     materializeCommandArguments: (action) => {
         ensureTargetClipId(action);
     },
-    execute: (alpha) => {
+    execute: (alpha, context) => {
         const state = getDuplicateClipState(alpha);
+        const sourceTarget = resolveEligibleClipWriteTarget({ clipId: alpha.payload.clipId });
+        if (sourceTarget.status !== 'eligible' || !('clipId' in sourceTarget)) {
+            return { status: 'conflict' };
+        }
+        if (resolveEligibleClipWriteTarget({ trackId: sourceTarget.trackId }).status !== 'eligible') {
+            return { status: 'conflict' };
+        }
+        const protectionRefusal = findDestinationProtectionRefusal(alpha);
+        if (protectionRefusal !== null) {
+            return { status: 'conflict', reason: protectionRefusal };
+        }
+        if (
+            state.targetClipId.length === 0 ||
+            resolveEligibleClipWriteTarget({ clipId: state.targetClipId }).status !== 'missing'
+        ) {
+            return { status: 'conflict' };
+        }
         const succeeded = duplicateClip({
             clipId: alpha.payload.clipId,
             targetClipId: state.targetClipId,
         });
         if (!succeeded) {
+            if (context?.replaysRecordedHistory === true) {
+                return { status: 'conflict' };
+            }
             return toHandlerExecutionResult(false);
         }
         stampCreatedClipStateGuard(state.generatedMidiStateGuard, state.targetClipId);

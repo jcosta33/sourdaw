@@ -1,6 +1,6 @@
 import { commitRedoInverseCapture } from '#/modules/Command/useCases';
 import { createHandler } from '#/utils/createHandler';
-import { type AppAction } from '#/utils/handlerContract';
+import { type AppAction, type HandlerNoopContext } from '#/utils/handlerContract';
 
 import { type GeneratedMidiStateGuard } from '../../events/arrangementClipSnapshots';
 import { resolveEligibleClipWriteTarget } from '../../stores/resolveEligibleClipWriteTarget';
@@ -45,7 +45,10 @@ function getDuplicateClipToNextBarState(action: DuplicateClipToNextBarAction): D
     return state;
 }
 
-function isDuplicateClipToNextBarNoop(action: DuplicateClipToNextBarAction): boolean {
+function isDuplicateClipToNextBarNoop(action: DuplicateClipToNextBarAction, context?: HandlerNoopContext): boolean {
+    if (context?.replaysRecordedHistory === true) {
+        return false;
+    }
     const sourceTarget = resolveEligibleClipWriteTarget({ clipId: action.payload.clipId });
     if (sourceTarget.status !== 'eligible' || !('clipId' in sourceTarget)) {
         return true;
@@ -73,23 +76,44 @@ function findDestinationProtectionRefusal(action: DuplicateClipToNextBarAction):
 }
 
 export const handleDuplicateClipToNextBar = createHandler<'duplicateClipToNextBar'>({
+    canReportConflict: true,
     batchExecution: 'singleton',
     admitForwardDispatch: admitWriteTargets((action: DuplicateClipToNextBarAction) => {
         const sourceTarget = resolveEligibleClipWriteTarget({ clipId: action.payload.clipId });
         return sourceTarget.status === 'eligible' ? { trackIds: [sourceTarget.trackId] } : {};
     }),
-    validate: (action) => findDestinationProtectionRefusal(action) === null,
+    validate: (action) => !isDuplicateClipToNextBarNoop(action) && findDestinationProtectionRefusal(action) === null,
     validationRefusalReason: findDestinationProtectionRefusal,
     materializeCommandArguments: (action) => {
         ensureTargetClipId(action);
     },
-    execute: (alpha) => {
+    execute: (alpha, context) => {
         const state = getDuplicateClipToNextBarState(alpha);
+        const sourceTarget = resolveEligibleClipWriteTarget({ clipId: alpha.payload.clipId });
+        if (sourceTarget.status !== 'eligible' || !('clipId' in sourceTarget)) {
+            return { status: 'conflict' };
+        }
+        if (resolveEligibleClipWriteTarget({ trackId: sourceTarget.trackId }).status !== 'eligible') {
+            return { status: 'conflict' };
+        }
+        const protectionRefusal = findDestinationProtectionRefusal(alpha);
+        if (protectionRefusal !== null) {
+            return { status: 'conflict', reason: protectionRefusal };
+        }
+        if (
+            state.targetClipId.length === 0 ||
+            resolveEligibleClipWriteTarget({ clipId: state.targetClipId }).status !== 'missing'
+        ) {
+            return { status: 'conflict' };
+        }
         const succeeded = duplicateClipToNextBar({
             clipId: alpha.payload.clipId,
             targetClipId: state.targetClipId,
         });
         if (!succeeded) {
+            if (context?.replaysRecordedHistory === true) {
+                return { status: 'conflict' };
+            }
             return toHandlerExecutionResult(false);
         }
         stampCreatedClipStateGuard(state.generatedMidiStateGuard, state.targetClipId);
