@@ -43,7 +43,7 @@ export const useKneadEditorAnalysis = ({
     // the store, and the new objects that hands back must not start another.
     useEffect(() => {
         if (!hasKnead || !needsAnalysis) {
-            return;
+            return undefined;
         }
         let cancelled = false;
         analyzeClipPitch(clipId)
