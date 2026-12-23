@@ -26,7 +26,6 @@ export const qualityRuleIds = [
     'sourdaw-craft/no-json-parse-stringify',
     'sourdaw-craft/no-long-array-chain',
     'sourdaw-craft/no-positional-boolean-flags',
-    'sourdaw-craft/no-shared-component-restyle',
     'sourdaw-craft/no-silent-catch',
     'sourdaw-craft/no-spread-clone-array-method',
     'sourdaw-craft/no-useless-clone-spread',

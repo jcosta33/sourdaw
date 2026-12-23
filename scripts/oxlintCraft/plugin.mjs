@@ -4,7 +4,6 @@
  */
 
 import { hasSameFunctionNode, qualityRules } from './qualityRules.mjs';
-import { noSharedComponentRestyle } from './restyleRule.mjs';
 
 const ARRAY_PIPELINE_METHODS = new Set(['map', 'filter', 'sort', 'flatMap', 'reduce']);
 
@@ -472,7 +471,6 @@ const plugin = {
         'no-long-array-chain': noLongArrayChain,
         'no-control-flow-ternary': noControlFlowTernary,
         'no-complex-ternary-branch': noComplexTernaryBranch,
-        'no-shared-component-restyle': noSharedComponentRestyle,
         ...qualityRules,
     },
 };

@@ -24,7 +24,7 @@ const isFunction = (node) => node?.type === 'ArrowFunctionExpression' || node?.t
 const isIdentifier = (node, name) => node?.type === 'Identifier' && node.name === name;
 
 function variableForIdentifier(context, identifier) {
-    if (identifier?.type !== 'Identifier' && identifier?.type !== 'JSXIdentifier') {
+    if (identifier?.type !== 'Identifier') {
         return undefined;
     }
     for (let scope = context.sourceCode.getScope(identifier); scope; scope = scope.upper) {
@@ -36,7 +36,7 @@ function variableForIdentifier(context, identifier) {
     return undefined;
 }
 
-export function definitions(context, identifier) {
+function definitions(context, identifier) {
     return variableForIdentifier(context, identifier)?.defs ?? [];
 }
 
