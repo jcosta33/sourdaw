@@ -66,6 +66,7 @@ function makeTrack(overrides: Partial<Track>): Track {
         alternatives: [],
         vcaGroupId: null,
         midiOutputTrackId: null,
+        followChordTrack: false,
         ...overrides,
     };
 }
@@ -174,8 +175,7 @@ describe('initMissingMediaTracking', () => {
                 freezeState: {
                     status: 'frozen',
                     frozenBufferId: 'missing-freeze',
-                    deviceCount: 1,
-                    frozenAt: 1000,
+                    renderedAt: 1000,
                 },
             }),
         ]);
@@ -190,8 +190,7 @@ describe('initMissingMediaTracking', () => {
                 freezeState: {
                     status: 'frozen',
                     frozenBufferId: 'missing-freeze',
-                    deviceCount: 1,
-                    frozenAt: 1000,
+                    renderedAt: 1000,
                 },
             }),
         ]);
