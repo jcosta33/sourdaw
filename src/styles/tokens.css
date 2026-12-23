@@ -21,7 +21,7 @@
     --surface-plate-top: #151413;
     --surface-raised: #1c1b1a;
     --surface-overlay: #171615;
-    --surface-dialog: #191817;
+    --surface-dialog: #131211;
 
     /* == Layer 2: Surfaces (Aliases for Tailwind bg-* classes) == */
     --color-bg-app: var(--surface-deep);
@@ -116,8 +116,14 @@
        shadow of floating surfaces. */
     --color-light-edge: rgba(255, 238, 214, 0.1);
     --color-shadow-edge: rgba(0, 0, 0, 0.75);
+    --color-edge-sheet: rgba(255, 238, 214, 0.055);
     --color-recess-cut: #000000;
     --color-cast-shadow: rgba(0, 0, 0, 0.8);
+    --floating-surround: 0 0 0 1px #000, 0 0 0 5px rgba(0, 0, 0, 0.7);
+
+    /* Inset tint: the cream sheen over a recess. Dark keeps the recess pure near-black. */
+    --inset-tint-top: transparent;
+    --inset-tint-bottom: transparent;
 
     /* == Layer 6: Component Visuals == */
     /* Meters */
@@ -322,8 +328,12 @@
     --color-border-active: rgba(61, 50, 42, 0.35);
     --color-light-edge: rgba(255, 255, 255, 0.65);
     --color-shadow-edge: rgba(70, 55, 40, 0.24);
+    --color-edge-sheet: rgba(61, 50, 42, 0.14);
     --color-recess-cut: rgba(70, 55, 40, 0.34);
     --color-cast-shadow: rgba(70, 55, 40, 0.28);
+    --floating-surround: 0 0 0 1px var(--color-shadow-edge), 0 8px 24px var(--color-cast-shadow);
+    --inset-tint-top: rgba(255, 249, 242, 0.02);
+    --inset-tint-bottom: rgba(255, 249, 242, 0.008);
 
     --color-accent-cyan: #0f343a;
     --color-accent-mint: #1f523a;

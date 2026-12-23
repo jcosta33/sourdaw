@@ -214,8 +214,7 @@
 }
 
 @utility daw-inset-surface {
-    background:
-        linear-gradient(180deg, rgba(255, 249, 242, 0.02), rgba(255, 249, 242, 0.008)), var(--color-bg-panelInset);
+    background: linear-gradient(180deg, var(--inset-tint-top), var(--inset-tint-bottom)), var(--color-bg-panelInset);
     border: 1px solid var(--color-shadow-edge);
     border-top-color: var(--color-shadow-edge);
     border-bottom-color: var(--color-shadow-edge);
@@ -225,12 +224,10 @@
 }
 
 @utility daw-floating-surface {
-    background: linear-gradient(180deg, rgba(255, 249, 242, 0.04), rgba(255, 249, 242, 0.016)), var(--color-bg-overlay);
-    border: 1px solid var(--color-border-soft);
-    border-top-color: rgba(255, 249, 242, 0.12);
-    box-shadow:
-        0 0 0 1px var(--color-shadow-edge),
-        0 12px 32px var(--color-cast-shadow);
+    background: linear-gradient(180deg, var(--surface-plate-top), var(--surface-base));
+    border: 1px solid var(--color-edge-sheet);
+    border-top-color: var(--color-edge-sheet);
+    box-shadow: var(--floating-surround);
 }
 
 @utility daw-seam {

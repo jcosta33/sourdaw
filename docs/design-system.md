@@ -22,7 +22,7 @@ A key is an inlay whose face sits level with the sheet: darkest at the top, meet
 
 Warmth comes from brass, lamps, readouts, cap metal and text, not from panels, gaps or empty working areas.
 
-These rules bind shared tokens and new work, and some code does not follow them yet. `daw-floating-surface` still draws menus, popovers and tooltips a step lighter with a cast shadow, and the dialog primitive does the same through `--surface-dialog` and `--shadow-elevation-modal`. Keys drawn with `daw-panel-surface` or the `transport` button variant are still lighter at the top, and `daw-empty-state-surface` is filled a step lighter than `--color-bg-well`.
+These rules bind shared tokens and new work, and some code does not follow them yet. Keys drawn with `daw-panel-surface` or the `transport` button variant are still lighter at the top, and `daw-empty-state-surface` is filled a step lighter than `--color-bg-well`.
 
 Compose shadows from the colour tokens (`--color-recess-cut`, `--color-shadow-edge`, `--color-light-edge`, `--color-cast-shadow`), never from literal colours, so both themes follow. The light theme uses the same construction.
 

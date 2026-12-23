@@ -33,14 +33,22 @@ const TOP_TO_BOTTOM = new RegExp(
     'u'
 );
 
-function readColour(theme: Theme, value: string): Colour {
-    const token = /^var\((--[\w-]+)\)$/u.exec(value)?.[1];
-    if (token !== undefined) {
-        return { hex: readThemeToken(theme, token), alpha: 1 };
+/** A resolved token value: a hex colour, an rgba colour, or `transparent`, which adds nothing to a backdrop. */
+function parseColour(value: string): Colour {
+    if (value === 'transparent') {
+        return { hex: '#000000', alpha: 0 };
+    }
+    if (!value.startsWith('rgba(')) {
+        return { hex: value, alpha: 1 };
     }
     const [red, green, blue, alpha] = value.slice('rgba('.length, -1).split(',').map(Number);
     const hex = [red, green, blue].map((channel) => (channel ?? Number.NaN).toString(16).padStart(2, '0')).join('');
     return { hex: `#${hex}`, alpha: alpha ?? Number.NaN };
+}
+
+function readColour(theme: Theme, value: string): Colour {
+    const token = /^var\((--[\w-]+)\)$/u.exec(value)?.[1];
+    return parseColour(token === undefined ? value : readThemeToken(theme, token));
 }
 
 function readLayer(theme: Theme, layer: string): Layer {

@@ -163,10 +163,9 @@ Verify with: `manual` — confirm the UI and mono font stacks, the size steps, t
 The spec must record its implementation status: which utilities and tokens exist today
 (`daw-panel-surface`/`daw-inset-surface` in `src/styles/main.css`, tokens in `tokens.css`), what is
 done well (shared sheet and inlay edges via `@utility`), where the code does not yet meet AC-003
-(menus and dialogs drawn a step lighter with a cast shadow, and keys drawn with `daw-panel-surface`
-lighter at the top), and a pointer to the not-implemented and needs-refactoring items.
+(keys drawn with `daw-panel-surface` lighter at the top), and a pointer to the not-implemented and needs-refactoring items.
 
-Verify with: `manual` — read the implementation-status section and confirm it names the existing utilities/tokens, the done-well assessment, both AC-003 gaps, and a pointer to the gap inventory
+Verify with: `manual` — read the implementation-status section and confirm it names the existing utilities/tokens, the done-well assessment, the AC-003 gap, and a pointer to the gap inventory
 
 ### AC-016 — Level meters follow the named ballistics
 

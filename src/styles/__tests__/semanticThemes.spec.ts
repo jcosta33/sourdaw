@@ -472,13 +472,12 @@ describe('semantic light theme', () => {
     };
 
     const dawInsetSurfaceStops = (readColor: ThemeColorReader = readLightColor): Record<string, string> => {
-        const backgroundSource =
-            /background:([\s\S]*?);\n {4}border:/u.exec(utilityBlock('daw-inset-surface'))?.[1] ?? '';
-        const layers = Array.from(backgroundSource.matchAll(/rgba\([^)]*\)/gu), (match) => parseCssColor(match[0]));
-        const [topWhite, bottomWhite] = layers;
-        if (layers.length !== 2 || topWhite === undefined || bottomWhite === undefined) {
-            throw new Error('Missing daw-inset-surface gradient layers');
-        }
+        const insetTint = (token: string): CssColor => {
+            const value = readColor(token);
+            return value === 'transparent' ? { color: '#000000', alpha: 0 } : parseCssColor(value);
+        };
+        const topWhite = insetTint('--inset-tint-top');
+        const bottomWhite = insetTint('--inset-tint-bottom');
         const panelInset = readColor('--color-bg-panelInset');
         const at = (position: number): string => {
             const whiteAlpha = topWhite.alpha + (bottomWhite.alpha - topWhite.alpha) * (position / 100);
@@ -577,8 +576,7 @@ describe('semantic light theme', () => {
         );
         expect(preferencesSource).toContain('<DialogContent size="workspace">');
         const workspaceClass = /workspace:\s*'([^']*)'/u.exec(dialogSource)?.[1] ?? '';
-        expect(workspaceClass).toContain('bg-surface-raised');
-        expect(workspaceClass).not.toContain('bg-surface-raised/');
+        expect(workspaceClass).not.toContain('bg-surface-raised');
         const bodyClass = /<DawDialogBody\b[^>]*className="([^"]*)"/u.exec(preferencesSource)?.[1] ?? '';
         const bodyAlphaSource = /\bbg-surface-base\/(\d+)/u.exec(bodyClass)?.[1];
         if (bodyAlphaSource === undefined) {
@@ -590,15 +588,13 @@ describe('semantic light theme', () => {
             throw new Error('Missing Preferences grid group muted foreground');
         }
 
-        const background = composite(
-            readLightColor('--surface-base'),
-            readLightColor('--surface-raised'),
-            Number(bodyAlphaSource) / 100
-        );
         const muted = readLightColor('--color-muted-foreground');
-        const foreground =
-            mutedClass[1] === undefined ? muted : composite(muted, background, Number(mutedClass[1]) / 100);
-        expect(contrast(foreground, background)).toBeGreaterThanOrEqual(4.5);
+        for (const sheet of surfaceBackdrops('light', 'daw-floating-surface')) {
+            const background = composite(readLightColor('--surface-base'), sheet, Number(bodyAlphaSource) / 100);
+            const foreground =
+                mutedClass[1] === undefined ? muted : composite(muted, background, Number(mutedClass[1]) / 100);
+            expect(contrast(foreground, background), `group label on ${sheet}`).toBeGreaterThanOrEqual(4.5);
+        }
     });
 
     it.each([
@@ -780,20 +776,7 @@ describe('semantic light theme', () => {
         expect(variantClass).toContain('active:daw-inset-surface');
         expect(variantClass).toContain('active:text-text-primary');
 
-        const insetBlock = utilityBlock('daw-inset-surface');
-        const layers = Array.from(insetBlock.matchAll(/rgba\(\s*\d+,\s*\d+,\s*\d+,\s*[\d.]+\)/gu), (match) =>
-            parseCssColor(match[0])
-        );
-        const [topWhite, bottomWhite] = layers;
-        if (layers.length !== 2 || topWhite === undefined || bottomWhite === undefined) {
-            throw new Error('Missing Light inset gradient stops');
-        }
-        const panelInset = readToken(lightBlock, '--color-bg-panelInset');
-        const overPanel = (white: CssColor): string => composite(white.color, panelInset, white.alpha);
-        const stops = {
-            top: overPanel(topWhite),
-            bottom: overPanel(bottomWhite),
-        };
+        const stops = dawInsetSurfaceStops(readLightColor);
         const primary = readToken(lightBlock, '--color-text-primary');
         for (const [stop, background] of Object.entries(stops)) {
             expect(contrast(primary, background), `${variant} active text on inset ${stop}`).toBeGreaterThanOrEqual(
