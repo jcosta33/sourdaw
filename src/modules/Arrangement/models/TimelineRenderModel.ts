@@ -94,6 +94,10 @@ export type ClipRenderModel = {
     midiOffsetBeats?: number;
     fadeInBeats: number;
     fadeOutBeats: number;
+    fadeInStartGain?: number;
+    fadeInEndGain?: number;
+    fadeOutStartGain?: number;
+    fadeOutEndGain?: number;
     generating?: boolean;
     isGhost?: boolean;
     isLinkedInstance?: boolean;

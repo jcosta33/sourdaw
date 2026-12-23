@@ -1,6 +1,7 @@
 import { type Clip, type Track } from '#/modules/Arrangement/stores';
 import { type MidiStoreState } from '#/modules/MIDI/stores';
 import { captureAudioSourceState, hasValidAudioSourceState } from '#/utils/audioSourceTime';
+import { copyPartialFadeEndpoints } from '#/utils/clipFadeEnvelope';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 
 import { type ProjectClip, type ProjectTrack, type ProjectTrackAlternative } from '../../../models/ProjectData';
@@ -96,6 +97,7 @@ function serializeClip(clip: Clip, notesByClipId?: NotesByClipId): ProjectClip {
     if (clip.skipMicroFadeOut === true) {
         serialized.skipMicroFadeOut = true;
     }
+    copyPartialFadeEndpoints(clip, serialized);
     return serialized;
 }
 

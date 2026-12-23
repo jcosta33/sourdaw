@@ -6,6 +6,7 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { type CrdtEntityIdentityByField } from '#/infra/store/storage/reconcileCrdtSlot';
 import { hasValidAudioSourceState } from '#/utils/audioSourceTime';
+import { copyPartialFadeEndpoints } from '#/utils/clipFadeEnvelope';
 import { deduplicateTrackIds } from '#/utils/deduplicateTrackIds';
 import { readPortablePluginId } from '#/utils/readPortablePluginId';
 import { valuesEqual } from '#/utils/structuralEquality';
@@ -365,6 +366,7 @@ function normalize_clip(value: unknown): Clip | null {
         clip.kneadState = knead_state;
     }
     applySkipMicroFadeFlags(value, clip);
+    copyPartialFadeEndpoints(value, clip);
 
     return clip;
 }
