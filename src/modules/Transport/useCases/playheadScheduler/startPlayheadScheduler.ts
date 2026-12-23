@@ -1,12 +1,12 @@
 import { logger } from '#/infra/logger/appLogger';
-import { readLastObservationSequence } from '#/infra/ordering/observationSequence';
-import { trackStore, activeRecordingRef } from '#/modules/Arrangement/stores';
+import { trackStore, takeLaneStore, activeRecordingRef } from '#/modules/Arrangement/stores';
 import {
     startRecording,
     captureRecordingCommitRetirement,
     updateClip,
     discardRecording,
     commitRecording,
+    stageRecordingTake,
     observeRecordingPassEntry,
 } from '#/modules/Arrangement/useCases';
 import {
@@ -16,15 +16,14 @@ import {
     createNativeRecordingCaptureClock,
     getCompensationDelay,
     readAudioEngine,
-    scheduleAdjustmentLayers,
     cacheAudioBuffer,
-    refreshSidechainAlignment,
 } from '#/modules/AudioEngine/useCases';
-import { startAutomationRecording, applyModulation, applyModulationToEngine } from '#/modules/Automation/useCases';
+import { startAutomationRecording } from '#/modules/Automation/useCases';
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { BEAT_EPSILON, getTempoAtBeat, secondsBetweenBeats } from '../../models/TempoMap';
+import { type TransportState } from '../../models/TransportState';
 import { updateTransportState } from '../../repositories/transport/updateTransportState';
 import { playheadClockRef, releasePlayheadClockHold } from '../../stores/playheadClockRef';
 import { playheadPositionRef } from '../../stores/playheadPositionRef';
@@ -33,13 +32,6 @@ import { soundedLoopSeamRef } from '../../stores/soundedLoopSeamRef';
 import { tempoMapStore, type TempoChange } from '../../stores/tempoMapStore';
 import { transportStore } from '../../stores/transportStore';
 import { evaluateFollowActions } from '../evaluateFollowActions';
-import {
-    appliedAutomationBases,
-    appliedAutomationWriteSequences,
-} from '../scheduling/applyAutomation/appliedAutomationBases';
-import { applyAutomation } from '../scheduling/applyAutomation/applyAutomation';
-import { applyVcaGains } from '../scheduling/applyAutomation/applyVcaGains';
-import { deviceReadBeatByTrack } from '../scheduling/applyAutomation/deviceReadBeatByTrack';
 import { discardStaleStoredMoves } from '../scheduling/discardStaleStoredMoves';
 import { forgetHeldNoteExpression } from '../scheduling/forgetHeldNoteExpression';
 import { resetMetronomeBeat } from '../scheduling/resetMetronomeBeat';
@@ -55,6 +47,8 @@ import { recordingLifecycle } from '../transportControls/recordingLifecycle';
 
 import { advancePreviewRelocationEpoch } from './advancePreviewRelocationEpoch';
 import { advanceSchedulerDiscontinuityEpoch } from './advanceSchedulerDiscontinuityEpoch';
+import { applyMidiPassIdentity } from './applyMidiPassIdentity';
+import { applyTickAutomationAndModulation } from './applyTickAutomationAndModulation';
 import { beatAtSecondsFromAnchor } from './beatAtSecondsFromAnchor';
 import { closeAutomaticPunch } from './closeAutomaticPunch';
 import { createLoopAudioSchedule } from './createLoopAudioSchedule';
@@ -74,7 +68,6 @@ import { retireSupersededMidiMedia } from './retireSupersededMidiMedia';
 import { schedulerLookAheadBeats } from './schedulerLookAheadBeats';
 import { schedulerSession, stopActiveSources } from './schedulerSession';
 import { schedulerTimingDiagnostics } from './schedulerTimingDiagnostics';
-import { stageLoopWrapTakes } from './stageLoopWrapTakes';
 
 import type { LiveYeastIteration } from '../scheduling/processLiveYeastTrackBlock';
 import type { SchedulerCancellation } from '../scheduling/schedulerCancellation';
@@ -191,6 +184,104 @@ function isSchedulerWorkerTick(value: unknown, receivedAtMs: number): value is S
  * there, and an extra nudge below would emit the destination twice.
  */
 const REEMIT_EPSILON_BEATS = 0.0001;
+
+/**
+ * Stage the wrap take for every armed track with a clip that is actively
+ * recording. Audio loop wraps stage at the look-ahead horizon (`planned: true`,
+ * one seam early) while MIDI loop wraps stage only when a pass closes — at the
+ * sounded seam instant, a late wrap, or a jump — so an edit inside the
+ * look-ahead never leaves a phantom MIDI pass.
+ */
+function stageLoopWrapTakes(
+    current: TransportState,
+    passEndContextSeconds: number,
+    boundary: {
+        planned?: boolean;
+        startBeat?: number;
+        endBeat?: number;
+        nextPassStartBeat?: number;
+        deferredClock?: boolean;
+        laterClosedPasses?: number;
+    } = {},
+    kinds: 'all' | 'audio' | 'midi' = 'all'
+): Array<NonNullable<ReturnType<typeof stageRecordingTake>>> {
+    const finalizeClocks: Array<NonNullable<ReturnType<typeof stageRecordingTake>>> = [];
+    // A punch can open or close inside this tick; its entry snapshot is stale.
+    // The owner ref records exactly which clips still cross this boundary.
+    const recordingClipIds = new Set(activeRecordingRef.current);
+    if (recordingClipIds.size === 0) {
+        return finalizeClocks;
+    }
+    const armedTracks = trackStore.value?.tracks.filter((time) => time.armed) ?? [];
+    for (const track of armedTracks) {
+        if ((kinds === 'audio' && track.kind !== 'audio') || (kinds === 'midi' && track.kind === 'audio')) {
+            continue;
+        }
+        // The take must reference the clip that is actually recording
+        // this pass. A synthesized clipId matches no clip in the
+        // store, and comp resolution silently skips a take whose
+        // clip lookup fails — so loop-recorded takes never reached
+        // the comp at all. One clip records across every pass until
+        // stopRecording; each wrap take names that clip.
+        const recordingClip = track.clips.find((clip) => recordingClipIds.has(clip.id));
+        if (!recordingClip) {
+            continue;
+        }
+        const lane = takeLaneStore.value?.lanes.find((length) => length.trackId === track.id);
+        const takeNum = (lane?.takes.length ?? 0) + 1;
+        // Each pass needs its own identity inside the one
+        // continuously recorded clip: every wrap take names the
+        // same clipId and bounds, so without a per-take source
+        // offset comp resolution would read the first pass's PCM
+        // for every take. The initial take (from `startRecording`)
+        // is pass 1 at the clip origin; each take already minted
+        // for THIS recording marks one more completed pass.
+        //
+        // Pass 1's media span depends on where recording began:
+        // started before the loop, the run-up precedes it, so pass 1
+        // begins `loopStart - clip.startBeat` into the buffer and
+        // spans a full loop length; started inside the loop, there
+        // is no run-up and the first pass is short — it ends when
+        // the playhead wraps at loopEnd, so its media length is
+        // `loopEnd - clip.startBeat` and pass 2 begins right after
+        // it. Later passes always span the full loop length. The
+        // offset stays relative to the clip's media origin, which
+        // is why the finalization-time latency shift of
+        // `clip.startBeat` cannot invalidate it.
+        const priorPassTakes = lane?.takes.filter((take) => recordingClipIds.has(take.clipId)).length ?? 0;
+        const passIndex = Math.max(0, priorPassTakes - 1);
+        const loopLength = current.loopEnd - current.loopStart;
+        const runUpBeats = Math.max(0, current.loopStart - recordingClip.startBeat);
+        const startedInsideLoop =
+            recordingClip.startBeat > current.loopStart && recordingClip.startBeat < current.loopEnd;
+        const firstPassStart = runUpBeats;
+        const firstPassLength = startedInsideLoop ? current.loopEnd - recordingClip.startBeat : loopLength;
+        const sourceOffsetBeats =
+            firstPassStart + (passIndex === 0 ? 0 : firstPassLength + (passIndex - 1) * loopLength);
+        // Every wrap take is provisional: the whole recording — audio
+        // or MIDI — commits as the one entry its terminal callback (or
+        // `stopRecording`) opens rather than one entry per pass.
+        const stagedTake: Parameters<typeof stageRecordingTake>[0] = {
+            trackId: track.id,
+            clipId: recordingClip.id,
+            name: `Take ${takeNum}`,
+            startBeat: boundary.startBeat ?? current.loopStart,
+            endBeat: boundary.endBeat ?? current.loopEnd,
+            sourceOffsetBeats,
+            plannedPassEnd: boundary.planned,
+            nextPassStartBeat: boundary.nextPassStartBeat,
+            passEndContextSeconds: boundary.deferredClock ? undefined : passEndContextSeconds,
+        };
+        if (track.kind === 'midi') {
+            applyMidiPassIdentity({ stagedTake, lane, clipId: recordingClip.id, passIndex, boundary });
+        }
+        const finalizeClock = stageRecordingTake(stagedTake);
+        if (boundary.deferredClock && finalizeClock) {
+            finalizeClocks.push(finalizeClock);
+        }
+    }
+    return finalizeClocks;
+}
 
 export function startPlayheadScheduler(): void;
 export function startPlayheadScheduler(
@@ -1527,7 +1618,7 @@ export function startPlayheadScheduler(
             if (!openedRecording && !cancellation.isCurrent()) {
                 return;
             }
-            let finalizePassClocks: ReturnType<typeof stageLoopWrapTakes> = [];
+            let finalizePassClocks: Array<NonNullable<ReturnType<typeof stageRecordingTake>>> = [];
             if (seam && browserCapture) {
                 finalizePassClocks = stageLoopWrapTakes(
                     current,
@@ -1975,33 +2066,7 @@ export function startPlayheadScheduler(
                 return;
             }
         }
-        // applyAutomation runs first and returns the tracks whose fader gain it
-        // composed (VCA multiplier folded in); applyVcaGains then drives only the
-        // VCA-member tracks it did NOT write, so the two never race the fader.
-        // These appliers drive what is audible, so they follow the published
-        // clock — the dying pass on a seam tick and while the seam is still
-        // pending — not the scheduler's negative-phase integration.
-        const beforeAutomation = readLastObservationSequence();
-        const gainAutomatedTrackIds = applyAutomation(publishedBeat);
-        applyVcaGains(gainAutomatedTrackIds);
-        // FX-5 — same per-tick recompute discipline applyAutomation uses for its
-        // compensation: a latency change anywhere (native plugin push, device
-        // added/removed/bypassed) moves the sidechain key alignment within one
-        // grain instead of holding a stale value for the rest of the session.
-        refreshSidechainAlignment();
-        applyModulation(publishedBeat);
-        // Hand modulation the values applyAutomation just applied, so a
-        // param both automated and modulated combines onto the value the engine
-        // actually holds rather than a separately recomputed raw curve value.
-        // deviceReadBeatByTrack keeps indexAutomatedBases's clip gate and curve
-        // read on the same compensated clock applyAutomation used for its own
-        // device-family lanes this tick (#4684).
-        applyModulationToEngine(publishedBeat, schedulerSession.discontinuityEpoch, appliedAutomationBases, {
-            deviceReadBeats: deviceReadBeatByTrack,
-            didWriteAutomation: (deviceId, parameterId) =>
-                (appliedAutomationWriteSequences.get(deviceId)?.get(parameterId) ?? 0) > beforeAutomation,
-        });
-        scheduleAdjustmentLayers(publishedBeat);
+        applyTickAutomationAndModulation(publishedBeat, schedulerSession.discontinuityEpoch);
     }
 
     function startWorker(): void {
