@@ -265,6 +265,18 @@ export function isCarriedBendReturnOnEditedHead(
     return afterEdit >= -SAME_BEAT_TOLERANCE && afterEdit <= SEQUENCER_TICK_BEATS + SAME_BEAT_TOLERANCE;
 }
 
+function selectPrefixByWitness(witnesses: ReadonlyMap<string, number>, maxBeat: number): string | undefined {
+    let selectedPrefix: string | undefined;
+    let selectedBeat = Number.NEGATIVE_INFINITY;
+    for (const [prefix, beat] of witnesses) {
+        if (beat <= maxBeat && beat >= selectedBeat) {
+            selectedPrefix = prefix;
+            selectedBeat = beat;
+        }
+    }
+    return selectedPrefix;
+}
+
 /**
  * The single source family the edit addresses. Timing admits candidates, while the shared writer-id prefix
  * ties a return to its source head. A previous source's return on the next head is never a head witness.
@@ -292,26 +304,13 @@ export function getCarriedBendReturnFamily(
             carriedHeadByPrefix.set(prefix, Math.min(carriedHeadByPrefix.get(prefix) ?? row.beat, row.beat));
         }
     }
-    let selectedPrefix: string | undefined;
-    let selectedBeat = Number.NEGATIVE_INFINITY;
-    for (const [prefix, beat] of headByPrefix) {
-        // A future source head must not join this edit, however short the preceding window is.
-        // Equal heads follow source/list order, just as the state reader does.
-        if (beat <= head.beat && beat >= selectedBeat) {
-            selectedPrefix = prefix;
-            selectedBeat = beat;
-        }
-    }
-    if (selectedPrefix === undefined) {
-        // A dual-carry head's first writer witness can sit at `secondBeat` when opening and first carry
-        // matched; only `:rpn-carried-<n>` qualifies, never a future source's `:rpn-<n>` opening declaration.
-        for (const [prefix, beat] of carriedHeadByPrefix) {
-            if (beat <= head.beat + SECOND_CARRY_BEAT_OFFSET + SAME_BEAT_TOLERANCE && beat >= selectedBeat) {
-                selectedPrefix = prefix;
-                selectedBeat = beat;
-            }
-        }
-    }
+    // A future source head must not join this edit, however short the preceding window is.
+    // Equal heads follow source/list order, just as the state reader does. A dual-carry head's
+    // first witness can sit at `secondBeat` when opening and first carry matched; only
+    // `:rpn-carried-<n>` qualifies, never a future source's `:rpn-<n>` opening declaration.
+    let selectedPrefix =
+        selectPrefixByWitness(headByPrefix, head.beat) ??
+        selectPrefixByWitness(carriedHeadByPrefix, head.beat + SECOND_CARRY_BEAT_OFFSET + SAME_BEAT_TOLERANCE);
     if (selectedPrefix === undefined && prefixes.size === 1) {
         const [prefix] = prefixes;
         if (prefix !== undefined && !headByPrefix.has(prefix)) {

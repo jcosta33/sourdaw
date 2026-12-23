@@ -830,6 +830,19 @@ function copyLoopMaterial(
     return { status: 'ready', hasChanges: true, state: nextState };
 }
 
+function applyCarriedBendBeats(right: MidiPitchBend[], count: number, beats: readonly number[]): MidiPitchBend[] {
+    if (beats.length === 0) {
+        return right;
+    }
+    return right.map((bend, index) => {
+        const beat = beats[index];
+        if (beat !== undefined && index < count) {
+            return { ...bend, beat };
+        }
+        return bend;
+    });
+}
+
 function transformSplit(
     state: MidiGlobalTimeState,
     command: Extract<MidiGlobalTimeCommand, { type: 'split-notes' }>,
@@ -918,16 +931,11 @@ function transformSplit(
     }
 
     if (sourcePitchBends.length > 0) {
-        let rightPitchBends = pitchBends.right;
-        if (carriedBendBeats.length > 0) {
-            rightPitchBends = pitchBends.right.map((bend, index) => {
-                const beat = carriedBendBeats[index];
-                if (beat !== undefined && index < pitchBends.carriedFromBefore.length) {
-                    return { ...bend, beat };
-                }
-                return bend;
-            });
-        }
+        const rightPitchBends = applyCarriedBendBeats(
+            pitchBends.right,
+            pitchBends.carriedFromBefore.length,
+            carriedBendBeats
+        );
         nextState = {
             ...nextState,
             pitchBendByClipId: placeSplitEvents(nextState.pitchBendByClipId, command, existingRightPitchBends, {
