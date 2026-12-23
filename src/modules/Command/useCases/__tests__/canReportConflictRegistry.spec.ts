@@ -1639,6 +1639,18 @@ const CONFLICT_CAPABLE_FIXTURES: readonly DivergedFixture[] = [
         },
     },
     {
+        // Live track notes are '' (the model default, `models/Track.ts`); the guard expects 'Stale' (a collaborator edited them).
+        title: 'setTrackNotes refuses to write against a diverged track notes value',
+        actionType: 'setTrackNotes',
+        divergedAction: {
+            type: 'setTrackNotes',
+            payload: { trackId: 'track-live', notes: 'Updated', expectedNotes: 'Stale' },
+        },
+        verifyRefusalNonEffects: () => {
+            expect(trackStore.value?.tracks.find((track) => track.id === 'track-live')?.notes).toBe('');
+        },
+    },
+    {
         // Live clip color '#ff0000'; the guard expects '#0000ff'.
         title: 'setClipColor refuses to write against a diverged document',
         actionType: 'setClipColor',
