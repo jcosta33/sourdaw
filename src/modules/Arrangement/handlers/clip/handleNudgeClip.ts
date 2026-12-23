@@ -108,6 +108,42 @@ function holdsExpectedAutomation(payload: NudgePayload): boolean {
     );
 }
 
+function applyPriorNudgeToAutomationLanes(
+    prior: Extract<AppAction, { type: 'nudgeClip' }>,
+    clipId: string,
+    lanes: ClipAutomationLaneActionSnapshot[],
+    context: HandlerValidationContext,
+    index: number
+): ClipAutomationLaneActionSnapshot[] | null {
+    const priorClip = readPlannedClip(clipId, { ...context, actionIndex: index });
+    if (!priorClip) {
+        return null;
+    }
+    if (priorClip.locked) {
+        return lanes;
+    }
+    if (prior.payload.automationLanes !== undefined) {
+        if (
+            !Number.isFinite(prior.payload.beats) ||
+            !isExactClipAutomationMoveSnapshots(prior.payload.automationLanes)
+        ) {
+            return null;
+        }
+        return getClipAutomationMoveState({
+            clipId,
+            beatDelta: 0,
+            lanes: prior.payload.automationLanes,
+        }).previous;
+    }
+    const priorBefore = readClipPlacement(priorClip);
+    const priorAfter = planClipNudge(priorClip, prior.payload.beats, prior.payload.placement);
+    const priorDelta = priorAfter.startBeat - priorBefore.startBeat;
+    if (priorDelta === 0) {
+        return lanes;
+    }
+    return getClipAutomationMoveState({ clipId, beatDelta: priorDelta, lanes }).next;
+}
+
 /**
  * Projects a clip's automation lanes through earlier actions in the batch.
  * Returns `null` when an earlier action may change the clip's lanes in a way
@@ -132,33 +168,11 @@ function projectClipAutomationLanes(
             continue;
         }
         if (prior.type === 'nudgeClip' && prior.payload.clipId === clipId) {
-            const priorClip = readPlannedClip(clipId, { ...context, actionIndex: index });
-            if (!priorClip) {
+            const nextLanes = applyPriorNudgeToAutomationLanes(prior, clipId, lanes, context, index);
+            if (nextLanes === null) {
                 return null;
             }
-            if (priorClip.locked) {
-                continue;
-            }
-            if (prior.payload.automationLanes !== undefined) {
-                if (
-                    !Number.isFinite(prior.payload.beats) ||
-                    !isExactClipAutomationMoveSnapshots(prior.payload.automationLanes)
-                ) {
-                    return null;
-                }
-                lanes = getClipAutomationMoveState({
-                    clipId,
-                    beatDelta: 0,
-                    lanes: prior.payload.automationLanes,
-                }).previous;
-                continue;
-            }
-            const priorBefore = readClipPlacement(priorClip);
-            const priorAfter = planClipNudge(priorClip, prior.payload.beats, prior.payload.placement);
-            const priorDelta = priorAfter.startBeat - priorBefore.startBeat;
-            if (priorDelta !== 0) {
-                lanes = getClipAutomationMoveState({ clipId, beatDelta: priorDelta, lanes }).next;
-            }
+            lanes = nextLanes;
             continue;
         }
         if (
