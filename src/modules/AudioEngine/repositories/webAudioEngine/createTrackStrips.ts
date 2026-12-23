@@ -249,9 +249,9 @@ function removeBusStripFromGraph(
         return;
     }
     state.sends.removeSendsToBus(busId);
-    let busRetired = false;
+    const facade = { retired: false };
     function retireBusFacade(): void {
-        busRetired = true;
+        facade.retired = true;
         if (state.busNodes.get(busId) === node) {
             state.busNodes.delete(busId);
         }
@@ -264,7 +264,7 @@ function removeBusStripFromGraph(
     runAllEffects([
         () => removeTrackStripFromGraph(state, busId, teardown, { markChanged, onRetire: retireBusFacade }),
         () => {
-            if (busRetired) {
+            if (facade.retired) {
                 node.dispose();
             }
         },
@@ -366,16 +366,16 @@ function setNativeCarriedTracks(state: StripState, trackIds: ReadonlySet<string>
 }
 
 function mutateStripTeardown(state: StripState, removal: (markChanged: () => void) => void): void {
-    let changed = false;
+    const teardown = { changed: false };
     function markChanged(): void {
         if (!state.lifecycle.isFallback()) {
-            changed = true;
+            teardown.changed = true;
         }
     }
     try {
         removal(markChanged);
     } finally {
-        if (changed) {
+        if (teardown.changed) {
             state.runtimeGraph.mutate(() => ({ value: undefined, changed: true }));
         }
     }
