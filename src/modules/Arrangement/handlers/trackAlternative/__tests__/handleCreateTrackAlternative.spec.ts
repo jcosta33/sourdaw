@@ -312,20 +312,23 @@ describe('handleCreateTrackAlternative', () => {
 
     it('returns conflict without allocating ids when expectedActiveAlternativeId diverges', () => {
         const randomUuid = vi.spyOn(crypto, 'randomUUID');
+        try {
+            const result = handleCreateTrackAlternative.execute({
+                type: 'createTrackAlternative',
+                payload: {
+                    trackId: 't1',
+                    name: 'Diverged',
+                    duplicateActive: false,
+                    expectedActiveAlternativeId: 'alt-stale',
+                },
+            });
 
-        const result = handleCreateTrackAlternative.execute({
-            type: 'createTrackAlternative',
-            payload: {
-                trackId: 't1',
-                name: 'Diverged',
-                duplicateActive: false,
-                expectedActiveAlternativeId: 'alt-stale',
-            },
-        });
-
-        expect(result).toEqual({ status: 'conflict' });
-        expect(randomUuid).not.toHaveBeenCalled();
-        expect(mocks.setTrackStoreState).not.toHaveBeenCalled();
+            expect(result).toEqual({ status: 'conflict' });
+            expect(randomUuid).not.toHaveBeenCalled();
+            expect(mocks.setTrackStoreState).not.toHaveBeenCalled();
+        } finally {
+            randomUuid.mockRestore();
+        }
     });
 
     it('returns no-write when the caller-supplied alternative id already exists', () => {

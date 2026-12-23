@@ -66,10 +66,11 @@ function snapshotRefusalGuards(): () => void {
 function scopedFixture(
     title: string,
     actionType: string,
-    build: () => AppAction | Promise<AppAction>
+    build: () => AppAction | Promise<AppAction>,
+    reason?: string
 ): Slice1DivergedFixture {
     let verify: (() => void) | undefined;
-    return {
+    const fixture: Slice1DivergedFixture = {
         title,
         actionType,
         createDivergedAction: async () => {
@@ -83,6 +84,10 @@ function scopedFixture(
             cleanupFixtureRoot();
         },
     };
+    if (reason !== undefined) {
+        return { ...fixture, reason };
+    }
+    return fixture;
 }
 
 function seedTrackWithAlternatives(trackId = 'alt-track'): Track {
@@ -454,12 +459,17 @@ export const ALTERNATIVE_PATTERN_STRETCH_RECORDING_CONFLICT_FIXTURES: readonly S
             );
         }
     ),
-    scopedFixture('commitRecording refuses when the owning track no longer exists', 'commitRecording', () => {
-        resetTrackRoot();
-        setTrackStoreState({ ...defaultTrackState, tracks: [], selectedTrackId: null });
-        flushAutomergeStorageWrites();
-        return { type: 'commitRecording', payload: { clip: recordedClip } };
-    }),
+    scopedFixture(
+        'commitRecording refuses when the owning track no longer exists',
+        'commitRecording',
+        () => {
+            resetTrackRoot();
+            setTrackStoreState({ ...defaultTrackState, tracks: [], selectedTrackId: null });
+            flushAutomergeStorageWrites();
+            return { type: 'commitRecording', payload: { clip: recordedClip } };
+        },
+        'Track "rec-track" does not exist'
+    ),
     scopedFixture('discardRecording refuses when replay ownership cannot be verified', 'discardRecording', () => {
         seedClipTrack({ trackId: 'rec-track', clipId: 'rec-clip', kind: 'audio' });
         return { type: 'discardRecording', payload: { clipId: 'rec-clip', retiredTakeLanes: [] } };

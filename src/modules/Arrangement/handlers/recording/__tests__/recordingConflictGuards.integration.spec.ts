@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
@@ -14,10 +14,12 @@ import {
     clearUndoHistory,
     executeAppAction,
     executeAppActionBatch,
+    isAppActionAdmissionRefusal,
     isAppActionConflictError,
     resetActionReplayAuthority,
     undo,
 } from '#/modules/Command/useCases';
+import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
 import {
     captureProjectRootIdentity,
     createCrdtDoc,
@@ -43,6 +45,7 @@ import { activeRecordingRef } from '../../../stores/activeRecordingRef';
 import { takeLaneStore } from '../../../stores/takeLaneStore';
 import { type Track, trackStore } from '../../../stores/trackStore';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
+import { commitRecording } from '../../../useCases/recording/commitRecording';
 import { recordingPassTiming } from '../../../useCases/recording/recordingPassTiming';
 import { stopRecording } from '../../../useCases/recording/stopRecording';
 
@@ -128,6 +131,7 @@ describe('recording conflict guards and batch compensation', () => {
     });
 
     afterEach(() => {
+        agentProjectRepairStateStore.set(null);
         recordingPassTiming.retire('rec-stop');
         activeRecordingRef.current = [];
         activeRecordingRef.capturedRootIdentity = null;
@@ -275,6 +279,43 @@ describe('recording conflict guards and batch compensation', () => {
             );
         } finally {
             unsubscribe();
+        }
+    });
+
+    it('rethrows AppActionAdmissionRefusedError from commitRecording even when the owning track is missing', async () => {
+        agentProjectRepairStateStore.set({
+            audioGraphValid: false,
+            detectedRevision: 'revision-1',
+            inspectionAvailable: true,
+            projectInvariantsValid: false,
+            rawProjectRetained: true,
+            repairCandidates: [],
+            status: 'repair-required',
+        });
+
+        let caught: unknown;
+        try {
+            await commitRecording(makeRecordedClip('rec-admission', 'missing-track'));
+        } catch (error: unknown) {
+            caught = error;
+        }
+        expect(isAppActionAdmissionRefusal(caught)).toBe(true);
+    });
+
+    it('rethrows AppActionConflictError from commitRecording when track state is null', async () => {
+        const valueSpy = vi.spyOn(trackStore, 'value', 'get').mockReturnValue(null);
+        try {
+            expect(trackStore.value).toBeNull();
+
+            let caught: unknown;
+            try {
+                await commitRecording(makeRecordedClip('rec-null-state', 'missing-track'));
+            } catch (error: unknown) {
+                caught = error;
+            }
+            expect(isAppActionConflictError(caught)).toBe(true);
+        } finally {
+            valueSpy.mockRestore();
         }
     });
 });

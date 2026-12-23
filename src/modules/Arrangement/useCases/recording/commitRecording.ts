@@ -1,4 +1,4 @@
-import { executeAppAction, isAppActionConflictError } from '#/modules/Command/useCases';
+import { executeAppAction, isAppActionAdmissionRefusal, isAppActionConflictError } from '#/modules/Command/useCases';
 import { readSecondsAtBeat, readTempoAtBeat } from '#/modules/Transport/stores';
 import { CLIP_LOOP_WINDOW_BEAT_TOLERANCE } from '#/utils/clipLoopOrigin';
 
@@ -10,6 +10,7 @@ import { type Clip } from '../../stores/trackStore';
 import { liveTempoTimeline } from '../liveTempoTimeline';
 
 import { fitFlatTakesToClip } from './fitFlatTakesToClip';
+import { missingCommitRecordingTrackReason } from './missingCommitRecordingTrackReason';
 import { placeRecordingClipStart } from './placeRecordingClipStart';
 import { placeRecordingTakes } from './placeRecordingTakes';
 import { RecordingRootMovedRefusal, recordingCommitGroups } from './recordingCommitGroup';
@@ -152,8 +153,19 @@ async function dispatchCommitRecording(
     try {
         await (submit ? submit(action, dispatchOptions?.shouldExecute) : executeAppAction(action, dispatchOptions));
     } catch (error: unknown) {
-        const trackExists = getTrackState()?.tracks.some((track) => track.id === action.payload.clip.trackId) === true;
-        if (!isAppActionConflictError(error) || trackExists) {
+        if (!isAppActionConflictError(error)) {
+            throw error;
+        }
+        const reason = error.reason;
+        if (isAppActionAdmissionRefusal(error)) {
+            throw error;
+        }
+        const trackState = getTrackState();
+        const isMissingTrackConflict =
+            reason === missingCommitRecordingTrackReason(action.payload.clip.trackId) &&
+            trackState !== null &&
+            !trackState.tracks.some((track) => track.id === action.payload.clip.trackId);
+        if (!isMissingTrackConflict) {
             throw error;
         }
     }
