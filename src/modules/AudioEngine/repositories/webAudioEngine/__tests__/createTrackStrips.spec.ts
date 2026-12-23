@@ -355,4 +355,57 @@ describe('createTrackStrips', () => {
         expect(fallback.busNodes.has('bus-fb')).toBe(false);
         expect(runtimeGraph.current()).toBe(revisionBefore);
     });
+
+    it('preserves a re-entrant ensureBusStrip replacement when removeBusStrip throws in disposeLeavingProject', () => {
+        const { strips, runtimeGraph, node } = createStrips();
+        strips.ensureBusStrip('bus-reentrant');
+        const oldTrack = node('bus-reentrant');
+        const oldBus = strips.busNodes.get('bus-reentrant');
+        if (!oldBus) {
+            throw new Error('expected bus facade for bus-reentrant');
+        }
+        const revisionBefore = runtimeGraph.current();
+        const disposalError = new Error('reentrant bus disposal failed');
+        oldTrack.disposeLeavingProject.mockImplementationOnce(() => {
+            strips.ensureBusStrip('bus-reentrant');
+            throw disposalError;
+        });
+
+        expect(() => strips.removeBusStrip('bus-reentrant')).toThrow(disposalError);
+        expect(oldBus.dispose).toHaveBeenCalledOnce();
+        expect(strips.trackNodes.get('bus-reentrant')).toBeDefined();
+        expect(strips.trackNodes.get('bus-reentrant')).not.toBe(oldTrack);
+        expect(strips.busNodes.get('bus-reentrant')).toBeDefined();
+        expect(strips.busNodes.get('bus-reentrant')).not.toBe(oldBus);
+        // One revision for the re-entrant ensureBusStrip('bus-reentrant') and one for the outer removal.
+        expect(runtimeGraph.current()).toBe(revisionBefore + 2);
+    });
+
+    it('keeps both track and bus owners live without advancing revision when pre-disposal setOutput throws in removeBusStrip', () => {
+        const { strips, runtimeGraph, node } = createStrips();
+        strips.ensureBusStrip('bus-routing-err');
+        strips.ensureTrackStrip('source');
+        strips.setTrackOutput('source', 'bus-routing-err');
+        const busTrack = node('bus-routing-err');
+        const busNode = strips.busNodes.get('bus-routing-err');
+        if (!busNode) {
+            throw new Error('expected bus facade for bus-routing-err');
+        }
+        const sourceNode = strips.trackNodes.get('source');
+        if (!sourceNode) {
+            throw new Error('expected source track strip');
+        }
+        const revisionBefore = runtimeGraph.current();
+        const routingError = new Error('reroute to hw_out failed');
+        vi.spyOn(sourceNode, 'setOutput').mockImplementationOnce(() => {
+            throw routingError;
+        });
+
+        expect(() => strips.removeBusStrip('bus-routing-err')).toThrow(routingError);
+        expect(strips.trackNodes.has('bus-routing-err')).toBe(true);
+        expect(strips.busNodes.has('bus-routing-err')).toBe(true);
+        expect(busTrack.disposeLeavingProject).not.toHaveBeenCalled();
+        expect(busNode.dispose).not.toHaveBeenCalled();
+        expect(runtimeGraph.current()).toBe(revisionBefore);
+    });
 });

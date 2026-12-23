@@ -163,7 +163,8 @@ function removeTrackStripFromGraph(
     state: StripState,
     trackId: string,
     teardown: StripTeardown,
-    markChanged: () => void
+    markChanged: () => void,
+    onRetire?: () => void
 ): void {
     const { trackNodes, sends, sidechains } = state;
     const node = trackNodes.get(trackId);
@@ -177,6 +178,7 @@ function removeTrackStripFromGraph(
     sidechains.forgetPendingRoutesOf(trackId, removedDeviceIds);
     state.toasterPads.forgetRoutesOfRemovedStrip(trackId);
     if (!node) {
+        onRetire?.();
         return;
     }
 
@@ -197,6 +199,7 @@ function removeTrackStripFromGraph(
     if (trackNodes.get(trackId) === node) {
         trackNodes.delete(trackId);
     }
+    onRetire?.();
     markChanged();
     if (teardown === 'track-removed') {
         node.disposeLeavingProject();
@@ -242,18 +245,24 @@ function removeBusStripFromGraph(
         return;
     }
     state.sends.removeSendsToBus(busId);
+    let busRetired = false;
+    function retireBusFacade(): void {
+        busRetired = true;
+        if (state.busNodes.get(busId) === node) {
+            state.busNodes.delete(busId);
+        }
+    }
     // BusNode is a facade over its paired TrackNode and owns no AudioNodes.
     // If an enclosing track-removal already disposed that strip, deleting the
     // facade changes no live topology and must not publish a second revision:
-    // `removeTrackStripFromGraph` does not call `markChanged()` when the track
-    // node is already absent.
+    // `removeTrackStripFromGraph` invokes `retireBusFacade` without calling
+    // `markChanged()` when the track node is already absent.
     runAllEffects([
-        () => removeTrackStripFromGraph(state, busId, teardown, markChanged),
+        () => removeTrackStripFromGraph(state, busId, teardown, markChanged, retireBusFacade),
         () => {
-            if (state.busNodes.get(busId) === node) {
-                state.busNodes.delete(busId);
+            if (busRetired) {
+                node.dispose();
             }
-            node.dispose();
         },
     ]);
 }

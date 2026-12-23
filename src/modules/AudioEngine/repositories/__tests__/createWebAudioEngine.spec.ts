@@ -3690,7 +3690,7 @@ describe('AudioEngine', () => {
             correlation: { appRevision, projectRevision: 'project-revision-1' },
             nodes: [
                 { id: 'survivorA', kind: 'audio', devices: [] },
-                { id: 'survivorB', kind: 'bus', devices: [] },
+                { id: 'survivorB', kind: 'audio', devices: [] },
             ],
             edges: [{ kind: 'output', sourceId: 'survivorA', targetId: 'survivorB' }],
             parameters: [] as const,
@@ -3706,7 +3706,7 @@ describe('AudioEngine', () => {
             deviceId: 'sc-comp',
             type: 'builtin-sidechain-compressor',
             inputNode: makeStripNode() as unknown as AudioNode,
-        } as never);
+        } as unknown as BuiltinDeviceNode);
         engine.ensureBusStrip('send-bus');
         engine.setSend('victim', 'send-bus', 0.5, false);
         const victimSendGain = mockCtx.createGain.mock.results.at(-1)!.value as { disconnect: Mock };
@@ -3714,6 +3714,8 @@ describe('AudioEngine', () => {
         const survivorSendGain = mockCtx.createGain.mock.results.at(-1)!.value as { disconnect: Mock };
         engine.wireSidechainRoute('victim', 'sidechain-target', 'sc-comp');
         const victimSidechainGain = mockCtx.createGain.mock.results.at(-1)!.value as { disconnect: Mock };
+        engine.wireSidechainRoute('survivorA', 'sidechain-target', 'sc-comp');
+        const survivorSidechainGain = mockCtx.createGain.mock.results.at(-1)!.value as { disconnect: Mock };
         const victimNode = getMockTrackNode(engine, 'victim');
         const revisionBefore = engine.getRuntimeGraphRevision();
         const survivorDelta = createSurvivorOutputDelta(revisionBefore);
@@ -3728,6 +3730,7 @@ describe('AudioEngine', () => {
         expect(victimSendGain.disconnect).toHaveBeenCalled();
         expect(survivorSendGain.disconnect).not.toHaveBeenCalled();
         expect(victimSidechainGain.disconnect).toHaveBeenCalled();
+        expect(survivorSidechainGain.disconnect).not.toHaveBeenCalled();
         expect(engine.internals.sendNodes.has('victim→send-bus')).toBe(false);
         expect(engine.internals.sendNodes.has('survivorA→send-bus')).toBe(true);
         expect(engine.getRuntimeGraphRevision()).toBe(revisionBefore + 1);
@@ -3746,6 +3749,19 @@ describe('AudioEngine', () => {
         engine.ensureTrackStrip('survivorA');
         engine.ensureTrackStrip('survivorB');
         engine.ensureTrackStrip('folder');
+        const target = engine.ensureTrackStrip('sidechain-target');
+        target.deviceNodes.push({
+            deviceId: 'sc-comp',
+            type: 'builtin-sidechain-compressor',
+            inputNode: makeStripNode() as unknown as AudioNode,
+        } as unknown as BuiltinDeviceNode);
+        engine.ensureBusStrip('send-bus');
+        engine.setSend('folder', 'send-bus', 0.5, false);
+        const folderSendGain = mockCtx.createGain.mock.results.at(-1)!.value as { disconnect: Mock };
+        engine.setSend('survivorA', 'send-bus', 0.4, false);
+        const survivorSendGain = mockCtx.createGain.mock.results.at(-1)!.value as { disconnect: Mock };
+        engine.wireSidechainRoute('folder', 'sidechain-target', 'sc-comp');
+        const folderSidechainGain = mockCtx.createGain.mock.results.at(-1)!.value as { disconnect: Mock };
         const folderNode = getMockTrackNode(engine, 'folder');
         const revisionBefore = engine.getRuntimeGraphRevision();
         const survivorDelta = createSurvivorOutputDelta(revisionBefore);
@@ -3759,6 +3775,11 @@ describe('AudioEngine', () => {
         expect(folderNode.disposeLeavingProject).not.toHaveBeenCalled();
         expect(engine.getTrackStrip('folder')).toBeUndefined();
         expect(engine.internals.trackNodes.has('folder')).toBe(false);
+        expect(folderSendGain.disconnect).toHaveBeenCalled();
+        expect(survivorSendGain.disconnect).not.toHaveBeenCalled();
+        expect(folderSidechainGain.disconnect).toHaveBeenCalled();
+        expect(engine.internals.sendNodes.has('folder→send-bus')).toBe(false);
+        expect(engine.internals.sendNodes.has('survivorA→send-bus')).toBe(true);
         expect(engine.getRuntimeGraphRevision()).toBe(revisionBefore + 1);
         expect(engine.applyRuntimeGraphDelta(survivorDelta)).toMatchObject({
             acceptance: 'rejected',
@@ -3775,8 +3796,11 @@ describe('AudioEngine', () => {
         engine.ensureTrackStrip('survivorA');
         engine.ensureTrackStrip('survivorB');
         engine.ensureBusStrip('bus-victim');
+        engine.ensureBusStrip('surviving-bus');
         engine.setSend('survivorA', 'bus-victim', 0.5, false);
         const incomingSendGain = mockCtx.createGain.mock.results.at(-1)!.value as { disconnect: Mock };
+        engine.setSend('survivorA', 'surviving-bus', 0.4, false);
+        const survivingSendGain = mockCtx.createGain.mock.results.at(-1)!.value as { disconnect: Mock };
         const trackNode = getMockTrackNode(engine, 'bus-victim');
         const busNode = engine.internals.busNodes.get('bus-victim');
         if (!busNode) {
@@ -3795,7 +3819,9 @@ describe('AudioEngine', () => {
         expect(engine.internals.trackNodes.has('bus-victim')).toBe(false);
         expect(engine.internals.busNodes.has('bus-victim')).toBe(false);
         expect(incomingSendGain.disconnect).toHaveBeenCalled();
+        expect(survivingSendGain.disconnect).not.toHaveBeenCalled();
         expect(engine.internals.sendNodes.has('survivorA→bus-victim')).toBe(false);
+        expect(engine.internals.sendNodes.has('survivorA→surviving-bus')).toBe(true);
         expect(engine.getRuntimeGraphRevision()).toBe(revisionBefore + 1);
         expect(engine.applyRuntimeGraphDelta(survivorDelta)).toMatchObject({
             acceptance: 'rejected',
