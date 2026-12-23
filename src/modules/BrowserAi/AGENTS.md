@@ -17,7 +17,7 @@ Public surface: `useCases/index.ts`, `stores/index.ts`, `presentations/views/ind
 
 - All heavy ML model loading and neural inference MUST stay inside dedicated web workers — never instantiate ONNX or TFjs runtimes on the main UI thread or in AudioWorklet real-time callbacks.
 - Cache keys for synthesized phrases must hash source pitch, velocity, timing, and phonemes to ensure changes invalidate cached audio.
-- WebGPU models must fall back cleanly to WASM/CPU execution paths when WebGPU adapters or required device limits are unavailable.
+- **WebGPU Hardware Admission:** Hardware admission stays in the dedicated worker and rejects unavailable, fallback, or unverified adapters and unavailable devices (falling back cleanly to WASM/CPU execution paths).
 
 ## Verification
 
