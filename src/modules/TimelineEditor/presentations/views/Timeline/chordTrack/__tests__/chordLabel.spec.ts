@@ -1,12 +1,67 @@
 import { describe, expect, it } from 'vitest';
 
 import { fitChordLabel } from '../chordLabel';
+import { type ChordQuality } from '../chordTrackModel';
 
 const sixPxEach = (text: string): number => text.length * 6;
+const estimate = (text: string): number => text.length * 6.5;
+
+/** Every quality, so the compiler refuses a new one until it is listed; null where it has no short symbol. */
+const SHORT_SUFFIX_BY_QUALITY: Record<ChordQuality, string | null> = {
+    major: null,
+    minor: 'm',
+    dim: '°',
+    aug: '+',
+    sus2: 'sus',
+    sus4: 'sus',
+    '7': null,
+    maj7: 'M7',
+    min7: 'm7',
+    dim7: '°7',
+    aug7: '+7',
+    '6': null,
+    min6: 'm6',
+    '9': null,
+    add9: null,
+    min9: 'm9',
+    '7sus4': null,
+};
 
 const fMinor = { fullName: 'Fminor', rootName: 'F', quality: 'minor' } as const;
 
 describe('fitChordLabel', () => {
+    it('never shows a bare root for a chord that is not major, nor a form wider than its block', () => {
+        const widths = Array.from({ length: 81 }, (_, width) => width);
+        const breaks: string[] = [];
+
+        for (const [quality, shortSuffix] of Object.entries(SHORT_SUFFIX_BY_QUALITY) as [
+            ChordQuality,
+            string | null,
+        ][]) {
+            for (const rootName of ['C', 'C#', 'F', 'A#']) {
+                const isMajor = quality === 'major';
+                const fullName = isMajor ? rootName : `${rootName}${quality}`;
+                const allowed = [fullName, ''];
+                if (shortSuffix !== null) {
+                    allowed.push(`${rootName}${shortSuffix}`);
+                }
+                if (!isMajor) {
+                    allowed.push(`${rootName}…`);
+                }
+                for (const width of widths) {
+                    const label = fitChordLabel({ fullName, rootName, quality }, width, estimate);
+                    const bareRoot = !isMajor && label === rootName;
+                    const tooWide = label !== '' && estimate(label) > width;
+                    if (bareRoot || tooWide || !allowed.includes(label)) {
+                        breaks.push(`${fullName} at ${width}px shows "${label}"`);
+                    }
+                }
+            }
+        }
+
+        expect(breaks).toEqual([]);
+    });
+
     it('shows the full name where it fits', () => {
         expect(fitChordLabel(fMinor, 36, sixPxEach)).toBe('Fminor');
     });
@@ -16,8 +71,8 @@ describe('fitChordLabel', () => {
         expect(fitChordLabel(fMinor, 12, sixPxEach)).toBe('Fm');
     });
 
-    it('shows the root where neither fits', () => {
-        expect(fitChordLabel(fMinor, 11, sixPxEach)).toBe('F');
+    it('shows nothing where no form fits', () => {
+        expect(fitChordLabel(fMinor, 11, sixPxEach)).toBe('');
     });
 
     it.each([
@@ -33,9 +88,9 @@ describe('fitChordLabel', () => {
         expect(fitChordLabel(chord, label.length * 6, sixPxEach)).toBe(label);
     });
 
-    it('goes from the full name to the root for a quality with no shorter symbol', () => {
-        const fMajorSeventh = { fullName: 'Fmaj7', rootName: 'F', quality: 'maj7' } as const;
+    it('goes from the full name to the root with an ellipsis for a quality with no shorter symbol', () => {
+        const fAddNine = { fullName: 'Fadd9', rootName: 'F', quality: 'add9' } as const;
 
-        expect(fitChordLabel(fMajorSeventh, 29, sixPxEach)).toBe('F');
+        expect(fitChordLabel(fAddNine, 29, sixPxEach)).toBe('F…');
     });
 });

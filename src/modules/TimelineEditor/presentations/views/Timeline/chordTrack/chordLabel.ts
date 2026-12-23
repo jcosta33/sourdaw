@@ -14,6 +14,7 @@ const SHORT_SUFFIXES: Partial<Record<ChordQuality, string>> = {
     dim7: '°7',
     aug: '+',
     aug7: '+7',
+    maj7: 'M7',
     sus2: 'sus',
     sus4: 'sus',
     min7: 'm7',
@@ -27,14 +28,21 @@ type ChordNameParts = {
     quality: ChordQuality;
 };
 
+/** A bare root names a major chord, so any other chord is cut to "root…" or left blank. */
 export function fitChordLabel(
     { fullName, rootName, quality }: ChordNameParts,
     innerWidth: number,
     measure: (text: string) => number
 ): string {
+    const forms = [fullName];
     const suffix = SHORT_SUFFIXES[quality];
-    const forms = suffix === undefined ? [fullName] : [fullName, `${rootName}${suffix}`];
-    return forms.find((form) => measure(form) <= innerWidth) ?? rootName;
+    if (suffix !== undefined) {
+        forms.push(`${rootName}${suffix}`);
+    }
+    if (quality !== 'major') {
+        forms.push(`${rootName}…`);
+    }
+    return forms.find((form) => measure(form) <= innerWidth) ?? '';
 }
 
 /** Undefined until first use; null where the platform has no 2d canvas. */
