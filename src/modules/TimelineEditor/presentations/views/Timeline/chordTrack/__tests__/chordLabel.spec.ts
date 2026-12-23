@@ -12,7 +12,7 @@ const SHORT_SUFFIX_BY_QUALITY: Record<ChordQuality, string | null> = {
     minor: 'm',
     dim: '°',
     aug: '+',
-    sus2: 'sus',
+    sus2: null,
     sus4: 'sus',
     '7': null,
     maj7: 'M7',
@@ -62,6 +62,28 @@ describe('fitChordLabel', () => {
         expect(breaks).toEqual([]);
     });
 
+    it('gives no label but "root…" to two different qualities', () => {
+        const qualityByLabel = new Map<string, ChordQuality>();
+        const shared = new Set<string>();
+
+        for (const quality of Object.keys(SHORT_SUFFIX_BY_QUALITY) as ChordQuality[]) {
+            const fullName = quality === 'major' ? 'F' : `F${quality}`;
+            for (let width = 0; width <= 80; width += 1) {
+                const label = fitChordLabel({ fullName, rootName: 'F', quality }, width, estimate);
+                if (label === '' || label === 'F…') {
+                    continue;
+                }
+                const other = qualityByLabel.get(label) ?? quality;
+                if (other !== quality) {
+                    shared.add(`${other} and ${quality} both show "${label}"`);
+                }
+                qualityByLabel.set(label, quality);
+            }
+        }
+
+        expect([...shared]).toEqual([]);
+    });
+
     it('shows the full name where it fits', () => {
         expect(fitChordLabel(fMinor, 36, sixPxEach)).toBe('Fminor');
     });
@@ -80,7 +102,7 @@ describe('fitChordLabel', () => {
         ['dim7', 'F°7'],
         ['aug', 'F+'],
         ['aug7', 'F+7'],
-        ['sus2', 'Fsus'],
+        ['sus2', 'F…'],
         ['sus4', 'Fsus'],
     ] as const)('marks a narrow %s chord as %s', (quality, label) => {
         const chord = { fullName: `F${quality}`, rootName: 'F', quality };

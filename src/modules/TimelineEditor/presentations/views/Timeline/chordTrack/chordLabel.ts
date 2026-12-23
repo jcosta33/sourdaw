@@ -15,7 +15,6 @@ const SHORT_SUFFIXES: Partial<Record<ChordQuality, string>> = {
     aug: '+',
     aug7: '+7',
     maj7: 'M7',
-    sus2: 'sus',
     sus4: 'sus',
     min7: 'm7',
     min6: 'm6',
