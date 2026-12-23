@@ -486,40 +486,55 @@ describe('handleReplayGeneratedMidi', () => {
             })
         ).toBe(false);
 
-        // Malformed create-clip targetTrackId mismatch and create-track invalid JSON/negative index fail canReapplyAfterDivergence.
+        // Malformed create-clip targetTrackId mismatch and create-track invalid JSON/non-canonical/dup-device/negative index fail canReapplyAfterDivergence.
         const mismatchedTargetClip = {
             ...createClipAction,
+            payload: { operation: { ...createClipAction.payload.operation, targetTrackId: 'other-track' } },
+        };
+        const badJsonAction = {
+            ...createTrackAction,
+            payload: { operation: { ...createTrackAction.payload.operation, trackJson: '{bad' } },
+        };
+        const negativeIndexAction = {
+            ...createTrackAction,
+            payload: { operation: { ...createTrackAction.payload.operation, trackIndex: -1 } },
+        };
+        const duplicateDeviceTrack = {
+            ...canonicalGeneratedTrack,
+            devices: [canonicalGeneratedTrack.devices[0]!, canonicalGeneratedTrack.devices[0]!],
+        };
+        const duplicateDeviceAction = {
+            ...createTrackAction,
             payload: {
-                operation: {
-                    ...createClipAction.payload.operation,
-                    targetTrackId: 'other-track',
-                },
+                operation: { ...createTrackAction.payload.operation, trackJson: JSON.stringify(duplicateDeviceTrack) },
             },
         };
-        expect(
-            handleReplayGeneratedMidi.canReapplyAfterDivergence?.(mismatchedTargetClip, {
-                actions: [mismatchedTargetClip],
-                actionIndex: 0,
-            })
-        ).toBe(false);
-        expect(
-            handleReplayGeneratedMidi.canReapplyAfterDivergence?.(
-                {
-                    ...createTrackAction,
-                    payload: { operation: { ...createTrackAction.payload.operation, trackJson: '{bad' } },
-                },
-                { actions: [createTrackAction], actionIndex: 0 }
-            )
-        ).toBe(false);
-        expect(
-            handleReplayGeneratedMidi.canReapplyAfterDivergence?.(
-                {
-                    ...createTrackAction,
-                    payload: { operation: { ...createTrackAction.payload.operation, trackIndex: -1 } },
-                },
-                { actions: [createTrackAction], actionIndex: 0 }
-            )
-        ).toBe(false);
+        for (const malformed of [
+            mismatchedTargetClip,
+            nonCanonicalAction,
+            duplicateDeviceAction,
+            badJsonAction,
+            negativeIndexAction,
+        ]) {
+            expect(
+                handleReplayGeneratedMidi.canReapplyAfterDivergence?.(malformed, {
+                    actions: [malformed],
+                    actionIndex: 0,
+                })
+            ).toBe(false);
+        }
+
+        // Degenerate create-track clip span must conflict on execute with zero side effects.
+        const degenerateSpanClip = { ...generatedClip, startBeat: 4, endBeat: 4 };
+        const degenerateSpanAction = {
+            ...createTrackAction,
+            payload: { operation: { ...createTrackAction.payload.operation, clip: degenerateSpanClip } },
+        };
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [makeTrack('source-track', [sourceClip])] });
+        mocks.hasDurableMidiGenerationResult.mockReturnValueOnce(true);
+        expect(handleReplayGeneratedMidi.execute(degenerateSpanAction)).toEqual({ status: 'conflict' });
+        expect(mocks.restoreTrack).not.toHaveBeenCalled();
+        expect(mocks.setNotesForClip).not.toHaveBeenCalled();
 
         // Existing track ID collision must fail validate.
         mocks.getTrackStoreState.mockReturnValue({

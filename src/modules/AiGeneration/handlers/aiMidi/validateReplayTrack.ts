@@ -107,6 +107,11 @@ function parseCanonicalTrack(trackJson: string): Track | null {
     return track;
 }
 
+export function isValidReplayTrackSnapshot(trackJson: string): boolean {
+    const track = parseCanonicalTrack(trackJson);
+    return track !== null && collectInternalIdentities(track) !== null;
+}
+
 export function canRestoreReplayTrack(trackState: TrackStoreState, trackJson: string, trackIndex: number): boolean {
     if (!Number.isInteger(trackIndex) || trackIndex < 0 || trackIndex > trackState.tracks.length) {
         return false;

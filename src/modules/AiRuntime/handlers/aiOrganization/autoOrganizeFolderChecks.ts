@@ -62,6 +62,9 @@ export function expectedFolderMatchesLive(
     if (
         !folder ||
         folder.kind !== 'folder' ||
+        folder.name !== expected.name ||
+        folder.color !== expected.color ||
+        folder.parentId !== expected.parentId ||
         JSON.stringify(folder) !== expected.trackJson ||
         !folderHasNoAddedContent(folder) ||
         hasIncomingRouting(tracks, expected.folderId) ||
@@ -87,6 +90,9 @@ function buildPostMutationTrackNodes(
     for (const track of tracks) {
         if (!removeSet.has(track.id)) {
             nodes.set(track.id, { kind: track.kind, parentId: track.parentId });
+            if (track.parentId !== null && removeSet.has(track.parentId)) {
+                affectedIds.add(track.id);
+            }
         }
     }
     for (const snapshot of payload.restoreFolders ?? []) {

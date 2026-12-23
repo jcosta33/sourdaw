@@ -93,28 +93,46 @@ function parseRestoreFolder(snapshot: AutoOrganizeFolderRestoreSnapshot): Track 
     return folder;
 }
 
+function addUniqueId(ids: Set<string>, id: string): boolean {
+    if (ids.has(id)) {
+        return false;
+    }
+    ids.add(id);
+    return true;
+}
+
 function collectTrackIdentities(track: Track): {
     clipIds: Set<string>;
     deviceIds: Set<string>;
     alternativeIds: Set<string>;
-} {
+} | null {
     const clipIds = new Set<string>();
     const deviceIds = new Set<string>();
     const alternativeIds = new Set<string>();
     for (const clip of track.clips) {
-        clipIds.add(clip.id);
+        if (!addUniqueId(clipIds, clip.id)) {
+            return null;
+        }
     }
     for (const alternative of track.alternatives) {
-        alternativeIds.add(alternative.id);
+        if (!addUniqueId(alternativeIds, alternative.id)) {
+            return null;
+        }
         for (const clip of alternative.clips) {
-            clipIds.add(clip.id);
+            if (!addUniqueId(clipIds, clip.id)) {
+                return null;
+            }
         }
     }
     for (const device of track.devices) {
-        deviceIds.add(device.id);
+        if (!addUniqueId(deviceIds, device.id)) {
+            return null;
+        }
     }
     for (const midiFx of track.midiFx) {
-        deviceIds.add(midiFx.id);
+        if (!addUniqueId(deviceIds, midiFx.id)) {
+            return null;
+        }
     }
     return { clipIds, deviceIds, alternativeIds };
 }
@@ -132,6 +150,9 @@ function hasFolderIdentityCollision(trackState: TrackStoreState, folder: Track, 
     }
     seen.trackIds.add(folder.id);
     const identities = collectTrackIdentities(folder);
+    if (!identities) {
+        return true;
+    }
     for (const clipId of identities.clipIds) {
         if (seen.clipIds.has(clipId) || (trackState.ghostClips?.some((clip) => clip.id === clipId) ?? false)) {
             return true;
@@ -276,6 +297,9 @@ function canRestoreAllFolders(
     };
     for (const track of trackState.tracks) {
         const identities = collectTrackIdentities(track);
+        if (!identities) {
+            return false;
+        }
         for (const clipId of identities.clipIds) {
             seen.clipIds.add(clipId);
         }

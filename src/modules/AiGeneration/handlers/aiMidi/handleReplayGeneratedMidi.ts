@@ -5,7 +5,12 @@ import { createHandler } from '#/utils/createHandler';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { hasDurableMidiGenerationResult } from './hasDurableMidiGenerationResult';
-import { canRestoreReplayTrack, hasReplayClipIdCollision, isValidReplayClipSpan } from './validateReplayTrack';
+import {
+    canRestoreReplayTrack,
+    hasReplayClipIdCollision,
+    isValidReplayClipSpan,
+    isValidReplayTrackSnapshot,
+} from './validateReplayTrack';
 
 type ReplayGeneratedMidiAction = Extract<AppAction, { type: 'replayGeneratedMidi' }>;
 type ReplayOperation = ReplayGeneratedMidiAction['payload']['operation'];
@@ -128,7 +133,20 @@ function canReapplyReplayOperation(operation: ReplayOperation): boolean {
     if (operation.kind === 'create-clip') {
         return operation.clip.trackId === operation.targetTrackId;
     }
-    return parseReplayTrack(operation) !== null && Number.isInteger(operation.trackIndex) && operation.trackIndex >= 0;
+    return (
+        parseReplayTrack(operation) !== null &&
+        isValidReplayTrackSnapshot(operation.trackJson) &&
+        Number.isInteger(operation.trackIndex) &&
+        operation.trackIndex >= 0
+    );
+}
+
+function isCreateReplayBlocked(operation: Extract<ReplayOperation, { kind: 'create-clip' | 'create-track' }>): boolean {
+    return (
+        !isReplaySourceCurrent(operation) ||
+        hasClipIdCollision(operation.clip.id) ||
+        !isValidReplayClipSpan(operation.clip)
+    );
 }
 
 function canValidateCreateReplayOperation(
@@ -205,7 +223,7 @@ export const handleReplayGeneratedMidi = createHandler<'replayGeneratedMidi'>({
             return { status: 'written' };
         }
 
-        if (!isReplaySourceCurrent(operation) || hasClipIdCollision(operation.clip.id)) {
+        if (isCreateReplayBlocked(operation)) {
             return { status: 'conflict' };
         }
 

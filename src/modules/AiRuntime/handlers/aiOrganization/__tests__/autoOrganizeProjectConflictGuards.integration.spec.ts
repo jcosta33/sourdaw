@@ -429,6 +429,37 @@ describe('autoOrganizeProject conflict guards and undo/redo', () => {
         const beforeTracks = structuredClone(trackStore.value);
         expect(await handler?.execute(cycleAction)).toEqual({ status: 'conflict' });
         expect(trackStore.value).toEqual(beforeTracks);
+
+        // Removing a folder while omitting its live child from replacementTracks must refuse.
+        seedProjectTracks();
+        await executeAppAction({
+            type: 'autoOrganizeProject',
+            payload: { tracks: [{ trackId: 't-1', folderName: 'Drums' }] },
+        });
+        const liveFolder = trackStore.value?.tracks.find((track) => track.kind === 'folder');
+        if (!liveFolder) {
+            throw new Error('Expected created Drums folder');
+        }
+        const removeWithoutReparenting = {
+            type: 'autoOrganizeProject' as const,
+            payload: {
+                tracks: [],
+                expectedFolders: [
+                    {
+                        folderId: liveFolder.id,
+                        name: liveFolder.name,
+                        color: liveFolder.color,
+                        parentId: liveFolder.parentId,
+                        childIds: ['t-1'],
+                        trackJson: JSON.stringify(liveFolder),
+                    },
+                ],
+                removeFolderIds: [liveFolder.id],
+            },
+        };
+        const beforeOmittedChildTracks = structuredClone(trackStore.value);
+        expect(await handler?.execute(removeWithoutReparenting)).toEqual({ status: 'conflict' });
+        expect(trackStore.value).toEqual(beforeOmittedChildTracks);
     });
 
     it('conflicts on redo when a collaborator edits a track or collides with a created folder ID', async () => {
