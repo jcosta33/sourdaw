@@ -579,10 +579,11 @@ function emitAudioPart(
                         ),
                     };
                 }
+                const firstPlan = plans[0]!;
                 const startsMidClip =
-                    plans[0]!.audibleStartTime > plans[0]!.soundStartTime || now > plans[0]!.soundStartTime;
+                    firstPlan.audibleStartTime > firstPlan.soundStartTime || now > firstPlan.soundStartTime;
                 fadeSchedule = projectAudioClipFadeSchedule({
-                    first: plans[0]!,
+                    first: firstPlan,
                     last: plans[plans.length - 1]!,
                     now,
                     clipGain,
