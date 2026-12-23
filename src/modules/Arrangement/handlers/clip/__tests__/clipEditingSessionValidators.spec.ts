@@ -401,7 +401,11 @@ describe('glue, crossfade, and loop session validators (#8312 slice 2)', () => {
         expect(
             cfEntry(
                 { ...previous, clipBAudioSource: { audioOffsetSeconds: 0 }, clipBAudioOffsetBeats: 4 },
-                { ...next, clipBAudioSource: { audioOffsetSeconds: 0 }, clipBAudioOffsetBeats: 3.75 }
+                {
+                    ...next,
+                    clipBAudioSource: { audioOffsetSeconds: 0, audioUnwrappedOffsetSeconds: 0 },
+                    clipBAudioOffsetBeats: 3.75,
+                }
             )
         ).toBe(false);
         const stillPrev = { ...previous, clipBAudioSource: { audioOffsetSeconds: 1, audioUnwrappedOffsetSeconds: 1 } };
