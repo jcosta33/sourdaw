@@ -29,10 +29,7 @@ function resolveCutEdgeDrops(clip: CutEdgeStripClip, cut: { start: boolean; end:
     };
 }
 
-function applyCutEdgeDeletes<TClip extends CutEdgeStripClip>(
-    next: TClip,
-    drops: ReturnType<typeof resolveCutEdgeDrops>
-): void {
+function applyCutEdgeDeletes(next: CutEdgeStripClip, drops: ReturnType<typeof resolveCutEdgeDrops>): void {
     if (drops.dropStart) {
         delete next.skipMicroFadeIn;
     }

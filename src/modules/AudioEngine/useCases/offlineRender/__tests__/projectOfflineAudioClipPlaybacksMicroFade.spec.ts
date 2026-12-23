@@ -204,4 +204,96 @@ describe('projectOfflineAudioClipPlaybacks skipMicroFade flags', () => {
         expect(playbacks).toHaveLength(1);
         expect(playbacks[0]?.fadeIn).toEqual({ userEndSec: 1, startGain: 0.5, endGain: 0.8 });
     });
+
+    it('interpolates an uncut clip fade-in when regionStartBeat trims mid-fade-in', () => {
+        const playbacks = project(
+            makeClip({
+                startBeat: 0,
+                endBeat: 10,
+                fadeInBeats: 4,
+            }),
+            {
+                regionStartBeat: 2,
+                regionStartSec: 1,
+                durationSeconds: 3,
+                regionEndSeconds: 3,
+            }
+        );
+        expect(playbacks).toHaveLength(1);
+        expect(playbacks[0]?.fadeIn).toEqual({ userEndSec: 1, startGain: 0.5, endGain: 1 });
+    });
+
+    it('interpolates an uncut half-clamped fade-out when regionStartBeat trims mid-fade-out', () => {
+        const playbacks = project(
+            makeClip({
+                startBeat: 0,
+                endBeat: 10,
+                fadeOutBeats: 6,
+            }),
+            {
+                regionStartBeat: 6,
+                regionStartSec: 3,
+                durationSeconds: 1.5,
+                regionEndSeconds: 1.5,
+            }
+        );
+        expect(playbacks).toHaveLength(1);
+        expect(playbacks[0]?.fadeOut).toEqual({ userStartSec: 0, startGain: 0.8, endGain: 0 });
+        expect(playbacks[0]?.cutAfterSec).toBeCloseTo(1.5, 10);
+
+        const { context, calls, destinationNode } = recordGainCalls();
+        scheduleOfflineClipSource({
+            context,
+            destinationNode,
+            buffer: { duration: 10 } as AudioBuffer,
+            ...playbacks[0]!,
+            microFadeSeconds: MICRO_FADE_SECONDS,
+        });
+        const fadeNodeCalls = calls.filter((call) => call.node === 0);
+        expect(fadeNodeCalls).toEqual([
+            { node: 0, op: 'set', gain: 0.8, time: 0 },
+            { node: 0, op: 'linear', gain: 0, time: 2 },
+        ]);
+    });
+
+    it('keeps the head micro-fade-in on iteration 0 of a multi-iteration looped clip with partial fadeOut', () => {
+        const playbacks = project(
+            makeClip({
+                startBeat: 0,
+                endBeat: 8,
+                loopEnabled: true,
+                loopLength: 4,
+                fadeInBeats: 0,
+                fadeOutBeats: 4,
+                fadeOutStartGain: 0.5,
+            })
+        );
+        expect(playbacks).toHaveLength(2);
+        expect(playbacks[0]?.fadeIn).toEqual({ userEndSec: undefined });
+        expect(playbacks[1]?.fadeOut).toEqual({ userStartSec: 2, startGain: 0.5 });
+    });
+
+    it('keeps edge micro-fades when a partial fade does not span the full clip', () => {
+        const fadeOutOnly = project(
+            makeClip({
+                startBeat: 0,
+                endBeat: 8,
+                fadeInBeats: 0,
+                fadeOutBeats: 2,
+                fadeOutStartGain: 0.5,
+            })
+        );
+        expect(fadeOutOnly[0]?.fadeIn).toEqual({ userEndSec: undefined });
+
+        const fadeInOnly = project(
+            makeClip({
+                startBeat: 0,
+                endBeat: 8,
+                fadeInBeats: 2,
+                fadeInEndGain: 0.5,
+                fadeOutBeats: 0,
+            })
+        );
+        expect(fadeInOnly[0]?.fadeOut).toEqual({ userStartSec: undefined });
+    });
 });

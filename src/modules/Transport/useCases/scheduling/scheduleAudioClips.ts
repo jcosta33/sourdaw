@@ -9,7 +9,6 @@ import {
     getCurrentTime,
 } from '#/modules/AudioEngine/useCases';
 import { projectAudioPlaybackPassSegments } from '#/utils/audioSourceTime';
-import { fadeSuppressesEdgeMicroFadeIn, fadeSuppressesEdgeMicroFadeOut } from '#/utils/clipFadeEnvelope';
 import {
     applyGainCurveAnchorsToParam,
     envelopeGainDbToLinear,
@@ -31,6 +30,7 @@ import { schedulerSession } from '../playheadScheduler/schedulerSession';
 import { gainNodePool } from './audioClipSchedulingState';
 import { disposeAudioClipScheduling } from './disposeAudioClipScheduling';
 import { projectAudioClipFadeSchedule } from './projectAudioClipFadeSchedule';
+import { resolveScheduledMicroFades } from './resolveScheduledMicroFades';
 import { scheduleFrozenTrack } from './scheduleFrozenTrack';
 
 function collectEnabledBusIds(tracks: readonly Track[]): ReadonlySet<string> {
@@ -402,25 +402,6 @@ function prepareAudioPassSegments(input: AudioPassPreparation): AudioSegmentPlan
     return plans;
 }
 
-function resolveScheduledMicroFades(input: {
-    clip: ResolvedAudioPart;
-    firstPlan: AudioSegmentPlan;
-    now: number;
-    needsMicroFadeIn: boolean;
-    needsMicroFadeOut: boolean;
-}) {
-    const startsMidClip =
-        input.firstPlan.audibleStartTime > input.firstPlan.soundStartTime || input.now > input.firstPlan.soundStartTime;
-    return {
-        microFadeIn:
-            input.needsMicroFadeIn &&
-            !fadeSuppressesEdgeMicroFadeIn(input.clip) &&
-            (startsMidClip || !input.clip.skipMicroFadeIn),
-        microFadeOut:
-            input.needsMicroFadeOut && !fadeSuppressesEdgeMicroFadeOut(input.clip) && !input.clip.skipMicroFadeOut,
-    };
-}
-
 /**
  * Emits one resolved part's passes and returns the timing the part that
  * continues it is placed with, or null when nothing may continue it.
@@ -612,6 +593,7 @@ function emitAudioPart(
                     clip,
                     firstPlan,
                     now,
+                    isSinglePass,
                     needsMicroFadeIn,
                     needsMicroFadeOut,
                 });

@@ -184,4 +184,75 @@ describe('scheduleAudioClips skipMicroFade flags', () => {
             { op: 'linear', gain: 0, time: 1 },
         ]);
     });
+
+    it('keeps the head micro-fade-in on iteration 0 of a looped clip carrying a partial fadeOut', () => {
+        vi.mocked(getCachedAudioBuffer).mockReturnValue({ duration: 10 } as AudioBuffer);
+        const clip = makeClip({
+            startBeat: 0,
+            endBeat: 8,
+            regionStartBeat: 0,
+            regionEndBeat: 8,
+            loopEnabled: true,
+            loopLength: 4,
+            fadeInBeats: 0,
+            fadeOutBeats: 4,
+            fadeOutStartGain: 0.5,
+        });
+        trackStoreState.value = { tracks: [makeAudioTrack([clip])] };
+        vi.mocked(resolveClipsWithComping).mockReturnValue([clip] as ReturnType<typeof resolveClipsWithComping>);
+
+        scheduleAudioClips(0, 4, 0, new Set(), new Set(), [], { ...defaultTransportState, tempo: 120 }, 0);
+
+        expect(fadeGainEvents).toEqual([
+            { op: 'set', gain: 0, time: 0 },
+            { op: 'linear', gain: 0.8, time: MICRO_FADE_SECONDS },
+        ]);
+    });
+
+    it('keeps edge micro-fades live when a partial fade does not span the full clip', () => {
+        vi.mocked(getCachedAudioBuffer).mockReturnValue({ duration: 10 } as AudioBuffer);
+        const fadeOutClip = makeClip({
+            startBeat: 0,
+            endBeat: 8,
+            regionStartBeat: 0,
+            regionEndBeat: 8,
+            fadeInBeats: 0,
+            fadeOutBeats: 2,
+            fadeOutStartGain: 0.5,
+        });
+        trackStoreState.value = { tracks: [makeAudioTrack([fadeOutClip])] };
+        vi.mocked(resolveClipsWithComping).mockReturnValue([fadeOutClip] as ReturnType<typeof resolveClipsWithComping>);
+
+        scheduleAudioClips(0, 8, 0, new Set(), new Set(), [], { ...defaultTransportState, tempo: 120 }, 0);
+
+        expect(fadeGainEvents).toEqual([
+            { op: 'set', gain: 0, time: 0 },
+            { op: 'linear', gain: 0.8, time: MICRO_FADE_SECONDS },
+            { op: 'set', gain: 0.4, time: 3 },
+            { op: 'linear', gain: 0, time: 4 },
+        ]);
+
+        fadeGainEvents.length = 0;
+        const fadeInClip = makeClip({
+            id: 'clip-2',
+            startBeat: 0,
+            endBeat: 8,
+            regionStartBeat: 0,
+            regionEndBeat: 8,
+            fadeInBeats: 2,
+            fadeInEndGain: 0.5,
+            fadeOutBeats: 0,
+        });
+        trackStoreState.value = { tracks: [makeAudioTrack([fadeInClip])] };
+        vi.mocked(resolveClipsWithComping).mockReturnValue([fadeInClip] as ReturnType<typeof resolveClipsWithComping>);
+
+        scheduleAudioClips(0, 8, 0, new Set(), new Set(), [], { ...defaultTransportState, tempo: 120 }, 0);
+
+        expect(fadeGainEvents).toEqual([
+            { op: 'set', gain: 0, time: 0 },
+            { op: 'linear', gain: 0.4, time: 1 },
+            { op: 'set', gain: 0.8, time: 4 - MICRO_FADE_SECONDS },
+            { op: 'linear', gain: 0, time: 4 },
+        ]);
+    });
 });

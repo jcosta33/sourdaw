@@ -505,6 +505,33 @@ describe('selectOfflineRenderEngine — the choice and its reason (#2225)', () =
                 reason: 'track "Fade A" plays a clip partial fade the native render does not apply',
             },
             {
+                name: 'a region render starting inside an uncut clip fade',
+                project: () => {
+                    const track = createTrack({
+                        id: 'track-a',
+                        name: 'Fade A',
+                        clips: [
+                            createClip({
+                                id: 'clip-trimmed-fade',
+                                trackId: 'track-a',
+                                audioBufferId: 'mat-a',
+                                startBeat: 0,
+                                endBeat: 10,
+                                fadeInBeats: 4,
+                            }),
+                        ],
+                    });
+                    return {
+                        renderableTracks: [track],
+                        scheduledTracks: [track],
+                        frameCount: FITTING_FRAME_COUNT,
+                        sidechainRoutes: [],
+                        regionStartBeat: 2,
+                    };
+                },
+                reason: 'track "Fade A" starts a region render inside a clip fade the native render does not interpolate',
+            },
+            {
                 name: 'a bus routed into a track',
                 project: () => {
                     const track = createTrack({ id: 'track-a', name: 'Sum A' });

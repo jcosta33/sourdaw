@@ -1,15 +1,12 @@
 import { type GainEnvelopeSeriesPoint, type Track } from '#/modules/Arrangement/stores';
 import { projectAudioPlaybackPassSegments } from '#/utils/audioSourceTime';
-import {
-    fadeSuppressesEdgeMicroFadeIn,
-    fadeSuppressesEdgeMicroFadeOut,
-    hasPartialFadeEndpoints,
-} from '#/utils/clipFadeEnvelope';
+import { fadeSuppressesEdgeMicroFadeIn, fadeSuppressesEdgeMicroFadeOut } from '#/utils/clipFadeEnvelope';
 // Not `#/modules/Arrangement/useCases` — same cycle law as `scheduleTrackClips`.
 import { envelopeGainDbToLinear } from '#/utils/clipGainEnvelopeSchedule';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 import { boundStretchRatio } from '#/utils/stretchRatioBound';
 
+import { resolveOfflineTrimmedClipFades } from './resolveOfflineTrimmedClipFades';
 import {
     type OfflineClipEnvelopeAnchor,
     type OfflineClipFadeIn,
@@ -197,48 +194,39 @@ function boundPlaybacks(
         .map((playback) => cutAtRegionEnd(playback, regionEndSec, playback === finalPlaybackWithoutEndMicroFade));
 }
 
-function resolveTrimmedPartialFadeIn(input: {
-    clip: OfflineProjectableAudioClip;
-    projectBeatToSeconds: (beat: number) => number;
-    compensationDelay: number;
-    regionStartSec: number;
-}): OfflineClipFadeIn | undefined {
-    const { clip, projectBeatToSeconds, compensationDelay, regionStartSec } = input;
-    if (clip.fadeInBeats <= 0 || !hasPartialFadeEndpoints(clip)) {
-        return undefined;
-    }
-    const inStartSec = projectBeatToSeconds(clip.startBeat) + compensationDelay - regionStartSec;
-    const userEndSec = projectBeatToSeconds(clip.startBeat + clip.fadeInBeats) + compensationDelay - regionStartSec;
-    if (userEndSec <= 0 || userEndSec <= inStartSec) {
-        return undefined;
-    }
-    const inStartGain = clip.fadeInStartGain ?? 0;
-    const inEndGain = clip.fadeInEndGain ?? 1;
-    const progress = Math.max(0, Math.min(1, -inStartSec / (userEndSec - inStartSec)));
-    return {
-        userEndSec,
-        startGain: inStartGain + progress * (inEndGain - inStartGain),
-        endGain: inEndGain,
-    };
-}
-
 function resolveClipEdgeFadeIn(input: {
     clip: OfflineProjectableAudioClip;
     isFirstEmittedPlayback: boolean;
+    isLastIter: boolean;
     trimBeforeSec: number;
+    regionStartBeat: number;
     projectBeatToSeconds: (beat: number) => number;
     compensationDelay: number;
     regionStartSec: number;
 }): OfflineClipFadeIn | undefined {
-    const { clip, isFirstEmittedPlayback, trimBeforeSec, projectBeatToSeconds, compensationDelay, regionStartSec } =
-        input;
+    const {
+        clip,
+        isFirstEmittedPlayback,
+        isLastIter,
+        trimBeforeSec,
+        regionStartBeat,
+        projectBeatToSeconds,
+        compensationDelay,
+        regionStartSec,
+    } = input;
     if (!isFirstEmittedPlayback) {
         return undefined;
     }
     if (trimBeforeSec !== 0) {
-        return resolveTrimmedPartialFadeIn(input);
+        return resolveOfflineTrimmedClipFades({
+            clip,
+            regionStartBeat,
+            projectBeatToSeconds,
+            compensationDelay,
+            regionStartSec,
+        }).fadeIn;
     }
-    if (clip.fadeInBeats <= 0 && (clip.skipMicroFadeIn || fadeSuppressesEdgeMicroFadeIn(clip))) {
+    if (clip.fadeInBeats <= 0 && (clip.skipMicroFadeIn || (isLastIter && fadeSuppressesEdgeMicroFadeIn(clip)))) {
         return undefined;
     }
     if (clip.fadeInBeats <= 0) {
@@ -256,11 +244,49 @@ function resolveClipEdgeFadeIn(input: {
     return fadeIn;
 }
 
+function resolveEdgeFadeOut(input: {
+    clip: OfflineProjectableAudioClip;
+    lastEmitted: OfflineAudioClipPlaybackProjection;
+    regionStartBeat: number;
+    projectBeatToSeconds: (beat: number) => number;
+    compensationDelay: number;
+    regionStartSec: number;
+}): OfflineClipFadeOut {
+    const { clip, lastEmitted, regionStartBeat, projectBeatToSeconds, compensationDelay, regionStartSec } = input;
+    const trimmedFadeOut = resolveOfflineTrimmedClipFades({
+        clip,
+        regionStartBeat,
+        lastEmittedStartSec: lastEmitted.startSec,
+        lastEmittedPlayDuration: lastEmitted.playDuration,
+        projectBeatToSeconds,
+        compensationDelay,
+        regionStartSec,
+    }).fadeOut;
+    if (trimmedFadeOut !== null) {
+        return trimmedFadeOut;
+    }
+    if (clip.fadeOutBeats <= 0) {
+        return { userStartSec: undefined };
+    }
+    const fadeOut: OfflineClipFadeOut = {
+        userStartSec: projectBeatToSeconds(clip.endBeat - clip.fadeOutBeats) + compensationDelay - regionStartSec,
+    };
+    if (clip.fadeOutStartGain !== undefined) {
+        fadeOut.startGain = clip.fadeOutStartGain;
+    }
+    if (clip.fadeOutEndGain !== undefined) {
+        fadeOut.endGain = clip.fadeOutEndGain;
+    }
+    return fadeOut;
+}
+
 function applyClipEdgeFadeOut(input: {
     clip: OfflineProjectableAudioClip;
     playbacks: OfflineAudioClipPlaybackProjection[];
+    isFirstIter: boolean;
     isLastIter: boolean;
     passFirstPlaybackIndex: number;
+    regionStartBeat: number;
     projectBeatToSeconds: (beat: number) => number;
     compensationDelay: number;
     regionStartSec: number;
@@ -268,8 +294,10 @@ function applyClipEdgeFadeOut(input: {
     const {
         clip,
         playbacks,
+        isFirstIter,
         isLastIter,
         passFirstPlaybackIndex,
+        regionStartBeat,
         projectBeatToSeconds,
         compensationDelay,
         regionStartSec,
@@ -281,26 +309,208 @@ function applyClipEdgeFadeOut(input: {
     if (!lastEmitted) {
         return undefined;
     }
-    if (clip.fadeOutBeats <= 0 && (clip.skipMicroFadeOut || fadeSuppressesEdgeMicroFadeOut(clip))) {
+    if (clip.fadeOutBeats <= 0 && (clip.skipMicroFadeOut || (isFirstIter && fadeSuppressesEdgeMicroFadeOut(clip)))) {
         return lastEmitted;
     }
-    let fadeOut: OfflineClipFadeOut = { userStartSec: undefined };
-    if (clip.fadeOutBeats > 0) {
-        fadeOut = {
-            userStartSec: projectBeatToSeconds(clip.endBeat - clip.fadeOutBeats) + compensationDelay - regionStartSec,
-        };
-        if (clip.fadeOutStartGain !== undefined) {
-            fadeOut.startGain = clip.fadeOutStartGain;
-        }
-        if (clip.fadeOutEndGain !== undefined) {
-            fadeOut.endGain = clip.fadeOutEndGain;
-        }
-    }
+    const fadeOut = resolveEdgeFadeOut({
+        clip,
+        lastEmitted,
+        regionStartBeat,
+        projectBeatToSeconds,
+        compensationDelay,
+        regionStartSec,
+    });
     playbacks[playbacks.length - 1] = {
         ...lastEmitted,
         fadeOut,
     };
     return undefined;
+}
+
+type SegmentPlaybackContext = {
+    clip: OfflineProjectableAudioClip;
+    bufferDurationSeconds: number;
+    regionStartBeat: number;
+    regionStartSec: number;
+    compensationDelay: number;
+    projectBeatToSeconds: (beat: number) => number;
+    safeStretchRatio: number;
+    clipGainValue: number;
+    iterStartBeat: number;
+    isFirstIter: boolean;
+    isLastIter: boolean;
+    startBoundSeconds: number;
+    laterSegmentBoundSeconds: number;
+    envelope: readonly OfflineClipEnvelopeAnchor[] | undefined;
+};
+
+function projectSegmentPlayback(
+    ctx: SegmentPlaybackContext,
+    segment: ReturnType<typeof projectAudioPlaybackPassSegments>[number],
+    segmentIndex: number,
+    emittedPlayback: boolean
+): { stop: true } | { stop: false; playback: OfflineAudioClipPlaybackProjection | null } {
+    const rawSegmentStartSec =
+        ctx.projectBeatToSeconds(ctx.iterStartBeat + segment.startOffsetBeats) + ctx.compensationDelay;
+    const rawSegmentEndSec =
+        ctx.projectBeatToSeconds(ctx.iterStartBeat + segment.endOffsetBeats) + ctx.compensationDelay;
+    const segmentEndTime = rawSegmentEndSec - ctx.regionStartSec;
+    const segmentSourceStartSec = segment.sourceStartSeconds;
+    const segmentPreRollSec = Math.max(0, -segmentSourceStartSec) / ctx.safeStretchRatio;
+    const segmentPlacementTime = rawSegmentStartSec - ctx.regionStartSec;
+    const segmentStartTime = segmentPlacementTime + segmentPreRollSec;
+    if (segmentIndex === 0 && segmentPlacementTime >= ctx.startBoundSeconds) {
+        return { stop: true };
+    }
+    if (segmentStartTime >= ctx.laterSegmentBoundSeconds) {
+        return { stop: false, playback: null };
+    }
+    const segmentDurationSec = segmentEndTime - segmentStartTime;
+    const segmentBufferStartSec = Math.max(0, segmentSourceStartSec);
+    const maxBufferSec = Math.max(0, ctx.bufferDurationSeconds - segmentBufferStartSec) / ctx.safeStretchRatio;
+    const availableSec = Math.min(segmentDurationSec, maxBufferSec);
+    const trimBeforeSec = Math.max(0, -segmentStartTime);
+    const bufferOffsetSec = segmentBufferStartSec + trimBeforeSec * ctx.safeStretchRatio;
+    if (bufferOffsetSec >= ctx.bufferDurationSeconds) {
+        return { stop: false, playback: null };
+    }
+    const startSec = Math.max(0, segmentStartTime);
+    const playDuration = Math.max(0, availableSec - trimBeforeSec);
+    if (playDuration <= 0) {
+        return { stop: false, playback: null };
+    }
+    const fadeIn = resolveClipEdgeFadeIn({
+        clip: ctx.clip,
+        isFirstEmittedPlayback: ctx.isFirstIter && !emittedPlayback,
+        isLastIter: ctx.isLastIter,
+        trimBeforeSec,
+        regionStartBeat: ctx.regionStartBeat,
+        projectBeatToSeconds: ctx.projectBeatToSeconds,
+        compensationDelay: ctx.compensationDelay,
+        regionStartSec: ctx.regionStartSec,
+    });
+    const playback: {
+        startSec: number;
+        bufferOffsetSec: number;
+        playDuration: number;
+        playbackRate: number;
+        clipGainValue: number;
+        rawIterEndSec: number;
+        envelope?: readonly OfflineClipEnvelopeAnchor[];
+        fadeIn?: OfflineClipFadeIn;
+    } = {
+        startSec,
+        bufferOffsetSec,
+        playDuration,
+        playbackRate: ctx.safeStretchRatio,
+        clipGainValue: ctx.clipGainValue,
+        rawIterEndSec: rawSegmentEndSec,
+    };
+    if (ctx.envelope) {
+        playback.envelope = ctx.envelope;
+    }
+    if (fadeIn) {
+        playback.fadeIn = fadeIn;
+    }
+    return { stop: false, playback };
+}
+
+function resolveIterationEnvelope(
+    base: ProjectOfflineAudioClipPlaybacksInput,
+    iterStartBeat: number,
+    iterEndBeat: number
+): readonly OfflineClipEnvelopeAnchor[] | undefined {
+    const { clip, projectBeatToSeconds, compensationDelay, regionStartSec } = base;
+    const envelopeSeries = base.readGainEnvelopeSeries?.(
+        clip.id,
+        iterStartBeat - clip.startBeat,
+        iterEndBeat - clip.startBeat
+    );
+    if (!envelopeSeries) {
+        return undefined;
+    }
+    return envelopeSeries.map((point) => ({
+        timeSec: projectBeatToSeconds(clip.startBeat + point.beatOffset) + compensationDelay - regionStartSec,
+        gain: envelopeGainDbToLinear(point.gainDb),
+    }));
+}
+
+function projectIterationPlaybacks(input: {
+    base: ProjectOfflineAudioClipPlaybacksInput;
+    loopLen: number;
+    maxIterations: number;
+    iter: number;
+    safeStretchRatio: number;
+    clipTempo: number;
+    startBoundSeconds: number;
+    laterSegmentBoundSeconds: number;
+    playbacks: OfflineAudioClipPlaybackProjection[];
+    emittedPlayback: boolean;
+}): {
+    stopped: boolean;
+    emittedPlayback: boolean;
+    skippedEndPlayback: OfflineAudioClipPlaybackProjection | undefined;
+} {
+    const { base, iter, loopLen, maxIterations, safeStretchRatio, clipTempo, playbacks } = input;
+    const { clip, regionStartBeat, regionStartSec, compensationDelay, projectBeatToSeconds } = base;
+    const iterStartBeat = clip.startBeat + iter * loopLen;
+    const iterEndBeat = iterStartBeat + Math.min(loopLen, clip.endBeat - iterStartBeat);
+    if (iterEndBeat <= regionStartBeat) {
+        return { stopped: false, emittedPlayback: input.emittedPlayback, skippedEndPlayback: undefined };
+    }
+    const isFirstIter = iter === 0;
+    const isLastIter = iter === maxIterations - 1;
+    const passSegments = projectAudioPlaybackPassSegments({
+        clip,
+        loopLengthBeats: loopLen,
+        iterationStartBeat: iterStartBeat,
+        iterationEndBeat: iterEndBeat,
+        stretchRatio: safeStretchRatio,
+        tempoAtClipStart: clipTempo,
+        secondsAtBeat: projectBeatToSeconds,
+        isFirstIteration: isFirstIter,
+        fadeInBeats: clip.fadeInBeats,
+    });
+    const passFirstPlaybackIndex = playbacks.length;
+    const segmentContext: SegmentPlaybackContext = {
+        clip,
+        bufferDurationSeconds: base.bufferDurationSeconds,
+        regionStartBeat,
+        regionStartSec,
+        compensationDelay,
+        projectBeatToSeconds,
+        safeStretchRatio,
+        clipGainValue: clip.gain,
+        iterStartBeat,
+        isFirstIter,
+        isLastIter,
+        startBoundSeconds: input.startBoundSeconds,
+        laterSegmentBoundSeconds: input.laterSegmentBoundSeconds,
+        envelope: resolveIterationEnvelope(base, iterStartBeat, iterEndBeat),
+    };
+    let emittedPlayback = input.emittedPlayback;
+    for (const [segmentIndex, segment] of passSegments.entries()) {
+        const result = projectSegmentPlayback(segmentContext, segment, segmentIndex, emittedPlayback);
+        if (result.stop) {
+            return { stopped: true, emittedPlayback, skippedEndPlayback: undefined };
+        }
+        if (result.playback) {
+            playbacks.push(result.playback);
+            emittedPlayback = true;
+        }
+    }
+    const skippedEndPlayback = applyClipEdgeFadeOut({
+        clip,
+        playbacks,
+        isFirstIter,
+        isLastIter,
+        passFirstPlaybackIndex,
+        regionStartBeat,
+        projectBeatToSeconds,
+        compensationDelay,
+        regionStartSec,
+    });
+    return { stopped: false, emittedPlayback, skippedEndPlayback };
 }
 
 /**
@@ -315,220 +525,46 @@ function applyClipEdgeFadeOut(input: {
 export function projectOfflineAudioClipPlaybacks(
     input: ProjectOfflineAudioClipPlaybacksInput
 ): OfflineAudioClipPlaybackProjection[] {
-    const {
-        clip,
-        bufferDurationSeconds,
-        regionStartBeat,
-        regionStartSec,
-        durationSeconds,
-        regionEndSeconds,
-        compensationDelay,
-        projectBeatToSeconds,
-        resolveTempoAtBeat,
-        readGainEnvelopeSeries,
-    } = input;
+    const { clip, durationSeconds, regionEndSeconds, compensationDelay, resolveTempoAtBeat } = input;
     const { delayedRegionEndSeconds, startBoundSeconds, laterSegmentBoundSeconds } = resolvePlaybackBounds(
         durationSeconds,
         regionEndSeconds,
         compensationDelay
     );
-
     const clipVisualLength = clip.endBeat - clip.startBeat;
     if (clipVisualLength <= 0) {
         return [];
     }
-
     const loopProjection = projectClipLoopExpansion({
         clipDurationBeats: clipVisualLength,
         configuredLoopLengthBeats: clip.loopLength,
         loopEnabled: clip.loopEnabled ?? false,
     });
-    const loopLen = loopProjection.loopLengthBeats;
-    const maxIterations = loopProjection.iterationCount;
-
-    // One shared law with the live scheduler (#2532), so a corrupt ratio
-    // bounces exactly as it monitors. The stretchMode gate is this
-    // projector's policy and stays here, outside the law.
     const safeStretchRatio =
         clip.stretchMode && clip.stretchMode !== 'off' ? boundStretchRatio(clip.stretchRatio ?? 1) : 1;
-    const clipGainValue = clip.gain;
-
     const clipTempo = resolveTempoAtBeat(clip.startBeat);
-
     const playbacks: OfflineAudioClipPlaybackProjection[] = [];
-    // Whether a playback has been emitted yet: the fade-in gate reads it so
-    // the drawn fade lands on the first segment that actually sounds, never
-    // on a segment index that may have emitted nothing.
     let emittedPlayback = false;
     let finalPlaybackWithoutEndMicroFade: OfflineAudioClipPlaybackProjection | undefined;
-    for (let iter = 0; iter < maxIterations; iter++) {
-        const iterStartBeat = clip.startBeat + iter * loopLen;
-        const remainingBeats = Math.min(loopLen, clip.endBeat - iterStartBeat);
-        const iterEndBeat = iterStartBeat + remainingBeats;
-        if (iterEndBeat <= regionStartBeat) {
-            continue;
-        }
-
-        const isFirstIter = iter === 0;
-        const isLastIter = iter === maxIterations - 1;
-        const passSegments = projectAudioPlaybackPassSegments({
-            clip,
-            loopLengthBeats: loopLen,
-            iterationStartBeat: iterStartBeat,
-            iterationEndBeat: iterEndBeat,
-            stretchRatio: safeStretchRatio,
-            tempoAtClipStart: clipTempo,
-            secondsAtBeat: projectBeatToSeconds,
-            isFirstIteration: isFirstIter,
-            fadeInBeats: clip.fadeInBeats,
-        });
-        // Where this pass's playbacks begin in the array: the fade-out is
-        // stamped on the pass's last emitted playback after the segment loop,
-        // so the index range must be known before it runs.
-        const passFirstPlaybackIndex = playbacks.length;
-
-        // #2865 — the envelope curve's breakpoints over the pass's beat span,
-        // read once per pass: every segment's playback carries the same
-        // unfolded series, and its consumer folds it to where that segment's
-        // sound begins, so a segment entered mid-curve continues the curve
-        // rather than stepping to the next breakpoint.
-        const envelopeSeries = readGainEnvelopeSeries?.(
-            clip.id,
-            iterStartBeat - clip.startBeat,
-            iterEndBeat - clip.startBeat
-        );
-        const envelope = envelopeSeries
-            ? envelopeSeries.map((point) => ({
-                  timeSec: projectBeatToSeconds(clip.startBeat + point.beatOffset) + compensationDelay - regionStartSec,
-                  gain: envelopeGainDbToLinear(point.gainDb),
-              }))
-            : undefined;
-
-        for (let segmentIndex = 0; segmentIndex < passSegments.length; segmentIndex++) {
-            const segment = passSegments[segmentIndex]!;
-            const segmentStartBeat = iterStartBeat + segment.startOffsetBeats;
-            const segmentEndBeat = iterStartBeat + segment.endOffsetBeats;
-
-            const rawSegmentStartSec = projectBeatToSeconds(segmentStartBeat) + compensationDelay;
-            const rawSegmentEndSec = projectBeatToSeconds(segmentEndBeat) + compensationDelay;
-            const segmentEndTime = rawSegmentEndSec - regionStartSec;
-            // Where this segment's *sound* begins: its placement on the
-            // timeline, pushed back by the silent span a negative source start
-            // opens at its head. The segment still ends where the pass says it
-            // does, so the pre-roll shortens what is heard rather than moving
-            // the tail.
-            const segmentSourceStartSec = segment.sourceStartSeconds;
-            const segmentPreRollSec = Math.max(0, -segmentSourceStartSec) / safeStretchRatio;
-            const segmentPlacementTime = rawSegmentStartSec - regionStartSec;
-            const segmentStartTime = segmentPlacementTime + segmentPreRollSec;
-            // Segments are placed in time order, so the clip is done once a pass is
-            // placed at the bound. A segment whose sound starts at the bound, by
-            // its placement or by its pre-roll, is only skipped: after a pre-rolled
-            // one, the next may still start inside.
-            if (segmentIndex === 0 && segmentPlacementTime >= startBoundSeconds) {
-                return boundPlaybacks(playbacks, startBoundSeconds, delayedRegionEndSeconds);
-            }
-            if (segmentStartTime >= laterSegmentBoundSeconds) {
-                continue;
-            }
-
-            const segmentDurationSec = segmentEndTime - segmentStartTime;
-            // Destination seconds, like every other quantity in this block: the
-            // whole buffer read at this rate sounds for `duration / rate` of the
-            // timeline. `scheduleOfflineClipSource` scales the span back into
-            // source seconds for `start()`, so a ceiling stated here bounds the
-            // material that is read.
-            const segmentBufferStartSec = Math.max(0, segmentSourceStartSec);
-            const remainingBufferSourceSec = Math.max(0, bufferDurationSeconds - segmentBufferStartSec);
-            const maxBufferSec = remainingBufferSourceSec / safeStretchRatio;
-            const availableSec = Math.min(segmentDurationSec, maxBufferSec);
-
-            // If this segment straddles the render region start, trim the
-            // leading portion by advancing the buffer read offset and clamping
-            // start to 0. Only the pass's first segment contains the pass head,
-            // so only it can straddle.
-            const trimBeforeSec = Math.max(0, -segmentStartTime);
-            const bufferOffsetSec = segmentBufferStartSec + trimBeforeSec * safeStretchRatio;
-            if (bufferOffsetSec >= bufferDurationSeconds) {
-                continue;
-            }
-
-            const startSec = Math.max(0, segmentStartTime);
-            const playDuration = Math.max(0, availableSec - trimBeforeSec);
-
-            if (playDuration <= 0) {
-                continue;
-            }
-
-            // The fade in lives on the pass's first *emitted* playback — the
-            // first segment that actually sounds — and the fade out on the
-            // pass's last *emitted* playback, stamped after the segment loop:
-            // a later loop iteration, or one entered part-way by the region
-            // trim, continues an unbroken sound and must not dip at the seam.
-            // A head segment whose read starts at or past the buffer's end —
-            // or a wrapped tail whose pre-roll consumes its span, or whose
-            // buffer end kills it — emits nothing, so both fades ride the
-            // playbacks the pass actually emitted, never a segment index. The
-            // live scheduler holds the same law (`startedSegments[0]` and
-            // `startedSegments[startedSegments.length - 1]`, the pass's first
-            // and last sounds). Within a fade that is present, a zero-length
-            // user fade leaves `userEndSec`/`userStartSec` absent, which the
-            // scheduler reads as the anti-click micro-fade.
-            const isFirstEmittedPlayback = isFirstIter && !emittedPlayback;
-            const fadeIn = resolveClipEdgeFadeIn({
-                clip,
-                isFirstEmittedPlayback,
-                trimBeforeSec,
-                projectBeatToSeconds,
-                compensationDelay,
-                regionStartSec,
-            });
-
-            const playback: {
-                startSec: number;
-                bufferOffsetSec: number;
-                playDuration: number;
-                playbackRate: number;
-                clipGainValue: number;
-                envelope?: readonly OfflineClipEnvelopeAnchor[];
-                fadeIn?: OfflineClipFadeIn;
-                rawIterEndSec: number;
-            } = {
-                startSec,
-                bufferOffsetSec,
-                playDuration,
-                playbackRate: safeStretchRatio,
-                clipGainValue,
-                rawIterEndSec: rawSegmentEndSec,
-            };
-            if (envelope) {
-                playback.envelope = envelope;
-            }
-            if (fadeIn) {
-                playback.fadeIn = fadeIn;
-            }
-            playbacks.push(playback);
-            emittedPlayback = true;
-        }
-
-        // The fade out lands on the last playback the pass actually emitted.
-        // Keying it on the tail segment's index instead ships the pass with
-        // no end fade whenever a wrapped tail dies before it emits — its
-        // pre-roll consuming the span, or the buffer ending first — leaving
-        // the sound the pass emitted with no drawn close, where the live
-        // seam ramps the shared fade node to zero
-        // (`startedSegments[startedSegments.length - 1]`).
-        const skippedEndPlayback = applyClipEdgeFadeOut({
-            clip,
+    for (let iter = 0; iter < loopProjection.iterationCount; iter++) {
+        const result = projectIterationPlaybacks({
+            base: input,
+            loopLen: loopProjection.loopLengthBeats,
+            maxIterations: loopProjection.iterationCount,
+            iter,
+            safeStretchRatio,
+            clipTempo,
+            startBoundSeconds,
+            laterSegmentBoundSeconds,
             playbacks,
-            isLastIter,
-            passFirstPlaybackIndex,
-            projectBeatToSeconds,
-            compensationDelay,
-            regionStartSec,
+            emittedPlayback,
         });
-        if (skippedEndPlayback) {
-            finalPlaybackWithoutEndMicroFade = skippedEndPlayback;
+        if (result.stopped) {
+            return boundPlaybacks(playbacks, startBoundSeconds, delayedRegionEndSeconds);
+        }
+        emittedPlayback = result.emittedPlayback;
+        if (result.skippedEndPlayback) {
+            finalPlaybackWithoutEndMicroFade = result.skippedEndPlayback;
         }
     }
     return boundPlaybacks(playbacks, startBoundSeconds, delayedRegionEndSeconds, finalPlaybackWithoutEndMicroFade);

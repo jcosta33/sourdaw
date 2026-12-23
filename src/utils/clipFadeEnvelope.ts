@@ -78,21 +78,33 @@ export function stripPartialFadeEndpoints<TClip extends PartialClipFadeEndpoints
     return next;
 }
 
-/** True when a clip head enters mid-fade-out below full level and must not be dipped to 0 by a micro-fade. */
-export function fadeSuppressesEdgeMicroFadeIn(
-    clip: PartialClipFadeEndpoints & { fadeInBeats: number; fadeOutBeats: number }
-): boolean {
+type EdgeFadeCheckClip = PartialClipFadeEndpoints & {
+    startBeat: number;
+    endBeat: number;
+    fadeInBeats: number;
+    fadeOutBeats: number;
+};
+
+/** True when a clip's fade-out spans the full clip from head below full level so a head micro-fade would dip it. */
+export function fadeSuppressesEdgeMicroFadeIn(clip: EdgeFadeCheckClip): boolean {
+    const clipLengthBeats = clip.endBeat - clip.startBeat;
     return (
         clip.fadeOutBeats > 0 &&
         clip.fadeInBeats <= 0 &&
         clip.fadeOutStartGain !== undefined &&
-        clip.fadeOutStartGain < 1
+        clip.fadeOutStartGain < 1 &&
+        clip.fadeOutBeats >= clipLengthBeats - 1e-9
     );
 }
 
-/** True when a clip tail exits mid-fade-in below full level and must not be dipped to 0 by a micro-fade. */
-export function fadeSuppressesEdgeMicroFadeOut(
-    clip: PartialClipFadeEndpoints & { fadeInBeats: number; fadeOutBeats: number }
-): boolean {
-    return clip.fadeInBeats > 0 && clip.fadeOutBeats <= 0 && clip.fadeInEndGain !== undefined && clip.fadeInEndGain < 1;
+/** True when a clip's fade-in spans the full clip to tail below full level so a tail micro-fade would dip it. */
+export function fadeSuppressesEdgeMicroFadeOut(clip: EdgeFadeCheckClip): boolean {
+    const clipLengthBeats = clip.endBeat - clip.startBeat;
+    return (
+        clip.fadeInBeats > 0 &&
+        clip.fadeOutBeats <= 0 &&
+        clip.fadeInEndGain !== undefined &&
+        clip.fadeInEndGain < 1 &&
+        clip.fadeInBeats >= clipLengthBeats - 1e-9
+    );
 }
