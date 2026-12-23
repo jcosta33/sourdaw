@@ -1461,7 +1461,6 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
     const hydrateMissing = options?.hydrateMissing;
     const resolveConflicts = options?.resolveConflicts;
     const resolveCrdtConflicts = options?.resolveCrdtConflicts;
-    const readRawCrdtValues = options?.readRawCrdtValues;
     const mutateCrdt = options?.mutateCrdt;
     const ownsCrdtEncoding = options?.ownsCrdtEncoding;
     const discardsRaw = options?.discardsRaw;
@@ -1766,8 +1765,8 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
     };
 
     const readRawDocumentValues = (document: AutomergeStorageReadableDoc): readonly unknown[] | undefined => {
-        if (readRawCrdtValues) {
-            return readRawCrdtValues(document, key);
+        if (options?.readRawCrdtValues) {
+            return options.readRawCrdtValues(document, key);
         }
         const rawValue = document[key];
         if (rawValue === undefined) {
@@ -2739,7 +2738,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                 writeMetadata ||
                 resolveConflicts ||
                 resolveCrdtConflicts ||
-                readRawCrdtValues ||
+                options?.readRawCrdtValues ||
                 rebasePending ||
                 isLocalRuntimeStateUpdate ||
                 projectCommittedLocalState ||
