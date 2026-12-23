@@ -4,6 +4,12 @@ import { TRACK_COLOR_PALETTE } from './ColorPalette';
 
 export type TrackKind = 'audio' | 'midi' | 'bus' | 'master' | 'folder';
 
+/**
+ * Full-left to full-right on the track's own `pan` field. The automation lane is
+ * normalised instead, so the two are not interchangeable — see `setTrackPan`.
+ */
+export const PAN_FIELD_FULL_SCALE = 50;
+
 export type InputMonitoring = 'auto' | 'on' | 'off';
 
 export type AutomationMode = 'read' | 'write' | 'touch' | 'latch' | 'off';

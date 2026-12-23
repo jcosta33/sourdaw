@@ -14,6 +14,8 @@ import { importStemSetToProject } from '../../useCases/stemImport/importStemSetT
 import { isImportedStemSetApplied } from '../../useCases/stemImport/isImportedStemSetApplied';
 import { isGeneratedMidiStateCurrent } from '../isGeneratedMidiStateCurrent';
 
+import { isDiscardImportedStemSetSessionPayload, isImportStemSetSessionEntry } from './isImportStemSetSessionEntry';
+
 import type { Track } from '../../stores/trackStore';
 
 const pendingGuards = new WeakMap<
@@ -118,6 +120,7 @@ async function reconcileImportedStemEffects({
 }
 
 export const handleImportStemSet = createHandler<'importStemSet'>({
+    validateSessionEntry: isImportStemSetSessionEntry,
     execute: (action) => {
         const result = importStemSetToProject(action);
         if (!result) {
@@ -204,6 +207,7 @@ export const handleImportStemSet = createHandler<'importStemSet'>({
 });
 
 export const handleDiscardImportedStemSet = createHandler<'discardImportedStemSet'>({
+    validateSessionActionArguments: isDiscardImportedStemSetSessionPayload,
     canReapplyAfterDivergence: (action) =>
         isDiscardImportedStemSetDivergenceSafe(action, 'pre-import') ||
         isDiscardImportedStemSetDivergenceSafe(action, 'post-import'),

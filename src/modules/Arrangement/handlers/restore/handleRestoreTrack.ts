@@ -24,6 +24,8 @@ import { setTrackState } from '../../useCases/setTrackState';
 import { getPlannedTrackState } from '../getPlannedTrackState';
 import { forgetDiscardedPluginStates, overlayDiscardedPluginStates } from '../track/discardedPluginStateCarry';
 
+import { isRestoreTrackSessionPayload } from './isRestoreTrackSessionPayload';
+
 /**
  * Inverse-action handler for `removeTrack`. Replays snapshot data carried in the
  * action payload — does not compute state itself.
@@ -31,6 +33,7 @@ import { forgetDiscardedPluginStates, overlayDiscardedPluginStates } from '../tr
  * `undoable: false` — invoked only by undo machinery; must not create new undo entries.
  */
 export const handleRestoreTrack = createHandler<'restoreTrack'>({
+    validateSessionActionArguments: isRestoreTrackSessionPayload,
     canReapplyAfterDivergence: () => true,
     // The removal this undoes recorded plugin state that may be newer than the snapshot.
     materializeCommandArguments: (action, context) => {
