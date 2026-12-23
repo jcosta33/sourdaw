@@ -25,8 +25,9 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { defaultKneadState, kneadStore, type PitchContour } from '#/modules/Knead/stores';
 import {
-    type ArrangementSnapshot,
+    type ArrangementStoreState,
     arrangementStore,
+    defaultArrangementId,
     defaultProjectStoreState,
     projectStore,
 } from '#/modules/Project/stores';
@@ -134,6 +135,8 @@ vi.mock('#/components/daw/DawControlStrip', () => ({
 vi.mock('#/utils/UI/resolveToken', () => ({
     resolveToken: vi.fn(() => '#151515'),
 }));
+
+type ArrangementSnapshot = ArrangementStoreState['arrangements'][number];
 
 type Root = {
     tracks: { tracks: Track[] };
@@ -318,7 +321,7 @@ describe('WaveformEditor audio drop authority integration', () => {
         clearHandlerRegistry();
         kneadStore.set({ ...defaultKneadState, contours: {} });
         trackStore.set(defaultTrackState);
-        arrangementStore.set({ activeArrangementId: null, arrangements: [] });
+        arrangementStore.set({ activeArrangementId: defaultArrangementId, arrangements: [] });
         projectStore.set(defaultProjectStoreState);
         agentProjectRepairStateStore.set(null);
         if (hadPreviousAudioEngine) {
