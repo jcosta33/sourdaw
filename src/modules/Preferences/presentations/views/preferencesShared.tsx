@@ -126,7 +126,7 @@ export const GridSubdivisionSection = ({
         <Stack gap={1.5}>
             {GRID_GROUPS.map((group) => (
                 <Row gap={1} key={group.label}>
-                    <span className="text-[9px] text-muted-foreground w-12 shrink-0">{group.label}</span>
+                    <span className="text-[11px] text-muted-foreground w-12 shrink-0">{group.label}</span>
                     <DawKeySlot>
                         {group.options.map((opt) => (
                             <Button
@@ -143,7 +143,8 @@ export const GridSubdivisionSection = ({
                 </Row>
             ))}
             {/* "Off" is not a note value, so it is a key of its own rather than a place in a slot. */}
-            <Row>
+            <Row gap={1}>
+                <span className="w-12 shrink-0" />
                 <Button size="xs" aria-pressed={value === 'off'} onClick={() => onChange('off')}>
                     {gridSnapLabel('off')}
                 </Button>
