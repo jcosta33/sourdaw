@@ -4,6 +4,7 @@ import {
     isAppActionCommittedError,
     isAppActionConflictError,
 } from '#/modules/Command/useCases';
+import { captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { parseScl } from '../repositories/nativeTuning/parseScl';
@@ -34,7 +35,13 @@ function handleImportSclError(error: unknown, isCurrent: () => boolean): void {
 export async function importSclFile(): Promise<void> {
     const request = ++latestImportRequest;
     const authority = captureProjectTransitionAuthority();
-    const isCurrent = () => request === latestImportRequest && authority.isCurrent();
+    const projectIdentity = captureProjectIdentity();
+    const initialized = projectStore.value?.initialized;
+    const isCurrent = () =>
+        request === latestImportRequest &&
+        authority.isCurrent() &&
+        captureProjectIdentity() === projectIdentity &&
+        projectStore.value?.initialized === initialized;
     if (!isCurrent()) {
         return;
     }
