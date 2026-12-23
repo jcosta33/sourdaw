@@ -24,7 +24,6 @@ import {
 import { recordingStartStore, transportStore } from '#/modules/Transport/stores';
 
 const mocks = vi.hoisted(() => ({
-    setEngineTransportMaps: vi.fn(),
     readBuffer: vi.fn(),
     warn: vi.fn(),
     notifyUser: vi.fn(),
@@ -34,9 +33,6 @@ vi.mock('#/infra/logger/appLogger', () => ({
     logger: { error: vi.fn(), warn: mocks.warn, info: vi.fn(), debug: vi.fn() },
 }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notifyUser }));
-vi.mock('../../../repositories/engineTransport/setEngineTransportMaps', () => ({
-    setEngineTransportMaps: mocks.setEngineTransportMaps,
-}));
 vi.mock('../rearmNativeLiveAutomationWriterInPlace', () => ({
     rearmNativeLiveAutomationWriterInPlace: vi.fn(),
 }));

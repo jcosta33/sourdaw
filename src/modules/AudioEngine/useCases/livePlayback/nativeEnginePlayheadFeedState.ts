@@ -129,7 +129,7 @@ function takePendingMidiRearm(writerEpoch: number, positionSeconds: number, loop
     if (
         !nativeLiveMidiWriter.pendingRearm ||
         nativeLiveMidiWriter.epoch !== writerEpoch ||
-        nativeLiveMidiWriter.inFlightEpoch === writerEpoch
+        nativeLiveMidiWriter.loopBatchInFlight
     ) {
         return writerEpoch;
     }

@@ -74,12 +74,17 @@ export async function armNativeLiveMidiWriter(input: ArmNativeLiveMidiWriterInpu
     nativeLiveMidiWriter.pass = pass;
     watchNativeLiveMidiEdits();
     nativeLiveMidiWriter.inFlightEpoch = epoch;
+    try {
+        await settleOwedMidiClears(epoch);
 
-    await settleOwedMidiClears(epoch);
+        if (nativeLiveMidiWriter.epoch !== epoch) {
+            return;
+        }
 
-    if (nativeLiveMidiWriter.epoch !== epoch) {
-        return;
+        await applyMidiBatch({ pass, batch: openingBatch, epoch });
+    } finally {
+        if (nativeLiveMidiWriter.inFlightEpoch === epoch) {
+            nativeLiveMidiWriter.inFlightEpoch = null;
+        }
     }
-
-    await applyMidiBatch({ pass, batch: openingBatch, epoch });
 }

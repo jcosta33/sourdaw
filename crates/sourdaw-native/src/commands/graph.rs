@@ -24264,16 +24264,36 @@ mod tests {
                 sample_rate: 48_000.0,
             },
         );
+        let mut setup_commands = strip_with_device("d-ferm", "fermenter", json!({}))
+            .as_array()
+            .unwrap()
+            .clone();
+        setup_commands.push(json!({
+            "kind": "schedule-clip",
+            "playback": {
+                "trackId": "t1",
+                "source": { "sourceId": "source-a" },
+                "startTime": 0.0,
+                "sourceOffsetSeconds": 0.0,
+                "durationSeconds": 0.5,
+                "playbackRate": 1.0,
+                "gain": 1.0,
+                "fade": { "microFadeSeconds": 0.0 }
+            }
+        }));
         let setup = block_on_test(apply_graph_commands(
             json!({
                 "schemaVersion": 1,
-                "commands": strip_with_device("d-ferm", "fermenter", json!({}))
+                "commands": setup_commands
             }),
             &state,
             &crumbs,
         ))
         .expect("setup batch resolves");
         assert_eq!(setup["application"], "applied", "setup refused: {setup}");
+        let setup_admitted = setup["admittedBatch"]
+            .as_u64()
+            .expect("setup batch reports admittedBatch");
         let _ = drain_counting_fences(&mut command_rx);
 
         let batch = json!({
@@ -24321,6 +24341,7 @@ mod tests {
             "combined refused: {applied}"
         );
         assert_eq!(applied["loopEnabled"], json!(true));
+        assert_eq!(applied["admittedBatch"].as_u64(), Some(setup_admitted + 1));
 
         let mut drained = Vec::new();
         while let Ok(command) = command_rx.pop() {
@@ -24340,6 +24361,10 @@ mod tests {
             .iter()
             .position(|command| matches!(command, GraphCommand::SetLoopRegion(_)))
             .expect("SetLoopRegion missing from fence");
+        let remove_clip_at = drained
+            .iter()
+            .position(|command| matches!(command, GraphCommand::RemoveClip(_, _)))
+            .expect("RemoveClip missing from fence");
         let clip_at = drained
             .iter()
             .position(|command| matches!(command, GraphCommand::AddClip(_, _)))
@@ -24357,7 +24382,11 @@ mod tests {
             maps_at < loop_at,
             "SetTransportMaps must precede SetLoopRegion"
         );
-        assert!(loop_at < clip_at, "SetLoopRegion must precede AddClip");
+        assert!(
+            loop_at < remove_clip_at,
+            "SetLoopRegion must precede RemoveClip"
+        );
+        assert!(remove_clip_at < clip_at, "RemoveClip must precede AddClip");
         assert!(
             loop_at < clear_midi_at,
             "SetLoopRegion must precede ClearMidiNotes"
@@ -24367,20 +24396,65 @@ mod tests {
             "ClearMidiNotes must precede ScheduleMidiNotes"
         );
 
-        let short_loop = block_on_test(apply_graph_commands(
+        let too_short_loop = block_on_test(apply_graph_commands(
             json!({
                 "schemaVersion": 1,
-                "commands": [transport_maps_json(1.0, 1.000_01, true)]
+                "commands": [transport_maps_json(1.0, 1.0 + 511.0 / 48_000.0, true)]
             }),
             &state,
             &crumbs,
         ))
-        .expect("short loop batch resolves");
+        .expect("511-frame loop batch resolves");
         assert_eq!(
-            short_loop["application"], "applied",
-            "short loop refused: {short_loop}"
+            too_short_loop["application"], "applied",
+            "511-frame loop refused: {too_short_loop}"
         );
-        assert_eq!(short_loop["loopEnabled"], json!(false));
+        assert_eq!(too_short_loop["loopEnabled"], json!(false));
+        let _ = drain_counting_fences(&mut command_rx);
+
+        let min_loop = block_on_test(apply_graph_commands(
+            json!({
+                "schemaVersion": 1,
+                "commands": [transport_maps_json(1.0, 1.0 + 512.0 / 48_000.0, true)]
+            }),
+            &state,
+            &crumbs,
+        ))
+        .expect("512-frame loop batch resolves");
+        assert_eq!(
+            min_loop["application"], "applied",
+            "512-frame loop refused: {min_loop}"
+        );
+        assert_eq!(min_loop["loopEnabled"], json!(true));
+        let _ = drain_counting_fences(&mut command_rx);
+
+        let batches_before_invalid = state.graph.lock().unwrap().batches_sent;
+        let invalid = block_on_test(apply_graph_commands(
+            json!({
+                "schemaVersion": 1,
+                "commands": [
+                    {
+                        "kind": "set-transport-maps",
+                        "maps": {
+                            "tempo": [{ "startSeconds": 0.0, "beatsPerMinute": 0.0 }],
+                            "timeSignature": [{ "startSeconds": 0.0, "numerator": 4, "denominator": 4 }],
+                            "loopRegion": { "enabled": true, "startSeconds": 1.0, "endSeconds": 3.0 }
+                        }
+                    },
+                    { "kind": "clear-clips", "trackId": "t1" }
+                ]
+            }),
+            &state,
+            &crumbs,
+        ))
+        .expect("invalid combined batch resolves to rejection");
+        assert_eq!(invalid["acceptance"], "rejected");
+        assert_eq!(invalid["application"], "not-applied");
+        assert_eq!(drain_counting_fences(&mut command_rx), 0);
+        assert_eq!(
+            state.graph.lock().unwrap().batches_sent,
+            batches_before_invalid
+        );
     }
 
     #[test]
@@ -24406,6 +24480,18 @@ mod tests {
             json!(TRANSPORT_MAPS_LIVE_ONLY),
             "expected live-only refusal reason, got: {mapped}"
         );
+
+        let mapped_prior = block_on_test(map_graph_batch(
+            json!([transport_maps_json(1.0, 3.0, true)]),
+            json!({ "schemaVersion": 1, "commands": [track_strip("t1")] }),
+            48_000.0,
+            None,
+            &state,
+        ))
+        .expect("map_graph_batch refuses set-transport-maps in prior_commands");
+        assert_eq!(mapped_prior["acceptance"], "rejected");
+        assert_eq!(mapped_prior["application"], "not-applied");
+        assert_eq!(mapped_prior["reason"], json!(TRANSPORT_MAPS_LIVE_ONLY));
 
         let rendered = block_on_test(render_graph_offline(
             batch_json,

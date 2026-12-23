@@ -9,15 +9,17 @@ import { readAttachedEngineInstanceIds } from './readAttachedEngineInstanceIds';
 import { recordAbandonedMidiTargets } from './recordAbandonedMidiTargets';
 import { reportNativeLiveMidiExclusions } from './reportNativeLiveMidiExclusions';
 import { secondsToFrames } from './secondsToFrames';
-import { settleOwedMidiClears } from './settleOwedMidiClears';
 import { watchNativeLiveMidiEdits } from './watchNativeLiveMidiEdits';
 
 export type PreparedNativeLiveMidiRearm = Readonly<{
     prevEpoch: number;
     commands: readonly AudioGraphCommand[];
-    claimInFlight: () => void;
-    releaseInFlight: () => void;
-    commit: () => Promise<void>;
+    /**
+     * Synchronously install the prepared pass. Returns the new epoch when owed
+     * clears remain to be settled asynchronously after the caller re-arms
+     * automation, or `null` when none are owed.
+     */
+    commitPass: () => number | null;
 }>;
 
 /**
@@ -55,11 +57,13 @@ export function prepareNativeLiveMidiRearm(
     const { pass: nextPass, openingBatch, exclusions } = built;
     const outgoingTargets = outgoingPass.targets;
 
-    async function commit(): Promise<void> {
+    function commitPass(): number | null {
         reportNativeLiveMidiExclusions(exclusions);
         if (nativeLiveMidiWriter.epoch !== prevEpoch) {
-            nativeLiveMidiWriter.pendingRearm = true;
-            return;
+            if (nativeLiveMidiWriter.pass !== null) {
+                nativeLiveMidiWriter.pendingRearm = true;
+            }
+            return null;
         }
         nativeLiveMidiWriter.epoch += 1;
         const newEpoch = nativeLiveMidiWriter.epoch;
@@ -80,27 +84,12 @@ export function prepareNativeLiveMidiRearm(
         if (openingBatch.lastClearedBeforeSeconds !== undefined) {
             nextPass.lastClearedBeforeSeconds = openingBatch.lastClearedBeforeSeconds;
         }
-        if (nativeLiveMidiWriter.owedClears.size > 0) {
-            await settleOwedMidiClears(newEpoch);
-        }
+        return nativeLiveMidiWriter.owedClears.size > 0 ? newEpoch : null;
     }
-
-    let claimedInFlight = false;
 
     return {
         prevEpoch,
         commands: openingBatch.commands,
-        claimInFlight: () => {
-            if (nativeLiveMidiWriter.inFlightEpoch !== prevEpoch) {
-                nativeLiveMidiWriter.inFlightEpoch = prevEpoch;
-                claimedInFlight = true;
-            }
-        },
-        releaseInFlight: () => {
-            if (claimedInFlight && nativeLiveMidiWriter.inFlightEpoch === prevEpoch) {
-                nativeLiveMidiWriter.inFlightEpoch = null;
-            }
-        },
-        commit,
+        commitPass,
     };
 }
