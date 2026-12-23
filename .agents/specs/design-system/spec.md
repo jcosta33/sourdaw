@@ -106,8 +106,8 @@ slot, a detached cap that rides over the slot and carries a colour line, a logar
 (+12 to -∞ with 0 dB at ~70% travel), an adjacent green/yellow/red level meter, and horizontal
 sliders at 80–120px × 6px.
 
-The shared fader does not meet this yet: it draws a 5px groove, and its cap takes a colour only
-while dragging.
+The shared fader does not meet this yet: it draws a 5px groove, its cap takes a colour only while
+dragging, and by default it is 150px tall with a +6 dB maximum.
 
 Verify with: `manual` — render a fader and confirm track height, slot width, detached cap riding over the slot, dB markings with unity at ~70%, meter thresholds, and horizontal-slider dimensions
 

@@ -27,6 +27,7 @@ These rules bind shared tokens and new work. Older shared styles do not all foll
 - Menus, popovers and tooltips (`daw-floating-surface`): a step lighter than the sheet, with a cast shadow.
 - Dialogs: the same, through `--surface-dialog` and `--shadow-elevation-modal`; the workspace size uses `--surface-raised`.
 - Keys: lighter at the top when drawn with `daw-panel-surface` or as the `transport` button, which also casts a small shadow. The `destructive` button is a red gradient fill with a small shadow. The `outline` button has a flat face under a lit top edge.
+- Caps: the shared fader cap casts a drop shadow and sits in no black seat.
 - Inlays: `daw-inset-surface` and `daw-control-strip` lay a faint light tint over the well tone, and `daw-empty-state-surface` is filled a step lighter.
 - Device faceplates and windows in `main.css`: faceplates are filled a step lighter than a sheet with an outline all round, windows are lit along the top, and many carry coloured tints and glows.
 
@@ -36,7 +37,7 @@ Compose shadows from the colour tokens (`--color-recess-cut`, `--color-shadow-ed
 
 ## Colour meanings
 
-- `--color-primary` is matte brass. It paints the primary action only.
+- `--color-primary` is matte brass. It paints the primary action; the focused skip links and the error screen also use it.
 - `--color-lit` means on, selected, active, in progress, drop target or lit readout, as text, icons, thin lines, lamps and narrow fills, never a large solid fill.
 - `--color-ring` is focus.
 - Record, clip, solo, mute, play and selection keep their own tokens and stay distinct from brass and from each other.
