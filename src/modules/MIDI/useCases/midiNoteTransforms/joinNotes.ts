@@ -1,4 +1,5 @@
 import { PITCH_BEND_MAX, PITCH_BEND_MIN } from '#/utils/midiData';
+
 import {
     MIDI_EXPRESSION_DIMENSIONS,
     type MidiCC,
@@ -168,6 +169,31 @@ function joinedDimensionCurve(
     return curve;
 }
 
+function noteHasOwnBend(note: MidiNote): boolean {
+    return note.pitchBend !== undefined || (note.expression?.pitchBend?.length ?? 0) > 0;
+}
+
+function resolveJoinedClipBends(
+    notes: readonly MidiNote[],
+    readClipBendAt: ClipPitchBendLookup
+): { bendRange: number; clipBendByNoteIndex: Array<ClipPitchBend | undefined> } {
+    let bendRange = Math.max(...notes.map((note) => note.pitchBendRangeSemitones ?? 48));
+    const clipBendByNoteIndex: Array<ClipPitchBend | undefined> = [];
+    let hadPriorOwnBend = noteHasOwnBend(notes[0]!);
+    for (let index = 1; index < notes.length; index += 1) {
+        const note = notes[index]!;
+        if (note.pitchBend === undefined && hadPriorOwnBend) {
+            const clipBend = readClipBendAt(note.startBeat, note.channel);
+            clipBendByNoteIndex[index] = clipBend;
+            if (clipBend !== undefined && clipBend.value !== 0) {
+                bendRange = Math.max(bendRange, clipBend.rangeSemitones);
+            }
+        }
+        hadPriorOwnBend ||= noteHasOwnBend(note);
+    }
+    return { bendRange, clipBendByNoteIndex };
+}
+
 function joinedExpression(
     notes: readonly MidiNote[],
     duration: number,
@@ -177,23 +203,9 @@ function joinedExpression(
     const result: Pick<MidiNote, MidiExpressionDimension | 'expression' | 'pitchBendRangeSemitones'> = {};
     const expression: MidiNoteExpression = {};
     const hasBend = notes.some((note) => note.pitchBend !== undefined || note.expression?.pitchBend !== undefined);
-    let bendRange: number | undefined;
-    const clipBendByNoteIndex: Array<ClipPitchBend | undefined> = [];
-    if (hasBend) {
-        bendRange = Math.max(...notes.map((note) => note.pitchBendRangeSemitones ?? 48));
-        let hadPriorOwnBend = first.pitchBend !== undefined || (first.expression?.pitchBend?.length ?? 0) > 0;
-        for (let index = 1; index < notes.length; index += 1) {
-            const note = notes[index]!;
-            if (note.pitchBend === undefined && hadPriorOwnBend) {
-                const clipBend = readClipBendAt(note.startBeat, note.channel);
-                clipBendByNoteIndex[index] = clipBend;
-                if (clipBend !== undefined && clipBend.value !== 0) {
-                    bendRange = Math.max(bendRange, clipBend.rangeSemitones);
-                }
-            }
-            hadPriorOwnBend ||= note.pitchBend !== undefined || (note.expression?.pitchBend?.length ?? 0) > 0;
-        }
-    }
+    const resolvedBends = hasBend ? resolveJoinedClipBends(notes, readClipBendAt) : undefined;
+    const bendRange = resolvedBends?.bendRange;
+    const clipBendByNoteIndex = resolvedBends?.clipBendByNoteIndex ?? [];
     if (bendRange !== undefined) {
         result.pitchBendRangeSemitones = bendRange;
     }
