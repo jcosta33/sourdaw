@@ -283,6 +283,10 @@ export type ProjectClip = {
     overrides?: Record<string, boolean>;
     skipMicroFadeIn?: boolean;
     skipMicroFadeOut?: boolean;
+    fadeInStartGain?: number;
+    fadeInEndGain?: number;
+    fadeOutStartGain?: number;
+    fadeOutEndGain?: number;
     // MIDI specific
     notes?: ProjectMidiNote[];
     kneadState?: ProjectClipKneadState;

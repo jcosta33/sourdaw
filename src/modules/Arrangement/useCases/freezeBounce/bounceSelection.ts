@@ -15,6 +15,7 @@ import { type Clip, type Track } from '../../models/Track';
 import { resolveEligibleClipWriteTarget } from '../../stores/resolveEligibleClipWriteTarget';
 import { takeLaneStore } from '../../stores/takeLaneStore';
 import { trackStore, type TrackStoreState } from '../../stores/trackStore';
+import { applySlicedClipFades } from '../clipEditing/applySlicedClipFades';
 import { audioSourceAtBeat } from '../clipEditing/audioSourceAtBeat';
 import { stripCutEdgeMicroFades } from '../clipEditing/stripCutEdgeMicroFades';
 import { resolveClipsWithComping } from '../resolveComping';
@@ -341,25 +342,33 @@ export async function bounceSelection(
                 // `bouncedRightContentEntry`.
                 keptClips.push(
                     stripCutEdgeMicroFades(
-                        {
-                            ...clip,
-                            endBeat: startBeat,
-                            name: `${clip.name} (L)`,
-                            fadeOutBeats: 0,
-                            ...bouncedLeftContentEntry(clip),
-                        },
+                        applySlicedClipFades(
+                            {
+                                ...clip,
+                                endBeat: startBeat,
+                                name: `${clip.name} (L)`,
+                                ...bouncedLeftContentEntry(clip),
+                            },
+                            clip,
+                            { startBeat: clip.startBeat, endBeat: startBeat },
+                            source.timeline
+                        ),
                         { start: false, end: true }
                     ),
                     stripCutEdgeMicroFades(
-                        {
-                            ...clip,
-                            id: rightClipId,
-                            startBeat: endBeat,
-                            name: `${clip.name} (R)`,
-                            fadeInBeats: 0,
-                            audioOffsetBeats: (clip.audioOffsetBeats ?? 0) + (endBeat - clip.startBeat),
-                            ...rightSource,
-                        },
+                        applySlicedClipFades(
+                            {
+                                ...clip,
+                                id: rightClipId,
+                                startBeat: endBeat,
+                                name: `${clip.name} (R)`,
+                                audioOffsetBeats: (clip.audioOffsetBeats ?? 0) + (endBeat - clip.startBeat),
+                                ...rightSource,
+                            },
+                            clip,
+                            { startBeat: endBeat, endBeat: clip.endBeat },
+                            source.timeline
+                        ),
                         { start: true, end: false }
                     )
                 );
@@ -380,7 +389,12 @@ export async function bounceSelection(
                 // move to a throwaway id and are removed.
                 keptClips.push(
                     stripCutEdgeMicroFades(
-                        { ...clip, endBeat: startBeat, fadeOutBeats: 0, ...bouncedLeftContentEntry(clip) },
+                        applySlicedClipFades(
+                            { ...clip, endBeat: startBeat, ...bouncedLeftContentEntry(clip) },
+                            clip,
+                            { startBeat: clip.startBeat, endBeat: startBeat },
+                            source.timeline
+                        ),
                         { start: false, end: true }
                     )
                 );
@@ -408,14 +422,18 @@ export async function bounceSelection(
             // Same per-basis law as the spanning fragment above (#4988).
             keptClips.push(
                 stripCutEdgeMicroFades(
-                    {
-                        ...clip,
-                        id: rightClipId,
-                        startBeat: endBeat,
-                        fadeInBeats: 0,
-                        audioOffsetBeats: (clip.audioOffsetBeats ?? 0) + (endBeat - clip.startBeat),
-                        ...rightSource,
-                    },
+                    applySlicedClipFades(
+                        {
+                            ...clip,
+                            id: rightClipId,
+                            startBeat: endBeat,
+                            audioOffsetBeats: (clip.audioOffsetBeats ?? 0) + (endBeat - clip.startBeat),
+                            ...rightSource,
+                        },
+                        clip,
+                        { startBeat: endBeat, endBeat: clip.endBeat },
+                        source.timeline
+                    ),
                     { start: true, end: false }
                 )
             );

@@ -6,6 +6,7 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { type CrdtEntityIdentityByField } from '#/infra/store/storage/reconcileCrdtSlot';
 import { hasValidAudioSourceState } from '#/utils/audioSourceTime';
+import { copyPartialFadeEndpoints } from '#/utils/clipFadeEnvelope';
 import { deduplicateTrackIds } from '#/utils/deduplicateTrackIds';
 import { readPortablePluginId } from '#/utils/readPortablePluginId';
 import { valuesEqual } from '#/utils/structuralEquality';
@@ -128,10 +129,8 @@ function is_finite_number(value: unknown): value is number {
     return typeof value === 'number' && Number.isFinite(value);
 }
 
-const TRACK_KINDS: ReadonlySet<string> = new Set(['audio', 'midi', 'bus', 'master', 'folder', 'vca']);
-
 function is_track_kind(value: unknown): value is TrackKind {
-    return typeof value === 'string' && TRACK_KINDS.has(value);
+    return typeof value === 'string' && ['audio', 'midi', 'bus', 'master', 'folder', 'vca'].includes(value);
 }
 
 function is_input_monitoring(value: unknown): value is InputMonitoring {
@@ -367,6 +366,7 @@ function normalize_clip(value: unknown): Clip | null {
         clip.kneadState = knead_state;
     }
     applySkipMicroFadeFlags(value, clip);
+    copyPartialFadeEndpoints(value, clip);
 
     return clip;
 }

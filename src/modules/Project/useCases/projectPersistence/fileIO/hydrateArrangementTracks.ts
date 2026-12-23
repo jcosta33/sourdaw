@@ -1,3 +1,4 @@
+import { copyPartialFadeEndpoints } from '#/utils/clipFadeEnvelope';
 import { deduplicateTrackIds } from '#/utils/deduplicateTrackIds';
 import { settleFreezingSnapshot } from '#/utils/settleFreezingSnapshot';
 import { breakTrackParentCycles } from '#/utils/trackParentCycles';
@@ -76,6 +77,7 @@ function hydrateClip(clip: SerializedProjectClip): ProjectClip {
     if (clip.skipMicroFadeOut === true) {
         hydrated.skipMicroFadeOut = true;
     }
+    copyPartialFadeEndpoints(clip, hydrated);
     return hydrated;
 }
 

@@ -1,3 +1,4 @@
+import { isNormalizedFadeGain } from '#/utils/clipFadeEnvelope';
 import { type HandlerSessionActionEntry } from '#/utils/handlerContract';
 import { hasExactAudioSourceFields } from '#/utils/hasExactAudioSourceFields';
 import { boundStretchRatio } from '#/utils/stretchRatioBound';
@@ -19,7 +20,11 @@ const SNAPSHOT_KEYS = [
     'clipBMidiOffsetBeats',
     'clipBLoopOriginBeat',
     'clipBAudioSource',
+    'clipAPartialFadeOut',
+    'clipBPartialFadeIn',
 ] as const;
+const PARTIAL_FADE_OUT_KEYS = new Set(['fadeOutStartGain', 'fadeOutEndGain']);
+const PARTIAL_FADE_IN_KEYS = new Set(['fadeInStartGain', 'fadeInEndGain']);
 const OPTIONAL_NUMBER_KEYS = ['clipBAudioOffsetBeats', 'clipBMidiOffsetBeats', 'clipBLoopOriginBeat'] as const;
 const AUDIO_SOURCE_KEYS = [
     'audioOffsetSeconds',
@@ -38,7 +43,16 @@ type CrossfadeSnapshot = {
     clipBMidiOffsetBeats?: number;
     clipBLoopOriginBeat?: number;
     clipBAudioSource?: Record<string, unknown>;
+    clipAPartialFadeOut?: { fadeOutStartGain?: number; fadeOutEndGain?: number };
+    clipBPartialFadeIn?: { fadeInStartGain?: number; fadeInEndGain?: number };
 };
+
+function isValidPartialFadeSide(value: unknown, allowedKeys: ReadonlySet<string>): boolean {
+    if (!isRecord(value)) {
+        return false;
+    }
+    return Object.entries(value).every(([key, entry]) => allowedKeys.has(key) && isNormalizedFadeGain(entry));
+}
 
 function isNonEmptyString(value: unknown): value is string {
     return typeof value === 'string' && value.length > 0;
@@ -82,7 +96,29 @@ function isCrossfadeSnapshot(value: unknown): value is CrossfadeSnapshot {
     if (!keysAllowed || !hasValidCrossfadeNumbers(value)) {
         return false;
     }
-    return value.clipBAudioSource === undefined || isValidAudioSource(value.clipBAudioSource);
+    if (value.clipBAudioSource !== undefined && !isValidAudioSource(value.clipBAudioSource)) {
+        return false;
+    }
+    if (
+        value.clipAPartialFadeOut !== undefined &&
+        !isValidPartialFadeSide(value.clipAPartialFadeOut, PARTIAL_FADE_OUT_KEYS)
+    ) {
+        return false;
+    }
+    if (
+        value.clipBPartialFadeIn !== undefined &&
+        !isValidPartialFadeSide(value.clipBPartialFadeIn, PARTIAL_FADE_IN_KEYS)
+    ) {
+        return false;
+    }
+    return true;
+}
+
+function partialFadeSidesMatch(
+    left: Record<string, unknown> | undefined,
+    right: Record<string, unknown> | undefined
+): boolean {
+    return valuesEqual(left ?? {}, right ?? {});
 }
 
 function crossfadeSnapshotsEffectivelyMatch(left: CrossfadeSnapshot, right: CrossfadeSnapshot): boolean {
@@ -93,7 +129,9 @@ function crossfadeSnapshotsEffectivelyMatch(left: CrossfadeSnapshot, right: Cros
         left.clipBFadeInBeats === right.clipBFadeInBeats &&
         left.clipBAudioOffsetBeats === right.clipBAudioOffsetBeats &&
         left.clipBMidiOffsetBeats === right.clipBMidiOffsetBeats &&
-        isSameClipAudioSource(left.clipBAudioSource ?? {}, right.clipBAudioSource ?? {})
+        isSameClipAudioSource(left.clipBAudioSource ?? {}, right.clipBAudioSource ?? {}) &&
+        partialFadeSidesMatch(left.clipAPartialFadeOut, right.clipAPartialFadeOut) &&
+        partialFadeSidesMatch(left.clipBPartialFadeIn, right.clipBPartialFadeIn)
     );
 }
 
@@ -120,7 +158,7 @@ export function isRestoreCrossfadeClipsPayload(payload: unknown): payload is {
 }
 
 function optionalPresenceMatches(previous: CrossfadeSnapshot, next: CrossfadeSnapshot): boolean {
-    const keys = [...OPTIONAL_NUMBER_KEYS, 'clipBAudioSource'] as const;
+    const keys = [...OPTIONAL_NUMBER_KEYS, 'clipBAudioSource', 'clipAPartialFadeOut', 'clipBPartialFadeIn'] as const;
     return keys.every((key) => (previous[key] !== undefined) === (next[key] !== undefined));
 }
 
@@ -288,6 +326,12 @@ function crossfadeTransitionMatches(
 ): boolean {
     const clipBDelta = next.clipBStartBeat - previous.clipBStartBeat;
     if (!crossfadeGeometryMatches(previous, next, durationBeats) || !optionalPresenceMatches(previous, next)) {
+        return false;
+    }
+    if (next.clipAPartialFadeOut !== undefined && Object.keys(next.clipAPartialFadeOut).length > 0) {
+        return false;
+    }
+    if (next.clipBPartialFadeIn !== undefined && Object.keys(next.clipBPartialFadeIn).length > 0) {
         return false;
     }
     return (

@@ -134,6 +134,14 @@ export type Clip = {
     midiOffsetBeats?: number;
     fadeInBeats: number;
     fadeOutBeats: number;
+    /** Normalized [0, 1] fade-in start gain when cut mid-fade (default 0 when absent). */
+    fadeInStartGain?: number;
+    /** Normalized [0, 1] fade-in end gain when cut mid-fade (default 1 when absent). */
+    fadeInEndGain?: number;
+    /** Normalized [0, 1] fade-out start gain when cut mid-fade (default 1 when absent). */
+    fadeOutStartGain?: number;
+    /** Normalized [0, 1] fade-out end gain when cut mid-fade (default 0 when absent). */
+    fadeOutEndGain?: number;
     gain: number;
     color: string;
     locked: boolean;
