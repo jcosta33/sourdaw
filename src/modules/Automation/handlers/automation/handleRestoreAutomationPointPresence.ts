@@ -82,6 +82,23 @@ function areValidEqualBeatPoints(value: unknown, beat: number): value is Automat
     return true;
 }
 
+function hasUniqueEqualBeatPointIds(point: AutomationPoint, peers: readonly AutomationPoint[]): boolean {
+    const seenIds = new Set<string>();
+    if (point.id !== undefined) {
+        seenIds.add(point.id);
+    }
+    for (const candidate of peers) {
+        if (candidate.id === undefined) {
+            continue;
+        }
+        if (seenIds.has(candidate.id)) {
+            return false;
+        }
+        seenIds.add(candidate.id);
+    }
+    return true;
+}
+
 function hasValidEqualBeatPlacement(
     point: AutomationPoint,
     equalBeatIndex: unknown,
@@ -96,7 +113,7 @@ function hasValidEqualBeatPlacement(
     ) {
         return false;
     }
-    return point.id === undefined || !expectedEqualBeatPoints.some((candidate) => candidate.id === point.id);
+    return hasUniqueEqualBeatPointIds(point, expectedEqualBeatPoints);
 }
 
 function hasExactPresencePayloadKeys(payload: Record<string, unknown>): boolean {

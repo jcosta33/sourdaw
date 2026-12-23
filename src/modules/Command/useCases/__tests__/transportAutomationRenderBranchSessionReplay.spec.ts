@@ -57,7 +57,6 @@ import { isRecord } from '#/utils/structuralEquality';
 import { internalReplayOwnerValidationByActionType } from '../../models/InternalReplayOwnerValidation';
 import { clearHandlerRegistry } from '../../stores/handlerRegistry';
 import { undoStore } from '../../stores/undoStore';
-import { setActionHistoryMetadataPort } from '../actionHistoryMetadataPort';
 import { clearUndoHistory } from '../clearUndoHistory';
 import { executableAppActionDescriptors } from '../executableAppActionRegistry';
 import { executeAppAction } from '../executeAppAction';
@@ -834,11 +833,6 @@ describe('transport, automation, audio rendering, and drum preview branch sessio
         it('preserves createDrumPreviewBranches and earlier edit across reload, undoes/redoes, and drops on tamper', async () => {
             vi.stubGlobal('indexedDB', new IDBFactory());
             vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
-            setActionHistoryMetadataPort({
-                record: () => [],
-                markReverted: () => ({ status: 'unavailable' as const }),
-                clear: () => undefined,
-            });
             seedDrumPreviewProject();
             const originalColor = trackStore.value?.tracks.find((track) => track.id === KICK_TRACK_ID)?.color;
             reconcile();
@@ -1208,13 +1202,20 @@ describe('transport, automation, audio rendering, and drum preview branch sessio
                     action: validRemoveUnlinked.action,
                     inverseAction: null,
                 })
-            ).toBe(false);
+            ).toBe(true);
             expect(
                 validateUntypedEntry(validateRemoveEntry, {
                     action: { type: 'removeAutomationPoint', payload: { laneId: LANE_ID, pointIndex: 0 } },
                     inverseAction: null,
                 })
             ).toBe(true);
+            expect(
+                validateUntypedEntry(validateRemoveEntry, {
+                    action: validRemoveUnlinked.action,
+                    inverseAction: null,
+                    redoAction: validRemoveUnlinked.action,
+                })
+            ).toBe(false);
             for (const bad of [
                 { ...validRemoveUnlinked, redoAction: validRemoveUnlinked.action },
                 {
@@ -1280,6 +1281,7 @@ describe('transport, automation, audio rendering, and drum preview branch sessio
                 { ...validPresencePayload, owner: { ...owner, clipId: '' } },
                 { ...validPresencePayload, equalBeatIndex: 1 },
                 { ...validPresencePayload, expectedEqualBeatPoints: [pt] },
+                { ...validPresencePayload, expectedEqualBeatPoints: [peerPt, peerPt] },
             ]) {
                 expect(presenceContract?.validateArguments(badPayload)).toBe(false);
             }
@@ -1538,6 +1540,11 @@ describe('transport, automation, audio rendering, and drum preview branch sessio
                     ...validEntry,
                     action: { ...action, payload: { ...action.payload, candidateCount: 2 } },
                     redoAction: { ...action, payload: { ...action.payload, candidateCount: 2 } },
+                },
+                {
+                    ...validEntry,
+                    action: { ...action, payload: { ...action.payload, varyingRoles: ['kick', 'snare'] } },
+                    redoAction: { ...action, payload: { ...action.payload, varyingRoles: ['kick', 'snare'] } },
                 },
                 {
                     ...validEntry,

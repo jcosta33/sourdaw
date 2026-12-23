@@ -206,7 +206,7 @@ export function isRemoveAutomationPointSessionEntry(entry: HandlerSessionActionE
         return false;
     }
     if (inverseAction === null && redoAction === undefined) {
-        return action.payload.pointId === undefined;
+        return true;
     }
     if (redoAction === undefined && inverseAction?.type === 'addAutomationPoint') {
         return isValidUnlinkedRemoveInverse(action.payload, inverseAction);
