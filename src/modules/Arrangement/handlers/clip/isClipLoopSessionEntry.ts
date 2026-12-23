@@ -53,42 +53,60 @@ export function isRestoreClipLoopPayload(payload: unknown): payload is {
     return payload.expected.enabled !== payload.replacement.enabled;
 }
 
+function isValidSetClipLoopPayload(payload: unknown): payload is { clipId: string; enabled: boolean } {
+    return (
+        isRecord(payload) &&
+        hasExactKeys(payload, SET_LOOP_KEYS) &&
+        isNonEmptyString(payload.clipId) &&
+        typeof payload.enabled === 'boolean'
+    );
+}
+
+function loopRestorePairMatches(
+    clipId: string,
+    inverse: { clipId: string; expected: ClipLoopStateSnapshot; replacement: ClipLoopStateSnapshot },
+    redo: { clipId: string; expected: ClipLoopStateSnapshot; replacement: ClipLoopStateSnapshot }
+): boolean {
+    return (
+        inverse.clipId === clipId &&
+        redo.clipId === clipId &&
+        valuesEqual(inverse.expected, redo.replacement) &&
+        valuesEqual(inverse.replacement, redo.expected)
+    );
+}
+
+function isLoopAnchorTransitionValid(
+    enabled: boolean,
+    next: ClipLoopStateSnapshot,
+    previous: ClipLoopStateSnapshot
+): boolean {
+    return (
+        next.present &&
+        next.enabled === enabled &&
+        !Object.hasOwn(next, 'loopOriginBeat') &&
+        previous.enabled !== enabled &&
+        Object.hasOwn(previous, 'loopOriginBeat')
+    );
+}
+
 export function isSetClipLoopSessionEntry(entry: HandlerSessionActionEntry): boolean {
     if (
         entry.action.type !== 'setClipLoop' ||
         entry.inverseAction?.type !== 'restoreClipLoop' ||
-        entry.redoAction?.type !== 'restoreClipLoop'
+        entry.redoAction?.type !== 'restoreClipLoop' ||
+        !isValidSetClipLoopPayload(entry.action.payload)
     ) {
         return false;
     }
-    const actionPayload = entry.action.payload;
-    if (
-        !isRecord(actionPayload) ||
-        !hasExactKeys(actionPayload, SET_LOOP_KEYS) ||
-        !isNonEmptyString(actionPayload.clipId) ||
-        typeof actionPayload.enabled !== 'boolean'
-    ) {
-        return false;
-    }
+    const { clipId, enabled } = entry.action.payload;
     const inverse = entry.inverseAction.payload;
     const redo = entry.redoAction.payload;
     if (!isRestoreClipLoopPayload(inverse) || !isRestoreClipLoopPayload(redo)) {
         return false;
     }
-    const idsMatch = inverse.clipId === actionPayload.clipId && redo.clipId === actionPayload.clipId;
-    const swapMatches =
-        valuesEqual(inverse.expected, redo.replacement) && valuesEqual(inverse.replacement, redo.expected);
-    if (!idsMatch || !swapMatches) {
-        return false;
-    }
-    const next = inverse.expected;
-    const previous = inverse.replacement;
     return (
-        next.present &&
-        next.enabled === actionPayload.enabled &&
-        !Object.hasOwn(next, 'loopOriginBeat') &&
-        previous.enabled !== actionPayload.enabled &&
-        Object.hasOwn(previous, 'loopOriginBeat')
+        loopRestorePairMatches(clipId, inverse, redo) &&
+        isLoopAnchorTransitionValid(enabled, inverse.expected, inverse.replacement)
     );
 }
 
@@ -119,32 +137,48 @@ export function isRestoreClipLoopLengthPayload(payload: unknown): payload is {
     return !clipLoopLengthStatesMatch(payload.expected, payload.replacement);
 }
 
+function isValidSetClipLoopLengthPayload(payload: unknown): payload is { clipId: string; loopLength: number } {
+    return (
+        isRecord(payload) &&
+        hasExactKeys(payload, SET_LOOP_LENGTH_KEYS) &&
+        isNonEmptyString(payload.clipId) &&
+        typeof payload.loopLength === 'number' &&
+        Number.isFinite(payload.loopLength) &&
+        payload.loopLength > 0
+    );
+}
+
+function loopLengthRestorePairMatches(
+    clipId: string,
+    inverse: { clipId: string; expected: ClipLoopLengthStateSnapshot; replacement: ClipLoopLengthStateSnapshot },
+    redo: { clipId: string; expected: ClipLoopLengthStateSnapshot; replacement: ClipLoopLengthStateSnapshot }
+): boolean {
+    return (
+        inverse.clipId === clipId &&
+        redo.clipId === clipId &&
+        valuesEqual(inverse.expected, redo.replacement) &&
+        valuesEqual(inverse.replacement, redo.expected)
+    );
+}
+
 export function isSetClipLoopLengthSessionEntry(entry: HandlerSessionActionEntry): boolean {
     if (
         entry.action.type !== 'setClipLoopLength' ||
         entry.inverseAction?.type !== 'restoreClipLoopLength' ||
-        entry.redoAction?.type !== 'restoreClipLoopLength'
+        entry.redoAction?.type !== 'restoreClipLoopLength' ||
+        !isValidSetClipLoopLengthPayload(entry.action.payload)
     ) {
         return false;
     }
-    const actionPayload = entry.action.payload;
-    if (
-        !isRecord(actionPayload) ||
-        !hasExactKeys(actionPayload, SET_LOOP_LENGTH_KEYS) ||
-        !isNonEmptyString(actionPayload.clipId) ||
-        typeof actionPayload.loopLength !== 'number' ||
-        !Number.isFinite(actionPayload.loopLength) ||
-        actionPayload.loopLength <= 0
-    ) {
-        return false;
-    }
+    const { clipId, loopLength } = entry.action.payload;
     const inverse = entry.inverseAction.payload;
     const redo = entry.redoAction.payload;
     if (!isRestoreClipLoopLengthPayload(inverse) || !isRestoreClipLoopLengthPayload(redo)) {
         return false;
     }
-    const idsMatch = inverse.clipId === actionPayload.clipId && redo.clipId === actionPayload.clipId;
-    const swapMatches =
-        valuesEqual(inverse.expected, redo.replacement) && valuesEqual(inverse.replacement, redo.expected);
-    return idsMatch && swapMatches && inverse.expected.present && inverse.expected.value === actionPayload.loopLength;
+    return (
+        loopLengthRestorePairMatches(clipId, inverse, redo) &&
+        inverse.expected.present &&
+        inverse.expected.value === loopLength
+    );
 }

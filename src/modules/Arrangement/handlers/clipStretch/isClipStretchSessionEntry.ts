@@ -148,11 +148,12 @@ export function isSetClipStretchRatioSessionEntry(entry: HandlerSessionActionEnt
     if (pair.previous.ratio.value === clampedRatio) {
         return false;
     }
-    const isRepitch = pair.previous.mode.present && pair.previous.mode.value === 'repitch';
-    const expectedEndBeat = isRepitch
-        ? pair.previous.startBeat +
-          ((pair.previous.endBeat - pair.previous.startBeat) * pair.previous.ratio.value) / clampedRatio
-        : pair.previous.endBeat;
+    let expectedEndBeat = pair.previous.endBeat;
+    if (pair.previous.mode.present && pair.previous.mode.value === 'repitch') {
+        expectedEndBeat =
+            pair.previous.startBeat +
+            ((pair.previous.endBeat - pair.previous.startBeat) * pair.previous.ratio.value) / clampedRatio;
+    }
     return valuesEqual(pair.next, {
         startBeat: pair.previous.startBeat,
         endBeat: expectedEndBeat,
@@ -181,10 +182,10 @@ export function isFitClipToBeatsSessionEntry(entry: HandlerSessionActionEntry): 
     }
     const { previous, next } = pair;
     const ratio = clampRatio(((previous.endBeat - previous.startBeat) * previous.ratio.value) / payload.targetBeats);
-    const expectedMode =
-        previous.mode.present && previous.mode.value === 'off'
-            ? { present: true, value: 'repitch' as const }
-            : previous.mode;
+    let expectedMode = previous.mode;
+    if (previous.mode.present && previous.mode.value === 'off') {
+        expectedMode = { present: true, value: 'repitch' };
+    }
     const expectedNext: ClipStretchStateSnapshot = {
         startBeat: previous.startBeat,
         endBeat: previous.startBeat + payload.targetBeats,

@@ -56,14 +56,7 @@ function isValidAudioSource(value: unknown): boolean {
     return keysAllowed && hasExactAudioSourceFields(value);
 }
 
-function isCrossfadeSnapshot(value: unknown): value is CrossfadeSnapshot {
-    if (!isRecord(value)) {
-        return false;
-    }
-    const keysAllowed = Object.keys(value).every((key) => (SNAPSHOT_KEYS as readonly string[]).includes(key));
-    if (!keysAllowed) {
-        return false;
-    }
+function hasValidCrossfadeNumbers(value: Record<string, unknown>): boolean {
     const validRequired =
         isFiniteNumber(value.clipAEndBeat) &&
         value.clipAEndBeat > 0 &&
@@ -73,11 +66,15 @@ function isCrossfadeSnapshot(value: unknown): value is CrossfadeSnapshot {
         value.clipBStartBeat >= 0 &&
         isFiniteNumber(value.clipBFadeInBeats) &&
         value.clipBFadeInBeats >= 0;
-    if (!validRequired) {
+    return validRequired && OPTIONAL_NUMBER_KEYS.every((key) => value[key] === undefined || isFiniteNumber(value[key]));
+}
+
+function isCrossfadeSnapshot(value: unknown): value is CrossfadeSnapshot {
+    if (!isRecord(value)) {
         return false;
     }
-    const validOptionals = OPTIONAL_NUMBER_KEYS.every((key) => value[key] === undefined || isFiniteNumber(value[key]));
-    if (!validOptionals) {
+    const keysAllowed = Object.keys(value).every((key) => (SNAPSHOT_KEYS as readonly string[]).includes(key));
+    if (!keysAllowed || !hasValidCrossfadeNumbers(value)) {
         return false;
     }
     return value.clipBAudioSource === undefined || isValidAudioSource(value.clipBAudioSource);

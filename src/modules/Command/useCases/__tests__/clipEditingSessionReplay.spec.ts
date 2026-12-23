@@ -505,8 +505,14 @@ describe('arrangement clip-editing session replay contracts (#8312 slice 2)', ()
             rewriteLastPastEntry(saved, (entry) => {
                 const inverse = isRecord(entry.inverseAction) ? entry.inverseAction : {};
                 const payload = isRecord(inverse.payload) ? inverse.payload : {};
-                const replacement = isRecord(payload.replacement) ? { ...payload.replacement } : {};
-                delete replacement.loopOriginBeat;
+                const replacement: Record<string, unknown> = {};
+                if (isRecord(payload.replacement)) {
+                    for (const [key, value] of Object.entries(payload.replacement)) {
+                        if (key !== 'loopOriginBeat') {
+                            replacement[key] = value;
+                        }
+                    }
+                }
                 return {
                     ...entry,
                     inverseAction: { ...inverse, payload: { ...payload, replacement } },
