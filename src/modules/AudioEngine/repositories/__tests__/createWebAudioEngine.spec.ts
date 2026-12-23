@@ -375,6 +375,7 @@ function getPendingSidechainRoutes(engine: AudioEngineTopologyTestHarness): Map<
 
 type MockTrackNode = {
     dispose: Mock;
+    disposeLeavingProject: Mock;
     notifyDeviceLoaded(device: unknown): void;
     rebuildChain(): void;
     completeAsyncDevicePromotion(application?: 'applied' | 'needs-reconcile'): void;
@@ -3680,5 +3681,157 @@ describe('AudioEngine', () => {
         expect(getMockTrackNode(engine, 'aba-track').strip.deviceNodes).toEqual([
             expect.objectContaining({ deviceId: 'device-1', type: 'eq' }),
         ]);
+    });
+
+    function createSurvivorOutputDelta(appRevision: number): RuntimeGraphOutputDelta {
+        return {
+            schemaVersion: 1,
+            command: 'set-track-output',
+            correlation: { appRevision, projectRevision: 'project-revision-1' },
+            nodes: [
+                { id: 'survivorA', kind: 'audio', devices: [] },
+                { id: 'survivorB', kind: 'audio', devices: [] },
+            ],
+            edges: [{ kind: 'output', sourceId: 'survivorA', targetId: 'survivorB' }],
+            parameters: [] as const,
+        };
+    }
+
+    it('retires owner, sweeps dependent routes, advances revision once, and stales an unaffected delta when removeTrackStrip throws in disposeLeavingProject', () => {
+        engine.ensureTrackStrip('survivorA');
+        engine.ensureTrackStrip('survivorB');
+        engine.ensureTrackStrip('victim');
+        const target = engine.ensureTrackStrip('sidechain-target');
+        target.deviceNodes.push({
+            deviceId: 'sc-comp',
+            type: 'builtin-sidechain-compressor',
+            inputNode: makeStripNode() as unknown as AudioNode,
+        } as unknown as BuiltinDeviceNode);
+        engine.ensureBusStrip('send-bus');
+        engine.setSend('victim', 'send-bus', 0.5, false);
+        const victimSendGain = mockCtx.createGain.mock.results.at(-1)!.value as { disconnect: Mock };
+        engine.setSend('survivorA', 'send-bus', 0.4, false);
+        const survivorSendGain = mockCtx.createGain.mock.results.at(-1)!.value as { disconnect: Mock };
+        engine.wireSidechainRoute('victim', 'sidechain-target', 'sc-comp');
+        const victimSidechainGain = mockCtx.createGain.mock.results.at(-1)!.value as { disconnect: Mock };
+        engine.wireSidechainRoute('survivorA', 'sidechain-target', 'sc-comp');
+        const survivorSidechainGain = mockCtx.createGain.mock.results.at(-1)!.value as { disconnect: Mock };
+        const victimNode = getMockTrackNode(engine, 'victim');
+        const revisionBefore = engine.getRuntimeGraphRevision();
+        const survivorDelta = createSurvivorOutputDelta(revisionBefore);
+        const disposalError = new Error('victim disposeLeavingProject failed');
+        victimNode.disposeLeavingProject.mockImplementationOnce(() => {
+            throw disposalError;
+        });
+
+        expect(() => engine.removeTrackStrip('victim')).toThrow(disposalError);
+        expect(engine.getTrackStrip('victim')).toBeUndefined();
+        expect(engine.internals.trackNodes.has('victim')).toBe(false);
+        expect(victimSendGain.disconnect).toHaveBeenCalled();
+        expect(survivorSendGain.disconnect).not.toHaveBeenCalled();
+        expect(victimSidechainGain.disconnect).toHaveBeenCalled();
+        expect(survivorSidechainGain.disconnect).not.toHaveBeenCalled();
+        expect(engine.internals.sendNodes.has('victim→send-bus')).toBe(false);
+        expect(engine.internals.sendNodes.has('survivorA→send-bus')).toBe(true);
+        expect(engine.getRuntimeGraphRevision()).toBe(revisionBefore + 1);
+        expect(engine.applyRuntimeGraphDelta(survivorDelta)).toMatchObject({
+            acceptance: 'rejected',
+            application: 'not-applied',
+            reason: expect.stringContaining('stale'),
+        });
+
+        engine.removeTrackStrip('victim');
+        expect(victimNode.disposeLeavingProject).toHaveBeenCalledOnce();
+        expect(engine.getRuntimeGraphRevision()).toBe(revisionBefore + 1);
+    });
+
+    it('retires owner, advances revision once, and stales an unaffected delta when deactivateTrackStrip throws in dispose', () => {
+        engine.ensureTrackStrip('survivorA');
+        engine.ensureTrackStrip('survivorB');
+        engine.ensureTrackStrip('folder');
+        const target = engine.ensureTrackStrip('sidechain-target');
+        target.deviceNodes.push({
+            deviceId: 'sc-comp',
+            type: 'builtin-sidechain-compressor',
+            inputNode: makeStripNode() as unknown as AudioNode,
+        } as unknown as BuiltinDeviceNode);
+        engine.ensureBusStrip('send-bus');
+        engine.setSend('folder', 'send-bus', 0.5, false);
+        const folderSendGain = mockCtx.createGain.mock.results.at(-1)!.value as { disconnect: Mock };
+        engine.setSend('survivorA', 'send-bus', 0.4, false);
+        const survivorSendGain = mockCtx.createGain.mock.results.at(-1)!.value as { disconnect: Mock };
+        engine.wireSidechainRoute('folder', 'sidechain-target', 'sc-comp');
+        const folderSidechainGain = mockCtx.createGain.mock.results.at(-1)!.value as { disconnect: Mock };
+        const folderNode = getMockTrackNode(engine, 'folder');
+        const revisionBefore = engine.getRuntimeGraphRevision();
+        const survivorDelta = createSurvivorOutputDelta(revisionBefore);
+        const disposalError = new Error('folder dispose failed');
+        folderNode.dispose.mockImplementationOnce(() => {
+            throw disposalError;
+        });
+
+        expect(() => engine.deactivateTrackStrip('folder')).toThrow(disposalError);
+        expect(folderNode.dispose).toHaveBeenCalledOnce();
+        expect(folderNode.disposeLeavingProject).not.toHaveBeenCalled();
+        expect(engine.getTrackStrip('folder')).toBeUndefined();
+        expect(engine.internals.trackNodes.has('folder')).toBe(false);
+        expect(folderSendGain.disconnect).toHaveBeenCalled();
+        expect(survivorSendGain.disconnect).not.toHaveBeenCalled();
+        expect(folderSidechainGain.disconnect).toHaveBeenCalled();
+        expect(engine.internals.sendNodes.has('folder→send-bus')).toBe(false);
+        expect(engine.internals.sendNodes.has('survivorA→send-bus')).toBe(true);
+        expect(engine.getRuntimeGraphRevision()).toBe(revisionBefore + 1);
+        expect(engine.applyRuntimeGraphDelta(survivorDelta)).toMatchObject({
+            acceptance: 'rejected',
+            application: 'not-applied',
+            reason: expect.stringContaining('stale'),
+        });
+
+        engine.deactivateTrackStrip('folder');
+        expect(folderNode.dispose).toHaveBeenCalledOnce();
+        expect(engine.getRuntimeGraphRevision()).toBe(revisionBefore + 1);
+    });
+
+    it('retires both owners, sweeps incoming sends, advances revision once, and stales an unaffected delta when removeBusStrip throws in disposeLeavingProject', () => {
+        engine.ensureTrackStrip('survivorA');
+        engine.ensureTrackStrip('survivorB');
+        engine.ensureBusStrip('bus-victim');
+        engine.ensureBusStrip('surviving-bus');
+        engine.setSend('survivorA', 'bus-victim', 0.5, false);
+        const incomingSendGain = mockCtx.createGain.mock.results.at(-1)!.value as { disconnect: Mock };
+        engine.setSend('survivorA', 'surviving-bus', 0.4, false);
+        const survivingSendGain = mockCtx.createGain.mock.results.at(-1)!.value as { disconnect: Mock };
+        const trackNode = getMockTrackNode(engine, 'bus-victim');
+        const busNode = engine.internals.busNodes.get('bus-victim');
+        if (!busNode) {
+            throw new Error('expected bus facade for bus-victim');
+        }
+        const busDispose = vi.spyOn(busNode, 'dispose');
+        const revisionBefore = engine.getRuntimeGraphRevision();
+        const survivorDelta = createSurvivorOutputDelta(revisionBefore);
+        const disposalError = new Error('bus disposeLeavingProject failed');
+        trackNode.disposeLeavingProject.mockImplementationOnce(() => {
+            throw disposalError;
+        });
+
+        expect(() => engine.removeBusStrip('bus-victim')).toThrow(disposalError);
+        expect(busDispose).toHaveBeenCalledOnce();
+        expect(engine.internals.trackNodes.has('bus-victim')).toBe(false);
+        expect(engine.internals.busNodes.has('bus-victim')).toBe(false);
+        expect(incomingSendGain.disconnect).toHaveBeenCalled();
+        expect(survivingSendGain.disconnect).not.toHaveBeenCalled();
+        expect(engine.internals.sendNodes.has('survivorA→bus-victim')).toBe(false);
+        expect(engine.internals.sendNodes.has('survivorA→surviving-bus')).toBe(true);
+        expect(engine.getRuntimeGraphRevision()).toBe(revisionBefore + 1);
+        expect(engine.applyRuntimeGraphDelta(survivorDelta)).toMatchObject({
+            acceptance: 'rejected',
+            application: 'not-applied',
+            reason: expect.stringContaining('stale'),
+        });
+
+        engine.removeBusStrip('bus-victim');
+        expect(trackNode.disposeLeavingProject).toHaveBeenCalledOnce();
+        expect(busDispose).toHaveBeenCalledOnce();
+        expect(engine.getRuntimeGraphRevision()).toBe(revisionBefore + 1);
     });
 });
