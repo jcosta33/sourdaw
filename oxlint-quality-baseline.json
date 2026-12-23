@@ -5147,11 +5147,6 @@
             "count": 1
         }
     },
-    "src/modules/Arrangement/handlers/clip/splitLeftSourceMatches.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/Arrangement/handlers/clip/validateClipEditSessionEntries.ts": {
         "eslint/complexity": {
             "count": 10
@@ -5272,16 +5267,6 @@
     },
     "src/modules/Arrangement/handlers/isRetiredTakeLanes.ts": {
         "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
-    "src/modules/Arrangement/handlers/marker/handleRemoveMarker.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        }
-    },
-    "src/modules/Arrangement/handlers/marker/handleRemoveSection.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
             "count": 1
         }
     },
@@ -9235,23 +9220,6 @@
         },
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 4
-        }
-    },
-    "src/modules/AudioEngine/useCases/offlineRender/projectOfflineAudioClipPlaybacks.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 2
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 3
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 1
         }
     },
     "src/modules/AudioEngine/useCases/offlineRender/projectOfflineYeastNotes.ts": {

@@ -1,4 +1,5 @@
 import { restoreClipPitchAnalysis } from '#/modules/Knead/useCases';
+import { copyPartialFadeEndpoints, stripPartialFadeEndpoints } from '#/utils/clipFadeEnvelope';
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
@@ -98,17 +99,24 @@ export const handleRestoreReversedClip = createHandler<'restoreReversedClip'>({
                 action.payload.audioOffsetBeatsCapture
             );
             const capture = action.payload.skipMicroFadeCapture;
-            if (capture === undefined) {
+            const partialCapture = action.payload.partialFadeCapture;
+            if (capture === undefined && partialCapture === undefined) {
                 return restored;
             }
-            const next: Clip = Object.assign({}, restored);
-            delete next.skipMicroFadeIn;
-            delete next.skipMicroFadeOut;
-            if (capture.in) {
-                next.skipMicroFadeIn = true;
+            let next: Clip = Object.assign({}, restored);
+            if (capture !== undefined) {
+                delete next.skipMicroFadeIn;
+                delete next.skipMicroFadeOut;
+                if (capture.in) {
+                    next.skipMicroFadeIn = true;
+                }
+                if (capture.out) {
+                    next.skipMicroFadeOut = true;
+                }
             }
-            if (capture.out) {
-                next.skipMicroFadeOut = true;
+            if (partialCapture !== undefined) {
+                next = stripPartialFadeEndpoints(next, { fadeIn: true, fadeOut: true });
+                copyPartialFadeEndpoints(partialCapture, next);
             }
             return next;
         });

@@ -1,4 +1,5 @@
 import { canonicalJson } from '#/utils/canonicalDigest';
+import { hasPartialFadeEndpoints } from '#/utils/clipFadeEnvelope';
 import { resolveLoopAnchoredStartBeat } from '#/utils/clipLoopOrigin';
 
 import { deviceStateSignatureKind } from '../models/DeviceStateSignatureByDeviceType';
@@ -41,6 +42,10 @@ type RenderAffectingClipFields = Pick<
     | 'loopOriginBeat'
     | 'skipMicroFadeIn'
     | 'skipMicroFadeOut'
+    | 'fadeInStartGain'
+    | 'fadeInEndGain'
+    | 'fadeOutStartGain'
+    | 'fadeOutEndGain'
 >;
 
 type TrackFreezeSource = {
@@ -56,8 +61,21 @@ type TrackFreezeSource = {
     }[];
 };
 
-function microFadeSignatureSuffix(clip: Pick<Clip, 'skipMicroFadeIn' | 'skipMicroFadeOut'>): string {
-    return `${clip.skipMicroFadeIn ? ':skipIn' : ''}${clip.skipMicroFadeOut ? ':skipOut' : ''}`;
+function microFadeSignatureSuffix(
+    clip: Pick<
+        Clip,
+        | 'skipMicroFadeIn'
+        | 'skipMicroFadeOut'
+        | 'fadeInStartGain'
+        | 'fadeInEndGain'
+        | 'fadeOutStartGain'
+        | 'fadeOutEndGain'
+    >
+): string {
+    const partialFadeSuffix = hasPartialFadeEndpoints(clip)
+        ? `:pf=${clip.fadeInStartGain ?? ''},${clip.fadeInEndGain ?? ''},${clip.fadeOutStartGain ?? ''},${clip.fadeOutEndGain ?? ''}`
+        : '';
+    return `${clip.skipMicroFadeIn ? ':skipIn' : ''}${clip.skipMicroFadeOut ? ':skipOut' : ''}${partialFadeSuffix}`;
 }
 
 function clipSignatureEntry(clip: RenderAffectingClipFields): string {
