@@ -1167,11 +1167,11 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                 showCloseButton={!exporting && progress !== 100}
             >
                 <DialogHeader className="px-6 pb-4 pt-6 border-b border-shadow-edge shadow-[0_1px_0_var(--color-light-edge)]">
-                    <DialogTitle className="flex items-center gap-2 text-base font-semibold text-orange-50/90">
+                    <DialogTitle className="flex items-center gap-2 text-base font-semibold">
                         <Flame className="size-4 text-orange-500" />
                         Export audio
                     </DialogTitle>
-                    <p className="mt-0.5 text-xs tracking-wide text-orange-500/70">
+                    <p className="mt-0.5 text-xs tracking-wide text-muted-foreground">
                         The Sourdaw bakery — fresh mixes, ready to share.
                     </p>
                 </DialogHeader>
