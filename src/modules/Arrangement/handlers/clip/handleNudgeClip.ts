@@ -110,12 +110,11 @@ function holdsExpectedAutomation(payload: NudgePayload): boolean {
 
 function applyPriorNudgeToAutomationLanes(
     prior: Extract<AppAction, { type: 'nudgeClip' }>,
-    clipId: string,
     lanes: ClipAutomationLaneActionSnapshot[],
-    context: HandlerValidationContext,
-    index: number
+    stepContext: HandlerValidationContext
 ): ClipAutomationLaneActionSnapshot[] | null {
-    const priorClip = readPlannedClip(clipId, { ...context, actionIndex: index });
+    const { clipId } = prior.payload;
+    const priorClip = readPlannedClip(clipId, stepContext);
     if (!priorClip) {
         return null;
     }
@@ -144,6 +143,41 @@ function applyPriorNudgeToAutomationLanes(
     return getClipAutomationMoveState({ clipId, beatDelta: priorDelta, lanes }).next;
 }
 
+function isRippleRemoveWithLanes(prior: AppAction, lanes: readonly ClipAutomationLaneActionSnapshot[]): boolean {
+    return (
+        prior.type === 'removeClip' &&
+        (prior.payload.ripple ?? timelineEditingStore.value?.rippleEditing ?? false) &&
+        lanes.length > 0
+    );
+}
+
+function projectPriorActionAutomationLanes(
+    prior: AppAction,
+    liveClip: Clip,
+    lanes: ClipAutomationLaneActionSnapshot[],
+    stepContext: HandlerValidationContext
+): ClipAutomationLaneActionSnapshot[] | null {
+    if (prior.type === 'nudgeClip' && prior.payload.clipId === liveClip.id) {
+        return applyPriorNudgeToAutomationLanes(prior, lanes, stepContext);
+    }
+    if (isRippleRemoveWithLanes(prior, lanes)) {
+        return null;
+    }
+    if (!touchesClip(prior, liveClip)) {
+        return lanes;
+    }
+    if (isSplitAction(prior)) {
+        if (prior.type === 'splitClip' && lanes.length === 0) {
+            return lanes;
+        }
+        return null;
+    }
+    if (!projectsClip(prior, liveClip)) {
+        return null;
+    }
+    return lanes;
+}
+
 /**
  * Projects a clip's automation lanes through earlier actions in the batch.
  * Returns `null` when an earlier action may change the clip's lanes in a way
@@ -154,7 +188,10 @@ function projectClipAutomationLanes(
     clipId: string,
     context: HandlerValidationContext | undefined
 ): ClipAutomationLaneActionSnapshot[] | null {
-    let lanes = getClipAutomationMoveState({ clipId, beatDelta: 0 }).previous;
+    let lanes: ClipAutomationLaneActionSnapshot[] | null = getClipAutomationMoveState({
+        clipId,
+        beatDelta: 0,
+    }).previous;
     if (!context || context.actionIndex === 0) {
         return lanes;
     }
@@ -167,31 +204,8 @@ function projectClipAutomationLanes(
         if (!prior) {
             continue;
         }
-        if (prior.type === 'nudgeClip' && prior.payload.clipId === clipId) {
-            const nextLanes = applyPriorNudgeToAutomationLanes(prior, clipId, lanes, context, index);
-            if (nextLanes === null) {
-                return null;
-            }
-            lanes = nextLanes;
-            continue;
-        }
-        if (
-            prior.type === 'removeClip' &&
-            (prior.payload.ripple ?? timelineEditingStore.value?.rippleEditing ?? false) &&
-            lanes.length > 0
-        ) {
-            return null;
-        }
-        if (!touchesClip(prior, liveClip)) {
-            continue;
-        }
-        if (isSplitAction(prior)) {
-            if (prior.type === 'splitClip' && lanes.length === 0) {
-                continue;
-            }
-            return null;
-        }
-        if (!projectsClip(prior, liveClip)) {
+        lanes = projectPriorActionAutomationLanes(prior, liveClip, lanes, { ...context, actionIndex: index });
+        if (lanes === null) {
             return null;
         }
     }
@@ -299,13 +313,15 @@ export const handleNudgeClip = createHandler<'nudgeClip'>({
                 if (clip.locked) {
                     lanesAfter = lanesBefore;
                 } else if (alpha.payload.automationLanes !== undefined) {
-                    lanesAfter = isExactClipAutomationMoveSnapshots(alpha.payload.automationLanes)
-                        ? getClipAutomationMoveState({
-                              clipId: alpha.payload.clipId,
-                              beatDelta: 0,
-                              lanes: alpha.payload.automationLanes,
-                          }).previous
-                        : null;
+                    if (isExactClipAutomationMoveSnapshots(alpha.payload.automationLanes)) {
+                        lanesAfter = getClipAutomationMoveState({
+                            clipId: alpha.payload.clipId,
+                            beatDelta: 0,
+                            lanes: alpha.payload.automationLanes,
+                        }).previous;
+                    } else {
+                        lanesAfter = null;
+                    }
                 } else if (delta === 0) {
                     lanesAfter = lanesBefore;
                 } else {
