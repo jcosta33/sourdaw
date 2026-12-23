@@ -153,6 +153,7 @@
 //! counted drop.
 
 use crate::commands::crumbs::{self, CrumbsState};
+use crate::commands::engine_transport::{transport_maps_commands, TransportMapsPayload};
 use crate::commands::graph_refusals::{
     EngineNotRendering, GraphRefusal, MappingFault, QueueCapacityRefusal, ValueRefusal,
 };
@@ -866,6 +867,10 @@ pub enum GraphCommandPayload {
     /// at a frame.
     #[serde(rename_all = "camelCase")]
     SetMasterGain { gain: f64 },
+    /// Replace the engine's tempo map, meter map, and loop region inside the
+    /// same fenced batch as clip and MIDI replacement (#7741). Live-only.
+    #[serde(rename_all = "camelCase")]
+    SetTransportMaps { maps: TransportMapsPayload },
 }
 
 #[derive(Debug, Deserialize)]
@@ -914,6 +919,7 @@ fn grand_boule_preview_addresses(
 }
 
 pub(super) const GRAND_BOULE_PREVIEW_LIVE_ONLY: &str = "Grand Boule preview is live-only";
+pub(super) const TRANSPORT_MAPS_LIVE_ONLY: &str = "set-transport-maps is live-only";
 
 fn grand_boule_preview_generation(incarnation: &str, effect_id: usize) -> String {
     let mut hash = Sha256::new();
@@ -1491,6 +1497,11 @@ pub struct GraphApplyResultPayload {
     /// on every variant that carries it, refusal included.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub attached_crumbs: Option<Vec<AttachedCrumbsPayload>>,
+    /// The effective loop state after the last `set-transport-maps` in this
+    /// batch (mirrors `TransportMapsApplied::loop_enabled`). Absent when the
+    /// batch carried no `set-transport-maps`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub loop_enabled: Option<bool>,
 }
 
 /// One instance an engine start took over, as the caller reads it.
@@ -1581,6 +1592,7 @@ impl GraphApplyResultPayload {
             reports: None,
             attached_plugins: None,
             attached_crumbs: None,
+            loop_enabled: None,
         }
     }
 
@@ -1628,6 +1640,7 @@ impl GraphApplyResultPayload {
             reports: Some(reports),
             attached_plugins: Some(attached_plugins),
             attached_crumbs: None,
+            loop_enabled: None,
         }
     }
 
@@ -1652,6 +1665,7 @@ impl GraphApplyResultPayload {
             reports: Some(reports),
             attached_plugins: None,
             attached_crumbs: None,
+            loop_enabled: None,
         }
     }
 
@@ -1675,6 +1689,7 @@ impl GraphApplyResultPayload {
             reports: Some(reports),
             attached_plugins: None,
             attached_crumbs: None,
+            loop_enabled: None,
         }
     }
 }
@@ -2745,6 +2760,7 @@ fn proven_popped(
 struct MappedBatch {
     ops: Vec<GraphCommand>,
     reports: Vec<StripReportPayload>,
+    loop_enabled: Option<bool>,
 }
 
 // `GraphCommand` carries whole clips and has no `Debug`; tests only need
@@ -2755,6 +2771,7 @@ impl std::fmt::Debug for MappedBatch {
             .debug_struct("MappedBatch")
             .field("ops", &self.ops.len())
             .field("reports", &self.reports)
+            .field("loop_enabled", &self.loop_enabled)
             .finish()
     }
 }
@@ -5099,6 +5116,7 @@ fn map_batch(
     let mut budgets = QueueBudgets::seeded_from(registry);
 
     let mut playing = false;
+    let mut loop_enabled = None;
     for (index, command) in batch.commands.iter().enumerate() {
         if let GraphCommandPayload::SetTransport { playing: next, .. } = command {
             playing = *next;
@@ -5123,6 +5141,10 @@ fn map_batch(
             &mut touched,
         ) {
             refusals.push((index, reason));
+        } else if matches!(command, GraphCommandPayload::SetTransportMaps { .. }) {
+            if let Some(GraphCommand::SetLoopRegion(region)) = ops.last() {
+                loop_enabled = Some(region.active_end().is_some());
+            }
         }
     }
 
@@ -5145,7 +5167,11 @@ fn map_batch(
     // touched strip's chain really holds after everything applied, never an
     // echo of any one command's request.
     let reports = strip_reports(registry, &touched)?;
-    Ok(MappedBatch { ops, reports })
+    Ok(MappedBatch {
+        ops,
+        reports,
+        loop_enabled,
+    })
 }
 
 fn resolve_route_target(
@@ -6637,6 +6663,13 @@ fn map_command(
             });
             Ok(())
         }
+
+        GraphCommandPayload::SetTransportMaps { maps } => {
+            let (map_ops, _) =
+                transport_maps_commands(maps, sample_rate).map_err(GraphRefusal::TransportMaps)?;
+            ops.extend(map_ops);
+            Ok(())
+        }
     }
 }
 
@@ -7999,6 +8032,7 @@ pub(super) async fn apply_live_batch(
     // reaches, this one included.
     .reporting_attached_crumbs(attached_crumbs.named_with(&attached_crumbs_this_batch));
     applied.engine_id = Some(engine_id.to_string());
+    applied.loop_enabled = mapped.loop_enabled;
     if !native_receipts.is_empty() {
         applied.grinder_models = Some(native_receipts);
     }
@@ -8236,6 +8270,15 @@ fn map_probe_batch(
     {
         return result_json(&GraphApplyResultPayload::rejected(
             "Imported native NAM is live-only; offline NAM remains gated".into(),
+        ));
+    }
+    if prior_commands
+        .iter()
+        .chain(batch.commands.iter())
+        .any(|command| matches!(command, GraphCommandPayload::SetTransportMaps { .. }))
+    {
+        return result_json(&GraphApplyResultPayload::rejected(
+            TRANSPORT_MAPS_LIVE_ONLY.into(),
         ));
     }
     let prior_len = prior_commands.len() as u64;
@@ -8737,6 +8780,13 @@ pub(crate) async fn render_graph_offline_with(
         )
     }) {
         return Err(GraphRefusal::InputMonitorLiveOnly);
+    }
+    if batch
+        .commands
+        .iter()
+        .any(|command| matches!(command, GraphCommandPayload::SetTransportMaps { .. }))
+    {
+        return Err(GraphRefusal::TransportMapsLiveOnly);
     }
     if !OFFLINE_RENDER_SAMPLE_RATES.contains(&sample_rate) {
         return Err(GraphRefusal::OfflineSampleRateOutOfRange { sample_rate });
@@ -24180,5 +24230,193 @@ mod tests {
                 "native offline block-step frame {frame}"
             );
         }
+    }
+
+    fn transport_maps_json(start_seconds: f64, end_seconds: f64, enabled: bool) -> Value {
+        json!({
+            "kind": "set-transport-maps",
+            "maps": {
+                "tempo": [{ "startSeconds": 0.0, "beatsPerMinute": 120.0 }],
+                "timeSignature": [{ "startSeconds": 0.0, "numerator": 4, "denominator": 4 }],
+                "loopRegion": {
+                    "enabled": enabled,
+                    "startSeconds": start_seconds,
+                    "endSeconds": end_seconds
+                }
+            }
+        })
+    }
+
+    #[test]
+    fn set_transport_maps_shares_one_fence_with_clip_and_midi_replacement() {
+        let state = AppState::default();
+        let crumbs = CrumbsState::default();
+        let (engine, mut command_rx, _adoption) =
+            daw_engine::engine_handle_for_command_capture(128).unwrap();
+        *state.engine.lock().unwrap() = Some(engine);
+
+        let samples: Arc<[f32]> = Arc::from(vec![0.25_f32; 48_000]);
+        state.timeline_samples.lock().unwrap().insert(
+            "source-a".to_string(),
+            TimelineSample {
+                left: Arc::clone(&samples),
+                right: samples,
+                sample_rate: 48_000.0,
+            },
+        );
+        let setup = block_on_test(apply_graph_commands(
+            json!({
+                "schemaVersion": 1,
+                "commands": strip_with_device("d-ferm", "fermenter", json!({}))
+            }),
+            &state,
+            &crumbs,
+        ))
+        .expect("setup batch resolves");
+        assert_eq!(setup["application"], "applied", "setup refused: {setup}");
+        let _ = drain_counting_fences(&mut command_rx);
+
+        let batch = json!({
+            "schemaVersion": 1,
+            "commands": [
+                transport_maps_json(1.0, 3.0, true),
+                { "kind": "clear-clips", "trackId": "t1" },
+                {
+                    "kind": "schedule-clip",
+                    "playback": {
+                        "trackId": "t1",
+                        "source": { "sourceId": "source-a" },
+                        "startTime": 1.0,
+                        "sourceOffsetSeconds": 0.0,
+                        "durationSeconds": 0.5,
+                        "playbackRate": 1.0,
+                        "gain": 1.0,
+                        "fade": { "microFadeSeconds": 0.0 }
+                    }
+                },
+                {
+                    "kind": "clear-midi",
+                    "trackId": "t1",
+                    "deviceId": "d-ferm",
+                    "fromTime": 0.0,
+                    "toTime": null
+                },
+                {
+                    "kind": "schedule-midi",
+                    "trackId": "t1",
+                    "deviceId": "d-ferm",
+                    "probabilitySeed": 1,
+                    "notes": [
+                        { "time": 1.0, "note": 60, "velocity": 100, "channel": 0, "isNoteOn": true },
+                        { "time": 1.5, "note": 60, "velocity": 0, "channel": 0, "isNoteOn": false }
+                    ]
+                }
+            ]
+        });
+
+        let applied = block_on_test(apply_graph_commands(batch, &state, &crumbs))
+            .expect("combined loop batch resolves");
+        assert_eq!(
+            applied["application"], "applied",
+            "combined refused: {applied}"
+        );
+        assert_eq!(applied["loopEnabled"], json!(true));
+
+        let mut drained = Vec::new();
+        while let Ok(command) = command_rx.pop() {
+            drained.push(command);
+        }
+        let fences = drained
+            .iter()
+            .filter(|command| matches!(command, GraphCommand::BeginBatch { .. }))
+            .count();
+        assert_eq!(fences, 1, "expected exactly one BeginBatch fence");
+
+        let maps_at = drained
+            .iter()
+            .position(|command| matches!(command, GraphCommand::SetTransportMaps(_)))
+            .expect("SetTransportMaps missing from fence");
+        let loop_at = drained
+            .iter()
+            .position(|command| matches!(command, GraphCommand::SetLoopRegion(_)))
+            .expect("SetLoopRegion missing from fence");
+        let clip_at = drained
+            .iter()
+            .position(|command| matches!(command, GraphCommand::AddClip(_, _)))
+            .expect("AddClip missing from fence");
+        let clear_midi_at = drained
+            .iter()
+            .position(|command| matches!(command, GraphCommand::ClearMidiNotes { .. }))
+            .expect("ClearMidiNotes missing from fence");
+        let schedule_midi_at = drained
+            .iter()
+            .position(|command| matches!(command, GraphCommand::ScheduleMidiNotes { .. }))
+            .expect("ScheduleMidiNotes missing from fence");
+
+        assert!(
+            maps_at < loop_at,
+            "SetTransportMaps must precede SetLoopRegion"
+        );
+        assert!(loop_at < clip_at, "SetLoopRegion must precede AddClip");
+        assert!(
+            loop_at < clear_midi_at,
+            "SetLoopRegion must precede ClearMidiNotes"
+        );
+        assert!(
+            clear_midi_at < schedule_midi_at,
+            "ClearMidiNotes must precede ScheduleMidiNotes"
+        );
+
+        let short_loop = block_on_test(apply_graph_commands(
+            json!({
+                "schemaVersion": 1,
+                "commands": [transport_maps_json(1.0, 1.000_01, true)]
+            }),
+            &state,
+            &crumbs,
+        ))
+        .expect("short loop batch resolves");
+        assert_eq!(
+            short_loop["application"], "applied",
+            "short loop refused: {short_loop}"
+        );
+        assert_eq!(short_loop["loopEnabled"], json!(false));
+    }
+
+    #[test]
+    fn set_transport_maps_is_refused_on_offline_paths() {
+        let state = AppState::default();
+        let batch_json = json!({
+            "schemaVersion": 1,
+            "commands": [transport_maps_json(1.0, 3.0, true)]
+        });
+
+        let mapped = block_on_test(map_graph_batch(
+            json!([]),
+            batch_json.clone(),
+            48_000.0,
+            None,
+            &state,
+        ))
+        .expect("map_graph_batch resolves to rejection payload");
+        assert_eq!(mapped["acceptance"], "rejected");
+        assert_eq!(mapped["application"], "not-applied");
+        assert_eq!(
+            mapped["reason"],
+            json!(TRANSPORT_MAPS_LIVE_ONLY),
+            "expected live-only refusal reason, got: {mapped}"
+        );
+
+        let rendered = block_on_test(render_graph_offline(
+            batch_json,
+            64,
+            48_000.0,
+            None,
+            None,
+            &NoWindowHost,
+            &state,
+        ));
+        let err = rendered.expect_err("offline render must refuse set-transport-maps");
+        assert_eq!(err, TRANSPORT_MAPS_LIVE_ONLY);
     }
 }

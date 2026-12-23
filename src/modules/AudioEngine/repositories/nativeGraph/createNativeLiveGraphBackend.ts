@@ -323,12 +323,17 @@ function readAppliedResult(value: unknown, batch: AudioGraphCommandBatch): Audio
         if (incarnation !== undefined) {
             identity.engineIncarnation = incarnation;
         }
+        const loopEnabled: { loopEnabled?: boolean } = {};
+        if (typeof payload.loopEnabled === 'boolean') {
+            loopEnabled.loopEnabled = payload.loopEnabled;
+        }
         const result: Extract<AudioGraphApplyResult, { application: 'applied' }> = {
             acceptance: 'accepted',
             application: 'applied',
             ...correlation,
             runtimeRevision,
             ...admittedBatch,
+            ...loopEnabled,
             ...identity,
             reports,
             attachedPlugins: readAttachedPlugins(payload.attachedPlugins),

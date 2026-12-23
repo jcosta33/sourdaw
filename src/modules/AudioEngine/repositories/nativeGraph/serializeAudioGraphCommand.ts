@@ -66,6 +66,7 @@ import {
     type AudioGraphSetDeviceParametersCommand,
     type AudioGraphSetGrinderModelCommand,
     type AudioGraphSetTransportCommand,
+    type AudioGraphSetTransportMapsCommand,
     type AudioGraphStartGrandBoulePreviewCommand,
     type AudioGraphStripParameterTarget,
     type AudioGraphStripState,
@@ -73,6 +74,7 @@ import {
     type AudioGraphWriteParameterCommand,
     type NativeModAssignmentRow,
 } from '../../models/AudioGraphBackend';
+import { type EngineTransportMaps } from '../../models/EngineTransportPosition';
 
 import { serializeReleaseLiveHolds } from './serializeReleaseLiveHolds';
 
@@ -264,6 +266,7 @@ export type NativeGraphWireCommand =
       }>
     | Readonly<{ kind: 'clear-midi'; trackId: string; deviceId: string; fromTime: number; toTime: number | null }>
     | Readonly<{ kind: 'set-transport'; playing: boolean; positionSeconds: number; locate?: boolean }>
+    | Readonly<{ kind: 'set-transport-maps'; maps: EngineTransportMaps }>
     | Readonly<{ kind: 'set-monitor-shadow'; shadowed: boolean }>
     | Readonly<{ kind: 'set-master-gain'; gain: number }>;
 
@@ -544,6 +547,31 @@ function serializeTransport(command: AudioGraphSetTransportCommand): NativeGraph
     };
 }
 
+function serializeTransportMaps(command: AudioGraphSetTransportMapsCommand): NativeGraphWireCommand {
+    const { tempo, timeSignature, loopRegion } = command.maps;
+    return {
+        kind: 'set-transport-maps',
+        maps: {
+            tempo: tempo.map((segment) => ({
+                startSeconds: segment.startSeconds,
+                beatsPerMinute: segment.beatsPerMinute,
+            })),
+            timeSignature: timeSignature.map((segment) => ({
+                startSeconds: segment.startSeconds,
+                numerator: segment.numerator,
+                denominator: segment.denominator,
+            })),
+            loopRegion: loopRegion
+                ? {
+                      enabled: loopRegion.enabled,
+                      startSeconds: loopRegion.startSeconds,
+                      endSeconds: loopRegion.endSeconds,
+                  }
+                : null,
+        },
+    };
+}
+
 /**
  * Every command that writes onto an already-inserted device, addressed either
  * by the contract's own `target` object (the two `write-*` commands, whose
@@ -723,6 +751,8 @@ export function serializeAudioGraphCommand(command: AudioGraphCommand): NativeGr
             return { kind: 'remove-device', trackId: command.trackId, deviceId: command.deviceId };
         case 'set-transport':
             return serializeTransport(command);
+        case 'set-transport-maps':
+            return serializeTransportMaps(command);
         case 'set-monitor-shadow':
             return { kind: 'set-monitor-shadow', shadowed: command.shadowed };
         case 'set-master-gain':
