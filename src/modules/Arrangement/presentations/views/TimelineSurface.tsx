@@ -24,6 +24,7 @@ import {
     timelineViewStore,
 } from '../../stores/timelineViewStore';
 import { trackStore } from '../../stores/trackStore';
+import { warpStateStore } from '../../stores/warpStates';
 import { buildTimelineRenderModel } from '../../useCases/buildTimelineRenderModel';
 import { getTimelineSurfaceMinimumHeight } from '../../useCases/getTimelineSurfaceMinimumHeight';
 import { resolvePlayheadFollowScroll } from '../../useCases/resolvePlayheadFollowScroll';
@@ -286,6 +287,7 @@ export const TimelineSurface = (): ReactElement => {
         const unsubTempoMap = tempoMapStore.subscribe(markDirty);
         const unsubTimeSigMap = timeSignatureMapStore.subscribe(markDirty);
         const unsubTakeLanes = takeLaneStore.subscribe(markDirty);
+        const unsubWarpStates = warpStateStore.subscribe(markDirty);
         const unsubEditing = timelineEditingStore.subscribe(markDirty);
         const unsubAutomation = automationStore.subscribe(() => {
             if (timelineEditingStore.value?.automationVisibility === 'overlay') {
@@ -404,6 +406,7 @@ export const TimelineSurface = (): ReactElement => {
             unsubTempoMap();
             unsubTimeSigMap();
             unsubTakeLanes();
+            unsubWarpStates();
             unsubEditing();
             unsubAutomation();
         };

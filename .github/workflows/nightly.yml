@@ -711,12 +711,14 @@ jobs:
       # libusb1-sys (rusb `vendored`) compiles libusb itself and takes libudev
       # only when pkg-config finds it. The desktop package smoke builds this
       # crate on ubuntu-22.04 with libasound2-dev as its only build package.
+      # python3-apt resolves the guest archives; guest-kernel-cache.yml repeats
+      # this command so the tools it resolves are the ones resolved here.
       - name: Install ALSA development headers
         shell: bash
         timeout-minutes: 30
         run: |
           set -euo pipefail
-          sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- bash -c 'apt-get update && apt-get install -y libasound2-dev'
+          sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- bash -c 'apt-get update && apt-get install -y libasound2-dev python3-apt'
 
       - name: Restore pinned Rust toolchain
         id: pinned-toolchain
@@ -771,10 +773,19 @@ jobs:
       # The kernel is unpacked, never installed: the host keeps its own.
       # linux-modules carries every module of the 7.0 generic kernel, snd-seq
       # included; the archive publishes no linux-modules-extra for it.
+      - name: Prepare sequencer guest tools
+        id: guest-tools
+        uses: ./.github/actions/guest-kernel-archives
+        with:
+          set: tools
+        timeout-minutes: 15
+
       - name: Install sequencer guest tools
         shell: bash
         timeout-minutes: 15
-        run: sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- apt-get install -y --no-install-recommends qemu-system-x86 virtme-ng busybox-static python3-apt
+        env:
+          GUEST_TOOLS: ${{ steps.guest-tools.outputs.directory }}
+        run: sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- /usr/bin/python3 scripts/guestKernelArchives.py install --directory "$GUEST_TOOLS"
 
       - name: Fetch a generic kernel with the ALSA sequencer
         id: guest-kernel

@@ -110,7 +110,7 @@ function getHeaderLayoutClasses(track: Track, trackHeight: number) {
     return {
         container: responsive.container,
         outerRow: cn(
-            'h-full px-2 @max-[240px]/track-header:px-1 track-header-stacked:grid track-header-stacked:grid-cols-[minmax(0,1fr)_auto] track-header-stacked:content-start track-header-stacked:gap-y-0.5 track-header-stacked:pt-0.5',
+            'h-full px-2 @max-[240px]/track-header:px-1 @max-[116px]/track-header:px-0.5 track-header-stacked:grid track-header-stacked:grid-cols-[minmax(0,1fr)_auto] track-header-stacked:content-start track-header-stacked:gap-y-0.5 track-header-stacked:pt-0.5',
             responsive.row,
             bands.rows
         ),
@@ -312,10 +312,10 @@ function MonitorButton({ track }: Pick<HeaderState, 'track'>): ReactElement {
             <TooltipTrigger asChild>
                 <LatchButton
                     active={track.inputMonitoring === 'on'}
-                    variant="mint"
+                    variant="play"
                     size="icon-sm"
                     aria-label={`Input monitoring for ${track.name}: ${INPUT_MONITORING_LABEL[track.inputMonitoring]}`}
-                    className="font-bold text-[10px]"
+                    className="font-bold"
                     onClick={(event) => {
                         event.stopPropagation();
                         setInputMonitoring(track.id, INPUT_MONITORING_CYCLE[track.inputMonitoring]);
@@ -337,7 +337,7 @@ function ArmButton({ track }: Pick<HeaderState, 'track'>): ReactElement {
             <TooltipTrigger asChild>
                 <LatchButton
                     active={track.armed}
-                    variant="red"
+                    variant="record"
                     size="icon-sm"
                     aria-label={track.armed ? `Disarm ${track.name}` : `Arm ${track.name}`}
                     data-testid={`track-arm-${track.id}`}
@@ -363,11 +363,11 @@ function MuteButton({ track, toggleMute }: Pick<ChannelHeaderState, 'track' | 't
             <TooltipTrigger asChild>
                 <LatchButton
                     active={track.muted}
-                    variant="amber"
+                    variant="mute"
                     size="icon-sm"
                     aria-label={track.muted ? `Unmute ${track.name}` : `Mute ${track.name}`}
                     data-testid={`track-mute-${track.id}`}
-                    className="font-bold text-[9px]"
+                    className="font-bold"
                     onClick={(event) => {
                         event.stopPropagation();
                         void toggleMute();
@@ -387,11 +387,11 @@ function SoloButton({ track }: Pick<HeaderState, 'track'>): ReactElement {
             <TooltipTrigger asChild>
                 <LatchButton
                     active={track.soloed}
-                    variant="cyan"
+                    variant="solo"
                     size="icon-sm"
                     aria-label={track.soloed ? `Unsolo ${track.name}` : `Solo ${track.name}`}
                     data-testid={`track-solo-${track.id}`}
-                    className="font-bold text-[9px]"
+                    className="font-bold"
                     onClick={(event) => {
                         event.stopPropagation();
                         if (event.metaKey || event.ctrlKey) {
@@ -426,7 +426,7 @@ function TrackControls({
             <Row
                 gap={1}
                 className={cn(
-                    '[&>button:focus-visible]:outline-1 [&>button:focus-visible]:outline-solid [&>button:focus-visible]:outline-offset-1 [&>button:focus-visible]:outline-border-focus track-header-stacked:col-span-2 track-header-stacked:row-start-3 track-header-stacked:[&>button]:shrink-0',
+                    '[&>button:focus-visible]:outline-1 [&>button:focus-visible]:outline-solid [&>button:focus-visible]:outline-offset-1 [&>button:focus-visible]:outline-border-focus track-header-stacked:col-span-2 track-header-stacked:row-start-3 track-header-stacked:[&>button]:shrink-0 @max-[116px]/track-header:gap-0.5',
                     headerLayout.actions
                 )}
             >

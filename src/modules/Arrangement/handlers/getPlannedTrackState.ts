@@ -428,6 +428,7 @@ export const plannedTrackByActionType: {
     createProjectFromTemplate: noPlannedTrack,
     setProductionBrief: noPlannedTrack,
     repairProjectData: noPlannedTrack,
+    setProjectTuning: noPlannedTrack,
     createVcaGroup: noPlannedTrack,
     assignToVca: noPlannedTrack,
     removeFromVca: noPlannedTrack,

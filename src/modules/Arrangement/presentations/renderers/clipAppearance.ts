@@ -87,6 +87,29 @@ export function generatingBodyAlpha(now: number): number {
     return (Math.sin(now / 150) + 1) * 0.15 + 0.1;
 }
 
+/** Where a fade line stands for a gain: full gain at the clip's top, silence at its foot. */
+function fadeGainY(gain: number, top: number, height: number): number {
+    return top + height * (1 - gain);
+}
+
+/** A fade-in that was not cut runs from silence to full gain. */
+export function fadeInStartY(clip: ClipRenderModel, top: number, height: number): number {
+    return fadeGainY(clip.fadeInStartGain ?? 0, top, height);
+}
+
+export function fadeInEndY(clip: ClipRenderModel, top: number, height: number): number {
+    return fadeGainY(clip.fadeInEndGain ?? 1, top, height);
+}
+
+/** A fade-out that was not cut runs from full gain to silence. */
+export function fadeOutStartY(clip: ClipRenderModel, top: number, height: number): number {
+    return fadeGainY(clip.fadeOutStartGain ?? 1, top, height);
+}
+
+export function fadeOutEndY(clip: ClipRenderModel, top: number, height: number): number {
+    return fadeGainY(clip.fadeOutEndGain ?? 0, top, height);
+}
+
 /**
  * A waveform's centre line, below the name, and the reach of a full-scale peak either side of it.
  * The row is given in any unit; `pxScale` is that unit's size of one CSS px.

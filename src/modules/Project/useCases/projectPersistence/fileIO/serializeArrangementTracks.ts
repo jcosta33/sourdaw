@@ -1,6 +1,7 @@
 import { type Clip, type Track } from '#/modules/Arrangement/stores';
 import { type MidiStoreState } from '#/modules/MIDI/stores';
 import { captureAudioSourceState, hasValidAudioSourceState } from '#/utils/audioSourceTime';
+import { copyPartialFadeEndpoints } from '#/utils/clipFadeEnvelope';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 
 import { type ProjectClip, type ProjectTrack, type ProjectTrackAlternative } from '../../../models/ProjectData';
@@ -54,7 +55,7 @@ function serializeClip(clip: Clip, notesByClipId?: NotesByClipId): ProjectClip {
             0
         );
     }
-    return {
+    const serialized: ProjectClip = {
         id: clip.id,
         trackId: clip.trackId,
         name: clip.name,
@@ -90,6 +91,14 @@ function serializeClip(clip: Clip, notesByClipId?: NotesByClipId): ProjectClip {
         notes: notes ? notes.map(serializeProjectMidiNote) : undefined,
         kneadState: clip.kneadState,
     };
+    if (clip.skipMicroFadeIn === true) {
+        serialized.skipMicroFadeIn = true;
+    }
+    if (clip.skipMicroFadeOut === true) {
+        serialized.skipMicroFadeOut = true;
+    }
+    copyPartialFadeEndpoints(clip, serialized);
+    return serialized;
 }
 
 function serializeAlternative(

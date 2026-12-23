@@ -7,10 +7,43 @@ import { restoreCrossfadeClips } from '../../useCases/clipEditing/restoreCrossfa
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
+import { isRestoreCrossfadeClipsPayload } from './isCrossfadeClipsSessionEntry';
+
+type PartialFadeOutCapture = { fadeOutStartGain?: number; fadeOutEndGain?: number };
+type PartialFadeInCapture = { fadeInStartGain?: number; fadeInEndGain?: number };
+
 type ReadCrossfadeSnapshotInput = {
-    clipA: { endBeat: number; fadeOutBeats: number };
+    clipA: Clip;
     clipB: Clip;
 };
+
+function readPartialFadeOut(clip: Clip): PartialFadeOutCapture | undefined {
+    if (clip.fadeOutStartGain === undefined && clip.fadeOutEndGain === undefined) {
+        return undefined;
+    }
+    const out: PartialFadeOutCapture = {};
+    if (clip.fadeOutStartGain !== undefined) {
+        out.fadeOutStartGain = clip.fadeOutStartGain;
+    }
+    if (clip.fadeOutEndGain !== undefined) {
+        out.fadeOutEndGain = clip.fadeOutEndGain;
+    }
+    return out;
+}
+
+function readPartialFadeIn(clip: Clip): PartialFadeInCapture | undefined {
+    if (clip.fadeInStartGain === undefined && clip.fadeInEndGain === undefined) {
+        return undefined;
+    }
+    const entry: PartialFadeInCapture = {};
+    if (clip.fadeInStartGain !== undefined) {
+        entry.fadeInStartGain = clip.fadeInStartGain;
+    }
+    if (clip.fadeInEndGain !== undefined) {
+        entry.fadeInEndGain = clip.fadeInEndGain;
+    }
+    return entry;
+}
 
 function readCrossfadeSnapshot({ clipA, clipB }: ReadCrossfadeSnapshotInput) {
     const snapshot: {
@@ -22,6 +55,8 @@ function readCrossfadeSnapshot({ clipA, clipB }: ReadCrossfadeSnapshotInput) {
         clipBMidiOffsetBeats?: number;
         clipBLoopOriginBeat?: number;
         clipBAudioSource?: ClipAudioSourceFields;
+        clipAPartialFadeOut?: PartialFadeOutCapture;
+        clipBPartialFadeIn?: PartialFadeInCapture;
     } = {
         clipAEndBeat: clipA.endBeat,
         clipAFadeOutBeats: clipA.fadeOutBeats,
@@ -41,6 +76,14 @@ function readCrossfadeSnapshot({ clipA, clipB }: ReadCrossfadeSnapshotInput) {
     if (audioSource) {
         snapshot.clipBAudioSource = audioSource;
     }
+    const clipAPartialFadeOut = readPartialFadeOut(clipA);
+    if (clipAPartialFadeOut) {
+        snapshot.clipAPartialFadeOut = clipAPartialFadeOut;
+    }
+    const clipBPartialFadeIn = readPartialFadeIn(clipB);
+    if (clipBPartialFadeIn) {
+        snapshot.clipBPartialFadeIn = clipBPartialFadeIn;
+    }
     return snapshot;
 }
 
@@ -57,6 +100,26 @@ function audioSourcesMatch({ left, right }: SnapshotsMatchInput) {
     );
 }
 
+function partialFadeOutMatches(
+    left: PartialFadeOutCapture | undefined,
+    right: PartialFadeOutCapture | undefined
+): boolean {
+    if (right === undefined) {
+        return true;
+    }
+    return left?.fadeOutStartGain === right.fadeOutStartGain && left?.fadeOutEndGain === right.fadeOutEndGain;
+}
+
+function partialFadeInMatches(
+    left: PartialFadeInCapture | undefined,
+    right: PartialFadeInCapture | undefined
+): boolean {
+    if (right === undefined) {
+        return true;
+    }
+    return left?.fadeInStartGain === right.fadeInStartGain && left?.fadeInEndGain === right.fadeInEndGain;
+}
+
 // The anchor is deliberately absent from the comparison: a legacy expected
 // snapshot carries no anchor field while the live clip may hold one a later
 // edit minted, and comparing the two would refuse every legacy entry's undo.
@@ -69,7 +132,9 @@ function snapshotsMatch({ left, right }: SnapshotsMatchInput) {
         left.clipBFadeInBeats === right.clipBFadeInBeats &&
         left.clipBAudioOffsetBeats === right.clipBAudioOffsetBeats &&
         left.clipBMidiOffsetBeats === right.clipBMidiOffsetBeats &&
-        audioSourcesMatch({ left, right })
+        audioSourcesMatch({ left, right }) &&
+        partialFadeOutMatches(left.clipAPartialFadeOut, right.clipAPartialFadeOut) &&
+        partialFadeInMatches(left.clipBPartialFadeIn, right.clipBPartialFadeIn)
     );
 }
 
@@ -105,5 +170,6 @@ export const handleRestoreCrossfadeClips = createHandler<'restoreCrossfadeClips'
         }
         return snapshotsMatch({ left: readCrossfadeSnapshot({ clipA, clipB }), right: action.payload.replacement });
     },
+    validateSessionActionArguments: isRestoreCrossfadeClipsPayload,
     undoable: false,
 });

@@ -29,6 +29,7 @@
  */
 import { TRACK_FADER_LAW } from '#/utils/audioLevelLaw';
 import { MIN_CLIP_LOOP_LENGTH_BEATS } from '#/utils/clipLoopProjection';
+import { countCodePoints } from '#/utils/countCodePoints';
 import { normalizeDeviceParameterValueUnit } from '#/utils/deviceParameterValueUnit';
 import { resolveMarkerColorName } from '#/utils/markerColorPalette';
 import { MAX_TRACK_HEIGHT, MIN_TRACK_HEIGHT } from '#/utils/trackHeightLimits';
@@ -504,8 +505,11 @@ const validators = {
     // tempo event without naming a position, so the exact-keys check rejects it.
     setTempo: (param): param is PayloadOf<'setTempo'> =>
         isObj(param) && hasExactKeys(param, ['bpm']) && isInRange(param.bpm, 20, 300),
+    // `expectedNumerator` and `expectedDenominator` are internal undo/redo conflict guards
+    // rejected through the AI action boundary.
     setTimeSignature: (param): param is PayloadOf<'setTimeSignature'> =>
         isObj(param) &&
+        hasExactKeys(param, ['numerator', 'denominator']) &&
         isInRange(param.numerator, 1, 32) &&
         (param.denominator === 2 || param.denominator === 4 || param.denominator === 8 || param.denominator === 16),
     // Only the application composes a brief write (`brief.compile`), and the Project handler reads
@@ -866,7 +870,7 @@ const validators = {
         hasExactKeys(param, ['trackId', 'notes']) &&
         isNonEmptyString(param.trackId) &&
         typeof param.notes === 'string' &&
-        param.notes.length <= MAX_TRACK_NOTES_LENGTH,
+        countCodePoints(param.notes) <= MAX_TRACK_NOTES_LENGTH,
     hideTrack: (param): param is PayloadOf<'hideTrack'> =>
         isObj(param) &&
         hasExactKeys(param, ['trackId', 'hidden']) &&

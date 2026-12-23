@@ -459,6 +459,60 @@ describe('drawClip (Coordinate Conventions)', () => {
 
             expect(fadeInEdgeCalls()).toHaveLength(0);
         });
+
+        it('draws partial fade-in and fade-out fill polygons and stroke lines at their normalized gain endpoints', () => {
+            // Clip [2, 6] at 25 px/beat: x = 50, w = 100. trackY = 0, trackHeight = 40, padding = 2 -> y = 2, h = 36.
+            // fadeIn 1 beat (25px): startGain 0.5 -> y=20, endGain 1 -> y=2.
+            // fadeOut 1 beat (25px): startGain 0.5 -> y=20, endGain 0.25 -> y=29.
+            const ops: string[] = [];
+            mockCtx.moveTo.mockImplementation((x: number, y: number) => ops.push(`M ${x},${y}`));
+            mockCtx.lineTo.mockImplementation((x: number, y: number) => ops.push(`L ${x},${y}`));
+            mockCtx.closePath.mockImplementation(() => ops.push('Z'));
+            mockCtx.fill.mockImplementation(() => ops.push('FILL'));
+            mockCtx.stroke.mockImplementation(() => ops.push('STROKE'));
+
+            drawClip(
+                mockCtx,
+                create_audio_clip({
+                    fadeInBeats: 1,
+                    fadeInStartGain: 0.5,
+                    fadeOutBeats: 1,
+                    fadeOutStartGain: 0.5,
+                    fadeOutEndGain: 0.25,
+                }),
+                create_test_model(),
+                0,
+                40
+            );
+
+            // Fade-in shaded polygon (top-left, top-right, bottom-left at gain 0.5) followed by stroke.
+            expect(ops).toContainEqual('M 50,2');
+            const fadeInMoveIdx = ops.indexOf('M 50,2');
+            expect(ops.slice(fadeInMoveIdx, fadeInMoveIdx + 8)).toEqual([
+                'M 50,2',
+                'L 75,2',
+                'L 50,20',
+                'Z',
+                'FILL',
+                'M 50,20',
+                'L 75,2',
+                'STROKE',
+            ]);
+
+            // Fade-out shaded polygon (top-left, top-right, bottom-right at gain 0.25, bottom-left at gain 0.5) followed by stroke.
+            const fadeOutMoveIdx = ops.indexOf('M 125,2');
+            expect(ops.slice(fadeOutMoveIdx, fadeOutMoveIdx + 9)).toEqual([
+                'M 125,2',
+                'L 150,2',
+                'L 150,29',
+                'L 125,20',
+                'Z',
+                'FILL',
+                'M 125,20',
+                'L 150,29',
+                'STROKE',
+            ]);
+        });
     });
 
     it('should draw cached audio waveform peaks through AudioEngine owner use cases', () => {

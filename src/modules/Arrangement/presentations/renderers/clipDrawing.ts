@@ -26,6 +26,10 @@ import {
     clipDisplayName,
     clipInkVariant,
     FADE_WEDGE_ALPHA,
+    fadeInEndY,
+    fadeInStartY,
+    fadeOutEndY,
+    fadeOutStartY,
     generatingBodyAlpha,
     HINT_BAR_ALPHA,
     hintBarCount,
@@ -356,13 +360,19 @@ const drawFadeCurves = (
     const h = trackHeight - padding * 2;
     const alpha = ctx.globalAlpha;
 
-    const drawFade = (edgeX: number, innerX: number): void => {
+    /** The wedge above a fade line and the line itself, from its height at the left end to the right. */
+    const drawFade = (leftX: number, rightX: number, leftY: number, rightY: number): void => {
         ctx.globalAlpha = alpha * FADE_WEDGE_ALPHA;
         ctx.fillStyle = palette.lane.css;
         ctx.beginPath();
-        ctx.moveTo(edgeX, y);
-        ctx.lineTo(innerX, y);
-        ctx.lineTo(edgeX, y + h);
+        ctx.moveTo(leftX, y);
+        ctx.lineTo(rightX, y);
+        if (rightY > y) {
+            ctx.lineTo(rightX, rightY);
+        }
+        if (leftY > y) {
+            ctx.lineTo(leftX, leftY);
+        }
         ctx.closePath();
         ctx.fill();
 
@@ -370,18 +380,20 @@ const drawFadeCurves = (
         ctx.strokeStyle = ink.content.css;
         ctx.lineWidth = 1;
         ctx.beginPath();
-        ctx.moveTo(edgeX, y + h);
-        ctx.lineTo(innerX, y);
+        ctx.moveTo(leftX, leftY);
+        ctx.lineTo(rightX, rightY);
         ctx.stroke();
     };
 
     if (clip.fadeInBeats > 0) {
-        drawFade(clipX, clipX + Math.min(clip.fadeInBeats * pixelsPerBeat, clipW));
+        const endX = clipX + Math.min(clip.fadeInBeats * pixelsPerBeat, clipW);
+        drawFade(clipX, endX, fadeInStartY(clip, y, h), fadeInEndY(clip, y, h));
     }
 
     if (clip.fadeOutBeats > 0) {
         const clipEnd = clipX + clipW;
-        drawFade(clipEnd, clipEnd - Math.min(clip.fadeOutBeats * pixelsPerBeat, clipW));
+        const startX = clipEnd - Math.min(clip.fadeOutBeats * pixelsPerBeat, clipW);
+        drawFade(startX, clipEnd, fadeOutStartY(clip, y, h), fadeOutEndY(clip, y, h));
     }
 };
 

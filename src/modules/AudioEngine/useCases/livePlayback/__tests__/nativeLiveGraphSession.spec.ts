@@ -3810,16 +3810,7 @@ describe('updateNativeLiveGraphSessionTransportMaps', () => {
             secondsAtBeat: (beat: number) => beat,
             beatAtSeconds: (seconds: number) => seconds,
         };
-        mocks.setEngineTransportMaps.mockResolvedValueOnce({
-            outcome: 'applied',
-            applied: {
-                sampleRate: SAMPLE_RATE,
-                tempoSegments: 1,
-                timeSignatureSegments: 1,
-                loopEnabled: false,
-                admittedBatch: 7,
-            },
-        });
+        mocks.applyGraphCommands.mockResolvedValueOnce({ ...APPLIED, admittedBatch: 7, loopEnabled: false });
         expect(
             await updateNativeLiveGraphSessionTransportMaps({
                 transportMaps: { ...FLAT_MAPS, tempo: [{ startSeconds: 0, beatsPerMinute: 60 }] },
@@ -3831,7 +3822,11 @@ describe('updateNativeLiveGraphSessionTransportMaps', () => {
         expect(admitted).toMatchObject({ admittedBatch: 7, located: false, geometry: edited });
         expect(admitted.geometry!.secondsAtBeat(12)).toBe(12);
         expect(nativeLiveAutomationWriter.pass).toBeNull();
-        mocks.setEngineTransportMaps.mockResolvedValueOnce({ outcome: 'declined', reason: 'queue full' });
+        mocks.applyGraphCommands.mockResolvedValueOnce({
+            acceptance: 'rejected',
+            application: 'not-applied',
+            reason: 'queue full',
+        });
         await updateNativeLiveGraphSessionTransportMaps({ transportMaps: LOOPED_MAPS, recordingGeometry: geometry });
         expect(nativeLiveGraphSession.captureAdmissions.at(-1)).toBe(admitted);
         mocks.applyGraphCommands.mockResolvedValueOnce({ ...APPLIED, admittedBatch: 9 });
@@ -3849,6 +3844,7 @@ describe('updateNativeLiveGraphSessionTransportMaps', () => {
 
         expect(result).toEqual({ outcome: 'declined', reason: 'no live native graph session' });
         expect(mocks.setEngineTransportMaps).not.toHaveBeenCalled();
+        expect(mocks.applyGraphCommands).not.toHaveBeenCalled();
     });
 
     it('installs the edited region on a rolling session without touching its topology or its transport', async () => {
@@ -3859,11 +3855,15 @@ describe('updateNativeLiveGraphSessionTransportMaps', () => {
         const result = await updateNativeLiveGraphSessionTransportMaps({ transportMaps: LOOPED_MAPS });
 
         expect(result).toEqual({ outcome: 'updated' });
-        expect(mocks.setEngineTransportMaps).toHaveBeenCalledExactlyOnceWith(LOOPED_MAPS);
-        // No graph batch at all. A batch would have to carry `set-transport`,
-        // which is the one thing this must not state: the region changed, where
-        // the playhead stands and whether it is moving did not.
-        expect(appliedBatches()).toHaveLength(batchesBefore);
+        expect(mocks.setEngineTransportMaps).not.toHaveBeenCalled();
+        // Sent as one graph batch carrying set-transport-maps without
+        // set-transport or replaceTopology: where the playhead stands and
+        // whether it is moving did not change.
+        const added = appliedBatches().slice(batchesBefore);
+        expect(added).toHaveLength(1);
+        expect(added[0]?.replaceTopology).toBeUndefined();
+        expect(added[0]?.commands[0]).toEqual({ kind: 'set-transport-maps', maps: LOOPED_MAPS });
+        expect(added[0]?.commands.some((command) => command.kind === 'set-transport')).toBe(false);
     });
 
     it('re-arms the pass from where the engine stands when the install changes the region', async () => {
@@ -3877,16 +3877,7 @@ describe('updateNativeLiveGraphSessionTransportMaps', () => {
         // snapshots are dated against, because the region is not the engine's
         // until that batch has drained.
         nativeEnginePlayheadFeed.reading = rollingReading(3.25);
-        mocks.setEngineTransportMaps.mockResolvedValueOnce({
-            outcome: 'applied',
-            applied: {
-                sampleRate: SAMPLE_RATE,
-                tempoSegments: 1,
-                timeSignatureSegments: 1,
-                loopEnabled: true,
-                admittedBatch: 7,
-            },
-        });
+        mocks.applyGraphCommands.mockResolvedValueOnce({ ...APPLIED, loopEnabled: true, admittedBatch: 7 });
 
         const result = await updateNativeLiveGraphSessionTransportMaps({ transportMaps: LOOPED_MAPS });
 
@@ -3902,6 +3893,7 @@ describe('updateNativeLiveGraphSessionTransportMaps', () => {
     it('replaces the stale pair on a session parked by declined maps, and still does not roll it', async () => {
         mocks.setEngineTransportMaps.mockResolvedValueOnce({ outcome: 'declined', reason: 'malformed maps' });
         await startHeldSession({ positionSeconds: 0, transportMaps: FLAT_MAPS, sampleRate: SAMPLE_RATE });
+        mocks.setEngineTransportMaps.mockClear();
         const batchesBefore = appliedBatches().length;
 
         const result = await updateNativeLiveGraphSessionTransportMaps({ transportMaps: LOOPED_MAPS });
@@ -3911,14 +3903,17 @@ describe('updateNativeLiveGraphSessionTransportMaps', () => {
         // here. What would not be is a transport command: `playing: true` would
         // set that engine rendering, which is the whole thing the park prevents.
         expect(result).toEqual({ outcome: 'updated' });
-        expect(mocks.setEngineTransportMaps).toHaveBeenLastCalledWith(LOOPED_MAPS);
-        expect(appliedBatches()).toHaveLength(batchesBefore);
+        expect(mocks.setEngineTransportMaps).not.toHaveBeenCalled();
+        const added = appliedBatches().slice(batchesBefore);
+        expect(added).toHaveLength(1);
+        expect(added[0]?.commands).toEqual([{ kind: 'set-transport-maps', maps: LOOPED_MAPS }]);
     });
 
     it('keeps the session when the engine refuses the maps', async () => {
         await startHeldSession({ positionSeconds: 0, transportMaps: FLAT_MAPS, sampleRate: SAMPLE_RATE });
-        mocks.setEngineTransportMaps.mockResolvedValueOnce({
-            outcome: 'declined',
+        mocks.applyGraphCommands.mockResolvedValueOnce({
+            acceptance: 'rejected',
+            application: 'not-applied',
             reason: 'no native engine is running',
         });
 
@@ -3952,11 +3947,13 @@ describe('updateNativeLiveGraphSessionTransportMaps', () => {
         // decline — and then the start would install the region the musician had
         // already changed, leaving the engine looping at the old seam.
         expect(await update).toEqual({ outcome: 'updated' });
-        expect(mocks.setEngineTransportMaps.mock.calls).toEqual([[FLAT_MAPS], [LOOPED_MAPS]]);
+        expect(mocks.setEngineTransportMaps.mock.calls).toEqual([[FLAT_MAPS]]);
+        expect(appliedBatches().at(-1)?.commands[0]).toEqual({ kind: 'set-transport-maps', maps: LOOPED_MAPS });
     });
 
     it('leaves a burst of loop edits settled on the region issued last, not the one that resolved last', async () => {
         await startHeldSession({ positionSeconds: 0, transportMaps: FLAT_MAPS, sampleRate: SAMPLE_RATE });
+        mocks.applyGraphCommands.mockClear();
 
         // Dragging a loop brace commits a region per gesture, and the engine
         // keeps whichever pair reached it *last*. Round trips that resolve out
@@ -3970,28 +3967,22 @@ describe('updateNativeLiveGraphSessionTransportMaps', () => {
             [12, 0],
         ]);
         const reached: number[] = [];
-        const settleByRegion = (maps: unknown): Promise<SetEngineTransportMapsResult> => {
-            const endSeconds = (maps as typeof LOOPED_MAPS).loopRegion.endSeconds;
+        const settleByRegion = (input: { batch: unknown }): Promise<unknown> => {
+            const batch = input.batch as NativeGraphWireBatch;
+            const mapsCommand = batch.commands.find((command) => command.kind === 'set-transport-maps');
+            const endSeconds =
+                mapsCommand?.kind === 'set-transport-maps' ? (mapsCommand.maps.loopRegion?.endSeconds ?? 0) : 0;
             return new Promise((resolve) => {
                 setTimeout(
                     () => {
                         reached.push(endSeconds);
-                        resolve({
-                            outcome: 'applied',
-                            applied: {
-                                sampleRate: 48_000,
-                                tempoSegments: 1,
-                                timeSignatureSegments: 1,
-                                loopEnabled: true,
-                                admittedBatch: 1,
-                            },
-                        });
+                        resolve({ ...APPLIED, loopEnabled: true, admittedBatch: 1 });
                     },
                     settleMs.get(endSeconds) ?? 0
                 );
             });
         };
-        mocks.setEngineTransportMaps
+        mocks.applyGraphCommands
             .mockImplementationOnce(settleByRegion)
             .mockImplementationOnce(settleByRegion)
             .mockImplementationOnce(settleByRegion);

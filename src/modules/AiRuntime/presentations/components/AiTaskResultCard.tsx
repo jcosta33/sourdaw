@@ -89,7 +89,7 @@ export const AiTaskResultCard = ({ task, onRemove, committedClipActions }: AiTas
                             <Button
                                 variant="secondary"
                                 size="icon-xs"
-                                className="h-5 w-5 bg-surface-base"
+                                className="h-5 w-5 bg-surface-base hover:bg-surface-base"
                                 title={committedClipActions.isPreviewing ? 'Stop preview' : 'Preview'}
                                 aria-label={
                                     committedClipActions.isPreviewing ? 'Stop clip preview' : 'Preview task result'
@@ -108,7 +108,7 @@ export const AiTaskResultCard = ({ task, onRemove, committedClipActions }: AiTas
                             <Button
                                 variant="secondary"
                                 size="icon-xs"
-                                className="h-5 w-5 bg-surface-base"
+                                className="h-5 w-5 bg-surface-base hover:bg-surface-base"
                                 title="Select clip"
                                 aria-label="Select generated clip"
                                 onClick={committedClipActions.select}

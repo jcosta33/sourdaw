@@ -73,6 +73,9 @@ function Slider({
                 data-slot="slider-track"
                 className={cn(
                     'relative grow overflow-hidden rounded-full border border-control-rail-edge bg-surface-inset shadow-[inset_0_1px_2px_rgba(0,0,0,0.45)] data-[orientation=horizontal]:h-1.5 data-[orientation=horizontal]:w-full data-[orientation=vertical]:h-full data-[orientation=vertical]:w-1.5',
+                    // The slot is black but for its light lower edge, or its right edge when it stands.
+                    'data-[orientation=horizontal]:border-t-[var(--color-shadow-edge)] data-[orientation=horizontal]:border-x-[var(--color-shadow-edge)]',
+                    'data-[orientation=vertical]:border-y-[var(--color-shadow-edge)] data-[orientation=vertical]:border-l-[var(--color-shadow-edge)]',
                     trackClassName
                 )}
             >
@@ -81,7 +84,6 @@ function Slider({
                     className={cn(
                         'absolute data-[orientation=horizontal]:h-full data-[orientation=vertical]:w-full',
                         '[background:linear-gradient(180deg,var(--color-control-fill-cyan-top)_0%,var(--color-control-fill-cyan-bottom)_100%)]',
-                        'shadow-[0_0_10px_rgba(127,184,196,0.12)]',
                         rangeClassName
                     )}
                 />
@@ -97,6 +99,7 @@ function Slider({
                     canEdit={onValueChange !== undefined}
                     commitValue={gesture.commitValue}
                     thumbClassName={thumbClassName}
+                    vertical={props.orientation === 'vertical'}
                     ariaLabel={ariaLabel}
                     ariaLabelledBy={ariaLabelledBy}
                 />
@@ -114,6 +117,7 @@ function SliderThumbNode({
     canEdit,
     commitValue,
     thumbClassName,
+    vertical,
     ariaLabel,
     ariaLabelledBy,
 }: {
@@ -126,6 +130,7 @@ function SliderThumbNode({
     canEdit: boolean;
     commitValue: (value: number[]) => void;
     thumbClassName?: string;
+    vertical: boolean;
     ariaLabel?: string;
     ariaLabelledBy?: string;
 }) {
@@ -138,19 +143,9 @@ function SliderThumbNode({
             aria-label={ariaLabel}
             aria-labelledby={ariaLabelledBy}
             className={cn(
-                'block size-4 shrink-0 rounded-[4px] border cursor-pointer outline-none transition-[color,box-shadow,filter,transform] hover:ring-2 hover:ring-accent-cyan/25 hover:brightness-105 focus-visible:ring-4 focus-visible:ring-accent-cyan/35 disabled:pointer-events-none disabled:opacity-50',
+                'group/thumb relative flex size-4 shrink-0 items-center justify-center cursor-pointer outline-none disabled:pointer-events-none disabled:opacity-50',
                 thumbClassName
             )}
-            style={{
-                background: 'linear-gradient(180deg, #575757 0%, #404040 22%, #343434 52%, #2a2a2a 76%, #1f1f1f 100%)',
-                borderColor: 'rgba(255,255,255,0.05)',
-                borderTopColor: 'rgba(255,255,255,0.12)',
-                borderLeftColor: 'rgba(255,255,255,0.06)',
-                borderBottomColor: 'rgba(0,0,0,0.4)',
-                borderRightColor: 'rgba(0,0,0,0.2)',
-                boxShadow:
-                    '0 2px 4px rgba(0,0,0,0.68), inset 0 1px 0 rgba(255,255,255,0.11), inset 0 -1px 0 rgba(0,0,0,0.28)',
-            }}
             onPointerDown={(event) => {
                 if (event.metaKey || event.ctrlKey) {
                     event.preventDefault();
@@ -165,10 +160,21 @@ function SliderThumbNode({
                 setIsEditing(true);
             }}
         >
+            <span
+                aria-hidden="true"
+                className={cn(
+                    'daw-cap pointer-events-none relative block rounded-micro transition-shadow group-focus-visible/thumb:ring-2 group-focus-visible/thumb:ring-ring',
+                    // The line marks the value along the axis the thumb travels, and the cap turns with it.
+                    "after:absolute after:bg-cap-pointer after:content-['']",
+                    vertical
+                        ? 'h-1/2 w-7/8 after:inset-x-[2px] after:top-1/2 after:h-px after:-translate-y-1/2'
+                        : 'h-7/8 w-1/2 after:inset-y-[2px] after:left-1/2 after:w-px after:-translate-x-1/2'
+                )}
+            />
             {isEditing ? (
                 <input
                     autoFocus
-                    className="daw-floating-surface absolute -top-6 left-1/2 z-50 w-12 -translate-x-1/2 rounded px-1 py-0.5 text-center text-[10px] text-foreground outline-none ring-1 ring-accent-cyan/35"
+                    className="daw-floating-surface absolute -top-6 left-1/2 z-50 w-12 -translate-x-1/2 rounded px-1 py-0.5 text-center text-[11px] leading-[15px] text-foreground outline-none ring-1 ring-ring"
                     value={editVal}
                     onChange={(changeEvent) => setEditVal(changeEvent.target.value)}
                     onBlur={() => setIsEditing(false)}

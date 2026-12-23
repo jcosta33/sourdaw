@@ -2721,6 +2721,38 @@ describe('scheduleTrackClips — per-note MPE for offline worklet instruments', 
                 expect(arrivals.expression).toEqual([]);
             });
 
+            it('keeps a note held across an MPE switch at its pre-switch bend while a note struck after starts at the switch value', async () => {
+                const heldArrivals = await dispatchOneNote(
+                    { startBeat: 1, duration: 2 },
+                    {
+                        productionProjection: true,
+                        clip: { startBeat: 0, endBeat: 8 },
+                        lanes: {
+                            bends: [
+                                recordedRow('ch3-wheel', 0, 4_096, 3),
+                                { ...bendRow('mpe-on', 2, 0, 0), noteStartOnly: true },
+                            ],
+                        },
+                    }
+                );
+                const afterArrivals = await dispatchOneNote(
+                    { startBeat: 2.5, duration: 1 },
+                    {
+                        productionProjection: true,
+                        clip: { startBeat: 0, endBeat: 8 },
+                        lanes: {
+                            bends: [
+                                recordedRow('ch3-wheel', 0, 4_096, 3),
+                                { ...bendRow('mpe-on', 2, 0, 0), noteStartOnly: true },
+                            ],
+                        },
+                    }
+                );
+
+                expect(bends(heldArrivals)).toEqual([{ sampleFrame: 24_000, bendSemitones: 1 }]);
+                expect(bends(afterArrivals)).toEqual([{ sampleFrame: 60_000, bendSemitones: 0 }]);
+            });
+
             it('bends a channel-3 note by a drawn channel-0 row, as a project saved before rows were scoped plays it', async () => {
                 const arrivals = await dispatchOneNote(
                     { startBeat: 1, duration: 2 },

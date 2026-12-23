@@ -6,11 +6,13 @@ import { describe, expect, it } from 'vitest';
 // Brass is the fill of the primary action. Anything that is on or selected uses `lit`, and a hover
 // or a secondary action uses the text colours.
 const filesAllowedToUsePrimary = [
+    'components/daw/LatchButton.tsx',
     'components/ui/button.tsx',
     'modules/GrandBoule/presentations/components/GrandBouleControls.tsx',
     'modules/Grinder/presentations/views/GrinderPanel.tsx',
     'modules/WorkspaceShell/presentations/components/ErrorBoundary.tsx',
     'modules/WorkspaceShell/presentations/views/AppShell.tsx',
+    'styles/main.css',
 ];
 
 const utilities = [
@@ -54,10 +56,11 @@ const sourceRoot = resolve(process.cwd(), 'src');
 const presentationSource = /\.(?:tsx|css)$|(?:^|\/)(?:presentations|components|styles)\/.*\.ts$/u;
 
 function listPresentationSources(): string[] {
-    return readdirSync(sourceRoot, { recursive: true, withFileTypes: true })
-        .filter((entry) => entry.isFile())
-        .map((entry) => relative(sourceRoot, join(entry.parentPath, entry.name)).split(sep).join('/'))
-        .filter((path) => presentationSource.test(path) && !path.split('/').includes('__tests__'));
+    const files = readdirSync(sourceRoot, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile());
+    const sourcePaths = files.map((file) =>
+        relative(sourceRoot, join(file.parentPath, file.name)).split(sep).join('/')
+    );
+    return sourcePaths.filter((path) => presentationSource.test(path) && !path.split('/').includes('__tests__'));
 }
 
 describe('primary colour use', () => {
@@ -89,6 +92,14 @@ describe('primary colour use', () => {
             expect(primaryUse.test(text)).toBe(false);
         }
     );
+
+    it('lets only the brass utility use primary in main.css', () => {
+        const mainStyles = readFileSync(join(sourceRoot, 'styles/main.css'), 'utf8');
+        const brass = /@utility daw-brass \{[\s\S]*?\n\}/u.exec(mainStyles)?.[0] ?? '';
+
+        expect(brass).toMatch(primaryUse);
+        expect(mainStyles.replace(brass, '')).not.toMatch(primaryUse);
+    });
 
     it('keeps primary to the button and the listed skip links and error screen', () => {
         const filesUsingPrimary = listPresentationSources().filter((path) =>

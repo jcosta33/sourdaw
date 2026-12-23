@@ -4,6 +4,8 @@ import { setClipLoop } from '../../useCases/clipLoop/setClipLoop';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
+import { isSetClipLoopSessionEntry } from './isClipLoopSessionEntry';
+
 export const handleSetClipLoop = createHandler<'setClipLoop'>({
     execute: (action) => {
         return toHandlerExecutionResult(setClipLoop(action.payload.clipId, action.payload.enabled));
@@ -59,5 +61,6 @@ export const handleSetClipLoop = createHandler<'setClipLoop'>({
             .find((candidate) => candidate.id === action.payload.clipId);
         return clip ? (clip.loopEnabled ?? false) === action.payload.enabled : false;
     },
+    validateSessionEntry: isSetClipLoopSessionEntry,
     undoable: true,
 });

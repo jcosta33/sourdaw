@@ -9,6 +9,7 @@ import {
     readClipLoopLengthState,
     transportIsBusy,
 } from './clipLoopLengthState';
+import { isSetClipLoopLengthSessionEntry } from './isClipLoopSessionEntry';
 
 export const handleSetClipLoopLength = createHandler<'setClipLoopLength'>({
     batchExecution: 'singleton',
@@ -59,5 +60,6 @@ export const handleSetClipLoopLength = createHandler<'setClipLoopLength'>({
         const current = readClipLoopLengthState(clip);
         return current.present && current.value === action.payload.loopLength;
     },
+    validateSessionEntry: isSetClipLoopLengthSessionEntry,
     undoable: true,
 });

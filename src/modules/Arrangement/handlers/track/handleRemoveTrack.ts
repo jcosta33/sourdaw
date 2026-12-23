@@ -23,6 +23,7 @@ import { getPlannedTrackState } from '../getPlannedTrackState';
 import { collectPlannedRemainingTracks } from '../projectTrackThroughPriorBatchActions';
 
 import { recordDiscardedPluginStates } from './discardedPluginStateCarry';
+import { isRemoveTrackSessionEntry } from './isTrackLifecycleSessionEntry';
 import { readPlannedDisplayTrack } from './readPlannedDisplayTrack';
 import { rememberRedoInverse, stageRedoInverseCapture } from './trackRemovalRedoInverse';
 
@@ -356,6 +357,7 @@ function finalizePendingInverseCapture(action: RemoveTrackAction, context: Handl
 }
 
 export const handleRemoveTrack = createHandler<'removeTrack'>({
+    validateSessionEntry: isRemoveTrackSessionEntry,
     validate: (action, context) => currentStateMatches(action, context),
     execute: (action, context) => {
         if (!currentStateMatches(action)) {

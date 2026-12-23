@@ -4,6 +4,12 @@ import { TRACK_COLOR_PALETTE } from './ColorPalette';
 
 export type TrackKind = 'audio' | 'midi' | 'bus' | 'master' | 'folder';
 
+/**
+ * Full-left to full-right on the track's own `pan` field. The automation lane is
+ * normalised instead, so the two are not interchangeable — see `setTrackPan`.
+ */
+export const PAN_FIELD_FULL_SCALE = 50;
+
 export type InputMonitoring = 'auto' | 'on' | 'off';
 
 export type AutomationMode = 'read' | 'write' | 'touch' | 'latch' | 'off';
@@ -128,6 +134,14 @@ export type Clip = {
     midiOffsetBeats?: number;
     fadeInBeats: number;
     fadeOutBeats: number;
+    /** Normalized [0, 1] fade-in start gain when cut mid-fade (default 0 when absent). */
+    fadeInStartGain?: number;
+    /** Normalized [0, 1] fade-in end gain when cut mid-fade (default 1 when absent). */
+    fadeInEndGain?: number;
+    /** Normalized [0, 1] fade-out start gain when cut mid-fade (default 1 when absent). */
+    fadeOutStartGain?: number;
+    /** Normalized [0, 1] fade-out end gain when cut mid-fade (default 0 when absent). */
+    fadeOutEndGain?: number;
     gain: number;
     color: string;
     locked: boolean;
@@ -164,6 +178,10 @@ export type Clip = {
     overrides?: Record<string, boolean>;
     /** Real-time pitch correction state for this clip. */
     kneadState?: ClipKneadState;
+    /** True when the source buffer already carries an anti-click micro-fade or silence at its head. */
+    skipMicroFadeIn?: boolean;
+    /** True when the source buffer already carries an anti-click micro-fade or silence at its tail. */
+    skipMicroFadeOut?: boolean;
 };
 
 export type ClipKneadState = {
@@ -229,6 +247,8 @@ export type Device = {
      *  into project truth at save so editor-driven state survives reopen; preserved
      *  verbatim when the referenced plugin is absent (Decision 0003). */
     externalStateChunk?: string;
+    /** `<format>:<descriptor_id>`: finds the plugin after it moves. See `findScannedPluginForDevice`. */
+    externalPluginPortableId?: string;
     /** Built-in device state that `parameterValues` cannot express. Owned and
      *  versioned by the device's own module; the host stores it without reading it. */
     deviceState?: DeviceStateChunk;

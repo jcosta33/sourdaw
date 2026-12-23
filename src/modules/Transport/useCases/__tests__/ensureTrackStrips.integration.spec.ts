@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
@@ -10,6 +10,7 @@ import { defaultSoloModeState, soloModeStore, trackStore, type Track } from '#/m
 import {
     createTrack,
     ensureSendTargetLiveStrip,
+    hostedPluginProjectIdentity,
     projectTrackToLiveStrip,
     restoreTrackSnapshot,
     runtimeGraphTopology,
@@ -28,6 +29,7 @@ import {
     mutateCrdtDoc,
     removeCrdtDoc,
 } from '#/modules/CrdtDocument/useCases';
+import { defaultPluginScanState, pluginScanStore } from '#/modules/PluginHost/stores';
 import { sidechainStore } from '#/modules/Routing/stores';
 import { sendTargetStripProjection } from '#/modules/Routing/useCases';
 
@@ -509,7 +511,10 @@ describe('project strip initialization before bus facade and send publication', 
     it('rejects ambiguous bus ownership before creating any facade', () => {
         const tracks = tracksWithSends();
         const duplicateBus = { ...tracks[1]!, name: 'Duplicate bus owner' };
-        installTracks([...tracks, duplicateBus]);
+        // Restore deduplicates track IDs. Exercise the unsanitized store projection
+        // directly, as the legacy-kind and projector admission specs do.
+        configureAutomergeStoragePort(null);
+        trackStore.set({ tracks: [...tracks, duplicateBus], selectedTrackId: null });
         expect(trackStore.value?.tracks.filter((track) => track.id === 'first-bus')).toHaveLength(2);
         expect(ensureTrackStrips()).toMatchObject({
             status: 'failed',
@@ -541,7 +546,10 @@ describe('project strip initialization before bus facade and send publication', 
         source.sends = [{ busId: target.id, level: 0.5, preFader: false }];
         const originalOwner = ambiguous === 'source' ? source : target;
         const duplicateOwner = { ...originalOwner, name: 'Duplicate routing owner' };
-        installTracks([source, target, duplicateOwner]);
+        // Restore deduplicates track IDs. Exercise the unsanitized store projection
+        // directly, as the legacy-kind and projector admission specs do.
+        configureAutomergeStoragePort(null);
+        trackStore.set({ tracks: [source, target, duplicateOwner], selectedTrackId: null });
         expect(ensureTrackStrips().status).toBe('failed');
         expect(facades).toEqual([]);
         expect(audioEngine.getTrackStrip(ambiguous === 'source' ? source.id : target.id)).toBeUndefined();
@@ -582,5 +590,78 @@ describe('project strip initialization before bus facade and send publication', 
         });
         expect(audioEngine.getTrackStrip(bus.id)).toBe(replacement);
         expect(privateConstruction).toHaveLength(6);
+    });
+
+    it('loads a plugin by its scanned row id after a first activation that no row could serve', async () => {
+        hostedPluginProjectIdentity.setProvider(() => 'project-1');
+        const requestedIds: unknown[] = [];
+        // The preload's bridge is the boundary with the native host; it takes arguments positionally.
+        function invoke(command: string, [pluginId, instanceId]: unknown[]): Promise<unknown> {
+            if (command !== 'load_plugin') {
+                return Promise.resolve(undefined);
+            }
+            requestedIds.push(pluginId);
+            if (pluginId !== 'new-path') {
+                return Promise.reject(new Error('not in registry'));
+            }
+            return Promise.resolve({
+                instance_id: instanceId,
+                plugin_id: pluginId,
+                parameters: [],
+                latency_ms: 0,
+                tail_samples: 0,
+                tail_sequence: 0,
+                engine_plugin_id: null,
+            });
+        }
+        vi.stubGlobal('sourdaw', { invoke, listen: () => () => {} });
+        onTestFinished(() => {
+            vi.unstubAllGlobals();
+            pluginScanStore.set(defaultPluginScanState);
+        });
+        const track = createTrack({ id: 'audio', name: 'Audio', kind: 'audio', withoutDefaultDevice: true });
+        track.devices = [
+            {
+                id: 'hosted',
+                name: 'Moved CLAP',
+                type: 'external-plugin',
+                bypassed: false,
+                parameterValues: {},
+                externalPluginId: 'old-path',
+                externalPluginPortableId: 'clap:com.vendor.moved',
+                externalInstanceId: 'hosted-instance',
+            },
+        ];
+        installTracks([track]);
+        async function activationsOfRebuild() {
+            const result = ensureTrackStrips({ collectExternalPluginActivations: true });
+            if (result.status !== 'ready') {
+                throw new Error(result.reason);
+            }
+            return Promise.all(result.externalPluginActivations);
+        }
+        await expect(activationsOfRebuild()).resolves.toMatchObject([{ status: 'failed' }]);
+        pluginScanStore.set({
+            ...defaultPluginScanState,
+            scannedPlugins: [
+                {
+                    id: 'new-path',
+                    descriptor_id: 'com.vendor.moved',
+                    name: 'Moved CLAP',
+                    vendor: 'Vendor',
+                    format: 'clap',
+                    category: 'effect',
+                    path: '/plugins/moved.clap',
+                    version: '1.0',
+                    num_inputs: 2,
+                    num_outputs: 2,
+                    num_parameters: 0,
+                    has_custom_ui: false,
+                },
+            ],
+        });
+
+        await expect(activationsOfRebuild()).resolves.toMatchObject([{ status: 'active' }]);
+        expect(requestedIds).toEqual(['old-path', 'com.vendor.moved', 'new-path']);
     });
 });

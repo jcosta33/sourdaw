@@ -3,6 +3,9 @@ import { type ButtonHTMLAttributes, type ReactElement, type ReactNode } from 're
 import { Row } from '#/components/layout';
 import { cn } from '#/utils/Styles/cn';
 
+import { RECESSED_SURFACE_CLASS_NAME } from './recessedSurface';
+import { FOCUS_ROW_CLASS_NAME, HOVER_ROW_CLASS_NAME, SELECTED_ROW_CLASS_NAME } from './rowState';
+
 type DawChooserCardProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'title'> & {
     title: ReactNode;
     description?: ReactNode;
@@ -31,12 +34,12 @@ export const DawChooserCard = ({
     <button
         type={type}
         className={cn(
-            'w-full rounded-lg border text-left transition-all',
+            'my-px w-full text-left transition-all',
+            RECESSED_SURFACE_CLASS_NAME,
             compact ? 'px-2 py-2' : 'px-3 py-3',
-            active
-                ? 'border-white/18 bg-white/[0.045]'
-                : 'border-transparent hover:border-white/10 hover:bg-white/[0.03]',
-            dimmed ? 'text-foreground/60' : 'text-foreground/90',
+            active ? SELECTED_ROW_CLASS_NAME : HOVER_ROW_CLASS_NAME,
+            FOCUS_ROW_CLASS_NAME,
+            dimmed ? 'text-text-tertiary' : 'text-foreground',
             className
         )}
         {...props}
@@ -46,25 +49,13 @@ export const DawChooserCard = ({
 
             <div className="min-w-0 flex-1">
                 <Row gap={1.5}>
-                    <span
-                        className={cn(
-                            'leading-tight',
-                            compact ? 'text-[11px] font-medium' : 'text-[12px] font-semibold'
-                        )}
-                    >
+                    <span className={cn('leading-tight', compact ? 'text-caption font-medium' : 'text-xs font-medium')}>
                         {title}
                     </span>
                     {badge}
                 </Row>
                 {description ? (
-                    <div
-                        className={cn(
-                            'mt-0.5 leading-tight text-muted-foreground/70',
-                            compact ? 'text-[9px]' : 'text-[10px]'
-                        )}
-                    >
-                        {description}
-                    </div>
+                    <div className="mt-0.5 leading-tight text-caption text-text-tertiary">{description}</div>
                 ) : null}
             </div>
 

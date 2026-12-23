@@ -4,6 +4,7 @@ import { type GeneratedMidiStateGuard } from '../../events/arrangementClipSnapsh
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 
 import { handleAddTrack } from './handleAddTrack';
+import { isCreateBusSessionEntry } from './isTrackLifecycleSessionEntry';
 import { pinCreationIdentity } from './pinTrackCreationInputs';
 
 type CreateBusAction = {
@@ -76,6 +77,7 @@ function matchesExpectedScope(action: CreateBusAction): boolean {
 }
 
 export const handleCreateBus = createHandler<'createBus'>({
+    validateSessionEntry: isCreateBusSessionEntry,
     previewExecution: 'isolated-project',
     validate: (action, context) =>
         matchesExpectedScope(action) && Boolean(handleAddTrack.validate?.(toCreatingAddTrackAction(action), context)),

@@ -70,6 +70,12 @@ export type ProjectClip = {
     sourceScaleName?: string;
     overrides?: Record<string, boolean>;
     kneadState?: ProjectClipKneadState;
+    skipMicroFadeIn?: boolean;
+    skipMicroFadeOut?: boolean;
+    fadeInStartGain?: number;
+    fadeInEndGain?: number;
+    fadeOutStartGain?: number;
+    fadeOutEndGain?: number;
 };
 
 export type ProjectDevice = {
@@ -83,6 +89,7 @@ export type ProjectDevice = {
     /** Opaque native-plugin state chunk (base64) carried through arrangement
      *  snapshots so per-arrangement native plugin state survives reopen (PH-3). */
     externalStateChunk?: string;
+    externalPluginPortableId?: string;
     /** Built-in device state `parameterValues` cannot express, versioned and owned
      *  by the device's own module. Carried verbatim; this layer never reads it. */
     deviceState?: ArrangementDeviceStateChunk;
@@ -344,14 +351,14 @@ export type ProjectMidiPitchBend = {
     beat: number;
     channel: number;
     channelScoped?: boolean;
+    noteStartOnly?: boolean;
 };
 
 export type ProjectMidiState = {
     notesByClipId: Record<string, ProjectMidiNote[]>;
     ccByClipId: Record<string, ProjectMidiCC[]>;
     pitchBendByClipId: Record<string, ProjectMidiPitchBend[]>;
-    /** Durable MIDI store field the sync writer embeds wholesale into this
-     * section (see syncArrangement); absent in the explicit 3-key build. */
+    /** Durable MIDI store field embedded wholesale by syncArrangement; absent in the 3-key build. */
     probabilitySeed?: number;
     /** Coordinate format of the stored note positions; absent means a pre-stamp snapshot. */
     noteCoordinateFormat?: 'clip-relative';

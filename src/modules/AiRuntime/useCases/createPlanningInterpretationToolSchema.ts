@@ -72,7 +72,7 @@ export function createPlanningInterpretationToolSchema(input: {
     };
     // The brief clause is stated only where the brief mode is published, so no other request reads it.
     const briefRule = input.creative.modes.includes('brief')
-        ? ` When the whole request describes the project's intended character, references, section goals or track roles rather than an edit to make now, set modeId brief with all four mutation candidate arrays empty, uncertainty none and metricIntent kind non-acoustic with no objectives, then call ${BRIEF_COMPILE_TOOL_NAME} and propose its callId alone.`
+        ? ` When the whole request wants a character for the whole mix or project (for example a warmer mix), or describes the project's intended character, references, section goals or track roles rather than an edit to make now, set modeId brief with all four mutation candidate arrays empty, uncertainty none and metricIntent kind non-acoustic with no objectives, then call ${BRIEF_COMPILE_TOOL_NAME} and propose its callId alone.`
         : '';
     const metricView = input.metric === undefined ? undefined : { catalog: input.metric, recipeDetail };
     const recipeRowRule = recipeDetail === 'discovered' ? ` ${describeDiscoveredRecipeRows()}` : '';

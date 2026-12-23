@@ -1,3 +1,5 @@
+import { copyPartialFadeEndpoints } from '#/utils/clipFadeEnvelope';
+import { deduplicateTrackIds } from '#/utils/deduplicateTrackIds';
 import { settleFreezingSnapshot } from '#/utils/settleFreezingSnapshot';
 import { breakTrackParentCycles } from '#/utils/trackParentCycles';
 
@@ -34,7 +36,7 @@ function hydrateClip(clip: SerializedProjectClip): ProjectClip {
             audioTimeFields.audioLoopPassOriginBeat = clip.audioLoopPassOriginBeat;
         }
     }
-    return {
+    const hydrated: ProjectClip = {
         id: clip.id,
         trackId: clip.trackId,
         name: clip.name,
@@ -69,6 +71,14 @@ function hydrateClip(clip: SerializedProjectClip): ProjectClip {
         overrides: clip.overrides,
         kneadState: clip.kneadState,
     };
+    if (clip.skipMicroFadeIn === true) {
+        hydrated.skipMicroFadeIn = true;
+    }
+    if (clip.skipMicroFadeOut === true) {
+        hydrated.skipMicroFadeOut = true;
+    }
+    copyPartialFadeEndpoints(clip, hydrated);
+    return hydrated;
 }
 
 function hydrateAlternative(alternative: SerializedProjectTrackAlternative): ProjectTrackAlternative {
@@ -135,5 +145,5 @@ function hydrateTrack(track: HydratableProjectTrack): ProjectTrack {
 }
 
 export function hydrateArrangementTracks(tracks: readonly HydratableProjectTrack[]): ProjectTrack[] {
-    return breakTrackParentCycles(tracks.map(hydrateTrack));
+    return breakTrackParentCycles(deduplicateTrackIds(tracks.map(hydrateTrack)));
 }

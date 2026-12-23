@@ -300,6 +300,7 @@ export const indirectMutationByActionType: {
     createProjectFromTemplate: indirectMutationRules.none,
     setProductionBrief: indirectMutationRules.none,
     repairProjectData: indirectMutationRules.none,
+    setProjectTuning: indirectMutationRules.none,
     createVcaGroup: indirectMutationRules.none,
     assignToVca: indirectMutationRules.none,
     removeFromVca: indirectMutationRules.none,

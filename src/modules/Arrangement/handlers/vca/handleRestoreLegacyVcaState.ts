@@ -3,6 +3,7 @@ import { createHandler } from '#/utils/createHandler';
 import { captureLegacyVcaState } from '../../useCases/vca/captureLegacyVcaState';
 import { restoreLegacyVcaState } from '../../useCases/vca/restoreLegacyVcaState';
 
+import { isRestoreLegacyVcaStatePayload } from './isLegacyVcaSessionEntry';
 import { toVcaGainExecutionResult } from './toVcaGainExecutionResult';
 
 export const handleRestoreLegacyVcaState = createHandler<'restoreLegacyVcaState'>({
@@ -33,5 +34,6 @@ export const handleRestoreLegacyVcaState = createHandler<'restoreLegacyVcaState'
         label: 'Restore Legacy VCA State',
         inverseAction: { type: 'restoreLegacyVcaState', payload: captureLegacyVcaState(action) },
     }),
+    validateSessionActionArguments: isRestoreLegacyVcaStatePayload,
     undoable: true,
 });

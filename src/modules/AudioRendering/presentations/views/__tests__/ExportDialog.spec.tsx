@@ -15,6 +15,7 @@ import { isNativeProjectRuntimeAvailable } from '#/modules/Project/useCases';
 import { measureIntegratedLoudness } from '#/utils/audioMetering/measureIntegratedLoudness';
 import { measureTruePeak } from '#/utils/audioMetering/measureTruePeak';
 
+import { installStemSpoolStorage } from '../../../__tests__/installStemSpoolStorage';
 import { type ExportByteWriter, type ExportEncodeResult } from '../../../models/ExportAudioSource';
 import { loadExportSettings } from '../../../useCases/loadExportSettings';
 import * as normalizationUseCase from '../../../useCases/normalizeExportBuffer';
@@ -420,7 +421,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         cancelExport: vi.fn(),
         exportStems: async (options: Parameters<ExportStems>[0]) => {
             const stems: Map<string, AudioBuffer> = await mocks.exportStems(options);
-            options.onStemPlan?.([...stems.keys()]);
+            await options.onStemPlan?.([...stems.keys()], STEM_SHAPE);
             let index = 0;
             for (const [id, buffer] of stems) {
                 await options.onStem?.(id, buffer, index++, stems.size);
@@ -838,8 +839,17 @@ function expectPodcastBytes(bytes: Uint8Array, metadata: { title: string; artist
     expect(bytes[end + 1]! & 0xe0).toBe(0xe0);
 }
 
+/** The shape the render announces before the first stem; matches the 128-frame stereo stems below. */
+const STEM_SHAPE = { frameCount: 128, channelCount: 2 };
+
 describe('ExportDialog', () => {
+    // A scaled stem set is held in temporary storage before it is written.
+    let stemStorage: ReturnType<typeof installStemSpoolStorage>;
+
+    afterEach(() => stemStorage.restore());
+
     beforeEach(() => {
+        stemStorage = installStemSpoolStorage();
         vi.clearAllMocks();
         mocks.audioContext = asBaseAudioContext(createMockAudioContext());
         mocks.getAudioContext.mockImplementation(() => mocks.audioContext);
@@ -875,13 +885,31 @@ describe('ExportDialog', () => {
         expect(screen.getByText(/The Sourdaw bakery/)).toBeInTheDocument();
     });
 
+    it('presses exactly the chosen export type', () => {
+        render(<ExportDialog open onClose={vi.fn()} />);
+        const pressed = () =>
+            ['Mixdown (Whole loaf)', 'Stems (Slices)', 'Render to clip (Inline)'].map((name) =>
+                screen.getByRole('button', { name }).getAttribute('aria-pressed')
+            );
+        expect(pressed()).toEqual(['true', 'false', 'false']);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Stems (Slices)' }));
+        expect(pressed()).toEqual(['false', 'true', 'false']);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Render to clip (Inline)' }));
+        expect(pressed()).toEqual(['false', 'false', 'true']);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Mixdown (Whole loaf)' }));
+        expect(pressed()).toEqual(['true', 'false', 'false']);
+    });
+
     it.each([
         { mode: 'mixdown' as const, suggestedName: /^Sourdaw_Mixdown_\d+\.wav$/ },
         { mode: 'stems' as const, suggestedName: /^Sourdaw_Stems_\d+\.zip$/ },
     ])('names the browser $mode destination for the selected export mode', async ({ mode, suggestedName }) => {
         vi.mocked(isNativeProjectRuntimeAvailable).mockReturnValue(false);
         mocks.exportStems.mockImplementation(async (options) => {
-            options.onStemPlan?.(['track-1']);
+            await options.onStemPlan?.(['track-1'], STEM_SHAPE);
             await options.onStem?.('track-1', MockAudioBuffer.create(2, 128, 44100), 0, 1);
             return new Map();
         });
@@ -949,7 +977,7 @@ describe('ExportDialog', () => {
                     if (typeof options !== 'object' || !options.onStem) {
                         throw new Error('Missing awaited stem consumer');
                     }
-                    options.onStemPlan?.(['track-1']);
+                    await options.onStemPlan?.(['track-1'], STEM_SHAPE);
                     await options.onStem('track-1', buffer, 0, 1);
                     return new Map();
                 });
@@ -4072,13 +4100,15 @@ describe('ExportDialog', () => {
 
         it('lists each lowered stem and its amount, leaving out the untouched one', async () => {
             mocks.resolveOverGain.mockReturnValueOnce(gainFor(5.8)).mockReturnValueOnce(1);
-            mocks.resolveOverGain.mockReturnValueOnce(gainFor(2));
+            mocks.resolveOverGain.mockReturnValueOnce(gainFor(5.8));
 
             startStems(['Kick', 'Snare', 'Hat']);
             await completed();
 
-            expect(summary().textContent).toBe("2 files were turned down so their peaks don't clip.");
-            expect(listedFiles()).toEqual(['Kick.wav5.8 dB', 'Hat.wav2.0 dB']);
+            expect(summary().textContent).toBe(
+                "2 files were turned down by 5.8 dB so their peaks don't clip. Their balance is unchanged."
+            );
+            expect(listedFiles()).toEqual(['Kick.wav5.8 dB', 'Hat.wav5.8 dB']);
             expect(screen.getByText(HINT)).toBeInTheDocument();
         });
 

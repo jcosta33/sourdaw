@@ -110,7 +110,7 @@ describe('CrustMeteringStrip — semantic meter text', () => {
     it('uses theme-aware roles for neutral status, channel labels, and normal GR text', () => {
         render(<CrustMeteringStrip {...defaultProps({ grDb: 0 })} />);
 
-        expect(screen.getByText('Clear')).toHaveClass('bg-surface-default', 'text-text-secondary');
+        expect(screen.getByText('Clear')).toHaveClass('bg-surface-inset', 'text-text-secondary');
         for (const label of ['L', 'R']) {
             expect(screen.getByText(label)).toHaveClass('text-muted-foreground');
             expect(screen.getByText(label)).not.toHaveClass('text-muted-foreground/50');

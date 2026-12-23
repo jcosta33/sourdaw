@@ -28,20 +28,21 @@ type DawPluginChipProps = ButtonHTMLAttributes<HTMLButtonElement> & {
     caps?: boolean;
 };
 
+/** A key that is on: the light colour under it, and the label mixed from that light. */
 const ACTIVE_TONE_CLASS_NAMES: Record<NonNullable<DawPluginChipProps['tone']>, string> = {
-    neutral: 'border-border-active bg-surface-raised/60 text-text-primary',
-    amber: 'border-[var(--color-accent-amber)]/60 bg-[var(--color-accent-amber)]/14 text-[var(--color-accent-amber)]',
-    cyan: 'border-[var(--color-accent-cyan)]/60 bg-[var(--color-accent-cyan)]/12 text-[var(--color-accent-cyan)]',
-    peach: 'border-[var(--color-accent-peach)]/60 bg-[var(--color-accent-peach)]/12 text-[var(--color-accent-peach)]',
-    lavender:
-        'border-[var(--color-accent-lavender)]/60 bg-[var(--color-accent-lavender)]/12 text-[var(--color-accent-lavender)]',
-    mint: 'border-[var(--color-accent-mint)]/60 bg-[var(--color-accent-mint)]/12 text-[var(--color-accent-mint)]',
-    steel: 'border-[var(--color-accent-steel)]/60 bg-[var(--color-accent-steel)]/14 text-[var(--color-accent-steel)]',
-    danger: 'border-[var(--color-state-danger)]/60 bg-[var(--color-state-danger)]/12 text-[var(--color-state-danger)]',
-    rose: 'border-[var(--color-accent-rose)]/60 bg-[var(--color-accent-rose)]/14 text-[var(--color-accent-rose)]',
-    indigo: 'border-[var(--color-accent-indigo)]/60 bg-[var(--color-accent-indigo)]/12 text-[var(--color-accent-indigo)]',
-    sage: 'border-[var(--color-accent-sage)]/60 bg-[var(--color-accent-sage)]/12 text-[var(--color-accent-sage)]',
-    copper: 'border-[var(--color-accent-copper)]/60 bg-[var(--color-accent-copper)]/12 text-[var(--color-accent-copper)]',
+    neutral: '[--key-light:var(--color-lit)] text-text-primary',
+    amber: '[--key-light:var(--color-accent-amber)] text-key-label',
+    cyan: '[--key-light:var(--color-accent-cyan)] text-key-label',
+    peach: '[--key-light:var(--color-accent-peach)] text-key-label',
+    lavender: '[--key-light:var(--color-accent-lavender)] text-key-label',
+    mint: '[--key-light:var(--color-accent-mint)] text-key-label',
+    steel: '[--key-light:var(--color-accent-steel)] text-key-label',
+    danger: '[--key-light:var(--color-state-danger)] text-key-label',
+    rose: '[--key-light:var(--color-accent-rose)] text-key-label',
+    // Indigo is too dark to stay readable at the theme's share of the light.
+    indigo: '[--key-light:var(--color-accent-indigo)] [--key-label-tone:70%] text-key-label',
+    sage: '[--key-light:var(--color-accent-sage)] text-key-label',
+    copper: '[--key-light:var(--color-accent-copper)] text-key-label',
 };
 
 const SIZE_CLASS_NAMES: Record<NonNullable<DawPluginChipProps['size']>, string> = {
@@ -55,8 +56,8 @@ const SIZE_FONT_SIZES: Record<NonNullable<DawPluginChipProps['size']>, string> =
 };
 
 const SHAPE_CLASS_NAMES: Record<NonNullable<DawPluginChipProps['shape']>, string> = {
-    pill: 'rounded-full',
-    soft: 'rounded-[14px]',
+    pill: 'rounded-sm',
+    soft: 'rounded-lg',
 };
 
 /**
@@ -97,18 +98,18 @@ export const DawPluginChip = ({
             aria-pressed={props.role === 'radio' ? undefined : active}
             style={{ fontSize: SIZE_FONT_SIZES[size], ...style }}
             className={cn(
-                'inline-flex items-center justify-center border font-medium transition-[background-color,border-color,color,box-shadow]',
+                'inline-flex items-center justify-center font-medium transition-[background-color,border-color,color,box-shadow]',
                 'disabled:pointer-events-none disabled:opacity-45',
                 SIZE_CLASS_NAMES[size],
                 SHAPE_CLASS_NAMES[shape],
                 caps ? 'uppercase tracking-[0.18em]' : '',
-                active ? ACTIVE_TONE_CLASS_NAMES[tone] : 'border-border-soft bg-surface-well/50 text-text-secondary',
+                active ? cn('daw-key-on', ACTIVE_TONE_CLASS_NAMES[tone]) : 'daw-key text-text-secondary',
                 // Hover feedback is a promise that the control will respond, so
                 // an inert chip must not make it. Chosen here rather than with
                 // an `aria-disabled:hover:` variant because two variants of the
                 // same property resolve by stylesheet order, not by class-list
                 // order, and this has to win.
-                !active && !inert ? 'hover:border-border-active hover:text-text-primary' : '',
+                !active && !inert ? 'hover:daw-key-hover hover:text-text-primary' : '',
                 // Not `pointer-events-none`: the reason lives in `title`, and
                 // suppressing pointer events would take the explanation away
                 // with the interactivity.

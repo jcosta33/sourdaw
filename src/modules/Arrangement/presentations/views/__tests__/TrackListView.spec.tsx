@@ -304,6 +304,14 @@ describe('TrackListView', () => {
         expect(screen.getByRole('grid')).toHaveAttribute('aria-label', 'Track list');
     });
 
+    it('reserves scrollbar gutter on the track list scroll container', () => {
+        renderWithTooltip(<TrackListView />);
+        const grid = screen.getByRole('grid', { name: 'Track list' });
+        const scroller = grid.parentElement;
+        expect(scroller).toHaveAttribute('role', 'presentation');
+        expect(scroller).toHaveClass('overflow-y-auto', 'overflow-x-hidden', '[scrollbar-gutter:stable]');
+    });
+
     it('renders one outer row per track header with selection on that row', () => {
         renderWithTooltip(<TrackListView />);
         const rows = screen.getAllByRole('row');

@@ -40,8 +40,8 @@ export const DawMenuInlineEditor = ({
     };
 
     return (
-        <Stack gap={1} className="mx-1 my-0.5 rounded bg-surface-raised/80 px-2 py-1.5">
-            <label htmlFor={inputId} className="text-[9px] font-medium uppercase tracking-wider text-muted-foreground">
+        <Stack gap={1} className="mx-1 my-0.5 rounded bg-bg-recess px-2 py-1.5">
+            <label htmlFor={inputId} className="text-caption font-medium text-text-tertiary">
                 {label}
             </label>
             <DawCompactInput
@@ -53,7 +53,7 @@ export const DawMenuInlineEditor = ({
                 onKeyDown={handleKeyDown}
                 onBlur={onSubmit}
                 size="micro"
-                className="w-full text-[10px]"
+                className="w-full text-caption"
             />
         </Stack>
     );

@@ -331,6 +331,7 @@ const stampByActionType: Stamp = {
     createProjectFromTemplate: leaveUnstamped,
     setProductionBrief: leaveUnstamped,
     repairProjectData: leaveUnstamped,
+    setProjectTuning: leaveUnstamped,
     createVcaGroup: leaveUnstamped,
     assignToVca: leaveUnstamped,
     removeFromVca: leaveUnstamped,

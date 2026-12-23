@@ -5,6 +5,7 @@ import { getAllTracks } from '../../useCases/getAllTracks';
 import { assignToVca } from '../../useCases/vca/assignToVca';
 import { captureLegacyVcaState } from '../../useCases/vca/captureLegacyVcaState';
 
+import { isAssignToVcaSessionEntry } from './isLegacyVcaSessionEntry';
 import { toVcaGainExecutionResult } from './toVcaGainExecutionResult';
 
 export const handleAssignToVca = createHandler<'assignToVca'>({
@@ -38,5 +39,6 @@ export const handleAssignToVca = createHandler<'assignToVca'>({
             return group.id === alpha.payload.vcaGroupId ? membershipCount === 1 : membershipCount === 0;
         });
     },
+    validateSessionEntry: isAssignToVcaSessionEntry,
     undoable: true,
 });

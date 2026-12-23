@@ -1506,5 +1506,261 @@ describe('playMacro', () => {
                 payload: { laneId: generatedLaneId, pointId: generatedPointId },
             });
         });
+
+        it('remaps the recorded addClip id onto later moveClip and renameClip while leaving unrecorded clip ids untouched', async () => {
+            const clipMacro: Macro = {
+                id: 'map-add-clip-1',
+                name: 'Add clip then edit',
+                actions: [
+                    {
+                        type: 'addClip',
+                        payload: {
+                            trackId: 't1',
+                            name: 'Seed',
+                            type: 'midi',
+                            startBeat: 0,
+                            endBeat: 4,
+                            id: 'recorded-clip',
+                        },
+                    },
+                    {
+                        type: 'moveClip',
+                        payload: { clipId: 'recorded-clip', trackId: 't1', startBeat: 8 },
+                    },
+                    {
+                        type: 'renameClip',
+                        payload: { clipId: 'recorded-clip', name: 'Edited' },
+                    },
+                    {
+                        type: 'renameClip',
+                        payload: { clipId: 'existing-clip', name: 'Untouched' },
+                    },
+                ],
+                createdAt: 0,
+            };
+            macroStore.set({ macros: [clipMacro], recording: false, currentRecording: [] });
+
+            await playMacro('map-add-clip-1');
+
+            const createAction = executeAppActionMock.mock.calls[0]?.[0];
+            const generatedClipId = createAction?.type === 'addClip' ? createAction.payload.id : undefined;
+            expect(generatedClipId).toMatch(/^clip-command-/);
+            expect(executeAppActionMock.mock.calls[1]?.[0]).toMatchObject({
+                type: 'moveClip',
+                payload: { clipId: generatedClipId, trackId: 't1', startBeat: 8 },
+            });
+            expect(executeAppActionMock.mock.calls[2]?.[0]).toMatchObject({
+                type: 'renameClip',
+                payload: { clipId: generatedClipId, name: 'Edited' },
+            });
+            expect(executeAppActionMock.mock.calls[3]?.[0]).toMatchObject({
+                type: 'renameClip',
+                payload: { clipId: 'existing-clip', name: 'Untouched' },
+            });
+        });
+
+        it('remaps chained duplicateClip, duplicateClipToNextBar, splitClip, and glueClips ids', async () => {
+            registerHandlerMap({
+                glueClips: {
+                    undoable: false,
+                    describe: () => ({ label: 'Stub glue' }),
+                    execute: () => undefined,
+                    materializeCommandArguments: (action) => {
+                        action.payload.targetClipId ??= 'clip-glued-replay';
+                    },
+                },
+            });
+            try {
+                const chainMacro: Macro = {
+                    id: 'map-clip-chain-1',
+                    name: 'Chain clip creates',
+                    actions: [
+                        {
+                            type: 'duplicateClip',
+                            payload: { clipId: 'existing-source', targetClipId: 'recorded-dup-1' },
+                        },
+                        {
+                            type: 'duplicateClipToNextBar',
+                            payload: { clipId: 'recorded-dup-1', targetClipId: 'recorded-dup-2' },
+                        },
+                        {
+                            type: 'splitClip',
+                            payload: {
+                                clipId: 'recorded-dup-2',
+                                beat: 6,
+                                resolvedBeat: 6,
+                                targetNoteIds: ['recorded-note-1'],
+                                rightClipId: 'recorded-split-right',
+                            },
+                        },
+                        {
+                            type: 'glueClips',
+                            payload: {
+                                clipIds: ['recorded-dup-1', 'recorded-split-right', 'existing-other'],
+                                targetClipId: 'recorded-glued',
+                            },
+                        },
+                        {
+                            type: 'renameClip',
+                            payload: { clipId: 'recorded-glued', name: 'Glued' },
+                        },
+                    ],
+                    createdAt: 0,
+                };
+                macroStore.set({ macros: [chainMacro], recording: false, currentRecording: [] });
+
+                await playMacro('map-clip-chain-1');
+
+                const dup1Action = executeAppActionMock.mock.calls[0]?.[0];
+                const dup1Id = dup1Action?.type === 'duplicateClip' ? dup1Action.payload.targetClipId : undefined;
+                expect(dup1Id).toMatch(/^clip-command-/);
+
+                const dup2Action = executeAppActionMock.mock.calls[1]?.[0];
+                expect(dup2Action).toMatchObject({
+                    type: 'duplicateClipToNextBar',
+                    payload: { clipId: dup1Id },
+                });
+                const dup2Id =
+                    dup2Action?.type === 'duplicateClipToNextBar' ? dup2Action.payload.targetClipId : undefined;
+                expect(dup2Id).toMatch(/^clip-command-/);
+
+                const splitAction = executeAppActionMock.mock.calls[2]?.[0];
+                expect(splitAction).toMatchObject({
+                    type: 'splitClip',
+                    payload: { clipId: dup2Id, beat: 6 },
+                });
+                const splitPayload = splitAction?.type === 'splitClip' ? splitAction.payload : undefined;
+                expect(splitPayload?.resolvedBeat).toBeUndefined();
+                expect(splitPayload?.targetNoteIds).toBeUndefined();
+                const rightId = splitPayload?.rightClipId;
+                expect(rightId).toMatch(/^clip-command-/);
+
+                const glueAction = executeAppActionMock.mock.calls[3]?.[0];
+                expect(glueAction).toMatchObject({
+                    type: 'glueClips',
+                    payload: { clipIds: [dup1Id, rightId, 'existing-other'], targetClipId: 'clip-glued-replay' },
+                });
+                expect(executeAppActionMock.mock.calls[4]?.[0]).toMatchObject({
+                    type: 'renameClip',
+                    payload: { clipId: 'clip-glued-replay', name: 'Glued' },
+                });
+            } finally {
+                clearHandlerRegistry();
+            }
+        });
+
+        it('remaps multi-field clip actions moveClips, crossfadeClips, copyMidiArticulations, and assignGrooveTemplate', async () => {
+            const multiMacro: Macro = {
+                id: 'map-clip-multi-1',
+                name: 'Multi-field clip remaps',
+                actions: [
+                    {
+                        type: 'addClip',
+                        payload: {
+                            trackId: 't1',
+                            name: 'A',
+                            type: 'midi',
+                            startBeat: 0,
+                            endBeat: 4,
+                            id: 'recorded-a',
+                        },
+                    },
+                    {
+                        type: 'addClip',
+                        payload: {
+                            trackId: 't1',
+                            name: 'B',
+                            type: 'midi',
+                            startBeat: 4,
+                            endBeat: 8,
+                            id: 'recorded-b',
+                        },
+                    },
+                    {
+                        type: 'moveClips',
+                        payload: {
+                            moves: [
+                                { clipId: 'recorded-a', trackId: 't1', startBeat: 8 },
+                                { clipId: 'existing-c', trackId: 't1', startBeat: 12 },
+                            ],
+                            ripple: false,
+                        },
+                    },
+                    {
+                        type: 'crossfadeClips',
+                        payload: {
+                            clipAId: 'recorded-a',
+                            clipBId: 'recorded-b',
+                            durationBeats: 0.5,
+                        },
+                    },
+                    {
+                        type: 'copyMidiArticulations',
+                        payload: {
+                            trackId: 't1',
+                            sourceClipId: 'recorded-a',
+                            targetClipId: 'recorded-b',
+                            notePairs: [],
+                            expectedSourceNotes: [],
+                            expectedTargetNotes: [],
+                            expectedTrackFrozen: false,
+                            expectedSourceClipLocked: false,
+                            expectedTargetClipLocked: false,
+                        },
+                    },
+                    {
+                        type: 'assignGrooveTemplate',
+                        payload: { consumerType: 'clip', consumerId: 'recorded-a', templateId: 'g1', amount: 1 },
+                    },
+                    {
+                        type: 'assignGrooveTemplate',
+                        payload: {
+                            consumerType: 'yeast-processor',
+                            consumerId: 'recorded-a',
+                            templateId: 'g1',
+                            amount: 1,
+                        },
+                    },
+                ],
+                createdAt: 0,
+            };
+            macroStore.set({ macros: [multiMacro], recording: false, currentRecording: [] });
+
+            await playMacro('map-clip-multi-1');
+
+            const addA = executeAppActionMock.mock.calls[0]?.[0];
+            const addB = executeAppActionMock.mock.calls[1]?.[0];
+            const idA = addA?.type === 'addClip' ? addA.payload.id : undefined;
+            const idB = addB?.type === 'addClip' ? addB.payload.id : undefined;
+            expect(idA).toMatch(/^clip-command-/);
+            expect(idB).toMatch(/^clip-command-/);
+
+            expect(executeAppActionMock.mock.calls[2]?.[0]).toMatchObject({
+                type: 'moveClips',
+                payload: {
+                    moves: [
+                        { clipId: idA, trackId: 't1', startBeat: 8 },
+                        { clipId: 'existing-c', trackId: 't1', startBeat: 12 },
+                    ],
+                    ripple: false,
+                },
+            });
+            expect(executeAppActionMock.mock.calls[3]?.[0]).toMatchObject({
+                type: 'crossfadeClips',
+                payload: { clipAId: idA, clipBId: idB, durationBeats: 0.5 },
+            });
+            expect(executeAppActionMock.mock.calls[4]?.[0]).toMatchObject({
+                type: 'copyMidiArticulations',
+                payload: { sourceClipId: idA, targetClipId: idB },
+            });
+            expect(executeAppActionMock.mock.calls[5]?.[0]).toMatchObject({
+                type: 'assignGrooveTemplate',
+                payload: { consumerType: 'clip', consumerId: idA, templateId: 'g1', amount: 1 },
+            });
+            expect(executeAppActionMock.mock.calls[6]?.[0]).toMatchObject({
+                type: 'assignGrooveTemplate',
+                payload: { consumerType: 'yeast-processor', consumerId: 'recorded-a', templateId: 'g1', amount: 1 },
+            });
+        });
     });
 });

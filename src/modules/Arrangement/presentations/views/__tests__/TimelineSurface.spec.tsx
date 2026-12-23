@@ -25,6 +25,7 @@ const zoomHandlers = vi.hoisted(() => ({
     selection: null as null | ((range: { startBeat: number; endBeat: number }) => void),
     playhead: null as null | (() => void),
     trackStoreRef: { current: null as null | Store<unknown> },
+    warpStateStoreRef: { current: null as null | Store<unknown> },
     timelineViewStoreRef: { current: null as null | Store<unknown> },
     transportStoreRef: { current: null as null | Store<unknown> },
 }));
@@ -237,6 +238,12 @@ vi.mock('../../../stores/trackStore', () => {
 vi.mock('../../../stores/takeLaneStore', () => ({
     takeLaneStore: createReactiveStoreFixture({ initialValue: { lanes: [] } }),
 }));
+
+vi.mock('../../../stores/warpStates', () => {
+    const store = createReactiveStoreFixture({ initialValue: { states: {} } });
+    zoomHandlers.warpStateStoreRef.current = store;
+    return { warpStateStore: store };
+});
 
 vi.mock('#/modules/Transport/stores', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/Transport/stores')>();
@@ -536,6 +543,47 @@ describe('TimelineSurface', () => {
             });
         } finally {
             root.classList.remove('light');
+        }
+    });
+
+    it('redraws when warpStateStore updates while transport is stopped and unsubscribes on unmount', async () => {
+        try {
+            scheduler.loop = null;
+            zoomHandlers.transportStoreRef.current?.set({ isPlaying: false });
+            renderModelRef.tracks = [{ id: 'audio-1', height: 64 }];
+            const { unmount } = renderWithTooltip(<TimelineSurface />);
+            await waitFor(() => expect(scheduler.loop).not.toBeNull());
+            const renderer = await vi.mocked(createTimelineRenderer).mock.results.at(-1)!.value;
+
+            act(() => scheduler.loop!());
+            vi.mocked(renderer.render).mockClear();
+            act(() => scheduler.loop!());
+            expect(renderer.render).not.toHaveBeenCalled();
+
+            act(() => {
+                zoomHandlers.warpStateStoreRef.current?.set({
+                    states: {
+                        'clip-1': {
+                            enabled: true,
+                            originalTempo: 120,
+                            stretchMode: 'repitch',
+                            markers: [{ id: 'm1', originalBeat: 2, warpedBeat: 3 }],
+                        },
+                    },
+                });
+            });
+            act(() => scheduler.loop!());
+            expect(renderer.render).toHaveBeenCalledOnce();
+
+            vi.mocked(renderer.render).mockClear();
+            unmount();
+            act(() => {
+                zoomHandlers.warpStateStoreRef.current?.set({ states: {} });
+            });
+            expect(renderer.render).not.toHaveBeenCalled();
+        } finally {
+            renderModelRef.tracks = [];
+            zoomHandlers.warpStateStoreRef.current?.set({ states: {} });
         }
     });
 });

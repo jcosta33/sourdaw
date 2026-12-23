@@ -20,6 +20,9 @@ export function projectDeviceSnapshots(snapshots: readonly DeviceSnapshot[]): De
         if (snapshot.externalStateChunk) {
             device.externalStateChunk = snapshot.externalStateChunk;
         }
+        if (snapshot.externalPluginPortableId) {
+            device.externalPluginPortableId = snapshot.externalPluginPortableId;
+        }
         if (snapshot.deviceState) {
             device.deviceState = structuredClone(snapshot.deviceState);
         }

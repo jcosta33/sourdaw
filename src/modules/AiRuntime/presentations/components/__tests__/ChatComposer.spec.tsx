@@ -50,9 +50,39 @@ describe('ChatComposer', () => {
 
         const select = screen.getByRole('combobox', { name: 'Agent execution mode' });
         expect(select).toBeInTheDocument();
-        expect(select).toHaveClass('h-5', 'bg-surface-inset');
+        expect(select).toHaveClass('h-5', 'daw-inset-surface');
 
         fireEvent.change(select, { target: { value: 'apply' } });
         expect(onExecutionModeChange).toHaveBeenCalledWith('apply');
+    });
+
+    it.each([
+        { state: 'idle', inputValue: '', isGenerating: false, variant: 'default', muted: true },
+        { state: 'ready to send', inputValue: 'hello', isGenerating: false, variant: 'default', muted: false },
+        { state: 'generating', inputValue: '', isGenerating: true, variant: 'destructive', muted: false },
+    ])('draws the $state send button as a plain $variant key', ({ inputValue, isGenerating, variant, muted }) => {
+        render(
+            <ChatComposer
+                executionMode="explain"
+                executionModes={['explain']}
+                enableReasoning={false}
+                isGenerating={isGenerating}
+                inputValue={inputValue}
+                textareaRef={createRef<HTMLTextAreaElement>()}
+                onChange={vi.fn()}
+                onKeyDown={vi.fn()}
+                onExecutionModeChange={vi.fn()}
+                onToggleReasoning={vi.fn()}
+                onSend={vi.fn()}
+                onStop={vi.fn()}
+            />
+        );
+
+        // The composer's only buttons are the reasoning toggle and, after it, send or stop.
+        const [, button] = screen.getAllByRole('button');
+        expect(button).toHaveAttribute('data-variant', variant);
+        expect(button).toHaveClass('daw-key');
+        expect(button?.className).not.toMatch(/(?:^|\s|:)(?:bg|shadow)-/u);
+        expect(button?.classList.contains('text-muted-foreground')).toBe(muted);
     });
 });

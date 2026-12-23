@@ -3,7 +3,7 @@ import { type MouseEvent, type ReactElement, type RefObject } from 'react';
 import { cn } from '#/utils/Styles/cn';
 
 import { type AutomationLane, type AutomationPoint } from '../../../../models/AutomationViewTypes';
-import { curveLabel, formatParameterValue } from '../../../helpers/automationLaneConstants';
+import { curveLabel, formatParameterValue, type ParameterDisplayRange } from '../../../helpers/automationLaneConstants';
 import { LANE_HEIGHT } from '../../../helpers/automationViewHelpers';
 import { AutomationObjectRegion } from '../AutomationObjectRegion';
 
@@ -209,6 +209,7 @@ type BreakpointNodeProps = {
     curveColor: string;
     parameterId: string;
     parameterUnit: string | undefined;
+    parameterRange: ParameterDisplayRange;
     handlers: AutomationLanePointHandlers;
 };
 
@@ -267,6 +268,7 @@ const BreakpointNode = ({
     curveColor,
     parameterId,
     parameterUnit,
+    parameterRange,
     handlers,
 }: BreakpointNodeProps): ReactElement => {
     const nodeSize = breakpointNodeSize({ isDragging, isHovered, isSelected });
@@ -315,7 +317,7 @@ const BreakpointNode = ({
                 <BreakpointValueTooltip
                     cx={cx}
                     cy={cy}
-                    value={formatParameterValue(point.value, parameterId, parameterUnit)}
+                    value={formatParameterValue(point.value, parameterId, parameterUnit, parameterRange)}
                 />
             ) : null}
         </g>
@@ -343,10 +345,10 @@ const BreakpointValueTooltip = ({ cx, cy, value }: BreakpointValueTooltipProps):
 );
 
 type BreakpointNodesProps = {
+    lane: Pick<AutomationLane, 'parameterId' | 'minValue' | 'maxValue'>;
     visiblePoints: AutomationPoint[];
     geometry: LaneGeometry;
     curveColor: string;
-    parameterId: string;
     parameterUnit: string | undefined;
     dragPointBeat: number | null;
     hoveredBeat: number | null;
@@ -355,34 +357,38 @@ type BreakpointNodesProps = {
 };
 
 const BreakpointNodes = ({
+    lane,
     visiblePoints,
     geometry,
     curveColor,
-    parameterId,
     parameterUnit,
     dragPointBeat,
     hoveredBeat,
     selectedSet,
     handlers,
-}: BreakpointNodesProps): ReactElement => (
-    <>
-        {visiblePoints.map((point, ptIdx) => (
-            <BreakpointNode
-                key={`pt-${String(ptIdx)}-${point.beat}`}
-                point={point}
-                cx={geometry.beatToX(point.beat)}
-                cy={geometry.valueToY(point.value)}
-                isDragging={dragPointBeat === point.beat}
-                isHovered={hoveredBeat === point.beat}
-                isSelected={selectedSet.has(point.beat)}
-                curveColor={curveColor}
-                parameterId={parameterId}
-                parameterUnit={parameterUnit}
-                handlers={handlers}
-            />
-        ))}
-    </>
-);
+}: BreakpointNodesProps): ReactElement => {
+    const parameterRange: ParameterDisplayRange = { minValue: lane.minValue, maxValue: lane.maxValue };
+    return (
+        <>
+            {visiblePoints.map((point, ptIdx) => (
+                <BreakpointNode
+                    key={`pt-${String(ptIdx)}-${point.beat}`}
+                    point={point}
+                    cx={geometry.beatToX(point.beat)}
+                    cy={geometry.valueToY(point.value)}
+                    isDragging={dragPointBeat === point.beat}
+                    isHovered={hoveredBeat === point.beat}
+                    isSelected={selectedSet.has(point.beat)}
+                    curveColor={curveColor}
+                    parameterId={lane.parameterId}
+                    parameterUnit={parameterUnit}
+                    parameterRange={parameterRange}
+                    handlers={handlers}
+                />
+            ))}
+        </>
+    );
+};
 
 type SelectionHandlesProps = { overlay: SelectionOverlay; curveColor: string };
 
@@ -465,10 +471,10 @@ export const AutomationLaneGraph = (props: AutomationLaneGraphProps): ReactEleme
                 onTensionMouseDown={handlers.onTensionMouseDown}
             />
             <BreakpointNodes
+                lane={lane}
                 visiblePoints={visiblePoints}
                 geometry={geometry}
                 curveColor={curveColor}
-                parameterId={lane.parameterId}
                 parameterUnit={parameterUnit}
                 dragPointBeat={dragPointBeat}
                 hoveredBeat={hoveredBeat}

@@ -323,6 +323,7 @@ export const masterGainProjectionByActionType: {
     createProjectFromTemplate: keepMasterPercent,
     setProductionBrief: keepMasterPercent,
     repairProjectData: keepMasterPercent,
+    setProjectTuning: keepMasterPercent,
     createVcaGroup: keepMasterPercent,
     assignToVca: keepMasterPercent,
     removeFromVca: keepMasterPercent,

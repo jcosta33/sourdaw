@@ -19,7 +19,7 @@ export function DesktopStartupError({
                 </h1>
                 <p className="mt-2 text-sm text-muted-foreground">{message}</p>
                 <button
-                    className="mt-5 rounded border border-border bg-surface-raised px-4 py-2 text-sm font-medium hover:bg-surface-overlay focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="mt-5 rounded border border-border bg-surface-raised px-4 py-2 text-sm font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     onClick={onReload}
                     type="button"
                 >

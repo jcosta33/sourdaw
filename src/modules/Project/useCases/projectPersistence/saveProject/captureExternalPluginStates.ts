@@ -1,3 +1,4 @@
+import { logger } from '#/infra/logger/appLogger';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { isExternalPluginDeviceType } from '#/modules/Arrangement/useCases';
 import { executeAppActionBatch } from '#/modules/Command/useCases';
@@ -7,6 +8,7 @@ import {
     readExternalPluginStateForCapture,
     shouldWarnExternalPluginRestoreFailure,
 } from '#/modules/PluginHost/useCases';
+import { type AppAction } from '#/utils/handlerContract';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { capturedNativePluginStateCache } from './capturedNativePluginStateCache';
@@ -33,6 +35,7 @@ type DeviceWitness = {
     readonly deviceType: string;
     readonly instanceId: string;
     readonly stateChunk: string | null;
+    readonly portableId: string | undefined;
 };
 
 function hasExactDeviceWitness(witness: DeviceWitness): boolean {
@@ -112,6 +115,65 @@ function isAcceptedBatchStatus(status: string): boolean {
     return status === 'committed' || status === 'committed-with-warning' || status === 'ambiguous';
 }
 
+type CapturedRead = Extract<Awaited<ReturnType<typeof readExternalPluginStateForCapture>>, { status: 'captured' }>;
+
+type CapturePayload = Extract<Extract<AppAction, { type: 'setExternalPluginState' }>['payload'], { intent: 'capture' }>;
+
+/**
+ * Whether there is nothing to commit. A chunk the project already stores is
+ * recorded as accepted here, whether or not its id still needs writing.
+ */
+function acceptStoredCapture(read: CapturedRead, { instanceId, stateChunk, portableId }: DeviceWitness): boolean {
+    // An unchanged host state must not replace a newer chunk, whichever id is stored beside it.
+    if (read.stateChunk !== stateChunk) {
+        return wasCaptureAccepted(instanceId, read.stateChunk, read.authorityToken);
+    }
+    recordAcceptedCapture(instanceId, read.stateChunk, read.authorityToken);
+    // An older device with unchanged state still needs the id written beside it.
+    return read.portableId === undefined || read.portableId === portableId;
+}
+
+/** One captured state as a Command, refused once the project, the device or the plugin runtime has moved on. */
+function commitCapturedState(
+    read: CapturedRead,
+    witness: DeviceWitness,
+    originalRevision: ReturnType<typeof captureProjectRevision>,
+    mutationIsAuthorized: ReturnType<typeof captureProjectMutationAuthorization>
+): ReturnType<typeof executeAppActionBatch> {
+    const payload: CapturePayload = {
+        intent: 'capture',
+        deviceId: witness.deviceId,
+        stateChunk: read.stateChunk,
+        expectedInstanceId: witness.instanceId,
+        expectedStateChunk: witness.stateChunk,
+    };
+    if (read.portableId !== undefined) {
+        payload.portableId = read.portableId;
+    }
+    let ownerBound = false;
+    return executeAppActionBatch([{ type: 'setExternalPluginState', payload }], {
+        groupLabel: 'Capture plugin state',
+        skipMacroRecording: true,
+        authorizeFirstHandler: () => {
+            ownerBound = true;
+            if (!mutationIsAuthorized()) {
+                return 'Project changed while plugin state was captured';
+            }
+            if (captureProjectRevision() !== originalRevision) {
+                return 'Project revision changed while plugin state was captured';
+            }
+            if (!hasExactDeviceWitness(witness)) {
+                return 'Plugin device changed while its state was captured';
+            }
+            if (!read.isCurrent()) {
+                return 'Plugin runtime changed while its state was captured';
+            }
+            return null;
+        },
+        shouldExecute: () => !ownerBound || (mutationIsAuthorized() && read.isCurrent()),
+    });
+}
+
 /**
  * Capture every loaded native plugin through a revision-, device-, and
  * native-generation-bound Command commit.
@@ -138,6 +200,7 @@ export async function captureExternalPluginStates(): Promise<ExternalPluginCaptu
                 deviceType: openingDevice.type,
                 instanceId,
                 stateChunk: openingDevice.externalStateChunk ?? null,
+                portableId: openingDevice.externalPluginPortableId,
             };
             const originalRevision = captureProjectRevision();
             const mutationIsAuthorized = captureProjectMutationAuthorization();
@@ -164,54 +227,19 @@ export async function captureExternalPluginStates(): Promise<ExternalPluginCaptu
                 continue;
             }
 
-            if (wasCaptureAccepted(instanceId, read.stateChunk, read.authorityToken)) {
+            if (acceptStoredCapture(read, witness)) {
                 continue;
             }
 
-            if (read.stateChunk === witness.stateChunk) {
-                recordAcceptedCapture(instanceId, read.stateChunk, read.authorityToken);
-                continue;
-            }
-
-            let ownerBound = false;
-            const result = await executeAppActionBatch(
-                [
-                    {
-                        type: 'setExternalPluginState',
-                        payload: {
-                            intent: 'capture',
-                            deviceId: witness.deviceId,
-                            stateChunk: read.stateChunk,
-                            expectedInstanceId: witness.instanceId,
-                            expectedStateChunk: witness.stateChunk,
-                        },
-                    },
-                ],
-                {
-                    groupLabel: 'Capture plugin state',
-                    skipMacroRecording: true,
-                    authorizeFirstHandler: () => {
-                        ownerBound = true;
-                        if (!mutationIsAuthorized()) {
-                            return 'Project changed while plugin state was captured';
-                        }
-                        if (captureProjectRevision() !== originalRevision) {
-                            return 'Project revision changed while plugin state was captured';
-                        }
-                        if (!hasExactDeviceWitness(witness)) {
-                            return 'Plugin device changed while its state was captured';
-                        }
-                        if (!read.isCurrent()) {
-                            return 'Plugin runtime changed while its state was captured';
-                        }
-                        return null;
-                    },
-                    shouldExecute: () => !ownerBound || (mutationIsAuthorized() && read.isCurrent()),
-                }
-            );
+            const result = await commitCapturedState(read, witness, originalRevision, mutationIsAuthorized);
 
             if (isAcceptedBatchStatus(result.status)) {
                 recordAcceptedCapture(instanceId, read.stateChunk, read.authorityToken);
+                continue;
+            }
+            // An id-only write carries the chunk already stored, so no state is unsaved and the next Save retries it.
+            if (read.stateChunk === witness.stateChunk) {
+                logger.warn(`Plugin id write for device ${witness.deviceId} was not accepted: ${result.status}.`);
                 continue;
             }
             rejectOrPreserve(rejection, preservedPlugins, rejectedCaptures);

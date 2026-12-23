@@ -366,6 +366,7 @@ const runtimeActionMembershipByActionType = {
     restoreStripSilenceState: false,
     createProjectFromTemplate: false,
     repairProjectData: false,
+    setProjectTuning: false,
     restoreLegacyVcaState: false,
     restoreMidiOutput: false,
     replayGeneratedMidi: false,

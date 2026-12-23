@@ -39,18 +39,22 @@ describe('DawPickerRow', () => {
     });
 
     describe('active vs inactive styling', () => {
-        it('applies the active border/background class when active is true', () => {
+        it('applies the active recessed selection class when active is true', () => {
             render(<DawPickerRow heading="Item" active onClick={vi.fn()} />);
             const button = screen.getByRole('button', { name: 'Item' });
-            expect(button.className).toContain('border-white/16');
-            expect(button.className).toContain('bg-white/[0.04]');
+            expect(button.className).toContain('bg-surface-raised');
+            expect(button.className).toContain('var(--color-light-edge)');
+            expect(button.className).toContain('text-text-primary');
+            expect(button.className).toContain('inset_2px_0_0_var(--color-lit)');
         });
 
-        it('applies the transparent-border hover class when active is false', () => {
+        it('applies the recessed hover class when active is false', () => {
             render(<DawPickerRow heading="Item" onClick={vi.fn()} />);
             const button = screen.getByRole('button', { name: 'Item' });
-            expect(button.className).toContain('border-transparent');
-            expect(button.className).toContain('hover:bg-white/[0.03]');
+            expect(button.className).toContain('bg-bg-recess');
+            expect(button.className).toContain('hover:bg-surface-raised/60');
+            expect(button.className).toContain('hover:text-text-primary');
+            expect(button.className).not.toContain('inset_2px_0_0_var(--color-lit)');
         });
 
         it('merges a custom className without clobbering the base variant classes', () => {
@@ -58,7 +62,7 @@ describe('DawPickerRow', () => {
             const button = screen.getByRole('button', { name: 'Item' });
             expect(button.className).toContain('my-custom');
             // active variant class survives the merge
-            expect(button.className).toContain('bg-white/[0.04]');
+            expect(button.className).toContain('bg-surface-raised');
         });
     });
 
@@ -73,12 +77,12 @@ describe('DawPickerRow', () => {
             const button = screen.getByRole('button', { name: 'Item' });
             expect(button.className).toContain('px-3 py-2');
             expect(button.className).not.toContain('px-2 py-1.5');
-            expect(screen.getByText('Item').className).toContain('text-[11px]');
+            expect(screen.getByText('Item').className).toContain('text-xs');
         });
 
         it('uses the smaller heading text size when compact is true', () => {
             render(<DawPickerRow heading="Item" compact onClick={vi.fn()} />);
-            expect(screen.getByText('Item').className).toContain('text-[10px]');
+            expect(screen.getByText('Item').className).toContain('text-caption');
         });
     });
 
@@ -102,18 +106,18 @@ describe('DawPickerRow', () => {
             expect(screen.queryByTestId('end')).toBeNull();
         });
 
-        it('renders the description with a tight leading/tracked muted style when provided (compact)', () => {
+        it('renders the description in tertiary caption text with tight leading when provided (compact)', () => {
             render(<DawPickerRow heading="Item" description="Detail" onClick={vi.fn()} />);
             const desc = screen.getByText('Detail');
-            expect(desc.className).toContain('text-muted-foreground/65');
+            expect(desc.className).toContain('text-text-tertiary');
             expect(desc.className).toContain('leading-tight');
-            // compact=true → text-[9px]
-            expect(desc.className).toContain('text-[9px]');
+            // the caption size applies at both densities
+            expect(desc.className).toContain('text-caption');
         });
 
-        it('uses the larger description text size when compact is false', () => {
+        it('uses the caption description size when compact is false', () => {
             render(<DawPickerRow heading="Item" description="Detail" compact={false} onClick={vi.fn()} />);
-            expect(screen.getByText('Detail').className).toContain('text-[10px]');
+            expect(screen.getByText('Detail').className).toContain('text-caption');
         });
 
         it('does not render a description node when omitted', () => {

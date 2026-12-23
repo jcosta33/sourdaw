@@ -238,6 +238,7 @@ const SidebarContent = ({ style, onClose, panelActions }: SidebarProps): ReactEl
                     activeId={libSubTab}
                     items={LIBRARY_SUB_TAB_ITEMS}
                     onChange={setLibSubTab}
+                    variant="inlay"
                     className="shrink-0 px-2 pb-2"
                     scrollerClassName="gap-1"
                     tabClassName={LIBRARY_SUB_TAB_CLASS_NAME}
@@ -279,8 +280,9 @@ const SidebarContent = ({ style, onClose, panelActions }: SidebarProps): ReactEl
                     preview.stop();
                     setActiveTab(tab);
                 }}
-                className="shrink-0 border-b border-border/20 bg-surface-base/80"
-                scrollerClassName="w-full px-1 py-1.5"
+                variant="inlay"
+                className="shrink-0 border-b border-border/20"
+                scrollerClassName="w-full"
                 tabClassName={MAIN_TAB_CLASS_NAME}
             />
             {currentStack.length > 1 ? (

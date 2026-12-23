@@ -424,6 +424,19 @@ export type ArrangementClipAppAction =
               /** Internal stale-replay guards. AiRuntime payload validation rejects these fields. */
               expectedFadeInBeats?: number;
               expectedFadeOutBeats?: number;
+              /** Internal partial-fade endpoint restore & replay guard. AiRuntime payload validation rejects these fields. */
+              partialFadeCapture?: {
+                  fadeInStartGain?: number;
+                  fadeInEndGain?: number;
+                  fadeOutStartGain?: number;
+                  fadeOutEndGain?: number;
+              };
+              expectedPartialFadeCapture?: {
+                  fadeInStartGain?: number;
+                  fadeInEndGain?: number;
+                  fadeOutStartGain?: number;
+                  fadeOutEndGain?: number;
+              };
           };
       }
     | { type: 'normalizeClip'; payload: { clipId: string; mode?: 'peak' | 'rms' | 'lufs'; targetDb?: number } }
@@ -506,6 +519,15 @@ export type ArrangementClipAppAction =
                *  before reverse mirrored them still decode. */
               fadeInBeats?: number;
               fadeOutBeats?: number;
+              /** Optional exact micro-fade flag restore. Absent preserves legacy undo entries. */
+              skipMicroFadeCapture?: { in: boolean; out: boolean };
+              /** Optional exact partial fade endpoint restore. Absent preserves legacy undo entries. */
+              partialFadeCapture?: {
+                  fadeInStartGain?: number;
+                  fadeInEndGain?: number;
+                  fadeOutStartGain?: number;
+                  fadeOutEndGain?: number;
+              };
               /** Offset the restore puts back; optional so older undo entries still decode. */
               audioOffsetBeats?: number;
               /** Modern exact optional alias capture. Absent retains the older numeric/omitted contract. */
@@ -605,6 +627,10 @@ export type ArrangementClipAppAction =
                    * untouched.
                    */
                   clipBAudioSource?: ClipAudioSourceSnapshot;
+                  /** Partial fade-out endpoints on clip A; absent on legacy entries. */
+                  clipAPartialFadeOut?: { fadeOutStartGain?: number; fadeOutEndGain?: number };
+                  /** Partial fade-in endpoints on clip B; absent on legacy entries. */
+                  clipBPartialFadeIn?: { fadeInStartGain?: number; fadeInEndGain?: number };
               };
               replacement: {
                   clipAEndBeat: number;
@@ -615,6 +641,8 @@ export type ArrangementClipAppAction =
                   clipBMidiOffsetBeats?: number;
                   clipBLoopOriginBeat?: number;
                   clipBAudioSource?: ClipAudioSourceSnapshot;
+                  clipAPartialFadeOut?: { fadeOutStartGain?: number; fadeOutEndGain?: number };
+                  clipBPartialFadeIn?: { fadeInStartGain?: number; fadeInEndGain?: number };
               };
           };
       }

@@ -4,6 +4,7 @@ import { Snowflake, Zap, AlertCircle, RefreshCw } from 'lucide-react';
 
 import { DawCompactInput } from '#/components/daw/DawCompactInput';
 import { DawMeterBar } from '#/components/daw/DawMeterBar';
+import { RECESSED_SURFACE_CLASS_NAME } from '#/components/daw/recessedSurface';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Tooltip, TooltipTrigger, TooltipContent } from '#/components/ui/tooltip';
@@ -163,7 +164,11 @@ export const TrackHeaderSection = ({ track }: TrackHeaderSectionProps): ReactEle
                         <Button
                             variant="ghost"
                             size="xs"
-                            className="w-full justify-start font-normal h-7 bg-surface-overlay border border-transparent hover:border-border/50"
+                            className={cn(
+                                'w-full justify-start font-normal h-7 border border-transparent hover:border-border/50',
+                                RECESSED_SURFACE_CLASS_NAME,
+                                'hover:bg-bg-recess'
+                            )}
                             onClick={() => {
                                 setEditingName(true);
                                 setNameValue(track.name);

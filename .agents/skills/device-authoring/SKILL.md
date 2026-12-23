@@ -12,7 +12,7 @@ description: >-
 
 ## Purpose
 
-A built-in device is one identity spread over a descriptor, a Rust engine, an engine node, a worklet processor, an offline path and a panel. A change that reaches only some layers ships a control that looks alive and is not. Long-form anatomy and wiring order: [docs/architecture/08-device-authoring.md](../../../docs/architecture/08-device-authoring.md); wasm build and loading: [docs/architecture/07-wasm-dsp-pipeline.md](../../../docs/architecture/07-wasm-dsp-pipeline.md). This skill holds the rules and the traps; it does not repeat them.
+A built-in device is one identity spread over a descriptor, a Rust engine, an engine node, a worklet processor, an offline path and a panel. A change that reaches only some layers ships a control that looks alive and is not. When adding a device or modifying the WASM pipeline, read [docs/architecture/08-device-authoring.md](../../../docs/architecture/08-device-authoring.md) and [docs/architecture/07-wasm-dsp-pipeline.md](../../../docs/architecture/07-wasm-dsp-pipeline.md). This skill holds the rules and the traps; it does not repeat them.
 
 ## Touch map
 
@@ -44,7 +44,7 @@ The descriptor parameter id, the engine parameter name, the processor translatio
 
 **Why:** every layer forwards a parameter name verbatim, so the mismatch surfaces nowhere.
 
-**Enforced by:** `src/modules/Arrangement/models/PluginDescriptors/__tests__/descriptorEngineParamWeld.spec.ts` (reads descriptors, processor translation and Rust arms from the shipped files), `nativeDspDeviceTypeWeld.spec.ts` in `repositories/deviceStrategy/__tests__/` for device types. Fill the device's row in the weld's `PARAM_NAME_TRANSLATIONS` (keyed by device type; the compiler demands the row): the processor's translation and, where the engine names differ, its `*ParamNames.ts` table.
+**Enforced by:** `src/modules/Arrangement/models/PluginDescriptors/__tests__/descriptorEngineParamWeld.spec.ts` (reads descriptors, processor translation and Rust arms from the shipped files), `src/modules/AudioEngine/repositories/deviceStrategy/__tests__/nativeDspDeviceTypeWeld.spec.ts` for device types. Fill the device's row in the weld's `PARAM_NAME_TRANSLATIONS` (keyed by device type; the compiler demands the row): the processor's translation and, where the engine names differ, its `*ParamNames.ts` table.
 
 ### 2. Every exposed control does something
 
@@ -52,7 +52,7 @@ Never ship a label, knob or automatable parameter without its DSP. If the DSP is
 
 **Why:** a dead control consumes an automation lane and survives save and reload.
 
-**Enforced by:** rule 1's weld for the wiring; review only for the sound.
+**Enforced by:** rule 1's weld checks wiring only; does not verify audible DSP behavior.
 
 ### 3. Parameter writes go through the law and the action path
 
@@ -60,9 +60,7 @@ A write is clamped and quantised by the descriptor's declared law (`clampDeviceP
 
 **Why:** the law is the only place a declared range or automatable flag has effect; a side door bypasses both and undo.
 
-**Enforced by:** `src/modules/Arrangement/stores/__tests__/deviceWriteBoundaryClosure.spec.ts` catches a new write sink (a per-file census; a new sink moves a count, restate the row with its provenance). Clamping and quantising on an existing path is review only.
-
-Proof A/B comparison is a runtime-only listening switch. Never persist `ab_bypass`. Saving it could reopen the project with a dry chain. Committed Proof patch edits use Arrangement `persistDevicePatch`. Limiter ceiling gestures use the `setDeviceParameter` action.
+**Enforced by:** `src/modules/Arrangement/stores/__tests__/deviceWriteBoundaryClosure.spec.ts` catches a new write sink (a per-file census; a new sink moves a count, restate the row with its provenance); does not verify clamping or quantising on an existing write path.
 
 ### 4. Processors stay real-time safe and isolated
 
@@ -70,7 +68,7 @@ No allocation, locks or blocking on the audio thread. A processor imports nothin
 
 **Why:** a missed deadline is an audible dropout, and worklet scope has no app runtime.
 
-**Enforced by:** dependency-cruiser `worklets-no-module-runtime-imports` and `worklets-no-app-helper-or-desktop-ipc` (`.dependency-cruiser.cjs`, match `src/modules/<M>/worklets/**` only); `crates/daw-dsp/tests/device_process_rt.rs` for the Rust render path, which guards only the devices it lists: add the new device there, driven into a configured, audible state (see `crates/daw-dsp/AGENTS.md`). Review only for TypeScript allocation.
+**Enforced by:** dependency-cruiser `worklets-no-module-runtime-imports` and `worklets-no-app-helper-or-desktop-ipc` (`.dependency-cruiser.cjs`, match `src/modules/<M>/worklets/**` only); `crates/daw-dsp/tests/device_process_rt.rs` for the Rust render path, which guards only the devices it lists: add the new device there, driven into a configured, audible state (see `crates/daw-dsp/AGENTS.md`); does not detect TypeScript heap allocation.
 
 ### 5. Live and offline agree
 
@@ -78,7 +76,7 @@ Every catalog device needs an offline render path, built from project truth rath
 
 **Why:** an export that sounds different from playback is a defect in the product's central promise.
 
-**Enforced by:** `repositories/deviceStrategy/__tests__/offlineDeviceCoverage.spec.ts` (every catalog id has a strategy), `nativeDspDeviceTypeWeld.spec.ts`; parity specs such as `repositories/offlineScheduler/__tests__/fermenterOscWaveformOfflineParity.spec.ts` and `useCases/offlineRender/__tests__/drumKitRenderParity.spec.ts` set the pattern for a new device. Numeric parity of a new device is review only until it has its own spec.
+**Enforced by:** `src/modules/AudioEngine/repositories/deviceStrategy/__tests__/offlineDeviceCoverage.spec.ts` (every catalog id has a strategy) and `src/modules/AudioEngine/repositories/deviceStrategy/__tests__/nativeDspDeviceTypeWeld.spec.ts`; does not verify numeric live-vs-offline parity for a new device until it has a parity spec.
 
 ### 6. The panel proves it reaches the engine
 
@@ -86,11 +84,11 @@ A panel control must write to the object that renders audio, not to a mirror of 
 
 **Why:** a panel can pass its own tests and move nothing.
 
-**Enforced by:** `src/modules/AudioEngine/engine/__tests__/panelReachesTheEngine.spec.tsx`, for the device types in its `COVERED_DEVICE_TYPES` only. A new panelled device joins that list, or records in `NOT_COVERED_DEVICE_TYPES` why the spec cannot drive it; an uncovered panel is review only. A device missing from `PANELLED_DEVICE_TYPES` never opens its panel.
+**Enforced by:** `src/modules/AudioEngine/engine/__tests__/panelReachesTheEngine.spec.tsx`, for the device types in its `COVERED_DEVICE_TYPES` only. A new panelled device joins that list, or records in `NOT_COVERED_DEVICE_TYPES` why the spec cannot drive it; does not cover device types listed in `NOT_COVERED_DEVICE_TYPES`. A device missing from `PANELLED_DEVICE_TYPES` never opens its panel.
 
 ### 7. Generated and pinned artifacts move with the change
 
-Settle these in the lane before publishing, per [AGENTS.md Delivery](../../../AGENTS.md#delivery) and [delivery-orchestration "Before publishing"](../delivery-orchestration/SKILL.md):
+Settle these in the lane before publishing, per [delivery-orchestration "Before publishing"](../delivery-orchestration/SKILL.md):
 
 - **wasm:** any non-test edit in a package's Rust dependency closure, a comment included, changes its hash. Take the package and script from `scripts/wasm-artifacts.ts` (`wasm:dsp`, `wasm:proof-chamber`, `wasm:scoring`, `wasm:decoder`), rebuild that package, run `pnpm wasm:manifest`, stage, then `pnpm wasm:verify`. Never hand-edit `src/modules/AudioEngine/wasm/`.
 - **Descriptor or guidance text:** changes that device's line in `evidence/agent-campaign/capability-inventory.txt`, one line per changed entry, which `src/app/__tests__/agentCampaignBaseline.spec.ts` compares line by line against the live inventory. Regenerate it with `pnpm test:run src/app/__tests__/agentCampaignBaseline.spec.ts --update` and commit. `evidence/agent-campaign/manifest.json` still pins the digest of every fixture file its suites name, so any edit to one moves it. List stale digests with `pnpm evidence:gate --manifest evidence/agent-campaign/manifest.json`, rewrite with `--write`, commit. It also changes the device's `descriptor-v1:` fingerprint pinned in `BASELINE_DESCRIPTOR_VERSION_PINS` in `src/modules/Arrangement/useCases/__tests__/getDeviceContractVersionForCommand.spec.ts`. Guidance must fit the per-page receipt budget in `src/modules/AiRuntime/useCases/__tests__/deviceManifestPaging.spec.ts`: cut wording, never the budget.
@@ -103,6 +101,6 @@ Settle these in the lane before publishing, per [AGENTS.md Delivery](../../../AG
 
 ## References
 
-- [docs/architecture/08-device-authoring.md](../../../docs/architecture/08-device-authoring.md), [docs/architecture/07-wasm-dsp-pipeline.md](../../../docs/architecture/07-wasm-dsp-pipeline.md)
-- [src/modules/AudioEngine/AGENTS.md](../../../src/modules/AudioEngine/AGENTS.md), [src/modules/Arrangement/AGENTS.md](../../../src/modules/Arrangement/AGENTS.md), `crates/daw-dsp/AGENTS.md`
+- When adding a device or modifying the WASM pipeline, read [docs/architecture/08-device-authoring.md](../../../docs/architecture/08-device-authoring.md) and [docs/architecture/07-wasm-dsp-pipeline.md](../../../docs/architecture/07-wasm-dsp-pipeline.md).
+- [src/modules/AudioEngine/AGENTS.md](../../../src/modules/AudioEngine/AGENTS.md), [src/modules/Arrangement/AGENTS.md](../../../src/modules/Arrangement/AGENTS.md), [crates/daw-dsp/AGENTS.md](../../../crates/daw-dsp/AGENTS.md)
 - Related skills: `web-audio-engine`, `plugin-hosting`, `ui-patterns`, `testing-file-layout`

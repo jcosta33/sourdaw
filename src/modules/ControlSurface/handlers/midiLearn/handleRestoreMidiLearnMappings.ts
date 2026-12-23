@@ -219,13 +219,22 @@ export const handleRemoveMidiMapping = createHandler<'removeMidiMapping'>({
         if (!state) {
             return { label: 'Remove MIDI mapping' };
         }
+        const before = snapshotMappings(state.mappings);
+        const after = snapshotMappings(projectMappings(state, action));
         return {
             label: 'Remove MIDI mapping',
             inverseAction: {
                 type: 'restoreMidiLearnMappings',
                 payload: {
-                    expected: snapshotMappings(projectMappings(state, action)),
-                    replacement: snapshotMappings(state.mappings),
+                    expected: after,
+                    replacement: before,
+                },
+            },
+            redoAction: {
+                type: 'restoreMidiLearnMappings',
+                payload: {
+                    expected: before,
+                    replacement: after,
                 },
             },
         };
@@ -245,6 +254,7 @@ export const handleRemoveMidiMapping = createHandler<'removeMidiMapping'>({
  * produced, so an undo can't silently clobber a concurrent collaborator edit.
  */
 export const handleRestoreMidiLearnMappings = createHandler<'restoreMidiLearnMappings'>({
+    canReportConflict: true,
     execute: (action) => {
         const state = midiLearnStore.value;
         if (!state) {

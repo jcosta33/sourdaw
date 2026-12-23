@@ -11,6 +11,8 @@ import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { liveTempoTimeline } from '../../useCases/liveTempoTimeline';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
+import { isCrossfadeClipsSessionEntry } from './isCrossfadeClipsSessionEntry';
+
 function isValidCrossfadeGeometry(
     clipAEndBeat: number,
     clipBStartBeat: number,
@@ -41,6 +43,58 @@ function capturePreviousCrossfadeAudioSource(clip: Clip, next: ClipAudioSourceFi
         return { clipBAudioSource: previous ?? {} };
     }
     return {};
+}
+
+function readPartialFadeOut(clip: Clip): { fadeOutStartGain?: number; fadeOutEndGain?: number } | undefined {
+    if (clip.fadeOutStartGain === undefined && clip.fadeOutEndGain === undefined) {
+        return undefined;
+    }
+    const out: { fadeOutStartGain?: number; fadeOutEndGain?: number } = {};
+    if (clip.fadeOutStartGain !== undefined) {
+        out.fadeOutStartGain = clip.fadeOutStartGain;
+    }
+    if (clip.fadeOutEndGain !== undefined) {
+        out.fadeOutEndGain = clip.fadeOutEndGain;
+    }
+    return out;
+}
+
+function readPartialFadeIn(clip: Clip): { fadeInStartGain?: number; fadeInEndGain?: number } | undefined {
+    if (clip.fadeInStartGain === undefined && clip.fadeInEndGain === undefined) {
+        return undefined;
+    }
+    const entry: { fadeInStartGain?: number; fadeInEndGain?: number } = {};
+    if (clip.fadeInStartGain !== undefined) {
+        entry.fadeInStartGain = clip.fadeInStartGain;
+    }
+    if (clip.fadeInEndGain !== undefined) {
+        entry.fadeInEndGain = clip.fadeInEndGain;
+    }
+    return entry;
+}
+
+function attachPartialFadeSnapshots(
+    clipA: Clip,
+    clipB: Clip,
+    previous: {
+        clipAPartialFadeOut?: { fadeOutStartGain?: number; fadeOutEndGain?: number };
+        clipBPartialFadeIn?: { fadeInStartGain?: number; fadeInEndGain?: number };
+    },
+    next: {
+        clipAPartialFadeOut?: { fadeOutStartGain?: number; fadeOutEndGain?: number };
+        clipBPartialFadeIn?: { fadeInStartGain?: number; fadeInEndGain?: number };
+    }
+): void {
+    const clipAPartialFadeOut = readPartialFadeOut(clipA);
+    if (clipAPartialFadeOut) {
+        previous.clipAPartialFadeOut = clipAPartialFadeOut;
+        next.clipAPartialFadeOut = {};
+    }
+    const clipBPartialFadeIn = readPartialFadeIn(clipB);
+    if (clipBPartialFadeIn) {
+        previous.clipBPartialFadeIn = clipBPartialFadeIn;
+        next.clipBPartialFadeIn = {};
+    }
 }
 
 function computeCrossfadeSnapshots(clipA: Clip, clipB: Clip, durationBeats: number) {
@@ -88,6 +142,8 @@ function computeCrossfadeSnapshots(clipA: Clip, clipB: Clip, durationBeats: numb
         clipBMidiOffsetBeats?: number;
         clipBLoopOriginBeat?: number;
         clipBAudioSource?: ClipAudioSourceFields;
+        clipAPartialFadeOut?: { fadeOutStartGain?: number; fadeOutEndGain?: number };
+        clipBPartialFadeIn?: { fadeInStartGain?: number; fadeInEndGain?: number };
     } = {
         clipAEndBeat: clipA.endBeat,
         clipAFadeOutBeats: clipA.fadeOutBeats,
@@ -114,12 +170,15 @@ function computeCrossfadeSnapshots(clipA: Clip, clipB: Clip, durationBeats: numb
         clipBMidiOffsetBeats?: number;
         clipBLoopOriginBeat?: number;
         clipBAudioSource?: ClipAudioSourceFields;
+        clipAPartialFadeOut?: { fadeOutStartGain?: number; fadeOutEndGain?: number };
+        clipBPartialFadeIn?: { fadeInStartGain?: number; fadeInEndGain?: number };
     } = {
         clipAEndBeat,
         clipAFadeOutBeats: overlap,
         clipBStartBeat,
         clipBFadeInBeats: overlap,
     };
+    attachPartialFadeSnapshots(clipA, clipB, previous, next);
     if (newClipBAudioOffsetBeats !== undefined) {
         next.clipBAudioOffsetBeats = newClipBAudioOffsetBeats;
     }
@@ -185,5 +244,6 @@ export const handleCrossfadeClips = createHandler<'crossfadeClips'>({
             },
         };
     },
+    validateSessionEntry: isCrossfadeClipsSessionEntry,
     undoable: true,
 });

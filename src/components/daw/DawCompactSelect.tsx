@@ -9,13 +9,13 @@ type DawCompactSelectProps = Omit<ComponentProps<'select'>, 'size'> & {
 };
 
 const SIZE_CLASS_NAMES: Record<NonNullable<DawCompactSelectProps['size']>, string> = {
-    micro: 'h-5 rounded px-1 text-[9px]',
+    micro: 'h-5 rounded-sm px-1 text-caption',
     sm: 'h-6 rounded-sm px-2 py-1 text-xs',
 };
 
 const TONE_CLASS_NAMES: Record<NonNullable<DawCompactSelectProps['tone']>, string> = {
-    overlay: 'border-border/50 bg-surface-overlay hover:bg-surface-raised/70',
-    inset: 'border-border-soft bg-surface-inset shadow-[inset_0_1px_3px_rgba(0,0,0,0.6)] hover:bg-surface-slot/80',
+    overlay: 'daw-inset-surface hover:bg-accent',
+    inset: 'daw-inset-surface hover:bg-accent',
 };
 
 const ALIGN_CLASS_NAMES: Record<NonNullable<DawCompactSelectProps['align']>, string> = {

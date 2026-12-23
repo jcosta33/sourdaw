@@ -290,14 +290,13 @@ async function settleCommittedProjectPersistence(input: {
         degraded = true;
     });
 
-    let durable = true;
+    let compacted = false;
     if (isCurrent()) {
         try {
             await compactProject();
+            compacted = true;
         } catch (error) {
             degraded = true;
-            durable = false;
-            runCommittedStep('project durability pending', markProjectDurabilityPending);
             logger.error(new Error(`[${context}] Initial CRDT snapshot persistence failed`, { cause: error }));
         }
     }
@@ -306,12 +305,12 @@ async function settleCommittedProjectPersistence(input: {
     // then the loaded project is not the durable one, and an autosave
     // compacting it would move the authority past the one the reset recorded.
     const finalized = await finalizeProjectReset();
-    if (!finalized) {
-        durable = false;
+    const durable = compacted && finalized;
+    if (!durable && isCurrent()) {
         runCommittedStep('project durability pending', markProjectDurabilityPending);
     }
 
-    if (finalized && isCurrent()) {
+    if (durable && isCurrent()) {
         runCommittedStep('CRDT durability lifecycle start', () => setAutoSaveHandle(startCrdtAutoSave()));
     }
 
