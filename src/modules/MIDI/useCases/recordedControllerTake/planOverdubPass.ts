@@ -1,7 +1,7 @@
 import { type OverdubControllerRowsSnapshot } from '../../events/midiAppActions';
 
 import { declareRegisteredStateInBuffer } from './declareRegisteredStateInBuffer';
-import { type DetachedOverdubClip } from './landOverdubPass';
+import { type DetachedOverdubClip } from './detachPendingOverdubPass';
 import { planOverdubControllers } from './planOverdubControllers';
 
 export function planOverdubPass(pass: readonly DetachedOverdubClip[]): OverdubControllerRowsSnapshot[] {

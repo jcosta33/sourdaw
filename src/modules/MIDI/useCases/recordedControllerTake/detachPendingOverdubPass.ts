@@ -1,7 +1,16 @@
-import { recordedControllerTakeState } from '../../repositories/webMidi/recordedControllerTakeState';
+import {
+    type RecordedControllerBuffer,
+    recordedControllerTakeState,
+} from '../../repositories/webMidi/recordedControllerTakeState';
 
 import { findLiveClip } from './findLiveClip';
-import { type DetachedOverdubClip } from './landOverdubPass';
+import { type RecordedClipSpan } from './planRecordedControllers';
+
+/** One clip an overdub pass recorded into, with the buffer the pass took off the take state. */
+export type DetachedOverdubClip = {
+    clip: RecordedClipSpan;
+    buffer: RecordedControllerBuffer;
+};
 
 /**
  * Detach buffers for clips the recorder did not open (overdubs into existing

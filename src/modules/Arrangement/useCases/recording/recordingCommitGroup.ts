@@ -109,24 +109,31 @@ async function executeGroupBatch(group: Group, valid: readonly Slot[], sourceCha
     if (!overdubPass) {
         return executeAppActionBatch(clipActions, batchOptions);
     }
-    return overdubPass.runInOrder(async (overdubAction) => {
-        if (!overdubAction) {
-            return executeAppActionBatch(clipActions, batchOptions);
-        }
-        const combined = await executeAppActionBatch([...clipActions, overdubAction], batchOptions);
-        if (
-            isCommittedGroupStatus(combined.status) ||
-            captureProjectRootIdentity() !== group.root ||
-            sourceChangedRef.value
-        ) {
-            return combined;
-        }
-        const retry = await executeAppActionBatch(clipActions, batchOptions);
-        if (isCommittedGroupStatus(retry.status)) {
-            overdubPass.reportFailure(new Error('reason' in combined ? combined.reason : combined.status));
-        }
-        return retry;
-    });
+    return overdubPass.runInOrder(
+        async (overdubAction) => {
+            if (!overdubAction) {
+                return executeAppActionBatch(clipActions, batchOptions);
+            }
+            const combined = await executeAppActionBatch([...clipActions, overdubAction], batchOptions);
+            if (
+                isCommittedGroupStatus(combined.status) ||
+                captureProjectRootIdentity() !== group.root ||
+                sourceChangedRef.value
+            ) {
+                return combined;
+            }
+            const retry = await executeAppActionBatch(clipActions, batchOptions);
+            if (isCommittedGroupStatus(retry.status)) {
+                overdubPass.reportFailure(new Error('reason' in combined ? combined.reason : combined.status));
+            }
+            return retry;
+        },
+        () => captureProjectRootIdentity() === group.root
+    );
+}
+
+function reportOverdubOwnershipRefusal(group: Group): void {
+    group.overdubPass?.reportFailure(new RecordingCommitOwnershipRefusal());
 }
 
 async function publish(group: Group): Promise<void> {
@@ -148,6 +155,7 @@ async function publish(group: Group): Promise<void> {
             }
         }
         if (valid.length === 0) {
+            reportOverdubOwnershipRefusal(group);
             return;
         }
         const sourceChangedRef = { value: false };
@@ -159,6 +167,7 @@ async function publish(group: Group): Promise<void> {
                 throw new RecordingRootMovedRefusal();
             }
             if (sourceChangedRef.value) {
+                reportOverdubOwnershipRefusal(group);
                 throw new RecordingCommitOwnershipRefusal();
             }
             throw new Error(
@@ -277,7 +286,7 @@ function hasRecordingCommitGroup(clipId: string): boolean {
 function attachOverdubPass(clipIds: readonly string[], overdubPass: PendingOverdubPass): boolean {
     for (const clipId of clipIds) {
         const slot = current.get(clipId);
-        if (slot && !slot.group.publishing) {
+        if (slot && !slot.group.publishing && !slot.group.overdubPass) {
             slot.group.overdubPass = overdubPass;
             return true;
         }

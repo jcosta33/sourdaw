@@ -108,7 +108,7 @@ async function runCombinedBatch(input: {
         throw new RecordingRootMovedRefusal();
     }
     const fallbackOutcome = await input.commitClipsAlone();
-    if (fallbackOutcome === 'closed') {
+    if (input.stillOwnsCaptureRoot()) {
         input.overdubPass.reportFailure(new Error('reason' in result ? result.reason : result.status));
     }
     return fallbackOutcome;
@@ -139,15 +139,17 @@ export async function commitMidiRecordingWithOverdub(input: {
     }
 
     try {
-        return await overdubPass.runInOrder((overdubAction) =>
-            runCombinedBatch({
-                clips: input.clips,
-                entries,
-                overdubPass,
-                overdubAction,
-                stillOwnsCaptureRoot: input.stillOwnsCaptureRoot,
-                commitClipsAlone,
-            })
+        return await overdubPass.runInOrder(
+            (overdubAction) =>
+                runCombinedBatch({
+                    clips: input.clips,
+                    entries,
+                    overdubPass,
+                    overdubAction,
+                    stillOwnsCaptureRoot: input.stillOwnsCaptureRoot,
+                    commitClipsAlone,
+                }),
+            input.stillOwnsCaptureRoot
         );
     } catch (error: unknown) {
         return handleBatchFailure(error, entries, input.stillOwnsCaptureRoot);

@@ -3,7 +3,7 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { type OverdubControllerRowsSnapshot } from '../../events/midiAppActions';
 
-import { type DetachedOverdubClip } from './landOverdubPass';
+import { type DetachedOverdubClip } from './detachPendingOverdubPass';
 
 type OverdubRowKinds = {
     hasNotes: boolean;

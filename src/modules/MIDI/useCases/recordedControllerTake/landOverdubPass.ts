@@ -2,20 +2,11 @@ import { executeAppAction } from '#/modules/Command/useCases';
 
 import { type OverdubControllerRowsSnapshot } from '../../events/midiAppActions';
 import { pendingOverdubLandings } from '../../repositories/webMidi/pendingOverdubLandings';
-import {
-    type RecordedControllerBuffer,
-    recordedControllerTakeState,
-} from '../../repositories/webMidi/recordedControllerTakeState';
+import { recordedControllerTakeState } from '../../repositories/webMidi/recordedControllerTakeState';
 
+import { type DetachedOverdubClip } from './detachPendingOverdubPass';
 import { planOverdubPass } from './planOverdubPass';
-import { type RecordedClipSpan } from './planRecordedControllers';
 import { reportOverdubPassFailure } from './reportOverdubPassFailure';
-
-/** One clip an overdub pass recorded into, with the buffer the pass took off the take state. */
-export type DetachedOverdubClip = {
-    clip: RecordedClipSpan;
-    buffer: RecordedControllerBuffer;
-};
 
 async function land(pass: readonly DetachedOverdubClip[]): Promise<void> {
     let clips: OverdubControllerRowsSnapshot[] | null = null;

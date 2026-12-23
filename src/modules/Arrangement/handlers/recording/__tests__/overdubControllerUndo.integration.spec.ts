@@ -1031,6 +1031,7 @@ describe('overdubbed controller rows and undo', () => {
             expect(readStoreClipIds()).toContain(newClipId);
             expect(readStoreClipIds()).toContain(existingClipId);
             expect(readRawClipIds()).toContain(newClipId);
+            expect(readRawClipIds()).toContain(existingClipId);
             expect(readRows(newClipId)).toEqual(openedRows);
             expect(readRawRows(newClipId)).toEqual(openedRows);
             expect(readRows(existingClipId)).toEqual(existingAfter);
@@ -1107,6 +1108,7 @@ describe('overdubbed controller rows and undo', () => {
                 expect(readStoreClipIds()).toEqual([existingClipId]);
                 expect(readRawClipIds()).toEqual([existingClipId]);
                 expect(readRows(existingClipId)).toEqual(existingBefore);
+                expect(readRawRows(existingClipId)).toEqual(existingBefore);
             } finally {
                 onNotify = null;
                 productionBriefAdmissionPort.setGuard(() => ({ allowsCurrent: () => true }));
@@ -1195,8 +1197,11 @@ describe('overdubbed controller rows and undo', () => {
                 await redo();
                 flushAutomergeStorageWrites();
                 expect(readStoreClipIds()).toContain(newClipId);
+                expect(readStoreClipIds()).toContain(existingClipId);
                 expect(readRawClipIds()).toContain(newClipId);
+                expect(readRawClipIds()).toContain(existingClipId);
                 expect(readRows(newClipId)).toEqual(openedRows);
+                expect(readRawRows(newClipId)).toEqual(openedRows);
                 expect(readRows(existingClipId)).toEqual(existingAfter);
                 expect(readRawRows(existingClipId)).toEqual(existingAfter);
             } finally {
@@ -1205,6 +1210,71 @@ describe('overdubbed controller rows and undo', () => {
                 } else {
                     Reflect.deleteProperty(readAudioEngine().context, 'currentTime');
                 }
+            }
+        });
+
+        it('reports the detached overdub failure when the opened clip is also refused on the same root', async () => {
+            const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+            const notifications: unknown[] = [];
+            onNotify = (payload) => {
+                notifications.push(payload);
+            };
+            productionBriefAdmissionPort.setGuard(productionBriefActionBatchAdmission.capture);
+            try {
+                const existingClipId = await recordClipAt(8, 16);
+                const existingBefore = readRows(existingClipId);
+
+                // Lock [2, 8]: covers N ([2, 12]) while leaving X ([8, 16]) unlocked.
+                projectStore.set({
+                    ...structuredClone(defaultProjectStoreState),
+                    productionBrief: {
+                        ...structuredClone(defaultProjectStoreState.productionBrief),
+                        locks: [
+                            {
+                                id: 'lock-opened',
+                                scope: { kind: 'range', startBeat: 2, endBeat: 8 },
+                                statement: 'Keep opened range',
+                                createdAt: 1,
+                            },
+                        ],
+                    },
+                });
+
+                sendLive(2, 0xe0, 0, 64);
+                transportStore.set({ ...transportStore.value!, overdubEnabled: true, playheadPosition: 2 });
+                const [openedClip] = startRecording(2);
+                if (!openedClip) {
+                    throw new Error('expected a newly opened provisional clip');
+                }
+                const newClipId = openedClip.id;
+                transportStore.set({ ...transportStore.value!, isRecording: true });
+
+                sendLive(3, 0xb0, 1, 64);
+                sendLive(3, 0xe0, 0, 80);
+                sendLive(10, 0xb0, 1, 96);
+                sendLive(10, 0xe0, 0, 96);
+
+                transportStore.set({ ...transportStore.value!, playheadPosition: 12 });
+                await stopPlayback();
+                flushAutomergeStorageWrites();
+
+                expect(readStoreClipIds()).not.toContain(newClipId);
+                expect(readRawClipIds()).not.toContain(newClipId);
+                expect(readRows(existingClipId)).toEqual(existingBefore);
+                expect(readRawRows(existingClipId)).toEqual(existingBefore);
+                expect(warn).toHaveBeenCalledWith(
+                    '[MIDI] Recording the overdub controllers failed:',
+                    expect.anything()
+                );
+                expect(notifications).toContainEqual({
+                    message: 'Overdub recording could not be saved — its controller data was not kept.',
+                    level: 'warning',
+                });
+            } finally {
+                onNotify = null;
+                productionBriefAdmissionPort.setGuard(() => ({ allowsCurrent: () => true }));
+                projectStore.set(structuredClone(defaultProjectStoreState));
+                warn.mockRestore();
             }
         });
     });
