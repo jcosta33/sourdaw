@@ -185,6 +185,7 @@ function buildMetricGoalSteps(
             revision: projectRevision ?? '',
             runId: streamIdentity?.runId ?? 'prompt-preview',
             creativeAuthority,
+            refines: proposal.refinement.status === 'refines',
             recordedConstraints: refinedProtections?.perceptualConstraints,
         });
         if (prefix.status !== 'compiled') {
@@ -351,6 +352,7 @@ export function groundPromptProposal(
         musicalReadProof: refinement.status === 'refines' ? undefined : planningOutcome.musicalReadProof,
         thread,
         providerProposal: proposal.providerProposal,
+        refines: refinement.status === 'refines',
     };
     if (refinedBasis !== undefined) {
         groundInput.refinementBasis = refinedBasis;

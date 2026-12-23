@@ -36,10 +36,14 @@ export function getApplicationProtectedObjects(input: {
     context: ProjectContext;
     prompt: string;
     workflowCapabilityId?: WorkflowCapabilityId;
+    /** False for a refinement's text, where the rest of the mix protects nothing (see `readExplicitProtections`). */
+    readsRestOfMix?: boolean;
 }): ApplicationProtectedObject[] {
     const { actions, context, prompt, workflowCapabilityId } = input;
     // A batch writing the brief protects a role family by the roles that brief states, as its vibe run plans.
-    const readProtections = readExplicitProtections(prompt, withBatchBriefRoles(context, actions));
+    const readProtections = readExplicitProtections(prompt, withBatchBriefRoles(context, actions), {
+        readsRestOfMix: input.readsRestOfMix,
+    });
     const excludedFrozenTrackIds = new Set(
         getBulkDeviceInsertionTrackScope(prompt, context)?.excludedFrozenTrackIds ?? []
     );

@@ -795,6 +795,22 @@ describe('refining the pending proposal', () => {
         ]);
     });
 
+    it('records no further protected track on a card refined with "keep everything else unchanged"', async () => {
+        let pendingId = '';
+        scriptProvider([{ calls: MIX_PLAN }, { calls: REFINED_PLAN, refines: () => pendingId }]);
+        pendingId = await proposeTheMix();
+
+        // Bass is on no command, so a protection of the rest read from this text would record it.
+        await sendChatMessage(
+            REFINEMENT_PROMPT.replace('leaving the Drum Bus unchanged', 'keep everything else unchanged')
+        );
+
+        const [replacementId] = proposedIds();
+        const replacement = getPendingActionConfirmation(replacementId ?? '');
+        expect(replacement).toMatchObject({ status: 'proposed', supersedes: pendingId });
+        expect(replacement?.protectedUnchanged).toEqual([{ id: 'track-drum-bus', name: 'Drum Bus' }]);
+    });
+
     it('leaves the pending card as it is when the proposal does not name it', async () => {
         scriptProvider([{ calls: MIX_PLAN }, { calls: BASS_GAIN_PLAN }]);
         const pendingId = await proposeTheMix();

@@ -7,6 +7,13 @@ import { refinementProtectionForms } from './refinementProtectionForms';
 
 /** The one definition of a protection verb, shared with the clip reader so the two cannot drift apart. */
 export const PROTECTION_VERB = String.raw`(?:leave|leaving|keep|keeping|preserve|preserving|retain|retaining)`;
+const PROTECTION_VERB_WORD = new RegExp(`^${PROTECTION_VERB}$`, 'u');
+
+/** How many protection verbs open a member's lowercased words, so it can be read from the object after them. */
+export function countLeadingVerbs(tokens: ReadonlyArray<{ lower: string }>): number {
+    const firstOther = tokens.findIndex((token) => !PROTECTION_VERB_WORD.test(token.lower));
+    return firstOther === -1 ? tokens.length : firstOther;
+}
 /**
  * The words that end a protection clause where an instruction opens (a bare `and` before one closes the slot). The
  * list is kept narrow on purpose: a word such as `return`, `loop` or `record` can be a noun member of a protection
@@ -590,5 +597,6 @@ export const protectionSlots = {
     startRanges: readProtectionStartRanges,
     opensInstructionWithObject,
     statesAction,
+    isAside: (text: string) => ASIDE_ONLY.test(text),
     startsInstruction: (text: string) => instructionStartPattern.test(` ${text.trimStart()}`),
 } as const;

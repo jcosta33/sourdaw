@@ -95,6 +95,7 @@ export function getApplicationWorkflowScope(input: {
     context: ProjectContext;
     prompt: string;
     targetRanges: AgentRunScope['targetRanges'];
+    readsRestOfMix?: boolean;
     workflowCapabilityId: WorkflowCapabilityId | undefined;
 }): AgentRunScope | undefined {
     const strategy = input.workflowCapabilityId ? workflowScopeStrategies[input.workflowCapabilityId] : undefined;

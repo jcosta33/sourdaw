@@ -68,6 +68,8 @@ type GroundCompiledCommandBatchInput = {
     refinementBasis?: ProposalGroundingBasis;
     /** Immutable restrictions on the pending card, including cards without an ordinary grounding witness. */
     refinementProtections?: ProposalProtectionFacts;
+    /** True when the request refines a pending card, which may carry neither a basis nor protections. */
+    refines?: boolean;
     /** Resolved protections of this exact request when replaying a later scheduled slice. */
     requestProtections?: BoundRequestProtections;
     /**
@@ -133,6 +135,14 @@ function isOrdinaryBatch(input: GroundCompiledCommandBatchInput): boolean {
     );
 }
 
+/**
+ * A refinement's own text keeps the rest of the mix inert, as its grammar consumes it. Every route asks
+ * this, whether or not the pending card carried anything for the refinement to inherit.
+ */
+function isRefinement(input: GroundCompiledCommandBatchInput): boolean {
+    return input.refines === true || input.refinementBasis !== undefined || input.refinementProtections !== undefined;
+}
+
 function bridgeCompiledCalls(
     input: GroundCompiledCommandBatchInput,
     midiNoteEdit: MaterializeActionStateGuardsOptions['midiNoteEdit']
@@ -155,6 +165,9 @@ function bridgeCompiledCalls(
         refinementBasis: isOrdinaryBatch(input) ? input.refinementBasis : undefined,
         protectionFacts: readPriorProtectionFacts(input),
     };
+    if (isRefinement(input)) {
+        bridgeInput.refines = true;
+    }
     if (input.requestProtections !== undefined) {
         bridgeInput.requestProtections = input.requestProtections;
     }
@@ -280,6 +293,7 @@ function composeGroundedFields(
         prompt: input.prompt,
         workflowCapabilityId: input.workflowCapabilityId,
         requestProtectionFacts: input.requestProtections?.facts,
+        readsRestOfMix: !isRefinement(input),
     });
     let effectiveProviderProposal = input.providerProposal;
     if (effectiveProviderProposal !== null && verifiedProviderProposalScope !== undefined) {
@@ -420,7 +434,9 @@ function readPriorProtectionFacts(input: GroundCompiledCommandBatchInput): Propo
         protectedUnchanged: basis.protectedUnchanged,
         protectedControls:
             basis.protectedControls ??
-            basis.sources.flatMap((source) => readControlFacts(readExplicitProtections(source.text, input.context))),
+            basis.sources.flatMap((source, index) =>
+                readControlFacts(readExplicitProtections(source.text, input.context, { readsRestOfMix: index === 0 }))
+            ),
     });
 }
 
@@ -433,7 +449,8 @@ function composeProtectionFacts(
     if (input.requestProtections !== undefined) {
         return unionProposalProtectionFacts(input.requestProtections.facts);
     }
-    const readProtections = readExplicitProtections(input.prompt, input.context);
+    const readsRestOfMix = !isRefinement(input);
+    const readProtections = readExplicitProtections(input.prompt, input.context, { readsRestOfMix });
     // The tracks and operations the request protects are recorded as they resolve now, so a later
     // refinement never reads this request's selection phrases against a selection that has since moved.
     // The application's protected objects already carry the selection and VCA tracks the reading keeps;
@@ -443,6 +460,7 @@ function composeProtectionFacts(
             actions: guarded.actions,
             context: input.context,
             prompt: input.prompt,
+            readsRestOfMix,
         }),
         input.context.tracks
             .filter((track) => readProtections.namedTrackIds.includes(track.id))

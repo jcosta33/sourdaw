@@ -3,6 +3,10 @@
 /** A phrase naming the rest of the mix, which stands for no particular object a protection must bind. */
 export const REST_OF_MIX =
     /^(?:everything(?:\s+else)?|anything\s+else|all\s+else|(?:the\s+)?rest|(?:the\s+)?others|the\s+rest(?:\s+of\s+(?:it|the\s+(?:mix|project|tracks|session|arrangement|song)))?|(?:all\s+)?(?:the\s+)?other\s+tracks|every\s+other\s+track|the\s+others|the\s+remaining\s+tracks)(?:\s+(?:the\s+same|as\s+is))?$/iu;
+/** Words that only stress how completely the rest of the mix is kept ("everything else exactly"). */
+export const KEPT_INTENSIFIERS: readonly string[] = ['exactly', 'just', 'completely', 'totally'];
+/** The tail that says where the rest is ("everything else in the mix"), which names nothing further. */
+export const MIX_TAIL = /\sin\sthe\smix$/u;
 /** A project-wide setting, which no object a batch could target carries. */
 export const PROJECT_SETTING =
     /^(?:the\s+)?(?:tempo|bpm|time\s+signature|meter|key\s+signature|loop(?:\s+region)?|metronome)$/iu;
@@ -100,7 +104,7 @@ function isControl(lower: string): boolean {
     return CONTROL_WORDS.has(lower) || CONTROL_WORDS.has(lower.replace(/s$/u, ''));
 }
 
-export type Token = { text: string; lower: string; quoted: boolean; capitalized: boolean };
+export type Token = { text: string; lower: string; quoted: boolean; capitalized: boolean; end: number };
 
 function readTokens(blanked: string, masked: string, range: { start: number; end: number }): Token[] {
     // A capital carries no signal at the start of a sentence or clause, nor in a request written without lowercase.
@@ -114,6 +118,7 @@ function readTokens(blanked: string, masked: string, range: { start: number; end
             lower: match[0].toLocaleLowerCase(),
             quoted: masked[index] === ' ' && blanked[index] !== ' ',
             capitalized: writesCase && /^\p{Lu}/u.test(match[0]) && !startsClause,
+            end: index + match[0].length,
         };
     });
 }

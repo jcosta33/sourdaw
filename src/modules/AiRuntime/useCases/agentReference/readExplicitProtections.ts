@@ -16,16 +16,21 @@ import {
     type Token,
 } from './protectionObjectForms';
 import { protectsNothing } from './protectsNothing';
+import { readCollectiveProtectionMember } from './readCollectiveProtectionMember';
+import { readCollectiveReading, type CollectiveReading } from './readCollectiveReading';
+import { readExceptedRest } from './readExceptedRest';
 import { heldCloserConsumption } from './readHeldCloserConsumption';
 import { readPlainProtections } from './readPlainProtections';
 import { protectionMemberRanges, type MemberRange } from './readProtectionMemberEnd';
-import { protectionSlots, type Range, type Slot } from './readProtectionSlots';
+import { countLeadingVerbs, protectionSlots, type Range, type Slot } from './readProtectionSlots';
 import { readRequestTargetTrackIds } from './readRequestTargetTrackIds';
 import { readRoleFamilyProtection, type RoleTrackIds } from './readRoleFamilyProtection';
+import { RESERVED_SELECTION, SELECTION_PHRASES, fullyStatesTrackMember } from './readSelectionPhrases';
 import { slotReferences, type NamedRange } from './readSlotReferences';
 import { readTrackPosition } from './readTrackPosition';
 import { unreadHeldClauses } from './readUnreadHeldClauses';
 import { refinementRequestReading } from './refinementRequestReading';
+import { refuseUnreadCollectiveMember } from './refuseUnreadCollectiveMember';
 import { resolveWorkflowTrackIds } from './resolveWorkflowTrackIds';
 import { type BoundMember, type SelectionMember, type SlotReading } from './SlotReading';
 
@@ -49,6 +54,12 @@ import { type BoundMember, type SelectionMember, type SlotReading } from './Slot
  * drums' faders"), outside every project name and quotation, keeps every track the shared selector
  * resolver places in that family, as naming each of them would; one that is a whole canonical role
  * phrase ("the backing vocals", "the kick track") keeps the tracks of that role alone.
+ *
+ * In a closed protection a member that is the rest of the mix ("everything else", "the rest", "the
+ * others"), alone or after controls ("the faders of the rest"), keeps every project track but the
+ * request's own targets. A plural pronoun or quantifier ("them", "these", "both", "all of them",
+ * "their faders") binds to no one object and is unresolved. Both are read only past
+ * `readCollectiveReading`'s gate. "The selected tracks" binds the one selected track.
  */
 
 export type ProtectionReading = {
@@ -81,30 +92,19 @@ export type ProtectionReading = {
     protectedNameRanges: Range[];
 };
 
+export type ProtectionReadOptions = {
+    requireUniqueTrackOwners?: boolean;
+    /**
+     * Whether "everything else" and its forms keep the other tracks (default true). A refinement's text reads
+     * them inert: its own grammar consumes the phrase as protecting nothing, since a refinement only changes
+     * pending commands and asks about any addition beside it.
+     */
+    readsRestOfMix?: boolean;
+};
+
 const { isControl, readObjectForm, readTokens } = protectionObjectForms;
 const { createAccumulator, exemptControls, protectBoundMembers, protectControls, readControlActions } =
     protectionAccumulator;
-
-const SELECTION_PHRASES: ReadonlyMap<string, 'any' | 'track'> = new Map([
-    ['it', 'any'],
-    ['its', 'any'],
-    ['this', 'any'],
-    ['this one', 'any'],
-    ['selected', 'any'],
-    ['selected one', 'any'],
-    ['current one', 'any'],
-    ['this track', 'track'],
-    ['this channel', 'track'],
-    ['selected track', 'track'],
-    ['selected channel', 'track'],
-    ['current track', 'track'],
-    ['current channel', 'track'],
-]);
-const RESERVED_SELECTION = new RegExp(
-    `\\b(?:${[...SELECTION_PHRASES.keys()].toSorted((left, right) => right.length - left.length).join('|')})\\b`,
-    'giu'
-);
-const PROTECTION_VERB_WORD = /^(?:leave|leaving|keep|keeping|preserve|preserving|retain|retaining)$/u;
 
 type MemberReading =
     | { kind: 'ignore' }
@@ -115,11 +115,6 @@ type MemberReading =
     | { kind: 'variant'; trackIds: string[] }
     | { kind: 'family'; trackIds: string[]; controls: string[] }
     | { kind: 'selection'; phrase: string; scope: 'any' | 'track'; controls: string[]; pronoun: boolean };
-
-function countLeadingVerbs(tokens: readonly Token[]): number {
-    const firstOther = tokens.findIndex((token) => !PROTECTION_VERB_WORD.test(token.lower));
-    return firstOther === -1 ? tokens.length : firstOther;
-}
 
 const isBoundToken = (token: Token) => token.text.includes(PROJECT_REFERENCE_MASK_GLYPH);
 
@@ -192,28 +187,6 @@ type SlotMemberState = {
     lastOwner: { controls: string[] } | null;
 };
 
-/** Whether every token belongs to one track owner and its controls, or to a control waiting for its owner. */
-function fullyStatesTrackMember(tokens: readonly Token[]): boolean {
-    const words = tokens
-        .map((token) => token.lower)
-        .filter((word) => word !== 'the' && word !== 'my' && word !== 'your' && word !== 'our');
-    const owner = (parts: readonly string[]) => {
-        const [first, ...rest] = parts;
-        return (
-            SELECTION_PHRASES.has(parts.join(' ')) ||
-            (first !== undefined &&
-                first.includes(PROJECT_REFERENCE_MASK_GLYPH) &&
-                rest.every((word) => TRACK_KIND_NOUNS.has(word)))
-        );
-    };
-    const ofIndex = words.findIndex((word) => word === 'of' || word === 'on');
-    if (ofIndex >= 0) {
-        return ofIndex > 0 && words.slice(0, ofIndex).every(isControl) && owner(words.slice(ofIndex + 1));
-    }
-    const trailingControl = words.findLastIndex((word) => !isControl(word));
-    return words.length > 0 && (words.every(isControl) || owner(words.slice(0, trailingControl + 1)));
-}
-
 /** Track candidates named in full, with mixed object candidates kept outside consumed track-only spans. */
 function readBoundTrackMember(
     member: MemberReading,
@@ -254,8 +227,9 @@ function parseSlotMember(input: {
     range: MemberRange;
     objects: readonly ProtectableObjectName[];
     familyTrackIds: RoleTrackIds;
+    collective: CollectiveReading;
 }): { member: MemberReading; tokens: Token[]; complete: boolean } {
-    const { prompt, blanked, masked, slot, range, objects, familyTrackIds } = input;
+    const { prompt, blanked, masked, slot, range, objects, familyTrackIds, collective: reads } = input;
     const raw = readTokens(blanked, masked, range);
     const isPossessiveS = (token: Token, index: number) => token.lower === 's' && index > 0;
     const tokens = raw.filter((token, index) => !isPossessiveS(token, index));
@@ -270,8 +244,20 @@ function parseSlotMember(input: {
     if (family !== null) {
         return { member: family, tokens, complete: true };
     }
+    if (slot.strict && reads !== null) {
+        const collective = readCollectiveProtectionMember(tokens.slice(countLeadingVerbs(tokens)), reads.rest);
+        if (collective !== null) {
+            return {
+                member: collective,
+                tokens,
+                complete: collective.kind === 'family' || fullyStatesTrackMember(tokens),
+            };
+        }
+    }
     const member = unboundOwner ?? readMember({ tokens, phrase, slot, possessive: raw.some(isPossessiveS), objects });
-    return { member, tokens, complete: fullyStatesTrackMember(tokens) };
+    const words = { tokens: raw.slice(countLeadingVerbs(raw)), original: original.slice(countLeadingVerbs(original)) };
+    const refused = refuseUnreadCollectiveMember(member, slot, words, reads?.rest ?? null);
+    return { member: refused, tokens, complete: fullyStatesTrackMember(tokens) };
 }
 
 /** A member naming a role family, read after its protection verbs. */
@@ -404,8 +390,9 @@ function readSlotMembers(input: {
     context: ProjectContext;
     objects: readonly ProtectableObjectName[];
     familyTrackIds: RoleTrackIds;
+    collective: CollectiveReading;
 }): SlotReading {
-    const { prompt, blanked, masked, slot, references, context, objects, familyTrackIds } = input;
+    const { prompt, blanked, masked, slot, references, context, objects, familyTrackIds, collective } = input;
     const trackIds = new Set(context.tracks.map((track) => track.id));
     const reading: SlotReading = {
         complete: true,
@@ -436,7 +423,16 @@ function readSlotMembers(input: {
             state.pendingControls = [];
             state.lastOwner = null;
         }
-        const parsed = parseSlotMember({ prompt, blanked, masked, slot, range, objects, familyTrackIds });
+        const parsed = parseSlotMember({
+            prompt,
+            blanked,
+            masked,
+            slot,
+            range,
+            objects,
+            familyTrackIds,
+            collective: slot.lead === null ? null : collective,
+        });
         const before = readingSignature(state);
         const parkedBefore = reading.unreadContinuations.length;
         applySlotMember(state, range, parsed, references, trackIds);
@@ -537,14 +533,15 @@ function hasResolvedTrackOwners(reading: SlotReading, requireUniqueTrackOwners: 
 export function readExplicitProtections(
     prompt: string,
     context: ProjectContext,
-    options: { requireUniqueTrackOwners?: boolean } = {}
+    options: ProtectionReadOptions = {}
 ): ProtectionReading {
     return readProtectionClauses(prompt, context, options).reading;
 }
 
 /** The whole clauses, from their protection verb, that this reader reads as protecting nothing. */
 export const inertProtectionClauses = {
-    read: (prompt: string, context: ProjectContext): Range[] => readProtectionClauses(prompt, context, {}).inertClauses,
+    read: (prompt: string, context: ProjectContext, options: { readsRestOfMix?: boolean } = {}): Range[] =>
+        readProtectionClauses(prompt, context, options).inertClauses,
 } as const;
 
 /** The project references the request states, leaving out those an unquoted reserved selection phrase covers. */
@@ -571,19 +568,24 @@ function readNonSelectionReferences(
         );
 }
 
+/** Blanks, in the reference-blanked request, every character the quote scanner masked. */
+function blankQuotedText(blanked: string, prompt: string, scanned: string): string {
+    // Every scanner span and string slice uses UTF16 offsets, including the two units of an astral character.
+    return blanked
+        .split('')
+        .map((character, index) => (scanned[index] === prompt[index] ? character : ' '))
+        .join('');
+}
+
 function readProtectionClauses(
     prompt: string,
     context: ProjectContext,
-    options: { requireUniqueTrackOwners?: boolean }
+    options: ProtectionReadOptions
 ): { reading: ProtectionReading; inertClauses: Range[] } {
     const scanned = scanPromptQuotedText(prompt).maskedText;
     const references = readNonSelectionReferences(prompt, scanned, context);
     const blanked = blankRanges(prompt, references);
-    // Every scanner span and string slice uses UTF16 offsets, including the two units of an astral character.
-    const masked = blanked
-        .split('')
-        .map((character, index) => (scanned[index] === prompt[index] ? character : ' '))
-        .join('');
+    const masked = blankQuotedText(blanked, prompt, scanned);
     const vcaGroups = new Map((context.vcaGroups ?? []).map((group) => [group.id, group.trackIds]));
     // Keep each protection separate until its own carve-out is read, so it cannot relax an earlier clause.
     const readings: Accumulator[] = [];
@@ -594,11 +596,17 @@ function readProtectionClauses(
     const objects = protectionCandidates.protectableObjects(context);
     const familyTrackIds: RoleTrackIds = (predicate) =>
         resolveWorkflowTrackIds(context, 'protection-role', { all: [predicate] });
-    const targetTrackIds = readRequestTargetTrackIds(references, slots, context, scanned);
+    const targetTrackIds = readRequestTargetTrackIds(references, slots, context, scanned).named;
+    const { readsRestOfMix } = options;
+    const collective = readCollectiveReading({ references, masked, slots, context, scanned, readsRestOfMix });
     let wholeBeforeCarveOut: string[] = [];
     const closerReads: { consumed: Range[]; withheld: Range[] }[] = [];
     const skippedStretches = heldCloserConsumption.skippedStretches(prompt, scanned, masked);
-    for (const slot of slots) {
+    const excepted = readExceptedRest(masked, references, context, collective);
+    readings.push(...excepted.protections);
+    resolvedTrackClauses.push(...excepted.ranges);
+    closerReads.push({ consumed: excepted.ranges, withheld: [] });
+    for (const slot of slots.filter((candidate) => !excepted.holdsPiece(candidate))) {
         if (!slot.exempts) {
             found = createAccumulator();
             readings.push(found);
@@ -612,6 +620,7 @@ function readProtectionClauses(
             context,
             objects,
             familyTrackIds,
+            collective,
         });
         skippedStretches.record(slot, reading);
         for (const reference of reading.unresolved) {

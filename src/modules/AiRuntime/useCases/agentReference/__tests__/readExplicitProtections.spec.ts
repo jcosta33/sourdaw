@@ -268,7 +268,6 @@ describe('readExplicitProtections', () => {
             'Swing stays the same',
             'Inputs unchanged',
             'Leave The Keys Alone',
-            'Keep Everything Else The Same',
             'keep Spotify loudness in mind',
             'and keep Mike happy',
             'keep the Abbey Road vibe intact',
@@ -281,12 +280,10 @@ describe('readExplicitProtections', () => {
             // a control of a description, not of a name
             'keep the level of the mix the same',
             "don't change the volume of the song",
-            'keep the gain of each track the same',
             'keep the level of detail as is',
             "keep the song's level as is",
             "keep everyone's levels the same",
             "keep the singer's pan as is",
-            'keep the fader of everything else as is',
             // conventional terms are the project's own routing
             'leave the Mix bus alone',
             'keep the Stereo bus as is',
@@ -309,10 +306,7 @@ describe('readExplicitProtections', () => {
             'keep the groove intact',
             "don't change the feel",
             'keep the mix balanced',
-            // the rest of the mix and project settings
-            'keep everything else unchanged',
-            'leave the rest of the song alone',
-            "don't touch the others",
+            // project settings
             'do not change the tempo',
             'keep the BPM the same',
             'keep the time signature as is',
@@ -355,6 +349,20 @@ describe('readExplicitProtections', () => {
             'leave "Dr. Beat" alone',
             'leave Keys, Rock and Roll as well as Dr. Beat alone',
         ])('finds nothing unresolved in "%s"', (prompt) => {
+            expect(unresolvedIn(`turn Keys down 3 dB; ${prompt}`)).toEqual([]);
+            expect(unresolvedIn(prompt)).toEqual([]);
+            expect(unresolvedIn(`turn Keys down 3 dB. ${prompt}.`)).toEqual([]);
+        });
+
+        // The rest of the mix keeps what the request leaves out, so with no target named it reads nothing (#8573).
+        it.each([
+            'Keep Everything Else The Same',
+            'keep the fader of everything else as is',
+            'keep everything else unchanged',
+            'keep the gain of each track the same',
+            'leave the rest of the song alone',
+            "don't touch the others",
+        ])('finds nothing unresolved in "%s", with a target or none', (prompt) => {
             expect(unresolvedIn(`turn Keys down 3 dB; ${prompt}`)).toEqual([]);
             expect(unresolvedIn(prompt)).toEqual([]);
             expect(unresolvedIn(`turn Keys down 3 dB. ${prompt}.`)).toEqual([]);

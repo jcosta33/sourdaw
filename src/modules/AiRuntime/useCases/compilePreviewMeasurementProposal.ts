@@ -39,6 +39,8 @@ type CompilePreviewMeasurementProposalInput = {
     revision: string;
     runId: string;
     creativeAuthority: CreativeRequestAuthority | undefined;
+    /** True when `prompt` refines a pending card: its text then keeps the rest of the mix inert. */
+    refines?: boolean;
     /** The constraints the card a refinement replaces recorded, when the batch is one. */
     recordedConstraints?: PerceptualConstraintReading;
 };
@@ -124,6 +126,7 @@ function groundRetainedCommands(input: CompilePreviewMeasurementProposalInput, r
         },
         projectRevision: input.revision,
         creativeAuthority: input.creativeAuthority,
+        refines: input.refines,
     });
 }
 

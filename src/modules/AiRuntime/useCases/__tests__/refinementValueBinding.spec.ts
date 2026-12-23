@@ -7902,3 +7902,17 @@ describe('#5541 (3): a refinement grounds the forms the closed grammar reads', (
         }
     );
 });
+
+describe('a refinement beside a plural pronoun or the rest of the mix (#8573)', () => {
+    it('grounds the figure beside "keep everything else unchanged", the rest of the mix staying inert', () => {
+        const result = refine(P0_CARD, 'make it 2 dB, keep everything else unchanged', [vocalsBy(-2)]);
+
+        expect(commandsOf(result)).toEqual([{ type: 'setTrackGain', trackId: 'track-vocals', deltaDb: -2 }]);
+    });
+
+    it('asks about "keep them unchanged" beside a figure, as a refinement asks about any protection it cannot bind', () => {
+        const result = refine(P0_CARD, 'make it 2 dB, keep them unchanged', [vocalsBy(-2)]);
+
+        expect(result.status).toBe('clarify');
+    });
+});

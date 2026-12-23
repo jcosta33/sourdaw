@@ -66,6 +66,8 @@ export function getCompiledTargetProtectedIds(input: {
         read: ReferenceReader,
         query: { text: string; capability: Capability; context: ProjectContext; dependencyId?: string }
     ) => string[];
+    /** True when `prompt` refines a pending card: its text then keeps the rest of the mix inert. */
+    refines?: boolean;
     requestProtections?: BoundRequestProtections;
     restrictionRanges: readonly AgentReferenceTextRange[];
 }): { protectedIds: ReadonlySet<string>; genericRestrictionIds: ReadonlySet<string> } {
@@ -87,9 +89,10 @@ export function getCompiledTargetProtectedIds(input: {
         wholeObjects = input.requestProtections.facts.protectedUnchanged;
         consumed = input.requestProtections.resolvedTrackClauses;
     } else {
-        const reading = readExplicitProtections(prompt, context);
+        const readsRestOfMix = !input.refines;
+        const reading = readExplicitProtections(prompt, context, { readsRestOfMix });
         wholeObjects = [
-            ...getApplicationProtectedObjects({ actions: [], context, prompt }),
+            ...getApplicationProtectedObjects({ actions: [], context, prompt, readsRestOfMix }),
             ...context.tracks
                 .filter((track) => reading.protectedTrackIds.includes(track.id))
                 .map(({ id, name }) => ({ id, name })),

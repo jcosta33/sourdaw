@@ -2,6 +2,7 @@ import { type ProjectContext } from '../../models/ProjectContext';
 import { findIntroducedObjectRanges } from '../../transformers/promptParser/hasHighLevelCreationEvidence';
 
 import { CREATED_OBJECT_NOUN } from './batchLocalBindingProducers';
+import { denotesTrackOrContent } from './denotesTrackOrContent';
 import { type Range } from './readProtectionSlots';
 
 /** A reference a comparison measures against ("brighter than the Snare"), which the request does not edit. */
@@ -19,29 +20,34 @@ function namesNoEditTarget(reference: Range, unquoted: string, createdObjects: r
     );
 }
 
-/** The tracks the request names as its own edit targets, outside every protection slot: what "it" can point at. */
+/** The ids of the objects the request names to edit, outside every protection slot. */
+function readEditedObjectIds(
+    references: ReadonlyArray<Range & { denotes: ReadonlySet<string> }>,
+    slots: readonly Range[],
+    unquoted: string
+): Set<string> {
+    // Read over the request with quotations masked and project names intact, which the creation reader needs.
+    const createdObjects = findIntroducedObjectRanges(unquoted, CREATED_OBJECT_NOUN);
+    const edited = references.filter(
+        (reference) =>
+            !slots.some((slot) => reference.start >= slot.start && reference.end <= slot.end) &&
+            !namesNoEditTarget(reference, unquoted, createdObjects)
+    );
+    return new Set(edited.flatMap((reference) => Array.from(reference.denotes)));
+}
+
+/**
+ * The tracks the request names as its own edit targets: `named` by their own names, which is what "it" can
+ * point at, and `edited` also by the name of a clip or device they own, which the rest of the mix leaves out.
+ */
 export function readRequestTargetTrackIds(
     references: ReadonlyArray<Range & { denotes: ReadonlySet<string> }>,
     slots: readonly Range[],
     context: ProjectContext,
     unquoted: string
-): Set<string> {
-    const trackIds = new Set(context.tracks.map((track) => track.id));
-    // Read over the request with quotations masked and project names intact, which the creation reader needs.
-    const createdObjects = findIntroducedObjectRanges(unquoted, CREATED_OBJECT_NOUN);
-    const targets = new Set<string>();
-    for (const reference of references) {
-        if (slots.some((slot) => reference.start >= slot.start && reference.end <= slot.end)) {
-            continue;
-        }
-        if (namesNoEditTarget(reference, unquoted, createdObjects)) {
-            continue;
-        }
-        for (const id of reference.denotes) {
-            if (trackIds.has(id)) {
-                targets.add(id);
-            }
-        }
-    }
-    return targets;
+): { named: Set<string>; edited: Set<string> } {
+    const ids = readEditedObjectIds(references, slots, unquoted);
+    const named = context.tracks.filter((track) => ids.has(track.id));
+    const edited = context.tracks.filter((track) => denotesTrackOrContent(track, ids));
+    return { named: new Set(named.map((track) => track.id)), edited: new Set(edited.map((track) => track.id)) };
 }

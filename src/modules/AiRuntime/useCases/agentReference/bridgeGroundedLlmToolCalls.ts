@@ -88,6 +88,7 @@ import { bridgeDrumRenderComparisonPlan } from './bridgeDrumRenderComparisonPlan
 import { bridgeParallelCompressionBusPlan } from './bridgeParallelCompressionBusPlan';
 import { bridgeSharedVocalFxBusesPlan } from './bridgeSharedVocalFxBusesPlan';
 import { buildCompiledNumericPromptScope } from './buildCompiledNumericPromptScope';
+import { changedProtections } from './changedProtections';
 import { clipProtectionReading } from './clipProtectionReading';
 import { collectBatchWrittenValueTargets } from './collectBatchWrittenValueTargets';
 import {
@@ -217,6 +218,7 @@ import { proposalCommandShape } from './proposalCommandShape';
 import { proposalProtection } from './proposalProtection';
 import { LEVEL_CONTROL_WORDS, protectionObjectForms } from './protectionObjectForms';
 import { inertProtectionClauses, readExplicitProtections } from './readExplicitProtections';
+import { refinementChainProtections } from './readRefinementChainProtections';
 import { readStoredCardRemoval } from './readStoredCardRemoval';
 import { readUngroundedReason } from './readUngroundedReason';
 import { unreadableProtection } from './readUnreadableProtection';
@@ -256,6 +258,8 @@ type BridgeGroundedLlmToolCallsInput = {
      * grounding basis can be carried by this batch.
      */
     protectionFacts?: ProposalProtectionFacts;
+    /** True when `prompt` refines a pending card: its text then keeps the rest of the mix inert. */
+    refines?: boolean;
     /** Complete binding for replay of the same already-admitted request, never a new refinement. */
     requestProtections?: BoundRequestProtections;
     /** Clip protection text with a contextual tone constraint consumed by the admitted MIDI-only route. */
@@ -6367,59 +6371,13 @@ function getRefinementProtectedObjects(input: {
     // that predates the record reads its sources against the live project, as it always did.
     const sourceProtections =
         basis.protectedControls === undefined
-            ? basis.sources.map((source) =>
-                  getApplicationProtectedObjects({ actions: [], context, prompt: source.text })
-              )
+            ? refinementChainProtections.readSourceObjects(basis.sources, context)
             : [];
     return unionProtectedObjects(
         basis.protectedUnchanged,
         ...sourceProtections,
-        getApplicationProtectedObjects({ actions: [], context, prompt }),
+        refinementChainProtections.readPromptObjects(context, prompt),
         input.removed
-    );
-}
-
-/** The first protected whole object an action touches. */
-function findChangedObject(
-    actions: BridgeGroundedLlmToolCallsResult['actions'],
-    protectedObjects: ReadonlyArray<{ id: string; name: string }>,
-    context: ProjectContext
-): { id: string; name: string } | null {
-    for (const action of actions) {
-        const payload: unknown = 'payload' in action ? action.payload : undefined;
-        const payloadRecord =
-            typeof payload === 'object' && payload !== null ? Object.fromEntries(Object.entries(payload)) : {};
-        const touched = new Set(getActionTouchedIds(action.type, payloadRecord, context));
-        const hit = protectedObjects.find((object) => touched.has(object.id));
-        if (hit !== undefined) {
-            return hit;
-        }
-    }
-    return null;
-}
-
-/** The first track whose protected operations an action performs. */
-function findChangedControl(
-    actions: BridgeGroundedLlmToolCallsResult['actions'],
-    controls: ReadonlyArray<{ trackId: string; actionTypes: readonly string[]; exceptActionTypes?: readonly string[] }>,
-    context: ProjectContext
-): { id: string; name: string } | null {
-    return proposalProtection.findChange(
-        actions,
-        {
-            protectedUnchanged: [],
-            protectedControls: controls.map(({ trackId, actionTypes, exceptActionTypes }) => {
-                const control: ProposalProtectionFacts['protectedControls'][number] = {
-                    trackId,
-                    operations: [...actionTypes],
-                };
-                if (exceptActionTypes !== undefined) {
-                    control.exceptOperations = [...exceptActionTypes];
-                }
-                return control;
-            }),
-        },
-        context
     );
 }
 
@@ -6433,7 +6391,7 @@ function getRefinementReadProtections(
     context: ProjectContext,
     prompt: string
 ): { controls: ReturnType<typeof readRecordedControls>; namedTracks: Array<{ id: string; name: string }> } {
-    const current = readExplicitProtections(prompt, context);
+    const current = refinementChainProtections.readPromptProtections(prompt, context);
     const earlier = readRecordedControls(basis, context);
     return {
         controls: [...earlier, ...current.protectedControls],
@@ -6456,7 +6414,7 @@ function readRecordedControls(
                 control.exceptActionTypes = exceptOperations;
             }
             return control;
-        }) ?? basis.sources.flatMap((source) => readExplicitProtections(source.text, context).protectedControls)
+        }) ?? refinementChainProtections.readSourceControls(basis.sources, context)
     );
 }
 
@@ -6465,7 +6423,7 @@ function findProtectedChange(
     protectedObjects: ReadonlyArray<{ id: string; name: string }>,
     context: ProjectContext
 ): string | null {
-    const hit = findChangedObject(actions, protectedObjects, context);
+    const hit = changedProtections.findObject(actions, protectedObjects, context);
     return hit === null ? null : `Refined proposal changes "${hit.name}", which the request chain leaves unchanged`;
 }
 
@@ -6583,6 +6541,7 @@ function replaySourceGrounding(
         markerSignatures: input.markerSignatures,
         sectionSignatures: input.sectionSignatures,
         prompt: source.text,
+        refines: input.refines,
     });
     if (replayed.rejections.some((replayRejection) => replayRejection.name === '<batch>')) {
         return new Set();
@@ -6755,7 +6714,8 @@ function groundInheritedCall(input: {
     }
     let accepted = input.replays.get(command.source);
     if (accepted === undefined) {
-        accepted = replaySourceGrounding(source, bridgeInput);
+        // The first source is the request that opened the card; every later one refined it.
+        accepted = replaySourceGrounding(source, { ...bridgeInput, refines: command.source > 0 });
         input.replays.set(command.source, accepted);
     }
     if (!accepted.has(command.sourceCallIndex)) {
@@ -7000,8 +6960,8 @@ function bridgeRefinedLlmToolCalls(
     }
     const readProtections = getRefinementReadProtections(basis, context, prompt);
     const changedRead =
-        findChangedObject(routed.actions, readProtections.namedTracks, context) ??
-        findChangedControl(routed.actions, readProtections.controls, context);
+        changedProtections.findObject(routed.actions, readProtections.namedTracks, context) ??
+        changedProtections.findControl(routed.actions, readProtections.controls, context);
     return changedRead === null
         ? routed
         : refuseRefinement(`Refined proposal changes "${changedRead.name}", which the request chain leaves unchanged`);
@@ -7279,7 +7239,7 @@ export function bridgeGroundedLlmToolCalls(input: BridgeGroundedLlmToolCallsInpu
         return refuseProtectedRequest('Stored protections belong to a different request');
     }
     if (input.refinementBasis !== undefined) {
-        return bridgeRefinedLlmToolCalls(input, input.refinementBasis);
+        return bridgeRefinedLlmToolCalls({ ...input, refines: true }, input.refinementBasis);
     }
     const grounded = bridgeOriginalRequestToolCalls(input);
     const conflict = findWorkflowInterpretationConflict(input, grounded);
@@ -7304,7 +7264,7 @@ function findWorkflowInterpretationConflict(
     const protectedObjects = authority.prohibitions.flatMap((restriction) =>
         restriction.kind === 'protect-object' ? [{ id: restriction.objectId, name: restriction.objectId }] : []
     );
-    if (findChangedObject(grounded.actions, protectedObjects, input.context) !== null) {
+    if (changedProtections.findObject(grounded.actions, protectedObjects, input.context) !== null) {
         return 'The selected workflow changes an object protected by the frozen interpretation.';
     }
     const excluded = new Set<string>(
@@ -7394,7 +7354,7 @@ function refuseWhenProtectionIsUnresolved(
         }
         return grounded;
     }
-    const protections = readExplicitProtections(input.prompt, context);
+    const protections = readExplicitProtections(input.prompt, context, { readsRestOfMix: !input.refines });
     const unreadable = unreadableProtection.describe(protections);
     if (unreadable !== null) {
         return refuseProtectedRequest(unreadable);
@@ -7421,11 +7381,16 @@ function refuseWhenProtectionIsUnresolved(
         })
     );
     const changedTrack =
-        findChangedObject(
+        changedProtections.findObject(
             grounded.actions,
             [...wholeTracks, ...clipProtection.clips, ...(input.protectionFacts?.protectedUnchanged ?? [])],
             context
-        ) ?? findChangedControl(grounded.actions, [...protections.protectedControls, ...recordedControls], context);
+        ) ??
+        changedProtections.findControl(
+            grounded.actions,
+            [...protections.protectedControls, ...recordedControls],
+            context
+        );
     return changedTrack === null
         ? grounded
         : refuseProtectedRequest(`Request changes "${changedTrack.name}", which a protection in it leaves alone`);
@@ -7442,7 +7407,7 @@ function refuseWhenProtectionIsUnresolved(
 function readClipProtection(
     input: Pick<
         BridgeGroundedLlmToolCallsInput,
-        'prompt' | 'context' | 'midiNoteEditClipId' | 'midiToneProtectionPrompt'
+        'prompt' | 'context' | 'midiNoteEditClipId' | 'midiToneProtectionPrompt' | 'refines'
     >,
     trackProtections: ReturnType<typeof readExplicitProtections>
 ): ReturnType<typeof getExplicitClipProtection> & { read: string } {
@@ -7456,7 +7421,7 @@ function readClipProtection(
     let blankedClauses = trackProtections.resolvedTrackClauses;
     if (midiNoteEditClipId === undefined) {
         const inertClauses = inertProtectionClauses
-            .read(prompt, context)
+            .read(prompt, context, { readsRestOfMix: !input.refines })
             .filter(({ start, end }) => !clipProtectionReading.namesClip(prompt.slice(start, end), context));
         blankedClauses = [...blankedClauses, ...inertClauses];
     }
@@ -7645,13 +7610,14 @@ function bridgeUnrefinedLlmToolCalls(
         let complete = true;
         let protectedObjects = requestProtections?.facts.protectedUnchanged;
         if (requestProtections === undefined) {
-            const trackProtections = readExplicitProtections(prompt, context);
+            const readsRestOfMix = !input.refines;
+            const trackProtections = readExplicitProtections(prompt, context, { readsRestOfMix });
             const unreadable = unreadableProtection.describe(trackProtections);
             if (unreadable !== null) {
                 return refuseProtectedRequest(unreadable);
             }
             complete = readClipProtection(input, trackProtections).complete;
-            protectedObjects = getApplicationProtectedObjects({ actions: [], context, prompt });
+            protectedObjects = getApplicationProtectedObjects({ actions: [], context, prompt, readsRestOfMix });
         }
         const protectedIds = new Set(protectedObjects?.map((object) => object.id));
         let protectionCalls = calls;
@@ -8304,6 +8270,7 @@ function bridgeUnrefinedLlmToolCalls(
         catalog,
         compilerExcludedIds,
         prompt,
+        refines: input.refines,
         requestProtections,
         ...collectBatchWrittenValueTargets({
             calls: effectiveCalls,

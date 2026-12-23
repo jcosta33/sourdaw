@@ -33,6 +33,7 @@ export function composeVerifiedProviderProposalScope(input: {
     context: ProjectContext;
     prompt: string;
     requestProtectionFacts?: ProposalProtectionFacts;
+    readsRestOfMix?: boolean;
     workflowCapabilityId: WorkflowCapabilityId | undefined;
 }): AgentRunScope | undefined {
     const targetRanges = getPlannedActionTargetRanges(input.actions);
@@ -47,6 +48,7 @@ export function composeVerifiedProviderProposalScope(input: {
             context: input.context,
             prompt: input.prompt,
             workflowCapabilityId: input.workflowCapabilityId,
+            readsRestOfMix: input.readsRestOfMix,
         });
     const applicationProtectedTargetIds = applicationProtectedObjects.map((object) => object.id);
     const resolvedTargetIds = input.compilerEvidence?.providerKnownTargetIds;
