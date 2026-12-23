@@ -50,10 +50,7 @@ function compRegionOverlapsAudioClip(
     );
 }
 
-function trackHasAudioClip(
-    action: Extract<AppAction, { type: 'selectTake' | 'switchTrackAlternative' }>,
-    state: ClipOwners
-): boolean {
+function trackHasAudioClip(action: Extract<AppAction, { type: 'switchTrackAlternative' }>, state: ClipOwners): boolean {
     return state.clips.some((owner) => owner.owningTrackId === action.payload.trackId && isAudioClip(owner.clip));
 }
 
@@ -78,7 +75,7 @@ const hasUnprojectedAudioSourceWriteByActionType: {
     selectTrack: noUnprojectedWrite,
     muteTrack: noUnprojectedWrite,
     soloTrack: noUnprojectedWrite,
-    selectTake: trackHasAudioClip,
+    selectTake: noUnprojectedWrite,
     replaceOriginalMidiTakeRow: noUnprojectedWrite,
     replaceOriginalMidiBaseRow: noUnprojectedWrite,
     toggleSoloSafe: noUnprojectedWrite,

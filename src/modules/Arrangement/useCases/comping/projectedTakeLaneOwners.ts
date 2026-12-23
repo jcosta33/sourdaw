@@ -156,7 +156,7 @@ function restoreTrackOwners(lanes: TakeLaneOwners[], action: ActionOf<'restoreTr
     }
     for (const lane of takeLanes) {
         if (lane.trackId === action.payload.trackId) {
-            mergeTakeLane(lanes, lane, liveClipIds);
+            mergeTakeLane(lanes, lane, null);
         }
     }
 }

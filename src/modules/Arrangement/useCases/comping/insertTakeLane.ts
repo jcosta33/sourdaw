@@ -38,13 +38,17 @@ import { mergeTakeLane } from './mergeTakeLane';
  * ids it may re-add, the insert through the lane it places — so a caller replaying
  * captured state cannot forget it.
  */
-export function insertTakeLane(lane: TakeLane, laneIndex: number): void {
+export function insertTakeLane(
+    lane: TakeLane,
+    laneIndex: number,
+    options?: { readonly preserveCliplessTakes?: boolean }
+): void {
     const state = takeLaneStore.value;
     if (!state || !laneTrackExists(lane.trackId)) {
         return;
     }
     const lanes = [...state.lanes];
-    const liveClipIds = collectLiveClipIds(getTrackStoreState()?.tracks ?? []);
+    const liveClipIds = options?.preserveCliplessTakes ? null : collectLiveClipIds(getTrackStoreState()?.tracks ?? []);
     if (!mergeTakeLane(lanes, lane, liveClipIds, laneIndex)) {
         return;
     }

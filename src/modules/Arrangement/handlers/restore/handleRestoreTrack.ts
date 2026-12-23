@@ -102,7 +102,9 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
             // `getTakeLaneForTrack` and the comp resolver never read (#4527).
             for (const lane of restored.takeLanes) {
                 const laneIds = takeLaneStore.value?.lanes.map(({ id }) => id) ?? [];
-                insertTakeLane(lane, resolveCapturedInsertionIndex(laneIds, lane.id, listOrder?.takeLaneIds));
+                insertTakeLane(lane, resolveCapturedInsertionIndex(laneIds, lane.id, listOrder?.takeLaneIds), {
+                    preserveCliplessTakes: true,
+                });
             }
         }
 
