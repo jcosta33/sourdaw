@@ -65,6 +65,8 @@ import {
     type AudioGraphSetDeviceModAssignmentsCommand,
     type AudioGraphSetDeviceParametersCommand,
     type AudioGraphSetGrinderModelCommand,
+    type AudioGraphSetTransportCommand,
+    type AudioGraphSetTransportMapsCommand,
     type AudioGraphStartGrandBoulePreviewCommand,
     type AudioGraphStripParameterTarget,
     type AudioGraphStripState,
@@ -667,7 +669,16 @@ function serializeRoutingCommand(command: AudioGraphRoutingCommand): NativeGraph
     throw new Error(`unhandled command: ${JSON.stringify(unhandled)}`);
 }
 
+function isTransportCommand(
+    command: AudioGraphCommand
+): command is AudioGraphSetTransportCommand | AudioGraphSetTransportMapsCommand {
+    return command.kind === 'set-transport' || command.kind === 'set-transport-maps';
+}
+
 export function serializeAudioGraphCommand(command: AudioGraphCommand): NativeGraphWireCommand {
+    if (isTransportCommand(command)) {
+        return serializeTransportCommand(command);
+    }
     if (isDeviceWriteCommand(command)) {
         return serializeDeviceWrite(command);
     }
@@ -710,9 +721,6 @@ export function serializeAudioGraphCommand(command: AudioGraphCommand): NativeGr
             };
         case 'remove-device':
             return { kind: 'remove-device', trackId: command.trackId, deviceId: command.deviceId };
-        case 'set-transport':
-        case 'set-transport-maps':
-            return serializeTransportCommand(command);
         case 'set-monitor-shadow':
             return { kind: 'set-monitor-shadow', shadowed: command.shadowed };
         case 'set-master-gain':
