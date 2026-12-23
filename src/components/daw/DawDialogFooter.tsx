@@ -9,8 +9,8 @@ type DawDialogFooterProps = HTMLAttributes<HTMLDivElement> & {
 };
 
 const TONE_CLASS_NAMES: Record<NonNullable<DawDialogFooterProps['tone']>, string> = {
-    neutral: 'border-t border-border-soft bg-surface-base/45',
-    warm: 'border-t border-lit/25 bg-surface-base/55',
+    neutral: 'border-t border-border-soft',
+    warm: 'border-t border-lit/25',
 };
 
 export const DawDialogFooter = ({

@@ -1,5 +1,6 @@
 import {
     type ComponentType,
+    type CSSProperties,
     type FocusEvent,
     type KeyboardEvent,
     type ReactElement,
@@ -46,7 +47,7 @@ type DawTabStripProps<TId extends string> = {
     tabClassName?: string;
 };
 
-const SCROLLER_VARIANT_CLASS: Record<DawTabStripVariant, string> = {
+const FRAME_VARIANT_CLASS: Record<DawTabStripVariant, string> = {
     line: '',
     inlay: 'daw-inset-surface rounded-sm p-0.5',
 };
@@ -66,8 +67,10 @@ const selectedTabClassName = (variant: DawTabStripVariant, selected: boolean): s
     return 'text-text-primary shadow-[inset_0_-1.5px_0_var(--color-lit)]';
 };
 
-/** Width of the edge fade; a revealed tab is kept clear of it. */
-const EDGE_FADE_PX = 24;
+/** Width of a scroll arrow (the `w-6` button); the scroller is transparent under it. */
+const ARROW_WIDTH_PX = 24;
+/** Where the scroller's fade ends and it is fully opaque; a revealed tab is kept clear of it. */
+const EDGE_FADE_PX = 36;
 const SCROLL_STEP_PX = 80;
 const EDGE_EPSILON_PX = 1;
 
@@ -110,6 +113,21 @@ const revealTab = (scroller: HTMLElement, tab: HTMLElement): void => {
 };
 
 type ScrollEdges = { canScrollLeft: boolean; canScrollRight: boolean };
+
+// Fades only the sides that have hidden tabs. Each fade is transparent under its arrow and opaque by EDGE_FADE_PX.
+const edgeMaskStyle = ({ canScrollLeft, canScrollRight }: ScrollEdges): CSSProperties | undefined => {
+    if (!canScrollLeft && !canScrollRight) {
+        return undefined;
+    }
+    const leftStop = canScrollLeft
+        ? `transparent 0, transparent ${ARROW_WIDTH_PX}px, #000 ${EDGE_FADE_PX}px`
+        : '#000 0';
+    const rightStop = canScrollRight
+        ? `#000 calc(100% - ${EDGE_FADE_PX}px), transparent calc(100% - ${ARROW_WIDTH_PX}px), transparent 100%`
+        : '#000 100%';
+    const mask = `linear-gradient(to right, ${leftStop}, ${rightStop})`;
+    return { maskImage: mask, WebkitMaskImage: mask };
+};
 
 // Tracks whether more content exists on either side of the scroller. `itemKey` re-subscribes when the
 // tab set changes, because a ResizeObserver on the scroller does not see its content grow.
@@ -238,8 +256,8 @@ const ScrollEdgeButton = ({ direction, visible, onScroll, scrollRef }: ScrollEdg
             size="bare"
             type="button"
             className={cn(
-                'absolute inset-y-0 z-10 flex w-6 items-center justify-center from-surface-base/90 to-transparent transition-opacity',
-                direction === 'left' ? 'left-0 bg-gradient-to-r' : 'right-0 bg-gradient-to-l',
+                'absolute inset-y-0 z-10 flex w-6 items-center justify-center bg-surface-base transition-opacity',
+                direction === 'left' ? 'left-0' : 'right-0',
                 visible ? 'opacity-100' : 'pointer-events-none opacity-0'
             )}
             onClick={onScroll}
@@ -294,64 +312,63 @@ export const DawTabStrip = <TId extends string>({
     };
 
     return (
-        <div className={cn('relative min-w-0', className)}>
-            <div
-                ref={scrollRef}
-                role="tablist"
-                aria-label={label}
-                className={cn(
-                    'flex gap-0.5 overflow-x-auto scrollbar-none',
-                    SCROLLER_VARIANT_CLASS[variant],
-                    scrollerClassName
-                )}
-            >
-                {items.map((item) => {
-                    const Icon = item.icon;
-                    const selected = item.id === activeId;
-                    return (
-                        <Button
-                            key={item.id}
-                            type="button"
-                            role="tab"
-                            id={getDawTabId(idPrefix, item.id)}
-                            aria-selected={selected}
-                            aria-controls={panelId}
-                            tabIndex={item.id === tabStopId ? 0 : -1}
-                            variant="bare"
-                            size="bare"
-                            className={cn(
-                                'flex h-5 shrink-0 items-center gap-1 rounded-sm px-2 text-caption hover:text-text-primary',
-                                TAB_VARIANT_CLASS[variant],
-                                tabClassName,
-                                item.className,
-                                selectedTabClassName(variant, selected),
-                                selected ? item.activeClassName : undefined
-                            )}
-                            onClick={() => onChange(item.id)}
-                            onFocus={handleTabFocus}
-                            onBlur={handleTabBlur}
-                            onKeyDown={handleTabKeyDown}
-                            {...item.attributes}
-                        >
-                            {Icon ? <Icon className="size-3" /> : null}
-                            {item.label}
-                        </Button>
-                    );
-                })}
-            </div>
+        <div className={cn('min-w-0', className)}>
+            <div className={cn('relative', FRAME_VARIANT_CLASS[variant])}>
+                <div
+                    ref={scrollRef}
+                    role="tablist"
+                    aria-label={label}
+                    style={edgeMaskStyle({ canScrollLeft, canScrollRight })}
+                    className={cn('flex gap-0.5 overflow-x-auto scrollbar-none', scrollerClassName)}
+                >
+                    {items.map((item) => {
+                        const Icon = item.icon;
+                        const selected = item.id === activeId;
+                        return (
+                            <Button
+                                key={item.id}
+                                type="button"
+                                role="tab"
+                                id={getDawTabId(idPrefix, item.id)}
+                                aria-selected={selected}
+                                aria-controls={panelId}
+                                tabIndex={item.id === tabStopId ? 0 : -1}
+                                variant="bare"
+                                size="bare"
+                                className={cn(
+                                    'flex h-5 shrink-0 items-center gap-1 rounded-sm px-2 text-caption hover:text-text-primary',
+                                    TAB_VARIANT_CLASS[variant],
+                                    tabClassName,
+                                    item.className,
+                                    selectedTabClassName(variant, selected),
+                                    selected ? item.activeClassName : undefined
+                                )}
+                                onClick={() => onChange(item.id)}
+                                onFocus={handleTabFocus}
+                                onBlur={handleTabBlur}
+                                onKeyDown={handleTabKeyDown}
+                                {...item.attributes}
+                            >
+                                {Icon ? <Icon className="size-3" /> : null}
+                                {item.label}
+                            </Button>
+                        );
+                    })}
+                </div>
 
-            <ScrollEdgeButton
-                direction="left"
-                visible={canScrollLeft}
-                onScroll={() => scrollRef.current?.scrollBy({ left: -SCROLL_STEP_PX, behavior: 'smooth' })}
-                scrollRef={scrollRef}
-            />
-            <ScrollEdgeButton
-                direction="right"
-                visible={canScrollRight}
-                onScroll={() => scrollRef.current?.scrollBy({ left: SCROLL_STEP_PX, behavior: 'smooth' })}
-                scrollRef={scrollRef}
-            />
+                <ScrollEdgeButton
+                    direction="left"
+                    visible={canScrollLeft}
+                    onScroll={() => scrollRef.current?.scrollBy({ left: -SCROLL_STEP_PX, behavior: 'smooth' })}
+                    scrollRef={scrollRef}
+                />
+                <ScrollEdgeButton
+                    direction="right"
+                    visible={canScrollRight}
+                    onScroll={() => scrollRef.current?.scrollBy({ left: SCROLL_STEP_PX, behavior: 'smooth' })}
+                    scrollRef={scrollRef}
+                />
+            </div>
         </div>
     );
 };

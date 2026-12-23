@@ -55,46 +55,40 @@ type BottomTabState = {
 
 // The dock tabs in display order. Elastic and Takes are conditional; see `isBottomTabVisible`.
 const BOTTOM_TABS: readonly DawTabStripItem<BottomTabValue>[] = [
-    { id: 'mixer', label: 'Mixer', activeClassName: 'text-lit' },
-    { id: 'editor', label: 'Editor', activeClassName: 'text-[var(--color-accent-cyan)]' },
-    { id: 'automation', label: 'Automation', activeClassName: 'text-[var(--color-accent-lavender)]' },
-    { id: 'session', label: 'Session', activeClassName: 'text-[var(--color-accent-mint)]' },
-    { id: 'routing', label: 'Routing', activeClassName: 'text-[var(--color-accent-peach)]' },
-    { id: 'analysis', label: 'Analysis', activeClassName: 'text-[var(--color-accent-lavender)]' },
+    { id: 'mixer', label: 'Mixer' },
+    { id: 'editor', label: 'Editor' },
+    { id: 'automation', label: 'Automation' },
+    { id: 'session', label: 'Session' },
+    { id: 'routing', label: 'Routing' },
+    { id: 'analysis', label: 'Analysis' },
     {
         id: 'setlist',
         label: 'Setlist',
-        activeClassName: 'text-[var(--color-accent-amber)]',
         attributes: { 'data-onboarding': 'setlist-tab' },
     },
     {
         id: 'loopStation',
         label: 'Loop Station',
-        activeClassName: 'text-[var(--color-accent-mint)]',
         attributes: { 'data-onboarding': 'loop-station-tab' },
     },
     {
         id: 'modulation',
         label: 'Modulation',
-        activeClassName: 'text-[var(--color-accent-cyan)]',
         attributes: { 'data-onboarding': 'modulation-tab' },
     },
     {
         id: 'agent',
         label: 'Agent',
-        activeClassName: 'text-[var(--color-accent-mint)]',
         attributes: { 'data-testid': 'agent-tab-button' },
     },
     {
         id: 'elastic',
         label: 'Elastic',
-        activeClassName: 'text-[var(--color-accent-peach)]',
         attributes: { 'data-testid': 'elastic-tab-button' },
     },
     {
         id: 'takes',
         label: 'Takes',
-        activeClassName: 'text-[var(--color-accent-mint)]',
         attributes: { 'data-testid': 'takes-tab-button' },
     },
 ];
