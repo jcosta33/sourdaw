@@ -13,6 +13,8 @@ import {
     IntegratedLUFS,
 } from '#/modules/AudioEngine/useCases';
 import { METER_FLOOR_DB, R128_TARGET_LUFS } from '#/utils/audioLevelLaw';
+import { resolveToken } from '#/utils/UI/resolveToken';
+import { useThemeRevision } from '#/utils/UI/useThemeRevision';
 
 import { sizeScreenCanvas } from '../renderers/screenCanvas';
 import { SCREEN_INSET_PX, SCREEN_LABEL_FONT, screenColor } from '../renderers/screenPalette';
@@ -49,7 +51,6 @@ const BAR_WIDTH_PX = 10;
 const MOMENTARY_BAR_X_PX = 2;
 const SHORT_TERM_BAR_X_PX = 14;
 const INTEGRATED_BAR_X_PX = 26;
-const SHORT_TERM_ALPHA = 0.6;
 const SEGMENT_PERIOD_PX = 4;
 
 const levelColor = (lufs: number, target: number): string => {
@@ -102,6 +103,15 @@ export const LUFSMeter = ({
     const [momentary, setMomentary] = useState(-70);
     const [shortTerm, setShortTerm] = useState(-70);
     const [integrated, setIntegrated] = useState(-70);
+    const themeRevision = useThemeRevision();
+    /** Short-term bar alpha from `--screen-dim-alpha`: draw() reads this ref, never the token. */
+    const shortTermAlphaRef = useRef(0.6);
+
+    // Declared before the main effect so the first frame has the theme's value. It runs on a
+    // theme switch only, and the main effect must not rerun then: that would reset the readings.
+    useEffect(() => {
+        shortTermAlphaRef.current = Number.parseFloat(resolveToken('--screen-dim-alpha', '0.6'));
+    }, [themeRevision]);
 
     useEffect(() => {
         const canvas = canvasRef.current;
@@ -290,7 +300,7 @@ export const LUFSMeter = ({
 
             // Short-term bar
             paintUnlitColumn(ctx, SHORT_TERM_BAR_X_PX, plotHeight);
-            ctx.globalAlpha = SHORT_TERM_ALPHA;
+            ctx.globalAlpha = shortTermAlphaRef.current;
             ctx.fillStyle = levelColor(st, target);
             const stY = lufsToY(st);
             ctx.fillRect(SHORT_TERM_BAR_X_PX, stY, BAR_WIDTH_PX, plotHeight - stY);
