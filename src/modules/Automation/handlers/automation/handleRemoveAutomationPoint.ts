@@ -117,19 +117,26 @@ export const handleRemoveAutomationPoint = createHandler<'removeAutomationPoint'
     canReapplyAfterDivergence: (action) =>
         hasValidOptionalExpectedPoint(action.payload) &&
         (action.payload.pointId !== undefined || action.payload.expectedPoint !== undefined),
+    // Dispatch stops at `isNoop` for an identified point that is already gone so a grouped undo
+    // skips it instead of aborting the batch on `{ status: 'no-write' }`; direct callers still
+    // reach `execute`.
+    isNoop: (action) =>
+        hasValidOptionalExpectedPoint(action.payload) &&
+        action.payload.pointId !== undefined &&
+        getTargetPoint(action.payload) === undefined,
     execute: (action) => {
-        const point = getTargetPoint(action.payload);
-        if (action.payload.expectedPoint !== undefined) {
-            if (
-                !hasValidOptionalExpectedPoint(action.payload) ||
-                !point ||
-                !targetMatchesExpectedPoint(point, action.payload.expectedPoint, action.payload.pointId)
-            ) {
-                return { status: 'conflict' };
-            }
+        if (!hasValidOptionalExpectedPoint(action.payload)) {
+            return { status: 'conflict' };
         }
+        const point = getTargetPoint(action.payload);
         if (!point) {
             return action.payload.pointId === undefined ? { status: 'conflict' } : { status: 'no-write' };
+        }
+        if (
+            action.payload.expectedPoint !== undefined &&
+            !targetMatchesExpectedPoint(point, action.payload.expectedPoint, action.payload.pointId)
+        ) {
+            return { status: 'conflict' };
         }
         if (action.payload.pointId) {
             removeAutomationPointById(action.payload.laneId, action.payload.pointId);
