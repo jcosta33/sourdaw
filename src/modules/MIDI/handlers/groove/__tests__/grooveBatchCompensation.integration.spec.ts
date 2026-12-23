@@ -20,7 +20,9 @@ import { handleApplyGroove } from '../handleApplyGroove';
 import { handleAssignGrooveTemplate } from '../handleAssignGrooveTemplate';
 import { handleDeleteGrooveTemplate } from '../handleDeleteGrooveTemplate';
 import { handleRenameGrooveTemplate } from '../handleRenameGrooveTemplate';
+import { handleRestoreDeletedGrooveTemplate } from '../handleRestoreDeletedGrooveTemplate';
 import { handleRestoreGrooveAssignment } from '../handleRestoreGrooveAssignment';
+import { handleRestoreGrooveTemplateName } from '../handleRestoreGrooveTemplateName';
 
 const TRACK_ID = 't-groove-comp';
 const AUDIO_TRACK_ID = 't-audio-comp';
@@ -101,62 +103,45 @@ describe('groove batch compensation — integration', () => {
     });
 
     describe('applyGroove with requireCompensation: true', () => {
-        it('returns conflicted instead of rejected when template is missing from the groove pool', async () => {
+        it.each([
+            {
+                name: 'template is missing from the groove pool',
+                setup: () => {},
+                clipId: CLIP_ID,
+                grooveId: MISSING_TEMPLATE_ID,
+                reason: `Groove template "${MISSING_TEMPLATE_ID}" is not in the groove pool`,
+            },
+            {
+                name: 'clip is locked',
+                setup: () => setMidiClipFlags({ locked: true }),
+                clipId: CLIP_ID,
+                grooveId: TEMPLATE_ID,
+                reason: `Clip "${CLIP_ID}" is locked`,
+            },
+            {
+                name: 'track is frozen',
+                setup: () => setMidiClipFlags({ frozen: true }),
+                clipId: CLIP_ID,
+                grooveId: TEMPLATE_ID,
+                reason: `Clip "${CLIP_ID}" is on a frozen track`,
+            },
+            {
+                name: 'target is an audio clip',
+                setup: () => {},
+                clipId: AUDIO_CLIP_ID,
+                grooveId: TEMPLATE_ID,
+                reason: `Clip "${AUDIO_CLIP_ID}" is not a MIDI clip`,
+            },
+        ])('returns conflicted instead of rejected when $name', async ({ setup, clipId, grooveId, reason }) => {
+            setup();
             const result = await executeAppActionBatch(
-                [{ type: 'applyGroove', payload: { clipId: CLIP_ID, grooveId: MISSING_TEMPLATE_ID, amount: 0.75 } }],
+                [{ type: 'applyGroove', payload: { clipId, grooveId, amount: 0.5 } }],
                 { requireCompensation: true }
             );
-
             expect(result).toEqual({
                 status: 'conflicted',
                 actions: [],
-                reason: expect.stringContaining(`Groove template "${MISSING_TEMPLATE_ID}" is not in the groove pool`),
-            });
-            expect(grooveTemplateStore.value?.assignments).toEqual([]);
-        });
-
-        it('returns conflicted instead of rejected when clip is locked', async () => {
-            setMidiClipFlags({ locked: true });
-
-            const result = await executeAppActionBatch(
-                [{ type: 'applyGroove', payload: { clipId: CLIP_ID, grooveId: TEMPLATE_ID, amount: 0.5 } }],
-                { requireCompensation: true }
-            );
-
-            expect(result).toEqual({
-                status: 'conflicted',
-                actions: [],
-                reason: expect.stringContaining(`Clip "${CLIP_ID}" is locked`),
-            });
-            expect(grooveTemplateStore.value?.assignments).toEqual([]);
-        });
-
-        it('returns conflicted instead of rejected when track is frozen', async () => {
-            setMidiClipFlags({ frozen: true });
-
-            const result = await executeAppActionBatch(
-                [{ type: 'applyGroove', payload: { clipId: CLIP_ID, grooveId: TEMPLATE_ID, amount: 0.5 } }],
-                { requireCompensation: true }
-            );
-
-            expect(result).toEqual({
-                status: 'conflicted',
-                actions: [],
-                reason: expect.stringContaining(`Clip "${CLIP_ID}" is on a frozen track`),
-            });
-            expect(grooveTemplateStore.value?.assignments).toEqual([]);
-        });
-
-        it('returns conflicted instead of rejected when target is an audio clip', async () => {
-            const result = await executeAppActionBatch(
-                [{ type: 'applyGroove', payload: { clipId: AUDIO_CLIP_ID, grooveId: TEMPLATE_ID, amount: 0.5 } }],
-                { requireCompensation: true }
-            );
-
-            expect(result).toEqual({
-                status: 'conflicted',
-                actions: [],
-                reason: expect.stringContaining(`Clip "${AUDIO_CLIP_ID}" is not a MIDI clip`),
+                reason: expect.stringContaining(reason),
             });
             expect(grooveTemplateStore.value?.assignments).toEqual([]);
         });
@@ -306,9 +291,144 @@ describe('groove batch compensation — integration', () => {
                 'Pocket'
             );
         });
+
+        it('returns conflicted for deleteGrooveTemplate when expectedTemplate diverges', async () => {
+            const template = grooveTemplateStore.value?.templates.find((candidate) => candidate.id === TEMPLATE_ID);
+            if (!template) {
+                throw new Error('Expected seeded template');
+            }
+            const result = await executeAppActionBatch(
+                [
+                    {
+                        type: 'deleteGrooveTemplate',
+                        payload: { templateId: TEMPLATE_ID, expectedTemplate: { ...template, name: 'Stale Name' } },
+                    },
+                ],
+                { requireCompensation: true }
+            );
+            expect(result).toEqual({
+                status: 'conflicted',
+                actions: [],
+                reason: expect.stringContaining(`Groove template "${TEMPLATE_ID}" changed after it was extracted`),
+            });
+            expect(grooveTemplateStore.value?.templates.some((candidate) => candidate.id === TEMPLATE_ID)).toBe(true);
+        });
     });
 
     describe('guard preservation and valid round-trips', () => {
+        it('returns true from canReapplyAfterDivergence for valid guards even when live state is conflicted', () => {
+            const template = grooveTemplateStore.value!.templates.find((c) => c.id === TEMPLATE_ID)!;
+            const assignment = {
+                consumerType: 'clip' as const,
+                consumerId: CLIP_ID,
+                templateId: TEMPLATE_ID,
+                amount: 0.5,
+            };
+            setMidiClipFlags({ locked: true });
+            const cases = [
+                handleRestoreGrooveAssignment.canReapplyAfterDivergence?.({
+                    type: 'restoreGrooveAssignment',
+                    payload: { consumerType: 'clip', consumerId: CLIP_ID, assignment: null, expectedAssignment: null },
+                }),
+                handleApplyGroove.canReapplyAfterDivergence?.({
+                    type: 'applyGroove',
+                    payload: { clipId: CLIP_ID, grooveId: MISSING_TEMPLATE_ID, amount: 0.5, expectedAssignment: null },
+                }),
+                handleAssignGrooveTemplate.canReapplyAfterDivergence?.({
+                    type: 'assignGrooveTemplate',
+                    payload: { ...assignment, expectedAssignment: assignment },
+                }),
+                handleRenameGrooveTemplate.canReapplyAfterDivergence?.({
+                    type: 'renameGrooveTemplate',
+                    payload: { templateId: TEMPLATE_ID, name: 'Swing', expectedName: 'Stale' },
+                }),
+                handleRestoreGrooveTemplateName.canReapplyAfterDivergence?.({
+                    type: 'restoreGrooveTemplateName',
+                    payload: { templateId: TEMPLATE_ID, name: 'Swing', expectedName: 'Stale' },
+                }),
+                handleDeleteGrooveTemplate.canReapplyAfterDivergence?.({
+                    type: 'deleteGrooveTemplate',
+                    payload: { templateId: TEMPLATE_ID, expectedTemplate: template, expectedAssignments: [assignment] },
+                }),
+                handleRestoreDeletedGrooveTemplate.canReapplyAfterDivergence?.({
+                    type: 'restoreDeletedGrooveTemplate',
+                    payload: { template, templateIndex: 0, assignments: [{ index: 0, assignment }] },
+                }),
+            ];
+            expect(cases).toEqual(cases.map(() => true));
+        });
+
+        it('returns false from canReapplyAfterDivergence for blank names and malformed guards or snapshots', () => {
+            const template = grooveTemplateStore.value!.templates.find((c) => c.id === TEMPLATE_ID)!;
+            const bad = { consumerType: 'clip' as const, consumerId: CLIP_ID, templateId: TEMPLATE_ID, amount: 2 };
+            const cases = [
+                handleRenameGrooveTemplate.canReapplyAfterDivergence?.({
+                    type: 'renameGrooveTemplate',
+                    payload: { templateId: TEMPLATE_ID, name: 'A', expectedName: '' },
+                }),
+                handleRenameGrooveTemplate.canReapplyAfterDivergence?.({
+                    type: 'renameGrooveTemplate',
+                    payload: { templateId: TEMPLATE_ID, name: 'A', expectedName: '   ' },
+                }),
+                handleRestoreGrooveTemplateName.canReapplyAfterDivergence?.({
+                    type: 'restoreGrooveTemplateName',
+                    payload: { templateId: TEMPLATE_ID, name: 'A', expectedName: '' },
+                }),
+                handleRestoreGrooveTemplateName.canReapplyAfterDivergence?.({
+                    type: 'restoreGrooveTemplateName',
+                    payload: { templateId: TEMPLATE_ID, name: 'A', expectedName: '   ' },
+                }),
+                handleRestoreGrooveAssignment.canReapplyAfterDivergence?.({
+                    type: 'restoreGrooveAssignment',
+                    payload: { consumerType: 'clip', consumerId: CLIP_ID, assignment: null, expectedAssignment: bad },
+                }),
+                handleApplyGroove.canReapplyAfterDivergence?.({
+                    type: 'applyGroove',
+                    payload: { clipId: CLIP_ID, grooveId: TEMPLATE_ID, expectedAssignment: bad },
+                }),
+                handleAssignGrooveTemplate.canReapplyAfterDivergence?.({
+                    type: 'assignGrooveTemplate',
+                    payload: {
+                        consumerType: 'clip',
+                        consumerId: CLIP_ID,
+                        templateId: TEMPLATE_ID,
+                        amount: 0.5,
+                        expectedAssignment: bad,
+                    },
+                }),
+                handleDeleteGrooveTemplate.canReapplyAfterDivergence?.({
+                    type: 'deleteGrooveTemplate',
+                    payload: { templateId: OTHER_TEMPLATE_ID, expectedTemplate: template },
+                }),
+                handleDeleteGrooveTemplate.canReapplyAfterDivergence?.({
+                    type: 'deleteGrooveTemplate',
+                    payload: { templateId: TEMPLATE_ID, expectedTemplate: template, expectedAssignments: [bad] },
+                }),
+                handleRestoreDeletedGrooveTemplate.canReapplyAfterDivergence?.({
+                    type: 'restoreDeletedGrooveTemplate',
+                    payload: { template, templateIndex: 1.5, assignments: [] },
+                }),
+                handleRestoreDeletedGrooveTemplate.canReapplyAfterDivergence?.({
+                    type: 'restoreDeletedGrooveTemplate',
+                    payload: {
+                        template,
+                        templateIndex: 0,
+                        assignments: [
+                            {
+                                index: 0,
+                                assignment: {
+                                    consumerType: 'clip',
+                                    consumerId: CLIP_ID,
+                                    templateId: OTHER_TEMPLATE_ID,
+                                    amount: 0.5,
+                                },
+                            },
+                        ],
+                    },
+                }),
+            ];
+            expect(cases).toEqual(cases.map(() => false));
+        });
         it('returns false from canReapplyAfterDivergence for unguarded groove actions', () => {
             expect(
                 handleRestoreGrooveAssignment.canReapplyAfterDivergence?.({
@@ -365,42 +485,35 @@ describe('groove batch compensation — integration', () => {
                 },
             };
 
+            const assertRestoreRefused = (action: Parameters<typeof handleRestoreGrooveAssignment.execute>[0]) => {
+                expect(handleRestoreGrooveAssignment.validate?.(action, { actions: [action], actionIndex: 0 })).toBe(
+                    false
+                );
+                expect(handleRestoreGrooveAssignment.execute(action)).toEqual(
+                    expect.objectContaining({ status: 'conflict' })
+                );
+            };
+
             setMidiClipFlags({ locked: true });
-            expect(
-                handleRestoreGrooveAssignment.validate?.(restoreAction, { actions: [restoreAction], actionIndex: 0 })
-            ).toBe(false);
-            expect(handleRestoreGrooveAssignment.execute(restoreAction)).toEqual(
-                expect.objectContaining({ status: 'conflict' })
-            );
+            assertRestoreRefused(restoreAction);
 
             setMidiClipFlags({ frozen: true });
-            expect(
-                handleRestoreGrooveAssignment.validate?.(restoreAction, { actions: [restoreAction], actionIndex: 0 })
-            ).toBe(false);
-            expect(handleRestoreGrooveAssignment.execute(restoreAction)).toEqual(
-                expect.objectContaining({ status: 'conflict' })
-            );
+            assertRestoreRefused(restoreAction);
 
-            const audioRestore = {
-                type: 'restoreGrooveAssignment' as const,
+            assertRestoreRefused({
+                type: 'restoreGrooveAssignment',
                 payload: {
-                    consumerType: 'clip' as const,
+                    consumerType: 'clip',
                     consumerId: AUDIO_CLIP_ID,
                     assignment: null,
                     expectedAssignment: {
-                        consumerType: 'clip' as const,
+                        consumerType: 'clip',
                         consumerId: AUDIO_CLIP_ID,
                         templateId: TEMPLATE_ID,
                         amount: 0.5,
                     },
                 },
-            };
-            expect(
-                handleRestoreGrooveAssignment.validate?.(audioRestore, { actions: [audioRestore], actionIndex: 0 })
-            ).toBe(false);
-            expect(handleRestoreGrooveAssignment.execute(audioRestore)).toEqual(
-                expect.objectContaining({ status: 'conflict' })
-            );
+            });
 
             setMidiClipFlags({ locked: false, frozen: false });
             assignGrooveTemplate({
@@ -409,42 +522,23 @@ describe('groove batch compensation — integration', () => {
                 templateId: OTHER_TEMPLATE_ID,
                 amount: 0.9,
             });
-            expect(
-                handleRestoreGrooveAssignment.validate?.(restoreAction, { actions: [restoreAction], actionIndex: 0 })
-            ).toBe(false);
-            expect(handleRestoreGrooveAssignment.execute(restoreAction)).toEqual(
-                expect.objectContaining({ status: 'conflict' })
-            );
+            assertRestoreRefused(restoreAction);
 
             deleteGrooveTemplate(TEMPLATE_ID);
-            const restoreMissingTemplate = {
-                type: 'restoreGrooveAssignment' as const,
+            assertRestoreRefused({
+                type: 'restoreGrooveAssignment',
                 payload: {
-                    consumerType: 'clip' as const,
+                    consumerType: 'clip',
                     consumerId: CLIP_ID,
-                    assignment: {
-                        consumerType: 'clip' as const,
-                        consumerId: CLIP_ID,
-                        templateId: TEMPLATE_ID,
-                        amount: 0.5,
-                    },
+                    assignment: expectedAssignment,
                     expectedAssignment: {
-                        consumerType: 'clip' as const,
+                        consumerType: 'clip',
                         consumerId: CLIP_ID,
                         templateId: OTHER_TEMPLATE_ID,
                         amount: 0.9,
                     },
                 },
-            };
-            expect(
-                handleRestoreGrooveAssignment.validate?.(restoreMissingTemplate, {
-                    actions: [restoreMissingTemplate],
-                    actionIndex: 0,
-                })
-            ).toBe(false);
-            expect(handleRestoreGrooveAssignment.execute(restoreMissingTemplate)).toEqual(
-                expect.objectContaining({ status: 'conflict' })
-            );
+            });
         });
 
         it('commits and undoes valid applyGroove and renameGrooveTemplate batches with requireCompensation: true', async () => {
