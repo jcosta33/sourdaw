@@ -1462,7 +1462,7 @@
     },
     "src/infra/store/storage/reconcileCrdtSlot.ts": {
         "eslint/complexity": {
-            "count": 4
+            "count": 3
         },
         "eslint/max-lines-per-function": {
             "count": 1
