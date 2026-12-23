@@ -586,10 +586,12 @@ function emitAudioPart(
                 // Resolve the legacy fade-out read after the floor reads, before
                 // any start can advance the clock. Envelope clocks stay below.
                 let fadeInEndTime: number | null = null;
+                let fadeIn: { startGain?: number; endGain?: number } | undefined;
                 if (isFirstIter && clip.fadeInBeats > 0) {
                     fadeInEndTime =
                         iterStartTime +
                         secondsBetweenBeats(changes, iterStartBeat, iterStartBeat + clip.fadeInBeats, transport.tempo);
+                    fadeIn = { startGain: clip.fadeInStartGain, endGain: clip.fadeInEndGain };
                 }
                 let fadeOut: { endTime: number; duration: number; startGain?: number; endGain?: number } | null = null;
                 if (isLastIter && clip.fadeOutBeats > 0) {
@@ -613,10 +615,6 @@ function emitAudioPart(
                     needsMicroFadeIn,
                     needsMicroFadeOut,
                 });
-                let fadeIn: { startGain?: number; endGain?: number } | undefined;
-                if (isFirstIter) {
-                    fadeIn = { startGain: clip.fadeInStartGain, endGain: clip.fadeInEndGain };
-                }
                 fadeSchedule = projectAudioClipFadeSchedule({
                     first: firstPlan,
                     last: plans[plans.length - 1]!,

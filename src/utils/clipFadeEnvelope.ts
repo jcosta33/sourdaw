@@ -62,10 +62,10 @@ export function copyPartialFadeEndpoints(source: Record<string, unknown>, target
 }
 
 /** Returns a shallow copy with partial fade endpoint keys deleted for each cleared side. */
-export function stripPartialFadeEndpoints<T extends PartialClipFadeEndpoints>(
-    clip: T,
+export function stripPartialFadeEndpoints<TClip extends PartialClipFadeEndpoints>(
+    clip: TClip,
     sides: { fadeIn: boolean; fadeOut: boolean }
-): T {
+): TClip {
     const next = Object.assign({}, clip);
     if (sides.fadeIn) {
         delete next.fadeInStartGain;
