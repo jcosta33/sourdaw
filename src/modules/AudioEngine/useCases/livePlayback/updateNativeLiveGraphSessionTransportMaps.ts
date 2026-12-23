@@ -381,6 +381,57 @@ async function commitAppliedLoopOutcome(input: {
     return buildUpdatedResult(input.request.recordingGeometry, outcome.result.admittedBatch);
 }
 
+function restorePendingRearm(hadPendingMidiRearm: boolean): void {
+    if (hadPendingMidiRearm) {
+        nativeLiveMidiWriter.pendingRearm = true;
+    }
+}
+
+async function applyChangedLoopMaps(input: {
+    owner: AudioGraphBackend;
+    mapsCommand: AudioGraphCommand;
+    region: EngineLoopRegion | null;
+    predictedLoopEnabled: boolean;
+    request: UpdateNativeLiveGraphSessionTransportMapsInput;
+    captureMutation: ReturnType<typeof nativeRecordingCaptureClockState.beginMutation>;
+}): Promise<UpdateNativeLiveGraphSessionTransportMapsResult> {
+    const effectiveLoopRegion = input.predictedLoopEnabled ? input.region : null;
+    const plan = prepareLoopPlan(effectiveLoopRegion);
+    const hadPendingMidiRearm = plan.midiPlan !== null && nativeLiveMidiWriter.pendingRearm;
+    if (plan.midiPlan) {
+        nativeLiveMidiWriter.pendingRearm = false;
+        plan.midiPlan.claimInFlight();
+    }
+    let outcome: AttemptOutcome;
+    try {
+        outcome = await runLoopAttempts({
+            owner: input.owner,
+            mapsCommand: input.mapsCommand,
+            plan,
+            captureMutation: input.captureMutation,
+        });
+    } catch (error) {
+        restorePendingRearm(hadPendingMidiRearm);
+        throw error;
+    } finally {
+        plan.midiPlan?.releaseInFlight();
+    }
+    if (outcome.kind === 'declined') {
+        restorePendingRearm(hadPendingMidiRearm);
+        return { outcome: 'declined', reason: outcome.reason };
+    }
+    return commitAppliedLoopOutcome({
+        owner: input.owner,
+        plan,
+        outcome,
+        region: input.region,
+        predictedLoopEnabled: input.predictedLoopEnabled,
+        hadPendingMidiRearm,
+        request: input.request,
+        captureMutation: input.captureMutation,
+    });
+}
+
 export function updateNativeLiveGraphSessionTransportMaps(
     input: UpdateNativeLiveGraphSessionTransportMapsInput
 ): Promise<UpdateNativeLiveGraphSessionTransportMapsResult> {
@@ -399,50 +450,17 @@ export function updateNativeLiveGraphSessionTransportMaps(
         prepareClockForMaps(owner, input.transportMaps);
         const captureMutation = nativeRecordingCaptureClockState.beginMutation('maps', input.recordingOwner);
         const mapsCommand: AudioGraphCommand = { kind: 'set-transport-maps', maps: input.transportMaps };
-
-        if (!loopChanged) {
-            return applyUnchangedLoopMaps({
-                owner,
-                mapsCommand,
-                region,
-                predictedLoopEnabled,
-                request: input,
-                captureMutation,
-            });
-        }
-        const effectiveLoopRegion = predictedLoopEnabled ? region : null;
-        const plan = prepareLoopPlan(effectiveLoopRegion);
-        const hadPendingMidiRearm = plan.midiPlan !== null && nativeLiveMidiWriter.pendingRearm;
-        if (plan.midiPlan) {
-            nativeLiveMidiWriter.pendingRearm = false;
-            plan.midiPlan.claimInFlight();
-        }
-        let outcome: AttemptOutcome;
-        try {
-            outcome = await runLoopAttempts({ owner, mapsCommand, plan, captureMutation });
-        } catch (error) {
-            if (hadPendingMidiRearm) {
-                nativeLiveMidiWriter.pendingRearm = true;
-            }
-            throw error;
-        } finally {
-            plan.midiPlan?.releaseInFlight();
-        }
-        if (outcome.kind === 'declined') {
-            if (hadPendingMidiRearm) {
-                nativeLiveMidiWriter.pendingRearm = true;
-            }
-            return { outcome: 'declined', reason: outcome.reason };
-        }
-        return commitAppliedLoopOutcome({
+        const context = {
             owner,
-            plan,
-            outcome,
+            mapsCommand,
             region,
             predictedLoopEnabled,
-            hadPendingMidiRearm,
             request: input,
             captureMutation,
-        });
+        };
+        if (!loopChanged) {
+            return applyUnchangedLoopMaps(context);
+        }
+        return applyChangedLoopMaps(context);
     });
 }
