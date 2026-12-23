@@ -1,8 +1,15 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
-import { gradientSurfaces, litKeySurface, shortfalls, textColor, type Painted } from '#/styles/testing/controlSurfaces';
-import { colorDistance, THEMES, type Theme } from '#/styles/testing/themeTokens';
+import {
+    gradientSurfaces,
+    litKeySurface,
+    shortfalls,
+    textColor,
+    tokenColor,
+    type Painted,
+} from '#/styles/testing/controlSurfaces';
+import { colorDistance, contrastRatio, THEMES, type Theme } from '#/styles/testing/themeTokens';
 
 import { LatchButton } from '../LatchButton';
 
@@ -22,6 +29,18 @@ function labelColor(theme: Theme, button: HTMLElement): Painted {
     throw new Error(`LatchButton label has no colour class: ${label.className}`);
 }
 
+/** The element's classes that paint a background, under any variant: a `bg-*`, a surface or an arbitrary one. */
+function backgroundClasses(element: Element): string[] {
+    return Array.from(element.classList).filter((name) => /(?:^|:)!?(?:bg-|daw-|\[background)/u.test(name));
+}
+
+describe('contrast measure', () => {
+    it('uses WCAG relative luminance contrast ratios', () => {
+        expect(contrastRatio('#000000', '#ffffff')).toBeCloseTo(21, 10);
+        expect(contrastRatio('#202020', '#202020')).toBe(1);
+    });
+});
+
 describe.each(THEMES)('LatchButton contrast in %s', (theme) => {
     it.each(KEY_VARIANTS)('keeps the %s label at 4.5:1 or better on every surface of its key', (variant) => {
         render(
@@ -30,8 +49,17 @@ describe.each(THEMES)('LatchButton contrast in %s', (theme) => {
             </LatchButton>
         );
         const button = screen.getByRole('button', { name: variant });
-        expect(button).toHaveClass('daw-key-on');
-        const surfaces = [...gradientSurfaces(theme, 'daw-key'), litKeySurface(theme, button)];
+        // The surfaces below are read from the key utility, so nothing else may paint behind the label.
+        expect(backgroundClasses(button)).toEqual(['daw-key-on']);
+        expect(Array.from(button.querySelectorAll('*')).flatMap(backgroundClasses)).toEqual([]);
+        for (const element of [button, ...button.querySelectorAll('*')]) {
+            expect(element.getAttribute('style') ?? '').not.toContain('background');
+        }
+        const surfaces = [
+            tokenColor(theme, '--color-key-pressed'),
+            ...gradientSurfaces(theme, 'daw-key'),
+            litKeySurface(theme, button),
+        ];
 
         expect(shortfalls(theme, labelColor(theme, button), surfaces, 4.5)).toEqual([]);
     });

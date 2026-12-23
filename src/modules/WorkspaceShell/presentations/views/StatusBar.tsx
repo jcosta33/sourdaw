@@ -227,7 +227,10 @@ export const StatusBar = (): ReactElement => {
                 aria-hidden="true"
                 label="UI CPU"
                 title="Main-thread load estimate (idle time and frame overrun). Not audio-thread load — see the engine dot for missed render deadlines."
-                meter={<DawMeterBar className="w-10" fillRef={cpuBarRef} />}
+                meter={
+                    // The tick toggles the fill's colour class, so the fill must start on one of the three it owns.
+                    <DawMeterBar className="w-10" fillClassName="bg-[var(--color-state-success)]" fillRef={cpuBarRef} />
+                }
                 value={
                     <span ref={cpuTextRef} className="w-7 text-right font-mono text-[10px] text-muted-foreground">
                         0%

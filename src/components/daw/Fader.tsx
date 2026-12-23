@@ -453,9 +453,9 @@ export const Fader = ({
             onKeyDown={handleKeyDown}
             onDoubleClick={handleDoubleClick}
         >
-            {/* dB scale marks (left side) */}
+            {/* dB scale marks, ending 4px left of the slot however wide the root is. */}
             {showScale ? (
-                <div className="pointer-events-none absolute -left-6 top-0 bottom-0 flex w-5 flex-col justify-between">
+                <div className="pointer-events-none absolute right-[calc(50%+15px)] top-0 bottom-0 flex w-5 flex-col justify-between">
                     {DB_MARKS.filter(isScaleMarkVisible).map((db) => {
                         const pct = scalePosition(db);
                         return (

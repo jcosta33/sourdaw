@@ -135,6 +135,7 @@ export const GridSubdivisionSection = ({
                                 key={opt}
                                 variant={value === opt ? 'default' : 'ghost'}
                                 size="xs"
+                                aria-pressed={value === opt}
                                 onClick={() => onChange(opt)}
                             >
                                 {entry?.label ?? opt}

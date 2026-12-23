@@ -1167,19 +1167,12 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                 className="max-h-[calc(100vh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto]"
                 showCloseButton={!exporting && progress !== 100}
             >
-                <DialogHeader
-                    className="relative overflow-hidden px-6 pb-4 pt-6 rounded-t-xl"
-                    style={{
-                        background: 'linear-gradient(180deg, rgba(120,53,15,0.4) 0%, rgba(10,10,10,1) 100%)',
-                        boxShadow: 'inset 0 1px 0 rgba(251,146,60,0.1), inset 0 -1px rgba(251,146,60,0.05)',
-                    }}
-                >
-                    <div className="absolute inset-0 bg-[radial-gradient(circle_at_top,_var(--tw-gradient-stops))] from-amber-500/10 via-transparent to-transparent" />
-                    <DialogTitle className="relative flex items-center gap-2 text-base font-semibold text-orange-50/90">
+                <DialogHeader className="px-6 pb-4 pt-6 border-b border-shadow-edge shadow-[0_1px_0_var(--color-light-edge)]">
+                    <DialogTitle className="flex items-center gap-2 text-base font-semibold">
                         <Flame className="size-4 text-orange-500" />
                         Export audio
                     </DialogTitle>
-                    <p className="mt-0.5 text-xs tracking-wide text-orange-500/70">
+                    <p className="mt-0.5 text-xs tracking-wide text-muted-foreground">
                         The Sourdaw bakery — fresh mixes, ready to share.
                     </p>
                 </DialogHeader>

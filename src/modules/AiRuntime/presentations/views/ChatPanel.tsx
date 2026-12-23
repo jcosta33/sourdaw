@@ -631,7 +631,8 @@ export const ChatPanel = ({ style, routeBadge }: ChatPanelProps): ReactElement =
         >
             {/* Header */}
             <DawHeaderBand
-                className="sticky top-0 z-10 h-10 px-3"
+                sticky
+                className="h-10 px-3"
                 title={
                     <Row as="span" gap={1.5}>
                         <Bot className="size-3.5 text-[var(--color-accent-lavender)]" />

@@ -52,7 +52,7 @@ describe('DawPickerRow', () => {
             render(<DawPickerRow heading="Item" onClick={vi.fn()} />);
             const button = screen.getByRole('button', { name: 'Item' });
             expect(button.className).toContain('bg-bg-recess');
-            expect(button.className).toContain('hover:bg-surface-panel');
+            expect(button.className).toContain('hover:bg-surface-raised/60');
             expect(button.className).toContain('hover:text-text-primary');
             expect(button.className).not.toContain('inset_2px_0_0_var(--color-lit)');
         });

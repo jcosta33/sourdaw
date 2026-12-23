@@ -18,7 +18,7 @@ export function Switch({ checked, onCheckedChange, className, ...props }: Switch
             type="button"
             role="switch"
             aria-checked={checked}
-            className={cn('relative h-5 w-9 rounded-full', checked ? 'daw-key-on' : 'daw-readout-well', className)}
+            className={cn('relative h-5 w-9 rounded-full', checked ? 'daw-key-on-line' : 'daw-readout-well', className)}
             onClick={() => onCheckedChange(!checked)}
             {...props}
         >

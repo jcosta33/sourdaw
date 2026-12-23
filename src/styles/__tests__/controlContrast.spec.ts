@@ -5,6 +5,8 @@ import { describe, expect, it } from 'vitest';
 
 import { DawPluginChip } from '#/components/daw/DawPluginChip';
 import { DawPluginLed } from '#/components/daw/DawPluginLed';
+import { DawTabStrip } from '#/components/daw/DawTabStrip';
+import { LatchButton } from '#/components/daw/LatchButton';
 import { MechanicalSwitch } from '#/components/daw/MechanicalSwitch';
 import { Button } from '#/components/ui/button';
 import { Switch } from '#/components/ui/switch';
@@ -13,6 +15,9 @@ import {
     CONTROL_FACES,
     flatSurface,
     gradientSurfaces,
+    keyLampColor,
+    litKeyFootSurface,
+    litKeyRule,
     litKeySurface,
     shortfalls,
     textColor,
@@ -78,13 +83,80 @@ describe('contrastRatio', () => {
     });
 });
 
+describe('the short lamp and the line', () => {
+    const lamp = /center\s+bottom \/ 10px 2px no-repeat/u;
+    const line = 'inset 0 -1px 0 var(--key-light';
+
+    it('draws only the lamp on a pressed key and only the line on a switch or tab', () => {
+        expect(litKeyRule('daw-key-on')).toMatch(lamp);
+        expect(litKeyRule('daw-key-on')).not.toContain(line);
+        expect(litKeyRule('daw-key-on-line')).toContain(line);
+        expect(litKeyRule('daw-key-on-line')).not.toMatch(lamp);
+    });
+
+    // The contrast cases read colours and cannot see a shadow painted over the lamp.
+    it("keeps the pressed key's inner shade off the lamp at its foot", () => {
+        const shade = /inset 0 (\d+)px (\d+)px(?: (-?\d+)px)? var\(--color-recess-cut\)/u.exec(
+            litKeyRule('daw-key-on')
+        );
+        const [, offset, blur, spread] = shade ?? [];
+        if (offset === undefined || blur === undefined) {
+            throw new Error('daw-key-on has no readable inner shade');
+        }
+
+        expect(Number(offset) - Number(spread ?? 0)).toBeGreaterThanOrEqual(Number(blur));
+    });
+
+    it('gives a selected tab the line', () => {
+        render(
+            createElement(DawTabStrip<string>, {
+                label: 'Letters',
+                idPrefix: 'letters-tab',
+                items: [{ id: 'a', label: 'Alpha' }],
+                activeId: 'a',
+                onChange: () => undefined,
+            })
+        );
+        const tab = screen.getByRole('tab', { name: 'Alpha', selected: true });
+
+        expect(tab).toHaveClass('aria-selected:daw-key-on-line');
+        expect(tab).not.toHaveClass('aria-selected:daw-key-on');
+    });
+
+    it.each([
+        {
+            name: 'Switch',
+            element: () =>
+                createElement(Switch, { checked: true, onCheckedChange: () => undefined, 'aria-label': 'Snap' }),
+        },
+        {
+            name: 'MechanicalSwitch',
+            element: () => createElement(MechanicalSwitch, { checked: true, onChange: () => undefined }),
+        },
+    ])('gives a $name that is on the line', ({ element }) => {
+        render(element());
+        const track = screen.getByRole('switch', { checked: true });
+
+        expect(track).toHaveClass('daw-key-on-line');
+        expect(track).not.toHaveClass('daw-key-on');
+    });
+
+    it('gives a pressed Button the lamp', () => {
+        render(createElement(Button, { 'aria-pressed': true }, 'Loop'));
+        const button = screen.getByRole('button', { name: 'Loop', pressed: true });
+
+        expect(button).toHaveClass('aria-pressed:daw-key-on');
+        expect(button).not.toHaveClass('aria-pressed:daw-key-on-line');
+    });
+});
+
 describe.each(THEMES)('control contrast in %s', (theme) => {
     it.each(KEY_VARIANTS)(
         'keeps the %s Button label at 4.5:1 or better at rest, under the pointer and on',
         (variant) => {
             render(createElement(Button, { variant }, variant));
             const button = screen.getByRole('button', { name: variant });
-            expect(button).toHaveClass('daw-key', 'aria-pressed:daw-key-on');
+            expect(button).toHaveClass('daw-key', 'aria-pressed:daw-key-on', 'aria-selected:daw-key-on-line');
 
             expect([
                 ...shortfalls(theme, labelColor(theme, button), gradientSurfaces(theme, 'daw-key'), 4.5),
@@ -95,6 +167,12 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
                     4.5
                 ),
                 ...shortfalls(theme, labelColor(theme, button, 'aria-pressed:'), [litKeySurface(theme, button)], 4.5),
+                ...shortfalls(
+                    theme,
+                    labelColor(theme, button, 'aria-selected:'),
+                    [litKeySurface(theme, button, 'daw-key-on-line')],
+                    4.5
+                ),
             ]).toEqual([]);
         }
     );
@@ -102,12 +180,18 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
     it.each(FLAT_VARIANTS)('keeps the %s Button label at 4.5:1 or better under the pointer and on', (variant) => {
         render(createElement(Button, { variant }, variant));
         const button = screen.getByRole('button', { name: variant });
-        expect(button).toHaveClass('hover:bg-accent', 'aria-pressed:daw-key-on');
+        expect(button).toHaveClass('hover:bg-accent', 'aria-pressed:daw-key-on', 'aria-selected:daw-key-on-line');
         const hovered = tokenColor(theme, '--color-accent');
 
         expect([
             ...shortfalls(theme, labelColor(theme, button, 'hover:'), [hovered], 4.5),
             ...shortfalls(theme, labelColor(theme, button, 'aria-pressed:'), [litKeySurface(theme, button)], 4.5),
+            ...shortfalls(
+                theme,
+                labelColor(theme, button, 'aria-selected:'),
+                [litKeySurface(theme, button, 'daw-key-on-line')],
+                4.5
+            ),
         ]).toEqual([]);
     });
 
@@ -197,13 +281,34 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
         if (edge === undefined || others.length > 0) {
             throw new Error('Expected one moving part with a top edge');
         }
-        expect(track).toHaveClass(checked ? 'daw-key-on' : 'daw-readout-well');
+        expect(track).toHaveClass(checked ? 'daw-key-on-line' : 'daw-readout-well');
         // Lit, the edge can sit on the brightest of the light or on the bare ground beside it.
         const grounds = checked
-            ? [litKeySurface(theme, track), tokenColor(theme, '--color-key-pressed')]
+            ? [litKeySurface(theme, track, 'daw-key-on-line'), tokenColor(theme, '--color-key-pressed')]
             : [flatSurface(theme, 'daw-readout-well')];
 
         expect(shortfalls(theme, tokenColor(theme, edge), grounds, 3)).toEqual([]);
+    });
+
+    it.each([
+        ...(['lit', 'solo', 'mute', 'record', 'play'] as const).map((variant) => ({
+            name: `${variant} latch`,
+            element: () => createElement(LatchButton, { active: true, variant }, 'On'),
+        })),
+        ...CHIP_TONES.map((tone) => ({
+            name: `${tone} chip`,
+            element: () => createElement(DawPluginChip, { active: true, tone }, 'On'),
+        })),
+        ...KEY_VARIANTS.map((variant) => ({
+            name: `${variant} Button`,
+            element: () => createElement(Button, { variant, 'aria-pressed': true }, 'On'),
+        })),
+    ])("keeps the lamp of the pressed $name at 3:1 or better on its key's ground and glow", ({ element }) => {
+        render(element());
+        const key = screen.getByRole('button', { name: 'On' });
+        const grounds = [tokenColor(theme, '--color-key-pressed'), litKeyFootSurface(theme, key)];
+
+        expect(shortfalls(theme, keyLampColor(theme, key), grounds, 3)).toEqual([]);
     });
 
     it("keeps the cap pointer at 3:1 or better against every shade of the fader's own cap face", () => {

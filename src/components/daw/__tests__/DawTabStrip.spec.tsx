@@ -118,7 +118,7 @@ describe('DawTabStrip semantics', () => {
 
         rerender({ variant: 'inlay' });
         expect(screen.getByRole('tablist', { name: 'Letters' })).toHaveClass('daw-inset-surface', 'rounded-sm');
-        expect(tab('Alpha').className).toContain('daw-key-on');
+        expect(tab('Alpha').className).toContain('daw-key-on-line');
         expect(tab('Alpha').className).not.toContain('shadow-[inset');
         expect(tab('Beta').className).toContain('bg-transparent');
         expect(tab('Beta').className).not.toContain('daw-key-on');
