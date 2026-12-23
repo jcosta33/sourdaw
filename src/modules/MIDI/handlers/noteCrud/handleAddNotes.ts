@@ -3,11 +3,10 @@ import { type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { midiStore } from '../../stores/midiStore';
 import { isMaterializedAddNotesArguments } from '../../transformers/isMaterializedAddNotesArguments';
-import { isMidiNoteSnapshot } from '../../transformers/isMidiNoteSnapshot';
 import { normalizeMidiNoteInput } from '../../transformers/normalizeMidiNoteInput';
 import { batchAddMidiNotes } from '../../useCases/midiNoteCrud/batchAddMidiNotes';
 import { getMidiClipNotesSnapshot } from '../../useCases/midiNoteTransforms/getMidiClipNotesSnapshot';
-import { projectMidiNoteWrite } from '../../useCases/midiNoteTransforms/projectMidiNoteWrite';
+import { projectMidiNotesByClipIdThroughRestores } from '../../useCases/midiNoteTransforms/projectMidiNotesByClipIdThroughRestores';
 import { getWritableMidiClipReplayGuardForBatch } from '../getWritableMidiClipReplayGuard';
 
 import { isAddNotesSessionEntry } from './isAddNotesSessionEntry';
@@ -56,23 +55,14 @@ function getBatchMidiNotesBucketSnapshot(
     clipId: string,
     context: HandlerValidationContext | undefined
 ): MidiNotesBucketSnapshot {
-    const snapshot = getMidiNotesBucketSnapshot(clipId);
     if (!context) {
-        return snapshot;
+        return getMidiNotesBucketSnapshot(clipId);
     }
-    for (const action of context.actions.slice(0, context.actionIndex)) {
-        if (action.type === 'addNotes' || action.type === 'editMidiNotes' || action.type === 'restoreMidiClipNotes') {
-            const projected = projectMidiNoteWrite(action, clipId, {
-                present: snapshot.present,
-                value: snapshot.notes,
-            });
-            if (projected && isMidiNoteSnapshot(projected.value)) {
-                snapshot.notes = projected.value;
-                snapshot.present = projected.present;
-            }
-        }
-    }
-    return snapshot;
+    const projected = projectMidiNotesByClipIdThroughRestores(context.actions.slice(0, context.actionIndex));
+    return {
+        notes: projected[clipId] ?? [],
+        present: Object.hasOwn(projected, clipId),
+    };
 }
 
 function hasDistinctMaterializedNoteIds(action: AddNotesAction, context?: HandlerValidationContext): boolean {

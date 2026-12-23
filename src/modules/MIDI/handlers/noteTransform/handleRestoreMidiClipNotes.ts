@@ -12,10 +12,21 @@ type RestoreMidiClipNotesAction = Extract<AppAction, { type: 'restoreMidiClipNot
 
 function getEarlierRestoreProjection(action: RestoreMidiClipNotesAction, context: HandlerValidationContext) {
     const notesByClipId = projectMidiNotesByClipIdThroughRestores(context.actions.slice(0, context.actionIndex));
-    return {
+    const sourceClipId = action.payload.articulationReplayGuard?.sourceClipId;
+    const projection: {
+        projectedNotes: ReturnType<typeof projectMidiNotesByClipIdThroughRestores>[string] | undefined;
+        projectedNotesBucketPresent: boolean;
+        projectedArticulationSourceNotes?: ReturnType<typeof projectMidiNotesByClipIdThroughRestores>[string];
+        projectedArticulationSourceNotesPresent?: boolean;
+    } = {
         projectedNotes: notesByClipId[action.payload.clipId],
         projectedNotesBucketPresent: Object.hasOwn(notesByClipId, action.payload.clipId),
     };
+    if (sourceClipId !== undefined) {
+        projection.projectedArticulationSourceNotes = notesByClipId[sourceClipId];
+        projection.projectedArticulationSourceNotesPresent = Object.hasOwn(notesByClipId, sourceClipId);
+    }
+    return projection;
 }
 
 function getProjectedNoteTransformReplayTarget(action: RestoreMidiClipNotesAction, context: HandlerValidationContext) {
@@ -63,12 +74,13 @@ function getProjectedNoteTransformReplayTarget(action: RestoreMidiClipNotesActio
 }
 
 function getRestoreStatus(action: RestoreMidiClipNotesAction, context?: HandlerValidationContext) {
+    if (!context) {
+        return getRestoreMidiClipNotesStatus(action.payload);
+    }
     return getRestoreMidiClipNotesStatus({
         ...action.payload,
-        ...(context ? getEarlierRestoreProjection(action, context) : {}),
-        ...(context
-            ? { projectedNoteTransformReplayTarget: getProjectedNoteTransformReplayTarget(action, context) }
-            : {}),
+        ...getEarlierRestoreProjection(action, context),
+        projectedNoteTransformReplayTarget: getProjectedNoteTransformReplayTarget(action, context),
     });
 }
 
@@ -83,11 +95,12 @@ function hasReplayGuard(action: RestoreMidiClipNotesAction): boolean {
 }
 
 export const handleRestoreMidiClipNotes = createHandler<'restoreMidiClipNotes'>({
-    execute: (action) => ({
-        status: isRestoreMidiClipNotesReplayArguments(action.payload)
-            ? restoreMidiClipNotes(action.payload)
-            : 'conflict',
-    }),
+    execute: (action) => {
+        if (!isRestoreMidiClipNotesReplayArguments(action.payload)) {
+            return { status: 'conflict' };
+        }
+        return { status: restoreMidiClipNotes(action.payload) };
+    },
     validate: (action, context) =>
         isRestoreMidiClipNotesReplayArguments(action.payload) && getRestoreStatus(action, context) !== 'conflict',
     canReapplyAfterDivergence: (action, context) =>

@@ -1,5 +1,5 @@
 import { createHandler } from '#/utils/createHandler';
-import { type AppAction } from '#/utils/handlerContract';
+import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { type MidiNote } from '../../models/MidiNote';
 import { quantizeMidiNoteLengths } from '../../transformers/quantizeMidiNoteLengths';
@@ -19,12 +19,22 @@ function transformQuantizeNoteLengths(action: QuantizeNoteLengthsAction, notes: 
     });
 }
 
-function prepareQuantizeNoteLengths(action: QuantizeNoteLengthsAction) {
+function findQuantizeNoteLengthsRefusal(
+    action: QuantizeNoteLengthsAction,
+    context?: HandlerValidationContext
+): string | null {
+    return getWritableMidiClipReplayGuardForBatch(action.payload.clipId, context) === null
+        ? `Clip "${action.payload.clipId}" is not a writable MIDI clip`
+        : null;
+}
+
+function prepareQuantizeNoteLengths(action: QuantizeNoteLengthsAction, context?: HandlerValidationContext) {
     const label =
         action.payload.noteIds && action.payload.noteIds.length > 0
             ? 'Quantize selected note lengths'
             : 'Quantize note lengths';
     return prepareMidiNoteTransformUndo({
+        context,
         clipId: action.payload.clipId,
         label,
         transform: (notes) => transformQuantizeNoteLengths(action, notes),
@@ -42,7 +52,9 @@ export const handleQuantizeNoteLengths = createHandler<'quantizeNoteLengths'>({
                 : quantizeNoteLengths(action.payload.clipId, action.payload.gridSize);
         return { status: written ? 'written' : 'no-write' };
     },
-    describe: (action) => prepareQuantizeNoteLengths(action).description,
+    validate: (action, context) => findQuantizeNoteLengthsRefusal(action, context) === null,
+    validationRefusalReason: findQuantizeNoteLengthsRefusal,
+    describe: (action, context) => prepareQuantizeNoteLengths(action, context).description,
     isNoop: (action) => prepareQuantizeNoteLengths(action).isNoop,
     validateSessionEntry: (entry) => {
         const { action } = entry;
