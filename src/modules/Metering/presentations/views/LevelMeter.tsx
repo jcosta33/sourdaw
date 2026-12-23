@@ -4,6 +4,7 @@ import { getTrackPeakLevel, getMasterPeakLevel, VUMeter } from '#/modules/AudioE
 import { METER_FLOOR_DB } from '#/utils/audioLevelLaw';
 import { animationScheduler } from '#/utils/DOM/AnimationScheduler';
 import { cn } from '#/utils/Styles/cn';
+import { useThemeRevision } from '#/utils/UI/useThemeRevision';
 
 import { screenDeviceRatio } from '../renderers/screenCanvas';
 import { screenColor } from '../renderers/screenPalette';
@@ -81,6 +82,16 @@ export const LevelMeter = ({ trackId, height = 'h-full', width = 'w-2' }: LevelM
     const vuSampleRef = useRef<Float32Array>(new Float32Array(1));
     const peakHoldRef = useRef(0);
     const peakHoldTimeRef = useRef(0);
+    /** Set by the main effect while it runs, so a theme switch can rebuild the gradient without restarting the meter. */
+    const rebuildGradientRef = useRef<(() => void) | null>(null);
+    const themeRevision = useThemeRevision();
+
+    // A theme switch only changes the gradient colours. Rebuilding them here, rather
+    // than rerunning the main effect, keeps the held peak, the VU state and the
+    // scheduler registration as they are.
+    useEffect(() => {
+        rebuildGradientRef.current?.();
+    }, [themeRevision]);
 
     useEffect(() => {
         const canvas = canvasRef.current;
@@ -114,6 +125,7 @@ export const LevelMeter = ({ trackId, height = 'h-full', width = 'w-2' }: LevelM
             meterGradient.addColorStop(1, clip);
         };
         rebuildGradient();
+        rebuildGradientRef.current = rebuildGradient;
 
         const resizeObserver = new ResizeObserver((entries) => {
             for (const entry of entries) {
@@ -249,6 +261,7 @@ export const LevelMeter = ({ trackId, height = 'h-full', width = 'w-2' }: LevelM
         return () => {
             animationScheduler.unregister(schedulerId);
             resizeObserver.disconnect();
+            rebuildGradientRef.current = null;
         };
     }, [schedulerId, trackId]);
 
