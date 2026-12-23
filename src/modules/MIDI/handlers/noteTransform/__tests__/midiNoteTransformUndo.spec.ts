@@ -37,6 +37,7 @@ import { setMidiVelocities } from '../../../transformers/setMidiVelocities';
 import { transposeMidiNotes } from '../../../transformers/transposeMidiNotes';
 import { getMidiNoteTransformHandlers } from '../../../useCases/getMidiNoteTransformHandlers';
 import { projectShortMidiOverlapRemoval } from '../../../useCases/midiNoteTransforms/projectShortMidiOverlapRemoval';
+import { handleHumanizeNotes } from '../handleHumanizeNotes';
 import { handleInvertNotes } from '../handleInvertNotes';
 import { handleQuantizeNoteLengths } from '../handleQuantizeNoteLengths';
 import { handleQuantizeNotes } from '../handleQuantizeNotes';
@@ -1634,5 +1635,163 @@ describe('grouped MIDI note-edit batch CRDT authority (#7475)', () => {
         flushAutomergeStorageWrites();
         expect(currentNotes()).toEqual(expectedAfter);
         expect(readDocNotes()).toEqual(expectedAfter);
+    });
+});
+
+describe('atomic batch projected no-ops (#7477)', () => {
+    beforeEach(() => {
+        Container.clear();
+        configureAutomergeStoragePort(null);
+        resetCrdtProjectAuthority('atomic batch projected noop test');
+        removeCrdtDoc('root');
+        createCrdtDoc('root');
+        registerCrdtStorageRuntime();
+        clearHandlerRegistry();
+        registerHandlerMap(getMidiNoteTransformHandlers());
+        const notificationEventBus = createEventBus<NotificationEvents>();
+        notifications = [];
+        unsubscribeFromNotifications = notificationEventBus.on('ui.notify', (notification) => {
+            notifications.push(notification);
+        });
+        setNotificationEventBus(notificationEventBus);
+        clearUndoHistory();
+        resetMidiClipTopology();
+        midiStore.set({ notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} });
+        flushAutomergeStorageWrites();
+    });
+
+    afterEach(() => {
+        clearUndoHistory();
+        clearHandlerRegistry();
+        unsubscribeFromNotifications();
+        Container.clear();
+        configureAutomergeStoragePort(null);
+        removeCrdtDoc('root');
+    });
+
+    function readDocNotes() {
+        const doc = getCrdtDoc('root') as { midi?: { notesByClipId?: Record<string, MidiNote[]> } } | null;
+        return doc?.midi?.notesByClipId?.[CLIP_ID];
+    }
+
+    it('commits a repeated scaleVelocities atomic batch, records only the first action, and replays undo/redo', async () => {
+        const before = [atomicNote('a', 60, 0.125, { velocity: 40 }), atomicNote('b', 67, 1.25, { velocity: 80 })];
+        seedNotes(before);
+        flushAutomergeStorageWrites();
+
+        const result = await executeAppActionBatch(
+            [
+                {
+                    type: 'scaleVelocities',
+                    payload: { clipId: CLIP_ID, curve: 'linear', minVelocity: 1, maxVelocity: 127 },
+                },
+                {
+                    type: 'scaleVelocities',
+                    payload: { clipId: CLIP_ID, curve: 'linear', minVelocity: 1, maxVelocity: 127 },
+                },
+            ],
+            {
+                groupId: 'atomic-repeated-scale',
+                groupLabel: 'Scale velocities twice',
+                requireCompensation: true,
+            }
+        );
+        flushAutomergeStorageWrites();
+
+        expect(result).toMatchObject({ status: 'committed' });
+        expect(result.actions).toHaveLength(1);
+        expect(currentNotes().map((candidate) => candidate.velocity)).toEqual([1, 127]);
+        expect(readDocNotes()?.map((candidate) => candidate.velocity)).toEqual([1, 127]);
+        expect(undoStore.value?.past).toHaveLength(1);
+        expect(undoStore.value?.future).toEqual([]);
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+        flushAutomergeStorageWrites();
+        expect(currentNotes().map((candidate) => candidate.velocity)).toEqual([40, 80]);
+        expect(readDocNotes()?.map((candidate) => candidate.velocity)).toEqual([40, 80]);
+        expect(undoStore.value?.past).toEqual([]);
+        expect(undoStore.value?.future).toHaveLength(1);
+
+        await redo();
+        flushAutomergeStorageWrites();
+        expect(currentNotes().map((candidate) => candidate.velocity)).toEqual([1, 127]);
+        expect(readDocNotes()?.map((candidate) => candidate.velocity)).toEqual([1, 127]);
+        expect(undoStore.value?.past).toHaveLength(1);
+        expect(undoStore.value?.future).toEqual([]);
+    });
+
+    it('commits setAllVelocities(127) followed by humanizeNotes when humanize is only a projected no-op', async () => {
+        const before = [atomicNote('a', 60, 0.125, { velocity: 40 }), atomicNote('b', 67, 1.25, { velocity: 80 })];
+        seedNotes(before);
+        flushAutomergeStorageWrites();
+
+        const humanizeAction = {
+            type: 'humanizeNotes' as const,
+            payload: { clipId: CLIP_ID, amount: 0, velocityAmount: 0.2, seed: 9 },
+        };
+        // Live pre-batch notes are [40, 80], so seed 9 increases both velocities before clamping.
+        expect(handleHumanizeNotes.isNoop?.(humanizeAction)).toBe(false);
+
+        const result = await executeAppActionBatch(
+            [{ type: 'setAllVelocities', payload: { clipId: CLIP_ID, velocity: 127 } }, humanizeAction],
+            {
+                groupId: 'atomic-max-velocity-humanize',
+                groupLabel: 'Max velocity and humanize',
+                requireCompensation: true,
+            }
+        );
+        flushAutomergeStorageWrites();
+
+        expect(result).toMatchObject({ status: 'committed' });
+        expect(result.actions).toHaveLength(1);
+        expect(currentNotes().map((candidate) => candidate.velocity)).toEqual([127, 127]);
+        expect(readDocNotes()?.map((candidate) => candidate.velocity)).toEqual([127, 127]);
+        expect(undoStore.value?.past).toHaveLength(1);
+        expect(undoStore.value?.future).toEqual([]);
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+        flushAutomergeStorageWrites();
+        expect(currentNotes().map((candidate) => candidate.velocity)).toEqual([40, 80]);
+        expect(readDocNotes()?.map((candidate) => candidate.velocity)).toEqual([40, 80]);
+
+        await redo();
+        flushAutomergeStorageWrites();
+        expect(currentNotes().map((candidate) => candidate.velocity)).toEqual([127, 127]);
+        expect(readDocNotes()?.map((candidate) => candidate.velocity)).toEqual([127, 127]);
+    });
+
+    it('commits a repeated setAllVelocities atomic batch, skips the second action, and replays undo/redo', async () => {
+        const before = [atomicNote('a', 60, 0.125, { velocity: 40 }), atomicNote('b', 67, 1.25, { velocity: 80 })];
+        seedNotes(before);
+        flushAutomergeStorageWrites();
+
+        const result = await executeAppActionBatch(
+            [
+                { type: 'setAllVelocities', payload: { clipId: CLIP_ID, velocity: 96 } },
+                { type: 'setAllVelocities', payload: { clipId: CLIP_ID, velocity: 96 } },
+            ],
+            {
+                groupId: 'atomic-repeated-set-velocity',
+                groupLabel: 'Set velocities twice',
+                requireCompensation: true,
+            }
+        );
+        flushAutomergeStorageWrites();
+
+        expect(result).toMatchObject({ status: 'committed' });
+        expect(result.actions).toHaveLength(1);
+        expect(currentNotes().map((candidate) => candidate.velocity)).toEqual([96, 96]);
+        expect(readDocNotes()?.map((candidate) => candidate.velocity)).toEqual([96, 96]);
+        expect(undoStore.value?.past).toHaveLength(1);
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+        flushAutomergeStorageWrites();
+        expect(currentNotes().map((candidate) => candidate.velocity)).toEqual([40, 80]);
+        expect(readDocNotes()?.map((candidate) => candidate.velocity)).toEqual([40, 80]);
+
+        await redo();
+        flushAutomergeStorageWrites();
+        expect(currentNotes().map((candidate) => candidate.velocity)).toEqual([96, 96]);
+        expect(readDocNotes()?.map((candidate) => candidate.velocity)).toEqual([96, 96]);
     });
 });

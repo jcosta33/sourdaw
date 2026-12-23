@@ -1,5 +1,5 @@
 import { createHandler } from '#/utils/createHandler';
-import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
+import { type AppAction, type HandlerNoopContext, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { type MidiNote } from '../../models/MidiNote';
 import { scaleMidiVelocities } from '../../transformers/scaleMidiVelocities';
@@ -34,7 +34,10 @@ function findScaleAllVelocitiesRefusal(
         : null;
 }
 
-function prepareScaleAllVelocities(action: ScaleAllVelocitiesAction, context?: HandlerValidationContext) {
+function prepareScaleAllVelocities(
+    action: ScaleAllVelocitiesAction,
+    context?: HandlerValidationContext | HandlerNoopContext
+) {
     const label = `Scale velocities ×${action.payload.factor}`;
     return prepareMidiNoteTransformUndo({
         context,
@@ -58,7 +61,7 @@ export const handleScaleAllVelocities = createHandler<'scaleAllVelocities'>({
     validate: (action, context) => findScaleAllVelocitiesRefusal(action, context) === null,
     validationRefusalReason: findScaleAllVelocitiesRefusal,
     describe: (action, context) => prepareScaleAllVelocities(action, context).description,
-    isNoop: (action) => prepareScaleAllVelocities(action).isNoop,
+    isNoop: (action, context) => prepareScaleAllVelocities(action, context).isNoop,
     validateSessionEntry: (entry) => {
         const { action } = entry;
         if (action.type !== 'scaleAllVelocities') {
