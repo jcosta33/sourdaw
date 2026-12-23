@@ -80,8 +80,9 @@ blue). Brass (`--color-primary`) must paint the primary action; the focused skip
 error screen are the only other uses. Lit (`--color-lit`) must mean on, selected, active, in
 progress, drop target, or lit readout, and never fill a large area.
 
-The track header's Mute lights in the solo colour, and Solo lights in the cyan accent in both the
-header and the mixer strip.
+The mix-analysis track list marks Solo in the peach accent and Mute in a neutral badge, the Toaster
+pad grid's Mute tag is white on black, and the clip inspector's Muted checkbox takes the orange
+accent.
 
 Verify with: `manual` — toggle each transport/track state and confirm it matches its signal token
 
@@ -115,8 +116,7 @@ slot, a detached cap that rides over the slot and carries a colour line, a logar
 (+12 to -∞ with 0 dB at ~70% travel), an adjacent green/yellow/red level meter, and horizontal
 sliders at 80–120px × 6px.
 
-The shared fader does not meet this yet: it draws a 5px groove, its cap takes a colour only while
-dragging, and by default it is 150px tall with a +6 dB maximum.
+The shared fader does not meet this yet: by default it is 150px tall with a +6 dB maximum.
 
 Verify with: `manual` — render a fader and confirm track height, slot width, detached cap riding over the slot, dB markings with unity at ~70%, meter thresholds, and horizontal-slider dimensions
 
@@ -248,8 +248,7 @@ values. Tests hold contrast and distance for the record, clip, solo, mute, play 
 colors, and distance also for the primary and lit colors. The border tiers have no contrast or
 distance test.
 
-Some components still write literal signal colours, such as the latch button's glows and the canvas
-fallbacks.
+Some components still write literal signal colours, such as the canvas fallbacks.
 
 Verify with: `manual` — confirm the border-tier and signal/state colors resolve from `tokens.css` and that the token tests pass
 
