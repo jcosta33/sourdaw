@@ -54,10 +54,11 @@ const sourceRoot = resolve(process.cwd(), 'src');
 const presentationSource = /\.(?:tsx|css)$|(?:^|\/)(?:presentations|components|styles)\/.*\.ts$/u;
 
 function listPresentationSources(): string[] {
-    return readdirSync(sourceRoot, { recursive: true, withFileTypes: true })
-        .filter((entry) => entry.isFile())
-        .map((entry) => relative(sourceRoot, join(entry.parentPath, entry.name)).split(sep).join('/'))
-        .filter((path) => presentationSource.test(path) && !path.split('/').includes('__tests__'));
+    const files = readdirSync(sourceRoot, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile());
+    const sourcePaths = files.map((file) =>
+        relative(sourceRoot, join(file.parentPath, file.name)).split(sep).join('/')
+    );
+    return sourcePaths.filter((path) => presentationSource.test(path) && !path.split('/').includes('__tests__'));
 }
 
 describe('primary colour use', () => {
