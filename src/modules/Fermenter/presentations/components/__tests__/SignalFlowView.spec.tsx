@@ -41,6 +41,7 @@ type RecordedStroke = {
     strokeStyle: string;
     lineDash: number[];
     lineWidth: number;
+    lastPoint: { x: number; y: number } | null;
 };
 
 type RecordingContext = CanvasRenderingContext2D & {
@@ -52,6 +53,7 @@ function recordingContext(): RecordingContext {
     const texts: RecordedText[] = [];
     const strokes: RecordedStroke[] = [];
     let currentDash: number[] = [];
+    let lastPoint: { x: number; y: number } | null = null;
     const grad = { addColorStop: () => {} };
     const ctx = {
         texts,
@@ -71,9 +73,15 @@ function recordingContext(): RecordingContext {
             });
         },
         strokeText: () => {},
-        beginPath: () => {},
-        moveTo: () => {},
-        lineTo: () => {},
+        beginPath: () => {
+            lastPoint = null;
+        },
+        moveTo: (x: number, y: number) => {
+            lastPoint = { x, y };
+        },
+        lineTo: (x: number, y: number) => {
+            lastPoint = { x, y };
+        },
         closePath: () => {},
         fill: () => {},
         stroke(this: RecordingContext) {
@@ -82,6 +90,7 @@ function recordingContext(): RecordingContext {
                 strokeStyle: typeof this.strokeStyle === 'string' ? this.strokeStyle : '',
                 lineDash: [...currentDash],
                 lineWidth: this.lineWidth,
+                lastPoint,
             });
         },
         arc: () => {},
@@ -135,6 +144,7 @@ describe('SignalFlowView', () => {
         HTMLCanvasElement.prototype.getContext = originalGetContext;
         document.documentElement.style.removeProperty('--color-text-primary');
         document.documentElement.style.removeProperty('--color-text-secondary');
+        document.documentElement.style.removeProperty('--color-control-rail-edge');
         document.documentElement.classList.remove('light');
         resetResolvedTokenCache();
     });
@@ -378,6 +388,30 @@ describe('SignalFlowView', () => {
             expect(recordedStrokes.some((s) => s.lineDash.length === 0)).toBe(true);
         });
 
+        it('uses --color-text-secondary for active borders and edges and keeps active Warp entry edge on top', () => {
+            document.documentElement.style.setProperty('--color-text-secondary', 'rgb(160, 155, 150)');
+            document.documentElement.style.setProperty('--color-control-rail-edge', 'rgb(95, 90, 85)');
+            resetResolvedTokenCache();
+
+            const { recordedStrokes } = renderWithRecording(defaultProps({ numLayers: 2, activeLayer: 0 }));
+
+            const activeSolidStrokes = recordedStrokes.filter(
+                (s) => s.lineDash.length === 0 && s.strokeStyle === 'rgb(160, 155, 150)'
+            );
+            const inactiveDashedStrokes = recordedStrokes.filter(
+                (s) => s.lineDash.length > 0 && s.strokeStyle === 'rgb(95, 90, 85)'
+            );
+            expect(activeSolidStrokes.length).toBeGreaterThan(0);
+            expect(inactiveDashedStrokes.length).toBeGreaterThan(0);
+
+            // Warp entry tip is exact (colX(1), PAD_Y + NODE_H / 2) = (116, 27)
+            const warpEntryStrokes = recordedStrokes.filter((s) => s.lastPoint?.x === 116 && s.lastPoint?.y === 27);
+            expect(warpEntryStrokes.length).toBe(2);
+            const lastWarpEntry = warpEntryStrokes[warpEntryStrokes.length - 1];
+            expect(lastWarpEntry?.lineDash).toEqual([]);
+            expect(lastWarpEntry?.strokeStyle).toBe('rgb(160, 155, 150)');
+        });
+
         it('fits the full chain inside 540px width and grows height so Layer 4 stays inside canvas bounds', () => {
             const single = renderWithRecording(defaultProps({ numLayers: 1 }));
             expect(single.canvas.style.width).toBe('540px');
@@ -441,6 +475,13 @@ describe('SignalFlowView', () => {
 
             fireEvent.click(rightBtn!);
             expect(scrollBy).toHaveBeenCalledWith({ left: 220, behavior: 'smooth' });
+
+            Object.defineProperty(scroller, 'scrollLeft', { configurable: true, value: 220, writable: true });
+            fireEvent.scroll(scroller);
+            expect(leftBtn?.disabled).toBe(false);
+
+            fireEvent.click(leftBtn!);
+            expect(scrollBy).toHaveBeenLastCalledWith({ left: -220, behavior: 'smooth' });
         });
     });
 });

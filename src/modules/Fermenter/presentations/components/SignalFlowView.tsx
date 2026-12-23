@@ -85,51 +85,23 @@ type FlowGraph = {
     row2Y: number;
 };
 
-type SignalFlowPalette = {
-    raisedSurface: string;
-    wellSurface: string;
-    activeBorder: string;
-    inactiveBorder: string;
-    inactiveAccent: string;
-    textPrimary: string;
-    textSecondary: string;
-    activeEdge: string;
-    inactiveEdge: string;
-    cyan: string;
-    mint: string;
-    lavender: string;
-    peach: string;
-    amber: string;
-    coral: string;
-    master: string;
-};
-
-type ScrollOverflowState = {
-    overflows: boolean;
-    canScrollLeft: boolean;
-    canScrollRight: boolean;
-};
-
-const INITIAL_SCROLL_STATE: ScrollOverflowState = {
-    overflows: false,
-    canScrollLeft: false,
-    canScrollRight: false,
-};
+type ScrollOverflowState = { overflows: boolean; canScrollLeft: boolean; canScrollRight: boolean };
+const INITIAL_SCROLL_STATE: ScrollOverflowState = { overflows: false, canScrollLeft: false, canScrollRight: false };
 
 function colX(col: number): number {
     return PAD_X + col * (NODE_W + GAP_X);
 }
 
-function readSignalFlowPalette(): SignalFlowPalette {
+function readSignalFlowPalette() {
     return {
         raisedSurface: resolveToken('--color-surface-raised', '#1c1917'),
         wellSurface: resolveToken('--color-bg-well', '#0e0c0b'),
-        activeBorder: resolveToken('--color-border-active', 'rgba(255, 249, 242, 0.25)'),
+        activeBorder: resolveToken('--color-text-secondary', '#a3a3a3'),
         inactiveBorder: resolveToken('--color-control-rail-edge', '#857e78'),
         inactiveAccent: resolveToken('--color-text-disabled', '#404040'),
         textPrimary: resolveToken('--color-text-primary', '#eaeaea'),
         textSecondary: resolveToken('--color-text-secondary', '#a3a3a3'),
-        activeEdge: resolveToken('--color-meter-peakHold', 'rgba(255, 255, 255, 0.4)'),
+        activeEdge: resolveToken('--color-text-secondary', '#a3a3a3'),
         inactiveEdge: resolveToken('--color-control-rail-edge', '#857e78'),
         cyan: resolveToken('--color-accent-cyan', '#7fb8c4'),
         mint: resolveToken('--color-accent-mint', '#7db8a0'),
@@ -140,6 +112,8 @@ function readSignalFlowPalette(): SignalFlowPalette {
         master: resolveToken('--color-text-primary', '#eaeaea'),
     };
 }
+
+type SignalFlowPalette = ReturnType<typeof readSignalFlowPalette>;
 
 type ArrowTip = {
     tipX: number;
@@ -305,13 +279,20 @@ function traceConnectionPath(
         return { tipX: toNode.x, tipY: toMidY, direction: 'right' };
     }
 
-    if (fromNode.section === 'dist' && (toNode.section === 'comp' || toNode.section === 'delay')) {
+    if (fromNode.section === 'dist' && toNode.section === 'comp') {
         const gutterY = graph.row1Bottom + ROW_GAP_Y / 2;
         const busRightX = fromNode.x + fromNode.w + BUS_RIGHT_PAD;
         ctx.moveTo(fromNode.x + fromNode.w, fromMidY);
         ctx.lineTo(busRightX, fromMidY);
         ctx.lineTo(busRightX, gutterY);
         ctx.lineTo(BUS_LEFT_X, gutterY);
+        ctx.lineTo(BUS_LEFT_X, toMidY);
+        ctx.lineTo(toNode.x, toMidY);
+        return { tipX: toNode.x, tipY: toMidY, direction: 'right' };
+    }
+
+    if (fromNode.section === 'dist' && toNode.section === 'delay') {
+        ctx.moveTo(BUS_LEFT_X, graph.row2Y + NODE_H / 2);
         ctx.lineTo(BUS_LEFT_X, toMidY);
         ctx.lineTo(toNode.x, toMidY);
         return { tipX: toNode.x, tipY: toMidY, direction: 'right' };
@@ -335,21 +316,23 @@ function traceConnectionPath(
 }
 
 function drawConnections(ctx: CanvasRenderingContext2D, graph: FlowGraph, palette: SignalFlowPalette): void {
-    for (const [fromIdx, toIdx] of graph.connections) {
-        const fromNode = graph.nodes[fromIdx];
-        const toNode = graph.nodes[toIdx];
-        if (!fromNode || !toNode) {
-            continue;
+    for (const activePass of [false, true]) {
+        for (const [fromIdx, toIdx] of graph.connections) {
+            const fromNode = graph.nodes[fromIdx];
+            const toNode = graph.nodes[toIdx];
+            if (!fromNode || !toNode || fromNode.active !== activePass) {
+                continue;
+            }
+            const edgeColor = activePass ? palette.activeEdge : palette.inactiveEdge;
+            ctx.strokeStyle = edgeColor;
+            ctx.lineWidth = activePass ? 1.25 : 1;
+            ctx.setLineDash(activePass ? [] : DASH_PATTERN);
+            ctx.beginPath();
+            const arrow = traceConnectionPath(ctx, fromNode, toNode, graph);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            drawArrowhead(ctx, arrow, edgeColor);
         }
-        const edgeColor = fromNode.active ? palette.activeEdge : palette.inactiveEdge;
-        ctx.strokeStyle = edgeColor;
-        ctx.lineWidth = fromNode.active ? 1.25 : 1;
-        ctx.setLineDash(fromNode.active ? [] : DASH_PATTERN);
-        ctx.beginPath();
-        const arrow = traceConnectionPath(ctx, fromNode, toNode, graph);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        drawArrowhead(ctx, arrow, edgeColor);
     }
 }
 
@@ -415,11 +398,17 @@ const SignalFlowHeaderActions = ({
 }): ReactElement => (
     <div className="flex items-center gap-2">
         <span className="flex items-center gap-1 text-[10px] text-text-secondary">
-            <span className="inline-block h-2 w-2 rounded-[2px] border border-border-active bg-surface-raised" />
+            <span
+                aria-hidden="true"
+                className="inline-block h-2 w-2 rounded-[2px] border border-text-secondary bg-surface-raised"
+            />
             Active
         </span>
         <span className="flex items-center gap-1 text-[10px] text-text-secondary">
-            <span className="inline-block h-2 w-2 rounded-[2px] border border-dashed border-control-rail-edge bg-surface-inset" />
+            <span
+                aria-hidden="true"
+                className="inline-block h-2 w-2 rounded-[2px] border border-dashed border-control-rail-edge bg-surface-inset"
+            />
             Off
         </span>
         {scrollState.overflows ? (
