@@ -128,8 +128,10 @@ function is_finite_number(value: unknown): value is number {
     return typeof value === 'number' && Number.isFinite(value);
 }
 
+const TRACK_KINDS: ReadonlySet<string> = new Set(['audio', 'midi', 'bus', 'master', 'folder', 'vca']);
+
 function is_track_kind(value: unknown): value is TrackKind {
-    return value === 'audio' || value === 'midi' || value === 'bus' || value === 'master' || value === 'folder';
+    return typeof value === 'string' && TRACK_KINDS.has(value);
 }
 
 function is_input_monitoring(value: unknown): value is InputMonitoring {

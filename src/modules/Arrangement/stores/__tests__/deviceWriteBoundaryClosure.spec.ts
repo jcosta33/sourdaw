@@ -1453,7 +1453,10 @@ const DEVICE_DATA_COUNTS = {
         // Immutable agent-facing project projection; it performs no write.
         'src/modules/Project/useCases/getAgentProjectModelContract.ts': 1,
         'src/modules/Project/useCases/projectPersistence/fileIO/hydrateArrangementTracks.ts': 1,
+        'src/modules/Project/useCases/projectPersistence/fileIO/serializeArrangementTracks.ts': 1,
+        'src/modules/Project/useCases/projectPersistence/helpers/applyLegacyVcaGroupMigration.ts': 1,
         'src/modules/Project/useCases/projectPersistence/helpers/migrateLegacyVcaGroups.ts': 1,
+        'src/modules/Project/useCases/projectPersistence/helpers/migrateLoadedLegacyVcaGroups.ts': 1,
         // Count provenance: 1 lexical device key plus 1 member assignment (#7166), `track.devices = […]`.
         'src/modules/Project/useCases/projectTemplates/templateHelpers/addDeviceChain.ts': 2,
         // Count provenance: 1 lexical device key plus 1 member assignment (#7166), `input.track.devices = …`.

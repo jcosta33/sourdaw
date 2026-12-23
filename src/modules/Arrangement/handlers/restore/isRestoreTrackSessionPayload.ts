@@ -17,7 +17,7 @@ import {
 type RestoreTrackPayload = Extract<AppAction, { type: 'restoreTrack' }>['payload'];
 type RestoreTracksPayload = Extract<AppAction, { type: 'restoreTracks' }>['payload'];
 
-const REMOVABLE_TRACK_KINDS: ReadonlySet<string> = new Set(['audio', 'midi', 'bus', 'folder']);
+const REMOVABLE_TRACK_KINDS: ReadonlySet<string> = new Set(['audio', 'midi', 'bus', 'folder', 'vca']);
 
 const REQUIRED_RESTORE_KEYS = [
     'trackId',

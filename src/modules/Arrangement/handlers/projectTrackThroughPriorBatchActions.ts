@@ -111,6 +111,9 @@ export function projectTrackThroughPriorBatchActions(
     const projected = structuredClone(track);
     for (const [offset, action] of context.actions.slice(firstActionIndex, context.actionIndex).entries()) {
         if (action.type === 'removeTrack') {
+            if (projected.vcaGroupId === action.payload.trackId) {
+                projected.vcaGroupId = null;
+            }
             if (shouldReconcileRemovedTrack(action, projected)) {
                 reconcileProjectedTrackAfterRemoval(
                     projected,

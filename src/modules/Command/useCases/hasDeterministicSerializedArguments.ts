@@ -318,6 +318,7 @@ const SERIALIZED_ARGUMENTS_CHECKS: { readonly [Type in AppActionType]: Serialize
     setVcaGain: anyArguments,
     restoreLegacyVcaState: anyArguments,
     setMidiOutput: anyArguments,
+    setTrackVca: anyArguments,
     clearMidiOutput: anyArguments,
     restoreMidiOutput: anyArguments,
     addNotes: anyArguments,

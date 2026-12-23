@@ -174,6 +174,10 @@ function projectSolo(action: ActionOf<'soloTrack'>, projected: Track): void {
     projected.soloed = action.payload.soloed;
 }
 
+function projectTrackVca(action: ActionOf<'setTrackVca'>, projected: Track): void {
+    projected.vcaGroupId = action.payload.vcaTrackId;
+}
+
 function projectFreeze(_action: ActionOf<'freezeTrack'>, projected: Track): void {
     projected.frozen = true;
 }
@@ -483,6 +487,7 @@ export const trackProjectionByActionType: {
     assignToVca: keepTrack,
     removeFromVca: keepTrack,
     setVcaGain: keepTrack,
+    setTrackVca: projectTrackVca,
     restoreLegacyVcaState: keepTrack,
     setMidiOutput: keepTrack,
     clearMidiOutput: keepTrack,

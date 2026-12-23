@@ -2,7 +2,7 @@ import { MAX_TRACK_HEIGHT, MIN_TRACK_HEIGHT } from '#/utils/trackHeightLimits';
 
 import { TRACK_COLOR_PALETTE } from './ColorPalette';
 
-export type TrackKind = 'audio' | 'midi' | 'bus' | 'master' | 'folder';
+export type TrackKind = 'audio' | 'midi' | 'bus' | 'master' | 'folder' | 'vca';
 
 /**
  * Full-left to full-right on the track's own `pan` field. The automation lane is
@@ -287,6 +287,7 @@ export function createTrack(input: {
               ]
             : [];
 
+    const isVca = input.kind === 'vca';
     const initialAltId = input.initialAlternativeId ?? `alt-${crypto.randomUUID()}`;
     return {
         id: input.id ?? (input.kind === 'master' ? 'master' : `track-${crypto.randomUUID()}`),
@@ -295,11 +296,11 @@ export function createTrack(input: {
         muted: false,
         soloed: false,
         armed: false,
-        gain: input.gain ?? 0.8,
+        gain: input.gain ?? (isVca ? 1.0 : 0.8),
         pan: 0,
         color,
         clips: [],
-        devices: defaultDevices,
+        devices: isVca ? [] : defaultDevices,
         sends: [],
         midiFx: [],
         frozen: false,
@@ -310,10 +311,10 @@ export function createTrack(input: {
         hidden: false,
         disabled: false,
         height: 80,
-        outputId: input.outputId ?? (input.kind === 'master' ? 'hw_out' : 'master'),
+        outputId: isVca ? '' : (input.outputId ?? (input.kind === 'master' ? 'hw_out' : 'master')),
         automationMode: 'read',
         groupId: null,
-        soloSafe: input.kind === 'bus',
+        soloSafe: isVca ? false : input.kind === 'bus',
         notes: '',
         inputId: null,
         activeAlternativeId: initialAltId,
@@ -346,42 +347,47 @@ export function normalizeTrack(track: Partial<Track> & { id: string; name: strin
     // Derived deterministically from track.id so re-hydration (CRDT sync) produces the
     // same alternative id each time. A random UUID here would flip on every remote change.
     const defaultAltId = `${track.id}-alt-default`;
+    const isVca = track.kind === 'vca';
+    const rawAlternatives = track.alternatives ?? [{ id: defaultAltId, name: 'Alternative 1', clips: [] }];
+    const alternatives = isVca
+        ? rawAlternatives.map((alternative) => ({ id: alternative.id, name: alternative.name, clips: [] }))
+        : rawAlternatives;
     return {
         id: track.id,
         name: track.name,
         kind: track.kind,
         muted: track.muted ?? false,
         soloed: track.soloed ?? false,
-        // Master cannot be armed: it has no row to hold a take, and stored or
-        // peer state must not be able to arm it past the eligibility refusal.
-        armed: track.kind !== 'master' && (track.armed ?? false),
-        gain: track.gain ?? 0.8,
-        pan: track.pan ?? 0,
+        // Master and VCA tracks cannot be armed: neither has a row to hold a take,
+        // and stored or peer state must not arm them past the eligibility refusal.
+        armed: !isVca && track.kind !== 'master' && (track.armed ?? false),
+        gain: track.gain ?? (isVca ? 1.0 : 0.8),
+        pan: isVca ? 0 : (track.pan ?? 0),
         color: track.color ?? '',
-        clips: track.clips ?? [],
-        devices: track.devices ?? [],
-        sends: track.sends ?? [],
-        midiFx: (track.midiFx ?? []).map(normalizeMidiFx),
-        frozen: track.frozen ?? false,
-        frozenBufferId: track.frozenBufferId,
-        freezeState: track.freezeState ?? { status: 'unfrozen' },
+        clips: isVca ? [] : (track.clips ?? []),
+        devices: isVca ? [] : (track.devices ?? []),
+        sends: isVca ? [] : (track.sends ?? []),
+        midiFx: isVca ? [] : (track.midiFx ?? []).map(normalizeMidiFx),
+        frozen: isVca ? false : (track.frozen ?? false),
+        frozenBufferId: isVca ? undefined : track.frozenBufferId,
+        freezeState: isVca ? { status: 'unfrozen' } : (track.freezeState ?? { status: 'unfrozen' }),
         parentId: track.parentId ?? null,
         collapsed: track.collapsed ?? false,
         inputMonitoring: track.inputMonitoring ?? 'auto',
         hidden: track.hidden ?? false,
         disabled: track.disabled ?? false,
         height: decodeTrackHeight(track.height),
-        outputId: track.outputId ?? (track.kind === 'master' ? 'hw_out' : 'master'),
+        outputId: isVca ? '' : (track.outputId ?? (track.kind === 'master' ? 'hw_out' : 'master')),
         automationMode: track.automationMode ?? 'read',
         groupId: track.groupId ?? null,
-        soloSafe: track.soloSafe ?? track.kind === 'bus',
+        soloSafe: isVca ? false : (track.soloSafe ?? track.kind === 'bus'),
         notes: track.notes ?? '',
-        inputId: track.inputId ?? null,
+        inputId: isVca ? null : (track.inputId ?? null),
         activeAlternativeId: track.activeAlternativeId ?? defaultAltId,
-        alternatives: track.alternatives ?? [{ id: defaultAltId, name: 'Alternative 1', clips: [] }],
-        vcaGroupId: track.vcaGroupId ?? null,
-        midiOutputTrackId: track.midiOutputTrackId ?? null,
-        followChordTrack: track.followChordTrack ?? false,
+        alternatives,
+        vcaGroupId: isVca ? null : (track.vcaGroupId ?? null),
+        midiOutputTrackId: isVca ? null : (track.midiOutputTrackId ?? null),
+        followChordTrack: isVca ? false : (track.followChordTrack ?? false),
         showVariationLanes: track.showVariationLanes,
     };
 }

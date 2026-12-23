@@ -489,6 +489,7 @@ export const macroReplayCreateByActionType: {
     setVcaGain: notAGeneratedCreate,
     restoreLegacyVcaState: notAGeneratedCreate,
     setMidiOutput: notAGeneratedCreate,
+    setTrackVca: notAGeneratedCreate,
     clearMidiOutput: notAGeneratedCreate,
     restoreMidiOutput: notAGeneratedCreate,
     addNotes: notAGeneratedCreate,

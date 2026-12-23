@@ -5,7 +5,7 @@ import { type AudioSourceSnapshot, type AudioSourceTile } from '#/utils/audioSou
 
 const DOC_PREFIX_ROOT = 'root';
 
-export type ProjectTrackKind = 'audio' | 'midi' | 'bus' | 'master' | 'folder';
+export type ProjectTrackKind = 'audio' | 'midi' | 'bus' | 'master' | 'folder' | 'vca';
 
 export type ProjectInputMonitoring = 'auto' | 'on' | 'off';
 
@@ -375,6 +375,7 @@ export type ArrangementSnapshot = {
 export type ArrangementStoreState = {
     arrangements: ArrangementSnapshot[];
     activeArrangementId: string;
+    vcaTracksMigrated?: boolean;
 };
 
 export const defaultArrangementId = 'default-arrangement';
@@ -397,6 +398,7 @@ function create_default_arrangement_store_state(): ArrangementStoreState {
 export const defaultArrangementStoreState: ArrangementStoreState = create_default_arrangement_store_state();
 
 const ARRANGEMENT_STORE_STATE_KEYS = ['arrangements', 'activeArrangementId'] as const;
+const ARRANGEMENT_STORE_STATE_OPTIONAL_KEYS = ['vcaTracksMigrated'] as const;
 const SNAPSHOT_REQUIRED_KEYS = ['id', 'name', 'tracks', 'automation', 'midi'] as const;
 const SNAPSHOT_OPTIONAL_KEYS = ['tempoMap', 'timeSignatureMap', 'markers', 'takeLanes'] as const;
 const TRACKS_SECTION_KEYS = ['tracks', 'selectedTrackId'] as const;
@@ -875,10 +877,15 @@ function normalize_snapshot(value: unknown): ArrangementSnapshot | null {
 function is_exact_arrangement_store_state(value: unknown): value is ArrangementStoreState {
     return (
         is_plain_object(value) &&
-        has_exact_keys({ value, required_keys: ARRANGEMENT_STORE_STATE_KEYS }) &&
+        has_exact_keys({
+            value,
+            required_keys: ARRANGEMENT_STORE_STATE_KEYS,
+            optional_keys: ARRANGEMENT_STORE_STATE_OPTIONAL_KEYS,
+        }) &&
         typeof value.activeArrangementId === 'string' &&
         Array.isArray(value.arrangements) &&
-        value.arrangements.every((snapshot) => is_exact_snapshot(snapshot))
+        value.arrangements.every((snapshot) => is_exact_snapshot(snapshot)) &&
+        (!Object.hasOwn(value, 'vcaTracksMigrated') || typeof value.vcaTracksMigrated === 'boolean')
     );
 }
 
@@ -901,6 +908,7 @@ export function sanitize_arrangement_store_state(value: unknown): ArrangementSto
             typeof value.activeArrangementId === 'string'
                 ? value.activeArrangementId
                 : default_state.activeArrangementId,
+        ...(typeof value.vcaTracksMigrated === 'boolean' ? { vcaTracksMigrated: value.vcaTracksMigrated } : {}),
     };
 }
 

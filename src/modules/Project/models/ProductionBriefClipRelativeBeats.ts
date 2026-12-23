@@ -302,6 +302,7 @@ export const carriesClipRelativeBeatsByActionType: { readonly [Type in AppAction
     setVcaGain: false,
     restoreLegacyVcaState: false,
     setMidiOutput: false,
+    setTrackVca: false,
     clearMidiOutput: false,
     restoreMidiOutput: false,
     addNotes: false,

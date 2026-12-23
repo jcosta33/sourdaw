@@ -368,6 +368,7 @@ export const trackNameProjectionByActionType: {
     setVcaGain: keepTrackNames,
     restoreLegacyVcaState: keepTrackNames,
     setMidiOutput: keepTrackNames,
+    setTrackVca: keepTrackNames,
     clearMidiOutput: keepTrackNames,
     restoreMidiOutput: keepTrackNames,
     addNotes: keepTrackNames,

@@ -6,7 +6,7 @@ import { PAN_FIELD_FULL_SCALE, type Track } from '../models/Track';
 
 import { isClipShape } from './isExactClipSnapshot';
 
-const TRACK_KINDS: ReadonlySet<string> = new Set(['audio', 'midi', 'bus', 'master', 'folder']);
+const TRACK_KINDS: ReadonlySet<string> = new Set(['audio', 'midi', 'bus', 'master', 'folder', 'vca']);
 const INPUT_MONITORING_MODES: ReadonlySet<string> = new Set(['auto', 'on', 'off']);
 const AUTOMATION_MODES: ReadonlySet<string> = new Set(['read', 'write', 'touch', 'latch', 'off']);
 const MIDI_FX_TYPES: ReadonlySet<string> = new Set(['arp', 'velocity', 'probability']);
@@ -365,10 +365,11 @@ function hasValidTrackRangesAndEnums(value: Record<string, unknown>): boolean {
 }
 
 function hasValidTrackStringsAndRefs(value: Record<string, unknown>, trackId: string): boolean {
+    const validOutputId = value.kind === 'vca' ? value.outputId === '' : isNonEmptyString(value.outputId);
     return (
         typeof value.color === 'string' &&
         typeof value.notes === 'string' &&
-        isNonEmptyString(value.outputId) &&
+        validOutputId &&
         isNonEmptyString(value.activeAlternativeId) &&
         isNullableNonEmptyString(value.parentId) &&
         value.parentId !== trackId &&
@@ -399,6 +400,38 @@ function readValidTrackIdentity(value: unknown, expectedTrackId?: string): strin
     return value.id;
 }
 
+function hasNoAudioPathForVca(value: Record<string, unknown>): boolean {
+    if (value.kind !== 'vca') {
+        return true;
+    }
+    const freezeState = value.freezeState;
+    const alternatives = value.alternatives;
+    return (
+        value.armed === false &&
+        value.pan === 0 &&
+        value.frozen === false &&
+        value.frozenBufferId === undefined &&
+        isPlainRecord(freezeState) &&
+        freezeState.status === 'unfrozen' &&
+        value.inputId === null &&
+        value.outputId === '' &&
+        value.vcaGroupId === null &&
+        value.midiOutputTrackId === null &&
+        value.soloSafe === false &&
+        value.followChordTrack === false &&
+        Array.isArray(value.clips) &&
+        value.clips.length === 0 &&
+        Array.isArray(value.devices) &&
+        value.devices.length === 0 &&
+        Array.isArray(value.sends) &&
+        value.sends.length === 0 &&
+        Array.isArray(value.midiFx) &&
+        value.midiFx.length === 0 &&
+        Array.isArray(alternatives) &&
+        alternatives.every((alt) => isPlainRecord(alt) && Array.isArray(alt.clips) && alt.clips.length === 0)
+    );
+}
+
 /**
  * Validates that a value matches the exact `Track` store shape with no extra keys,
  * valid scalar bounds, unique member identities, and clip/alternative ownership.
@@ -417,6 +450,7 @@ export function isExactTrackSnapshot(value: unknown, expectedTrackId?: string): 
         isSendsArray(value.sends) &&
         isMidiFxArray(value.midiFx) &&
         isFreezeState(value.freezeState) &&
-        isAlternativesArray(value.alternatives, trackId, value.activeAlternativeId)
+        isAlternativesArray(value.alternatives, trackId, value.activeAlternativeId) &&
+        hasNoAudioPathForVca(value)
     );
 }

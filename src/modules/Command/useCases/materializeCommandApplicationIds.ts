@@ -466,6 +466,7 @@ const applicationIdMaterializerByActionType: {
     setVcaGain: materializeByIdRule,
     restoreLegacyVcaState: materializeByIdRule,
     setMidiOutput: materializeByIdRule,
+    setTrackVca: materializeByIdRule,
     clearMidiOutput: materializeByIdRule,
     restoreMidiOutput: materializeByIdRule,
     addNotes: materializeNestedNoteIds,

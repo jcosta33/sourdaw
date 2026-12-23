@@ -83,6 +83,7 @@ export type HydratableProjectData = {
      * project file (`isHydratableProjectData` is all-or-nothing).
      */
     vcaGroups?: unknown;
+    vcaTracksMigrated?: boolean;
     gainEnvelopes?: unknown;
     warpStates?: unknown;
     modulation?: unknown;
@@ -476,7 +477,7 @@ function isTrack(value: unknown): value is HydratableProjectTrack {
     if (
         typeof value.id !== 'string' ||
         typeof value.name !== 'string' ||
-        !['audio', 'midi', 'bus', 'master', 'folder'].includes(String(value.kind))
+        !['audio', 'midi', 'bus', 'master', 'folder', 'vca'].includes(String(value.kind))
     ) {
         return false;
     }
@@ -993,6 +994,9 @@ export function isHydratableProjectData(value: unknown): value is HydratableProj
         value.arrangements !== undefined &&
         (!Array.isArray(value.arrangements) || !value.arrangements.every(isArrangementSnapshot))
     ) {
+        return false;
+    }
+    if (value.vcaTracksMigrated !== undefined && typeof value.vcaTracksMigrated !== 'boolean') {
         return false;
     }
     if (value.activeArrangementId !== undefined && typeof value.activeArrangementId !== 'string') {

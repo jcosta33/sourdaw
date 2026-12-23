@@ -392,6 +392,7 @@ export const commandBatchEffectByActionType: { readonly [Type in AppActionType]:
     setVcaGain: NONE,
     restoreLegacyVcaState: NONE,
     setMidiOutput: NONE,
+    setTrackVca: NONE,
     clearMidiOutput: NONE,
     restoreMidiOutput: NONE,
     addNotes: { create: true },

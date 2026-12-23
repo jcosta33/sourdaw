@@ -380,6 +380,7 @@ const midiSnapshotByActionType: {
     setVcaGain: unchangedSnapshot,
     restoreLegacyVcaState: unchangedSnapshot,
     setMidiOutput: unchangedSnapshot,
+    setTrackVca: unchangedSnapshot,
     clearMidiOutput: unchangedSnapshot,
     restoreMidiOutput: unchangedSnapshot,
     addNotes: afterNoteWrite,

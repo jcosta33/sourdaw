@@ -331,6 +331,7 @@ export const deviceChainMutationTrackIdByActionType: {
     setVcaGain: noMutatedTrack,
     restoreLegacyVcaState: noMutatedTrack,
     setMidiOutput: noMutatedTrack,
+    setTrackVca: noMutatedTrack,
     clearMidiOutput: noMutatedTrack,
     restoreMidiOutput: noMutatedTrack,
     addNotes: noMutatedTrack,

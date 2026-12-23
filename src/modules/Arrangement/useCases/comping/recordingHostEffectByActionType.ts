@@ -315,6 +315,7 @@ export const recordingHostEffectByActionType: {
     setVcaGain: leaveHosts,
     restoreLegacyVcaState: leaveHosts,
     setMidiOutput: leaveHosts,
+    setTrackVca: leaveHosts,
     clearMidiOutput: leaveHosts,
     restoreMidiOutput: leaveHosts,
     addNotes: leaveHosts,

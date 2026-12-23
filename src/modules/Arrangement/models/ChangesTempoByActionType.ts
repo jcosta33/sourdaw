@@ -298,6 +298,7 @@ export const changesTempoByActionType: { readonly [Type in AppActionType]: boole
     setVcaGain: false,
     restoreLegacyVcaState: false,
     setMidiOutput: false,
+    setTrackVca: false,
     clearMidiOutput: false,
     restoreMidiOutput: false,
     addNotes: false,

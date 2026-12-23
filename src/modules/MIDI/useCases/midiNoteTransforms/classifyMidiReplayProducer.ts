@@ -320,6 +320,7 @@ const midiReplayProducerByActionType: {
     setVcaGain: producesNothing,
     restoreLegacyVcaState: producesNothing,
     setMidiOutput: producesNothing,
+    setTrackVca: producesNothing,
     clearMidiOutput: producesNothing,
     restoreMidiOutput: producesNothing,
     addNotes: producesNothing,

@@ -344,6 +344,7 @@ const controllerRestoresByActionType: {
     setVcaGain: noControllerRestores,
     restoreLegacyVcaState: noControllerRestores,
     setMidiOutput: noControllerRestores,
+    setTrackVca: noControllerRestores,
     clearMidiOutput: noControllerRestores,
     restoreMidiOutput: noControllerRestores,
     addNotes: noControllerRestores,

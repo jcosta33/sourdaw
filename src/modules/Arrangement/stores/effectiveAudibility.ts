@@ -55,7 +55,11 @@ export function hasActiveSolo({
     stripTrackIds: ReadonlySet<string>;
 }): boolean {
     return tracks.some(
-        (track) => track.kind !== 'master' && !track.disabled && track.soloed && stripTrackIds.has(track.id)
+        (track) =>
+            track.kind !== 'master' &&
+            !track.disabled &&
+            track.soloed &&
+            (stripTrackIds.has(track.id) || track.kind === 'vca')
     );
 }
 

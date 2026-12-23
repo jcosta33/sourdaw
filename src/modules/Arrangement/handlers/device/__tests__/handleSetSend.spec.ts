@@ -3,13 +3,14 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { dbToGain } from '#/utils/audioLevelLaw';
 
 import { TrackDummy } from '../../../__tests__/TrackDummy';
+import { type TrackKind } from '../../../models/Track';
 import { handleSetSend } from '../handleSetSend';
 
 const mocks = vi.hoisted(() => ({
     setSend: vi.fn(),
     getTrackStoreState: vi.fn<
         () => {
-            tracks: { id: string; kind: string; sends: { busId: string; level: number; preFader: boolean }[] }[];
+            tracks: { id: string; kind: TrackKind; sends: { busId: string; level: number; preFader: boolean }[] }[];
         } | null
     >(),
 }));
@@ -276,8 +277,8 @@ describe('handleSetSend', () => {
     describe('pre-fader tap point', () => {
         const sendState = (preFader: boolean) => ({
             tracks: [
-                { id: 't1', kind: 'audio', sends: [{ busId: 'bus-1', level: 0.5, preFader }] },
-                { id: 'bus-1', kind: 'bus', sends: [] },
+                { id: 't1', kind: 'audio' as const, sends: [{ busId: 'bus-1', level: 0.5, preFader }] },
+                { id: 'bus-1', kind: 'bus' as const, sends: [] },
             ],
         });
 

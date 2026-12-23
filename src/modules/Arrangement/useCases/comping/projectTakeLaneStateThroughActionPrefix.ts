@@ -461,6 +461,7 @@ const projectTakeLaneActionByActionType: {
     setVcaGain: keepLanes,
     restoreLegacyVcaState: keepLanes,
     setMidiOutput: keepLanes,
+    setTrackVca: keepLanes,
     clearMidiOutput: keepLanes,
     restoreMidiOutput: keepLanes,
     addNotes: keepLanes,
