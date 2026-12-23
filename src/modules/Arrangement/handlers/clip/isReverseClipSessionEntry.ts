@@ -123,7 +123,7 @@ function matchesRedoRestamp(redo: RestorePayload, redoSource: NonNullable<Restor
     if (!Object.hasOwn(redoSource, 'audioLoopPassOriginBeat')) {
         return true;
     }
-    return redo.loopOriginBeat !== undefined && redoSource.audioLoopPassOriginBeat === redo.loopOriginBeat;
+    return redo.loopOriginBeat === undefined || redoSource.audioLoopPassOriginBeat === redo.loopOriginBeat;
 }
 
 /**

@@ -187,31 +187,27 @@ function seedClip(clip: Clip): void {
     projectCrdtToStores();
 }
 
-function sampleContour(): PitchContourSnapshot {
-    return {
-        points: [{ time_ms: 0, frequency_hz: 220, confidence: 0.9, voiced: true }],
-        sample_rate: SAMPLE_RATE,
-        hop_size: 256,
-    };
-}
+const SAMPLE_CONTOUR: PitchContourSnapshot = {
+    points: [{ time_ms: 0, frequency_hz: 220, confidence: 0.9, voiced: true }],
+    sample_rate: SAMPLE_RATE,
+    hop_size: 256,
+};
 
-function sampleBlob(): KneadPitchBlobSnapshot {
-    return {
-        id: 'blob-1',
-        startTime: 0.1,
-        endTime: 0.5,
-        pitchCenterCents: 6300,
-        originalPitchCenterCents: 6000,
-        pitchCurveCents: [0, 5, -3],
-        voicedConfidence: 0.9,
-        driftPercent: 5,
-        vibratoDepthPercent: 0,
-        vibratoRateHz: 0,
-        formantShiftCents: 0,
-        gainDb: 0,
-        muted: false,
-    };
-}
+const SAMPLE_BLOB: KneadPitchBlobSnapshot & { originalPitchCenterCents: number } = {
+    id: 'blob-1',
+    startTime: 0.1,
+    endTime: 0.5,
+    pitchCenterCents: 6300,
+    originalPitchCenterCents: 6000,
+    pitchCurveCents: [0, 5, -3],
+    voicedConfidence: 0.9,
+    driftPercent: 5,
+    vibratoDepthPercent: 0,
+    vibratoRateHz: 0,
+    formantShiftCents: 0,
+    gainDb: 0,
+    muted: false,
+};
 
 function canonicalAudioClip(): Clip {
     return baseAudioClip({
@@ -229,18 +225,14 @@ function canonicalAudioClip(): Clip {
 function seedKneadAnalysis(clipId: string): void {
     const clipState: KneadClipState = {
         clipId,
-        blobs: [sampleBlob()],
+        blobs: [{ ...SAMPLE_BLOB, pitchCurveCents: [...SAMPLE_BLOB.pitchCurveCents] }],
         retuneSpeedMs: 25,
         toleranceCents: 25,
         toleranceTimeMs: 30,
         humanizePercent: 40,
         formantPreserve: true,
     };
-    kneadStore.set({
-        ...defaultKneadState,
-        clips: { [clipId]: clipState },
-        contours: { [clipId]: sampleContour() },
-    });
+    kneadStore.set({ ...defaultKneadState, clips: { [clipId]: clipState }, contours: { [clipId]: SAMPLE_CONTOUR } });
 }
 
 function baseAudioClip(overrides: Partial<Clip> = {}): Clip {
@@ -515,35 +507,36 @@ describe('reverseClip session mirror round-trip', () => {
         expect(readClip('verse')?.audioOffsetBeats).toBe(legacyOffset === undefined ? reversedOffset : 0.5);
     });
 
-    it.each([
+    type Leg = Record<string, unknown>;
+    const forgedCases: readonly [string, (inv: Leg, red: Leg) => void][] = [
         [
             'one-sided audioOffsetBeatsCapture',
-            (inv: Record<string, unknown>, red: Record<string, unknown>) => {
+            (inv, red) => {
                 delete red.audioOffsetBeatsCapture;
                 expect(inv.audioOffsetBeatsCapture).toBeDefined();
             },
         ],
         [
             'redo audioOffsetBeatsCapture present: false',
-            (_inv: Record<string, unknown>, red: Record<string, unknown>) => {
+            (_inv, red) => {
                 red.audioOffsetBeatsCapture = { present: false };
             },
         ],
         [
             'mixed audioOffsetBeatsCapture and legacy audioOffsetBeats',
-            (inv: Record<string, unknown>) => {
+            (inv) => {
                 inv.audioOffsetBeats = 1;
             },
         ],
         [
             'one-sided audioSource',
-            (_inv: Record<string, unknown>, red: Record<string, unknown>) => {
+            (_inv, red) => {
                 delete red.audioSource;
             },
         ],
         [
             'audioSource provenance key presence mismatch',
-            (_inv: Record<string, unknown>, red: Record<string, unknown>) => {
+            (_inv, red) => {
                 if (isRecord(red.audioSource)) {
                     delete red.audioSource.audioLoopStartSeconds;
                 }
@@ -551,7 +544,7 @@ describe('reverseClip session mirror round-trip', () => {
         ],
         [
             'redo audioSource restamp mismatch',
-            (_inv: Record<string, unknown>, red: Record<string, unknown>) => {
+            (_inv, red) => {
                 if (isRecord(red.audioSource)) {
                     red.audioSource.audioLoopStartSeconds = 999;
                 }
@@ -559,23 +552,24 @@ describe('reverseClip session mirror round-trip', () => {
         ],
         [
             'one-sided loopOriginBeat',
-            (_inv: Record<string, unknown>, red: Record<string, unknown>) => {
+            (_inv, red) => {
                 delete red.loopOriginBeat;
             },
         ],
         [
             'forged redo blobs',
-            (_inv: Record<string, unknown>, red: Record<string, unknown>) => {
-                red.blobs = [sampleBlob()];
+            (_inv, red) => {
+                red.blobs = [SAMPLE_BLOB];
             },
         ],
         [
             'forged redo contour',
-            (_inv: Record<string, unknown>, red: Record<string, unknown>) => {
-                red.contour = sampleContour();
+            (_inv, red) => {
+                red.contour = SAMPLE_CONTOUR;
             },
         ],
-    ] as const)('drops a forged saved entry with %s before any write', async (_name, mutate) => {
+    ];
+    it.each(forgedCases)('drops a forged saved entry with %s before any write', async (_name, mutate) => {
         seedClip(canonicalAudioClip());
         seedKneadAnalysis('verse');
         await reverseAndWaitForMirror('verse', 'reversed-buf');

@@ -117,6 +117,16 @@ describe('isReverseClipSessionEntry', () => {
         ).toBe(true);
     });
 
+    it('accepts canonical audioSource with audioLoopPassOriginBeat when loopOriginBeat is absent', () => {
+        expect(
+            isReverseClipSessionEntry({
+                action: forward,
+                inverseAction: restore({ audioSource: fullInverseSource }),
+                redoAction: redoWith({ audioSource: fullRedoSource }),
+            })
+        ).toBe(true);
+    });
+
     it('accepts paired loopOriginBeat without audioSource', () => {
         expect(
             isReverseClipSessionEntry({
@@ -387,14 +397,6 @@ describe('isReverseClipSessionEntry', () => {
                     audioSource: { ...fullRedoSource, audioLoopPassOriginBeat: 5 },
                     loopOriginBeat: 4,
                 }),
-            },
-        ],
-        [
-            'redo audioSource audioLoopPassOriginBeat without loopOriginBeat',
-            {
-                action: forward,
-                inverseAction: restore({ audioSource: fullInverseSource }),
-                redoAction: redoWith({ audioSource: fullRedoSource }),
             },
         ],
         [
