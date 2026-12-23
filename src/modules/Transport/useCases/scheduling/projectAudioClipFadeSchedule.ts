@@ -52,27 +52,47 @@ function resolvePartialTailPlateauGain(input: FadeInput): number {
     return (input.fadeIn?.endGain ?? 1) * input.clipGain;
 }
 
+function partialFadeInAttackEvents(input: FadeInput, effectiveStart: number, fadeInEndTime: number): FadeEvent[] {
+    const { first, clipGain } = input;
+    const rawDuration = Math.max(0, fadeInEndTime - first.soundStartTime);
+    const clampedDuration = Math.min(first.playDuration, rawDuration);
+    const end = first.soundStartTime + clampedDuration;
+    const startGain = input.fadeIn?.startGain ?? 0;
+    const endGain = input.fadeIn?.endGain ?? 1;
+    let effectiveEndGain = endGain;
+    if (rawDuration > 0) {
+        effectiveEndGain = startGain + (clampedDuration / rawDuration) * (endGain - startGain);
+    }
+    if (effectiveStart < end && rawDuration > 0) {
+        const startProgress = Math.max(0, effectiveStart - first.soundStartTime) / rawDuration;
+        return [
+            {
+                kind: 'set',
+                gain: (startGain + startProgress * (endGain - startGain)) * clipGain,
+                time: effectiveStart,
+            },
+            { kind: 'linear', gain: effectiveEndGain * clipGain, time: end },
+        ];
+    }
+    if (first.preRollSeconds === 0) {
+        return [{ kind: 'set', gain: effectiveEndGain * clipGain, time: effectiveStart }];
+    }
+    return [
+        { kind: 'set', gain: 0, time: effectiveStart },
+        { kind: 'linear', gain: resolvePartialHeadPlateauGain(input), time: effectiveStart + MICRO_FADE_SECONDS },
+    ];
+}
+
 function partialAttackEvents(input: FadeInput, effectiveStart: number): FadeEvent[] {
-    const { first, clipGain, fadeInEndTime, fadeOut } = input;
-    const plateauGain = resolvePartialHeadPlateauGain(input);
+    const { fadeInEndTime, fadeOut } = input;
     if (fadeInEndTime !== null) {
-        const end = resolvePartialFadeInEnd(input);
-        const duration = end - first.soundStartTime;
-        const startGain = input.fadeIn?.startGain ?? 0;
-        const endGain = input.fadeIn?.endGain ?? 1;
-        if (effectiveStart < end && duration > 0) {
-            const progress = Math.max(0, effectiveStart - first.soundStartTime) / duration;
-            return [
-                { kind: 'set', gain: (startGain + progress * (endGain - startGain)) * clipGain, time: effectiveStart },
-                { kind: 'linear', gain: endGain * clipGain, time: end },
-            ];
-        }
-        if (first.preRollSeconds === 0) {
-            return [{ kind: 'set', gain: endGain * clipGain, time: effectiveStart }];
-        }
-    } else if (fadeOut && fadeOut.endTime - fadeOut.duration <= effectiveStart + FADE_BOUNDARY_TOLERANCE_SECONDS) {
+        return partialFadeInAttackEvents(input, effectiveStart, fadeInEndTime);
+    }
+    const plateauGain = resolvePartialHeadPlateauGain(input);
+    if (fadeOut && fadeOut.endTime - fadeOut.duration <= effectiveStart + FADE_BOUNDARY_TOLERANCE_SECONDS) {
         return [];
-    } else if (!input.microFadeIn) {
+    }
+    if (!input.microFadeIn) {
         return [{ kind: 'set', gain: plateauGain, time: effectiveStart }];
     }
     return [

@@ -277,4 +277,45 @@ describe('projectAudioClipFadeSchedule', () => {
             ],
         });
     });
+
+    it('interpolates partial fade-in slope when playDuration is shorter than fadeInEndTime - soundStartTime', () => {
+        const truncated = projectAudioClipFadeSchedule({
+            ...programme,
+            clipGain: 1,
+            first: { soundStartTime: 4, playDuration: 2, audibleStartTime: 4, preRollSeconds: 0 },
+            last: { soundStartTime: 4, playDuration: 2, audibleStartTime: 4, preRollSeconds: 0 },
+            microFadeOut: false,
+            fadeInEndTime: 8,
+            fadeIn: { startGain: 0.2, endGain: 1 },
+            fadeOut: null,
+        });
+
+        expect(truncated.initialGain).toBeCloseTo(0.2, 10);
+        expect(truncated.events).toHaveLength(2);
+        expect(truncated.events[0]).toEqual({ kind: 'set', gain: 0.2, time: 4 });
+        expect(truncated.events[1]?.kind).toBe('linear');
+        expect(truncated.events[1]?.gain).toBeCloseTo(0.6, 10);
+        expect(truncated.events[1]?.time).toBe(6);
+
+        const midRamp = projectAudioClipFadeSchedule({
+            ...programme,
+            clipGain: 1,
+            now: 5,
+            first: { soundStartTime: 4, playDuration: 2, audibleStartTime: 4, preRollSeconds: 0 },
+            last: { soundStartTime: 4, playDuration: 2, audibleStartTime: 4, preRollSeconds: 0 },
+            microFadeOut: false,
+            fadeInEndTime: 8,
+            fadeIn: { startGain: 0.2, endGain: 1 },
+            fadeOut: null,
+        });
+
+        expect(midRamp.initialGain).toBeCloseTo(0.4, 10);
+        expect(midRamp.events).toHaveLength(2);
+        expect(midRamp.events[0]?.kind).toBe('set');
+        expect(midRamp.events[0]?.gain).toBeCloseTo(0.4, 10);
+        expect(midRamp.events[0]?.time).toBe(5);
+        expect(midRamp.events[1]?.kind).toBe('linear');
+        expect(midRamp.events[1]?.gain).toBeCloseTo(0.6, 10);
+        expect(midRamp.events[1]?.time).toBe(6);
+    });
 });

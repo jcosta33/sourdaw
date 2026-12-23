@@ -157,15 +157,17 @@ function schedulePartialFadeIn(input: FadeScheduleInput): number {
         return startSec;
     }
     const rawDuration = Math.max(0, fadeIn.userEndSec - startSec);
-    const fadeInEnd = startSec + Math.min(rawDuration, playDuration);
+    const clampedDuration = Math.min(rawDuration, playDuration);
+    const fadeInEnd = startSec + clampedDuration;
     const inStartGain = fadeIn.startGain ?? 0;
     const inEndGain = fadeIn.endGain ?? 1;
     if (rawDuration <= 0) {
         fadeGain.gain.setValueAtTime(inEndGain * clipGainValue, startSec);
         return fadeInEnd;
     }
+    const effectiveEndGain = inStartGain + (clampedDuration / rawDuration) * (inEndGain - inStartGain);
     fadeGain.gain.setValueAtTime(inStartGain * clipGainValue, startSec);
-    fadeGain.gain.linearRampToValueAtTime(inEndGain * clipGainValue, fadeInEnd);
+    fadeGain.gain.linearRampToValueAtTime(effectiveEndGain * clipGainValue, fadeInEnd);
     return fadeInEnd;
 }
 

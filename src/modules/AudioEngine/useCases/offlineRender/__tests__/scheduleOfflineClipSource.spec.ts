@@ -460,4 +460,26 @@ describe('scheduleOfflineClipSource — a playback the region end cuts', () => {
         ]);
         expect(withoutMicroFade.linearRampToValueAtTime.mock.calls).toEqual([[0, 6]]);
     });
+
+    it('interpolates partial fade-in endGain when playDuration is shorter than rawDuration', () => {
+        const { context, gain } = makeFadeRecordingContext();
+
+        scheduleOfflineClipSource({
+            context,
+            destinationNode: {} as AudioNode,
+            buffer: {} as AudioBuffer,
+            startSec: 2,
+            bufferOffsetSec: 0,
+            playDuration: 2,
+            playbackRate: 1,
+            clipGainValue: 1,
+            microFadeSeconds: 0.1,
+            fadeIn: { userEndSec: 6, startGain: 0.2, endGain: 1 },
+        });
+
+        expect(gain.setValueAtTime.mock.calls).toEqual([[0.2, 2]]);
+        expect(gain.linearRampToValueAtTime.mock.calls).toHaveLength(1);
+        expect(gain.linearRampToValueAtTime.mock.calls[0]![0]).toBeCloseTo(0.6, 10);
+        expect(gain.linearRampToValueAtTime.mock.calls[0]![1]).toBe(4);
+    });
 });
