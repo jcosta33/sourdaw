@@ -13,7 +13,7 @@ function isNonEmptyString(value: unknown): value is string {
     return typeof value === 'string' && value.length > 0;
 }
 
-function isDenseArrayOf<T>(value: unknown, guard: (item: unknown) => item is T): value is T[] {
+function isDenseArrayOf<Item>(value: unknown, guard: (item: unknown) => item is Item): value is Item[] {
     if (!Array.isArray(value)) {
         return false;
     }
