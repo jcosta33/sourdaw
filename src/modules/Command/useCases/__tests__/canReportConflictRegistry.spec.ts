@@ -76,6 +76,7 @@ import { getCommandHandler } from '../getCommandHandler';
 import { materializeCommandHandlerArguments } from '../materializeCommandHandlerArguments';
 
 import { AUTOMATION_CONFLICT_FIXTURES } from './automationConflictFixtures';
+import { MIDI_CONFLICT_FIXTURES } from './midiConflictFixtures';
 import { SLICE_1_CONFLICT_FIXTURES } from './slice1ConflictFixtures';
 import { TRANSPORT_CONFLICT_FIXTURES } from './transportConflictFixtures';
 
@@ -1917,6 +1918,7 @@ const CONFLICT_CAPABLE_FIXTURES: readonly DivergedFixture[] = [
         },
     },
     ...AUTOMATION_CONFLICT_FIXTURES,
+    ...MIDI_CONFLICT_FIXTURES,
     ...SLICE_1_CONFLICT_FIXTURES,
     ...TRANSPORT_CONFLICT_FIXTURES,
 ];

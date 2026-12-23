@@ -67,5 +67,6 @@ export const handleQuantizeNoteLengths = createHandler<'quantizeNoteLengths'>({
             transform: (notes) => transformQuantizeNoteLengths(action, notes),
         });
     },
+    canReportConflict: true,
     undoable: true,
 });

@@ -1,6 +1,8 @@
+import { trackStore } from '#/modules/Arrangement/stores';
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
+import { grooveTemplateStore } from '../../stores/grooveTemplateStore';
 import { assignGrooveTemplate } from '../../useCases/grooveTemplates/assignGrooveTemplate';
 import { canonicalizeGrooveTemplateAssignment } from '../../useCases/grooveTemplates/canonicalizeGrooveTemplateAssignment';
 import { describeUnwritableGrooveClip } from '../../useCases/grooveTemplates/describeUnwritableGrooveClip';
@@ -9,6 +11,7 @@ import { markGrooveTemplateProjectWrite } from '../../useCases/grooveTemplates/m
 import { planGrooveApplication } from '../../useCases/grooveTemplates/planGrooveApplication';
 import { getWritableMidiClipReplayGuardForBatch } from '../getWritableMidiClipReplayGuard';
 
+import { findExpectedAssignmentConflict, resolveProjectedGrooveState } from './grooveConflictGuards';
 import { isApplyGrooveSessionEntry } from './validateApplyGrooveCommand';
 
 type ApplyGrooveAction = Extract<AppAction, { type: 'applyGroove' }>;
@@ -26,6 +29,10 @@ function planInBatch(action: ApplyGrooveAction, context?: HandlerValidationConte
     return planGrooveApplication(action.payload, context ? context.actions.slice(0, context.actionIndex) : []);
 }
 
+function clipExistsInTrackStore(clipId: string): boolean {
+    return trackStore.value?.tracks.some((track) => track.clips.some((clip) => clip.id === clipId)) ?? false;
+}
+
 /**
  * Why the target clip cannot take a groove. With a batch context the clip may be one an earlier
  * action creates; without one it is read as the earlier actions of the batch have left it live.
@@ -36,15 +43,43 @@ function findTargetClipRefusal(clipId: string, context?: HandlerValidationContex
         : null;
 }
 
-function findApplicationRefusal(action: ApplyGrooveAction, context: HandlerValidationContext): string | null {
-    return findTargetClipRefusal(action.payload.clipId, context) ?? planInBatch(action, context).refusal;
+function findExpectedApplyConflict(action: ApplyGrooveAction, context?: HandlerValidationContext): string | null {
+    if (action.payload.expectedAssignment === undefined) {
+        return null;
+    }
+    return findExpectedAssignmentConflict(
+        {
+            ...getAssignmentInput(action),
+            expectedAssignment: action.payload.expectedAssignment,
+        },
+        resolveProjectedGrooveState(context)
+    );
+}
+
+function findApplicationRefusal(action: ApplyGrooveAction, context?: HandlerValidationContext): string | null {
+    return (
+        findTargetClipRefusal(action.payload.clipId, context) ??
+        findExpectedApplyConflict(action, context) ??
+        planInBatch(action, context).refusal
+    );
 }
 
 export const handleApplyGroove = createHandler<'applyGroove'>({
     validateSessionEntry: isApplyGrooveSessionEntry,
     validate: (action, context) => findApplicationRefusal(action, context) === null,
     validationRefusalReason: findApplicationRefusal,
+    canReapplyAfterDivergence: (action, context) =>
+        action.payload.expectedAssignment !== undefined && findApplicationRefusal(action, context) === null,
     isNoop: (action) => {
+        if (
+            action.payload.expectedAssignment !== undefined &&
+            findExpectedAssignmentConflict(
+                { ...getAssignmentInput(action), expectedAssignment: action.payload.expectedAssignment },
+                grooveTemplateStore.value
+            ) !== null
+        ) {
+            return false;
+        }
         const expected = canonicalizeGrooveTemplateAssignment(getAssignmentInput(action));
         const current = getGrooveAssignment(getAssignmentInput(action));
         return (
@@ -57,11 +92,18 @@ export const handleApplyGroove = createHandler<'applyGroove'>({
     },
     execute: (action, context) => {
         // Batch validation ran before any action did; an earlier one may have removed the clip
-        // since, so the clip is read again as it is now. A lone dispatch keeps its unvalidated path.
+        // since, so the clip is read again as it is now. A lone unguarded dispatch keeps its unvalidated path.
         const ranAfterEarlierActions = (context?.actionIndex ?? 0) > 0;
-        const targetRefusal = ranAfterEarlierActions ? findTargetClipRefusal(action.payload.clipId) : null;
+        const shouldCheckTarget =
+            ranAfterEarlierActions ||
+            (action.payload.expectedAssignment !== undefined && clipExistsInTrackStore(action.payload.clipId));
+        const targetRefusal = shouldCheckTarget ? findTargetClipRefusal(action.payload.clipId) : null;
         if (targetRefusal !== null) {
             return { status: 'conflict', reason: targetRefusal };
+        }
+        const expectedConflict = findExpectedApplyConflict(action);
+        if (expectedConflict !== null) {
+            return { status: 'conflict', reason: expectedConflict };
         }
         const result = assignGrooveTemplate(getAssignmentInput(action));
         if (!result.ok) {
@@ -79,6 +121,16 @@ export const handleApplyGroove = createHandler<'applyGroove'>({
     describe: (action, context) => {
         // The assignment this application replaces is the one the earlier actions of its batch leave.
         const { assignment, priorAssignment, templateName } = planInBatch(action, context);
+        let redoAction: ApplyGrooveAction | undefined;
+        if (assignment) {
+            redoAction = {
+                type: 'applyGroove',
+                payload: {
+                    ...action.payload,
+                    expectedAssignment: priorAssignment,
+                },
+            };
+        }
         return {
             label: `Assign groove "${templateName ?? action.payload.grooveId}"`,
             inverseAction: assignment
@@ -92,7 +144,9 @@ export const handleApplyGroove = createHandler<'applyGroove'>({
                       },
                   }
                 : null,
+            redoAction,
         };
     },
+    canReportConflict: true,
     undoable: true,
 });

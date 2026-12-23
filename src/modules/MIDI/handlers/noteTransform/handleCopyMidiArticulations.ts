@@ -66,5 +66,6 @@ export const handleCopyMidiArticulations = createHandler<'copyMidiArticulations'
         return nextTargetNotes === null || midiNotesEqual(nextTargetNotes, action.payload.expectedTargetNotes);
     },
     validateSessionEntry: isCopyMidiArticulationsSessionEntry,
+    canReportConflict: true,
     undoable: true,
 });

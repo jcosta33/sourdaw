@@ -78,5 +78,6 @@ export const handleTransposeNotes = createHandler<'transposeNotes'>({
             transform: (notes) => transformTransposeNotes(action, notes),
         });
     },
+    canReportConflict: true,
     undoable: true,
 });

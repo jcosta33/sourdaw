@@ -13,7 +13,11 @@ import {
     isGrooveTemplateAssignment,
 } from '../../models/GrooveTemplateState';
 
-import { canonicalizeGrooveTemplateAssignment } from './canonicalizeGrooveTemplateAssignment';
+import { projectApplyGroove } from './projectApplyGroove';
+import { projectAssignGrooveTemplate } from './projectAssignGrooveTemplate';
+import { projectDeleteGrooveTemplate } from './projectDeleteGrooveTemplate';
+import { projectRenameGrooveTemplate } from './projectRenameGrooveTemplate';
+import { projectRestoreGrooveTemplateName } from './projectRestoreGrooveTemplateName';
 
 function withAssignment(state: GrooveTemplateState, assignment: GrooveTemplateAssignment): GrooveTemplateState {
     const others = state.assignments.filter(
@@ -40,13 +44,6 @@ function hasTemplate(state: GrooveTemplateState, templateId: string): boolean {
     return state.templates.some((template) => template.id === templateId);
 }
 
-function assign(state: GrooveTemplateState, assignment: GrooveTemplateAssignment | null): GrooveTemplateState {
-    if (assignment === null || !hasTemplate(state, assignment.templateId)) {
-        return state;
-    }
-    return withAssignment(state, assignment);
-}
-
 function findAssignment(
     state: GrooveTemplateState,
     consumerType: GrooveTemplateAssignment['consumerType'],
@@ -57,39 +54,6 @@ function findAssignment(
             (candidate) => candidate.consumerType === consumerType && candidate.consumerId === consumerId
         ) ?? null
     );
-}
-
-function deleteTemplate(
-    state: GrooveTemplateState,
-    action: Extract<AppAction, { type: 'deleteGrooveTemplate' }>
-): GrooveTemplateState {
-    const { templateId, expectedTemplate } = action.payload;
-    const template = state.templates.find((candidate) => candidate.id === templateId);
-    if (!template || templateId === STRAIGHT_GROOVE_TEMPLATE_ID || template.provenance.type === 'builtin') {
-        return state;
-    }
-    const guarded = expectedTemplate !== undefined;
-    if (
-        guarded &&
-        (!valuesEqual(template, expectedTemplate) ||
-            state.assignments.some((assignment) => assignment.templateId === templateId))
-    ) {
-        return state;
-    }
-    return {
-        templates: state.templates.filter((candidate) => candidate.id !== templateId),
-        assignments: state.assignments.map((assignment) => resetAssignmentOfDeletedTemplate(assignment, templateId)),
-    };
-}
-
-function resetAssignmentOfDeletedTemplate(
-    assignment: GrooveTemplateState['assignments'][number],
-    deletedTemplateId: string
-): GrooveTemplateState['assignments'][number] {
-    if (assignment.templateId !== deletedTemplateId) {
-        return assignment;
-    }
-    return { ...assignment, templateId: STRAIGHT_GROOVE_TEMPLATE_ID };
 }
 
 function restoreDeletedTemplate(
@@ -161,25 +125,6 @@ function projectCreateGrooveTemplate(
         return state;
     }
     return { ...state, templates: [...state.templates, structuredClone(template)] };
-}
-
-function projectAssignGrooveTemplate(
-    state: GrooveTemplateState,
-    action: ActionOf<'assignGrooveTemplate'>
-): GrooveTemplateState {
-    return assign(state, canonicalizeGrooveTemplateAssignment(action.payload));
-}
-
-function projectApplyGroove(state: GrooveTemplateState, action: ActionOf<'applyGroove'>): GrooveTemplateState {
-    return assign(
-        state,
-        canonicalizeGrooveTemplateAssignment({
-            consumerType: 'clip',
-            consumerId: action.payload.clipId,
-            templateId: action.payload.grooveId,
-            amount: action.payload.amount ?? 1,
-        })
-    );
 }
 
 /** How each action changes the groove pool and assignments; every action outside the groove family leaves them as they are. */
@@ -419,9 +364,9 @@ export const grooveTemplateProjectorByActionType: {
     setClipLoopLength: leaveGrooveTemplateStateUnchanged,
     restoreClipLoopLength: leaveGrooveTemplateStateUnchanged,
     createGrooveTemplate: projectCreateGrooveTemplate,
-    renameGrooveTemplate: leaveGrooveTemplateStateUnchanged,
-    restoreGrooveTemplateName: leaveGrooveTemplateStateUnchanged,
-    deleteGrooveTemplate: deleteTemplate,
+    renameGrooveTemplate: projectRenameGrooveTemplate,
+    restoreGrooveTemplateName: projectRestoreGrooveTemplateName,
+    deleteGrooveTemplate: projectDeleteGrooveTemplate,
     restoreDeletedGrooveTemplate: restoreDeletedTemplate,
     assignGrooveTemplate: projectAssignGrooveTemplate,
     restoreGrooveAssignment: restoreAssignment,

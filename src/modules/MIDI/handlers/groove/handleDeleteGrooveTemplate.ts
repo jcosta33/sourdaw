@@ -7,6 +7,7 @@ import { deleteGrooveTemplate } from '../../useCases/grooveTemplates/deleteGroov
 import { markGrooveTemplateProjectWrite } from '../../useCases/grooveTemplates/markGrooveTemplateProjectWrite';
 import { projectGrooveTemplateState } from '../../useCases/grooveTemplates/projectGrooveTemplateState';
 import { snapshotGrooveTemplateDeletion } from '../../useCases/grooveTemplates/snapshotGrooveTemplateDeletion';
+import { sortGrooveAssignments } from '../../useCases/grooveTemplates/sortGrooveAssignments';
 
 type DeleteGrooveTemplatePayload = Extract<AppAction, { type: 'deleteGrooveTemplate' }>['payload'];
 
@@ -30,6 +31,14 @@ function findGuardedDeleteConflict(
     }
     if (!valuesEqual(snapshot.template, payload.expectedTemplate)) {
         return `Groove template "${payload.templateId}" changed after it was extracted`;
+    }
+    if (payload.expectedAssignments !== undefined) {
+        const currentAssignments = sortGrooveAssignments(snapshot.assignments.map((entry) => entry.assignment));
+        const expectedAssignments = sortGrooveAssignments(payload.expectedAssignments);
+        if (!valuesEqual(currentAssignments, expectedAssignments)) {
+            return `Groove template "${payload.templateId}" assignments changed after it was deleted`;
+        }
+        return null;
     }
     if (snapshot.assignments.length > 0) {
         return `Groove template "${payload.templateId}" is assigned to ${String(snapshot.assignments.length)} consumer(s) since it was extracted`;
@@ -73,10 +82,22 @@ export const handleDeleteGrooveTemplate = createHandler<'deleteGrooveTemplate'>(
     },
     describe: (action) => {
         const snapshot = snapshotGrooveTemplateDeletion(action.payload.templateId);
+        if (!snapshot) {
+            return { label: 'Delete groove template', inverseAction: null };
+        }
         return {
             label: 'Delete groove template',
-            inverseAction: snapshot ? { type: 'restoreDeletedGrooveTemplate', payload: snapshot } : null,
+            inverseAction: { type: 'restoreDeletedGrooveTemplate', payload: snapshot },
+            redoAction: {
+                type: 'deleteGrooveTemplate',
+                payload: {
+                    templateId: action.payload.templateId,
+                    expectedTemplate: structuredClone(snapshot.template),
+                    expectedAssignments: snapshot.assignments.map((entry) => structuredClone(entry.assignment)),
+                },
+            },
         };
     },
+    canReportConflict: true,
     undoable: true,
 });
