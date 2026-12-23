@@ -41,6 +41,23 @@ describe('isReverseClipSessionEntry', () => {
         expect(isReverseClipSessionEntry({ action: forward, inverseAction: null })).toBe(true);
     });
 
+    it('accepts an entry whose skipMicroFadeCapture is mirrored', () => {
+        expect(
+            isReverseClipSessionEntry({
+                action: forward,
+                inverseAction: restore({ skipMicroFadeCapture: { in: true, out: false } }),
+                redoAction: restore({
+                    expectedAudioBufferId: 'source',
+                    audioBufferId: 'reversed-1',
+                    name: 'Verse (reversed)',
+                    fadeInBeats: 0.25,
+                    fadeOutBeats: 1,
+                    skipMicroFadeCapture: { in: false, out: true },
+                }),
+            })
+        ).toBe(true);
+    });
+
     it.each([
         ['a redo beside no inverse', { action: forward, inverseAction: null, redoAction: redo }],
         ['an inverse beside no redo', { action: forward, inverseAction: inverse }],
@@ -140,6 +157,29 @@ describe('isReverseClipSessionEntry', () => {
             },
         ],
         ['an inverse that is not a reverse restore', { action: forward, inverseAction: forward, redoAction: redo }],
+        [
+            'an entry with skipMicroFadeCapture on only one side',
+            {
+                action: forward,
+                inverseAction: restore({ skipMicroFadeCapture: { in: true, out: false } }),
+                redoAction: redo,
+            },
+        ],
+        [
+            'an entry with unmirrored skipMicroFadeCapture',
+            {
+                action: forward,
+                inverseAction: restore({ skipMicroFadeCapture: { in: true, out: false } }),
+                redoAction: restore({
+                    expectedAudioBufferId: 'source',
+                    audioBufferId: 'reversed-1',
+                    name: 'Verse (reversed)',
+                    fadeInBeats: 0.25,
+                    fadeOutBeats: 1,
+                    skipMicroFadeCapture: { in: true, out: false },
+                }),
+            },
+        ],
         [
             'an entry of another action',
             {

@@ -26,6 +26,19 @@ function mirrorsNameAndFades(inverse: RestorePayload, redo: RestorePayload): boo
     );
 }
 
+/** The redo mirrors any captured micro-fade edge flags; both absent stays valid for legacy/unflagged entries. */
+function mirrorsSkipMicroFadeCapture(inverse: RestorePayload, redo: RestorePayload): boolean {
+    const inverseCapture = inverse.skipMicroFadeCapture;
+    const redoCapture = redo.skipMicroFadeCapture;
+    if (inverseCapture === undefined && redoCapture === undefined) {
+        return true;
+    }
+    if (inverseCapture === undefined || redoCapture === undefined) {
+        return false;
+    }
+    return redoCapture.in === inverseCapture.out && redoCapture.out === inverseCapture.in;
+}
+
 /**
  * A saved reverse is replayable only when its undo puts back the buffer the clip held, guarded on the
  * reversed buffer the forward run minted, and its redo is the same swap in the other direction, all on
@@ -49,6 +62,7 @@ export function isReverseClipSessionEntry(entry: HandlerSessionActionEntry): boo
         inverse.clipId === clipId &&
         redo.clipId === clipId &&
         swapsBuffers(inverse, redo, reversedBufferId) &&
-        mirrorsNameAndFades(inverse, redo)
+        mirrorsNameAndFades(inverse, redo) &&
+        mirrorsSkipMicroFadeCapture(inverse, redo)
     );
 }
