@@ -656,9 +656,13 @@ describe('Yeast processor edit admission and replay', () => {
 
         it('commits a plain batch setting a parameter to the default value with one undo entry', async () => {
             await seed();
+            const defaultGate = PROCESSOR_PARAM_DEFAULTS.arpeggiator.gate;
+            if (defaultGate === undefined) {
+                throw new Error('Expected arpeggiator default gate');
+            }
             const before = snapshotRack();
             const result = await executeAppActionBatch(
-                [addProcessor('arp-4'), setParam('arp-4', 'gate', PROCESSOR_PARAM_DEFAULTS.arpeggiator.gate)],
+                [addProcessor('arp-4'), setParam('arp-4', 'gate', defaultGate)],
                 PLAIN_OPTIONS
             );
             const after = snapshotRack();

@@ -125,7 +125,7 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
             resolveProcessorRack(action.payload, context),
             action.payload.processorId
         );
-        const processor = context ? plannedProcessor(liveProcessor, context, action) : liveProcessor;
+        const processor = plannedProcessor(liveProcessor, context, action);
         if (!processor) {
             return false;
         }
