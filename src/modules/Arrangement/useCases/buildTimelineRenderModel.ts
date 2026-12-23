@@ -219,14 +219,17 @@ function updateRenderGeometryCache(
     trackHeightMode: Preferences['trackHeight'],
     showHiddenTracks: boolean
 ): boolean {
+    const warpStatesState = warpStateStore.value;
     const automationSubLanes = editing?.automationSubLanes ?? null;
     const changed =
         takeLaneState !== renderCache.takeLane ||
+        warpStatesState !== renderCache.warpStates ||
         lanes !== renderCache.automation ||
         automationSubLanes !== renderCache.automationSubLanes ||
         trackHeightMode !== renderCache.trackHeightMode ||
         showHiddenTracks !== renderCache.showHiddenTracks;
     renderCache.takeLane = takeLaneState;
+    renderCache.warpStates = warpStatesState;
     renderCache.automation = lanes;
     renderCache.automationSubLanes = automationSubLanes;
     renderCache.trackHeightMode = trackHeightMode;
@@ -261,7 +264,6 @@ export function buildTimelineRenderModel(
         transportTempo !== renderCache.transport ||
         timeSigState !== renderCache.timeSig ||
         tempoMapState !== renderCache.tempoMap ||
-        warpStatesState !== renderCache.warpStates ||
         geometryChanged;
 
     if (dataChanged) {
@@ -272,7 +274,6 @@ export function buildTimelineRenderModel(
         renderCache.transport = transportTempo;
         renderCache.timeSig = timeSigState;
         renderCache.tempoMap = tempoMapState;
-        renderCache.warpStates = warpStatesState;
 
         const timeline = captureWaveformTimeline(
             transportState?.tempo ?? DEFAULT_TEMPO_BPM,
