@@ -757,13 +757,24 @@ describe('applyImportedProjectData round-trip hydration', () => {
         expect(startCrdtAutoSave).toHaveBeenCalledOnce();
     });
 
-    it('keeps durability retries active when the initial CRDT snapshot fails', async () => {
+    it('keeps autosave stopped and marks durability pending when the initial CRDT snapshot fails', async () => {
         compactProject.mockRejectedValueOnce(new Error('storage unavailable'));
+        resetCrdtProject.mockImplementationOnce((name, onAuthorityReplaced) => {
+            crdtAuthority.value = name;
+            crdtAuthority.epoch += 1;
+            onAuthorityReplaced?.();
+            return Promise.resolve({ status: 'replaced', finalize: () => Promise.resolve('authority-mismatch') });
+        });
 
         await expect(applyImportedProjectData({ data: makeProject() })).resolves.toBe(true);
 
         expect(compactProject).toHaveBeenCalledOnce();
-        expect(startCrdtAutoSave).toHaveBeenCalledOnce();
+        expect(startCrdtAutoSave).not.toHaveBeenCalled();
+        expect(projectStore.value?.identityPersistencePending).toBe(true);
+        expect(notifyUser).toHaveBeenCalledWith(
+            'Project loaded with recovery errors. Save a new copy before closing.',
+            'warning'
+        );
     });
 
     it('does not reset or persist when a newer transaction supersedes the prepared load', async () => {
