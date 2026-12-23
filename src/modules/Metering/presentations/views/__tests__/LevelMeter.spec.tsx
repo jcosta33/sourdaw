@@ -309,6 +309,7 @@ describe('LevelMeter', () => {
     });
 
     describe('unlit segments and scale marks', () => {
+        const DB_MARK_LABELS = ['0', '-6', '-12', '-24', '-48'];
         const labelFor = (container: HTMLElement, text: string): HTMLElement => {
             const label = [...container.querySelectorAll<HTMLElement>('[role="meter"] span')].find(
                 (span) => span.textContent === text
@@ -354,15 +355,29 @@ describe('LevelMeter', () => {
         });
 
         it('hides a scale mark that would sit on the one above it, and keeps it in the DOM', () => {
-            // At 40px the marks sit at 0, 4, 8, 16 and 32px: -6 and -12 would overlap.
+            // At 40px the marks sit at 0, 4, 8, 16 and 32px. The "0" label is pushed
+            // down by half a line, so its drawn centre is 5.5px; "-24" is 10.5px
+            // below that, closer than one 11px line, so it is hidden too.
             mocks.observedHeight = 40;
             const { container } = renderWithTooltip(<LevelMeter trackId={null} />);
 
             expect(labelFor(container, '0').classList.contains('invisible')).toBe(false);
             expect(labelFor(container, '-6').classList.contains('invisible')).toBe(true);
             expect(labelFor(container, '-12').classList.contains('invisible')).toBe(true);
-            expect(labelFor(container, '-24').classList.contains('invisible')).toBe(false);
+            expect(labelFor(container, '-24').classList.contains('invisible')).toBe(true);
             expect(labelFor(container, '-48').classList.contains('invisible')).toBe(false);
+        });
+
+        it('shows 0, -24 and -48 at 59px, where "0" and "-12" would be drawn on top of each other', () => {
+            // At 59px the marks sit at 0, 5.9, 11.8, 23.6 and 47.2px. The drawn
+            // centre of "0" is 5.5px, so "-12" (centre 11.8px) is 6.3px below it.
+            mocks.observedHeight = 59;
+            const { container } = renderWithTooltip(<LevelMeter trackId={null} />);
+
+            const visibleMarks = DB_MARK_LABELS.filter(
+                (text) => !labelFor(container, text).classList.contains('invisible')
+            );
+            expect(visibleMarks).toEqual(['0', '-24', '-48']);
         });
 
         it('gives the label column an in-flow aria-hidden sizer of five scale lines plus 4px padding', () => {

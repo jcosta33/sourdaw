@@ -47,19 +47,21 @@ type DbMarkPlacement = {
 /**
  * Places each scale mark centred on its dB height inside a column of `heightPx`.
  * Only the top mark (0 dB) is pushed down so it stays inside the column; a mark
- * that would sit within one line of the last visible mark above it is hidden,
- * not removed.
+ * whose drawn centre is within one line of the last visible mark's drawn centre
+ * is hidden, not removed.
  */
 const placeDbMarks = (heightPx: number): DbMarkPlacement[] => {
-    let lastVisibleY = Number.NEGATIVE_INFINITY;
+    let lastVisibleCentreY = Number.NEGATIVE_INFINITY;
     return DB_MARKS.map((db, index) => {
         const topPercent = 100 - dbToPercent(db);
         const y = (topPercent / 100) * heightPx;
-        const visible = y - lastVisibleY >= DB_MARK_HEIGHT_PX;
+        const isPushedDown = index === 0;
+        const centreY = isPushedDown ? y + DB_MARK_HEIGHT_PX / 2 : y;
+        const visible = centreY - lastVisibleCentreY >= DB_MARK_HEIGHT_PX;
         if (visible) {
-            lastVisibleY = y;
+            lastVisibleCentreY = centreY;
         }
-        const translate = index === 0 ? 'translateY(0)' : 'translateY(-50%)';
+        const translate = isPushedDown ? 'translateY(0)' : 'translateY(-50%)';
         return { db, topPercent, translate, visible };
     });
 };
