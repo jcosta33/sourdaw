@@ -1,5 +1,7 @@
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
+import { insertAtListRestoreSlot } from '../../models/ListRestoreSlot';
+import { createMarker, createSection } from '../../models/Marker';
 import {
     applyRestoredSectionBeats,
     clampMarkerBeat,
@@ -29,13 +31,73 @@ function applyReorderSection(
     return nextSections;
 }
 
-function applyActionToMarkerState(state: MarkerStoreState, action: AppAction): MarkerStoreState {
+function applyMarkerAction(state: MarkerStoreState, action: AppAction): MarkerStoreState | null {
+    if (action.type === 'addMarker') {
+        const base = createMarker(action.payload.beat, action.payload.name);
+        const marker = {
+            ...base,
+            id: action.payload.markerId ?? base.id,
+            color: action.payload.color ?? base.color,
+        };
+        return { ...state, markers: insertAtListRestoreSlot(state.markers, marker, action.payload) };
+    }
+    if (action.type === 'renameMarker') {
+        return {
+            ...state,
+            markers: state.markers.map((marker) =>
+                marker.id === action.payload.markerId ? { ...marker, name: action.payload.name } : marker
+            ),
+        };
+    }
+    if (action.type === 'setMarkerColor') {
+        return {
+            ...state,
+            markers: state.markers.map((marker) =>
+                marker.id === action.payload.markerId ? { ...marker, color: action.payload.color } : marker
+            ),
+        };
+    }
     if (action.type === 'moveMarker') {
         const beat = clampMarkerBeat(action.payload.beat);
         return {
             ...state,
             markers: state.markers.map((marker) =>
                 marker.id === action.payload.markerId ? { ...marker, beat } : marker
+            ),
+        };
+    }
+    if (action.type === 'removeMarker') {
+        return {
+            ...state,
+            markers: state.markers.filter((marker) => marker.id !== action.payload.markerId),
+        };
+    }
+    return null;
+}
+
+function applySectionAction(state: MarkerStoreState, action: AppAction): MarkerStoreState {
+    if (action.type === 'addSection') {
+        const base = createSection(action.payload.startBeat, action.payload.endBeat, action.payload.name);
+        const section = {
+            ...base,
+            id: action.payload.sectionId ?? base.id,
+            color: action.payload.color ?? base.color,
+        };
+        return { ...state, sections: insertAtListRestoreSlot(state.sections, section, action.payload) };
+    }
+    if (action.type === 'renameSection') {
+        return {
+            ...state,
+            sections: state.sections.map((section) =>
+                section.id === action.payload.sectionId ? { ...section, name: action.payload.name } : section
+            ),
+        };
+    }
+    if (action.type === 'setSectionColor') {
+        return {
+            ...state,
+            sections: state.sections.map((section) =>
+                section.id === action.payload.sectionId ? { ...section, color: action.payload.color } : section
             ),
         };
     }
@@ -73,12 +135,6 @@ function applyActionToMarkerState(state: MarkerStoreState, action: AppAction): M
             sections: applyReorderSection(state.sections, action.payload.sectionId, action.payload.direction),
         };
     }
-    if (action.type === 'removeMarker') {
-        return {
-            ...state,
-            markers: state.markers.filter((marker) => marker.id !== action.payload.markerId),
-        };
-    }
     if (action.type === 'removeSection') {
         return {
             ...state,
@@ -92,6 +148,10 @@ function applyActionToMarkerState(state: MarkerStoreState, action: AppAction): M
         }
     }
     return state;
+}
+
+function applyActionToMarkerState(state: MarkerStoreState, action: AppAction): MarkerStoreState {
+    return applyMarkerAction(state, action) ?? applySectionAction(state, action);
 }
 
 export function getPlannedMarkerState(context?: HandlerValidationContext): MarkerStoreState | null {

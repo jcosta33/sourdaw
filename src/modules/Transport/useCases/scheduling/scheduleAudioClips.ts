@@ -30,6 +30,7 @@ import { schedulerSession } from '../playheadScheduler/schedulerSession';
 import { gainNodePool } from './audioClipSchedulingState';
 import { disposeAudioClipScheduling } from './disposeAudioClipScheduling';
 import { projectAudioClipFadeSchedule } from './projectAudioClipFadeSchedule';
+import { resolveScheduledMicroFades } from './resolveScheduledMicroFades';
 import { scheduleFrozenTrack } from './scheduleFrozenTrack';
 
 function collectEnabledBusIds(tracks: readonly Track[]): ReadonlySet<string> {
@@ -124,6 +125,10 @@ function partProgramme(part: ResolvedAudioPart) {
         part.fadeOutBeats,
         part.skipMicroFadeIn,
         part.skipMicroFadeOut,
+        part.fadeInStartGain,
+        part.fadeInEndGain,
+        part.fadeOutStartGain,
+        part.fadeOutEndGain,
     ];
     if (!envelope) {
         return { source, envelope: null };
@@ -397,21 +402,6 @@ function prepareAudioPassSegments(input: AudioPassPreparation): AudioSegmentPlan
     return plans;
 }
 
-function resolveScheduledMicroFades(input: {
-    clip: ResolvedAudioPart;
-    firstPlan: AudioSegmentPlan;
-    now: number;
-    needsMicroFadeIn: boolean;
-    needsMicroFadeOut: boolean;
-}) {
-    const startsMidClip =
-        input.firstPlan.audibleStartTime > input.firstPlan.soundStartTime || input.now > input.firstPlan.soundStartTime;
-    return {
-        microFadeIn: input.needsMicroFadeIn && (startsMidClip || !input.clip.skipMicroFadeIn),
-        microFadeOut: input.needsMicroFadeOut && !input.clip.skipMicroFadeOut,
-    };
-}
-
 /**
  * Emits one resolved part's passes and returns the timing the part that
  * continues it is placed with, or null when nothing may continue it.
@@ -577,12 +567,14 @@ function emitAudioPart(
                 // Resolve the legacy fade-out read after the floor reads, before
                 // any start can advance the clock. Envelope clocks stay below.
                 let fadeInEndTime: number | null = null;
+                let fadeIn: { startGain?: number; endGain?: number } | undefined;
                 if (isFirstIter && clip.fadeInBeats > 0) {
                     fadeInEndTime =
                         iterStartTime +
                         secondsBetweenBeats(changes, iterStartBeat, iterStartBeat + clip.fadeInBeats, transport.tempo);
+                    fadeIn = { startGain: clip.fadeInStartGain, endGain: clip.fadeInEndGain };
                 }
-                let fadeOut: { endTime: number; duration: number } | null = null;
+                let fadeOut: { endTime: number; duration: number; startGain?: number; endGain?: number } | null = null;
                 if (isLastIter && clip.fadeOutBeats > 0) {
                     fadeOut = {
                         endTime: beatToAudioTime(clip.endBeat),
@@ -592,6 +584,8 @@ function emitAudioPart(
                             clip.endBeat,
                             transport.tempo
                         ),
+                        startGain: clip.fadeOutStartGain,
+                        endGain: clip.fadeOutEndGain,
                     };
                 }
                 const firstPlan = plans[0]!;
@@ -599,6 +593,7 @@ function emitAudioPart(
                     clip,
                     firstPlan,
                     now,
+                    isSinglePass,
                     needsMicroFadeIn,
                     needsMicroFadeOut,
                 });
@@ -608,6 +603,7 @@ function emitAudioPart(
                     now,
                     clipGain,
                     fadeInEndTime,
+                    fadeIn,
                     fadeOut,
                     ...microFades,
                 });

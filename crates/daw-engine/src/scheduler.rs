@@ -35,7 +35,7 @@ use crate::timeline::{
     ClapAuxReturnRoutes, ClipPlacement, ClipPlayback, CompensationDevices, DetectorRoute,
     DeviceChain, DeviceParam, DeviceParamEvent, DeviceParamQueue, DeviceParamTarget, GeneratorMix,
     LoopPass, MonitorInput, RetiredTimelineObject, RouteTarget, SendTap, TimelineBus, TimelineClip,
-    TimelineGraph, TimelineRtDiagnosticsSnapshot, TimelineTrack, MAX_BUS_DEVICES,
+    TimelineGraph, TimelineRtDiagnosticsSnapshot, TimelineTrack, TimelineVca, MAX_BUS_DEVICES,
     MAX_TIMELINE_BUSES, MAX_TIMELINE_TRACKS, MAX_TRACK_DEVICES,
 };
 use crate::transport_map::{LoopRegion, TransportMaps};
@@ -901,6 +901,9 @@ pub enum GraphCommand {
     /// acts at a different point of the strip and for a different reason; see
     /// [`crate::timeline::TimelineTrack`].
     SetTrackSoloGate(usize, bool),
+    SetTrackSolo(usize, bool),
+    SetTrackSoloSafe(usize, bool),
+    SetTrackVca(usize, Option<usize>),
     /// Splice an effect into a track's device chain at `index`, clamped to the
     /// chain's length. The effect itself is added by `AddEffect`/`AddPlugin`;
     /// this is the ordering and the splice point.
@@ -1008,6 +1011,15 @@ pub enum GraphCommand {
     /// [`GraphCommand::SetTrackSoloGate`]. See
     /// [`crate::timeline::TimelineBus`].
     SetBusSoloGate(usize, bool),
+    SetBusSolo(usize, bool),
+    SetBusSoloSafe(usize, bool),
+    SetBusVca(usize, Option<usize>),
+    AddVca(TimelineVca),
+    RemoveVca(usize),
+    /// Set immediate VCA gain and clear any active or pending `VcaGain` automation.
+    SetVcaGain(usize, f32),
+    SetVcaMute(usize, bool),
+    SetVcaSolo(usize, bool),
     /// Add a clip, with its decoded material, to a track.
     AddClip(usize, Box<TimelineClip>),
     RemoveClip(usize, usize),
@@ -1185,6 +1197,9 @@ impl GraphCommand {
             | Self::ReleaseTrackInputCarrier(..)
             | Self::SetTrackMute(..)
             | Self::SetTrackSoloGate(..)
+            | Self::SetTrackSolo(..)
+            | Self::SetTrackSoloSafe(..)
+            | Self::SetTrackVca(..)
             | Self::InsertTrackDevice { .. }
             | Self::RemoveTrackDevice { .. }
             | Self::InsertBusDevice { .. }
@@ -1198,6 +1213,14 @@ impl GraphCommand {
             | Self::SetBusOutput(..)
             | Self::SetBusMute(..)
             | Self::SetBusSoloGate(..)
+            | Self::SetBusSolo(..)
+            | Self::SetBusSoloSafe(..)
+            | Self::SetBusVca(..)
+            | Self::AddVca(..)
+            | Self::RemoveVca(..)
+            | Self::SetVcaGain(..)
+            | Self::SetVcaMute(..)
+            | Self::SetVcaSolo(..)
             | Self::AddClip(..)
             | Self::RemoveClip(..)
             | Self::SetClipPlacement(..)
@@ -1292,8 +1315,19 @@ impl GraphCommand {
             | Self::ReleaseTrackInputCarrier(..)
             | Self::SetTrackMute(..)
             | Self::SetTrackSoloGate(..)
+            | Self::SetTrackSolo(..)
+            | Self::SetTrackSoloSafe(..)
+            | Self::SetTrackVca(..)
             | Self::SetBusMute(..)
             | Self::SetBusSoloGate(..)
+            | Self::SetBusSolo(..)
+            | Self::SetBusSoloSafe(..)
+            | Self::SetBusVca(..)
+            | Self::AddVca(..)
+            | Self::RemoveVca(..)
+            | Self::SetVcaGain(..)
+            | Self::SetVcaMute(..)
+            | Self::SetVcaSolo(..)
             | Self::AddClip(..)
             | Self::RemoveClip(..)
             | Self::SetClipPlacement(..)
@@ -7936,6 +7970,18 @@ impl AudioScheduler {
                     self.timeline.set_track_solo_gate(id, gated);
                     None
                 }
+                GraphCommand::SetTrackSolo(id, soloed) => {
+                    self.timeline.set_track_solo(id, soloed);
+                    None
+                }
+                GraphCommand::SetTrackSoloSafe(id, solo_safe) => {
+                    self.timeline.set_track_solo_safe(id, solo_safe);
+                    None
+                }
+                GraphCommand::SetTrackVca(track_id, vca_id) => {
+                    self.timeline.set_track_vca(track_id, vca_id);
+                    None
+                }
                 GraphCommand::InsertTrackDevice {
                     track_id,
                     entry,
@@ -8101,6 +8147,38 @@ impl AudioScheduler {
                 }
                 GraphCommand::SetBusSoloGate(id, gated) => {
                     self.timeline.set_bus_solo_gate(id, gated);
+                    None
+                }
+                GraphCommand::SetBusSolo(id, soloed) => {
+                    self.timeline.set_bus_solo(id, soloed);
+                    None
+                }
+                GraphCommand::SetBusSoloSafe(id, solo_safe) => {
+                    self.timeline.set_bus_solo_safe(id, solo_safe);
+                    None
+                }
+                GraphCommand::SetBusVca(bus_id, vca_id) => {
+                    self.timeline.set_bus_vca(bus_id, vca_id);
+                    None
+                }
+                GraphCommand::AddVca(vca) => {
+                    self.timeline.add_vca(vca);
+                    None
+                }
+                GraphCommand::RemoveVca(id) => {
+                    self.timeline.remove_vca(id);
+                    None
+                }
+                GraphCommand::SetVcaGain(id, gain) => {
+                    self.timeline.set_vca_gain(id, gain);
+                    None
+                }
+                GraphCommand::SetVcaMute(id, muted) => {
+                    self.timeline.set_vca_mute(id, muted);
+                    None
+                }
+                GraphCommand::SetVcaSolo(id, soloed) => {
+                    self.timeline.set_vca_solo(id, soloed);
                     None
                 }
                 GraphCommand::AddClip(track_id, clip) => {
@@ -12685,6 +12763,150 @@ mod tests {
                 retired_count += 1;
             }
             assert_eq!(retired_count, removals);
+        }
+
+        #[test]
+        fn vca_render_and_commands_do_not_allocate() {
+            let (mut command_tx, mut scheduler, _retired_rx) = create_scheduler();
+            command_tx
+                .push(GraphCommand::AddTrack(TimelineTrack::new(1)))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::AddTrack(TimelineTrack::new(2)))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::AddBus(TimelineBus::new(10)))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::AddSend {
+                    track_id: 1,
+                    bus_id: 10,
+                    tap: SendTap::PostFader,
+                    level: 0.5,
+                    delay: Box::new(CompensationDelay::new(MAX_COMPENSATION_FRAMES)),
+                })
+                .unwrap();
+            command_tx
+                .push(GraphCommand::AddClip(
+                    1,
+                    TimelineClip::new(
+                        1,
+                        vec![0.5; 256].into(),
+                        vec![0.5; 256].into(),
+                        ClipPlacement {
+                            start_frame: 0,
+                            source_offset_frames: 0,
+                            length_frames: 256,
+                        },
+                        ClipPlayback::at_gain(1.0),
+                    ),
+                ))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::AddClip(
+                    2,
+                    TimelineClip::new(
+                        2,
+                        vec![0.25; 256].into(),
+                        vec![0.25; 256].into(),
+                        ClipPlacement {
+                            start_frame: 0,
+                            source_offset_frames: 0,
+                            length_frames: 256,
+                        },
+                        ClipPlayback::at_gain(1.0),
+                    ),
+                ))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::SetTransportPlayback {
+                    is_playing: true,
+                    song_pos_seconds: 0.0,
+                })
+                .unwrap();
+            scheduler.update_graph();
+
+            // Queue VCA creation, assignment, active ramp, solo-safe, mute, solo,
+            // unassign, and removal — then execute update_graph + process_block
+            // strictly inside assert_no_alloc.
+            command_tx
+                .push(GraphCommand::AddVca(TimelineVca::with_state(
+                    100, 0.5, false, false,
+                )))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::SetTrackVca(1, Some(100)))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::SetBusVca(10, Some(100)))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::SetTrackSoloSafe(2, true))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::AutomateParam {
+                    target: AutomationTarget::VcaGain(100),
+                    write: AutomationWrite::Append(crate::timeline::AutomationEvent {
+                        at_frame: 0,
+                        duration_frames: 64,
+                        value: 1.0,
+                        shape: crate::timeline::RampShape::Linear,
+                    }),
+                })
+                .unwrap();
+
+            let mut left = [0.0f32; 64];
+            let mut right = [0.0f32; 64];
+            assert_no_alloc(|| {
+                scheduler.update_graph();
+                scheduler.process_block(&mut left, &mut right, 64);
+            });
+            assert!(
+                left.iter().any(|sample| sample.abs() > 0.1),
+                "guarded VCA render must produce audible output"
+            );
+
+            // Dynamic mute/solo/gain/solo-safe on the audio thread — render an
+            // intermediate block while muted & soloed so those paths execute
+            // inside `assert_no_alloc`, then unassign and remove.
+            command_tx
+                .push(GraphCommand::SetVcaMute(100, true))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::SetVcaSolo(100, true))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::SetTrackSolo(2, false))
+                .unwrap();
+            command_tx.push(GraphCommand::SetBusSolo(10, true)).unwrap();
+            command_tx
+                .push(GraphCommand::SetBusSoloSafe(10, false))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::SetVcaGain(100, 0.75))
+                .unwrap();
+
+            assert_no_alloc(|| {
+                scheduler.update_graph();
+                scheduler.process_block(&mut left, &mut right, 64);
+            });
+            assert!(
+                left.iter().any(|sample| sample.abs() > 0.1),
+                "solo-safe track 2 keeps muted/soloed VCA block audible"
+            );
+
+            command_tx.push(GraphCommand::SetTrackVca(1, None)).unwrap();
+            command_tx.push(GraphCommand::SetBusVca(10, None)).unwrap();
+            command_tx.push(GraphCommand::RemoveVca(100)).unwrap();
+
+            assert_no_alloc(|| {
+                scheduler.update_graph();
+                scheduler.process_block(&mut left, &mut right, 64);
+            });
+            assert!(
+                left.iter().any(|sample| sample.abs() > 0.1),
+                "post-unassign/remove render must remain audible"
+            );
         }
 
         /// The transport maps and the loop seam are per-block work, so they

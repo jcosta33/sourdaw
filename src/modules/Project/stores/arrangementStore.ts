@@ -72,6 +72,10 @@ export type ProjectClip = {
     kneadState?: ProjectClipKneadState;
     skipMicroFadeIn?: boolean;
     skipMicroFadeOut?: boolean;
+    fadeInStartGain?: number;
+    fadeInEndGain?: number;
+    fadeOutStartGain?: number;
+    fadeOutEndGain?: number;
 };
 
 export type ProjectDevice = {
