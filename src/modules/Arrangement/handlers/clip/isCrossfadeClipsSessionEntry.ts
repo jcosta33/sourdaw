@@ -166,17 +166,71 @@ function crossfadeGeometryMatches(
     );
 }
 
+const REPEAT_GRID_FIELDS = ['audioLoopStartSeconds', 'audioLoopPassEntrySeconds', 'audioLoopPassOriginBeat'] as const;
+
+function canonicalRetreatMatchesPrevious(
+    prevSource: Record<string, unknown>,
+    nextSource: Record<string, unknown>,
+    prevEntry: number,
+    nextEntry: number
+): boolean {
+    if (nextEntry > prevEntry) {
+        return false;
+    }
+    const nextUnwrapped = nextSource.audioUnwrappedOffsetSeconds;
+    if (typeof nextUnwrapped === 'number') {
+        const prevUnwrapped =
+            typeof prevSource.audioUnwrappedOffsetSeconds === 'number'
+                ? prevSource.audioUnwrappedOffsetSeconds
+                : prevEntry;
+        if (nextUnwrapped > prevUnwrapped) {
+            return false;
+        }
+    }
+    return REPEAT_GRID_FIELDS.every(
+        (field) => prevSource[field] === undefined || nextSource[field] === prevSource[field]
+    );
+}
+
+function audioSourceRetreatHolds(previous: CrossfadeSnapshot, next: CrossfadeSnapshot, clipBDelta: number): boolean {
+    if (clipBDelta === 0) {
+        return isSameClipAudioSource(previous.clipBAudioSource ?? {}, next.clipBAudioSource ?? {});
+    }
+    if (next.clipBAudioSource === undefined) {
+        return true;
+    }
+    const nextEntry = next.clipBAudioSource.audioOffsetSeconds;
+    if (!isFiniteNumber(nextEntry) || nextEntry < 0) {
+        return false;
+    }
+    const prevSource = previous.clipBAudioSource;
+    if (prevSource === undefined || typeof prevSource.audioOffsetSeconds !== 'number') {
+        return true;
+    }
+    return canonicalRetreatMatchesPrevious(prevSource, next.clipBAudioSource, prevSource.audioOffsetSeconds, nextEntry);
+}
+
 function crossfadeLoopOriginAndMidiHold(
     previous: CrossfadeSnapshot,
     next: CrossfadeSnapshot,
     clipBDelta: number
 ): boolean {
-    if (
-        previous.clipBLoopOriginBeat !== undefined &&
-        (next.clipBAudioSource !== undefined || clipBDelta === 0) &&
-        next.clipBLoopOriginBeat !== previous.clipBLoopOriginBeat
-    ) {
-        return false;
+    if (previous.clipBLoopOriginBeat !== undefined) {
+        if (next.clipBAudioSource !== undefined || clipBDelta === 0) {
+            if (next.clipBLoopOriginBeat !== previous.clipBLoopOriginBeat) {
+                return false;
+            }
+        } else {
+            const minAnchor = previous.clipBLoopOriginBeat + (clipBDelta - clipBDelta * MIN_STRETCH_FACTOR);
+            const maxAnchor = previous.clipBLoopOriginBeat + (clipBDelta - clipBDelta * MAX_STRETCH_FACTOR);
+            if (
+                next.clipBLoopOriginBeat === undefined ||
+                next.clipBLoopOriginBeat < minAnchor ||
+                next.clipBLoopOriginBeat > maxAnchor
+            ) {
+                return false;
+            }
+        }
     }
     if (previous.clipBMidiOffsetBeats !== undefined) {
         const expectedMidiOffset = Math.max(0, previous.clipBMidiOffsetBeats + clipBDelta);
@@ -194,13 +248,8 @@ function crossfadeTransitionMatches(
     if (!crossfadeGeometryMatches(previous, next, durationBeats) || !optionalPresenceMatches(previous, next)) {
         return false;
     }
-    if (next.clipBAudioSource !== undefined && !Object.hasOwn(next.clipBAudioSource, 'audioOffsetSeconds')) {
-        return false;
-    }
-    if (clipBDelta === 0 && !isSameClipAudioSource(previous.clipBAudioSource ?? {}, next.clipBAudioSource ?? {})) {
-        return false;
-    }
     return (
+        audioSourceRetreatHolds(previous, next, clipBDelta) &&
         !hasIllegalZeroPreRollRetreat(previous, clipBDelta) &&
         audioOffsetBoundsHold(previous, next, clipBDelta) &&
         crossfadeLoopOriginAndMidiHold(previous, next, clipBDelta)

@@ -394,6 +394,29 @@ describe('glue, crossfade, loop, and duplicate session validators (#8312 slice 2
                 clipBAudioSource: { audioOffsetSeconds: 1, audioUnwrappedOffsetSeconds: 2 },
             })
         ).toBe(false);
+        const canonPrev = {
+            ...previous,
+            clipBAudioSource: { audioOffsetSeconds: 1, audioUnwrappedOffsetSeconds: 1, audioLoopStartSeconds: 0.5 },
+        };
+        const canonBase = { ...next, clipBAudioSource: canonPrev.clipBAudioSource };
+        expect(cfEntry(canonPrev, { ...canonBase, clipBAudioSource: { audioOffsetSeconds: -1 } })).toBe(false);
+        expect(cfEntry(canonPrev, { ...canonBase, clipBAudioSource: { audioOffsetSeconds: 2 } })).toBe(false);
+        expect(
+            cfEntry(canonPrev, {
+                ...canonBase,
+                clipBAudioSource: { audioOffsetSeconds: 0.75, audioUnwrappedOffsetSeconds: 2 },
+            })
+        ).toBe(false);
+        expect(
+            cfEntry(canonPrev, {
+                ...canonBase,
+                clipBAudioSource: { audioOffsetSeconds: 0.75, audioLoopStartSeconds: 0.75 },
+            })
+        ).toBe(false);
+        const { clipBAudioSource: _p, ...beatPrev } = previous;
+        const { clipBAudioSource: _n, ...beatNext } = next;
+        expect(cfEntry(beatPrev, beatNext)).toBe(true);
+        expect(cfEntry(beatPrev, { ...beatNext, clipBLoopOriginBeat: 999 })).toBe(false);
     });
 
     it('validates setClipLoop and setClipLoopLength edge cases', () => {
