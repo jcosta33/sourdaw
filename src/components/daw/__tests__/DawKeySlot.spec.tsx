@@ -32,6 +32,23 @@ describe('DawKeySlot', () => {
         expect(screen.getByRole('group', { name: 'Full' })).not.toHaveClass('flex-wrap');
     });
 
+    it('makes a fitted slot only as wide as its keys, up to the room it has', () => {
+        render(
+            <>
+                <DawKeySlot role="group" aria-label="Fitted">
+                    Keys
+                </DawKeySlot>
+                <DawKeySlot role="group" aria-label="Full" fullWidth>
+                    Keys
+                </DawKeySlot>
+            </>
+        );
+
+        expect(screen.getByRole('group', { name: 'Fitted' })).toHaveClass('w-fit', 'max-w-full');
+        expect(screen.getByRole('group', { name: 'Full' })).not.toHaveClass('w-fit');
+        expect(screen.getByRole('group', { name: 'Full' })).not.toHaveClass('max-w-full');
+    });
+
     it('gives its keys equal columns at full width without handing fullWidth to the DOM', () => {
         render(
             <DawKeySlot role="group" aria-label="Wide" fullWidth>

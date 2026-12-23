@@ -158,6 +158,9 @@ describe('the short lamp and the line', () => {
         expect(rule).not.toContain(line);
         expect(/--tw-shadow:\s*([^;]+);/u.exec(rule)?.[1]).toBe('inset 0 1px 0 var(--color-light-edge)');
         expect(rule).not.toMatch(/border-color|--color-recess-cut/u);
+        // A border would let the repeating glow show a second line above the light edge.
+        expect(rule).toMatch(/border-width:\s*0;/u);
+        expect(rule).toMatch(/var\(--surface-default\);/u);
     });
 });
 

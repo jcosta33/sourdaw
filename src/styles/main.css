@@ -391,13 +391,13 @@
         var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
 }
 
-/* The chosen key of a slot: a face one step up from the sheet, lit from below like a pressed key. The top
- * edge is its only line; nothing outlines it or falls under it. */
+/* The chosen key of a slot: the sheet's own face set in the recess, lit from below like a pressed key. The
+ * top edge is its only line; nothing outlines it or falls under it. */
 @utility daw-segment-on {
     @apply daw-key-light;
-    background: var(--key-lamp), var(--key-glow), var(--surface-raised);
-    /* Sorts this before the `bg-*` classes; the button's own clear edge is this wide already. */
-    border-width: 1px;
+    background: var(--key-lamp), var(--key-glow), var(--surface-default);
+    /* Sorts this before the `bg-*` classes. No width: the glow repeats into a border and draws a second line. */
+    border-width: 0;
     --tw-shadow: inset 0 1px 0 var(--color-light-edge);
     box-shadow:
         var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000),

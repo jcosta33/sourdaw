@@ -71,13 +71,9 @@ const isCurrent = (state: ComponentProps<'button'>['aria-current']): boolean =>
 function selectionClassName(variant: string | null, props: ComponentProps<'button'>): string | undefined {
     const selected = isOn(props['aria-pressed']) || isOn(props['aria-checked']) || isOn(props['aria-selected']);
     if (variant === 'segment') {
-        // Both states keep one clear edge, so choosing a key changes no size.
-        return cn(
-            'border border-transparent',
-            selected
-                ? 'daw-segment-on text-text-primary'
-                : 'text-text-secondary hover:text-text-primary active:daw-segment-on active:text-text-primary'
-        );
+        return selected
+            ? 'daw-segment-on text-text-primary'
+            : 'text-text-secondary hover:text-text-primary active:daw-segment-on active:text-text-primary';
     }
     if (variant === 'row') {
         return selected || isCurrent(props['aria-current'])

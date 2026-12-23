@@ -14,7 +14,7 @@ export const DawKeySlot = ({ fullWidth = false, ...props }: DawKeySlotProps): Re
         {...props}
         className={cn(
             'daw-inset-surface gap-0.5 rounded-sm p-0.5',
-            fullWidth ? 'grid w-full auto-cols-fr grid-flow-col' : 'inline-flex flex-wrap'
+            fullWidth ? 'grid w-full auto-cols-fr grid-flow-col' : 'inline-flex w-fit max-w-full flex-wrap'
         )}
     />
 );

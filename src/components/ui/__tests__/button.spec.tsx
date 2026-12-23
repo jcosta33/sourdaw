@@ -171,9 +171,10 @@ describe('Button', () => {
             expect(button).toHaveClass('daw-segment-on', 'text-text-primary');
             expect(button).not.toHaveClass('daw-key-on', 'active:daw-key-on');
         }
-        // The same clear edge in both states, so choosing a key moves nothing.
+        // No border in either state, so the face reaches the key's edge and choosing a key moves nothing.
         for (const button of screen.getAllByText(/^(?:Rest|Pressed|Checked|Selected|Expanded)$/u)) {
-            expect(button).toHaveClass('border', 'border-transparent');
+            expect(button).not.toHaveClass('border');
+            expect(button).not.toHaveClass('border-transparent');
         }
     });
 
