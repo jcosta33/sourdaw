@@ -29,10 +29,19 @@ count instead of a description.
 
 ## Requirements
 
+These criteria are targets, and this spec is still in progress. A criterion can be unmet even where
+it does not say so; known gaps are named where they matter.
+
 ### AC-001 — Each premium device defines a namespaced accent token
 
 Every premium device must declare its primary accent color as a namespaced CSS variable
 (e.g. `--plugin-grinder-accent`).
+
+No device declares such a variable yet. The browser items in
+`src/modules/ContentBrowser/presentations/components/Sidebar/InstrumentCard.tsx` use the shared
+`--color-accent-*` variables from `src/styles/tokens.css`, except Grand Boule, which uses Tailwind's
+neutral greys; their icon glows, and tints in the device faceplates in `src/styles/main.css`, are
+literal colours.
 
 Verify with: `manual` — grep `src/styles/main.css` for each premium device's namespaced accent variable
 

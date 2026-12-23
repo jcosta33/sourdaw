@@ -42,7 +42,7 @@ Compose shadows from the colour tokens (`--color-recess-cut`, `--color-shadow-ed
 - `--color-ring` is focus.
 - Record, clip, solo, mute, play and selection keep their own tokens and stay distinct from brass and from each other.
 
-State never rests on colour alone, nor on a change of weight.
+State never rests on colour alone, nor on a change of weight. That binds new work; some older selected rows still differ by weight only.
 
 ## Corners and type
 
