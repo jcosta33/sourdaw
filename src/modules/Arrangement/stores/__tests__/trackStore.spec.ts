@@ -365,6 +365,10 @@ describe('trackStore', () => {
 
         expect(first_sanitized.tracks).toHaveLength(4);
         expect(new Set(first_sanitized.tracks.map((track) => track.id)).size).toBe(4);
+        expect(new Set(first_sanitized.tracks.map((track) => track.activeAlternativeId)).size).toBe(4);
+        expect(new Set(first_sanitized.tracks.flatMap((track) => track.alternatives.map((alt) => alt.id))).size).toBe(
+            4
+        );
         expect(first_sanitized.tracks.map((track) => track.id)).toEqual(
             second_sanitized.tracks.map((track) => track.id)
         );
@@ -379,6 +383,23 @@ describe('trackStore', () => {
 
         expect(trackStore.value?.tracks).toHaveLength(4);
         expect(new Set(trackStore.value?.tracks.map((track) => track.id)).size).toBe(4);
+        expect(new Set(trackStore.value?.tracks.map((track) => track.activeAlternativeId)).size).toBe(4);
+        expect(new Set(trackStore.value?.tracks.flatMap((track) => track.alternatives.map((alt) => alt.id))).size).toBe(
+            4
+        );
         expect(trackStore.value?.tracks[2]?.clips[0]?.trackId).toBe(trackStore.value?.tracks[2]?.id);
+    });
+
+    it('should deduplicate alternative ids when raw CRDT duplicate tracks omit alternatives', () => {
+        const sanitized = sanitizeTrackSnapshot({
+            tracks: [
+                { id: 'a', name: 'A1', kind: 'audio' },
+                { id: 'a', name: 'A2', kind: 'audio' },
+            ],
+        });
+
+        expect(sanitized.tracks.map((track) => track.id)).toEqual(['a', 'a-dup-2']);
+        expect(new Set(sanitized.tracks.map((track) => track.activeAlternativeId)).size).toBe(2);
+        expect(new Set(sanitized.tracks.flatMap((track) => track.alternatives.map((alt) => alt.id))).size).toBe(2);
     });
 });

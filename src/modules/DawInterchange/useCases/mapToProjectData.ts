@@ -303,20 +303,7 @@ export function mapToProjectData(input: MapToProjectDataInput): ProjectData {
         });
     }
 
-    const dedupedTracks = deduplicateTrackIds(tracks).map((track, index) => {
-        const original = tracks[index];
-        if (!original || track.id === original.id) {
-            return track;
-        }
-        const altId = `${track.id}-alt-default`;
-        return {
-            ...track,
-            activeAlternativeId: altId,
-            alternatives: track.alternatives.map((alternative, altIndex) =>
-                altIndex === 0 ? { ...alternative, id: altId } : alternative
-            ),
-        };
-    });
+    const dedupedTracks = deduplicateTrackIds(tracks);
     const resolvedMasterId = dedupedTracks.find((track) => track.kind === 'master')?.id ?? masterTrackId;
     let routedTracks = dedupedTracks;
     if (resolvedMasterId !== masterTrackId) {

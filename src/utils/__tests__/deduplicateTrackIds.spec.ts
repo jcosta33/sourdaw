@@ -84,4 +84,36 @@ describe('deduplicateTrackIds', () => {
 
         expect(deduplicateTrackIds(input)).toEqual(deduplicateTrackIds(input));
     });
+
+    it('remints colliding alternative ids and activeAlternativeId while avoiding existing suffixes', () => {
+        const firstAlt = { id: 'alt-1', clips: [{ id: 'c-first', trackId: 'a' }] };
+        const first = {
+            id: 'a',
+            activeAlternativeId: 'alt-1',
+            alternatives: [firstAlt],
+        };
+        const duplicate = {
+            id: 'a',
+            activeAlternativeId: 'alt-1',
+            alternatives: [
+                { id: 'alt-1', clips: [{ id: 'c-dup', trackId: 'a' }] },
+                { id: 'alt-unique', clips: [] },
+            ],
+        };
+        const existingSuffix = {
+            id: 'other',
+            activeAlternativeId: 'alt-1-dup-2',
+            alternatives: [{ id: 'alt-1-dup-2', clips: [] }],
+        };
+
+        const result = deduplicateTrackIds([first, duplicate, existingSuffix]);
+
+        expect(result[0]).toBe(first);
+        expect(result[0]?.alternatives[0]).toBe(firstAlt);
+        expect(result[1]?.id).toBe('a-dup-2');
+        expect(result[1]?.activeAlternativeId).toBe('alt-1-dup-3');
+        expect(result[1]?.alternatives.map((alt) => alt.id)).toEqual(['alt-1-dup-3', 'alt-unique']);
+        expect(result[1]?.alternatives[0]?.clips[0]?.trackId).toBe('a-dup-2');
+        expect(result[2]).toBe(existingSuffix);
+    });
 });

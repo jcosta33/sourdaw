@@ -109,4 +109,47 @@ describe('hydrateArrangementTracks duplicate track ids', () => {
         expect(a2?.activeAlternativeId).not.toBe(a1?.activeAlternativeId);
         expect(b2?.id).not.toBe('b');
     });
+
+    it('remints colliding pre-populated alternatives and activeAlternativeId on duplicate input tracks', () => {
+        const altClip = {
+            id: 'clip-alt-a2',
+            trackId: 'a',
+            name: 'A2 Alt Clip',
+            startBeat: 0,
+            endBeat: 4,
+            type: 'audio' as const,
+            fadeInBeats: 0,
+            fadeOutBeats: 0,
+            gain: 1,
+            color: '',
+            locked: false,
+            muted: false,
+        };
+        const hydrated = hydrateArrangementTracks([
+            {
+                id: 'a',
+                name: 'A1',
+                kind: 'audio',
+                clips: [],
+                activeAlternativeId: 'a-alt-default',
+                alternatives: [{ id: 'a-alt-default', name: 'Alternative 1', clips: [] }],
+            },
+            {
+                id: 'a',
+                name: 'A2',
+                kind: 'audio',
+                clips: [],
+                activeAlternativeId: 'a-alt-default',
+                alternatives: [{ id: 'a-alt-default', name: 'Alternative 1', clips: [altClip] }],
+            },
+        ]);
+
+        const [first, second] = hydrated;
+        expect(first?.id).toBe('a');
+        expect(second?.id).toBe('a-dup-2');
+        expect(new Set(hydrated.flatMap((track) => track.alternatives.map((alt) => alt.id))).size).toBe(2);
+        expect(second?.activeAlternativeId).toBe(second?.alternatives[0]?.id);
+        expect(second?.activeAlternativeId).not.toBe(first?.activeAlternativeId);
+        expect(second?.alternatives[0]?.clips[0]?.trackId).toBe('a-dup-2');
+    });
 });

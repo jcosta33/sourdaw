@@ -26,4 +26,33 @@ describe('hydrateTracksForProject', () => {
         expect(tracks[0]?.parentId === null || tracks[1]?.parentId === null).toBe(true);
         expect(trackStore.value?.selectedTrackId).toBeNull();
     });
+
+    it('remints colliding pre-populated alternatives and activeAlternativeId on duplicate input tracks', () => {
+        hydrateTracksForProject({
+            tracks: [
+                {
+                    id: 'a',
+                    name: 'A1',
+                    kind: 'audio',
+                    activeAlternativeId: 'a-alt-default',
+                    alternatives: [{ id: 'a-alt-default', name: 'Alternative 1', clips: [] }],
+                },
+                {
+                    id: 'a',
+                    name: 'A2',
+                    kind: 'audio',
+                    activeAlternativeId: 'a-alt-default',
+                    alternatives: [{ id: 'a-alt-default', name: 'Alternative 1', clips: [] }],
+                },
+            ],
+        });
+
+        const tracks = trackStore.value?.tracks ?? [];
+        const [first, second] = tracks;
+        expect(first?.id).toBe('a');
+        expect(second?.id).toBe('a-dup-2');
+        expect(new Set(tracks.flatMap((track) => track.alternatives.map((alt) => alt.id))).size).toBe(2);
+        expect(second?.activeAlternativeId).toBe(second?.alternatives[0]?.id);
+        expect(second?.activeAlternativeId).not.toBe(first?.activeAlternativeId);
+    });
 });
