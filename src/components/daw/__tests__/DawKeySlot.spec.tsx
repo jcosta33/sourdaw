@@ -16,6 +16,22 @@ describe('DawKeySlot', () => {
         expect(screen.getByRole('group', { name: 'Theme' })).toHaveClass('daw-inset-surface');
     });
 
+    it('lets a fitted slot wrap its keys with the same gap between lines, and no other', () => {
+        render(
+            <>
+                <DawKeySlot role="group" aria-label="Fitted">
+                    Keys
+                </DawKeySlot>
+                <DawKeySlot role="group" aria-label="Full" fullWidth>
+                    Keys
+                </DawKeySlot>
+            </>
+        );
+
+        expect(screen.getByRole('group', { name: 'Fitted' })).toHaveClass('inline-flex', 'flex-wrap', 'gap-0.5');
+        expect(screen.getByRole('group', { name: 'Full' })).not.toHaveClass('flex-wrap');
+    });
+
     it('gives its keys equal columns at full width without handing fullWidth to the DOM', () => {
         render(
             <DawKeySlot role="group" aria-label="Wide" fullWidth>

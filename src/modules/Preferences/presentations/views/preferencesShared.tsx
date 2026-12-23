@@ -3,6 +3,7 @@
  */
 import { type ReactElement, useState, useEffect, useRef } from 'react';
 
+import { DawKeySlot } from '#/components/daw/DawKeySlot';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Switch } from '#/components/ui/switch';
@@ -109,8 +110,10 @@ const GRID_GROUPS: { label: string; options: GridSnapOption[] }[] = [
     { label: 'Standard', options: ['bar', 'beat', '1/2', '1/4', '1/8', '1/16', '1/32'] },
     { label: 'Triplet', options: ['1/4T', '1/8T', '1/16T'] },
     { label: 'Dotted', options: ['1/4D', '1/8D'] },
-    { label: '', options: ['off'] },
 ];
+
+const gridSnapLabel = (option: GridSnapOption): string =>
+    GRID_SNAP_OPTIONS.find((entry) => entry.value === option)?.label ?? option;
 
 export const GridSubdivisionSection = ({
     value,
@@ -122,28 +125,29 @@ export const GridSubdivisionSection = ({
     <FieldGroup label="Grid Snap">
         <Stack gap={1.5}>
             {GRID_GROUPS.map((group) => (
-                <Row wrap gap={1} key={group.label || 'misc'}>
-                    {group.label ? (
-                        <span className="text-[9px] text-muted-foreground w-12 shrink-0">{group.label}</span>
-                    ) : null}
-                    {group.options.map((opt) => {
-                        const entry = GRID_SNAP_OPTIONS.find(
-                            (output: { value: GridSnapOption; label: string }) => output.value === opt
-                        );
-                        return (
+                <Row gap={1} key={group.label}>
+                    <span className="text-[9px] text-muted-foreground w-12 shrink-0">{group.label}</span>
+                    <DawKeySlot>
+                        {group.options.map((opt) => (
                             <Button
                                 key={opt}
-                                variant={value === opt ? 'default' : 'ghost'}
+                                variant="segment"
                                 size="xs"
                                 aria-pressed={value === opt}
                                 onClick={() => onChange(opt)}
                             >
-                                {entry?.label ?? opt}
+                                {gridSnapLabel(opt)}
                             </Button>
-                        );
-                    })}
+                        ))}
+                    </DawKeySlot>
                 </Row>
             ))}
+            {/* "Off" is not a note value, so it is a key of its own rather than a place in a slot. */}
+            <Row>
+                <Button size="xs" aria-pressed={value === 'off'} onClick={() => onChange('off')}>
+                    {gridSnapLabel('off')}
+                </Button>
+            </Row>
         </Stack>
     </FieldGroup>
 );
