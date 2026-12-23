@@ -60,9 +60,7 @@ function makeFrozenTrack(bufferId: string, tailLengthSeconds: number, clipType: 
                 tailLengthSeconds,
                 sampleRate: 48000,
                 bitDepth: 32,
-                normalize: false,
-                includeInserts: true,
-                includeSends: false,
+                channelCount: 2,
             },
         },
     });
