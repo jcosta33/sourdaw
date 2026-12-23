@@ -202,6 +202,9 @@ describe('isDuplicateTrackSessionEntry', () => {
             alternatives: { id: string; name: string; clips: Clip[] }[];
         };
         track.alternatives[0]!.clips = [foreignClip];
+        const validInverse = valid.inverseAction?.payload as {
+            generatedMidiStateGuard: { midiByClipIdJson: string };
+        };
         expect(
             isDuplicateTrackSessionEntry({
                 ...valid,
@@ -211,11 +214,7 @@ describe('isDuplicateTrackSessionEntry', () => {
                         trackId: 'track-dup',
                         generatedMidiStateGuard: {
                             entityJson: JSON.stringify(restore.trackSnapshot),
-                            midiByClipIdJson: (
-                                valid.inverseAction?.payload as {
-                                    generatedMidiStateGuard: { midiByClipIdJson: string };
-                                }
-                            ).generatedMidiStateGuard.midiByClipIdJson,
+                            midiByClipIdJson: validInverse.generatedMidiStateGuard.midiByClipIdJson,
                             clipAutomationLanesJson: '[]',
                         },
                     },
