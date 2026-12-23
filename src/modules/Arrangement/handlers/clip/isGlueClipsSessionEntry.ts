@@ -213,7 +213,7 @@ function crossSnapshotInvariantsHold(expected: ClipGlueActionSnapshot, replaceme
     return (
         gluedClipMatchesSources(direction.before, direction.after) &&
         clipOrderTransitionMatches(direction.before, direction.after) &&
-        glueMidiTransitionMatches(direction.before, direction.after, sourceIdSet, direction.gluedId) &&
+        glueMidiTransitionMatches(direction.before, direction.after, sortedSources, direction.gluedId) &&
         glueSatellitesTransitionMatches({
             before: direction.before,
             after: direction.after,

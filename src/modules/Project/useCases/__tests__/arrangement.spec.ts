@@ -315,6 +315,7 @@ vi.mock('#/modules/MIDI/useCases', async () => {
         projectClipControllerEvents: vi.fn(),
         projectClipControllerRestore: vi.fn(),
         isExactMidiClipDataActionSnapshot: actual.isExactMidiClipDataActionSnapshot,
+        isValidMidiClipGlueTransition: actual.isValidMidiClipGlueTransition,
         decodeMidiClipDataSnapshots: actual.decodeMidiClipDataSnapshots,
         projectChannelBend: vi.fn(),
         adaptGrooveTemplateForConsumer: vi.fn(),

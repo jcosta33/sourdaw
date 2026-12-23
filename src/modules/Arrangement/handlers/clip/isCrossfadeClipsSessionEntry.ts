@@ -168,12 +168,48 @@ function crossfadeGeometryMatches(
 
 const REPEAT_GRID_FIELDS = ['audioLoopStartSeconds', 'audioLoopPassEntrySeconds', 'audioLoopPassOriginBeat'] as const;
 
-function canonicalRetreatMatchesPrevious(
-    prevSource: Record<string, unknown>,
-    nextSource: Record<string, unknown>,
-    prevEntry: number,
-    nextEntry: number
-): boolean {
+type CanonicalRetreatInput = {
+    prevSource: Record<string, unknown>;
+    nextSource: Record<string, unknown>;
+    prevEntry: number;
+    nextEntry: number;
+    prevClipBStartBeat: number;
+};
+
+function repeatGridFieldsHold({
+    prevSource,
+    nextSource,
+    prevEntry,
+    prevClipBStartBeat,
+}: Omit<CanonicalRetreatInput, 'nextEntry'>): boolean {
+    const absentBefore = REPEAT_GRID_FIELDS.filter((field) => prevSource[field] === undefined);
+    const presentMatch = REPEAT_GRID_FIELDS.every(
+        (field) => prevSource[field] === undefined || nextSource[field] === prevSource[field]
+    );
+    if (!presentMatch) {
+        return false;
+    }
+    if (absentBefore.every((field) => nextSource[field] === undefined)) {
+        return true;
+    }
+    const defaults: Record<(typeof REPEAT_GRID_FIELDS)[number], number> = {
+        audioLoopStartSeconds: prevEntry,
+        audioLoopPassEntrySeconds: prevEntry,
+        audioLoopPassOriginBeat: prevClipBStartBeat,
+    };
+    return (
+        REPEAT_GRID_FIELDS.every((field) => nextSource[field] !== undefined) &&
+        absentBefore.every((field) => nextSource[field] === defaults[field])
+    );
+}
+
+function canonicalRetreatMatchesPrevious({
+    prevSource,
+    nextSource,
+    prevEntry,
+    nextEntry,
+    prevClipBStartBeat,
+}: CanonicalRetreatInput): boolean {
     if (nextEntry > prevEntry) {
         return false;
     }
@@ -187,9 +223,7 @@ function canonicalRetreatMatchesPrevious(
             return false;
         }
     }
-    return REPEAT_GRID_FIELDS.every(
-        (field) => prevSource[field] === undefined || nextSource[field] === prevSource[field]
-    );
+    return repeatGridFieldsHold({ prevSource, nextSource, prevEntry, prevClipBStartBeat });
 }
 
 function audioSourceRetreatHolds(previous: CrossfadeSnapshot, next: CrossfadeSnapshot, clipBDelta: number): boolean {
@@ -210,7 +244,13 @@ function audioSourceRetreatHolds(previous: CrossfadeSnapshot, next: CrossfadeSna
     if (prevSource === undefined || typeof prevSource.audioOffsetSeconds !== 'number') {
         return true;
     }
-    return canonicalRetreatMatchesPrevious(prevSource, next.clipBAudioSource, prevSource.audioOffsetSeconds, nextEntry);
+    return canonicalRetreatMatchesPrevious({
+        prevSource,
+        nextSource: next.clipBAudioSource,
+        prevEntry: prevSource.audioOffsetSeconds,
+        nextEntry,
+        prevClipBStartBeat: previous.clipBStartBeat,
+    });
 }
 
 function crossfadeLoopOriginAndMidiHold(

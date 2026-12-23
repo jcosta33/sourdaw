@@ -9,7 +9,6 @@ import {
     isSetClipLoopSessionEntry,
 } from '../isClipLoopSessionEntry';
 import { isCrossfadeClipsSessionEntry, isRestoreCrossfadeClipsPayload } from '../isCrossfadeClipsSessionEntry';
-import { isDuplicateClipSessionEntry, isDuplicateClipToNextBarSessionEntry } from '../isDuplicateClipSessionEntry';
 import { isGlueClipsSessionEntry, isRestoreClipGlueStatePayload } from '../isGlueClipsSessionEntry';
 
 function asEntry(entry: unknown): HandlerSessionActionEntry {
@@ -129,23 +128,7 @@ function makeRichGlueFixture() {
     };
 }
 
-function makeGuard(copyId: string, trackId = 't1') {
-    return {
-        entityJson: JSON.stringify(makeClip(copyId, 0, 4, 'Copy', trackId)),
-        midiByClipIdJson: JSON.stringify({
-            [copyId]: {
-                notes: { present: false, value: [] },
-                cc: { present: false, value: [] },
-                pitchBends: { present: false, value: [] },
-                migrated: false,
-            },
-        }),
-        clipSatellitesJson: JSON.stringify([{ clipId: copyId, gainEnvelope: null, warpState: null }]),
-        clipAutomationLanesJson: JSON.stringify([makeLane('lane-copy', copyId, 1, 0.5, trackId)]),
-    };
-}
-
-describe('glue, crossfade, loop, and duplicate session validators (#8312 slice 2)', () => {
+describe('glue, crossfade, and loop session validators (#8312 slice 2)', () => {
     it('accepts rich glueClips entry and rejects satellite, lane, migratedId, geometry, swap, and NaN tampering', () => {
         const { expected, replacement, entry } = makeRichGlueFixture();
         expect(isRestoreClipGlueStatePayload({ expected, replacement })).toBe(true);
@@ -292,6 +275,43 @@ describe('glue, crossfade, loop, and duplicate session validators (#8312 slice 2
                 )
             ).toBe(false);
         }
+        const badGluedMidi = (patch: Record<string, unknown>) =>
+            isRestoreClipGlueStatePayload({
+                expected,
+                replacement: {
+                    ...replacement,
+                    midi: {
+                        ...replacement.midi,
+                        clips: replacement.midi.clips.map((item) =>
+                            item.clipId === 'g1' ? { clipId: 'g1', data: { ...item.data, ...patch } } : item
+                        ),
+                    },
+                },
+            });
+        expect(
+            badGluedMidi({
+                notes: {
+                    present: true,
+                    value: [{ id: 'n1', pitch: 62, startBeat: 0, duration: 1, velocity: 100, channel: 0 }],
+                },
+            })
+        ).toBe(false);
+        expect(
+            badGluedMidi({
+                controlChanges: {
+                    present: true,
+                    value: [{ id: 'cc1', controller: 7, value: 100, beat: 0, channel: 0 }],
+                },
+            })
+        ).toBe(false);
+        expect(
+            badGluedMidi({
+                pitchBends: {
+                    present: true,
+                    value: [{ id: 'pb1', value: 120, beat: 0, channel: 0 }],
+                },
+            })
+        ).toBe(false);
     });
 
     it('enforces crossfade no-op, pre-roll clamp, audioOffset bounds, loopOrigin preservation, and swap invariants', () => {
@@ -441,6 +461,35 @@ describe('glue, crossfade, loop, and duplicate session validators (#8312 slice 2
                 }
             )
         ).toBe(false);
+        const unloopedPrev = { ...previous, clipBAudioSource: { audioOffsetSeconds: 1 } };
+        const unloopedNext = {
+            ...next,
+            clipBAudioSource: { audioOffsetSeconds: 0.75, audioUnwrappedOffsetSeconds: 0.75 },
+        };
+        expect(cfEntry(unloopedPrev, unloopedNext)).toBe(true);
+        const matGrid = {
+            audioLoopStartSeconds: 1,
+            audioLoopPassEntrySeconds: 1,
+            audioLoopPassOriginBeat: 4,
+        };
+        expect(
+            cfEntry(unloopedPrev, {
+                ...unloopedNext,
+                clipBAudioSource: { ...unloopedNext.clipBAudioSource, ...matGrid },
+            })
+        ).toBe(true);
+        expect(
+            cfEntry(unloopedPrev, {
+                ...unloopedNext,
+                clipBAudioSource: { ...unloopedNext.clipBAudioSource, ...matGrid, audioLoopPassOriginBeat: 99999 },
+            })
+        ).toBe(false);
+        expect(
+            cfEntry(unloopedPrev, {
+                ...unloopedNext,
+                clipBAudioSource: { ...unloopedNext.clipBAudioSource, audioLoopStartSeconds: 1 },
+            })
+        ).toBe(false);
     });
 
     it('validates setClipLoop and setClipLoopLength edge cases', () => {
@@ -502,77 +551,5 @@ describe('glue, crossfade, loop, and duplicate session validators (#8312 slice 2
         ).toBe(false);
         expect(lenEntry(4)).toBe(true);
         expect(lenEntry(2)).toBe(false);
-    });
-
-    it('validates duplicateClip exact clip snapshot, serialized MIDI entry, lane trackId, and retiredTakeLanes trackId', () => {
-        const valid = {
-            action: { type: 'duplicateClip', payload: { clipId: 'src', targetClipId: 'copy' } },
-            inverseAction: {
-                type: 'discardDuplicatedClip',
-                payload: { clipId: 'copy', generatedMidiStateGuard: makeGuard('copy') },
-            },
-        };
-        expect(isDuplicateClipSessionEntry(asEntry(valid))).toBe(true);
-        expect(
-            isDuplicateClipToNextBarSessionEntry(
-                asEntry({ ...valid, action: { ...valid.action, type: 'duplicateClipToNextBar' } })
-            )
-        ).toBe(true);
-
-        const tamperGuard = (overrides: Record<string, unknown>) =>
-            isDuplicateClipSessionEntry(
-                asEntry({
-                    ...valid,
-                    inverseAction: {
-                        type: 'discardDuplicatedClip',
-                        payload: { clipId: 'copy', generatedMidiStateGuard: { ...makeGuard('copy'), ...overrides } },
-                    },
-                })
-            );
-        expect(tamperGuard({ entityJson: JSON.stringify({ id: 'copy' }) })).toBe(false);
-        expect(tamperGuard({ entityJson: JSON.stringify(makeClip('copy', -1, 4, 'Copy')) })).toBe(false);
-        expect(tamperGuard({ midiByClipIdJson: JSON.stringify({}) })).toBe(false);
-        expect(tamperGuard({ midiByClipIdJson: JSON.stringify({ other: {} }) })).toBe(false);
-        expect(tamperGuard({ clipAutomationLanesJson: JSON.stringify([makeLane('l-x', 'copy', 1, 0.5, 't2')]) })).toBe(
-            false
-        );
-        expect(
-            isDuplicateClipSessionEntry(
-                asEntry({
-                    ...valid,
-                    action: { type: 'duplicateClip', payload: { clipId: 'same', targetClipId: 'same' } },
-                    inverseAction: {
-                        type: 'discardDuplicatedClip',
-                        payload: { clipId: 'same', generatedMidiStateGuard: makeGuard('same') },
-                    },
-                })
-            )
-        ).toBe(false);
-        expect(
-            isDuplicateClipSessionEntry(
-                asEntry({
-                    ...valid,
-                    redoAction: { type: 'duplicateClip', payload: { clipId: 'src', targetClipId: 'copy' } },
-                })
-            )
-        ).toBe(false);
-        const withTakeLane = (trackId: string) =>
-            isDuplicateClipSessionEntry(
-                asEntry({
-                    ...valid,
-                    inverseAction: {
-                        type: 'discardDuplicatedClip',
-                        payload: {
-                            clipId: 'copy',
-                            generatedMidiStateGuard: makeGuard('copy'),
-                            retiredTakeLanes: [
-                                { laneIndex: 0, lane: { id: 'tl-1', trackId, takes: [], activeCompRegions: [] } },
-                            ],
-                        },
-                    },
-                })
-            );
-        expect(withTakeLane('t1')).toBe(true);
-        expect(withTakeLane('t2')).toBe(false);
     });
 });

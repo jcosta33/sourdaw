@@ -1,31 +1,14 @@
-import { jsonValuesEqual } from '#/utils/jsonSemanticEquality';
+import { isValidMidiClipGlueTransition } from '#/modules/MIDI/useCases';
 import { isRecord, valuesEqual } from '#/utils/structuralEquality';
 
 import { type ClipGlueActionSnapshot } from '../../events/arrangementClipAppActions';
+import { type Clip } from '../../models/Track';
+import { isExactClipSnapshot } from '../../stores/isExactClipSnapshot';
+import { getMidiClipGlueSources } from '../../useCases/clipEditing/getMidiClipGlueSources';
 
-type GlueMidiClipData = ClipGlueActionSnapshot['midi']['clips'][number]['data'];
 type GlueAutomationLane = ClipGlueActionSnapshot['clipAutomationLanes'][number];
 type GlueSatelliteEntry = ClipGlueActionSnapshot['clipSatellites'][number];
 type BeatPoint = { beat: number };
-
-function isAbsentMidiClipData(data: GlueMidiClipData): boolean {
-    return (
-        !data.notes.present &&
-        data.notes.value.length === 0 &&
-        !data.controlChanges.present &&
-        data.controlChanges.value.length === 0 &&
-        !data.pitchBends.present &&
-        data.pitchBends.value.length === 0
-    );
-}
-
-function hasExactFacetPresence(data: GlueMidiClipData): boolean {
-    return (
-        data.notes.present === data.notes.value.length > 0 &&
-        data.controlChanges.present === data.controlChanges.value.length > 0 &&
-        data.pitchBends.present === data.pitchBends.value.length > 0
-    );
-}
 
 function migratedEnvelopeMatches(before: GlueSatelliteEntry, after: GlueSatelliteEntry, gluedId: string): boolean {
     if (before.gainEnvelope === null) {
@@ -193,36 +176,24 @@ export function glueAutomationLanesTransitionMatches(
 export function glueMidiTransitionMatches(
     before: ClipGlueActionSnapshot,
     after: ClipGlueActionSnapshot,
-    sourceIdSet: ReadonlySet<string>,
+    sortedClips: readonly ClipGlueActionSnapshot['clips'][number][],
     gluedId: string
 ): boolean {
-    const gluedBefore = before.midi.clips.find((item) => item.clipId === gluedId);
-    const gluedAfter = after.midi.clips.find((item) => item.clipId === gluedId);
-    if (!gluedBefore || !gluedAfter || !isAbsentMidiClipData(gluedBefore.data)) {
+    const clips: Clip[] = [];
+    for (const clip of sortedClips) {
+        if (!isExactClipSnapshot(clip, clip.id, before.trackId)) {
+            return false;
+        }
+        clips.push(clip);
+    }
+    const firstSource = clips[0];
+    if (!firstSource) {
         return false;
     }
-    if (!hasExactFacetPresence(gluedAfter.data)) {
-        return false;
-    }
-    const sourcesCleared = after.midi.clips
-        .filter((item) => sourceIdSet.has(item.clipId))
-        .every((item) => isAbsentMidiClipData(item.data));
-    if (!sourcesCleared) {
-        return false;
-    }
-    const beforeValues = before.midi.migratedAbsoluteNoteClipIds.value;
-    if (beforeValues.includes(gluedId)) {
-        return false;
-    }
-    const firstMigratedIndex = beforeValues.findIndex((id) => sourceIdSet.has(id));
-    const expectedIds = beforeValues.filter((id) => !sourceIdSet.has(id) && id !== gluedId);
-    if (gluedAfter.data.notes.value.length > 0) {
-        const targetIndex = firstMigratedIndex < 0 ? expectedIds.length : firstMigratedIndex;
-        expectedIds.splice(targetIndex, 0, gluedId);
-    }
-    const expectedPresent = before.midi.migratedAbsoluteNoteClipIds.present || expectedIds.length > 0;
-    return (
-        after.midi.migratedAbsoluteNoteClipIds.present === expectedPresent &&
-        jsonValuesEqual(after.midi.migratedAbsoluteNoteClipIds.value, expectedIds)
-    );
+    return isValidMidiClipGlueTransition({
+        sources: getMidiClipGlueSources({ clips, gluedStartBeat: firstSource.startBeat }),
+        targetClipId: gluedId,
+        before: before.midi,
+        after: after.midi,
+    });
 }

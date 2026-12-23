@@ -88,6 +88,7 @@ vi.mock('#/modules/MIDI/useCases', async () => {
         sealHeldRecordedMidiNotes: actual.sealHeldRecordedMidiNotes,
         snapshotMidiClipData: actual.snapshotMidiClipData,
         isExactMidiClipDataActionSnapshot: actual.isExactMidiClipDataActionSnapshot,
+        isValidMidiClipGlueTransition: actual.isValidMidiClipGlueTransition,
         decodeMidiClipDataSnapshots: actual.decodeMidiClipDataSnapshots,
         adaptGrooveTemplateForConsumer: vi.fn(),
         appendMidiNotes: vi.fn(),

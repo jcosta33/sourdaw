@@ -33,6 +33,7 @@ vi.mock('../../../useCases/getTrackStoreState', () => ({
 }));
 
 vi.mock('#/modules/MIDI/useCases', () => ({
+    isExactMidiClipDataActionSnapshot: vi.fn(() => false),
     serializeMidiStateForClips: mocks.serializeMidiStateForClips,
 }));
 

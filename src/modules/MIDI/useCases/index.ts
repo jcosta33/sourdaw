@@ -57,6 +57,7 @@ export { duplicateMidiClipData } from './midiClipData/duplicateMidiClipData';
 export { glueMidiClipData } from './midiClipData/glueMidiClipData';
 export { canPrepareMidiClipGlueState } from './midiClipData/canPrepareMidiClipGlueState';
 export { prepareMidiClipFanOutState } from './midiClipData/prepareMidiClipFanOutState';
+export { isValidMidiClipGlueTransition } from './midiClipData/isValidMidiClipGlueTransition';
 export { prepareMidiClipGlueState } from './midiClipData/prepareMidiClipGlueState';
 export { projectMidiClipWindow } from './midiClipData/projectMidiClipWindow';
 export { projectFrozenMidiTakeWindow } from './midiClipData/projectFrozenMidiTakeWindow';
