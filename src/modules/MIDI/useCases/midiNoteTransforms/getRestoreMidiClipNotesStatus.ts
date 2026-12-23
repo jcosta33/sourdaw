@@ -88,6 +88,40 @@ function noteTransformReplayMatches({
     );
 }
 
+function articulationReplayMatches({
+    clipId,
+    articulationReplayGuard,
+    notesByClipId,
+    projectedArticulationSourceNotes,
+    projectedArticulationSourceNotesPresent,
+}: {
+    clipId: string;
+    articulationReplayGuard: NonNullable<GetRestoreMidiClipNotesStatusInput['articulationReplayGuard']>;
+    notesByClipId: Record<string, readonly MidiClipNoteSnapshot[]>;
+    projectedArticulationSourceNotes?: readonly MidiClipNoteSnapshot[];
+    projectedArticulationSourceNotesPresent?: boolean;
+}): boolean {
+    const track = trackStore.value?.tracks.find((candidate) => candidate.id === articulationReplayGuard.trackId);
+    const sourceClip = track?.clips.find((clip) => clip.id === articulationReplayGuard.sourceClipId);
+    const targetClip = track?.clips.find((clip) => clip.id === clipId);
+    const sourceNotes =
+        projectedArticulationSourceNotesPresent === undefined
+            ? notesByClipId[articulationReplayGuard.sourceClipId]
+            : projectedArticulationSourceNotes;
+    return Boolean(
+        track &&
+        sourceClip &&
+        targetClip &&
+        sourceClip.type === 'midi' &&
+        targetClip.type === 'midi' &&
+        (track.frozen === true) === articulationReplayGuard.expectedTrackFrozen &&
+        (sourceClip.locked === true) === articulationReplayGuard.expectedSourceClipLocked &&
+        (targetClip.locked === true) === articulationReplayGuard.expectedTargetClipLocked &&
+        sourceNotes &&
+        midiNotesEqual(sourceNotes, articulationReplayGuard.expectedSourceNotes)
+    );
+}
+
 export function getRestoreMidiClipNotesStatus({
     clipId,
     notes,
@@ -118,28 +152,17 @@ export function getRestoreMidiClipNotesStatus({
     if (!state) {
         return 'conflict';
     }
-    if (articulationReplayGuard) {
-        const track = trackStore.value?.tracks.find((candidate) => candidate.id === articulationReplayGuard.trackId);
-        const sourceClip = track?.clips.find((clip) => clip.id === articulationReplayGuard.sourceClipId);
-        const targetClip = track?.clips.find((clip) => clip.id === clipId);
-        const sourceNotes =
-            projectedArticulationSourceNotesPresent !== undefined
-                ? projectedArticulationSourceNotes
-                : state.notesByClipId[articulationReplayGuard.sourceClipId];
-        if (
-            !track ||
-            !sourceClip ||
-            !targetClip ||
-            sourceClip.type !== 'midi' ||
-            targetClip.type !== 'midi' ||
-            (track.frozen === true) !== articulationReplayGuard.expectedTrackFrozen ||
-            (sourceClip.locked === true) !== articulationReplayGuard.expectedSourceClipLocked ||
-            (targetClip.locked === true) !== articulationReplayGuard.expectedTargetClipLocked ||
-            !sourceNotes ||
-            !midiNotesEqual(sourceNotes, articulationReplayGuard.expectedSourceNotes)
-        ) {
-            return 'conflict';
-        }
+    if (
+        articulationReplayGuard &&
+        !articulationReplayMatches({
+            clipId,
+            articulationReplayGuard,
+            notesByClipId: state.notesByClipId,
+            projectedArticulationSourceNotes,
+            projectedArticulationSourceNotesPresent,
+        })
+    ) {
+        return 'conflict';
     }
     if (!noteTransformReplayMatches({ clipId, noteTransformReplayGuard, projectedNoteTransformReplayTarget })) {
         return 'conflict';

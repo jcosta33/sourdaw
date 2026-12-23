@@ -84,9 +84,9 @@ function atomicNote(id: 'a' | 'b', pitch: number, startBeat: number, overrides: 
 }
 
 function seedNotes(notes: MidiNote[]): MidiNote[] {
-    const snapshot = notes.map((candidate) => ({ ...candidate }));
+    const snapshot = structuredClone(notes);
     midiStore.set({
-        notesByClipId: { [CLIP_ID]: snapshot.map((candidate) => ({ ...candidate })) },
+        notesByClipId: { [CLIP_ID]: structuredClone(snapshot) },
         ccByClipId: {},
         pitchBendByClipId: {},
     });
@@ -187,7 +187,7 @@ function duplicateMidiClip(location: 'same-track' | 'different-track'): void {
     if (location === 'same-track') {
         setTrackStoreState({
             ...defaultTrackState,
-            tracks: [{ ...track, clips: [...track.clips, { ...clip }] }],
+            tracks: [{ ...track, clips: [...track.clips, structuredClone(clip)] }],
         });
         return;
     }
@@ -234,7 +234,7 @@ describe('MIDI note transform handlers', () => {
         const replay = requireRestoreAction(description.redoAction);
 
         expect(handleQuantizeNotes.execute(action)).toEqual({ status: 'written' });
-        const expectedPostState = currentNotes().map((candidate) => ({ ...candidate }));
+        const expectedPostState = structuredClone(currentNotes());
         expect(inverse.payload.expectedNotes).toEqual(expectedPostState);
         expect(inverse.payload.notes).toEqual(before);
         expect(replay.payload.expectedNotes).toEqual(before);
@@ -259,7 +259,7 @@ describe('MIDI note transform handlers', () => {
         const inverse = requireRestoreAction(description.inverseAction);
 
         expect(handleTransposeNotes.execute(action)).toEqual({ status: 'written' });
-        const expectedPostState = currentNotes().map((candidate) => ({ ...candidate }));
+        const expectedPostState = structuredClone(currentNotes());
         expect(expectedPostState.map((candidate) => candidate.pitch)).toEqual([11, 127]);
         expect(inverse.payload.expectedNotes).toEqual(expectedPostState);
 
@@ -333,7 +333,7 @@ describe('MIDI note transform handlers', () => {
 
             expect(description.label).toBe(transform.label);
             expect(transform.execute()).toEqual({ status: 'written' });
-            const transformed = currentNotes().map((candidate) => ({ ...candidate }));
+            const transformed = structuredClone(currentNotes());
             expect(transformed).not.toEqual(before);
             const noteTransformReplayGuard = {
                 trackId: TRACK_ID,
@@ -463,7 +463,7 @@ describe('MIDI note transforms through AppAction execution', () => {
             payload: { clipId: CLIP_ID, gridSize: 0.25 },
         });
 
-        const transformed = currentNotes().map((candidate) => ({ ...candidate }));
+        const transformed = structuredClone(currentNotes());
         expect(transformed).not.toEqual(before);
         expect(undoStore.value?.past).toHaveLength(1);
         expect(undoStore.value?.past[0]?.label).toBe('Quantize notes');
@@ -987,7 +987,7 @@ describe('grouped non-atomic MIDI note-edit batches (#7475)', () => {
             { groupId: 'quantize-scale', groupLabel: 'Quantize and scale' }
         );
         expect(qResult).toMatchObject({ status: 'committed' });
-        const afterQ = currentNotes().map((n) => ({ ...n }));
+        const afterQ = structuredClone(currentNotes());
         expectBatchRoundTrip(before, afterQ, 'Quantize and scale');
 
         await expect(undo()).resolves.toEqual({ headConsumed: true });
@@ -1005,7 +1005,7 @@ describe('grouped non-atomic MIDI note-edit batches (#7475)', () => {
             { groupId: 'lengths-humanize', groupLabel: 'Quantize lengths and humanize' }
         );
         expect(lResult).toMatchObject({ status: 'committed' });
-        const afterL = currentNotes().map((n) => ({ ...n }));
+        const afterL = structuredClone(currentNotes());
         expectBatchRoundTrip(before, afterL, 'Quantize lengths and humanize');
 
         await expect(undo()).resolves.toEqual({ headConsumed: true });
@@ -1026,7 +1026,7 @@ describe('grouped non-atomic MIDI note-edit batches (#7475)', () => {
             { groupId: 'invert-scaleall', groupLabel: 'Invert and scale all' }
         );
         expect(invertResult).toMatchObject({ status: 'committed' });
-        const afterInvert = currentNotes().map((n) => ({ ...n }));
+        const afterInvert = structuredClone(currentNotes());
         expect(afterInvert.map((n) => n.pitch)).toEqual([67, 60]);
         expect(afterInvert.map((n) => n.velocity)).toEqual(
             scaleMidiVelocities({ notes: before, factor: 0.5 }).map((n) => n.velocity)
@@ -1048,7 +1048,7 @@ describe('grouped non-atomic MIDI note-edit batches (#7475)', () => {
             { groupId: 'retrograde-setall', groupLabel: 'Retrograde and set all' }
         );
         expect(retroResult).toMatchObject({ status: 'committed' });
-        const afterRetro = currentNotes().map((n) => ({ ...n }));
+        const afterRetro = structuredClone(currentNotes());
         expect(afterRetro.map((n) => n.velocity)).toEqual(
             setMidiVelocities({ notes: before, velocity: 96 }).map((n) => n.velocity)
         );
@@ -1268,7 +1268,7 @@ describe('grouped non-atomic MIDI note-edit batches (#7475)', () => {
             { groupId: 'conflict-batch', groupLabel: 'Transpose and scale' }
         );
         expect(result).toMatchObject({ status: 'committed' });
-        const afterBatch = currentNotes().map((n) => ({ ...n }));
+        const afterBatch = structuredClone(currentNotes());
 
         // Collaborator edits after commit -> undo refuses and preserves collaborator's note
         const collabUndoNote = note('collab-undo', 75, 2.0);
@@ -1332,7 +1332,7 @@ describe('grouped non-atomic MIDI note-edit batches (#7475)', () => {
             { groupId: 'humanize-add', groupLabel: 'Humanize and add notes' }
         );
         expect(humanizeAddResult, JSON.stringify(humanizeAddResult)).toMatchObject({ status: 'committed' });
-        const afterHumanizeAdd = currentNotes().map((candidate) => ({ ...candidate }));
+        const afterHumanizeAdd = structuredClone(currentNotes());
         expect(afterHumanizeAdd).toHaveLength(3);
         expect(afterHumanizeAdd.map((candidate) => candidate.id)).toEqual(['a', 'b', 'added-1']);
         expect(afterHumanizeAdd.slice(0, 2)).not.toEqual(before);
