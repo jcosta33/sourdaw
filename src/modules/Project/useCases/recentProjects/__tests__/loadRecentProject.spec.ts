@@ -497,13 +497,20 @@ describe('loadRecentProject', () => {
     it('returns failed for a requireDurable load superseded after authority switch before compaction', async () => {
         vi.mocked(readNamedProjectJson).mockResolvedValue(validProject);
         vi.mocked(compactProject).mockClear();
+        let newerLoad: ReturnType<typeof runProjectLoadTransaction> | undefined;
         vi.mocked(writeProjectJson).mockImplementationOnce(async () => {
-            const newerLoad = runProjectLoadTransaction();
+            newerLoad = runProjectLoadTransaction();
             await newerLoad.prepare();
         });
 
-        await expect(loadRecentProject('superseded-after-switch', { requireDurable: true })).resolves.toBe('failed');
-        expect(compactProject).not.toHaveBeenCalled();
+        try {
+            await expect(loadRecentProject('superseded-after-switch', { requireDurable: true })).resolves.toBe(
+                'failed'
+            );
+            expect(compactProject).not.toHaveBeenCalled();
+        } finally {
+            newerLoad?.abandon();
+        }
     });
 
     it('does not falsify a committed load when recent-project publication throws', async () => {
