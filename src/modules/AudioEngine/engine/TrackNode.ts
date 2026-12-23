@@ -9,11 +9,14 @@ import { projectPersistentRuntimeDevices } from '../services/matchesRuntimeDevic
 import { getAudioDeviceRuntimeSink } from './audioDeviceRuntimeSink';
 import { createHostedPluginControls, type HostedPluginControls } from './hostedPluginControls';
 import {
-    captureGrinderPresetReceipts,
-    discardPendingParameterWrites,
-    replayPendingParameterWrite,
-    type PendingParameterWrite,
-} from './trackPendingParameterWrites';
+    createPlaceholderController,
+    drainPendingPromotionReceipts,
+    drainPendingPromotionWrites,
+    managesPlaceholderController,
+    rollbackFailedPromotion,
+    type PendingDeviceLoad,
+} from './trackPendingDevicePromotion';
+import { captureGrinderPresetReceipts, discardPendingParameterWrites } from './trackPendingParameterWrites';
 import { findReleasedWasmDescriptor } from './wasmDeviceRegistry';
 
 import type { TrackChannelStrip, BuiltinDeviceNode, DeviceController, SendNode } from '../models/AudioEngineState';
@@ -51,13 +54,6 @@ const CARRIER_GATE_LANDING_SEC = 0.05;
 
 /** Window of the no-SAB fallback meter, in samples (~5.3 ms at 48 kHz), matching the strip analyser. */
 const FALLBACK_METER_FFT_SIZE = 256;
-
-/**
- * Bounds reentrant drain passes while promoting a pending device placeholder.
- * Pass 1 drains an arbitrarily large initial queue; subsequent passes absorb
- * finite reentrant cascades while failing closed on unbounded self-reentry.
- */
-const MAX_PENDING_PROMOTION_REPLAY_PASSES = 32;
 
 /**
  * The native parameter a device-parameter name addresses, or `null` when it
@@ -188,19 +184,6 @@ export class RuntimeGraphMutationRejected extends Error {
         this.rejection = Object.freeze({ reason });
     }
 }
-
-type PendingDeviceLoad = {
-    abortController: AbortController;
-    bypassed?: boolean;
-    parameterIds: readonly string[];
-    parameterWrites: PendingParameterWrite[];
-    parameterReceipts: Map<string, DeviceParameterWriteReceipt>;
-    receiptsDrained: boolean;
-    loadPromise?: Promise<unknown>;
-    placeholder?: BuiltinDeviceNode;
-    readinessToken: DeviceReadinessToken;
-    resolved: boolean;
-};
 
 type InvalidatePendingDeviceLoadInput = {
     deviceId: string;
@@ -783,51 +766,6 @@ export class TrackNode {
         }
     }
 
-    private managesPlaceholderController(deviceType: string, controller: DeviceController | undefined): boolean {
-        // Grinder's scalar, patch and grouped writes must share the same promotion queue.
-        return deviceType === 'grinder' || controller === undefined;
-    }
-
-    private createPlaceholderController(
-        deviceId: string,
-        pendingLoad: PendingDeviceLoad,
-        controller?: DeviceController
-    ): DeviceController {
-        return {
-            ...controller,
-            ready: false,
-            setParam: (name, value, sampleFrame) => {
-                if (this._disposed || pendingLoad.resolved || this._pendingDeviceLoads.get(deviceId) !== pendingLoad) {
-                    return;
-                }
-                if (sampleFrame !== undefined && Number.isSafeInteger(sampleFrame) && sampleFrame >= 0) {
-                    pendingLoad.parameterWrites.push(Object.freeze({ kind: 'scheduled', name, value, sampleFrame }));
-                    return;
-                }
-                const receipt = this.deps.collaborators.captureParameterWriteReceipt(this.trackId, deviceId, name);
-                receipt.pending();
-                const previous = pendingLoad.parameterWrites.at(-1);
-                if (previous?.kind === 'immediate' && previous.name === name) {
-                    pendingLoad.parameterWrites[pendingLoad.parameterWrites.length - 1] = Object.freeze({
-                        kind: 'immediate',
-                        name,
-                        value,
-                        receipt,
-                    });
-                    return;
-                }
-                pendingLoad.parameterWrites.push(
-                    Object.freeze({
-                        kind: 'immediate',
-                        name,
-                        value,
-                        receipt,
-                    })
-                );
-            },
-        };
-    }
-
     private registerPendingDeviceLoad(
         deviceId: string,
         pendingLoad: PendingDeviceLoad,
@@ -884,117 +822,26 @@ export class TrackNode {
         }
     }
 
-    private isPendingPromotionCurrent(deviceId: string, pendingLoad: PendingDeviceLoad): boolean {
-        return (
-            !this._disposed &&
-            this._pendingDeviceLoads.get(deviceId) === pendingLoad &&
-            !pendingLoad.resolved &&
-            this.strip.deviceNodes.some((device) => device === pendingLoad.placeholder)
-        );
-    }
-
-    private hasPendingPromotionWork(pendingLoad: PendingDeviceLoad): boolean {
-        return pendingLoad.parameterWrites.length > 0 || pendingLoad.bypassed !== undefined;
-    }
-
-    private drainPendingPromotionReceipts(deviceId: string, pendingLoad: PendingDeviceLoad): boolean {
-        pendingLoad.receiptsDrained = true;
-        if (pendingLoad.parameterReceipts.size === 0) {
-            return true;
-        }
-        const receipts = [...pendingLoad.parameterReceipts.values()];
-        pendingLoad.parameterReceipts.clear();
-        for (const receipt of receipts) {
-            if (!this.isPendingPromotionCurrent(deviceId, pendingLoad)) {
-                return false;
-            }
-            receipt.begin()();
-        }
-        return true;
-    }
-
-    private drainPendingPromotionWrites(
+    private createPendingPromotionOptions(
         deviceId: string,
         pendingLoad: PendingDeviceLoad,
-        finalDn: BuiltinDeviceNode,
-        state: { passes: number }
-    ): boolean {
-        while (this.hasPendingPromotionWork(pendingLoad)) {
-            if (state.passes >= MAX_PENDING_PROMOTION_REPLAY_PASSES) {
-                throw new Error(`Pending device ${deviceId} exceeded maximum reentrant promotion replay passes`);
-            }
-            state.passes += 1;
-            if (pendingLoad.parameterWrites.length > 0) {
-                const writes = pendingLoad.parameterWrites.splice(0);
-                for (const [i, write] of writes.entries()) {
-                    if (!this.isPendingPromotionCurrent(deviceId, pendingLoad)) {
-                        discardPendingParameterWrites(writes.slice(i));
-                        return false;
-                    }
-                    try {
-                        replayPendingParameterWrite(finalDn.controller, write, (input, receipts) =>
-                            this.writeGrinderPreset(deviceId, finalDn.controller, input, receipts)
-                        );
-                    } catch (error) {
-                        discardPendingParameterWrites(writes.slice(i + 1));
-                        throw error;
-                    }
-                }
-                continue;
-            }
-            if (pendingLoad.bypassed !== undefined) {
-                if (!this.isPendingPromotionCurrent(deviceId, pendingLoad)) {
-                    return false;
-                }
-                const nextBypass = pendingLoad.bypassed;
-                pendingLoad.bypassed = undefined;
-                finalDn.controller?.setBypass?.(nextBypass);
-                finalDn.bypassed = nextBypass;
-            }
-        }
-        return this.isPendingPromotionCurrent(deviceId, pendingLoad);
-    }
-
-    private rollbackFailedPromotion({
-        deviceId,
-        pendingLoad,
-        finalDn,
-        promotionPublished,
-        deviceLoadNotificationStarted,
-    }: {
-        deviceId: string;
-        pendingLoad: PendingDeviceLoad;
-        finalDn: BuiltinDeviceNode;
-        promotionPublished: boolean;
-        deviceLoadNotificationStarted: boolean;
-    }): void {
-        if (promotionPublished) {
-            this.reportAsyncRuntimeGraphMutation(
-                'needs-reconcile',
-                `Async device ${deviceId} promotion failed after a live graph mutation`
-            );
-            const rollbackIndex = this.strip.deviceNodes.indexOf(finalDn);
-            if (rollbackIndex === -1) {
-                this.invalidatePendingDeviceLoad({
-                    deviceId,
-                    expectedPendingLoad: pendingLoad,
-                    failureStage: 'node',
-                });
-                return;
-            }
-            if (pendingLoad.placeholder) {
-                this.strip.deviceNodes[rollbackIndex] = pendingLoad.placeholder;
-            }
-        }
-        if (deviceLoadNotificationStarted) {
-            try {
-                this.deps.onDeviceRemoved?.(this.trackId, finalDn);
-            } catch (rollbackError) {
-                logger.warn(`[WebAudioEngine] Device promotion rollback failed: ${String(rollbackError)}`);
-            }
-        }
-        this.invalidatePendingDeviceLoad({ deviceId, expectedPendingLoad: pendingLoad, failureStage: 'node' });
-        this.destroyRejectedDeviceNode(finalDn);
+        finalDn: BuiltinDeviceNode
+    ) {
+        return {
+            deviceId,
+            pendingLoad,
+            finalDn,
+            state: { passes: 0 },
+            isDisposed: () => this._disposed,
+            getPendingDeviceLoad: (id: string) => this._pendingDeviceLoads.get(id),
+            deviceNodes: () => this.strip.deviceNodes,
+            writeGrinderPreset: (
+                id: string,
+                controller: DeviceController | undefined,
+                input: RuntimeGrinderPresetInput,
+                receipts: readonly DeviceParameterWriteReceipt[]
+            ) => this.writeGrinderPreset(id, controller, input, receipts),
+        };
     }
 
     private completePendingDeviceLoad(
@@ -1012,17 +859,17 @@ export class TrackNode {
             return false;
         }
 
+        const promotionOptions = this.createPendingPromotionOptions(deviceId, pendingLoad, finalDn);
         let deviceLoadNotificationStarted = false;
         let promotionPublished = false;
-        const replayState = { passes: 0 };
         try {
             finalDn.parameterIds = pendingLoad.parameterIds;
             // Descriptors with their own placeholder controller replay before onLoaded.
-            if (!this.drainPendingPromotionReceipts(deviceId, pendingLoad)) {
+            if (!drainPendingPromotionReceipts(promotionOptions)) {
                 this.destroyRejectedDeviceNode(finalDn);
                 return false;
             }
-            if (!this.drainPendingPromotionWrites(deviceId, pendingLoad, finalDn, replayState)) {
+            if (!drainPendingPromotionWrites(promotionOptions)) {
                 this.destroyRejectedDeviceNode(finalDn);
                 return false;
             }
@@ -1033,7 +880,7 @@ export class TrackNode {
                 'applied',
                 `Async device ${deviceId} promoted from its placeholder into the live graph`
             );
-            if (!this.drainPendingPromotionWrites(deviceId, pendingLoad, finalDn, replayState)) {
+            if (!drainPendingPromotionWrites(promotionOptions)) {
                 this.destroyRejectedDeviceNode(finalDn);
                 return false;
             }
@@ -1049,12 +896,18 @@ export class TrackNode {
                 this.deps.onDeviceLoaded(this.trackId, finalDn);
             }
         } catch (error) {
-            this.rollbackFailedPromotion({
+            rollbackFailedPromotion({
                 deviceId,
                 pendingLoad,
                 finalDn,
                 promotionPublished,
                 deviceLoadNotificationStarted,
+                deviceNodes: () => this.strip.deviceNodes,
+                reportAsyncRuntimeGraphMutation: (application, reason) =>
+                    this.reportAsyncRuntimeGraphMutation(application, reason),
+                invalidatePendingDeviceLoad: (input) => this.invalidatePendingDeviceLoad(input),
+                notifyDeviceRemoved: (device) => this.deps.onDeviceRemoved?.(this.trackId, device),
+                destroyRejectedDeviceNode: (device) => this.destroyRejectedDeviceNode(device),
             });
             throw error;
         }
@@ -1420,12 +1273,19 @@ export class TrackNode {
                     this.failDeviceConstruction(readinessToken, error);
                 }
                 const { placeholder, loadPromise } = created;
-                if (this.managesPlaceholderController(deviceType, placeholder.controller)) {
-                    placeholder.controller = this.createPlaceholderController(
+                if (managesPlaceholderController(deviceType, placeholder.controller)) {
+                    placeholder.controller = createPlaceholderController({
+                        trackId: this.trackId,
                         deviceId,
                         pendingLoad,
-                        placeholder.controller
-                    );
+                        controller: placeholder.controller,
+                        isLoadCurrent: () =>
+                            !this._disposed &&
+                            !pendingLoad.resolved &&
+                            this._pendingDeviceLoads.get(deviceId) === pendingLoad,
+                        captureParameterWriteReceipt: (trackId, id, name) =>
+                            this.deps.collaborators.captureParameterWriteReceipt(trackId, id, name),
+                    });
                 }
                 dn = placeholder;
                 pendingLoad.placeholder = placeholder;
