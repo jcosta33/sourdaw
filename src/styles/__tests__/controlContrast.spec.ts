@@ -112,15 +112,21 @@ describe('the short lamp and the line', () => {
             createElement(DawTabStrip<string>, {
                 label: 'Letters',
                 idPrefix: 'letters-tab',
-                items: [{ id: 'a', label: 'Alpha' }],
+                items: [
+                    { id: 'a', label: 'Alpha' },
+                    { id: 'b', label: 'Beta' },
+                ],
                 activeId: 'a',
                 onChange: () => undefined,
             })
         );
         const tab = screen.getByRole('tab', { name: 'Alpha', selected: true });
+        const unselectedTab = screen.getByRole('tab', { name: 'Beta', selected: false });
 
-        expect(tab).toHaveClass('aria-selected:daw-key-on-line');
+        expect(tab).toHaveClass('shadow-[inset_0_-1.5px_0_var(--color-lit)]');
+        expect(tab).not.toHaveClass('daw-key-on');
         expect(tab).not.toHaveClass('aria-selected:daw-key-on');
+        expect(unselectedTab).not.toHaveClass('shadow-[inset_0_-1.5px_0_var(--color-lit)]');
     });
 
     it.each([
@@ -192,6 +198,29 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
                 [litKeySurface(theme, button, 'daw-key-on-line')],
                 4.5
             ),
+        ]).toEqual([]);
+    });
+
+    it('keeps the selected line tab label at 4.5:1 and its underline at 3:1 on the strip grounds', () => {
+        render(
+            createElement(DawTabStrip<string>, {
+                label: 'Letters',
+                idPrefix: 'letters-tab',
+                items: [
+                    { id: 'a', label: 'Alpha' },
+                    { id: 'b', label: 'Beta' },
+                ],
+                activeId: 'a',
+                onChange: () => undefined,
+            })
+        );
+        const tab = screen.getByRole('tab', { name: 'Alpha', selected: true });
+        expect(tab).toHaveClass('text-text-primary');
+        const grounds = [tokenColor(theme, '--surface-base'), tokenColor(theme, '--surface-default')];
+
+        expect([
+            ...shortfalls(theme, labelColor(theme, tab), grounds, 4.5),
+            ...shortfalls(theme, tokenColor(theme, '--color-lit'), grounds, 3),
         ]).toEqual([]);
     });
 
