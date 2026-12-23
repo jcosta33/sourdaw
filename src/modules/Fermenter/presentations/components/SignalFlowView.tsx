@@ -213,10 +213,20 @@ function buildNodeGraph(
     const base = builder.nodes.length;
     appendRows(builder, buildEffectRows(patch, palette), [PAD_Y, row2Y, row3Y]);
 
-    const [warp, filter, vd, dist, comp, rev, eq, width, master, del, chr, ph] = Array.from(
-        { length: 12 },
-        (_, i) => base + i
-    );
+    const [warp, filter, vd, dist, comp, rev, eq, width, master, del, chr, ph] = [
+        base,
+        base + 1,
+        base + 2,
+        base + 3,
+        base + 4,
+        base + 5,
+        base + 6,
+        base + 7,
+        base + 8,
+        base + 9,
+        base + 10,
+        base + 11,
+    ] as const;
     for (let i = 0; i < numLayers; i++) {
         builder.connections.push([i, warp]);
     }

@@ -405,7 +405,7 @@ describe('SignalFlowView', () => {
             expect(inactiveDashedStrokes.length).toBeGreaterThan(0);
 
             // Warp entry tip is exact (colX(1), PAD_Y + NODE_H / 2) = (116, 27)
-            const warpEntryStrokes = recordedStrokes.filter((s) => s.lastPoint?.x === 116 && s.lastPoint?.y === 27);
+            const warpEntryStrokes = recordedStrokes.filter((s) => s.lastPoint?.x === 116 && s.lastPoint.y === 27);
             expect(warpEntryStrokes.length).toBe(2);
             const lastWarpEntry = warpEntryStrokes[warpEntryStrokes.length - 1];
             expect(lastWarpEntry?.lineDash).toEqual([]);
