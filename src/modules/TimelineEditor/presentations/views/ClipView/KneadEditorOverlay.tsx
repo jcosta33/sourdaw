@@ -9,6 +9,12 @@ import { type KneadClipState, type PitchContour } from '#/modules/Knead/stores';
 
 import { type KneadAnalysisStatus } from './knead/useKneadEditorAnalysis';
 
+const ACTION_STATE_COPY = {
+    failed: { message: 'Pitch analysis failed.', actionLabel: 'Try Again' },
+    'no-buffer': { message: 'No audio buffer available for pitch analysis.', actionLabel: 'Try Again' },
+    idle: { message: 'Ready to analyze pitch.', actionLabel: 'Analyze Pitch' },
+} as const;
+
 type KneadEditorOverlayProps = {
     hasKnead: boolean;
     trackId: string;
@@ -69,7 +75,8 @@ export const KneadEditorOverlay = ({
                 </Stack>
             );
         }
-        if (analysisStatus === 'failed') {
+        if (analysisStatus !== 'running') {
+            const copy = ACTION_STATE_COPY[analysisStatus];
             return (
                 <Stack
                     align="center"
@@ -77,41 +84,9 @@ export const KneadEditorOverlay = ({
                     gap={3}
                     className="absolute inset-0 z-30 bg-surface-base/80 backdrop-blur-sm animate-in fade-in duration-300"
                 >
-                    <p className="text-xs text-muted-foreground font-medium">Pitch analysis failed.</p>
+                    <p className="text-xs text-muted-foreground font-medium">{copy.message}</p>
                     <Button onClick={onRetryAnalysis} variant="default" size="sm">
-                        Try Again
-                    </Button>
-                </Stack>
-            );
-        }
-        if (analysisStatus === 'no-buffer') {
-            return (
-                <Stack
-                    align="center"
-                    justify="center"
-                    gap={3}
-                    className="absolute inset-0 z-30 bg-surface-base/80 backdrop-blur-sm animate-in fade-in duration-300"
-                >
-                    <p className="text-xs text-muted-foreground font-medium">
-                        No audio buffer available for pitch analysis.
-                    </p>
-                    <Button onClick={onRetryAnalysis} variant="default" size="sm">
-                        Try Again
-                    </Button>
-                </Stack>
-            );
-        }
-        if (analysisStatus === 'idle') {
-            return (
-                <Stack
-                    align="center"
-                    justify="center"
-                    gap={3}
-                    className="absolute inset-0 z-30 bg-surface-base/80 backdrop-blur-sm animate-in fade-in duration-300"
-                >
-                    <p className="text-xs text-muted-foreground font-medium">Ready to analyze pitch.</p>
-                    <Button onClick={onRetryAnalysis} variant="default" size="sm">
-                        Analyze Pitch
+                        {copy.actionLabel}
                     </Button>
                 </Stack>
             );
