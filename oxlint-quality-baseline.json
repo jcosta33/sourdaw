@@ -5270,16 +5270,6 @@
             "count": 1
         }
     },
-    "src/modules/Arrangement/handlers/marker/handleRemoveMarker.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        }
-    },
-    "src/modules/Arrangement/handlers/marker/handleRemoveSection.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        }
-    },
     "src/modules/Arrangement/handlers/marker/handleSetMarkerColor.ts": {
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 2
