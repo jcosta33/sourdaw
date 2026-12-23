@@ -451,6 +451,21 @@ function readValidCreateBusGuard(
     return { entityJson: guard.entityJson, midiByClipIdJson: guard.midiByClipIdJson };
 }
 
+function busFieldsMatchAction(
+    bus: NonNullable<ReturnType<typeof decodeTrackSnapshot>>,
+    action: ValidCreateBusAction
+): boolean {
+    return (
+        bus.kind === 'bus' &&
+        bus.name === action.name &&
+        bus.color === action.color &&
+        bus.activeAlternativeId === action.initialAlternativeId &&
+        bus.parentId === null &&
+        bus.clips.length === 0 &&
+        bus.gain === action.expectedGain
+    );
+}
+
 function busGuardMatchesAction(
     guard: { entityJson: string; midiByClipIdJson: string },
     action: ValidCreateBusAction
@@ -461,16 +476,9 @@ function busGuardMatchesAction(
     if (!emptyMidi || !entityParsed.valid || !isExactTrackSnapshot(entityParsed.value, action.busId)) {
         return false;
     }
-    const bus = entityParsed.value;
     return (
-        bus.kind === 'bus' &&
-        bus.name === action.name &&
-        bus.color === action.color &&
-        bus.activeAlternativeId === action.initialAlternativeId &&
-        bus.parentId === null &&
-        bus.clips.length === 0 &&
-        bus.gain === action.expectedGain &&
-        hasCleanCreatedTrackDefaults(bus, { soloSafe: true, checkPanZero: true })
+        busFieldsMatchAction(entityParsed.value, action) &&
+        hasCleanCreatedTrackDefaults(entityParsed.value, { soloSafe: true, checkPanZero: true })
     );
 }
 

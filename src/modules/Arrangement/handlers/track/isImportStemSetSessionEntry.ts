@@ -169,21 +169,30 @@ function hasCleanStemClipDefaults(clip: NonNullable<ParsedGuardTrack['track']>['
     );
 }
 
+function hasValidStemGuardTrack(
+    track: ParsedGuardTrack['track'],
+    folderId: string
+): track is NonNullable<ParsedGuardTrack['track']> {
+    return (
+        track !== null &&
+        track.kind === 'audio' &&
+        track.parentId === folderId &&
+        track.clips.length === 1 &&
+        hasCleanCreatedTrackDefaults(track, { soloSafe: false, checkPanZero: false })
+    );
+}
+
 function isValidStemGuard(
     stemGuard: ParsedGuardTrack | null,
     stemTrackId: string,
     folderId: string,
     clipIds: Set<string>
 ): stemGuard is { track: NonNullable<ParsedGuardTrack['track']>; midiByClipId: Record<string, unknown> } {
-    const track = stemGuard?.track;
-    const clip = track?.clips[0];
+    if (!stemGuard || !hasValidStemGuardTrack(stemGuard.track, folderId)) {
+        return false;
+    }
+    const clip = stemGuard.track.clips[0];
     return (
-        track !== null &&
-        track !== undefined &&
-        track.kind === 'audio' &&
-        track.parentId === folderId &&
-        track.clips.length === 1 &&
-        hasCleanCreatedTrackDefaults(track, { soloSafe: false, checkPanZero: false }) &&
         clip !== undefined &&
         hasCleanStemClipDefaults(clip) &&
         clip.trackId === stemTrackId &&

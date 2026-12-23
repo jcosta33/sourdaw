@@ -1,6 +1,6 @@
 import { type Track } from '../../models/Track';
 
-function hasDefaultFlags(track: Track, expectedSoloSafe: boolean, checkPanZero: boolean): boolean {
+function hasDefaultFlags(track: Track, options: { soloSafe: boolean; checkPanZero: boolean }): boolean {
     return (
         track.muted === false &&
         track.soloed === false &&
@@ -10,8 +10,8 @@ function hasDefaultFlags(track: Track, expectedSoloSafe: boolean, checkPanZero: 
         track.hidden === false &&
         track.disabled === false &&
         track.followChordTrack === false &&
-        track.soloSafe === expectedSoloSafe &&
-        (!checkPanZero || track.pan === 0)
+        track.soloSafe === options.soloSafe &&
+        (!options.checkPanZero || track.pan === 0)
     );
 }
 
@@ -56,9 +56,5 @@ export function hasCleanCreatedTrackDefaults(
     track: Track,
     options: { soloSafe: boolean; checkPanZero: boolean }
 ): boolean {
-    return (
-        hasDefaultFlags(track, options.soloSafe, options.checkPanZero) &&
-        hasDefaultRoutingAndRefs(track) &&
-        hasDefaultCollections(track)
-    );
+    return hasDefaultFlags(track, options) && hasDefaultRoutingAndRefs(track) && hasDefaultCollections(track);
 }

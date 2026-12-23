@@ -142,18 +142,35 @@ describe('isDiscardImportedStemSetSessionPayload and isImportStemSetSessionEntry
             { type: 'discardImportedStemSet' }
         >['payload'];
         const forgedGuards = structuredClone(inversePayload.guards);
-        const folder = JSON.parse(forgedGuards[0]!.generatedMidiStateGuard.entityJson) as { sends: unknown[] };
-        folder.sends = [{ busId: 'bus-x', level: 0.5, preFader: false }];
-        forgedGuards[0]!.generatedMidiStateGuard.entityJson = JSON.stringify(folder);
+        const folder: unknown = JSON.parse(forgedGuards[0]!.generatedMidiStateGuard.entityJson);
+        if (typeof folder !== 'object' || folder === null) {
+            throw new Error('Expected parsed folder object');
+        }
+        forgedGuards[0]!.generatedMidiStateGuard.entityJson = JSON.stringify({
+            ...folder,
+            sends: [{ busId: 'bus-x', level: 0.5, preFader: false }],
+        });
         expect(isDiscardImportedStemSetSessionPayload({ ...inversePayload, guards: forgedGuards })).toBe(false);
 
         const altGuards = structuredClone(inversePayload.guards);
-        const stem = JSON.parse(altGuards[1]!.generatedMidiStateGuard.entityJson) as {
-            clips: unknown[];
-            alternatives: { clips: unknown[] }[];
-        };
-        stem.alternatives[0]!.clips = stem.clips;
-        altGuards[1]!.generatedMidiStateGuard.entityJson = JSON.stringify(stem);
+        const stem: unknown = JSON.parse(altGuards[1]!.generatedMidiStateGuard.entityJson);
+        if (
+            typeof stem !== 'object' ||
+            stem === null ||
+            !('clips' in stem) ||
+            !('alternatives' in stem) ||
+            !Array.isArray(stem.alternatives)
+        ) {
+            throw new Error('Expected parsed stem object');
+        }
+        const firstAlt: unknown = stem.alternatives[0];
+        if (typeof firstAlt !== 'object' || firstAlt === null) {
+            throw new Error('Expected parsed alternative object');
+        }
+        altGuards[1]!.generatedMidiStateGuard.entityJson = JSON.stringify({
+            ...stem,
+            alternatives: [{ ...firstAlt, clips: stem.clips }],
+        });
         expect(isDiscardImportedStemSetSessionPayload({ ...inversePayload, guards: altGuards })).toBe(false);
     });
 
