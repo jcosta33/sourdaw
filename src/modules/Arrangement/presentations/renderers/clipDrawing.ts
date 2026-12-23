@@ -22,6 +22,7 @@ import {
     clipAlpha,
     clipBodyAlpha,
     clipColor,
+    clipCornerInset,
     clipDisplayName,
     clipInkVariant,
     FADE_WEDGE_ALPHA,
@@ -68,9 +69,21 @@ function bodyGradient(ctx: CanvasRenderingContext2D, ink: ClipInk, height: numbe
     return gradient;
 }
 
-const traceClipBody = (ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number): void => {
+/**
+ * The clip's shape, or an outline's inside it. `clipWidth` decides for both whether the corners are
+ * round: `roundRect` alone would shrink the radius on a narrow clip rather than leave it square.
+ */
+const traceClipBody = (
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    clipWidth: number = w
+): void => {
     ctx.beginPath();
-    ctx.roundRect(x, y, w, h, CLIP_CORNER_RADIUS_CSS_PX);
+    // At the very edge the inset is the whole radius, and 0 for a clip that stays square.
+    ctx.roundRect(x, y, w, h, clipCornerInset(0, CLIP_CORNER_RADIUS_CSS_PX, clipWidth));
 };
 
 const strokeClipOutline = (
@@ -80,12 +93,13 @@ const strokeClipOutline = (
     w: number,
     h: number,
     color: string,
-    dash: number[]
+    dash: number[],
+    clipWidth: number
 ): void => {
     ctx.strokeStyle = color;
     ctx.lineWidth = SELECTION_RING_CSS_PX;
     ctx.setLineDash(dash);
-    traceClipBody(ctx, x, y, w, h);
+    traceClipBody(ctx, x, y, w, h, clipWidth);
     ctx.stroke();
     ctx.setLineDash([]);
 };
@@ -138,10 +152,10 @@ export const drawClip = (
         if (inset === null) {
             return;
         }
-        strokeClipOutline(ctx, x + inset, clipY + inset, w - inset * 2, clipH - inset * 2, color, dash);
+        strokeClipOutline(ctx, x + inset, clipY + inset, w - inset * 2, clipH - inset * 2, color, dash, w);
     };
     const drawSelectionMark = (): void => {
-        strokeClipOutline(ctx, x, clipY, w, clipH, palette.lit.css, []);
+        strokeClipOutline(ctx, x, clipY, w, clipH, palette.lit.css, [], w);
         if (w > 16) {
             drawResizeHandles(ctx, palette.lit.css, x, clipY, w, clipH);
         }
@@ -178,13 +192,11 @@ export const drawClip = (
     ctx.translate(0, -clipY);
 
     // The top line is the body's own first pixel, so it follows the rounded corner.
-    if (w > CLIP_CORNER_RADIUS_CSS_PX * 2) {
-        ctx.save();
-        ctx.clip();
-        ctx.fillStyle = ink.edge.css;
-        ctx.fillRect(x, clipY, w, 1);
-        ctx.restore();
-    }
+    ctx.save();
+    ctx.clip();
+    ctx.fillStyle = ink.edge.css;
+    ctx.fillRect(x, clipY, w, 1);
+    ctx.restore();
 
     ctx.globalAlpha = alpha * (clip.isGhost ? 0.6 : 1);
 

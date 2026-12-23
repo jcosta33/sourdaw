@@ -728,6 +728,19 @@ describe('drawClip outlines and names', () => {
         expect(vi.mocked(ctx.beginPath).mock.invocationCallOrder[1]).toBeGreaterThan(order(ctx.restore));
     });
 
+    // 25 px a beat: clips 3 and 4 px wide, no wider than two corner radii.
+    it.each([
+        { endBeat: 0.12, width: 3 },
+        { endBeat: 0.16, width: 4 },
+    ])('keeps a $width px clip square, its top line across the whole width', ({ endBeat, width }) => {
+        const { ctx } = recording_ctx();
+
+        drawClip(ctx, clip_of({ startBeat: 0, endBeat }), create_test_model(), 0, 40);
+
+        expect(ctx.roundRect).toHaveBeenCalledWith(0, 0, width, 36, 0);
+        expect(ctx.fillRect).toHaveBeenCalledWith(0, 2, width, 1);
+    });
+
     it('keeps the body gradient for the next draw of the same clip', () => {
         const { ctx, gradients } = recording_ctx();
 
