@@ -4,6 +4,8 @@ import { type AppAction } from '#/utils/handlerContract';
 import { getAgentSectionRenderArtifacts } from '../useCases/getAgentSectionRenderArtifacts';
 import { removeAgentProjectSectionArtifacts } from '../useCases/removeAgentProjectSectionArtifacts';
 
+import { isRemoveRenderedProjectSectionsPayload } from './isRenderProjectSectionsSessionEntry';
+
 type RemoveRenderedProjectSectionsAction = Extract<AppAction, { type: 'removeRenderedProjectSections' }>;
 
 function currentArtifactsMatch(action: RemoveRenderedProjectSectionsAction): boolean {
@@ -44,6 +46,7 @@ export const handleRemoveRenderedProjectSections = createHandler<'removeRendered
               }
             : null,
     }),
+    validateSessionActionArguments: isRemoveRenderedProjectSectionsPayload,
     undoable: true,
     previewExecution: 'isolated-project',
     requiresAbortCompensation: false,

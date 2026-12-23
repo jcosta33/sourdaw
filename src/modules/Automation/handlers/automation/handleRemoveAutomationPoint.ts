@@ -1,8 +1,14 @@
 import { createHandler } from '#/utils/createHandler';
+import { type AppAction } from '#/utils/handlerContract';
 
 import { removeAutomationPoint } from '../../useCases/automation/removeAutomationPoint';
 import { removeAutomationPointById } from '../../useCases/automation/removeAutomationPointById';
 import { getAutomationStoreState } from '../../useCases/getAutomationStoreState';
+
+import {
+    isRemoveAutomationPointPayload,
+    isRemoveAutomationPointSessionEntry,
+} from './validateAutomationPointSessionEntries';
 
 type RemoveAutomationPointPayload = {
     laneId: string;
@@ -23,6 +29,32 @@ function getTargetPoint(payload: RemoveAutomationPointPayload) {
         return undefined;
     }
     return lane.points[payload.pointIndex];
+}
+
+function createAddAutomationPointInversePayload(
+    laneId: string,
+    point: NonNullable<ReturnType<typeof getTargetPoint>>
+): Extract<AppAction, { type: 'addAutomationPoint' }>['payload'] {
+    const inversePayload: Extract<AppAction, { type: 'addAutomationPoint' }>['payload'] = {
+        laneId,
+        beat: point.beat,
+        value: point.value,
+        curve: point.curve,
+        tension: point.tension,
+    };
+    if (point.id !== undefined) {
+        inversePayload.pointId = point.id;
+    }
+    if (point.stairSteps !== undefined) {
+        inversePayload.stairSteps = point.stairSteps;
+    }
+    if (point.cp1 !== undefined) {
+        inversePayload.cp1 = point.cp1;
+    }
+    if (point.cp2 !== undefined) {
+        inversePayload.cp2 = point.cp2;
+    }
+    return inversePayload;
 }
 
 export const handleRemoveAutomationPoint = createHandler<'removeAutomationPoint'>({
@@ -110,19 +142,11 @@ export const handleRemoveAutomationPoint = createHandler<'removeAutomationPoint'
             label: 'Remove automation point',
             inverseAction: {
                 type: 'addAutomationPoint',
-                payload: {
-                    laneId: action.payload.laneId,
-                    pointId: point.id,
-                    beat: point.beat,
-                    value: point.value,
-                    curve: point.curve,
-                    tension: point.tension,
-                    stairSteps: point.stairSteps,
-                    cp1: point.cp1,
-                    cp2: point.cp2,
-                },
+                payload: createAddAutomationPointInversePayload(action.payload.laneId, point),
             },
         };
     },
+    validateSessionActionArguments: isRemoveAutomationPointPayload,
+    validateSessionEntry: isRemoveAutomationPointSessionEntry,
     undoable: true,
 });

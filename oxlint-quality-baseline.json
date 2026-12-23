@@ -9924,14 +9924,6 @@
             "count": 2
         }
     },
-    "src/modules/Automation/handlers/automation/handleRestoreAutomationPointPresence.ts": {
-        "eslint/complexity": {
-            "count": 3
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 2
-        }
-    },
     "src/modules/Automation/handlers/automation/validateRangeWriteSessionEntries.ts": {
         "eslint/complexity": {
             "count": 1
@@ -12279,7 +12271,7 @@
     },
     "src/modules/CrdtDocument/useCases/crdtBranching/prepareDrumPreviewBranches.ts": {
         "eslint/complexity": {
-            "count": 2
+            "count": 1
         },
         "sourdaw-craft/no-conditional-empty-spread": {
             "count": 2

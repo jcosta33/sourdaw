@@ -3,6 +3,7 @@ import { createHandler } from '#/utils/createHandler';
 import { transportStore } from '../../stores/transportStore';
 import { replaceMasterGain } from '../../useCases/replaceMasterGain';
 
+import { isRestoreMasterGainPayload } from './isMasterGainSessionEntry';
 import { projectMasterGainThroughPriorBatchActions } from './projectMasterGainThroughPriorBatchActions';
 import { toMasterGainExecutionResult } from './toMasterGainExecutionResult';
 
@@ -32,6 +33,7 @@ export const handleRestoreMasterGain = createHandler<'restoreMasterGain'>({
         );
     },
     describe: () => ({ label: 'Restore master gain', inverseAction: null }),
+    validateSessionActionArguments: isRestoreMasterGainPayload,
     isNoop: (action) => transportStore.value?.masterGain === action.payload.replacementPercent,
     undoable: false,
 });

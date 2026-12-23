@@ -13,6 +13,7 @@ import { type AppAction, type HandlerValidationContext } from '#/utils/handlerCo
 import { transportStore } from '../../stores/transportStore';
 import { replaceMasterGain } from '../../useCases/replaceMasterGain';
 
+import { isSetMasterGainSessionEntry } from './isMasterGainSessionEntry';
 import { projectMasterGainThroughPriorBatchActions } from './projectMasterGainThroughPriorBatchActions';
 import { toMasterGainExecutionResult } from './toMasterGainExecutionResult';
 
@@ -107,6 +108,7 @@ export const handleSetMasterGain = createHandler<'setMasterGain'>({
             },
         };
     },
+    validateSessionEntry: isSetMasterGainSessionEntry,
     isNoop: (action) => {
         const currentGain = transportStore.value?.masterGain;
         if (currentGain === undefined) {
