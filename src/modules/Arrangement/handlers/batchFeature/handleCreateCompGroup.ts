@@ -3,8 +3,41 @@ import { createHandler } from '#/utils/createHandler';
 import { groupCompingStore } from '../../stores/groupComping';
 import { createCompGroup } from '../../useCases/groupComping/compGroupOperations/createCompGroup';
 
+import { projectCompGroupState } from './discardCreatedCompGroup';
+
 export const handleCreateCompGroup = createHandler<'createCompGroup'>({
+    canReportConflict: true,
+    canReapplyAfterDivergence: (action) => action.payload.expectedActiveGroupId !== undefined,
+    validate: (action, context) => {
+        const projected = projectCompGroupState(context);
+        if (
+            action.payload.expectedActiveGroupId !== undefined &&
+            (!projected || projected.activeGroupId !== action.payload.expectedActiveGroupId)
+        ) {
+            return false;
+        }
+        if (
+            action.payload.groupId !== undefined &&
+            projected?.groups.some((group) => group.id === action.payload.groupId)
+        ) {
+            return false;
+        }
+        return true;
+    },
     execute: (alpha) => {
+        const state = groupCompingStore.value;
+        if (
+            alpha.payload.expectedActiveGroupId !== undefined &&
+            (!state || state.activeGroupId !== alpha.payload.expectedActiveGroupId)
+        ) {
+            return { status: 'conflict' };
+        }
+        if (
+            alpha.payload.groupId !== undefined &&
+            (state?.groups.some((group) => group.id === alpha.payload.groupId) ?? false)
+        ) {
+            return { status: 'conflict' };
+        }
         const created = createCompGroup(alpha.payload.name, alpha.payload.trackIds, alpha.payload.groupId);
         return { status: created ? 'written' : 'no-write' };
     },
@@ -17,6 +50,7 @@ export const handleCreateCompGroup = createHandler<'createCompGroup'>({
         if (!groupId) {
             return { label, inverseAction: null };
         }
+        const previousActiveGroupId = groupCompingStore.value?.activeGroupId ?? null;
         return {
             label,
             inverseAction: {
@@ -29,7 +63,15 @@ export const handleCreateCompGroup = createHandler<'createCompGroup'>({
                     expectedActiveGroupId: groupId,
                     // Captured live, before `execute` runs, so undo restores whatever was
                     // active immediately prior to this command rather than assuming none.
-                    replacementActiveGroupId: groupCompingStore.value?.activeGroupId ?? null,
+                    replacementActiveGroupId: previousActiveGroupId,
+                },
+            },
+            redoAction: {
+                type: 'createCompGroup',
+                payload: {
+                    ...alpha.payload,
+                    groupId,
+                    expectedActiveGroupId: previousActiveGroupId,
                 },
             },
         };

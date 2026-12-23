@@ -1527,6 +1527,7 @@ const schemaDefinitions = [
         type: 'object',
         properties: {
             effectType: 1,
+            expectedLayersFingerprint: 1,
             layerId: 1,
             name: 1,
         },
@@ -1571,6 +1572,7 @@ const schemaDefinitions = [
     {
         type: 'object',
         properties: {
+            expectedActiveGroupId: 138,
             groupId: 1,
             name: 1,
             trackIds: 2,
@@ -3612,6 +3614,7 @@ const schemaDefinitions = [
         type: 'object',
         properties: {
             endBeat: 0,
+            expectedLayersFingerprint: 1,
             regionId: 1,
             startBeat: 0,
         },
@@ -3972,6 +3975,7 @@ const schemaDefinitions = [
     {
         type: 'object',
         properties: {
+            expectedLayersFingerprint: 1,
             layerId: 1,
         },
         required: ['layerId'],
@@ -7048,6 +7052,7 @@ const schemaDefinitions = [
     {
         type: 'object',
         properties: {
+            expectedLayersFingerprint: 1,
             layerId: 1,
             trackIds: 2,
         },
@@ -7057,6 +7062,7 @@ const schemaDefinitions = [
     {
         type: 'object',
         properties: {
+            expectedLayersFingerprint: 1,
             fadeInBeats: 0,
             fadeOutBeats: 0,
             regionId: 1,
@@ -7067,6 +7073,7 @@ const schemaDefinitions = [
     {
         type: 'object',
         properties: {
+            expectedLayersFingerprint: 1,
             insertionIndex: 0,
             layerId: 1,
         },
@@ -7076,6 +7083,7 @@ const schemaDefinitions = [
     {
         type: 'object',
         properties: {
+            expectedLayersFingerprint: 1,
             layerId: 1,
             mix: 0,
         },
@@ -7085,6 +7093,7 @@ const schemaDefinitions = [
     {
         type: 'object',
         properties: {
+            expectedLayersFingerprint: 1,
             layerId: 1,
             paramName: 1,
             value: 0,

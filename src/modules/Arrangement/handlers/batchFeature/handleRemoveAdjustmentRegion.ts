@@ -74,6 +74,7 @@ function currentStateMatches(action: Extract<AppAction, { type: 'removeAdjustmen
 }
 
 export const handleRemoveAdjustmentRegion = createHandler<'removeAdjustmentRegion'>({
+    canReportConflict: true,
     canReapplyAfterDivergence,
     validate: (action) => currentStateMatches(action),
     execute: (a) => {
