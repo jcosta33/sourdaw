@@ -14,6 +14,8 @@ import { runBranchLineageTransition } from './runBranchLineageTransition';
 import { runInBranchTransitionLock } from './runInBranchTransitionLock';
 import { saveActiveBranchSnapshot } from './saveActiveBranchSnapshot';
 
+let forkSettlementInProgress = false;
+
 function planFork(): { state: NonNullable<typeof branchStore.value>; activeBranch: BranchRecord } {
     const state = branchStore.value;
     if (!state) {
@@ -31,19 +33,27 @@ function planFork(): { state: NonNullable<typeof branchStore.value>; activeBranc
  * Uses Automerge.clone() for a fast copy that shares history with the source.
  */
 export async function forkProjectBranch(name: string, note = ''): Promise<string> {
+    if (forkSettlementInProgress) {
+        throw createBranchError('A branch transition is already in progress');
+    }
     planFork();
     const transport = branchSwitchTransport.read('forkProjectBranch');
-    if (transport.hasActiveRecording()) {
-        if (!automergeRepository.getDoc(DOC_PREFIX_ROOT)) {
-            throw createBranchError('No root document to fork');
+    forkSettlementInProgress = true;
+    try {
+        if (transport.hasActiveRecording()) {
+            if (!automergeRepository.getDoc(DOC_PREFIX_ROOT)) {
+                throw createBranchError('No root document to fork');
+            }
+            await transport.stopRecording();
         }
-        await transport.stopRecording();
+        return await runInBranchTransitionLock(async () => {
+            // This tab's load may still be replacing the documents and the list.
+            await whenProjectLoadsSettled();
+            return forkActiveBranch(name, note);
+        });
+    } finally {
+        forkSettlementInProgress = false;
     }
-    return runInBranchTransitionLock(async () => {
-        // This tab's load may still be replacing the documents and the list.
-        await whenProjectLoadsSettled();
-        return forkActiveBranch(name, note);
-    });
 }
 
 function forkActiveBranch(name: string, note: string): Promise<string> {

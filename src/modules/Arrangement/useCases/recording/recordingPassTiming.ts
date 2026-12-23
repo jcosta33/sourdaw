@@ -11,6 +11,7 @@ import { playheadClockRef, readSecondsAtBeat, transportStore } from '#/modules/T
 import { isRecord } from '#/utils/structuralEquality';
 
 import { placeTakeOnClipMedia, type Take } from '../../models/TakeLane';
+import { activeRecordingRef } from '../../stores/activeRecordingRef';
 import { liveTempoTimeline } from '../liveTempoTimeline';
 
 import { takeOwnsRecordingRoot } from './takeOwnsRecordingRoot';
@@ -415,7 +416,13 @@ function retireRecordingPassTiming(clipId: string): void {
 export const recordingPassTiming = {
     isCurrent: (clipId: string, kind: 'audio' | 'midi'): boolean => {
         const timing = recordingPassTimings.get(clipId);
-        return timing ? currentRecordingPassTiming(clipId) !== undefined : kind === 'midi' && takeOwnsRecordingRoot();
+        if (timing) {
+            return currentRecordingPassTiming(clipId) !== undefined;
+        }
+        if (kind !== 'midi') {
+            return false;
+        }
+        return !activeRecordingRef.current.includes(clipId) || takeOwnsRecordingRoot();
     },
     begin: beginRecordingPassTiming,
     stage: stageRecordingPassTiming,

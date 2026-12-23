@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { BranchManagerDialog } from '../BranchManagerDialog';
@@ -155,7 +155,7 @@ describe('BranchManagerDialog', () => {
 
             expect(mocks.forkProjectBranch).toHaveBeenCalledTimes(1);
             held.resolve();
-            await held.promise;
+            await waitFor(() => expect(input).toHaveValue(''));
         });
 
         it('re-announces on a repeat failure of the same operation', async () => {

@@ -235,4 +235,19 @@ describe('forkProjectBranch', () => {
 
         expect(mocks.stopRecording).not.toHaveBeenCalled();
     });
+
+    it('rejects a concurrent forkProjectBranch call while settling an active recording', async () => {
+        const heldStop = Promise.withResolvers<void>();
+        mocks.hasActiveRecording.mockReturnValueOnce(true).mockReturnValueOnce(false);
+        mocks.stopRecording.mockImplementationOnce(() => heldStop.promise);
+
+        const first = forkProjectBranch('first');
+        await expect(forkProjectBranch('second')).rejects.toThrow(/A branch transition is already in progress/);
+        expect(mocks.replaceDoc).not.toHaveBeenCalled();
+        expect(mocks.insertDoc).not.toHaveBeenCalled();
+
+        heldStop.resolve();
+        await first;
+        expect(mocks.replaceDoc).toHaveBeenCalledWith('root', CLONED_DOC);
+    });
 });

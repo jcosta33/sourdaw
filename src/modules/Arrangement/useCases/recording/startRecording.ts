@@ -97,31 +97,6 @@ function audioPassClockFor(
 }
 
 /**
- * Temporarily points a stale unclosed root witness at the live root while a
- * fresh recording stages, restoring the prior witness if nothing opens or throws.
- */
-function withFreshRecordingRoot<Result>(
-    shouldSwitch: boolean,
-    run: (rootIdentity: string, markCommitted: () => void) => Result
-): Result {
-    const previousRootIdentity = activeRecordingRef.capturedRootIdentity;
-    const currentRootIdentity = captureProjectRootIdentity();
-    const state = { committed: false };
-    if (shouldSwitch && previousRootIdentity !== null && previousRootIdentity !== currentRootIdentity) {
-        activeRecordingRef.capturedRootIdentity = currentRootIdentity;
-    }
-    try {
-        return run(currentRootIdentity, () => {
-            state.committed = true;
-        });
-    } finally {
-        if (!state.committed) {
-            activeRecordingRef.capturedRootIdentity = previousRootIdentity;
-        }
-    }
-}
-
-/**
  * Open recording clips on every armed, recording-eligible track.
  *
  * Every take a recording opens is provisional: the clip, its take lane, and its
@@ -157,74 +132,71 @@ function stageRecording(
     const newClips: Clip[] = [];
     const overdubCapture: OverdubTargetCapture = { clipIds: new Set(), targets: [] };
 
-    withFreshRecordingRoot(armedTracks.length > 0, (currentRootIdentity, markCommitted) => {
-        for (const track of armedTracks) {
-            // Native audio capture can join a different audible phase from the
-            // browser/MIDI scheduler. Retain the entry and clock as one pair.
-            const trackRecordBeat = trackRecordingBeat(track.kind, recordBeat, audioClock);
-            // The signed audio entry still dates the PCM. Keep the provisional
-            // clip and take on the project timeline so they survive projection.
-            const startBeat = provisionalRecordingBeat(track.kind, trackRecordBeat, audioClock);
-            if (stageOverdubTargets(track, recordBeat, transportState, overdubCapture)) {
-                continue;
-            }
+    for (const track of armedTracks) {
+        // Native audio capture can join a different audible phase from the
+        // browser/MIDI scheduler. Retain the entry and clock as one pair.
+        const trackRecordBeat = trackRecordingBeat(track.kind, recordBeat, audioClock);
+        // The signed audio entry still dates the PCM. Keep the provisional
+        // clip and take on the project timeline so they survive projection.
+        const startBeat = provisionalRecordingBeat(track.kind, trackRecordBeat, audioClock);
+        if (stageOverdubTargets(track, recordBeat, transportState, overdubCapture)) {
+            continue;
+        }
 
-            const clipId = `rec-clip-${crypto.randomUUID()}`;
-            const clip = createRecordingClip(track, clipId, startBeat);
-            newClips.push(clip);
-            if (clip.type === 'audio') {
-                recordingPassTiming.begin(
-                    clipId,
-                    trackRecordBeat,
-                    audioPassClockFor(firstPassClock, audioClock),
-                    audioClock === null
-                );
-            }
-
-            // Take labels count per lane, the way the scheduler's wrap path mints
-            // them, so takes on different lanes never share or duplicate labels.
-            const takeNum = (getTakeLaneForTrack(track.id)?.takes.length ?? 0) + 1;
-            const takeInput: Parameters<typeof stageRecordingTake>[0] = {
-                trackId: track.id,
+        const clipId = `rec-clip-${crypto.randomUUID()}`;
+        const clip = createRecordingClip(track, clipId, startBeat);
+        newClips.push(clip);
+        if (clip.type === 'audio') {
+            recordingPassTiming.begin(
                 clipId,
-                name: `Take ${takeNum}`,
-                startBeat,
-                endBeat: startBeat,
-            };
-            if (track.kind === 'midi') {
-                takeInput.recordingPassIndex = 0;
-            }
-            stageRecordingTake(takeInput);
+                trackRecordBeat,
+                audioPassClockFor(firstPassClock, audioClock),
+                audioClock === null
+            );
         }
 
-        if (newClips.length > 0 || overdubCapture.targets.length > 0) {
-            if (newClips.length > 0) {
-                setTrackState({
-                    ...trackState,
-                    tracks: trackState.tracks.map((time) => {
-                        const clip = newClips.find((context) => context.trackId === time.id);
-                        if (!clip) {
-                            return time;
-                        }
-                        return { ...time, clips: [...time.clips, clip] };
-                    }),
-                });
-            }
-            // Mark these clips as actively recording so the timeline renderer can
-            // grow them visually using the live playhead position.
-            activeRecordingRef.current = newClips.map((context) => context.id);
-            activeRecordingRef.startWrapCount = playheadWrapCountRef.current;
-            activeRecordingRef.startBeat = recordBeat;
-            activeRecordingRef.startedLooping = transportState.isLooping;
-            activeRecordingRef.passOrigins = new Map();
-            activeRecordingRef.midiAdmissions = [];
-            activeRecordingRef.overdubTargets = overdubCapture.targets;
-            // The take belongs to the root it is opened on (#5517): the Stop
-            // finaliser compares against this witness before closing or committing.
-            activeRecordingRef.capturedRootIdentity = currentRootIdentity;
-            markCommitted();
+        // Take labels count per lane, the way the scheduler's wrap path mints
+        // them, so takes on different lanes never share or duplicate labels.
+        const takeNum = (getTakeLaneForTrack(track.id)?.takes.length ?? 0) + 1;
+        const takeInput: Parameters<typeof stageRecordingTake>[0] = {
+            trackId: track.id,
+            clipId,
+            name: `Take ${takeNum}`,
+            startBeat,
+            endBeat: startBeat,
+        };
+        if (track.kind === 'midi') {
+            takeInput.recordingPassIndex = 0;
         }
-    });
+        stageRecordingTake(takeInput);
+    }
+
+    if (newClips.length > 0 || overdubCapture.targets.length > 0) {
+        if (newClips.length > 0) {
+            setTrackState({
+                ...trackState,
+                tracks: trackState.tracks.map((time) => {
+                    const clip = newClips.find((context) => context.trackId === time.id);
+                    if (!clip) {
+                        return time;
+                    }
+                    return { ...time, clips: [...time.clips, clip] };
+                }),
+            });
+        }
+        // Mark these clips as actively recording so the timeline renderer can
+        // grow them visually using the live playhead position.
+        activeRecordingRef.current = newClips.map((context) => context.id);
+        activeRecordingRef.startWrapCount = playheadWrapCountRef.current;
+        activeRecordingRef.startBeat = recordBeat;
+        activeRecordingRef.startedLooping = transportState.isLooping;
+        activeRecordingRef.passOrigins = new Map();
+        activeRecordingRef.midiAdmissions = [];
+        activeRecordingRef.overdubTargets = overdubCapture.targets;
+        // The take belongs to the root it is opened on (#5517): the Stop
+        // finaliser compares against this witness before closing or committing.
+        activeRecordingRef.capturedRootIdentity = captureProjectRootIdentity();
+    }
 
     return newClips;
 }

@@ -480,8 +480,12 @@ describe('fork recording ownership', () => {
         await settleStorage();
 
         const outgoingBranch = branchStore.value!.branches.find((branch) => branch.branchId === outgoingBranchId)!;
-        expect(docTakes(outgoingBranch.rootDocId)).toHaveLength(1);
-        expect(docTakes(DOC_PREFIX_ROOT).some((take) => take.name === 'Take 2')).toBe(false);
+        const forkedBranch = branchStore.value!.branches.find((branch) => branch.branchId === forkedBranchId)!;
+        const outgoingTakes = docTakes(outgoingBranch.rootDocId);
+        expect(outgoingTakes.map((take) => take.name)).toEqual(['Take 1']);
+        expect(docTakes(DOC_PREFIX_ROOT)).toEqual(outgoingTakes);
+        expect(docTakes(forkedBranch.rootDocId)).toEqual(outgoingTakes);
+        expect(commitEntryCount()).toBe(1);
         expect(transportStore.value?.isRecording).toBe(false);
         expect(activeRecordingRef.current).toEqual([]);
         expect(transportStore.value?.isPlaying).toBe(true);
@@ -517,9 +521,17 @@ describe('fork recording ownership', () => {
         expect(activeRecordingRef.current).toEqual([]);
 
         const outgoingBranch = branchStore.value!.branches.find((branch) => branch.branchId === outgoingBranchId)!;
+        const forkedBranch = branchStore.value!.branches.find((branch) => branch.branchId === forkedBranchId)!;
         const outgoingClips = docClips(outgoingBranch.rootDocId, AUDIO_TRACK_ID);
         expect(outgoingClips).toHaveLength(1);
         expect(outgoingClips[0]?.audioBufferId).toBeTruthy();
+        expect(docClips(DOC_PREFIX_ROOT, AUDIO_TRACK_ID)).toEqual(outgoingClips);
+        expect(docClips(forkedBranch.rootDocId, AUDIO_TRACK_ID)).toEqual(outgoingClips);
+        const outgoingTakes = docTakes(outgoingBranch.rootDocId);
+        expect(outgoingTakes.map((take) => take.name)).toEqual(['Take 1']);
+        expect(docTakes(DOC_PREFIX_ROOT)).toEqual(outgoingTakes);
+        expect(docTakes(forkedBranch.rootDocId)).toEqual(outgoingTakes);
+        expect(commitEntryCount()).toBe(1);
         expect(getCachedAudioBuffer({ bufferId: outgoingClips[0]!.audioBufferId! })).not.toBeNull();
         expect(hardware.notifyUser).not.toHaveBeenCalled();
     });
@@ -529,6 +541,8 @@ describe('fork recording ownership', () => {
         let frame = await advanceUntilRecording(worker, 4_800);
         const takeOneCount = takeLaneStore.value?.lanes.flatMap((lane) => lane.takes).length ?? 0;
         expect(takeOneCount).toBe(1);
+        await settleStorage();
+        const takesBeforeWrap = docTakes(DOC_PREFIX_ROOT);
 
         const sourceDoc = automergeRepository.getDoc(DOC_PREFIX_ROOT);
         if (!sourceDoc) {
@@ -544,7 +558,7 @@ describe('fork recording ownership', () => {
         }
         await settleStorage();
 
-        expect(docTakes(DOC_PREFIX_ROOT).some((take) => take.name === 'Take 2')).toBe(false);
+        expect(docTakes(DOC_PREFIX_ROOT)).toEqual(takesBeforeWrap);
         await stopPlayback();
         expect(hardware.notifyUser).toHaveBeenCalledWith(
             'Recording stopped — the project switched branches while recording, so it was not kept.',
@@ -603,6 +617,8 @@ describe('fork recording ownership', () => {
         await settleStorage();
         const outgoingBranch = branchStore.value!.branches.find((branch) => branch.branchId === outgoingBranchId)!;
         const outgoingTakesBefore = docTakes(outgoingBranch.rootDocId);
+        const commitsBefore = commitEntryCount();
+        const successorTakesBefore = docTakes(DOC_PREFIX_ROOT);
 
         // Advance past the loop wrap so the retired punch window exits [10, 13) and resets.
         const wrapTargetFrame = 4_800 + 108_000;
@@ -618,13 +634,18 @@ describe('fork recording ownership', () => {
         await stopPlayback();
         await settleStorage();
 
-        expect(commitEntryCount()).toBeGreaterThanOrEqual(1);
+        const successorTakesAfterPunch = docTakes(DOC_PREFIX_ROOT);
+        expect(commitEntryCount()).toBe(commitsBefore + 1);
+        expect(successorTakesAfterPunch).toHaveLength(successorTakesBefore.length + 1);
         expect(docTakes(outgoingBranch.rootDocId)).toEqual(outgoingTakesBefore);
+        expect(hardware.notifyUser).not.toHaveBeenCalled();
 
         await undo();
         await settleStorage();
+        expect(docTakes(DOC_PREFIX_ROOT)).toEqual(successorTakesBefore);
         await redo();
         await settleStorage();
+        expect(docTakes(DOC_PREFIX_ROOT)).toEqual(successorTakesAfterPunch);
         expect(docTakes(outgoingBranch.rootDocId)).toEqual(outgoingTakesBefore);
 
         // Also confirm a fresh manual recording works on the successor.
@@ -633,7 +654,10 @@ describe('fork recording ownership', () => {
         await vi.waitFor(() => expect(transportStore.value?.isRecording).toBe(true));
         await stopPlayback();
         await settleStorage();
+        expect(commitEntryCount()).toBe(commitsBefore + 2);
+        expect(docTakes(DOC_PREFIX_ROOT)).toHaveLength(successorTakesAfterPunch.length + 1);
         expect(docTakes(outgoingBranch.rootDocId)).toEqual(outgoingTakesBefore);
+        expect(hardware.notifyUser).not.toHaveBeenCalled();
     });
 
     it('progresses from Take 1 to Take 2 across loop wrap without fork and commits cleanly', async () => {
@@ -648,9 +672,11 @@ describe('fork recording ownership', () => {
         }
         await settleStorage();
 
-        expect(docTakes(DOC_PREFIX_ROOT).some((take) => take.name === 'Take 2')).toBe(true);
+        expect(docTakes(DOC_PREFIX_ROOT).map((take) => take.name)).toEqual(['Take 1', 'Take 2']);
         await stopPlayback();
         await settleStorage();
+        const recordedTakes = docTakes(DOC_PREFIX_ROOT);
+        expect(recordedTakes.map((take) => take.name)).toEqual(['Take 1', 'Take 2']);
         expect(commitEntryCount()).toBe(1);
         expect(hardware.notifyUser).not.toHaveBeenCalled();
 
@@ -659,6 +685,82 @@ describe('fork recording ownership', () => {
         expect(docTakes(DOC_PREFIX_ROOT)).toEqual([]);
         await redo();
         await settleStorage();
-        expect(docTakes(DOC_PREFIX_ROOT).some((take) => take.name === 'Take 2')).toBe(true);
+        expect(docTakes(DOC_PREFIX_ROOT)).toEqual(recordedTakes);
+    });
+
+    it('resets a full-loop punch latch at the loop wrap so the successor can punch in on the next pass', async () => {
+        transportStore.set({
+            ...transportStore.value!,
+            punchInEnabled: true,
+            punchInBeat: 8,
+            punchOutBeat: 12,
+            loopStart: 8,
+            loopEnd: 12,
+        });
+        await settleStorage();
+
+        const worker = await startScheduler();
+        let frame = await advanceUntilRecording(worker, 4_800);
+        const outgoingBranchId = branchStore.value!.activeBranchId;
+
+        await forkProjectBranch('Full loop punch');
+        await settleStorage();
+        const outgoingBranch = branchStore.value!.branches.find((branch) => branch.branchId === outgoingBranchId)!;
+        const outgoingTakes = docTakes(outgoingBranch.rootDocId);
+        expect(outgoingTakes.map((take) => take.name)).toEqual(['Take 1']);
+        expect(transportStore.value?.isRecording).toBe(false);
+
+        // Stay inside the current pass [8, 12): latch stays set and does not immediately re-punch.
+        frame += 2_400;
+        await tickAt(worker, fixtureSeconds(frame));
+        expect(playheadClockRef.beat).toBeLessThan(12);
+        expect(transportStore.value?.isRecording).toBe(false);
+
+        // Wrap into the next pass: latch clears on seam/wrap and opens a valid punch on the successor.
+        const wrapTargetFrame = 4_800 + 108_000;
+        while (frame < wrapTargetFrame && !transportStore.value?.isRecording) {
+            frame += 2_400;
+            await tickAt(worker, fixtureSeconds(frame));
+        }
+        expect(transportStore.value?.isRecording).toBe(true);
+        await stopPlayback();
+        await settleStorage();
+        expect(docTakes(DOC_PREFIX_ROOT)).toHaveLength(outgoingTakes.length + 1);
+        expect(docTakes(outgoingBranch.rootDocId)).toEqual(outgoingTakes);
+        expect(hardware.notifyUser).not.toHaveBeenCalled();
+    });
+
+    it('rejects a concurrent forkProjectBranch call while settling an active audio recording', async () => {
+        trackStore.set({
+            tracks: [makeTrack(AUDIO_TRACK_ID, 'audio')],
+            selectedTrackId: AUDIO_TRACK_ID,
+            ghostClips: [],
+        });
+        await settleStorage();
+
+        const worker = await startScheduler();
+        let frame = await advanceUntilRecording(worker, 4_800);
+        frame += 24_000;
+        await tickAt(worker, fixtureSeconds(frame));
+
+        const outgoingBranchId = branchStore.value!.activeBranchId;
+        const heldFlush = Promise.withResolvers<void>();
+        hardware.audioStopHook = () => heldFlush.promise;
+
+        const firstFork = forkProjectBranch('First concurrent');
+        await expect(forkProjectBranch('Second concurrent')).rejects.toThrow(
+            /A branch transition is already in progress/
+        );
+
+        heldFlush.resolve();
+        const forkedBranchId = await firstFork;
+        await settleStorage();
+
+        expect(forkedBranchId).not.toBe(outgoingBranchId);
+        const outgoingBranch = branchStore.value!.branches.find((branch) => branch.branchId === outgoingBranchId)!;
+        expect(docClips(outgoingBranch.rootDocId, AUDIO_TRACK_ID)).toHaveLength(1);
+        expect(docClips(outgoingBranch.rootDocId, AUDIO_TRACK_ID)[0]?.audioBufferId).toBeTruthy();
+        expect(commitEntryCount()).toBe(1);
+        expect(hardware.notifyUser).not.toHaveBeenCalled();
     });
 });
