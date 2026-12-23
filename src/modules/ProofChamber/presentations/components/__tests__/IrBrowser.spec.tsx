@@ -174,7 +174,11 @@ describe('IrBrowser — drop interaction state', () => {
                 strokeStyles.push(value);
             },
         } as unknown as CanvasRenderingContext2D;
-        const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(mockCtx);
+        const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (
+            contextId: string
+        ) {
+            return contextId === '2d' ? mockCtx : null;
+        } as typeof HTMLCanvasElement.prototype.getContext);
 
         try {
             root.style.setProperty('--color-surface-inset', '#111111');

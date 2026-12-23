@@ -82,7 +82,7 @@ function useIrWaveformCanvas(
 ): void {
     useEffect(() => {
         if (!waveform || !canvasRef.current) {
-            return;
+            return undefined;
         }
         drawIrWaveform(canvasRef.current, waveform);
 
