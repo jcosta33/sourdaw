@@ -189,7 +189,7 @@ describe('Button', () => {
 
         const row = screen.getByRole('button', { name: 'Line' });
         expect(row).toHaveClass('bg-surface-raised', 'text-text-primary');
-        expect(row).not.toHaveClass('hover:bg-surface-panel');
+        expect(row).not.toHaveClass('hover:bg-surface-raised/60');
     });
 
     it.each([
@@ -208,7 +208,7 @@ describe('Button', () => {
 
         const row = screen.getByRole('button', { name: 'Line' });
         expect(row).not.toHaveClass('bg-surface-raised');
-        expect(row).toHaveClass('hover:bg-surface-panel', 'w-full', 'justify-start');
+        expect(row).toHaveClass('hover:bg-surface-raised/60', 'w-full', 'justify-start');
     });
 
     it('gives a row a minimum height in place of a fixed one', () => {
