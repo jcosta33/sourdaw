@@ -56,6 +56,10 @@ type TrackFreezeSource = {
     }[];
 };
 
+function microFadeSignatureSuffix(clip: Pick<Clip, 'skipMicroFadeIn' | 'skipMicroFadeOut'>): string {
+    return `${clip.skipMicroFadeIn ? ':skipIn' : ''}${clip.skipMicroFadeOut ? ':skipOut' : ''}`;
+}
+
 function clipSignatureEntry(clip: RenderAffectingClipFields): string {
     const duration = clip.endBeat - clip.startBeat;
     // Optional slots collapse to the value the renderer reads anyway
@@ -83,7 +87,7 @@ function clipSignatureEntry(clip: RenderAffectingClipFields): string {
         }
         sourceSignature = `:${canonicalJson(sourceFields)}`;
     }
-    const microFadeSuffix = `${clip.skipMicroFadeIn ? ':skipIn' : ''}${clip.skipMicroFadeOut ? ':skipOut' : ''}`;
+    const microFadeSuffix = microFadeSignatureSuffix(clip);
     return (
         [
             clip.id,

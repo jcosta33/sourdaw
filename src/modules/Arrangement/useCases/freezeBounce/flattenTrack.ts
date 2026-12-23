@@ -38,6 +38,38 @@ function shouldSkipFlattenMicroFadeOut(
     return hasRightEdgeMicroFadeOrSilence(frozenBuffer, hasAudioClipEndingAtEnd);
 }
 
+function buildFlattenedClip(input: {
+    trackId: string;
+    trackName: string;
+    color: string;
+    startBeat: number;
+    endBeat: number;
+    frozenBufferId: string;
+    frozenTailSeconds: number;
+    skipMicroFadeOut: boolean;
+}): Clip {
+    const clip: Clip = {
+        id: `flattened-${crypto.randomUUID()}`,
+        trackId: input.trackId,
+        name: `${input.trackName} (Flattened)`,
+        startBeat: input.startBeat,
+        endBeat: input.endBeat + input.frozenTailSeconds * ((transportStore.value?.tempo ?? DEFAULT_TEMPO_BPM) / 60),
+        type: 'audio',
+        audioBufferId: input.frozenBufferId,
+        fadeInBeats: 0,
+        fadeOutBeats: 0,
+        gain: 1.0,
+        color: input.color,
+        locked: false,
+        muted: false,
+        skipMicroFadeIn: true,
+    };
+    if (input.skipMicroFadeOut) {
+        clip.skipMicroFadeOut = true;
+    }
+    return clip;
+}
+
 export function flattenTrack(trackId: string): boolean {
     const target = resolveEligibleClipWriteTarget({ trackId });
     if (target.status !== 'eligible') {
@@ -105,30 +137,16 @@ export function flattenTrack(trackId: string): boolean {
     const bakedTail = resolveFrozenBufferTail(track.freezeState.renderSettings);
     const frozenTailSeconds = bakedTail.known ? bakedTail.seconds : bakedTail.atLeastSeconds;
     const skipMicroFadeOut = shouldSkipFlattenMicroFadeOut(track, endBeat, frozenTailSeconds, frozenBuffer);
-
-    const newClip: Clip = {
-        id: `flattened-${crypto.randomUUID()}`,
+    const newClip = buildFlattenedClip({
         trackId: target.trackId,
-        name: `${track.name} (Flattened)`,
-        startBeat,
-        // Flatten bakes this clip permanently into the timeline, so an unknown
-        // baked tail must not resolve to zero: the buffer's decay past the clip
-        // content would be discarded from the project itself, not from a single
-        // export, and no later fix can recover it.
-        endBeat: endBeat + frozenTailSeconds * ((transportStore.value?.tempo ?? DEFAULT_TEMPO_BPM) / 60),
-        type: 'audio',
-        audioBufferId: frozenBufferId,
-        fadeInBeats: 0,
-        fadeOutBeats: 0,
-        gain: 1.0,
+        trackName: track.name,
         color: track.color,
-        locked: false,
-        muted: false,
-        skipMicroFadeIn: true,
-    };
-    if (skipMicroFadeOut) {
-        newClip.skipMicroFadeOut = true;
-    }
+        startBeat,
+        endBeat,
+        frozenBufferId,
+        frozenTailSeconds,
+        skipMicroFadeOut,
+    });
 
     const altId = `alt-flatten-${crypto.randomUUID().slice(0, 8)}`;
     updateTrack(target.trackId, (time) => ({

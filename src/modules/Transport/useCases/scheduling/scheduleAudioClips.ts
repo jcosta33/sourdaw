@@ -397,6 +397,20 @@ function prepareAudioPassSegments(input: AudioPassPreparation): AudioSegmentPlan
     return plans;
 }
 
+function resolveScheduledMicroFades(
+    clip: ResolvedAudioPart,
+    firstPlan: AudioSegmentPlan,
+    now: number,
+    needsMicroFadeIn: boolean,
+    needsMicroFadeOut: boolean
+) {
+    const startsMidClip = firstPlan.audibleStartTime > firstPlan.soundStartTime || now > firstPlan.soundStartTime;
+    return {
+        microFadeIn: needsMicroFadeIn && (startsMidClip || !clip.skipMicroFadeIn),
+        microFadeOut: needsMicroFadeOut && !clip.skipMicroFadeOut,
+    };
+}
+
 /**
  * Emits one resolved part's passes and returns the timing the part that
  * continues it is placed with, or null when nothing may continue it.
@@ -580,8 +594,13 @@ function emitAudioPart(
                     };
                 }
                 const firstPlan = plans[0]!;
-                const startsMidClip =
-                    firstPlan.audibleStartTime > firstPlan.soundStartTime || now > firstPlan.soundStartTime;
+                const microFades = resolveScheduledMicroFades(
+                    clip,
+                    firstPlan,
+                    now,
+                    needsMicroFadeIn,
+                    needsMicroFadeOut
+                );
                 fadeSchedule = projectAudioClipFadeSchedule({
                     first: firstPlan,
                     last: plans[plans.length - 1]!,
@@ -589,8 +608,7 @@ function emitAudioPart(
                     clipGain,
                     fadeInEndTime,
                     fadeOut,
-                    microFadeIn: needsMicroFadeIn && (startsMidClip || !clip.skipMicroFadeIn),
-                    microFadeOut: needsMicroFadeOut && !clip.skipMicroFadeOut,
+                    ...microFades,
                 });
                 // Only this acquired FREE fade node is reset. Cancel its entire
                 // former timeline: intrinsic gain cannot override a pooled unity event.

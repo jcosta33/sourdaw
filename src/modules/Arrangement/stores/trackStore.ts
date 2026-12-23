@@ -16,6 +16,7 @@ import {
 } from '../models/StoredDeviceParameterMigration';
 import { normalizeTrack } from '../models/Track';
 
+import { applySkipMicroFadeFlags } from './applySkipMicroFadeFlags';
 import { decodeRebasedTrackSnapshot } from './decodeRebasedTrackSnapshot';
 import {
     captureTempoAudioSourceTrackMetadata,
@@ -362,11 +363,7 @@ function normalize_clip(value: unknown): Clip | null {
     if (knead_state) {
         clip.kneadState = knead_state;
     }
-    for (const key of ['skipMicroFadeIn', 'skipMicroFadeOut'] as const) {
-        if (value[key] === true) {
-            clip[key] = true;
-        }
-    }
+    applySkipMicroFadeFlags(value, clip);
 
     return clip;
 }

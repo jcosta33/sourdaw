@@ -14,6 +14,17 @@ import { isClipDropCompatible } from '../clip/isClipDropCompatible';
 import { relocateAudioSourceTimeFields } from '../clip/relocateAudioSourceTimeFields';
 import { removeClip } from '../clip/removeClip';
 
+function captureSkipMicroFadeFields(clip: { skipMicroFadeIn?: boolean; skipMicroFadeOut?: boolean }) {
+    const fields: { skipMicroFadeIn?: boolean; skipMicroFadeOut?: boolean } = {};
+    if (clip.skipMicroFadeIn === true) {
+        fields.skipMicroFadeIn = true;
+    }
+    if (clip.skipMicroFadeOut === true) {
+        fields.skipMicroFadeOut = true;
+    }
+    return fields;
+}
+
 export function pasteClip(): boolean {
     const clipClipboard = clipboardStore.value?.clipClipboard ?? [];
     if (clipClipboard.length === 0) {
@@ -149,13 +160,8 @@ export function pasteClip(): boolean {
                 ...shiftLoopOriginEntry(entry.clip, offset),
                 ...relocateAudioSourceTimeFields(entry.clip, offset),
                 followAction: entry.clip.followAction,
+                ...captureSkipMicroFadeFields(entry.clip),
             };
-            if (entry.clip.skipMicroFadeIn === true) {
-                addInput.skipMicroFadeIn = true;
-            }
-            if (entry.clip.skipMicroFadeOut === true) {
-                addInput.skipMicroFadeOut = true;
-            }
             const newClip = addClip(addInput);
 
             if (!newClip) {

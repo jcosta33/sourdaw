@@ -22,10 +22,10 @@ import { MIN_RENDER_TIMEOUT_MS, RENDER_TIMEOUT_MULTIPLIER } from './constants';
 import { createOfflineAdjustmentBusChain, type OfflineAdjustmentBus } from './createOfflineAdjustmentBusChain';
 import { createOfflineTrackStrip } from './createOfflineTrackStrip';
 import { createScheduleTally } from './createScheduleTally';
-import { cropHistoryFromRenderedBuffer } from './cropHistoryFromRenderedBuffer';
+import { cropAndReportRenderedBuffer } from './cropAndReportRenderedBuffer';
 import { destroyOfflineDeviceStrategies } from './destroyOfflineDeviceStrategies';
 import { EMPTY_MIDI_STATE } from './emptyOfflineMidiState';
-import { inspectRenderedPreEdge, type RenderedEdgeInfo } from './hasPreEdgeSoundInBuffer';
+import { type RenderedEdgeInfo } from './hasPreEdgeSoundInBuffer';
 import { resolveTrackAdjustmentComposition } from './offlineAdjustmentLayers';
 import { planSubgraphPrintedLatency } from './planSubgraphPrintedLatency';
 import { prepareOfflineContext } from './prepareOfflineContext';
@@ -587,13 +587,8 @@ export async function renderTrackSubgraphOffline({
         });
 
         onProgress?.(1);
-        const cropStartFrame = cropPrintedLatency === true ? historyFrameCount + shiftFrames : historyFrameCount;
-        onRenderedEdge?.(inspectRenderedPreEdge(buffer, cropStartFrame));
-        return cropHistoryFromRenderedBuffer({
-            buffer,
-            historyFrameCount: cropStartFrame,
-            outputFrameCount: cropPrintedLatency === true ? outputFrameCount : outputFrameCount + shiftFrames,
-        });
+        const args = { buffer, cropPrintedLatency, historyFrameCount, shiftFrames, outputFrameCount, onRenderedEdge };
+        return cropAndReportRenderedBuffer(args);
     } finally {
         destroyOfflineDeviceStrategies(deviceEntriesByTrack);
     }
