@@ -20,11 +20,12 @@ function isVcaMidiOutputRefused(trackId: string, destinationTrackId: string | nu
 
 export const handleSetMidiOutput = createHandler<'setMidiOutput'>({
     execute: (alpha) => {
-        if (isVcaMidiOutputRefused(alpha.payload.trackId, alpha.payload.destinationTrackId)) {
+        const track = getTrackStoreState()?.tracks.find((candidate) => candidate.id === alpha.payload.trackId);
+        if (!track || isVcaMidiOutputRefused(alpha.payload.trackId, alpha.payload.destinationTrackId)) {
             return { status: 'no-write' };
         }
-        updateTrack(alpha.payload.trackId, (track) => ({
-            ...track,
+        updateTrack(alpha.payload.trackId, (candidate) => ({
+            ...candidate,
             midiOutputTrackId: alpha.payload.destinationTrackId,
         }));
         return { status: 'written' };

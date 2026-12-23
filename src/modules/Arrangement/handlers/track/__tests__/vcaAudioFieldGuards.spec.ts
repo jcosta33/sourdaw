@@ -92,6 +92,12 @@ describe('Canonical VCA guards on audio/MIDI-only track writers', () => {
         expect(handleSetMidiOutput.describe(midiOutToVca).inverseAction).toBeNull();
         expect(await handleSetMidiOutput.execute(midiOutToVca)).toEqual({ status: 'no-write' });
         expect(
+            await handleSetMidiOutput.execute({
+                type: 'setMidiOutput',
+                payload: { trackId: 'missing-track', destinationTrackId: 't1' },
+            })
+        ).toEqual({ status: 'no-write' });
+        expect(
             await handleRestoreMidiOutput.execute({
                 type: 'restoreMidiOutput',
                 payload: { trackId: 'vca-1', expected: null, replacement: 't1' },
