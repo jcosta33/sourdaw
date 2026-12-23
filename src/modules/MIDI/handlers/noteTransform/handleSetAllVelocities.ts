@@ -70,5 +70,6 @@ export const handleSetAllVelocities = createHandler<'setAllVelocities'>({
             transform: (notes) => transformSetAllVelocities(action, notes),
         });
     },
+    canReportConflict: true,
     undoable: true,
 });

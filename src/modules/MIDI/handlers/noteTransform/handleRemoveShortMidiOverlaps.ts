@@ -71,5 +71,6 @@ export const handleRemoveShortMidiOverlaps = createHandler<'removeShortMidiOverl
     validateSessionEntry: isRemoveShortMidiOverlapsSessionEntry,
     previewExecution: 'isolated-project',
     requiresAbortCompensation: false,
+    canReportConflict: true,
     undoable: true,
 });

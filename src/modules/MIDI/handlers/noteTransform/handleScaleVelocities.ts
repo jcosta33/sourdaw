@@ -83,5 +83,6 @@ export const handleScaleVelocities = createHandler<'scaleVelocities'>({
             transform: (notes) => transformNotes(action, notes),
         });
     },
+    canReportConflict: true,
     undoable: true,
 });

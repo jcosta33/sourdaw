@@ -95,5 +95,6 @@ export const handleHumanizeNotes = createHandler<'humanizeNotes'>({
             transform: (notes) => humanizeMidiNotes(notes, amount, velocityAmount, seed),
         });
     },
+    canReportConflict: true,
     undoable: true,
 });

@@ -93,7 +93,7 @@ export const handleAddNotes = createHandler<'addNotes'>({
             return { status: 'conflict' };
         }
         batchAddMidiNotes(action.payload.clipId, getMaterializedNotes(action));
-        return undefined;
+        return { status: 'written' };
     },
     validate: (action, context) =>
         (action.payload.notes.length === 0 || isMaterializedAddNotesArguments(action.payload)) &&
@@ -144,4 +144,5 @@ export const handleAddNotes = createHandler<'addNotes'>({
     isNoop: (action) => action.payload.notes.length === 0,
     previewExecution: 'isolated-project',
     requiresAbortCompensation: false,
+    canReportConflict: true,
 });
