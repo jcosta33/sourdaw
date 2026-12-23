@@ -28,6 +28,14 @@ export function serializeTransportCommand(
         return wire;
     }
     const { tempo, timeSignature, loopRegion } = command.maps;
+    let wireLoopRegion: EngineTransportMaps['loopRegion'] = null;
+    if (loopRegion) {
+        wireLoopRegion = {
+            enabled: loopRegion.enabled,
+            startSeconds: loopRegion.startSeconds,
+            endSeconds: loopRegion.endSeconds,
+        };
+    }
     return {
         kind: 'set-transport-maps',
         maps: {
@@ -40,13 +48,7 @@ export function serializeTransportCommand(
                 numerator: segment.numerator,
                 denominator: segment.denominator,
             })),
-            loopRegion: loopRegion
-                ? {
-                      enabled: loopRegion.enabled,
-                      startSeconds: loopRegion.startSeconds,
-                      endSeconds: loopRegion.endSeconds,
-                  }
-                : null,
+            loopRegion: wireLoopRegion,
         },
     };
 }
