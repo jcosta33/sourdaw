@@ -4,6 +4,27 @@ import { describe, it, expect, vi } from 'vitest';
 import { MACRO_LABELS } from '../../../models/FermenterPatch';
 import { MacroStrip } from '../MacroStrip';
 
+function stubScrollIntoView() {
+    const descriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
+    const scrolled: Array<{ element: HTMLElement; options: unknown }> = [];
+    const scrollSpy = vi.fn(function (this: HTMLElement, options?: unknown) {
+        scrolled.push({ element: this, options });
+    });
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+        configurable: true,
+        writable: true,
+        value: scrollSpy,
+    });
+    const restore = () => {
+        if (descriptor) {
+            Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', descriptor);
+        } else {
+            delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+        }
+    };
+    return { scrolled, scrollSpy, restore };
+}
+
 describe('MacroStrip', () => {
     it('renders one labeled knob per macro (eight total)', () => {
         render(<MacroStrip values={[0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8]} onChange={vi.fn()} />);
@@ -51,16 +72,7 @@ describe('MacroStrip', () => {
     });
 
     it('scrolls the macro unit containing knob, label, and percentage into view on focus', () => {
-        const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
-        const scrolled: Array<{ element: HTMLElement; options: unknown }> = [];
-        const scrollSpy = vi.fn(function (this: HTMLElement, options?: unknown) {
-            scrolled.push({ element: this, options });
-        });
-        Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
-            configurable: true,
-            writable: true,
-            value: scrollSpy,
-        });
+        const { scrolled, restore } = stubScrollIntoView();
 
         try {
             render(<MacroStrip values={[0.5, 0.25, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]} onChange={vi.fn()} compact />);
@@ -75,29 +87,21 @@ describe('MacroStrip', () => {
             expect(target).toHaveTextContent('25%');
             expect(scrolled[0]!.options).toEqual({ block: 'nearest', inline: 'nearest' });
         } finally {
-            Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
-                configurable: true,
-                writable: true,
-                value: originalScrollIntoView,
-            });
+            restore();
         }
     });
 
     it('re-scrolls the focused macro unit when revealKey changes', () => {
-        const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
-        const scrolled: Array<{ element: HTMLElement; options: unknown }> = [];
-        const scrollSpy = vi.fn(function (this: HTMLElement, options?: unknown) {
-            scrolled.push({ element: this, options });
-        });
-        Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
-            configurable: true,
-            writable: true,
-            value: scrollSpy,
-        });
+        const { scrolled, scrollSpy, restore } = stubScrollIntoView();
 
         try {
             const { rerender } = render(
-                <MacroStrip values={[0.5, 0.25, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]} onChange={vi.fn()} compact revealKey={false} />
+                <MacroStrip
+                    values={[0.5, 0.25, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]}
+                    onChange={vi.fn()}
+                    compact
+                    revealKey={false}
+                />
             );
             const slider = screen.getByRole('slider', { name: 'Motion' });
             slider.focus();
@@ -116,40 +120,48 @@ describe('MacroStrip', () => {
             expect(target).toHaveTextContent('25%');
             expect(scrolled[0]!.options).toEqual({ block: 'nearest', inline: 'nearest' });
         } finally {
-            Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
-                configurable: true,
-                writable: true,
-                value: originalScrollIntoView,
-            });
+            restore();
         }
     });
 
-    it('does not scroll any macro unit when revealKey changes without focus inside the strip', () => {
-        const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
-        const scrollSpy = vi.fn();
-        Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
-            configurable: true,
-            writable: true,
-            value: scrollSpy,
-        });
+    it('does not scroll any macro unit when revealKey changes with focus inside an external macro unit', () => {
+        const { scrollSpy, restore } = stubScrollIntoView();
 
         try {
             const { rerender } = render(
-                <MacroStrip values={[0.5, 0.25, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]} onChange={vi.fn()} compact revealKey={false} />
+                <>
+                    <div data-macro-unit="External">
+                        <button type="button">Outside</button>
+                    </div>
+                    <MacroStrip
+                        values={[0.5, 0.25, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]}
+                        onChange={vi.fn()}
+                        compact
+                        revealKey={false}
+                    />
+                </>
             );
-            expect(document.activeElement).toBe(document.body);
+            const outsideButton = screen.getByRole('button', { name: 'Outside' });
+            outsideButton.focus();
+            expect(outsideButton).toHaveFocus();
 
             rerender(
-                <MacroStrip values={[0.5, 0.25, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]} onChange={vi.fn()} compact revealKey />
+                <>
+                    <div data-macro-unit="External">
+                        <button type="button">Outside</button>
+                    </div>
+                    <MacroStrip
+                        values={[0.5, 0.25, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]}
+                        onChange={vi.fn()}
+                        compact
+                        revealKey
+                    />
+                </>
             );
 
             expect(scrollSpy).not.toHaveBeenCalled();
         } finally {
-            Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
-                configurable: true,
-                writable: true,
-                value: originalScrollIntoView,
-            });
+            restore();
         }
     });
 });
