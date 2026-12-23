@@ -121,6 +121,20 @@ const malformedReplies: Array<{ label: string; reply: unknown }> = [
             entries: Object.defineProperty({}, '__proto__', { value: new ArrayBuffer(1), enumerable: true }),
         },
     },
+    {
+        label: 'entries with constructor key',
+        reply: {
+            type: 'success',
+            entries: Object.defineProperty({}, 'constructor', { value: new ArrayBuffer(1), enumerable: true }),
+        },
+    },
+    {
+        label: 'entries with prototype key',
+        reply: {
+            type: 'success',
+            entries: Object.defineProperty({}, 'prototype', { value: new ArrayBuffer(1), enumerable: true }),
+        },
+    },
 ];
 
 const malformedReplyCases = (['header', 'audio'] as const).flatMap((phase) =>
