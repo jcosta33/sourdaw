@@ -307,11 +307,8 @@ function isAlternativesArray(value: unknown, trackId: string, activeAlternativeI
     return altIds.has(activeAlternativeId);
 }
 
-function hasValidTrackScalars(value: Record<string, unknown>, trackId: string): boolean {
+function hasValidTrackBooleans(value: Record<string, unknown>): boolean {
     return (
-        typeof value.name === 'string' &&
-        typeof value.kind === 'string' &&
-        TRACK_KINDS.has(value.kind) &&
         typeof value.muted === 'boolean' &&
         typeof value.soloed === 'boolean' &&
         typeof value.armed === 'boolean' &&
@@ -320,7 +317,15 @@ function hasValidTrackScalars(value: Record<string, unknown>, trackId: string): 
         typeof value.hidden === 'boolean' &&
         typeof value.disabled === 'boolean' &&
         typeof value.soloSafe === 'boolean' &&
-        typeof value.followChordTrack === 'boolean' &&
+        typeof value.followChordTrack === 'boolean'
+    );
+}
+
+function hasValidTrackRangesAndEnums(value: Record<string, unknown>): boolean {
+    return (
+        typeof value.name === 'string' &&
+        typeof value.kind === 'string' &&
+        TRACK_KINDS.has(value.kind) &&
         isFiniteNumber(value.gain) &&
         value.gain >= 0 &&
         isFiniteNumber(value.pan) &&
@@ -329,14 +334,19 @@ function hasValidTrackScalars(value: Record<string, unknown>, trackId: string): 
         isFiniteNumber(value.height) &&
         value.height >= MIN_TRACK_HEIGHT &&
         value.height <= MAX_TRACK_HEIGHT &&
+        typeof value.inputMonitoring === 'string' &&
+        INPUT_MONITORING_MODES.has(value.inputMonitoring) &&
+        typeof value.automationMode === 'string' &&
+        AUTOMATION_MODES.has(value.automationMode)
+    );
+}
+
+function hasValidTrackStringsAndRefs(value: Record<string, unknown>, trackId: string): boolean {
+    return (
         typeof value.color === 'string' &&
         typeof value.notes === 'string' &&
         isNonEmptyString(value.outputId) &&
         isNonEmptyString(value.activeAlternativeId) &&
-        typeof value.inputMonitoring === 'string' &&
-        INPUT_MONITORING_MODES.has(value.inputMonitoring) &&
-        typeof value.automationMode === 'string' &&
-        AUTOMATION_MODES.has(value.automationMode) &&
         isNullableNonEmptyString(value.parentId) &&
         value.parentId !== trackId &&
         isNullableNonEmptyString(value.groupId) &&
@@ -345,6 +355,14 @@ function hasValidTrackScalars(value: Record<string, unknown>, trackId: string): 
         isNullableNonEmptyString(value.midiOutputTrackId) &&
         isOptionalField(value, 'frozenBufferId', (field) => typeof field === 'string') &&
         isOptionalField(value, 'showVariationLanes', (field) => typeof field === 'boolean')
+    );
+}
+
+function hasValidTrackScalars(value: Record<string, unknown>, trackId: string): boolean {
+    return (
+        hasValidTrackBooleans(value) &&
+        hasValidTrackRangesAndEnums(value) &&
+        hasValidTrackStringsAndRefs(value, trackId)
     );
 }
 

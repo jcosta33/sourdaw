@@ -82,43 +82,55 @@ export function isValidSidechainRoutes(value: unknown, trackId: string): string[
     return [...routeIds];
 }
 
+function isValidLfoConfig(config: Record<string, unknown>): boolean {
+    return (
+        hasAllowedKeys(config, LFO_CONFIG_KEYS) &&
+        config.kind === 'lfo' &&
+        typeof config.waveform === 'string' &&
+        LFO_WAVEFORMS.has(config.waveform) &&
+        isFiniteNumber(config.rate) &&
+        typeof config.sync === 'boolean' &&
+        isFiniteNumber(config.phase) &&
+        isFiniteNumber(config.depth)
+    );
+}
+
+function isValidEnvelopeConfig(config: Record<string, unknown>): boolean {
+    return (
+        hasAllowedKeys(config, ENVELOPE_CONFIG_KEYS) &&
+        config.kind === 'envelope' &&
+        isFiniteNumber(config.attack) &&
+        isFiniteNumber(config.decay) &&
+        isFiniteNumber(config.sustain) &&
+        isFiniteNumber(config.release) &&
+        typeof config.triggerMode === 'string' &&
+        TRIGGER_MODES.has(config.triggerMode)
+    );
+}
+
+function isValidStepConfig(config: Record<string, unknown>): boolean {
+    return (
+        hasAllowedKeys(config, STEP_CONFIG_KEYS) &&
+        config.kind === 'step' &&
+        isDenseArray(config.steps) &&
+        config.steps.every(isFiniteNumber) &&
+        isFiniteNumber(config.rate) &&
+        isFiniteNumber(config.smooth)
+    );
+}
+
 function isValidModulatorConfig(config: unknown, kind: unknown): boolean {
     if (!isPlainRecord(config)) {
         return false;
     }
     if (kind === 'lfo') {
-        return (
-            hasAllowedKeys(config, LFO_CONFIG_KEYS) &&
-            config.kind === 'lfo' &&
-            typeof config.waveform === 'string' &&
-            LFO_WAVEFORMS.has(config.waveform) &&
-            isFiniteNumber(config.rate) &&
-            typeof config.sync === 'boolean' &&
-            isFiniteNumber(config.phase) &&
-            isFiniteNumber(config.depth)
-        );
+        return isValidLfoConfig(config);
     }
     if (kind === 'envelope') {
-        return (
-            hasAllowedKeys(config, ENVELOPE_CONFIG_KEYS) &&
-            config.kind === 'envelope' &&
-            isFiniteNumber(config.attack) &&
-            isFiniteNumber(config.decay) &&
-            isFiniteNumber(config.sustain) &&
-            isFiniteNumber(config.release) &&
-            typeof config.triggerMode === 'string' &&
-            TRIGGER_MODES.has(config.triggerMode)
-        );
+        return isValidEnvelopeConfig(config);
     }
     if (kind === 'step') {
-        return (
-            hasAllowedKeys(config, STEP_CONFIG_KEYS) &&
-            config.kind === 'step' &&
-            isDenseArray(config.steps) &&
-            config.steps.every(isFiniteNumber) &&
-            isFiniteNumber(config.rate) &&
-            isFiniteNumber(config.smooth)
-        );
+        return isValidStepConfig(config);
     }
     return false;
 }

@@ -137,6 +137,41 @@ function parseGuardEntry(entry: unknown, expectedTrackId: string): ParsedGuardTr
     return { track, midiByClipId: midiParsed.value };
 }
 
+function isValidFolderGuard(folderGuard: ParsedGuardTrack | null): folderGuard is {
+    track: NonNullable<ParsedGuardTrack['track']>;
+    midiByClipId: Record<string, unknown>;
+} {
+    return (
+        folderGuard !== null &&
+        folderGuard.track !== null &&
+        folderGuard.track.kind === 'folder' &&
+        folderGuard.track.parentId === null &&
+        folderGuard.track.clips.length === 0 &&
+        Object.keys(folderGuard.midiByClipId).length === 0
+    );
+}
+
+function isValidStemGuard(
+    stemGuard: ParsedGuardTrack | null,
+    stemTrackId: string,
+    folderId: string,
+    clipIds: Set<string>
+): stemGuard is { track: NonNullable<ParsedGuardTrack['track']>; midiByClipId: Record<string, unknown> } {
+    const clip = stemGuard?.track?.clips[0];
+    return (
+        stemGuard !== null &&
+        stemGuard.track !== null &&
+        stemGuard.track.kind === 'audio' &&
+        stemGuard.track.parentId === folderId &&
+        stemGuard.track.clips.length === 1 &&
+        clip !== undefined &&
+        clip.type === 'audio' &&
+        clip.trackId === stemTrackId &&
+        !clipIds.has(clip.id) &&
+        valuesEqual(stemGuard.midiByClipId, { [clip.id]: EMPTY_STEM_MIDI_GUARD })
+    );
+}
+
 function parseAndValidateDiscardGuards(payload: unknown): {
     folder: NonNullable<ParsedGuardTrack['track']>;
     stems: Array<NonNullable<ParsedGuardTrack['track']>>;
@@ -147,11 +182,9 @@ function parseAndValidateDiscardGuards(payload: unknown): {
     if (
         !isNonEmptyString(payload.folderId) ||
         !isDenseArray(payload.stemTrackIds) ||
-        payload.stemTrackIds.length === 0
+        payload.stemTrackIds.length === 0 ||
+        !payload.stemTrackIds.every(isNonEmptyString)
     ) {
-        return null;
-    }
-    if (!payload.stemTrackIds.every(isNonEmptyString)) {
         return null;
     }
     const targetIds = [payload.folderId, ...payload.stemTrackIds];
@@ -163,13 +196,7 @@ function parseAndValidateDiscardGuards(payload: unknown): {
         return null;
     }
     const folderGuard = parseGuardEntry(payload.guards[0], payload.folderId);
-    if (
-        !folderGuard?.track ||
-        folderGuard.track.kind !== 'folder' ||
-        folderGuard.track.parentId !== null ||
-        folderGuard.track.clips.length > 0 ||
-        Object.keys(folderGuard.midiByClipId).length > 0
-    ) {
+    if (!isValidFolderGuard(folderGuard)) {
         return null;
     }
     const stemTracks: Array<NonNullable<ParsedGuardTrack['track']>> = [];
@@ -177,21 +204,10 @@ function parseAndValidateDiscardGuards(payload: unknown): {
     for (let index = 1; index < targetIds.length; index += 1) {
         const stemTrackId = targetIds[index]!;
         const stemGuard = parseGuardEntry(payload.guards[index], stemTrackId);
-        const clip = stemGuard?.track?.clips[0];
-        if (
-            !stemGuard?.track ||
-            stemGuard.track.kind !== 'audio' ||
-            stemGuard.track.parentId !== payload.folderId ||
-            stemGuard.track.clips.length !== 1 ||
-            !clip ||
-            clip.type !== 'audio' ||
-            clip.trackId !== stemTrackId ||
-            clipIds.has(clip.id) ||
-            !valuesEqual(stemGuard.midiByClipId, { [clip.id]: EMPTY_STEM_MIDI_GUARD })
-        ) {
+        if (!isValidStemGuard(stemGuard, stemTrackId, payload.folderId, clipIds)) {
             return null;
         }
-        clipIds.add(clip.id);
+        clipIds.add(stemGuard.track.clips[0]!.id);
         stemTracks.push(stemGuard.track);
     }
     return { folder: folderGuard.track, stems: stemTracks };
@@ -201,38 +217,45 @@ export function isDiscardImportedStemSetSessionPayload(payload: unknown): payloa
     return parseAndValidateDiscardGuards(payload) !== null;
 }
 
-function isValidStemSnapshot(value: unknown, folderId: string): value is StemSnapshot {
-    if (!isPlainRecord(value) || !hasAllowedKeys(value, STEM_REQUIRED_KEYS, STEM_OPTIONAL_KEYS)) {
-        return false;
-    }
-    const validRequired =
-        isNonEmptyString(value.stemId) &&
-        isNonEmptyString(value.sourceName) &&
-        typeof value.role === 'string' &&
-        STEM_ROLES.has(value.role as StemImportRole) &&
+function hasValidStemMetrics(value: Record<string, unknown>): boolean {
+    return (
         isFinitePositive(value.sourceTempo) &&
         isFinitePositive(value.durationSeconds) &&
         isFiniteNonNegative(value.sourceBytes) &&
         isFiniteNonNegative(value.decodedBytes) &&
-        isNonEmptyString(value.audioBufferId) &&
-        isNonEmptyString(value.trackId) &&
-        value.trackId !== folderId &&
-        isNonEmptyString(value.trackName) &&
         isFiniteNonNegative(value.trackGain) &&
         typeof value.trackPan === 'number' &&
         Number.isFinite(value.trackPan) &&
         value.trackPan >= -1 &&
-        value.trackPan <= 1 &&
-        isNonEmptyString(value.clipId);
-    if (!validRequired) {
-        return false;
-    }
-    const validOptional =
+        value.trackPan <= 1
+    );
+}
+
+function hasValidStemOptionalFields(value: Record<string, unknown>): boolean {
+    return (
         isOptionalField(value, 'assetHash', (field) => typeof field === 'string') &&
         isOptionalField(value, 'assetLeaseId', (field) => typeof field === 'string') &&
         isOptionalField(value, 'trackColor', (field) => typeof field === 'string') &&
-        isOptionalField(value, 'trackAlternativeId', isNonEmptyString);
-    return validOptional && Boolean(value.assetLeaseId) === Boolean(value.assetHash);
+        isOptionalField(value, 'trackAlternativeId', isNonEmptyString) &&
+        Boolean(value.assetLeaseId) === Boolean(value.assetHash)
+    );
+}
+
+function isValidStemSnapshot(value: unknown, folderId: string): value is StemSnapshot {
+    if (!isPlainRecord(value) || !hasAllowedKeys(value, STEM_REQUIRED_KEYS, STEM_OPTIONAL_KEYS)) {
+        return false;
+    }
+    const validIdsAndRole =
+        isNonEmptyString(value.stemId) &&
+        isNonEmptyString(value.sourceName) &&
+        typeof value.role === 'string' &&
+        STEM_ROLES.has(value.role as StemImportRole) &&
+        isNonEmptyString(value.audioBufferId) &&
+        isNonEmptyString(value.trackId) &&
+        value.trackId !== folderId &&
+        isNonEmptyString(value.trackName) &&
+        isNonEmptyString(value.clipId);
+    return validIdsAndRole && hasValidStemMetrics(value) && hasValidStemOptionalFields(value);
 }
 
 function isValidImportStemSetPayload(value: unknown): value is ImportStemSetActionPayload {

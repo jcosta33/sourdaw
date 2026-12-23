@@ -10,6 +10,7 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
+import { type TrackRemovedPayload, type TrackSelectionChangedPayload } from '#/modules/Arrangement/events';
 import {
     defaultGainEnvelopeStoreState,
     defaultTrackState,
@@ -18,7 +19,6 @@ import {
     takeLaneStore,
     warpStateStore,
 } from '#/modules/Arrangement/stores';
-import { type TrackRemovedPayload, type TrackSelectionChangedPayload } from '#/modules/Arrangement/events';
 import {
     createTrack,
     getArrangementHandlers,

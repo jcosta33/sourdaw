@@ -262,50 +262,107 @@ function hasUniqueIds(ids: readonly string[]): boolean {
     return new Set(ids).size === ids.length;
 }
 
+function hasValidRestoreScalars(payload: Record<string, unknown>): payload is Record<string, unknown> & {
+    trackId: string;
+    trackKind: string;
+    trackGain: number;
+    trackIndex: number;
+    wasSelected: boolean;
+} {
+    return (
+        isNonEmptyString(payload.trackId) &&
+        typeof payload.trackKind === 'string' &&
+        REMOVABLE_TRACK_KINDS.has(payload.trackKind) &&
+        isFiniteNumber(payload.trackGain) &&
+        payload.trackGain >= 0 &&
+        isNonNegativeSafeInt(payload.trackIndex) &&
+        typeof payload.wasSelected === 'boolean'
+    );
+}
+
+function validateRestoreCollections(
+    payload: Record<string, unknown>,
+    trackId: string
+): {
+    takeLaneIds: string[];
+    sidechainRouteIds: string[];
+    ownedModulatorIds: Set<string>;
+    automationLaneIds: string[];
+} | null {
+    if (!isExactTrackSnapshot(payload.trackSnapshot, trackId) || !isDenseArray(payload.takeLaneSnapshots)) {
+        return null;
+    }
+    const decodedTakeLanes = decodeExactTakeLaneSnapshots(payload.takeLaneSnapshots);
+    const takeLaneIds = decodedTakeLanes?.map((lane) => lane.id) ?? [];
+    if (
+        !decodedTakeLanes ||
+        !decodedTakeLanes.every((lane) => isNonEmptyString(lane.id) && lane.trackId === trackId) ||
+        !hasUniqueIds(takeLaneIds)
+    ) {
+        return null;
+    }
+    if (
+        !isExactAutomationLaneSnapshots(payload.automationLaneSnapshots) ||
+        !payload.automationLaneSnapshots.every((lane) => lane.trackId === trackId)
+    ) {
+        return null;
+    }
+    const ownedModulatorIds = isValidOwnedModulators(payload.ownedModulatorSnapshots, trackId);
+    const sidechainRouteIds = isValidSidechainRoutes(payload.sidechainRouteSnapshots, trackId);
+    if (
+        !ownedModulatorIds ||
+        !sidechainRouteIds ||
+        !isValidRoutingPatches(payload.routingPatches, trackId) ||
+        !isValidIncomingMappings(payload.incomingModulationMappingSnapshots, trackId, ownedModulatorIds)
+    ) {
+        return null;
+    }
+    return {
+        takeLaneIds,
+        sidechainRouteIds,
+        ownedModulatorIds,
+        automationLaneIds: payload.automationLaneSnapshots.map((lane) => lane.id),
+    };
+}
+
+function hasValidRestoreOptionalFields(
+    payload: Record<string, unknown>,
+    expected: {
+        trackId: string;
+        trackIndex: number;
+        automationLaneIds: readonly string[];
+        takeLaneIds: readonly string[];
+        sidechainRouteIds: readonly string[];
+        modulatorIds: ReadonlySet<string>;
+    }
+): boolean {
+    if (
+        Object.hasOwn(payload, 'batchRestoreTracks') &&
+        payload.batchRestoreTracks !== undefined &&
+        !isValidBatchRestoreTracks(payload.batchRestoreTracks, expected.trackId, expected.trackIndex)
+    ) {
+        return false;
+    }
+    if (Object.hasOwn(payload, 'listOrder') && payload.listOrder !== undefined) {
+        return isValidListOrder(payload.listOrder, expected);
+    }
+    return true;
+}
+
 /**
  * Validates the complete owner-only `restoreTrack` session payload, preserving
  * clipless/orphan take lanes (#7733) while rejecting unknown keys and foreign IDs.
  */
 export function isRestoreTrackSessionPayload(payload: unknown): payload is RestoreTrackPayload {
-    if (!isPlainRecord(payload) || !hasAllowedKeys(payload, REQUIRED_RESTORE_KEYS, OPTIONAL_RESTORE_KEYS)) {
-        return false;
-    }
     if (
-        !isNonEmptyString(payload.trackId) ||
-        typeof payload.trackKind !== 'string' ||
-        !REMOVABLE_TRACK_KINDS.has(payload.trackKind) ||
-        !isFiniteNumber(payload.trackGain) ||
-        payload.trackGain < 0 ||
-        !isNonNegativeSafeInt(payload.trackIndex) ||
-        typeof payload.wasSelected !== 'boolean'
+        !isPlainRecord(payload) ||
+        !hasAllowedKeys(payload, REQUIRED_RESTORE_KEYS, OPTIONAL_RESTORE_KEYS) ||
+        !hasValidRestoreScalars(payload)
     ) {
         return false;
     }
-    if (!isExactTrackSnapshot(payload.trackSnapshot, payload.trackId) || !isDenseArray(payload.takeLaneSnapshots)) {
-        return false;
-    }
-    const decodedTakeLanes = decodeExactTakeLaneSnapshots(payload.takeLaneSnapshots);
-    if (
-        !decodedTakeLanes ||
-        !decodedTakeLanes.every((lane) => isNonEmptyString(lane.id) && lane.trackId === payload.trackId) ||
-        !hasUniqueIds(decodedTakeLanes.map((lane) => lane.id))
-    ) {
-        return false;
-    }
-    if (
-        !isExactAutomationLaneSnapshots(payload.automationLaneSnapshots) ||
-        !payload.automationLaneSnapshots.every((lane) => lane.trackId === payload.trackId)
-    ) {
-        return false;
-    }
-    const ownedModulatorIds = isValidOwnedModulators(payload.ownedModulatorSnapshots, payload.trackId);
-    const sidechainRouteIds = isValidSidechainRoutes(payload.sidechainRouteSnapshots, payload.trackId);
-    if (
-        !ownedModulatorIds ||
-        !sidechainRouteIds ||
-        !isValidRoutingPatches(payload.routingPatches, payload.trackId) ||
-        !isValidIncomingMappings(payload.incomingModulationMappingSnapshots, payload.trackId, ownedModulatorIds)
-    ) {
+    const collections = validateRestoreCollections(payload, payload.trackId);
+    if (!collections) {
         return false;
     }
     const restored = decodeRestoredTrackRows(payload as RestoreTrackPayload);
@@ -313,37 +370,26 @@ export function isRestoreTrackSessionPayload(payload: unknown): payload is Resto
         return false;
     }
     const { track, ownClipIds } = restored;
+    const mirrorsMatch =
+        payload.trackName === track.name &&
+        payload.trackKind === track.kind &&
+        payload.trackGain === track.gain &&
+        payload.trackParentId === track.parentId;
     if (
-        payload.trackName !== track.name ||
-        payload.trackKind !== track.kind ||
-        payload.trackGain !== track.gain ||
-        payload.trackParentId !== track.parentId ||
+        !mirrorsMatch ||
         !isValidClipSatellites(payload.clipSatellites, ownClipIds) ||
         !isValidMidiMaps(payload.midiNotesByClipId, payload.midiCcByClipId, payload.midiPitchBendByClipId, ownClipIds)
     ) {
         return false;
     }
-    if (
-        Object.hasOwn(payload, 'batchRestoreTracks') &&
-        payload.batchRestoreTracks !== undefined &&
-        !isValidBatchRestoreTracks(payload.batchRestoreTracks, payload.trackId, payload.trackIndex)
-    ) {
-        return false;
-    }
-    if (
-        Object.hasOwn(payload, 'listOrder') &&
-        payload.listOrder !== undefined &&
-        !isValidListOrder(payload.listOrder, {
-            trackId: payload.trackId,
-            automationLaneIds: payload.automationLaneSnapshots.map((lane) => lane.id),
-            takeLaneIds: decodedTakeLanes.map((lane) => lane.id),
-            sidechainRouteIds,
-            modulatorIds: ownedModulatorIds,
-        })
-    ) {
-        return false;
-    }
-    return true;
+    return hasValidRestoreOptionalFields(payload, {
+        trackId: payload.trackId,
+        trackIndex: payload.trackIndex,
+        automationLaneIds: collections.automationLaneIds,
+        takeLaneIds: collections.takeLaneIds,
+        sidechainRouteIds: collections.sidechainRouteIds,
+        modulatorIds: collections.ownedModulatorIds,
+    });
 }
 
 function addAllOrFail(target: Set<string>, items: Iterable<string>): boolean {
