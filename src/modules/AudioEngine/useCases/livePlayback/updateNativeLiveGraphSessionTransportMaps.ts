@@ -226,6 +226,10 @@ async function runLoopAttempts(input: {
             });
             return { kind: 'declined', reason: result.reason };
         }
+        if (nativeLiveGraphSession.backend !== input.owner) {
+            nativeRecordingCaptureClockState.settleMutation(input.captureMutation, 'unknown');
+            return { kind: 'declined', reason: 'session abandoned while loop update was in flight' };
+        }
         if (attempt.withClips) {
             clipRefusalReason = result.reason;
         }

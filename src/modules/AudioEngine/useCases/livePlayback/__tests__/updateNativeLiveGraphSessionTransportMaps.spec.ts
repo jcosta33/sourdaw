@@ -812,4 +812,31 @@ describe('updateNativeLiveGraphSessionTransportMaps single engine batch (#7741)'
         expect(nativeLiveMidiWriter.pass?.openingPending).toBe(true);
         expect(nativeLiveMidiWriter.loopBatchInFlight).toBe(false);
     });
+
+    it('stops sending fallback attempts after a clean refusal when abandoned mid-flight', async () => {
+        const applyStarted = Promise.withResolvers<void>();
+        const reply = Promise.withResolvers<AudioGraphApplyResult>();
+        const batches: AudioGraphCommandBatch[] = [];
+        installAudioAndMidiSession((batch) => {
+            batches.push(batch);
+            applyStarted.resolve();
+            return reply.promise;
+        });
+        nativeLiveMidiWriter.pendingRearm = true;
+
+        const update = updateNativeLiveGraphSessionTransportMaps({ transportMaps: mapsWith(LOOP) });
+        await applyStarted.promise;
+        nativeLiveGraphSession.backend = null;
+        disarmNativeLiveMidiWriter();
+        reply.resolve({ acceptance: 'rejected', application: 'not-applied', reason: 'midi refused' });
+
+        const result = await update;
+        expect(result).toEqual({
+            outcome: 'declined',
+            reason: 'session abandoned while loop update was in flight',
+        });
+        expect(batches).toHaveLength(1);
+        expect(nativeLiveMidiWriter.pendingRearm).toBe(false);
+        expect(nativeLiveMidiWriter.loopBatchInFlight).toBe(false);
+    });
 });
