@@ -2280,12 +2280,17 @@ describe('grouped undo replay and CRDT reload for #3814 clip-gain and removeTrac
                 [CLIP_A_ID]: CLIP_A_NOTES,
                 [CLIP_D_ID]: CLIP_D_NOTES,
             });
-            expect(gainEnvelopeStore.value?.envelopes[CLIP_A_ID]).toEqual(CLIP_A_ENVELOPE);
-            expect(restoredRaw.gainEnvelopes?.envelopes[CLIP_A_ID]).toEqual(CLIP_A_ENVELOPE);
+            expect(gainEnvelopeStore.value?.envelopes).toEqual({ [CLIP_A_ID]: CLIP_A_ENVELOPE });
+            expect(restoredRaw.gainEnvelopes?.envelopes).toEqual({ [CLIP_A_ID]: CLIP_A_ENVELOPE });
             expect(automationStore.value?.lanes).toEqual([CLIP_A_LANE]);
             expect(restoredRaw.automation?.lanes).toEqual([CLIP_A_LANE]);
             expect(takeLaneStore.value?.lanes).toEqual([TAKE_LANE]);
             expect(restoredRaw.takeLanes?.lanes).toEqual([TAKE_LANE]);
+            expect(undoHistoryStore.value?.past).toEqual([]);
+            expect(actionTypesAndGroups(undoHistoryStore.value?.future ?? [])).toEqual([
+                ['removeClip', groupId],
+                ['removeTrack', groupId],
+            ]);
 
             let committed = 0;
             await redo({
@@ -2297,9 +2302,14 @@ describe('grouped undo replay and CRDT reload for #3814 clip-gain and removeTrac
             expect(committed).toBe(1);
             expect(notifications).toEqual([]);
             expectRemoveClipAndTrackRemovedState();
+            expect(actionTypesAndGroups(undoHistoryStore.value?.past ?? [])).toEqual([
+                ['removeClip', groupId],
+                ['removeTrack', groupId],
+            ]);
+            expect(undoHistoryStore.value?.future).toEqual([]);
         });
 
-        it('drops a persisted removeClip -> removeTrack group whole on reload without leaving an orphaned removeClip entry when an inverse action lacks a session-mirror contract', async () => {
+        it('drops a persisted removeClip -> removeTrack group whole on reload without leaving an orphaned removeTrack entry when an older sibling lacks a session-mirror contract', async () => {
             seedRemoveClipAndTrackCrdtProject();
 
             const groupId = `remove-clip-track-uncontracted-reload-${crypto.randomUUID()}`;
@@ -2307,6 +2317,28 @@ describe('grouped undo replay and CRDT reload for #3814 clip-gain and removeTrac
             saveAndReloadPersistedProject((mirror) => {
                 if (mirror.past.length !== 2) {
                     throw new Error(`Expected 2 entries in saved mirror, got ${mirror.past.length}`);
+                }
+                const removeClipEntry = mirror.past[0];
+                if (typeof removeClipEntry !== 'object' || removeClipEntry === null) {
+                    throw new Error('Expected first saved mirror entry to be an object');
+                }
+                if (
+                    !('action' in removeClipEntry) ||
+                    typeof removeClipEntry.action !== 'object' ||
+                    removeClipEntry.action === null ||
+                    !('type' in removeClipEntry.action) ||
+                    removeClipEntry.action.type !== 'removeClip'
+                ) {
+                    throw new Error('Expected first saved mirror entry action to be removeClip');
+                }
+                if (
+                    !('inverseAction' in removeClipEntry) ||
+                    typeof removeClipEntry.inverseAction !== 'object' ||
+                    removeClipEntry.inverseAction === null ||
+                    !('type' in removeClipEntry.inverseAction) ||
+                    removeClipEntry.inverseAction.type !== 'restoreClip'
+                ) {
+                    throw new Error('Expected first saved mirror entry inverseAction to be restoreClip');
                 }
                 const removeTrackEntry = mirror.past[1];
                 if (typeof removeTrackEntry !== 'object' || removeTrackEntry === null) {
@@ -2330,7 +2362,7 @@ describe('grouped undo replay and CRDT reload for #3814 clip-gain and removeTrac
                 ) {
                     throw new Error('Expected second saved mirror entry inverseAction to be restoreTrack');
                 }
-                removeTrackEntry.inverseAction.type = 'uncontractedSyntheticAction';
+                removeClipEntry.inverseAction.type = 'uncontractedSyntheticAction';
             });
 
             expectRemoveClipAndTrackRemovedState();
