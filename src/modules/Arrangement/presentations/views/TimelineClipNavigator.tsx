@@ -248,7 +248,7 @@ function TimelineClipNavigatorView({
     status,
 }: TimelineClipNavigatorViewProps): ReactElement {
     return (
-        <div className="max-w-sm rounded border border-border bg-surface-base p-2 text-sm">
+        <div className="max-w-sm text-sm">
             <Input
                 ref={searchRef}
                 type="search"
