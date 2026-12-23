@@ -121,9 +121,12 @@ function applyPriorNudgeToAutomationLanes(
     if (priorClip.locked) {
         return lanes;
     }
+    if (!Number.isFinite(prior.payload.beats)) {
+        return null;
+    }
     if (prior.payload.automationLanes !== undefined) {
         if (
-            !Number.isFinite(prior.payload.beats) ||
+            prior.payload.placement === undefined ||
             !isExactClipAutomationMoveSnapshots(prior.payload.automationLanes)
         ) {
             return null;
@@ -313,7 +316,10 @@ export const handleNudgeClip = createHandler<'nudgeClip'>({
                 if (clip.locked) {
                     lanesAfter = lanesBefore;
                 } else if (alpha.payload.automationLanes !== undefined) {
-                    if (isExactClipAutomationMoveSnapshots(alpha.payload.automationLanes)) {
+                    if (
+                        alpha.payload.placement !== undefined &&
+                        isExactClipAutomationMoveSnapshots(alpha.payload.automationLanes)
+                    ) {
                         lanesAfter = getClipAutomationMoveState({
                             clipId: alpha.payload.clipId,
                             beatDelta: 0,
