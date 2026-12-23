@@ -278,17 +278,20 @@ describe('LUFSMeter — canvas painting', () => {
     });
 
     it('ends the grid and target lines at the gutter, short of the labels', () => {
-        // Default width 48: the gutter is the integrated bar's right edge (36) plus 2, which is past
-        // the label column's left edge (48 - 3 - 20 = 25), so it wins.
+        // Width 60, as both callers use: the labels' right edge is the canvas edge (60), so their
+        // column starts at 60 - 20 = 40. The gutter is the integrated bar's right edge (36) plus 2.
         const INTEGRATED_BAR_RIGHT_PX = 26 + BAR_WIDTH_PX;
         const gutterX = INTEGRATED_BAR_RIGHT_PX + 2;
-        const { ops } = drawFrame();
+        const LABEL_RIGHT_EDGE_PX = 60;
+        const LABEL_GUTTER_PX = 20;
+        const labelColumnLeftX = LABEL_RIGHT_EDGE_PX - LABEL_GUTTER_PX;
+        const { ops } = drawFrame(60);
         const lines = ops.flatMap((op) => (op.kind === 'stroke' ? [op] : []));
         const targetLine = lines.find((line) => line.dash.length === 2);
         expect(lines.length).toBeGreaterThan(1);
         expect(targetLine?.endX).toBe(gutterX);
         for (const line of lines) {
-            expect(line.endX).toBeLessThanOrEqual(gutterX);
+            expect(line.endX).toBeLessThan(labelColumnLeftX);
         }
     });
 
@@ -391,3 +394,51 @@ describe('LUFSMeter — readout inside the screen', () => {
         expect(readout).not.toHaveClass('flex-1');
     });
 });
+
+describe('LUFSMeter — readout switch', () => {
+    it('sizes and redraws the canvas that a readout switch mounts', () => {
+        const boxRect = vi
+            .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+            .mockImplementation(() => DOMRect.fromRect({ width: 60, height: 66 }));
+        const fillRectCounts = new Map<HTMLCanvasElement, number>();
+        const originalGetContext = HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement) {
+            const onFillRect = (): void => {
+                fillRectCounts.set(this, (fillRectCounts.get(this) ?? 0) + 1);
+            };
+            return recordingContext(onFillRect) as unknown as CanvasRenderingContext2D;
+        } as typeof HTMLCanvasElement.prototype.getContext;
+        try {
+            const { rerender } = render(<LUFSMeter />);
+            rerender(<LUFSMeter readout="beside" />);
+            const canvas = document.querySelector<HTMLCanvasElement>('canvas[aria-label^="LUFS:"]');
+            if (!canvas) {
+                throw new Error('LUFSMeter did not render its canvas');
+            }
+            expect(canvas.width).toBe(60);
+            expect(canvas.height).toBe(66);
+            expect(fillRectCounts.get(canvas) ?? 0).toBeGreaterThan(0);
+        } finally {
+            HTMLCanvasElement.prototype.getContext = originalGetContext;
+            boxRect.mockRestore();
+        }
+    });
+});
+
+/** A 2D context stand-in that accepts every call and reports each fillRect. */
+const recordingContext = (onFillRect: () => void): object =>
+    new Proxy<Record<PropertyKey, unknown>>(
+        {},
+        {
+            get: (target, prop) => {
+                if (prop === 'fillRect') {
+                    return onFillRect;
+                }
+                return prop in target ? target[prop] : vi.fn();
+            },
+            set: (target, prop, value: unknown) => {
+                target[prop] = value;
+                return true;
+            },
+        }
+    );

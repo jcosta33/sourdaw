@@ -73,6 +73,20 @@ const scaleLabelStepDb = (pxPerDb: number): number => {
     return 4 * GRID_STEP_DB;
 };
 
+/** Centre Y of a scale label on its grid line, kept inside the plot so the label stays whole. */
+const scaleLabelCentreY = (lufsToY: (lufs: number) => number, db: number, plotHeight: number): number => {
+    const halfLabelHeight = SCALE_LABEL_HEIGHT_PX / 2;
+    const lineCentreY = Math.round(lufsToY(db)) + 0.5;
+    return Math.min(Math.max(lineCentreY, halfLabelHeight), plotHeight - halfLabelHeight);
+};
+
+/** An unlit column behind a bar; the segment gaps cut it into unlit segments. */
+const paintUnlitColumn = (ctx: CanvasRenderingContext2D, barX: number, plotHeight: number): void => {
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = screenColor.grid();
+    ctx.fillRect(barX, 0, BAR_WIDTH_PX, plotHeight);
+};
+
 export const LUFSMeter = ({
     height = 160,
     width = 48,
@@ -248,19 +262,14 @@ export const LUFSMeter = ({
             ctx.textAlign = 'right';
             ctx.textBaseline = 'middle';
             const labelX = Math.min(drawWidth, integratedRightX + BAR_SCALE_GAP_PX + SCALE_LABEL_GUTTER_PX);
-            const halfLabelHeight = SCALE_LABEL_HEIGHT_PX / 2;
-            const scaleLabelCentreY = (db: number): number => {
-                const lineCentreY = Math.round(lufsToY(db)) + 0.5;
-                return Math.min(Math.max(lineCentreY, halfLabelHeight), plotHeight - halfLabelHeight);
-            };
             // The floor label always shows, so it is placed first and wins over a neighbour above it.
-            const floorCentreY = scaleLabelCentreY(minLUFS);
+            const floorCentreY = scaleLabelCentreY(lufsToY, minLUFS, plotHeight);
             let previousCentreY: number | null = null;
             for (let db = maxLUFS; db > minLUFS; db -= GRID_STEP_DB) {
                 if (db % labelStepDb !== 0) {
                     continue;
                 }
-                const centreY = scaleLabelCentreY(db);
+                const centreY = scaleLabelCentreY(lufsToY, db, plotHeight);
                 const clashesWithPrevious =
                     previousCentreY !== null && centreY - previousCentreY < SCALE_LABEL_SPACING_PX;
                 const clashesWithFloor = floorCentreY - centreY < SCALE_LABEL_SPACING_PX;
@@ -272,29 +281,22 @@ export const LUFSMeter = ({
             }
             ctx.fillText(`${minLUFS}`, labelX, floorCentreY);
 
-            // An unlit column behind each bar; the segment gaps below cut it into unlit segments.
-            const paintUnlitColumn = (barX: number): void => {
-                ctx.globalAlpha = 1;
-                ctx.fillStyle = screenColor.grid();
-                ctx.fillRect(barX, 0, BAR_WIDTH_PX, plotHeight);
-            };
-
             // Momentary bar
-            paintUnlitColumn(MOMENTARY_BAR_X_PX);
+            paintUnlitColumn(ctx, MOMENTARY_BAR_X_PX, plotHeight);
             ctx.globalAlpha = 1;
             ctx.fillStyle = levelColor(mom, target);
             const momY = lufsToY(mom);
             ctx.fillRect(MOMENTARY_BAR_X_PX, momY, BAR_WIDTH_PX, plotHeight - momY);
 
             // Short-term bar
-            paintUnlitColumn(SHORT_TERM_BAR_X_PX);
+            paintUnlitColumn(ctx, SHORT_TERM_BAR_X_PX, plotHeight);
             ctx.globalAlpha = SHORT_TERM_ALPHA;
             ctx.fillStyle = levelColor(st, target);
             const stY = lufsToY(st);
             ctx.fillRect(SHORT_TERM_BAR_X_PX, stY, BAR_WIDTH_PX, plotHeight - stY);
 
             // Integrated bar
-            paintUnlitColumn(INTEGRATED_BAR_X_PX);
+            paintUnlitColumn(ctx, INTEGRATED_BAR_X_PX, plotHeight);
             ctx.globalAlpha = 1;
             ctx.fillStyle = screenColor.trace();
             const integY = lufsToY(integ);
@@ -339,7 +341,7 @@ export const LUFSMeter = ({
             resizeObserver.disconnect();
             cancelAnimationFrame(rafId);
         };
-    }, [height, width, target]);
+    }, [height, width, target, readout]);
 
     const integratedText = `${integrated > -70 ? integrated.toFixed(1) : '-∞'} LUFS`;
     const meterCanvas = (
