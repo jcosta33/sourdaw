@@ -141,4 +141,62 @@ describe('saveIntegrationCaseScope', () => {
             process.off('unhandledRejection', onUnhandled);
         }
     });
+
+    it('latches IndexedDB release against post-teardown pauses/waits and skips held writes after case abort', async () => {
+        const writeCommitted = (databaseName: string, storeName: string, key: string, value: unknown): Promise<void> =>
+            new Promise((resolve, reject) => {
+                const openReq = indexedDB.open(databaseName, 1);
+                openReq.onupgradeneeded = () => {
+                    openReq.result.createObjectStore(storeName);
+                };
+                openReq.onerror = () => reject(openReq.error ?? new Error('open failed'));
+                openReq.onsuccess = () => {
+                    const tx = openReq.result.transaction(storeName, 'readwrite');
+                    tx.objectStore(storeName).put(value, key);
+                    tx.onabort = () => reject(tx.error ?? new Error('transaction aborted'));
+                    tx.oncomplete = () => resolve();
+                };
+            });
+
+        const fixture = installMultiDatabaseIndexedDb();
+        releaseHeldIndexedDbWrites();
+
+        fixture.pauseAudioWriteSettlements();
+        fixture.pauseNamedProjectWriteSettlements();
+        await expect(fixture.audioWriteSettlementPending()).rejects.toThrow(
+            'IndexedDB fixture released during teardown'
+        );
+        await expect(fixture.namedProjectWriteSettlementPending()).rejects.toThrow(
+            'IndexedDB fixture released during teardown'
+        );
+        await expect(fixture.audioWriteRejected()).rejects.toThrow('IndexedDB fixture released during teardown');
+
+        await writeCommitted('sourdaw-audio', 'buffers', 'audio-1', { sample: 1 });
+        await writeCommitted('sourdaw-projects', 'projects', 'project-1', '{"meta":{}}');
+        expect(fixture.pendingAudioWriteSettlements()).toBe(0);
+        expect(fixture.pendingNamedProjectWriteSettlements()).toBe(0);
+        expect(fixture.get('sourdaw-audio', 'buffers', 'audio-1')).toEqual({ sample: 1 });
+        expect(fixture.get('sourdaw-projects', 'projects', 'project-1')).toBe('{"meta":{}}');
+
+        const { runIsolatedCase, settleActiveCase } = createIsolatedCaseRunner();
+        const started = Promise.withResolvers<void>();
+        const resumeBody = Promise.withResolvers<void>();
+        let postPauseRan = false;
+        const casePromise = runIsolatedCase(async (scope) => {
+            started.resolve();
+            await resumeBody.promise;
+            scope.throwIfAborted();
+            fixture.pauseNamedProjectWriteSettlements();
+            postPauseRan = true;
+        });
+        const caseOutcome = expect(casePromise).rejects.toThrow('Test case cancelled during teardown');
+        await started.promise;
+        await settleActiveCase(() => {
+            releaseHeldIndexedDbWrites();
+            resumeBody.resolve();
+        });
+        await caseOutcome;
+        expect(postPauseRan).toBe(false);
+        expect(fixture.pendingNamedProjectWriteSettlements()).toBe(0);
+    });
 });

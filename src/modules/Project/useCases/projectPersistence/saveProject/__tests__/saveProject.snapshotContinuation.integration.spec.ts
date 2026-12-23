@@ -385,7 +385,11 @@ async function stubSlowMaterializationWorker(
             ...plan,
             requestMaterialization: (signal: AbortSignal) => {
                 signals.push(signal);
-                signal.addEventListener('abort', () => requestAborted.resolve(), { once: true });
+                if (signal.aborted) {
+                    requestAborted.resolve();
+                } else {
+                    signal.addEventListener('abort', () => requestAborted.resolve(), { once: true });
+                }
                 return behaviour({
                     attempt,
                     signal,
@@ -482,6 +486,7 @@ async function startSaveHeldAtSnapshotWrite(
     scope: CaseScope,
     options?: Parameters<OpenedProject['project']['saveProject']>[0]
 ): Promise<{ release: () => void; saving: Promise<boolean> }> {
+    scope.throwIfAborted();
     const release = (): void => {
         indexedDb.resumeNamedProjectWriteSettlements();
         indexedDb.releaseNextNamedProjectWriteSettlement();
@@ -589,20 +594,23 @@ describe('saveProject snapshot continuation', () => {
     });
 
     afterEach(async () => {
-        await settleActiveCase(async () => {
-            releaseHeldIndexedDbWrites();
-            await settleNativePreparationWorkers();
-        });
-        const [{ stopActiveAutoSave }, { clearHandlerRegistry }, { Container }] = await Promise.all([
-            import('../../helpers/stopActiveAutoSave'),
-            import('#/modules/Command/stores'),
-            import('#/infra/di/Container'),
-        ]);
-        stopActiveAutoSave();
-        clearHandlerRegistry();
-        Container.clear();
-        vi.restoreAllMocks();
-        vi.unstubAllGlobals();
+        try {
+            await settleActiveCase(async () => {
+                releaseHeldIndexedDbWrites();
+                await settleNativePreparationWorkers();
+            });
+        } finally {
+            const [{ stopActiveAutoSave }, { clearHandlerRegistry }, { Container }] = await Promise.all([
+                import('../../helpers/stopActiveAutoSave'),
+                import('#/modules/Command/stores'),
+                import('#/infra/di/Container'),
+            ]);
+            stopActiveAutoSave();
+            clearHandlerRegistry();
+            Container.clear();
+            vi.restoreAllMocks();
+            vi.unstubAllGlobals();
+        }
     }, CASE_TIMEOUT_MS);
 
     it(

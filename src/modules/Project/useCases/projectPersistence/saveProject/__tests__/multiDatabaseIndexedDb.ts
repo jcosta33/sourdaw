@@ -316,6 +316,7 @@ export function installMultiDatabaseIndexedDb(): InstallMultiDatabaseIndexedDbRe
     const audioSettlements: SettlementQueue = { pending: [], waiters: [] };
     const namedProjectSettlements: SettlementQueue = { pending: [], waiters: [] };
     let rejectAudioWrites = false;
+    let released = false;
     let pauseAudioSettlements = false;
     let pauseNamedProjectSettlements = false;
     let rejectedAudioWrites = 0;
@@ -466,6 +467,7 @@ export function installMultiDatabaseIndexedDb(): InstallMultiDatabaseIndexedDbRe
     });
 
     installedWriteReleases.push(() => {
+        released = true;
         pauseAudioSettlements = false;
         pauseNamedProjectSettlements = false;
         for (const settle of audioSettlements.pending.splice(0)) {
@@ -495,12 +497,20 @@ export function installMultiDatabaseIndexedDb(): InstallMultiDatabaseIndexedDbRe
             pauseAudioSettlements = false;
         },
         audioWriteRejected: () => {
+            if (released) {
+                return Promise.reject(new Error('IndexedDB fixture released during teardown'));
+            }
             if (rejectedAudioWrites > 0) {
                 return Promise.resolve();
             }
             return new Promise((resolve, reject) => audioWriteRejectionWaiters.push({ resolve, reject }));
         },
-        audioWriteSettlementPending: () => settlementPending(audioSettlements),
+        audioWriteSettlementPending: () => {
+            if (released) {
+                return Promise.reject(new Error('IndexedDB fixture released during teardown'));
+            }
+            return settlementPending(audioSettlements);
+        },
         committedWrites: (databaseName, storeName, key) =>
             committedWriteLog
                 .filter(
@@ -508,11 +518,22 @@ export function installMultiDatabaseIndexedDb(): InstallMultiDatabaseIndexedDbRe
                 )
                 .map((write) => write.value),
         get: (databaseName, storeName, key) => databases.get(databaseName)?.stores.get(storeName)?.get(key),
-        namedProjectWriteSettlementPending: () => settlementPending(namedProjectSettlements),
+        namedProjectWriteSettlementPending: () => {
+            if (released) {
+                return Promise.reject(new Error('IndexedDB fixture released during teardown'));
+            }
+            return settlementPending(namedProjectSettlements);
+        },
         pauseAudioWriteSettlements: () => {
+            if (released) {
+                return;
+            }
             pauseAudioSettlements = true;
         },
         pauseNamedProjectWriteSettlements: () => {
+            if (released) {
+                return;
+            }
             pauseNamedProjectSettlements = true;
         },
         pendingAudioWriteSettlements: () => audioSettlements.pending.length,

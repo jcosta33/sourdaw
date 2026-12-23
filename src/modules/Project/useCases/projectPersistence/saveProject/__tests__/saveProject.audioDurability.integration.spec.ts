@@ -163,16 +163,19 @@ describe('saveProject audio durability integration', () => {
     });
 
     afterEach(async () => {
-        await settleActiveCase(async () => {
-            releaseHeldIndexedDbWrites();
-            await settleNativePreparationWorkers();
-        });
-        const { stopActiveAutoSave } = await import('../../helpers/stopActiveAutoSave');
-        stopActiveAutoSave();
-        clearHandlerRegistry();
-        Container.clear();
-        vi.restoreAllMocks();
-        vi.unstubAllGlobals();
+        try {
+            await settleActiveCase(async () => {
+                releaseHeldIndexedDbWrites();
+                await settleNativePreparationWorkers();
+            });
+        } finally {
+            const { stopActiveAutoSave } = await import('../../helpers/stopActiveAutoSave');
+            stopActiveAutoSave();
+            clearHandlerRegistry();
+            Container.clear();
+            vi.restoreAllMocks();
+            vi.unstubAllGlobals();
+        }
     }, 20_000);
 
     it(
@@ -336,6 +339,11 @@ describe('saveProject audio durability integration', () => {
                 });
                 vi.stubGlobal('cancelAnimationFrame', (frameId: number): void => {
                     pendingFrames.delete(frameId);
+                });
+                scope.throwIfAborted();
+                scope.onCancel(() => {
+                    indexedDb.resumeNamedProjectWriteSettlements();
+                    indexedDb.releaseNextNamedProjectWriteSettlement();
                 });
                 indexedDb.pauseNamedProjectWriteSettlements();
                 const savingBeforeRename = scope.track(project.saveProject());
