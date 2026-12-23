@@ -12,6 +12,8 @@ import {
     useState,
 } from 'react';
 
+import { useThemeRevision } from '#/utils/UI/useThemeRevision';
+
 import { sizeScreenCanvas } from '../renderers/screenCanvas';
 import { SCREEN_INSET_PX, SCREEN_LABEL_FONT, screenColor } from '../renderers/screenPalette';
 import { ScreenFrame } from './ScreenFrame';
@@ -43,6 +45,8 @@ export const SpatialPanner = ({
     const [azimuth, setAzimuth] = useState(initialAzimuth);
     const [distance, setDistance] = useState(initialDistance);
     const dragging = useRef(false);
+    // Repaints the draw effect on a theme switch. The source stays in its state, so it does not move.
+    const themeRevision = useThemeRevision();
 
     const cx = size / 2;
     const cy = size / 2;
@@ -146,7 +150,7 @@ export const SpatialPanner = ({
         ctx.fillText(`${azimuth.toFixed(0)}°`, SCREEN_INSET_PX, SCREEN_INSET_PX);
         ctx.textAlign = 'right';
         ctx.fillText(`${(distance * 100).toFixed(0)}%`, size - SCREEN_INSET_PX, SCREEN_INSET_PX);
-    }, [azimuth, distance, size, color, cx, cy, maxRadius]);
+    }, [azimuth, distance, size, color, cx, cy, maxRadius, themeRevision]);
 
     const handlePointer = (event: MouseEvent<HTMLCanvasElement>): void => {
         const canvas = canvasRef.current;
