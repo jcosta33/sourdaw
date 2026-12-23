@@ -22,10 +22,14 @@ import { TimelineChromeSurface } from './TimelineChromeSurface';
 
 export const BEAT_RULER_HEIGHT = 18;
 const EMPTY_METER_MAP = { changes: [] };
+const PLAYHEAD_HALF_HEAD = 3.5;
+const PLAYHEAD_HEAD_HEIGHT = 5;
+const LOOP_LINE_HEIGHT = 2;
+const LOOP_MARK_WIDTH = 2;
+const LOOP_MARK_HEIGHT = 6;
 
 type RulerInk = {
-    top: string;
-    bottom: string;
+    ground: string;
     barLine: string;
     beatLine: string;
     strongLabel: string;
@@ -35,8 +39,7 @@ type RulerInk = {
 };
 
 const readRulerInk = (): RulerInk => ({
-    top: resolveToken('--surface-base', UNSTYLED_TOKEN_COLOR),
-    bottom: resolveToken('--color-bg-recess', UNSTYLED_TOKEN_COLOR),
+    ground: resolveToken('--color-bg-well', UNSTYLED_TOKEN_COLOR),
     barLine: resolveToken('--color-timeline-grid-bar', UNSTYLED_TOKEN_COLOR),
     beatLine: resolveToken('--color-timeline-grid-beat', UNSTYLED_TOKEN_COLOR),
     strongLabel: resolveToken('--color-text-secondary', UNSTYLED_TOKEN_COLOR),
@@ -101,8 +104,6 @@ export const BeatRulerBar = (): React.ReactElement => {
      * doesn't reset the canvas backing store + DPR scale when nothing changed.
      */
     const canvasCacheRef = useRef<{ cssWidth: number; cssHeight: number; dpr: number } | null>(null);
-    /** The background gradient and the two token colours it was built from. */
-    const gradientCacheRef = useRef<{ top: string; bottom: string; gradient: CanvasGradient } | null>(null);
     const themeRevision = useThemeRevision();
     /** The token colours of one theme, so a playing ruler does not rebuild them every frame. */
     const inkCacheRef = useRef<{ themeRevision: number; ink: RulerInk } | null>(null);
@@ -153,16 +154,7 @@ export const BeatRulerBar = (): React.ReactElement => {
             ink = readRulerInk();
             inkCacheRef.current = isStyled(ink) ? { themeRevision, ink } : null;
         }
-        let background = gradientCacheRef.current;
-        if (!background || background.top !== ink.top || background.bottom !== ink.bottom) {
-            const gradient = ctx.createLinearGradient(0, 0, 0, h);
-            gradient.addColorStop(0, ink.top);
-            gradient.addColorStop(1, ink.bottom);
-            background = { top: ink.top, bottom: ink.bottom, gradient };
-            gradientCacheRef.current = background;
-        }
-
-        ctx.fillStyle = background.gradient;
+        ctx.fillStyle = ink.ground;
         ctx.fillRect(0, 0, w, h);
 
         // Loop region — during drag, use ephemeral preview ref to avoid flooding transportStore
@@ -173,9 +165,14 @@ export const BeatRulerBar = (): React.ReactElement => {
             const lx = effectiveLoopStart * pixelsPerBeat - scrollX;
             const lw = (effectiveLoopEnd - effectiveLoopStart) * pixelsPerBeat;
             ctx.fillStyle = ink.lit;
-            ctx.fillRect(lx, 0, lw, 2);
-            ctx.fillRect(lx, 0, 2, h);
-            ctx.fillRect(lx + lw - 2, 0, 2, h);
+            ctx.fillRect(lx, 0, lw, LOOP_LINE_HEIGHT);
+            // A short mark at each end in view; the grid draws over them, so bar numbers stay readable.
+            if (lx >= 0 && lx <= w) {
+                ctx.fillRect(lx, 0, LOOP_MARK_WIDTH, LOOP_MARK_HEIGHT);
+            }
+            if (lx + lw >= 0 && lx + lw <= w) {
+                ctx.fillRect(lx + lw - LOOP_MARK_WIDTH, 0, LOOP_MARK_WIDTH, LOOP_MARK_HEIGHT);
+            }
         }
 
         // The subscribed map also repaints this grid while playback is stopped.
@@ -189,17 +186,17 @@ export const BeatRulerBar = (): React.ReactElement => {
         });
         drawTimelineGrid(ctx, grid, viewportStartBeat, pixelsPerBeat, ink);
 
-        // Playhead marker — clean triangular indicator
-        const phX = (playhead - viewportStartBeat) * pixelsPerBeat;
+        // The only playhead head; the line snaps to device pixels as the lanes' line below it does.
+        const phX = Math.round((playhead - viewportStartBeat) * pixelsPerBeat * dpr) / dpr;
         if (phX >= 0 && phX <= w) {
             ctx.fillStyle = ink.lit;
+            ctx.fillRect(phX, 0, 1, h);
             ctx.beginPath();
-            ctx.moveTo(phX - 4, 0);
-            ctx.lineTo(phX + 4, 0);
-            ctx.lineTo(phX, 7);
+            ctx.moveTo(phX + 0.5 - PLAYHEAD_HALF_HEAD, 0);
+            ctx.lineTo(phX + 0.5 + PLAYHEAD_HALF_HEAD, 0);
+            ctx.lineTo(phX + 0.5, PLAYHEAD_HEAD_HEIGHT);
             ctx.closePath();
             ctx.fill();
-            drawLine(ctx, phX, 7, h, ink.lit);
         }
 
         // Bottom border — crisp separator

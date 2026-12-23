@@ -78,12 +78,11 @@ function recordCanvas(): void {
     if (!context) {
         throw new Error('The canvas platform fixture must provide a 2D context');
     }
-    const gradient = context.createLinearGradient(0, 0, 0, 18);
     let path: Line[] = [];
     let point = { x: 0, y: 0 };
-    vi.spyOn(context, 'createLinearGradient').mockReturnValue(gradient);
     vi.spyOn(context, 'fillRect').mockImplementation((x, y, width, height) => {
-        if (context.fillStyle === gradient && x === 0 && y === 0 && width === canvasWidth && height === 18) {
+        // The ground is the one fill that covers the whole ruler, so it opens each paint.
+        if (x === 0 && y === 0 && width === canvasWidth && height === 18) {
             paints.push({ labels: [], lines: [], rectangles: [] });
         } else {
             paints.at(-1)?.rectangles.push({ x, width, style: context.fillStyle });

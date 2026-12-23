@@ -11,8 +11,7 @@ import { cancelActiveTimelineGesture } from '../../../useCases/timelineInteracti
 import { BeatRulerBar } from '../BeatRulerBar';
 
 const RULER_TOKENS = [
-    '--surface-base',
-    '--color-bg-recess',
+    '--color-bg-well',
     '--color-timeline-grid-bar',
     '--color-timeline-grid-beat',
     '--color-text-secondary',
@@ -249,7 +248,79 @@ describe('BeatRulerBar', () => {
         expect(animationScheduler.unregister).toHaveBeenCalled();
     });
 
-    it('draws the loop as a lit top line with end handles, and repaints it when the theme changes', async () => {
+    /** Paints a 200px ruler with known well and lit colours and returns what was filled. */
+    function paintRuler(): { rectangle: number[]; style: unknown }[] {
+        const root = document.documentElement;
+        for (const token of RULER_TOKENS) {
+            root.style.setProperty(token, '#000001');
+        }
+        root.style.setProperty('--color-bg-well', '#010203');
+        root.style.setProperty('--color-lit', '#abcdef');
+        resetResolvedTokenCache();
+        const context = document.createElement('canvas').getContext('2d')!;
+        const fills: { rectangle: number[]; style: unknown }[] = [];
+        const fillSpy = vi.spyOn(context, 'fillRect').mockImplementation((...rectangle) => {
+            fills.push({ rectangle, style: context.fillStyle });
+        });
+        const widthSpy = vi.spyOn(HTMLCanvasElement.prototype, 'offsetWidth', 'get').mockReturnValue(200);
+        try {
+            render(<BeatRulerBar />);
+            return fills;
+        } finally {
+            fillSpy.mockRestore();
+            widthSpy.mockRestore();
+            for (const token of RULER_TOKENS) {
+                root.style.removeProperty(token);
+            }
+            resetResolvedTokenCache();
+        }
+    }
+
+    const litRectangles = (fills: { rectangle: number[]; style: unknown }[]): string[] => [
+        ...new Set(fills.filter(({ style }) => style === '#abcdef').map(({ rectangle }) => rectangle.join(','))),
+    ];
+
+    it('paints a flat well ground', () => {
+        const gradientSpy = vi.spyOn(document.createElement('canvas').getContext('2d')!, 'createLinearGradient');
+
+        const fills = paintRuler();
+
+        expect(fills).toContainEqual({ rectangle: [0, 0, 200, 18], style: '#010203' });
+        expect(gradientSpy).not.toHaveBeenCalled();
+        gradientSpy.mockRestore();
+    });
+
+    it('marks both ends of a loop in view with short marks and no full-height edge', () => {
+        playheadPositionRef.current = 0;
+        snapshots.transport = { ...snapshots.transport, isLooping: true, loopStart: 4, loopEnd: 8 };
+
+        expect(litRectangles(paintRuler())).toEqual(['48,0,48,2', '48,0,2,6', '94,0,2,6', '0,0,1,18']);
+    });
+
+    it('gives a loop end past the right of the view no mark', () => {
+        playheadPositionRef.current = 0;
+        snapshots.transport = { ...snapshots.transport, isLooping: true, loopStart: 4, loopEnd: 40 };
+
+        expect(litRectangles(paintRuler())).toEqual(['48,0,432,2', '48,0,2,6', '0,0,1,18']);
+    });
+
+    it('gives a loop start scrolled out on the left no mark', () => {
+        playheadPositionRef.current = 8;
+        snapshots.view = { ...snapshots.view, scrollX: 72 };
+        snapshots.transport = { ...snapshots.transport, isLooping: true, loopStart: 4, loopEnd: 8 };
+
+        expect(litRectangles(paintRuler())).toEqual(['-24,0,48,2', '22,0,2,6', '24,0,1,18']);
+    });
+
+    it('draws nothing lit but the playhead with the loop off', () => {
+        // 10.1 beats at 12px is 121.2px, which snaps to the device pixel at 121.
+        playheadPositionRef.current = 10.1;
+        snapshots.transport = { ...snapshots.transport, isLooping: false, loopStart: 4, loopEnd: 8 };
+
+        expect(litRectangles(paintRuler())).toEqual(['121,0,1,18']);
+    });
+
+    it('repaints the loop line when the theme changes', async () => {
         snapshots.transport = { ...snapshots.transport, isLooping: true, loopStart: 4, loopEnd: 8 };
         const root = document.documentElement;
         // Every ruler token is set, so the ruler keeps its colours and the change has to drop them.
@@ -266,13 +337,7 @@ describe('BeatRulerBar', () => {
 
         try {
             render(<BeatRulerBar />);
-            for (const rectangle of [
-                [48, 0, 48, 2],
-                [48, 0, 2, 18],
-                [94, 0, 2, 18],
-            ]) {
-                expect(fills).toContainEqual({ rectangle, style: '#abcdef' });
-            }
+            expect(fills).toContainEqual({ rectangle: [48, 0, 48, 2], style: '#abcdef' });
 
             fills.length = 0;
             act(() => {
