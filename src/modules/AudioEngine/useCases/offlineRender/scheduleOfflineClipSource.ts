@@ -123,6 +123,20 @@ type FadeScheduleInput = {
     microFadeSeconds: number;
 };
 
+function resolveHeadPlateauGain(fadeOut: OfflineClipFadeOut | undefined, clipGainValue: number): number {
+    if (fadeOut?.userStartSec === undefined) {
+        return clipGainValue;
+    }
+    return (fadeOut.startGain ?? 1) * clipGainValue;
+}
+
+function resolveTailPlateauGain(fadeIn: OfflineClipFadeIn | undefined, clipGainValue: number): number {
+    if (fadeIn?.userEndSec === undefined) {
+        return clipGainValue;
+    }
+    return (fadeIn.endGain ?? 1) * clipGainValue;
+}
+
 function schedulePartialFadeIn(input: FadeScheduleInput): number {
     const { fadeGain, startSec, playDuration, clipGainValue, fadeIn, fadeOut, microFadeSeconds } = input;
     const startsInFadeOut =
@@ -132,13 +146,14 @@ function schedulePartialFadeIn(input: FadeScheduleInput): number {
     if (startsInFadeOut) {
         return startSec;
     }
+    const plateauGain = resolveHeadPlateauGain(fadeOut, clipGainValue);
     if (!fadeIn) {
-        fadeGain.gain.setValueAtTime(clipGainValue, startSec);
+        fadeGain.gain.setValueAtTime(plateauGain, startSec);
         return startSec;
     }
     if (fadeIn.userEndSec === undefined) {
         fadeGain.gain.setValueAtTime(0, startSec);
-        fadeGain.gain.linearRampToValueAtTime(clipGainValue, startSec + microFadeSeconds);
+        fadeGain.gain.linearRampToValueAtTime(plateauGain, startSec + microFadeSeconds);
         return startSec;
     }
     const rawDuration = Math.max(0, fadeIn.userEndSec - startSec);
@@ -163,7 +178,8 @@ function schedulePartialFadeOut(input: FadeScheduleInput, fadeInEnd: number): vo
         if (fadeIn?.userEndSec !== undefined && fadeInEnd >= endSec - FADE_BOUNDARY_TOLERANCE_SECONDS) {
             return;
         }
-        fadeGain.gain.setValueAtTime(clipGainValue, Math.max(startSec, endSec - microFadeSeconds));
+        const plateauGain = resolveTailPlateauGain(fadeIn, clipGainValue);
+        fadeGain.gain.setValueAtTime(plateauGain, Math.max(startSec, endSec - microFadeSeconds));
         fadeGain.gain.linearRampToValueAtTime(0, endSec);
         return;
     }

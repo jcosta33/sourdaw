@@ -417,4 +417,47 @@ describe('scheduleOfflineClipSource — a playback the region end cuts', () => {
         expect(gain.setValueAtTime.mock.calls).toEqual([[0, 2]]);
         expect(gain.linearRampToValueAtTime.mock.calls).toEqual([[0.8, 6]]);
     });
+
+    it('uses fadeIn.endGain as the trailing micro-fade-out plateau on an extended partial fade-in piece', () => {
+        const gain = scheduleFades({
+            fadeIn: { userEndSec: 4, startGain: 0, endGain: 0.5 },
+            fadeOut: { userStartSec: undefined },
+        });
+
+        expect(gain.setValueAtTime.mock.calls).toEqual([
+            [0, 2],
+            [0.4, 5.9],
+        ]);
+        expect(gain.linearRampToValueAtTime.mock.calls).toEqual([
+            [0.4, 4],
+            [0, 6],
+        ]);
+    });
+
+    it('uses fadeOut.startGain as the head plateau and micro-fade-in target on an extended partial fade-out piece', () => {
+        const withMicroFade = scheduleFades({
+            fadeIn: { userEndSec: undefined },
+            fadeOut: { userStartSec: 4, startGain: 0.5, endGain: 0 },
+        });
+
+        expect(withMicroFade.setValueAtTime.mock.calls).toEqual([
+            [0, 2],
+            [0.4, 4],
+        ]);
+        expect(withMicroFade.linearRampToValueAtTime.mock.calls).toEqual([
+            [0.4, 2.1],
+            [0, 6],
+        ]);
+
+        const withoutMicroFade = scheduleFades({
+            fadeIn: undefined,
+            fadeOut: { userStartSec: 4, startGain: 0.5, endGain: 0 },
+        });
+
+        expect(withoutMicroFade.setValueAtTime.mock.calls).toEqual([
+            [0.4, 2],
+            [0.4, 4],
+        ]);
+        expect(withoutMicroFade.linearRampToValueAtTime.mock.calls).toEqual([[0, 6]]);
+    });
 });

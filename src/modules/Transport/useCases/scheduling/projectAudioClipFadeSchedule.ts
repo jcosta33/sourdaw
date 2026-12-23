@@ -41,8 +41,20 @@ function resolvePartialFadeInEnd(input: FadeInput): number {
     return input.first.soundStartTime + duration;
 }
 
+function resolvePartialHeadPlateauGain(input: FadeInput): number {
+    return (input.fadeOut?.startGain ?? 1) * input.clipGain;
+}
+
+function resolvePartialTailPlateauGain(input: FadeInput): number {
+    if (input.fadeInEndTime === null) {
+        return input.clipGain;
+    }
+    return (input.fadeIn?.endGain ?? 1) * input.clipGain;
+}
+
 function partialAttackEvents(input: FadeInput, effectiveStart: number): FadeEvent[] {
     const { first, clipGain, fadeInEndTime, fadeOut } = input;
+    const plateauGain = resolvePartialHeadPlateauGain(input);
     if (fadeInEndTime !== null) {
         const end = resolvePartialFadeInEnd(input);
         const duration = end - first.soundStartTime;
@@ -61,11 +73,11 @@ function partialAttackEvents(input: FadeInput, effectiveStart: number): FadeEven
     } else if (fadeOut && fadeOut.endTime - fadeOut.duration <= effectiveStart + FADE_BOUNDARY_TOLERANCE_SECONDS) {
         return [];
     } else if (!input.microFadeIn) {
-        return [{ kind: 'set', gain: clipGain, time: effectiveStart }];
+        return [{ kind: 'set', gain: plateauGain, time: effectiveStart }];
     }
     return [
         { kind: 'set', gain: 0, time: effectiveStart },
-        { kind: 'linear', gain: clipGain, time: effectiveStart + MICRO_FADE_SECONDS },
+        { kind: 'linear', gain: plateauGain, time: effectiveStart + MICRO_FADE_SECONDS },
     ];
 }
 
@@ -92,8 +104,9 @@ function partialReleaseEvents(input: FadeInput, effectiveStart: number): FadeEve
         return [];
     }
     const end = last.soundStartTime + last.playDuration;
+    const plateauGain = resolvePartialTailPlateauGain(input);
     return [
-        { kind: 'set', gain: clipGain, time: Math.max(effectiveStart, end - MICRO_FADE_SECONDS) },
+        { kind: 'set', gain: plateauGain, time: Math.max(effectiveStart, end - MICRO_FADE_SECONDS) },
         { kind: 'linear', gain: 0, time: end },
     ];
 }

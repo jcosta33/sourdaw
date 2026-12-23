@@ -222,4 +222,59 @@ describe('projectAudioClipFadeSchedule', () => {
             ],
         });
     });
+
+    it('uses fadeIn.endGain as the trailing micro-fade-out plateau on an extended partial fade-in piece', () => {
+        const result = projectAudioClipFadeSchedule({
+            ...programme,
+            microFadeOut: true,
+            fadeInEndTime: 5,
+            fadeIn: { startGain: 0, endGain: 0.5 },
+            fadeOut: null,
+        });
+
+        expect(result).toEqual({
+            initialGain: 0,
+            events: [
+                { kind: 'set', gain: 0, time: 4 },
+                { kind: 'linear', gain: 0.125, time: 5 },
+                { kind: 'set', gain: 0.125, time: 5.997 },
+                { kind: 'linear', gain: 0, time: 6 },
+            ],
+        });
+    });
+
+    it('uses fadeOut.startGain as the head plateau and micro-fade-in target on an extended partial fade-out piece', () => {
+        const withMicroFade = projectAudioClipFadeSchedule({
+            ...programme,
+            microFadeIn: true,
+            fadeInEndTime: null,
+            fadeOut: { endTime: 6, duration: 1, startGain: 0.5, endGain: 0 },
+        });
+
+        expect(withMicroFade).toEqual({
+            initialGain: 0,
+            events: [
+                { kind: 'set', gain: 0, time: 4 },
+                { kind: 'linear', gain: 0.125, time: 4.003 },
+                { kind: 'set', gain: 0.125, time: 5 },
+                { kind: 'linear', gain: 0, time: 6 },
+            ],
+        });
+
+        const withoutMicroFade = projectAudioClipFadeSchedule({
+            ...programme,
+            microFadeIn: false,
+            fadeInEndTime: null,
+            fadeOut: { endTime: 6, duration: 1, startGain: 0.5, endGain: 0 },
+        });
+
+        expect(withoutMicroFade).toEqual({
+            initialGain: 0.125,
+            events: [
+                { kind: 'set', gain: 0.125, time: 4 },
+                { kind: 'set', gain: 0.125, time: 5 },
+                { kind: 'linear', gain: 0, time: 6 },
+            ],
+        });
+    });
 });

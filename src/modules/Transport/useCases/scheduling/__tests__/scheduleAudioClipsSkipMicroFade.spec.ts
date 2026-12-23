@@ -227,7 +227,7 @@ describe('scheduleAudioClips skipMicroFade flags', () => {
 
         expect(fadeGainEvents).toEqual([
             { op: 'set', gain: 0, time: 0 },
-            { op: 'linear', gain: 0.8, time: MICRO_FADE_SECONDS },
+            { op: 'linear', gain: 0.4, time: MICRO_FADE_SECONDS },
             { op: 'set', gain: 0.4, time: 3 },
             { op: 'linear', gain: 0, time: 4 },
         ]);
@@ -251,7 +251,7 @@ describe('scheduleAudioClips skipMicroFade flags', () => {
         expect(fadeGainEvents).toEqual([
             { op: 'set', gain: 0, time: 0 },
             { op: 'linear', gain: 0.4, time: 1 },
-            { op: 'set', gain: 0.8, time: 4 - MICRO_FADE_SECONDS },
+            { op: 'set', gain: 0.4, time: 4 - MICRO_FADE_SECONDS },
             { op: 'linear', gain: 0, time: 4 },
         ]);
     });
