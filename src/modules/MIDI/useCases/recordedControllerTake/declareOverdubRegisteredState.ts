@@ -73,25 +73,35 @@ function recordDeclaredBoundary(input: {
     };
 }
 
+function resolveCarryOverInput(
+    clipId: string,
+    buffer: RecordedControllerBuffer,
+    carriedOver: RecordedRowCounts | undefined
+) {
+    const takeStart = carriedOver?.declared ?? carriedOver ?? { cc: 0, pitchBend: 0 };
+    const startState = carriedOver?.declared?.stateAfter ?? buffer.registeredStateAtFirstRow ?? [];
+    const seedRows = carriedOver ? (recordedControllerTakeState.bendRangeSeeds.get(clipId) ?? []) : [];
+    return { takeStart, startState, seedRows };
+}
+
 export function declareOverdubRegisteredState(clipId: string): void {
-    const { buffers, carriedOverClips, bendRangeSeeds } = recordedControllerTakeState;
+    const { buffers, carriedOverClips } = recordedControllerTakeState;
     const buffer = buffers.get(clipId);
     if (!buffer) {
         return;
     }
     const carriedOver = carriedOverClips.get(clipId);
-    const takeStart = carriedOver?.declared ?? carriedOver ?? { cc: 0, pitchBend: 0 };
+    const { takeStart, startState, seedRows } = resolveCarryOverInput(clipId, buffer, carriedOver);
     if (!hasUndeclaredRows(buffer, takeStart)) {
         return;
     }
-    const startState = carriedOver?.declared?.stateAfter ?? buffer.registeredStateAtFirstRow ?? [];
     const rawOverdubCc = buffer.cc.slice(takeStart.cc);
     const rawIds = new Set(rawOverdubCc.map((row) => row.id));
     declareRegisteredStateInBuffer({
         clipId,
         buffer,
         takeStart,
-        seedRows: carriedOver ? (bendRangeSeeds.get(clipId) ?? []) : [],
+        seedRows,
         overdubStartState: startState,
     });
     if (carriedOver) {
