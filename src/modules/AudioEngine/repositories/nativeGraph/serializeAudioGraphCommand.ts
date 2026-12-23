@@ -66,7 +66,6 @@ import {
     type AudioGraphSetDeviceParametersCommand,
     type AudioGraphSetGrinderModelCommand,
     type AudioGraphSetTransportCommand,
-    type AudioGraphSetTransportMapsCommand,
     type AudioGraphStartGrandBoulePreviewCommand,
     type AudioGraphStripParameterTarget,
     type AudioGraphStripState,
@@ -74,9 +73,9 @@ import {
     type AudioGraphWriteParameterCommand,
     type NativeModAssignmentRow,
 } from '../../models/AudioGraphBackend';
-import { type EngineTransportMaps } from '../../models/EngineTransportPosition';
 
 import { serializeReleaseLiveHolds } from './serializeReleaseLiveHolds';
+import { serializeTransportMaps, type SetTransportMapsWire } from './serializeTransportMaps';
 
 /** `DevicePayload` in `graph.rs`: project truth minus the opaque state. */
 export type NativeGraphWireDevice = Readonly<{
@@ -266,7 +265,7 @@ export type NativeGraphWireCommand =
       }>
     | Readonly<{ kind: 'clear-midi'; trackId: string; deviceId: string; fromTime: number; toTime: number | null }>
     | Readonly<{ kind: 'set-transport'; playing: boolean; positionSeconds: number; locate?: boolean }>
-    | Readonly<{ kind: 'set-transport-maps'; maps: EngineTransportMaps }>
+    | SetTransportMapsWire
     | Readonly<{ kind: 'set-monitor-shadow'; shadowed: boolean }>
     | Readonly<{ kind: 'set-master-gain'; gain: number }>;
 
@@ -544,31 +543,6 @@ function serializeTransport(command: AudioGraphSetTransportCommand): NativeGraph
         // native default matches it, so only the withheld locate travels — the
         // same law `replaceTopology` follows.
         ...(command.locate === false ? { locate: false } : {}),
-    };
-}
-
-function serializeTransportMaps(command: AudioGraphSetTransportMapsCommand): NativeGraphWireCommand {
-    const { tempo, timeSignature, loopRegion } = command.maps;
-    return {
-        kind: 'set-transport-maps',
-        maps: {
-            tempo: tempo.map((segment) => ({
-                startSeconds: segment.startSeconds,
-                beatsPerMinute: segment.beatsPerMinute,
-            })),
-            timeSignature: timeSignature.map((segment) => ({
-                startSeconds: segment.startSeconds,
-                numerator: segment.numerator,
-                denominator: segment.denominator,
-            })),
-            loopRegion: loopRegion
-                ? {
-                      enabled: loopRegion.enabled,
-                      startSeconds: loopRegion.startSeconds,
-                      endSeconds: loopRegion.endSeconds,
-                  }
-                : null,
-        },
     };
 }
 

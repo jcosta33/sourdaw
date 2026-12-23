@@ -1,4 +1,3 @@
-import { logger } from '#/infra/logger/appLogger';
 import { type Track } from '#/modules/Arrangement/stores';
 
 import { type AudioGraphScheduledMidiEvent } from '../../models/AudioGraphBackend';
@@ -9,7 +8,6 @@ import { isMidiNoteEvent } from './isMidiNoteEvent';
 import { loopMidiWindowBatch } from './loopMidiWindowBatch';
 import { nativeLiveGraphSession } from './nativeLiveGraphSessionState';
 import {
-    nativeLiveMidiWriter,
     type LiveMidiFrameGroup,
     type LiveMidiWriterPass,
     type LiveMidiWriterTarget,
@@ -121,21 +119,6 @@ function prepareLoopMidi(
         loopOpeningNoteOffIndices: spanningOffs,
         loopPassScopes: passScopes,
     };
-}
-
-/** Log MIDI exclusions once per distinct signature across arms. */
-export function reportNativeLiveMidiExclusions(exclusions: readonly LiveMidiProgrammeExclusion[]): void {
-    const lines = exclusions.map(
-        (exclusion) => `[AudioEngine] live MIDI excluded strip ${exclusion.stripId}: ${exclusion.reason}`
-    );
-    const signature = lines.join('\n');
-    if (signature === nativeLiveMidiWriter.reportedExclusions) {
-        return;
-    }
-    nativeLiveMidiWriter.reportedExclusions = signature;
-    for (const line of lines) {
-        logger.warn(line);
-    }
 }
 
 export function buildNativeLiveMidiPass(input: BuildNativeLiveMidiPassInput): BuiltNativeLiveMidiPass {

@@ -24,10 +24,11 @@
 import { type Track } from '#/modules/Arrangement/stores';
 
 import { applyMidiBatch } from './applyMidiBatch';
-import { buildNativeLiveMidiPass, reportNativeLiveMidiExclusions } from './buildNativeLiveMidiPass';
+import { buildNativeLiveMidiPass } from './buildNativeLiveMidiPass';
 import { loopRegionOfPassEnteredAt } from './loopRegionOfPassEnteredAt';
 import { nativeLiveMidiWriter } from './nativeLiveMidiWriterState';
 import { recordAbandonedMidiTargets } from './recordAbandonedMidiTargets';
+import { reportNativeLiveMidiExclusions } from './reportNativeLiveMidiExclusions';
 import { settleOwedMidiClears } from './settleOwedMidiClears';
 import { watchNativeLiveMidiEdits } from './watchNativeLiveMidiEdits';
 

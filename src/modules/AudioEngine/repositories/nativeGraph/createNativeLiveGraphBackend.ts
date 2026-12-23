@@ -287,6 +287,13 @@ function readNativeModelAdmission(
  * only when the batch itself asked for one — restating it from the request
  * would make an echo the caller can no longer distinguish from a claim.
  */
+function readOptionalLoopEnabled(value: unknown): { loopEnabled?: boolean } {
+    if (typeof value === 'boolean') {
+        return { loopEnabled: value };
+    }
+    return {};
+}
+
 function readAppliedResult(value: unknown, batch: AudioGraphCommandBatch): AudioGraphApplyResult {
     const payload = typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : null;
     if (payload?.acceptance === 'rejected') {
@@ -323,17 +330,13 @@ function readAppliedResult(value: unknown, batch: AudioGraphCommandBatch): Audio
         if (incarnation !== undefined) {
             identity.engineIncarnation = incarnation;
         }
-        const loopEnabled: { loopEnabled?: boolean } = {};
-        if (typeof payload.loopEnabled === 'boolean') {
-            loopEnabled.loopEnabled = payload.loopEnabled;
-        }
         const result: Extract<AudioGraphApplyResult, { application: 'applied' }> = {
             acceptance: 'accepted',
             application: 'applied',
             ...correlation,
             runtimeRevision,
             ...admittedBatch,
-            ...loopEnabled,
+            ...readOptionalLoopEnabled(payload.loopEnabled),
             ...identity,
             reports,
             attachedPlugins: readAttachedPlugins(payload.attachedPlugins),
