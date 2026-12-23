@@ -263,7 +263,7 @@ describe('handleNudgeClip', () => {
         const priorNudge: AppAction = { type: 'nudgeClip', payload: { clipId: 'c1', beats: -2 } };
 
         expect(
-            handleNudgeClip.validate(matchingSecondNudge, {
+            handleNudgeClip.validate?.(matchingSecondNudge, {
                 actions: [priorNudge, matchingSecondNudge],
                 actionIndex: 1,
                 replaysRecordedHistory: true,
@@ -271,7 +271,7 @@ describe('handleNudgeClip', () => {
         ).toBe(true);
 
         expect(
-            handleNudgeClip.validate(liveBeatsSecondNudge, {
+            handleNudgeClip.validate?.(liveBeatsSecondNudge, {
                 actions: [priorNudge, liveBeatsSecondNudge],
                 actionIndex: 1,
                 replaysRecordedHistory: true,
@@ -279,7 +279,7 @@ describe('handleNudgeClip', () => {
         ).toBe(false);
 
         expect(
-            handleNudgeClip.validate(peerMutatedSecondNudge, {
+            handleNudgeClip.validate?.(peerMutatedSecondNudge, {
                 actions: [priorNudge, peerMutatedSecondNudge],
                 actionIndex: 1,
                 replaysRecordedHistory: true,
@@ -299,7 +299,7 @@ describe('handleNudgeClip', () => {
             },
         };
         expect(
-            handleNudgeClip.validate(staleAfterTrim, {
+            handleNudgeClip.validate?.(staleAfterTrim, {
                 actions: [priorTrim, staleAfterTrim],
                 actionIndex: 1,
                 replaysRecordedHistory: true,
