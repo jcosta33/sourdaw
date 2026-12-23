@@ -28,7 +28,7 @@ export const DawAnalysisCard = ({
     ...props
 }: DawAnalysisCardProps): ReactElement => (
     <Stack className={cn('min-w-0', SIZE_CLASS[size])} {...props}>
-        <div className="min-h-11 shrink-0 px-1 pb-1.5">
+        <div className="h-13 shrink-0 px-1 pb-1.5">
             <h3 className="text-caption leading-tight font-medium text-text-tertiary">{title}</h3>
             {detail ? (
                 <div className="mt-0.5 line-clamp-2 text-caption leading-tight text-text-tertiary">{detail}</div>

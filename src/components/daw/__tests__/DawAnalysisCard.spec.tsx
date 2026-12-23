@@ -43,6 +43,26 @@ describe('DawAnalysisCard', () => {
         expect(screen.getByTestId('card')).toHaveClass('col-span-full', 'h-24', 'self-start');
     });
 
+    it('gives the header the same fixed height with and without detail', () => {
+        const { unmount } = render(
+            <DawAnalysisCard title="Spectrum" size="square">
+                <span>body</span>
+            </DawAnalysisCard>
+        );
+        const headerWithoutDetail = screen.getByRole('heading', { name: 'Spectrum' }).parentElement;
+        expect(headerWithoutDetail).toHaveClass('h-13');
+        unmount();
+
+        render(
+            <DawAnalysisCard title="Spectrum" detail="Live" size="square">
+                <span>body</span>
+            </DawAnalysisCard>
+        );
+        const headerWithDetail = screen.getByRole('heading', { name: 'Spectrum' }).parentElement;
+        expect(headerWithDetail).toHaveClass('h-13');
+        expect(headerWithDetail).not.toHaveClass('min-h-11');
+    });
+
     it('keeps the body as the black inlay', () => {
         render(
             <DawAnalysisCard title="Spectrum" size="square">
