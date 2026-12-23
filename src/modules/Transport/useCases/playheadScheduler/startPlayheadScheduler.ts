@@ -1820,7 +1820,7 @@ export function startPlayheadScheduler(
             // out, or a punch-out past the loop end — still gets its pass-span
             // take here, so the staging moment moves but the staged takes do
             // not. The passes a late wrap closed this tick come first.
-            if (seam.afterLateWrap) {
+            if (lateWrap) {
                 stageLateWrapPassTakes(seam.passPosition);
             }
             if (!initial && browserCapture) {

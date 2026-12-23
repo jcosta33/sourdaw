@@ -63,20 +63,15 @@ const grandBouleControls = vi.hoisted(() => ({
     }),
 }));
 
-const trackStripStub = {
-    gainNode: {},
-    deviceNodes: [] as unknown[],
-    preFaderTap: { connect: () => {} },
-};
-
+const trackStripStub = { gainNode: {}, deviceNodes: [] as unknown[], preFaderTap: { connect: noop } };
 const loggedError = vi.hoisted(() => vi.fn());
 vi.mock('#/infra/logger/appLogger', () => ({ logger: { error: loggedError, warn: vi.fn(), info: vi.fn() } }));
 vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/CrdtDocument/useCases')>()),
-    captureProjectRootIdentity: vi.fn<typeof import('#/modules/CrdtDocument/useCases').captureProjectRootIdentity>(
-        () => 'root-identity'
-    ),
+    captureProjectRootIdentity: vi.fn(() => 'root-identity'),
 }));
+const activeRecordingIds = vi.hoisted(() => ({ current: [] as string[] }));
+const stageRecordingTakeSpy = vi.hoisted(() => vi.fn<(take: { plannedPassEnd?: boolean }) => void>());
 vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Arrangement/stores')>()),
     adjustmentLayerStore: { value: null },
@@ -85,13 +80,13 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
     vcaGroupStore: { value: null },
     warpStateStore: { value: null },
     trackStore: {
-        subscribe: () => () => {},
+        subscribe: () => noop,
         get value() {
             return trackStoreState.value;
         },
     },
     takeLaneStore: { value: { lanes: [] } },
-    activeRecordingRef: { current: [] },
+    activeRecordingRef: activeRecordingIds,
     getGainEnvelopeSeries: () => null,
 }));
 vi.mock('#/modules/MIDI/stores', async (importOriginal) => ({
@@ -136,6 +131,7 @@ vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
     collaborationAssetTransfer: { read: () => ({ isSessionActive: () => false, current: () => null }) },
     takeOwnsRecordingRoot: vi.fn(() => true),
     observeRecordingPassEntry: vi.fn(),
+    stageRecordingTake: stageRecordingTakeSpy,
     getSynthParamsForTrack: () => ({}),
 }));
 
@@ -273,14 +269,16 @@ const tickAtStop = async (audioTimeSeconds: number) => {
     );
 };
 
-type FollowActionKind = 'stop' | 'play_next';
-const createClipBase = (
-    id: string,
-    trackId: string,
-    startBeat: number,
-    endBeat: number,
-    followAction?: FollowActionKind
-) => ({
+const makeNote = (id: string, pitch: number, startBeat: number, duration = 0.05) => ({
+    id,
+    pitch,
+    startBeat,
+    duration,
+    velocity: 100,
+    probability: 100,
+});
+type Action = 'stop' | 'play_next';
+const clipBase = (id: string, trackId: string, startBeat: number, endBeat: number, followAction?: Action) => ({
     id,
     trackId,
     name: id,
@@ -293,28 +291,15 @@ const createClipBase = (
     muted: false,
     followAction,
 });
-const makeAudioClip = (
-    id: string,
-    trackId: string,
-    bufferId: string,
-    startBeat: number,
-    endBeat: number,
-    followAction?: FollowActionKind
-) => ({
-    ...createClipBase(id, trackId, startBeat, endBeat, followAction),
+const makeAudioClip = (id: string, trackId: string, buf: string, s: number, e: number, action?: Action) => ({
+    ...clipBase(id, trackId, s, e, action),
     type: 'audio' as const,
-    audioBufferId: bufferId,
+    audioBufferId: buf,
     audioOffsetSeconds: 0.375,
     color: '#abcdef',
 });
-const makeMidiClip = (
-    id: string,
-    trackId: string,
-    startBeat: number,
-    endBeat: number,
-    followAction?: FollowActionKind
-) => ({
-    ...createClipBase(id, trackId, startBeat, endBeat, followAction),
+const makeMidiClip = (id: string, trackId: string, s: number, e: number, action?: Action) => ({
+    ...clipBase(id, trackId, s, e, action),
     type: 'midi' as const,
     color: '#fedcba',
 });
@@ -349,6 +334,7 @@ beforeEach(() => {
     sourceRecords.length = 0;
     controllerEvents.length = 0;
     buffers.clear();
+    activeRecordingIds.current = [];
     trackStripStub.deviceNodes = [];
     ctxTime.now = ANCHOR_SECONDS;
     tickSequence = 0;
@@ -468,7 +454,6 @@ describe('playhead scheduler follow actions during early loop handover (#6369)',
         expect(onStopRequested).toHaveBeenCalledOnce();
         expect(transportStoreState.value?.isPlaying).toBe(false);
     });
-
     it('triggers dying-pass tail followAction=play_next when crossing pendingSeam.seamAudioTime', async () => {
         const track = seedAudioTrack('t1', [makeAudioClip('c1', 't1', 'buf-1', 0, 0.25)], ['buf-1', 'buf-2']);
         startTransport(0, 0.25);
@@ -482,7 +467,6 @@ describe('playhead scheduler follow actions during early loop handover (#6369)',
         expect(playheadClockRef.beat).toBeCloseTo(0.23, 6);
         expect(playheadWrapCountRef.current).toBe(1);
     });
-
     it('triggers incoming-pass followAction=play_next and increments wrap count when crossing seam', async () => {
         const track = seedAudioTrack('t1', [makeAudioClip('c1', 't1', 'buf-1', 0, 0.005)], ['buf-1', 'buf-2']);
         const { onStopRequested } = startTransport(0, 0.25);
@@ -497,7 +481,6 @@ describe('playhead scheduler follow actions during early loop handover (#6369)',
         expect(playheadClockRef.beat).toBeCloseTo(0.15, 6);
         expect(playheadWrapCountRef.current).toBe(1);
     });
-
     it('does not spuriously trigger a clip ending at non-zero loopStart when crossing seam', async () => {
         seedAudioTrack('t1', [
             makeAudioClip('before', 't1', 'buf-1', 0, 4, 'stop'),
@@ -515,12 +498,7 @@ describe('playhead scheduler follow actions during early loop handover (#6369)',
     it('does not schedule MIDI notes past loopEnd and restores stored controllers on play_next jump', async () => {
         const track = seedMidiTrack(
             [makeMidiClip('mc1', 'm1', 0, 0.25)],
-            {
-                mc1: [
-                    { id: 'n1', pitch: 60, startBeat: 0.02, duration: 0.05, velocity: 100, probability: 100 },
-                    { id: 'n-after', pitch: 72, startBeat: 0.3, duration: 0.05, velocity: 100, probability: 100 },
-                ],
-            },
+            { mc1: [makeNote('n1', 60, 0.02), makeNote('n-after', 72, 0.3)] },
             { mc1: [{ id: 'cc1', controller: 64, value: 127, beat: 0.01 }] }
         );
         startTransport(0, 0.25);
@@ -529,8 +507,8 @@ describe('playhead scheduler follow actions during early loop handover (#6369)',
         grandBouleControls.noteOn.mockClear();
         track.clips = [makeMidiClip('mc1', 'm1', 0, 0.09, 'play_next'), makeMidiClip('mc2', 'm1', 0.15, 0.4)];
         midiStoreState.value!.notesByClipId.mc2 = [
-            { id: 'n-in-loop', pitch: 64, startBeat: 0.01, duration: 0.04, velocity: 100, probability: 100 },
-            { id: 'n-past-loop', pitch: 76, startBeat: 0.13, duration: 0.05, velocity: 100, probability: 100 },
+            makeNote('n-in-loop', 64, 0.01, 0.04),
+            makeNote('n-past-loop', 76, 0.13),
         ];
         await tickAt(10.025);
         await tickAt(10.05);
@@ -579,19 +557,38 @@ describe('playhead scheduler follow actions during early loop handover (#6369)',
             ],
         };
         seedMidiTrack([makeMidiClip('mc1', 'm1', 0, 0.5, 'play_next'), makeMidiClip('mc2', 'm1', 3.7, 4.2)], {
-            mc1: [{ id: 'n1', pitch: 60, startBeat: 0.05, duration: 0.05, velocity: 100, probability: 100 }],
-            mc2: [
-                { id: 'n-in', pitch: 64, startBeat: 0.02, duration: 0.05, velocity: 100, probability: 100 },
-                { id: 'n-past', pitch: 76, startBeat: 0.35, duration: 0.05, velocity: 100, probability: 100 },
-            ],
+            mc1: [makeNote('n1', 60, 0.05)],
+            mc2: [makeNote('n-in', 64, 0.02), makeNote('n-past', 76, 0.35)],
         });
         startTransport(0, 4, 240);
         await tickAt(10);
         grandBouleControls.noteOn.mockClear();
         await tickAt(10.13);
         expect(playheadClockRef.beat).toBeCloseTo(3.7, 6);
+        expect(schedulerSession.pendingSeam).toBeNull();
         const pitches = grandBouleControls.noteOn.mock.calls.map((call) => call[0]);
         expect(pitches).not.toContain(76);
         expect(pitches).toContain(64);
+    });
+
+    it('stages late-wrap take before planned seam take when a jump projects a follow-up seam', async () => {
+        const track = seedAudioTrack(
+            't1',
+            [makeAudioClip('c1', 't1', 'buf-1', 0, 0.25), makeAudioClip('rec-clip', 't1', 'buf-1', 0, 0.25)],
+            ['buf-1', 'buf-2']
+        );
+        track.armed = true;
+        activeRecordingIds.current = ['rec-clip'];
+        startTransport(0, 0.25);
+        await tickAt(10);
+        stageRecordingTakeSpy.mockClear();
+        track.clips = [
+            makeAudioClip('c1', 't1', 'buf-1', 0, 0.09, 'play_next'),
+            makeAudioClip('c2', 't1', 'buf-2', 0.15, 0.2),
+            makeAudioClip('rec-clip', 't1', 'buf-1', 0, 0.25),
+        ];
+        await tickAt(10.2);
+        expect(playheadClockRef.beat).toBeCloseTo(0.15, 6);
+        expect(stageRecordingTakeSpy.mock.calls.map(([take]) => take.plannedPassEnd)).toEqual([undefined, true]);
     });
 });
