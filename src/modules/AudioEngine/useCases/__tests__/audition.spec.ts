@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
-import { asAudioNode, createMockAudioNode } from '#/helpers/__tests__/audioContext.mock';
+import { createMockAudioNode } from '#/helpers/__tests__/audioContext.mock';
 import { registerFaustDSP } from '#/modules/PluginHost/useCases';
 import * as synthVoices from '#/modules/Synth/useCases';
 import {
@@ -14,8 +14,11 @@ import { dbToGain } from '#/utils/audioLevelLaw';
 import { createAudioPreviewIntents } from '../../services/audioPreview/createAudioPreviewIntents';
 import { getDrumKitByIndex as getDrumKitByIndexReal } from '../audioEngineQueries/getDrumKitByIndex';
 import { playAuditionNote } from '../audition';
+import { createAudioEngine } from '../engineAccess/createAudioEngine';
 import { startFaustNote as startFaustNoteReal } from '../faustScheduler/startFaustNote';
 import { builtinSynthVoice } from '../scheduling/builtinSynthVoice';
+
+import type { AudioEngine, BuiltinDeviceNode, TrackChannelStrip } from '../../models/AudioEngineState';
 
 // The voices this spec's notes sound through, as the composition root registers them.
 builtinSynthVoice.configure(synthVoices);
@@ -41,26 +44,150 @@ const { getDrumKitDefByIndex: productionDrumKitDefByIndex } =
     await vi.importActual<typeof import('#/modules/Synth/useCases')>('#/modules/Synth/useCases');
 const KIT_808_DEF = productionDrumKitDefByIndex(0);
 
-type MockToasterControls = {
-    ready: boolean;
-    noteOn: (pad: number, velocity: number, pitch: number) => void;
-    noteOff: (pad: number) => void;
-};
+type DrumKitDef = NonNullable<ReturnType<typeof getDrumKitDefByIndexReal>>;
 
-type MockDeviceNode = {
-    deviceId: string;
-    type: string;
-    toasterControls?: MockToasterControls;
-    fermenterControls?: { ready: boolean; noteOn: (p: number, v: number) => void; noteOff: (p: number) => void };
-    grandBouleControls?: { ready: boolean; noteOn: (p: number, v: number) => void; noteOff: (p: number) => void };
-    levainControls?: { ready: boolean; noteOn: (p: number, v: number) => void; noteOff: (p: number) => void };
-    crumbsControls?: { ready: boolean; noteOn: (p: number, v: number) => void; noteOff: (p: number) => void };
-};
+function toAudioParam(param: ReturnType<typeof createMockAudioNode<'gain'>>['gain']): AudioParam {
+    return { ...param, setValueCurveAtTime: vi.fn() };
+}
 
-type MockTrackStrip = {
-    gainNode: AudioNode;
-    deviceNodes: MockDeviceNode[];
-};
+function createTestGainNode(): GainNode {
+    const node = createMockAudioNode('gain');
+    return { ...node, gain: toAudioParam(node.gain) };
+}
+
+function createTestStereoPannerNode(): StereoPannerNode {
+    const node = createMockAudioNode('stereo-panner');
+    return { ...node, pan: toAudioParam(node.pan) };
+}
+
+function createTestTrackStrip(trackId: string, deviceNodes: BuiltinDeviceNode[] = []): TrackChannelStrip {
+    return {
+        trackId,
+        preFaderTap: createTestGainNode(),
+        gainNode: createTestGainNode(),
+        faderNode: createTestGainNode(),
+        postFaderGain: createTestGainNode(),
+        panNode: createTestStereoPannerNode(),
+        meterNode: null,
+        analyserNode: createMockAudioNode('analyser'),
+        carrierGate: createTestGainNode(),
+        preFaderSendGate: createTestGainNode(),
+        muted: false,
+        nativeCarried: false,
+        soloGated: false,
+        soloed: false,
+        deviceNodes,
+        midiFxNodes: [],
+        meterBuffer: new Float32Array(0),
+    };
+}
+
+function createDeviceNodeBase(deviceId: string, type: string): BuiltinDeviceNode {
+    const node = createMockAudioNode('gain');
+    return { deviceId, type, nodes: [node], inputNode: node, outputNode: node };
+}
+
+function createToasterDeviceNode(
+    deviceId: string,
+    type: string,
+    controls: Pick<NonNullable<BuiltinDeviceNode['toasterControls']>, 'ready' | 'noteOn' | 'noteOff'>
+): BuiltinDeviceNode {
+    return {
+        ...createDeviceNodeBase(deviceId, type),
+        toasterControls: {
+            ...controls,
+            scheduleHit: vi.fn(),
+            cancelScheduled: vi.fn(),
+            allNotesOff: vi.fn(),
+            setFillActive: vi.fn(),
+            setParam: vi.fn(),
+            setPadParam: vi.fn(),
+            setPadDryRouted: vi.fn(),
+            setBypass: vi.fn(),
+            destroy: vi.fn(),
+        },
+    };
+}
+
+function createFermenterDeviceNode(
+    deviceId: string,
+    type: string,
+    controls: Pick<NonNullable<BuiltinDeviceNode['fermenterControls']>, 'ready' | 'noteOn' | 'noteOff'>
+): BuiltinDeviceNode {
+    return {
+        ...createDeviceNodeBase(deviceId, type),
+        fermenterControls: {
+            ...controls,
+            noteExpression: vi.fn(),
+            allNotesOff: vi.fn(),
+            setParam: vi.fn(),
+            setBypass: vi.fn(),
+            destroy: vi.fn(),
+        },
+    };
+}
+
+function createGrandBouleDeviceNode(
+    deviceId: string,
+    type: string,
+    controls: Pick<NonNullable<BuiltinDeviceNode['grandBouleControls']>, 'ready' | 'noteOn' | 'noteOff'>
+): BuiltinDeviceNode {
+    return {
+        ...createDeviceNodeBase(deviceId, type),
+        grandBouleControls: {
+            ...controls,
+            noteExpression: vi.fn(),
+            setParam: vi.fn(),
+            setSustain: vi.fn(),
+            setUnaCorda: vi.fn(),
+            setSostenuto: vi.fn(),
+            noteOnMidi2: vi.fn(),
+            setTemperament: vi.fn(),
+            allNotesOff: vi.fn(),
+            startPreviewNote: vi.fn(),
+            setBypass: vi.fn(),
+            destroy: vi.fn(),
+        },
+    };
+}
+
+function createLevainDeviceNode(
+    deviceId: string,
+    type: string,
+    controls: Pick<NonNullable<BuiltinDeviceNode['levainControls']>, 'ready' | 'noteOn' | 'noteOff'>
+): BuiltinDeviceNode {
+    return {
+        ...createDeviceNodeBase(deviceId, type),
+        levainControls: {
+            ...controls,
+            noteExpression: vi.fn(),
+            allNotesOff: vi.fn(),
+            handleCc: vi.fn(),
+            setParam: vi.fn(),
+            setBypass: vi.fn(),
+            destroy: vi.fn(),
+        },
+    };
+}
+
+function createCrumbsDeviceNode(
+    deviceId: string,
+    type: string,
+    controls: Pick<NonNullable<BuiltinDeviceNode['crumbsControls']>, 'ready' | 'noteOn' | 'noteOff'>
+): BuiltinDeviceNode {
+    return {
+        ...createDeviceNodeBase(deviceId, type),
+        crumbsControls: {
+            ...controls,
+            startPadAudition: vi.fn(),
+            allNotesOff: vi.fn(),
+            setParam: vi.fn(),
+            setMode: vi.fn(),
+            setBypass: vi.fn(),
+            destroy: vi.fn(),
+        },
+    };
+}
 
 const { mocks } = vi.hoisted(() => {
     const previewIntents: {
@@ -72,14 +199,19 @@ const { mocks } = vi.hoisted(() => {
     const cancelScheduledValues = vi.fn();
     const setTargetAtTime = vi.fn();
     const stop = vi.fn();
-    const audioContext = { currentTime: 0 };
     const synthParams = { release: 0.3 };
-    const defaultTrackStrip: MockTrackStrip = {
-        gainNode: {} as AudioNode,
-        deviceNodes: [],
-    };
-    const trackStrips = new Map<string, MockTrackStrip>();
-    const ensureTrackStrip = vi.fn((trackId: string) => trackStrips.get(trackId) ?? defaultTrackStrip);
+    const trackStrips = new Map<string, TrackChannelStrip>();
+    const defaultStrip: { current: TrackChannelStrip | null } = { current: null };
+    const ensureTrackStrip = vi.fn((trackId: string) => {
+        const existing = trackStrips.get(trackId);
+        if (existing) {
+            return existing;
+        }
+        if (defaultStrip.current === null) {
+            throw new Error('The default track strip fixture is unavailable.');
+        }
+        return defaultStrip.current;
+    });
 
     const trackStoreValue: unknown = null;
 
@@ -88,9 +220,8 @@ const { mocks } = vi.hoisted(() => {
             previewIntents,
             previewReady,
             trackStoreValue,
-            audioContext,
             synthParams,
-            defaultTrackStrip,
+            defaultStrip,
             trackStrips,
             ensureTrackStrip,
             cancelScheduledValues,
@@ -100,32 +231,46 @@ const { mocks } = vi.hoisted(() => {
             // Factory-kit fallback voice dispatch (issue #3725). The mock returns
             // the same `_env`-carrying shape the real scheduleKitNote produces
             // through the builtin synth scheduler.
-            scheduleKitNote: vi.fn(
-                () =>
-                    ({
-                        stop,
-                        _env: { gain: { cancelScheduledValues, setTargetAtTime } },
-                    }) as unknown as OscillatorNode | null
-            ),
+            scheduleKitNote: vi.fn<() => (OscillatorNode & { _env: GainNode }) | null>(() => null),
             // scheduleNote always attaches the amplitude-envelope GainNode as
             // `_env` (see the built-in synth scheduler). The audition note-off applies the
             // exponential smooth release through it.
-            scheduleNote: vi.fn(
-                () =>
-                    ({
-                        stop,
-                        _env: { gain: { cancelScheduledValues, setTargetAtTime } },
-                    }) as unknown as OscillatorNode & { _env: GainNode }
-            ),
+            scheduleNote: vi.fn<() => OscillatorNode & { _env: GainNode }>(),
         },
     };
 });
 
+function createMockOscillatorWithEnv(): OscillatorNode & { _env: GainNode } {
+    const envBase = createMockAudioNode('gain');
+    const env: GainNode = {
+        ...envBase,
+        gain: {
+            ...toAudioParam(envBase.gain),
+            cancelScheduledValues: mocks.cancelScheduledValues,
+            setTargetAtTime: mocks.setTargetAtTime,
+        },
+    };
+    const osc = createMockAudioNode('oscillator');
+    return {
+        ...osc,
+        frequency: toAudioParam(osc.frequency),
+        detune: toAudioParam(osc.detune),
+        stop: mocks.stop,
+        _env: env,
+    };
+}
+
+const defaultTrackStrip = createTestTrackStrip('default');
+mocks.defaultStrip.current = defaultTrackStrip;
+mocks.scheduleKitNote.mockImplementation(createMockOscillatorWithEnv);
+mocks.scheduleNote.mockImplementation(createMockOscillatorWithEnv);
 mocks.previewIntents.current = createAudioPreviewIntents();
 
-const audioEngine = {
+const baseAudioEngine = createAudioEngine();
+const audioEngine: AudioEngine = {
+    ...baseAudioEngine,
+    context: { ...baseAudioEngine.context, currentTime: 0 },
     ensureTrackStrip: mocks.ensureTrackStrip,
-    context: mocks.audioContext,
     beginAudioPreviewIntent: () => {
         const registry = mocks.previewIntents.current;
         if (registry === null) {
@@ -169,7 +314,7 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
 
 describe('playAuditionNote', () => {
     beforeEach(() => {
-        fillAudioEngineToken(audioEngine as unknown as Parameters<typeof fillAudioEngineToken>[0]);
+        fillAudioEngineToken(audioEngine);
         mocks.previewIntents.current?.dispose();
         mocks.previewIntents.current = createAudioPreviewIntents();
         mocks.previewReady.current = undefined;
@@ -238,8 +383,8 @@ describe('playAuditionNote', () => {
         mocks.trackStoreValue = null;
         playAuditionNote('track-a', 60, 100);
         expect(mocks.scheduleNote).toHaveBeenCalledWith(
-            mocks.audioContext,
-            mocks.defaultTrackStrip.gainNode,
+            audioEngine.context,
+            defaultTrackStrip.gainNode,
             60,
             0,
             60,
@@ -289,10 +434,10 @@ describe('playAuditionNote', () => {
     ])('auditions parent key %i on pad %i at neutral pitch and releases once', (key, pad) => {
         const noteOn = vi.fn();
         const noteOff = vi.fn();
-        mocks.trackStrips.set('parent', {
-            gainNode: asAudioNode(createMockAudioNode('gain')),
-            deviceNodes: [{ deviceId: 'toaster', type: 'toaster', toasterControls: { ready: true, noteOn, noteOff } }],
-        });
+        mocks.trackStrips.set(
+            'parent',
+            createTestTrackStrip('parent', [createToasterDeviceNode('toaster', 'toaster', { ready: true, noteOn, noteOff })])
+        );
         mocks.trackStoreValue = {
             tracks: [{ id: 'parent', devices: [{ id: 'toaster', type: 'toaster', parameterValues: {} }] }],
         };
@@ -306,10 +451,10 @@ describe('playAuditionNote', () => {
     it.each([-1, 35, 52, 59, 76, 36.5, NaN, Infinity])('does not dispatch or release invalid parent key %s', (key) => {
         const noteOn = vi.fn();
         const noteOff = vi.fn();
-        mocks.trackStrips.set('parent', {
-            gainNode: asAudioNode(createMockAudioNode('gain')),
-            deviceNodes: [{ deviceId: 'toaster', type: 'toaster', toasterControls: { ready: true, noteOn, noteOff } }],
-        });
+        mocks.trackStrips.set(
+            'parent',
+            createTestTrackStrip('parent', [createToasterDeviceNode('toaster', 'toaster', { ready: true, noteOn, noteOff })])
+        );
         mocks.trackStoreValue = {
             tracks: [{ id: 'parent', devices: [{ id: 'toaster', type: 'toaster', parameterValues: {} }] }],
         };
@@ -322,20 +467,16 @@ describe('playAuditionNote', () => {
     it('maps a parent toaster audition pitch to the expected pad and releases it', () => {
         const toasterNoteOn = vi.fn();
         const toasterNoteOff = vi.fn();
-        mocks.trackStrips.set('parent-track', {
-            gainNode: {} as AudioNode,
-            deviceNodes: [
-                {
-                    deviceId: 'toaster-device',
-                    type: 'toaster',
-                    toasterControls: {
-                        ready: true,
-                        noteOn: toasterNoteOn,
-                        noteOff: toasterNoteOff,
-                    },
-                },
-            ],
-        });
+        mocks.trackStrips.set(
+            'parent-track',
+            createTestTrackStrip('parent-track', [
+                createToasterDeviceNode('toaster-device', 'toaster', {
+                    ready: true,
+                    noteOn: toasterNoteOn,
+                    noteOff: toasterNoteOff,
+                }),
+            ])
+        );
         mocks.trackStoreValue = {
             tracks: [
                 {
@@ -357,33 +498,22 @@ describe('playAuditionNote', () => {
         const decoyNoteOn = vi.fn();
         const toasterNoteOn = vi.fn();
         const toasterNoteOff = vi.fn();
-        mocks.trackStrips.set('child-b', {
-            gainNode: {} as AudioNode,
-            deviceNodes: [],
-        });
-        mocks.trackStrips.set('parent-track', {
-            gainNode: {} as AudioNode,
-            deviceNodes: [
-                {
-                    deviceId: 'other-device',
-                    type: 'toaster',
-                    toasterControls: {
-                        ready: true,
-                        noteOn: decoyNoteOn,
-                        noteOff: vi.fn(),
-                    },
-                },
-                {
-                    deviceId: 'toaster-device',
-                    type: 'plugin-wrapper',
-                    toasterControls: {
-                        ready: true,
-                        noteOn: toasterNoteOn,
-                        noteOff: toasterNoteOff,
-                    },
-                },
-            ],
-        });
+        mocks.trackStrips.set('child-b', createTestTrackStrip('child-b'));
+        mocks.trackStrips.set(
+            'parent-track',
+            createTestTrackStrip('parent-track', [
+                createToasterDeviceNode('other-device', 'toaster', {
+                    ready: true,
+                    noteOn: decoyNoteOn,
+                    noteOff: vi.fn(),
+                }),
+                createToasterDeviceNode('toaster-device', 'plugin-wrapper', {
+                    ready: true,
+                    noteOn: toasterNoteOn,
+                    noteOff: toasterNoteOff,
+                }),
+            ])
+        );
         mocks.trackStoreValue = {
             tracks: [
                 {
@@ -420,12 +550,12 @@ describe('playAuditionNote device dispatch', () => {
         mocks.trackStoreValue = track;
     }
 
-    function setStrip(trackId: string, deviceNodes: MockDeviceNode[]): void {
-        mocks.trackStrips.set(trackId, { gainNode: {} as AudioNode, deviceNodes });
+    function setStrip(trackId: string, deviceNodes: BuiltinDeviceNode[]): void {
+        mocks.trackStrips.set(trackId, createTestTrackStrip(trackId, deviceNodes));
     }
 
     beforeEach(() => {
-        fillAudioEngineToken(audioEngine as unknown as Parameters<typeof fillAudioEngineToken>[0]);
+        fillAudioEngineToken(audioEngine);
         mocks.trackStoreValue = null;
         mocks.trackStrips.clear();
         mocks.ensureTrackStrip.mockClear();
@@ -441,8 +571,8 @@ describe('playAuditionNote device dispatch', () => {
         ['drum-kit', 3],
         ['builtin-drum-machine-808', 4],
     ] as const)('dispatches a %s device to the drum-kit scheduler using kit index', (type, kitIndex) => {
-        const kitDef = { name: 'kit' };
-        getDrumKitDefByIndex.mockReturnValueOnce(kitDef as never);
+        const kitDef: DrumKitDef = { id: 'kit', name: 'kit', voices: [] };
+        getDrumKitDefByIndex.mockReturnValueOnce(kitDef);
         setTrack({
             tracks: [
                 {
@@ -457,8 +587,8 @@ describe('playAuditionNote device dispatch', () => {
 
         expect(getDrumKitDefByIndex).toHaveBeenCalledWith(kitIndex);
         expect(scheduleDrumKitNote).toHaveBeenCalledWith(
-            mocks.audioContext,
-            mocks.defaultTrackStrip.gainNode,
+            audioEngine.context,
+            defaultTrackStrip.gainNode,
             kitDef,
             38,
             expect.any(Number),
@@ -471,7 +601,8 @@ describe('playAuditionNote device dispatch', () => {
     it.each([{ kit: 0 }, { kit: 0, gain: 0.8 }, { kit: 0, gain: 0.6 }])(
         'auditions a saved kit with no level ($gain legacy gain) at unity, as it played before the level existed',
         (parameterValues) => {
-            getDrumKitDefByIndex.mockReturnValueOnce({ name: 'kit' } as never);
+            const kitDef: DrumKitDef = { id: 'kit', name: 'kit', voices: [] };
+            getDrumKitDefByIndex.mockReturnValueOnce(kitDef);
             setTrack({
                 tracks: [
                     { id: 'tk', devices: [{ id: 'd', type: 'builtin-drum-kit', parameterValues }], parentId: null },
@@ -501,9 +632,7 @@ describe('playAuditionNote device dispatch', () => {
     it('fermenter device: triggers noteOn when ready and noteOff on release', () => {
         const noteOn = vi.fn();
         const noteOff = vi.fn();
-        setStrip('tk', [
-            { deviceId: 'fermenter-d', type: 'fermenter', fermenterControls: { ready: true, noteOn, noteOff } },
-        ]);
+        setStrip('tk', [createFermenterDeviceNode('fermenter-d', 'fermenter', { ready: true, noteOn, noteOff })]);
         setTrack({
             tracks: [
                 { id: 'tk', devices: [{ id: 'fermenter-d', type: 'fermenter', parameterValues: {} }], parentId: null },
@@ -517,11 +646,11 @@ describe('playAuditionNote device dispatch', () => {
 
     it('fermenter device: no-ops when controls not ready', () => {
         setStrip('tk', [
-            {
-                deviceId: 'fermenter-d',
-                type: 'fermenter',
-                fermenterControls: { ready: false, noteOn: vi.fn(), noteOff: vi.fn() },
-            },
+            createFermenterDeviceNode('fermenter-d', 'fermenter', {
+                ready: false,
+                noteOn: vi.fn(),
+                noteOff: vi.fn(),
+            }),
         ]);
         setTrack({
             tracks: [
@@ -536,9 +665,7 @@ describe('playAuditionNote device dispatch', () => {
     it('grand-boule device: triggers noteOn with normalized velocity (0..1) and noteOff on release', () => {
         const noteOn = vi.fn();
         const noteOff = vi.fn();
-        setStrip('tk', [
-            { deviceId: 'gb-d', type: 'grand-boule', grandBouleControls: { ready: true, noteOn, noteOff } },
-        ]);
+        setStrip('tk', [createGrandBouleDeviceNode('gb-d', 'grand-boule', { ready: true, noteOn, noteOff })]);
         setTrack({
             tracks: [{ id: 'tk', devices: [{ id: 'gb-d', type: 'grand-boule', parameterValues: {} }], parentId: null }],
         });
@@ -551,7 +678,7 @@ describe('playAuditionNote device dispatch', () => {
     it('grand-boule device: no-ops when controls not ready (does not trigger noteOn)', () => {
         const noteOn = vi.fn();
         setStrip('tk', [
-            { deviceId: 'gb-d', type: 'grand-boule', grandBouleControls: { ready: false, noteOn, noteOff: vi.fn() } },
+            createGrandBouleDeviceNode('gb-d', 'grand-boule', { ready: false, noteOn, noteOff: vi.fn() }),
         ]);
         setTrack({
             tracks: [{ id: 'tk', devices: [{ id: 'gb-d', type: 'grand-boule', parameterValues: {} }], parentId: null }],
@@ -564,7 +691,7 @@ describe('playAuditionNote device dispatch', () => {
     it('levain device: triggers noteOn and noteOff on release', () => {
         const noteOn = vi.fn();
         const noteOff = vi.fn();
-        setStrip('tk', [{ deviceId: 'lev-d', type: 'levain', levainControls: { ready: true, noteOn, noteOff } }]);
+        setStrip('tk', [createLevainDeviceNode('lev-d', 'levain', { ready: true, noteOn, noteOff })]);
         setTrack({
             tracks: [{ id: 'tk', devices: [{ id: 'lev-d', type: 'levain', parameterValues: {} }], parentId: null }],
         });
@@ -611,8 +738,8 @@ describe('playAuditionNote device dispatch', () => {
         // Pitch 60 at velocity 100 — the fallback voices the audition, it does
         // not merely get reached.
         expect(mocks.scheduleNote).toHaveBeenCalledWith(
-            mocks.audioContext,
-            mocks.defaultTrackStrip.gainNode,
+            audioEngine.context,
+            defaultTrackStrip.gainNode,
             60,
             0,
             60,
@@ -623,11 +750,7 @@ describe('playAuditionNote device dispatch', () => {
 
     it('toaster device: no-ops when controls not ready', () => {
         setStrip('tk', [
-            {
-                deviceId: 'toaster-d',
-                type: 'toaster',
-                toasterControls: { ready: false, noteOn: vi.fn(), noteOff: vi.fn() },
-            },
+            createToasterDeviceNode('toaster-d', 'toaster', { ready: false, noteOn: vi.fn(), noteOff: vi.fn() }),
         ]);
         setTrack({
             tracks: [
@@ -641,8 +764,8 @@ describe('playAuditionNote device dispatch', () => {
     // ── kit default and device-node-by-type fallbacks (wiring assertions) ──────
 
     it('drum-kit defaults to kit index 0 when neither kit nor kitId is set', () => {
-        const kitDef = { name: 'default-kit' };
-        getDrumKitDefByIndex.mockReturnValueOnce(kitDef as never);
+        const kitDef: DrumKitDef = { id: 'default-kit', name: 'default-kit', voices: [] };
+        getDrumKitDefByIndex.mockReturnValueOnce(kitDef);
         setTrack({
             tracks: [{ id: 'tk', devices: [{ id: 'd', type: 'drum-kit', parameterValues: {} }], parentId: null }],
         });
@@ -656,9 +779,7 @@ describe('playAuditionNote device dispatch', () => {
         const noteOff = vi.fn();
         // The device-node entry has a different id but type 'fermenter' ⇒ the
         // `|| data.type === 'fermenter'` arm resolves it.
-        setStrip('tk', [
-            { deviceId: 'mismatch', type: 'fermenter', fermenterControls: { ready: true, noteOn, noteOff } },
-        ]);
+        setStrip('tk', [createFermenterDeviceNode('mismatch', 'fermenter', { ready: true, noteOn, noteOff })]);
         setTrack({
             tracks: [
                 { id: 'tk', devices: [{ id: 'fermenter-d', type: 'fermenter', parameterValues: {} }], parentId: null },
@@ -675,7 +796,7 @@ describe('playAuditionNote device dispatch', () => {
         const noteOff = vi.fn();
         // exactDeviceNode (by id) is undefined; the `?? parentStrip...find(type)` arm
         // resolves the node carrying toasterControls.
-        setStrip('tk', [{ deviceId: 'unrelated', type: 'toaster', toasterControls: { ready: true, noteOn, noteOff } }]);
+        setStrip('tk', [createToasterDeviceNode('unrelated', 'toaster', { ready: true, noteOn, noteOff })]);
         setTrack({
             tracks: [
                 { id: 'tk', devices: [{ id: 'toaster-d', type: 'toaster', parameterValues: {} }], parentId: null },
@@ -691,9 +812,7 @@ describe('playAuditionNote device dispatch', () => {
     it('grand-boule device node is resolved by type when no node matches the device id', () => {
         const noteOn = vi.fn();
         const noteOff = vi.fn();
-        setStrip('tk', [
-            { deviceId: 'mismatch', type: 'grand-boule', grandBouleControls: { ready: true, noteOn, noteOff } },
-        ]);
+        setStrip('tk', [createGrandBouleDeviceNode('mismatch', 'grand-boule', { ready: true, noteOn, noteOff })]);
         setTrack({
             tracks: [{ id: 'tk', devices: [{ id: 'gb-d', type: 'grand-boule', parameterValues: {} }], parentId: null }],
         });
@@ -706,7 +825,7 @@ describe('playAuditionNote device dispatch', () => {
     it('levain device node is resolved by type and triggers noteOn when no node matches the device id', () => {
         const noteOn = vi.fn();
         const noteOff = vi.fn();
-        setStrip('tk', [{ deviceId: 'mismatch', type: 'levain', levainControls: { ready: true, noteOn, noteOff } }]);
+        setStrip('tk', [createLevainDeviceNode('mismatch', 'levain', { ready: true, noteOn, noteOff })]);
         setTrack({
             tracks: [{ id: 'tk', devices: [{ id: 'lev-d', type: 'levain', parameterValues: {} }], parentId: null }],
         });
@@ -723,9 +842,7 @@ describe('playAuditionNote device dispatch', () => {
         expect(KIT_808_DEF).not.toBeNull();
         getDrumKitDefByIndex.mockReturnValue(KIT_808_DEF);
         const noteOn = vi.fn();
-        setStrip('tk', [
-            { deviceId: 'lev-d', type: 'levain', levainControls: { ready: true, noteOn, noteOff: vi.fn() } },
-        ]);
+        setStrip('tk', [createLevainDeviceNode('lev-d', 'levain', { ready: true, noteOn, noteOff: vi.fn() })]);
         setTrack({
             tracks: [
                 {
@@ -752,16 +869,12 @@ describe('playAuditionNote device dispatch', () => {
         const crumbsNoteOff = vi.fn();
         const levainNoteOn = vi.fn();
         setStrip('tk', [
-            {
-                deviceId: 'crumbs-d',
-                type: 'builtin-crumbs',
-                crumbsControls: { ready: true, noteOn: crumbsNoteOn, noteOff: crumbsNoteOff },
-            },
-            {
-                deviceId: 'lev-d',
-                type: 'levain',
-                levainControls: { ready: true, noteOn: levainNoteOn, noteOff: vi.fn() },
-            },
+            createCrumbsDeviceNode('crumbs-d', 'builtin-crumbs', {
+                ready: true,
+                noteOn: crumbsNoteOn,
+                noteOff: crumbsNoteOff,
+            }),
+            createLevainDeviceNode('lev-d', 'levain', { ready: true, noteOn: levainNoteOn, noteOff: vi.fn() }),
         ]);
         setTrack({
             tracks: [
@@ -791,16 +904,13 @@ describe('playAuditionNote device dispatch', () => {
         {
             name: 'levain',
             ahead: { id: 'lev-d', type: 'levain' },
-            node: (noteOn: () => void): MockDeviceNode => ({
-                deviceId: 'lev-d',
-                type: 'levain',
-                levainControls: { ready: true, noteOn, noteOff: vi.fn() },
-            }),
+            node: (noteOn: () => void): BuiltinDeviceNode =>
+                createLevainDeviceNode('lev-d', 'levain', { ready: true, noteOn, noteOff: vi.fn() }),
         },
         {
             name: 'faust instrument',
             ahead: { id: 'faust-d', type: FAUST_INSTRUMENT_TYPE },
-            node: (): MockDeviceNode => ({ deviceId: 'faust-d', type: FAUST_INSTRUMENT_TYPE }),
+            node: (): BuiltinDeviceNode => createDeviceNodeBase('faust-d', FAUST_INSTRUMENT_TYPE),
         },
     ])('auditions a Toaster child on the pad, never on the $name ahead of the Toaster', ({ ahead, node }) => {
         const aheadNoteOn = vi.fn();
@@ -808,11 +918,11 @@ describe('playAuditionNote device dispatch', () => {
         const toasterNoteOff = vi.fn();
         setStrip('parent', [
             node(aheadNoteOn),
-            {
-                deviceId: 'toaster-d',
-                type: 'toaster',
-                toasterControls: { ready: true, noteOn: toasterNoteOn, noteOff: toasterNoteOff },
-            },
+            createToasterDeviceNode('toaster-d', 'toaster', {
+                ready: true,
+                noteOn: toasterNoteOn,
+                noteOff: toasterNoteOff,
+            }),
         ]);
         setTrack({
             tracks: [
@@ -845,16 +955,12 @@ describe('playAuditionNote device dispatch', () => {
         const levainNoteOn = vi.fn();
         const fermenterNoteOn = vi.fn();
         setStrip('tk', [
-            {
-                deviceId: 'lev-d',
-                type: 'levain',
-                levainControls: { ready: true, noteOn: levainNoteOn, noteOff: vi.fn() },
-            },
-            {
-                deviceId: 'fermenter-d',
-                type: 'fermenter',
-                fermenterControls: { ready: true, noteOn: fermenterNoteOn, noteOff: vi.fn() },
-            },
+            createLevainDeviceNode('lev-d', 'levain', { ready: true, noteOn: levainNoteOn, noteOff: vi.fn() }),
+            createFermenterDeviceNode('fermenter-d', 'fermenter', {
+                ready: true,
+                noteOn: fermenterNoteOn,
+                noteOff: vi.fn(),
+            }),
         ]);
         setTrack({
             tracks: [
@@ -896,7 +1002,7 @@ describe('playAuditionNote resolves every declared drum kit selection (issue #37
     // Mirrors the real dedicated table: only index 0 (808) has a kit definition.
     const KIT_808_DEF_STUB = { id: 'kit-808', name: '808 Drum Machine', voices: [] };
 
-    function setKitDevice(kitIndex: number): { gainNode: AudioNode; deviceNodes: [] } {
+    function setKitDevice(kitIndex: number): TrackChannelStrip {
         mocks.trackStoreValue = {
             tracks: [
                 {
@@ -907,13 +1013,13 @@ describe('playAuditionNote resolves every declared drum kit selection (issue #37
                 },
             ],
         };
-        const strip = { gainNode: {} as AudioNode, deviceNodes: [] as [] };
+        const strip = createTestTrackStrip('tk');
         mocks.trackStrips.set('tk', strip);
         return strip;
     }
 
     beforeEach(() => {
-        fillAudioEngineToken(audioEngine as unknown as Parameters<typeof fillAudioEngineToken>[0]);
+        fillAudioEngineToken(audioEngine);
         mocks.trackStoreValue = null;
         mocks.trackStrips.clear();
         mocks.ensureTrackStrip.mockClear();
@@ -945,7 +1051,7 @@ describe('playAuditionNote resolves every declared drum kit selection (issue #37
             expect(scheduleDrumKitNote).not.toHaveBeenCalled();
             const [ctx, destination, kit, pitch, startTime, duration, velocity, clipGain, kitGain] =
                 scheduleKitNote.mock.calls[0]!;
-            expect(ctx).toBe(mocks.audioContext);
+            expect(ctx).toBe(audioEngine.context);
             expect(destination).toBe(strip.gainNode);
             expect(pitch).toBe(36);
             expect(startTime).toBe(0);
