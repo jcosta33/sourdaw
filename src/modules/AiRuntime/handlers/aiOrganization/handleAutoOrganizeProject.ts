@@ -14,11 +14,10 @@ import {
     applyGuardedAutoOrganize,
     type AutoOrganizePayload,
     canApplyGuardedAutoOrganize,
-    captureAutoOrganizeBeforeSnapshot,
     isGuardedAutoOrganizePayload,
     isValidGuardedAutoOrganizePayload,
-    populateAutoOrganizeHistoryActions,
 } from './autoOrganizeProjectGuards';
+import { captureAutoOrganizeBeforeSnapshot, populateAutoOrganizeHistoryActions } from './autoOrganizeProjectHistory';
 
 type PendingAutoOrganizeDescribe = {
     result: HandlerDescribeResult;

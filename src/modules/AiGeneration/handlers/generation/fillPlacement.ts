@@ -268,7 +268,7 @@ function replayMaterializedFillPlacement(
             return { status: 'conflict' };
         }
         createdTrack = addTrack(state.trackCreationInput);
-        if (!createdTrack) {
+        if (!createdTrack || createdTrack.id !== state.trackId) {
             return { status: 'conflict' };
         }
         trackName = createdTrack.name;

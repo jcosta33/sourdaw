@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
@@ -33,6 +33,15 @@ import {
     type PromptPayload,
     setNotificationEventBus,
 } from '#/utils/Notification/notificationEventBus';
+
+const llmMocks = vi.hoisted(() => ({
+    llmGenerateNotes: vi.fn(),
+}));
+
+vi.mock('#/modules/AiGeneration/handlers/aiMidi/llmNoteHelpers', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/AiGeneration/handlers/aiMidi/llmNoteHelpers')>()),
+    llmGenerateNotes: llmMocks.llmGenerateNotes,
+}));
 
 type NotificationEvents = {
     'ui.notify': NotifyPayload;
@@ -363,5 +372,46 @@ describe('AI generation conflict guards and redo step-over', () => {
         expect(
             undoHistoryStore.value?.future.map((entry) => (entry.kind === 'action' ? entry.action.type : entry.kind))
         ).toEqual(['generateAllTransitions']);
+    });
+
+    it('steps redo over a conflicted replayGeneratedMidi entry onto a valid rename edit', async () => {
+        setTrackStoreState({
+            ...defaultTrackState,
+            tracks: [
+                createTrack({ id: 't-drums', name: 'Drums', kind: 'midi' }),
+                createTrack({ id: 't-other', name: 'Keys', kind: 'midi' }),
+            ],
+            selectedTrackId: 't-drums',
+        });
+        await executeAppAction({
+            type: 'addClip',
+            payload: { id: 'src', trackId: 't-drums', startBeat: 0, endBeat: 4, name: 'Source', type: 'midi' },
+        });
+        await executeAppAction({
+            type: 'addNotes',
+            payload: { clipId: 'src', notes: [{ pitch: 60, startBeat: 0, duration: 4, velocity: 100 }] },
+        });
+        llmMocks.llmGenerateNotes.mockResolvedValue([{ pitch: 62, startBeat: 4, duration: 2, velocity: 90 }]);
+        await executeAppAction({ type: 'completeMidi', payload: { clipId: 'src', direction: 'forward', bars: 1 } });
+        await executeAppAction({ type: 'renameTrack', payload: { trackId: 't-other', name: 'Keys Renamed' } });
+
+        expect(clipsOnTrack('t-drums')).toHaveLength(2);
+        expect((await undo()).headConsumed).toBe(true);
+        expect((await undo()).headConsumed).toBe(true);
+        expect(clipsOnTrack('t-drums')).toHaveLength(1);
+
+        // Diverge source clip notes so completeMidi's replayGeneratedMidi redo refuses with conflict.
+        const peerNotes = [{ id: 'peer-src-note', pitch: 72, startBeat: 0, duration: 2, velocity: 110 }];
+        setNotesForClip('src', peerNotes);
+
+        await redo();
+        expect(trackById('t-other')?.name).toBe('Keys Renamed');
+        expect(clipsOnTrack('t-drums')).toHaveLength(1);
+        expect(midiStore.value?.notesByClipId.src).toEqual(peerNotes);
+        expect(
+            undoHistoryStore.value?.future.map((entry) => (entry.kind === 'action' ? entry.action.type : entry.kind))
+        ).toEqual(['completeMidi']);
+        const head = undoHistoryStore.value?.future[0];
+        expect(head?.kind === 'action' && head.redoAction?.type).toBe('replayGeneratedMidi');
     });
 });

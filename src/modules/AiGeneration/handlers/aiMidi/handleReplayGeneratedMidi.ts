@@ -114,18 +114,30 @@ function isReplaySourceCurrent(operation: Extract<ReplayOperation, { kind: 'crea
     });
 }
 
+function isValidCreateTrackIndex(trackIndex: number, trackCount: number): boolean {
+    return Number.isInteger(trackIndex) && trackIndex >= 0 && trackIndex <= trackCount;
+}
+
 function canValidateCreateReplayOperation(
     operation: Extract<ReplayOperation, { kind: 'create-clip' | 'create-track' }>
 ): boolean {
     if (!isReplaySourceCurrent(operation) || hasClipIdCollision(operation.clip.id)) {
         return false;
     }
+    const tracks = getTrackStoreState()?.tracks;
+    if (!tracks) {
+        return false;
+    }
     if (operation.kind === 'create-clip') {
-        const targetTrack = getTrackStoreState()?.tracks.find((track) => track.id === operation.targetTrackId);
+        const targetTrack = tracks.find((track) => track.id === operation.targetTrackId);
         return operation.clip.trackId === operation.targetTrackId && targetTrack?.kind === 'midi';
     }
     const replayTrack = parseReplayTrack(operation);
-    return replayTrack !== null && !(getTrackStoreState()?.tracks.some((track) => track.id === replayTrack.id) ?? true);
+    return (
+        replayTrack !== null &&
+        isValidCreateTrackIndex(operation.trackIndex, tracks.length) &&
+        !tracks.some((track) => track.id === replayTrack.id)
+    );
 }
 
 function canValidateReplayOperation(operation: ReplayOperation): boolean {

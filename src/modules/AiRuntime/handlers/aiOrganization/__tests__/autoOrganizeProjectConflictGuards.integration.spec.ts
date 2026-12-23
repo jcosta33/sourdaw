@@ -182,8 +182,26 @@ describe('autoOrganizeProject conflict guards and undo/redo', () => {
         expect(trackById('t-1')).toMatchObject({ name: 'Peer Kick', color: '#ff9900' });
     });
 
-    it('conflicts on undo when a collaborator adds a clip, device, child track, or incoming routing to a created folder', async () => {
-        const scenarios = ['clip', 'device', 'child', 'routing'] as const;
+    it('rejects payloads that mix non-empty tracks with guarded replay fields', async () => {
+        const mixedAction = {
+            type: 'autoOrganizeProject' as const,
+            payload: {
+                tracks: [{ trackId: 't-1', newName: 'Mixed' }],
+                expectedTracks: [{ trackId: 't-1', name: 'Track 1', color: '#111111', parentId: null }],
+                replacementTracks: [{ trackId: 't-1', name: 'Kick', color: '#111111', parentId: null }],
+            },
+        };
+        const handler = getHandlerMap().autoOrganizeProject;
+        expect(handler?.canReapplyAfterDivergence?.(mixedAction, { actions: [mixedAction], actionIndex: 0 })).toBe(
+            false
+        );
+        expect(handler?.validate?.(mixedAction, { actions: [mixedAction], actionIndex: 0 })).toBe(false);
+        expect(await handler?.execute(mixedAction)).toEqual({ status: 'conflict' });
+        expect(trackById('t-1')?.name).toBe('Track 1');
+    });
+
+    it('conflicts on undo when a collaborator adds a clip, device, midiFx, send, child track, or incoming routing to a created folder', async () => {
+        const scenarios = ['clip', 'device', 'midiFx', 'send', 'child', 'routing'] as const;
         for (const scenario of scenarios) {
             seedProjectTracks();
             clearUndoHistory();
@@ -216,6 +234,40 @@ describe('autoOrganizeProject conflict guards and undo/redo', () => {
                                     parameterValues: {},
                                 },
                             ],
+                        };
+                    }),
+                });
+            } else if (scenario === 'midiFx') {
+                setTrackStoreState({
+                    ...trackStore.value!,
+                    tracks: trackStore.value!.tracks.map((track) => {
+                        if (track.id !== folder.id) {
+                            return track;
+                        }
+                        return {
+                            ...track,
+                            midiFx: [
+                                {
+                                    id: 'folder-midifx',
+                                    name: 'Arp',
+                                    type: 'arp',
+                                    bypassed: false,
+                                    parameterValues: {},
+                                },
+                            ],
+                        };
+                    }),
+                });
+            } else if (scenario === 'send') {
+                setTrackStoreState({
+                    ...trackStore.value!,
+                    tracks: trackStore.value!.tracks.map((track) => {
+                        if (track.id !== folder.id) {
+                            return track;
+                        }
+                        return {
+                            ...track,
+                            sends: [{ busId: 't-2', level: 0.5, preFader: false }],
                         };
                     }),
                 });

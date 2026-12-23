@@ -433,5 +433,27 @@ describe('handleReplayGeneratedMidi', () => {
         expect(
             handleReplayGeneratedMidi.validate?.(createTrackAction, { actions: [createTrackAction], actionIndex: 0 })
         ).toBe(false);
+
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 'source-track', kind: 'midi', clips: [sourceClip] }],
+        });
+        for (const badIndex of [-1, 2, 0.5]) {
+            const outOfRangeAction = {
+                ...createTrackAction,
+                payload: {
+                    operation: {
+                        ...createTrackAction.payload.operation,
+                        trackIndex: badIndex,
+                    },
+                },
+            };
+            mocks.hasDurableMidiGenerationResult.mockReturnValueOnce(true);
+            expect(
+                handleReplayGeneratedMidi.validate?.(outOfRangeAction, {
+                    actions: [outOfRangeAction],
+                    actionIndex: 0,
+                })
+            ).toBe(false);
+        }
     });
 });
