@@ -137,6 +137,8 @@ export type HandlerMaterializationContext = Pick<
 > & {
     /** Previously prepared actions; the full raw caller batch remains in `actions`. */
     readonly preparedPrefix?: readonly AppAction[];
+    /** True when the dispatch authenticates a caller-supplied command envelope digest. */
+    readonly hasCommandEnvelope?: boolean;
 };
 
 /** Neutral persisted-history shape supplied to an owning handler after Command

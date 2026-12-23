@@ -136,7 +136,12 @@ export function bindFreshRackDevice(
     context: HandlerMaterializationContext | undefined
 ): void {
     const replaysHistory = context?.undoEntryId !== undefined || context?.recordedRedo !== undefined;
-    if (payload.deviceId !== undefined || payload.restore !== undefined || replaysHistory) {
+    if (
+        payload.deviceId !== undefined ||
+        payload.restore !== undefined ||
+        replaysHistory ||
+        context?.hasCommandEnvelope === true
+    ) {
         return;
     }
     const activeDeviceId = readActiveProjectRack()?.deviceId;
