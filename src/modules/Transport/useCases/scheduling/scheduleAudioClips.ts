@@ -397,17 +397,19 @@ function prepareAudioPassSegments(input: AudioPassPreparation): AudioSegmentPlan
     return plans;
 }
 
-function resolveScheduledMicroFades(
-    clip: ResolvedAudioPart,
-    firstPlan: AudioSegmentPlan,
-    now: number,
-    needsMicroFadeIn: boolean,
-    needsMicroFadeOut: boolean
-) {
-    const startsMidClip = firstPlan.audibleStartTime > firstPlan.soundStartTime || now > firstPlan.soundStartTime;
+function resolveScheduledMicroFades(input: {
+    clip: ResolvedAudioPart;
+    firstPlan: AudioSegmentPlan;
+    now: number;
+    needsMicroFadeIn: boolean;
+    needsMicroFadeOut: boolean;
+}) {
+    const startsMidClip =
+        input.firstPlan.audibleStartTime > input.firstPlan.soundStartTime ||
+        input.now > input.firstPlan.soundStartTime;
     return {
-        microFadeIn: needsMicroFadeIn && (startsMidClip || !clip.skipMicroFadeIn),
-        microFadeOut: needsMicroFadeOut && !clip.skipMicroFadeOut,
+        microFadeIn: input.needsMicroFadeIn && (startsMidClip || !input.clip.skipMicroFadeIn),
+        microFadeOut: input.needsMicroFadeOut && !input.clip.skipMicroFadeOut,
     };
 }
 
@@ -594,13 +596,13 @@ function emitAudioPart(
                     };
                 }
                 const firstPlan = plans[0]!;
-                const microFades = resolveScheduledMicroFades(
+                const microFades = resolveScheduledMicroFades({
                     clip,
                     firstPlan,
                     now,
                     needsMicroFadeIn,
-                    needsMicroFadeOut
-                );
+                    needsMicroFadeOut,
+                });
                 fadeSchedule = projectAudioClipFadeSchedule({
                     first: firstPlan,
                     last: plans[plans.length - 1]!,
