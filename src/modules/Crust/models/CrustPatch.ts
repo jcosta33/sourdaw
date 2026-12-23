@@ -75,17 +75,77 @@ export function asCrustOversampleFactor(value: number): CrustOversampleFactor | 
     return CRUST_OVERSAMPLE_FACTORS.find((factor) => factor === value) ?? null;
 }
 
-export type CrustStreamingPreset =
-    | 'spotify'
-    | 'youtube'
-    | 'tidal'
-    | 'amazon'
-    | 'ebu_r128'
-    | 'atsc_a85'
-    | 'cd_master'
-    | 'club_dance'
-    | 'hifi'
-    | 'custom';
+export const CRUST_STREAMING_PRESET_IDS = [
+    'spotify',
+    'youtube',
+    'tidal',
+    'amazon',
+    'ebu_r128',
+    'atsc_a85',
+    'cd_master',
+    'club_dance',
+    'hifi',
+    'custom',
+] as const;
+
+export type CrustStreamingPreset = (typeof CRUST_STREAMING_PRESET_IDS)[number];
+
+export function isCrustStreamingPreset(value: unknown): value is CrustStreamingPreset {
+    return typeof value === 'string' && (CRUST_STREAMING_PRESET_IDS as readonly string[]).includes(value);
+}
+
+export type CrustPresetMetadataSnapshot = {
+    presetName: string | null;
+    streamingPreset: CrustStreamingPreset | null;
+};
+
+/** Reads preset display name and loudness target from a version-1 device state chunk; ignores unknown versions or invalid values. */
+export function crustPresetMetadataFromState(
+    state: { version: number; data: { [key: string]: unknown } } | undefined
+): CrustPresetMetadataSnapshot {
+    if (state?.version !== 1) {
+        return { presetName: null, streamingPreset: null };
+    }
+    const rawName = state.data.presetName;
+    const rawTarget = state.data.streamingPreset;
+    return {
+        presetName: typeof rawName === 'string' && rawName.trim().length > 0 ? rawName : null,
+        streamingPreset: isCrustStreamingPreset(rawTarget) ? rawTarget : null,
+    };
+}
+
+/**
+ * Applies preset metadata to a version-1 device state chunk while preserving unrelated keys.
+ * Returns `deviceState: null` when deleting metadata leaves the chunk empty.
+ */
+export function applyCrustPresetMetadataToDeviceState<TValue>(
+    prior: { version: number; data: { [key: string]: TValue } } | null,
+    metadata: CrustPresetMetadataSnapshot
+):
+    | { status: 'unsupported-version' }
+    | { status: 'ok'; deviceState: { version: number; data: { [key: string]: TValue | string } } | null } {
+    if (prior && prior.version !== 1) {
+        return { status: 'unsupported-version' };
+    }
+    const nextData: { [key: string]: TValue | string } = {};
+    if (prior) {
+        for (const [key, value] of Object.entries(prior.data)) {
+            if (key !== 'presetName' && key !== 'streamingPreset') {
+                nextData[key] = value;
+            }
+        }
+    }
+    if (metadata.presetName !== null) {
+        nextData.presetName = metadata.presetName;
+    }
+    if (metadata.streamingPreset !== null) {
+        nextData.streamingPreset = metadata.streamingPreset;
+    }
+    if (Object.keys(nextData).length === 0) {
+        return { status: 'ok', deviceState: null };
+    }
+    return { status: 'ok', deviceState: { version: 1, data: nextData } };
+}
 
 export type CrustPatch = {
     name: string;

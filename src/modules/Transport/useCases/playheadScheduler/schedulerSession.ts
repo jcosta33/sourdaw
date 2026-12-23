@@ -139,6 +139,7 @@ export const schedulerSession = {
     pendingSeam: null as {
         seamAudioTime: number;
         destinationBeat: number;
+        endBeat: number;
         /** Song time from the map that emitted this seam, retained until it sounds. */
         destinationSongSeconds?: number;
         anchorAudioTime: number;

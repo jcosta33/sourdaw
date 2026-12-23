@@ -1237,11 +1237,6 @@
             "count": 3
         }
     },
-    "src/components/daw/visualizers/DelayTaps.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 2
-        }
-    },
     "src/components/daw/visualizers/DistortionCurve.tsx": {
         "eslint/complexity": {
             "count": 1
@@ -5217,11 +5212,6 @@
         }
     },
     "src/modules/Arrangement/handlers/device/__tests__/midiNodelessEffectCommands.integration.spec.ts": {
-        "vitest/no-conditional-expect": {
-            "count": 2
-        }
-    },
-    "src/modules/Arrangement/handlers/device/__tests__/midiNodelessRuntimeGraph.integration.spec.ts": {
         "vitest/no-conditional-expect": {
             "count": 2
         }
@@ -12565,11 +12555,6 @@
             "count": 3
         }
     },
-    "src/modules/Crust/presentations/hooks/useCrustParameterGesture.ts": {
-        "sourdaw-craft/no-positional-boolean-flags": {
-            "count": 1
-        }
-    },
     "src/modules/Crust/presentations/views/CrustPanel.tsx": {
         "eslint/max-lines-per-function": {
             "count": 1
@@ -12707,11 +12692,6 @@
     "src/modules/ElasticAudio/useCases/elasticAudio/__tests__/detectTransients.spec.ts": {
         "vitest/no-conditional-expect": {
             "count": 1
-        }
-    },
-    "src/modules/ElasticAudio/useCases/elasticAudio/__tests__/detectTransientsForClip.spec.ts": {
-        "vitest/no-conditional-expect": {
-            "count": 5
         }
     },
     "src/modules/ElasticAudio/useCases/elasticAudio/__tests__/markElasticDetectionComplete.spec.ts": {
