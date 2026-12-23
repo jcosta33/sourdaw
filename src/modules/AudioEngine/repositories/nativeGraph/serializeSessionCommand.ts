@@ -4,7 +4,7 @@ import {
     type AudioGraphSetTransportCommand,
     type AudioGraphSetTransportMapsCommand,
 } from '../../models/AudioGraphBackend';
-import { type EngineTransportMaps } from '../../models/EngineTransportPosition';
+import { type EngineTransportMaps } from '../../models/EngineTransportMaps';
 
 export type SetTransportWire = Readonly<{
     kind: 'set-transport';

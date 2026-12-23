@@ -240,6 +240,7 @@ afterEach(() => {
     nativeLiveGraphSession.backend = null;
     nativeLiveGraphSession.clipProgrammeSource = null;
     nativeLiveGraphSession.compensationDelaysByStripId = new Map();
+    nativeLiveGraphSession.nativeChainByStripId = new Map();
     nativeLiveGraphSession.loopRegion = null;
     nativeLiveGraphSession.loopEnabled = false;
     nativeEnginePlayheadFeed.reading = null;
@@ -709,6 +710,106 @@ describe('updateNativeLiveGraphSessionTransportMaps single engine batch (#7741)'
         expect(batches).toHaveLength(1);
         expect(batches[0]?.commands.some((command) => command.kind === 'clear-midi')).toBe(false);
         expect(nativeLiveMidiWriter.pendingRearm).toBe(true);
+        expect(nativeLiveMidiWriter.loopBatchInFlight).toBe(false);
+    });
+
+    it('skips sending a stale opening batch when an owed clear resolves during an applied loop batch', async () => {
+        const owedClearStarted = Promise.withResolvers<void>();
+        const owedClearReply = Promise.withResolvers<AudioGraphApplyResult>();
+        const loopStarted = Promise.withResolvers<void>();
+        const loopReply = Promise.withResolvers<AudioGraphApplyResult>();
+        const batches: AudioGraphCommandBatch[] = [];
+
+        installAudioAndMidiSession((batch) => {
+            batches.push(batch);
+            if (batch.commands.some((command) => command.kind === 'set-transport-maps')) {
+                loopStarted.resolve();
+                return loopReply.promise;
+            }
+            if (batch.commands.some((command) => command.kind === 'clear-midi')) {
+                owedClearStarted.resolve();
+                return owedClearReply.promise;
+            }
+            return Promise.resolve(appliedResult());
+        });
+        nativeLiveGraphSession.nativeChainByStripId = new Map([['old-midi', ['old-dev']]]);
+        nativeLiveMidiWriter.owedClears = new Map([
+            ['old-midi\0old-dev', { trackId: 'old-midi', deviceId: 'old-dev' }],
+        ]);
+
+        const armPromise = armNativeLiveMidiWriter({
+            stripTracks: [],
+            attachedInstanceIds: new Set(['inst-1']),
+            carriedStripIds: new Set(['midi-1']),
+            sampleRate: SAMPLE_RATE,
+            positionSeconds: 1,
+        });
+        await owedClearStarted.promise;
+
+        const updatePromise = updateNativeLiveGraphSessionTransportMaps({ transportMaps: mapsWith(LOOP) });
+        await loopStarted.promise;
+        expect(nativeLiveMidiWriter.loopBatchInFlight).toBe(true);
+
+        owedClearReply.resolve(appliedResult({ admittedBatch: 1 }));
+        await armPromise;
+        // Only the owed clear and the loop batch may have been sent — no stale opening batch behind the loop batch.
+        expect(batches.map((batch) => batch.commands.some((command) => command.kind === 'set-transport-maps'))).toEqual(
+            [false, true]
+        );
+
+        loopReply.resolve(appliedResult({ loopEnabled: true, admittedBatch: 2 }));
+        const result = await updatePromise;
+        expect(result).toEqual({ outcome: 'updated' });
+        expect(nativeLiveMidiWriter.pass?.loopRegion).toEqual(LOOP);
+        expect(nativeLiveMidiWriter.loopBatchInFlight).toBe(false);
+        expect(batches).toHaveLength(2);
+    });
+
+    it('keeps openingPending true when an owed clear resolves during a cleanly declined loop batch', async () => {
+        const owedClearStarted = Promise.withResolvers<void>();
+        const owedClearReply = Promise.withResolvers<AudioGraphApplyResult>();
+        const loopStarted = Promise.withResolvers<void>();
+        const loopReply = Promise.withResolvers<AudioGraphApplyResult>();
+        const batches: AudioGraphCommandBatch[] = [];
+
+        installAudioAndMidiSession((batch) => {
+            batches.push(batch);
+            if (batch.commands.some((command) => command.kind === 'set-transport-maps')) {
+                loopStarted.resolve();
+                return loopReply.promise;
+            }
+            if (batch.commands.some((command) => command.kind === 'clear-midi')) {
+                owedClearStarted.resolve();
+                return owedClearReply.promise;
+            }
+            return Promise.resolve(appliedResult());
+        });
+        nativeLiveGraphSession.nativeChainByStripId = new Map([['old-midi', ['old-dev']]]);
+        nativeLiveMidiWriter.owedClears = new Map([
+            ['old-midi\0old-dev', { trackId: 'old-midi', deviceId: 'old-dev' }],
+        ]);
+
+        const armPromise = armNativeLiveMidiWriter({
+            stripTracks: [],
+            attachedInstanceIds: new Set(['inst-1']),
+            carriedStripIds: new Set(['midi-1']),
+            sampleRate: SAMPLE_RATE,
+            positionSeconds: 1,
+        });
+        await owedClearStarted.promise;
+
+        const updatePromise = updateNativeLiveGraphSessionTransportMaps({ transportMaps: mapsWith(LOOP) });
+        await loopStarted.promise;
+        expect(nativeLiveMidiWriter.loopBatchInFlight).toBe(true);
+
+        owedClearReply.resolve(appliedResult({ admittedBatch: 1 }));
+        await armPromise;
+        expect(batches).toHaveLength(2);
+
+        loopReply.resolve({ acceptance: 'rejected', application: 'not-applied', reason: 'refused' });
+        const result = await updatePromise;
+        expect(result).toEqual({ outcome: 'declined', reason: 'refused' });
+        expect(nativeLiveMidiWriter.pass?.openingPending).toBe(true);
         expect(nativeLiveMidiWriter.loopBatchInFlight).toBe(false);
     });
 });

@@ -77,7 +77,7 @@ export async function armNativeLiveMidiWriter(input: ArmNativeLiveMidiWriterInpu
     try {
         await settleOwedMidiClears(epoch);
 
-        if (nativeLiveMidiWriter.epoch !== epoch) {
+        if (nativeLiveMidiWriter.epoch !== epoch || nativeLiveMidiWriter.loopBatchInFlight) {
             return;
         }
 
