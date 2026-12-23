@@ -9,7 +9,6 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { type Clip } from '#/modules/Arrangement/models/Track';
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import { addClip, createTrack, getArrangementHandlers, setTrackStoreState } from '#/modules/Arrangement/useCases';
 import { getAudioRenderingHandlers } from '#/modules/AudioRendering/useCases';
@@ -97,7 +96,7 @@ function liveTypes(side: 'past' | 'future'): string[] {
     return (undoStore.value?.[side] ?? []).map((entry) => (entry.kind === 'action' ? entry.action.type : entry.kind));
 }
 
-function findClip(clipId: string): Clip | undefined {
+function findClip(clipId: string) {
     return trackStore.value?.tracks.flatMap((track) => track.clips).find((clip) => clip.id === clipId);
 }
 
@@ -450,84 +449,143 @@ describe('arrangement clip-editing session replay contracts (#8312 slice 2)', ()
         expect(findTrackColor(MIDI_TRACK_ID)).toBe(sentinelColor);
     });
 
-    it('replays duplicateClip and duplicateClipToNextBar across reload including undo-then-reload-then-redo', async () => {
+    it('replays duplicateClip and duplicateClipToNextBar without caller-supplied targetClipId across reload', async () => {
         const sentinelColor = await seedEarlierSentinelEdit();
-        await executeAppAction({
-            type: 'duplicateClip',
-            payload: { clipId: CLIP_1, targetClipId: 'clip-dup-1' },
-        });
-        await executeAppAction({
-            type: 'duplicateClipToNextBar',
-            payload: { clipId: CLIP_2, targetClipId: 'clip-dup-bar-1' },
-        });
-        expect(findClip('clip-dup-1')).toBeDefined();
-        expect(findClip('clip-dup-bar-1')).toBeDefined();
+        const midiTrackClips = () => trackStore.value?.tracks.find((t) => t.id === MIDI_TRACK_ID)?.clips ?? [];
+        const beforeIds = new Set(midiTrackClips().map((c) => c.id));
+
+        await executeAppAction({ type: 'duplicateClip', payload: { clipId: CLIP_1 } });
+        const dupId = midiTrackClips().find((c) => !beforeIds.has(c.id))?.id;
+        if (!dupId) {
+            throw new Error('Expected duplicateClip to materialize a targetClipId');
+        }
+        expect(automationStore.value?.lanes.some((lane) => lane.clipId === dupId)).toBe(true);
+        beforeIds.add(dupId);
+
+        await executeAppAction({ type: 'duplicateClipToNextBar', payload: { clipId: CLIP_2 } });
+        const dupBarId = midiTrackClips().find((c) => !beforeIds.has(c.id))?.id;
+        if (!dupBarId) {
+            throw new Error('Expected duplicateClipToNextBar to materialize a targetClipId');
+        }
 
         reloadSavedProject();
         expect(liveTypes('past')).toEqual(['setTrackColor', 'duplicateClip', 'duplicateClipToNextBar']);
 
         expect((await undo()).headConsumed).toBe(true);
-        expect(findClip('clip-dup-bar-1')).toBeUndefined();
+        expect(findClip(dupBarId)).toBeUndefined();
         reloadSavedProject();
         expect(liveTypes('future')).toEqual(['duplicateClipToNextBar']);
         await redo();
-        expect(findClip('clip-dup-bar-1')).toBeDefined();
+        expect(findClip(dupBarId)).toBeDefined();
 
         expect((await undo()).headConsumed).toBe(true);
         expect((await undo()).headConsumed).toBe(true);
-        expect(findClip('clip-dup-1')).toBeUndefined();
+        expect(findClip(dupId)).toBeUndefined();
         await redo();
-        expect(findClip('clip-dup-1')).toBeDefined();
+        expect(findClip(dupId)).toBeDefined();
 
         expect((await undo()).headConsumed).toBe(true);
         expect((await undo()).headConsumed).toBe(true);
         expect(findTrackColor(MIDI_TRACK_ID)).toBe(sentinelColor);
-
-        await executeAppAction({
-            type: 'duplicateClip',
-            payload: { clipId: CLIP_1, targetClipId: 'clip-dup-tamper' },
-        });
-        reloadSavedProject((saved) =>
-            rewriteLastPastEntry(saved, (entry) => ({
-                ...entry,
-                inverseAction: {
-                    type: 'discardDuplicatedClip',
-                    payload: { clipId: 'clip-dup-tamper' },
-                },
-            }))
-        );
-        expect(liveTypes('past')).not.toContain('duplicateClip');
     });
 
-    it('drops tampered setClipLoop and setClipStretchMode session entries on reload', async () => {
-        await executeAppAction({ type: 'setClipLoop', payload: { clipId: CLIP_1, enabled: true } });
-        reloadSavedProject((saved) =>
-            rewriteLastPastEntry(saved, (entry) => {
-                const inverse = isRecord(entry.inverseAction) ? entry.inverseAction : {};
-                const payload = isRecord(inverse.payload) ? inverse.payload : {};
-                const replacement: Record<string, unknown> = {};
-                if (isRecord(payload.replacement)) {
-                    for (const [key, value] of Object.entries(payload.replacement)) {
-                        if (key !== 'loopOriginBeat') {
-                            replacement[key] = value;
+    it('drops tampered entries for every remaining clip-editing family on reload', async () => {
+        const tamperCases = [
+            {
+                type: 'crossfadeClips',
+                run: () =>
+                    executeAppAction({
+                        type: 'crossfadeClips',
+                        payload: { clipAId: AUDIO_CLIP_A, clipBId: AUDIO_CLIP_B },
+                    }),
+                mutate: (entry: Record<string, unknown>) => ({
+                    ...entry,
+                    action: {
+                        type: 'crossfadeClips',
+                        payload: { clipAId: AUDIO_CLIP_A, clipBId: AUDIO_CLIP_B, durationBeats: 2 },
+                    },
+                }),
+            },
+            {
+                type: 'setClipLoop',
+                run: () => executeAppAction({ type: 'setClipLoop', payload: { clipId: CLIP_1, enabled: true } }),
+                mutate: (entry: Record<string, unknown>) => {
+                    const inverse = isRecord(entry.inverseAction) ? entry.inverseAction : {};
+                    const payload = isRecord(inverse.payload) ? inverse.payload : {};
+                    const replacement: Record<string, unknown> = {};
+                    if (isRecord(payload.replacement)) {
+                        for (const [key, value] of Object.entries(payload.replacement)) {
+                            if (key !== 'loopOriginBeat') {
+                                replacement[key] = value;
+                            }
                         }
                     }
-                }
-                return {
+                    return { ...entry, inverseAction: { ...inverse, payload: { ...payload, replacement } } };
+                },
+            },
+            {
+                type: 'setClipLoopLength',
+                run: () => executeAppAction({ type: 'setClipLoopLength', payload: { clipId: CLIP_1, loopLength: 2 } }),
+                mutate: (entry: Record<string, unknown>) => ({
                     ...entry,
-                    inverseAction: { ...inverse, payload: { ...payload, replacement } },
-                };
-            })
-        );
-        expect(liveTypes('past')).not.toContain('setClipLoop');
+                    action: { type: 'setClipLoopLength', payload: { clipId: CLIP_1, loopLength: 3 } },
+                }),
+            },
+            {
+                type: 'setClipStretchMode',
+                run: () =>
+                    executeAppAction({ type: 'setClipStretchMode', payload: { clipId: CLIP_1, mode: 'timestretch' } }),
+                mutate: (entry: Record<string, unknown>) => ({
+                    ...entry,
+                    action: { type: 'setClipStretchMode', payload: { clipId: CLIP_1, mode: 'repitch' } },
+                }),
+            },
+            {
+                type: 'setClipStretchRatio',
+                run: () => executeAppAction({ type: 'setClipStretchRatio', payload: { clipId: CLIP_1, ratio: 2 } }),
+                mutate: (entry: Record<string, unknown>) => ({
+                    ...entry,
+                    action: { type: 'setClipStretchRatio', payload: { clipId: CLIP_1, ratio: 3 } },
+                }),
+            },
+            {
+                type: 'fitClipToBeats',
+                run: () => executeAppAction({ type: 'fitClipToBeats', payload: { clipId: CLIP_2, targetBeats: 8 } }),
+                mutate: (entry: Record<string, unknown>) => ({
+                    ...entry,
+                    action: { type: 'fitClipToBeats', payload: { clipId: CLIP_2, targetBeats: 6 } },
+                }),
+            },
+            {
+                type: 'duplicateClip',
+                run: () =>
+                    executeAppAction({
+                        type: 'duplicateClip',
+                        payload: { clipId: CLIP_1, targetClipId: 'clip-dup-tamper' },
+                    }),
+                mutate: (entry: Record<string, unknown>) => ({
+                    ...entry,
+                    inverseAction: { type: 'discardDuplicatedClip', payload: { clipId: 'clip-dup-tamper' } },
+                }),
+            },
+            {
+                type: 'duplicateClipToNextBar',
+                run: () =>
+                    executeAppAction({
+                        type: 'duplicateClipToNextBar',
+                        payload: { clipId: CLIP_2, targetClipId: 'clip-dup-bar-tamper' },
+                    }),
+                mutate: (entry: Record<string, unknown>) => ({
+                    ...entry,
+                    inverseAction: { type: 'discardDuplicatedClip', payload: { clipId: 'clip-dup-bar-tamper' } },
+                }),
+            },
+        ];
 
-        await executeAppAction({ type: 'setClipStretchMode', payload: { clipId: CLIP_1, mode: 'timestretch' } });
-        reloadSavedProject((saved) =>
-            rewriteLastPastEntry(saved, (entry) => ({
-                ...entry,
-                action: { type: 'setClipStretchMode', payload: { clipId: CLIP_1, mode: 'repitch' } },
-            }))
-        );
-        expect(liveTypes('past')).not.toContain('setClipStretchMode');
+        for (const tamperCase of tamperCases) {
+            await tamperCase.run();
+            reloadSavedProject((saved) => rewriteLastPastEntry(saved, tamperCase.mutate));
+            expect(liveTypes('past')).not.toContain(tamperCase.type);
+        }
     });
 });

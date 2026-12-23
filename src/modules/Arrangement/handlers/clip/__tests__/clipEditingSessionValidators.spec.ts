@@ -93,7 +93,7 @@ function makeGlueEntry() {
 
 function makeGuard(copyId: string) {
     return {
-        entityJson: JSON.stringify({ id: copyId }),
+        entityJson: JSON.stringify(makeGlueClip(copyId, 0, 4, 'Copy')),
         midiByClipIdJson: JSON.stringify({}),
         clipSatellitesJson: JSON.stringify([{ clipId: copyId, gainEnvelope: null, warpState: null }]),
         clipAutomationLanesJson: JSON.stringify([]),
@@ -139,6 +139,49 @@ describe('clip editing session validators (#8312 slice 2)', () => {
                         type: 'restoreClipGlueState',
                         payload: { expected: gapExpected, replacement },
                     },
+                })
+            )
+        ).toBe(false);
+
+        const noteFixture = [{ id: 'n1', pitch: 60, startBeat: 0, duration: 1, velocity: 100, channel: 0 }];
+        const nonEmptyMidiData = { ...makeEmptyMidiData(), notes: { present: true, value: noteFixture } };
+        expect(
+            isRestoreClipGlueStatePayload({
+                expected: {
+                    ...expected,
+                    midi: {
+                        ...expected.midi,
+                        clips: [
+                            { clipId: 'c1', data: makeEmptyMidiData() },
+                            { clipId: 'c2', data: makeEmptyMidiData() },
+                            { clipId: 'g1', data: nonEmptyMidiData },
+                        ],
+                    },
+                },
+                replacement,
+            })
+        ).toBe(false);
+        expect(
+            isRestoreClipGlueStatePayload({
+                expected,
+                replacement: {
+                    ...replacement,
+                    midi: {
+                        ...replacement.midi,
+                        clips: [
+                            { clipId: 'c1', data: nonEmptyMidiData },
+                            { clipId: 'c2', data: makeEmptyMidiData() },
+                            { clipId: 'g1', data: makeEmptyMidiData() },
+                        ],
+                    },
+                },
+            })
+        ).toBe(false);
+        expect(
+            isGlueClipsSessionEntry(
+                asEntry({
+                    ...entry,
+                    action: { ...entry.action, payload: { ...entry.action.payload, extra: 1 } },
                 })
             )
         ).toBe(false);
@@ -211,6 +254,46 @@ describe('clip editing session validators (#8312 slice 2)', () => {
                             clipBId: 'b',
                             expected: previous,
                             replacement: { ...next, clipBMidiOffsetBeats: 0.9 },
+                        },
+                    },
+                })
+            )
+        ).toBe(false);
+        expect(
+            isCrossfadeClipsSessionEntry(
+                asEntry({
+                    action: { type: 'crossfadeClips', payload: { clipAId: 'a', clipBId: 'b', extra: 1 } },
+                    inverseAction: {
+                        type: 'restoreCrossfadeClips',
+                        payload: { clipAId: 'a', clipBId: 'b', expected: next, replacement: previous },
+                    },
+                    redoAction: {
+                        type: 'restoreCrossfadeClips',
+                        payload: { clipAId: 'a', clipBId: 'b', expected: previous, replacement: next },
+                    },
+                })
+            )
+        ).toBe(false);
+        expect(
+            isCrossfadeClipsSessionEntry(
+                asEntry({
+                    action: { type: 'crossfadeClips', payload: { clipAId: 'a', clipBId: 'b' } },
+                    inverseAction: {
+                        type: 'restoreCrossfadeClips',
+                        payload: {
+                            clipAId: 'a',
+                            clipBId: 'b',
+                            expected: { ...next, clipBAudioSource: {} },
+                            replacement: previous,
+                        },
+                    },
+                    redoAction: {
+                        type: 'restoreCrossfadeClips',
+                        payload: {
+                            clipAId: 'a',
+                            clipBId: 'b',
+                            expected: previous,
+                            replacement: { ...next, clipBAudioSource: {} },
                         },
                     },
                 })
@@ -419,6 +502,23 @@ describe('clip editing session validators (#8312 slice 2)', () => {
                     inverseAction: {
                         type: 'discardDuplicatedClip',
                         payload: { clipId: 'copy', generatedMidiStateGuard: makeGuard('other') },
+                    },
+                })
+            )
+        ).toBe(false);
+        expect(
+            isDuplicateClipSessionEntry(
+                asEntry({
+                    ...valid,
+                    inverseAction: {
+                        type: 'discardDuplicatedClip',
+                        payload: {
+                            clipId: 'copy',
+                            generatedMidiStateGuard: {
+                                ...makeGuard('copy'),
+                                entityJson: JSON.stringify({ id: 'copy' }),
+                            },
+                        },
                     },
                 })
             )

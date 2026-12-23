@@ -124,6 +124,9 @@ function crossfadeTransitionMatches(
     if (!geometryValid || !optionalPresenceMatches(previous, next)) {
         return false;
     }
+    if (next.clipBAudioSource !== undefined && !Object.hasOwn(next.clipBAudioSource, 'audioOffsetSeconds')) {
+        return false;
+    }
     if (previous.clipBMidiOffsetBeats !== undefined) {
         const expectedMidiOffset = Math.max(
             0,
@@ -134,12 +137,21 @@ function crossfadeTransitionMatches(
     return true;
 }
 
-function isValidCrossfadeActionPayload(payload: { clipAId: string; clipBId: string; durationBeats?: number }): boolean {
-    if (
-        !isNonEmptyString(payload.clipAId) ||
-        !isNonEmptyString(payload.clipBId) ||
-        payload.clipAId === payload.clipBId
-    ) {
+const ACTION_KEYS = ['clipAId', 'clipBId', 'durationBeats'] as const;
+
+function isValidCrossfadeActionPayload(payload: unknown): payload is {
+    clipAId: string;
+    clipBId: string;
+    durationBeats?: number;
+} {
+    if (!isRecord(payload)) {
+        return false;
+    }
+    const keysAllowed = Object.keys(payload).every((key) => (ACTION_KEYS as readonly string[]).includes(key));
+    if (!keysAllowed || !isNonEmptyString(payload.clipAId) || !isNonEmptyString(payload.clipBId)) {
+        return false;
+    }
+    if (payload.clipAId === payload.clipBId) {
         return false;
     }
     return payload.durationBeats === undefined || (isFiniteNumber(payload.durationBeats) && payload.durationBeats >= 0);

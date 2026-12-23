@@ -2,6 +2,7 @@ import { isExactAutomationLaneSnapshots } from '#/modules/Automation/useCases';
 import { type HandlerSessionActionEntry } from '#/utils/handlerContract';
 import { isRecord } from '#/utils/structuralEquality';
 
+import { isClipShape } from '../../stores/isExactClipSnapshot';
 import { clipSatelliteStateCodec } from '../../useCases/timeOperations/clipSatelliteStateCodec';
 import { isRetiredTakeLanes } from '../isRetiredTakeLanes';
 
@@ -53,7 +54,7 @@ function isCreatedClipStateGuard(value: unknown, copyId: string): boolean {
         const lanes: unknown = JSON.parse(strings.clipAutomationLanesJson);
         const decodedSatellites = clipSatelliteStateCodec.decodeEntries(satellites);
         return (
-            isRecord(entity) &&
+            isClipShape(entity) &&
             entity.id === copyId &&
             isRecord(midiByClipId) &&
             decodedSatellites !== null &&
