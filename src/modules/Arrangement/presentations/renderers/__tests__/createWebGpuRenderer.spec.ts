@@ -18,7 +18,7 @@ import {
     type TimelineRenderModel,
     type TrackRenderModel,
 } from '../../../models/TimelineRenderModel';
-import { HINT_BAR_ALPHA } from '../clipAppearance';
+import { FADE_WEDGE_ALPHA, HINT_BAR_ALPHA } from '../clipAppearance';
 import { drawClip } from '../clipDrawing';
 import { createWebGpuRenderer } from '../createWebGpuRenderer';
 import { CLIP_LABEL_ASCENT_CSS_PX, CLIP_LABEL_INSET_CSS_PX } from '../clipLabel';
@@ -404,6 +404,8 @@ type DecodedRect = {
     alpha: number;
     /** Both sides vertical and the top level: a rectangle rather than a sloped stroke or triangle. */
     upright: boolean;
+    /** Top left, top right, bottom left and bottom right, as the quad was written. */
+    corners: [number, number][];
 };
 
 /** A coordinate without the noise of its round trip through 32-bit clip space. */
@@ -441,6 +443,10 @@ function decode_rects(handles: WebGpuMockHandles, canvas: HTMLCanvasElement): De
             rgb: [2, 3, 4].map((channel) => Math.round(data[base + channel]! * 255)),
             alpha: data[base + 5]!,
             upright: data[base] === data[base + 12] && data[base + 1] === data[base + 7],
+            corners: [0, 6, 12, 24].map((vertex) => [
+                device_px(((data[base + vertex]! + 1) / 2) * canvas.width),
+                device_px(((1 - data[base + vertex + 1]!) / 2) * canvas.height),
+            ]),
         });
     }
     return rects;
@@ -2558,6 +2564,88 @@ describe('createWebGpuRenderer frame composition', () => {
         expect(sloped[0]!.x1).toBeCloseTo(100, 0);
         expect(sloped[0]!.y1).toBeCloseTo(46, 0);
         expect(sloped[0]!.x2).toBeCloseTo(50, 0);
+    });
+
+    /** The fade wedges, and each fade line's two ends, midway across its stroke. */
+    const fades_of = (rects: DecodedRect[]) => {
+        const middle = ([ax, ay]: [number, number], [bx, by]: [number, number]): [number, number] => [
+            Math.round((ax + bx) / 2),
+            Math.round((ay + by) / 2),
+        ];
+        return {
+            wedges: rects_in(rects, readTimelinePalette().lane.rgba, FADE_WEDGE_ALPHA).map((rect) => rect.corners),
+            lines: rects_in(rects, content_ink('#336699'), 1)
+                .filter((rect) => !rect.upright)
+                .map(({ corners }) => [middle(corners[0]!, corners[2]!), middle(corners[1]!, corners[3]!)]),
+        };
+    };
+
+    it('draws a full fade-in and fade-out as one triangle and one line each', async () => {
+        const plain = clip_at('faded', 0, 4);
+        const faded = { ...plain, fadeInBeats: 1, fadeOutBeats: 1 };
+
+        const unfaded = await render([track_of('t', 0, [plain])], 48);
+        const { rects } = await render([track_of('t', 0, [faded])], 48);
+
+        expect(fades_of(rects).wedges).toEqual([
+            [
+                [0, 2],
+                [25, 2],
+                [0, 46],
+                [0, 46],
+            ],
+            [
+                [100, 2],
+                [75, 2],
+                [100, 46],
+                [100, 46],
+            ],
+        ]);
+        expect(rects).toHaveLength(unfaded.rects.length + 4);
+    });
+
+    it('cuts the wedge and the line of a partial fade at its gains', async () => {
+        const plain = clip_at('faded', 0, 4);
+        // The row runs from y 2 to 46: gain 0.5 is y 24 and gain 0.25 is y 35.
+        const faded = {
+            ...plain,
+            fadeInBeats: 1,
+            fadeInStartGain: 0.5,
+            fadeOutBeats: 1,
+            fadeOutStartGain: 0.5,
+            fadeOutEndGain: 0.25,
+        };
+
+        const unfaded = await render([track_of('t', 0, [plain])], 48);
+        const { rects } = await render([track_of('t', 0, [faded])], 48);
+
+        expect(fades_of(rects)).toEqual({
+            wedges: [
+                [
+                    [0, 2],
+                    [25, 2],
+                    [0, 24],
+                    [0, 24],
+                ],
+                [
+                    [100, 2],
+                    [75, 2],
+                    [100, 35],
+                    [75, 24],
+                ],
+            ],
+            lines: [
+                [
+                    [0, 24],
+                    [25, 2],
+                ],
+                [
+                    [100, 35],
+                    [75, 24],
+                ],
+            ],
+        });
+        expect(rects).toHaveLength(unfaded.rects.length + 4);
     });
 
     it('fills a folder row in the folder ink and names it', async () => {

@@ -22,6 +22,10 @@ import {
     clipDisplayName,
     clipInkVariant,
     FADE_WEDGE_ALPHA,
+    fadeInEndY,
+    fadeInStartY,
+    fadeOutEndY,
+    fadeOutStartY,
     generatingBodyAlpha,
     HINT_BAR_ALPHA,
     hintBarCount,
@@ -391,25 +395,37 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
         batch.line(tipX, tipY, tipX - 2 * dpr, tipY + 2 * dpr, 1.2 * dpr, ink.content.rgba, alpha);
     }
 
-    /** A darkened triangle at one end and its diagonal, from the outer foot to the inner head. */
-    function drawFade(edgeX: number, innerX: number, box: ClipBox, ink: ClipInk, alpha: number): void {
+    /**
+     * The darkened wedge above a fade line and the line itself, from the clip's edge to the fade's
+     * inner end. An inner end at full gain folds the wedge's fourth corner onto the edge's.
+     */
+    function drawFade(
+        edgeX: number,
+        edgeY: number,
+        innerX: number,
+        innerY: number,
+        box: ClipBox,
+        ink: ClipInk,
+        alpha: number
+    ): void {
         const lane = palette.lane.rgba;
+        const cutInside = innerY > box.top;
         batch.quad(
             edgeX,
             box.top,
             innerX,
             box.top,
             edgeX,
-            box.bottom,
-            edgeX,
-            box.bottom,
+            edgeY,
+            cutInside ? innerX : edgeX,
+            cutInside ? innerY : edgeY,
             lane,
             lane,
             0,
             0,
             alpha * FADE_WEDGE_ALPHA
         );
-        batch.line(edgeX, box.bottom, innerX, box.top, dpr, ink.content.rgba, alpha);
+        batch.line(edgeX, edgeY, innerX, innerY, dpr, ink.content.rgba, alpha);
     }
 
     /**
@@ -471,11 +487,18 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
         if (clip.type === 'audio') {
             const length = box.right - box.left;
             const perBeat = model.pixelsPerBeat * dpr;
+            const height = box.bottom - box.top;
             if (clip.fadeInBeats > 0) {
-                drawFade(box.left, box.left + Math.min(clip.fadeInBeats * perBeat, length), box, ink, alpha);
+                const innerX = box.left + Math.min(clip.fadeInBeats * perBeat, length);
+                const edgeY = fadeInStartY(clip, box.top, height);
+                const innerY = fadeInEndY(clip, box.top, height);
+                drawFade(box.left, edgeY, innerX, innerY, box, ink, alpha);
             }
             if (clip.fadeOutBeats > 0) {
-                drawFade(box.right, box.right - Math.min(clip.fadeOutBeats * perBeat, length), box, ink, alpha);
+                const innerX = box.right - Math.min(clip.fadeOutBeats * perBeat, length);
+                const edgeY = fadeOutEndY(clip, box.top, height);
+                const innerY = fadeOutStartY(clip, box.top, height);
+                drawFade(box.right, edgeY, innerX, innerY, box, ink, alpha);
             }
         }
     }
