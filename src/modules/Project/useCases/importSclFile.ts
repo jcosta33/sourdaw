@@ -32,16 +32,20 @@ function handleImportSclError(error: unknown, isCurrent: () => boolean): void {
     console.error('Scala import error:', error);
 }
 
-export async function importSclFile(): Promise<void> {
+function createImportAuthority(): () => boolean {
     const request = ++latestImportRequest;
     const authority = captureProjectTransitionAuthority();
     const projectIdentity = captureProjectIdentity();
     const initialized = projectStore.value?.initialized;
-    const isCurrent = () =>
+    return () =>
         request === latestImportRequest &&
         authority.isCurrent() &&
         captureProjectIdentity() === projectIdentity &&
         projectStore.value?.initialized === initialized;
+}
+
+export async function importSclFile(): Promise<void> {
+    const isCurrent = createImportAuthority();
     if (!isCurrent()) {
         return;
     }
