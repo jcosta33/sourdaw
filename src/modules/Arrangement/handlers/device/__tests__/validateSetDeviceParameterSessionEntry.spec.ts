@@ -283,6 +283,59 @@ describe('handleSetDeviceParameter.validateSessionEntry', () => {
             ).toBe(false);
         });
 
+        it('rejects deleteParameter: false on forward, inverse, and redo', () => {
+            expect(
+                validate({
+                    action: action({ deleteParameter: false }),
+                    inverseAction: guardedInverse(),
+                    redoAction: guardedRedo(),
+                })
+            ).toBe(false);
+            expect(
+                validate({
+                    action: action(),
+                    inverseAction: guardedInverse({ deleteParameter: false }),
+                    redoAction: guardedRedo(),
+                })
+            ).toBe(false);
+            expect(
+                validate({
+                    action: action(),
+                    inverseAction: guardedInverse(),
+                    redoAction: guardedRedo({ deleteParameter: false }),
+                })
+            ).toBe(false);
+        });
+
+        it('rejects empty deviceId/paramId and empty or duplicate expectedDeviceIds', () => {
+            expect(
+                validate({
+                    action: action({ deviceId: '' }),
+                    inverseAction: guardedInverse({ deviceId: '', expectedDeviceIds: [''] }),
+                })
+            ).toBe(false);
+            expect(
+                validate({
+                    action: action({ paramId: '' }),
+                    inverseAction: guardedInverse({ paramId: '' }),
+                })
+            ).toBe(false);
+            expect(
+                validate({
+                    action: action(),
+                    inverseAction: guardedInverse({ expectedDeviceIds: [DEVICE_ID, ''] }),
+                    redoAction: guardedRedo({ expectedDeviceIds: [DEVICE_ID, ''] }),
+                })
+            ).toBe(false);
+            expect(
+                validate({
+                    action: action(),
+                    inverseAction: guardedInverse({ expectedDeviceIds: [DEVICE_ID, DEVICE_ID] }),
+                    redoAction: guardedRedo({ expectedDeviceIds: [DEVICE_ID, DEVICE_ID] }),
+                })
+            ).toBe(false);
+        });
+
         it('rejects non-finite values and expectedValues', () => {
             expect(
                 validate({

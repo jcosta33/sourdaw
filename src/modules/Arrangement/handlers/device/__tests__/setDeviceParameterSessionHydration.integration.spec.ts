@@ -66,8 +66,10 @@ function projectedParams(): Record<string, number> | undefined {
     return trackStore.value?.tracks[0]?.devices.find((device) => device.id === DEVICE_ID)?.parameterValues;
 }
 
-function flushPersistence(): Promise<void> {
-    return new Promise((resolve) => queueMicrotask(resolve));
+async function waitForPersistedSessionMirror(): Promise<void> {
+    await vi.waitFor(() => {
+        expect(sessionStorage.getItem(UNDO_SESSION_KEY)).not.toBeNull();
+    });
 }
 
 async function commit(action: Parameters<typeof executeAppAction>[0]): Promise<void> {
@@ -193,7 +195,7 @@ describe('setDeviceParameter session hydration', () => {
             type: 'setDeviceParameter',
             payload: { deviceId: DEVICE_ID, paramId: 'comp-threshold', value: -45 },
         });
-        await flushPersistence();
+        await waitForPersistedSessionMirror();
         expect(documentParams()).toEqual({ 'comp-threshold': -45, 'comp-ratio': 4 });
 
         const mirror = readStoredMirror();
@@ -229,7 +231,7 @@ describe('setDeviceParameter session hydration', () => {
                 type: 'setDeviceParameter',
                 payload: { deviceId: DEVICE_ID, paramId: 'comp-threshold', value: -45 },
             });
-            await flushPersistence();
+            await waitForPersistedSessionMirror();
 
             const mirror = readStoredMirror();
             const forgedEntry = cloneFirstPastEntry(mirror);
@@ -248,7 +250,7 @@ describe('setDeviceParameter session hydration', () => {
             type: 'setDeviceParameter',
             payload: { deviceId: DEVICE_ID, paramId: 'comp-threshold', value: -45 },
         });
-        await flushPersistence();
+        await waitForPersistedSessionMirror();
 
         const mirror = readStoredMirror();
         const forgedEntry = cloneFirstPastEntry(mirror);
@@ -268,7 +270,7 @@ describe('setDeviceParameter session hydration', () => {
             type: 'setDeviceParameter',
             payload: { deviceId: DEVICE_ID, paramId: 'comp-auto-makeup', value: 0 },
         });
-        await flushPersistence();
+        await waitForPersistedSessionMirror();
 
         const mirror = readStoredMirror();
         const absentMismatch = cloneFirstPastEntry(mirror);
@@ -294,7 +296,7 @@ describe('setDeviceParameter session hydration', () => {
             type: 'setDeviceParameter',
             payload: { deviceId: DEVICE_ID, paramId: 'comp-threshold', value: -45 },
         });
-        await flushPersistence();
+        await waitForPersistedSessionMirror();
 
         const mirror = readStoredMirror();
         hydrateWithProductionContract(mirror);
@@ -314,7 +316,7 @@ describe('setDeviceParameter session hydration', () => {
             type: 'setDeviceParameter',
             payload: { deviceId: DEVICE_ID, paramId: 'comp-auto-makeup', value: 0 },
         });
-        await flushPersistence();
+        await waitForPersistedSessionMirror();
         expect(Object.hasOwn(documentParams() ?? {}, 'comp-auto-makeup')).toBe(true);
 
         const mirror = readStoredMirror();
@@ -333,7 +335,7 @@ describe('setDeviceParameter session hydration', () => {
             type: 'setDeviceParameter',
             payload: { deviceId: DEVICE_ID, paramId: 'comp-threshold', value: -45 },
         });
-        await flushPersistence();
+        await waitForPersistedSessionMirror();
 
         const mirror = readStoredMirror();
         const legacyEntry: Record<string, unknown> = {

@@ -26,6 +26,9 @@ function hasGuardMetadata(payload: SetDeviceParameterPayload): boolean {
 }
 
 function isSelfConsistentPayload(payload: SetDeviceParameterPayload): boolean {
+    if (!isNonEmptyString(payload.deviceId) || !isNonEmptyString(payload.paramId)) {
+        return false;
+    }
     if (!Number.isFinite(payload.value)) {
         return false;
     }
@@ -73,7 +76,12 @@ function hasCompleteInverseGuards(inverse: SetDeviceParameterPayload): boolean {
     if (!isNonEmptyString(inverse.expectedTrackId) || !isNonEmptyString(inverse.expectedDeviceType)) {
         return false;
     }
-    if (!Array.isArray(inverse.expectedDeviceIds) || !inverse.expectedDeviceIds.includes(inverse.deviceId)) {
+    if (
+        !Array.isArray(inverse.expectedDeviceIds) ||
+        !inverse.expectedDeviceIds.every(isNonEmptyString) ||
+        new Set(inverse.expectedDeviceIds).size !== inverse.expectedDeviceIds.length ||
+        !inverse.expectedDeviceIds.includes(inverse.deviceId)
+    ) {
         return false;
     }
     if (inverse.expectedValuePresent !== true || typeof inverse.expectedValue !== 'number') {
@@ -198,7 +206,11 @@ function extractValidRedoPayload(
         return { valid: false };
     }
     const { payload } = redoAction;
-    if (payload.deleteParameter === true || !isSelfConsistentPayload(payload) || !hasSameTarget(forward, payload)) {
+    if (
+        payload.deleteParameter !== undefined ||
+        !isSelfConsistentPayload(payload) ||
+        !hasSameTarget(forward, payload)
+    ) {
         return { valid: false };
     }
     return { valid: true, payload };
@@ -217,7 +229,7 @@ export function validateSetDeviceParameterSessionEntry(entry: HandlerSessionActi
         return false;
     }
     const forward = entry.action.payload;
-    if (forward.deleteParameter === true || !isSelfConsistentPayload(forward)) {
+    if (forward.deleteParameter !== undefined || !isSelfConsistentPayload(forward)) {
         return false;
     }
     if (entry.inverseAction === null) {
