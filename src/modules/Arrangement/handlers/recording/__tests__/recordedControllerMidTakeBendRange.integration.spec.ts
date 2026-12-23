@@ -113,7 +113,7 @@ function sendNullRpn(beat: number): void {
     sendLive(beat, 0xb0, 100, 127);
 }
 
-function rangesAt(clipId: string, ...beats: number[]): number[] {
+function rangesAt(clipId: string, ...beats: number[]): (number | undefined)[] {
     const channelRows = (midiStore.value?.ccByClipId[clipId] ?? [])
         .filter((row) => row.channel === 0)
         .toSorted((left, right) => left.beat - right.beat);
@@ -216,9 +216,9 @@ describe('carried-over clip bend-range commit order and undo/redo identity (#553
         const takeACommittedCc = structuredClone(midiStore.value?.ccByClipId[clipId]);
         const takeACommittedBend = structuredClone(midiStore.value?.pitchBendByClipId[clipId]);
         const takeAEntry = undoHistoryStore.value?.past[0];
-        expect(takeAEntry?.redoAction?.type).toBe('restoreRecording');
-        const takeASnapshot =
-            takeAEntry?.redoAction?.type === 'restoreRecording' ? takeAEntry.redoAction.payload : undefined;
+        const takeARedo = takeAEntry && 'redoAction' in takeAEntry ? takeAEntry.redoAction : undefined;
+        expect(takeARedo?.type).toBe('restoreRecording');
+        const takeASnapshot = takeARedo?.type === 'restoreRecording' ? takeARedo.payload : undefined;
         expect(takeACommittedCc).toEqual(takeASnapshot?.midiCcSnapshot);
         expect(takeACommittedBend).toEqual(takeASnapshot?.midiPitchBendSnapshot);
         expect(rangesAt(clipId, 1, 1.5, 3)).toEqual([12, 2, 12]);
