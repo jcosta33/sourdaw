@@ -232,7 +232,7 @@ describe('handleSetYeastProcessorParam', () => {
                         bypassed: false,
                         params: { gate: 0.35 },
                     },
-                    index: 0,
+                    atIndex: 0,
                 },
             },
         };
@@ -256,6 +256,35 @@ describe('handleSetYeastProcessorParam', () => {
                 expectedValue: 0.75,
             },
         });
+    });
+
+    it('refuses a parameter edit on a missing device after adding on another device', () => {
+        seedRack(rackWith([]));
+        const addAction = {
+            type: 'addYeastProcessor' as const,
+            payload: {
+                processorId: 'arp-4',
+                type: 'arpeggiator' as const,
+                name: 'Arpeggiator',
+                deviceId: 'yeast-1',
+            },
+        };
+        const editAction = {
+            type: 'setYeastProcessorParam' as const,
+            payload: {
+                processorId: 'arp-4',
+                deviceId: 'missing-device',
+                paramId: 'gate',
+                value: 0.5,
+            },
+        };
+
+        expect(
+            handleSetYeastProcessorParam.validate!(editAction, {
+                actions: [addAction, editAction],
+                actionIndex: 1,
+            })
+        ).toBe(false);
     });
 
     it('is undoable and declares conflict capability', () => {

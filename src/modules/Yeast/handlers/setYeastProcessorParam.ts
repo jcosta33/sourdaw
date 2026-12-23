@@ -11,6 +11,7 @@ import {
     bindFreshRackDevice,
     editsSameRack,
     findRackProcessor,
+    resolveAddRack,
     resolveDescribedProcessorRack,
     resolveProcessorRack,
     resolveNoopProcessorRack,
@@ -41,10 +42,12 @@ function plannedProcessor(
     let processor = liveProcessor;
     for (const action of context.actions.slice(0, context.actionIndex)) {
         if (action.type === 'addYeastProcessor') {
-            if (
-                action.payload.processorId !== current.payload.processorId ||
-                !editsSameRack(current, action, context)
-            ) {
+            if (action.payload.processorId !== current.payload.processorId) {
+                continue;
+            }
+            const currentRack = resolveAddRack(current.payload, context);
+            const addRack = resolveAddRack(action.payload, context);
+            if (!currentRack || !addRack || currentRack.deviceId !== addRack.deviceId) {
                 continue;
             }
             processor = action.payload.restore
