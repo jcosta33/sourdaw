@@ -1,6 +1,7 @@
 import { bytesToBase64 } from '#/utils/base64';
 
 import { projectOriginalMediaPort } from '../../../ports/projectOriginalMediaPort';
+import { ProjectFileTooLargeError } from '../../../repositories/project/serializeProjectFile';
 import { collectProjectOriginalHashes } from '../helpers/collectProjectOriginalHashes';
 
 import type { ProjectData } from '../../../models/ProjectData';
@@ -12,6 +13,16 @@ type ProjectOriginalMediaArchive = {
 };
 
 export type ProjectDataWithOriginalMedia = ProjectData & { originalMedia: ProjectOriginalMediaArchive };
+
+/** Encoding bytes already in memory can only fail because the text is longer
+ * than this engine holds, so no project file can carry the original (#3778). */
+function encodeOriginal(bytes: Uint8Array): string {
+    try {
+        return bytesToBase64(bytes);
+    } catch (error) {
+        throw new ProjectFileTooLargeError(error);
+    }
+}
 
 export async function buildProjectOriginalMediaArchive(
     data: ProjectData,
@@ -31,7 +42,7 @@ export async function buildProjectOriginalMediaArchive(
         if (!shouldContinue()) {
             throw new Error('Project changed during original media export');
         }
-        assets.push({ hash, bytes: bytesToBase64(new Uint8Array(await blob.arrayBuffer())) });
+        assets.push({ hash, bytes: encodeOriginal(new Uint8Array(await blob.arrayBuffer())) });
     }
     if (!shouldContinue()) {
         throw new Error('Project changed during original media export');

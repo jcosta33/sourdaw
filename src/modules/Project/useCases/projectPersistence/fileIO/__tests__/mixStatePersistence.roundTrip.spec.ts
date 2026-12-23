@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
@@ -17,10 +17,6 @@ import { cvGateStore, defaultCvGateState } from '#/modules/CvGate/stores';
 import { hydrateModuleStoresFromProjectData } from '../../helpers/hydrateModuleStoresFromProjectData';
 import { isHydratableProjectData } from '../../helpers/isHydratableProjectData';
 import { buildProjectData } from '../buildProjectData';
-
-vi.mock('../../../arrangement/syncCurrentArrangementToStore', () => ({
-    syncCurrentArrangementToStore: vi.fn(),
-}));
 
 /** −6 dB expressed as the linear multiplier the VCA master actually applies. */
 const MINUS_SIX_DB_GAIN = 10 ** (-6 / 20);

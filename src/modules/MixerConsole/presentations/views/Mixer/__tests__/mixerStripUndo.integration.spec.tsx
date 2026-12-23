@@ -297,6 +297,8 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         findMidiTransformDevice: actual.findMidiTransformDevice,
         isMidiTransformDevice: actual.isMidiTransformDevice,
         commitPitchEdit: vi.fn(),
+        openCachedAudioBufferExport: vi.fn(),
+        isAudioExportTooLargeError: vi.fn(() => false),
         captureOfflineRenderSessionSource: vi.fn(() => {
             throw new Error('Unexpected selection render capture in this fixture');
         }),

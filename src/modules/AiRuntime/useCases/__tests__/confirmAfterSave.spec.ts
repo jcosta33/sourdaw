@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { writeActiveArrangementEntry } from '#/app/__tests__/writeActiveArrangementEntry';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import {
@@ -40,7 +41,6 @@ import {
     projectStore,
     type ProjectStoreState,
 } from '#/modules/Project/stores';
-import { buildProjectData } from '#/modules/Project/useCases';
 import { getTransportHandlers } from '#/modules/Transport/useCases';
 
 import { type ExecutableRuntimeAction } from '../../models/ExecutableRuntimeAction';
@@ -150,14 +150,12 @@ function currentProject(): ProjectStoreState {
 
 /**
  * The root writes `saveProject` performs, in its order: it publishes a fresh save timestamp, then
- * serializes through `buildProjectData`, which refreshes the active arrangement's entry from the
- * live slots. Nothing a musician edited moves.
+ * rewrites the active arrangement's entry from the live slots. Nothing a musician edited moves.
  */
 async function writeSave(): Promise<void> {
     const project = currentProject();
     projectStore.set({ ...project, updatedAt: project.updatedAt + 30_000, dirty: true });
-    await buildProjectData({ includeAudioBuffers: false });
-    flushAutomergeStorageWrites();
+    writeActiveArrangementEntry();
 }
 
 function activeArrangementTrackIds(): string[] {

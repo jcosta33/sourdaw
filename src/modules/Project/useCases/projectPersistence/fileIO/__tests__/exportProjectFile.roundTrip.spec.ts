@@ -36,9 +36,8 @@ import { midiLearnProjection } from '../midiLearnProjection';
 // Heavy / side-effecting boundaries — stubbed so the export runs deterministically
 // against the real stores we seed below. vi.mock is hoisted above these imports.
 vi.mock('../../../../repositories/project/downloadProjectFile', () => ({
-    downloadProjectFile: vi.fn(() => Promise.resolve('written' as const)),
+    downloadProjectFile: vi.fn(() => Promise.resolve({ status: 'written' as const, fileName: 'P.sourdaw' })),
 }));
-vi.mock('../../../arrangement/syncCurrentArrangementToStore', () => ({ syncCurrentArrangementToStore: vi.fn() }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 // The save reads the settled-take count with its snapshot; no take is recorded here.
 vi.mock('#/modules/Transport/useCases', () => ({ countSettledTakes: () => 0 }));
@@ -58,7 +57,13 @@ vi.mock('#/modules/Routing/useCases', () => ({
 }));
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
+    const exportCachedAudioBuffers = vi.fn().mockResolvedValue({});
     return {
+        isAudioExportTooLargeError: () => false,
+        openCachedAudioBufferExport: ({ bufferIds }: { bufferIds: string[] }) => ({
+            exportBuffers: () => exportCachedAudioBuffers({ bufferIds }),
+            release: () => undefined,
+        }),
         isNativeProgrammeOutputOwned: () => false,
         requestNativeLiveClipMove: vi.fn(),
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
@@ -108,7 +113,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         projectsToDifferentNativeBank: vi.fn(() => false),
         nativeLiveGraphSessionSplice: vi.fn(() => Promise.resolve({ outcome: 'skipped', reason: 'no session' })),
         discardDecodedAudioFile: vi.fn(),
-        exportCachedAudioBuffers: vi.fn().mockResolvedValue({}),
+        exportCachedAudioBuffers,
         addMidiFxToStrip: vi.fn(),
         analyzePitchForClip: vi.fn(),
         applyNoteExpression: vi.fn(),
@@ -239,6 +244,8 @@ cvGateProjection.configure({ readCvGate: () => cvGateStore.value });
 describe('exportProjectFile round-trip shape', () => {
     beforeEach(() => {
         registerProjectSlotProjections();
+        // Export refuses a project that is still loading, as the store's default is.
+        projectStore.set({ ...structuredClone(defaultProjectStoreState), loading: false });
         vi.mocked(downloadProjectFile).mockClear();
         vi.mocked(notifyUser).mockClear();
         vi.mocked(exportCachedAudioBuffers).mockClear();
@@ -525,7 +532,8 @@ describe('exportProjectFile round-trip shape', () => {
                     midi: { notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} },
                 },
             ],
-            activeArrangementId: 'arrangement-a',
+            // Not the open arrangement, whose entry the export reads from the live stores.
+            activeArrangementId: 'elsewhere',
         });
 
         await exportProjectFile();
@@ -549,7 +557,7 @@ describe('exportProjectFile round-trip shape', () => {
         expect(saved_arrangement_clip).toMatchObject({ bufferId: 'buf-arrangement-clip' });
         expect(saved_arrangement_clip).not.toHaveProperty('audioBufferId');
         expect(notifyUser).toHaveBeenCalledWith(
-            '4 audio files could not be bundled with the export — the project may not play back correctly on another machine.',
+            'Project exported to "P.sourdaw", but 4 audio files could not be bundled — the project may not play back correctly on another machine.',
             'warning'
         );
     });

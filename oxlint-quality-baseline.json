@@ -14764,22 +14764,12 @@
             "count": 2
         }
     },
-    "src/modules/Project/presentations/views/__tests__/recentMenuSwitchAfterBootRestore.integration.spec.tsx": {
-        "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 1
-        }
-    },
     "src/modules/Project/repositories/nativeFileDialog/helpers.ts": {
         "typescript/no-non-null-assertion": {
             "count": 1
         }
     },
     "src/modules/Project/repositories/nativeTuning/parseScl.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
-    "src/modules/Project/repositories/project/downloadProjectFile.ts": {
         "eslint/complexity": {
             "count": 1
         }
@@ -15032,25 +15022,6 @@
     "src/modules/Project/useCases/projectPersistence/fileIO/__tests__/vcaFoundationLifecycle.spec.ts": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 2
-        }
-    },
-    "src/modules/Project/useCases/projectPersistence/fileIO/buildProjectData.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 2
-        },
-        "sourdaw-craft/no-spread-clone-array-method": {
-            "count": 1
-        }
-    },
-    "src/modules/Project/useCases/projectPersistence/fileIO/exportProjectFile.ts": {
-        "eslint/complexity": {
-            "count": 1
         }
     },
     "src/modules/Project/useCases/projectPersistence/fileIO/hydrateArrangementTracks.ts": {

@@ -1,11 +1,7 @@
 import { beforeEach, describe, it, expect, vi } from 'vitest';
 
-const syncCurrentArrangementToStoreMock = vi.hoisted(() => vi.fn());
 const flushAutomergeStorageWritesMock = vi.hoisted(() => vi.fn());
 const captureProjectRevisionMock = vi.hoisted(() => vi.fn<() => string>());
-vi.mock('../../../arrangement/syncCurrentArrangementToStore', () => ({
-    syncCurrentArrangementToStore: syncCurrentArrangementToStoreMock,
-}));
 vi.mock('#/infra/store/storage/createAutomergeStorage', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/infra/store/storage/createAutomergeStorage')>()),
     flushAutomergeStorageWrites: flushAutomergeStorageWritesMock,
@@ -18,9 +14,7 @@ vi.mock('#/modules/Routing/stores', () => ({
     readPersistedClapAuxReturn: () => clapAuxReturnStoreMock.value.route ?? undefined,
 }));
 vi.mock('#/modules/Routing/useCases', () => ({ getAllSidechainRoutes: getAllSidechainRoutesMock }));
-const exportCachedAudioBuffersMock = vi.hoisted(() => vi.fn());
 vi.mock('#/modules/AudioEngine/useCases', () => ({
-    exportCachedAudioBuffers: exportCachedAudioBuffersMock,
     isMidiTransformDevice: (deviceType: string) => deviceType === 'yeast',
 }));
 const agentProjectRepairStateStoreMock = vi.hoisted((): { value: unknown } => ({ value: null }));
@@ -113,7 +107,9 @@ import { readYeastRack } from '#/modules/Yeast/stores';
 import { type ProjectClapAuxReturn, type ProjectSidechainRoute } from '../../../../models/ProjectData';
 import { sanitize_arrangement_store_state } from '../../../../stores/arrangementStore';
 import { buildProjectData } from '../buildProjectData';
+import { captureProjectSnapshot } from '../captureProjectSnapshot';
 import { cvGateProjection } from '../cvGateProjection';
+import { embedProjectAudio } from '../embedProjectAudio';
 import { midiLearnProjection } from '../midiLearnProjection';
 import { rackProcessorReader } from '../rackProcessorReader';
 
@@ -140,6 +136,14 @@ function yeastDeviceTrack(trackId: string, deviceId: string): Record<string, unk
     };
 }
 
+function capturedSnapshot() {
+    const capture = captureProjectSnapshot();
+    if (capture.status !== 'captured') {
+        throw new Error(`Expected a captured snapshot, got ${capture.reason}`);
+    }
+    return capture.snapshot;
+}
+
 describe('buildProjectData', () => {
     beforeEach(() => {
         agentProjectRepairStateStoreMock.value = null;
@@ -156,12 +160,9 @@ describe('buildProjectData', () => {
         for (const key of Object.keys(yeastRacksMock)) {
             delete yeastRacksMock[key];
         }
-        syncCurrentArrangementToStoreMock.mockClear();
         flushAutomergeStorageWritesMock.mockClear();
         captureProjectRevisionMock.mockReset();
         captureProjectRevisionMock.mockReturnValue('snapshot-revision');
-        exportCachedAudioBuffersMock.mockReset();
-        exportCachedAudioBuffersMock.mockResolvedValue({});
         Object.assign(productionBriefFixture, { id: 'production-brief', supersedesBriefId: null });
         projectStoreMock.value = {
             projectId: STORED_PROJECT_ID,
@@ -226,72 +227,11 @@ describe('buildProjectData', () => {
             status: 'repair-required',
         };
 
-        await expect(buildProjectData({ includeAudioBuffers: true })).resolves.toBeNull();
-
-        expect(syncCurrentArrangementToStoreMock).not.toHaveBeenCalled();
-        expect(exportCachedAudioBuffersMock).not.toHaveBeenCalled();
+        await expect(buildProjectData()).resolves.toBeNull();
+        expect(captureProjectSnapshot()).toEqual({ status: 'refused', reason: 'needs-repair' });
     });
 
-    it('refuses to serialize when CRDT repair becomes required during audio export', async () => {
-        arrangementStoreMock.value = sanitize_arrangement_store_state({
-            arrangements: [],
-            activeArrangementId: null,
-        });
-        let resolveAudioExport!: (buffers: Record<string, never>) => void;
-        exportCachedAudioBuffersMock.mockReturnValue(
-            new Promise<Record<string, never>>((resolve) => {
-                resolveAudioExport = resolve;
-            })
-        );
-
-        const buildPromise = buildProjectData({ includeAudioBuffers: true });
-        await vi.waitFor(() => {
-            expect(exportCachedAudioBuffersMock).toHaveBeenCalledTimes(1);
-        });
-        agentProjectRepairStateStoreMock.value = {
-            audioGraphValid: true,
-            detectedRevision: 'repair-entered-during-audio-export',
-            inspectionAvailable: true,
-            projectInvariantsValid: false,
-            rawProjectRetained: true,
-            repairCandidates: [
-                {
-                    kind: 'repair-project-invariants',
-                    targetIds: ['@project/raw/adjustmentLayers'],
-                },
-            ],
-            status: 'repair-required',
-        };
-        resolveAudioExport({});
-
-        await expect(buildPromise).resolves.toBeNull();
-    });
-
-    it('refuses an audio export when project truth changes after snapshot construction', async () => {
-        arrangementStoreMock.value = sanitize_arrangement_store_state({
-            arrangements: [],
-            activeArrangementId: null,
-        });
-        const pendingAudioExport = Promise.withResolvers<Record<string, never>>();
-        exportCachedAudioBuffersMock.mockReturnValue(pendingAudioExport.promise);
-        let revision = 'snapshot-revision';
-        let pendingRevision: string | undefined;
-        flushAutomergeStorageWritesMock.mockImplementation(() => {
-            if (pendingRevision) {
-                revision = pendingRevision;
-            }
-        });
-        captureProjectRevisionMock.mockImplementation(() => revision);
-
-        const buildPromise = buildProjectData({ includeAudioBuffers: true });
-        await vi.waitFor(() => expect(exportCachedAudioBuffersMock).toHaveBeenCalledOnce());
-        pendingRevision = 'newer-revision';
-        pendingAudioExport.resolve({});
-
-        await expect(buildPromise).resolves.toBeNull();
-    });
-
-    it('captures the snapshot revision after flushing the arrangement synchronization', async () => {
+    it('captures the snapshot revision after flushing pending writes', async () => {
         arrangementStoreMock.value = sanitize_arrangement_store_state({
             arrangements: [],
             activeArrangementId: null,
@@ -300,11 +240,31 @@ describe('buildProjectData', () => {
         const built = await buildProjectData({ includeAudioBuffers: false });
 
         expect(built?.snapshotRevision).toBe('snapshot-revision');
-        const syncOrder = syncCurrentArrangementToStoreMock.mock.invocationCallOrder[0];
         const flushOrder = flushAutomergeStorageWritesMock.mock.invocationCallOrder[0];
         const captureOrder = captureProjectRevisionMock.mock.invocationCallOrder[0];
-        expect(syncOrder ?? 0).toBeLessThan(flushOrder ?? 0);
         expect(flushOrder ?? 0).toBeLessThan(captureOrder ?? 0);
+    });
+
+    it('takes the active arrangement from the live stores without writing the stored entry', async () => {
+        trackStoreMock.value.tracks = [yeastDeviceTrack('track-live', 'device-live')];
+        const stored = sanitize_arrangement_store_state({
+            arrangements: [
+                {
+                    id: 'active',
+                    name: 'Active',
+                    tracks: { tracks: [], selectedTrackId: null },
+                    automation: { lanes: [] },
+                    midi: { notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} },
+                },
+            ],
+            activeArrangementId: 'active',
+        });
+        arrangementStoreMock.value = stored;
+
+        const built = await buildProjectData();
+
+        expect(built?.data.arrangements?.[0]?.tracks?.tracks.map((track) => track.id)).toEqual(['track-live']);
+        expect(arrangementStoreMock.value).toBe(stored);
     });
 
     it('refuses a prepared snapshot when a deferred edit moves its exact revision', async () => {
@@ -322,15 +282,10 @@ describe('buildProjectData', () => {
         });
 
         await expect(buildProjectData({ preparedRevision })).resolves.toBeNull();
-        expect(syncCurrentArrangementToStoreMock).not.toHaveBeenCalled();
     });
 
-    // AC-5. `includeAudioBuffers: false` is the shape the live save uses: the
-    // encoder is never entered and the snapshot carries no audio payload.
-    // Mutation: making `includeAudioBuffers` unconditional (or defaulting the
-    // audioBuffers assignment to the exporter regardless of the flag) reds
-    // `expect(exportCachedAudioBuffersMock).not.toHaveBeenCalled()`.
-    it('never reaches the audio exporter when audio embedding is off', async () => {
+    // AC-5: the live save's snapshot carries no audio payload.
+    it('builds a snapshot without any audio payload', async () => {
         arrangementStoreMock.value = sanitize_arrangement_store_state({
             arrangements: [],
             activeArrangementId: null,
@@ -338,7 +293,6 @@ describe('buildProjectData', () => {
 
         const built = await buildProjectData({ includeAudioBuffers: false });
 
-        expect(exportCachedAudioBuffersMock).not.toHaveBeenCalled();
         expect(built?.data.audioBuffers).toBeUndefined();
         expect(built?.data.clapAuxReturn).toBeUndefined();
         expect(built?.missingBufferCount).toBe(0);
@@ -458,7 +412,7 @@ describe('buildProjectData', () => {
         projectStoreMock.value.projectId = undefined;
 
         await expect(buildProjectData({ includeAudioBuffers: false })).resolves.toBeNull();
-        expect(exportCachedAudioBuffersMock).not.toHaveBeenCalled();
+        expect(captureProjectSnapshot()).toEqual({ status: 'refused', reason: 'not-ready' });
     });
 
     it('refuses to serialize while canonical identity persistence is pending', async () => {
@@ -469,43 +423,34 @@ describe('buildProjectData', () => {
         projectStoreMock.value.identityMigrationPending = true;
 
         await expect(buildProjectData({ includeAudioBuffers: false })).resolves.toBeNull();
-        expect(exportCachedAudioBuffersMock).not.toHaveBeenCalled();
+        expect(captureProjectSnapshot()).toEqual({ status: 'refused', reason: 'not-ready' });
     });
 
-    it('refuses a malformed identity before reaching the audio exporter', async () => {
+    it('refuses a malformed identity', async () => {
         arrangementStoreMock.value = sanitize_arrangement_store_state({
             arrangements: [],
             activeArrangementId: null,
         });
         projectStoreMock.value.projectId = 'not-a-uuid';
 
-        await expect(buildProjectData({ includeAudioBuffers: true })).resolves.toBeNull();
-        expect(exportCachedAudioBuffersMock).not.toHaveBeenCalled();
+        expect(captureProjectSnapshot()).toEqual({ status: 'refused', reason: 'not-ready' });
     });
 
-    // Presence pin for the assertion above (ADR 0015 rule 4): the opt-in shape
-    // — the explicit `.sourdaw` export, now the only caller that asks for it —
-    // really does reach the exporter and really does embed what it returns.
-    // Without this, "no live path embeds audio" would be satisfiable by an
-    // exporter that never runs at all.
-    it('embeds the exporter output when audio embedding is on', async () => {
+    it('embeds the packed audio and counts what could not be packed', () => {
         arrangementStoreMock.value = sanitize_arrangement_store_state({
             arrangements: [],
             activeArrangementId: null,
         });
-        exportCachedAudioBuffersMock.mockResolvedValue({
-            'buffer-1': { sampleRate: 48_000, numberOfChannels: 1, channelData: ['QUJD'] },
-        });
+        const buffer = { sampleRate: 48_000, numberOfChannels: 1, channelData: ['QUJD'] };
+        const snapshot = { ...capturedSnapshot(), audioBufferIds: ['buffer-1', 'buffer-gone'] };
 
-        const built = await buildProjectData({ includeAudioBuffers: true });
+        const packed = embedProjectAudio(snapshot, { 'buffer-1': buffer });
 
-        expect(exportCachedAudioBuffersMock).toHaveBeenCalledWith({ bufferIds: [] });
-        expect(built?.data.audioBuffers).toEqual({
-            'buffer-1': { sampleRate: 48_000, numberOfChannels: 1, channelData: ['QUJD'] },
-        });
+        expect(packed.data.audioBuffers).toEqual({ 'buffer-1': buffer });
+        expect(packed.missingBufferCount).toBe(1);
     });
 
-    it('binds only freeze-exclusive exports to the project envelope', async () => {
+    it('binds only freeze-exclusive exports to the project envelope', () => {
         arrangementStoreMock.value = sanitize_arrangement_store_state({
             arrangements: [
                 {
@@ -604,10 +549,12 @@ describe('buildProjectData', () => {
                     midi: { notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} },
                 },
             ],
-            activeArrangementId: 'arrangement-1',
+            activeArrangementId: 'elsewhere',
         });
         const buffer = { sampleRate: 48_000, numberOfChannels: 1, channelData: ['QUJD'] };
-        exportCachedAudioBuffersMock.mockResolvedValue({
+        const snapshot = capturedSnapshot();
+
+        const built = embedProjectAudio(snapshot, {
             'alternative-buffer': buffer,
             'freeze-track-1': buffer,
             'inactive-arrangement-buffer': buffer,
@@ -615,16 +562,14 @@ describe('buildProjectData', () => {
             'mixed-buffer': buffer,
         });
 
-        const built = await buildProjectData({ includeAudioBuffers: true });
-
-        expect(built?.data.audioBuffers).toEqual({
+        expect(built.data.audioBuffers).toEqual({
             'alternative-buffer': buffer,
             'freeze-track-1': { ...buffer, freezeProjectId: 1 },
             'inactive-arrangement-buffer': buffer,
             'inactive-arrangement-freeze': { ...buffer, freezeProjectId: 1 },
             'mixed-buffer': buffer,
         });
-        expect(new Set(built?.requiredAudioBufferIds)).toEqual(
+        expect(new Set(snapshot.audioBufferIds)).toEqual(
             new Set([
                 'alternative-buffer',
                 'freeze-track-1',
@@ -633,7 +578,7 @@ describe('buildProjectData', () => {
                 'mixed-buffer',
             ])
         );
-        const inactiveArrangement = built?.data.arrangements?.find((arrangement) => arrangement.id === 'arrangement-2');
+        const inactiveArrangement = built.data.arrangements?.find((arrangement) => arrangement.id === 'arrangement-2');
         if (!inactiveArrangement?.tracks) {
             throw new Error('expected the serialized inactive arrangement to retain its tracks');
         }
@@ -748,7 +693,7 @@ describe('buildProjectData', () => {
                     },
                 },
             ],
-            activeArrangementId: 'legacy-arrangement',
+            activeArrangementId: 'elsewhere',
         };
 
         const built = await buildProjectData();

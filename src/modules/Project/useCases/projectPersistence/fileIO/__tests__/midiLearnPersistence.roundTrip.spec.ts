@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
@@ -9,10 +9,6 @@ import { hydrateArrangementStoreFromProjectData } from '../../helpers/hydrateArr
 import { hydrateModuleStoresFromProjectData } from '../../helpers/hydrateModuleStoresFromProjectData';
 import { isHydratableProjectData } from '../../helpers/isHydratableProjectData';
 import { buildProjectData } from '../buildProjectData';
-
-vi.mock('../../../arrangement/syncCurrentArrangementToStore', () => ({
-    syncCurrentArrangementToStore: vi.fn(),
-}));
 
 const EMPTY_MIDI_LEARN = {
     mappingsSchemaVersion: 1,

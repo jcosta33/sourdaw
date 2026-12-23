@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
+import { writeActiveArrangementEntry } from '#/app/__tests__/writeActiveArrangementEntry';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import {
     configureAutomergeStoragePort,
@@ -20,7 +21,6 @@ import {
     defaultProjectStoreState,
     projectStore,
 } from '#/modules/Project/stores';
-import { buildProjectData } from '#/modules/Project/useCases';
 
 import { trackStore } from '../../../stores';
 import { createTrack } from '../../createTrack';
@@ -35,12 +35,18 @@ registerSupportingServicePorts();
 vi.mock('../renderOffline', () => ({ renderTrackOffline: vi.fn() }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 
-/** The root writes `saveProject` performs: a fresh save timestamp, then `buildProjectData`'s arrangement refresh. */
+/** The root writes `saveProject` performs: a fresh save timestamp, then the active arrangement's entry. */
 async function writeSave(): Promise<void> {
     const project = projectStore.value ?? defaultProjectStoreState;
     projectStore.set({ ...project, updatedAt: project.updatedAt + 30_000, dirty: true });
-    await buildProjectData({ includeAudioBuffers: false });
-    flushAutomergeStorageWrites();
+    writeActiveArrangementEntry();
+}
+
+/** A Save leaves the active arrangement's entry holding the live tracks. */
+function expectSaveStoredLiveTracks(): void {
+    const state = arrangementStore.value;
+    const stored = state?.arrangements.find((entry) => entry.id === state.activeArrangementId)?.tracks;
+    expect(stored).toEqual({ tracks: trackStore.value?.tracks, selectedTrackId: trackStore.value?.selectedTrackId });
 }
 
 function moveFader(trackId: string, gain: number): void {
@@ -124,7 +130,10 @@ afterEach(() => {
 
 describe('a failed freeze render across a save', () => {
     it('records the failure on the track when the project was saved during the render', async () => {
-        await freezeFailingAfter(writeSave);
+        await freezeFailingAfter(async () => {
+            await writeSave();
+            expectSaveStoredLiveTracks();
+        });
 
         expect(freezeStatus('track-1')).toBe('error');
     });
@@ -133,6 +142,7 @@ describe('a failed freeze render across a save', () => {
         await freezeFailingAfter(async () => {
             moveFader('track-2', 0.5);
             await writeSave();
+            expectSaveStoredLiveTracks();
         });
 
         expect(freezeStatus('track-1')).not.toBe('error');

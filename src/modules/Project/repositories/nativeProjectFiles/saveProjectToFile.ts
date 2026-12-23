@@ -1,6 +1,7 @@
 import { writeFileBytes } from '#/utils/desktopBridge';
 
 import { type ProjectData } from '../../models/ProjectData';
+import { serializeProjectFile } from '../project/serializeProjectFile';
 
 import { isNativeAvailable } from './helpers';
 
@@ -14,7 +15,7 @@ export async function saveProjectToFile(path: string, projectData: ProjectData):
     if (!isNativeAvailable()) {
         throw new Error('Sourdaw desktop bridge is not available');
     }
-    const json = JSON.stringify(projectData, null, 2);
+    const json = serializeProjectFile(projectData);
     const bytes = new TextEncoder().encode(json);
     await writeFileBytes({ path, bytes });
 }
