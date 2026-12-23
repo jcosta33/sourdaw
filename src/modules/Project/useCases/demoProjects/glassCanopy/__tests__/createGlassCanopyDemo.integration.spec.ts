@@ -990,7 +990,7 @@ it('loads Glass Canopy as a complete editable orchestral performance with ten Le
                     startBeat: note.absoluteStart,
                     releaseFrame: themeFrameAtBeat(note.absoluteStart + note.duration),
                     frameAtBeat: themeFrameAtBeat,
-                }).atStart.pitchBend
+                }).atStart?.pitchBend
         )
     ).toEqual([350, -250]);
 
