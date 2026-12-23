@@ -10,8 +10,8 @@ const surfaces = ['deep', 'base', 'default', 'plate-top', 'raised', 'overlay', '
 const wells = ['tray', 'well', 'recess', 'panelInset'].map((name) => `--color-bg-${name}`);
 const textLevels = ['primary', 'secondary', 'tertiary'].map((name) => `--color-text-${name}`);
 
-// A scrollbar thumb carries no text, and the card header's gradient is a one-pixel rule.
-const gradientsWithoutText = ['daw-scrollbar-thumb', 'daw-analysis-card-header'];
+// A scrollbar thumb carries no text.
+const gradientsWithoutText = ['daw-scrollbar-thumb'];
 const textBearingGradientSurfaces = gradientSurfaceNames.filter((name) => !gradientsWithoutText.includes(name));
 
 describe('gradient surfaces', () => {

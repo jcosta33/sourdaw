@@ -61,7 +61,7 @@ export const AnalysisPanel = (): ReactElement => {
                     <DawAnalysisCard
                         title="Spectrum Analyzer"
                         detail="FFT spectrum in a shared analyzer shell."
-                        className="min-w-[280px] max-w-[600px] flex-1 h-[140px]"
+                        className="min-w-[280px] max-w-[600px] flex-1 h-[152px]"
                     >
                         <Measured className="w-full h-full">
                             {({ width, height }) => <SpectrumAnalyzer width={width} height={height} />}
@@ -71,7 +71,7 @@ export const AnalysisPanel = (): ReactElement => {
                     <DawAnalysisCard
                         title="Oscilloscope"
                         detail="Waveform trace with the same inset meter frame."
-                        className="min-w-[280px] max-w-[600px] flex-1 h-[140px]"
+                        className="min-w-[280px] max-w-[600px] flex-1 h-[152px]"
                     >
                         <Measured className="w-full h-full">
                             {({ width, height }) => <Oscilloscope width={width} height={height} />}
@@ -81,14 +81,14 @@ export const AnalysisPanel = (): ReactElement => {
                     <DawAnalysisCard
                         title="Spectrogram"
                         detail="Time-based energy map in the shared analysis shell."
-                        className="min-w-[280px] max-w-[600px] flex-1 h-[140px]"
+                        className="min-w-[280px] max-w-[600px] flex-1 h-[152px]"
                     >
                         <Measured className="w-full h-full">
                             {({ width, height }) => <Spectrogram width={width} height={height} />}
                         </Measured>
                     </DawAnalysisCard>
 
-                    <DawAnalysisCard title="Wavetable 3D" className="min-w-[280px] max-w-[600px] flex-1 h-[140px]">
+                    <DawAnalysisCard title="Wavetable 3D" className="min-w-[280px] max-w-[600px] flex-1 h-[152px]">
                         <Measured className="w-full h-full">
                             {({ width, height }) => <Wavetable3D width={width} height={height} />}
                         </Measured>
@@ -97,7 +97,7 @@ export const AnalysisPanel = (): ReactElement => {
                     <DawAnalysisCard
                         title="Goniometer"
                         detail="Stereo image scatter plot."
-                        className="w-[140px] shrink-0 h-[140px]"
+                        className="w-[140px] shrink-0 h-[152px]"
                     >
                         <Measured className="w-full h-full">
                             {({ width, height }) => {
@@ -107,7 +107,7 @@ export const AnalysisPanel = (): ReactElement => {
                         </Measured>
                     </DawAnalysisCard>
 
-                    <DawAnalysisCard title="Spatial Panner" className="w-[140px] shrink-0 h-[140px]">
+                    <DawAnalysisCard title="Spatial Panner" className="w-[140px] shrink-0 h-[152px]">
                         <Measured className="w-full h-full">
                             {({ width, height }) => {
                                 const state = Math.min(width, height);
@@ -119,7 +119,7 @@ export const AnalysisPanel = (): ReactElement => {
                     <DawAnalysisCard
                         title="LUFS"
                         detail="Momentary, short-term, and integrated loudness."
-                        className="w-[140px] shrink-0 h-[140px]"
+                        className="w-[140px] shrink-0 h-[152px]"
                     >
                         <Measured className="w-full h-full">
                             {({ width, height }) => <LUFSMeter width={Math.min(width, 60)} height={height} />}
@@ -129,7 +129,7 @@ export const AnalysisPanel = (): ReactElement => {
                     <DawAnalysisCard
                         title="Phase Correlation"
                         detail="Mono compatibility from -1 to +1."
-                        className="w-full h-16"
+                        className="w-full h-24"
                     >
                         <Measured className="w-full h-full">
                             {({ width, height }) => <PhaseCorrelationDisplay width={width} height={height} />}

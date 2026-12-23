@@ -289,8 +289,8 @@
 
     /* Screens that stay dark in both themes */
     --color-screen: #040303;
-    --color-screen-grid: rgba(255, 238, 214, 0.07);
-    --color-screen-grid-strong: rgba(255, 238, 214, 0.14);
+    --color-screen-grid: rgba(255, 255, 255, 0.06);
+    --color-screen-grid-strong: rgba(255, 255, 255, 0.12);
     --color-screen-label: #a39e98;
     --color-screen-trace: #7fa6c9;
     --color-screen-trace-wave: #7fbf93;

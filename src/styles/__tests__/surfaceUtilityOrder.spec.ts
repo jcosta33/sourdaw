@@ -27,8 +27,6 @@ const surfaces = [
     ['daw-header-band', 'fixed'],
     ['daw-control-strip', 'fixed'],
     ['daw-analysis-card', 'fixed'],
-    // It draws a rule along its foot and no shadow, so a shadow class applies.
-    ['daw-analysis-card-header', 'shadowOnly'],
 ] as const;
 
 type Winner = 'class' | 'surface';
@@ -37,7 +35,6 @@ type Expected = { readonly background: Winner; readonly shadow: Winner; readonly
 const rules: Record<(typeof surfaces)[number][1], Expected> = {
     recoloured: { background: 'class', shadow: 'class', border: 'surface' },
     fixed: { background: 'surface', shadow: 'surface', border: 'surface' },
-    shadowOnly: { background: 'surface', shadow: 'class', border: 'surface' },
 };
 
 const drawnOverAnalysisCard = [

@@ -8,10 +8,13 @@ import { resolveToken } from '#/utils/UI/resolveToken';
 
 export const SCREEN_LABEL_FONT = "11px 'JetBrains Mono', ui-monospace, Menlo, monospace";
 
+/** The one margin, in CSS pixels, between a screen edge and text drawn inside it. */
+export const SCREEN_INSET_PX = 3;
+
 export const screenColor = {
     bed: (): string => resolveToken('--color-screen', '#040303'),
-    grid: (): string => resolveToken('--color-screen-grid', 'rgba(255, 238, 214, 0.07)'),
-    gridStrong: (): string => resolveToken('--color-screen-grid-strong', 'rgba(255, 238, 214, 0.14)'),
+    grid: (): string => resolveToken('--color-screen-grid', 'rgba(255, 255, 255, 0.06)'),
+    gridStrong: (): string => resolveToken('--color-screen-grid-strong', 'rgba(255, 255, 255, 0.12)'),
     label: (): string => resolveToken('--color-screen-label', '#a39e98'),
     trace: (): string => resolveToken('--color-screen-trace', '#7fa6c9'),
     traceWave: (): string => resolveToken('--color-screen-trace-wave', '#7fbf93'),
