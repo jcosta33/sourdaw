@@ -172,6 +172,27 @@ describe('isDiscardImportedStemSetSessionPayload and isImportStemSetSessionEntry
             alternatives: [{ ...firstAlt, clips: stem.clips }],
         });
         expect(isDiscardImportedStemSetSessionPayload({ ...inversePayload, guards: altGuards })).toBe(false);
+
+        const monitoringGuards = structuredClone(inversePayload.guards);
+        monitoringGuards[1]!.generatedMidiStateGuard.entityJson = JSON.stringify({
+            ...stem,
+            inputMonitoring: 'off',
+        });
+        expect(isDiscardImportedStemSetSessionPayload({ ...inversePayload, guards: monitoringGuards })).toBe(false);
+
+        const clips = Array.isArray(stem.clips) ? stem.clips : [];
+        const firstClip: unknown = clips[0];
+        if (typeof firstClip !== 'object' || firstClip === null) {
+            throw new Error('Expected parsed stem clip object');
+        }
+        for (const extraClipFields of [{ loopEnabled: true }, { audioOffsetSeconds: 1 }, { assetHash: '' }]) {
+            const extraClipGuards = structuredClone(inversePayload.guards);
+            extraClipGuards[1]!.generatedMidiStateGuard.entityJson = JSON.stringify({
+                ...stem,
+                clips: [{ ...firstClip, ...extraClipFields }],
+            });
+            expect(isDiscardImportedStemSetSessionPayload({ ...inversePayload, guards: extraClipGuards })).toBe(false);
+        }
     });
 
     it('rejects mismatched redo, mismatched stretch ratio, and non-empty stem MIDI guard', () => {

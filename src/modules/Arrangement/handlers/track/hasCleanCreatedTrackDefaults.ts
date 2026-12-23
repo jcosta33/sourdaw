@@ -19,6 +19,7 @@ function hasDefaultRoutingAndRefs(track: Track): boolean {
     return (
         track.height === 80 &&
         track.outputId === 'master' &&
+        track.inputMonitoring === 'auto' &&
         track.automationMode === 'read' &&
         track.notes === '' &&
         track.groupId === null &&

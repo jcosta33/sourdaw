@@ -384,6 +384,31 @@ describe('isCreateBusSessionEntry', () => {
             })
         ).toBe(false);
 
+        const monitoredBus = createTrack({
+            id: 'bus-1',
+            name: 'Reverb',
+            kind: 'bus',
+            color: '#ff6600',
+            gain: 0.5,
+            initialAlternativeId: 'alt-bus-1',
+        });
+        monitoredBus.inputMonitoring = 'on';
+        expect(
+            isCreateBusSessionEntry({
+                ...entry,
+                inverseAction: {
+                    type: 'discardCreatedTrack',
+                    payload: {
+                        trackId: 'bus-1',
+                        generatedMidiStateGuard: {
+                            entityJson: JSON.stringify(monitoredBus),
+                            midiByClipIdJson: '{}',
+                        },
+                    },
+                },
+            })
+        ).toBe(false);
+
         const audioTrack = createTrack({
             id: 'bus-1',
             name: 'Reverb',

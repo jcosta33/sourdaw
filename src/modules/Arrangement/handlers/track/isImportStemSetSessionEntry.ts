@@ -158,9 +158,46 @@ function isValidFolderGuard(folderGuard: ParsedGuardTrack | null): folderGuard i
     );
 }
 
-function hasCleanStemClipDefaults(clip: NonNullable<ParsedGuardTrack['track']>['clips'][number]): boolean {
+const STEM_CLIP_REQUIRED_KEYS = [
+    'id',
+    'trackId',
+    'name',
+    'startBeat',
+    'endBeat',
+    'type',
+    'audioBufferId',
+    'fadeInBeats',
+    'fadeOutBeats',
+    'gain',
+    'color',
+    'locked',
+    'muted',
+    'stretchMode',
+    'stretchRatio',
+] as const;
+const STEM_CLIP_OPTIONAL_KEYS = ['assetHash'] as const;
+
+function hasCleanStemClipTimingAndStretch(clip: NonNullable<ParsedGuardTrack['track']>['clips'][number]): boolean {
     return (
         clip.type === 'audio' &&
+        clip.startBeat === 0 &&
+        clip.endBeat > 0 &&
+        isNonEmptyString(clip.audioBufferId) &&
+        clip.stretchMode === 'timestretch' &&
+        isFinitePositive(clip.stretchRatio)
+    );
+}
+
+function hasCleanStemClipDefaults(clip: NonNullable<ParsedGuardTrack['track']>['clips'][number]): boolean {
+    const record: Record<string, unknown> = { ...clip };
+    if (!hasAllowedKeys(record, STEM_CLIP_REQUIRED_KEYS, STEM_CLIP_OPTIONAL_KEYS)) {
+        return false;
+    }
+    if (!isOptionalField(record, 'assetHash', isNonEmptyString)) {
+        return false;
+    }
+    return (
+        hasCleanStemClipTimingAndStretch(clip) &&
         clip.fadeInBeats === 0 &&
         clip.fadeOutBeats === 0 &&
         clip.gain === 1 &&
