@@ -154,4 +154,39 @@ describe('handleCreateCompGroup', () => {
         };
         expect(handleCreateCompGroup.validate?.(createB, { actions: [discardA, createB], actionIndex: 1 })).toBe(true);
     });
+
+    it('returns false from validate when groupCompingStore is null and projects prior batch actions in describe', () => {
+        const createA = {
+            type: 'createCompGroup' as const,
+            payload: { name: 'A', trackIds: [], groupId: 'grp-a', expectedActiveGroupId: null },
+        };
+        const createB = {
+            type: 'createCompGroup' as const,
+            payload: { name: 'B', trackIds: [], groupId: 'grp-b', expectedActiveGroupId: 'grp-a' },
+        };
+        expect(handleCreateCompGroup.validate?.(createA, { actions: [createA], actionIndex: 0 })).toBe(false);
+        expect(
+            handleCreateCompGroup.describe(createA, { actions: [createA], actionIndex: 0 }).inverseAction
+        ).toBeNull();
+
+        mocks.groupCompingStoreValue.value = { activeGroupId: null, groups: [] };
+        const descB = handleCreateCompGroup.describe(createB, { actions: [createA, createB], actionIndex: 1 });
+        expect(descB.inverseAction).toEqual({
+            type: 'discardCreatedCompGroup',
+            payload: {
+                groupId: 'grp-b',
+                expectedActiveGroupId: 'grp-b',
+                replacementActiveGroupId: 'grp-a',
+            },
+        });
+        expect(descB.redoAction).toEqual({
+            type: 'createCompGroup',
+            payload: {
+                name: 'B',
+                trackIds: [],
+                groupId: 'grp-b',
+                expectedActiveGroupId: 'grp-a',
+            },
+        });
+    });
 });

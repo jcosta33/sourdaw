@@ -140,7 +140,6 @@ function currentStateMatches(
 }
 
 export const handleAddAdjustmentRegion = createHandler<'addAdjustmentRegion'>({
-    canReportConflict: true,
     canReapplyAfterDivergence: (action) => action.payload.expectedLayer !== undefined,
     validate: (action, context) => currentStateMatches(action, expectedLayerAtValidation(action, context)),
     execute: (a, context) => {

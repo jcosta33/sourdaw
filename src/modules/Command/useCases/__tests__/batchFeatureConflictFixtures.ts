@@ -35,10 +35,6 @@ function makeLiveLayer(overrides?: Partial<AdjustmentLayer>): AdjustmentLayer {
     };
 }
 
-function toSnapshot(layer: AdjustmentLayer): AdjustmentLayer {
-    return structuredClone(layer);
-}
-
 function createAdjustmentLayerFixture(
     title: string,
     actionType: Slice1DivergedFixture['actionType'],
@@ -149,40 +145,6 @@ export const BATCH_FEATURE_CONFLICT_FIXTURES: readonly Slice1DivergedFixture[] =
             },
         }),
         { reason: ADJUSTMENT_LAYER_CONFLICT_REASON }
-    ),
-    createAdjustmentLayerFixture(
-        'addAdjustmentRegion refuses when expectedLayer diverges from live layer',
-        'addAdjustmentRegion',
-        (liveLayer) => ({
-            type: 'addAdjustmentRegion',
-            payload: {
-                layerId: liveLayer.id,
-                startBeat: 4,
-                endBeat: 8,
-                regionId: 'region-batch-diverged',
-                expectedLayer: { ...toSnapshot(liveLayer), mix: 0.2 },
-            },
-        }),
-        { layerOverrides: { regions: [] } }
-    ),
-    createAdjustmentLayerFixture(
-        'removeAdjustmentRegion refuses when expectedRegion diverges from live region',
-        'removeAdjustmentRegion',
-        (liveLayer) => ({
-            type: 'removeAdjustmentRegion',
-            payload: {
-                layerId: liveLayer.id,
-                regionId: 'region-batch-conflict',
-                expectedRegion: {
-                    id: 'region-batch-conflict',
-                    startBeat: 0,
-                    endBeat: 4,
-                    blend: 0.25,
-                    fadeInBeats: 0,
-                    fadeOutBeats: 0,
-                },
-            },
-        })
     ),
     createAdjustmentLayerFixture(
         'createAdjustmentLayer refuses when expectedLayersFingerprint diverges from live layers',

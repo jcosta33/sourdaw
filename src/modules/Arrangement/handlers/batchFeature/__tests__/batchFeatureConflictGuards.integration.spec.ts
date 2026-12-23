@@ -4,7 +4,7 @@ const notifyUserMock = vi.hoisted(() => vi.fn());
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: notifyUserMock }));
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
-import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
+import { clearHandlerRegistry, getHandlerMap, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import { clearUndoHistory, executeAppAction, executeAppActionBatch, redo, undo } from '#/modules/Command/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 
@@ -247,8 +247,9 @@ describe('batchFeature conflict guards integration (#8414 slice 4d)', () => {
                     ),
                 });
 
+                const layersBeforeRedo = structuredClone(getLayers());
                 await redo();
-                expect(getLayers()[0]?.name).toBe('Peer Rename');
+                expect(getLayers()).toEqual(layersBeforeRedo);
                 expect(getGroups().groups.map((group) => group.id)).toEqual(['grp-base']);
                 expect(getGroups().activeGroupId).toBe('grp-base');
                 expect(notifyUserMock).toHaveBeenCalledWith(expect.stringContaining('Skipped'), 'warning');
@@ -413,6 +414,88 @@ describe('batchFeature conflict guards integration (#8414 slice 4d)', () => {
             );
             expect(diverged.status).toBe('conflicted');
             expect(getLayers()[0]?.regions).toEqual([region]);
+        });
+
+        it('commits, undoes, and redoes a grouped batch of sequential createCompGroup actions', async () => {
+            const committed = await executeAppActionBatch(
+                [
+                    {
+                        type: 'createCompGroup',
+                        payload: {
+                            name: 'Group A',
+                            trackIds: [],
+                            groupId: 'grp-batch-a',
+                            expectedActiveGroupId: null,
+                        },
+                    },
+                    {
+                        type: 'createCompGroup',
+                        payload: {
+                            name: 'Group B',
+                            trackIds: [],
+                            groupId: 'grp-batch-b',
+                            expectedActiveGroupId: 'grp-batch-a',
+                        },
+                    },
+                ],
+                { requireCompensation: true, groupId: 'grp-batch-unit' }
+            );
+            expect(committed.status).toBe('committed');
+            expect(getGroups().groups.map((group) => group.id)).toEqual(['grp-batch-a', 'grp-batch-b']);
+            expect(getGroups().activeGroupId).toBe('grp-batch-b');
+
+            await undo();
+            expect(getGroups().groups).toEqual([]);
+            expect(getGroups().activeGroupId).toBeNull();
+
+            await redo();
+            expect(getGroups().groups.map((group) => group.id)).toEqual(['grp-batch-a', 'grp-batch-b']);
+            expect(getGroups().activeGroupId).toBe('grp-batch-b');
+        });
+    });
+
+    describe('dual-route union precedent (slipClipContent rule)', () => {
+        it('keeps addAdjustmentRegion and removeAdjustmentRegion unflagged while guarded routes refuse and manual inverses flag conflict', async () => {
+            const liveLayer = getLayers()[0]!;
+            const liveRegion = liveLayer.regions[0]!;
+            const snapshot = structuredClone(liveLayer) as AdjustmentLayerSnapshot;
+
+            const manualAdd: AppAction = {
+                type: 'addAdjustmentRegion',
+                payload: { layerId: liveLayer.id, startBeat: 4, endBeat: 8 },
+            };
+            const guardedAdd: AppAction = {
+                type: 'addAdjustmentRegion',
+                payload: {
+                    layerId: liveLayer.id,
+                    startBeat: 4,
+                    endBeat: 8,
+                    regionId: 'region-union-diverged',
+                    expectedLayer: { ...snapshot, mix: 0.99 },
+                },
+            };
+            const guardedRemove: AppAction = {
+                type: 'removeAdjustmentRegion',
+                payload: {
+                    layerId: liveLayer.id,
+                    regionId: liveRegion.id,
+                    expectedRegion: { ...liveRegion, blend: 0.25 },
+                },
+            };
+
+            const handlerMap = getHandlerMap();
+            const addHandler = handlerMap.addAdjustmentRegion;
+            const removeHandler = handlerMap.removeAdjustmentRegion;
+            expect(addHandler?.canReportConflict).not.toBe(true);
+            expect(removeHandler?.canReportConflict).not.toBe(true);
+
+            const manualInverse = addHandler?.describe(manualAdd).inverseAction;
+            expect(manualInverse?.type).toBe('restoreAdjustmentLayerMutation');
+            expect(handlerMap.restoreAdjustmentLayerMutation?.canReportConflict).toBe(true);
+
+            expect(await addHandler?.execute(guardedAdd)).toEqual({ status: 'conflict' });
+            expect(await removeHandler?.execute(guardedRemove)).toEqual({ status: 'conflict' });
+            expect(getLayers()).toEqual([liveLayer]);
         });
     });
 });

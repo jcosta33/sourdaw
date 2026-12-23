@@ -10,15 +10,18 @@ export const handleCreateCompGroup = createHandler<'createCompGroup'>({
     canReapplyAfterDivergence: (action) => action.payload.expectedActiveGroupId !== undefined,
     validate: (action, context) => {
         const projected = projectCompGroupState(context);
+        if (!projected) {
+            return false;
+        }
         if (
             action.payload.expectedActiveGroupId !== undefined &&
-            (!projected || projected.activeGroupId !== action.payload.expectedActiveGroupId)
+            projected.activeGroupId !== action.payload.expectedActiveGroupId
         ) {
             return false;
         }
         if (
             action.payload.groupId !== undefined &&
-            projected?.groups.some((group) => group.id === action.payload.groupId)
+            projected.groups.some((group) => group.id === action.payload.groupId)
         ) {
             return false;
         }
@@ -41,7 +44,7 @@ export const handleCreateCompGroup = createHandler<'createCompGroup'>({
         const created = createCompGroup(alpha.payload.name, alpha.payload.trackIds, alpha.payload.groupId);
         return { status: created ? 'written' : 'no-write' };
     },
-    describe: (alpha) => {
+    describe: (alpha, context) => {
         const label = 'Create Comp Group';
         const groupId = alpha.payload.groupId;
         // `groupId` is materialized before `describe` runs (see
@@ -50,7 +53,16 @@ export const handleCreateCompGroup = createHandler<'createCompGroup'>({
         if (!groupId) {
             return { label, inverseAction: null };
         }
-        const previousActiveGroupId = groupCompingStore.value?.activeGroupId ?? null;
+        let previousActiveGroupId: string | null;
+        if (context) {
+            const projected = projectCompGroupState(context);
+            if (!projected) {
+                return { label, inverseAction: null };
+            }
+            previousActiveGroupId = projected.activeGroupId;
+        } else {
+            previousActiveGroupId = groupCompingStore.value?.activeGroupId ?? null;
+        }
         return {
             label,
             inverseAction: {
