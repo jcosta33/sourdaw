@@ -159,12 +159,16 @@ function ensureTrackStripInGraph(state: StripState, trackId: string): RuntimeGra
     return { value: node.strip, changed: created && !state.lifecycle.isFallback() };
 }
 
+type StripTeardownHooks = Readonly<{
+    markChanged: () => void;
+    onRetire?: () => void;
+}>;
+
 function removeTrackStripFromGraph(
     state: StripState,
     trackId: string,
     teardown: StripTeardown,
-    markChanged: () => void,
-    onRetire?: () => void
+    hooks: StripTeardownHooks
 ): void {
     const { trackNodes, sends, sidechains } = state;
     const node = trackNodes.get(trackId);
@@ -178,7 +182,7 @@ function removeTrackStripFromGraph(
     sidechains.forgetPendingRoutesOf(trackId, removedDeviceIds);
     state.toasterPads.forgetRoutesOfRemovedStrip(trackId);
     if (!node) {
-        onRetire?.();
+        hooks.onRetire?.();
         return;
     }
 
@@ -199,8 +203,8 @@ function removeTrackStripFromGraph(
     if (trackNodes.get(trackId) === node) {
         trackNodes.delete(trackId);
     }
-    onRetire?.();
-    markChanged();
+    hooks.onRetire?.();
+    hooks.markChanged();
     if (teardown === 'track-removed') {
         node.disposeLeavingProject();
     } else {
@@ -258,7 +262,7 @@ function removeBusStripFromGraph(
     // `removeTrackStripFromGraph` invokes `retireBusFacade` without calling
     // `markChanged()` when the track node is already absent.
     runAllEffects([
-        () => removeTrackStripFromGraph(state, busId, teardown, markChanged, retireBusFacade),
+        () => removeTrackStripFromGraph(state, busId, teardown, { markChanged, onRetire: retireBusFacade }),
         () => {
             if (busRetired) {
                 node.dispose();
@@ -398,11 +402,11 @@ export function createTrackStrips(ports: TrackStripsPorts): TrackStrips {
         ensureTrackStrip: (trackId) => runtimeGraph.mutate(() => ensureTrackStripInGraph(state, trackId)).value,
         removeTrackStrip: (trackId) =>
             mutateStripTeardown(state, (markChanged) =>
-                removeTrackStripFromGraph(state, trackId, 'track-removed', markChanged)
+                removeTrackStripFromGraph(state, trackId, 'track-removed', { markChanged })
             ),
         deactivateTrackStrip: (trackId) =>
             mutateStripTeardown(state, (markChanged) =>
-                removeTrackStripFromGraph(state, trackId, 'strip-deactivated', markChanged)
+                removeTrackStripFromGraph(state, trackId, 'strip-deactivated', { markChanged })
             ),
         getTrackStrip: (trackId) => trackNodes.get(trackId)?.strip,
         ensureBusStripInGraph: (busId) => ensureBusStripInGraph(state, busId),
