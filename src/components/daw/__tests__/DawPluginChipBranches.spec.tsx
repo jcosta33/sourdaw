@@ -16,7 +16,8 @@ describe('DawPluginChip — active vs inactive', () => {
 
     it('inactive chip uses semantic surface and text colors', () => {
         const btn = renderChip({ active: false, tone: 'amber' });
-        expect(btn.className).toContain('bg-surface-well/50');
+        expect(btn).toHaveClass('daw-key');
+        expect(btn).not.toHaveClass('daw-key-on');
         expect(btn.className).toContain('text-text-secondary');
         expect(btn.className).not.toContain('accent-amber');
     });
@@ -59,14 +60,14 @@ describe('DawPluginChip — size variants', () => {
 });
 
 describe('DawPluginChip — shape variants', () => {
-    it('default shape is pill (rounded-full)', () => {
+    it('default shape is pill (rounded-sm)', () => {
         const btn = renderChip();
-        expect(btn.className).toContain('rounded-full');
+        expect(btn.className).toContain('rounded-sm');
     });
 
-    it('shape soft renders rounded-[14px]', () => {
+    it('shape soft renders rounded-lg', () => {
         const btn = renderChip({ shape: 'soft' });
-        expect(btn.className).toContain('rounded-[14px]');
+        expect(btn.className).toContain('rounded-lg');
     });
 });
 

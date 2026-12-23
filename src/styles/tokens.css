@@ -152,6 +152,35 @@
     --color-control-fill-lavender-top: rgba(170, 135, 200, 0.95);
     --color-control-fill-lavender-bottom: rgba(170, 135, 200, 0.62);
 
+    /* Controls: a key is cut into the panel, brass fills the primary action and a cap is brushed metal that
+       stays below the panel edge. controlContrast.spec.ts measures the text and pointer pairs in both themes. */
+    --color-key-shade: rgba(0, 0, 0, 0.59);
+    --color-key-bottom: #161412;
+    --color-key-hover-bottom: #201d1a;
+    --color-key-pressed: #030303;
+    --color-brass-top: #b5833f;
+    --color-brass-pressed-top: #a37535;
+    --color-brass-pressed-bottom: #c08f4c;
+    --color-cap-low: #2a2622;
+    --color-cap-mid: #3b352f;
+    --color-cap-high: #6a6056;
+    --color-cap-pointer: #ffeed6;
+    /* The fader's slot, darkest at its cut left edge and top, and the face of the cap that rides in it. */
+    --color-fader-slot-cut: #000000;
+    --color-fader-slot-floor: #040303;
+    --color-fader-slot-lip: #25221f;
+    --color-fader-cap-top: #1b1815;
+    --color-fader-cap-upper: #3c362f;
+    --color-fader-cap-lower: #443d35;
+    --color-fader-cap-bottom: #645a4f;
+    --color-fader-cap-cut: rgba(0, 0, 0, 0.8);
+    /* The top edge of a switch's moving part, which alone sets it off from its inlay. */
+    --color-switch-edge: #8a7f72;
+    /* A key that is on: how strong the light under it is, and how much of that light its label keeps
+       before the text colour takes over. */
+    --key-light-strength: 20%;
+    --key-label-tone: 90%;
+
     /* Radii */
     --radius-micro: 2px;
     --radius-sm: 3px;
@@ -385,4 +414,25 @@
     --color-control-fill-peach-bottom: rgba(138, 85, 52, 0.66);
     --color-control-fill-lavender-top: rgba(108, 86, 140, 0.92);
     --color-control-fill-lavender-bottom: rgba(108, 86, 140, 0.68);
+
+    --color-key-shade: rgba(0, 0, 0, 0.065);
+    --color-key-bottom: #ebe5dc;
+    --color-key-hover-bottom: #f3eee6;
+    --color-key-pressed: #e3dcd2;
+    --color-brass-pressed-bottom: #b5833f;
+    --color-cap-low: #b3a899;
+    --color-cap-mid: #c9bfb1;
+    --color-cap-high: #e4dccf;
+    --color-cap-pointer: #292521;
+    --color-fader-slot-cut: #b9afa1;
+    --color-fader-slot-floor: #ded8cf;
+    --color-fader-slot-lip: #ece7df;
+    --color-fader-cap-top: #b3a899;
+    --color-fader-cap-upper: #c9bfb1;
+    --color-fader-cap-lower: #d1c8bb;
+    --color-fader-cap-bottom: #e4dccf;
+    --color-fader-cap-cut: rgba(70, 55, 40, 0.34);
+    --color-switch-edge: #6b6158;
+    --key-light-strength: 12%;
+    --key-label-tone: 80%;
 }

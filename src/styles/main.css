@@ -310,6 +310,125 @@
         0 0 12px color-mix(in oklch, var(--glow-color), transparent 60%);
 }
 
+/* ── Control utilities ──────────────────────────────────────────────────── */
+/* Each shadow goes through `--tw-shadow` and Tailwind's own composition, so a focus ring utility adds to
+ * the recess instead of replacing it, whichever of the two rules comes last. */
+@utility daw-key {
+    background: linear-gradient(180deg, var(--color-key-shade), rgba(0, 0, 0, 0)), var(--color-key-bottom);
+    border-width: 1px;
+    border-style: solid;
+    border-color: var(--color-shadow-edge);
+    --tw-shadow: inset 0 1px 3px var(--color-recess-cut), 0 1px 0 var(--color-light-edge);
+    box-shadow:
+        var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000),
+        var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+}
+
+@utility daw-key-hover {
+    background: linear-gradient(180deg, var(--color-key-shade), rgba(0, 0, 0, 0)), var(--color-key-hover-bottom);
+    /* Sorts this before the `bg-*` classes; the edge itself stays the resting key's, or the caller's. */
+    border-width: 1px;
+}
+
+/* The label of a key that is on: its light, mixed toward the text colour far enough to stay readable.
+ * Inlined so that `--key-light` resolves on the key and not at the root. */
+@theme inline {
+    --color-key-label: color-mix(
+        in srgb,
+        var(--key-light, var(--color-lit)) var(--key-label-tone),
+        var(--color-text-primary)
+    );
+}
+
+/* `--key-light` is the colour of the light under a key that is on. */
+@utility daw-key-on {
+    background:
+        radial-gradient(
+            ellipse 80% 90% at 50% 115%,
+            color-mix(in srgb, var(--key-light, var(--color-lit)) var(--key-light-strength), transparent),
+            transparent 75%
+        ),
+        var(--color-key-pressed);
+    border-width: 1px;
+    border-style: solid;
+    border-color: var(--color-shadow-edge);
+    --tw-shadow:
+        inset 0 -1px 0 var(--key-light, var(--color-lit)), inset 0 1px 3px var(--color-recess-cut),
+        0 1px 0 var(--color-light-edge);
+    box-shadow:
+        var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000),
+        var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+}
+
+/* The image only, so the button's primary fill class stays underneath it. */
+@utility daw-brass {
+    background-image:
+        repeating-linear-gradient(
+            0deg,
+            rgb(255 240 214 / 0.045) 0 0.5px,
+            transparent 0.5px 1.5px,
+            rgb(79 38 9 / 0.06) 1.5px 2px
+        ),
+        linear-gradient(180deg, var(--color-brass-top), var(--color-primary));
+    border: 1px solid rgb(50 22 2 / 0.6);
+    --tw-shadow: inset 0 1px 3px rgb(36 14 0 / 0.75), 0 1px 0 var(--color-light-edge);
+    box-shadow:
+        var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000),
+        var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+}
+
+@utility daw-brass-pressed {
+    background-image:
+        repeating-linear-gradient(
+            0deg,
+            rgb(255 240 214 / 0.045) 0 0.5px,
+            transparent 0.5px 1.5px,
+            rgb(79 38 9 / 0.06) 1.5px 2px
+        ),
+        linear-gradient(180deg, var(--color-brass-pressed-top), var(--color-brass-pressed-bottom));
+    --tw-shadow: inset 0 2px 4px rgb(36 14 0 / 0.85), 0 1px 0 var(--color-light-edge);
+    box-shadow:
+        var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000),
+        var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+}
+
+@utility daw-cap {
+    background: linear-gradient(180deg, var(--color-cap-low), var(--color-cap-mid) 45%, var(--color-cap-high));
+    border-width: 1px;
+    border-style: solid;
+    border-color: var(--color-shadow-edge);
+    --tw-shadow: inset 0 1px 3px var(--color-recess-cut), 0 1px 0 var(--color-light-edge);
+    box-shadow:
+        var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000),
+        var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+}
+
+@utility daw-knob-cap {
+    background:
+        radial-gradient(
+            ellipse 90% 80% at 50% 8%,
+            color-mix(in srgb, var(--color-recess-cut) 72%, transparent),
+            transparent 72%
+        ),
+        conic-gradient(
+            from 20deg,
+            var(--color-cap-mid),
+            var(--color-cap-high) 9%,
+            var(--color-cap-mid) 22%,
+            var(--color-cap-low) 38%,
+            var(--color-cap-high) 55%,
+            var(--color-cap-mid) 70%,
+            var(--color-cap-low) 84%,
+            var(--color-cap-mid)
+        );
+    --tw-shadow:
+        inset 0 1px 3px var(--color-recess-cut), inset 0 0 0 1px var(--color-shadow-edge),
+        0 1px 0 var(--color-light-edge);
+    box-shadow:
+        var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000),
+        var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+}
+
 @utility grinder-faceplate {
     background:
         linear-gradient(180deg, rgba(255, 255, 255, 0.036), rgba(255, 255, 255, 0.014)),

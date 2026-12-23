@@ -197,7 +197,7 @@ function FillTools({ panel }: PanelSectionProps): ReactElement {
                 <DawPluginChip
                     tone="peach"
                     size="sm"
-                    className="border-[var(--color-accent-peach)]/60 bg-[var(--color-accent-peach)]/12 text-[var(--color-accent-peach)]"
+                    className="border-[var(--color-accent-peach)]/60 bg-[var(--color-accent-peach)]/12 text-[var(--color-accent-peach)] hover:bg-[var(--color-accent-peach)]/12"
                     onClick={() =>
                         applyEuclideanToTrack(
                             panel.deviceId,

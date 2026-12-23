@@ -30,6 +30,7 @@ const prefixesWithoutMerging = [
     // Plain custom properties that no utility reads: `--floating-surround` and `--inset-tint-*`.
     'floating',
     'inset',
+    'key',
 ];
 
 const tokenClasses = namespaces.flatMap(({ namespace, utility, stockPeer, beside }) => {

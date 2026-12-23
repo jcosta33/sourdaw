@@ -33,22 +33,24 @@ const TOP_TO_BOTTOM = new RegExp(
     'u'
 );
 
-/** A resolved token value: a hex colour, an rgba colour, or `transparent`, which adds nothing to a backdrop. */
-function parseColour(value: string): Colour {
-    if (value === 'transparent') {
-        return { hex: '#000000', alpha: 0 };
-    }
-    if (!value.startsWith('rgba(')) {
-        return { hex: value, alpha: 1 };
-    }
-    const [red, green, blue, alpha] = value.slice('rgba('.length, -1).split(',').map(Number);
-    const hex = [red, green, blue].map((channel) => (channel ?? Number.NaN).toString(16).padStart(2, '0')).join('');
-    return { hex: `#${hex}`, alpha: alpha ?? Number.NaN };
-}
+const RGBA = /^rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d*\.?\d+)\s*\)$/u;
 
+/** A `var()` of an opaque hex, `transparent` (which adds nothing to a backdrop) or a translucent token, or either written out. */
 function readColour(theme: Theme, value: string): Colour {
     const token = /^var\((--[\w-]+)\)$/u.exec(value)?.[1];
-    return parseColour(token === undefined ? value : readThemeToken(theme, token));
+    const written = token === undefined ? value : readThemeToken(theme, token);
+    if (written === 'transparent') {
+        return { hex: '#000000', alpha: 0 };
+    }
+    if (/^#[\da-f]{6}$/iu.test(written)) {
+        return { hex: written, alpha: 1 };
+    }
+    const [, red, green, blue, alpha] = RGBA.exec(written) ?? [];
+    if (red === undefined || green === undefined || blue === undefined || alpha === undefined) {
+        throw new Error(`Cannot read the colour ${value}`);
+    }
+    const hex = [red, green, blue].map((channel) => Number(channel).toString(16).padStart(2, '0')).join('');
+    return { hex: `#${hex}`, alpha: Number(alpha) };
 }
 
 function readLayer(theme: Theme, layer: string): Layer {

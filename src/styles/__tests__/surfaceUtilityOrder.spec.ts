@@ -30,6 +30,16 @@ const surfaces = [
     ['daw-analysis-card', 'fixed'],
     // It draws a rule along its foot and no shadow, so a shadow class applies.
     ['daw-analysis-card-header', 'shadowOnly'],
+    // A key shades whatever ground it is given, so a caller's fill keeps the recess.
+    // A screen's own border colour wins on a key.
+    ['daw-key', 'fullyRecoloured'],
+    ['daw-key-hover', 'fullyRecoloured'],
+    ['daw-key-on', 'fullyRecoloured'],
+    ['daw-cap', 'fullyRecoloured'],
+    // Brass and the knob's cap are drawn as images, which a fill class does not cover.
+    ['daw-brass', 'shadowOnly'],
+    ['daw-brass-pressed', 'shadowOnly'],
+    ['daw-knob-cap', 'shadowOnly'],
 ] as const;
 
 type Winner = 'class' | 'surface';
@@ -42,6 +52,7 @@ type Expected = {
 
 const rules: Record<(typeof surfaces)[number][1], Expected> = {
     recoloured: { background: 'class', shadow: 'class', border: 'surface', borderTop: 'class' },
+    fullyRecoloured: { background: 'class', shadow: 'class', border: 'class', borderTop: 'class' },
     recolouredKeepingTop: { background: 'class', shadow: 'class', border: 'surface', borderTop: 'surface' },
     fixed: { background: 'surface', shadow: 'surface', border: 'surface', borderTop: 'surface' },
     shadowOnly: { background: 'surface', shadow: 'class', border: 'surface', borderTop: 'surface' },

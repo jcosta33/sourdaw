@@ -207,7 +207,7 @@ export const PunchRecordingControls = ({ compact = false }: PunchRecordingContro
                 <TooltipTrigger asChild>
                     <LatchButton
                         active={punch.enabled}
-                        variant="red"
+                        variant="record"
                         size="icon-sm"
                         aria-label={punch.enabled ? 'Disable background capture' : 'Enable background capture'}
                         aria-pressed={punch.enabled}

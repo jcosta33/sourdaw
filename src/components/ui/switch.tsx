@@ -1,0 +1,35 @@
+import { type ComponentProps, type ReactElement } from 'react';
+
+import { cn } from '#/utils/Styles/cn';
+
+import { Button } from './button';
+
+type SwitchProps = Omit<ComponentProps<'button'>, 'aria-checked' | 'children' | 'onClick' | 'role' | 'type'> & {
+    checked: boolean;
+    onCheckedChange: (checked: boolean) => void;
+};
+
+/** An on/off control: a piece of the sheet sliding in a black inlay, which the light under it fills when on. */
+export function Switch({ checked, onCheckedChange, className, ...props }: SwitchProps): ReactElement {
+    return (
+        <Button
+            variant="bare"
+            size="bare"
+            type="button"
+            role="switch"
+            aria-checked={checked}
+            className={cn('relative h-5 w-9 rounded-full', checked ? 'daw-key-on' : 'daw-readout-well', className)}
+            onClick={() => onCheckedChange(!checked)}
+            {...props}
+        >
+            <span
+                aria-hidden="true"
+                className={cn(
+                    'absolute top-px left-px size-4 rounded-full transition-transform duration-fast',
+                    'border-t border-t-[var(--color-switch-edge)] [background:linear-gradient(180deg,var(--surface-plate-top),var(--surface-base))]',
+                    checked && 'translate-x-4'
+                )}
+            />
+        </Button>
+    );
+}

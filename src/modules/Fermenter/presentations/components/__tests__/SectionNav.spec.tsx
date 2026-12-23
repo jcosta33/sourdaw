@@ -52,16 +52,18 @@ describe('SectionNav', () => {
         for (const [section, label] of SECTION_LABELS) {
             const { unmount } = renderSectionNav(section);
             expect(screen.getByRole('tab', { name: label })).toHaveClass(
-                `bg-[var(--color-accent-${accents[section]})]`,
-                'text-white'
+                `[--key-light:var(--color-accent-${accents[section]})]`,
+                'text-key-label'
             );
             for (const [unselectedSection, unselectedLabel] of SECTION_LABELS) {
                 if (unselectedSection === section) {
                     continue;
                 }
                 const unselectedTab = screen.getByRole('tab', { name: unselectedLabel });
-                expect(unselectedTab).not.toHaveClass(`bg-[var(--color-accent-${accents[unselectedSection]})]`);
-                expect(unselectedTab).not.toHaveClass('text-white');
+                expect(unselectedTab).not.toHaveClass(
+                    `[--key-light:var(--color-accent-${accents[unselectedSection]})]`
+                );
+                expect(unselectedTab).not.toHaveClass('text-key-label');
                 expect(unselectedTab).toHaveClass('text-muted-foreground');
             }
             unmount();

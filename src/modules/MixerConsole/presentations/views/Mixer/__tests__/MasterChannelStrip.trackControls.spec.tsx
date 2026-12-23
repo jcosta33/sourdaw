@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
+import { expectLatchKey } from '#/helpers/__tests__/expectLatchKey';
 
 import { MasterChannelStrip } from '../MasterChannelStrip';
 
@@ -78,6 +79,12 @@ const renderStrip = (props: { track?: Track; isSelected?: boolean }) =>
 describe('MasterChannelStrip track controls', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+    });
+
+    it.each([true, false])('draws mute as a latch key lit by its meaning (on: %s)', (on) => {
+        renderStrip({ track: createMasterTrack({ muted: on }) });
+
+        expectLatchKey(screen.getByRole('button', { name: on ? 'Unmute' : 'Mute' }), { light: 'mute', on });
     });
 
     it('draws the selection ring only while the master is the selected track', () => {

@@ -270,13 +270,7 @@ export const StatusBar = (): ReactElement => {
                 aria-hidden="true"
                 className="shrink-0 whitespace-nowrap"
                 label="Out"
-                meter={
-                    <DawMeterBar
-                        className="w-16"
-                        fillRef={masterLevelBarRef}
-                        fillClassName="h-full rounded-full bg-[var(--color-state-success)] transition-[width] duration-75"
-                    />
-                }
+                meter={<DawMeterBar className="w-16" fillRef={masterLevelBarRef} fillClassName="duration-75" />}
                 value={
                     <span
                         ref={masterLevelTextRef}
