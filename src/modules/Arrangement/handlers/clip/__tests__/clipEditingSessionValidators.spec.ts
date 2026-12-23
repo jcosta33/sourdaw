@@ -399,18 +399,28 @@ describe('glue, crossfade, loop, and duplicate session validators (#8312 slice 2
             clipBAudioSource: { audioOffsetSeconds: 1, audioUnwrappedOffsetSeconds: 1, audioLoopStartSeconds: 0.5 },
         };
         const canonBase = { ...next, clipBAudioSource: canonPrev.clipBAudioSource };
-        expect(cfEntry(canonPrev, { ...canonBase, clipBAudioSource: { audioOffsetSeconds: -1 } })).toBe(false);
-        expect(cfEntry(canonPrev, { ...canonBase, clipBAudioSource: { audioOffsetSeconds: 2 } })).toBe(false);
+        const canonValid = {
+            ...canonPrev.clipBAudioSource,
+            audioOffsetSeconds: 0.75,
+            audioUnwrappedOffsetSeconds: 0.75,
+        };
+        expect(cfEntry(canonPrev, { ...canonBase, clipBAudioSource: canonValid })).toBe(true);
+        expect(cfEntry(canonPrev, { ...canonBase, clipBAudioSource: { ...canonValid, audioOffsetSeconds: -1 } })).toBe(
+            false
+        );
+        expect(cfEntry(canonPrev, { ...canonBase, clipBAudioSource: { ...canonValid, audioOffsetSeconds: 2 } })).toBe(
+            false
+        );
         expect(
             cfEntry(canonPrev, {
                 ...canonBase,
-                clipBAudioSource: { audioOffsetSeconds: 0.75, audioUnwrappedOffsetSeconds: 2 },
+                clipBAudioSource: { ...canonValid, audioUnwrappedOffsetSeconds: 2 },
             })
         ).toBe(false);
         expect(
             cfEntry(canonPrev, {
                 ...canonBase,
-                clipBAudioSource: { audioOffsetSeconds: 0.75, audioLoopStartSeconds: 0.75 },
+                clipBAudioSource: { ...canonValid, audioLoopStartSeconds: 0.75 },
             })
         ).toBe(false);
         const { clipBAudioSource: _p, ...beatPrev } = previous;
