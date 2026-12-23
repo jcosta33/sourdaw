@@ -1,0 +1,26 @@
+import { render, screen } from '@testing-library/react';
+import { describe, it, expect } from 'vitest';
+
+import { ScreenReadout } from '../ScreenReadout';
+
+describe('ScreenReadout', () => {
+    it('puts the label first and the value after it on one line', () => {
+        render(<ScreenReadout label="I" value="-14.0 LUFS" />);
+        const row = screen.getByText('I').parentElement;
+        expect(row?.firstElementChild).toHaveTextContent('I');
+        expect(row?.lastElementChild).toHaveTextContent('-14.0 LUFS');
+    });
+
+    it('draws label and value in the screen label colour at the shared caption size', () => {
+        render(<ScreenReadout label="I" value="-14.0 LUFS" />);
+        for (const text of ['I', '-14.0 LUFS']) {
+            const part = screen.getByText(text);
+            expect(part).toHaveClass('text-caption', 'text-[var(--color-screen-label)]');
+        }
+    });
+
+    it('sets the value in the mono face', () => {
+        render(<ScreenReadout label="I" value="-14.0 LUFS" />);
+        expect(screen.getByText('-14.0 LUFS')).toHaveClass('font-mono');
+    });
+});

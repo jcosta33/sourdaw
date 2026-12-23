@@ -4,7 +4,6 @@
  */
 import { type ReactElement, useRef, useEffect, useState } from 'react';
 
-import { DawReadoutRow } from '#/components/daw/DawReadoutRow';
 import { Stack } from '#/components/layout';
 import {
     getAudioSampleRate,
@@ -17,6 +16,7 @@ import { METER_FLOOR_DB, R128_TARGET_LUFS } from '#/utils/audioLevelLaw';
 
 import { SCREEN_INSET_PX, SCREEN_LABEL_FONT, screenColor } from '../renderers/screenPalette';
 import { ScreenFrame } from './ScreenFrame';
+import { ScreenReadout } from './ScreenReadout';
 
 type LUFSMeterProps = {
     height?: number;
@@ -333,13 +333,7 @@ export const LUFSMeter = ({ height = 160, width = 48, target = R128_TARGET_LUFS 
                             aria-label={`LUFS: Momentary ${momentary > -70 ? momentary.toFixed(1) : '-∞'}, Short-term ${shortTerm > -70 ? shortTerm.toFixed(1) : '-∞'}, Integrated ${integrated > -70 ? integrated.toFixed(1) : '-∞'}`}
                         />
                     </div>
-                    <DawReadoutRow
-                        className="w-full shrink-0 gap-1"
-                        label="I"
-                        labelClassName="text-[11px] uppercase tracking-wider text-[var(--color-screen-label)]"
-                        value={`${integrated > -70 ? integrated.toFixed(1) : '-∞'} LUFS`}
-                        valueClassName="text-[11px] text-[var(--color-screen-label)]"
-                    />
+                    <ScreenReadout label="I" value={`${integrated > -70 ? integrated.toFixed(1) : '-∞'} LUFS`} />
                 </Stack>
             </ScreenFrame>
         </Stack>

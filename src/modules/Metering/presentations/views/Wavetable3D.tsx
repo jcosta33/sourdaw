@@ -99,7 +99,7 @@ export const Wavetable3D = ({
                 ref={canvasRef}
                 width={width}
                 height={height}
-                className="block rounded"
+                className="block"
                 aria-label="Wavetable 3D display"
                 role="img"
             />

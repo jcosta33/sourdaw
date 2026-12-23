@@ -41,12 +41,12 @@ type DbMarkPlacement = {
 };
 
 /**
- * Places each scale mark at its dB height inside a column of `heightPx`. The
- * first and last marks are pushed inside the column; a mark that would sit
- * within one line of the last visible mark above it is hidden, not removed.
+ * Places each scale mark centred on its dB height inside a column of `heightPx`.
+ * Only the top mark (0 dB) is pushed down so it stays inside the column; a mark
+ * that would sit within one line of the last visible mark above it is hidden,
+ * not removed.
  */
 const placeDbMarks = (heightPx: number): DbMarkPlacement[] => {
-    const lastMarkIndex = DB_MARKS.length - 1;
     let lastVisibleY = Number.NEGATIVE_INFINITY;
     return DB_MARKS.map((db, index) => {
         const topPercent = 100 - dbToPercent(db);
@@ -55,12 +55,7 @@ const placeDbMarks = (heightPx: number): DbMarkPlacement[] => {
         if (visible) {
             lastVisibleY = y;
         }
-        let translate = 'translateY(-50%)';
-        if (index === 0) {
-            translate = 'translateY(0)';
-        } else if (index === lastMarkIndex) {
-            translate = 'translateY(-100%)';
-        }
+        const translate = index === 0 ? 'translateY(0)' : 'translateY(-50%)';
         return { db, topPercent, translate, visible };
     });
 };

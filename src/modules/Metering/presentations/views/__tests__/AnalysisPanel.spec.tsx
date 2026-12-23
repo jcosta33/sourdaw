@@ -11,16 +11,8 @@ vi.mock('#/components/daw/DawPanelSurface', () => ({
 }));
 
 vi.mock('#/components/daw/DawAnalysisCard', () => ({
-    DawAnalysisCard: ({
-        title,
-        children,
-        className,
-    }: {
-        title: string;
-        children: React.ReactNode;
-        className?: string;
-    }) => (
-        <div data-testid={`analysis-card-${title.toLowerCase().replaceAll(/\s+/g, '-')}`} className={className}>
+    DawAnalysisCard: ({ title, children, size }: { title: string; children: React.ReactNode; size: string }) => (
+        <div data-testid={`analysis-card-${title.toLowerCase().replaceAll(/\s+/g, '-')}`} data-size={size}>
             <h3>{title}</h3>
             {children}
         </div>
@@ -157,6 +149,22 @@ describe('AnalysisPanel', () => {
         render(<AnalysisPanel />);
         expect(screen.getByTestId('analysis-card-phase-correlation')).toBeInTheDocument();
         expect(screen.getByText('Phase Correlation')).toBeInTheDocument();
+    });
+
+    it.each([
+        ['spectrum-analyzer', 'wide'],
+        ['oscilloscope', 'wide'],
+        ['spectrogram', 'wide'],
+        ['wavetable-3d', 'wide'],
+        ['goniometer', 'square'],
+        ['spatial-panner', 'square'],
+        ['lufs', 'square'],
+        ['phase-correlation', 'full'],
+    ])('gives the %s card the %s size on one shared grid', (testId, size) => {
+        render(<AnalysisPanel />);
+        const card = screen.getByTestId(`analysis-card-${testId}`);
+        expect(card).toHaveAttribute('data-size', size);
+        expect(card.parentElement).toHaveClass('grid', 'auto-rows-[152px]');
     });
 
     it('sizes measured metering children from the measured body box', () => {

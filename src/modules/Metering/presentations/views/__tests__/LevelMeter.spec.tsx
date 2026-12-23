@@ -338,7 +338,7 @@ describe('LevelMeter', () => {
             expect(unlitIndex).toBeLessThan(firstMeasuredIndex);
         });
 
-        it('centres each scale mark on its dB height and keeps the end marks inside the column', () => {
+        it('centres each scale mark on its dB height and keeps only the top mark inside the column', () => {
             const { container } = renderWithTooltip(<LevelMeter trackId={null} />);
 
             expect(labelFor(container, '0').style.top).toBe('0%');
@@ -350,7 +350,7 @@ describe('LevelMeter', () => {
 
             expect(labelFor(container, '-12').style.transform).toBe('translateY(-50%)');
             expect(labelFor(container, '0').style.transform).toBe('translateY(0px)');
-            expect(labelFor(container, '-48').style.transform).toBe('translateY(-100%)');
+            expect(labelFor(container, '-48').style.transform).toBe('translateY(-50%)');
         });
 
         it('hides a scale mark that would sit on the one above it, and keeps it in the DOM', () => {
