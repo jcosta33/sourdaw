@@ -253,4 +253,106 @@ describe('createTrackStrips', () => {
         expect(fallback.trackNodes.has('t1')).toBe(true);
         expect(runtimeGraph.current()).toBe(1);
     });
+
+    it('retires the track owner, advances revision once, and preserves a re-entrant replacement when disposeLeavingProject throws', () => {
+        const { strips, runtimeGraph, node } = createStrips();
+        strips.ensureTrackStrip('t1');
+        const original = node('t1');
+        const revisionBefore = runtimeGraph.current();
+        const disposalError = new Error('track disposal failed');
+        original.disposeLeavingProject.mockImplementationOnce(() => {
+            throw disposalError;
+        });
+
+        expect(() => strips.removeTrackStrip('t1')).toThrow(disposalError);
+        expect(strips.trackNodes.has('t1')).toBe(false);
+        expect(runtimeGraph.current()).toBe(revisionBefore + 1);
+
+        strips.removeTrackStrip('t1');
+        expect(original.disposeLeavingProject).toHaveBeenCalledOnce();
+        expect(runtimeGraph.current()).toBe(revisionBefore + 1);
+
+        strips.ensureTrackStrip('t2');
+        const originalT2 = node('t2');
+        const revisionBeforeReentrant = runtimeGraph.current();
+        let replacementStrip: unknown;
+        originalT2.disposeLeavingProject.mockImplementationOnce(() => {
+            replacementStrip = strips.ensureTrackStrip('t2');
+            throw new Error('reentrant disposal failed');
+        });
+
+        expect(() => strips.removeTrackStrip('t2')).toThrow('reentrant disposal failed');
+        expect(strips.getTrackStrip('t2')).toBe(replacementStrip);
+        expect(strips.trackNodes.get('t2')).not.toBe(originalT2);
+        // One revision for the re-entrant ensureTrackStrip('t2') and one for the outer removal.
+        expect(runtimeGraph.current()).toBe(revisionBeforeReentrant + 2);
+    });
+
+    it('retires a deactivated track owner and advances revision once when dispose throws', () => {
+        const { strips, runtimeGraph, node } = createStrips();
+        strips.ensureTrackStrip('folder');
+        const folder = node('folder');
+        const revisionBefore = runtimeGraph.current();
+        const disposalError = new Error('folder disposal failed');
+        folder.dispose.mockImplementationOnce(() => {
+            throw disposalError;
+        });
+
+        expect(() => strips.deactivateTrackStrip('folder')).toThrow(disposalError);
+        expect(folder.disposeLeavingProject).not.toHaveBeenCalled();
+        expect(strips.trackNodes.has('folder')).toBe(false);
+        expect(runtimeGraph.current()).toBe(revisionBefore + 1);
+
+        strips.deactivateTrackStrip('folder');
+        expect(folder.dispose).toHaveBeenCalledOnce();
+        expect(runtimeGraph.current()).toBe(revisionBefore + 1);
+    });
+
+    it('retires both track and bus owners and disposes the bus facade when removeBusStrip disposal throws', () => {
+        const { strips, runtimeGraph, node } = createStrips();
+        strips.ensureBusStrip('bus-1');
+        const trackNode = node('bus-1');
+        const busNode = strips.busNodes.get('bus-1');
+        if (!busNode) {
+            throw new Error('expected bus facade for bus-1');
+        }
+        const revisionBefore = runtimeGraph.current();
+        const disposalError = new Error('bus track disposal failed');
+        trackNode.disposeLeavingProject.mockImplementationOnce(() => {
+            throw disposalError;
+        });
+
+        expect(() => strips.removeBusStrip('bus-1')).toThrow(disposalError);
+        expect(busNode.dispose).toHaveBeenCalledOnce();
+        expect(strips.trackNodes.has('bus-1')).toBe(false);
+        expect(strips.busNodes.has('bus-1')).toBe(false);
+        expect(runtimeGraph.current()).toBe(revisionBefore + 1);
+
+        strips.removeBusStrip('bus-1');
+        expect(trackNode.disposeLeavingProject).toHaveBeenCalledOnce();
+        expect(busNode.dispose).toHaveBeenCalledOnce();
+        expect(runtimeGraph.current()).toBe(revisionBefore + 1);
+    });
+
+    it('retires fallback-mode bus and track owners and rethrows without advancing revision', () => {
+        const { runtimeGraph, ports } = createStrips();
+        const fallback = createTrackStrips({ ...ports, lifecycle: { ...ports.lifecycle, isFallback: () => true } });
+        fallback.ensureBusStrip('bus-fb');
+        const trackNode = fallback.trackNodes.get('bus-fb') as unknown as FakeNode | undefined;
+        const busNode = fallback.busNodes.get('bus-fb');
+        if (!trackNode || !busNode) {
+            throw new Error('expected fallback owners for bus-fb');
+        }
+        const revisionBefore = runtimeGraph.current();
+        const disposalError = new Error('fallback disposal failed');
+        trackNode.disposeLeavingProject.mockImplementationOnce(() => {
+            throw disposalError;
+        });
+
+        expect(() => fallback.removeBusStrip('bus-fb')).toThrow(disposalError);
+        expect(busNode.dispose).toHaveBeenCalledOnce();
+        expect(fallback.trackNodes.has('bus-fb')).toBe(false);
+        expect(fallback.busNodes.has('bus-fb')).toBe(false);
+        expect(runtimeGraph.current()).toBe(revisionBefore);
+    });
 });
