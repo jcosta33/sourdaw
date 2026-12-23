@@ -5,7 +5,11 @@ import { SAME_BEAT_TOLERANCE } from '../../models/SameBeatTolerance';
 import { SEQUENCER_TICK_BEATS } from '../../models/SequencerTick';
 import { applyRegisteredParameterChange } from '../applyRegisteredParameterChange';
 import { reconcileCarriedBendRanges, SECOND_CARRY_BEAT_OFFSET } from '../reconcileCarriedBendRanges';
-import { isRegisteredParameterController, reconcileRegisteredParameterMessages } from '../registeredParameterState';
+import {
+    getCarriedBendReturnFamily,
+    isRegisteredParameterController,
+    reconcileRegisteredParameterMessages,
+} from '../registeredParameterState';
 
 type Message = { channel: number; controller: number; value: number };
 
@@ -252,8 +256,10 @@ describe('reconcileCarriedBendRanges', () => {
         expect(result.carriedBeats).toEqual([0]);
         expect(result.onHead.length).toBeGreaterThan(0);
         expect(result.onHead.every((row) => row.beat === 0)).toBe(true);
+        expect(replay([...opening, ...result.onHead]).bendRangeSemitones).toBe(12);
         expect(result.afterHead.length).toBeGreaterThan(0);
         expect(result.afterHead.every((row) => row.beat === SEQUENCER_TICK_BEATS)).toBe(true);
+        expect(replay([...opening, ...result.onHead, ...result.afterHead]).bendRangeSemitones).toBe(2);
     });
 
     it('keeps both carries on the head beat when their recorded states are identical', () => {
@@ -270,8 +276,12 @@ describe('reconcileCarriedBendRanges', () => {
         });
 
         expect(result.carriedBeats).toEqual([0, 0]);
+        expect(result.onHead.length).toBeGreaterThan(0);
         expect(result.onHead.every((row) => row.beat === 0)).toBe(true);
+        expect(replay([...opening, ...result.onHead]).bendRangeSemitones).toBe(12);
+        expect(result.afterHead.length).toBeGreaterThan(0);
         expect(result.afterHead.every((row) => row.beat === SEQUENCER_TICK_BEATS)).toBe(true);
+        expect(replay([...opening, ...result.onHead, ...result.afterHead]).bendRangeSemitones).toBe(2);
     });
 
     it('places carry 2 at secondBeat in afterHead when carry 2 already matches the cut state', () => {
@@ -356,6 +366,74 @@ describe('reconcileCarriedBendRanges', () => {
         });
 
         expect(result.carriedBeats).toEqual([0, closingLineBeat / 2]);
+        expect(result.afterHead.length).toBeGreaterThan(0);
         expect(result.afterHead.every((row) => row.beat === closingLineBeat / 2)).toBe(true);
+        expect(replay([...opening, ...result.onHead]).bendRangeSemitones).toBe(2);
+        expect(replay([...opening, ...result.onHead, ...result.afterHead]).bendRangeSemitones).toBe(12);
+    });
+});
+
+describe('getCarriedBendReturnFamily', () => {
+    it('falls back to a dual-carry :rpn-carried witness at secondBeat when opening and toFirst are empty', () => {
+        const rows = [
+            {
+                id: 'cc-glue:target:1:rpn-carried-0',
+                controller: 101,
+                value: 0,
+                beat: SECOND_CARRY_BEAT_OFFSET,
+                channel: 0,
+            },
+            {
+                id: 'cc-glue:target:1:rpn-after-carried-0',
+                controller: 6,
+                value: 2,
+                beat: SEQUENCER_TICK_BEATS,
+                channel: 0,
+            },
+        ];
+
+        expect(getCarriedBendReturnFamily(rows, { channel: 0, beat: 0 }).map((row) => row.id)).toEqual([
+            'cc-glue:target:1:rpn-after-carried-0',
+        ]);
+    });
+
+    it('keeps source 0 when an adjacent glued source opens at head.beat + 4e-9', () => {
+        const rows = [
+            { id: 'cc-glue:target:0:rpn-0', controller: 101, value: 0, beat: 0, channel: 0 },
+            {
+                id: 'cc-glue:target:0:rpn-after-carried-0',
+                controller: 6,
+                value: 2,
+                beat: SECOND_CARRY_BEAT_OFFSET,
+                channel: 0,
+            },
+            { id: 'cc-glue:target:1:rpn-0', controller: 101, value: 0, beat: SECOND_CARRY_BEAT_OFFSET, channel: 0 },
+            {
+                id: 'cc-glue:target:1:rpn-after-carried-0',
+                controller: 6,
+                value: 5,
+                beat: SECOND_CARRY_BEAT_OFFSET + SEQUENCER_TICK_BEATS / 2,
+                channel: 0,
+            },
+        ];
+
+        expect(getCarriedBendReturnFamily(rows, { channel: 0, beat: 0 }).map((row) => row.id)).toEqual([
+            'cc-glue:target:0:rpn-after-carried-0',
+        ]);
+    });
+
+    it('does not admit a future source opening declaration (:rpn-0) as a dual-carry witness', () => {
+        const rows = [
+            { id: 'cc-glue:target:1:rpn-0', controller: 101, value: 0, beat: SECOND_CARRY_BEAT_OFFSET, channel: 0 },
+            {
+                id: 'cc-glue:target:1:rpn-after-carried-0',
+                controller: 6,
+                value: 5,
+                beat: SECOND_CARRY_BEAT_OFFSET + SEQUENCER_TICK_BEATS / 2,
+                channel: 0,
+            },
+        ];
+
+        expect(getCarriedBendReturnFamily(rows, { channel: 0, beat: 0 })).toEqual([]);
     });
 });

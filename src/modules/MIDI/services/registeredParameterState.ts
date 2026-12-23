@@ -276,7 +276,9 @@ export function getCarriedBendReturnFamily(
     const candidates = rows.filter((row) => isCarriedBendReturnOnEditedHead(row, head));
     const prefixes = new Set(candidates.map((row) => row.id.replace(CARRIED_BEND_RETURN_ID, '')));
     const headByPrefix = new Map<string, number>();
+    const carriedHeadByPrefix = new Map<string, number>();
     const writerId = /:rpn-(?:carried-)?\d+$/;
+    const carriedWriterId = /:rpn-carried-\d+$/;
     for (const row of rows) {
         if (row.channel !== head.channel || !writerId.test(row.id)) {
             continue;
@@ -286,16 +288,28 @@ export function getCarriedBendReturnFamily(
             continue;
         }
         headByPrefix.set(prefix, Math.min(headByPrefix.get(prefix) ?? row.beat, row.beat));
+        if (carriedWriterId.test(row.id)) {
+            carriedHeadByPrefix.set(prefix, Math.min(carriedHeadByPrefix.get(prefix) ?? row.beat, row.beat));
+        }
     }
     let selectedPrefix: string | undefined;
     let selectedBeat = Number.NEGATIVE_INFINITY;
     for (const [prefix, beat] of headByPrefix) {
         // A future source head must not join this edit, however short the preceding window is.
-        // Equal heads follow source/list order, just as the state reader does. A dual-carry
-        // head's first writer witness can sit at `secondBeat` when opening and first carry matched.
-        if (beat <= head.beat + SECOND_CARRY_BEAT_OFFSET + SAME_BEAT_TOLERANCE && beat >= selectedBeat) {
+        // Equal heads follow source/list order, just as the state reader does.
+        if (beat <= head.beat && beat >= selectedBeat) {
             selectedPrefix = prefix;
             selectedBeat = beat;
+        }
+    }
+    if (selectedPrefix === undefined) {
+        // A dual-carry head's first writer witness can sit at `secondBeat` when opening and first carry
+        // matched; only `:rpn-carried-<n>` qualifies, never a future source's `:rpn-<n>` opening declaration.
+        for (const [prefix, beat] of carriedHeadByPrefix) {
+            if (beat <= head.beat + SECOND_CARRY_BEAT_OFFSET + SAME_BEAT_TOLERANCE && beat >= selectedBeat) {
+                selectedPrefix = prefix;
+                selectedBeat = beat;
+            }
         }
     }
     if (selectedPrefix === undefined && prefixes.size === 1) {
