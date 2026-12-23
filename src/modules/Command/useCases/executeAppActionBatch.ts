@@ -865,7 +865,12 @@ export const executeAppActionBatch: ExecuteAppActionBatch = inject({ logger })(
                     options?.requireCompensation &&
                     handler.executionKind !== 'runtime' &&
                     !description?.inverseAction &&
-                    !handler.isNoop?.(action, recordedHistoryExecutionContext(undoEntryIds))
+                    !handler.isNoop?.(action, {
+                        ...recordedHistoryExecutionContext(undoEntryIds),
+                        actions: canonicalActions,
+                        actionIndex: index,
+                        signal,
+                    })
                 ) {
                     const refusal = handler.compensationRefusalReason?.(action, context);
                     let reason = `Action is not compensable inside an atomic batch: ${action.type}`;

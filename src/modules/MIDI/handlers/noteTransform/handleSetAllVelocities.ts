@@ -1,5 +1,5 @@
 import { createHandler } from '#/utils/createHandler';
-import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
+import { type AppAction, type HandlerNoopContext, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { type MidiNote } from '../../models/MidiNote';
 import { setMidiVelocities } from '../../transformers/setMidiVelocities';
@@ -34,7 +34,10 @@ function findSetAllVelocitiesRefusal(
         : null;
 }
 
-function prepareSetAllVelocities(action: SetAllVelocitiesAction, context?: HandlerValidationContext) {
+function prepareSetAllVelocities(
+    action: SetAllVelocitiesAction,
+    context?: HandlerValidationContext | HandlerNoopContext
+) {
     const label = `Set all velocities to ${action.payload.velocity}`;
     return prepareMidiNoteTransformUndo({
         context,
@@ -58,7 +61,7 @@ export const handleSetAllVelocities = createHandler<'setAllVelocities'>({
     validate: (action, context) => findSetAllVelocitiesRefusal(action, context) === null,
     validationRefusalReason: findSetAllVelocitiesRefusal,
     describe: (action, context) => prepareSetAllVelocities(action, context).description,
-    isNoop: (action) => prepareSetAllVelocities(action).isNoop,
+    isNoop: (action, context) => prepareSetAllVelocities(action, context).isNoop,
     validateSessionEntry: (entry) => {
         const { action } = entry;
         if (action.type !== 'setAllVelocities') {

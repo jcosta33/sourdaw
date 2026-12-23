@@ -1,5 +1,5 @@
 import { createHandler } from '#/utils/createHandler';
-import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
+import { type AppAction, type HandlerNoopContext, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { retrogradeMidiNotes } from '../../transformers/retrogradeMidiNotes';
 import { retrogradeNotes } from '../../useCases/midiNoteTransforms/retrogradeNotes';
@@ -19,7 +19,7 @@ function findRetrogradeNotesRefusal(
 
 function prepareRetrogradeNotes(
     action: Extract<AppAction, { type: 'retrogradeNotes' }>,
-    context?: HandlerValidationContext
+    context?: HandlerValidationContext | HandlerNoopContext
 ) {
     return prepareMidiNoteTransformUndo({
         context,
@@ -40,7 +40,7 @@ export const handleRetrogradeNotes = createHandler<'retrogradeNotes'>({
     validate: (action, context) => findRetrogradeNotesRefusal(action, context) === null,
     validationRefusalReason: findRetrogradeNotesRefusal,
     describe: (action, context) => prepareRetrogradeNotes(action, context).description,
-    isNoop: (action) => prepareRetrogradeNotes(action).isNoop,
+    isNoop: (action, context) => prepareRetrogradeNotes(action, context).isNoop,
     validateSessionEntry: (entry) => {
         const { action } = entry;
         if (action.type !== 'retrogradeNotes') {

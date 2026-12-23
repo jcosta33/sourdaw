@@ -1,5 +1,5 @@
 import { createHandler } from '#/utils/createHandler';
-import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
+import { type AppAction, type HandlerNoopContext, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { type MidiNote } from '../../models/MidiNote';
 import { transposeMidiNotes } from '../../transformers/transposeMidiNotes';
@@ -35,7 +35,7 @@ function findTransposeNotesRefusal(action: TransposeNotesAction, context?: Handl
         : null;
 }
 
-function prepareTransposeNotes(action: TransposeNotesAction, context?: HandlerValidationContext) {
+function prepareTransposeNotes(action: TransposeNotesAction, context?: HandlerValidationContext | HandlerNoopContext) {
     const semitoneLabel = `${action.payload.semitones > 0 ? '+' : ''}${action.payload.semitones}`;
     const isSelected = (action.payload.noteIds?.length ?? 0) > 0;
     const label = isSelected
@@ -66,7 +66,7 @@ export const handleTransposeNotes = createHandler<'transposeNotes'>({
     validate: (action, context) => findTransposeNotesRefusal(action, context) === null,
     validationRefusalReason: findTransposeNotesRefusal,
     describe: (action, context) => prepareTransposeNotes(action, context).description,
-    isNoop: (action) => prepareTransposeNotes(action).isNoop,
+    isNoop: (action, context) => prepareTransposeNotes(action, context).isNoop,
     validateSessionEntry: (entry) => {
         const { action } = entry;
         if (action.type !== 'transposeNotes') {

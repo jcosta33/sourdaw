@@ -17,7 +17,12 @@ import {
 } from '#/modules/Arrangement/useCases';
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 import { doesProductionBriefAllowActionBatch, productionBriefActionBatchAdmission } from '#/modules/Project/useCases';
-import { type ActionHandler, type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
+import {
+    type ActionHandler,
+    type AppAction,
+    type HandlerNoopContext,
+    type HandlerValidationContext,
+} from '#/utils/handlerContract';
 
 import {
     fillCommandDeviceVersionsPort,
@@ -1800,6 +1805,101 @@ describe('executeAppActionBatch', () => {
 
         expect(result).toEqual({ status: 'no-op', actions: [] });
         expect(execute).not.toHaveBeenCalled();
+    });
+
+    it('passes batch context to preflight isNoop so a projected no-op commits, then checks live state at execution', async () => {
+        const firstAction: SetSnapValueAction = { type: 'setSnapValue', payload: { value: 0.5 } };
+        const secondAction: SetEditingToolAction = { type: 'setEditingTool', payload: { tool: 'marquee' } };
+        const controller = new AbortController();
+        const isNoopContexts: Array<HandlerNoopContext | undefined> = [];
+        let firstExecuted = false;
+        const executeFirst = vi.fn(() => {
+            firstExecuted = true;
+            return { status: 'written' as const };
+        });
+        const executeSecond = vi.fn();
+        const firstHandler: ActionHandler<SetSnapValueAction> = {
+            execute: executeFirst,
+            describe: (action) => ({ label: 'Set snap', inverseAction: action }),
+            validate: () => true,
+            canReapplyAfterDivergence: () => true,
+            undoable: true,
+        };
+        registerHandlerMap({
+            setSnapValue: firstHandler,
+            setEditingTool: createHandler<SetEditingToolAction>({
+                execute: executeSecond,
+                describe: () => ({ label: 'Set editing tool', inverseAction: undefined }),
+                isNoop: (_action, context) => {
+                    isNoopContexts.push(context);
+                    if (context?.actions && context.actionIndex !== undefined) {
+                        return context.actionIndex === 1 && context.actions[0]?.type === 'setSnapValue';
+                    }
+                    return firstExecuted;
+                },
+            }),
+        });
+
+        const result = await executeAppActionBatch([firstAction, secondAction], {
+            requireCompensation: true,
+            signal: controller.signal,
+            undoEntryIds: ['entry-0', 'entry-1'],
+        });
+
+        expect(result).toMatchObject({
+            status: 'committed',
+            actions: [{ action: firstAction }],
+        });
+        expect(result.actions).toHaveLength(1);
+        expect(executeFirst).toHaveBeenCalledOnce();
+        expect(executeSecond).not.toHaveBeenCalled();
+        expect(isNoopContexts).toEqual([
+            {
+                replaysRecordedHistory: true,
+                actions: [firstAction, secondAction],
+                actionIndex: 1,
+                signal: controller.signal,
+            },
+            {
+                replaysRecordedHistory: true,
+            },
+        ]);
+    });
+
+    it('still rejects an uncompensable member when preflight isNoop returns false with batch context', async () => {
+        const firstAction: SetSnapValueAction = { type: 'setSnapValue', payload: { value: 0.5 } };
+        const secondAction: SetEditingToolAction = { type: 'setEditingTool', payload: { tool: 'marquee' } };
+        const isNoop = vi.fn(() => false);
+        const executeFirst = vi.fn();
+        const executeSecond = vi.fn();
+        const firstHandler: ActionHandler<SetSnapValueAction> = {
+            execute: executeFirst,
+            describe: (action) => ({ label: 'Set snap', inverseAction: action }),
+            validate: () => true,
+            canReapplyAfterDivergence: () => true,
+            undoable: true,
+        };
+        registerHandlerMap({
+            setSnapValue: firstHandler,
+            setEditingTool: createHandler<SetEditingToolAction>({
+                execute: executeSecond,
+                describe: () => ({ label: 'Set editing tool', inverseAction: undefined }),
+                isNoop,
+            }),
+        });
+
+        const result = await executeAppActionBatch([firstAction, secondAction], {
+            requireCompensation: true,
+        });
+
+        expect(result).toEqual({
+            status: 'rejected',
+            reason: 'Action is not compensable inside an atomic batch: setEditingTool',
+            actions: [],
+        });
+        expect(isNoop).toHaveBeenCalledOnce();
+        expect(executeFirst).not.toHaveBeenCalled();
+        expect(executeSecond).not.toHaveBeenCalled();
     });
 
     it('executes a singleton runtime handler outside project history even when atomic compensation is requested', async () => {
