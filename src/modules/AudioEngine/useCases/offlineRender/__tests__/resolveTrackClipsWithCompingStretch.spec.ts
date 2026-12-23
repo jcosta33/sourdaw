@@ -30,7 +30,7 @@ afterEach(() => {
     tempoMapStore.set({ changes: FLAT_TEMPO });
 });
 
-function makeAudioClip(overrides: Partial<Extract<Clip, { type: 'audio' }>> = {}): Extract<Clip, { type: 'audio' }> {
+function makeAudioClip(overrides: Partial<Clip> = {}): Clip {
     return {
         id: 'clip-1',
         trackId: 't1',
@@ -49,7 +49,7 @@ function makeAudioClip(overrides: Partial<Extract<Clip, { type: 'audio' }>> = {}
     };
 }
 
-function makeMidiClip(overrides: Partial<Extract<Clip, { type: 'midi' }>> = {}): Extract<Clip, { type: 'midi' }> {
+function makeMidiClip(overrides: Partial<Clip> = {}): Clip {
     return {
         id: 'midi-1',
         trackId: 't1',
@@ -58,7 +58,6 @@ function makeMidiClip(overrides: Partial<Extract<Clip, { type: 'midi' }>> = {}):
         endBeat: 12,
         type: 'midi',
         midiOffsetBeats: 0.5,
-        notes: [],
         fadeInBeats: 0,
         fadeOutBeats: 0,
         gain: 1,
@@ -94,7 +93,7 @@ function tempoAtBeat(beat: number): number {
     return readTempoAtBeat({ beat });
 }
 
-function firstSourceSeek(clip: Extract<Clip, { type: 'audio' }>, regionStartBeat: number) {
+function firstSourceSeek(clip: Clip, regionStartBeat: number) {
     const [playback] = projectOfflineAudioClipPlaybacks({
         clip,
         bufferDurationSeconds: BUFFER_DURATION_SECONDS,
@@ -116,13 +115,13 @@ function firstSourceSeek(clip: Extract<Clip, { type: 'audio' }>, regionStartBeat
 function expectFragmentMatchesUninterrupted(
     liveFragment: Clip,
     offlineFragment: Clip,
-    referenceClip: Extract<Clip, { type: 'audio' }>,
+    referenceClip: Clip,
     startBeat: number
 ) {
     expect(liveFragment.type).toBe('audio');
     expect(offlineFragment.type).toBe('audio');
-    const liveSeek = firstSourceSeek(liveFragment as Extract<Clip, { type: 'audio' }>, startBeat);
-    const offlineSeek = firstSourceSeek(offlineFragment as Extract<Clip, { type: 'audio' }>, startBeat);
+    const liveSeek = firstSourceSeek(liveFragment, startBeat);
+    const offlineSeek = firstSourceSeek(offlineFragment, startBeat);
     const referenceSeek = firstSourceSeek(referenceClip, startBeat);
 
     expect(liveSeek.playbackRate).toBe(referenceSeek.playbackRate);
@@ -567,12 +566,8 @@ describe('stretched audio clip comping fragment seeks (#5146)', () => {
 
             const { live, offline } = resolveBoth(clip);
             expectFragmentMatchesUninterrupted(findAt(live, 11), findAt(offline, 11), clip, 11);
-            expect(firstSourceSeek(findAt(live, 11) as Extract<Clip, { type: 'audio' }>, 11).bufferOffsetFrame).toBe(
-                144000
-            );
-            expect(firstSourceSeek(findAt(offline, 11) as Extract<Clip, { type: 'audio' }>, 11).bufferOffsetFrame).toBe(
-                144000
-            );
+            expect(firstSourceSeek(findAt(live, 11), 11).bufferOffsetFrame).toBe(144000);
+            expect(firstSourceSeek(findAt(offline, 11), 11).bufferOffsetFrame).toBe(144000);
         });
 
         it('leaves MIDI clip offsets unscaled when stretchMode and stretchRatio are present', () => {
@@ -593,10 +588,10 @@ describe('stretched audio clip comping fragment seeks (#5146)', () => {
             takeLaneStore.set(makeLane([take], [{ startBeat: 6, endBeat: 9, takeId: take.id }]));
 
             const { live, offline } = resolveBoth(clip);
-            const liveTake = findAt(live, 6) as Extract<Clip, { type: 'midi' }>;
-            const offlineTake = findAt(offline, 6) as Extract<Clip, { type: 'midi' }>;
-            const liveGap = findAt(live, 9) as Extract<Clip, { type: 'midi' }>;
-            const offlineGap = findAt(offline, 9) as Extract<Clip, { type: 'midi' }>;
+            const liveTake = findAt(live, 6);
+            const offlineTake = findAt(offline, 6);
+            const liveGap = findAt(live, 9);
+            const offlineGap = findAt(offline, 9);
 
             expect(liveTake.midiOffsetBeats).toBe(0.5 + 1 + 6);
             expect(offlineTake.midiOffsetBeats).toBe(0.5 + 1 + 6);
