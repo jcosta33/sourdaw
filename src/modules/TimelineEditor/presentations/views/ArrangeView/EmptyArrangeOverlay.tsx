@@ -2,8 +2,8 @@ import { type ReactElement } from 'react';
 
 import { Headphones, Piano, Upload } from 'lucide-react';
 
-import { Grid, Row, Stack } from '#/components/layout';
-import { Button } from '#/components/ui/button';
+import { DawChooserCard } from '#/components/daw/DawChooserCard';
+import { Grid, Row } from '#/components/layout';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { cn } from '#/utils/Styles/cn';
 
@@ -24,38 +24,22 @@ export const EmptyArrangeOverlay = (): ReactElement => {
             <ArrangeEmptyStateShell active={isDragOver}>
                 <p className="text-xs font-medium text-text-secondary">Add your first track</p>
                 <Grid cols={2} gap={2} className="w-full">
-                    <Button
-                        variant="surface"
-                        size="bare"
-                        type="button"
+                    <DawChooserCard
+                        startSlot={<Headphones className="size-4 text-text-secondary" aria-hidden="true" />}
+                        title="Audio"
+                        description="Record or import"
                         onClick={() => {
                             void executeUserAppAction({ type: 'addTrack', payload: { kind: 'audio' } });
                         }}
-                    >
-                        <Stack align="center" gap={2} className="p-3">
-                            <Headphones className="size-4 text-text-secondary" aria-hidden="true" />
-                            <div className="text-center">
-                                <span className="text-[11px] font-medium text-text-primary block">Audio</span>
-                                <span className="text-[11px] text-text-tertiary">Record or import</span>
-                            </div>
-                        </Stack>
-                    </Button>
-                    <Button
-                        variant="surface"
-                        size="bare"
-                        type="button"
+                    />
+                    <DawChooserCard
+                        startSlot={<Piano className="size-4 text-text-secondary" aria-hidden="true" />}
+                        title="MIDI"
+                        description="Keys & synths"
                         onClick={() => {
                             void executeUserAppAction({ type: 'addTrack', payload: { kind: 'midi' } });
                         }}
-                    >
-                        <Stack align="center" gap={2} className="p-3">
-                            <Piano className="size-4 text-text-secondary" aria-hidden="true" />
-                            <div className="text-center">
-                                <span className="text-[11px] font-medium text-text-primary block">MIDI</span>
-                                <span className="text-[11px] text-text-tertiary">Keys &amp; synths</span>
-                            </div>
-                        </Stack>
-                    </Button>
+                    />
                 </Grid>
                 <Row
                     justify="center"
