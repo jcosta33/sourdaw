@@ -4,6 +4,7 @@
 export { ensureTrackStrips } from './ensureTrackStrips';
 export { repairRuntimeGraphFromProject } from './repairRuntimeGraphFromProject';
 export { getSchedulerTimingDiagnostics } from './getSchedulerTimingDiagnostics';
+export { getSchedulerSessionDiagnostics } from './getSchedulerSessionDiagnostics';
 export { reconcileVcaGroupRuntimeGain } from './scheduling/applyAutomation/reconcileVcaGroupRuntimeGain';
 export { reconcileVcaRuntimeGain } from './scheduling/applyAutomation/reconcileVcaRuntimeGain';
 // Published for display: the inspector follows automation playback from the value the scheduler delivered.
@@ -62,7 +63,9 @@ export { setPunchIn } from './transportControls/setPunchIn';
 export { createPunchRegionPatch } from './transportControls/punchRegion';
 export { setPunchOut } from './transportControls/setPunchOut';
 export { setPlayback } from './transportControls/setPlayback';
+export { stopActiveRecording } from './transportControls/stopActiveRecording';
 export { stopPlayback } from './transportControls/stopPlayback';
+export { hasActiveRecording } from './transportControls/hasActiveRecording';
 export { isTransportIdle } from './transportControls/isTransportIdle';
 export { countSettledTakes } from './transportControls/countSettledTakes';
 export { waitUntilRecordingClosed } from './transportControls/waitUntilRecordingClosed';

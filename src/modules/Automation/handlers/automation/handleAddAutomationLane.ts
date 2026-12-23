@@ -135,36 +135,53 @@ function findDisplacedTrackLevelLaneId(
     return storedLane?.id ?? findEarlierBatchLaneId(action, context);
 }
 
+function findAddAutomationLaneTargetRefusal(payload: AddAutomationLaneAction['payload']): string | null {
+    const { trackId, parameterId } = payload;
+    if (!trackStore.value?.tracks.some((track) => track.id === trackId)) {
+        return `Track is unavailable: ${trackId}`;
+    }
+    const unavailableReason = findUnavailableReason(payload);
+    if (unavailableReason) {
+        return `Automation is unavailable: ${unavailableReason}`;
+    }
+    if (!isAutomatableTarget(payload)) {
+        return `Parameter ${parameterId} is not an automatable target on track ${trackId}.`;
+    }
+    return null;
+}
+
 function findAddAutomationLaneRefusal(
     action: AddAutomationLaneAction,
     context: HandlerValidationContext
 ): string | null {
-    const { trackId, parameterId } = action.payload;
-    if (!trackStore.value?.tracks.some((track) => track.id === trackId)) {
-        return `Track is unavailable: ${trackId}`;
-    }
-    const unavailableReason = findUnavailableReason(action.payload);
-    if (unavailableReason) {
-        return `Automation is unavailable: ${unavailableReason}`;
-    }
-    if (!isAutomatableTarget(action.payload)) {
-        return `Parameter ${parameterId} is not an automatable target on track ${trackId}.`;
+    const targetRefusal = findAddAutomationLaneTargetRefusal(action.payload);
+    if (targetRefusal) {
+        return targetRefusal;
     }
     const displacedLaneId = findDisplacedTrackLevelLaneId(action, context);
     if (displacedLaneId) {
-        return `Track ${trackId} already automates ${parameterId} on lane ${displacedLaneId}; write points to that lane instead.`;
+        return `Track ${action.payload.trackId} already automates ${action.payload.parameterId} on lane ${displacedLaneId}; write points to that lane instead.`;
     }
     return null;
 }
 
 export const handleAddAutomationLane = createHandler<'addAutomationLane'>({
+    canReportConflict: true,
     execute: (action) => {
+        const targetRefusal = findAddAutomationLaneTargetRefusal(action.payload);
+        if (targetRefusal) {
+            return { status: 'conflict', reason: targetRefusal };
+        }
+        if (isAddAutomationLaneNoop(action)) {
+            return { status: 'no-write' };
+        }
         addAutomationLane(
             action.payload.trackId,
             action.payload.parameterId,
             action.payload.parameterName,
             ensureLaneId(action)
         );
+        return { status: 'written' };
     },
     validate: (action, context) => findAddAutomationLaneRefusal(action, context) === null,
     validationRefusalReason: findAddAutomationLaneRefusal,

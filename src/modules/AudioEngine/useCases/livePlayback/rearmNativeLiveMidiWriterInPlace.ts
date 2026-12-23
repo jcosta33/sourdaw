@@ -21,8 +21,11 @@
  * programme's projection and the writer's targets answer to the same set.
  */
 
-import { armNativeLiveMidiWriter } from './armNativeLiveMidiWriter';
+import { type EngineLoopRegion } from '../../models/EngineTransportPosition';
+
+import { armNativeLiveMidiWriter, type ArmNativeLiveMidiWriterInput } from './armNativeLiveMidiWriter';
 import { currentStripTracks } from './currentStripTracks';
+import { loopRegionOfPassEnteredAt } from './loopRegionOfPassEnteredAt';
 import { nativeLiveMidiWriter } from './nativeLiveMidiWriterState';
 import { readAttachedEngineInstanceIds } from './readAttachedEngineInstanceIds';
 
@@ -32,18 +35,41 @@ export type RearmNativeLiveMidiWriterInPlaceInput = Readonly<{
      * the pass re-opens at its own entry.
      */
     positionSeconds?: number;
+    /** Whether a locate moved the playhead, starting a fresh entry pass. */
+    seek?: boolean;
+    /** Current engine wrap count, when the caller holds one. */
+    loopWraps?: number;
 }>;
+
+function sameLoopBounds(left: EngineLoopRegion | null, right: EngineLoopRegion | null): boolean {
+    if (!left || !right) {
+        return false;
+    }
+    return left.startSeconds === right.startSeconds && left.endSeconds === right.endSeconds;
+}
 
 export async function rearmNativeLiveMidiWriterInPlace(input: RearmNativeLiveMidiWriterInPlaceInput): Promise<void> {
     const pass = nativeLiveMidiWriter.pass;
     if (!pass) {
         return;
     }
-    await armNativeLiveMidiWriter({
+    const positionSeconds = input.positionSeconds ?? pass.entrySeconds;
+    const nextLoopRegion = loopRegionOfPassEnteredAt(positionSeconds, pass.sampleRate);
+    const keepLoopPass = !input.seek && pass.looping && sameLoopBounds(pass.loopRegion, nextLoopRegion);
+    const baseInput: ArmNativeLiveMidiWriterInput = {
         stripTracks: currentStripTracks(pass.stripTracks),
         attachedInstanceIds: readAttachedEngineInstanceIds(),
         carriedStripIds: pass.carriedStripIds,
         sampleRate: pass.sampleRate,
-        positionSeconds: input.positionSeconds ?? pass.entrySeconds,
-    });
+        positionSeconds,
+    };
+    if (keepLoopPass) {
+        await armNativeLiveMidiWriter({
+            ...baseInput,
+            entryLoopWraps: pass.entryLoopWraps ?? null,
+            loopWraps: input.loopWraps ?? pass.observedLoopWraps ?? null,
+        });
+        return;
+    }
+    await armNativeLiveMidiWriter(baseInput);
 }

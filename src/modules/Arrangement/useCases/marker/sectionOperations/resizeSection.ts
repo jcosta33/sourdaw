@@ -1,3 +1,4 @@
+import { computeResizedSectionSpan } from '../../../models/MarkerSectionBeats';
 import { markerStore } from '../../../stores/markerStore';
 
 export function resizeSection(sectionId: string, newStartBeat: number, newEndBeat: number): void {
@@ -5,15 +6,13 @@ export function resizeSection(sectionId: string, newStartBeat: number, newEndBea
     if (!state) {
         return;
     }
-    const MIN_DURATION = 4;
     markerStore.set({
         ...state,
         sections: state.sections.map((state1) => {
             if (state1.id !== sectionId) {
                 return state1;
             }
-            const startBeat = Math.max(0, newStartBeat);
-            const endBeat = Math.max(startBeat + MIN_DURATION, newEndBeat);
+            const { startBeat, endBeat } = computeResizedSectionSpan(newStartBeat, newEndBeat);
             return { ...state1, startBeat, endBeat };
         }),
     });

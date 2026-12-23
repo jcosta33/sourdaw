@@ -1187,4 +1187,46 @@ describe('native NAM protocol migration', () => {
         });
         expect(serializeAudioGraphCommandBatch({ schemaVersion: 1, commands: [] }).schemaVersion).toBe(1);
     });
+
+    it('serializes set-transport-maps with an explicit loop region or null', () => {
+        const wire = serializeAudioGraphCommandBatch({
+            schemaVersion: 1,
+            commands: [
+                {
+                    kind: 'set-transport-maps',
+                    maps: {
+                        tempo: [{ startSeconds: 0, beatsPerMinute: 120 }],
+                        timeSignature: [{ startSeconds: 0, numerator: 4, denominator: 4 }],
+                        loopRegion: { enabled: true, startSeconds: 2, endSeconds: 4 },
+                    },
+                },
+                {
+                    kind: 'set-transport-maps',
+                    maps: {
+                        tempo: [{ startSeconds: 0, beatsPerMinute: 90 }],
+                        timeSignature: [],
+                        loopRegion: null,
+                    },
+                },
+            ],
+        });
+        expect(wire.commands).toEqual([
+            {
+                kind: 'set-transport-maps',
+                maps: {
+                    tempo: [{ startSeconds: 0, beatsPerMinute: 120 }],
+                    timeSignature: [{ startSeconds: 0, numerator: 4, denominator: 4 }],
+                    loopRegion: { enabled: true, startSeconds: 2, endSeconds: 4 },
+                },
+            },
+            {
+                kind: 'set-transport-maps',
+                maps: {
+                    tempo: [{ startSeconds: 0, beatsPerMinute: 90 }],
+                    timeSignature: [],
+                    loopRegion: null,
+                },
+            },
+        ]);
+    });
 });

@@ -95,6 +95,9 @@ function projectClipEnd(action: ActionOf<'trimClipEnd'>, projected: Track): void
     const plan = clip && planEndTrim(clip, action.payload.newEndBeat);
     if (clip && plan) {
         clip.endBeat = plan.endBeat;
+        if (!Object.hasOwn(plan, 'skipMicroFadeOut')) {
+            delete clip.skipMicroFadeOut;
+        }
     }
 }
 

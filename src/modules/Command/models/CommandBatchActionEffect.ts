@@ -385,6 +385,7 @@ export const commandBatchEffectByActionType: { readonly [Type in AppActionType]:
     createProjectFromTemplate: NONE,
     setProductionBrief: NONE,
     repairProjectData: NONE,
+    setProjectTuning: NONE,
     createVcaGroup: { create: true },
     assignToVca: NONE,
     removeFromVca: NONE,

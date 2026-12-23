@@ -16,6 +16,7 @@ import { consumedStretchFactor } from '../clipEditing/consumedStretchFactor';
 import { cutEdgeFadeEntry } from '../clipEditing/cutEdgeFadeEntry';
 import { prepareAudioClipCutFields } from '../clipEditing/prepareAudioClipCutFields';
 import { prepareClipSplitSatellites } from '../clipEditing/splitClipSatellites';
+import { stripCutEdgeMicroFades } from '../clipEditing/stripCutEdgeMicroFades';
 import { captureTakeReKeyTransitions } from '../comping/captureTakeReKeyTransitions';
 import { type TakeReKeyClipWindow, type TakeReKeyLaneTransition } from '../comping/takeReKeyTransition';
 import { liveTempoTimeline } from '../liveTempoTimeline';
@@ -179,25 +180,33 @@ function splitInsertedAudioClip(input: {
     const timelineDelta = operation.atBeat - clip.startBeat;
     const contentSplitBeats = sourceContentBeatAt(clip, operation.atBeat);
     const anchoredLoopOrigin = resolveInsertedLoopOrigin(clip);
-    const leftClip: Clip = {
-        ...clip,
-        endBeat: operation.atBeat,
-        name: `${clip.name} (L)`,
-        ...cutEdgeFadeEntry({ start: false, end: true }),
-        ...loopOriginEntry(anchoredLoopOrigin),
-        ...leftSource,
-    };
-    const rightClip: Clip = {
-        ...clip,
-        id: targetClipId,
-        startBeat: operation.atBeat + operation.durationBeats,
-        endBeat: clip.endBeat + operation.durationBeats,
-        name: `${clip.name} (R)`,
-        ...cutEdgeFadeEntry({ start: true, end: false }),
-        audioOffsetBeats: contentSplitBeats,
-        ...loopOriginEntry(anchoredLoopOrigin === undefined ? undefined : anchoredLoopOrigin + operation.durationBeats),
-        ...rightSource,
-    };
+    const leftClip: Clip = stripCutEdgeMicroFades(
+        {
+            ...clip,
+            endBeat: operation.atBeat,
+            name: `${clip.name} (L)`,
+            ...cutEdgeFadeEntry({ start: false, end: true }),
+            ...loopOriginEntry(anchoredLoopOrigin),
+            ...leftSource,
+        },
+        { start: false, end: true }
+    );
+    const rightClip: Clip = stripCutEdgeMicroFades(
+        {
+            ...clip,
+            id: targetClipId,
+            startBeat: operation.atBeat + operation.durationBeats,
+            endBeat: clip.endBeat + operation.durationBeats,
+            name: `${clip.name} (R)`,
+            ...cutEdgeFadeEntry({ start: true, end: false }),
+            audioOffsetBeats: contentSplitBeats,
+            ...loopOriginEntry(
+                anchoredLoopOrigin === undefined ? undefined : anchoredLoopOrigin + operation.durationBeats
+            ),
+            ...rightSource,
+        },
+        { start: true, end: false }
+    );
     const record: SplitAudioInsertRecord = {
         sourceTrackId: trackId,
         sourceClip: clip,

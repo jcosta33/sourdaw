@@ -25,39 +25,11 @@ import { getExecutableCommandRegistration } from '../getExecutableCommandRegistr
 import { getInternalUndoSessionReplayContracts } from '../getInternalUndoSessionReplayContracts';
 import { registerProductionCommandHandlers } from '../registerProductionCommandHandlers';
 
-// #8312: 22 pre-existing executable commands emitting uncontracted inverse/redo types.
-const PRE_EXISTING_MISSING_REPLAY_CONTRACTS = [
-    'addAdjustmentRegion',
-    'addAutomationPoint',
-    'assignToVca',
-    'clearSolos',
-    'createDrumPreviewBranches',
-    'createVcaGroup',
-    'crossfadeClips',
-    'duplicateTrack',
-    'fitClipToBeats',
-    'glueClips',
-    'importStemSet',
-    'removeFromVca',
-    'removeTrack',
-    'renderProjectSections',
-    'setClipLoop',
-    'setClipLoopLength',
-    'setClipStretchMode',
-    'setClipStretchRatio',
-    'setMasterGain',
-    'setPunchIn',
-    'setPunchOut',
-    'setVcaGain',
-].sort();
+// #8312: all executable commands have replay contracts.
+const PRE_EXISTING_MISSING_REPLAY_CONTRACTS: string[] = [];
 
-// #8312: pre-existing executable commands still missing a whole-entry session validator.
-const PRE_EXISTING_MISSING_ENTRY_VALIDATORS = [
-    'createBus',
-    'duplicateClip',
-    'duplicateClipToNextBar',
-    'duplicateTrack',
-].sort();
+// #8312: all executable commands have whole-entry session validators.
+const PRE_EXISTING_MISSING_ENTRY_VALIDATORS: string[] = [];
 
 const PRODUCTION_HANDLER_MAP_FILES = [
     'src/modules/Arrangement/useCases/getArrangementHandlers.ts',

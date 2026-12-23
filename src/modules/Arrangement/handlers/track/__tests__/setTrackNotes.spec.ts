@@ -53,6 +53,10 @@ describe('handleSetTrackNotes', () => {
         expect(handleSetTrackNotes.undoable).toBe(true);
     });
 
+    it('declares conflict reporting capability', () => {
+        expect(handleSetTrackNotes.canReportConflict).toBe(true);
+    });
+
     describe('validation', () => {
         it('refuses a track that does not exist, with its reason', () => {
             mocks.getTrackStoreState.mockReturnValue({ tracks: [{ id: 't1', notes: '' }] });
@@ -74,6 +78,20 @@ describe('handleSetTrackNotes', () => {
                 `Track notes are limited to ${MAX_TRACK_NOTES_LENGTH} characters`
             );
             expect(handleSetTrackNotes.validate?.(atLimit, single(atLimit))).toBe(true);
+        });
+
+        it('counts astral characters as single code points against the limit', () => {
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [{ id: 't1', notes: '' }] });
+            const withinLimit = notesAction('t1', '🎵'.repeat(1500));
+            const atLimit = notesAction('t1', '🎵'.repeat(MAX_TRACK_NOTES_LENGTH));
+            const tooLong = notesAction('t1', '🎵'.repeat(MAX_TRACK_NOTES_LENGTH + 1));
+
+            expect(handleSetTrackNotes.validate?.(withinLimit, single(withinLimit))).toBe(true);
+            expect(handleSetTrackNotes.validate?.(atLimit, single(atLimit))).toBe(true);
+            expect(handleSetTrackNotes.validate?.(tooLong, single(tooLong))).toBe(false);
+            expect(handleSetTrackNotes.validationRefusalReason?.(tooLong, single(tooLong))).toBe(
+                `Track notes are limited to ${MAX_TRACK_NOTES_LENGTH} characters`
+            );
         });
 
         it('restores notes a saved project holds even past the limit when replaying recorded history', () => {

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { createTrack, type Track } from '../../../models/Track';
 import { handleUngroupTracks } from '../ungroupTracks';
 
 const mocks = vi.hoisted(() => ({
@@ -15,26 +16,31 @@ vi.mock('../../../useCases/getTrackStoreState', () => ({
     getTrackStoreState: mocks.getTrackStoreState,
 }));
 
-function setTracks(tracks: Array<{ id: string; groupId: string | null }>) {
-    mocks.getTrackStoreState.mockReturnValue({ tracks });
+function makeTrack(id: string, name: string, kind: Track['kind'] = 'audio', parentId?: string): Track {
+    return createTrack({ id, name, kind, parentId });
+}
+
+function setTracks(tracks: Track[]) {
+    mocks.getTrackStoreState.mockReturnValue({ tracks, selectedTrackId: null, ghostClips: [] });
 }
 
 describe('handleUngroupTracks', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         setTracks([
-            { id: 't1', groupId: 'g1' },
-            { id: 't2', groupId: 'g1' },
-            { id: 't3', groupId: 'g2' },
+            { ...makeTrack('t1', 'Kick'), groupId: 'g1' },
+            { ...makeTrack('t2', 'Snare'), groupId: 'g1' },
+            { ...makeTrack('t3', 'Bass'), groupId: 'g2' },
         ]);
     });
 
-    it('executes ungroupTracks with the provided payload', () => {
-        void handleUngroupTracks.execute({
+    it('executes legacy ungroupTracks with the provided payload', () => {
+        const result = handleUngroupTracks.execute({
             type: 'ungroupTracks',
             payload: { groupId: 'g1' },
         });
 
+        expect(result).toEqual({ status: 'written' });
         expect(mocks.ungroupTracks).toHaveBeenCalledWith('g1');
     });
 
@@ -50,7 +56,7 @@ describe('handleUngroupTracks', () => {
         expect(handleUngroupTracks.undoable).toBe(true);
     });
 
-    it('captures every track carrying the group id as the inverse replacement', () => {
+    it('captures legacy groupId memberships as the inverse replacement', () => {
         const description = handleUngroupTracks.describe({
             type: 'ungroupTracks',
             payload: { groupId: 'g1' },
@@ -69,7 +75,6 @@ describe('handleUngroupTracks', () => {
                 ],
             },
         });
-        // Expected/replacement swap for redo.
         expect(description.redoAction).toEqual({
             type: 'restoreTrackGroupMemberships',
             payload: {
@@ -82,6 +87,67 @@ describe('handleUngroupTracks', () => {
                     { trackId: 't2', groupId: null },
                 ],
             },
+        });
+    });
+
+    it('describes and executes dissolving a plain folder', () => {
+        setTracks([
+            makeTrack('f1', 'Drums', 'folder'),
+            makeTrack('c1', 'Kick', 'audio', 'f1'),
+            makeTrack('c2', 'Snare', 'audio', 'f1'),
+        ]);
+        mocks.ungroupTracks.mockReturnValue(true);
+
+        const desc = handleUngroupTracks.describe({ type: 'ungroupTracks', payload: { groupId: 'f1' } });
+        expect(desc.inverseAction).toMatchObject({
+            type: 'restoreTrackGroupMemberships',
+            payload: {
+                restoreFolder: expect.objectContaining({ id: 'f1', name: 'Drums', index: 0 }),
+                expectedParents: [
+                    { trackId: 'c1', parentId: null },
+                    { trackId: 'c2', parentId: null },
+                ],
+                replacementParents: [
+                    { trackId: 'c1', parentId: 'f1' },
+                    { trackId: 'c2', parentId: 'f1' },
+                ],
+            },
+        });
+        expect(desc.redoAction).toMatchObject({
+            type: 'restoreTrackGroupMemberships',
+            payload: {
+                removeFolderId: 'f1',
+                expectedParents: [
+                    { trackId: 'c1', parentId: 'f1' },
+                    { trackId: 'c2', parentId: 'f1' },
+                ],
+                replacementParents: [
+                    { trackId: 'c1', parentId: null },
+                    { trackId: 'c2', parentId: null },
+                ],
+            },
+        });
+        expect(handleUngroupTracks.execute({ type: 'ungroupTracks', payload: { groupId: 'f1' } })).toEqual({
+            status: 'written',
+        });
+    });
+
+    it('treats folders with devices or clips as no-op and returns no-write', () => {
+        setTracks([
+            {
+                ...makeTrack('f-dev', 'FX', 'folder'),
+                devices: [{ id: 'd1', name: 'Comp', type: 'builtin-compressor', bypassed: false, parameterValues: {} }],
+            },
+        ]);
+        mocks.ungroupTracks.mockReturnValue(false);
+
+        expect(handleUngroupTracks.isNoop?.({ type: 'ungroupTracks', payload: { groupId: 'f-dev' } })).toBe(true);
+        expect(handleUngroupTracks.describe({ type: 'ungroupTracks', payload: { groupId: 'f-dev' } })).toEqual({
+            label: 'Ungroup tracks',
+            inverseAction: null,
+        });
+        expect(handleUngroupTracks.execute({ type: 'ungroupTracks', payload: { groupId: 'f-dev' } })).toEqual({
+            status: 'no-write',
         });
     });
 

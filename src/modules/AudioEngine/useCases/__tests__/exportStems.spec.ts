@@ -2056,6 +2056,18 @@ describe('exportStems — option parsing, validation & control flow', () => {
             }
         });
 
+        it('announces the delivered stem shape and renders nothing when the plan is refused', async () => {
+            const onStemPlan = vi.fn(async () => {
+                await Promise.resolve();
+                throw new Error('No room for these stems.');
+            });
+
+            await expect(exportStems({ ...region, onStemPlan })).rejects.toThrow('No room for these stems.');
+
+            expect(onStemPlan).toHaveBeenCalledWith([stemTrack.id], { frameCount: 1_426_122, channelCount: 2 });
+            expect(renderedFrameCounts).toEqual([]);
+        });
+
         it('lends each streamed stem the same window, from the region start through the tail', async () => {
             const lent: { length: number; first: number[]; last: number[] }[] = [];
             const onStem = vi.fn(

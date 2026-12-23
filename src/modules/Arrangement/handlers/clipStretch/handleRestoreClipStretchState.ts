@@ -6,6 +6,8 @@ import { restoreClipStretchState } from '../../useCases/clipStretch/restoreClipS
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
+import { isRestoreClipStretchStatePayload } from './isClipStretchSessionEntry';
+
 type StretchableClip = {
     endBeat: number;
     startBeat: number;
@@ -65,5 +67,6 @@ export const handleRestoreClipStretchState = createHandler<'restoreClipStretchSt
             .find((candidate) => candidate.id === action.payload.clipId);
         return clip ? statesMatch(readStretchState(clip), action.payload.replacement) : false;
     },
+    validateSessionActionArguments: isRestoreClipStretchStatePayload,
     undoable: false,
 });

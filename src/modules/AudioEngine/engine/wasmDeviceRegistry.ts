@@ -110,6 +110,23 @@ function loadingBypassNode(context: AudioContext, deviceId: string, deviceType: 
     return { deviceId, type: deviceType, nodes: [node], inputNode: node, outputNode: node };
 }
 
+function isAbortedLoadError(signal: AbortSignal | undefined, error: unknown): boolean {
+    if (!signal?.aborted) {
+        return false;
+    }
+    if (error === signal.reason) {
+        return true;
+    }
+    return (error instanceof Error || error instanceof DOMException) && error.name === 'AbortError';
+}
+
+function handleDeviceLoadFailure(deviceType: string, signal: AbortSignal | undefined, error: unknown): void {
+    if (isAbortedLoadError(signal, error)) {
+        return;
+    }
+    logger.warn(`[WebAudioEngine] ${deviceType} failed: ${String(error)}`);
+}
+
 type WaitForDeviceReadyInput = {
     deviceType: string;
     result: { destroy: () => void; ready: Promise<Record<string, unknown>> };
@@ -304,10 +321,7 @@ const fermenterDescriptor: WasmDeviceDescriptor = {
                 applyRuntimeFailure();
                 return;
             })
-            .catch((error) => {
-                logger.warn(`[WebAudioEngine] ${deviceType} failed: ${String(error)}`);
-                return;
-            });
+            .catch((error) => handleDeviceLoadFailure(deviceType, signal, error));
         return { placeholder, loadPromise };
     },
 };
@@ -452,10 +466,7 @@ const toasterDescriptor: WasmDeviceDescriptor = {
                 getAudioDeviceRuntimeSink().emitDeviceLoaded({ deviceId, deviceType });
                 return;
             })
-            .catch((error) => {
-                logger.warn(`[WebAudioEngine] ${deviceType} failed: ${error}`);
-                return;
-            });
+            .catch((error) => handleDeviceLoadFailure(deviceType, signal, error));
         return { placeholder, loadPromise };
     },
 };
@@ -606,10 +617,7 @@ const levainDescriptor: WasmDeviceDescriptor = {
                 getAudioDeviceRuntimeSink().setLevainEngineReady({ deviceId, isReady: contentOutcome === 'ready' });
                 return;
             })
-            .catch((error) => {
-                logger.warn(`[WebAudioEngine] ${deviceType} failed: ${error}`);
-                return;
-            });
+            .catch((error) => handleDeviceLoadFailure(deviceType, signal, error));
         return { placeholder, loadPromise };
     },
 };
@@ -750,10 +758,7 @@ const crumbsDescriptor: WasmDeviceDescriptor = {
                 }
                 return;
             })
-            .catch((error) => {
-                logger.warn(`[WebAudioEngine] ${deviceType} failed: ${error}`);
-                return;
-            });
+            .catch((error) => handleDeviceLoadFailure(deviceType, signal, error));
         return { placeholder, loadPromise };
     },
 };
@@ -803,10 +808,7 @@ const proofChamberDescriptor: WasmDeviceDescriptor = {
                 }
                 return;
             })
-            .catch((error) => {
-                logger.warn(`[WebAudioEngine] ${deviceType} failed: ${error}`);
-                return;
-            });
+            .catch((error) => handleDeviceLoadFailure(deviceType, signal, error));
         return { placeholder, loadPromise };
     },
 };
@@ -934,10 +936,7 @@ const glutenDescriptor: WasmDeviceDescriptor = {
                 applyRuntimeFailure();
                 return;
             })
-            .catch((error) => {
-                logger.warn(`[WebAudioEngine] ${deviceType} failed: ${error}`);
-                return;
-            });
+            .catch((error) => handleDeviceLoadFailure(deviceType, signal, error));
         return { placeholder, loadPromise };
     },
 };
@@ -1062,10 +1061,7 @@ const crustDescriptor: WasmDeviceDescriptor = {
                 applyRuntimeFailure();
                 return;
             })
-            .catch((error) => {
-                logger.warn(`[WebAudioEngine] ${deviceType} failed: ${error}`);
-                return;
-            });
+            .catch((error) => handleDeviceLoadFailure(deviceType, signal, error));
         return { placeholder, loadPromise };
     },
 };
@@ -1237,10 +1233,7 @@ const bacteriaDescriptor: WasmDeviceDescriptor = {
                 getAudioDeviceRuntimeSink().emitDeviceLoaded({ deviceId, deviceType });
                 return;
             })
-            .catch((error) => {
-                logger.warn(`[WebAudioEngine] ${deviceType} failed: ${error}`);
-                return;
-            });
+            .catch((error) => handleDeviceLoadFailure(deviceType, signal, error));
         return { placeholder, loadPromise };
     },
 };
@@ -1424,10 +1417,7 @@ const grinderDescriptor: WasmDeviceDescriptor = {
                 getAudioDeviceRuntimeSink().emitDeviceLoaded({ deviceId, deviceType });
                 return;
             })
-            .catch((error) => {
-                logger.warn(`[WebAudioEngine] ${deviceType} failed: ${error}`);
-                return;
-            });
+            .catch((error) => handleDeviceLoadFailure(deviceType, signal, error));
         return { placeholder, loadPromise };
     },
 };
@@ -1618,10 +1608,7 @@ const proofDescriptor: WasmDeviceDescriptor = {
                 }
                 return;
             })
-            .catch((error) => {
-                logger.warn(`[WebAudioEngine] ${deviceType} failed: ${error}`);
-                return;
-            });
+            .catch((error) => handleDeviceLoadFailure(deviceType, signal, error));
         return { placeholder, loadPromise };
     },
 };
@@ -1667,10 +1654,7 @@ const scoringDescriptor: WasmDeviceDescriptor = {
                 });
                 return;
             })
-            .catch((error) => {
-                logger.warn(`[WebAudioEngine] ${deviceType} failed: ${error}`);
-                return;
-            });
+            .catch((error) => handleDeviceLoadFailure(deviceType, signal, error));
         return { placeholder, loadPromise };
     },
 };
@@ -1812,10 +1796,7 @@ const grandBouleDescriptor: WasmDeviceDescriptor = {
                 getAudioDeviceRuntimeSink().emitDeviceLoaded({ deviceId, deviceType });
                 return;
             })
-            .catch((error) => {
-                logger.warn(`[WebAudioEngine] ${deviceType} failed: ${error}`);
-                return;
-            });
+            .catch((error) => handleDeviceLoadFailure(deviceType, signal, error));
         return { placeholder, loadPromise };
     },
 };
@@ -1919,10 +1900,7 @@ const faustDescriptor: WasmDeviceDescriptor = {
                 getAudioDeviceRuntimeSink().emitDeviceLoaded({ deviceId, deviceType });
                 return;
             })
-            .catch((error) => {
-                logger.warn(`[WebAudioEngine] ${deviceType} failed: ${error}`);
-                return;
-            });
+            .catch((error) => handleDeviceLoadFailure(deviceType, signal, error));
         return { placeholder, loadPromise };
     },
 };
@@ -2034,8 +2012,7 @@ const kneadDescriptor: WasmDeviceDescriptor = {
             })
             .catch((error) => {
                 abandonPendingState();
-                logger.warn(`[WebAudioEngine] ${deviceType} failed: ${error}`);
-                return;
+                handleDeviceLoadFailure(deviceType, signal, error);
             });
         return { placeholder, loadPromise };
     },
@@ -2118,9 +2095,7 @@ const transientShaperDescriptor: WasmDeviceDescriptor = {
                 }
                 getAudioDeviceRuntimeSink().emitDeviceLoaded({ deviceId, deviceType });
             })
-            .catch((error) => {
-                logger.warn(`[WebAudioEngine] ${deviceType} failed: ${String(error)}`);
-            });
+            .catch((error) => handleDeviceLoadFailure(deviceType, signal, error));
         return { placeholder, loadPromise };
     },
 };

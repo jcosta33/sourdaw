@@ -14,6 +14,17 @@ import { isClipDropCompatible } from '../clip/isClipDropCompatible';
 import { relocateAudioSourceTimeFields } from '../clip/relocateAudioSourceTimeFields';
 import { removeClip } from '../clip/removeClip';
 
+function captureSkipMicroFadeFields(clip: { skipMicroFadeIn?: boolean; skipMicroFadeOut?: boolean }) {
+    const fields: { skipMicroFadeIn?: boolean; skipMicroFadeOut?: boolean } = {};
+    if (clip.skipMicroFadeIn === true) {
+        fields.skipMicroFadeIn = true;
+    }
+    if (clip.skipMicroFadeOut === true) {
+        fields.skipMicroFadeOut = true;
+    }
+    return fields;
+}
+
 export function pasteClip(): boolean {
     const clipClipboard = clipboardStore.value?.clipClipboard ?? [];
     if (clipClipboard.length === 0) {
@@ -123,7 +134,7 @@ export function pasteClip(): boolean {
             // Apart from identity and position a pasted clip equals its
             // source, same carry-over list as `duplicateClipCore`: only the
             // id, target track, span and name differ.
-            const newClip = addClip({
+            const addInput: Parameters<typeof addClip>[0] = {
                 trackId: targetTrackId,
                 startBeat,
                 endBeat,
@@ -149,7 +160,9 @@ export function pasteClip(): boolean {
                 ...shiftLoopOriginEntry(entry.clip, offset),
                 ...relocateAudioSourceTimeFields(entry.clip, offset),
                 followAction: entry.clip.followAction,
-            });
+                ...captureSkipMicroFadeFields(entry.clip),
+            };
+            const newClip = addClip(addInput);
 
             if (!newClip) {
                 pasteCompleted = false;

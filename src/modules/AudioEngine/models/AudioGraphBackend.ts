@@ -77,6 +77,7 @@
  * own graph to the rest of a runtime does so on its own type, beside this one.
  */
 
+import { type EngineTransportMaps } from './EngineTransportMaps';
 import { type RuntimeGraphCorrelation } from './RuntimeGraphDelta';
 import { type Device } from './TrackViewTypes';
 
@@ -1069,6 +1070,16 @@ export type AudioGraphSetMasterGainCommand = Readonly<{
     gain: number;
 }>;
 
+/**
+ * Replace the live engine's tempo map, time-signature map, and loop region
+ * inside the same fenced batch as clip and MIDI replacement (#7741).
+ * Live-only: offline backends refuse this command.
+ */
+export type AudioGraphSetTransportMapsCommand = Readonly<{
+    kind: 'set-transport-maps';
+    maps: EngineTransportMaps;
+}>;
+
 export type AudioGraphCommand =
     | AudioGraphCreateTrackStripCommand
     | AudioGraphCreateBusStripCommand
@@ -1099,6 +1110,7 @@ export type AudioGraphCommand =
     | AudioGraphSendMidiControlCommand
     | AudioGraphClearMidiCommand
     | AudioGraphSetTransportCommand
+    | AudioGraphSetTransportMapsCommand
     | AudioGraphSetMonitorShadowCommand
     | AudioGraphSetMasterGainCommand;
 
@@ -1258,6 +1270,8 @@ export type AudioGraphApplyResult =
            * applied.
            */
           admittedBatch?: number;
+          /** Effective loop state echoed by the engine when the batch carried `set-transport-maps`. */
+          loopEnabled?: boolean;
           /** Same native handle as admittedBatch; absent on legacy or unavailable witnesses. */
           engineIncarnation?: string;
           engineId?: string;

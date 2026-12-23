@@ -4,6 +4,7 @@ import { runAllAsyncEffects } from '#/utils/runEffects';
 
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { handleRestoreTrack } from '../restore/handleRestoreTrack';
+import { isRestoreTracksSessionPayload } from '../restore/isRestoreTrackSessionPayload';
 
 import { forgetDiscardedPluginStates, overlayDiscardedPluginStates } from './discardedPluginStateCarry';
 
@@ -15,6 +16,7 @@ import { forgetDiscardedPluginStates, overlayDiscardedPluginStates } from './dis
  * `undoable: false` — invoked only by undo machinery; must not create new undo entries.
  */
 export const handleRestoreTracks = createHandler<'restoreTracks'>({
+    validateSessionActionArguments: isRestoreTracksSessionPayload,
     // A redo of a created track: the discard that undid it recorded the plugin state a
     // save captured after the snapshot was taken.
     materializeCommandArguments: (action, context) => {

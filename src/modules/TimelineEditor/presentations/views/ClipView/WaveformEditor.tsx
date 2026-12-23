@@ -9,6 +9,7 @@ import {
     trackStore,
     warpStateStore,
 } from '#/modules/Arrangement/stores';
+import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { cn } from '#/utils/Styles/cn';
 
 import { useWaveformAudioDrop } from './waveform/useWaveformAudioDrop';
@@ -28,6 +29,7 @@ export const WaveformEditor = ({ clipId, audioBufferId }: WaveformEditorProps): 
     // so undo, collab sync and external warp writes re-render the open clip.
     const trackState = useStore(trackStore, defaultTrackState);
     const warpStateSnapshot = useStore(warpStateStore, defaultWarpStateStoreState);
+    const projectBaseTempo = useStore(transportStore, defaultTransportState).tempo;
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
     const [zoom, setZoom] = useState(1);
@@ -50,6 +52,7 @@ export const WaveformEditor = ({ clipId, audioBufferId }: WaveformEditorProps): 
         bufferVersion: drop.bufferVersion,
         warpState: markerDrag.warpState,
         beatWidth,
+        projectBaseTempo,
     });
     const contextMenu = useWaveformContextMenu();
     const { warpState } = markerDrag;

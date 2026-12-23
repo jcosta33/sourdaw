@@ -5,6 +5,8 @@ import { setClipStretchMode } from '../../useCases/clipStretch/setClipStretchMod
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
+import { isSetClipStretchModeSessionEntry } from './isClipStretchSessionEntry';
+
 type StretchableClip = {
     endBeat: number;
     startBeat: number;
@@ -58,5 +60,6 @@ export const handleSetClipStretchMode = createHandler<'setClipStretchMode'>({
             .find((candidate) => candidate.id === action.payload.clipId);
         return clip ? (clip.stretchMode ?? 'off') === action.payload.mode : false;
     },
+    validateSessionEntry: isSetClipStretchModeSessionEntry,
     undoable: true,
 });

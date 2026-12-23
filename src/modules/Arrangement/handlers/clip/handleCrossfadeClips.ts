@@ -11,6 +11,8 @@ import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { liveTempoTimeline } from '../../useCases/liveTempoTimeline';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
+import { isCrossfadeClipsSessionEntry } from './isCrossfadeClipsSessionEntry';
+
 function isValidCrossfadeGeometry(
     clipAEndBeat: number,
     clipBStartBeat: number,
@@ -185,5 +187,6 @@ export const handleCrossfadeClips = createHandler<'crossfadeClips'>({
             },
         };
     },
+    validateSessionEntry: isCrossfadeClipsSessionEntry,
     undoable: true,
 });

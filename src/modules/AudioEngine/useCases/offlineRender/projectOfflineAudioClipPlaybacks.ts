@@ -29,6 +29,8 @@ export type OfflineProjectableAudioClip = Pick<
     | 'gain'
     | 'fadeInBeats'
     | 'fadeOutBeats'
+    | 'skipMicroFadeIn'
+    | 'skipMicroFadeOut'
     | 'audioOffsetBeats'
     | 'audioOffsetSeconds'
     | 'audioLoopStartSeconds'
@@ -159,11 +161,15 @@ function resolvePlaybackBounds(
  */
 function cutAtRegionEnd(
     playback: OfflineAudioClipPlaybackProjection,
-    regionEndSec: number
+    regionEndSec: number,
+    suppressesEndMicroFade: boolean
 ): OfflineAudioClipPlaybackProjection {
     const endSec = playback.startSec + playback.playDuration;
     const runsPast = endSec > regionEndSec + REGION_END_TOLERANCE_SECONDS;
-    const stopsOpen = playback.fadeOut === undefined && endSec >= regionEndSec - REGION_END_TOLERANCE_SECONDS;
+    const stopsOpen =
+        !suppressesEndMicroFade &&
+        playback.fadeOut === undefined &&
+        endSec >= regionEndSec - REGION_END_TOLERANCE_SECONDS;
     if (!runsPast && !stopsOpen) {
         return playback;
     }
@@ -174,11 +180,76 @@ function cutAtRegionEnd(
 function boundPlaybacks(
     playbacks: readonly OfflineAudioClipPlaybackProjection[],
     startBoundSeconds: number,
-    regionEndSec: number
+    regionEndSec: number,
+    finalPlaybackWithoutEndMicroFade?: OfflineAudioClipPlaybackProjection
 ): OfflineAudioClipPlaybackProjection[] {
     return playbacks
         .filter((playback) => playback.startSec < startBoundSeconds)
-        .map((playback) => cutAtRegionEnd(playback, regionEndSec));
+        .map((playback) => cutAtRegionEnd(playback, regionEndSec, playback === finalPlaybackWithoutEndMicroFade));
+}
+
+function resolveClipEdgeFadeIn(input: {
+    clip: OfflineProjectableAudioClip;
+    isFirstEmittedPlayback: boolean;
+    trimBeforeSec: number;
+    projectBeatToSeconds: (beat: number) => number;
+    compensationDelay: number;
+    regionStartSec: number;
+}): OfflineClipFadeIn | undefined {
+    const { clip, isFirstEmittedPlayback, trimBeforeSec, projectBeatToSeconds, compensationDelay, regionStartSec } =
+        input;
+    if (!isFirstEmittedPlayback || trimBeforeSec !== 0) {
+        return undefined;
+    }
+    if (clip.fadeInBeats <= 0 && clip.skipMicroFadeIn) {
+        return undefined;
+    }
+    return {
+        userEndSec:
+            clip.fadeInBeats > 0
+                ? projectBeatToSeconds(clip.startBeat + clip.fadeInBeats) + compensationDelay - regionStartSec
+                : undefined,
+    };
+}
+
+function applyClipEdgeFadeOut(input: {
+    clip: OfflineProjectableAudioClip;
+    playbacks: OfflineAudioClipPlaybackProjection[];
+    isLastIter: boolean;
+    passFirstPlaybackIndex: number;
+    projectBeatToSeconds: (beat: number) => number;
+    compensationDelay: number;
+    regionStartSec: number;
+}): OfflineAudioClipPlaybackProjection | undefined {
+    const {
+        clip,
+        playbacks,
+        isLastIter,
+        passFirstPlaybackIndex,
+        projectBeatToSeconds,
+        compensationDelay,
+        regionStartSec,
+    } = input;
+    if (!isLastIter || playbacks.length <= passFirstPlaybackIndex) {
+        return undefined;
+    }
+    const lastEmitted = playbacks[playbacks.length - 1];
+    if (!lastEmitted) {
+        return undefined;
+    }
+    if (clip.fadeOutBeats <= 0 && clip.skipMicroFadeOut) {
+        return lastEmitted;
+    }
+    playbacks[playbacks.length - 1] = {
+        ...lastEmitted,
+        fadeOut: {
+            userStartSec:
+                clip.fadeOutBeats > 0
+                    ? projectBeatToSeconds(clip.endBeat - clip.fadeOutBeats) + compensationDelay - regionStartSec
+                    : undefined,
+        },
+    };
+    return undefined;
 }
 
 /**
@@ -238,6 +309,7 @@ export function projectOfflineAudioClipPlaybacks(
     // the drawn fade lands on the first segment that actually sounds, never
     // on a segment index that may have emitted nothing.
     let emittedPlayback = false;
+    let finalPlaybackWithoutEndMicroFade: OfflineAudioClipPlaybackProjection | undefined;
     for (let iter = 0; iter < maxIterations; iter++) {
         const iterStartBeat = clip.startBeat + iter * loopLen;
         const remainingBeats = Math.min(loopLen, clip.endBeat - iterStartBeat);
@@ -352,17 +424,14 @@ export function projectOfflineAudioClipPlaybacks(
             // user fade leaves `userEndSec`/`userStartSec` absent, which the
             // scheduler reads as the anti-click micro-fade.
             const isFirstEmittedPlayback = isFirstIter && !emittedPlayback;
-            const fadeIn =
-                isFirstEmittedPlayback && trimBeforeSec === 0
-                    ? {
-                          userEndSec:
-                              clip.fadeInBeats > 0
-                                  ? projectBeatToSeconds(clip.startBeat + clip.fadeInBeats) +
-                                    compensationDelay -
-                                    regionStartSec
-                                  : undefined,
-                      }
-                    : undefined;
+            const fadeIn = resolveClipEdgeFadeIn({
+                clip,
+                isFirstEmittedPlayback,
+                trimBeforeSec,
+                projectBeatToSeconds,
+                compensationDelay,
+                regionStartSec,
+            });
 
             playbacks.push({
                 startSec,
@@ -384,22 +453,18 @@ export function projectOfflineAudioClipPlaybacks(
         // the sound the pass emitted with no drawn close, where the live
         // seam ramps the shared fade node to zero
         // (`startedSegments[startedSegments.length - 1]`).
-        if (isLastIter && playbacks.length > passFirstPlaybackIndex) {
-            const lastEmitted = playbacks[playbacks.length - 1];
-            if (lastEmitted) {
-                playbacks[playbacks.length - 1] = {
-                    ...lastEmitted,
-                    fadeOut: {
-                        userStartSec:
-                            clip.fadeOutBeats > 0
-                                ? projectBeatToSeconds(clip.endBeat - clip.fadeOutBeats) +
-                                  compensationDelay -
-                                  regionStartSec
-                                : undefined,
-                    },
-                };
-            }
+        const skippedEndPlayback = applyClipEdgeFadeOut({
+            clip,
+            playbacks,
+            isLastIter,
+            passFirstPlaybackIndex,
+            projectBeatToSeconds,
+            compensationDelay,
+            regionStartSec,
+        });
+        if (skippedEndPlayback) {
+            finalPlaybackWithoutEndMicroFade = skippedEndPlayback;
         }
     }
-    return boundPlaybacks(playbacks, startBoundSeconds, delayedRegionEndSeconds);
+    return boundPlaybacks(playbacks, startBoundSeconds, delayedRegionEndSeconds, finalPlaybackWithoutEndMicroFade);
 }

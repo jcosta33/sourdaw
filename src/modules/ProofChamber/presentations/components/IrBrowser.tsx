@@ -13,6 +13,7 @@ import { Upload } from 'lucide-react';
 import { DawPluginChip } from '#/components/daw/DawPluginChip';
 import { Row, Stack } from '#/components/layout';
 import { logger } from '#/infra/logger/appLogger';
+import { resolveToken } from '#/utils/UI/resolveToken';
 
 type IrBrowserDecodeResult = {
     data: Float32Array;
@@ -36,11 +37,19 @@ function drawIrWaveform(canvas: HTMLCanvasElement, waveform: readonly number[]):
     const h = canvas.height;
     ctx.clearRect(0, 0, w, h);
 
-    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.fillStyle = resolveToken('--color-surface-inset', '#070503');
     ctx.fillRect(0, 0, w, h);
 
-    ctx.strokeStyle = 'rgba(127,184,196,0.7)';
+    ctx.strokeStyle = resolveToken('--color-border-soft', 'rgba(255, 249, 242, 0.08)');
     ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, h / 2);
+    ctx.lineTo(w, h / 2);
+    ctx.stroke();
+
+    const accent = resolveToken('--color-accent-cyan', '#7fb8c4');
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 1.5;
     ctx.beginPath();
     for (let index = 0; index < waveform.length; index++) {
         const x = (index / waveform.length) * w;
@@ -60,9 +69,39 @@ function drawIrWaveform(canvas: HTMLCanvasElement, waveform: readonly number[]):
         ctx.lineTo(x, y);
     }
     ctx.closePath();
-    ctx.fillStyle = 'rgba(127,184,196,0.15)';
+    ctx.fillStyle = accent;
+    ctx.globalAlpha = 0.25;
     ctx.fill();
+    ctx.globalAlpha = 1;
     ctx.stroke();
+}
+
+function useIrWaveformCanvas(
+    canvasRef: { current: HTMLCanvasElement | null },
+    waveform: readonly number[] | null
+): void {
+    useEffect(() => {
+        if (!waveform || !canvasRef.current) {
+            return undefined;
+        }
+        drawIrWaveform(canvasRef.current, waveform);
+
+        const observer = new MutationObserver(() => {
+            queueMicrotask(() => {
+                if (canvasRef.current) {
+                    drawIrWaveform(canvasRef.current, waveform);
+                }
+            });
+        });
+        observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+        return () => observer.disconnect();
+    }, [canvasRef, waveform]);
+}
+
+const VALID_IR_TYPES = ['audio/wav', 'audio/wave', 'audio/x-wav', 'audio/aiff', 'audio/x-aiff', 'audio/flac'];
+
+function isSupportedIrFile(file: File): boolean {
+    return VALID_IR_TYPES.includes(file.type) || /\.(wav|aiff|aif|flac)$/i.test(file.name);
 }
 
 export const IrBrowser = ({ onFileDrop, onIrLoaded }: IrBrowserProps): ReactElement => {
@@ -72,13 +111,10 @@ export const IrBrowser = ({ onFileDrop, onIrLoaded }: IrBrowserProps): ReactElem
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
 
-    const loadFile = async (file: File | undefined): Promise<void> => {
-        if (!file) {
-            return;
-        }
+    useIrWaveformCanvas(canvasRef, waveform);
 
-        const validTypes = ['audio/wav', 'audio/wave', 'audio/x-wav', 'audio/aiff', 'audio/x-aiff', 'audio/flac'];
-        if (!validTypes.includes(file.type) && !file.name.match(/\.(wav|aiff|aif|flac)$/i)) {
+    const loadFile = async (file: File | undefined): Promise<void> => {
+        if (!file || !isSupportedIrFile(file)) {
             return;
         }
 
@@ -99,16 +135,12 @@ export const IrBrowser = ({ onFileDrop, onIrLoaded }: IrBrowserProps): ReactElem
         void loadFile(event.dataTransfer.files[0]);
     }
 
-    useEffect(() => {
-        if (!waveform || !canvasRef.current) {
-            return;
-        }
-        drawIrWaveform(canvasRef.current, waveform);
-    }, [waveform]);
-
     return (
         <Stack gap={1}>
-            <span className="text-[8px] text-muted-foreground/50 uppercase tracking-wider">Impulse Response</span>
+            <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">
+                Impulse Response
+            </span>
+            <span className="text-[10px] text-muted-foreground">Preview only — does not affect the sound.</span>
             <Row wrap gap={1}>
                 <DawPluginChip caps={false} onClick={() => fileInputRef.current?.click()}>
                     Choose impulse response
@@ -130,9 +162,9 @@ export const IrBrowser = ({ onFileDrop, onIrLoaded }: IrBrowserProps): ReactElem
                 className={`relative rounded border-2 border-dashed transition-colors ${
                     isDragging
                         ? 'border-[var(--color-accent-cyan)] bg-[var(--color-accent-cyan)]/10'
-                        : 'border-border/30 hover:border-border/50'
+                        : 'border-border hover:border-border-active'
                 }`}
-                style={{ minHeight: waveform ? 50 : 40 }}
+                style={{ minHeight: waveform ? 64 : 40 }}
                 onDragOver={(event) => {
                     event.preventDefault();
                     setIsDragging(true);
@@ -142,13 +174,13 @@ export const IrBrowser = ({ onFileDrop, onIrLoaded }: IrBrowserProps): ReactElem
             >
                 {waveform ? (
                     <div className="min-w-0">
-                        <canvas ref={canvasRef} width={300} height={50} className="w-full h-[50px] rounded" />
+                        <canvas ref={canvasRef} width={600} height={80} className="w-full h-[64px] rounded" />
                         <span className="block break-all px-2 py-1 text-xs text-text-secondary">{irName}</span>
                     </div>
                 ) : (
-                    <Row justify="center" gap={1} className="py-2 text-muted-foreground/40">
+                    <Row justify="center" gap={1} className="py-2 text-muted-foreground">
                         <Upload className="size-3" />
-                        <span className="text-[8px]">Drop WAV, AIFF or FLAC here</span>
+                        <span className="text-xs">Drop WAV, AIFF or FLAC here</span>
                     </Row>
                 )}
             </div>

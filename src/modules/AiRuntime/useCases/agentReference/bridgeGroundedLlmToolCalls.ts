@@ -105,6 +105,7 @@ import {
 import { getBulkDeviceInsertionTrackScope } from './getBulkDeviceInsertionTrackScope';
 import { getCompiledSelectorTermsByCallIndex } from './getCompiledSelectorTermsByCallIndex';
 import { getCompiledTargetRefusalReason } from './getCompiledTargetRefusalReason';
+import { getCompilerSidechainRouteDeviceAdmissions } from './getCompilerSidechainRouteDeviceAdmissions';
 import {
     getDrumPreviewBranchesPromptScope,
     type DrumPreviewBranchesRequestScope,
@@ -182,6 +183,7 @@ import { groundPostTargetEvidenceAdmission } from './groundingStrategies/postTar
 import { groundPostTargetScopeAdmission } from './groundingStrategies/postTargetScopeAdmissionStrategy';
 import { groundPreScopeAdmission } from './groundingStrategies/preScopeAdmissionStrategy';
 import { type ActionPromptScope, type PromptClause } from './groundingStrategies/promptScope';
+import { readBeatOrBarExpectedNumbers } from './groundingStrategies/readBeatOrBarExpectedNumbers';
 import { readClauseLengthExpectation } from './groundingStrategies/readClauseLengthExpectation';
 import { readsAsLevelClause } from './groundingStrategies/readsAsLevelClause';
 import { readSectionRange } from './groundingStrategies/readSectionRange';
@@ -2912,17 +2914,37 @@ function getSoleNormalizedNumber(
     return [normalizePromptNumber(only, actionScope, valueRule, automationLane)];
 }
 
-function getExpectedNumbers(
-    actionScope: ActionPromptScope,
-    valueRule: GroundingValueRule,
-    automationLane: AutomationLaneValueRange | undefined,
-    referenceBoundFigures?: readonly PromptDecibelFigure[]
-): number[] | null {
+type GetExpectedNumbersInput = {
+    actionScope: ActionPromptScope;
+    valueRule: GroundingValueRule;
+    automationLane: AutomationLaneValueRange | undefined;
+    groundedArguments: Readonly<Record<string, unknown>>;
+    context: ProjectContext;
+    referenceBoundFigures?: readonly PromptDecibelFigure[];
+};
+
+function getExpectedNumbers({
+    actionScope,
+    valueRule,
+    automationLane,
+    groundedArguments,
+    context,
+    referenceBoundFigures,
+}: GetExpectedNumbersInput): number[] | null {
     if (valueRule.kind !== 'number-if-present') {
         return [];
     }
     if (valueRule.unit === 'bar-count') {
         return readClauseLengthExpectation(actionScope.actionClause);
+    }
+    if (valueRule.unit === 'beat-or-bar-position' || valueRule.unit === 'beat-or-bar-delta') {
+        return readBeatOrBarExpectedNumbers({
+            unit: valueRule.unit,
+            maskedScope: actionScope.masked,
+            numbers: findPromptNumbers(actionScope.masked),
+            groundedArguments,
+            context,
+        });
     }
     const numbers = findPromptNumbers(actionScope.masked).filter((number) => {
         if (valueRule.descriptorUnitSource === undefined) {
@@ -3549,7 +3571,14 @@ function validateNumberValue(
     // supplies the signed figure, and every check below still holds the call to it.
     const expectedNumbers =
         expectedValueOverride === undefined
-            ? getExpectedNumbers(actionScope, valueRule, automationLane, referenceBoundFigures)
+            ? getExpectedNumbers({
+                  actionScope,
+                  valueRule,
+                  automationLane,
+                  groundedArguments,
+                  context,
+                  referenceBoundFigures,
+              })
             : [expectedValueOverride];
     if (omitsUnstatedNumber(valueRule, assertedValue, expectedNumbers, unclaimedFigureCount)) {
         return null;
@@ -3779,7 +3808,13 @@ function acceptsCreativeNumber(
     if (automationLane === null) {
         return false;
     }
-    const expectedNumbers = getExpectedNumbers(actionScope, valueRule, automationLane);
+    const expectedNumbers = getExpectedNumbers({
+        actionScope,
+        valueRule,
+        automationLane,
+        groundedArguments,
+        context,
+    });
     if (expectedNumbers === null || expectedNumbers.length > 0) {
         return false;
     }
@@ -3950,12 +3985,23 @@ function statesLevelInAnotherForm(
  * omitted argument asks, because a supplied one is held to its own figure; the others' figures
  * are claimed by the sibling rules that bind them, never by this one.
  */
-function getUnclaimedFigureCount(
-    valueRule: GroundingValueRule,
-    groundingRules: GroundingRules,
-    actionScope: ActionPromptScope,
-    assertedValue: unknown
-): number {
+type GetUnclaimedFigureCountInput = {
+    valueRule: GroundingValueRule;
+    groundingRules: GroundingRules;
+    actionScope: ActionPromptScope;
+    assertedValue: unknown;
+    groundedArguments: Readonly<Record<string, unknown>>;
+    context: ProjectContext;
+};
+
+function getUnclaimedFigureCount({
+    valueRule,
+    groundingRules,
+    actionScope,
+    assertedValue,
+    groundedArguments,
+    context,
+}: GetUnclaimedFigureCountInput): number {
     if (assertedValue !== undefined || valueRule.kind !== 'number-if-present') {
         return 0;
     }
@@ -3963,7 +4009,15 @@ function getUnclaimedFigureCount(
         if (sibling.kind !== 'number-if-present' || sibling.argument === valueRule.argument) {
             return false;
         }
-        return (getExpectedNumbers(actionScope, sibling, undefined)?.length ?? 0) > 0;
+        return (
+            (getExpectedNumbers({
+                actionScope,
+                valueRule: sibling,
+                automationLane: undefined,
+                groundedArguments,
+                context,
+            })?.length ?? 0) > 0
+        );
     }).length;
     return Math.max(0, findPromptNumbers(actionScope.masked).length - siblingBoundCount);
 }
@@ -4002,7 +4056,14 @@ function validateGroundedValues(
                 admitsCreativeCall,
                 referenceBoundFigures,
                 expectedValueOverrides,
-                getUnclaimedFigureCount(valueRule, groundingRules, valueScope, assertedValue)
+                getUnclaimedFigureCount({
+                    valueRule,
+                    groundingRules,
+                    actionScope: valueScope,
+                    assertedValue,
+                    groundedArguments,
+                    context,
+                })
             );
         } else {
             const matchesRenameValue =
@@ -4028,7 +4089,13 @@ function validateDescriptorBackedValues(
             continue;
         }
         const assertedValue = groundedArguments[valueRule.argument];
-        const expectedNumbers = getExpectedNumbers(actionScope, valueRule, undefined);
+        const expectedNumbers = getExpectedNumbers({
+            actionScope,
+            valueRule,
+            automationLane: undefined,
+            groundedArguments,
+            context,
+        });
         if (
             typeof assertedValue !== 'number' ||
             expectedNumbers === null ||
@@ -6265,54 +6332,6 @@ function hasMalformedPunchNumericContinuation(maskedPrompt: string): boolean {
     );
 }
 
-type SidechainRouteDeviceAdmission = {
-    sourceTrackId: string;
-    targetDeviceId: string;
-    targetTrackId: string;
-};
-
-function getCompilerSidechainRouteDeviceAdmissions(
-    calls: readonly ToolCallResult[],
-    targetOverridesByCallIndex: ReadonlyMap<number, readonly CompilerResolvedTargetOverride[]> | undefined
-): SidechainRouteDeviceAdmission[] {
-    if (targetOverridesByCallIndex === undefined) {
-        return [];
-    }
-    return calls.flatMap((call, index) => {
-        if (call.name !== 'addSidechainRoute') {
-            return [];
-        }
-        const { sourceTrackId, targetDeviceId, targetTrackId } = call.arguments;
-        if (
-            typeof sourceTrackId !== 'string' ||
-            typeof targetDeviceId !== 'string' ||
-            typeof targetTrackId !== 'string'
-        ) {
-            return [];
-        }
-        const targetOverrides = targetOverridesByCallIndex.get(index) ?? [];
-        const matchesStableOverride = (argument: string, capability: string, stableId: string): boolean => {
-            const override = targetOverrides.find((candidate) => candidate.argument === argument);
-            return (
-                override !== undefined &&
-                'stableIds' in override &&
-                override.capability === capability &&
-                override.cardinality === 'one' &&
-                override.stableIds.length === 1 &&
-                override.stableIds[0] === stableId
-            );
-        };
-        if (
-            !matchesStableOverride('sourceTrackId', 'routable-source', sourceTrackId) ||
-            !matchesStableOverride('targetTrackId', 'routable-source', targetTrackId) ||
-            !matchesStableOverride('targetDeviceId', 'sidechain-capable-device', targetDeviceId)
-        ) {
-            return [];
-        }
-        return [{ sourceTrackId, targetDeviceId, targetTrackId }];
-    });
-}
-
 function refuseRefinement(reason: string): BridgeGroundedLlmToolCallsResult {
     return { actions: [], rejections: [rejection(0, '<batch>', reason)] };
 }
@@ -7777,7 +7796,7 @@ function bridgeUnrefinedLlmToolCalls(
             return matchingCall ? [matchingCall] : [];
         });
     }
-    let sidechainRouteDeviceAdmissions: ReadonlyArray<SidechainRouteDeviceAdmission> = [];
+    let sidechainRouteDeviceAdmissions: ReturnType<typeof getCompilerSidechainRouteDeviceAdmissions> = [];
     const articulationTransferScope =
         workflowCapabilityId === 'articulation-transfer'
             ? getArticulationTransferPromptScope(context)

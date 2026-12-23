@@ -11,6 +11,7 @@
 
 use std::fmt;
 
+use super::engine_transport::TransportMapsRefusal;
 use super::levain::LevainBankError;
 use super::timeline_sample_lifecycle::TimelineMaterialError;
 
@@ -29,7 +30,7 @@ use super::graph::{
     MAX_BACTERIA_MOD_ASSIGNMENTS, MAX_BATCH_COMMANDS, MAX_GRINDER_PRESET_PARAMETERS,
     MAX_IMMEDIATE_DEVICE_PARAMETERS, MAX_IMMEDIATE_DEVICE_PARAMETERS_PER_BATCH,
     MAX_MIDI_CONTROLLER, MAX_MIDI_CONTROLLER_VALUE, MAX_MIDI_VELOCITY, MAX_OFFLINE_RENDER_FRAMES,
-    OFFLINE_RENDER_HEAD_PAST_CEILING, OFFLINE_RENDER_SAMPLE_RATES,
+    OFFLINE_RENDER_HEAD_PAST_CEILING, OFFLINE_RENDER_SAMPLE_RATES, TRANSPORT_MAPS_LIVE_ONLY,
 };
 use super::offline_plugins::OfflineRenderError;
 
@@ -246,6 +247,8 @@ pub(crate) enum GraphRefusal {
     PreviewNoteOutOfRange,
     PreviewVelocityOutOfRange,
     InputMonitorLiveOnly,
+    TransportMaps(TransportMapsRefusal),
+    TransportMapsLiveOnly,
     InputMonitorNeedsCarriedTrack {
         track_id: String,
     },
@@ -728,6 +731,8 @@ impl fmt::Display for GraphRefusal {
             }
             Self::PreviewLiveOnly => f.write_str(GRAND_BOULE_PREVIEW_LIVE_ONLY),
             Self::InputMonitorLiveOnly => f.write_str("Track input monitoring needs a live audio device"),
+            Self::TransportMaps(refusal) => refusal.fmt(f),
+            Self::TransportMapsLiveOnly => f.write_str(TRANSPORT_MAPS_LIVE_ONLY),
             Self::InputMonitorNeedsCarriedTrack { track_id } => {
                 write!(f, "Track '{track_id}' needs a carried native rack to monitor input")
             }

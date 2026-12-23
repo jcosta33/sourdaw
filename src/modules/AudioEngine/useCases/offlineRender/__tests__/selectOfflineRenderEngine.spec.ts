@@ -1179,7 +1179,7 @@ describe('selectOfflineRenderEngine — the choice and its reason (#2225)', () =
             function loadedRuntime(devices: Device[]): NativeOfflineHostedRuntime {
                 return runtime({
                     loadedInstanceIds: new Set(devices.flatMap((device) => device.externalInstanceId ?? [])),
-                    pluginKind: (externalPluginId) => scanKinds[externalPluginId] ?? null,
+                    pluginKind: ({ externalPluginId }) => scanKinds[externalPluginId ?? ''] ?? null,
                 });
             }
 
@@ -1274,10 +1274,13 @@ describe('selectOfflineRenderEngine — the choice and its reason (#2225)', () =
                 scannedPlugins: [scanned('synth', 'instrument'), scanned('verb', 'reverb'), scanned('fx', '')],
             });
 
-            expect(readScannedPluginKind('synth')).toBe('instrument');
-            expect(readScannedPluginKind('verb')).toBe('effect');
-            expect(readScannedPluginKind('fx')).toBe('effect');
-            expect(readScannedPluginKind('never-scanned')).toBeNull();
+            expect(readScannedPluginKind({ externalPluginId: 'synth' })).toBe('instrument');
+            expect(readScannedPluginKind({ externalPluginId: 'verb' })).toBe('effect');
+            expect(readScannedPluginKind({ externalPluginId: 'fx' })).toBe('effect');
+            expect(readScannedPluginKind({ externalPluginId: 'never-scanned' })).toBeNull();
+            expect(
+                readScannedPluginKind({ externalPluginId: 'old-path-id', externalPluginPortableId: 'clap:synth' })
+            ).toBe('instrument');
         });
     });
 

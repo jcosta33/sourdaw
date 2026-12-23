@@ -229,6 +229,13 @@ function normalizeMidiCc(event: MidiCC): MidiCC {
     };
 }
 
+function hasValidPitchBendOptionalFlags(value: { [key: string]: unknown }): boolean {
+    return (
+        (!('channelScoped' in value) || typeof value.channelScoped === 'boolean') &&
+        (!('noteStartOnly' in value) || typeof value.noteStartOnly === 'boolean')
+    );
+}
+
 function isValidMidiPitchBend(value: unknown): value is MidiPitchBend {
     return (
         isPlainObject(value) &&
@@ -243,7 +250,7 @@ function isValidMidiPitchBend(value: unknown): value is MidiPitchBend {
         isFiniteNumber(value.beat) &&
         'channel' in value &&
         isFiniteNumber(value.channel) &&
-        (!('channelScoped' in value) || typeof value.channelScoped === 'boolean')
+        hasValidPitchBendOptionalFlags(value)
     );
 }
 
@@ -267,6 +274,9 @@ function normalizeMidiPitchBend(event: MidiPitchBend): MidiPitchBend {
     };
     if (event.channelScoped !== undefined) {
         normalized.channelScoped = event.channelScoped;
+    }
+    if (event.noteStartOnly !== undefined) {
+        normalized.noteStartOnly = event.noteStartOnly;
     }
     return normalized;
 }
