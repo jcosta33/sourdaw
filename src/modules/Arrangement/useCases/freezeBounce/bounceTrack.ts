@@ -218,7 +218,13 @@ function writeNewBounceTrack({
         activeAlternativeId: altId,
     };
 
+    const mutedSourceTrack: Track = {
+        ...targetTrack,
+        clips: targetTrack.clips.map((clip) => (clip.muted ? clip : { ...clip, muted: true })),
+    };
+
     const tracks = [...freshState.tracks];
+    tracks[targetTrackIndex] = mutedSourceTrack;
     tracks.splice(targetTrackIndex + 1, 0, newTrack);
     trackStore.set({ ...freshState, tracks });
     return {
