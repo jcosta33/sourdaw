@@ -11,6 +11,7 @@ const KEY_SURFACE =
 const ON_TEXT = 'active:text-text-primary';
 const ON_SURFACE = 'active:daw-key-on aria-pressed:daw-key-on aria-checked:daw-key-on aria-selected:daw-key-on';
 const NEUTRAL_KEY = `text-text-primary ${KEY_SURFACE} ${ON_TEXT}`;
+const QUIET_KEY = `text-text-secondary hover:text-text-primary ${KEY_SURFACE} ${ON_TEXT}`;
 const ON_LABEL =
     'active:text-key-label aria-pressed:text-key-label aria-checked:text-key-label aria-selected:text-key-label';
 const DANGER_KEY = `text-state-danger [--key-light:var(--color-state-danger)] ${KEY_SURFACE} ${ON_LABEL}`;
@@ -25,14 +26,14 @@ const buttonVariants = cva(
                 primary:
                     'bg-primary daw-brass text-primary-foreground active:daw-brass-pressed disabled:border-border-soft disabled:bg-surface-inset disabled:bg-none disabled:text-text-secondary disabled:opacity-100 disabled:shadow-none',
                 destructive: DANGER_KEY,
-                outline: `border border-border-soft ${FLAT}`,
+                outline: QUIET_KEY,
                 secondary: NEUTRAL_KEY,
                 ghost: `border border-transparent ${FLAT}`,
                 link: 'text-accent-cyan underline-offset-4 hover:underline',
 
                 // --- DAW Specific Custom Variants ---
                 surface: NEUTRAL_KEY,
-                transport: `text-text-secondary hover:text-text-primary ${KEY_SURFACE} ${ON_TEXT}`,
+                transport: QUIET_KEY,
                 danger: DANGER_KEY,
                 bare: '',
             },
