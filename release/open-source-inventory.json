@@ -1487,7 +1487,7 @@
                 "not-applicable:direct-project-source"
             ],
             "digests": [
-                "sha256:a6c90c62675f2ae94810be1eebd6d5061a9baa9d11ff2d5fb57068c3999a2405:public/themePrepaint.js"
+                "sha256:4a1bea47b5d0ad1b62675863d8e0907fbaab7b4d50f4bea2574cf56d34bda592:public/themePrepaint.js"
             ],
             "licenses": [
                 "Apache-2.0"
