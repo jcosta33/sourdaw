@@ -453,12 +453,9 @@ describe('playhead scheduler follow actions during early loop handover (#6369)',
         }
         const clip2Start = sourceRecords.find((record) => record.bufferId === 'buf-2' && record.requestedAt === 10.05);
         expect(clip2Start?.startWhen).toBeCloseTo(10.05, 6);
-        expect(schedulerSession.pendingSeam?.seamAudioTime ?? null).toEqual(
-            loopEnd === 0.25 ? expect.closeTo(10.1, 6) : null
-        );
-        expect(schedulerSession.pendingSeam?.anchorPosition ?? null).toEqual(
-            loopEnd === 0.25 ? expect.closeTo(0.15, 6) : null
-        );
+        const seam = schedulerSession.pendingSeam;
+        expect(seam ? Number(seam.seamAudioTime.toFixed(6)) : null).toBe(loopEnd === 0.25 ? 10.1 : null);
+        expect(seam ? Number(seam.anchorPosition.toFixed(6)) : null).toBe(loopEnd === 0.25 ? 0.15 : null);
     });
 
     it('triggers dying-pass tail followAction=stop when crossing pendingSeam.seamAudioTime', async () => {
