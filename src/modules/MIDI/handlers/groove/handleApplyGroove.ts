@@ -1,4 +1,3 @@
-import { trackStore } from '#/modules/Arrangement/stores';
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
@@ -27,10 +26,6 @@ function getAssignmentInput(action: ApplyGrooveAction) {
 
 function planInBatch(action: ApplyGrooveAction, context?: HandlerValidationContext) {
     return planGrooveApplication(action.payload, context ? context.actions.slice(0, context.actionIndex) : []);
-}
-
-function clipExistsInTrackStore(clipId: string): boolean {
-    return trackStore.value?.tracks.some((track) => track.clips.some((clip) => clip.id === clipId)) ?? false;
 }
 
 /**
@@ -71,14 +66,18 @@ export const handleApplyGroove = createHandler<'applyGroove'>({
     canReapplyAfterDivergence: (action, context) =>
         action.payload.expectedAssignment !== undefined && findApplicationRefusal(action, context) === null,
     isNoop: (action) => {
-        if (
-            action.payload.expectedAssignment !== undefined &&
-            findExpectedAssignmentConflict(
-                { ...getAssignmentInput(action), expectedAssignment: action.payload.expectedAssignment },
-                grooveTemplateStore.value
-            ) !== null
-        ) {
-            return false;
+        if (action.payload.expectedAssignment !== undefined) {
+            if (findTargetClipRefusal(action.payload.clipId) !== null) {
+                return false;
+            }
+            if (
+                findExpectedAssignmentConflict(
+                    { ...getAssignmentInput(action), expectedAssignment: action.payload.expectedAssignment },
+                    grooveTemplateStore.value
+                ) !== null
+            ) {
+                return false;
+            }
         }
         const expected = canonicalizeGrooveTemplateAssignment(getAssignmentInput(action));
         const current = getGrooveAssignment(getAssignmentInput(action));
@@ -92,11 +91,11 @@ export const handleApplyGroove = createHandler<'applyGroove'>({
     },
     execute: (action, context) => {
         // Batch validation ran before any action did; an earlier one may have removed the clip
-        // since, so the clip is read again as it is now. A lone unguarded dispatch keeps its unvalidated path.
+        // since, so the clip is read again as it is now. A guarded replay also always rechecks the
+        // target clip so a deleted, locked, frozen, or non-MIDI clip is refused instead of creating
+        // an orphan assignment. A lone unguarded dispatch keeps its unvalidated path.
         const ranAfterEarlierActions = (context?.actionIndex ?? 0) > 0;
-        const shouldCheckTarget =
-            ranAfterEarlierActions ||
-            (action.payload.expectedAssignment !== undefined && clipExistsInTrackStore(action.payload.clipId));
+        const shouldCheckTarget = ranAfterEarlierActions || action.payload.expectedAssignment !== undefined;
         const targetRefusal = shouldCheckTarget ? findTargetClipRefusal(action.payload.clipId) : null;
         if (targetRefusal !== null) {
             return { status: 'conflict', reason: targetRefusal };

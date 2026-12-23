@@ -36,6 +36,11 @@ const PEER_NOTE: MidiClipNoteSnapshot = {
     pitch: 67,
 };
 
+const LOCKED_NOTES: MidiClipNoteSnapshot[] = [
+    { id: 'lock-1', pitch: 60, startBeat: 0.13, duration: 0.37, velocity: 100, probability: 1 },
+    { id: 'lock-2', pitch: 67, startBeat: 0.62, duration: 0.19, velocity: 80, probability: 1 },
+];
+
 const SWUNG_NOTES: MidiClipNoteSnapshot[] = [
     { id: 'sw-1', pitch: 60, startBeat: 0, duration: 0.25, velocity: 100, probability: 1 },
     { id: 'sw-2', pitch: 60, startBeat: 0.3, duration: 0.25, velocity: 90, probability: 1 },
@@ -117,7 +122,7 @@ function seedMidiWorld(options?: { readonly clipLocked?: boolean; readonly track
         notesByClipId: {
             [CLIP_ID]: [structuredClone(PEER_NOTE)],
             [SOURCE_CLIP_ID]: [structuredClone(BASE_NOTE)],
-            [LOCKED_CLIP_ID]: [structuredClone(BASE_NOTE)],
+            [LOCKED_CLIP_ID]: structuredClone(LOCKED_NOTES),
         },
         ccByClipId: {
             [LOCKED_CLIP_ID]: [{ id: 'cc-lock-1', controller: 1, value: 64, beat: 0, channel: 0 }],

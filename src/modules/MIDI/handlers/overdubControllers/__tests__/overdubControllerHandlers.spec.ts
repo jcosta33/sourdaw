@@ -237,7 +237,16 @@ describe('overdub controller handlers', () => {
             expect(mocks.midi.value).toEqual(before);
         });
 
-        it('refuses an append whose row ID already exists with different content', () => {
+        it('refuses an append whose row ID already exists with different content (cc, notes, pitchBend)', () => {
+            mocks.midi.value = {
+                notesByClipId: {
+                    [CLIP]: [
+                        { id: 'earlier-note', pitch: 60, startBeat: 0, duration: 0.5, velocity: 100, probability: 1 },
+                    ],
+                },
+                ccByClipId: { [CLIP]: [cc('earlier-cc', 0)] },
+                pitchBendByClipId: { [CLIP]: [bend('earlier-bend', 0)] },
+            };
             const before = structuredClone(mocks.midi.value);
 
             expect(
@@ -247,6 +256,40 @@ describe('overdub controller handlers', () => {
             ).toEqual({
                 status: 'conflict',
                 reason: `Cannot append overdub CC: row "earlier-cc" on clip "${CLIP}" diverged`,
+            });
+            expect(mocks.midi.value).toEqual(before);
+
+            expect(
+                handleAppendOverdubControllers.execute(
+                    append({
+                        clipId: CLIP,
+                        notes: [
+                            {
+                                id: 'earlier-note',
+                                pitch: 72,
+                                startBeat: 0,
+                                duration: 0.5,
+                                velocity: 100,
+                                probability: 1,
+                            },
+                        ],
+                        cc: [],
+                        pitchBend: [],
+                    })
+                )
+            ).toEqual({
+                status: 'conflict',
+                reason: `Cannot append overdub notes: row "earlier-note" on clip "${CLIP}" diverged`,
+            });
+            expect(mocks.midi.value).toEqual(before);
+
+            expect(
+                handleAppendOverdubControllers.execute(
+                    append({ clipId: CLIP, cc: [], pitchBend: [{ ...bend('earlier-bend', 0), value: 2048 }] })
+                )
+            ).toEqual({
+                status: 'conflict',
+                reason: `Cannot append overdub pitch bend: row "earlier-bend" on clip "${CLIP}" diverged`,
             });
             expect(mocks.midi.value).toEqual(before);
         });

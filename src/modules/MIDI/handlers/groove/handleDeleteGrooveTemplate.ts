@@ -9,6 +9,8 @@ import { projectGrooveTemplateState } from '../../useCases/grooveTemplates/proje
 import { snapshotGrooveTemplateDeletion } from '../../useCases/grooveTemplates/snapshotGrooveTemplateDeletion';
 import { sortGrooveAssignments } from '../../useCases/grooveTemplates/sortGrooveAssignments';
 
+import { resolveProjectedGrooveState } from './grooveConflictGuards';
+
 type DeleteGrooveTemplatePayload = Extract<AppAction, { type: 'deleteGrooveTemplate' }>['payload'];
 
 /**
@@ -49,21 +51,25 @@ function findGuardedDeleteConflict(
 /** The guarded-delete conflict against the groove pool as the earlier actions of its batch leave it. */
 function findBatchDeleteConflict(
     action: Extract<AppAction, { type: 'deleteGrooveTemplate' }>,
-    context: HandlerValidationContext
+    context?: HandlerValidationContext
 ): string | null {
     const liveState = grooveTemplateStore.value;
     if (!liveState) {
         return null;
     }
-    const state = projectGrooveTemplateState(liveState, context.actions.slice(0, context.actionIndex));
+    let state = liveState;
+    if (context) {
+        state = projectGrooveTemplateState(liveState, context.actions.slice(0, context.actionIndex));
+    }
     return findGuardedDeleteConflict(action.payload, state);
 }
 
 export const handleDeleteGrooveTemplate = createHandler<'deleteGrooveTemplate'>({
     validate: (action, context) => findBatchDeleteConflict(action, context) === null,
     validationRefusalReason: findBatchDeleteConflict,
-    // Only the guarded delete (an extraction's undo) states the template it expects to remove.
-    canReapplyAfterDivergence: (action) => action.payload.expectedTemplate !== undefined,
+    // Only the guarded delete (an extraction's undo or a delete's redo) states the template it expects to remove.
+    canReapplyAfterDivergence: (action, context) =>
+        action.payload.expectedTemplate !== undefined && findBatchDeleteConflict(action, context) === null,
     isNoop: (action) => snapshotGrooveTemplateDeletion(action.payload.templateId) === null,
     execute: (action) => {
         const conflict = findGuardedDeleteConflict(action.payload);
@@ -80,8 +86,11 @@ export const handleDeleteGrooveTemplate = createHandler<'deleteGrooveTemplate'>(
             afterAmbiguousCommit: markGrooveTemplateProjectWrite,
         };
     },
-    describe: (action) => {
-        const snapshot = snapshotGrooveTemplateDeletion(action.payload.templateId);
+    describe: (action, context) => {
+        const snapshot = snapshotGrooveTemplateDeletion(
+            action.payload.templateId,
+            resolveProjectedGrooveState(context)
+        );
         if (!snapshot) {
             return { label: 'Delete groove template', inverseAction: null };
         }

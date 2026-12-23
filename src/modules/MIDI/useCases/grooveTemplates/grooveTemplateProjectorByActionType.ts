@@ -2,7 +2,6 @@ import { type AppAction, type AppActionType } from '#/utils/handlerContract';
 import { valuesEqual } from '#/utils/structuralEquality';
 
 import {
-    GROOVE_TEMPLATE_SCHEMA_VERSION,
     STRAIGHT_GROOVE_TEMPLATE_ID,
     canonicalizeGrooveTemplateId,
     isGrooveTemplate,
@@ -13,11 +12,13 @@ import {
     isGrooveTemplateAssignment,
 } from '../../models/GrooveTemplateState';
 
+import { prepareGrooveTemplateCreation } from './prepareGrooveTemplateCreation';
 import { projectApplyGroove } from './projectApplyGroove';
 import { projectAssignGrooveTemplate } from './projectAssignGrooveTemplate';
 import { projectDeleteGrooveTemplate } from './projectDeleteGrooveTemplate';
 import { projectRenameGrooveTemplate } from './projectRenameGrooveTemplate';
 import { projectRestoreGrooveTemplateName } from './projectRestoreGrooveTemplateName';
+import { resolveGrooveTemplateName } from './resolveGrooveTemplateName';
 
 function withAssignment(state: GrooveTemplateState, assignment: GrooveTemplateAssignment): GrooveTemplateState {
     const others = state.assignments.filter(
@@ -65,7 +66,11 @@ function restoreDeletedTemplate(
         return state;
     }
     const templates = [...state.templates];
-    templates.splice(Math.max(0, Math.min(templateIndex, templates.length)), 0, structuredClone(template));
+    const restoredTemplate = {
+        ...structuredClone(template),
+        name: resolveGrooveTemplateName({ requestedName: template.name, templates }),
+    };
+    templates.splice(Math.max(0, Math.min(templateIndex, templates.length)), 0, restoredTemplate);
     let restored: GrooveTemplateState = { ...state, templates };
     for (const prior of assignments) {
         const current = findAssignment(restored, prior.assignment.consumerType, prior.assignment.consumerId);
@@ -120,11 +125,15 @@ function projectCreateGrooveTemplate(
     action: ActionOf<'createGrooveTemplate'>
 ): GrooveTemplateState {
     const id = canonicalizeGrooveTemplateId(action.payload.id);
-    const template = { ...action.payload, id, schemaVersion: GROOVE_TEMPLATE_SCHEMA_VERSION };
-    if (id === null || !isGrooveTemplate(template) || hasTemplate(state, id)) {
+    if (id === null || hasTemplate(state, id)) {
         return state;
     }
-    return { ...state, templates: [...state.templates, structuredClone(template)] };
+    try {
+        const prepared = prepareGrooveTemplateCreation({ ...action.payload, id }, state);
+        return { ...state, templates: [...state.templates, prepared] };
+    } catch {
+        return state;
+    }
 }
 
 /** How each action changes the groove pool and assignments; every action outside the groove family leaves them as they are. */

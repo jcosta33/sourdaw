@@ -10,6 +10,8 @@ import { markGrooveTemplateProjectWrite } from '../../useCases/grooveTemplates/m
 import { projectGrooveTemplateState } from '../../useCases/grooveTemplates/projectGrooveTemplateState';
 import { restoreGrooveAssignment } from '../../useCases/grooveTemplates/restoreGrooveAssignment';
 
+import { findProtectedClipGrooveConflict } from './grooveConflictGuards';
+
 type RestoreGrooveAssignmentAction = Extract<AppAction, { type: 'restoreGrooveAssignment' }>;
 
 /**
@@ -21,6 +23,10 @@ function findRestoreConflict(action: RestoreGrooveAssignmentAction, context?: Ha
     const { consumerType, consumerId, expectedAssignment } = action.payload;
     if (expectedAssignment === undefined) {
         return null;
+    }
+    const protectedClipConflict = findProtectedClipGrooveConflict(consumerType, consumerId);
+    if (protectedClipConflict !== null) {
+        return protectedClipConflict;
     }
     const liveState = grooveTemplateStore.value;
     if (!liveState) {
@@ -56,7 +62,8 @@ export const handleRestoreGrooveAssignment = createHandler<'restoreGrooveAssignm
     validate: (action, context) => findRestoreConflict(action, context) === null,
     validationRefusalReason: findRestoreConflict,
     // Only a restore guarded by the assignment it expects can be replayed after divergence.
-    canReapplyAfterDivergence: (action) => action.payload.expectedAssignment !== undefined,
+    canReapplyAfterDivergence: (action, context) =>
+        action.payload.expectedAssignment !== undefined && findRestoreConflict(action, context) === null,
     execute: (action) => {
         const conflict = findRestoreConflict(action);
         if (conflict !== null) {

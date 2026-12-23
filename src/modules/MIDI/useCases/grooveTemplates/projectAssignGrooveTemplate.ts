@@ -4,6 +4,7 @@ import { valuesEqual } from '#/utils/structuralEquality';
 import { type GrooveTemplateAssignment, type GrooveTemplateState } from '../../models/GrooveTemplateState';
 
 import { canonicalizeGrooveTemplateAssignment } from './canonicalizeGrooveTemplateAssignment';
+import { getGrooveAssignment } from './getGrooveAssignment';
 
 function applyValidatedAssignment(
     state: GrooveTemplateState,
@@ -24,12 +25,7 @@ export function projectAssignGrooveTemplate(
     action: Extract<AppAction, { type: 'assignGrooveTemplate' }>
 ): GrooveTemplateState {
     if (action.payload.expectedAssignment !== undefined) {
-        const current =
-            state.assignments.find(
-                (candidate) =>
-                    candidate.consumerType === action.payload.consumerType &&
-                    candidate.consumerId === action.payload.consumerId
-            ) ?? null;
+        const current = getGrooveAssignment(action.payload, state) ?? null;
         if (!valuesEqual(current, action.payload.expectedAssignment)) {
             return state;
         }

@@ -1,3 +1,4 @@
+import { trackStore } from '#/modules/Arrangement/stores';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 import { valuesEqual } from '#/utils/structuralEquality';
 
@@ -75,6 +76,29 @@ export function findGrooveRenameConflict(
     return null;
 }
 
+export function findProtectedClipGrooveConflict(consumerType: GrooveConsumerType, consumerId: string): string | null {
+    if (consumerType !== 'clip') {
+        return null;
+    }
+    for (const track of trackStore.value?.tracks ?? []) {
+        const clip = track.clips.find((candidate) => candidate.id === consumerId);
+        if (!clip) {
+            continue;
+        }
+        if (track.kind !== 'midi' || clip.type !== 'midi') {
+            return `Clip "${consumerId}" is not a MIDI clip`;
+        }
+        if (clip.locked === true) {
+            return `Clip "${consumerId}" is locked`;
+        }
+        if (track.frozen === true) {
+            return `Clip "${consumerId}" is on a frozen track`;
+        }
+        return null;
+    }
+    return null;
+}
+
 export function findExpectedAssignmentConflict(
     input: {
         consumerType: GrooveConsumerType;
@@ -87,6 +111,10 @@ export function findExpectedAssignmentConflict(
 ): string | null {
     if (input.expectedAssignment === undefined) {
         return null;
+    }
+    const protectedClipConflict = findProtectedClipGrooveConflict(input.consumerType, input.consumerId);
+    if (protectedClipConflict !== null) {
+        return protectedClipConflict;
     }
     if (!state) {
         return 'The groove pool is unavailable';
