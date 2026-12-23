@@ -284,6 +284,20 @@ const REFUSED_BATCH_ROWS: Row[] = [
         name: 'a parameter guard a peer already invalidated',
         batch: () => [setGuardedParam('arp-1', 'gate', 0.5, 0.123), setParam('arp-2', 'gate', 0.5)],
     },
+    {
+        name: 'an added arpeggiator followed by an invalid parameter id',
+        batch: () => [addProcessor('arp-4'), setParam('arp-4', 'ghost_param', 1)],
+    },
+    {
+        name: 'an added non-arpeggiator followed by a parameter edit',
+        batch: () => [
+            {
+                type: 'addYeastProcessor',
+                payload: { processorId: 'chord-1', type: 'chord', name: 'Chord' },
+            },
+            setParam('chord-1', 'gate', 0.5),
+        ],
+    },
 ];
 
 /** One peer edit of the field a single action writes, and what the leg restores. */
@@ -591,6 +605,71 @@ describe('Yeast processor edit admission and replay', () => {
                 expect(observed).toEqual(expected);
                 expect(changed).toBe(true);
             });
+        });
+    });
+
+    describe('a batch adding a processor and then editing its parameters', () => {
+        const [, PLAIN_MODE] = MODES;
+        const ADD_THEN_EDIT_ROWS: Row[] = [
+            {
+                name: 'an added arpeggiator followed by a parameter edit',
+                batch: () => [addProcessor('arp-4'), setParam('arp-4', 'gate', 0.5)],
+            },
+            {
+                name: 'an added arpeggiator followed by a parameter edit with explicit deviceId',
+                batch: () => [
+                    {
+                        type: 'addYeastProcessor',
+                        payload: {
+                            processorId: 'arp-4',
+                            type: 'arpeggiator',
+                            name: 'Arpeggiator',
+                            deviceId: DEVICE_ID,
+                        },
+                    },
+                    {
+                        type: 'setYeastProcessorParam',
+                        payload: { processorId: 'arp-4', paramId: 'gate', value: 0.5, deviceId: DEVICE_ID },
+                    },
+                ],
+            },
+            {
+                name: 'an added arpeggiator followed by chained parameter edits',
+                batch: () => [
+                    addProcessor('arp-4'),
+                    setParam('arp-4', 'gate', 0.5),
+                    setGuardedParam('arp-4', 'gate', 0.6, 0.5),
+                ],
+            },
+        ];
+
+        describe.each(ADD_THEN_EDIT_ROWS)('$name', ({ batch }) => {
+            it('commits the plain batch and undoes and redoes it exactly', async () => {
+                await seed();
+
+                const { observed, expected, changed } = await roundTrip(batch(), PLAIN_MODE);
+
+                expect(observed).toEqual(expected);
+                expect(changed).toBe(true);
+            });
+        });
+
+        it('commits a plain batch setting a parameter to the default value with one undo entry', async () => {
+            await seed();
+            const before = snapshotRack();
+            const result = await executeAppActionBatch(
+                [addProcessor('arp-4'), setParam('arp-4', 'gate', PROCESSOR_PARAM_DEFAULTS.arpeggiator.gate)],
+                PLAIN_OPTIONS
+            );
+            const after = snapshotRack();
+            expect(result.status).toBe('committed');
+            expect(pastLength()).toBe(1);
+
+            await undo();
+            expect(snapshotRack()).toEqual(before);
+
+            await redo();
+            expect(snapshotRack()).toEqual(after);
         });
     });
 
