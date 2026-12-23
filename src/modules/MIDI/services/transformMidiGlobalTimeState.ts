@@ -2,14 +2,16 @@ import { clampMidiData7, clampVelocity, DEFAULT_NOTE_PROBABILITY, DEFAULT_NOTE_V
 
 import { pitchBendLaneKey } from './pitchBendLaneKey';
 import {
-    carriedBendReturnBeat,
+    reconcileCarriedBendRanges,
+    type CarriedBendRecording,
+    type EditedClipHead,
+    type PlacedCarriedBendRangeMessage,
+} from './reconcileCarriedBendRanges';
+import {
     carriedBendReturnIdKey,
     isRegisteredParameterController,
-    reconcileCarriedBendRanges,
     reconcileRegisteredParameterMessages,
-    type CarriedBendRecording,
     type ChannelRegisteredParameterMessage,
-    type EditedClipHead,
 } from './registeredParameterState';
 import { sliceMidiNoteExtent } from './sliceMidiNoteExtent';
 
@@ -555,6 +557,7 @@ type SplitEventsResult<TRow extends SplitEventRow> =
 type RightClipBends = {
     carried: readonly CarriedBendRecording[];
     moved: readonly MidiPitchBend[];
+    onCarriedBendBeats?: (beats: number[]) => void;
 };
 
 function placeDeclaration(
@@ -563,6 +566,19 @@ function placeDeclaration(
     createId: (index: number) => string
 ): MidiCC[] {
     return messages.map(({ channel, controller, value }, index) => ({
+        id: createId(index),
+        controller,
+        value,
+        beat,
+        channel,
+    }));
+}
+
+function placePlacedMessages(
+    messages: readonly PlacedCarriedBendRangeMessage[],
+    createId: (index: number) => string
+): MidiCC[] {
+    return messages.map(({ channel, controller, value, beat }, index) => ({
         id: createId(index),
         controller,
         value,
@@ -593,20 +609,31 @@ function declareRegisteredParameterRows(
     const target = before.filter((event) => !owned.has(event.channel));
     const declaration = reconcileRegisteredParameterMessages({ current: [], target });
     const head: EditedClipHead = { beat: 0, bends: bends.moved, controlChanges: moved };
+    const indexedCarried = bends.carried
+        .map((entry, index) => ({ entry, index }))
+        .filter(({ entry }) => !owned.has(entry.channel));
     const carried = reconcileCarriedBendRanges({
         opening: declaration,
         before: target,
-        carried: bends.carried.filter(({ channel }) => !owned.has(channel)),
+        carried: indexedCarried.map(({ entry }) => entry),
         head,
     });
+    const carriedBendBeats = bends.carried.map(() => 0);
+    for (const [filteredIndex, { index }] of indexedCarried.entries()) {
+        const beat = carried.carriedBeats[filteredIndex];
+        if (beat !== undefined) {
+            carriedBendBeats[index] = beat;
+        }
+    }
+    bends.onCarriedBendBeats?.(carriedBendBeats);
+    const placedOnHead = placePlacedMessages(carried.onHead, (index) => createId(`rpn-carried-${index}`));
+    const placedAfterHead = placePlacedMessages(carried.afterHead, (index) => createId(carriedBendReturnIdKey(index)));
     return {
         origin: [
             ...placeDeclaration(declaration, 0, (index) => createId(`rpn-${index}`)),
-            ...placeDeclaration(carried.onHead, 0, (index) => createId(`rpn-carried-${index}`)),
+            ...placedOnHead.filter((row) => row.beat === 0),
         ],
-        beforeMoved: placeDeclaration(carried.afterHead, carriedBendReturnBeat(head), (index) =>
-            createId(carriedBendReturnIdKey(index))
-        ),
+        beforeMoved: [...placedOnHead.filter((row) => row.beat > 0), ...placedAfterHead],
     };
 }
 
@@ -864,6 +891,7 @@ function transformSplit(
         return { status: 'rejected', state };
     }
 
+    let carriedBendBeats: number[] = [];
     if (sourceControlChanges.length > 0) {
         const existingRightEvents = state.ccByClipId[command.targetClipId] ?? [];
         const controlChanges = splitSourceEvents({
@@ -875,6 +903,9 @@ function transformSplit(
             stateMessages: registeredParameterCarry({
                 carried: pitchBends.carriedFromBefore.map(({ channel, beat }) => ({ channel, recordedBeat: beat })),
                 moved: pitchBends.moved,
+                onCarriedBendBeats: (beats) => {
+                    carriedBendBeats = beats;
+                },
             }),
         });
         if (controlChanges.status === 'rejected') {
@@ -887,14 +918,21 @@ function transformSplit(
     }
 
     if (sourcePitchBends.length > 0) {
+        const rightPitchBends =
+            carriedBendBeats.length === 0
+                ? pitchBends.right
+                : pitchBends.right.map((bend, index) => {
+                      const beat = carriedBendBeats[index];
+                      return beat !== undefined && index < pitchBends.carriedFromBefore.length
+                          ? { ...bend, beat }
+                          : bend;
+                  });
         nextState = {
             ...nextState,
-            pitchBendByClipId: placeSplitEvents(
-                nextState.pitchBendByClipId,
-                command,
-                existingRightPitchBends,
-                pitchBends
-            ),
+            pitchBendByClipId: placeSplitEvents(nextState.pitchBendByClipId, command, existingRightPitchBends, {
+                ...pitchBends,
+                right: rightPitchBends,
+            }),
         };
     }
 

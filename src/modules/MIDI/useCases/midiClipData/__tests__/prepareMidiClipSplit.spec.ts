@@ -594,6 +594,207 @@ describe('prepareMidiClipSplit bend range', () => {
                 plan.nextRight.controlChanges.value.length
             );
         });
+
+        it('keeps distinct bend ranges for an unscoped and a channel-scoped carry on one channel (#6074)', () => {
+            const drawn = { id: 'drawn', value: 4096, beat: 1, channel: 0 };
+            const wheel = { id: 'wheel', value: 8191, beat: 2, channel: 0, channelScoped: true };
+            const controlChanges = rangeAt('twelve', 1.5, 12);
+            mocks.state.value = {
+                probabilitySeed: 7,
+                notesByClipId: {},
+                ccByClipId: { source: controlChanges },
+                pitchBendByClipId: { source: [drawn, wheel] },
+            };
+            const plan = requirePlan(
+                prepareMidiClipSplit({ sourceClipId: 'source', rightClipId: 'right', splitBeat: 3, splitNotes: true })
+            );
+
+            const played = projectChannelBend({
+                clips: [
+                    {
+                        clip: { startBeat: 3, endBeat: 6 },
+                        controlChanges: plan.nextRight.controlChanges.value,
+                        pitchBends: plan.nextRight.pitchBends.value,
+                    },
+                ],
+                frameAtBeat: (beat) => Math.round(beat * 24_000),
+            });
+
+            expect(
+                played.map(({ frame, value, channel, channelScoped, rangeSemitones }) => ({
+                    frame,
+                    value,
+                    channel,
+                    channelScoped,
+                    rangeSemitones,
+                }))
+            ).toEqual([
+                { frame: 72_000, value: 4096, channel: 0, channelScoped: false, rangeSemitones: 2 },
+                { frame: 72_000, value: 8191, channel: 0, channelScoped: true, rangeSemitones: 12 },
+            ]);
+        });
+
+        it('keeps distinct bend ranges for two carries and the cut state for a later bend on split', () => {
+            const drawn = { id: 'drawn', value: 4096, beat: 1, channel: 0 };
+            const wheel = { id: 'wheel', value: 8191, beat: 1.5, channel: 0, channelScoped: true };
+            const later = { id: 'later', value: 2048, beat: 3.5, channel: 0 };
+            const controlChanges = [...rangeAt('five', 1.25, 5), ...rangeAt('twelve', 2, 12)];
+            mocks.state.value = {
+                probabilitySeed: 7,
+                notesByClipId: {},
+                ccByClipId: { source: controlChanges },
+                pitchBendByClipId: { source: [drawn, wheel, later] },
+            };
+            const plan = requirePlan(
+                prepareMidiClipSplit({ sourceClipId: 'source', rightClipId: 'right', splitBeat: 3, splitNotes: true })
+            );
+
+            const played = projectChannelBend({
+                clips: [
+                    {
+                        clip: { startBeat: 3, endBeat: 6 },
+                        controlChanges: plan.nextRight.controlChanges.value,
+                        pitchBends: plan.nextRight.pitchBends.value,
+                    },
+                ],
+                frameAtBeat: (beat) => Math.round(beat * 24_000),
+            });
+
+            expect(
+                played.map(({ frame, value, channelScoped, rangeSemitones }) => ({
+                    frame,
+                    value,
+                    channelScoped,
+                    rangeSemitones,
+                }))
+            ).toEqual([
+                { frame: 72_000, value: 4096, channelScoped: false, rangeSemitones: 2 },
+                { frame: 72_000, value: 8191, channelScoped: true, rangeSemitones: 5 },
+                { frame: 84_000, value: 2048, channelScoped: false, rangeSemitones: 12 },
+            ]);
+        });
+
+        it.each([
+            {
+                name: 'carry 2 matches the cut state',
+                controlChanges: [...rangeAt('two', 0.1, 2), ...rangeAt('twelve', 1.5, 12)],
+                wheelBeat: 2,
+                expectedBefore: 12,
+            },
+            {
+                name: 'carry 2 differs from the cut state',
+                controlChanges: [...rangeAt('two', 0.1, 2), ...rangeAt('five', 1.25, 5), ...rangeAt('twelve', 2, 12)],
+                wheelBeat: 1.5,
+                expectedBefore: 12,
+            },
+        ])(
+            'reconciles hand-editing CC 6 on a dual-carry split head and undoes cleanly when $name',
+            ({ controlChanges, wheelBeat, expectedBefore }) => {
+                mocks.state.value = {
+                    probabilitySeed: 7,
+                    notesByClipId: {},
+                    ccByClipId: { source: controlChanges },
+                    pitchBendByClipId: {
+                        source: [
+                            { id: 'drawn', value: 4096, beat: 1, channel: 0 },
+                            { id: 'wheel', value: 8191, beat: wheelBeat, channel: 0, channelScoped: true },
+                        ],
+                    },
+                };
+                const plan = requirePlan(
+                    prepareMidiClipSplit({
+                        sourceClipId: 'source',
+                        rightClipId: 'right',
+                        splitBeat: 3,
+                        splitNotes: true,
+                    })
+                );
+                mocks.state.value = {
+                    probabilitySeed: 7,
+                    notesByClipId: {},
+                    ccByClipId: { right: [...plan.nextRight.controlChanges.value] },
+                    pitchBendByClipId: { right: [...plan.nextRight.pitchBends.value] },
+                };
+                const before = [...(mocks.state.value.ccByClipId.right ?? [])];
+                expect(createStoredBendRangeReader(before)(0, 1)).toBe(expectedBefore);
+
+                const edit = addMidiCC('right', 6, 7, 0, 0);
+                const afterEdit = [...(mocks.state.value.ccByClipId.right ?? [])];
+                expect(createStoredBendRangeReader(afterEdit)(0, 1)).toBe(7);
+
+                removeHandEditedReturnFamily('right', { channel: 0, beat: 0 });
+                removeMidiCC('right', edit.id);
+                const afterIds = new Set((mocks.state.value.ccByClipId.right ?? []).map(({ id }) => id));
+                restoreMidiCCPoints(
+                    'right',
+                    before.filter(({ id }) => !afterIds.has(id)),
+                    before
+                );
+                expect(mocks.state.value.ccByClipId.right).toEqual(before);
+                expect(createStoredBendRangeReader(mocks.state.value.ccByClipId.right ?? [])(0, 1)).toBe(
+                    expectedBefore
+                );
+
+                addMidiCC('right', 6, 7, 0, 0, edit.id);
+                expect(mocks.state.value.ccByClipId.right).toEqual(afterEdit);
+            }
+        );
+
+        it('preserves both carried bend ranges when the right half is split a second time', () => {
+            mocks.state.value = {
+                probabilitySeed: 7,
+                notesByClipId: {},
+                ccByClipId: { source: [...rangeAt('five', 1.25, 5), ...rangeAt('twelve', 2, 12)] },
+                pitchBendByClipId: {
+                    source: [
+                        { id: 'drawn', value: 4096, beat: 1, channel: 0 },
+                        { id: 'wheel', value: 8191, beat: 1.5, channel: 0, channelScoped: true },
+                        { id: 'later', value: 2048, beat: 5, channel: 0 },
+                    ],
+                },
+            };
+            const firstSplit = requirePlan(
+                prepareMidiClipSplit({ sourceClipId: 'source', rightClipId: 'right', splitBeat: 3, splitNotes: true })
+            );
+            mocks.state.value = {
+                probabilitySeed: 7,
+                notesByClipId: {},
+                ccByClipId: { right: [...firstSplit.nextRight.controlChanges.value] },
+                pitchBendByClipId: { right: [...firstSplit.nextRight.pitchBends.value] },
+            };
+            const secondSplit = requirePlan(
+                prepareMidiClipSplit({
+                    sourceClipId: 'right',
+                    rightClipId: 'right2',
+                    splitBeat: 1,
+                    splitNotes: true,
+                })
+            );
+
+            const played = projectChannelBend({
+                clips: [
+                    {
+                        clip: { startBeat: 4, endBeat: 8 },
+                        controlChanges: secondSplit.nextRight.controlChanges.value,
+                        pitchBends: secondSplit.nextRight.pitchBends.value,
+                    },
+                ],
+                frameAtBeat: (beat) => Math.round(beat * 24_000),
+            });
+
+            expect(
+                played.map(({ frame, value, channelScoped, rangeSemitones }) => ({
+                    frame,
+                    value,
+                    channelScoped,
+                    rangeSemitones,
+                }))
+            ).toEqual([
+                { frame: 96_000, value: 4096, channelScoped: false, rangeSemitones: 2 },
+                { frame: 96_000, value: 8191, channelScoped: true, rangeSemitones: 5 },
+                { frame: 120_000, value: 2048, channelScoped: false, rangeSemitones: 12 },
+            ]);
+        });
     });
 
     it('plans the same declaration rows again on a replay with the ids it was planned under', () => {
