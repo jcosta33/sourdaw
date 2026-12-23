@@ -146,6 +146,9 @@ const importDroppedWaveformAudio = async (input: WaveformDroppedAudioInput): Pro
     const sourceBufferId = audioBufferId ?? clipId;
     const sourceIsMissing = getCachedAudioBuffer({ bufferId: sourceBufferId }) === null;
     try {
+        if (!sourceIsMissing && !capturedOwner) {
+            return;
+        }
         let bufferId: string;
         try {
             const decoded = await decodeAudioFile(file);

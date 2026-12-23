@@ -312,6 +312,7 @@ describe('WaveformEditor', () => {
         vi.clearAllMocks();
         projectEpoch.reset();
         mockTrackState.value = { tracks: [] };
+        vi.mocked(getCachedAudioBuffer).mockReturnValue(null);
         setProjectIdentityTransitionDependencies({ leaveCollaborationSession: async () => undefined });
         const transition = runProjectLoadTransaction();
         expect(await transition.prepare()).toBe(true);
@@ -1206,6 +1207,15 @@ describe('WaveformEditor', () => {
     });
 
     it('abandons an in-flight drop after arrangement A to B to A even when the project epoch stays current', async () => {
+        mockTrackState.value = {
+            tracks: [
+                {
+                    id: 'track-1',
+                    kind: 'audio',
+                    clips: [{ id: 'clip-1', type: 'audio', audioBufferId: undefined } as Clip],
+                },
+            ],
+        };
         const decoded = Promise.withResolvers<{ id: string; buffer: AudioBuffer }>();
         vi.mocked(decodeAudioFile).mockReturnValueOnce(decoded.promise);
         vi.mocked(getCachedAudioBuffer).mockReturnValue(decodedAudioBuffer());

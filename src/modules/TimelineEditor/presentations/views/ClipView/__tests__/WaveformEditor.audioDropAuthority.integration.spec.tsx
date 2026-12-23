@@ -807,4 +807,25 @@ describe('WaveformEditor audio drop authority integration', () => {
         expect(findProjectedClip('clip-c')?.audioBufferId).toBe('buf-a');
         expectHistoryEmpty();
     });
+
+    it('skips decoding and cache writes when a healthy drop targets a stale clip source', async () => {
+        seedBuffer('buf-a', 0.25, 8);
+        const bufB = seedBuffer('buf-b', 0.75, 16);
+        setTrackState([makeAudioTrack('track-1', [makeAudioClip('clip-c', 'track-1', 'buf-b')])]);
+        const cacheSetSpy = vi.mocked(audioBufferCache.set);
+        cacheSetSpy.mockClear();
+
+        render(<WaveformEditor clipId="clip-c" audioBufferId="buf-a" />);
+        dropFile(getDropZone(), 'stale-before-decode.wav');
+        await act(async () => {
+            await Promise.resolve();
+        });
+
+        expect(decodeAudioDataMock).not.toHaveBeenCalled();
+        expect(cacheSetSpy).not.toHaveBeenCalled();
+        expect(findRawClip('clip-c')?.audioBufferId).toBe('buf-b');
+        expect(findProjectedClip('clip-c')?.audioBufferId).toBe('buf-b');
+        expect(audioBufferCache.get('buf-b')).toBe(bufB);
+        expectHistoryEmpty();
+    });
 });
