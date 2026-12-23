@@ -44,7 +44,8 @@ Verify with: `manual` — grep TSX sources for raw surface hex literals and conf
 
 The interface must read as one sheet of deep black, slightly warm metal, in which every element is
 exactly one of five kinds, chosen before it is styled. The light theme must use the same five kinds
-in warm paper-toned metal.
+in warm paper-toned metal, where the fine edge of a sheet or raised element may be a soft dark
+line.
 
 - Gap, the space behind and between sheets: flat, pure `#000` in the dark theme, with no glow,
   gradient, or tint.
@@ -164,10 +165,10 @@ Verify with: `manual` — confirm the UI and mono font stacks, the size steps, t
 The spec must record its implementation status: which utilities and tokens exist today
 (`daw-panel-surface`/`daw-inset-surface` in `src/styles/main.css`, tokens in `tokens.css`), what is
 done well (shared sheet and inlay edges via `@utility`), and a pointer to the not-implemented and
-needs-refactoring items. The shared styles that do not yet meet AC-003 are listed in
+needs-refactoring items. The main groups of shared styles that do not yet meet AC-003 are listed in
 `docs/design-system.md`.
 
-Verify with: `manual` — read the implementation-status section and confirm it names the existing utilities/tokens, the done-well assessment, and a pointer to the gap inventory, and that the list in `docs/design-system.md` matches the code
+Verify with: `manual` — read the implementation-status section and confirm it names the existing utilities/tokens, the done-well assessment, and a pointer to the gap inventory, and that each entry in the list in `docs/design-system.md` is still true
 
 ### AC-016 — Level meters follow the named ballistics
 

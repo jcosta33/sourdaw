@@ -6,7 +6,7 @@ Use the development-only [`/dev/control-gallery`](../src/routes/dev.control-gall
 
 Start with the semantic custom properties in [`src/styles/tokens.css`](../src/styles/tokens.css). Apply the shared surface utilities from [`src/styles/main.css`](../src/styles/main.css) instead of introducing a new palette or one-off panel treatment.
 
-The interface is one sheet of deep black, slightly warm metal. Every element is exactly one of five kinds, chosen before it is styled. The light theme uses the same five kinds in warm paper-toned metal.
+The interface is one sheet of deep black, slightly warm metal. Every element is exactly one of five kinds, chosen before it is styled. The light theme uses the same five kinds in warm paper-toned metal, where the fine edge of a sheet or raised element may be a soft dark line.
 
 | Kind     | What it is                                                     | How it is drawn                                                                                                                           | Shared utilities                                                                                                                                     |
 | -------- | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -22,15 +22,15 @@ A key is an inlay whose face sits level with the sheet: darkest at the top, meet
 
 Warmth comes from brass, lamps, readouts, cap metal and text. No warmth is added to panels, gaps or empty working areas beyond the metal's own tone.
 
-These rules bind shared tokens and new work; the shared styles below do not follow them yet.
+These rules bind shared tokens and new work. Older shared styles do not all follow them yet, and being absent from the list below is no proof that a style follows them. The main groups that differ are:
 
 - Menus, popovers and tooltips (`daw-floating-surface`): a step lighter than the sheet, with a cast shadow.
 - Dialogs: the same, through `--surface-dialog` and `--shadow-elevation-modal`; the workspace size uses `--surface-raised`.
-- Keys: lighter at the top when drawn with `daw-panel-surface` or as the `transport` or `destructive` button; `transport` and `destructive` also cast a small shadow. The `outline` button has a flat face under a lit top edge.
+- Keys: lighter at the top when drawn with `daw-panel-surface` or as the `transport` button, which also casts a small shadow. The `destructive` button is a red gradient fill with a small shadow. The `outline` button has a flat face under a lit top edge.
 - Inlays: `daw-inset-surface` and `daw-control-strip` lay a faint light tint over the well tone, and `daw-empty-state-surface` is filled a step lighter.
-- Device faceplates and windows in `main.css`: some carry coloured tints and glows, faceplates on the sheet itself and windows over their inset ground.
+- Device faceplates and windows in `main.css`: faceplates are filled a step lighter than a sheet with an outline all round, windows are lit along the top, and many carry coloured tints and glows.
 
-The slider rail keeps a full light outline on purpose, so that it stays visible against the sheet.
+The slider rail keeps a full contrasting outline on purpose, so that it stays visible against the sheet.
 
 Compose shadows from the colour tokens (`--color-recess-cut`, `--color-shadow-edge`, `--color-light-edge`, `--color-cast-shadow`), never from literal colours, so both themes follow. The light theme uses the same construction.
 
