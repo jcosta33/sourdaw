@@ -1735,9 +1735,10 @@ impl TimelineTrack {
         self
     }
 
-    /// Set the settled level of the declicking solo gate without mutating the
-    /// strip's own `solo_gated` or `soloed` flags.
-    pub fn set_settled_solo_gate(&mut self, solo_closed: bool) {
+    /// Set the settled levels of the declicking mute and solo gates without
+    /// mutating the strip's own `muted`, `solo_gated`, or `soloed` flags.
+    pub fn set_settled_gates(&mut self, mute_closed: bool, solo_closed: bool) {
+        self.mute_gate = GateRamp::settled(mute_closed);
         self.solo_gate = GateRamp::settled(solo_closed);
     }
 
@@ -1906,9 +1907,10 @@ impl TimelineBus {
         self
     }
 
-    /// Set the settled level of the declicking solo gate without mutating the
-    /// bus's own `solo_gated` or `soloed` flags.
-    pub fn set_settled_solo_gate(&mut self, solo_closed: bool) {
+    /// Set the settled levels of the declicking mute and solo gates without
+    /// mutating the bus's own `muted`, `solo_gated`, or `soloed` flags.
+    pub fn set_settled_gates(&mut self, mute_closed: bool, solo_closed: bool) {
+        self.mute_gate = GateRamp::settled(mute_closed);
         self.solo_gate = GateRamp::settled(solo_closed);
     }
 
