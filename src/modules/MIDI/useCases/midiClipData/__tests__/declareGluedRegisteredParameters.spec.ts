@@ -53,9 +53,9 @@ function loadGluedTarget(plan: NonNullable<ReturnType<typeof prepareMidiClipGlue
         throw new Error('Expected glued target clip');
     }
     mocks.state.value = {
-        notesByClipId: { target: target.data.notes.value },
-        ccByClipId: { target: target.data.controlChanges.value },
-        pitchBendByClipId: { target: target.data.pitchBends.value },
+        notesByClipId: { target: Array.from(target.data.notes.value) },
+        ccByClipId: { target: Array.from(target.data.controlChanges.value) },
+        pitchBendByClipId: { target: Array.from(target.data.pitchBends.value) },
     };
 }
 
@@ -125,7 +125,7 @@ describe('declareGluedRegisteredParameters source isolation', () => {
 
         addMidiCC('target', 6, 7, 0.5, 0);
 
-        const rows = mocks.state.value.ccByClipId.target ?? [];
+        const rows = mocks.state.value?.ccByClipId.target ?? [];
         const readRange = createStoredBendRangeReader(rows);
         expect(readRange(0, 0.75)).toBe(7);
         expect(readRange(0, 2)).toBe(2);
@@ -133,7 +133,7 @@ describe('declareGluedRegisteredParameters source isolation', () => {
         const projected = projectChannelBend({
             clips: [
                 {
-                    clip: { id: 'target', startBeat: 0, endBeat: 3, offset: 0, loopEnabled: false },
+                    clip: { startBeat: 0, endBeat: 3 },
                     controlChanges: rows,
                     pitchBends: [
                         { id: 'probe-1', value: 2048, beat: 0.75, channel: 0 },
