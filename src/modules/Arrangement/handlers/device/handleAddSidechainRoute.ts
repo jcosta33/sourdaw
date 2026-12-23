@@ -16,10 +16,10 @@ type DeviceTargetResolution =
     | { status: 'conflict' };
 
 function resolveTargetDevice(
-    devices: readonly { id: string; type: string }[],
+    trackDevices: readonly { id: string; type: string }[],
     requestedDeviceId: string | undefined
 ): DeviceTargetResolution {
-    const supportedDevices = devices.flatMap((device) => {
+    const supportedDevices = trackDevices.flatMap((device) => {
         const capability = getSidechainTargetCapability(device.type);
         return capability ? [{ device, capability }] : [];
     });
