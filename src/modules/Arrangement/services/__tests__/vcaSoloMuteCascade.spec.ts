@@ -29,12 +29,12 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
 });
 
 import { createTrack } from '../../models/Track';
-import { applySoloLogic } from '../applySoloLogic';
 import { deriveEffectiveAudibility } from '../../stores/effectiveAudibility';
 import { defaultTrackState, trackStore } from '../../stores/trackStore';
 import { removeTrack } from '../../useCases/removeTrack';
 import { setTrackGain } from '../../useCases/setTrackGainPan/setTrackGain';
 import { muteTrack } from '../../useCases/toggleTrackState/muteTrack';
+import { applySoloLogic } from '../applySoloLogic';
 
 describe('Canonical VCA gain, mute, solo cascade, and removal', () => {
     beforeEach(() => {

@@ -2,7 +2,7 @@ import { logger } from '#/infra/logger/appLogger';
 import { trackStore, vcaGroupStore, type Track } from '#/modules/Arrangement/stores';
 import { normalizeTrack, setTrackStoreState } from '#/modules/Arrangement/useCases';
 
-import type { DormantVcaTrackCandidate, VcaMigrationTrackCollection } from '../../../models/VcaTrackMigration';
+import { type DormantVcaTrackCandidate, type VcaMigrationTrackCollection } from '../../../models/VcaTrackMigration';
 import { arrangementStore, type ProjectTrack } from '../../../stores/arrangementStore';
 
 import { migrateLegacyVcaGroups } from './migrateLegacyVcaGroups';

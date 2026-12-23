@@ -400,12 +400,8 @@ function readValidTrackIdentity(value: unknown, expectedTrackId?: string): strin
     return value.id;
 }
 
-function hasNoAudioPathForVca(value: Record<string, unknown>): boolean {
-    if (value.kind !== 'vca') {
-        return true;
-    }
+function hasNoVcaAudioFields(value: Record<string, unknown>): boolean {
     const freezeState = value.freezeState;
-    const alternatives = value.alternatives;
     return (
         value.armed === false &&
         value.pan === 0 &&
@@ -418,7 +414,13 @@ function hasNoAudioPathForVca(value: Record<string, unknown>): boolean {
         value.vcaGroupId === null &&
         value.midiOutputTrackId === null &&
         value.soloSafe === false &&
-        value.followChordTrack === false &&
+        value.followChordTrack === false
+    );
+}
+
+function hasNoVcaAudioCollections(value: Record<string, unknown>): boolean {
+    const alternatives = value.alternatives;
+    return (
         Array.isArray(value.clips) &&
         value.clips.length === 0 &&
         Array.isArray(value.devices) &&
@@ -430,6 +432,13 @@ function hasNoAudioPathForVca(value: Record<string, unknown>): boolean {
         Array.isArray(alternatives) &&
         alternatives.every((alt) => isPlainRecord(alt) && Array.isArray(alt.clips) && alt.clips.length === 0)
     );
+}
+
+function hasNoAudioPathForVca(value: Record<string, unknown>): boolean {
+    if (value.kind !== 'vca') {
+        return true;
+    }
+    return hasNoVcaAudioFields(value) && hasNoVcaAudioCollections(value);
 }
 
 /**

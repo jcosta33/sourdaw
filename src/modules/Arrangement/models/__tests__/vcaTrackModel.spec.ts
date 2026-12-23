@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { isDefaultTrackName, nextDefaultTrackName } from '../DefaultTrackName';
-import { createTrack, normalizeTrack } from '../Track';
 import { isExactTrackSnapshot } from '../../stores/isExactTrackSnapshot';
 import { decodeTrackSnapshot } from '../../stores/trackStore';
+import { isDefaultTrackName, nextDefaultTrackName } from '../DefaultTrackName';
+import { createTrack, normalizeTrack } from '../Track';
 
 describe('Canonical VCA track model and snapshot invariants', () => {
     it('creates a canonical vca track with unity gain and no audio path', () => {

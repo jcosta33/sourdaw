@@ -1,11 +1,11 @@
 import { logger } from '#/infra/logger/appLogger';
 
-import type { DormantVcaTrackCandidate, VcaMigrationTrackCollection } from '../../../models/VcaTrackMigration';
+import { type DormantVcaTrackCandidate, type VcaMigrationTrackCollection } from '../../../models/VcaTrackMigration';
 
-import type {
-    HydratableArrangementSnapshot,
-    HydratableProjectData,
-    HydratableProjectTrack,
+import {
+    type HydratableArrangementSnapshot,
+    type HydratableProjectData,
+    type HydratableProjectTrack,
 } from './isHydratableProjectData';
 import { migrateLegacyVcaGroups } from './migrateLegacyVcaGroups';
 
