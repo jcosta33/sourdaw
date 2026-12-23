@@ -204,6 +204,8 @@ type AutomergeStorageOptions<TData, TWriteMetadata = never> = {
     resolveConflicts?: (values: readonly TData[]) => TData;
     /** Reconcile raw concurrent CRDT values before domain decoding when tombstones or schema metadata matter. */
     resolveCrdtConflicts?: (values: readonly unknown[]) => TData;
+    /** Read raw concurrent CRDT values for a slot (e.g. when conflicts live nested under sub-keys). */
+    readRawCrdtValues?: (document: AutomergeStorageReadableDoc, key: string) => readonly unknown[] | undefined;
     /**
      * Mutate a CRDT slot in place so domain entities retain causal identity.
      * Overrides the default in-place reconciliation entirely; a store supplies
@@ -1459,6 +1461,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
     const hydrateMissing = options?.hydrateMissing;
     const resolveConflicts = options?.resolveConflicts;
     const resolveCrdtConflicts = options?.resolveCrdtConflicts;
+    const readRawCrdtValues = options?.readRawCrdtValues;
     const mutateCrdt = options?.mutateCrdt;
     const ownsCrdtEncoding = options?.ownsCrdtEncoding;
     const discardsRaw = options?.discardsRaw;
@@ -1538,18 +1541,9 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             // projection while the declared-head CRDT value is being decoded.
             context.values.set(previewIdentity, cachedValue);
             const document = context.documents.get(docId);
-            const rawValue = document?.[key];
+            const rawValues = document ? readRawDocumentValues(document) : undefined;
             let initialValue: TData | null = null;
-            if (rawValue !== undefined) {
-                let rawValues: readonly unknown[] = [rawValue];
-                if (document && (resolveConflicts || resolveCrdtConflicts)) {
-                    const conflicts = getConflicts(document, key);
-                    if (conflicts) {
-                        rawValues = Object.entries(conflicts)
-                            .sort(([leftActor], [rightActor]) => leftActor.localeCompare(rightActor))
-                            .map(([, conflictValue]) => conflictValue);
-                    }
-                }
+            if (rawValues !== undefined) {
                 const clonedValues = clonePreviewValue(rawValues);
                 const normalizedValues = fromCrdt
                     ? clonedValues.map((value) => fromCrdt(value as TData))
@@ -1772,6 +1766,9 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
     };
 
     const readRawDocumentValues = (document: AutomergeStorageReadableDoc): readonly unknown[] | undefined => {
+        if (readRawCrdtValues) {
+            return readRawCrdtValues(document, key);
+        }
         const rawValue = document[key];
         if (rawValue === undefined) {
             return undefined;
@@ -2742,6 +2739,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                 writeMetadata ||
                 resolveConflicts ||
                 resolveCrdtConflicts ||
+                readRawCrdtValues ||
                 rebasePending ||
                 isLocalRuntimeStateUpdate ||
                 projectCommittedLocalState ||
