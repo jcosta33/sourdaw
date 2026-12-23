@@ -24,6 +24,7 @@ describe('Oscilloscope waveform', () => {
     let callbacks: FrameRequestCallback[];
     let cancelled: number[];
     let shadowBlurWrites: number[];
+    let transforms: number[][];
     let originalGetContext: typeof HTMLCanvasElement.prototype.getContext;
 
     beforeEach(() => {
@@ -34,6 +35,7 @@ describe('Oscilloscope waveform', () => {
         callbacks = [];
         cancelled = [];
         shadowBlurWrites = [];
+        transforms = [];
         originalGetContext = HTMLCanvasElement.prototype.getContext;
         HTMLCanvasElement.prototype.getContext = (() => {
             let points: Point[] = [];
@@ -48,6 +50,9 @@ describe('Oscilloscope waveform', () => {
                 globalAlpha: 1,
                 fillRect: vi.fn(),
                 drawImage: vi.fn(),
+                setTransform: (...args: number[]) => {
+                    transforms.push(args);
+                },
                 setLineDash: vi.fn(),
                 beginPath: () => {
                     points = [];
@@ -118,6 +123,23 @@ describe('Oscilloscope waveform', () => {
         expect(shadowBlurWrites).toEqual([]);
         view.unmount();
         expect(cancelled).toEqual([2]);
+    });
+
+    it('backs the canvas at the device ratio and sizes it once per effect run, not per frame', () => {
+        vi.stubGlobal('devicePixelRatio', 2);
+        const view = render(
+            <TooltipProvider>
+                <Oscilloscope trackId="track-7" width={200} height={80} color="#336699" />
+            </TooltipProvider>
+        );
+        const canvas = view.container.querySelector('canvas')!;
+        expect(canvas.width).toBe(400);
+        expect(canvas.height).toBe(160);
+        expect(canvas.style.width).toBe('200px');
+        expect(canvas.style.height).toBe('80px');
+        callbacks[0]!(0);
+        expect(transforms).toEqual([[2, 0, 0, 2, 0, 0]]);
+        view.unmount();
     });
 
     it('reads master data when the requested track has no analyser', () => {

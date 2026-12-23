@@ -7,6 +7,7 @@ import { type ReactElement, useRef, useEffect } from 'react';
 
 import { getMasterAnalyser, getTrackAnalyser } from '#/modules/AudioEngine/useCases';
 
+import { sizeScreenCanvas } from '../renderers/screenCanvas';
 import { screenColor } from '../renderers/screenPalette';
 import { ScreenFrame } from './ScreenFrame';
 
@@ -91,6 +92,7 @@ export const Oscilloscope = ({ trackId, width = 200, height = 80, color }: Oscil
             return () => {};
         }
 
+        sizeScreenCanvas(canvas, ctx, width, height);
         let rafId = 0;
         // Reused across frames — reallocated only if frequencyBinCount changes.
         let data: Float32Array<ArrayBuffer> | null = null;
@@ -120,7 +122,14 @@ export const Oscilloscope = ({ trackId, width = 200, height = 80, color }: Oscil
 
     return (
         <ScreenFrame>
-            <canvas ref={canvasRef} width={width} height={height} className="block" aria-label="Oscilloscope" />
+            <canvas
+                ref={canvasRef}
+                width={width}
+                height={height}
+                style={{ width: `${width}px`, height: `${height}px` }}
+                className="block"
+                aria-label="Oscilloscope"
+            />
         </ScreenFrame>
     );
 };
