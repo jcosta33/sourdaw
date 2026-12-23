@@ -2450,11 +2450,16 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             });
             flushAutomergeStorageWrites();
 
-            const result = await runAsBatch([
-                { type: 'scaleVelocities', payload: { clipId: 'clip-a', curve: 'compress' } },
-            ]);
+            // Omit requireCompensation so executeAppActionBatch reaches handleScaleVelocities.validate instead of rejecting pre-validation as uncompensable.
+            const result = await executeAppActionBatch(
+                [{ type: 'scaleVelocities', payload: { clipId: 'clip-a', curve: 'compress' } }],
+                { groupId: 'agent-velocity' }
+            );
 
-            expect(result.status).not.toBe('committed');
+            expect(result).toMatchObject({
+                status: 'conflicted',
+                reason: expect.stringContaining('Clip "clip-a" is not a writable MIDI clip'),
+            });
             expect(clipNotes()).toEqual(SEEDED_NOTES);
             expect(undoStore.value?.past ?? []).toEqual([]);
         });
