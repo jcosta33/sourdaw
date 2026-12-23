@@ -333,7 +333,7 @@ describe('glue, crossfade, and loop session validators (#8312 slice 2)', () => {
             clipBAudioOffsetBeats: 0.75,
             clipBMidiOffsetBeats: 0.75,
             clipBLoopOriginBeat: 2,
-            clipBAudioSource: { audioOffsetSeconds: 0.5 },
+            clipBAudioSource: { audioOffsetSeconds: 0.5, audioUnwrappedOffsetSeconds: 0.5 },
         };
         const cfEntry = (
             prev: Record<string, unknown>,
@@ -443,6 +443,13 @@ describe('glue, crossfade, and loop session validators (#8312 slice 2)', () => {
                 clipBAudioSource: { ...canonValid, audioLoopStartSeconds: 0.75 },
             })
         ).toBe(false);
+        expect(
+            cfEntry(canonPrev, {
+                ...canonBase,
+                clipBAudioSource: { audioOffsetSeconds: 0.75, audioLoopStartSeconds: 0.5 },
+            })
+        ).toBe(false);
+        expect(cfEntry(previous, { ...next, clipBAudioSource: { audioOffsetSeconds: 0.5 } })).toBe(false);
         const { clipBAudioSource: _p, ...beatPrev } = previous;
         const { clipBAudioSource: _n, ...beatNext } = next;
         expect(cfEntry(beatPrev, beatNext)).toBe(true);

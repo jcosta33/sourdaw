@@ -173,6 +173,7 @@ type CanonicalRetreatInput = {
     nextSource: Record<string, unknown>;
     prevEntry: number;
     nextEntry: number;
+    nextUnwrapped: number;
     prevClipBStartBeat: number;
 };
 
@@ -181,7 +182,7 @@ function repeatGridFieldsHold({
     nextSource,
     prevEntry,
     prevClipBStartBeat,
-}: Omit<CanonicalRetreatInput, 'nextEntry'>): boolean {
+}: Omit<CanonicalRetreatInput, 'nextEntry' | 'nextUnwrapped'>): boolean {
     const absentBefore = REPEAT_GRID_FIELDS.filter((field) => prevSource[field] === undefined);
     const presentMatch = REPEAT_GRID_FIELDS.every(
         (field) => prevSource[field] === undefined || nextSource[field] === prevSource[field]
@@ -208,20 +209,16 @@ function canonicalRetreatMatchesPrevious({
     nextSource,
     prevEntry,
     nextEntry,
+    nextUnwrapped,
     prevClipBStartBeat,
 }: CanonicalRetreatInput): boolean {
     if (nextEntry > prevEntry) {
         return false;
     }
-    const nextUnwrapped = nextSource.audioUnwrappedOffsetSeconds;
-    if (typeof nextUnwrapped === 'number') {
-        const prevUnwrapped =
-            typeof prevSource.audioUnwrappedOffsetSeconds === 'number'
-                ? prevSource.audioUnwrappedOffsetSeconds
-                : prevEntry;
-        if (nextUnwrapped > prevUnwrapped) {
-            return false;
-        }
+    const prevUnwrapped =
+        typeof prevSource.audioUnwrappedOffsetSeconds === 'number' ? prevSource.audioUnwrappedOffsetSeconds : prevEntry;
+    if (nextUnwrapped > prevUnwrapped) {
+        return false;
     }
     return repeatGridFieldsHold({ prevSource, nextSource, prevEntry, prevClipBStartBeat });
 }
@@ -237,7 +234,8 @@ function audioSourceRetreatHolds(previous: CrossfadeSnapshot, next: CrossfadeSna
         return true;
     }
     const nextEntry = next.clipBAudioSource.audioOffsetSeconds;
-    if (!isFiniteNumber(nextEntry) || nextEntry < 0) {
+    const nextUnwrapped = next.clipBAudioSource.audioUnwrappedOffsetSeconds;
+    if (!isFiniteNumber(nextEntry) || nextEntry < 0 || !isFiniteNumber(nextUnwrapped)) {
         return false;
     }
     const prevSource = previous.clipBAudioSource;
@@ -249,6 +247,7 @@ function audioSourceRetreatHolds(previous: CrossfadeSnapshot, next: CrossfadeSna
         nextSource: next.clipBAudioSource,
         prevEntry: prevSource.audioOffsetSeconds,
         nextEntry,
+        nextUnwrapped,
         prevClipBStartBeat: previous.clipBStartBeat,
     });
 }
