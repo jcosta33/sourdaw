@@ -114,6 +114,42 @@ function strikesOfScope(
     );
 }
 
+type NoteInterval = Readonly<{ key: number; startFrame: number; endFrame: number }>;
+
+/**
+ * Folded active frame intervals `[startFrame, endFrame)` for `later-passes`
+ * notes. An unpaired strike (no release) occupies `[startFrame, startFrame + 1)`
+ * so exact same-frame collisions are caught without blocking the rest of the loop.
+ */
+function laterPassIntervalsOf(placed: readonly PlacedEvent[], sampleRate: number): NoteInterval[] {
+    const openByKey = new Map<number, number>();
+    const intervals: NoteInterval[] = [];
+    for (const { event, scope } of placed) {
+        if (scope !== 'later-passes' || !isMidiNoteEvent(event)) {
+            continue;
+        }
+        const key = noteKey(event);
+        const frame = secondsToFrames(event.time, sampleRate);
+        if (event.isNoteOn) {
+            const priorStart = openByKey.get(key);
+            if (priorStart !== undefined) {
+                intervals.push({ key, startFrame: priorStart, endFrame: priorStart + 1 });
+            }
+            openByKey.set(key, frame);
+            continue;
+        }
+        const startFrame = openByKey.get(key);
+        if (startFrame !== undefined) {
+            openByKey.delete(key);
+            intervals.push({ key, startFrame, endFrame: Math.max(frame, startFrame + 1) });
+        }
+    }
+    for (const [key, startFrame] of openByKey) {
+        intervals.push({ key, startFrame, endFrame: startFrame + 1 });
+    }
+    return intervals;
+}
+
 /**
  * Trim a release one frame before the next same-key strike in `strikes` when
  * the release would otherwise run into or past that strike.
@@ -149,11 +185,11 @@ function trimReleaseBeforeStrike(
  *
  * The projection resolves same-key overlaps on written times, where notes that
  * fold onto the same pass never meet; on pass 2 a `post-entry-pass` note and a
- * `later-passes` note share the engine's one-bit-per-key store. A duplicate
- * `post-entry-pass` pair sharing an exact strike frame and key with a
- * `later-passes` note is dropped so pass 2 never strikes one key twice on the
- * same frame while `later-passes` stays intact for passes 3+. Compared and
- * moved on whole frames.
+ * `later-passes` note share the engine's one-bit-per-key store. A
+ * `post-entry-pass` pair whose strike falls inside an active same-key
+ * `later-passes` interval `[on, off)` is dropped so pass 2 never emits an
+ * overlapping or duplicate same-key strike while `later-passes` stays intact
+ * for passes 3+. Compared and moved on whole frames.
  */
 function endWrappedNotesBeforeLoopStrikes(placed: readonly PlacedEvent[], sampleRate: number): PlacedEvent[] {
     function frameOf(event: LiveMidiEvent): number {
@@ -161,6 +197,7 @@ function endWrappedNotesBeforeLoopStrikes(placed: readonly PlacedEvent[], sample
     }
     const everyPassStrikes = strikesOfScope(placed, 'every-pass', sampleRate);
     const laterPassStrikes = strikesOfScope(placed, 'later-passes', sampleRate);
+    const laterPassIntervals = laterPassIntervalsOf(placed, sampleRate);
     const wrappedStrikeFrames = new Map<number, number>();
     const postEntryStrikeFrames = new Map<number, number>();
     const droppedPostEntryKeys = new Set<number>();
@@ -190,10 +227,11 @@ function endWrappedNotesBeforeLoopStrikes(placed: readonly PlacedEvent[], sample
         if (entry.scope === 'post-entry-pass') {
             if (event.isNoteOn) {
                 const strikeFrame = frameOf(event);
-                const collidesOnFrame = laterPassStrikes.some(
-                    (strike) => noteKey(strike) === key && frameOf(strike) === strikeFrame
+                const insideLaterPassNote = laterPassIntervals.some(
+                    (interval) =>
+                        interval.key === key && interval.startFrame <= strikeFrame && strikeFrame < interval.endFrame
                 );
-                if (collidesOnFrame) {
+                if (insideLaterPassNote) {
                     droppedPostEntryKeys.add(key);
                     continue;
                 }

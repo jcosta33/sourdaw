@@ -812,6 +812,82 @@ describe('compensated material across a loop seam', () => {
         ]);
     });
 
+    it('drops a post-entry-pass note pair whose strike lands inside an active same-key later-passes note, keeping touching edges and other channels', () => {
+        const shortLoop = { startSeconds: 4, endSeconds: 6 };
+        const shortEntry = { startSeconds: 3, endSeconds: 6 };
+        function placementsInShortLoop(delay: number): string[] {
+            mocks.delayByStripId.set('lead', delay);
+            const programme = readLiveMidiProgramme({
+                stripTracks: [strip('lead')],
+                attachedInstanceIds: new Set(),
+                carriedStripIds: new Set(['lead']),
+                sampleRate: SAMPLE_RATE,
+                span: shortEntry,
+                loopRegion: shortLoop,
+            });
+            const target = programme.targets[0];
+            if (!target) {
+                return [];
+            }
+            return target.events.map((event, index) => `${identity(event)}:${target.passScopes[index] ?? 'unscoped'}`);
+        }
+
+        // Reverse-order overlap: later-passes 4.0..4.5 spans post-entry-pass strike at 4.15.
+        midiStore.set({
+            probabilitySeed: 3,
+            notesByClipId: {
+                'lead-clip': [
+                    { id: 'n0', pitch: 62, startBeat: 3.9, duration: 0.5, velocity: 100, channel: 0 },
+                    { id: 'n1', pitch: 62, startBeat: 5.75, duration: 0.5, velocity: 100, channel: 0 },
+                ],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+        expect(placementsInShortLoop(4.25)).toEqual([
+            `${frameOf(4)}:62:on:later-passes`,
+            `${frameOf(4.5)}:62:off:later-passes`,
+        ]);
+
+        // Touching boundary: later-passes releases on 4.15 right as post-entry-pass strikes on 4.15.
+        midiStore.set({
+            probabilitySeed: 3,
+            notesByClipId: {
+                'lead-clip': [
+                    { id: 'n0', pitch: 62, startBeat: 3.9, duration: 0.5, velocity: 100, channel: 0 },
+                    { id: 'n1', pitch: 62, startBeat: 5.75, duration: 0.15, velocity: 100, channel: 0 },
+                ],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+        expect(placementsInShortLoop(4.25)).toEqual([
+            `${frameOf(4)}:62:on:later-passes`,
+            `${frameOf(4.15)}:62:off:later-passes`,
+            `${frameOf(4.15)}:62:on:post-entry-pass`,
+            `${frameOf(4.65)}:62:off:post-entry-pass`,
+        ]);
+
+        // Different channel: same pitch 62 on ch 1 rings independently of ch 0.
+        midiStore.set({
+            probabilitySeed: 3,
+            notesByClipId: {
+                'lead-clip': [
+                    { id: 'n0', pitch: 62, startBeat: 3.9, duration: 0.5, velocity: 100, channel: 1 },
+                    { id: 'n1', pitch: 62, startBeat: 5.75, duration: 0.5, velocity: 100, channel: 0 },
+                ],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+        expect(placementsInShortLoop(4.25)).toEqual([
+            `${frameOf(4)}:62:on:later-passes`,
+            `${frameOf(4.15)}:62:on:post-entry-pass`,
+            `${frameOf(4.5)}:62:off:later-passes`,
+            `${frameOf(4.65)}:62:off:post-entry-pass`,
+        ]);
+    });
+
     it('prefetches an exact-loop-start post-entry-pass note during pass 1 before pass 2 starts', async () => {
         writeNotes('lead', [3.75]);
         const store = await startLoopAt(3, 4.25);
