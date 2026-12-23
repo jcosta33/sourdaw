@@ -5,6 +5,7 @@
 import { type ReactElement, useRef, useEffect } from 'react';
 
 import { getMasterStereoAnalysers } from '#/modules/AudioEngine/useCases';
+import { useThemeRevision } from '#/utils/UI/useThemeRevision';
 
 import { sizeScreenCanvas } from '../renderers/screenCanvas';
 import { SCREEN_INSET_PX, SCREEN_LABEL_FONT, screenColor } from '../renderers/screenPalette';
@@ -109,6 +110,9 @@ const fadeTrail = (trailCtx: Canvas2D, size: number): void => {
 
 export const Goniometer = ({ size = 120, color }: GoniometerProps): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
+    // A theme switch reruns the draw effect, which makes a fresh trail. The trail keeps
+    // points in the colour they were drawn, so the old theme's points must not survive.
+    const themeRevision = useThemeRevision();
 
     useEffect(() => {
         const canvas = canvasRef.current;
@@ -172,7 +176,7 @@ export const Goniometer = ({ size = 120, color }: GoniometerProps): ReactElement
 
         draw();
         return () => cancelAnimationFrame(rafId);
-    }, [size, color]);
+    }, [size, color, themeRevision]);
 
     return (
         <ScreenFrame>
