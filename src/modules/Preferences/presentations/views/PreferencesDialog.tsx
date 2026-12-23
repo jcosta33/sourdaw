@@ -119,7 +119,6 @@ export const PreferencesDialog = ({ open, onClose, requestedSection }: Preferenc
                                 align="start"
                                 className="mt-auto flex-col items-stretch gap-1.5 border-border-soft bg-transparent px-0 py-3 shadow-none"
                             >
-                                <Separator className="daw-seam h-px" />
                                 <Button
                                     variant="ghost"
                                     size="sm"
@@ -136,7 +135,7 @@ export const PreferencesDialog = ({ open, onClose, requestedSection }: Preferenc
                     </DawSideRail>
 
                     {/* ── Content area ── */}
-                    <DawDialogBody scrollable className="flex-1 gap-5 bg-surface-base/60 p-5 [&>*]:shrink-0">
+                    <DawDialogBody scrollable className="flex-1 gap-5 p-5 [&>*]:shrink-0">
                         {section === 'general' ? <GeneralSection prefs={prefs} update={update} /> : null}
                         {section === 'appearance' ? <AppearanceSection prefs={prefs} update={update} /> : null}
                         {section === 'layout' ? <LayoutSection prefs={prefs} update={update} /> : null}

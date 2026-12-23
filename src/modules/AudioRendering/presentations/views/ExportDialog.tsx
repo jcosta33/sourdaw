@@ -1161,7 +1161,9 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
         >
             <DialogContent
                 aria-describedby={browserExportDescriptionId}
-                className="max-h-[calc(100vh-2rem)] w-[min(620px,calc(100vw-2rem))] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden rounded-xl border border-border-soft bg-surface-base p-0 sm:max-w-[620px]"
+                size="lg"
+                frame="flush"
+                className="max-h-[calc(100vh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto]"
                 showCloseButton={!exporting && progress !== 100}
             >
                 <DialogHeader
