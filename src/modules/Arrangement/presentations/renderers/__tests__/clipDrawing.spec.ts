@@ -323,7 +323,7 @@ describe('drawClip (Coordinate Conventions)', () => {
             ...overrides,
         });
         /** The note and band fills: those in the content ink inside the preview note area. */
-        const drawn = (clip: ClipRenderModel, viewportStartBeat = 0) => {
+        const drawn = (clip: ClipRenderModel, viewportStartBeat = 0, pixelsPerBeat = 25) => {
             const content = readTimelinePalette().clipInk('#000', 'rest').content.css;
             const { contentTop, contentHeight } = resolveMidiClipFrame(false, 0, 0, 0, 80);
             // Row edges are fractions, so the foot of the lowest row can land a rounding error outside.
@@ -334,10 +334,50 @@ describe('drawClip (Coordinate Conventions)', () => {
                     shapes.push({ x, width, alpha: Math.round(mockCtx.globalAlpha * 1000) / 1000 });
                 }
             });
-            const model = create_test_model({ viewportStartBeat, viewportEndBeat: viewportStartBeat + 16 });
-            drawClip(mockCtx, clip, model, 0, 80);
+            const view = { viewportStartBeat, viewportEndBeat: viewportStartBeat + 16, pixelsPerBeat };
+            drawClip(mockCtx, clip, create_test_model(view), 0, 80);
             return shapes;
         };
+        /** A grace note 1 px before a note of `duration` beats, at 20 px a beat. */
+        const graced = (duration: number) => [
+            { id: 'grace', pitch: 60, startBeat: 0, duration: 0.02 },
+            { id: 'held', pitch: 60, startBeat: 0.05, duration },
+        ];
+        const full = (shapes: ReturnType<typeof drawn>) => shapes.filter((shape) => shape.alpha === 1);
+        const bar = (x: number, width: number) => ({
+            x: expect.closeTo(x, 6),
+            width: expect.closeTo(width, 6),
+            alpha: 1,
+        });
+
+        it('keeps a held note at full strength beside a grace note', () => {
+            const shapes = drawn(hats({ endBeat: 16, midiNotes: graced(8) }), 0, 20);
+
+            expect(full(shapes)).toEqual([bar(1, 160)]);
+            expect(shapes.filter((shape) => shape.alpha === 0.2)).toHaveLength(1);
+        });
+
+        it('keeps a held note in each pass of a loop', () => {
+            const clip = hats({ endBeat: 16, loopEnabled: true, loopLength: 8, midiNotes: graced(8) });
+
+            expect(full(drawn(clip, 0, 20))).toEqual([bar(1, 160), bar(161, 159)]);
+        });
+
+        it('keeps a held note in each pass of a loop whose every gap is crowded', () => {
+            const clip = hats({ endBeat: 16, loopEnabled: true, loopLength: 0.1, midiNotes: graced(8) });
+
+            const bars = full(drawn(clip, 0, 20));
+
+            expect(bars).toHaveLength(160);
+            expect(bars.slice(0, 2)).toEqual([bar(1, 160), bar(3, 160)]);
+        });
+
+        it('blends a note in over the pixel above the crowded gap', () => {
+            // 0.15 beats are 3 px.
+            const shapes = drawn(hats({ endBeat: 16, midiNotes: graced(0.15) }), 0, 20);
+
+            expect(shapes.filter((shape) => shape.alpha === 0.5)).toEqual([expect.objectContaining({ x: 1 })]);
+        });
 
         it('draws notes 0.5 px apart as one band and no single notes', () => {
             expect(drawn(hats({ midiNotes: packed(0.02) }))).toEqual([{ x: 0, width: 200, alpha: 0.2 }]);

@@ -2336,6 +2336,18 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
         expect(at_alpha(rects, 0.2)).toEqual([expect.objectContaining({ x1: 50, x2: 250 })]);
     });
 
+    it('keeps a held note at full strength beside a grace note', async () => {
+        const notes = [
+            { id: 'grace', pitch: 60, startBeat: 0, duration: 0.02 },
+            { id: 'held', pitch: 60, startBeat: 0.04, duration: 4 },
+        ];
+
+        const rects = await render_midi(midi_model({ notes }));
+
+        expect(at_alpha(rects, 1)).toEqual([expect.objectContaining({ x1: 51, x2: 151 })]);
+        expect(at_alpha(rects, 0.2)).toHaveLength(1);
+    });
+
     it('draws notes 2 px apart at half strength over a band at 0.1', async () => {
         const rects = await render_midi(midi_model({ notes: packed(0.08) }));
 

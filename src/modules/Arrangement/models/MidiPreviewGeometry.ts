@@ -24,7 +24,7 @@ import {
 
 /** Note starts closer than this, in CSS pixels, form a run. */
 const CROWDED_GAP_CSS_PX = 2.5;
-/** At this mean gap only the band is drawn; one pixel above it only the notes. */
+/** At this mean gap only the band and any long notes are drawn; one pixel above it only the notes. */
 const BAND_ONLY_GAP_CSS_PX = 1.5;
 const BAND_STRENGTH = 0.2;
 /** Starts closer than this are one onset, not two crowded ones. */
@@ -80,11 +80,17 @@ function isDrawn({ duration }: Clip, note: Note, relStart: number): boolean {
     return relStart < duration && relStart + note.duration > 0;
 }
 
-/** Measures one pitch, `onsets[from]` up to `onsets[to]`: its crowded gaps and whether any gap is open. */
+/** A note long enough to tell apart inside a run blends in over the pixel above the crowded gap. */
+function noteLengthStrength({ cssPixelsPerBeat }: Clip, note: Note): number {
+    return Math.min(Math.max(note.duration * cssPixelsPerBeat - CROWDED_GAP_CSS_PX, 0), 1);
+}
+
+/** Measures one pitch, `onsets[from]` up to `onsets[to]`: its crowded gaps, any open gap and any long note. */
 function measurePitch(clip: Clip, onsets: readonly Onset[], from: number, to: number) {
     let sum = 0;
     let count = 0;
     let open = false;
+    let long = false;
     let previous = Number.NaN;
     let firstPhase = Number.NaN;
     const addGap = (beats: number): void => {
@@ -101,6 +107,7 @@ function measurePitch(clip: Clip, onsets: readonly Onset[], from: number, to: nu
         if (clip.loopLength === 0 && !isDrawn(clip, onset.note, onset.start)) {
             continue;
         }
+        long ||= noteLengthStrength(clip, onset.note) > 0;
         if (Number.isNaN(previous)) {
             firstPhase = onset.phase;
         } else {
@@ -112,7 +119,7 @@ function measurePitch(clip: Clip, onsets: readonly Onset[], from: number, to: nu
     if (clip.loopLength > 0) {
         addGap(firstPhase + clip.loopLength - previous);
     }
-    return { meanGap: count === 0 ? 0 : sum / count, open };
+    return { meanGap: count === 0 ? 0 : sum / count, open, long };
 }
 
 type Pitch = {
@@ -205,8 +212,9 @@ function visitRuns(pitch: Pitch, noteStrength: number, visibleBeats: MidiPreview
         if (!joinedBefore) {
             runStart = heldStart;
         }
-        if (noteStrength > 0) {
-            drawNote(held, heldStart, noteStrength);
+        const strength = Math.max(noteStrength, noteLengthStrength(clip, held));
+        if (strength > 0) {
+            drawNote(held, heldStart, strength);
         }
         if (!joinedAfter) {
             visitBand(pitch, noteStrength, runStart, heldStart);
@@ -236,8 +244,8 @@ function visitRuns(pitch: Pitch, noteStrength: number, visibleBeats: MidiPreview
 
 /**
  * Calls `visit` for every shape a closed clip draws for its notes: each note that stands apart at
- * full strength, and for each run of crowded notes its band and, while they can still be told
- * apart, its notes. `visibleBeats` are arrangement beats.
+ * full strength, and for each run of crowded notes its band and those of its notes that can still
+ * be told apart, by their spacing or their own length. `visibleBeats` are arrangement beats.
  */
 export function forEachMidiPreviewShape(
     clip: InlineMidiGeometryClip,
@@ -273,13 +281,13 @@ export function forEachMidiPreviewShape(
         while (to < onsets.length && onsets[to]!.note.pitch === pitch) {
             to += 1;
         }
-        const { meanGap, open } = measurePitch(shape, onsets, from, to);
+        const { meanGap, open, long } = measurePitch(shape, onsets, from, to);
         crowdedGapByPitch[pitch] = meanGap;
         if (meanGap > 0) {
             crowded = true;
             const run = { clip: shape, layout, onsets, from, to, meanGap, devicePixelsPerUnit, visit };
             const noteStrength = Math.min(Math.max(meanGap - BAND_ONLY_GAP_CSS_PX, 0), 1);
-            if (noteStrength === 0 && !open && shape.loopLength > 0) {
+            if (noteStrength === 0 && !open && !long && shape.loopLength > 0) {
                 visitSolidLoop(run);
             } else {
                 visitRuns(run, noteStrength, visibleInClip);
