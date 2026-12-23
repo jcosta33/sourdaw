@@ -7,7 +7,7 @@ import {
 } from '../../services/reconcileCarriedBendRanges';
 import {
     carriedBendReturnIdKey,
-    reconcileRegisteredParameterMessages,
+    declareOpeningRegisteredParameterMessages,
     type ChannelRegisteredParameterMessage,
 } from '../../services/registeredParameterState';
 
@@ -70,10 +70,9 @@ export type DeclaredGluedRegisteredParameters = {
 
 /**
  * The rows that open one source's window in a glued clip with the registered-parameter state the source
- * itself was in there: its bend range, and the parameter it had selected. Its own earlier rows are left
- * behind by the window, and the glued clip reads one state per channel across all its sources, so without
- * them a trimmed source would play at the default range and a source that declared none would play at the
- * range the source before it declared.
+ * itself was in there: its bend range, and the parameter it had selected. Each source opens with its own
+ * declaration on any channel addressed by earlier sources so later hand edits in an earlier source cannot
+ * leak into it.
  *
  * A bend the window carries onto its start was read, in the source, under the state it was recorded in; in the
  * glued clip it is an ordinary row at the window start. Its channel is therefore brought to that state on the
@@ -94,7 +93,7 @@ export function declareGluedRegisteredParameters({
 }: DeclareGluedRegisteredParametersInput): DeclaredGluedRegisteredParameters {
     const current = rowsBefore(gluedSoFar, Number.POSITIVE_INFINITY);
     const before = rowsBefore(sourceControlChanges, visibleStartBeat);
-    const opening = reconcileRegisteredParameterMessages({ current, target: before });
+    const opening = declareOpeningRegisteredParameterMessages({ current, target: before });
     const head: EditedClipHead = { beat: glueBeat, bends: windowBends, controlChanges: windowControlChanges };
     const carried = reconcileCarriedBendRanges({
         opening: [...current, ...opening],

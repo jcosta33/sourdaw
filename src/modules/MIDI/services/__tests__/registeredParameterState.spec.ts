@@ -6,6 +6,7 @@ import { SEQUENCER_TICK_BEATS } from '../../models/SequencerTick';
 import { applyRegisteredParameterChange } from '../applyRegisteredParameterChange';
 import { reconcileCarriedBendRanges, SECOND_CARRY_BEAT_OFFSET } from '../reconcileCarriedBendRanges';
 import {
+    declareOpeningRegisteredParameterMessages,
     getCarriedBendReturnFamily,
     isRegisteredParameterController,
     reconcileRegisteredParameterMessages,
@@ -220,6 +221,52 @@ describe('reconcileRegisteredParameterMessages', () => {
 
             expect(replay([...declareRange(12), ...reconciled]).bendRangeSemitones).toBe(24);
         });
+    });
+});
+
+describe('declareOpeningRegisteredParameterMessages', () => {
+    it('declares nothing when neither current nor target addressed a registered parameter', () => {
+        expect(declareOpeningRegisteredParameterMessages({ current: [], target: [] })).toEqual([]);
+        expect(
+            declareOpeningRegisteredParameterMessages({
+                current: [message(64, 127)],
+                target: [message(64, 0)],
+            })
+        ).toEqual([]);
+    });
+
+    it('declares RPN 0 select only when current is fresh and target only selected RPN 0', () => {
+        expect(
+            declareOpeningRegisteredParameterMessages({
+                current: [],
+                target: selectRpn(0, 0),
+            })
+        ).toEqual(selectRpn(0, 0));
+    });
+
+    it('still emits target declaration when current and target match on a non-fresh channel', () => {
+        expect(
+            declareOpeningRegisteredParameterMessages({
+                current: declareRange(12),
+                target: declareRange(12),
+            })
+        ).toEqual(declareRange(12));
+    });
+
+    it('declares default range 2 plus target selection when current only selected RPN 0', () => {
+        expect(
+            declareOpeningRegisteredParameterMessages({
+                current: selectRpn(0, 0),
+                target: selectRpn(0, 0),
+            })
+        ).toEqual([...selectRpn(0, 0), ...dataEntry(2, 0), ...selectRpn(0, 0)]);
+
+        expect(
+            declareOpeningRegisteredParameterMessages({
+                current: selectRpn(0, 0),
+                target: [],
+            })
+        ).toEqual([...selectRpn(0, 0), ...dataEntry(2, 0), ...selectNrpn(127, 127)]);
     });
 });
 

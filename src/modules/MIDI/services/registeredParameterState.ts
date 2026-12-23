@@ -157,6 +157,41 @@ function withNullSelection(
     return target;
 }
 
+function hasRegisteredParameterState(state: MidiChannelControllerState): boolean {
+    return state.bendRangeSemitones !== undefined || state.selectedParameterKind !== null;
+}
+
+/**
+ * The messages, per channel, that open a glued source's window with its own registered-parameter state
+ * whenever any earlier source or this source addressed a registered parameter on that channel.
+ *
+ * Unlike `reconcileRegisteredParameterMessages`, this does not elide a channel whose target matches the
+ * state left by earlier sources: a later hand edit in an earlier source would otherwise leak through the
+ * elided boundary into this source.
+ */
+export function declareOpeningRegisteredParameterMessages({
+    current,
+    target,
+}: {
+    current: readonly ChannelRegisteredParameterMessage[];
+    target: readonly ChannelRegisteredParameterMessage[];
+}): ChannelRegisteredParameterMessage[] {
+    const currentByChannel = replayByChannel(current);
+    const targetByChannel = replayByChannel(target);
+    const declared: ChannelRegisteredParameterMessage[] = [];
+    for (const channel of new Set([...targetByChannel.keys(), ...currentByChannel.keys()])) {
+        const currentState = currentByChannel.get(channel) ?? createMidiChannelControllerState();
+        const targetState = targetByChannel.get(channel) ?? createMidiChannelControllerState();
+        const withRange =
+            hasRegisteredParameterState(currentState) && targetState.bendRangeSemitones === undefined
+                ? { ...targetState, bendRangeSemitones: STANDARD_BEND_RANGE_SEMITONES }
+                : targetState;
+        const reached = withNullSelection(currentState, withRange);
+        declared.push(...declareChannelState(reached).map((message) => ({ ...message, channel })));
+    }
+    return declared;
+}
+
 /**
  * The messages, per channel, that leave each channel in the state `target` leaves it in, for a channel
  * that was left in the state `current` leaves it in. A clip cut away from the rows that declared its bend
