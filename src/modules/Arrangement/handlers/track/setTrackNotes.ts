@@ -1,3 +1,4 @@
+import { countCodePoints } from '#/utils/countCodePoints';
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 import { MAX_TRACK_NOTES_LENGTH } from '#/utils/trackNotesLimits';
@@ -17,7 +18,7 @@ function findRefusal(action: SetTrackNotesAction, context: HandlerValidationCont
         return describeMissingTrack(trackId);
     }
     // Only a history replay is exempt: an undo puts back notes a saved project already held past the limit.
-    if (context.replaysRecordedHistory !== true && notes.length > MAX_TRACK_NOTES_LENGTH) {
+    if (context.replaysRecordedHistory !== true && countCodePoints(notes) > MAX_TRACK_NOTES_LENGTH) {
         return `Track notes are limited to ${MAX_TRACK_NOTES_LENGTH} characters`;
     }
     return expectedNotes === undefined || track.notes === expectedNotes

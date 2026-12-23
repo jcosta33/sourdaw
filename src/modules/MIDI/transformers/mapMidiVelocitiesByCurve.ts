@@ -30,10 +30,8 @@ function applyMidiVelocityCurve(normalized: number, curve: string): number {
             return 0.3 + normalized * 0.4;
         }
         case 'expand': {
-            if (normalized < 0.5) {
-                return normalized * 0.3;
-            }
-            return 0.7 + (normalized - 0.5) * 1.4;
+            const centered = normalized * 2 - 1;
+            return 0.5 + Math.sign(centered) * Math.sqrt(Math.abs(centered)) * 0.5;
         }
         default: {
             // An unrecognised curve name leaves the span linear.
@@ -54,7 +52,6 @@ export function mapMidiVelocitiesByCurve(input: MapMidiVelocitiesByCurveInput): 
 
     return input.notes.map((node) => {
         const normalized = currentMax === currentMin ? 0.5 : (node.velocity - currentMin) / range;
-        // The expand curve overshoots 1, which would otherwise land above maxVelocity.
         const curved = Math.min(1, Math.max(0, applyMidiVelocityCurve(normalized, input.curve)));
         const newVelocity = Math.round(input.minVelocity + curved * (input.maxVelocity - input.minVelocity));
         return { ...node, velocity: clampVelocity(newVelocity) };

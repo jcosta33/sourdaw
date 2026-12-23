@@ -619,5 +619,25 @@ describe('discardProjectChanges real load path', () => {
             expect(resetCrdtProject).not.toHaveBeenCalled();
             expect(newer.activate()).toBe(true);
         });
+
+        it('reports discard failure when superseded after authority switch before compaction', async () => {
+            vi.mocked(readNamedProjectJson).mockResolvedValue(savedProject);
+            let newer: ReturnType<typeof runProjectLoadTransaction> | undefined;
+            vi.mocked(writeProjectJson).mockImplementationOnce(async () => {
+                newer = runProjectLoadTransaction();
+                await expect(newer.prepare()).resolves.toBe(true);
+            });
+
+            try {
+                await expect(discardProjectChanges()).resolves.toBe(false);
+                expect(compactProject).not.toHaveBeenCalled();
+                expect(notifyUser).toHaveBeenCalledWith(
+                    'Could not restore the last saved project state. Your changes were not discarded.',
+                    'error'
+                );
+            } finally {
+                newer?.abandon();
+            }
+        });
     });
 });

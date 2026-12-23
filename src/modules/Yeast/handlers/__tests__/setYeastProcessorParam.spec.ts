@@ -188,4 +188,28 @@ describe('handleSetYeastProcessorParam', () => {
         expect(handleSetYeastProcessorParam.undoable).toBe(true);
         expect(handleSetYeastProcessorParam.canReportConflict).toBe(true);
     });
+
+    it('defers live runtime projection during isolated-preview', async () => {
+        seedRack(rackWith([filterProcessor()]));
+        const action = {
+            type: 'setYeastProcessorParam' as const,
+            payload: { processorId: 'filter-1', paramId: 'gate', value: 1.2 },
+        };
+
+        const result = await handleSetYeastProcessorParam.execute(action, {
+            actions: [action],
+            actionIndex: 0,
+            executionMode: 'isolated-preview',
+        });
+
+        expect(result).toEqual({ status: 'written' });
+        expect(mocks.setParamUseCase).toHaveBeenCalledWith(
+            'yeast-1',
+            'filter-1',
+            { name: 'gate', value: 1.2 },
+            {
+                deferRuntime: true,
+            }
+        );
+    });
 });

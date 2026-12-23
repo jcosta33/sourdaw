@@ -76,6 +76,20 @@ describe('handleSetTrackNotes', () => {
             expect(handleSetTrackNotes.validate?.(atLimit, single(atLimit))).toBe(true);
         });
 
+        it('counts astral characters as single code points against the limit', () => {
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [{ id: 't1', notes: '' }] });
+            const withinLimit = notesAction('t1', '🎵'.repeat(1500));
+            const atLimit = notesAction('t1', '🎵'.repeat(MAX_TRACK_NOTES_LENGTH));
+            const tooLong = notesAction('t1', '🎵'.repeat(MAX_TRACK_NOTES_LENGTH + 1));
+
+            expect(handleSetTrackNotes.validate?.(withinLimit, single(withinLimit))).toBe(true);
+            expect(handleSetTrackNotes.validate?.(atLimit, single(atLimit))).toBe(true);
+            expect(handleSetTrackNotes.validate?.(tooLong, single(tooLong))).toBe(false);
+            expect(handleSetTrackNotes.validationRefusalReason?.(tooLong, single(tooLong))).toBe(
+                `Track notes are limited to ${MAX_TRACK_NOTES_LENGTH} characters`
+            );
+        });
+
         it('restores notes a saved project holds even past the limit when replaying recorded history', () => {
             const saved = 'y'.repeat(MAX_TRACK_NOTES_LENGTH + 500);
             mocks.getTrackStoreState.mockReturnValue({ tracks: [{ id: 't1', notes: 'short' }] });
