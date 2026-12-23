@@ -13,7 +13,7 @@ import { readTimelinePalette, type TimelinePalette } from './timelinePalette';
 import {
     COMP_REGION_ALPHA,
     EMPTY_TRACK_HINT,
-    emptyTrackTitle,
+    findEmptyHintTrackId,
     folderRowTitle,
     LOOP_EDGE_ALPHA,
     SELECTED_ROW_LINE_ALPHA,
@@ -177,11 +177,9 @@ function drawRows(
                 topCss + track.height / 2 + 4,
                 widthCss - 20
             );
-        } else if (track.clips.length === 0) {
-            const middle = topCss + track.height / 2;
-            const name = emptyTrackTitle(track);
-            addLabel(name, CLIP_LABEL_FONT, palette.textSecondary.css, 8, middle, widthCss - 16);
-            addLabel(EMPTY_TRACK_HINT, CLIP_LABEL_FONT, palette.textTertiary.css, 8, middle + 14, widthCss - 16);
+        } else if (track.id === hintTrackId) {
+            const baseline = topCss + track.height / 2 + 4;
+            addLabel(EMPTY_TRACK_HINT, CLIP_LABEL_FONT, palette.textTertiary.css, 8, baseline, widthCss - 16);
         }
 
         for (const [index, lane] of (track.variationLanes ?? []).entries()) {

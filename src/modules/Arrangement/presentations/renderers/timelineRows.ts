@@ -1,29 +1,28 @@
 /** Row facts both timeline renderers draw from. */
 
-const TRACK_KIND_LABELS: Record<string, string> = {
-    audio: 'AUDIO',
-    midi: 'MIDI',
-    bus: 'BUS',
-    master: 'MASTER',
-    folder: 'FOLDER',
-};
+import { type TrackRenderModel } from '../../models/TimelineRenderModel';
+import { getTrackEligibility } from '../../stores/trackEligibility';
 
 export const EMPTY_TRACK_HINT = 'Drop audio/MIDI here or use Draw tool';
+
+/**
+ * The one row that carries the empty-track hint: the first empty one in project order whose clips
+ * play. A clip drawn on a bus or folder row is never heard, so the hint would mislead there.
+ */
+export function findEmptyHintTrackId(tracks: readonly TrackRenderModel[]): string | null {
+    const track = tracks.find(
+        (candidate) => candidate.clips.length === 0 && getTrackEligibility(candidate.kind).rendersTrackContent
+    );
+    return track?.id ?? null;
+}
 
 /**
  * The words of a row say it is muted, so that colour is not the only sign. They come first, so
  * that fitting a long name into a narrow row never cuts them.
  */
-function mutedPrefix(muted: boolean): string {
-    return muted ? 'MUTED  ·  ' : '';
-}
-
-export function emptyTrackTitle(track: { name: string; kind: string; muted: boolean }): string {
-    return `${mutedPrefix(track.muted)}${track.name}  ·  ${TRACK_KIND_LABELS[track.kind] ?? ''}`;
-}
-
 export function folderRowTitle(track: { name: string; muted: boolean }): string {
-    return `${mutedPrefix(track.muted)}${track.name.toUpperCase()}`;
+    const mutedPrefix = track.muted ? 'MUTED  ·  ' : '';
+    return `${mutedPrefix}${track.name.toUpperCase()}`;
 }
 
 /** A selected row keeps its ground and is marked by a line along its top and along its bottom. */

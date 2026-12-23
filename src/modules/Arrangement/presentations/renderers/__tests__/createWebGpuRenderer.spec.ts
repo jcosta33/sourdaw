@@ -2944,8 +2944,8 @@ describe('createWebGpuRenderer vertex budget', () => {
 
         draw([...named, ...empty], { pixelsPerBeat: 100 });
 
-        // Two lines on each empty row, then 512 of the 520 names.
-        expect(text_quads(handles)).toBe(4 + 512);
+        // One hint for both empty rows, then 512 of the 520 names.
+        expect(text_quads(handles)).toBe(1 + 512);
     });
 });
 
@@ -2968,27 +2968,25 @@ describe('createWebGpuRenderer rows, outlines and playhead', () => {
     };
     const lit = () => readTimelinePalette().lit.rgba;
 
-    it('says MUTED on a muted empty track and a muted folder row, in the same ink', async () => {
-        const row = (index: number, changes: Partial<TrackRenderModel>): TrackRenderModel => ({
-            ...one_clip_track(index, 40, full_width_clip('unused')),
-            clips: [],
-            ...changes,
-        });
+    const empty_row = (index: number, changes: Partial<TrackRenderModel>): TrackRenderModel => ({
+        ...one_clip_track(index, 40, full_width_clip('unused')),
+        clips: [],
+        ...changes,
+    });
 
+    it('writes a muted folder row and then only the hint, once, on the first empty row whose clips play', async () => {
         const { inks } = await frame([
-            row(0, { name: 'Keys', muted: true }),
-            row(1, { name: 'Drums', kind: 'folder', muted: true }),
-            row(2, { name: 'Bass' }),
+            empty_row(0, { name: 'Drums', kind: 'folder', muted: true }),
+            empty_row(1, { name: 'Group', kind: 'bus' }),
+            empty_row(2, { name: 'Keys' }),
+            empty_row(3, { name: 'Bass', kind: 'midi' }),
         ]);
 
-        const ink = readTimelinePalette().textSecondary.css;
-        expect(inks).toEqual(
-            expect.arrayContaining([
-                { text: 'MUTED  ·  Keys  ·  AUDIO', color: ink },
-                { text: 'MUTED  ·  DRUMS', color: ink },
-                { text: 'Bass  ·  AUDIO', color: ink },
-            ])
-        );
+        const palette = readTimelinePalette();
+        expect(inks).toEqual([
+            { text: 'MUTED  ·  DRUMS', color: palette.textSecondary.css },
+            { text: 'Drop audio/MIDI here or use Draw tool', color: palette.textTertiary.css },
+        ]);
     });
 
     it.each([{ isGhost: true }, { isLinkedInstance: true }, { generating: true }])(

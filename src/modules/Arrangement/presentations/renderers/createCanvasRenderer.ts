@@ -18,7 +18,7 @@ import { getTimelineGridLines } from './timelineGrid';
 import {
     COMP_REGION_ALPHA,
     EMPTY_TRACK_HINT,
-    emptyTrackTitle,
+    findEmptyHintTrackId,
     folderRowTitle,
     LOOP_EDGE_ALPHA,
     SELECTED_ROW_LINE_ALPHA,
@@ -212,6 +212,7 @@ function drawClips(
 ): void {
     const { tracks, pixelsPerBeat, viewportStartBeat } = model;
     const yOffsets = getRenderedTrackTops(tracks);
+    const hintTrackId = findEmptyHintTrackId(tracks);
 
     // Horizontal viewport cull — mirrors the WebGPU renderer. Skip any clip whose
     // x-range lies entirely left of 0 or right of the canvas width.
@@ -229,10 +230,8 @@ function drawClips(
         const h = track.height;
 
         if (isSpanVisible(model, viewportHeight, y, h)) {
-            if (track.clips.length === 0) {
-                const name = emptyTrackTitle(track);
-                fillLaneText(ctx, name, palette.textSecondary.css, 8, y + h / 2, width - 16);
-                fillLaneText(ctx, EMPTY_TRACK_HINT, palette.textTertiary.css, 8, y + h / 2 + 14, width - 16);
+            if (track.id === hintTrackId) {
+                fillLaneText(ctx, EMPTY_TRACK_HINT, palette.textTertiary.css, 8, y + h / 2 + 4, width - 16);
             }
             for (const clip of track.clips) {
                 if (isClipVisible(clip)) {
