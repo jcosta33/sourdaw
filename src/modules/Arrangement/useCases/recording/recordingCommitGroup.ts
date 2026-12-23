@@ -123,7 +123,7 @@ async function executeGroupBatch(group: Group, valid: readonly Slot[], sourceCha
                 return combined;
             }
             const retry = await executeAppActionBatch(clipActions, batchOptions);
-            if (isCommittedGroupStatus(retry.status)) {
+            if (captureProjectRootIdentity() === group.root && !sourceChangedRef.value) {
                 overdubPass.reportFailure(new Error('reason' in combined ? combined.reason : combined.status));
             }
             return retry;
