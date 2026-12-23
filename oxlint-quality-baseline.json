@@ -16498,11 +16498,6 @@
             "count": 1
         }
     },
-    "src/modules/Transport/handlers/transport/handleSetTimeSignature.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 2
-        }
-    },
     "src/modules/Transport/handlers/transport/tempoAudioSourceEdit.ts": {
         "eslint/complexity": {
             "count": 2

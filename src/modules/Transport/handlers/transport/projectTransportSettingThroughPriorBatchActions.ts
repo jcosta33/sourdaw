@@ -75,34 +75,33 @@ function applySetLoopRegionToProjection(projected: TransportState, startBeat: nu
 }
 
 function applyLoopActionToProjection(projected: TransportState, action: AppAction): TransportState {
-    switch (action.type) {
-        case 'setTimeSignature': {
-            if (!isValidTimeSignature(action.payload.numerator, action.payload.denominator)) {
-                return projected;
-            }
-            return {
-                ...projected,
-                timeSignatureNumerator: action.payload.numerator,
-                timeSignatureDenominator: action.payload.denominator,
-            };
-        }
-        case 'setLoopEnabled':
-            return applySetLoopEnabledToProjection(projected, action.payload.enabled);
-        case 'toggleLoop': {
-            const next = resolveNextLoopRegion(projected);
-            return next ? { ...projected, ...next } : projected;
-        }
-        case 'setLoopRegion':
-            return applySetLoopRegionToProjection(projected, action.payload.startBeat, action.payload.endBeat);
-        case 'restoreLoopRegion': {
-            if (!isValidLoopRegion(action.payload.expected) || !isValidLoopRegion(action.payload.replacement)) {
-                return projected;
-            }
-            return { ...projected, ...action.payload.replacement };
-        }
-        default:
+    if (action.type === 'setTimeSignature') {
+        if (!isValidTimeSignature(action.payload.numerator, action.payload.denominator)) {
             return projected;
+        }
+        return {
+            ...projected,
+            timeSignatureNumerator: action.payload.numerator,
+            timeSignatureDenominator: action.payload.denominator,
+        };
     }
+    if (action.type === 'setLoopEnabled') {
+        return applySetLoopEnabledToProjection(projected, action.payload.enabled);
+    }
+    if (action.type === 'toggleLoop') {
+        const next = resolveNextLoopRegion(projected);
+        return next ? { ...projected, ...next } : projected;
+    }
+    if (action.type === 'setLoopRegion') {
+        return applySetLoopRegionToProjection(projected, action.payload.startBeat, action.payload.endBeat);
+    }
+    if (action.type === 'restoreLoopRegion') {
+        if (!isValidLoopRegion(action.payload.expected) || !isValidLoopRegion(action.payload.replacement)) {
+            return projected;
+        }
+        return { ...projected, ...action.payload.replacement };
+    }
+    return projected;
 }
 
 export function projectLoopStateThroughPriorBatchActions(
@@ -158,23 +157,22 @@ function applyPunchEdgeToProjection(projected: PunchRegion, beat: number, edge: 
 }
 
 function applyPunchRegionActionToProjection(projected: PunchRegion, action: AppAction): PunchRegion {
-    switch (action.type) {
-        case 'setPunchIn':
-            return applyPunchEdgeToProjection(projected, action.payload.beat, 'in');
-        case 'setPunchOut':
-            return applyPunchEdgeToProjection(projected, action.payload.beat, 'out');
-        case 'restorePunchRegion': {
-            if (!isValidPunchRegion(action.payload.expected) || !isValidPunchRegion(action.payload.replacement)) {
-                return projected;
-            }
-            return {
-                punchInBeat: action.payload.replacement.punchInBeat,
-                punchOutBeat: action.payload.replacement.punchOutBeat,
-            };
-        }
-        default:
-            return projected;
+    if (action.type === 'setPunchIn') {
+        return applyPunchEdgeToProjection(projected, action.payload.beat, 'in');
     }
+    if (action.type === 'setPunchOut') {
+        return applyPunchEdgeToProjection(projected, action.payload.beat, 'out');
+    }
+    if (action.type === 'restorePunchRegion') {
+        if (!isValidPunchRegion(action.payload.expected) || !isValidPunchRegion(action.payload.replacement)) {
+            return projected;
+        }
+        return {
+            punchInBeat: action.payload.replacement.punchInBeat,
+            punchOutBeat: action.payload.replacement.punchOutBeat,
+        };
+    }
+    return projected;
 }
 
 export function projectPunchRegionThroughPriorBatchActions(
