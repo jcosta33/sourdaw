@@ -842,4 +842,22 @@ describe('deleteTrackAlternative retires the clips the alternative held (#6633)'
         expectClipDataRetired('c');
         expect(takeIdsByLane()).toEqual([['takes-b', 'take-x']]);
     });
+
+    it('restores clip x on track B when track A active mirror holds a stale copy of x (#7019)', async () => {
+        await executeAppAction(
+            {
+                type: 'createTrackAlternative',
+                payload: { trackId: 'b', name: 'Empty', duplicateActive: false, alternativeId: 'empty-b' },
+            },
+            { source: 'manual' }
+        );
+        await executeAppAction(
+            { type: 'switchTrackAlternative', payload: { trackId: 'b', alternativeId: 'alt-b' } },
+            { source: 'manual' }
+        );
+
+        const b = trackStore.value!.tracks.find((track) => track.id === 'b')!;
+        expect(b.activeAlternativeId).toBe('alt-b');
+        expect(b.clips.map((clip) => clip.id)).toEqual(['x']);
+    });
 });
