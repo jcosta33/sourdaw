@@ -73,7 +73,7 @@ function applyCollectionMigration(
 ): HydratableProjectTrack[] {
     const assignmentByTrackId = new Map(assignments.map((entry) => [entry.trackId, entry.vcaTrackId]));
     const updatedTracks = tracks.map((track) => {
-        if (track.kind === 'vca') {
+        if (track.kind === 'vca' || track.kind === 'master') {
             return track;
         }
         const assignedVcaId = assignmentByTrackId.get(track.id);
@@ -121,7 +121,7 @@ export function applyLegacyVcaGroupMigration(data: HydratableProjectData): Apply
             snapshot.tracks ? hasCanonicalVcaTrack(snapshot.tracks.tracks) : false
         );
     if (alreadyHasVcaTrack) {
-        return { data, migrated: false };
+        return { data: { ...data, vcaTracksMigrated: true }, migrated: false };
     }
 
     const trackCollections: VcaMigrationTrackCollection[] = [

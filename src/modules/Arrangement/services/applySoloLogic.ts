@@ -86,6 +86,20 @@ function restoreSavedGain(
     }
 }
 
+export function hasActiveSoloTrack(
+    tracks: readonly Track[],
+    liveStripTrackIds: ReadonlySet<string>,
+    activeVcaById: ReadonlyMap<string, Track> = buildActiveVcaById(tracks)
+): boolean {
+    return tracks.some(
+        (track) =>
+            track.kind !== 'master' &&
+            !track.disabled &&
+            liveStripTrackIds.has(track.id) &&
+            (track.soloed || getControllingVca(track, activeVcaById)?.soloed === true)
+    );
+}
+
 // Authoritative solo/mute planner for the live engine. The offline exporter does
 // not re-derive this math: `stores/effectiveAudibility` projects this same plan
 // into a per-track audibility read model that the export path consumes, so live
@@ -100,13 +114,7 @@ export function applySoloLogic({
     const actions: SoloLogicAction[] = [];
     const soloGatedTrackIds = new Set<string>();
     const activeVcaById = buildActiveVcaById(tracks);
-    const anySoloed = tracks.some(
-        (track) =>
-            track.kind !== 'master' &&
-            !track.disabled &&
-            track.soloed &&
-            (liveStripTrackIds.has(track.id) || track.kind === 'vca')
-    );
+    const anySoloed = hasActiveSoloTrack(tracks, liveStripTrackIds, activeVcaById);
 
     for (const track of tracks) {
         if (!liveStripTrackIds.has(track.id) || track.kind === 'master') {

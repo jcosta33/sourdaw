@@ -79,7 +79,7 @@ function applyAssignments<TTrack extends { id: string; kind: string; vcaGroupId:
 ): TTrack[] {
     const assignmentByTrackId = new Map(assignments.map((entry) => [entry.trackId, entry.vcaTrackId]));
     const updatedTracks = tracks.map((track) => {
-        if (track.kind === 'vca') {
+        if (track.kind === 'vca' || track.kind === 'master') {
             return track;
         }
         const assignedVcaId = assignmentByTrackId.get(track.id);
@@ -105,6 +105,10 @@ export function migrateLoadedLegacyVcaGroups(): boolean {
         trackState.tracks.some((track) => track.kind === 'vca') ||
         arrState.arrangements.some((snapshot) => snapshot.tracks.tracks.some((track) => track.kind === 'vca'));
     if (alreadyHasVcaTrack) {
+        arrangementStore.set({
+            ...arrState,
+            vcaTracksMigrated: true,
+        });
         return false;
     }
 

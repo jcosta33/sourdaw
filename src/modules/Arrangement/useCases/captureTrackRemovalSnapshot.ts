@@ -130,8 +130,18 @@ export function captureTrackRemovalSnapshot(
         sidechainRoutes.filter((route) => route.sourceTrackId === trackId || route.targetTrackId === trackId)
     );
     const modulators = modulationStore.value?.modulators ?? [];
+    const vcaMemberPatches =
+        track.kind === 'vca'
+            ? remainingTracks
+                  .filter((candidate) => candidate.vcaGroupId === trackId)
+                  .map((candidate) => ({
+                      trackId: candidate.id,
+                      expectedVcaGroupId: null,
+                      replacementVcaGroupId: trackId,
+                  }))
+            : [];
 
-    return {
+    const snapshot: RestoreTrackPayloadSnapshot = {
         trackId,
         trackSnapshot,
         trackName: track.name,
@@ -157,4 +167,8 @@ export function captureTrackRemovalSnapshot(
             modulatorIds: modulators.map((modulator) => modulator.id),
         },
     };
+    if (vcaMemberPatches.length > 0) {
+        snapshot.vcaMemberPatches = vcaMemberPatches;
+    }
+    return snapshot;
 }

@@ -6160,6 +6160,7 @@ const schemaDefinitions = [
             trackName: 1,
             trackParentId: 139,
             trackSnapshot: 629,
+            vcaMemberPatches: 688,
             wasSelected: 13,
         },
         required: [

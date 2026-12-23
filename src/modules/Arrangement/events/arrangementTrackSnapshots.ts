@@ -39,6 +39,11 @@ export type TrackRoutingPatchSnapshot = {
     readonly expected: TrackRoutingStateSnapshot;
     readonly replacement: TrackRoutingStateSnapshot;
 };
+export type TrackVcaMemberPatchSnapshot = {
+    readonly trackId: string;
+    readonly expectedVcaGroupId: string | null;
+    readonly replacementVcaGroupId: string | null;
+};
 export type SidechainRouteSnapshot = {
     readonly id: string;
     readonly sourceTrackId: string;
@@ -175,6 +180,7 @@ export type RestoreTrackPayloadSnapshot = {
     batchRestoreTracks?: readonly BatchRestoreTrackSnapshot[];
     wasSelected: boolean;
     routingPatches: readonly TrackRoutingPatchSnapshot[];
+    vcaMemberPatches?: readonly TrackVcaMemberPatchSnapshot[];
     automationLaneSnapshots: readonly AutomationLaneSnapshot[];
     clipSatellites: readonly ClipSatelliteEntrySnapshot[];
     midiNotesByClipId: Record<string, MidiNotesSnapshot>;

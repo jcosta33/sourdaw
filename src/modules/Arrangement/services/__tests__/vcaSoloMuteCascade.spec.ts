@@ -148,4 +148,43 @@ describe('Canonical VCA gain, mute, solo cascade, and removal', () => {
         expect(trackStore.value?.tracks).toHaveLength(1);
         expect(trackStore.value?.tracks[0]?.vcaGroupId).toBeNull();
     });
+
+    it('does not silence the mix when soloing an empty VCA or a VCA whose only member is disabled', () => {
+        const bass = createTrack({ id: 'bass', name: 'Bass', kind: 'audio' });
+        const emptyVca = { ...createTrack({ id: 'vca-empty', name: 'Empty VCA', kind: 'vca' }), soloed: true };
+
+        const emptySolo = deriveEffectiveAudibility({
+            tracks: [bass, emptyVca],
+            soloMode: 'sip',
+            stripTrackIds: new Set(['bass']),
+        });
+        expect(emptySolo.anySoloed).toBe(false);
+        expect(emptySolo.audibleByTrackId.get('bass')).toBe(true);
+        expect(emptySolo.soloGatedByTrackId.get('bass')).toBe(false);
+
+        const disabledKick = {
+            ...createTrack({ id: 'kick', name: 'Kick', kind: 'audio' }),
+            vcaGroupId: 'vca-empty',
+            disabled: true,
+        };
+        const disabledMemberSolo = deriveEffectiveAudibility({
+            tracks: [disabledKick, bass, emptyVca],
+            soloMode: 'sip',
+            stripTrackIds: new Set(['kick', 'bass']),
+        });
+        expect(disabledMemberSolo.anySoloed).toBe(false);
+        expect(disabledMemberSolo.audibleByTrackId.get('bass')).toBe(true);
+        expect(disabledMemberSolo.soloGatedByTrackId.get('bass')).toBe(false);
+
+        const activeKick = { ...disabledKick, disabled: false };
+        const activeMemberSolo = deriveEffectiveAudibility({
+            tracks: [activeKick, bass, emptyVca],
+            soloMode: 'sip',
+            stripTrackIds: new Set(['kick', 'bass']),
+        });
+        expect(activeMemberSolo.anySoloed).toBe(true);
+        expect(activeMemberSolo.audibleByTrackId.get('kick')).toBe(true);
+        expect(activeMemberSolo.audibleByTrackId.get('bass')).toBe(false);
+        expect(activeMemberSolo.soloGatedByTrackId.get('bass')).toBe(true);
+    });
 });

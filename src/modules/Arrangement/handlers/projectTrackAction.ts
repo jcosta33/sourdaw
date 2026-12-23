@@ -5,6 +5,7 @@ import { type AppAction, type AppActionType } from '#/utils/handlerContract';
 import { isExactClipSnapshot } from '../stores/isExactClipSnapshot';
 import { type Clip, type Track } from '../stores/trackStore';
 import { applyRestoreTrackRoutingPatch } from '../useCases/applyRestoreTrackRoutingPatch';
+import { applyRestoreTrackVcaMemberPatch } from '../useCases/applyRestoreTrackVcaMemberPatch';
 import { clampTrackHeight } from '../useCases/clampTrackHeight';
 import { relocateAudioSourceTimeFields } from '../useCases/clip/relocateAudioSourceTimeFields';
 import { capturedClip } from '../useCases/clipEditing/capturedClip';
@@ -30,6 +31,10 @@ function projectRestoreTrackRouting(action: ActionOf<'restoreTrack'>, projected:
     if (patchedRouting) {
         projected.outputId = patchedRouting.outputId;
         projected.sends = patchedRouting.sends;
+    }
+    const patchedVca = applyRestoreTrackVcaMemberPatch(projected, action.payload);
+    if (patchedVca) {
+        projected.vcaGroupId = patchedVca.vcaGroupId;
     }
 }
 

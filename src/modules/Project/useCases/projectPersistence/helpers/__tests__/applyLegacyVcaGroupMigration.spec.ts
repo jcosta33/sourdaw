@@ -159,4 +159,90 @@ describe('applyLegacyVcaGroupMigration and VCA persistence round-trip', () => {
         expect(arrangementStore.value?.vcaTracksMigrated).toBe(true);
         expect(trackStore.value?.tracks.some((t) => t.id === 'vca-drums' && t.kind === 'vca')).toBe(true);
     });
+
+    it('never assigns vcaGroupId to master tracks during file or CRDT migration', () => {
+        const input = makeProjectData({
+            arrangement: {
+                tracks: [
+                    { id: 't1', name: 'Kick', kind: 'audio', clips: [], vcaGroupId: null },
+                    { id: 'master', name: 'Master', kind: 'master', clips: [], vcaGroupId: null },
+                ],
+            },
+            vcaGroups: [{ id: 'vca-drums', name: 'Drums', gain: 0.8, muted: false, trackIds: ['t1', 'master'] }],
+        });
+
+        const fileResult = applyLegacyVcaGroupMigration(input);
+        expect(fileResult.migrated).toBe(true);
+        expect(fileResult.data.arrangement.tracks.find((t) => t.id === 't1')?.vcaGroupId).toBe('vca-drums');
+        expect(fileResult.data.arrangement.tracks.find((t) => t.id === 'master')?.vcaGroupId).toBeNull();
+
+        hydrateTracksForProject({
+            tracks: [
+                createTrack({ id: 't1', name: 'Kick', kind: 'audio' }),
+                createTrack({ id: 'master', name: 'Master', kind: 'master' }),
+            ],
+        });
+        hydrateVcaGroups([{ id: 'vca-drums', name: 'Drums', gain: 0.8, muted: false, trackIds: ['t1', 'master'] }]);
+        arrangementStore.set({
+            ...defaultArrangementStoreState,
+            arrangements: [
+                {
+                    ...defaultArrangementStoreState.arrangements[0]!,
+                    tracks: {
+                        tracks: hydrateArrangementTracks([
+                            { id: 't1', name: 'Kick', kind: 'audio', clips: [], vcaGroupId: null },
+                            { id: 'master', name: 'Master', kind: 'master', clips: [], vcaGroupId: null },
+                        ]),
+                        selectedTrackId: null,
+                    },
+                },
+            ],
+        });
+
+        expect(migrateLoadedLegacyVcaGroups()).toBe(true);
+        expect(trackStore.value?.tracks.find((t) => t.id === 't1')?.vcaGroupId).toBe('vca-drums');
+        expect(trackStore.value?.tracks.find((t) => t.id === 'master')?.vcaGroupId).toBeNull();
+    });
+
+    it('stamps vcaTracksMigrated when a canonical vca track already exists so later deletion does not resurrect legacy groups', () => {
+        const existingVca = serializeArrangementTracks([
+            createTrack({ id: 'vca-existing', name: 'Existing VCA', kind: 'vca' }),
+        ])[0]!;
+        const input = makeProjectData({
+            arrangement: {
+                tracks: [{ id: 't1', name: 'Kick', kind: 'audio', clips: [], vcaGroupId: 'vca-existing' }, existingVca],
+            },
+            vcaGroups: [{ id: 'vca-drums', name: 'Drums', gain: 0.8, muted: false, trackIds: ['t1'] }],
+        });
+
+        const first = applyLegacyVcaGroupMigration(input);
+        expect(first.migrated).toBe(false);
+        expect(first.data.vcaTracksMigrated).toBe(true);
+        expect(first.data.arrangement.tracks.filter((t) => t.kind === 'vca')).toHaveLength(1);
+
+        // Simulate user deleting all VCA tracks and reopening the saved project.
+        const afterDeletingVca: HydratableProjectData = {
+            ...first.data,
+            arrangement: {
+                tracks: first.data.arrangement.tracks.filter((t) => t.kind !== 'vca'),
+            },
+        };
+        const reopened = applyLegacyVcaGroupMigration(afterDeletingVca);
+        expect(reopened.migrated).toBe(false);
+        expect(reopened.data.arrangement.tracks.some((t) => t.kind === 'vca')).toBe(false);
+
+        // CRDT load path also stamps vcaTracksMigrated when a canonical VCA already exists.
+        hydrateTracksForProject({
+            tracks: [
+                createTrack({ id: 't1', name: 'Kick', kind: 'audio' }),
+                createTrack({ id: 'vca-existing', name: 'Existing VCA', kind: 'vca' }),
+            ],
+        });
+        hydrateVcaGroups([{ id: 'vca-drums', name: 'Drums', gain: 0.8, muted: false, trackIds: ['t1'] }]);
+        arrangementStore.set(defaultArrangementStoreState);
+
+        expect(migrateLoadedLegacyVcaGroups()).toBe(false);
+        expect(arrangementStore.value?.vcaTracksMigrated).toBe(true);
+        expect(trackStore.value?.tracks.filter((t) => t.kind === 'vca')).toHaveLength(1);
+    });
 });

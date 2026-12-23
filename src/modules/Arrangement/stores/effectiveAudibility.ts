@@ -1,5 +1,5 @@
 import { type Track } from '../models/Track';
-import { applySoloLogic, type SoloMode } from '../services/applySoloLogic';
+import { applySoloLogic, hasActiveSoloTrack, type SoloMode } from '../services/applySoloLogic';
 
 export type { SoloMode };
 
@@ -54,13 +54,7 @@ export function hasActiveSolo({
     tracks: readonly Track[];
     stripTrackIds: ReadonlySet<string>;
 }): boolean {
-    return tracks.some(
-        (track) =>
-            track.kind !== 'master' &&
-            !track.disabled &&
-            track.soloed &&
-            (stripTrackIds.has(track.id) || track.kind === 'vca')
-    );
+    return hasActiveSoloTrack(tracks, stripTrackIds);
 }
 
 export function deriveEffectiveAudibility({
