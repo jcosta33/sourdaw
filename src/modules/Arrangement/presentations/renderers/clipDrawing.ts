@@ -177,9 +177,13 @@ export const drawClip = (
     ctx.fill();
     ctx.translate(0, -clipY);
 
+    // The top line is the body's own first pixel, so it follows the rounded corner.
     if (w > CLIP_CORNER_RADIUS_CSS_PX * 2) {
+        ctx.save();
+        ctx.clip();
         ctx.fillStyle = ink.edge.css;
-        ctx.fillRect(x + CLIP_CORNER_RADIUS_CSS_PX, clipY, w - CLIP_CORNER_RADIUS_CSS_PX * 2, 1);
+        ctx.fillRect(x, clipY, w, 1);
+        ctx.restore();
     }
 
     ctx.globalAlpha = alpha * (clip.isGhost ? 0.6 : 1);

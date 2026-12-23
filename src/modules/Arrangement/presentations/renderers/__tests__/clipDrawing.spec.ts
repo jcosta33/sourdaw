@@ -634,6 +634,9 @@ describe('drawClip outlines and names', () => {
             }),
             fill: vi.fn(),
             fillRect: vi.fn(),
+            save: vi.fn(),
+            restore: vi.fn(),
+            clip: vi.fn(),
             translate: vi.fn(),
             moveTo: vi.fn(),
             lineTo: vi.fn(),
@@ -707,6 +710,23 @@ describe('drawClip outlines and names', () => {
             expect(state()).toEqual({ alpha: 1, dash: [], dashOffset: 0 });
         }
     );
+
+    it('draws the top line as the first pixel of the rounded body', () => {
+        const { ctx } = recording_ctx();
+
+        drawClip(ctx, clip_of({}), create_test_model(), 0, 40);
+
+        expect(ctx.roundRect).toHaveBeenCalledWith(50, 0, 100, 36, 2);
+        expect(ctx.fillRect).toHaveBeenCalledWith(50, 2, 100, 1);
+        const order = (call: unknown) => vi.mocked(call as () => void).mock.invocationCallOrder[0]!;
+        const line = vi.mocked(ctx.fillRect).mock.calls.findIndex((args) => args[0] === 50 && args[3] === 1);
+        const lineOrder = vi.mocked(ctx.fillRect).mock.invocationCallOrder[line]!;
+        // The body's path is still the current one when it becomes the clip.
+        expect(order(ctx.clip)).toBeGreaterThan(order(ctx.roundRect));
+        expect(lineOrder).toBeGreaterThan(order(ctx.clip));
+        expect(order(ctx.restore)).toBeGreaterThan(lineOrder);
+        expect(vi.mocked(ctx.beginPath).mock.invocationCallOrder[1]).toBeGreaterThan(order(ctx.restore));
+    });
 
     it('keeps the body gradient for the next draw of the same clip', () => {
         const { ctx, gradients } = recording_ctx();

@@ -18,6 +18,7 @@ import {
     clipAlpha,
     clipBodyAlpha,
     clipColor,
+    clipCornerInset,
     clipDisplayName,
     clipInkVariant,
     FADE_WEDGE_ALPHA,
@@ -161,46 +162,55 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
         dashedColumn(right - thickness, top, bottom, thickness, dash, period, color, alpha);
     }
 
-    function drawBody({ left, right, top, bottom }: ClipBox, ink: ClipInk, alpha: number): void {
-        const line = dpr;
-        const inset = right - left > CLIP_CORNER_RADIUS_CSS_PX * 2 * dpr ? CLIP_CORNER_RADIUS_CSS_PX * dpr : 0;
-        const height = bottom - top;
-        const topBlend = line / height;
-        const bottomBlend = 1 - topBlend;
-        const from = ink.bodyTop.rgba;
-        const to = ink.bodyBottom.rgba;
+    /** Whole device pixels a corner takes off each side of the row `row` rows in from the edge. */
+    function cornerRowInset(row: number, clipWidth: number): number {
+        return Math.round(clipCornerInset(row + 0.5, CLIP_CORNER_RADIUS_CSS_PX * dpr, clipWidth));
+    }
 
-        batch.rect(left + inset, top, right - inset, top + line, ink.edge.rgba, alpha);
-        batch.quad(
-            left,
-            top + line,
-            right,
-            top + line,
-            left,
-            bottom - line,
-            right,
-            bottom - line,
-            from,
-            to,
-            topBlend,
-            bottomBlend,
-            alpha
-        );
-        batch.quad(
-            left + inset,
-            bottom - line,
-            right - inset,
-            bottom - line,
-            left + inset,
-            bottom,
-            right - inset,
-            bottom,
-            from,
-            to,
-            bottomBlend,
-            1,
-            alpha
-        );
+    /**
+     * The part of the rounded clip from `start` to `end`, both counted down from its top edge,
+     * shaded from `from` at the top edge to `to` at the bottom one. Only the rows a corner narrows
+     * take a quad each; all between them is one quad.
+     */
+    function roundedBand(
+        { left, right, top, bottom }: ClipBox,
+        start: number,
+        end: number,
+        from: ClipInk['edge']['rgba'],
+        to: ClipInk['edge']['rgba'],
+        alpha: number
+    ): void {
+        const height = bottom - top;
+        const clipWidth = right - left;
+        const slice = (sliceStart: number, sliceEnd: number, inset: number): void => {
+            const y0 = Math.max(sliceStart, start);
+            const y1 = Math.min(sliceEnd, end);
+            if (y1 <= y0) {
+                return;
+            }
+            const x0 = left + inset;
+            const x1 = right - inset;
+            const blend0 = y0 / height;
+            const blend1 = y1 / height;
+            batch.quad(x0, top + y0, x1, top + y0, x0, top + y1, x1, top + y1, from, to, blend0, blend1, alpha);
+        };
+        let rows = 0;
+        while (rows < Math.floor(height / 2) && cornerRowInset(rows, clipWidth) > 0) {
+            rows++;
+        }
+        for (let row = 0; row < rows; row++) {
+            slice(row, row + 1, cornerRowInset(row, clipWidth));
+        }
+        slice(rows, height - rows, 0);
+        for (let row = rows - 1; row >= 0; row--) {
+            slice(height - row - 1, height - row, cornerRowInset(row, clipWidth));
+        }
+    }
+
+    function drawBody(box: ClipBox, ink: ClipInk, alpha: number): void {
+        const line = dpr;
+        roundedBand(box, 0, line, ink.edge.rgba, ink.edge.rgba, alpha);
+        roundedBand(box, line, box.bottom - box.top, ink.bodyTop.rgba, ink.bodyBottom.rgba, alpha);
     }
 
     function drawMidiNotes(
@@ -532,7 +542,8 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
         };
 
         if (clip.generating) {
-            batch.rect(box.left, box.top, box.right, box.bottom, ink.edge.rgba, generatingBodyAlpha(now) * alpha);
+            const pulse = generatingBodyAlpha(now) * alpha;
+            roundedBand(box, 0, box.bottom - box.top, ink.edge.rgba, ink.edge.rgba, pulse);
             outline(ink.edge, 4, 4, (now / 1000) * 20 * dpr);
             if (isSelected) {
                 drawSelection(box, alpha);

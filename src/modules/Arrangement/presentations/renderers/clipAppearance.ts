@@ -24,6 +24,18 @@ const MAX_HINT_BARS = 80;
 const WAVEFORM_CENTRE_DROP_CSS_PX = 4;
 const WAVEFORM_PEAK_SHARE = 0.35;
 
+/**
+ * The clip's rounded corner: how far in from its side a clip starts, on a row whose middle lies
+ * `distance` from its top or bottom edge. A clip no wider than two radii stays square. All three
+ * lengths are in one unit.
+ */
+export function clipCornerInset(distance: number, radius: number, clipWidth: number): number {
+    if (distance >= radius || clipWidth <= radius * 2) {
+        return 0;
+    }
+    return radius - Math.sqrt(radius ** 2 - (radius - distance) ** 2);
+}
+
 export function clipColor(clip: ClipRenderModel, trackColor: string): string {
     return clip.color || trackColor || TRACK_COLOR_PALETTE[0];
 }
