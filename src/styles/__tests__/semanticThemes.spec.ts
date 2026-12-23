@@ -429,7 +429,11 @@ describe('semantic light theme', () => {
         if (match === null) {
             throw new Error(`Unsupported search placeholder foreground: ${placeholderClass}`);
         }
-        const token = PLACEHOLDER_FOREGROUND_TOKENS.get(match[1]);
+        const group = match[1];
+        if (group === undefined) {
+            throw new Error(`Missing search placeholder foreground group: ${placeholderClass}`);
+        }
+        const token = PLACEHOLDER_FOREGROUND_TOKENS.get(group);
         if (token === undefined) {
             throw new Error(`Unmapped search placeholder foreground: ${placeholderClass}`);
         }
