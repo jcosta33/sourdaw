@@ -32,15 +32,16 @@ function rebaseProcessor(
     const baseParams = createDurableYeastProcessorParams(base.type, base.params);
     const pendingParams = createDurableYeastProcessorParams(pending.type, pending.params);
     const hydratedParams = createDurableYeastProcessorParams(hydrated.type, hydrated.params);
-    const mergedParams = { ...hydratedParams };
+    const mergedParams = hydratedParams;
     for (const key of new Set([...Object.keys(baseParams), ...Object.keys(pendingParams)])) {
         const hasBase = Object.hasOwn(baseParams, key);
         const hasPending = Object.hasOwn(pendingParams, key);
-        if (hasBase === hasPending && valuesEqual(baseParams[key], pendingParams[key])) {
+        const pendingParam = pendingParams[key];
+        if (hasBase === hasPending && valuesEqual(baseParams[key], pendingParam)) {
             continue;
         }
-        if (hasPending) {
-            mergedParams[key] = pendingParams[key]!;
+        if (hasPending && pendingParam !== undefined) {
+            mergedParams[key] = pendingParam;
         } else {
             delete mergedParams[key];
         }
