@@ -504,8 +504,11 @@ const validators = {
     // tempo event without naming a position, so the exact-keys check rejects it.
     setTempo: (param): param is PayloadOf<'setTempo'> =>
         isObj(param) && hasExactKeys(param, ['bpm']) && isInRange(param.bpm, 20, 300),
+    // `expectedNumerator` and `expectedDenominator` are internal undo/redo conflict guards
+    // rejected through the AI action boundary.
     setTimeSignature: (param): param is PayloadOf<'setTimeSignature'> =>
         isObj(param) &&
+        hasExactKeys(param, ['numerator', 'denominator']) &&
         isInRange(param.numerator, 1, 32) &&
         (param.denominator === 2 || param.denominator === 4 || param.denominator === 8 || param.denominator === 16),
     // Only the application composes a brief write (`brief.compile`), and the Project handler reads
