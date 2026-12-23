@@ -387,9 +387,7 @@ const seedMidiTrack = (
     ccByClipId: Record<string, unknown[]> = {}
 ) => {
     const track = createTrack({ id: 'm1', name: 'midi', kind: 'midi', withoutDefaultDevice: true });
-    track.devices = [
-        { id: 'piano', name: 'Grand Boule', type: 'grand-boule', category: 'instrument', enabled: true, params: {} },
-    ];
+    track.devices = [{ id: 'piano', name: 'Grand Boule', type: 'grand-boule', bypassed: false, parameterValues: {} }];
     trackStripStub.deviceNodes = [{ deviceId: 'piano', grandBouleControls }];
     track.clips = clips;
     midiStoreState.value = { notesByClipId, ccByClipId, pitchBendByClipId: {}, probabilitySeed: 1 };
@@ -491,7 +489,7 @@ describe('playhead scheduler follow actions during early loop handover (#6369)',
         await tickAt(10.1);
         await tickAt(10.13);
         expect(onStopRequested).not.toHaveBeenCalled();
-        expect(transportStoreState.value.isPlaying).toBe(true);
+        expect(transportStoreState.value?.isPlaying).toBe(true);
         expect(playheadWrapCountRef.current).toBe(1);
     });
 
