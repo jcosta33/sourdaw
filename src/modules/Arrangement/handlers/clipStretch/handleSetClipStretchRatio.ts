@@ -109,7 +109,7 @@ export const handleSetClipStretchRatio = createHandler<'setClipStretchRatio'>({
         }
         return toHandlerExecutionResult(written);
     },
-    describe: (action) => {
+    describe: (action, context) => {
         const clip = findClip(action.payload.clipId);
         if (!clip || !isValidRatio(action.payload.ratio)) {
             capturedStretchStates.delete(action);
@@ -119,7 +119,11 @@ export const handleSetClipStretchRatio = createHandler<'setClipStretchRatio'>({
             };
         }
         const previousState = readStretchState(clip);
-        capturedStretchStates.set(action, previousState);
+        if ((context?.actionIndex ?? 0) === 0) {
+            capturedStretchStates.set(action, previousState);
+        } else {
+            capturedStretchStates.delete(action);
+        }
         const nextState = getNextStretchState(clip, action.payload.ratio);
         return {
             label: `Set clip "${clip.name}" (${clip.id}) stretch ratio to ${action.payload.ratio}`,

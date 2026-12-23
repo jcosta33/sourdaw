@@ -308,4 +308,29 @@ describe('clipStretch conflict guards and batch compensation', () => {
         trackStore.hydrate();
         expect(handlers.fitClipToBeats.execute(capturedFit)).toEqual({ status: 'conflict' });
     });
+
+    it('commits valid multi-action clipStretch batches editing the same clip without false sibling conflicts', async () => {
+        const modeThenRatio = await executeAppActionBatch([
+            { type: 'setClipStretchMode', payload: { clipId: 'clip-1', mode: 'repitch' } },
+            { type: 'setClipStretchRatio', payload: { clipId: 'clip-1', ratio: 2 } },
+        ]);
+        expect(modeThenRatio.status).toBe('committed');
+        expect(readRawClip()).toMatchObject({ stretchMode: 'repitch', stretchRatio: 2 });
+
+        const modeThenFit = await executeAppActionBatch([
+            { type: 'setClipStretchMode', payload: { clipId: 'clip-1', mode: 'timestretch' } },
+            { type: 'fitClipToBeats', payload: { clipId: 'clip-1', targetBeats: 8 } },
+        ]);
+        expect(modeThenFit.status).toBe('committed');
+        const fitted = readRawClip();
+        expect(fitted?.stretchMode).toBe('timestretch');
+        expect((fitted?.endBeat ?? 0) - (fitted?.startBeat ?? 0)).toBe(8);
+
+        const ratioThenMode = await executeAppActionBatch([
+            { type: 'setClipStretchRatio', payload: { clipId: 'clip-1', ratio: 1.5 } },
+            { type: 'setClipStretchMode', payload: { clipId: 'clip-1', mode: 'repitch' } },
+        ]);
+        expect(ratioThenMode.status).toBe('committed');
+        expect(readRawClip()).toMatchObject({ stretchRatio: 1.5, stretchMode: 'repitch' });
+    });
 });

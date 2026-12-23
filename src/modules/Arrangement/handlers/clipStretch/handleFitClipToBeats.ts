@@ -109,7 +109,7 @@ export const handleFitClipToBeats = createHandler<'fitClipToBeats'>({
         }
         return toHandlerExecutionResult(written);
     },
-    describe: (action) => {
+    describe: (action, context) => {
         const clip = findClip(action.payload.clipId);
         if (!clip || !isValidTargetBeats(action.payload.targetBeats)) {
             capturedStretchStates.delete(action);
@@ -119,7 +119,11 @@ export const handleFitClipToBeats = createHandler<'fitClipToBeats'>({
             };
         }
         const previousState = readStretchState(clip);
-        capturedStretchStates.set(action, previousState);
+        if ((context?.actionIndex ?? 0) === 0) {
+            capturedStretchStates.set(action, previousState);
+        } else {
+            capturedStretchStates.delete(action);
+        }
         const nextState = getNextStretchState(clip, action.payload.targetBeats);
         return {
             label: `Fit clip "${clip.name}" (${clip.id}) to ${action.payload.targetBeats} beats`,
