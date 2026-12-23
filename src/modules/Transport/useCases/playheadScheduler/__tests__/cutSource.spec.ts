@@ -122,22 +122,24 @@ describe('cutSource', () => {
         expect(evaluateGainValue(events, 1, 10.75)).toBeCloseTo(0, 10);
     });
 
-    it('falls back to cancelScheduledValues and setValueAtTime at fadeStart when cancelAndHoldAtTime is absent', () => {
-        const ctx = { currentTime: 10.0 } as BaseAudioContext;
-        const gain = {
-            value: 0.6,
-            cancelScheduledValues: vi.fn(),
-            setValueAtTime: vi.fn(),
-            linearRampToValueAtTime: vi.fn(),
-        };
+    it('falls back to cancelScheduledValues at now and setValueAtTime at fadeStart when cancelAndHoldAtTime is absent', () => {
+        const now = 10.0;
+        const ctx = { currentTime: now } as BaseAudioContext;
+        const { gain: fullGain, events } = makeTimelineGain(() => now, 1);
+        fullGain.setValueAtTime(0.2, 10.5);
+        fullGain.setValueAtTime.mockClear();
+        const { cancelAndHoldAtTime: _unused, ...gain } = fullGain;
         const src = { stop: vi.fn(), fadeGainNode: { gain } } as unknown as SourceWithFade;
 
         cutSource(src, ctx, 10.75);
 
-        expect(gain.cancelScheduledValues).toHaveBeenCalledWith(10.745);
-        expect(gain.setValueAtTime).toHaveBeenCalledWith(0.6, 10.745);
+        expect(gain.cancelScheduledValues).toHaveBeenCalledWith(10.0);
+        expect(gain.setValueAtTime).toHaveBeenCalledWith(1, 10.745);
         expect(gain.linearRampToValueAtTime).toHaveBeenCalledWith(0, 10.75);
         expect(src.stop).toHaveBeenCalledWith(10.75);
+        expect(resolveProgramme(events).some((event) => event.gain === 0.2)).toBe(false);
+        expect(evaluateGainValue(events, 1, 10.5)).toBe(1);
+        expect(evaluateGainValue(events, 1, 10.745)).toBe(1);
     });
 
     it('clamps end and fadeStart to currentTime when stopAt is in the past', () => {
@@ -152,7 +154,7 @@ describe('cutSource', () => {
         expect(src.stop).toHaveBeenCalledWith(10.0);
     });
 
-    it('stops a source without fadeGainNode directly at the clamped end time', () => {
+    it('stops a source without fadeGainNode directly at stopAt', () => {
         const ctx = { currentTime: 10.0 } as BaseAudioContext;
         const src = { stop: vi.fn() } as unknown as SourceWithFade;
 

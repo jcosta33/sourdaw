@@ -15,7 +15,7 @@ export function cutSource(src: SourceWithFade, ctx: BaseAudioContext, stopAt = c
             if (typeof gain.cancelAndHoldAtTime === 'function') {
                 gain.cancelAndHoldAtTime(fadeStart);
             } else {
-                gain.cancelScheduledValues(fadeStart);
+                gain.cancelScheduledValues(now);
                 gain.setValueAtTime(gain.value, fadeStart);
             }
             gain.linearRampToValueAtTime(0, end);
