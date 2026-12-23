@@ -16,7 +16,7 @@ type MacroStripProps = {
 };
 
 function revealMacroUnit(unit: HTMLElement | null): void {
-    unit?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    unit?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
 export const MacroStrip = ({ values, onChange, compact, revealKey }: MacroStripProps): ReactElement => {

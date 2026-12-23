@@ -1,5 +1,5 @@
 import { render, screen, fireEvent } from '@testing-library/react';
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 
 import { MACRO_LABELS } from '../../../models/FermenterPatch';
 import { MacroStrip } from '../MacroStrip';
@@ -26,6 +26,16 @@ function stubScrollIntoView() {
 }
 
 describe('MacroStrip', () => {
+    let scrollStub: ReturnType<typeof stubScrollIntoView>;
+
+    beforeEach(() => {
+        scrollStub = stubScrollIntoView();
+    });
+
+    afterEach(() => {
+        scrollStub.restore();
+    });
+
     it('renders one labeled knob per macro (eight total)', () => {
         render(<MacroStrip values={[0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8]} onChange={vi.fn()} />);
         for (const label of MACRO_LABELS) {

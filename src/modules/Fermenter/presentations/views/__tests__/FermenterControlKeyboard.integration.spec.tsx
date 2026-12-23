@@ -38,7 +38,15 @@ import { FermenterPanel } from '../FermenterPanel';
 const DEVICE = 'fermenter-keyboard';
 
 describe('Fermenter real controls', () => {
+    let originalScrollIntoView: PropertyDescriptor | undefined;
+
     beforeEach(async () => {
+        originalScrollIntoView = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
+        Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+            configurable: true,
+            writable: true,
+            value: vi.fn(),
+        });
         fillCommandRegisteredPorts();
         fillCrdtDocumentRegisteredPorts();
         setProjectIdentityTransitionDependencies({ leaveCollaborationSession: async () => undefined });
@@ -81,6 +89,11 @@ describe('Fermenter real controls', () => {
     afterEach(() => {
         cleanup();
         vi.restoreAllMocks();
+        if (originalScrollIntoView) {
+            Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', originalScrollIntoView);
+        } else {
+            Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+        }
         fermenterPatchBatcher.cancel(DEVICE);
         fermenterPatchBatcher.cancel('other');
         clearHandlerRegistry();
