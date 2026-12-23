@@ -119,8 +119,8 @@ describe('the short lamp and the line', () => {
         );
         const tab = screen.getByRole('tab', { name: 'Alpha', selected: true });
 
-        expect(tab).toHaveClass('aria-selected:daw-key-on-line');
-        expect(tab).not.toHaveClass('aria-selected:daw-key-on');
+        expect(tab).toHaveClass('shadow-[inset_0_-1.5px_0_var(--color-lit)]');
+        expect(tab).not.toHaveClass('daw-key-on', 'aria-selected:daw-key-on');
     });
 
     it.each([
