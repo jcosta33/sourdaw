@@ -681,4 +681,34 @@ describe('updateNativeLiveGraphSessionTransportMaps single engine batch (#7741)'
         expect(nativeLiveMidiWriter.pendingRearm).toBe(true);
         expect(nativeLiveMidiWriter.loopBatchInFlight).toBe(false);
     });
+
+    it('marks pendingRearm when a 0-command MIDI re-arm hits an uncertain outcome', async () => {
+        const batches: AudioGraphCommandBatch[] = [];
+        installAudioAndMidiSession((batch) => {
+            batches.push(batch);
+            return Promise.resolve({
+                acceptance: 'accepted',
+                application: 'needs-reconcile',
+                compensation: 'not-attempted',
+                reason: 'partial',
+                runtimeRevision: 1,
+                reports: [],
+            });
+        });
+        mocks.readLiveMidiProgramme.mockReturnValueOnce({
+            probabilitySeed: 7,
+            exclusions: [],
+            nativeVoicedStripIds: new Set<string>(),
+            targets: [],
+        });
+        nativeLiveMidiWriter.pendingRearm = false;
+
+        const result = await updateNativeLiveGraphSessionTransportMaps({ transportMaps: mapsWith(LOOP) });
+
+        expect(result.outcome).toBe('declined');
+        expect(batches).toHaveLength(1);
+        expect(batches[0]?.commands.some((command) => command.kind === 'clear-midi')).toBe(false);
+        expect(nativeLiveMidiWriter.pendingRearm).toBe(true);
+        expect(nativeLiveMidiWriter.loopBatchInFlight).toBe(false);
+    });
 });

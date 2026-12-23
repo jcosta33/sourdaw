@@ -168,7 +168,6 @@ function settleUncertainAttempt(input: {
     owner: AudioGraphBackend;
     clipPlan: LoopPlan['clipPlan'];
     attempt: LoopAttempt;
-    hadMidiFailure: boolean;
     captureMutation: ReturnType<typeof nativeRecordingCaptureClockState.beginMutation>;
 }): void {
     if (input.attempt.withClips && input.clipPlan.kind === 'ready') {
@@ -176,11 +175,7 @@ function settleUncertainAttempt(input: {
     } else {
         invalidateFlatClock(input.owner);
     }
-    if (
-        nativeLiveGraphSession.backend === input.owner &&
-        (input.attempt.withMidi || input.hadMidiFailure) &&
-        nativeLiveMidiWriter.pass
-    ) {
+    if (nativeLiveGraphSession.backend === input.owner && nativeLiveMidiWriter.pass) {
         nativeLiveMidiWriter.pendingRearm = true;
     }
     nativeRecordingCaptureClockState.settleMutation(input.captureMutation, 'unknown');
@@ -206,7 +201,6 @@ async function runLoopAttempts(input: {
                 owner: input.owner,
                 clipPlan: input.plan.clipPlan,
                 attempt,
-                hadMidiFailure: midiRefusalReason !== null || input.plan.midiPrepFailed,
                 captureMutation: input.captureMutation,
             });
             throw error;
@@ -228,7 +222,6 @@ async function runLoopAttempts(input: {
                 owner: input.owner,
                 clipPlan: input.plan.clipPlan,
                 attempt,
-                hadMidiFailure: midiRefusalReason !== null || input.plan.midiPrepFailed,
                 captureMutation: input.captureMutation,
             });
             return { kind: 'declined', reason: result.reason };
