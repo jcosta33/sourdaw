@@ -13,17 +13,21 @@ function throwIfAborted(signal: AbortSignal | undefined): void {
     }
 }
 
+function assertNotHtmlResponse(url: string, response: Response): void {
+    const contentType = response.headers?.get('content-type');
+    const mediaType = contentType?.split(';', 1)[0]?.trim().toLowerCase();
+    if (mediaType === 'text/html' || mediaType === 'application/xhtml+xml') {
+        throw new Error(`Sample file not found: ${url} (received ${contentType})`);
+    }
+}
+
 export async function fetchAndDecode(url: string, signal?: AbortSignal): FetchAndDecodeOutput {
     const response = await fetch(url, signal ? { signal } : undefined);
     if (!response.ok) {
         throw new Error(`Failed to fetch sample: ${url} (${response.status})`);
     }
 
-    const contentType = response.headers?.get('content-type');
-    const mediaType = contentType?.split(';', 1)[0]?.trim().toLowerCase();
-    if (mediaType === 'text/html' || mediaType === 'application/xhtml+xml') {
-        throw new Error(`Sample file not found: ${url} (received ${contentType})`);
-    }
+    assertNotHtmlResponse(url, response);
 
     const arrayBuffer = await response.arrayBuffer();
     throwIfAborted(signal);
