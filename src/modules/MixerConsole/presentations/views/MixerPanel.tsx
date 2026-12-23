@@ -263,14 +263,15 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
 
                     {channelTracks.length === 0 ? (
                         <Row grow justify="center">
-                            <DawBlockedState
-                                compact
-                                eyebrow="Mixer"
-                                className="max-w-64"
-                                title="No tracks in the oven yet"
-                                description="Add a few channels to start shaping the mix."
-                                summary="Channel strips, meters, and send levels appear here once the session has tracks."
-                            />
+                            <div className="max-w-64">
+                                <DawBlockedState
+                                    compact
+                                    eyebrow="Mixer"
+                                    title="No tracks in the oven yet"
+                                    description="Add a few channels to start shaping the mix."
+                                    summary="Channel strips, meters, and send levels appear here once the session has tracks."
+                                />
+                            </div>
                         </Row>
                     ) : null}
                 </Row>

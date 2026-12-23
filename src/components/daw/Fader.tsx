@@ -8,6 +8,7 @@ import {
     useLayoutEffect,
 } from 'react';
 
+import { type ClosedProps } from '#/components/closedProps';
 import {
     dbToGain,
     faderPositionToValue,
@@ -47,7 +48,7 @@ const TONE_CLASS_NAMES: Record<Tone, string> = {
     copper: 'bg-[var(--color-accent-copper)]',
 };
 
-type FaderProps = {
+type FaderProps = ClosedProps<{
     value: number;
     /**
      * `isTransient` is `true` for the samples emitted while the cap is under the
@@ -69,7 +70,6 @@ type FaderProps = {
     bipolar?: boolean;
     height?: number;
     showScale?: boolean;
-    className?: string;
     /** Color tone for the active cap indicator */
     tone?: Tone;
     /**
@@ -91,7 +91,7 @@ type FaderProps = {
     valueScale?: FaderValueScale;
     /** Override the unity mark; audio scales default to 1 for gain and 0 for decibels. */
     unityValue?: number;
-};
+}>;
 
 /** dB marks for the fader scale */
 const DB_MARKS = [6, 0, -6, -12, -24, -48] as const;
@@ -129,7 +129,6 @@ export const Fader = ({
     bipolar = false,
     height = 150,
     showScale = false,
-    className,
     tone = 'cyan',
     unit,
     valueScale = 'linear',
@@ -442,8 +441,7 @@ export const Fader = ({
                 // `touch-none`: without it a single-finger vertical drag inside a
                 // scrolling strip is a pan candidate, and the browser answers our
                 // capture with `pointercancel` instead of letting the drag scrub.
-                'outline-none focus-visible:ring-1 focus-visible:ring-border-focus',
-                className
+                'outline-none focus-visible:ring-1 focus-visible:ring-border-focus'
             )}
             style={{ height }}
             onPointerDown={handlePointerDown}

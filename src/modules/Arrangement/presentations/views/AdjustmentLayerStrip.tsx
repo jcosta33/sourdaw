@@ -992,7 +992,6 @@ const AffectedTracksPicker = ({ layer, tracks, onClose, onChange }: AffectedTrac
                                         type="checkbox"
                                         checked={active}
                                         onChange={() => toggle(track.id)}
-                                        className="accent-[var(--color-accent-orange)]"
                                     />
                                     <span className="truncate">{track.name || track.id}</span>
                                 </Row>

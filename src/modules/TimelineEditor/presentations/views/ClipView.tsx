@@ -113,10 +113,9 @@ export const ClipView = (): ReactElement => {
 
     if (!selectedTrack) {
         return (
-            <Row align="stretch" className="h-full p-4">
+            <div className="grid h-full p-4">
                 <DawBlockedState
                     eyebrow="Clip Editor"
-                    className="flex-1"
                     title="Select a track to edit clips"
                     description="Choose a track in the arrangement, then return here to edit notes, audio, and clip automation."
                     summary="The editor follows the currently selected arrange track and opens its clips inline."
@@ -126,7 +125,7 @@ export const ClipView = (): ReactElement => {
                         </Button>
                     }
                 />
-            </Row>
+            </div>
         );
     }
 
@@ -189,14 +188,13 @@ export const ClipView = (): ReactElement => {
             return <WaveformEditor clipId={selectedClip.id} audioBufferId={selectedClip.audioBufferId} />;
         }
         return (
-            <Row align="stretch" grow className="p-4">
+            <div className="grid min-w-0 flex-1 p-4">
                 <DawEmptyState
                     compact
-                    className="flex-1"
                     title="No clips on this track"
                     description="Add or record a clip in Arrange view, then return here to edit it."
                 />
-            </Row>
+            </div>
         );
     };
 

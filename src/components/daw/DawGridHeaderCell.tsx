@@ -1,38 +1,31 @@
-import { type CSSProperties, type HTMLAttributes, type ReactElement } from 'react';
+import { type HTMLAttributes, type ReactElement } from 'react';
 
+import { type ClosedProps } from '#/components/closedProps';
 import { Row } from '#/components/layout';
-import { cn } from '#/utils/Styles/cn';
 
-type DawGridHeaderCellProps = HTMLAttributes<HTMLDivElement> & {
+type DawGridHeaderCellProps = ClosedProps<HTMLAttributes<HTMLDivElement>> & {
     accentColor?: string;
+    /** Height in pixels. */
+    height?: number;
 };
 
 export const DawGridHeaderCell = ({
     accentColor,
-    className,
-    style,
+    height,
     children,
     ...props
 }: DawGridHeaderCellProps): ReactElement => {
-    const mergedStyle: CSSProperties = accentColor
-        ? {
-              ...style,
-              borderTopWidth: 2,
-              borderTopStyle: 'solid',
-              borderTopColor: accentColor,
-          }
-        : (style ?? {});
+    const accentStyle = accentColor
+        ? { borderTopWidth: 2, borderTopStyle: 'solid' as const, borderTopColor: accentColor }
+        : undefined;
 
     return (
         <Row
             align="center"
             justify="center"
-            className={cn(
-                'daw-grid-header-cell border-b border-border-hairline px-2 text-caption font-medium text-foreground',
-                className
-            )}
-            style={mergedStyle}
             {...props}
+            className="daw-grid-header-cell truncate border-b border-border-hairline px-1 text-caption font-medium text-foreground"
+            style={{ height, ...accentStyle }}
         >
             {children}
         </Row>

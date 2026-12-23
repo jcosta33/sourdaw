@@ -458,39 +458,40 @@ const MasterChannelSurface = ({
     onPasteValue,
     onInvalidatePendingValue,
 }: MasterChannelSurfaceProps): ReactElement => (
-    <DawChannelStripShell
-        className={cn('ml-2 outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70', widthClass)}
-        role="row"
-        tabIndex={isTabStop ? 0 : -1}
-        aria-selected={isSelected}
-        aria-label="Master channel"
-        data-testid="channel-master"
-        selected={isSelected}
-        onClick={track ? () => selectTrack(track.id) : undefined}
-        onKeyDown={
-            track ? (event) => handleRovingRowKeyDown(event, 'horizontal', () => selectTrack(track.id)) : undefined
-        }
-    >
-        <div className="h-1 w-full rounded-full bg-border-active" />
-        <span className="text-[10px] font-bold text-text-primary uppercase tracking-wider">Master</span>
-        {track ? <MasterMuteButton track={track} /> : null}
-        <MixerLevelReadout
-            trackId={null}
-            clusterClassName="mt-1"
-            control={
-                <MasterGainControl
-                    value={displayGain}
-                    onChange={onChange}
-                    onEnterValue={onEnterValue}
-                    onResetToDefault={onResetToDefault}
-                    onCopyValue={onCopyValue}
-                    onPasteValue={onPasteValue}
-                    onInvalidatePendingValue={onInvalidatePendingValue}
-                />
+    <div className={cn('ml-2 grid shrink-0 grid-cols-1', widthClass)}>
+        <DawChannelStripShell
+            role="row"
+            tabIndex={isTabStop ? 0 : -1}
+            aria-selected={isSelected}
+            aria-label="Master channel"
+            data-testid="channel-master"
+            selected={isSelected}
+            onClick={track ? () => selectTrack(track.id) : undefined}
+            onKeyDown={
+                track ? (event) => handleRovingRowKeyDown(event, 'horizontal', () => selectTrack(track.id)) : undefined
             }
-            value={`${formatGainDb(displayGain)} dB`}
-        />
-    </DawChannelStripShell>
+        >
+            <div className="h-1 w-full rounded-full bg-border-active" />
+            <span className="text-[10px] font-bold text-text-primary uppercase tracking-wider">Master</span>
+            {track ? <MasterMuteButton track={track} /> : null}
+            <MixerLevelReadout
+                trackId={null}
+                clusterClassName="mt-1"
+                control={
+                    <MasterGainControl
+                        value={displayGain}
+                        onChange={onChange}
+                        onEnterValue={onEnterValue}
+                        onResetToDefault={onResetToDefault}
+                        onCopyValue={onCopyValue}
+                        onPasteValue={onPasteValue}
+                        onInvalidatePendingValue={onInvalidatePendingValue}
+                    />
+                }
+                value={`${formatGainDb(displayGain)} dB`}
+            />
+        </DawChannelStripShell>
+    </div>
 );
 
 export const MasterChannelStrip = ({

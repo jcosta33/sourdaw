@@ -36,7 +36,9 @@ export const TrackLatencySection = ({ trackId }: TrackLatencySectionProps): Reac
                     ) : null}
                 </Stack>
             ) : (
-                <DawEmptyState compact className="mx-1" title="No latency reported" />
+                <div className="mx-1">
+                    <DawEmptyState compact title="No latency reported" />
+                </div>
             )}
         </div>
     );

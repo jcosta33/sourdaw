@@ -169,31 +169,32 @@ export const SendsEditor = ({ track }: SendsEditorProps): ReactElement => {
                     ))}
                 </div>
             ) : (
-                <DawEmptyState
-                    compact
-                    className="mx-1"
-                    title="No bus tracks yet"
-                    description="Create a bus to start sharing signal between tracks."
-                    action={
-                        <Button
-                            variant="default"
-                            size="xs"
-                            onClick={() => {
-                                // The registered bus-creation action, not the
-                                // bare addTrack use case, so the bus enters
-                                // undo history (#4618) — the same gesture the
-                                // empty-timeline menu's Add Bus Track takes.
-                                void executeUserAppAction({
-                                    type: 'createBus',
-                                    payload: { name: `Bus ${buses.length + 1}` },
-                                });
-                            }}
-                        >
-                            <Plus className="size-3 mr-1" />
-                            Create Bus
-                        </Button>
-                    }
-                />
+                <div className="mx-1">
+                    <DawEmptyState
+                        compact
+                        title="No bus tracks yet"
+                        description="Create a bus to start sharing signal between tracks."
+                        action={
+                            <Button
+                                variant="default"
+                                size="xs"
+                                onClick={() => {
+                                    // The registered bus-creation action, not the
+                                    // bare addTrack use case, so the bus enters
+                                    // undo history (#4618) — the same gesture the
+                                    // empty-timeline menu's Add Bus Track takes.
+                                    void executeUserAppAction({
+                                        type: 'createBus',
+                                        payload: { name: `Bus ${buses.length + 1}` },
+                                    });
+                                }}
+                            >
+                                <Plus className="size-3 mr-1" />
+                                Create Bus
+                            </Button>
+                        }
+                    />
+                </div>
             )}
         </div>
     );

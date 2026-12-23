@@ -246,11 +246,12 @@ export const RoutingGraph = (): ReactElement => {
         return (
             <DawDiagramFrame title="Routing graph" className="h-full">
                 <Row justify="center" className="h-full p-4">
-                    <DawEmptyState
-                        title="No routing to display"
-                        description="Add tracks or buses to inspect the project signal graph."
-                        className="max-w-xs"
-                    />
+                    <div className="max-w-xs">
+                        <DawEmptyState
+                            title="No routing to display"
+                            description="Add tracks or buses to inspect the project signal graph."
+                        />
+                    </div>
                 </Row>
             </DawDiagramFrame>
         );

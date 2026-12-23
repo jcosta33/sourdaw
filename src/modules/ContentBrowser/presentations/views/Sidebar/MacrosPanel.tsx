@@ -115,12 +115,13 @@ export const MacrosPanel = (): ReactElement => {
             <div className="flex-1 overflow-y-auto">
                 {state.macros.length === 0 && !state.recording ? (
                     <Row justify="center" className="h-full p-4">
-                        <DawEmptyState
-                            compact
-                            title="No macros yet"
-                            description="Click Record to capture a repeatable command sequence."
-                            className="max-w-xs"
-                        />
+                        <div className="max-w-xs">
+                            <DawEmptyState
+                                compact
+                                title="No macros yet"
+                                description="Click Record to capture a repeatable command sequence."
+                            />
+                        </div>
                     </Row>
                 ) : (
                     <Stack gap={0.5} className="p-1">

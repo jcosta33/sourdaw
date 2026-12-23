@@ -313,12 +313,13 @@ const TrackAutomation = ({ track }: TrackAutomationSectionProps): ReactElement =
                     })}
                 </div>
             ) : (
-                <DawEmptyState
-                    compact
-                    className="mx-1"
-                    title="No automation lanes yet"
-                    description="Add gain, pan, or device automation from the + menu."
-                />
+                <div className="mx-1">
+                    <DawEmptyState
+                        compact
+                        title="No automation lanes yet"
+                        description="Add gain, pan, or device automation from the + menu."
+                    />
+                </div>
             )}
             {unsupportedClipLanes.length > 0 ? (
                 <div className="mt-2 space-y-1" aria-label="Unavailable clip automation">

@@ -1281,7 +1281,6 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                     checked={autoTail}
                                     onChange={(e) => setAutoTail(e.target.checked)}
                                     disabled={exporting}
-                                    className="accent-[var(--color-lit)]"
                                 />
                                 Auto-detect
                             </Row>

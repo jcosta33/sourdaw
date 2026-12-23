@@ -662,11 +662,12 @@ export const ModulationMatrix = (): ReactElement => {
             <section aria-label="Modulators and mappings" className="min-h-0 flex-1 overflow-auto overscroll-contain">
                 <Stack gap={2} className="p-2">
                     {modulators.length === 0 ? (
-                        <DawEmptyState
-                            title="No modulators"
-                            description="Create an LFO or step modulator to animate device parameters during playback."
-                            className="mx-auto mt-6 max-w-sm"
-                        />
+                        <div className="mx-auto mt-6 max-w-sm">
+                            <DawEmptyState
+                                title="No modulators"
+                                description="Create an LFO or step modulator to animate device parameters during playback."
+                            />
+                        </div>
                     ) : (
                         modulators.map((modulator) => (
                             <ModulatorCard key={modulator.id} modulator={modulator} tracks={tracks} />

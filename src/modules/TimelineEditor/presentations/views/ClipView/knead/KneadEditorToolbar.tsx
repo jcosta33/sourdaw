@@ -137,7 +137,6 @@ const KneadHumanizeControls = ({ clipId, kneadState }: KneadStateControlProps): 
                         formantPreserve: event.target.checked,
                     }))
                 }
-                className="cursor-pointer"
                 id="formant-toggle"
             />
             <label

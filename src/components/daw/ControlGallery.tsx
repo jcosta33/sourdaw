@@ -360,7 +360,9 @@ function SliderGallery(): ReactElement {
             <Slider className="w-48" value={level} onValueChange={setLevel} aria-label="Gallery level slider" />
             <Slider className="w-48" value={[60]} disabled aria-label="Gallery disabled slider" />
             <Slider orientation="vertical" value={[70]} aria-label="Gallery vertical slider" />
-            <BipolarSlider className="w-48" value={pan} onValueChange={setPan} min={-1} max={1} label="Pan" />
+            <div className="w-48">
+                <BipolarSlider value={pan} onValueChange={setPan} min={-1} max={1} label="Pan" />
+            </div>
         </GallerySection>
     );
 }

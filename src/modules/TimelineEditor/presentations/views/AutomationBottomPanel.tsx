@@ -208,14 +208,15 @@ export const AutomationBottomPanel = (): ReactElement => {
     if (!selectedTrack) {
         return (
             <Row justify="center" className="h-full bg-surface-base/60">
-                <DawBlockedState
-                    compact
-                    eyebrow="Automation"
-                    className="mx-4 w-full max-w-sm"
-                    title="No track selected"
-                    description="Select a track to shape its automation curves."
-                    summary="Automation lanes attach to a track and expose its volume, pan, and device parameters."
-                />
+                <div className="mx-4 w-full max-w-sm">
+                    <DawBlockedState
+                        compact
+                        eyebrow="Automation"
+                        title="No track selected"
+                        description="Select a track to shape its automation curves."
+                        summary="Automation lanes attach to a track and expose its volume, pan, and device parameters."
+                    />
+                </div>
             </Row>
         );
     }
@@ -224,13 +225,14 @@ export const AutomationBottomPanel = (): ReactElement => {
         if (trackLanes.length === 0) {
             return (
                 <Row justify="center" className="h-full p-4">
-                    <DawEmptyState
-                        compact
-                        className="w-full max-w-sm"
-                        title="No automation lanes yet"
-                        description="Add a lane to shape volume, pan, or device parameters over time."
-                        action={<AutomationAddLaneControl params={unusedParams} onAdd={handleAddLane} />}
-                    />
+                    <div className="w-full max-w-sm">
+                        <DawEmptyState
+                            compact
+                            title="No automation lanes yet"
+                            description="Add a lane to shape volume, pan, or device parameters over time."
+                            action={<AutomationAddLaneControl params={unusedParams} onAdd={handleAddLane} />}
+                        />
+                    </div>
                 </Row>
             );
         }

@@ -68,15 +68,12 @@ export const PluginBrowser = ({ selectedTrackId, searchQuery }: PluginBrowserPro
                     <TooltipTrigger asChild>
                         <DawEmptyState
                             compact
-                            className="cursor-not-allowed opacity-50"
                             icon={<Monitor className="size-5" aria-hidden="true" />}
                             title="CLAP and VST®3 plugins"
                             description="Desktop app required"
                         />
                     </TooltipTrigger>
-                    <TooltipContent side="top" className="max-w-64 text-center">
-                        {DISABLED_REASONS.nativePlugins}
-                    </TooltipContent>
+                    <TooltipContent side="top">{DISABLED_REASONS.nativePlugins}</TooltipContent>
                 </Tooltip>
             </Stack>
         );

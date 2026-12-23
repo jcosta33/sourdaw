@@ -225,7 +225,6 @@ export const StatusBar = (): ReactElement => {
                 carries audio-thread deadline health, so this stays explicitly qualified. */}
             <DawMetricCluster
                 aria-hidden="true"
-                className="shrink-0 whitespace-nowrap"
                 label="UI CPU"
                 title="Main-thread load estimate (idle time and frame overrun). Not audio-thread load — see the engine dot for missed render deadlines."
                 meter={<DawMeterBar className="w-10" fillRef={cpuBarRef} />}
@@ -235,29 +234,26 @@ export const StatusBar = (): ReactElement => {
                     </span>
                 }
             />
-            <DawMetricCluster
-                ref={memContainerRef}
-                aria-hidden="true"
-                className="shrink-0 whitespace-nowrap"
-                label="JS MEM"
-                title="Renderer JavaScript heap (performance.memory.usedJSHeapSize). Not total process usage — excludes native audio, plugins, sample pools, workers, and GPU memory."
-                style={{ display: 'none' }}
-                value={
-                    <span ref={memTextRef} className="font-mono text-[10px] text-muted-foreground">
-                        0 MB
-                    </span>
-                }
-            />
+            <div ref={memContainerRef} className="shrink-0" style={{ display: 'none' }}>
+                <DawMetricCluster
+                    aria-hidden="true"
+                    label="JS MEM"
+                    title="Renderer JavaScript heap (performance.memory.usedJSHeapSize). Not total process usage — excludes native audio, plugins, sample pools, workers, and GPU memory."
+                    value={
+                        <span ref={memTextRef} className="font-mono text-[10px] text-muted-foreground">
+                            0 MB
+                        </span>
+                    }
+                />
+            </div>
             {/* This is the local LLM engine state, not GPU utilisation. */}
             <DawMetricCluster
-                className="shrink-0 whitespace-nowrap"
                 label="AI Model"
                 title="Local AI model state — not GPU utilisation."
                 value={renderAiModelValue()}
             />
             {activeRenderCount > 0 ? (
                 <DawMetricCluster
-                    className="shrink-0 whitespace-nowrap"
                     label="AI Render"
                     value={
                         <span className="animate-pulse font-mono text-[10px] text-[var(--color-accent-cyan)]">
@@ -268,7 +264,6 @@ export const StatusBar = (): ReactElement => {
             ) : null}
             <DawMetricCluster
                 aria-hidden="true"
-                className="shrink-0 whitespace-nowrap"
                 label="Out"
                 meter={<DawMeterBar className="w-16" fillRef={masterLevelBarRef} fillClassName="duration-75" />}
                 value={

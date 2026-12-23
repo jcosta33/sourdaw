@@ -54,9 +54,4 @@ describe('DawEmptyState', () => {
         expect(screen.getByText('Title')).toHaveClass('text-xs');
         expect(screen.getByText('Desc')).toHaveClass('text-caption');
     });
-
-    it('should merge custom className onto the root', () => {
-        const { container } = render(<DawEmptyState title="T" className="extra-root" />);
-        expect(container.firstElementChild).toHaveClass('extra-root', 'daw-empty-state-surface');
-    });
 });

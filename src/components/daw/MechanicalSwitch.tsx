@@ -1,14 +1,14 @@
 import { type ReactElement } from 'react';
 
+import { type ClosedProps } from '#/components/closedProps';
 import { cn } from '#/utils/Styles/cn';
 
-type MechanicalSwitchProps = {
+type MechanicalSwitchProps = ClosedProps<{
     checked: boolean;
     onChange: (checked: boolean) => void;
-    className?: string;
     label?: string;
     size?: 'sm' | 'md' | 'lg';
-};
+}>;
 
 /**
  * MechanicalSwitch
@@ -16,13 +16,7 @@ type MechanicalSwitchProps = {
  * A piece of the sheet raised in a black inlay. On, it sits up and the light under the key fills the
  * inlay below it; off, it sits down and the inlay is dark.
  */
-export function MechanicalSwitch({
-    checked,
-    onChange,
-    className,
-    label,
-    size = 'md',
-}: MechanicalSwitchProps): ReactElement {
+export function MechanicalSwitch({ checked, onChange, label, size = 'md' }: MechanicalSwitchProps): ReactElement {
     const sizeConfig = {
         sm: 'w-4 h-7',
         md: 'w-6 h-10',
@@ -30,7 +24,7 @@ export function MechanicalSwitch({
     };
 
     return (
-        <div className={cn('flex flex-col items-center gap-1.5', className)}>
+        <div className="flex flex-col items-center gap-1.5">
             <button
                 type="button"
                 role="switch"

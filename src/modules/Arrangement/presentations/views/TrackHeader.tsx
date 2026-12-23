@@ -177,62 +177,51 @@ function FolderTrackHeader({ track, isSelected, trackHeight, freezeErrorContent 
 
     return (
         <TrackContextMenu track={track}>
-            <DawHierarchyRow
-                as="div"
-                active={isSelected}
-                className={cn(
-                    'relative shrink-0 border-b border-border-soft px-1 py-0',
-                    isSelected ? 'bg-surface-overlay' : '',
-                    getHiddenTrackRowClass(track.hidden),
-                    isDrumMachine ? 'bg-surface-panel hover:bg-surface-base' : 'bg-surface-tray hover:bg-surface-base'
-                )}
-                title={track.name}
-                titleClassName="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground select-none"
-                startSlot={
-                    <>
-                        <Button
-                            variant="ghost"
-                            size="icon-xs"
-                            aria-label={
-                                track.collapsed ? `Expand folder ${track.name}` : `Collapse folder ${track.name}`
-                            }
-                            onClick={(event) => {
-                                event.stopPropagation();
-                                toggleFolderCollapse(track.id);
-                            }}
-                            className="size-5 shrink-0"
-                        >
-                            {track.collapsed ? (
-                                <ChevronRight className="size-3" aria-hidden="true" />
-                            ) : (
-                                <ChevronDown className="size-3" aria-hidden="true" />
-                            )}
-                        </Button>
-                        <FolderIcon
-                            className={cn(
-                                'size-3 shrink-0',
-                                isDrumMachine
-                                    ? 'text-[var(--color-accent-blue)]/80'
-                                    : 'text-[var(--color-accent-peach)]/70'
-                            )}
-                            aria-hidden="true"
-                        />
-                    </>
-                }
-                endSlot={
-                    <>
-                        <HiddenTrackBadge hidden={track.hidden} />
-                        {freezeErrorContent}
-                    </>
-                }
-                style={{
-                    height: trackHeight,
-                    boxShadow: isSelected
-                        ? 'inset 0 1px 3px rgba(0,0,0,0.5), 0 1px 0 rgba(255,255,255,0.03)'
-                        : 'inset 0 1px 0 rgba(255,255,255,0.03)',
-                    borderTop: '1px solid rgba(255,255,255,0.04)',
-                }}
-            />
+            <div className={getHiddenTrackRowClass(track.hidden)}>
+                <DawHierarchyRow
+                    as="div"
+                    active={isSelected}
+                    height={trackHeight}
+                    title={track.name}
+                    startSlot={
+                        <>
+                            <Button
+                                variant="ghost"
+                                size="icon-xs"
+                                aria-label={
+                                    track.collapsed ? `Expand folder ${track.name}` : `Collapse folder ${track.name}`
+                                }
+                                onClick={(event) => {
+                                    event.stopPropagation();
+                                    toggleFolderCollapse(track.id);
+                                }}
+                                className="size-5 shrink-0"
+                            >
+                                {track.collapsed ? (
+                                    <ChevronRight className="size-3" aria-hidden="true" />
+                                ) : (
+                                    <ChevronDown className="size-3" aria-hidden="true" />
+                                )}
+                            </Button>
+                            <FolderIcon
+                                className={cn(
+                                    'size-3 shrink-0',
+                                    isDrumMachine
+                                        ? 'text-[var(--color-accent-blue)]/80'
+                                        : 'text-[var(--color-accent-peach)]/70'
+                                )}
+                                aria-hidden="true"
+                            />
+                        </>
+                    }
+                    endSlot={
+                        <>
+                            <HiddenTrackBadge hidden={track.hidden} />
+                            {freezeErrorContent}
+                        </>
+                    }
+                />
+            </div>
         </TrackContextMenu>
     );
 }

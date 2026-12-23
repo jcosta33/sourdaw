@@ -67,15 +67,12 @@ export const PluginScanSettings = (): ReactElement | null => {
                     <TooltipTrigger asChild>
                         <DawEmptyState
                             compact
-                            className="cursor-not-allowed opacity-50"
                             icon={<Monitor className="size-4" aria-hidden="true" />}
                             title="Plugin scanning unavailable"
                             description="Desktop app required"
                         />
                     </TooltipTrigger>
-                    <TooltipContent side="top" className="max-w-64 text-center">
-                        {DISABLED_REASONS.pluginScanning}
-                    </TooltipContent>
+                    <TooltipContent side="top">{DISABLED_REASONS.pluginScanning}</TooltipContent>
                 </Tooltip>
             </section>
         );

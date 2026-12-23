@@ -104,12 +104,13 @@ export const TrackClipsSection = ({ track, onSelectClip }: TrackClipsSectionProp
                     ))}
                 </div>
             ) : (
-                <DawEmptyState
-                    compact
-                    className="mx-1"
-                    title="No clips on this track"
-                    description="Record, drag in, or generate a clip to start editing."
-                />
+                <div className="mx-1">
+                    <DawEmptyState
+                        compact
+                        title="No clips on this track"
+                        description="Record, drag in, or generate a clip to start editing."
+                    />
+                </div>
             )}
         </div>
     );
