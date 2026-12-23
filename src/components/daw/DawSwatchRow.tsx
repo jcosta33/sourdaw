@@ -1,0 +1,38 @@
+import { type ReactElement } from 'react';
+
+import { Check } from 'lucide-react';
+
+import { type ClosedProps } from '#/components/closedProps';
+
+type DawSwatchRowProps = ClosedProps<{
+    colors: readonly { value: string; label: string }[];
+    value: string | undefined;
+    onChange: (value: string) => void;
+}>;
+
+/**
+ * White below Lab lightness 49.4 and black above it, worked out by the browser so that a chip
+ * painted with a CSS variable gets the right tick too.
+ */
+const tickColor = (color: string): string => `lab(from ${color} calc((49.4 - l) * 1000) 0 0)`;
+
+export const DawSwatchRow = ({ colors, value, onChange }: DawSwatchRowProps): ReactElement => (
+    <div className="flex flex-wrap gap-1">
+        {colors.map((color) => {
+            const chosen = color.value === value;
+            return (
+                <button
+                    key={color.value}
+                    type="button"
+                    aria-pressed={chosen}
+                    aria-label={color.label}
+                    className="flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/14 hover:ring-1 hover:ring-foreground/30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring aria-pressed:ring-2 aria-pressed:ring-text-primary aria-pressed:ring-offset-1 aria-pressed:ring-offset-surface-overlay"
+                    style={{ backgroundColor: color.value, color: tickColor(color.value) }}
+                    onClick={() => onChange(color.value)}
+                >
+                    {chosen ? <Check className="size-3" strokeWidth={3} aria-hidden="true" /> : null}
+                </button>
+            );
+        })}
+    </div>
+);

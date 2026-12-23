@@ -1,0 +1,46 @@
+import { render, screen } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+
+import { DawKeySlot } from '../DawKeySlot';
+
+describe('DawKeySlot', () => {
+    it('adds no role of its own and passes the one it is given through', () => {
+        const { container } = render(<DawKeySlot>Keys</DawKeySlot>);
+        expect(container.firstChild).not.toHaveAttribute('role');
+
+        render(
+            <DawKeySlot role="group" aria-label="Theme">
+                Keys
+            </DawKeySlot>
+        );
+        expect(screen.getByRole('group', { name: 'Theme' })).toHaveClass('daw-inset-surface');
+    });
+
+    it('gives its keys equal columns at full width without handing fullWidth to the DOM', () => {
+        render(
+            <DawKeySlot role="group" aria-label="Wide" fullWidth>
+                Keys
+            </DawKeySlot>
+        );
+
+        const slot = screen.getByRole('group', { name: 'Wide' });
+        expect(slot).toHaveClass('grid', 'w-full', 'auto-cols-fr', 'grid-flow-col');
+        expect(slot).not.toHaveAttribute('fullwidth');
+    });
+
+    it('does not accept styling', () => {
+        const styled = { className: 'p-4' };
+        render(
+            <>
+                {/* @ts-expect-error className is not a styling door on this component */}
+                <DawKeySlot className="p-4">a</DawKeySlot>
+                {/* @ts-expect-error style is not a styling door on this component */}
+                <DawKeySlot style={{ padding: 4 }}>b</DawKeySlot>
+                {/* @ts-expect-error a spread cannot carry styling in either */}
+                <DawKeySlot {...styled}>c</DawKeySlot>
+            </>
+        );
+
+        expect(screen.getByText('b')).toBeInTheDocument();
+    });
+});

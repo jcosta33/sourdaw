@@ -2,16 +2,19 @@ import { useState, type ReactElement } from 'react';
 
 import { BipolarSlider } from '#/components/ui/bipolar-slider';
 import { Button } from '#/components/ui/button';
+import { Input } from '#/components/ui/input';
 import { Slider } from '#/components/ui/slider';
 import { Switch } from '#/components/ui/switch';
 import tokenSource from '#/styles/tokens.css?raw';
 import { FADER_MAX_GAIN, formatGainDb } from '#/utils/audioLevelLaw';
 
 import { DawDisplaySurface } from './DawDisplaySurface';
+import { DawKeySlot } from './DawKeySlot';
 import { DawMeterBar } from './DawMeterBar';
 import { DawPluginChip } from './DawPluginChip';
 import { DawPluginLed } from './DawPluginLed';
 import { DawPluginToggle } from './DawPluginToggle';
+import { DawSwatchRow } from './DawSwatchRow';
 import { DawTransportCluster } from './DawTransportCluster';
 import { Fader } from './Fader';
 import { LatchButton } from './LatchButton';
@@ -46,9 +49,17 @@ const BUTTON_VARIANTS = [
     'ghost',
     'danger',
     'destructive',
+    'ghost-danger',
     'link',
 ] as const;
-const BUTTON_SIZES = ['xs', 'sm', 'default', 'lg'] as const;
+const BUTTON_SIZES = ['xs', 'sm', 'default', 'inline'] as const;
+const SLOT_CHOICES = ['Left', 'Centre', 'Right'] as const;
+const SWATCHES = [
+    { value: 'var(--color-text-primary)', label: 'Text colour' },
+    { value: 'var(--color-bg-app)', label: 'App colour' },
+    { value: 'var(--color-accent-amber)', label: 'Amber' },
+    { value: 'var(--color-accent-indigo)', label: 'Indigo' },
+] as const;
 const LATCH_VARIANTS = ['lit', 'solo', 'mute', 'record', 'play', 'primary'] as const;
 const LIT_LATCHES = [
     { variant: 'solo', label: 'S', name: 'Latched solo' },
@@ -210,6 +221,78 @@ function ButtonGallery(): ReactElement {
                     </Button>
                 ))}
             </div>
+        </GallerySection>
+    );
+}
+
+function KeySlotGallery(): ReactElement {
+    const [choice, setChoice] = useState<string>('Left');
+    return (
+        <GallerySection title="Key slot">
+            {[false, true].map((fullWidth) => (
+                <DawKeySlot
+                    key={String(fullWidth)}
+                    fullWidth={fullWidth}
+                    role="group"
+                    aria-label={fullWidth ? 'Full width slot' : 'Fitted slot'}
+                >
+                    {SLOT_CHOICES.map((label) => (
+                        <Button
+                            key={label}
+                            variant="segment"
+                            size="sm"
+                            aria-pressed={choice === label}
+                            disabled={label === 'Right'}
+                            onClick={() => setChoice(label)}
+                        >
+                            {label}
+                        </Button>
+                    ))}
+                </DawKeySlot>
+            ))}
+        </GallerySection>
+    );
+}
+
+function RowGallery(): ReactElement {
+    return (
+        <GallerySection title="Row">
+            <div className="flex w-64 flex-col gap-1">
+                <Button variant="row">Row at rest</Button>
+                <Button variant="row" aria-current="true">
+                    Row selected
+                </Button>
+                <Button variant="row">
+                    <span className="flex flex-col">
+                        <span>Two-line row</span>
+                        <span className="text-[11px] text-text-secondary">A second line of detail</span>
+                    </span>
+                </Button>
+                <Button variant="row" disabled>
+                    Row disabled
+                </Button>
+            </div>
+        </GallerySection>
+    );
+}
+
+function InlineInputGallery(): ReactElement {
+    return (
+        <GallerySection title="Inline input">
+            <Input variant="inline" aria-label="Gallery inline input" defaultValue="Rename me" />
+            <Input variant="inline" aria-label="Gallery invalid inline input" defaultValue="Invalid" aria-invalid />
+            <Input variant="inline" aria-label="Gallery disabled inline input" defaultValue="Disabled" disabled />
+        </GallerySection>
+    );
+}
+
+function SwatchGallery(): ReactElement {
+    const [lightChoice, setLightChoice] = useState('var(--color-text-primary)');
+    const [darkChoice, setDarkChoice] = useState('var(--color-bg-app)');
+    return (
+        <GallerySection title="Swatch row">
+            <DawSwatchRow colors={SWATCHES} value={lightChoice} onChange={setLightChoice} />
+            <DawSwatchRow colors={SWATCHES} value={darkChoice} onChange={setDarkChoice} />
         </GallerySection>
     );
 }
@@ -441,6 +524,10 @@ export function ControlGallery({ tokenCss = tokenSource }: { tokenCss?: string }
                 <FaderGallery />
                 <ToggleGallery />
                 <ButtonGallery />
+                <KeySlotGallery />
+                <RowGallery />
+                <InlineInputGallery />
+                <SwatchGallery />
                 <LatchGallery />
                 <ChipGallery />
                 <SwitchGallery />

@@ -62,4 +62,24 @@ describe('Input', () => {
         expect(onCompositionEnd).toHaveBeenCalledOnce();
         expect(parentKeyDown).toHaveBeenCalledOnce();
     });
+    it('keeps composing Enter away from handlers on an inline input', () => {
+        const onKeyDown = vi.fn();
+        render(<Input variant="inline" aria-label="Name" onKeyDown={onKeyDown} />);
+        const input = screen.getByRole('textbox', { name: 'Name' });
+
+        fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+        expect(onKeyDown).not.toHaveBeenCalled();
+        fireEvent.keyDown(input, { key: 'Enter' });
+        expect(onKeyDown).toHaveBeenCalledOnce();
+    });
+
+    it('draws an inline input with no surface and keeps an invalid value marked', () => {
+        render(<Input variant="inline" aria-label="Name" aria-invalid />);
+
+        const input = screen.getByRole('textbox', { name: 'Name' });
+        expect(input).toHaveClass('bg-transparent', 'text-inherit', 'focus-visible:border-current');
+        expect(input).toHaveClass('aria-invalid:border-destructive', 'min-h-5');
+        expect(input).not.toHaveClass('daw-inset-surface');
+        expect(input).not.toHaveAttribute('variant');
+    });
 });

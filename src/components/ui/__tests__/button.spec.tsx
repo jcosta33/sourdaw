@@ -138,6 +138,137 @@ describe('Button', () => {
         }
     );
 
+    it('leaves a segment flat at rest and lights it from each selection attribute', () => {
+        render(
+            <>
+                <Button type="button" variant="segment">
+                    Rest
+                </Button>
+                <Button type="button" variant="segment" aria-pressed>
+                    Pressed
+                </Button>
+                <Button type="button" variant="segment" role="radio" aria-checked="true">
+                    Checked
+                </Button>
+                <Button type="button" variant="segment" role="tab" aria-selected>
+                    Selected
+                </Button>
+                <Button type="button" variant="segment" aria-expanded>
+                    Expanded
+                </Button>
+            </>
+        );
+
+        for (const name of ['Rest', 'Expanded']) {
+            const button = screen.getByRole('button', { name });
+            expect(button).toHaveClass('border-transparent', 'text-text-secondary');
+            expect(button).not.toHaveClass('daw-key-on');
+            expect(button).not.toHaveClass('daw-key');
+        }
+        for (const button of [
+            screen.getByRole('button', { name: 'Pressed' }),
+            screen.getByRole('radio', { name: 'Checked' }),
+            screen.getByRole('tab', { name: 'Selected' }),
+        ]) {
+            expect(button).toHaveClass('daw-key-on', 'text-text-primary');
+            expect(button).not.toHaveClass('border-transparent');
+        }
+    });
+
+    it.each([
+        { 'aria-pressed': true },
+        { 'aria-pressed': 'true' },
+        { 'aria-checked': true },
+        { 'aria-selected': 'true' },
+        { 'aria-current': true },
+        { 'aria-current': 'page' },
+        { 'aria-current': 'step' },
+    ] as const)('raises a row marked %o', (selection) => {
+        render(
+            <Button type="button" variant="row" {...selection}>
+                Line
+            </Button>
+        );
+
+        const row = screen.getByRole('button', { name: 'Line' });
+        expect(row).toHaveClass('bg-surface-raised', 'text-text-primary');
+        expect(row).not.toHaveClass('hover:bg-surface-panel');
+    });
+
+    it.each([
+        {},
+        { 'aria-pressed': false },
+        { 'aria-pressed': 'mixed' },
+        { 'aria-current': false },
+        { 'aria-current': 'false' },
+        { 'aria-expanded': true },
+    ] as const)('leaves a row marked %o at rest with a hover surface', (selection) => {
+        render(
+            <Button type="button" variant="row" {...selection}>
+                Line
+            </Button>
+        );
+
+        const row = screen.getByRole('button', { name: 'Line' });
+        expect(row).not.toHaveClass('bg-surface-raised');
+        expect(row).toHaveClass('hover:bg-surface-panel', 'w-full', 'justify-start');
+    });
+
+    it('gives a row a minimum height in place of a fixed one', () => {
+        render(
+            <Button type="button" variant="row">
+                Line
+            </Button>
+        );
+
+        const row = screen.getByRole('button', { name: 'Line' });
+        expect(row).toHaveClass('h-auto', 'min-h-7');
+        expect(row).not.toHaveClass('h-7');
+    });
+
+    it('takes fullWidth and grow without handing them to the DOM', () => {
+        const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        render(
+            <>
+                <Button type="button" fullWidth>
+                    Wide
+                </Button>
+                <Button type="button" grow>
+                    Growing
+                </Button>
+            </>
+        );
+
+        expect(screen.getByRole('button', { name: 'Wide' })).toHaveClass('w-full');
+        expect(screen.getByRole('button', { name: 'Growing' })).toHaveClass('flex-1');
+        expect(error).not.toHaveBeenCalled();
+        error.mockRestore();
+    });
+
+    it('draws an inline link with neither height nor padding', () => {
+        render(
+            <Button type="button" variant="link" size="inline">
+                Forget
+            </Button>
+        );
+
+        const link = screen.getByRole('button', { name: 'Forget' });
+        expect(link).toHaveClass('underline', 'text-text-secondary', 'text-[11px]', 'p-0', 'gap-1');
+        expect(link.className).not.toMatch(/(?:^|\s)h-\d/u);
+    });
+
+    it('turns a ghost-danger red under the pointer without filling it', () => {
+        render(
+            <Button type="button" variant="ghost-danger">
+                Remove
+            </Button>
+        );
+
+        const button = screen.getByRole('button', { name: 'Remove' });
+        expect(button).toHaveClass('text-text-secondary', 'hover:text-state-danger');
+        expect(button.className).not.toMatch(/hover:bg-/u);
+    });
+
     it('should forward click handlers', () => {
         const onClick = vi.fn();
         render(

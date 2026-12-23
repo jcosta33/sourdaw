@@ -3,6 +3,7 @@ import { type ComponentProps } from 'react';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { Slot } from 'radix-ui';
 
+import { FOCUS_ROW_CLASS_NAME, HOVER_ROW_CLASS_NAME, SELECTED_ROW_CLASS_NAME } from '#/components/daw/rowState';
 import { cn } from '#/utils/Styles/cn';
 
 /** The key states every recessed variant shares: held, pressed, checked and selected all read as on. */
@@ -23,13 +24,18 @@ const buttonVariants = cva(
         variants: {
             variant: {
                 default: NEUTRAL_KEY,
+                /** One choice in a `DawKeySlot`; its selected and resting looks are added by `Button`. */
+                segment: '',
+                /** A full-width line in a list; its selected and resting looks are added by `Button`. */
+                row: `w-full justify-start text-left whitespace-normal focus-visible:ring-0 focus-visible:outline-solid ${FOCUS_ROW_CLASS_NAME}`,
+                'ghost-danger': `border border-transparent text-text-secondary hover:text-state-danger active:text-state-danger ${ON_SURFACE}`,
                 primary:
                     'bg-primary daw-brass text-primary-foreground active:daw-brass-pressed disabled:border-border-soft disabled:bg-surface-inset disabled:bg-none disabled:text-text-secondary disabled:opacity-100 disabled:shadow-none',
                 destructive: DANGER_KEY,
                 outline: QUIET_KEY,
                 secondary: NEUTRAL_KEY,
                 ghost: `border border-transparent ${FLAT}`,
-                link: 'text-accent-cyan underline-offset-4 hover:underline',
+                link: 'text-text-secondary underline decoration-text-tertiary underline-offset-2 hover:text-text-primary hover:decoration-current',
 
                 // --- DAW Specific Custom Variants ---
                 surface: NEUTRAL_KEY,
@@ -38,18 +44,23 @@ const buttonVariants = cva(
                 bare: '',
             },
             size: {
-                default: 'h-8 px-3 text-xs rounded-sm',
+                default: 'h-7 px-3 text-xs rounded-sm',
+                inline: "gap-1 p-0 text-[11px] [&_svg:not([class*='size-'])]:size-3",
                 xs: "h-5 gap-1 rounded-micro px-1.5 text-[11px] [&_svg:not([class*='size-'])]:size-3",
                 sm: 'h-6 gap-1.5 rounded-sm px-2 text-[11px]',
-                lg: 'h-10 rounded-md px-6 text-sm',
-                icon: 'size-8 rounded-sm',
+                icon: 'size-7 rounded-sm',
                 'icon-xs':
                     "size-5 flex items-center justify-center rounded-micro p-0 [&_svg:not([class*='size-'])]:size-3",
                 'icon-sm': 'size-6 flex items-center justify-center rounded-sm p-0',
-                'icon-lg': 'size-10 flex items-center justify-center rounded-md p-0',
                 bare: '',
             },
         },
+        // A row's content can take two lines, so its sizes set a floor rather than a height.
+        compoundVariants: [
+            { variant: 'row', size: 'default', className: 'h-auto min-h-7 py-1' },
+            { variant: 'row', size: 'sm', className: 'h-auto min-h-6 py-0.5' },
+            { variant: 'row', size: 'xs', className: 'h-auto min-h-5 py-0.5' },
+        ],
         defaultVariants: {
             variant: 'default',
             size: 'default',
@@ -57,15 +68,43 @@ const buttonVariants = cva(
     }
 );
 
+type AriaState = ComponentProps<'button'>['aria-pressed'];
+
+const isOn = (state: AriaState): boolean => state === true || state === 'true';
+
+const isCurrent = (state: ComponentProps<'button'>['aria-current']): boolean =>
+    state !== undefined && state !== false && state !== 'false';
+
+/** The looks of `segment` and `row` that depend on whether the button is the selected one. */
+function selectionClassName(variant: string | null, props: ComponentProps<'button'>): string | undefined {
+    const selected = isOn(props['aria-pressed']) || isOn(props['aria-checked']) || isOn(props['aria-selected']);
+    if (variant === 'segment') {
+        return selected
+            ? 'daw-key-on text-text-primary'
+            : 'border border-transparent text-text-secondary hover:text-text-primary active:daw-key-on active:text-text-primary';
+    }
+    if (variant === 'row') {
+        return selected || isCurrent(props['aria-current'])
+            ? SELECTED_ROW_CLASS_NAME
+            : cn('text-text-secondary', HOVER_ROW_CLASS_NAME);
+    }
+    return undefined;
+}
+
 function Button({
     className,
     variant = 'default',
     size = 'default',
     asChild = false,
+    fullWidth = false,
+    grow = false,
     ...props
 }: ComponentProps<'button'> &
     VariantProps<typeof buttonVariants> & {
         asChild?: boolean;
+        fullWidth?: boolean;
+        /** Take an equal share of the free space in a flex parent. */
+        grow?: boolean;
     }) {
     const Comp = asChild ? Slot.Root : 'button';
 
@@ -74,7 +113,13 @@ function Button({
             data-slot="button"
             data-variant={variant}
             data-size={size}
-            className={cn(buttonVariants({ variant, size, className }))}
+            className={cn(
+                buttonVariants({ variant, size }),
+                selectionClassName(variant, props),
+                fullWidth && 'w-full',
+                grow && 'min-w-0 flex-1',
+                className
+            )}
             {...props}
         />
     );
