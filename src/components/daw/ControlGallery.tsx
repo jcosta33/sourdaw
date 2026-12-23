@@ -1,4 +1,4 @@
-import { useState, type ReactElement } from 'react';
+import { useState, type ReactElement, type ReactNode } from 'react';
 
 import { BipolarSlider } from '#/components/ui/bipolar-slider';
 import { Button } from '#/components/ui/button';
@@ -29,6 +29,20 @@ const KNOB_TONES = [
     'lavender',
     'mint',
     'steel',
+    'danger',
+    'rose',
+    'indigo',
+    'sage',
+    'copper',
+] as const;
+// The readout lamps have no steel tone.
+const LED_TONES = [
+    'neutral',
+    'amber',
+    'cyan',
+    'peach',
+    'lavender',
+    'mint',
     'danger',
     'rose',
     'indigo',
@@ -87,7 +101,7 @@ function readDesignTokens(source: string): DesignToken[] {
 
 const DEFAULT_DESIGN_TOKENS = readDesignTokens(tokenSource);
 
-function GallerySection({ title, children }: { title: string; children: ReactElement | ReactElement[] }): ReactElement {
+function GallerySection({ title, children }: { title: string; children: ReactNode }): ReactElement {
     const headingId = `control-gallery-${title.toLowerCase().replaceAll(' ', '-')}`;
     return (
         <section aria-labelledby={headingId} className="rounded-md border border-border bg-bg-panel p-4">
@@ -302,7 +316,7 @@ function ReadoutGallery(): ReactElement {
             <ValueField value={3} onChange={() => {}} readOnly ariaLabel="Gallery read-only value" />
             <MixerStripValue>-6.0 dB</MixerStripValue>
             <MixerStripValue size="sm">-12.0</MixerStripValue>
-            {KNOB_TONES.map((tone) => (
+            {LED_TONES.map((tone) => (
                 <DawPluginLed key={tone} tone={tone}>
                     {tone}
                 </DawPluginLed>
