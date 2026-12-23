@@ -59,26 +59,34 @@ function isRecordedAtBeatZero<TRow extends { beat: number }>(
  * into the buffer once so the commit and its redo snapshot carry those
  * declarations with the same ids. Does not consume the buffer.
  */
+function readOpenedSeed<TRow>(opened: boolean, seeds: ReadonlyMap<string, readonly TRow[]>, clipId: string) {
+    if (!opened) {
+        return [];
+    }
+    return seeds.get(clipId) ?? [];
+}
+
 export function planRecordedControllers({ clip }: PlanRecordedControllersInput): RecordedControllerPlan {
-    const { buffers, openedClipIds, heldPedalSeeds, bendRangeSeeds, heldWheelSeeds } = recordedControllerTakeState;
+    const { buffers, openedClipIds, carriedOverClips, heldPedalSeeds, bendRangeSeeds, heldWheelSeeds } =
+        recordedControllerTakeState;
     const opened = openedClipIds.has(clip.id);
-    if (opened && recordedControllerTakeState.carriedOverClips.has(clip.id)) {
+    if (opened && carriedOverClips.has(clip.id)) {
         declareOverdubRegisteredState(clip.id);
     }
     const buffer = buffers.get(clip.id);
     const recordedCc = buffer?.cc ?? [];
     const recordedPitchBend = buffer?.pitchBend ?? [];
-    const seedRows = ((opened ? heldPedalSeeds.get(clip.id) : undefined) ?? []).filter(
+    const seedRows = readOpenedSeed(opened, heldPedalSeeds, clip.id).filter(
         (seed) =>
             !isRecordedAtBeatZero(
                 recordedCc,
                 (row) => row.controller === seed.controller && row.channel === seed.channel
             )
     );
-    const wheelRows = ((opened ? heldWheelSeeds.get(clip.id) : undefined) ?? []).filter(
+    const wheelRows = readOpenedSeed(opened, heldWheelSeeds, clip.id).filter(
         (seed) => !isRecordedAtBeatZero(recordedPitchBend, (row) => pitchBendLaneKey(row) === pitchBendLaneKey(seed))
     );
-    const bendRangeRows = (opened ? bendRangeSeeds.get(clip.id) : undefined) ?? [];
+    const bendRangeRows = readOpenedSeed(opened, bendRangeSeeds, clip.id);
     const takenRows = [...bendRangeRows, ...seedRows, ...recordedCc];
 
     const lifts = planPedalLifts({

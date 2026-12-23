@@ -26,14 +26,23 @@ function hasCapturedPrefix(
     );
 }
 
-function consumeBufferPrefix(
-    clipId: string,
-    buffer: RecordedControllerBuffer | undefined,
-    ccIds: readonly string[],
-    bendIds: readonly string[],
-    carried: RecordedRowCounts | undefined,
-    stateAfterDeclared: readonly MidiCC[] | undefined
-): boolean {
+type ConsumeBufferPrefixInput = {
+    clipId: string;
+    buffer: RecordedControllerBuffer | undefined;
+    ccIds: readonly string[];
+    bendIds: readonly string[];
+    carried: RecordedRowCounts | undefined;
+    stateAfterDeclared: readonly MidiCC[] | undefined;
+};
+
+function consumeBufferPrefix({
+    clipId,
+    buffer,
+    ccIds,
+    bendIds,
+    carried,
+    stateAfterDeclared,
+}: ConsumeBufferPrefixInput): boolean {
     if (!buffer) {
         recordedControllerTakeState.buffers.delete(clipId);
         return false;
@@ -91,7 +100,7 @@ export function prepareRecordedControllersCommit(input: Parameters<typeof planRe
         if (!hasCapturedPrefix(buffer, ccIds, bendIds)) {
             return;
         }
-        const hasSuffix = consumeBufferPrefix(clipId, buffer, ccIds, bendIds, carried, stateAfterDeclared);
+        const hasSuffix = consumeBufferPrefix({ clipId, buffer, ccIds, bendIds, carried, stateAfterDeclared });
         if (carried) {
             state.carriedOverClips.delete(clipId);
         }

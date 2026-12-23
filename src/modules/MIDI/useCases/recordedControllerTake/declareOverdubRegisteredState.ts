@@ -1,6 +1,10 @@
 import { createMidiChannelControllerState } from '../../models/MidiControllerState';
 import { createMidiCC, type MidiCC } from '../../models/MidiNote';
-import { recordedControllerTakeState } from '../../repositories/webMidi/recordedControllerTakeState';
+import {
+    type RecordedControllerBuffer,
+    type RecordedRowCounts,
+    recordedControllerTakeState,
+} from '../../repositories/webMidi/recordedControllerTakeState';
 import { applyRegisteredParameterChange } from '../../services/applyRegisteredParameterChange';
 import { declareChannelState, isRegisteredParameterController } from '../../services/registeredParameterState';
 
@@ -42,6 +46,33 @@ function replayRegisteredStateAfter(startState: readonly MidiCC[], addedCc: read
  * and its redo snapshot carry them with the same ids. An overdub into an existing clip declares when its
  * pass lands (`landOverdubPass`), against the rows the clip holds by then.
  */
+function hasUndeclaredRows(buffer: RecordedControllerBuffer, takeStart: RecordedRowCounts): boolean {
+    return buffer.cc.length > takeStart.cc || buffer.pitchBend.length > takeStart.pitchBend;
+}
+
+function recordDeclaredBoundary(input: {
+    carriedOver: RecordedRowCounts;
+    buffer: RecordedControllerBuffer;
+    takeStart: RecordedRowCounts;
+    rawOverdubCc: readonly MidiCC[];
+    rawIds: ReadonlySet<string>;
+    startState: readonly MidiCC[];
+}): void {
+    const { carriedOver, buffer, takeStart, rawOverdubCc, rawIds, startState } = input;
+    const insertedIds = new Set(carriedOver.declared?.insertedIds ?? []);
+    for (const row of buffer.cc.slice(takeStart.cc)) {
+        if (!rawIds.has(row.id)) {
+            insertedIds.add(row.id);
+        }
+    }
+    carriedOver.declared = {
+        cc: buffer.cc.length,
+        pitchBend: buffer.pitchBend.length,
+        stateAfter: replayRegisteredStateAfter(startState, rawOverdubCc),
+        insertedIds,
+    };
+}
+
 export function declareOverdubRegisteredState(clipId: string): void {
     const { buffers, carriedOverClips, bendRangeSeeds } = recordedControllerTakeState;
     const buffer = buffers.get(clipId);
@@ -50,7 +81,7 @@ export function declareOverdubRegisteredState(clipId: string): void {
     }
     const carriedOver = carriedOverClips.get(clipId);
     const takeStart = carriedOver?.declared ?? carriedOver ?? { cc: 0, pitchBend: 0 };
-    if (buffer.cc.length <= takeStart.cc && buffer.pitchBend.length <= takeStart.pitchBend) {
+    if (!hasUndeclaredRows(buffer, takeStart)) {
         return;
     }
     const startState = carriedOver?.declared?.stateAfter ?? buffer.registeredStateAtFirstRow ?? [];
@@ -64,17 +95,6 @@ export function declareOverdubRegisteredState(clipId: string): void {
         overdubStartState: startState,
     });
     if (carriedOver) {
-        const insertedIds = new Set(carriedOver.declared?.insertedIds ?? []);
-        for (const row of buffer.cc.slice(takeStart.cc)) {
-            if (!rawIds.has(row.id)) {
-                insertedIds.add(row.id);
-            }
-        }
-        carriedOver.declared = {
-            cc: buffer.cc.length,
-            pitchBend: buffer.pitchBend.length,
-            stateAfter: replayRegisteredStateAfter(startState, rawOverdubCc),
-            insertedIds,
-        };
+        recordDeclaredBoundary({ carriedOver, buffer, takeStart, rawOverdubCc, rawIds, startState });
     }
 }
