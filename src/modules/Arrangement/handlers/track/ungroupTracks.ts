@@ -91,15 +91,17 @@ function matchesExpectedParents(
     const expectedIds = new Set(expectedParents.map((entry) => entry.trackId));
     const liveDirectChildren = tracks.filter((track) => track.parentId === groupId);
     if (
+        expectedIds.size !== expectedParents.length ||
         liveDirectChildren.length !== expectedParents.length ||
         liveDirectChildren.some((track) => !expectedIds.has(track.id))
     ) {
         return false;
     }
-    return expectedParents.every((entry) => {
-        const track = tracks.find((candidate) => candidate.id === entry.trackId);
-        return track !== undefined && track.parentId === entry.parentId;
-    });
+    return expectedParents.every(
+        (entry) =>
+            entry.parentId === groupId &&
+            tracks.find((candidate) => candidate.id === entry.trackId)?.parentId === groupId
+    );
 }
 
 function matchesExpectedMemberships(
@@ -107,14 +109,19 @@ function matchesExpectedMemberships(
     groupId: string,
     expectedMemberships: readonly TrackGroupMembershipSnapshot[]
 ): boolean {
+    const expectedIds = new Set(expectedMemberships.map((entry) => entry.trackId));
     const liveMemberships = tracks.filter((track) => track.groupId === groupId);
-    if (liveMemberships.length !== expectedMemberships.length) {
+    if (
+        expectedIds.size !== expectedMemberships.length ||
+        liveMemberships.length !== expectedMemberships.length ||
+        liveMemberships.some((track) => !expectedIds.has(track.id))
+    ) {
         return false;
     }
-    return expectedMemberships.every((entry) => {
-        const track = tracks.find((candidate) => candidate.id === entry.trackId);
-        return track !== undefined && track.groupId === entry.groupId;
-    });
+    return expectedMemberships.every(
+        (entry) =>
+            entry.groupId === groupId && tracks.find((candidate) => candidate.id === entry.trackId)?.groupId === groupId
+    );
 }
 
 function matchesUngroupPreconditions(action: UngroupTracksAction): boolean {

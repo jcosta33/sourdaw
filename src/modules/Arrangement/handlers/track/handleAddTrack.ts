@@ -35,8 +35,13 @@ function ensureTrackName(action: AddTrackAction, context?: HandlerMaterializatio
 const pendingCreatedTrackGuards = new WeakMap<object, { entityJson: string; midiByClipIdJson: string }>();
 
 function executeAddTrackAction(action: AddTrackAction, context?: HandlerMaterializationContext) {
+    const providedId = action.payload.id;
+    if (providedId !== undefined && getTrackStoreState()?.tracks.some((candidate) => candidate.id === providedId)) {
+        pendingCreatedTrackGuards.delete(action);
+        return { status: 'conflict' as const };
+    }
     const trackId = ensureStableCreationInputs(action);
-    if (getTrackStoreState()?.tracks.some((candidate) => candidate.id === trackId)) {
+    if (providedId === undefined && getTrackStoreState()?.tracks.some((candidate) => candidate.id === trackId)) {
         pendingCreatedTrackGuards.delete(action);
         return { status: 'conflict' as const };
     }

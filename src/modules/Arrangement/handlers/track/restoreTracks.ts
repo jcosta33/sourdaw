@@ -44,6 +44,7 @@ export const handleRestoreTracks = createHandler<'restoreTracks'>({
         for (const [index, currentRestore] of orderedActions.entries()) {
             const priorRestores = orderedActions.slice(0, index);
             const valid = handleRestoreTrack.validate(currentRestore, {
+                ...context,
                 actions: [...prefix, ...priorRestores, currentRestore],
                 actionIndex: context.actionIndex + index,
             });

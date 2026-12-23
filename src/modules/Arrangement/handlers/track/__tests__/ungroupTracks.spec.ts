@@ -81,6 +81,39 @@ describe('handleUngroupTracks', () => {
         expect(handleUngroupTracks.validate?.(legacyAction, { actions: [legacyAction], actionIndex: 0 })).toBe(false);
         expect(handleUngroupTracks.execute(legacyAction)).toEqual({ status: 'conflict' });
         expect(mocks.ungroupTracks).not.toHaveBeenCalled();
+
+        const duplicateEntries = {
+            type: 'ungroupTracks' as const,
+            payload: {
+                groupId: 'g1',
+                expectedMemberships: [
+                    { trackId: 't1', groupId: 'g1' },
+                    { trackId: 't1', groupId: 'g1' },
+                ],
+            },
+        };
+        expect(handleUngroupTracks.validate?.(duplicateEntries, { actions: [duplicateEntries], actionIndex: 0 })).toBe(
+            false
+        );
+        expect(handleUngroupTracks.execute(duplicateEntries)).toEqual({ status: 'conflict' });
+        expect(mocks.ungroupTracks).not.toHaveBeenCalled();
+
+        setTracks([
+            { ...makeTrack('t1', 'Kick'), groupId: 'g1' },
+            { ...makeTrack('t2', 'Snare'), groupId: 'g2' },
+        ]);
+        const foreignGroupEntry = {
+            type: 'ungroupTracks' as const,
+            payload: {
+                groupId: 'g1',
+                expectedMemberships: [{ trackId: 't2', groupId: 'g2' }],
+            },
+        };
+        expect(
+            handleUngroupTracks.validate?.(foreignGroupEntry, { actions: [foreignGroupEntry], actionIndex: 0 })
+        ).toBe(false);
+        expect(handleUngroupTracks.execute(foreignGroupEntry)).toEqual({ status: 'conflict' });
+        expect(mocks.ungroupTracks).not.toHaveBeenCalled();
     });
 
     it('is undoable', () => {

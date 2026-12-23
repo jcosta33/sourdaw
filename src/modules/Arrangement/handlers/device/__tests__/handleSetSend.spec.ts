@@ -390,8 +390,9 @@ describe('handleSetSend', () => {
         });
     });
 
-    it('is undoable', () => {
+    it('is undoable and declares conflict reporting', () => {
         expect(handleSetSend.undoable).toBe(true);
+        expect(handleSetSend.canReportConflict).toBe(true);
     });
 
     describe('batch context describe', () => {
