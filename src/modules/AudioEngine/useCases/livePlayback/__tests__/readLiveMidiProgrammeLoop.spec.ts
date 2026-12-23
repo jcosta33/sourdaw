@@ -17,6 +17,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { type Track } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
@@ -41,6 +42,9 @@ import { nativeLiveGraphSession } from '../nativeLiveGraphSessionState';
 import { nativeLiveMidiWriter } from '../nativeLiveMidiWriterState';
 import { pumpNativeLiveMidiWriter } from '../pumpNativeLiveMidiWriter';
 import { readLiveMidiProgramme } from '../readLiveMidiProgramme';
+import { rearmNativeLiveMidiWriterInPlace } from '../rearmNativeLiveMidiWriterInPlace';
+
+registerDeviceEnginePorts();
 
 const SAMPLE_RATE = 48_000;
 const DELAY_SECONDS = 0.25;
@@ -544,6 +548,306 @@ describe('compensated material across a loop seam', () => {
             [on(5, 61), on(7.9, 62)],
             [on(5, 61), on(7.9, 62)],
         ]);
+    });
+
+    async function renderPassSegment(
+        store: { render: (from: number, to: number) => string[] },
+        fromSeconds: number,
+        loopWraps: number,
+        region: { startSeconds: number; endSeconds: number } = LOOP
+    ): Promise<string[]> {
+        const heard: string[] = [];
+        let position = fromSeconds;
+        while (position < region.endSeconds) {
+            const next = Math.min(position + PLAYHEAD_STEP_SECONDS, region.endSeconds);
+            heard.push(...store.render(position, next).filter((entry) => entry.endsWith(':on')));
+            position = next;
+            if (next < region.endSeconds) {
+                await pumpNativeLiveMidiWriter({
+                    positionSeconds: position,
+                    loopWraps,
+                    writerEpoch: nativeLiveMidiWriter.epoch,
+                });
+            }
+        }
+        return heard;
+    }
+
+    async function startLoopAt(entrySeconds: number, delay: number) {
+        mocks.delayByStripId.set('lead', delay);
+        nativeLiveGraphSession.loopRegion = REGION;
+        nativeLiveGraphSession.loopEnabled = true;
+        const store = engineStore();
+        await armNativeLiveMidiWriter({
+            stripTracks: [strip('lead')],
+            attachedInstanceIds: new Set(),
+            carriedStripIds: new Set(['lead']),
+            sampleRate: SAMPLE_RATE,
+            positionSeconds: entrySeconds,
+        });
+        return store;
+    }
+
+    it('sounds the wrapped tail on pass 3 when re-armed in place with explicit loopWraps', async () => {
+        writeNotes('lead', [3.9, 5, 7.9]);
+        const store = await startLoopAt(3, DELAY_SECONDS);
+
+        await renderPassSegment(store, 3, 0);
+        await pumpNativeLiveMidiWriter({
+            positionSeconds: LOOP.startSeconds,
+            loopWraps: 1,
+            writerEpoch: nativeLiveMidiWriter.epoch,
+        });
+        await renderPassSegment(store, LOOP.startSeconds, 1);
+        await pumpNativeLiveMidiWriter({
+            positionSeconds: LOOP.startSeconds,
+            loopWraps: 2,
+            writerEpoch: nativeLiveMidiWriter.epoch,
+        });
+
+        await rearmNativeLiveMidiWriterInPlace({
+            positionSeconds: 4.05,
+            loopWraps: 2,
+        });
+
+        expect(await renderPassSegment(store, 4.05, 2)).toEqual([on(4.15, 62), on(5.25, 61)]);
+    });
+
+    it('sounds the wrapped tail on pass 3 when re-armed in place using the last observed loopWraps', async () => {
+        writeNotes('lead', [3.9, 5, 7.9]);
+        const store = await startLoopAt(3, DELAY_SECONDS);
+
+        await renderPassSegment(store, 3, 0);
+        await pumpNativeLiveMidiWriter({
+            positionSeconds: LOOP.startSeconds,
+            loopWraps: 1,
+            writerEpoch: nativeLiveMidiWriter.epoch,
+        });
+        await renderPassSegment(store, LOOP.startSeconds, 1);
+        // Pump at loop start on pass 3: emits 0 commands when the loop is already resident,
+        // so only observedLoopWraps records that wrap 2 was reached.
+        await pumpNativeLiveMidiWriter({
+            positionSeconds: LOOP.startSeconds,
+            loopWraps: 2,
+            writerEpoch: nativeLiveMidiWriter.epoch,
+        });
+
+        await rearmNativeLiveMidiWriterInPlace({ positionSeconds: 4.05 });
+
+        expect(await renderPassSegment(store, 4.05, 2)).toEqual([on(4.15, 62), on(5.25, 61)]);
+    });
+
+    it('still suppresses the wrapped tail until pass 2 when re-armed during the entry pass', async () => {
+        writeNotes('lead', [3.9, 5, 7.9]);
+        const store = await startLoopAt(3, DELAY_SECONDS);
+
+        await pumpNativeLiveMidiWriter({
+            positionSeconds: 4.0,
+            loopWraps: 0,
+            writerEpoch: nativeLiveMidiWriter.epoch,
+        });
+        await rearmNativeLiveMidiWriterInPlace({
+            positionSeconds: 4.05,
+            loopWraps: 0,
+        });
+
+        const pass1 = await renderPassSegment(store, 4.05, 0);
+        await pumpNativeLiveMidiWriter({
+            positionSeconds: LOOP.startSeconds,
+            loopWraps: 1,
+            writerEpoch: nativeLiveMidiWriter.epoch,
+        });
+        const pass2 = await renderPassSegment(store, LOOP.startSeconds, 1);
+
+        expect(pass1).toEqual([on(5.25, 61)]);
+        expect(pass2).toEqual([on(4.15, 62), on(5.25, 61)]);
+    });
+
+    it('starts a fresh entry pass when re-armed with seek: true after earlier wraps', async () => {
+        writeNotes('lead', [3.9, 5, 7.9]);
+        const store = await startLoopAt(3, DELAY_SECONDS);
+
+        await renderPassSegment(store, 3, 0);
+        await pumpNativeLiveMidiWriter({
+            positionSeconds: LOOP.startSeconds,
+            loopWraps: 1,
+            writerEpoch: nativeLiveMidiWriter.epoch,
+        });
+        await renderPassSegment(store, LOOP.startSeconds, 1);
+        await pumpNativeLiveMidiWriter({
+            positionSeconds: LOOP.startSeconds,
+            loopWraps: 2,
+            writerEpoch: nativeLiveMidiWriter.epoch,
+        });
+
+        await rearmNativeLiveMidiWriterInPlace({
+            positionSeconds: 4.05,
+            seek: true,
+        });
+        expect(await renderPassSegment(store, 4.05, 2)).toEqual([on(5.25, 61)]);
+
+        await rearmNativeLiveMidiWriterInPlace({
+            positionSeconds: 3,
+            seek: true,
+        });
+        expect(await renderPassSegment(store, 3, 2)).toEqual([on(4.15, 60), on(5.25, 61)]);
+    });
+
+    it('starts a fresh entry pass when the loop region changes while rolling', async () => {
+        writeNotes('lead', [3.9, 5, 7.9]);
+        const store = await startLoopAt(3, DELAY_SECONDS);
+
+        await renderPassSegment(store, 3, 0);
+        await pumpNativeLiveMidiWriter({
+            positionSeconds: LOOP.startSeconds,
+            loopWraps: 1,
+            writerEpoch: nativeLiveMidiWriter.epoch,
+        });
+        await renderPassSegment(store, LOOP.startSeconds, 1);
+        await pumpNativeLiveMidiWriter({
+            positionSeconds: LOOP.startSeconds,
+            loopWraps: 2,
+            writerEpoch: nativeLiveMidiWriter.epoch,
+        });
+
+        const nextRegion = { startSeconds: 3, endSeconds: 8, enabled: true };
+        nativeLiveGraphSession.loopRegion = nextRegion;
+        await rearmNativeLiveMidiWriterInPlace({
+            positionSeconds: 3.05,
+            loopWraps: 2,
+        });
+
+        // Under loop 3..8, note 62 (7.9 + 0.25 = 8.15) wraps to 3.15:later-passes and must stay silent
+        // on the new region's entry pass.
+        expect(await renderPassSegment(store, 3.05, 2, nextRegion)).toEqual([on(4.15, 60), on(5.25, 61)]);
+    });
+
+    it('places lead-in overshoot onto post-entry-pass across single-lap, exact boundary, and multi-lap delays', () => {
+        writeNotes('lead', [3.9]);
+        expect(placementsOf(ENTRY_LEAD_IN, 4.25)).toEqual([
+            `${frameOf(4.15)}:60:on:post-entry-pass`,
+            `${frameOf(4.65)}:60:off:post-entry-pass`,
+        ]);
+
+        writeNotes('lead', [3.75]);
+        expect(placementsOf(ENTRY_LEAD_IN, 4.25)).toEqual([
+            `${frameOf(4)}:60:on:post-entry-pass`,
+            `${frameOf(4.5)}:60:off:post-entry-pass`,
+        ]);
+
+        writeNotes('lead', [3.9]);
+        expect(placementsOf(ENTRY_LEAD_IN, 8.25)).toEqual([
+            `${frameOf(4.15)}:60:on:post-entry-pass`,
+            `${frameOf(4.65)}:60:off:post-entry-pass`,
+        ]);
+    });
+
+    it('sounds lead-in overshoot once on pass 2 and never on pass 1, 3, or 4', async () => {
+        writeNotes('lead', [3.9, 5, 7.9]);
+
+        expect(await noteOnsByPass(3, 4.25, 4)).toEqual([
+            [],
+            [on(4.15, 60), on(4.15, 62), on(5.25, 61)],
+            [on(4.15, 62), on(5.25, 61)],
+            [on(4.15, 62), on(5.25, 61)],
+        ]);
+    });
+
+    it('trims a post-entry-pass note one frame before a later-passes strike of the same key, leaving other channels ringing', () => {
+        midiStore.set({
+            probabilitySeed: 3,
+            notesByClipId: {
+                'lead-clip': [
+                    { id: 'n0', pitch: 62, startBeat: 3.75, duration: 0.5, velocity: 100, channel: 0 },
+                    { id: 'n1', pitch: 62, startBeat: 7.9, duration: 0.5, velocity: 100, channel: 0 },
+                ],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+
+        expect(placementsOf(ENTRY_LEAD_IN, 4.25)).toEqual([
+            `${frameOf(4)}:62:on:post-entry-pass`,
+            `${frameOf(4.15) - 1}:62:off:post-entry-pass`,
+            `${frameOf(4.15)}:62:on:later-passes`,
+            `${frameOf(4.65)}:62:off:later-passes`,
+        ]);
+
+        midiStore.set({
+            probabilitySeed: 3,
+            notesByClipId: {
+                'lead-clip': [
+                    { id: 'n0', pitch: 62, startBeat: 3.75, duration: 0.5, velocity: 100, channel: 1 },
+                    { id: 'n1', pitch: 62, startBeat: 7.9, duration: 0.5, velocity: 100, channel: 0 },
+                ],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+
+        expect(placementsOf(ENTRY_LEAD_IN, 4.25)).toEqual([
+            `${frameOf(4)}:62:on:post-entry-pass`,
+            `${frameOf(4.15)}:62:on:later-passes`,
+            `${frameOf(4.5)}:62:off:post-entry-pass`,
+            `${frameOf(4.65)}:62:off:later-passes`,
+        ]);
+    });
+
+    it('drops a duplicate post-entry-pass note pair sharing an exact strike frame and key with later-passes', () => {
+        midiStore.set({
+            probabilitySeed: 3,
+            notesByClipId: {
+                'lead-clip': [
+                    { id: 'n0', pitch: 62, startBeat: 3.9, duration: 0.5, velocity: 100, channel: 0 },
+                    { id: 'n1', pitch: 62, startBeat: 7.9, duration: 0.5, velocity: 100, channel: 0 },
+                ],
+            },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+
+        expect(placementsOf(ENTRY_LEAD_IN, 4.25)).toEqual([
+            `${frameOf(4.15)}:62:on:later-passes`,
+            `${frameOf(4.65)}:62:off:later-passes`,
+        ]);
+    });
+
+    it('prefetches an exact-loop-start post-entry-pass note during pass 1 before pass 2 starts', async () => {
+        writeNotes('lead', [3.75]);
+        const store = await startLoopAt(3, 4.25);
+
+        await renderPassSegment(store, 3, 0);
+        // Before pumping pass 2, the exact-4.0 note must already be resident in the engine store.
+        expect(store.render(4.0, 4.125).filter((entry) => entry.endsWith(':on'))).toEqual([on(4.0, 60)]);
+    });
+
+    it('starts a fresh entry pass when only loop endSeconds changes while rolling', async () => {
+        writeNotes('lead', [3.9, 5, 6.9]);
+        const store = await startLoopAt(3, DELAY_SECONDS);
+
+        await renderPassSegment(store, 3, 0);
+        await pumpNativeLiveMidiWriter({
+            positionSeconds: LOOP.startSeconds,
+            loopWraps: 1,
+            writerEpoch: nativeLiveMidiWriter.epoch,
+        });
+        await renderPassSegment(store, LOOP.startSeconds, 1);
+        await pumpNativeLiveMidiWriter({
+            positionSeconds: LOOP.startSeconds,
+            loopWraps: 2,
+            writerEpoch: nativeLiveMidiWriter.epoch,
+        });
+
+        const shortenedRegion = { startSeconds: 4, endSeconds: 7, enabled: true };
+        nativeLiveGraphSession.loopRegion = shortenedRegion;
+        await rearmNativeLiveMidiWriterInPlace({
+            positionSeconds: 4.05,
+            loopWraps: 2,
+        });
+
+        // Under loop 4..7, note 62 (6.9 + 0.25 = 7.15) wraps to 4.15:later-passes and must stay silent
+        // on the shortened region's entry pass.
+        expect(await renderPassSegment(store, 4.05, 2, shortenedRegion)).toEqual([on(5.25, 61)]);
     });
 });
 

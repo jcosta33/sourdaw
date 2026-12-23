@@ -98,53 +98,124 @@ function placeOnOwnTime(
     return { event: { ...event, time: placement.time }, scope: placement.scope };
 }
 
-function loopStrikesOf(placed: readonly PlacedEvent[]): AudioGraphMidiNoteEvent[] {
-    return placed.flatMap(({ event, scope }) =>
-        scope === 'every-pass' && isMidiNoteEvent(event) && event.isNoteOn ? [event] : []
+function strikesOfScope(
+    placed: readonly PlacedEvent[],
+    targetScope: LoopPassScope,
+    sampleRate: number
+): AudioGraphMidiNoteEvent[] {
+    const strikes: AudioGraphMidiNoteEvent[] = [];
+    for (const { event, scope } of placed) {
+        if (scope === targetScope && isMidiNoteEvent(event) && event.isNoteOn) {
+            strikes.push(event);
+        }
+    }
+    return strikes.sort(
+        (left, right) => secondsToFrames(left.time, sampleRate) - secondsToFrames(right.time, sampleRate)
     );
 }
 
 /**
- * End each wrapped note one frame before the loop's own next strike of its key.
+ * Trim a release one frame before the next same-key strike in `strikes` when
+ * the release would otherwise run into or past that strike.
+ */
+function trimReleaseBeforeStrike(
+    input: Readonly<{
+        entry: PlacedEvent;
+        event: AudioGraphMidiNoteEvent;
+        struck: number;
+        strikes: readonly AudioGraphMidiNoteEvent[];
+        sampleRate: number;
+    }>
+): PlacedEvent {
+    const { entry, event, struck, strikes, sampleRate } = input;
+    function frameOf(candidate: LiveMidiEvent): number {
+        return secondsToFrames(candidate.time, sampleRate);
+    }
+    const key = noteKey(event);
+    const nextStrike = strikes.find(
+        (strike) => noteKey(strike) === key && frameOf(strike) > struck && frameOf(strike) < frameOf(event)
+    );
+    if (!nextStrike) {
+        return entry;
+    }
+    // A note lasts at least one frame, as `resolveSameKeyOverlaps` keeps it.
+    const releaseFrame = Math.max(frameOf(nextStrike) - 1, struck + 1);
+    return { ...entry, event: { ...event, time: releaseFrame / sampleRate } };
+}
+
+/**
+ * End each wrapped note one frame before the loop's own next strike of its key,
+ * and resolve pass-2 collisions between `post-entry-pass` and `later-passes`.
  *
- * The projection resolves same-key overlaps on written times, where a note near
- * the loop end and one near its start never meet; wrapped, they share the next
- * pass, and the engine holds one bit per key. The wrapped strike always comes
- * first, because its overshoot past the loop end is shorter than the delay
- * every loop strike carries, so only the wrapped release moves. Compared and
+ * The projection resolves same-key overlaps on written times, where notes that
+ * fold onto the same pass never meet; on pass 2 a `post-entry-pass` note and a
+ * `later-passes` note share the engine's one-bit-per-key store. A duplicate
+ * `post-entry-pass` pair sharing an exact strike frame and key with a
+ * `later-passes` note is dropped so pass 2 never strikes one key twice on the
+ * same frame while `later-passes` stays intact for passes 3+. Compared and
  * moved on whole frames.
  */
 function endWrappedNotesBeforeLoopStrikes(placed: readonly PlacedEvent[], sampleRate: number): PlacedEvent[] {
     function frameOf(event: LiveMidiEvent): number {
         return secondsToFrames(event.time, sampleRate);
     }
-    const loopStrikes = loopStrikesOf(placed);
+    const everyPassStrikes = strikesOfScope(placed, 'every-pass', sampleRate);
+    const laterPassStrikes = strikesOfScope(placed, 'later-passes', sampleRate);
     const wrappedStrikeFrames = new Map<number, number>();
-    return placed.map((entry) => {
+    const postEntryStrikeFrames = new Map<number, number>();
+    const droppedPostEntryKeys = new Set<number>();
+    const result: PlacedEvent[] = [];
+    for (const entry of placed) {
         const { event } = entry;
-        if (entry.scope !== 'later-passes' || !isMidiNoteEvent(event)) {
-            return entry;
+        if (!isMidiNoteEvent(event)) {
+            result.push(entry);
+            continue;
         }
-        if (event.isNoteOn) {
-            wrappedStrikeFrames.set(noteKey(event), frameOf(event));
-            return entry;
+        const key = noteKey(event);
+        if (entry.scope === 'later-passes') {
+            if (event.isNoteOn) {
+                wrappedStrikeFrames.set(key, frameOf(event));
+                result.push(entry);
+                continue;
+            }
+            const struck = wrappedStrikeFrames.get(key);
+            wrappedStrikeFrames.delete(key);
+            if (struck === undefined) {
+                result.push(entry);
+                continue;
+            }
+            result.push(trimReleaseBeforeStrike({ entry, event, struck, strikes: everyPassStrikes, sampleRate }));
+            continue;
         }
-        const struck = wrappedStrikeFrames.get(noteKey(event));
-        wrappedStrikeFrames.delete(noteKey(event));
-        if (struck === undefined) {
-            return entry;
+        if (entry.scope === 'post-entry-pass') {
+            if (event.isNoteOn) {
+                const strikeFrame = frameOf(event);
+                const collidesOnFrame = laterPassStrikes.some(
+                    (strike) => noteKey(strike) === key && frameOf(strike) === strikeFrame
+                );
+                if (collidesOnFrame) {
+                    droppedPostEntryKeys.add(key);
+                    continue;
+                }
+                postEntryStrikeFrames.set(key, strikeFrame);
+                result.push(entry);
+                continue;
+            }
+            if (droppedPostEntryKeys.delete(key)) {
+                continue;
+            }
+            const struck = postEntryStrikeFrames.get(key);
+            postEntryStrikeFrames.delete(key);
+            if (struck === undefined) {
+                result.push(entry);
+                continue;
+            }
+            result.push(trimReleaseBeforeStrike({ entry, event, struck, strikes: laterPassStrikes, sampleRate }));
+            continue;
         }
-        const nextLoopStrike = loopStrikes.find(
-            (strike) =>
-                noteKey(strike) === noteKey(event) && frameOf(strike) > struck && frameOf(strike) < frameOf(event)
-        );
-        if (!nextLoopStrike) {
-            return entry;
-        }
-        // A note lasts at least one frame, as `resolveSameKeyOverlaps` keeps it.
-        const releaseFrame = Math.max(frameOf(nextLoopStrike) - 1, struck + 1);
-        return { ...entry, event: { ...event, time: releaseFrame / sampleRate } };
-    });
+        result.push(entry);
+    }
+    return result;
 }
 
 /**
