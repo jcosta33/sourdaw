@@ -5,6 +5,7 @@ import { KeyboardMusic, AudioLines, Keyboard, Palette, Cpu, Sparkles, Settings, 
 import { DawDialogBody } from '#/components/daw/DawDialogBody';
 import { DawDialogFooter } from '#/components/daw/DawDialogFooter';
 import { DawSideRail } from '#/components/daw/DawSideRail';
+import { FOCUS_ROW_CLASS_NAME, HOVER_ROW_CLASS_NAME, SELECTED_ROW_CLASS_NAME } from '#/components/daw/rowState';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '#/components/ui/dialog';
@@ -104,9 +105,10 @@ export const PreferencesDialog = ({ open, onClose, requestedSection }: Preferenc
                                     aria-current={section === item.id ? 'page' : undefined}
                                     className={cn(
                                         'flex items-center justify-start gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors',
+                                        FOCUS_ROW_CLASS_NAME,
                                         section === item.id
-                                            ? 'bg-lit/10 font-medium text-lit'
-                                            : 'text-muted-foreground hover:bg-muted/40 hover:text-foreground'
+                                            ? cn('font-medium', SELECTED_ROW_CLASS_NAME)
+                                            : cn('text-muted-foreground', HOVER_ROW_CLASS_NAME)
                                     )}
                                     onClick={() => setSection(item.id)}
                                 >
