@@ -15,26 +15,19 @@ import { schedulerSession } from '../schedulerSession';
 import { startPlayheadScheduler } from '../startPlayheadScheduler';
 import { stopPlayheadScheduler } from '../stopPlayheadScheduler';
 
-/**
- * #6369: clip follow actions must apply throughout an early loop handover
- * (`pendingSeam` active and crossing `pendingSeam.seamAudioTime`) on a 48 kHz
- * AudioContext clock at 10 s, 120 BPM, metronome off.
- */
-
+/** #6369: clip follow actions throughout an early loop handover. */
 const SAMPLE_RATE = 48_000;
 const ANCHOR_SECONDS = 10;
-
 const transportStoreState: { value: typeof defaultTransportState | null } = { value: null };
 const tempoMapStoreState: { value: { changes: unknown[] } | null } = { value: { changes: [] } };
 const trackStoreState: { value: { tracks: ReturnType<typeof createTrack>[] } | null } = { value: { tracks: [] } };
-const midiStoreState: {
-    value: {
-        notesByClipId: Record<string, unknown[]>;
-        ccByClipId: Record<string, unknown[]>;
-        pitchBendByClipId: Record<string, unknown[]>;
-        probabilitySeed: number;
-    } | null;
-} = { value: null };
+const midiStoreState: { value: ReturnType<typeof makeTrackState> | null } = { value: null };
+const makeTrackState = () => ({
+    notesByClipId: {} as Record<string, unknown[]>,
+    ccByClipId: {} as Record<string, unknown[]>,
+    pitchBendByClipId: {} as Record<string, unknown[]>,
+    probabilitySeed: 1,
+});
 const ctxTime = { now: ANCHOR_SECONDS };
 
 const noop = () => {};
@@ -241,7 +234,7 @@ type SchedulerWorkerHarness = { onmessage: ((event: { data: unknown }) => void) 
 let workerHarness: SchedulerWorkerHarness | null = null;
 let tickSequence = 0;
 
-async function tickAt(audioTimeSeconds: number, options?: { expectStopped?: boolean }): Promise<void> {
+function dispatchTick(audioTimeSeconds: number): void {
     ctxTime.now = audioTimeSeconds;
     const receivedAtMs = performance.timeOrigin + performance.now();
     if (!workerHarness?.onmessage) {
@@ -256,17 +249,29 @@ async function tickAt(audioTimeSeconds: number, options?: { expectStopped?: bool
             sentAtMs: receivedAtMs,
         },
     });
+}
+
+const tickAt = async (audioTimeSeconds: number) => {
+    dispatchTick(audioTimeSeconds);
     await vi.waitFor(
         () => {
             expect(schedulerSession.tickInFlight).toBe(false);
-            if (!options?.expectStopped) {
-                expect(playheadClockRef.audioTimeSeconds).toBe(audioTimeSeconds);
-            }
+            expect(playheadClockRef.audioTimeSeconds).toBe(audioTimeSeconds);
             expect(loggedError).not.toHaveBeenCalled();
         },
         { interval: 1 }
     );
-}
+};
+const tickAtStop = async (audioTimeSeconds: number) => {
+    dispatchTick(audioTimeSeconds);
+    await vi.waitFor(
+        () => {
+            expect(schedulerSession.tickInFlight).toBe(false);
+            expect(loggedError).not.toHaveBeenCalled();
+        },
+        { interval: 1 }
+    );
+};
 
 type FollowActionKind = 'stop' | 'play_next';
 const createClipBase = (
@@ -286,7 +291,7 @@ const createClipBase = (
     gain: 1,
     locked: false,
     muted: false,
-    ...(followAction ? { followAction } : {}),
+    followAction,
 });
 const makeAudioClip = (
     id: string,
@@ -350,7 +355,7 @@ beforeEach(() => {
     workerHarness = null;
     tempoMapStoreState.value = { changes: [] };
     trackStoreState.value = { tracks: [] };
-    midiStoreState.value = { notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {}, probabilitySeed: 1 };
+    midiStoreState.value = makeTrackState();
     metronomeSchedulingState.lastBeat = -1;
     metronomeSchedulingState.firedClickTimes.clear();
     playheadWrapCountRef.current = 0;
@@ -381,8 +386,8 @@ afterEach(() => {
 });
 
 const seedAudioTrack = (id: string, clips: ReturnType<typeof makeAudioClip>[], bufferIds = ['buf-1']) => {
-    for (const bufferId of bufferIds) {
-        buffers.set(bufferId, { duration: 16, sampleRate: SAMPLE_RATE } as AudioBuffer);
+    for (const id of bufferIds) {
+        buffers.set(id, { duration: 16, sampleRate: SAMPLE_RATE } as AudioBuffer);
     }
     const track = createTrack({ id, name: 'audio', kind: 'audio', withoutDefaultDevice: true });
     track.clips = clips;
@@ -412,22 +417,18 @@ describe('playhead scheduler follow actions during early loop handover (#6369)',
         const { onStopRequested } = startTransport(0, loopEnd);
         await tickAt(10);
         const activeBeforeEdit = sourceRecords.filter((record) => record.bufferId === 'buf-1');
-        const futureStartsBeforeEdit = activeBeforeEdit.filter((record) => record.startWhen > 10.05);
-        if (loopEnd === 0.25) {
-            expect(futureStartsBeforeEdit.length).toBeGreaterThan(0);
-        } else {
-            expect(activeBeforeEdit.length).toBeGreaterThan(0);
-        }
+        const retired =
+            loopEnd === 0.25 ? activeBeforeEdit.filter((record) => record.startWhen > 10.05) : activeBeforeEdit;
+        expect(retired.length).toBeGreaterThan(0);
         track.clips = [
             makeAudioClip('c1', 't1', 'buf-1', 0, 0.09, 'stop'),
             makeAudioClip('c2', 't1', 'buf-1', 0.15, 0.2),
         ];
         await tickAt(10.025);
-        await tickAt(10.05, { expectStopped: true });
+        await tickAtStop(10.05);
         expect(onStopRequested).toHaveBeenCalledOnce();
         expect(transportStoreState.value?.isPlaying).toBe(false);
         expect(schedulerSession.pendingSeam).toBeNull();
-        const retired = loopEnd === 0.25 ? futureStartsBeforeEdit : activeBeforeEdit;
         for (const source of retired) {
             expect(source.stops.some((stop) => stop.requestedAt <= 10.05)).toBe(true);
         }
@@ -452,10 +453,12 @@ describe('playhead scheduler follow actions during early loop handover (#6369)',
         }
         const clip2Start = sourceRecords.find((record) => record.bufferId === 'buf-2' && record.requestedAt === 10.05);
         expect(clip2Start?.startWhen).toBeCloseTo(10.05, 6);
-        if (loopEnd === 0.25) {
-            expect(schedulerSession.pendingSeam?.seamAudioTime).toBeCloseTo(10.1, 6);
-            expect(schedulerSession.pendingSeam?.anchorPosition).toBeCloseTo(0.15, 6);
-        }
+        expect(schedulerSession.pendingSeam?.seamAudioTime ?? null).toEqual(
+            loopEnd === 0.25 ? expect.closeTo(10.1, 6) : null
+        );
+        expect(schedulerSession.pendingSeam?.anchorPosition ?? null).toEqual(
+            loopEnd === 0.25 ? expect.closeTo(0.15, 6) : null
+        );
     });
 
     it('triggers dying-pass tail followAction=stop when crossing pendingSeam.seamAudioTime', async () => {
@@ -464,7 +467,7 @@ describe('playhead scheduler follow actions during early loop handover (#6369)',
         await tickAt(10);
         await tickAt(10.1);
         track.clips = [makeAudioClip('c1', 't1', 'buf-1', 0, 0.22, 'stop')];
-        await tickAt(10.13, { expectStopped: true });
+        await tickAtStop(10.13);
         expect(onStopRequested).toHaveBeenCalledOnce();
         expect(transportStoreState.value?.isPlaying).toBe(false);
     });
@@ -567,7 +570,7 @@ describe('playhead scheduler follow actions during early loop handover (#6369)',
         ];
         await tickAt(10.22);
         transportStoreState.value = { ...transportStoreState.value, tempo: 130 };
-        await tickAt(10.25, { expectStopped: true });
+        await tickAtStop(10.25);
         expect(onStopRequested).toHaveBeenCalledOnce();
     });
 
