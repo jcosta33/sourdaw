@@ -364,6 +364,19 @@ describe('LevelMeter', () => {
             expect(labelFor(container, '-24').classList.contains('invisible')).toBe(false);
             expect(labelFor(container, '-48').classList.contains('invisible')).toBe(false);
         });
+
+        it('gives the label column an in-flow aria-hidden sizer of five scale lines plus 4px padding', () => {
+            // jsdom has no layout, so this pins the markup that gives the column its
+            // intrinsic height: the absolutely placed marks contribute none on their own.
+            const { container } = renderWithTooltip(<LevelMeter trackId={null} />);
+
+            const labelColumn = container.querySelector<HTMLElement>('[role="meter"] > div');
+            expect(labelColumn).not.toBeNull();
+            const sizer = labelColumn!.querySelector<HTMLElement>(':scope > [aria-hidden="true"]');
+            expect(sizer).not.toBeNull();
+            expect(sizer!.classList.contains('absolute')).toBe(false);
+            expect(sizer!.style.height).toBe('59px');
+        });
     });
     it.each([null, 'track-17'])('forwards the exact scheduler frame to the %s peak query', (trackId) => {
         renderWithTooltip(<LevelMeter trackId={trackId} />);

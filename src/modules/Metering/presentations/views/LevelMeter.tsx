@@ -32,6 +32,10 @@ const dbToPercent = (db: number): number => Math.max(0, Math.min(100, ((db - MIN
 
 /** Line height of a scale mark (`text-[11px] leading-none`): closer marks would collide. */
 const DB_MARK_HEIGHT_PX = 11;
+/** Vertical padding the label column had when its marks were in flow (`py-0.5`). */
+const DB_LABEL_PADDING_PX = 4;
+/** In-flow height of the label column: the marks are absolute, so the column needs a sizer. */
+const DB_LABEL_COLUMN_HEIGHT_PX = DB_MARKS.length * DB_MARK_HEIGHT_PX + DB_LABEL_PADDING_PX;
 
 type DbMarkPlacement = {
     db: number;
@@ -261,6 +265,7 @@ export const LevelMeter = ({ trackId, height = 'h-full', width = 'w-2' }: LevelM
             aria-valuetext="unavailable"
         >
             <div className="relative w-6 shrink-0 min-h-0 overflow-hidden">
+                <div aria-hidden="true" style={{ height: `${DB_LABEL_COLUMN_HEIGHT_PX}px` }} />
                 {placeDbMarks(measuredHeight).map(({ db, topPercent, translate, visible }) => (
                     <span
                         key={db}
