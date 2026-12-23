@@ -40,7 +40,7 @@ import {
     replaceCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
-import { defaultMidiState } from '#/modules/MIDI/stores';
+import { defaultMidiStoreState } from '#/modules/MIDI/stores';
 import {
     getChordTrackHandlers,
     getMidiGrooveHandlers,
@@ -347,7 +347,7 @@ describe('track lifecycle and stem import reload tamper rejection (#8312 slice 4
         sessionStorage.removeItem(UNDO_SESSION_KEY);
         transportStore.set(defaultTransportState);
         setTrackStoreState(defaultTrackState);
-        setMidiStoreState(defaultMidiState);
+        setMidiStoreState(defaultMidiStoreState);
         automationStore.set({ lanes: [] });
         gainEnvelopeStore.set(defaultGainEnvelopeStoreState);
         warpStateStore.set(defaultWarpStateStoreState);

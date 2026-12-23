@@ -41,6 +41,7 @@ function makeTrackRestore(trackId: string, overrides: Partial<RestoreTrackPayloa
         clips: [clip],
         alternatives: [{ id: `alt-${trackId}`, name: 'Alternative 1', clips: [clip] }],
     };
+    const notes = [{ id: `n-${trackId}`, pitch: 60, velocity: 100, startBeat: 0, duration: 1 }];
     return {
         trackId,
         trackSnapshot: track,
@@ -53,9 +54,7 @@ function makeTrackRestore(trackId: string, overrides: Partial<RestoreTrackPayloa
         routingPatches: [],
         automationLaneSnapshots: [],
         clipSatellites: [],
-        midiNotesByClipId: {
-            [clip.id]: [{ id: `n-${trackId}`, pitch: 60, velocity: 100, startBeat: 0, duration: 1 }],
-        },
+        midiNotesByClipId: { [clip.id]: notes },
         midiCcByClipId: {},
         midiPitchBendByClipId: {},
         takeLaneSnapshots: [],

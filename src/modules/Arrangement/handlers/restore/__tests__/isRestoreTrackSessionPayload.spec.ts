@@ -39,6 +39,7 @@ function makeRestorePayload(overrides: Partial<RestoreTrackPayload> = {}): Resto
         clips: [clip],
         alternatives: [{ id: `alt-${trackId}`, name: 'Alternative 1', clips: [clip] }],
     };
+    const notes = [{ id: `note-${trackId}`, pitch: 60, velocity: 100, startBeat: 0, duration: 1 }];
     return {
         trackId,
         trackSnapshot: track,
@@ -51,9 +52,7 @@ function makeRestorePayload(overrides: Partial<RestoreTrackPayload> = {}): Resto
         routingPatches: [],
         automationLaneSnapshots: [],
         clipSatellites: [],
-        midiNotesByClipId: {
-            [clipId]: [{ id: `note-${trackId}`, pitch: 60, velocity: 100, startBeat: 0, duration: 1 }],
-        },
+        midiNotesByClipId: { [clipId]: notes },
         midiCcByClipId: {},
         midiPitchBendByClipId: {},
         takeLaneSnapshots: [],
@@ -315,19 +314,20 @@ describe('isRestoreTracksSessionPayload', () => {
             clips: [sharedClip],
             alternatives: [{ id: 'alt-b', name: 'Alternative 1', clips: [sharedClip] }],
         };
+        const trackA = {
+            ...createTrack({
+                id: 'track-a',
+                name: 'Track A',
+                kind: 'midi',
+                initialAlternativeId: 'alt-a',
+                withoutDefaultDevice: true,
+            }),
+            clips: [makeClip('shared-clip', 'track-a')],
+            alternatives: [{ id: 'alt-a', name: 'Alternative 1', clips: [makeClip('shared-clip', 'track-a')] }],
+        };
         const restoreAWithSharedClip = makeRestorePayload({
             trackId: 'track-a',
-            trackSnapshot: {
-                ...createTrack({
-                    id: 'track-a',
-                    name: 'Track A',
-                    kind: 'midi',
-                    initialAlternativeId: 'alt-a',
-                    withoutDefaultDevice: true,
-                }),
-                clips: [makeClip('shared-clip', 'track-a')],
-                alternatives: [{ id: 'alt-a', name: 'Alternative 1', clips: [makeClip('shared-clip', 'track-a')] }],
-            },
+            trackSnapshot: trackA,
             midiNotesByClipId: {},
         });
         const restoreBWithSharedClip = makeRestorePayload({

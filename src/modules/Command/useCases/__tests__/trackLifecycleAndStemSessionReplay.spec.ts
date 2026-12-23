@@ -41,7 +41,7 @@ import {
     replaceCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
-import { defaultMidiState, midiStore } from '#/modules/MIDI/stores';
+import { defaultMidiStoreState, midiStore } from '#/modules/MIDI/stores';
 import {
     getChordTrackHandlers,
     getMidiGrooveHandlers,
@@ -165,7 +165,7 @@ function seedProject(): void {
         selectedTrackId: TRACK_TARGET,
     });
     setMidiStoreState({
-        ...defaultMidiState,
+        ...defaultMidiStoreState,
         notesByClipId: { [CLIP_TARGET]: [{ id: 'n-1', pitch: 60, velocity: 100, startBeat: 0, duration: 1 }] },
         ccByClipId: { [CLIP_TARGET]: [{ id: 'cc-1', controller: 1, value: 64, beat: 1, channel: 0 }] },
         pitchBendByClipId: { [CLIP_TARGET]: [{ id: 'pb-1', value: 2048, beat: 2, channel: 0 }] },
@@ -355,7 +355,7 @@ describe('track lifecycle and stem import session replay contracts (#8312 slice 
         sessionStorage.removeItem(UNDO_SESSION_KEY);
         transportStore.set(defaultTransportState);
         setTrackStoreState(defaultTrackState);
-        setMidiStoreState(defaultMidiState);
+        setMidiStoreState(defaultMidiStoreState);
         automationStore.set({ lanes: [] });
         gainEnvelopeStore.set(defaultGainEnvelopeStoreState);
         warpStateStore.set(defaultWarpStateStoreState);
