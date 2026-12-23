@@ -10,6 +10,7 @@ import {
 } from './createScratchPadSectionEdit';
 
 export const handleRemoveScratchPadSection = createHandler<'removeScratchPadSection'>({
+    batchExecution: 'singleton',
     canReportConflict: true,
     canReapplyAfterDivergence: (action) => action.payload.expectedSections !== undefined,
     validate: (action) => matchesExpectedScratchPadSections(action.payload.expectedSections),

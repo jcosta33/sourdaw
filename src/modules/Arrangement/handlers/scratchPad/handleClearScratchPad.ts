@@ -7,6 +7,7 @@ import { clearScratchPad } from '../../useCases/scratchPad/scratchPadCrud/clearS
 import { matchesExpectedScratchPadSections } from './createScratchPadSectionEdit';
 
 export const handleClearScratchPad = createHandler<'clearScratchPad'>({
+    batchExecution: 'singleton',
     canReportConflict: true,
     canReapplyAfterDivergence: (action) => action.payload?.expectedSections !== undefined,
     validate: (action) => matchesExpectedScratchPadSections(action.payload?.expectedSections),

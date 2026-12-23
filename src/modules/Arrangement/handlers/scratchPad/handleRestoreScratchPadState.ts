@@ -45,6 +45,7 @@ function canRestoreScratchPadState(action: Extract<AppAction, { type: 'restoreSc
 }
 
 export const handleRestoreScratchPadState = createHandler<'restoreScratchPadState'>({
+    batchExecution: 'singleton',
     canReportConflict: true,
     canReapplyAfterDivergence: () => true,
     validate: (action) => canRestoreScratchPadState(action),
@@ -72,6 +73,9 @@ export const handleRestoreScratchPadState = createHandler<'restoreScratchPadStat
     },
     describe: () => ({ label: 'Restore scratch pad state', inverseAction: null }),
     isNoop: (action) => {
+        if (!canRestoreScratchPadState(action)) {
+            return false;
+        }
         const padState = scratchPadStore.value;
         const markerState = markerStore.value;
         if (!padState || !markerState) {

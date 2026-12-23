@@ -10,6 +10,7 @@ import {
 } from './createScratchPadSectionEdit';
 
 export const handleReorderScratchPadSection = createHandler<'reorderScratchPadSection'>({
+    batchExecution: 'singleton',
     canReportConflict: true,
     canReapplyAfterDivergence: (action) => action.payload.expectedSections !== undefined,
     validate: (action) => matchesExpectedScratchPadSections(action.payload.expectedSections),

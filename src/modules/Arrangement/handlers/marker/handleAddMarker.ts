@@ -29,14 +29,20 @@ const MALFORMED_SLOT_REASON = 'Marker slot must be a non-negative integer index 
 export const handleAddMarker = createHandler<'addMarker'>({
     canReportConflict: true,
     canReapplyAfterDivergence: (action) =>
-        action.payload.expectedAbsent === true && isValidListRestoreSlot(action.payload),
+        action.payload.expectedAbsent === true &&
+        typeof action.payload.markerId === 'string' &&
+        action.payload.markerId.length > 0 &&
+        isValidListRestoreSlot(action.payload),
     // Singleton keeps addMarker out of multi-action batches, as it was before it gained a validator.
     batchExecution: 'singleton',
     validate: (action, context) => {
         if (!isValidListRestoreSlot(action.payload)) {
             return false;
         }
-        if (action.payload.expectedAbsent === true && action.payload.markerId !== undefined) {
+        if (action.payload.expectedAbsent === true) {
+            if (typeof action.payload.markerId !== 'string' || action.payload.markerId.length === 0) {
+                return false;
+            }
             return (
                 getPlannedMarkerState(context)?.markers.some((marker) => marker.id === action.payload.markerId) !== true
             );
@@ -48,12 +54,13 @@ export const handleAddMarker = createHandler<'addMarker'>({
         if (!isValidListRestoreSlot(action.payload)) {
             return { status: 'conflict', reason: MALFORMED_SLOT_REASON };
         }
-        if (
-            action.payload.expectedAbsent === true &&
-            action.payload.markerId !== undefined &&
-            getMarkerState()?.markers.some((marker) => marker.id === action.payload.markerId) === true
-        ) {
-            return { status: 'conflict' };
+        if (action.payload.expectedAbsent === true) {
+            if (typeof action.payload.markerId !== 'string' || action.payload.markerId.length === 0) {
+                return { status: 'conflict' };
+            }
+            if (getMarkerState()?.markers.some((marker) => marker.id === action.payload.markerId) === true) {
+                return { status: 'conflict' };
+            }
         }
         return toHandlerExecutionResult(
             addMarker(action.payload.beat, action.payload.name, ensureMarkerId(action), action.payload.color, {

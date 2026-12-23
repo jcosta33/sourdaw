@@ -331,5 +331,9 @@ describe('marker and section field/identity conflict guards', () => {
         await undo({ stepOverConflicts: false });
         expect(markerStore.value?.sections.map((section) => section.id)).toEqual(['s1', 's2']);
         expect(markerStore.value?.sections[0]).toMatchObject({ startBeat: 0, endBeat: 8 });
+
+        await redo();
+        expect(markerStore.value?.sections.map((section) => section.id)).toEqual(['s2', 's1']);
+        expect(markerStore.value?.sections[1]).toMatchObject({ startBeat: 8, endBeat: 20 });
     });
 });

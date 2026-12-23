@@ -35,7 +35,10 @@ const MALFORMED_SLOT_REASON = 'Section slot must be a non-negative integer index
 export const handleAddSection = createHandler<'addSection'>({
     canReportConflict: true,
     canReapplyAfterDivergence: (action) =>
-        action.payload.expectedAbsent === true && isValidListRestoreSlot(action.payload),
+        action.payload.expectedAbsent === true &&
+        typeof action.payload.sectionId === 'string' &&
+        action.payload.sectionId.length > 0 &&
+        isValidListRestoreSlot(action.payload),
     // Singleton keeps addSection out of multi-action batches, as it was before it gained a validator.
     batchExecution: 'singleton',
     // executeAppAction (undo/redo replay included) never calls validate, so execute enforces the same rule.
@@ -43,7 +46,10 @@ export const handleAddSection = createHandler<'addSection'>({
         if (!isValidListRestoreSlot(action.payload)) {
             return false;
         }
-        if (action.payload.expectedAbsent === true && action.payload.sectionId !== undefined) {
+        if (action.payload.expectedAbsent === true) {
+            if (typeof action.payload.sectionId !== 'string' || action.payload.sectionId.length === 0) {
+                return false;
+            }
             return (
                 getPlannedMarkerState(context)?.sections.some((section) => section.id === action.payload.sectionId) !==
                 true
@@ -55,12 +61,13 @@ export const handleAddSection = createHandler<'addSection'>({
         if (!isValidListRestoreSlot(action.payload)) {
             return { status: 'conflict', reason: MALFORMED_SLOT_REASON };
         }
-        if (
-            action.payload.expectedAbsent === true &&
-            action.payload.sectionId !== undefined &&
-            getMarkerState()?.sections.some((section) => section.id === action.payload.sectionId) === true
-        ) {
-            return { status: 'conflict' };
+        if (action.payload.expectedAbsent === true) {
+            if (typeof action.payload.sectionId !== 'string' || action.payload.sectionId.length === 0) {
+                return { status: 'conflict' };
+            }
+            if (getMarkerState()?.sections.some((section) => section.id === action.payload.sectionId) === true) {
+                return { status: 'conflict' };
+            }
         }
         const changed = addSection(
             action.payload.startBeat,

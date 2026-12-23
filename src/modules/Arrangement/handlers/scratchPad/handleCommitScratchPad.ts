@@ -38,6 +38,7 @@ function matchesCommitGuards(action: Extract<AppAction, { type: 'commitScratchPa
 const pendingCommittedMarkerSections = new WeakMap<object, MarkerSectionSnapshot[]>();
 
 export const handleCommitScratchPad = createHandler<'commitScratchPad'>({
+    batchExecution: 'singleton',
     canReportConflict: true,
     canReapplyAfterDivergence: (action) =>
         action.payload?.expectedSections !== undefined && action.payload.expectedMarkerSections !== undefined,

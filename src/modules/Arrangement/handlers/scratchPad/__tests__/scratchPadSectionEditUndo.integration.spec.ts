@@ -382,4 +382,18 @@ describe('scratch pad section edits are undoable', () => {
         await redo();
         expect(padSections()?.[1]?.name).toBe('Hook');
     });
+
+    it('rejects a multi-action scratch pad batch as singleton without mutating the pad', async () => {
+        const before = structuredClone(padSections());
+        const result = await executeAppActionBatch([
+            { type: 'renameScratchPadSection', payload: { sectionId: VERSE.id, name: 'Intro' } },
+            { type: 'renameScratchPadSection', payload: { sectionId: CHORUS.id, name: 'Hook' } },
+        ]);
+
+        expect(result).toMatchObject({
+            status: 'rejected',
+            reason: 'Action must execute as a singleton batch: renameScratchPadSection',
+        });
+        expect(padSections()).toEqual(before);
+    });
 });
