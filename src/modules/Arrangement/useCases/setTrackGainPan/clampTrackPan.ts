@@ -1,7 +1,5 @@
 import { PAN_FIELD_FULL_SCALE } from '../../models/Track';
 
-export { PAN_FIELD_FULL_SCALE };
-
 /**
  * The pan a request for `pan` actually becomes.
  *
