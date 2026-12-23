@@ -28,6 +28,7 @@ function currentArtifactsMatch(action: RemoveRenderedProjectSectionsAction): boo
 }
 
 export const handleRemoveRenderedProjectSections = createHandler<'removeRenderedProjectSections'>({
+    canReportConflict: true,
     canReapplyAfterDivergence: currentArtifactsMatch,
     validate: currentArtifactsMatch,
     execute: (action) => {

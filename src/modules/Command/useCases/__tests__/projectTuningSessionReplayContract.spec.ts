@@ -49,9 +49,72 @@ describe('setProjectTuning session replay contract', () => {
         const valid = makeTuning('Just', 432);
 
         expect(contract?.validateArguments({ tuning: valid })).toBe(true);
+        expect(contract?.validateArguments({ tuning: valid, expectedTuning: makeTuning('Prior', 440) })).toBe(true);
         expect(contract?.validateArguments({ tuning: { ...valid, extra: true } })).toBe(false);
+        expect(contract?.validateArguments({ tuning: valid, expectedTuning: { ...valid, extra: true } })).toBe(false);
         expect(contract?.validateArguments({ tuning: { name: 'Bad', frequencies: ['440'] } })).toBe(false);
         expect(contract?.validateArguments({})).toBe(false);
+    });
+
+    it('validates guarded reversible entries and rejects tampered expectedTuning legs', () => {
+        const contract = getInternalUndoSessionReplayContracts().find(
+            (candidate) => candidate.actionType === 'setProjectTuning'
+        );
+        const validateEntryRaw = contract?.validateEntry as (entry: unknown) => boolean;
+        const legacy = makeEntry();
+        const prior = legacy.inverseAction.payload.tuning;
+        const next = legacy.action.payload.tuning;
+        const tampered = makeTuning('Tampered', 415);
+        const guarded = {
+            ...legacy,
+            inverseAction: { type: 'setProjectTuning' as const, payload: { tuning: prior, expectedTuning: next } },
+            redoAction: { type: 'setProjectTuning' as const, payload: { tuning: next, expectedTuning: prior } },
+        };
+
+        expect(validateEntryRaw(guarded)).toBe(true);
+        expect(
+            validateEntryRaw({
+                ...guarded,
+                inverseAction: {
+                    type: 'setProjectTuning',
+                    payload: { tuning: prior, expectedTuning: tampered },
+                },
+            })
+        ).toBe(false);
+        expect(
+            validateEntryRaw({
+                ...guarded,
+                redoAction: {
+                    type: 'setProjectTuning',
+                    payload: { tuning: next, expectedTuning: tampered },
+                },
+            })
+        ).toBe(false);
+        expect(validateEntryRaw({ ...guarded, redoAction: legacy.redoAction })).toBe(false);
+        expect(
+            validateEntryRaw({
+                ...legacy,
+                redoAction: { type: 'setProjectTuning', payload: { tuning: tampered } },
+            })
+        ).toBe(false);
+        expect(
+            validateEntryRaw({
+                ...legacy,
+                action: { type: 'setProjectTuning', payload: { tuning: next, expectedTuning: prior } },
+            })
+        ).toBe(false);
+        expect(
+            validateEntryRaw({
+                ...guarded,
+                action: { type: 'setProjectTuning', payload: { tuning: next, expectedTuning: tampered } },
+            })
+        ).toBe(false);
+        expect(
+            validateEntryRaw({
+                ...legacy,
+                action: { type: 'setProjectTuning', payload: { tuning: next, expectedTuning: undefined } },
+            })
+        ).toBe(false);
     });
 
     it('validates reversible entries and rejects missing legs, extra keys, wrong length, or non-positive frequencies', () => {

@@ -28,6 +28,7 @@ type CreateDrumPreviewBranchesHandlerInput = {
 
 export function createDrumPreviewBranchesHandler({ canMutateBranchMetadata }: CreateDrumPreviewBranchesHandlerInput) {
     return createHandler<'createDrumPreviewBranches'>({
+        canReportConflict: true,
         previewExecution: 'unsupported-external',
         execute: async (action) => {
             if (!canMutateBranchMetadata()) {

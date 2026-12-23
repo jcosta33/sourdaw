@@ -132,6 +132,7 @@ function findMissingTarget(action: Extract<AppAction, { type: 'setProductionBrie
 }
 
 export const handleSetProductionBrief = createHandler<'setProductionBrief'>({
+    canReportConflict: true,
     validate: (action) => findMissingTarget(action) === null,
     validationRefusalReason: (action) => {
         const missing = findMissingTarget(action);

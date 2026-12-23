@@ -24,6 +24,10 @@ export type ProjectAppAction =
                   name: string;
                   frequencies: number[];
               };
+              expectedTuning?: {
+                  name: string;
+                  frequencies: number[];
+              };
           };
       };
 

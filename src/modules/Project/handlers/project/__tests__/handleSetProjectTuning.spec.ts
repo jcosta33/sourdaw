@@ -92,7 +92,73 @@ describe('handleSetProjectTuning', () => {
         expect(mocks.projectStore.set).not.toHaveBeenCalled();
     });
 
-    it('clones inverse and redo tuning arrays in describe()', () => {
+    it('declares canReportConflict and canReapplyAfterDivergence only for valid expectedTuning guards', () => {
+        const expected = makeTuning('Equal Temperament', 440);
+        const next = makeTuning('Just', 432);
+
+        expect(handleSetProjectTuning.canReportConflict).toBe(true);
+        expect(
+            handleSetProjectTuning.canReapplyAfterDivergence?.({
+                type: 'setProjectTuning',
+                payload: { tuning: next },
+            })
+        ).toBe(false);
+        expect(
+            handleSetProjectTuning.canReapplyAfterDivergence?.({
+                type: 'setProjectTuning',
+                payload: { tuning: next, expectedTuning: expected },
+            })
+        ).toBe(true);
+        expect(
+            handleSetProjectTuning.canReapplyAfterDivergence?.({
+                type: 'setProjectTuning',
+                payload: { tuning: next, expectedTuning: { name: 'Bad', frequencies: [440] } },
+            })
+        ).toBe(false);
+    });
+
+    it('conflicts when expectedTuning is invalid or diverges from live tuning, even if tuning already matches live', () => {
+        const live = makeTuning('Equal Temperament', 440);
+        const other = makeTuning('Meantone', 415);
+        mocks.projectStore.value = { tuning: live };
+
+        const divergedSameTuning = {
+            type: 'setProjectTuning' as const,
+            payload: { tuning: live, expectedTuning: other },
+        };
+        const invalidExpected = {
+            type: 'setProjectTuning' as const,
+            payload: { tuning: live, expectedTuning: { name: 'Bad', frequencies: [440] } },
+        };
+
+        // Even when payload.tuning === live, isNoop must return false so executeAppAction
+        // reaches execute() and reports conflict instead of silently swallowing the divergence.
+        expect(handleSetProjectTuning.isNoop?.(divergedSameTuning)).toBe(false);
+        expect(handleSetProjectTuning.execute(divergedSameTuning)).toEqual({ status: 'conflict' });
+        expect(mocks.projectStore.set).not.toHaveBeenCalled();
+
+        expect(handleSetProjectTuning.isNoop?.(invalidExpected)).toBe(false);
+        expect(handleSetProjectTuning.execute(invalidExpected)).toEqual({
+            status: 'conflict',
+            reason: 'Invalid Scala tuning table.',
+        });
+        expect(mocks.projectStore.set).not.toHaveBeenCalled();
+
+        // Matching expectedTuning writes normally.
+        expect(
+            handleSetProjectTuning.execute({
+                type: 'setProjectTuning',
+                payload: { tuning: other, expectedTuning: live },
+            })
+        ).toEqual({
+            status: 'written',
+            afterCommit: mocks.markDirty,
+            afterAmbiguousCommit: mocks.markDirty,
+        });
+        expect(mocks.projectStore.value.tuning).toEqual(other);
+    });
+
+    it('clones inverse and redo tuning arrays and guards them with expectedTuning in describe()', () => {
         const prior = mocks.projectStore.value!.tuning;
         const next = makeTuning('Meantone', 415);
         const description = handleSetProjectTuning.describe({
@@ -101,22 +167,35 @@ describe('handleSetProjectTuning', () => {
         });
 
         expect(description.label).toBe('Import Scala tuning: Meantone');
-        expect(description.inverseAction).toEqual({ type: 'setProjectTuning', payload: { tuning: prior } });
-        expect(description.redoAction).toEqual({ type: 'setProjectTuning', payload: { tuning: next } });
+        expect(description.inverseAction).toEqual({
+            type: 'setProjectTuning',
+            payload: { tuning: prior, expectedTuning: next },
+        });
+        expect(description.redoAction).toEqual({
+            type: 'setProjectTuning',
+            payload: { tuning: next, expectedTuning: prior },
+        });
         const inverseAction = description.inverseAction;
         const redoAction = description.redoAction;
         const inverseFrequencies =
             inverseAction?.type === 'setProjectTuning' ? inverseAction.payload.tuning.frequencies : undefined;
+        const inverseExpectedFrequencies =
+            inverseAction?.type === 'setProjectTuning' ? inverseAction.payload.expectedTuning?.frequencies : undefined;
         const redoFrequencies =
             redoAction?.type === 'setProjectTuning' ? redoAction.payload.tuning.frequencies : undefined;
+        const redoExpectedFrequencies =
+            redoAction?.type === 'setProjectTuning' ? redoAction.payload.expectedTuning?.frequencies : undefined;
         expect(inverseFrequencies).not.toBe(prior.frequencies);
+        expect(inverseExpectedFrequencies).not.toBe(next.frequencies);
         expect(redoFrequencies).not.toBe(next.frequencies);
+        expect(redoExpectedFrequencies).not.toBe(prior.frequencies);
     });
 
-    it('validates session entries strictly', () => {
+    it('validates session entries strictly, including legacy unguarded and guarded expectedTuning consistency', () => {
         const prior = makeTuning('Prior', 440);
         const next = makeTuning('Next', 432);
-        const valid = {
+        const other = makeTuning('Other', 415);
+        const legacyValid = {
             id: 'e1',
             label: 'Import Scala tuning: Next',
             timestamp: 1,
@@ -124,21 +203,36 @@ describe('handleSetProjectTuning', () => {
             inverseAction: { type: 'setProjectTuning' as const, payload: { tuning: prior } },
             redoAction: { type: 'setProjectTuning' as const, payload: { tuning: next } },
         };
+        const guardedValid = {
+            ...legacyValid,
+            inverseAction: { type: 'setProjectTuning' as const, payload: { tuning: prior, expectedTuning: next } },
+            redoAction: { type: 'setProjectTuning' as const, payload: { tuning: next, expectedTuning: prior } },
+        };
 
         const validateRaw = handleSetProjectTuning.validateSessionEntry as (entry: unknown) => boolean;
-        expect(validateRaw(valid)).toBe(true);
-        expect(validateRaw({ ...valid, redoAction: undefined })).toBe(false);
-        expect(validateRaw({ ...valid, inverseAction: undefined })).toBe(false);
-        expect(validateRaw({ ...valid, inverseAction: null })).toBe(false);
+        expect(validateRaw(legacyValid)).toBe(true);
+        expect(validateRaw(guardedValid)).toBe(true);
+        expect(validateRaw({ ...legacyValid, redoAction: undefined })).toBe(false);
+        expect(validateRaw({ ...legacyValid, inverseAction: undefined })).toBe(false);
+        expect(validateRaw({ ...legacyValid, inverseAction: null })).toBe(false);
         expect(
             validateRaw({
-                ...valid,
+                ...legacyValid,
                 action: { type: 'setProjectTuning', payload: null },
             })
         ).toBe(false);
         expect(
             validateRaw({
-                ...valid,
+                ...legacyValid,
+                action: {
+                    type: 'setProjectTuning',
+                    payload: { tuning: next, extra: true },
+                },
+            })
+        ).toBe(false);
+        expect(
+            validateRaw({
+                ...legacyValid,
                 action: {
                     type: 'setProjectTuning',
                     payload: { tuning: { ...next, extra: true } },
@@ -147,11 +241,83 @@ describe('handleSetProjectTuning', () => {
         ).toBe(false);
         expect(
             validateRaw({
-                ...valid,
+                ...legacyValid,
                 redoAction: {
                     type: 'setProjectTuning',
                     payload: { tuning: { name: 'Bad', frequencies: [440] } },
                 },
+            })
+        ).toBe(false);
+        // Partial guard (only one leg carries expectedTuning)
+        expect(
+            validateRaw({
+                ...guardedValid,
+                redoAction: legacyValid.redoAction,
+            })
+        ).toBe(false);
+        expect(
+            validateRaw({
+                ...guardedValid,
+                inverseAction: legacyValid.inverseAction,
+            })
+        ).toBe(false);
+        // Tampered expectedTuning values or extra keys
+        expect(
+            validateRaw({
+                ...guardedValid,
+                inverseAction: { type: 'setProjectTuning', payload: { tuning: prior, expectedTuning: other } },
+            })
+        ).toBe(false);
+        expect(
+            validateRaw({
+                ...guardedValid,
+                redoAction: { type: 'setProjectTuning', payload: { tuning: next, expectedTuning: other } },
+            })
+        ).toBe(false);
+        expect(
+            validateRaw({
+                ...guardedValid,
+                redoAction: { type: 'setProjectTuning', payload: { tuning: other, expectedTuning: prior } },
+            })
+        ).toBe(false);
+        expect(
+            validateRaw({
+                ...guardedValid,
+                inverseAction: {
+                    type: 'setProjectTuning',
+                    payload: { tuning: prior, expectedTuning: { ...next, extra: true } },
+                },
+            })
+        ).toBe(false);
+        // Tightened checks: legacy redo tuning mismatch, action.expectedTuning tampering, explicit undefined own key
+        expect(
+            validateRaw({
+                ...legacyValid,
+                redoAction: { type: 'setProjectTuning', payload: { tuning: other } },
+            })
+        ).toBe(false);
+        expect(
+            validateRaw({
+                ...legacyValid,
+                action: { type: 'setProjectTuning', payload: { tuning: next, expectedTuning: prior } },
+            })
+        ).toBe(false);
+        expect(
+            validateRaw({
+                ...guardedValid,
+                action: { type: 'setProjectTuning', payload: { tuning: next, expectedTuning: other } },
+            })
+        ).toBe(false);
+        expect(
+            validateRaw({
+                ...guardedValid,
+                action: { type: 'setProjectTuning', payload: { tuning: next, expectedTuning: prior } },
+            })
+        ).toBe(true);
+        expect(
+            validateRaw({
+                ...legacyValid,
+                action: { type: 'setProjectTuning', payload: { tuning: next, expectedTuning: undefined } },
             })
         ).toBe(false);
     });
