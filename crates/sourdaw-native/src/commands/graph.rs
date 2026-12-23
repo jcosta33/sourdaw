@@ -1293,8 +1293,8 @@ pub struct ClipPlaybackPayload {
     /// The loop passes this playback sounds on. Absent means every pass,
     /// which is what an offline render and every playback that does not meet
     /// a loop seam ask for.
-    #[serde(default)]
-    pub pass_scope: Option<ClipPassScopePayload>,
+    #[serde(default, deserialize_with = "deserialize_pass_scope")]
+    pub pass_scope: ClipPassScopePayload,
     /// The stretch of this playback that sounds, and where: a part a loop
     /// seam or an export's region end cuts from it. Absent means the whole
     /// playback.
@@ -1323,12 +1323,21 @@ pub struct ClipWindowPayload {
 
 /// Mirror of the contract's `AudioGraphClipPassScope`; any other value fails
 /// the batch's decode rather than playing on a pass nobody asked for.
-#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum ClipPassScopePayload {
+    #[default]
     EveryPass,
     EntryPass,
     AfterWrap,
+}
+
+fn deserialize_pass_scope<'de, D>(deserializer: D) -> Result<ClipPassScopePayload, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    ClipPassScopePayload::deserialize(deserializer)
+        .map_err(|err| serde::de::Error::custom(format!("passScope: {err}")))
 }
 
 impl From<ClipPassScopePayload> for ClipPassScope {
@@ -6817,7 +6826,7 @@ fn map_schedule_clip(
     // The user's rate and the material's own sample-rate conversion both read
     // as "source frames per rendered frame", so they compose by
     // multiplication into one field the engine already knows how to play.
-    let effective_rate = rate * f64::from(sample.sample_rate / sample_rate);
+    let effective_rate = (rate * f64::from(sample.sample_rate / sample_rate)) as f32;
     if !effective_rate.is_finite() || effective_rate <= 0.0 {
         return Err(GraphRefusal::ClipRateUnrenderable);
     }
@@ -6911,9 +6920,7 @@ fn map_schedule_clip(
         },
     ));
 
-    let scope = playback
-        .pass_scope
-        .map_or(ClipPassScope::EveryPass, Into::into);
+    let scope = ClipPassScope::from(playback.pass_scope);
     let fade = ClipFade {
         fade_in_frames,
         fade_out_frames,
@@ -6922,18 +6929,12 @@ fn map_schedule_clip(
     let actual_playback = ClipPlayback {
         gain: gain as f32,
         fade,
-        playback_rate: effective_rate as f32,
+        playback_rate: effective_rate,
     };
     let clip_id = registry.allocate_node_id();
     let realized = RealizedClip {
         id: clip_id,
-        material: if actual_playback.playback_rate.is_finite()
-            && actual_playback.playback_rate > 0.0
-        {
-            material_identity.cloned()
-        } else {
-            None
-        },
+        material: material_identity.cloned(),
         placement,
         window,
         fade: actual_playback.fade,
@@ -9937,6 +9938,21 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_null_or_wrong_typed_clip_pass_scope_refuses_the_batch() {
+        for raw_scope in [json!(null), json!(123)] {
+            let mut value = clip_with_pass_scope(None);
+            value["commands"][1]["playback"]["passScope"] = raw_scope.clone();
+            let refusal = parse_batch(value)
+                .err()
+                .unwrap_or_else(|| panic!("passScope {raw_scope} must refuse"));
+            assert!(
+                refusal.to_string().contains("passScope"),
+                "passScope {raw_scope}: {refusal}"
+            );
+        }
+    }
+
     /// A faded parent playback a second long from 1 s, entering its source
     /// half a second in, with `extra` merged into it.
     fn windowed_clip_batch(extra: Value) -> Value {
@@ -10356,6 +10372,60 @@ mod tests {
             assert!(
                 refusal.to_string().contains("unknown variant"),
                 "passScope {wire:?}: {refusal}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_clip_rate_that_overflows_or_underflows_f32_refuses_as_unrenderable() {
+        let clip_batch = |rate: f64| {
+            batch(json!([
+                { "kind": "create-track-strip", "trackId": "t1", "name": "T", "state": strip_state(1.0),
+                  "devices": [], "honorMuted": true, "contributesAudio": true },
+                { "kind": "schedule-clip", "playback": {
+                    "trackId": "t1", "source": { "sourceId": "source-a" },
+                    "startTime": 0, "sourceOffsetSeconds": 0, "durationSeconds": 1,
+                    "playbackRate": rate, "gain": 1, "fade": { "microFadeSeconds": 0 } } }
+            ]))
+        };
+
+        for (label, rate, engine_sample_rate) in [
+            ("f32 overflow", 1e300_f64, 48_000.0_f32),
+            ("f32 underflow", 1e-300_f64, 48_000.0_f32),
+            ("sample-rate-ratio f32 overflow", 3.0e38_f64, 24_000.0_f32),
+        ] {
+            let refusal = map_unbound_batch(
+                &clip_batch(rate),
+                &mut GraphRegistry::default(),
+                &sample_pool(),
+                engine_sample_rate,
+            )
+            .expect_err(&format!("{label} must refuse"));
+            assert!(
+                refusal.contains("effective rate is not renderable"),
+                "{label}: {refusal}"
+            );
+        }
+
+        for valid_rate in [1.5_f64, f32::MAX as f64] {
+            let mapped = map_unbound_batch(
+                &clip_batch(valid_rate),
+                &mut GraphRegistry::default(),
+                &sample_pool(),
+                48_000.0,
+            )
+            .unwrap_or_else(|refusal| panic!("valid rate {valid_rate} must map: {refusal}"));
+            let playback_rate = mapped
+                .ops
+                .iter()
+                .find_map(|op| match op {
+                    GraphCommand::AddClip(_, clip) => Some(clip.playback().playback_rate),
+                    _ => None,
+                })
+                .expect("the batch must add its clip");
+            assert!(
+                playback_rate.is_finite() && playback_rate > 0.0,
+                "valid rate {valid_rate} produced {playback_rate}"
             );
         }
     }
