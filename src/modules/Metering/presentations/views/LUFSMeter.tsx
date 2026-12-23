@@ -353,8 +353,8 @@ export const LUFSMeter = ({
 
     if (readout === 'beside') {
         return (
-            <Stack align="center" gap={1} className="h-full">
-                <ScreenFrame className="h-full">
+            <Stack gap={1} className="h-full w-full">
+                <ScreenFrame className="h-full w-full">
                     <Row gap={1} className="h-full">
                         <div ref={boxRef} className="h-full min-h-0 shrink-0">
                             {meterCanvas}

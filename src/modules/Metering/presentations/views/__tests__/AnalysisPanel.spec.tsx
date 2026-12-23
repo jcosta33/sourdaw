@@ -11,9 +11,20 @@ vi.mock('#/components/daw/DawPanelSurface', () => ({
 }));
 
 vi.mock('#/components/daw/DawAnalysisCard', () => ({
-    DawAnalysisCard: ({ title, children, size }: { title: string; children: React.ReactNode; size: string }) => (
+    DawAnalysisCard: ({
+        title,
+        detail,
+        children,
+        size,
+    }: {
+        title: string;
+        detail?: string;
+        children: React.ReactNode;
+        size: string;
+    }) => (
         <div data-testid={`analysis-card-${title.toLowerCase().replaceAll(/\s+/g, '-')}`} data-size={size}>
             <h3>{title}</h3>
+            {detail ? <p>{detail}</p> : null}
             {children}
         </div>
     ),
@@ -25,8 +36,8 @@ vi.mock('#/components/ui/scroll-area', () => ({
 
 // Mock metering components
 vi.mock('../LUFSMeter', () => ({
-    LUFSMeter: ({ width, height }: { width: number; height: number }) => (
-        <div data-testid="lufs-meter" style={{ width, height }}>
+    LUFSMeter: ({ width, height, readout }: { width: number; height: number; readout?: string }) => (
+        <div data-testid="lufs-meter" data-readout={readout} style={{ width, height }}>
             LUFS Meter
         </div>
     ),
@@ -158,13 +169,28 @@ describe('AnalysisPanel', () => {
         ['wavetable-3d', 'wide'],
         ['goniometer', 'square'],
         ['spatial-panner', 'square'],
-        ['lufs', 'square'],
+        ['lufs', 'wide'],
         ['phase-correlation', 'full'],
-    ])('gives the %s card the %s size on one shared grid', (testId, size) => {
+    ])('gives the %s card the %s size in one shared flow row', (testId, size) => {
         render(<AnalysisPanel />);
         const card = screen.getByTestId(`analysis-card-${testId}`);
         expect(card).toHaveAttribute('data-size', size);
-        expect(card.parentElement).toHaveClass('grid', 'auto-rows-[152px]');
+        expect(card.parentElement).toHaveClass('flex', 'flex-wrap', 'items-start', 'gap-2', 'p-2');
+    });
+
+    it.each([
+        ['Spectrum Analyzer', 'Level by frequency'],
+        ['Oscilloscope', 'Current waveform'],
+        ['Spectrogram', 'Frequency over time'],
+        ['Wavetable 3D', 'Wavetable frames'],
+        ['Goniometer', 'Stereo image'],
+        ['Spatial Panner', 'Position in space'],
+        ['Phase Correlation', 'Mono compatibility'],
+        ['LUFS', 'Momentary, short-term, and integrated loudness.'],
+    ])('captions the %s card with one line: "%s"', (title, caption) => {
+        render(<AnalysisPanel />);
+        const card = screen.getByRole('heading', { name: title }).parentElement;
+        expect(card).toHaveTextContent(caption);
     });
 
     it('sizes measured metering children from the measured body box', () => {
@@ -193,6 +219,7 @@ describe('AnalysisPanel', () => {
             render(<AnalysisPanel />);
             expect(screen.getByTestId('phase-correlation')).toHaveStyle({ width: '100px', height: '80px' });
             expect(screen.getByTestId('lufs-meter')).toHaveStyle({ width: '60px', height: '80px' });
+            expect(screen.getByTestId('lufs-meter')).toHaveAttribute('data-readout', 'beside');
         } finally {
             globalThis.ResizeObserver = OriginalResizeObserver;
         }

@@ -3,13 +3,13 @@ import { type HTMLAttributes, type ReactElement, type ReactNode } from 'react';
 import { Row, Stack } from '#/components/layout';
 import { cn } from '#/utils/Styles/cn';
 
-/** Where the card sits in the analysis grid: one column, two columns, or a full row at a short height. */
+/** Where the card sits in the analysis flow: one square tile, two tiles wide, or a full row at a short height. */
 export type DawAnalysisCardSize = 'square' | 'wide' | 'full';
 
 const SIZE_CLASS: Record<DawAnalysisCardSize, string> = {
-    square: '',
-    wide: 'col-span-2',
-    full: 'col-span-full h-24 self-start',
+    square: 'h-38 grow basis-35',
+    wide: 'h-38 grow-2 basis-72',
+    full: 'h-18 basis-full',
 };
 
 type DawAnalysisCardProps = Omit<HTMLAttributes<HTMLDivElement>, 'className' | 'style'> & {
@@ -28,17 +28,17 @@ export const DawAnalysisCard = ({
     ...props
 }: DawAnalysisCardProps): ReactElement => (
     <Stack className={cn('min-w-0', SIZE_CLASS[size])} {...props}>
-        <div className="h-13 shrink-0 px-1 pb-1.5">
+        <div className="h-7.5 shrink-0 px-1">
             <h3 className="text-caption leading-tight font-medium text-text-tertiary">{title}</h3>
             {detail ? (
-                <div className="mt-0.5 line-clamp-2 text-caption leading-tight text-text-tertiary">{detail}</div>
+                <div className="mt-0.5 truncate text-caption leading-tight text-text-tertiary">{detail}</div>
             ) : null}
         </div>
         <Row
             grow
             align="center"
             justify="center"
-            className="daw-analysis-card min-h-0 overflow-hidden rounded-sm p-1.5 **:data-screen:shadow-none"
+            className="daw-analysis-card min-h-0 overflow-hidden rounded-sm px-1.5 pt-1 pb-1.5 **:data-screen:shadow-none"
         >
             {children}
         </Row>

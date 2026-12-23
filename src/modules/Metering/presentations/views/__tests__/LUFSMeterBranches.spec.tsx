@@ -366,4 +366,11 @@ describe('LUFSMeter — readout inside the screen', () => {
         expect(document.querySelector('[data-screen]')?.contains(label)).toBe(true);
         expect(document.querySelector('[data-screen]')?.contains(value)).toBe(true);
     });
+
+    it('beside fills the card body: the screen and its wrapper take the full width and height', () => {
+        render(<LUFSMeter readout="beside" />);
+        const frame = document.querySelector('[data-screen]');
+        expect(frame).toHaveClass('h-full', 'w-full');
+        expect(frame?.parentElement).toHaveClass('h-full', 'w-full');
+    });
 });

@@ -72,57 +72,47 @@ export const AnalysisPanel = (): ReactElement => {
     return (
         <DawPanelSurface>
             <ScrollArea className="flex-1">
-                <div className="grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] auto-rows-[152px] gap-2 p-2">
-                    <AnalysisTile
-                        title="Spectrum Analyzer"
-                        detail="FFT spectrum in a shared analyzer shell."
-                        size="wide"
-                    >
+                <Row wrap align="start" gap={2} className="p-2">
+                    <AnalysisTile title="Spectrum Analyzer" detail="Level by frequency" size="wide">
                         {({ width, height }) => <SpectrumAnalyzer width={width} height={height} />}
                     </AnalysisTile>
 
-                    <AnalysisTile
-                        title="Oscilloscope"
-                        detail="Waveform trace with the same inset meter frame."
-                        size="wide"
-                    >
+                    <AnalysisTile title="Oscilloscope" detail="Current waveform" size="wide">
                         {({ width, height }) => <Oscilloscope width={width} height={height} />}
                     </AnalysisTile>
 
-                    <AnalysisTile
-                        title="Spectrogram"
-                        detail="Time-based energy map in the shared analysis shell."
-                        size="wide"
-                    >
+                    <AnalysisTile title="Spectrogram" detail="Frequency over time" size="wide">
                         {({ width, height }) => <Spectrogram width={width} height={height} />}
                     </AnalysisTile>
 
-                    <AnalysisTile title="Wavetable 3D" size="wide">
+                    <AnalysisTile title="Wavetable 3D" detail="Wavetable frames" size="wide">
                         {({ width, height }) => <Wavetable3D width={width} height={height} />}
                     </AnalysisTile>
 
-                    <AnalysisTile title="Goniometer" detail="Stereo image scatter plot." size="square">
+                    <AnalysisTile title="Goniometer" detail="Stereo image" size="square">
                         {({ width, height }) => {
                             const state = Math.min(width, height);
                             return <Goniometer size={state} />;
                         }}
                     </AnalysisTile>
 
-                    <AnalysisTile title="Spatial Panner" size="square">
+                    <AnalysisTile title="Spatial Panner" detail="Position in space" size="square">
                         {({ width, height }) => {
                             const state = Math.min(width, height);
                             return <SpatialPanner size={state} />;
                         }}
                     </AnalysisTile>
 
-                    <AnalysisTile title="LUFS" detail="Momentary, short-term, and integrated loudness." size="square">
-                        {({ width, height }) => <LUFSMeter width={Math.min(width, 60)} height={height} />}
+                    <AnalysisTile title="LUFS" detail="Momentary, short-term, and integrated loudness." size="wide">
+                        {({ width, height }) => (
+                            <LUFSMeter readout="beside" width={Math.min(width, 60)} height={height} />
+                        )}
                     </AnalysisTile>
 
-                    <AnalysisTile title="Phase Correlation" detail="Mono compatibility from -1 to +1." size="full">
+                    <AnalysisTile title="Phase Correlation" detail="Mono compatibility" size="full">
                         {({ width, height }) => <PhaseCorrelationDisplay width={width} height={height} />}
                     </AnalysisTile>
-                </div>
+                </Row>
             </ScrollArea>
         </DawPanelSurface>
     );

@@ -16,22 +16,22 @@ describe('DawAnalysisCard', () => {
         expect(screen.getByText('ft')).toBeInTheDocument();
     });
 
-    it('takes one grid column when square', () => {
+    it('takes one square tile when square', () => {
         render(
             <DawAnalysisCard data-testid="card" title="Goniometer" size="square">
                 <span>body</span>
             </DawAnalysisCard>
         );
-        expect(screen.getByTestId('card')).not.toHaveClass('col-span-2', 'col-span-full');
+        expect(screen.getByTestId('card')).toHaveClass('h-38', 'grow', 'basis-35');
     });
 
-    it('spans two grid columns when wide', () => {
+    it('takes two tiles of width when wide', () => {
         render(
             <DawAnalysisCard data-testid="card" title="Spectrum" size="wide">
                 <span>body</span>
             </DawAnalysisCard>
         );
-        expect(screen.getByTestId('card')).toHaveClass('col-span-2');
+        expect(screen.getByTestId('card')).toHaveClass('h-38', 'grow-2', 'basis-72');
     });
 
     it('takes the full row at a short height when full', () => {
@@ -40,7 +40,7 @@ describe('DawAnalysisCard', () => {
                 <span>body</span>
             </DawAnalysisCard>
         );
-        expect(screen.getByTestId('card')).toHaveClass('col-span-full', 'h-24', 'self-start');
+        expect(screen.getByTestId('card')).toHaveClass('h-18', 'basis-full');
     });
 
     it('gives the header the same fixed height with and without detail', () => {
@@ -50,7 +50,7 @@ describe('DawAnalysisCard', () => {
             </DawAnalysisCard>
         );
         const headerWithoutDetail = screen.getByRole('heading', { name: 'Spectrum' }).parentElement;
-        expect(headerWithoutDetail).toHaveClass('h-13');
+        expect(headerWithoutDetail).toHaveClass('h-7.5', 'shrink-0', 'px-1');
         unmount();
 
         render(
@@ -59,8 +59,17 @@ describe('DawAnalysisCard', () => {
             </DawAnalysisCard>
         );
         const headerWithDetail = screen.getByRole('heading', { name: 'Spectrum' }).parentElement;
-        expect(headerWithDetail).toHaveClass('h-13');
+        expect(headerWithDetail).toHaveClass('h-7.5', 'shrink-0', 'px-1');
         expect(headerWithDetail).not.toHaveClass('min-h-11');
+    });
+
+    it('keeps the caption to one truncated line 4px below the title', () => {
+        render(
+            <DawAnalysisCard title="Spectrum" detail="Level by frequency" size="square">
+                <span>body</span>
+            </DawAnalysisCard>
+        );
+        expect(screen.getByText('Level by frequency')).toHaveClass('mt-0.5', 'truncate');
     });
 
     it('keeps the body as the black inlay', () => {
@@ -69,6 +78,8 @@ describe('DawAnalysisCard', () => {
                 <span>body</span>
             </DawAnalysisCard>
         );
-        expect(screen.getByText('body').parentElement).toHaveClass('daw-analysis-card');
+        const inlay = screen.getByText('body').parentElement;
+        expect(inlay).toHaveClass('daw-analysis-card', '**:data-screen:shadow-none');
+        expect(inlay).toHaveClass('px-1.5', 'pt-1', 'pb-1.5');
     });
 });
