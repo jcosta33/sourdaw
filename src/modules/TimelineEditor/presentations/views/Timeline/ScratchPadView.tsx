@@ -229,7 +229,11 @@ export const ScratchPadView = ({
                                             flex: `${duration} 0 0`,
                                         }}
                                         onContextMenu={(event) => handleContextMenu(event, section)}
-                                        onDoubleClick={() => setEditing({ sectionId: section.id, name: section.name })}
+                                        onDoubleClick={() => {
+                                            if (!isEditing) {
+                                                setEditing({ sectionId: section.id, name: section.name });
+                                            }
+                                        }}
                                         title={`${section.name} — ${duration} beats`}
                                     >
                                         {isEditing ? (

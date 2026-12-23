@@ -146,6 +146,21 @@ describe('ScratchPadView', () => {
         expect(input).toHaveValue('In');
     });
 
+    it('keeps the typed name on a double-click in the field, and still renames another section', () => {
+        mockScratchPadState = { sections: [sectionA, sectionB] };
+        render(<ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />);
+        fireEvent.doubleClick(screen.getByText('Verse'));
+        fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Intro' } });
+
+        fireEvent.doubleClick(screen.getByRole('textbox'));
+
+        expect(screen.getByRole('textbox')).toHaveValue('Intro');
+
+        fireEvent.doubleClick(screen.getByText('Chorus'));
+
+        expect(screen.getByRole('textbox')).toHaveValue('Chorus');
+    });
+
     it('cancels renaming on Escape without committing', () => {
         mockScratchPadState = { sections: [sectionA] };
         render(<ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />);
