@@ -38,7 +38,7 @@ describe('mapMidiVelocitiesByCurve', () => {
         { curve: 'logarithmic', expectedVelocity: 77 },
         { curve: 's-curve', expectedVelocity: 60 },
         { curve: 'compress', expectedVelocity: 60 },
-        { curve: 'expand', expectedVelocity: 76 },
+        { curve: 'expand', expectedVelocity: 60 },
     ])('maps a flat velocity span through the $curve curve at normalized 0.5', ({ curve, expectedVelocity }) => {
         const singleNote = mapMidiVelocitiesByCurve({
             notes: [note('single', 100)],
@@ -65,5 +65,50 @@ describe('mapMidiVelocitiesByCurve', () => {
 
         expect(unknown.map((n) => n.velocity)).toEqual([10, 60, 110]);
         expect(unknown).toEqual(linear);
+    });
+
+    it('keeps the expand curve continuous across the midpoint and below maxVelocity before the top note', () => {
+        const result = mapMidiVelocitiesByCurve({
+            notes: [note('a', 1), note('b', 63), note('c', 64), note('d', 100), note('e', 127)],
+            curve: 'expand',
+            minVelocity: 1,
+            maxVelocity: 127,
+        });
+
+        expect(result.map((n) => n.velocity)).toEqual([1, 56, 64, 112, 127]);
+    });
+
+    it('reaches the span endpoints only at the ends for the expand curve across 1..127', () => {
+        const notes = Array.from({ length: 127 }, (_, index) => note(`n-${index + 1}`, index + 1));
+
+        const velocities = mapMidiVelocitiesByCurve({
+            notes,
+            curve: 'expand',
+            minVelocity: 1,
+            maxVelocity: 127,
+        }).map((n) => n.velocity);
+
+        expect(velocities[0]).toBe(1);
+        expect(velocities[1]).toBe(2);
+        expect(velocities[125]).toBe(126);
+        expect(velocities[126]).toBe(127);
+    });
+
+    it('keeps the expand curve monotone and symmetric around the midpoint across 1..127', () => {
+        const notes = Array.from({ length: 127 }, (_, index) => note(`n-${index + 1}`, index + 1));
+
+        const velocities = mapMidiVelocitiesByCurve({
+            notes,
+            curve: 'expand',
+            minVelocity: 1,
+            maxVelocity: 127,
+        }).map((n) => n.velocity);
+
+        for (let i = 0; i < velocities.length - 1; i += 1) {
+            expect(velocities[i], `velocity ${i + 1} <= ${i + 2}`).toBeLessThanOrEqual(velocities[i + 1]);
+        }
+        for (let i = 0; i < velocities.length; i += 1) {
+            expect(velocities[i] + velocities[126 - i], `symmetry at ${i + 1}`).toBe(128);
+        }
     });
 });
