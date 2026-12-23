@@ -194,14 +194,20 @@ describe('isDuplicateTrackSessionEntry', () => {
 
     it('rejects a tampered active-alternative copy holding a foreign clip', () => {
         const valid = makeValidDuplicateEntry();
-        const redo = valid.redoAction?.payload as { restores: RestoreTrackPayload[] };
-        const restore = structuredClone(redo.restores[0]!);
+        const ownClip = makeClip('clip-track-dup', 'track-dup');
         const foreignClip = makeClip('foreign-clip', 'track-dup');
-        const track = restore.trackSnapshot as {
-            clips: Clip[];
-            alternatives: { id: string; name: string; clips: Clip[] }[];
+        const tamperedTrack = {
+            ...createTrack({
+                id: 'track-dup',
+                name: 'Keys',
+                kind: 'midi',
+                initialAlternativeId: 'alt-track-dup',
+                withoutDefaultDevice: true,
+            }),
+            clips: [ownClip],
+            alternatives: [{ id: 'alt-track-dup', name: 'Alternative 1', clips: [foreignClip] }],
         };
-        track.alternatives[0]!.clips = [foreignClip];
+        const restore = makeTrackRestore('track-dup', { trackSnapshot: tamperedTrack });
         const validInverse = valid.inverseAction?.payload as {
             generatedMidiStateGuard: { midiByClipIdJson: string };
         };
@@ -213,7 +219,7 @@ describe('isDuplicateTrackSessionEntry', () => {
                     payload: {
                         trackId: 'track-dup',
                         generatedMidiStateGuard: {
-                            entityJson: JSON.stringify(restore.trackSnapshot),
+                            entityJson: JSON.stringify(tamperedTrack),
                             midiByClipIdJson: validInverse.generatedMidiStateGuard.midiByClipIdJson,
                             clipAutomationLanesJson: '[]',
                         },
