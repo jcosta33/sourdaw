@@ -61,7 +61,7 @@ const selectedTabClassName = (variant: DawTabStripVariant, selected: boolean): s
         return undefined;
     }
     if (variant === 'inlay') {
-        return 'daw-key-on text-text-primary';
+        return 'daw-key-on-line text-text-primary';
     }
     return 'text-text-primary shadow-[inset_0_-1.5px_0_var(--color-lit)]';
 };
