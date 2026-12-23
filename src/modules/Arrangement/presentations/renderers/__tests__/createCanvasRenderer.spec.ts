@@ -233,9 +233,9 @@ describe('createCanvasRenderer', () => {
         // x = (10 - 2) * 20 = 160, in screen space whatever the scroll.
         const { lit } = readTimelinePalette();
         expect(fillRectLog.at(-1)).toEqual({ fillStyle: lit.css, x: 160, y: 0, w: 1, h: 200 });
-        expect(ctx.moveTo).toHaveBeenCalledWith(156.5, 0);
-        expect(ctx.lineTo).toHaveBeenCalledWith(164.5, 0);
-        expect(ctx.lineTo).toHaveBeenCalledWith(160.5, 6);
+        // The line only: no head is drawn over the lanes.
+        expect(ctx.moveTo).not.toHaveBeenCalled();
+        expect(ctx.fill).not.toHaveBeenCalled();
     });
 
     it('draws bar lines in the stronger grid ink and beat lines in the quieter one', () => {

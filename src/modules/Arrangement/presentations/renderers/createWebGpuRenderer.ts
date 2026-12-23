@@ -16,8 +16,6 @@ import {
     emptyTrackTitle,
     folderRowTitle,
     LOOP_EDGE_ALPHA,
-    PLAYHEAD_HALF_HEAD,
-    PLAYHEAD_HEAD_HEIGHT,
     SELECTED_ROW_LINE_ALPHA,
     SELECTED_ROW_LINE_CSS_PX,
     TAKE_BORDER_ALPHA,
@@ -117,7 +115,7 @@ const INITIAL_QUADS = 32768;
 const MAX_QUADS = 131072;
 /** Waveforms are merged before they would take more of the ceiling than this. */
 const WAVEFORM_SHARE = 0.75;
-const PLAYHEAD_QUADS = 2;
+const PLAYHEAD_QUADS = 1;
 const TAKE_QUADS = 5;
 
 // Floats per text vertex: xy (2) + uv (2) = 4
@@ -319,17 +317,11 @@ function drawPlayhead(
 ): void {
     const x = Math.round((model.playheadPosition - model.viewportStartBeat) * model.pixelsPerBeat * dpr);
     const thickness = Math.max(1, Math.round(dpr));
-    const center = x + thickness / 2;
-    const half = PLAYHEAD_HALF_HEAD * dpr;
-    // The head reaches either side of the line, so it can show while the line itself does not.
-    if (center + half <= 0 || center - half >= width) {
+    // The line only: the ruler above draws the head.
+    if (x + thickness <= 0 || x >= width) {
         return;
     }
-    const headBottom = PLAYHEAD_HEAD_HEIGHT * dpr;
-    const lit = palette.lit.rgba;
-
-    batch.rect(x, 0, x + thickness, height, lit);
-    batch.quad(center - half, 0, center + half, 0, center, headBottom, center, headBottom, lit, lit, 0, 0, 1);
+    batch.rect(x, 0, x + thickness, height, palette.lit.rgba);
 }
 
 /** Push a screen-space textured quad (xy + uv per vertex) covering the whole source texture. */

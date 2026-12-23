@@ -2425,8 +2425,8 @@ describe('createWebGpuRenderer frame composition', () => {
         const grid = rects.indexOf(rects_in(rects, palette.gridBar.rgba)[0]!);
         const body = rects.indexOf(rects_in(rects, palette.clipInk('#336699', 'rest').edge.rgba)[0]!);
         expect(grid).toBeLessThan(body);
-        // The last draw is the playhead's two quads; the name's draw precedes it.
-        expect(handles.draw.mock.calls.at(-1)).toEqual([12, 1, (rects.length - 2) * 6]);
+        // The last draw is the playhead's one quad; the name's draw precedes it.
+        expect(handles.draw.mock.calls.at(-1)).toEqual([6, 1, (rects.length - 1) * 6]);
         expect(handles.setBindGroup).toHaveBeenCalled();
     });
 
@@ -2536,8 +2536,7 @@ describe('createWebGpuRenderer frame composition', () => {
             const { rects } = await render_loop();
 
             const lit = rects_in(rects, readTimelinePalette().lit.rgba);
-            expect(lit).toHaveLength(2);
-            expect(box_of(lit[0]!)).toEqual([50, 0, 51, 96, 1]);
+            expect(lit.map(box_of)).toEqual([[50, 0, 51, 96, 1]]);
         });
 
         it('dashes both ends of the loop range under the clips and fills nothing between them', async () => {
@@ -2548,7 +2547,7 @@ describe('createWebGpuRenderer frame composition', () => {
             const palette = readTimelinePalette();
             const dashes = rects_in(rects, palette.textTertiary.rgba, 0.4);
             // Only the playhead stays in the lit ink.
-            expect(rects_in(rects, palette.lit.rgba)).toHaveLength(2);
+            expect(rects_in(rects, palette.lit.rgba)).toHaveLength(1);
             for (const end of [100, 300]) {
                 const column = dashes.filter((rect) => rect.x1 === end);
                 expect(column.map(box_of)).toEqual(
@@ -2838,11 +2837,11 @@ describe('createWebGpuRenderer vertex budget', () => {
     // `quads` is the whole frame: all of it when it fits, else exactly the ceiling, since what does
     // not fit is cut where the room ends.
     it.each([
-        { ceiling: 1000, first: 198, second: 198, notes: 10, hints: 80, quads: 625 },
-        { ceiling: 400, first: 100, second: 100, notes: 10, hints: 51, quads: 400 },
-        { ceiling: 300, first: 100, second: 51, notes: 10, hints: 0, quads: 300 },
-        { ceiling: 175, first: 26, second: 0, notes: 10, hints: 0, quads: 175 },
-        { ceiling: 145, first: 0, second: 0, notes: 6, hints: 0, quads: 145 },
+        { ceiling: 1000, first: 198, second: 198, notes: 10, hints: 80, quads: 624 },
+        { ceiling: 400, first: 100, second: 100, notes: 10, hints: 52, quads: 400 },
+        { ceiling: 300, first: 100, second: 52, notes: 10, hints: 0, quads: 300 },
+        { ceiling: 175, first: 27, second: 0, notes: 10, hints: 0, quads: 175 },
+        { ceiling: 145, first: 0, second: 0, notes: 7, hints: 0, quads: 145 },
     ])(
         'under a ceiling of $ceiling quads cuts placeholder bars first, then waveforms, then notes',
         async ({ ceiling, first, second, notes, hints, quads }) => {
@@ -2904,8 +2903,8 @@ describe('createWebGpuRenderer vertex budget', () => {
         const rects = draw(mixed_rows());
 
         expect(rects.filter((rect) => Math.abs(rect.alpha - TAKE_FILL_ALPHA.unselected) < 1e-6)).toHaveLength(2);
-        // The line and the head.
-        expect(rects_in(rects, readTimelinePalette().lit.rgba, 1)).toHaveLength(2);
+        // The playhead line.
+        expect(rects_in(rects, readTimelinePalette().lit.rgba, 1)).toHaveLength(1);
     });
 
     const text_quads = (handles: WebGpuMockHandles): number => (handles.textQuadWrites.at(-1)?.length ?? 0) / 24;
@@ -3066,15 +3065,15 @@ describe('createWebGpuRenderer rows, outlines and playhead', () => {
         expect(inks).toContainEqual({ text: 'Generating...', color: ink });
     });
 
+    // 25 px a beat on a 400 px canvas, with a line 1 px wide.
     it.each([
-        { playheadPosition: -0.08, shown: true },
-        { playheadPosition: -0.24, shown: false },
-        { playheadPosition: 16.08, shown: true },
-        { playheadPosition: 16.24, shown: false },
-    ])('draws the playhead head while any of it is on canvas: $playheadPosition', async (scene) => {
+        { playheadPosition: 0, shown: true },
+        { playheadPosition: -0.04, shown: false },
+        { playheadPosition: 15.96, shown: true },
+        { playheadPosition: 16, shown: false },
+    ])('draws the playhead line alone while it is on canvas: $playheadPosition', async (scene) => {
         const { rects } = await frame([], { playheadPosition: scene.playheadPosition });
 
-        // The line and the head's one quad.
-        expect(rects_in(rects, lit(), 1)).toHaveLength(scene.shown ? 2 : 0);
+        expect(rects_in(rects, lit(), 1)).toHaveLength(scene.shown ? 1 : 0);
     });
 });

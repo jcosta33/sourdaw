@@ -21,8 +21,6 @@ import {
     emptyTrackTitle,
     folderRowTitle,
     LOOP_EDGE_ALPHA,
-    PLAYHEAD_HALF_HEAD,
-    PLAYHEAD_HEAD_HEIGHT,
     SELECTED_ROW_LINE_ALPHA,
     SELECTED_ROW_LINE_CSS_PX,
     TAKE_BORDER_ALPHA,
@@ -285,7 +283,7 @@ function drawInlineAutomation(
     }
 }
 
-/** Drawn in screen space, so the head stays at the top however far the tracks are scrolled. */
+/** One line in screen space. The ruler above draws the head. */
 function drawPlayhead(
     ctx: CanvasRenderingContext2D,
     model: TimelineRenderModel,
@@ -298,13 +296,6 @@ function drawPlayhead(
 
     ctx.fillStyle = palette.lit.css;
     ctx.fillRect(x, 0, 1, height);
-
-    ctx.beginPath();
-    ctx.moveTo(x + 0.5 - PLAYHEAD_HALF_HEAD, 0);
-    ctx.lineTo(x + 0.5 + PLAYHEAD_HALF_HEAD, 0);
-    ctx.lineTo(x + 0.5, PLAYHEAD_HEAD_HEIGHT);
-    ctx.closePath();
-    ctx.fill();
 }
 
 function drawTakeLanes(

@@ -29,8 +29,6 @@ export function folderRowTitle(track: { name: string; muted: boolean }): string 
 /** A selected row keeps its ground and is marked by a line along its top and along its bottom. */
 export const SELECTED_ROW_LINE_ALPHA = 0.35;
 export const SELECTED_ROW_LINE_CSS_PX = 1;
-export const PLAYHEAD_HALF_HEAD = 4;
-export const PLAYHEAD_HEAD_HEIGHT = 6;
 /** The dashed ends of the loop range, in the tertiary text ink. */
 export const LOOP_EDGE_ALPHA = 0.4;
 export const TAKE_ROW_HEIGHT = 16;
