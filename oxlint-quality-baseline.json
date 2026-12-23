@@ -7436,11 +7436,6 @@
             "count": 1
         }
     },
-    "src/modules/Arrangement/useCases/recording/startRecording.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/Arrangement/useCases/recording/stopRecording.ts": {
         "eslint/complexity": {
             "count": 2

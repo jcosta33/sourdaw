@@ -13,6 +13,8 @@ import { isRecord } from '#/utils/structuralEquality';
 import { placeTakeOnClipMedia, type Take } from '../../models/TakeLane';
 import { liveTempoTimeline } from '../liveTempoTimeline';
 
+import { takeOwnsRecordingRoot } from './takeOwnsRecordingRoot';
+
 type RecordingEnd = { contextSeconds: number; beatAtContextSeconds: (seconds: number) => number };
 
 type PassStart =
@@ -413,7 +415,7 @@ function retireRecordingPassTiming(clipId: string): void {
 export const recordingPassTiming = {
     isCurrent: (clipId: string, kind: 'audio' | 'midi'): boolean => {
         const timing = recordingPassTimings.get(clipId);
-        return timing ? currentRecordingPassTiming(clipId) !== undefined : kind === 'midi';
+        return timing ? currentRecordingPassTiming(clipId) !== undefined : kind === 'midi' && takeOwnsRecordingRoot();
     },
     begin: beginRecordingPassTiming,
     stage: stageRecordingPassTiming,

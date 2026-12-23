@@ -54,6 +54,7 @@ import { createLoopAudioSchedule } from './createLoopAudioSchedule';
 import { createNativeRecordingPassClock } from './createNativeRecordingPassClock';
 import { disposePlayheadScheduler } from './disposePlayheadScheduler';
 import { evaluateTickFollowActions } from './evaluateTickFollowActions';
+import { getOwnedRecordingClipIds } from './getOwnedRecordingClipIds';
 import { initialEmissionRetirements } from './initialEmissionRetirements';
 import { nativeRecordingEntry } from './nativeRecordingEntry';
 import { opensPunchIn } from './opensPunchIn';
@@ -64,6 +65,7 @@ import {
     SCHEDULE_AHEAD_SECONDS,
 } from './projectLoopSeamWindow';
 import { readNativeEngineCursorBeats } from './readNativeEngineCursorBeats';
+import { reconcileRetiredPunchWindow } from './reconcileRetiredPunchWindow';
 import { retireSupersededMidiMedia } from './retireSupersededMidiMedia';
 import { schedulerLookAheadBeats } from './schedulerLookAheadBeats';
 import { schedulerSession, stopActiveSources } from './schedulerSession';
@@ -208,7 +210,7 @@ function stageLoopWrapTakes(
     const finalizeClocks: Array<NonNullable<ReturnType<typeof stageRecordingTake>>> = [];
     // A punch can open or close inside this tick; its entry snapshot is stale.
     // The owner ref records exactly which clips still cross this boundary.
-    const recordingClipIds = new Set(activeRecordingRef.current);
+    const recordingClipIds = new Set(getOwnedRecordingClipIds());
     if (recordingClipIds.size === 0) {
         return finalizeClocks;
     }
@@ -540,7 +542,7 @@ export function startPlayheadScheduler(
             seam: NonNullable<typeof schedulerSession.pendingSeam>,
             passIndex: number
         ): void {
-            if (activeRecordingRef.current.length === 0) {
+            if (getOwnedRecordingClipIds().length === 0) {
                 return;
             }
             soundedMidiSeams.push({
@@ -1277,6 +1279,7 @@ export function startPlayheadScheduler(
         if (seam && !seam.afterLateWrap && jumpToPosition === null) {
             punchScanWindowStart = dyingTickStartPosition;
         }
+        reconcileRetiredPunchWindow(current, punchScanBeat);
         if (opensPunchIn(current, punchScanBeat)) {
             openedRecording = true;
             schedulerSession.punchRecordingActive = true;

@@ -143,6 +143,21 @@ describe('BranchManagerDialog', () => {
             expect((await screen.findByRole('alert')).textContent).toContain('Could not create branch "next"');
         });
 
+        it('ignores Enter while a fork is already in progress', async () => {
+            const held = Promise.withResolvers<void>();
+            mocks.forkProjectBranch.mockReturnValueOnce(held.promise);
+            render(<BranchManagerDialog onClose={vi.fn()} />);
+
+            const input = screen.getByRole('textbox', { name: 'New branch name' });
+            fireEvent.change(input, { target: { value: 'next' } });
+            fireEvent.keyDown(input, { key: 'Enter' });
+            fireEvent.keyDown(input, { key: 'Enter' });
+
+            expect(mocks.forkProjectBranch).toHaveBeenCalledTimes(1);
+            held.resolve();
+            await held.promise;
+        });
+
         it('re-announces on a repeat failure of the same operation', async () => {
             // `setOperationError(null)` then `setOperationError(message)` batch
             // into one render, so identical text produced zero DOM mutations and
