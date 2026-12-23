@@ -5,7 +5,7 @@ title: True-black skeuomorphic design system
 status: in-progress
 owner: The Sourdaw team
 sources:
-  - self
+    - self
 ---
 
 # True-black skeuomorphic design system
@@ -13,9 +13,9 @@ sources:
 ## Intent
 
 Give every Sourdaw surface one shared token set — surface elevation, border tiers, signal
-and state colors, pastel accents, typography, and rim-lighting rules — so a new panel,
+and state colors, pastel accents, typography, and edge-lighting rules — so a new panel,
 plugin, or control draws from tokens instead of hand-picked values, on a `#000` canvas where
-elevation reads through luminance rather than shadow.
+every element reads as part of one sheet of metal.
 
 ## Non-goals
 
@@ -25,6 +25,9 @@ elevation reads through luminance rather than shadow.
 - Accessibility guidelines beyond the contrast targets stated here.
 
 ## Requirements
+
+These criteria are targets, and this spec is still in progress. A criterion can be unmet even where
+it does not say so; known gaps are named where they matter.
 
 ### AC-001 — The token set is defined in theme
 
@@ -40,23 +43,52 @@ hard-coded surface hex in TSX.
 
 Verify with: `manual` — grep TSX sources for raw surface hex literals and confirm none remain
 
-### AC-003 — Elevation reads through luminance and rim light
+### AC-003 — Every element is one of five kinds of metal
 
-A raised surface must separate from the canvas through progressively lighter surface tokens
-and rim-light borders rather than box-shadows.
+The interface must read as one sheet of deep black, slightly warm metal, in which every element is
+exactly one of five kinds, chosen before it is styled. The light theme must use the same five kinds
+in warm paper-toned metal, where the fine edge of a sheet or raised element may be a soft dark
+line.
 
-Verify with: `manual` — render the component gallery on a #000 canvas and confirm panels separate without box-shadows
+- Gap, the space behind and between sheets: flat, pure `#000` in the dark theme, with no glow,
+  gradient, or tint.
+- Sheet, a panel, bar, strip, dialog, or menu: a quiet top-to-bottom tone from
+  `--surface-plate-top` to `--surface-base` with one fine light edge, and no bezel, thick frame, or
+  drop shadow. Menus and dialogs are the same metal, separated by the dark around them rather than
+  a lighter tone.
+- Raised, a header, selected row, or lip pressed up out of the same sheet: the same metal, at most
+  one step lighter, with a fine light top edge, and no outline all round, shadow beneath, or change
+  of metal colour.
+- Inlay, a screen, field, tab list, device tile, meter, or key slot: true black to
+  `--color-bg-well`, dark along the top inside edge, with one fine light line along the bottom edge.
+- Detached, knob caps and fader caps only: their own metal, lit from above, sitting in a black seat.
+
+A key is an inlay whose face sits level with the sheet, darkest at the top and meeting the sheet's
+tone at the bottom; it must not be lighter than its sheet at the top. The primary action is the one
+exception, a key filled with matte brass. Warmth must come from brass, lamps, readouts, cap metal,
+and text; no warmth is added to panels, gaps, or empty working areas beyond the metal's own tone.
+
+Older shared styles do not all meet this yet; `docs/design-system.md` lists the main groups.
+
+Verify with: `manual` — render the component gallery in both themes and confirm each element is one of the five kinds and meets that kind's requirements, keys other than the primary action are no lighter than their sheet at the top, and panels, gaps, and empty working areas carry no warmth beyond the metal's own tone
 
 ### AC-004 — Signal colors follow DAW conventions
 
 Solo, mute, record-arm, playback-active, and selection must each render from the defined
-signal tokens (solo amber, mute orange-red, record red, playback green, selection blue).
+signal tokens (solo amber to yellow, mute orange-red, record red, playback green, selection
+blue). Brass (`--color-primary`) must paint the primary action; the focused skip links and the
+error screen are the only other uses. Lit (`--color-lit`) must mean on, selected, active, in
+progress, drop target, or lit readout, and never fill a large area.
+
+The track header's Mute lights in the solo colour, and Solo lights in the cyan accent in both the
+header and the mixer strip.
 
 Verify with: `manual` — toggle each transport/track state and confirm it matches its signal token
 
 ### AC-005 — Signal and state contrast meets WCAG AA
 
-Each signal and state color must meet a 4.5:1 contrast ratio against the default surface.
+Each signal and state color must meet a 4.5:1 contrast ratio against the default surface. Bypass
+is exempt: it uses the disabled text color to read as off.
 
 Verify with: `manual` — run a contrast checker on every signal/state token against `--surface-default`
 
@@ -78,11 +110,15 @@ Verify with: `manual` — open the component inventory and confirm every control
 
 ### AC-008 — Faders and sliders follow the physical-throw model
 
-A vertical fader must emulate the 100mm throw as a 160–200px track height with a 4–6px inset
-groove, a stacked-gradient metallic cap, a logarithmic dB scale (+12 to -∞ with 0 dB at ~70%
-travel), an adjacent green/yellow/red level meter, and horizontal sliders at 80–120px × 6px.
+A vertical fader must emulate the 100mm throw as a 160–200px track height with a 22px dark
+slot, a detached cap that rides over the slot and carries a colour line, a logarithmic dB scale
+(+12 to -∞ with 0 dB at ~70% travel), an adjacent green/yellow/red level meter, and horizontal
+sliders at 80–120px × 6px.
 
-Verify with: `manual` — render a fader and confirm track height, groove inset, dB markings with unity at ~70%, meter thresholds, and horizontal-slider dimensions
+The shared fader does not meet this yet: it draws a 5px groove, its cap takes a colour only while
+dragging, and by default it is 150px tall with a +6 dB maximum.
+
+Verify with: `manual` — render a fader and confirm track height, slot width, detached cap riding over the slot, dB markings with unity at ~70%, meter thresholds, and horizontal-slider dimensions
 
 ### AC-009 — Transport controls follow their spec
 
@@ -111,12 +147,12 @@ Verify with: `manual` — drag a divider to its minimum, switch views, and save/
 
 ### AC-012 — Skeuomorphic recipes are specified beyond the high-level technique
 
-The system must define the concrete CSS recipes: a 3-layer repeating-linear-gradient brushed-metal
-texture, a dark-aluminum panel with asymmetric top/bottom borders, and a consistent top-left
-(315°/NW) lighting model exposed as `--light-edge` and `--shadow-edge` custom properties that
-inset elements reverse.
+The system must define the concrete CSS recipes: matte satin brass on the primary action, with the
+focused skip links and the error screen as the only other uses, and a light-from-above model exposed
+as the `--color-light-edge` and `--color-shadow-edge` custom properties, whose edge cues recessed
+elements reverse.
 
-Verify with: `manual` — inspect the panel and metal utilities and confirm the brushed-metal layers, asymmetric aluminum borders, and the `--light-edge`/`--shadow-edge` lighting model are present
+Verify with: `manual` — inspect the primary action and the surface utilities and confirm the matte brass appears nowhere else but the focused skip links and the error screen, and the `--color-light-edge`/`--color-shadow-edge` model is present
 
 ### AC-013 — Track-color palette and source palettes are defined
 
@@ -130,20 +166,24 @@ Verify with: `manual` — confirm the 16 track-color hexes and the named accent 
 ### AC-014 — Typography defines stacks, scale, weight, and text tiers
 
 Typography must specify the exact font stacks (system UI stack + SF Mono monospace stack), the
-small-size scale (9px labels, 10–11px values, 12–13px headers, 18–24px transport), font-weight
-500 for small-size legibility, and the three text-color tiers (`#E0E0E0` primary, `#999999`
-secondary, `#666666` tertiary/disabled).
+small-size scale (11px minimum for labels and values, 12–13px headers, 18–24px transport), the
+three weights (400 body, captions, and numbers; 450 labels, names, and buttons; 500 titles;
+nothing heavier), and the three text-color tiers (`--color-text-primary`,
+`--color-text-secondary`, `--color-text-tertiary`).
 
-Verify with: `manual` — confirm the UI and mono font stacks, the four size steps, font-weight 500, and the three text-color tiers resolve from tokens
+Older screens and device faceplates still set some text below 11px.
+
+Verify with: `manual` — confirm the UI and mono font stacks, the size steps, the three weights, and the three text-color tiers resolve from tokens
 
 ### AC-015 — Implementation status records what exists and where the gaps live
 
 The spec must record its implementation status: which utilities and tokens exist today
 (`daw-panel-surface`/`daw-inset-surface` in `src/styles/main.css`, tokens in `tokens.css`), what is
-done well (consistently applied rim-lighting via `@utility`), and a pointer to the not-implemented
-and needs-refactoring items.
+done well (shared sheet and inlay edges via `@utility`), and a pointer to the not-implemented and
+needs-refactoring items. The main groups of shared styles that do not yet meet AC-003 are listed in
+`docs/design-system.md`.
 
-Verify with: `manual` — read the implementation-status section and confirm it names the existing utilities/tokens, the done-well assessment, and a pointer to the gap inventory
+Verify with: `manual` — read the implementation-status section and confirm it names the existing utilities/tokens, the done-well assessment, and a pointer to the gap inventory, and that each entry in the list in `docs/design-system.md` is still true
 
 ### AC-016 — Level meters follow the named ballistics
 
@@ -189,31 +229,39 @@ Verify with: `manual` — drive a VU-mode meter and confirm its attack and relea
 ### AC-021 — Tailwind/shadcn implementation recipes are specified
 
 The system must define the Tailwind v4 / shadcn implementation recipes: `@utility` definitions for
-`panel-raised`, `channel-inset`, and `glow-active` (the last using `color-mix` against
+`channel-inset` and `glow-active` (the last using `color-mix` against
 `--glow-color`); the directive that shadcn components are modified directly (copy-paste, not a
 dependency) — the Slider replaced by a custom audio fader and Toggle extended with the inverted
 press states; `data-[state=on]` selectors for state-dependent styling; and the performance hints
 `will-change: transform` plus `contain: layout style paint` on meters, knobs during drag, and the
 playhead.
 
-Verify with: `manual` — inspect the stylesheet and confirm the three `@utility` recipes, the `data-[state=on]` usage, and the `will-change`/`contain` hints on meters, knobs, and the playhead are present
+No code uses `data-[state=on]` selectors yet, and meters, knobs and the playhead carry neither
+performance hint.
 
-### AC-022 — Border-tier and signal/state hexes are pinned to exact values
+Verify with: `manual` — inspect the stylesheet and confirm both `@utility` recipes, the `data-[state=on]` usage, and the `will-change`/`contain` hints on meters, knobs, and the playhead are present
 
-The three border-tier tokens must resolve to `#1A1A1A` (barely-visible panel edge), `#2A2A2A`
-(standard border), and `#383838` (emphasized divider); the five signal/state tokens must resolve
-to solo `#F7A738`, mute `#FF6446`, record-arm `#FF4032`, playback-active `#00FF81`, and selection
-`#4A90D9`.
+### AC-022 — Border-tier and signal/state values come from the tokens
 
-Verify with: `manual` — confirm the three border-tier tokens and the five signal/state tokens resolve to exactly these hex values
+`src/styles/tokens.css` must be the only source of the border-tier and signal/state color
+values. Tests hold contrast and distance for the record, clip, solo, mute, play and selection
+colors, and distance also for the primary and lit colors. The border tiers have no contrast or
+distance test.
+
+Some components still write literal signal colours, such as the latch button's glows and the canvas
+fallbacks.
+
+Verify with: `manual` — confirm the border-tier and signal/state colors resolve from `tokens.css` and that the token tests pass
 
 ### AC-023 — Skeuomorphic surfaces carry the anti-banding and motion recipe details
 
 Skeuomorphic surfaces must layer a noise texture at 2–3% opacity over solid dark colors to prevent
-color banding, use a generous 4–8px border-radius, and apply 150–300ms easing transitions on hover
+color banding, use a 3–5px border-radius, and apply 150–300ms easing transitions on hover
 states.
 
-Verify with: `manual` — inspect a skeuomorphic surface and confirm the 2–3% noise overlay, the 4–8px border-radius, and the 150–300ms hover transition are present
+No shared noise layer exists yet, and not every surface uses that radius.
+
+Verify with: `manual` — inspect a skeuomorphic surface and confirm the 2–3% noise overlay, the 3–5px border-radius, and the 150–300ms hover transition are present
 
 ## Open questions
 

@@ -23,7 +23,7 @@ function renderAnalyzingOverlay(analysisProgress: number): ReactElement {
             className="absolute inset-0 z-30 bg-surface-base/80 backdrop-blur-sm animate-in fade-in duration-300"
         >
             <Stack align="center" gap={2} className="mb-4">
-                <div className="size-8 rounded-full border-2 border-primary/20 border-t-primary animate-spin" />
+                <div className="size-8 rounded-full border-2 border-lit/20 border-t-lit animate-spin" />
                 <p className="text-xs text-muted-foreground font-medium">Analyzing pitch tracking data...</p>
                 {/* The analyser reports progress through `onProgress`; an
                     indeterminate spinner throws that away and leaves a long
@@ -31,7 +31,7 @@ function renderAnalyzingOverlay(analysisProgress: number): ReactElement {
                 <Row gap={2}>
                     <div className="w-24 h-1.5 bg-surface-sunken rounded overflow-hidden">
                         <div
-                            className="h-full bg-primary transition-all duration-100"
+                            className="h-full bg-lit transition-all duration-100"
                             style={{ width: `${Math.max(5, analysisProgress * 100)}%` }}
                         />
                     </div>

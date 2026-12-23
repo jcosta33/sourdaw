@@ -72,7 +72,7 @@ use std::sync::Arc;
 use timeline::{
     timeline_rt_diagnostics_channel, AutomationTarget, AutomationWrite, ChainEntry, ClipPlacement,
     ClipPlayback, DeviceParam, DeviceParamTarget, RouteTarget, SendTap, TimelineBus, TimelineClip,
-    TimelineRtDiagnosticsReader, TimelineRtDiagnosticsSnapshot, TimelineTrack,
+    TimelineRtDiagnosticsReader, TimelineRtDiagnosticsSnapshot, TimelineTrack, TimelineVca,
 };
 
 /// Run a start attempt, and on failure run it once more with the negotiated
@@ -1475,6 +1475,22 @@ impl EngineHandle {
         self.push(GraphCommand::SetTrackSoloGate(id, gated))
     }
 
+    pub fn set_track_solo(&mut self, id: usize, soloed: bool) -> Result<(), CommandError> {
+        self.push(GraphCommand::SetTrackSolo(id, soloed))
+    }
+
+    pub fn set_track_solo_safe(&mut self, id: usize, solo_safe: bool) -> Result<(), CommandError> {
+        self.push(GraphCommand::SetTrackSoloSafe(id, solo_safe))
+    }
+
+    pub fn set_track_vca(
+        &mut self,
+        track_id: usize,
+        vca_id: Option<usize>,
+    ) -> Result<(), CommandError> {
+        self.push(GraphCommand::SetTrackVca(track_id, vca_id))
+    }
+
     /// Splice an already registered effect into a track's device chain.
     ///
     /// The line that holds a generator to the depth of the strip's input is
@@ -1582,6 +1598,42 @@ impl EngineHandle {
     /// [`EngineHandle::set_track_solo_gate`].
     pub fn set_bus_solo_gate(&mut self, id: usize, gated: bool) -> Result<(), CommandError> {
         self.push(GraphCommand::SetBusSoloGate(id, gated))
+    }
+
+    pub fn set_bus_solo(&mut self, id: usize, soloed: bool) -> Result<(), CommandError> {
+        self.push(GraphCommand::SetBusSolo(id, soloed))
+    }
+
+    pub fn set_bus_solo_safe(&mut self, id: usize, solo_safe: bool) -> Result<(), CommandError> {
+        self.push(GraphCommand::SetBusSoloSafe(id, solo_safe))
+    }
+
+    pub fn set_bus_vca(
+        &mut self,
+        bus_id: usize,
+        vca_id: Option<usize>,
+    ) -> Result<(), CommandError> {
+        self.push(GraphCommand::SetBusVca(bus_id, vca_id))
+    }
+
+    pub fn add_vca(&mut self, vca: TimelineVca) -> Result<(), CommandError> {
+        self.push(GraphCommand::AddVca(vca))
+    }
+
+    pub fn remove_vca(&mut self, id: usize) -> Result<(), CommandError> {
+        self.push(GraphCommand::RemoveVca(id))
+    }
+
+    pub fn set_vca_gain(&mut self, id: usize, gain: f32) -> Result<(), CommandError> {
+        self.push(GraphCommand::SetVcaGain(id, gain))
+    }
+
+    pub fn set_vca_mute(&mut self, id: usize, muted: bool) -> Result<(), CommandError> {
+        self.push(GraphCommand::SetVcaMute(id, muted))
+    }
+
+    pub fn set_vca_solo(&mut self, id: usize, soloed: bool) -> Result<(), CommandError> {
+        self.push(GraphCommand::SetVcaSolo(id, soloed))
     }
 
     /// Place a clip on a track. `right` may be empty for mono material, which

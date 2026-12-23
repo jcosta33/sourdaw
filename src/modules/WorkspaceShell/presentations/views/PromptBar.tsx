@@ -71,7 +71,7 @@ const SelectionTagChip = ({ tag, onRemove }: { tag: SelectionTag; onRemove: () =
                     event.stopPropagation();
                     onRemove();
                 }}
-                className="ml-0.5 hover:text-primary transition-colors"
+                className="ml-0.5 hover:text-text-primary transition-colors"
                 aria-label={`Remove ${tag.label} from context`}
             >
                 <X className="size-2.5" />
@@ -171,7 +171,7 @@ export const PromptBar = ({ onReviewRun }: { onReviewRun: (runId: string) => voi
             );
         }
         if (prompt.willUseLlm) {
-            return <Brain className="size-3.5 shrink-0 text-primary" aria-hidden="true" />;
+            return <Brain className="size-3.5 shrink-0 text-lit" aria-hidden="true" />;
         }
         return <Zap className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />;
     };

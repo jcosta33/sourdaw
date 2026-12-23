@@ -18,7 +18,7 @@ export const ChoiceCard = ({
         className={cn(
             'rounded-md border border-border/50 bg-surface-base p-2 shadow-none transition-colors',
             interactive ? 'cursor-pointer hover:bg-surface-raised' : '',
-            selected ? 'ring-1 ring-primary/30' : '',
+            selected ? 'bg-lit/10 ring-1 ring-lit/30' : '',
             className
         )}
         {...props}

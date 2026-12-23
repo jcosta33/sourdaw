@@ -58,7 +58,7 @@ export const AutomationContextMenu = ({
                             className={cn(
                                 'justify-start px-3 text-foreground hover:bg-accent/50 hover:text-foreground',
                                 points.find((param) => Math.abs(param.beat - beat) < 0.05)?.curve === opt.value &&
-                                    'text-primary font-medium'
+                                    'bg-lit/10 text-lit font-medium'
                             )}
                             onClick={() => onCurveSelect(opt.value)}
                         >

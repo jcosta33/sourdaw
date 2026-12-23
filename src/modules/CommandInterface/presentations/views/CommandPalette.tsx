@@ -56,7 +56,7 @@ const CommandOption = ({
             className={cn(
                 'flex w-full items-center justify-between border-l-2 px-4 py-3 text-left text-sm transition-colors',
                 isSelected
-                    ? 'border-primary bg-accent/80 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.05)]'
+                    ? 'border-lit bg-accent/80 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.05)]'
                     : 'border-transparent text-muted-foreground hover:bg-surface-overlay/50'
             )}
             onClick={onSelect}
