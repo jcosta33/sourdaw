@@ -1,8 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
-import { contrastRatio, darkDeclarations, lightDeclarations, readThemeToken } from '../testing/themeTokens';
+import {
+    THEMES,
+    contrastRatio,
+    darkDeclarations,
+    lightDeclarations,
+    mix,
+    readThemeToken,
+} from '../testing/themeTokens';
 
-const SCREEN_TOKENS = [
+const SCREEN_COLOUR_TOKENS = [
     '--color-screen',
     '--color-screen-grid',
     '--color-screen-grid-strong',
@@ -13,6 +20,7 @@ const SCREEN_TOKENS = [
     '--color-screen-meter-safe',
     '--color-screen-meter-hot',
     '--color-screen-meter-clip',
+    '--color-screen-heat',
     '--color-screen-lit',
 ];
 
@@ -24,26 +32,37 @@ const GRAPHIC_TOKENS = [
     '--color-screen-meter-safe',
     '--color-screen-meter-hot',
     '--color-screen-meter-clip',
+    '--color-screen-heat',
 ];
+const METER_TOKENS = ['--color-screen-meter-safe', '--color-screen-meter-hot', '--color-screen-meter-clip'];
 
-const screenBed = readThemeToken('dark', '--color-screen');
-
-describe('screen colours stay dark in both themes', () => {
-    it('declares every screen token inside @theme', () => {
-        for (const name of SCREEN_TOKENS) {
+describe('screen colours meet contrast limits in both themes', () => {
+    it('declares every screen colour token inside @theme', () => {
+        for (const name of SCREEN_COLOUR_TOKENS) {
             expect(darkDeclarations.has(name), `${name} in @theme`).toBe(true);
         }
     });
 
-    it.each(SCREEN_TOKENS)('has no :root.light override for %s', (name) => {
-        expect(lightDeclarations.has(name)).toBe(false);
+    it.each(SCREEN_COLOUR_TOKENS)('has a :root.light override for %s', (name) => {
+        expect(lightDeclarations.has(name)).toBe(true);
     });
 
-    it.each(TEXT_TOKENS)('keeps %s at 4.5:1 or better on the screen bed', (name) => {
-        expect(contrastRatio(readThemeToken('dark', name), screenBed)).toBeGreaterThanOrEqual(4.5);
+    describe.each(THEMES)('%s theme', (theme) => {
+        const bed = readThemeToken(theme, '--color-screen');
+
+        it.each(TEXT_TOKENS)('keeps %s at 4.5:1 or better on the screen bed', (name) => {
+            expect(contrastRatio(readThemeToken(theme, name), bed)).toBeGreaterThanOrEqual(4.5);
+        });
+
+        it.each(GRAPHIC_TOKENS)('keeps %s at 3:1 or better on the screen bed', (name) => {
+            expect(contrastRatio(readThemeToken(theme, name), bed)).toBeGreaterThanOrEqual(3);
+        });
     });
 
-    it.each(GRAPHIC_TOKENS)('keeps %s at 3:1 or better on the screen bed', (name) => {
-        expect(contrastRatio(readThemeToken('dark', name), screenBed)).toBeGreaterThanOrEqual(3);
+    it.each(METER_TOKENS)('keeps %s at 3:1 or better once dimmed by the light screen alpha', (name) => {
+        const bed = readThemeToken('light', '--color-screen');
+        const alpha = Number(readThemeToken('light', '--screen-dim-alpha'));
+        const dimmed = mix(readThemeToken('light', name), bed, alpha);
+        expect(contrastRatio(dimmed, bed)).toBeGreaterThanOrEqual(3);
     });
 });
