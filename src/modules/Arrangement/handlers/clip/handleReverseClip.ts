@@ -136,6 +136,14 @@ export const handleReverseClip = createHandler<'reverseClip'>({
                     name: clip.name,
                     fadeInBeats: clip.fadeInBeats,
                     fadeOutBeats: clip.fadeOutBeats,
+                    ...(clip.skipMicroFadeIn || clip.skipMicroFadeOut
+                        ? {
+                              skipMicroFadeCapture: {
+                                  in: clip.skipMicroFadeIn === true,
+                                  out: clip.skipMicroFadeOut === true,
+                              },
+                          }
+                        : {}),
                     audioOffsetBeatsCapture: captureBeatAlias(clip.audioOffsetBeats),
                     // The forward run restamps the anchor at the clip's own start (the
                     // mirrored buffer is a fresh media basis), so undo must put the
@@ -157,6 +165,14 @@ export const handleReverseClip = createHandler<'reverseClip'>({
                     // The forward path mirrors the fades along with the audio.
                     fadeInBeats: clip.fadeOutBeats,
                     fadeOutBeats: clip.fadeInBeats,
+                    ...(clip.skipMicroFadeIn || clip.skipMicroFadeOut
+                        ? {
+                              skipMicroFadeCapture: {
+                                  in: clip.skipMicroFadeOut === true,
+                                  out: clip.skipMicroFadeIn === true,
+                              },
+                          }
+                        : {}),
                     // Redo replays the forward restamp: an anchored source re-anchors
                     // at its start; an unanchored one stays unanchored, so no key.
                     ...(clip.loopOriginBeat !== undefined ? { loopOriginBeat: clip.startBeat } : {}),

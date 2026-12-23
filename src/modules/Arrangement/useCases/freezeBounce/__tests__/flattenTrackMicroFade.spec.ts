@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { audioBufferCache } from '#/modules/AudioEngine/stores';
 import { MICRO_FADE_SECONDS } from '#/utils/clipFadeScheduleClamp';
 
+import { normalizeTrack, type Track } from '../../../models/Track';
 import { updateTrack } from '../../../repositories/track/updateTrack';
 import { trackStore } from '../../../stores/trackStore';
 import { flattenTrack } from '../flattenTrack';
@@ -30,8 +31,8 @@ function makeBuffer(samples: number[], sampleRate = 48000): AudioBuffer {
     } as unknown as AudioBuffer;
 }
 
-function makeFrozenTrack(bufferId: string, tailLengthSeconds: number, clipType: 'audio' | 'midi' = 'audio') {
-    return {
+function makeFrozenTrack(bufferId: string, tailLengthSeconds: number, clipType: 'audio' | 'midi' = 'audio'): Track {
+    return normalizeTrack({
         id: 't1',
         name: 'Synth',
         kind: clipType,
@@ -55,18 +56,25 @@ function makeFrozenTrack(bufferId: string, tailLengthSeconds: number, clipType: 
         freezeState: {
             status: 'frozen',
             frozenBufferId: bufferId,
-            renderSettings: { tailLengthSeconds },
+            renderSettings: {
+                tailLengthSeconds,
+                sampleRate: 48000,
+                bitDepth: 32,
+                normalize: false,
+                includeInserts: true,
+                includeSends: false,
+            },
         },
-    };
+    });
 }
 
-function getFlattenedClip(track: ReturnType<typeof makeFrozenTrack>): Record<string, unknown> {
+function getFlattenedClip(track: Track) {
     const updateCall = vi.mocked(updateTrack).mock.calls[0];
     if (!updateCall) {
         throw new Error('expected updateTrack to have been called');
     }
-    const updated = updateCall[1](track as never);
-    return updated.clips[0] as unknown as Record<string, unknown>;
+    const updated = updateCall[1](track);
+    return updated.clips[0]!;
 }
 
 describe('flattenTrack skipMicroFade flags', () => {
@@ -80,7 +88,7 @@ describe('flattenTrack skipMicroFade flags', () => {
         const buffer = makeBuffer([0, 0.5, 0.5, 0]);
         audioBufferCache.set('buf-silent-end', buffer);
         const track = makeFrozenTrack('buf-silent-end', 0);
-        trackStore.set({ tracks: [track as never], selectedTrackId: null });
+        trackStore.set({ tracks: [track], selectedTrackId: null });
 
         expect(flattenTrack('t1')).toBe(true);
         const clip = getFlattenedClip(track);
@@ -91,7 +99,7 @@ describe('flattenTrack skipMicroFade flags', () => {
     it('sets skipMicroFadeOut: true when audio clip ends at endBeat with 3 ms linear fade-out residual', () => {
         const sampleRate = 48000;
         const length = 2000;
-        const fadeFrames = Math.round(MICRO_FADE_SECONDS * sampleRate);
+        const fadeFrames = Math.max(1, Math.floor(MICRO_FADE_SECONDS * sampleRate));
         const samples = Array.from({ length }, (_, index) => {
             const framesLeft = length - index;
             if (framesLeft <= fadeFrames) {
@@ -101,7 +109,7 @@ describe('flattenTrack skipMicroFade flags', () => {
         });
         audioBufferCache.set('buf-faded-end', makeBuffer(samples, sampleRate));
         const track = makeFrozenTrack('buf-faded-end', 0, 'audio');
-        trackStore.set({ tracks: [track as never], selectedTrackId: null });
+        trackStore.set({ tracks: [track], selectedTrackId: null });
 
         expect(flattenTrack('t1')).toBe(true);
         const clip = getFlattenedClip(track);
@@ -112,7 +120,7 @@ describe('flattenTrack skipMicroFade flags', () => {
     it('sets skipMicroFadeIn: true and omits skipMicroFadeOut when right edge rings out', () => {
         audioBufferCache.set('buf-ringing', makeBuffer([0, 0.5, 0.5, 0.4]));
         const track = makeFrozenTrack('buf-ringing', 2, 'midi');
-        trackStore.set({ tracks: [track as never], selectedTrackId: null });
+        trackStore.set({ tracks: [track], selectedTrackId: null });
 
         expect(flattenTrack('t1')).toBe(true);
         const clip = getFlattenedClip(track);

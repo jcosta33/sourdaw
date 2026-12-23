@@ -23,7 +23,7 @@ import { createOfflineAdjustmentBusChain, type OfflineAdjustmentBus } from './cr
 import { createOfflineTrackStrip } from './createOfflineTrackStrip';
 import { createScheduleTally } from './createScheduleTally';
 import { cropHistoryFromRenderedBuffer } from './cropHistoryFromRenderedBuffer';
-import { hasPreEdgeSoundInBuffer } from './hasPreEdgeSoundInBuffer';
+import { inspectRenderedPreEdge, type RenderedEdgeInfo } from './hasPreEdgeSoundInBuffer';
 import { destroyOfflineDeviceStrategies } from './destroyOfflineDeviceStrategies';
 import { EMPTY_MIDI_STATE } from './emptyOfflineMidiState';
 import { resolveTrackAdjustmentComposition } from './offlineAdjustmentLayers';
@@ -115,8 +115,8 @@ type RenderTrackSubgraphOfflineInput = {
      * silent while *anything* upstream was scheduled is the interesting case.
      */
     onScheduled?: (tally: OfflineScheduleTally) => void;
-    /** Reports whether the rendered frames immediately before the crop start contain sound. */
-    onRenderedEdge?: (edge: { hasPreEdgeSound: boolean }) => void;
+    /** Reports whether the rendered frames immediately before the crop start contain sound or a 3 ms fade-out residual. */
+    onRenderedEdge?: (edge: RenderedEdgeInfo) => void;
     abortSignal?: AbortSignal;
     /**
      * The document to render in place of the live project — an isolated
@@ -588,7 +588,7 @@ export async function renderTrackSubgraphOffline({
 
         onProgress?.(1);
         const cropStartFrame = cropPrintedLatency === true ? historyFrameCount + shiftFrames : historyFrameCount;
-        onRenderedEdge?.({ hasPreEdgeSound: hasPreEdgeSoundInBuffer(buffer, cropStartFrame) });
+        onRenderedEdge?.(inspectRenderedPreEdge(buffer, cropStartFrame));
         return cropHistoryFromRenderedBuffer({
             buffer,
             historyFrameCount: cropStartFrame,

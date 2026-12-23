@@ -363,8 +363,8 @@ function normalize_clip(value: unknown): Clip | null {
         clip.kneadState = knead_state;
     }
     for (const key of ['skipMicroFadeIn', 'skipMicroFadeOut'] as const) {
-        if (typeof value[key] === 'boolean') {
-            clip[key] = value[key];
+        if (value[key] === true) {
+            clip[key] = true;
         }
     }
 

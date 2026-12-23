@@ -138,8 +138,8 @@ export function addClip(input: AddClipInput): Clip | null {
         ...loopOriginEntry(input.loopOriginBeat),
         followAction: input.followAction,
         isGhost: input.isGhost,
-        ...(typeof input.skipMicroFadeIn === 'boolean' ? { skipMicroFadeIn: input.skipMicroFadeIn } : {}),
-        ...(typeof input.skipMicroFadeOut === 'boolean' ? { skipMicroFadeOut: input.skipMicroFadeOut } : {}),
+        ...(input.skipMicroFadeIn === true ? { skipMicroFadeIn: true } : {}),
+        ...(input.skipMicroFadeOut === true ? { skipMicroFadeOut: true } : {}),
     };
 
     updateTrack(input.trackId, (time) => ({ ...time, clips: [...time.clips, clip] }));

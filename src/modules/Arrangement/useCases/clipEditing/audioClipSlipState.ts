@@ -29,6 +29,8 @@ const optionalFields = [
     'audioLoopStartSeconds',
     'audioLoopPassEntrySeconds',
     'audioLoopPassOriginBeat',
+    'skipMicroFadeIn',
+    'skipMicroFadeOut',
 ] as const;
 const takeFields = [
     'id',

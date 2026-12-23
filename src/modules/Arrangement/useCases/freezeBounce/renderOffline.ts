@@ -33,7 +33,7 @@ export type RenderOfflineOptions = {
      * scheduled — see `detectSilentBake`.
      */
     onScheduled?: (tally: RenderScheduleTally) => void;
-    onRenderedEdge?: (edge: { hasPreEdgeSound: boolean }) => void;
+    onRenderedEdge?: (edge: { hasPreEdgeSound: boolean; preEdgeMatchesMicroFadeOut: boolean }) => void;
     abortSignal?: AbortSignal;
     includeInserts?: boolean;
     includeSends?: boolean;

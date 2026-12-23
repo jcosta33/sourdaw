@@ -4,8 +4,8 @@ import { CLIP_LOOP_WINDOW_BEAT_TOLERANCE } from '#/utils/clipLoopOrigin';
 import { type Clip } from '../../models/Track';
 
 const EDGE_SILENCE_THRESHOLD = 1e-4;
-const RIGHT_EDGE_WINDOW_SECONDS = 0.01;
 const MICRO_FADE_RESIDUAL_TOLERANCE = 1.5;
+const TAPER_RATIO_THRESHOLD = 0.5;
 
 export type BouncedClipMicroFadeFlags = {
     skipMicroFadeIn?: true;
@@ -30,42 +30,62 @@ export function isAudioFrameSilent(
     return true;
 }
 
-/**
- * Checks whether the final rendered frame is silent or matches the residual of a 3 ms linear
- * fade-out applied to an audio clip ending at `endBeat` (where Web Audio stops at `1 / (0.003 * sr)`).
- */
-export function hasRightEdgeMicroFadeOrSilence(buffer: AudioBuffer, hasAudioClipEndingAtEnd: boolean): boolean {
-    if (buffer.length <= 0 || isAudioFrameSilent(buffer, buffer.length - 1)) {
-        return true;
-    }
-    if (!hasAudioClipEndingAtEnd) {
+function channelMatchesRightEdgeMicroFade(data: Float32Array, sampleRate: number): boolean {
+    const endExclusive = data.length;
+    const microFadeFrames = Math.max(1, Math.floor(sampleRate * MICRO_FADE_SECONDS));
+    const windowStart = Math.max(0, endExclusive - microFadeFrames);
+    const windowLength = endExclusive - windowStart;
+    if (windowLength < 2) {
         return false;
     }
-    const lastIndex = buffer.length - 1;
-    let lastFrameAbs = 0;
-    for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
-        const abs = Math.abs(buffer.getChannelData(channel)[lastIndex] ?? 0);
-        if (abs > lastFrameAbs) {
-            lastFrameAbs = abs;
+    const tailLength = Math.max(1, Math.floor(windowLength / 6));
+    const splitFrame = endExclusive - tailLength;
+    let windowPeak = 0;
+    let headSum = 0;
+    let tailSum = 0;
+    for (let frame = windowStart; frame < endExclusive; frame++) {
+        const abs = Math.abs(data[frame] ?? 0);
+        if (abs > windowPeak) {
+            windowPeak = abs;
+        }
+        if (frame < splitFrame) {
+            headSum += abs;
+        } else {
+            tailSum += abs;
         }
     }
-    const windowFrames = Math.min(
-        buffer.length,
-        Math.max(1, Math.floor(buffer.sampleRate * RIGHT_EDGE_WINDOW_SECONDS))
+    const headCount = splitFrame - windowStart;
+    if (headCount <= 0) {
+        return false;
+    }
+    const lastFrameAbs = Math.abs(data[endExclusive - 1] ?? 0);
+    const headMean = headSum / headCount;
+    const tailMean = tailSum / tailLength;
+    return (
+        lastFrameAbs <= (windowPeak * MICRO_FADE_RESIDUAL_TOLERANCE) / microFadeFrames &&
+        tailMean < headMean * TAPER_RATIO_THRESHOLD
     );
-    const windowStart = buffer.length - windowFrames;
-    let windowPeak = 0;
+}
+
+/**
+ * Checks per channel whether the final rendered frame is silent or matches a 3 ms linear
+ * fade-out applied to an audio clip ending at `endBeat`.
+ */
+export function hasRightEdgeMicroFadeOrSilence(buffer: AudioBuffer, hasAudioClipEndingAtEnd: boolean): boolean {
+    if (buffer.length <= 0 || buffer.numberOfChannels === 0) {
+        return true;
+    }
+    const lastIndex = buffer.length - 1;
     for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
         const data = buffer.getChannelData(channel);
-        for (let frame = windowStart; frame < buffer.length; frame++) {
-            const abs = Math.abs(data[frame] ?? 0);
-            if (abs > windowPeak) {
-                windowPeak = abs;
-            }
+        if (Math.abs(data[lastIndex] ?? 0) <= EDGE_SILENCE_THRESHOLD) {
+            continue;
+        }
+        if (!hasAudioClipEndingAtEnd || !channelMatchesRightEdgeMicroFade(data, buffer.sampleRate)) {
+            return false;
         }
     }
-    const microFadeFrames = MICRO_FADE_SECONDS * buffer.sampleRate;
-    return lastFrameAbs <= (windowPeak * MICRO_FADE_RESIDUAL_TOLERANCE) / microFadeFrames;
+    return true;
 }
 
 /**
@@ -78,6 +98,7 @@ export function resolveBouncedClipMicroFadeFlags(input: {
     endBeat: number;
     renderedBuffer: AudioBuffer;
     hasPreEdgeSound: boolean;
+    preEdgeMatchesMicroFadeOut?: boolean;
 }): BouncedClipMicroFadeFlags {
     const audioClips = input.clips.filter((clip) => clip.type === 'audio' && !clip.muted);
     const audioClipCrossesStart = audioClips.some(
@@ -86,12 +107,18 @@ export function resolveBouncedClipMicroFadeFlags(input: {
     const audioClipCrossesEnd = audioClips.some(
         (clip) => clip.startBeat < input.endBeat && clip.endBeat > input.endBeat
     );
+    const hasAudioClipEndingAtStart = audioClips.some(
+        (clip) => Math.abs(clip.endBeat - input.startBeat) <= CLIP_LOOP_WINDOW_BEAT_TOLERANCE
+    );
     const hasAudioClipEndingAtEnd = audioClips.some(
         (clip) => Math.abs(clip.endBeat - input.endBeat) <= CLIP_LOOP_WINDOW_BEAT_TOLERANCE
     );
 
     const skipMicroFadeIn =
-        !audioClipCrossesStart && (isAudioFrameSilent(input.renderedBuffer, 0) || !input.hasPreEdgeSound);
+        !audioClipCrossesStart &&
+        (isAudioFrameSilent(input.renderedBuffer, 0) ||
+            !input.hasPreEdgeSound ||
+            (hasAudioClipEndingAtStart && input.preEdgeMatchesMicroFadeOut === true));
     const skipMicroFadeOut =
         !audioClipCrossesEnd && hasRightEdgeMicroFadeOrSilence(input.renderedBuffer, hasAudioClipEndingAtEnd);
 

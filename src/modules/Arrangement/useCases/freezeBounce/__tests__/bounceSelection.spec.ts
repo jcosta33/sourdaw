@@ -1453,5 +1453,43 @@ describe('bounceSelection', () => {
                 'warning'
             );
         });
+
+        it('wires onRenderedEdge into bouncedClip micro-fade flags and clears cut-edge flags on kept fragments', async () => {
+            const spanning = createAudioClip({
+                id: 'span-1',
+                startBeat: 0,
+                endBeat: 10,
+                skipMicroFadeIn: true,
+                skipMicroFadeOut: true,
+            });
+            const sourceTrack = createAudioTrack({ clips: [spanning] });
+            setTrackStoreState({ tracks: [sourceTrack], selectedTrackId: 'track-1' });
+            mocks.renderTrackOffline.mockImplementationOnce(async (_track, _start, _end, options) => {
+                const opts = options as {
+                    onRenderedEdge?: (edge: { hasPreEdgeSound: boolean; preEdgeMatchesMicroFadeOut: boolean }) => void;
+                };
+                opts.onRenderedEdge?.({ hasPreEdgeSound: true, preEdgeMatchesMicroFadeOut: false });
+                const data = Float32Array.from([0.5, 0.5, 0.5, 0.5]);
+                return {
+                    sampleRate: 48000,
+                    length: data.length,
+                    duration: data.length / 48000,
+                    numberOfChannels: 1,
+                    getChannelData: () => data,
+                } as unknown as AudioBuffer;
+            });
+
+            expect(await bounceSelection('track-1', 2, 6)).toBe(true);
+            const clips = mocks.trackStore.value?.tracks[0]?.clips ?? [];
+            const left = clips.find((clip) => clip.id === 'span-1');
+            const right = clips.find((clip) => clip.name.endsWith('(R)'));
+            const bounced = clips.find((clip) => clip.id.startsWith('bounced-sel-'));
+            expect(left?.skipMicroFadeIn).toBe(true);
+            expect(Object.hasOwn(left!, 'skipMicroFadeOut')).toBe(false);
+            expect(Object.hasOwn(right!, 'skipMicroFadeIn')).toBe(false);
+            expect(right?.skipMicroFadeOut).toBe(true);
+            expect(Object.hasOwn(bounced!, 'skipMicroFadeIn')).toBe(false);
+            expect(Object.hasOwn(bounced!, 'skipMicroFadeOut')).toBe(false);
+        });
     });
 });

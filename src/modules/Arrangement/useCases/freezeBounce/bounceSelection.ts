@@ -13,9 +13,11 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { type TempoTimeline } from '../../models/TempoTimeline';
 import { type Clip, type Track } from '../../models/Track';
 import { resolveEligibleClipWriteTarget } from '../../stores/resolveEligibleClipWriteTarget';
+import { takeLaneStore } from '../../stores/takeLaneStore';
 import { trackStore, type TrackStoreState } from '../../stores/trackStore';
 import { audioSourceAtBeat } from '../clipEditing/audioSourceAtBeat';
 import { stripCutEdgeMicroFades } from '../clipEditing/cutEdgeFadeEntry';
+import { resolveClipsWithComping } from '../resolveComping';
 import { collectTracksClipBufferIds } from '../timeOperations/collectTracksClipBufferIds';
 
 import { BOUNCE_SOURCE_CHANGED_MESSAGE } from './bounceAuthorityConstants';
@@ -221,6 +223,7 @@ export async function bounceSelection(
 
     let scheduleTally: RenderScheduleTally = { scheduledNotes: 0, scheduledBuffers: [], withheldDeviceTypes: [] };
     let hasPreEdgeSound = false;
+    let preEdgeMatchesMicroFadeOut = false;
     // Same refusal channel as `bounceTrack`: the render throws rather than hand
     // back a buffer missing a device the session is sounding, and this bounce is
     // the most destructive of the bake paths — it removes MIDI data outright —
@@ -234,6 +237,7 @@ export async function bounceSelection(
             },
             onRenderedEdge: (edge) => {
                 hasPreEdgeSound = edge.hasPreEdgeSound;
+                preEdgeMatchesMicroFadeOut = edge.preEdgeMatchesMicroFadeOut;
             },
             cropPrintedLatency: true,
         });
@@ -439,6 +443,11 @@ export async function bounceSelection(
             midiSnapshotsBefore.set(clipId, captureMidiClipData(clipId));
         }
 
+        const hasActiveCompRegions =
+            takeLaneStore.value?.lanes.some(
+                (lane) => lane.trackId === track.id && lane.activeCompRegions.length > 0
+            ) === true;
+        const edgeCheckClips = hasActiveCompRegions ? resolveClipsWithComping(track.id, track.clips) : track.clips;
         const audioBufferId = `bounce-sel-${trackId}-${crypto.randomUUID()}`;
         const bouncedClip: Clip = {
             id: `bounced-sel-${crypto.randomUUID()}`,
@@ -455,11 +464,12 @@ export async function bounceSelection(
             locked: false,
             muted: false,
             ...resolveBouncedClipMicroFadeFlags({
-                clips: track.clips,
+                clips: edgeCheckClips,
                 startBeat,
                 endBeat,
                 renderedBuffer,
                 hasPreEdgeSound,
+                preEdgeMatchesMicroFadeOut,
             }),
         };
 

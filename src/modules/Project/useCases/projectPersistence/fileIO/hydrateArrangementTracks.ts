@@ -68,8 +68,8 @@ function hydrateClip(clip: SerializedProjectClip): ProjectClip {
         sourceScaleName: clip.sourceScaleName,
         overrides: clip.overrides,
         kneadState: clip.kneadState,
-        ...(typeof clip.skipMicroFadeIn === 'boolean' ? { skipMicroFadeIn: clip.skipMicroFadeIn } : {}),
-        ...(typeof clip.skipMicroFadeOut === 'boolean' ? { skipMicroFadeOut: clip.skipMicroFadeOut } : {}),
+        ...(clip.skipMicroFadeIn === true ? { skipMicroFadeIn: true } : {}),
+        ...(clip.skipMicroFadeOut === true ? { skipMicroFadeOut: true } : {}),
     };
 }
 

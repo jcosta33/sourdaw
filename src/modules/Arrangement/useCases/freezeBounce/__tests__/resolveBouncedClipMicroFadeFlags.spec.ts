@@ -20,6 +20,17 @@ function makeBuffer(samples: number[], sampleRate = 48000): AudioBuffer {
     } as unknown as AudioBuffer;
 }
 
+function makeStereoBuffer(left: number[], right: number[], sampleRate = 48000): AudioBuffer {
+    const channels = [Float32Array.from(left), Float32Array.from(right)];
+    return {
+        sampleRate,
+        length: channels[0]!.length,
+        duration: channels[0]!.length / sampleRate,
+        numberOfChannels: 2,
+        getChannelData: (index: number) => channels[index]!,
+    } as unknown as AudioBuffer;
+}
+
 function makeClip(overrides: Partial<Clip>): Clip {
     return {
         id: 'c1',
@@ -39,7 +50,7 @@ function makeClip(overrides: Partial<Clip>): Clip {
 }
 
 function makeFadedEndSamples(sampleRate = 48000, length = 2000): number[] {
-    const fadeFrames = Math.round(MICRO_FADE_SECONDS * sampleRate);
+    const fadeFrames = Math.max(1, Math.floor(MICRO_FADE_SECONDS * sampleRate));
     return Array.from({ length }, (_, index) => {
         const framesLeft = length - index;
         if (framesLeft <= fadeFrames) {
@@ -59,16 +70,19 @@ describe('resolveBouncedClipMicroFadeFlags', () => {
         expect(isAudioFrameSilent(buffer, 2)).toBe(false);
     });
 
-    it('sets both flags when an audio clip meets both edges and ends with Web Audio 3 ms linear fade residual', () => {
-        const flags = resolveBouncedClipMicroFadeFlags({
-            clips: [makeClip({ startBeat: 4, endBeat: 8, type: 'audio' })],
-            startBeat: 4,
-            endBeat: 8,
-            renderedBuffer: makeBuffer(makeFadedEndSamples()),
-            hasPreEdgeSound: false,
-        });
-        expect(flags).toEqual({ skipMicroFadeIn: true, skipMicroFadeOut: true });
-    });
+    it.each([44100, 48000, 96000])(
+        'sets both flags at %i Hz when an audio clip meets both edges with a 3 ms linear fade-out',
+        (sampleRate) => {
+            const flags = resolveBouncedClipMicroFadeFlags({
+                clips: [makeClip({ startBeat: 4, endBeat: 8, type: 'audio' })],
+                startBeat: 4,
+                endBeat: 8,
+                renderedBuffer: makeBuffer(makeFadedEndSamples(sampleRate), sampleRate),
+                hasPreEdgeSound: false,
+            });
+            expect(flags).toEqual({ skipMicroFadeIn: true, skipMicroFadeOut: true });
+        }
+    );
 
     it('omits both flags when an audio clip is cut through at both edges', () => {
         const flags = resolveBouncedClipMicroFadeFlags({
@@ -83,24 +97,47 @@ describe('resolveBouncedClipMicroFadeFlags', () => {
         expect(Object.hasOwn(flags, 'skipMicroFadeOut')).toBe(false);
     });
 
-    it('sets skipMicroFadeIn when MIDI starts after silence or at beat 0, and omits it when pre-edge sound crosses in', () => {
-        const silentStart = resolveBouncedClipMicroFadeFlags({
-            clips: [makeClip({ startBeat: 4, endBeat: 8, type: 'midi' })],
-            startBeat: 4,
-            endBeat: 8,
-            renderedBuffer: makeBuffer([0.5, 0.5, 0.5, 0]),
-            hasPreEdgeSound: false,
-        });
-        expect(silentStart).toEqual({ skipMicroFadeIn: true, skipMicroFadeOut: true });
+    it('sets skipMicroFadeIn when adjacent audio ends at startBeat with a 3 ms fade-out residual, and omits it otherwise', () => {
+        const adjacentClips = [
+            makeClip({ id: 'a1', startBeat: 0, endBeat: 4, type: 'audio' }),
+            makeClip({ id: 'm1', startBeat: 4, endBeat: 8, type: 'midi' }),
+        ];
+        expect(
+            resolveBouncedClipMicroFadeFlags({
+                clips: adjacentClips,
+                startBeat: 4,
+                endBeat: 8,
+                renderedBuffer: makeBuffer([0.5, 0.5, 0.5, 0]),
+                hasPreEdgeSound: true,
+                preEdgeMatchesMicroFadeOut: true,
+            })
+        ).toEqual({ skipMicroFadeIn: true, skipMicroFadeOut: true });
 
-        const sustainedIn = resolveBouncedClipMicroFadeFlags({
-            clips: [makeClip({ startBeat: 0, endBeat: 8, type: 'midi' })],
-            startBeat: 4,
-            endBeat: 8,
-            renderedBuffer: makeBuffer([0.5, 0.5, 0.5, 0.5]),
-            hasPreEdgeSound: true,
-        });
-        expect(sustainedIn).toEqual({});
+        expect(
+            resolveBouncedClipMicroFadeFlags({
+                clips: adjacentClips,
+                startBeat: 4,
+                endBeat: 8,
+                renderedBuffer: makeBuffer([0.5, 0.5, 0.5, 0]),
+                hasPreEdgeSound: true,
+                preEdgeMatchesMicroFadeOut: false,
+            })
+        ).toEqual({ skipMicroFadeOut: true });
+    });
+
+    it('rejects stereo imbalance where L fades out and R hard-stops at -41 dBFS', () => {
+        const left = makeFadedEndSamples(48000, 500);
+        const right = Array.from({ length: 500 }, () => 0.009);
+        expect(hasRightEdgeMicroFadeOrSilence(makeStereoBuffer(left, right, 48000), true)).toBe(false);
+    });
+
+    it('rejects a loud transient 8 ms before an unfaded -41 dBFS hard stop', () => {
+        const sampleRate = 48000;
+        const length = 1000;
+        const samples = Array.from({ length }, () => 0.009);
+        const transientFrame = length - Math.floor(sampleRate * 0.008);
+        samples[transientFrame] = 1.0;
+        expect(hasRightEdgeMicroFadeOrSilence(makeBuffer(samples, sampleRate), true)).toBe(false);
     });
 
     it('hasRightEdgeMicroFadeOrSilence returns false when tail rings out without an audio clip ending at endBeat', () => {

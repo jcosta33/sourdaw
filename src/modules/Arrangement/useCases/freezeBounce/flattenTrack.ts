@@ -8,7 +8,9 @@ import { type Clip } from '../../models/Track';
 import { updateTrack } from '../../repositories/track/updateTrack';
 import { isSilentAudioBuffer } from '../../services/isSilentAudioBuffer';
 import { resolveEligibleClipWriteTarget } from '../../stores/resolveEligibleClipWriteTarget';
+import { takeLaneStore } from '../../stores/takeLaneStore';
 import { trackStore } from '../../stores/trackStore';
+import { resolveClipsWithComping } from '../resolveComping';
 
 import { hasRightEdgeMicroFadeOrSilence } from './resolveBouncedClipMicroFadeFlags';
 
@@ -78,9 +80,13 @@ export function flattenTrack(trackId: string): boolean {
 
     const bakedTail = resolveFrozenBufferTail(track.freezeState.renderSettings);
     const frozenTailSeconds = bakedTail.known ? bakedTail.seconds : bakedTail.atLeastSeconds;
+    const hasActiveCompRegions =
+        takeLaneStore.value?.lanes.some((lane) => lane.trackId === track.id && lane.activeCompRegions.length > 0) ===
+        true;
+    const edgeCheckClips = hasActiveCompRegions ? resolveClipsWithComping(track.id, track.clips) : track.clips;
     const hasAudioClipEndingAtEnd =
         frozenTailSeconds === 0 &&
-        track.clips.some(
+        edgeCheckClips.some(
             (clip) =>
                 clip.type === 'audio' &&
                 !clip.muted &&

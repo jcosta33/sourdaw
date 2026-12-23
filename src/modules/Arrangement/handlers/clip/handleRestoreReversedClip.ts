@@ -80,8 +80,8 @@ export const handleRestoreReversedClip = createHandler<'restoreReversedClip'>({
         if (!restoreAudioSource(clip, audioSource)) {
             return { status: 'no-write' };
         }
-        updateClipInStore(action.payload.clipId, (candidate) =>
-            restoreBeatAlias(
+        updateClipInStore(action.payload.clipId, (candidate) => {
+            const restored = restoreBeatAlias(
                 {
                     ...(restoreAudioSource(candidate, audioSource) ?? candidate),
                     audioBufferId: action.payload.audioBufferId,
@@ -96,8 +96,22 @@ export const handleRestoreReversedClip = createHandler<'restoreReversedClip'>({
                         : {}),
                 },
                 action.payload.audioOffsetBeatsCapture
-            )
-        );
+            );
+            const capture = action.payload.skipMicroFadeCapture;
+            if (capture === undefined) {
+                return restored;
+            }
+            const next = { ...restored };
+            delete next.skipMicroFadeIn;
+            delete next.skipMicroFadeOut;
+            if (capture.in) {
+                next.skipMicroFadeIn = true;
+            }
+            if (capture.out) {
+                next.skipMicroFadeOut = true;
+            }
+            return next;
+        });
         // The pointer and the analysis fall together, for the same reason the forward
         // path drops them together: blobs are the live shift the Knead worklet applies,
         // so leaving them over restored audio is a second, unasked-for pitch change.

@@ -937,5 +937,40 @@ describe('bounceTrack', () => {
             expect(didWrite).toBe(false);
             expect(mocks.notifyUser).not.toHaveBeenCalled();
         });
+
+        it('wires onRenderedEdge into bouncedClip micro-fade flags when adjacent audio fades into startBeat', async () => {
+            const sourceTrack = createAudioTrack({
+                clips: [createAudioClip({ id: 'c1', startBeat: 2, endBeat: 8 })],
+            });
+            setTrackStoreState({ tracks: [sourceTrack], selectedTrackId: 'track-1' });
+            mocks.renderTrackOffline.mockImplementationOnce(async (_track, _start, _end, options) => {
+                const opts = options as {
+                    onRenderedEdge?: (edge: { hasPreEdgeSound: boolean; preEdgeMatchesMicroFadeOut: boolean }) => void;
+                };
+                opts.onRenderedEdge?.({ hasPreEdgeSound: false, preEdgeMatchesMicroFadeOut: false });
+                const data = Float32Array.from([0, 0.5, 0.5, 0]);
+                return {
+                    sampleRate: 48000,
+                    length: data.length,
+                    duration: data.length / 48000,
+                    numberOfChannels: 1,
+                    getChannelData: () => data,
+                } as unknown as AudioBuffer;
+            });
+
+            const didWrite = await bounceTrack('track-1', {
+                includeInserts: true,
+                includeSends: false,
+                includeAutomation: true,
+                normalization: 'off',
+                tailHandling: 'off',
+                destination: 'replace',
+            });
+
+            expect(didWrite).toBe(true);
+            const bouncedClip = mocks.trackStore.value?.tracks[0]?.clips[0];
+            expect(bouncedClip?.skipMicroFadeIn).toBe(true);
+            expect(bouncedClip?.skipMicroFadeOut).toBe(true);
+        });
     });
 });

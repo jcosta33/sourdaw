@@ -7,7 +7,9 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { type Clip, type Track } from '../../models/Track';
 import { getTrackEligibility } from '../../stores/trackEligibility';
+import { takeLaneStore } from '../../stores/takeLaneStore';
 import { trackStore, type TrackStoreState } from '../../stores/trackStore';
+import { resolveClipsWithComping } from '../resolveComping';
 import { collectTracksClipBufferIds } from '../timeOperations/collectTracksClipBufferIds';
 
 import { BOUNCE_SOURCE_CHANGED_MESSAGE } from './bounceAuthorityConstants';
@@ -99,7 +101,7 @@ export type BounceOptions = {
 function resolveRenderOptions(
     options: BounceOptions,
     onScheduled: (tally: RenderScheduleTally) => void,
-    onRenderedEdge: (edge: { hasPreEdgeSound: boolean }) => void,
+    onRenderedEdge: (edge: { hasPreEdgeSound: boolean; preEdgeMatchesMicroFadeOut: boolean }) => void,
     isCurrentProject: () => boolean
 ): RenderOfflineOptions {
     const renderOptions: RenderOfflineOptions = {
@@ -413,9 +415,15 @@ async function renderBounceAudio(
     span: BounceSpan,
     options: BounceOptions,
     source: BounceTrackSource
-): Promise<{ renderedBuffer: AudioBuffer; scheduleTally: RenderScheduleTally; hasPreEdgeSound: boolean } | null> {
+): Promise<{
+    renderedBuffer: AudioBuffer;
+    scheduleTally: RenderScheduleTally;
+    hasPreEdgeSound: boolean;
+    preEdgeMatchesMicroFadeOut: boolean;
+} | null> {
     let scheduleTally: RenderScheduleTally = { scheduledNotes: 0, scheduledBuffers: [], withheldDeviceTypes: [] };
     let hasPreEdgeSound = false;
+    let preEdgeMatchesMicroFadeOut = false;
     try {
         const renderedBuffer = await renderTrackOffline(
             track,
@@ -428,6 +436,7 @@ async function renderBounceAudio(
                 },
                 (edge) => {
                     hasPreEdgeSound = edge.hasPreEdgeSound;
+                    preEdgeMatchesMicroFadeOut = edge.preEdgeMatchesMicroFadeOut;
                 },
                 source.isCurrentProject
             )
@@ -435,7 +444,7 @@ async function renderBounceAudio(
         if (!renderedBuffer) {
             return null;
         }
-        return { renderedBuffer, scheduleTally, hasPreEdgeSound };
+        return { renderedBuffer, scheduleTally, hasPreEdgeSound, preEdgeMatchesMicroFadeOut };
     } catch (error) {
         if (source.isCurrentProject()) {
             notifyUser(error instanceof Error ? error.message : String(error), 'error');
@@ -509,12 +518,17 @@ export async function bounceTrack(trackId: string, options: BounceOptions): Prom
         finalEndBeat: span.finalEndBeat,
         renderedBuffer: rendered.renderedBuffer,
     });
+    const hasActiveCompRegions =
+        takeLaneStore.value?.lanes.some((lane) => lane.trackId === track.id && lane.activeCompRegions.length > 0) ===
+        true;
+    const edgeCheckClips = hasActiveCompRegions ? resolveClipsWithComping(track.id, track.clips) : track.clips;
     const microFadeFlags = resolveBouncedClipMicroFadeFlags({
-        clips: track.clips,
+        clips: edgeCheckClips,
         startBeat: span.startBeat,
         endBeat: bouncedEndBeat,
         renderedBuffer: rendered.renderedBuffer,
         hasPreEdgeSound: rendered.hasPreEdgeSound,
+        preEdgeMatchesMicroFadeOut: rendered.preEdgeMatchesMicroFadeOut,
     });
 
     if (options.deferTrackWrite) {
