@@ -19,6 +19,12 @@ export async function fetchAndDecode(url: string, signal?: AbortSignal): FetchAn
         throw new Error(`Failed to fetch sample: ${url} (${response.status})`);
     }
 
+    const contentType = response.headers?.get('content-type');
+    const mediaType = contentType?.split(';', 1)[0]?.trim().toLowerCase();
+    if (mediaType === 'text/html' || mediaType === 'application/xhtml+xml') {
+        throw new Error(`Sample file not found: ${url} (received ${contentType})`);
+    }
+
     const arrayBuffer = await response.arrayBuffer();
     throwIfAborted(signal);
 
