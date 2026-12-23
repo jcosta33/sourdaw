@@ -22,7 +22,6 @@ const TOKEN_PROPERTIES = {
     gridBar: '--color-timeline-grid-bar',
     gridBeat: '--color-timeline-grid-beat',
     rowLine: '--color-timeline-row-line',
-    selectedRow: '--surface-raised',
     lit: '--color-lit',
     bodyTopGround: '--surface-plate-top',
     bodyBottomGround: '--surface-base',

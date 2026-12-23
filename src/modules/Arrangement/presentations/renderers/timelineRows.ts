@@ -26,8 +26,9 @@ export function folderRowTitle(track: { name: string; muted: boolean }): string 
     return `${mutedPrefix(track.muted)}${track.name.toUpperCase()}`;
 }
 
-export const SELECTED_ROW_ALPHA = 0.82;
-export const LOOP_TINT_ALPHA = 0.05;
+/** A selected row keeps its ground and is marked by a line along its top and along its bottom. */
+export const SELECTED_ROW_LINE_ALPHA = 0.35;
+export const SELECTED_ROW_LINE_CSS_PX = 1;
 export const PLAYHEAD_HALF_HEAD = 4;
 export const PLAYHEAD_HEAD_HEIGHT = 6;
 export const TAKE_ROW_HEIGHT = 16;

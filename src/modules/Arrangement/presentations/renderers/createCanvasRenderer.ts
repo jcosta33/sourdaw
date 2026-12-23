@@ -20,10 +20,10 @@ import {
     EMPTY_TRACK_HINT,
     emptyTrackTitle,
     folderRowTitle,
-    LOOP_TINT_ALPHA,
     PLAYHEAD_HALF_HEAD,
     PLAYHEAD_HEAD_HEIGHT,
-    SELECTED_ROW_ALPHA,
+    SELECTED_ROW_LINE_ALPHA,
+    SELECTED_ROW_LINE_CSS_PX,
     TAKE_BORDER_ALPHA,
     TAKE_FILL_ALPHA,
     TAKE_ROW_HEIGHT,
@@ -50,7 +50,7 @@ export function createCanvasRenderer(canvas: HTMLCanvasElement): TimelineRendere
         ctx.rect(0, 0, width, height);
         ctx.clip();
         ctx.translate(0, -model.scrollY);
-        drawRows(ctx, model, palette, width, height);
+        drawRows(ctx, model, palette, width, height, dpr);
         drawLoopRegion(ctx, model, palette, height);
         drawGrid(ctx, model, palette, width, height, dpr);
         drawClips(ctx, model, palette, width, height);
@@ -114,13 +114,27 @@ function fillLaneText(
     }
 }
 
+/** The lines on a selected row, on whole device pixels of the scrolled canvas. */
+function drawSelectedRowLines(
+    ctx: CanvasRenderingContext2D,
+    model: TimelineRenderModel,
+    palette: TimelinePalette,
+    { width, top, bottom, dpr }: { width: number; top: number; bottom: number; dpr: number }
+): void {
+    const snap = (edge: number) => Math.round((edge - model.scrollY) * dpr) / dpr + model.scrollY;
+    for (const y of [snap(top), snap(bottom) - SELECTED_ROW_LINE_CSS_PX]) {
+        fillWithAlpha(ctx, palette.textTertiary.css, SELECTED_ROW_LINE_ALPHA, 0, y, width, SELECTED_ROW_LINE_CSS_PX);
+    }
+}
+
 /** Backgrounds, row lines and the folder and variation-lane names, all under the grid. */
 function drawRows(
     ctx: CanvasRenderingContext2D,
     model: TimelineRenderModel,
     palette: TimelinePalette,
     width: number,
-    viewportHeight: number
+    viewportHeight: number,
+    dpr: number
 ): void {
     let top = 0;
     for (const track of model.tracks) {
@@ -134,9 +148,10 @@ function drawRows(
         ctx.fillStyle = isFolder ? palette.folderRow.css : palette.lane.css;
         ctx.fillRect(0, top, width, track.height);
         if (track.id === model.selectedTrackId) {
-            fillWithAlpha(ctx, palette.selectedRow.css, SELECTED_ROW_ALPHA, 0, top, width, track.height);
+            drawSelectedRowLines(ctx, model, palette, { width, top, bottom: top + track.height, dpr });
+        } else {
+            fillWithAlpha(ctx, palette.rowLine.css, 1, 0, top + track.height - 1, width, 1);
         }
-        fillWithAlpha(ctx, palette.rowLine.css, 1, 0, top + track.height - 1, width, 1);
         if (isFolder) {
             fillLaneText(
                 ctx,
@@ -357,8 +372,6 @@ function drawLoopRegion(
     const { pixelsPerBeat, viewportStartBeat, scrollY } = model;
     const x1 = (transport.loopStart - viewportStartBeat) * pixelsPerBeat;
     const x2 = (transport.loopEnd - viewportStartBeat) * pixelsPerBeat;
-
-    fillWithAlpha(ctx, palette.lit.css, LOOP_TINT_ALPHA, x1, scrollY, x2 - x1, viewportHeight);
 
     ctx.strokeStyle = palette.lit.css;
     ctx.lineWidth = 1;

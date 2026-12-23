@@ -253,7 +253,7 @@ describe('createCanvasRenderer', () => {
         const renderer = createCanvasRenderer(canvas);
         renderer.resize(400, 200);
         const { lit } = readTimelinePalette();
-        const region = () => fillRectLog.find((entry) => entry.fillStyle === lit.css && entry.w === 80);
+        const region = () => fillRectLog.find((entry) => entry.w === 80);
 
         mocks.transport = { isLooping: false, loopStart: 4, loopEnd: 8 };
         renderer.render(createTestModel({ playheadPosition: 999 }));
@@ -262,12 +262,48 @@ describe('createCanvasRenderer', () => {
 
         mocks.transport = { isLooping: true, loopStart: 4, loopEnd: 8 };
         renderer.render(createTestModel({ playheadPosition: 999 }));
-        // x1 = 4 * 20 = 80, x2 = 8 * 20 = 160 → width 80
-        expect(region()).toEqual(expect.objectContaining({ x: 80, h: 200 }));
+        // x1 = 4 * 20 = 80, x2 = 8 * 20 = 160. The ends are dashed and the range between is not filled.
+        expect(region()).toBeUndefined();
         expect(ctx.setLineDash).toHaveBeenCalledWith([4, 4]);
+        expect(strokePaths.at(-1)?.commands).toEqual([
+            ['moveTo', 80, 0],
+            ['lineTo', 80, 200],
+            ['moveTo', 160, 0],
+            ['lineTo', 160, 200],
+        ]);
+        expect(fillRectLog.filter((entry) => entry.fillStyle === lit.css).map((entry) => entry.w)).toEqual([1, 1]);
     });
 
-    it('draws a lifted selected row and a folder row at its model height in the folder ink, named', () => {
+    it('marks a selected row with a top and a bottom line and leaves its ground as the lane', () => {
+        const tracks = [
+            createTestTrack({ id: 't0', index: 0, height: 40 }),
+            createTestTrack({ id: 't1', index: 1, height: 40 }),
+        ];
+        const alphas: number[] = [];
+        vi.mocked(ctx.fillRect).mockImplementation((x, y, w, h) => {
+            fillRectLog.push({ fillStyle: String(ctx.fillStyle), x, y, w, h });
+            alphas.push(ctx.globalAlpha);
+        });
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(400, 200);
+        renderer.render(createTestModel({ tracks, selectedTrackId: 't0', playheadPosition: 999 }));
+
+        const { lane, rowLine, textTertiary } = readTimelinePalette();
+        const linesIn = (ink: string) =>
+            fillRectLog.flatMap((entry, index) =>
+                entry.fillStyle === ink && entry.w === 400 ? [[entry.y, entry.h, alphas[index]]] : []
+            );
+        expect(linesIn(textTertiary.css)).toEqual([
+            [0, 1, 0.35],
+            [39, 1, 0.35],
+        ]);
+        // Only the other row keeps its row line.
+        expect(linesIn(rowLine.css)).toEqual([[79, 1, 1]]);
+        const fills = fillRectLog.filter((entry) => entry.w === 400 && entry.y === 0 && entry.h === 40);
+        expect(fills.map((entry) => entry.fillStyle)).toEqual([lane.css]);
+    });
+
+    it('draws a folder row at its model height in the folder ink, named, also when selected', () => {
         const tracks = [
             createTestTrack({ id: 't0', index: 0, height: 40 }),
             createTestTrack({ id: 't1', index: 1, height: 40 }),
@@ -275,16 +311,11 @@ describe('createCanvasRenderer', () => {
         ];
         const renderer = createCanvasRenderer(canvas);
         renderer.resize(400, 200);
-        renderer.render(createTestModel({ tracks, selectedTrackId: 't1', playheadPosition: 999 }));
+        renderer.render(createTestModel({ tracks, selectedTrackId: 'f0', playheadPosition: 999 }));
 
-        const { lane, folderRow, selectedRow } = readTimelinePalette();
-        const rowFills = (y: number) =>
-            fillRectLog.filter((entry) => entry.w === 400 && entry.y === y && entry.h === 40).map((e) => e.fillStyle);
-        expect(rowFills(0)).toEqual([lane.css]);
-        expect(rowFills(40)).toEqual([lane.css, selectedRow.css]);
-
-        const folderBackground = fillRectLog.find((entry) => entry.fillStyle === folderRow.css);
-        expect(folderBackground?.h).toBe(60);
+        const { folderRow } = readTimelinePalette();
+        const folderFills = fillRectLog.filter((entry) => entry.w === 400 && entry.y === 80 && entry.h === 60);
+        expect(folderFills.map((entry) => entry.fillStyle)).toEqual([folderRow.css]);
         expect(fillTextLog.some((entry) => entry.text === 'DRUMS BUS')).toBe(true);
     });
 

@@ -22,7 +22,7 @@ import { HINT_BAR_ALPHA } from '../clipAppearance';
 import { drawClip } from '../clipDrawing';
 import { createWebGpuRenderer } from '../createWebGpuRenderer';
 import { CLIP_LABEL_ASCENT_CSS_PX, CLIP_LABEL_INSET_CSS_PX } from '../clipLabel';
-import { COMP_REGION_ALPHA, LOOP_TINT_ALPHA, TAKE_BORDER_ALPHA, TAKE_FILL_ALPHA } from '../timelineRows';
+import { COMP_REGION_ALPHA, TAKE_BORDER_ALPHA, TAKE_FILL_ALPHA } from '../timelineRows';
 import { readTimelinePalette } from '../timelinePalette';
 import { BYTES_PER_QUAD } from '../webGpuQuadBatch';
 
@@ -2497,6 +2497,26 @@ describe('createWebGpuRenderer frame composition', () => {
     /** Where a quad sits and how opaque it is. */
     const box_of = ({ x1, y1, x2, y2, alpha }: DecodedRect) => [x1, y1, x2, y2, Math.round(alpha * 1000) / 1000];
 
+    it('marks a selected row with a top and a bottom line and leaves its ground as the lane', async () => {
+        const tracks = [track_of('a', 0, [clip_at('a', 0, 4)]), track_of('b', 1, [clip_at('b', 0, 4)])];
+
+        const { rects } = await render(tracks, 96, { selectedTrackId: 'a' });
+
+        const { lane, rowLine, textTertiary, clipInk } = readTimelinePalette();
+        const lines = rects_in(rects, textTertiary.rgba, 0.35);
+        expect(lines.map(box_of)).toEqual([
+            [0, 0, 1600, 1, 0.35],
+            [0, 47, 1600, 48, 0.35],
+        ]);
+        // The other row alone keeps its row line.
+        const rowLines = rects_in(rects, rowLine.rgba).filter((rect) => rect.x2 - rect.x1 === 1600);
+        expect(rowLines.map((rect) => [rect.y1, rect.y2])).toEqual([[95, 96]]);
+        const ground = rects_in(rects, lane.rgba).filter((rect) => rect.y1 === 0 && rect.y2 === 48);
+        expect(ground).toHaveLength(1);
+        const body = rects.indexOf(rects_in(rects, clipInk('#336699', 'rest').edge.rgba)[0]!);
+        expect(Math.max(...lines.map((rect) => rects.indexOf(rect)))).toBeLessThan(body);
+    });
+
     describe('transport loop range', () => {
         const previous_transport = transportStore.value;
         const set_loop = (isLooping: boolean) => {
@@ -2520,16 +2540,14 @@ describe('createWebGpuRenderer frame composition', () => {
             expect(box_of(lit[0]!)).toEqual([50, 0, 51, 96, 1]);
         });
 
-        it('tints the loop range and dashes both of its ends, all under the clips', async () => {
+        it('dashes both ends of the loop range under the clips and fills nothing between them', async () => {
             set_loop(true);
 
             const { rects } = await render_loop();
 
             const palette = readTimelinePalette();
             const lit = rects_in(rects, palette.lit.rgba);
-            const loop = lit.slice(0, -2);
-            const [tint, ...dashes] = loop;
-            expect(box_of(tint!)).toEqual([100, 0, 300, 96, LOOP_TINT_ALPHA]);
+            const dashes = lit.slice(0, -2);
             for (const end of [100, 300]) {
                 const column = dashes.filter((rect) => rect.x1 === end);
                 expect(column.map(box_of)).toEqual(
@@ -2538,7 +2556,7 @@ describe('createWebGpuRenderer frame composition', () => {
             }
             expect(dashes).toHaveLength(24);
             const body = rects.indexOf(rects_in(rects, palette.clipInk('#336699', 'rest').edge.rgba)[0]!);
-            expect(Math.max(...loop.map((rect) => rects.indexOf(rect)))).toBeLessThan(body);
+            expect(Math.max(...dashes.map((rect) => rects.indexOf(rect)))).toBeLessThan(body);
         });
     });
 

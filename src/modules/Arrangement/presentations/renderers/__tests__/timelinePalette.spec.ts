@@ -9,7 +9,7 @@ import { liftSignalColor, type Rgba } from '#/utils/UI/signalInk';
 import { applyTimelineTestTokens, removeTimelineTestTokens } from '../../../__tests__/timelineThemeTokens';
 import { SECTION_COLORS, TRACK_COLOR_PALETTE } from '../../../models/ColorPalette';
 import { readTimelinePalette, type TimelinePalette } from '../timelinePalette';
-import { SELECTED_ROW_ALPHA } from '../timelineRows';
+import { SELECTED_ROW_LINE_ALPHA } from '../timelineRows';
 
 const tokenSource = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8').replace(
     /\/\*[\s\S]*?\*\//g,
@@ -63,10 +63,10 @@ function separation(first: Rgba, second: Rgba): number {
     return 100 * Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!);
 }
 
-/** A selected row as drawn: the raised surface over the row's own ground. */
-function selectedOver(palette: TimelinePalette, ground: Rgba): Rgba {
+/** A selected row's line as drawn over the row's own ground. */
+function selectedLineOver(palette: TimelinePalette, ground: Rgba): Rgba {
     const mix = (channel: 0 | 1 | 2) =>
-        palette.selectedRow.rgba[channel] * SELECTED_ROW_ALPHA + ground[channel] * (1 - SELECTED_ROW_ALPHA);
+        palette.textTertiary.rgba[channel] * SELECTED_ROW_LINE_ALPHA + ground[channel] * (1 - SELECTED_ROW_LINE_ALPHA);
     return [mix(0), mix(1), mix(2), 1];
 }
 
@@ -158,35 +158,13 @@ describe.each(['dark', 'light'] as const)('timeline contrast in the %s theme', (
         }
     });
 
-    it.each(ALL_COLOURS)('sets a %s clip apart from the selected row', (color) => {
+    it('shows the line of a selected row against the lane and against the folder row', () => {
         applyTheme(theme);
         const palette = readTimelinePalette();
-        const row = selectedOver(palette, palette.lane.rgba);
 
-        for (const variant of VARIANTS) {
-            const ink = palette.clipInk(color, variant);
-            expect(separation(ink.bodyTop.rgba, row)).toBeGreaterThanOrEqual(5);
-            expect(separation(ink.bodyBottom.rgba, row)).toBeGreaterThanOrEqual(5);
+        for (const ground of [palette.lane.rgba, palette.folderRow.rgba]) {
+            expect(separation(selectedLineOver(palette, ground), ground)).toBeGreaterThanOrEqual(5);
         }
-    });
-
-    it('shows a selected row against the lane, with its empty-track text readable', () => {
-        applyTheme(theme);
-        const palette = readTimelinePalette();
-        const row = selectedOver(palette, palette.lane.rgba);
-
-        expect(separation(row, palette.lane.rgba)).toBeGreaterThanOrEqual(5);
-        expect(contrast(palette.textSecondary.rgba, row)).toBeGreaterThanOrEqual(4.5);
-        expect(contrast(palette.textTertiary.rgba, row)).toBeGreaterThanOrEqual(4.5);
-    });
-
-    it('shows a selected row and a selected folder row against the folder row', () => {
-        applyTheme(theme);
-        const palette = readTimelinePalette();
-        const folder = palette.folderRow.rgba;
-
-        expect(separation(selectedOver(palette, palette.lane.rgba), folder)).toBeGreaterThanOrEqual(5);
-        expect(separation(selectedOver(palette, folder), folder)).toBeGreaterThanOrEqual(5);
     });
 
     it('keeps folder, empty-track, variation-lane and take text readable', () => {

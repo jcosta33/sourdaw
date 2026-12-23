@@ -11,7 +11,6 @@ export const TIMELINE_TEST_TOKENS = {
     '--color-lit': '#f0c080',
     '--surface-plate-top': '#181614',
     '--surface-base': '#121110',
-    '--surface-raised': '#282624',
     '--color-clip-edge': '#d0c0b0',
     '--color-text-primary': '#f0ece0',
     '--color-text-secondary': '#c0bcb0',

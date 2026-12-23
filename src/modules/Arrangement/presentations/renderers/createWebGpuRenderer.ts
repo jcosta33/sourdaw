@@ -15,10 +15,10 @@ import {
     EMPTY_TRACK_HINT,
     emptyTrackTitle,
     folderRowTitle,
-    LOOP_TINT_ALPHA,
     PLAYHEAD_HALF_HEAD,
     PLAYHEAD_HEAD_HEIGHT,
-    SELECTED_ROW_ALPHA,
+    SELECTED_ROW_LINE_ALPHA,
+    SELECTED_ROW_LINE_CSS_PX,
     TAKE_BORDER_ALPHA,
     TAKE_FILL_ALPHA,
     TAKE_ROW_HEIGHT,
@@ -129,6 +129,18 @@ const MAX_LABELS = MAX_LANE_LABELS + MAX_CLIP_LABELS;
 
 type FrameSize = { width: number; height: number; dpr: number };
 
+/** The lines on a selected row, on whole device pixels. */
+function drawSelectedRowLines(
+    batch: QuadBatch,
+    palette: TimelinePalette,
+    { width, top, bottom, dpr }: { width: number; top: number; bottom: number; dpr: number }
+): void {
+    const thickness = Math.max(1, Math.round(SELECTED_ROW_LINE_CSS_PX * dpr));
+    for (const y of [Math.round(top), Math.round(bottom) - thickness]) {
+        batch.rect(0, y, width, y + thickness, palette.textTertiary.rgba, SELECTED_ROW_LINE_ALPHA);
+    }
+}
+
 /** Row backgrounds, row lines and the names that belong to a lane rather than a clip. */
 function drawRows(
     batch: QuadBatch,
@@ -152,9 +164,10 @@ function drawRows(
 
         batch.rect(0, top, width, bottom, isFolder ? palette.folderRow.rgba : palette.lane.rgba);
         if (track.id === model.selectedTrackId) {
-            batch.rect(0, top, width, bottom, palette.selectedRow.rgba, SELECTED_ROW_ALPHA);
+            drawSelectedRowLines(batch, palette, { width, top, bottom, dpr });
+        } else {
+            batch.rect(0, bottom - dpr, width, bottom, palette.rowLine.rgba);
         }
-        batch.rect(0, bottom - dpr, width, bottom, palette.rowLine.rgba);
 
         if (isFolder) {
             addLabel(
@@ -198,7 +211,6 @@ function drawLoopRegion(
     const start = (transport.loopStart - model.viewportStartBeat) * perBeat;
     const end = (transport.loopEnd - model.viewportStartBeat) * perBeat;
 
-    batch.rect(start, 0, end, height, palette.lit.rgba, LOOP_TINT_ALPHA);
     for (let y = 0; y < height; y += 8 * dpr) {
         batch.rect(start, y, start + dpr, y + 4 * dpr, palette.lit.rgba);
         batch.rect(end, y, end + dpr, y + 4 * dpr, palette.lit.rgba);
