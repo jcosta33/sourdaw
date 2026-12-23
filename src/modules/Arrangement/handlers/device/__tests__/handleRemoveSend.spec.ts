@@ -108,6 +108,15 @@ describe('handleRemoveSend', () => {
                 expectedAbsent: true,
             },
         });
+        expect(desc.redoAction).toEqual({
+            type: 'removeSend',
+            payload: {
+                trackId: 't1',
+                busId: 'bus-1',
+                expectedLevel: 0.7,
+                expectedPreFader: true,
+            },
+        });
     });
 
     it('describes an inverse from planned track state when an earlier batch action modified or added the send', () => {
@@ -134,6 +143,15 @@ describe('handleRemoveSend', () => {
                 expectedAbsent: true,
             },
         });
+        expect(desc.redoAction).toEqual({
+            type: 'removeSend',
+            payload: {
+                trackId: 't1',
+                busId: 'bus-1',
+                expectedLevel: 0.2,
+                expectedPreFader: false,
+            },
+        });
 
         mocks.getTrackStoreState.mockReturnValue({
             tracks: [TrackDummy.create({ id: 't1', kind: 'audio', sends: [] })],
@@ -156,8 +174,9 @@ describe('handleRemoveSend', () => {
         });
     });
 
-    it('is undoable', () => {
+    it('is undoable and declares conflict reporting', () => {
         expect(handleRemoveSend.undoable).toBe(true);
+        expect(handleRemoveSend.canReportConflict).toBe(true);
     });
 
     it('certifies only fully guarded removals for divergent reapplication', () => {

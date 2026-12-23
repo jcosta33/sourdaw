@@ -55,6 +55,8 @@ function resolveRoute(action: RemoveSidechainRouteAction): RouteResolution {
 }
 
 export const handleRemoveSidechainRoute = createHandler<'removeSidechainRoute'>({
+    // Proven by the canReportConflict registry honesty spec; enables undo/redo step-over (#2881/#2878).
+    canReportConflict: true,
     canReapplyAfterDivergence: (action) =>
         action.payload.routeId !== undefined &&
         action.payload.targetDeviceId !== undefined &&

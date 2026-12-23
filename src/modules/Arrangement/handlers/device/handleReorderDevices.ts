@@ -35,6 +35,23 @@ function hasUniqueParameterIds(action: ReorderDevicesAction): boolean {
     );
 }
 
+function hasStructuralReorderGuard(action: ReorderDevicesAction): boolean {
+    const { trackId, deviceId, targetIndex, expectedBefore } = action.payload;
+    if (trackId.length === 0 || deviceId.length === 0 || expectedBefore.id !== trackId) {
+        return false;
+    }
+    if (!Number.isInteger(targetIndex) || targetIndex < 0 || targetIndex >= expectedBefore.devices.length) {
+        return false;
+    }
+    if (expectedBefore.devices.some((device) => device.id.length === 0 || device.type.length === 0)) {
+        return false;
+    }
+    const deviceIds = expectedBefore.devices.map((device) => device.id);
+    return (
+        new Set(deviceIds).size === deviceIds.length && hasUniqueParameterIds(action) && deviceIds.includes(deviceId)
+    );
+}
+
 function resolveReorder(
     action: ReorderDevicesAction,
     context?: HandlerValidationContext
@@ -140,6 +157,9 @@ function moveTopology(
 }
 
 export const handleReorderDevices = createHandler<'reorderDevices'>({
+    // Proven by the canReportConflict registry honesty spec; enables undo/redo step-over (#2881/#2878).
+    canReportConflict: true,
+    canReapplyAfterDivergence: hasStructuralReorderGuard,
     validate: (action, context) => resolveReorder(action, context) !== null,
     execute: (action, context) => {
         const resolution = resolveReorder(action);
@@ -195,6 +215,9 @@ export const handleReorderDevices = createHandler<'reorderDevices'>({
         };
     },
     describe: (action) => {
+        if (!hasStructuralReorderGuard(action)) {
+            return { label: 'Reorder devices', inverseAction: null };
+        }
         const sourceIndex = action.payload.expectedBefore.devices.findIndex(
             (device) => device.id === action.payload.deviceId
         );

@@ -77,6 +77,7 @@ import { materializeCommandHandlerArguments } from '../materializeCommandHandler
 
 import { AI_AND_VERSIONING_CONFLICT_FIXTURES } from './aiAndVersioningConflictFixtures';
 import { AUTOMATION_CONFLICT_FIXTURES } from './automationConflictFixtures';
+import { DEVICE_PRESET_TEMPLATE_CONFLICT_FIXTURES } from './devicePresetTemplateConflictFixtures';
 import { MIDI_CONFLICT_FIXTURES } from './midiConflictFixtures';
 import { SLICE_1_CONFLICT_FIXTURES } from './slice1ConflictFixtures';
 import { TRANSPORT_CONFLICT_FIXTURES } from './transportConflictFixtures';
@@ -1945,6 +1946,7 @@ const CONFLICT_CAPABLE_FIXTURES: readonly DivergedFixture[] = [
     },
     ...AI_AND_VERSIONING_CONFLICT_FIXTURES,
     ...AUTOMATION_CONFLICT_FIXTURES,
+    ...DEVICE_PRESET_TEMPLATE_CONFLICT_FIXTURES,
     ...MIDI_CONFLICT_FIXTURES,
     ...SLICE_1_CONFLICT_FIXTURES,
     ...TRANSPORT_CONFLICT_FIXTURES,

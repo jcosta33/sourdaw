@@ -6,6 +6,8 @@ import { getPlannedTrackState } from '../getPlannedTrackState';
 import { readPlannedDisplayTrack } from '../track/readPlannedDisplayTrack';
 
 export const handleRemoveSend = createHandler<'removeSend'>({
+    // Proven by the canReportConflict registry honesty spec; enables undo/redo step-over (#2881/#2878).
+    canReportConflict: true,
     canReapplyAfterDivergence: (action) =>
         action.payload.expectedLevel !== undefined && action.payload.expectedPreFader !== undefined,
     validate: (action, context) => {
@@ -55,6 +57,15 @@ export const handleRemoveSend = createHandler<'removeSend'>({
                     level: existing.level,
                     preFader: existing.preFader,
                     expectedAbsent: true,
+                },
+            },
+            redoAction: {
+                type: 'removeSend',
+                payload: {
+                    trackId: alpha.payload.trackId,
+                    busId: alpha.payload.busId,
+                    expectedLevel: existing.level,
+                    expectedPreFader: existing.preFader,
                 },
             },
         };

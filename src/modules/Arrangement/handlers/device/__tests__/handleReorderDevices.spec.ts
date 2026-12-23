@@ -236,4 +236,53 @@ describe('handleReorderDevices', () => {
         expect(mocks.applyDeviceChainRuntimeDelta).not.toHaveBeenCalled();
         expect(currentTrack.devices.map((device) => device.id)).toEqual(['device-1', 'device-2']);
     });
+
+    it('declares conflict reporting and structural divergence reapplication guards', () => {
+        expect(handleReorderDevices.canReportConflict).toBe(true);
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [] });
+
+        const validAction = createReorderAction();
+        expect(handleReorderDevices.canReapplyAfterDivergence?.(validAction)).toBe(true);
+
+        const mismatchedTrack: ReorderDevicesAction = {
+            ...validAction,
+            payload: { ...validAction.payload, expectedBefore: { ...preReorderTopology, id: 'other-track' } },
+        };
+        const duplicateDevice: ReorderDevicesAction = {
+            ...validAction,
+            payload: {
+                ...validAction.payload,
+                expectedBefore: {
+                    ...preReorderTopology,
+                    devices: [...preReorderTopology.devices, preReorderTopology.devices[0]!],
+                },
+            },
+        };
+        const duplicateParam: ReorderDevicesAction = {
+            ...validAction,
+            payload: {
+                ...validAction.payload,
+                expectedBefore: {
+                    ...preReorderTopology,
+                    devices: [
+                        { id: 'device-1', type: 'builtin-compressor', parameterIds: ['p1', 'p1'] },
+                        ...preReorderTopology.devices.slice(1),
+                    ],
+                },
+            },
+        };
+        const missingDevice: ReorderDevicesAction = {
+            ...validAction,
+            payload: { ...validAction.payload, deviceId: 'missing' },
+        };
+        const outOfRange: ReorderDevicesAction = {
+            ...validAction,
+            payload: { ...validAction.payload, targetIndex: 9 },
+        };
+
+        for (const bad of [mismatchedTrack, duplicateDevice, duplicateParam, missingDevice, outOfRange]) {
+            expect(handleReorderDevices.canReapplyAfterDivergence?.(bad)).toBe(false);
+            expect(handleReorderDevices.describe(bad).inverseAction).toBeNull();
+        }
+    });
 });

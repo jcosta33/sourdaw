@@ -188,8 +188,46 @@ describe('handleAddSend', () => {
         expect(mocks.setSend).not.toHaveBeenCalled();
     });
 
-    it('is undoable', () => {
+    it('is undoable and declares conflict reporting', () => {
         expect(handleAddSend.undoable).toBe(true);
+        expect(handleAddSend.canReportConflict).toBe(true);
+    });
+
+    it('describes a guarded redoAction carrying linear level and expectedAbsent', () => {
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [{ id: 't1', kind: 'audio', sends: [] }] });
+
+        const desc = handleAddSend.describe({
+            type: 'addSend',
+            payload: { trackId: 't1', busId: 'bus-1', levelDb: -6, preFader: true },
+        });
+
+        expect(desc.redoAction).toEqual({
+            type: 'addSend',
+            payload: {
+                trackId: 't1',
+                busId: 'bus-1',
+                level: expect.any(Number),
+                preFader: true,
+                expectedAbsent: true,
+            },
+        });
+    });
+
+    it('returns conflict when expectedAbsent is set on an ineligible track or target', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                { id: 'vca-1', kind: 'vca', sends: [] },
+                { id: 'bus-1', kind: 'bus', sends: [] },
+            ],
+        });
+
+        expect(
+            handleAddSend.execute({
+                type: 'addSend',
+                payload: { trackId: 'vca-1', busId: 'bus-1', level: 0.5, expectedAbsent: true },
+            })
+        ).toEqual({ status: 'conflict' });
+        expect(mocks.setSend).not.toHaveBeenCalled();
     });
 
     it('certifies only app-guarded additions for divergent reapplication', () => {

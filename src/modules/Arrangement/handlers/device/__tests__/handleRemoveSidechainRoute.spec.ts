@@ -124,4 +124,8 @@ describe('handleRemoveSidechainRoute', () => {
         expect(mocks.removeSidechainRouteSnapshot).toHaveBeenCalledWith(route);
         expect(result).toEqual({ status: 'written', afterCommit, afterAmbiguousCommit });
     });
+
+    it('declares conflict reporting', () => {
+        expect(handleRemoveSidechainRoute.canReportConflict).toBe(true);
+    });
 });

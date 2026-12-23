@@ -132,4 +132,37 @@ describe('handleAddSidechainRoute', () => {
         });
         expect(result).toEqual({ status: 'written', afterCommit, afterAmbiguousCommit });
     });
+
+    it('declares conflict reporting', () => {
+        expect(handleAddSidechainRoute.canReportConflict).toBe(true);
+    });
+
+    it('reports conflict when target track is missing for an explicit-device route and no-write otherwise', () => {
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [] });
+        const guardedAction: Extract<AppAction, { type: 'addSidechainRoute' }> = {
+            type: 'addSidechainRoute',
+            payload: {
+                sourceTrackId: 'source',
+                targetTrackId: 'deleted-target',
+                routeId: 'route-guarded',
+                targetDeviceId: 'sidechain-device',
+                targetParameterId: 'threshold',
+                gain: 0.75,
+            },
+        };
+        const unguardedAction: Extract<AppAction, { type: 'addSidechainRoute' }> = {
+            type: 'addSidechainRoute',
+            payload: {
+                sourceTrackId: 'source',
+                targetTrackId: 'deleted-target',
+            },
+        };
+
+        expect(handleAddSidechainRoute.isNoop?.(guardedAction)).toBe(false);
+        expect(() => handleAddSidechainRoute.materializeCommandArguments?.(guardedAction)).not.toThrow();
+        expect(handleAddSidechainRoute.execute(guardedAction)).toEqual({ status: 'conflict' });
+        expect(handleAddSidechainRoute.isNoop?.(unguardedAction)).toBe(true);
+        expect(handleAddSidechainRoute.execute(unguardedAction)).toEqual({ status: 'no-write' });
+        expect(mocks.addSidechainRouteSnapshot).not.toHaveBeenCalled();
+    });
 });

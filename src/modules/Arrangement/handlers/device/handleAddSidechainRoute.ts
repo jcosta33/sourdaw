@@ -15,7 +15,7 @@ function resolveRoute(action: AddSidechainRouteAction): RouteResolution {
     const sourceTrack = tracks?.find((track) => track.id === action.payload.sourceTrackId);
     const targetTrack = tracks?.find((track) => track.id === action.payload.targetTrackId);
     if (!targetTrack) {
-        return { status: 'absent' };
+        return action.payload.targetDeviceId !== undefined ? { status: 'conflict' } : { status: 'absent' };
     }
     const sourceLocked = sourceTrack?.clips.some((clip) => clip.locked) === true;
     const targetLocked = targetTrack.clips.some((clip) => clip.locked);
@@ -70,14 +70,24 @@ function resolveRoute(action: AddSidechainRouteAction): RouteResolution {
     };
 }
 
-export const handleAddSidechainRoute = createHandler<'addSidechainRoute'>({
-    canReapplyAfterDivergence: (action) =>
+function hasCompleteSnapshot(action: AddSidechainRouteAction): boolean {
+    return (
         action.payload.routeId !== undefined &&
         action.payload.targetDeviceId !== undefined &&
         action.payload.targetParameterId !== undefined &&
-        action.payload.gain !== undefined,
+        action.payload.gain !== undefined
+    );
+}
+
+export const handleAddSidechainRoute = createHandler<'addSidechainRoute'>({
+    // Proven by the canReportConflict registry honesty spec; enables undo/redo step-over (#2881/#2878).
+    canReportConflict: true,
+    canReapplyAfterDivergence: hasCompleteSnapshot,
     validate: (action) => resolveRoute(action).status !== 'conflict',
     materializeCommandArguments: (action) => {
+        if (hasCompleteSnapshot(action)) {
+            return;
+        }
         if (resolveRoute(action).status === 'conflict') {
             throw new Error('Sidechain route arguments conflict with current project state');
         }
