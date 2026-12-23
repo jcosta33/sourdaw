@@ -15,9 +15,11 @@ sources:
 Give every premium device its own drawing and accent on the shared industrial-dark
 surfaces, so a user can tell two apart at a glance while the family stays cohesive. A
 premium device is a built-in device with its own editor panel
-(`src/modules/WorkspaceShell/models/DevicePanelByDeviceType.ts`). Stock devices share one
-look: a recessed item with a small warm-metal icon and a one-line description, with no
-gradients or drawings.
+(`src/modules/WorkspaceShell/models/DevicePanelByDeviceType.ts`). Stock devices should share
+one look: a recessed item with a small warm-metal icon and a one-line description, with no
+gradients or drawings. The browser's stock effect items do not follow it yet: each is a gradient
+card with an outline and a shadow, has no icon, and shows its category and parameter count
+instead of a description.
 
 ## Non-goals
 
@@ -63,6 +65,9 @@ Verify with: `manual` — confirm `src/styles/main.css` defines them for each pr
 
 Each premium device's browser item must show the device's own drawing in its accent, with no
 accent bar and no faceplate-themed icon container.
+
+Not built yet: no premium device has its own drawing in the browser. Each item shows a library
+icon in an accent-tinted box with a glow.
 
 Verify with: `manual` — open the browser and confirm each premium item shows its drawing in its accent
 

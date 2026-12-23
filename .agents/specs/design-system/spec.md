@@ -102,11 +102,14 @@ Verify with: `manual` — open the component inventory and confirm every control
 ### AC-008 — Faders and sliders follow the physical-throw model
 
 A vertical fader must emulate the 100mm throw as a 160–200px track height with a 22px dark
-slot, a detached cap sitting in the slot that carries a colour line, a logarithmic dB scale
+slot, a detached cap that rides over the slot and carries a colour line, a logarithmic dB scale
 (+12 to -∞ with 0 dB at ~70% travel), an adjacent green/yellow/red level meter, and horizontal
 sliders at 80–120px × 6px.
 
-Verify with: `manual` — render a fader and confirm track height, slot width, detached cap sitting in the slot, dB markings with unity at ~70%, meter thresholds, and horizontal-slider dimensions
+The shared fader does not meet this yet: it draws a 5px groove, and its cap takes a colour only
+while dragging.
+
+Verify with: `manual` — render a fader and confirm track height, slot width, detached cap riding over the slot, dB markings with unity at ~70%, meter thresholds, and horizontal-slider dimensions
 
 ### AC-009 — Transport controls follow their spec
 
