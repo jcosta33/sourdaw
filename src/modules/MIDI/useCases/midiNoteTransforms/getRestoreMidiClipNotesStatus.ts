@@ -88,6 +88,23 @@ function noteTransformReplayMatches({
     );
 }
 
+function articulationClipsMatch(
+    clipId: string,
+    articulationReplayGuard: NonNullable<GetRestoreMidiClipNotesStatusInput['articulationReplayGuard']>
+): boolean {
+    const track = trackStore.value?.tracks.find((candidate) => candidate.id === articulationReplayGuard.trackId);
+    const sourceClip = track?.clips.find((clip) => clip.id === articulationReplayGuard.sourceClipId);
+    const targetClip = track?.clips.find((clip) => clip.id === clipId);
+    if (!track || !sourceClip || !targetClip || sourceClip.type !== 'midi' || targetClip.type !== 'midi') {
+        return false;
+    }
+    return (
+        (track.frozen === true) === articulationReplayGuard.expectedTrackFrozen &&
+        (sourceClip.locked === true) === articulationReplayGuard.expectedSourceClipLocked &&
+        (targetClip.locked === true) === articulationReplayGuard.expectedTargetClipLocked
+    );
+}
+
 function articulationReplayMatches({
     clipId,
     articulationReplayGuard,
@@ -101,25 +118,55 @@ function articulationReplayMatches({
     projectedArticulationSourceNotes?: readonly MidiClipNoteSnapshot[];
     projectedArticulationSourceNotesPresent?: boolean;
 }): boolean {
-    const track = trackStore.value?.tracks.find((candidate) => candidate.id === articulationReplayGuard.trackId);
-    const sourceClip = track?.clips.find((clip) => clip.id === articulationReplayGuard.sourceClipId);
-    const targetClip = track?.clips.find((clip) => clip.id === clipId);
+    if (!articulationClipsMatch(clipId, articulationReplayGuard)) {
+        return false;
+    }
     const sourceNotes =
         projectedArticulationSourceNotesPresent === undefined
             ? notesByClipId[articulationReplayGuard.sourceClipId]
             : projectedArticulationSourceNotes;
-    return Boolean(
-        track &&
-        sourceClip &&
-        targetClip &&
-        sourceClip.type === 'midi' &&
-        targetClip.type === 'midi' &&
-        (track.frozen === true) === articulationReplayGuard.expectedTrackFrozen &&
-        (sourceClip.locked === true) === articulationReplayGuard.expectedSourceClipLocked &&
-        (targetClip.locked === true) === articulationReplayGuard.expectedTargetClipLocked &&
-        sourceNotes &&
-        midiNotesEqual(sourceNotes, articulationReplayGuard.expectedSourceNotes)
-    );
+    return sourceNotes !== undefined && midiNotesEqual(sourceNotes, articulationReplayGuard.expectedSourceNotes);
+}
+
+function resolveRestoreBucketStatus({
+    storedNotes,
+    storedNotesPresent,
+    notes,
+    expectedNotes,
+    notesBucketPresent,
+    expectedNotesBucketPresent,
+    allowMissingExpectedEmpty,
+}: {
+    storedNotes: readonly MidiClipNoteSnapshot[] | undefined;
+    storedNotesPresent: boolean;
+    notes: readonly MidiClipNoteSnapshot[];
+    expectedNotes: readonly MidiClipNoteSnapshot[];
+    notesBucketPresent?: boolean;
+    expectedNotesBucketPresent?: boolean;
+    allowMissingExpectedEmpty: boolean;
+}): 'written' | 'no-write' | 'conflict' {
+    if (
+        expectedNotesBucketPresent !== undefined &&
+        (notesBucketPresent === undefined || storedNotesPresent !== expectedNotesBucketPresent)
+    ) {
+        return 'conflict';
+    }
+    const canTreatMissingAsEmpty =
+        expectedNotesBucketPresent === undefined &&
+        storedNotes === undefined &&
+        allowMissingExpectedEmpty &&
+        expectedNotes.length === 0;
+    if (storedNotes === undefined && !canTreatMissingAsEmpty && expectedNotesBucketPresent === undefined) {
+        return 'conflict';
+    }
+    const currentNotes = storedNotes ?? [];
+    if (
+        midiNotesEqual(currentNotes, notes) &&
+        (notesBucketPresent === undefined || storedNotesPresent === notesBucketPresent)
+    ) {
+        return 'no-write';
+    }
+    return midiNotesEqual(currentNotes, expectedNotes) ? 'written' : 'conflict';
 }
 
 export function getRestoreMidiClipNotesStatus({
@@ -167,28 +214,13 @@ export function getRestoreMidiClipNotesStatus({
     if (!noteTransformReplayMatches({ clipId, noteTransformReplayGuard, projectedNoteTransformReplayTarget })) {
         return 'conflict';
     }
-    const storedNotes = projectedNotes ?? state.notesByClipId[clipId];
-    const storedNotesPresent = projectedNotesBucketPresent ?? Object.hasOwn(state.notesByClipId, clipId);
-    if (
-        expectedNotesBucketPresent !== undefined &&
-        (notesBucketPresent === undefined || storedNotesPresent !== expectedNotesBucketPresent)
-    ) {
-        return 'conflict';
-    }
-    const canTreatMissingAsEmpty =
-        expectedNotesBucketPresent === undefined &&
-        storedNotes === undefined &&
-        allowMissingExpectedEmpty &&
-        expectedNotes.length === 0;
-    if (storedNotes === undefined && !canTreatMissingAsEmpty && expectedNotesBucketPresent === undefined) {
-        return 'conflict';
-    }
-    const currentNotes = storedNotes ?? [];
-    if (
-        midiNotesEqual(currentNotes, notes) &&
-        (notesBucketPresent === undefined || storedNotesPresent === notesBucketPresent)
-    ) {
-        return 'no-write';
-    }
-    return midiNotesEqual(currentNotes, expectedNotes) ? 'written' : 'conflict';
+    return resolveRestoreBucketStatus({
+        storedNotes: projectedNotes ?? state.notesByClipId[clipId],
+        storedNotesPresent: projectedNotesBucketPresent ?? Object.hasOwn(state.notesByClipId, clipId),
+        notes,
+        expectedNotes,
+        notesBucketPresent,
+        expectedNotesBucketPresent,
+        allowMissingExpectedEmpty,
+    });
 }
