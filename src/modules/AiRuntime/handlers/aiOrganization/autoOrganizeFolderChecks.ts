@@ -1,5 +1,5 @@
 import { takeLaneStore, type Track } from '#/modules/Arrangement/stores';
-import { automationStore } from '#/modules/Automation/stores';
+import { automationStore, modulationStore } from '#/modules/Automation/stores';
 import { getAllSidechainRoutes } from '#/modules/Routing/useCases';
 
 import {
@@ -42,11 +42,24 @@ function hasIncomingRouting(tracks: readonly Track[], folderId: string): boolean
     );
 }
 
+function hasModulationReference(folderId: string): boolean {
+    return (
+        modulationStore.value?.modulators.some(
+            (modulator) =>
+                modulator.trackId === folderId ||
+                modulator.mappings.some((mapping) => mapping.targetTrackId === folderId)
+        ) === true
+    );
+}
+
 function hasExternalFolderReferences(folderId: string): boolean {
     if (automationStore.value?.lanes.some((lane) => lane.trackId === folderId) === true) {
         return true;
     }
     if (takeLaneStore.value?.lanes.some((lane) => lane.trackId === folderId) === true) {
+        return true;
+    }
+    if (hasModulationReference(folderId)) {
         return true;
     }
     return getAllSidechainRoutes().some(

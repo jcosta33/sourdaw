@@ -6,7 +6,13 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { defaultTrackState, markerStore, trackStore, type Track } from '#/modules/Arrangement/stores';
+import {
+    defaultTrackState,
+    markerStore,
+    sanitizeTrackSnapshot,
+    trackStore,
+    type Track,
+} from '#/modules/Arrangement/stores';
 import { addClip, createTrack, setTrackStoreState } from '#/modules/Arrangement/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
 import { type AppAction } from '#/utils/handlerContract';
@@ -243,13 +249,25 @@ function createReplayCreateTrackFixture(): Slice1DivergedFixture {
                 endBeat: 4,
                 type: 'midi' as const,
             };
+            const canonicalGeneratedTrack = sanitizeTrackSnapshot({
+                tracks: [
+                    {
+                        ...createTrack({ id: 'generated-track', name: 'Generated', kind: 'midi' }),
+                        clips: [generatedClip],
+                    },
+                ],
+                selectedTrackId: null,
+            }).tracks[0];
+            if (!canonicalGeneratedTrack) {
+                throw new Error('Expected canonical generated track snapshot');
+            }
             return {
                 type: 'replayGeneratedMidi',
                 payload: {
                     operation: {
                         kind: 'create-track',
                         source: { trackId: 'ai-drums', clip: sourceClip, notes: sourceNotes },
-                        trackJson: JSON.stringify({ id: 'generated-track', kind: 'midi', clips: [generatedClip] }),
+                        trackJson: JSON.stringify(canonicalGeneratedTrack),
                         trackIndex: 1,
                         clip: generatedClip,
                         notes: [{ id: 'n-gen', pitch: 36, startBeat: 0, duration: 1, velocity: 100 }],

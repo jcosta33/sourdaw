@@ -6,8 +6,14 @@ import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandl
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
-import { defaultTrackState, markerStore, trackStore, type Track } from '#/modules/Arrangement/stores';
-import { createTrack, setArrangementEventBus, setTrackStoreState } from '#/modules/Arrangement/useCases';
+import {
+    defaultTrackState,
+    markerStore,
+    sanitizeTrackSnapshot,
+    trackStore,
+    type Track,
+} from '#/modules/Arrangement/stores';
+import { addClip, createTrack, setArrangementEventBus, setTrackStoreState } from '#/modules/Arrangement/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { clearHandlerRegistry, getHandlerMap, macroStore, undoHistoryStore } from '#/modules/Command/stores';
 import {
@@ -461,5 +467,80 @@ describe('AI generation conflict guards and redo step-over', () => {
         ).toEqual(['completeMidi']);
         const head = undoHistoryStore.value?.future[0];
         expect(head?.kind === 'action' && head.redoAction?.type).toBe('replayGeneratedMidi');
+    });
+
+    it('accepts canonical create-track replay when track ID is free and conflicts when it collides', async () => {
+        const sourceClip = addClip({
+            id: 'src-create-track',
+            trackId: 't-drums',
+            startBeat: 0,
+            endBeat: 4,
+            name: 'Source',
+            type: 'midi',
+        });
+        if (!sourceClip) {
+            throw new Error('Expected source clip');
+        }
+        const sourceNotes = [{ id: 'n-src', pitch: 60, startBeat: 0, duration: 1, velocity: 100 }];
+        setNotesForClip(sourceClip.id, sourceNotes);
+
+        const generatedClip = {
+            id: 'generated-clip',
+            trackId: 'generated-track',
+            name: 'Generated',
+            startBeat: 0,
+            endBeat: 4,
+            type: 'midi' as const,
+        };
+        const canonicalGeneratedTrack = sanitizeTrackSnapshot({
+            tracks: [
+                {
+                    ...createTrack({ id: 'generated-track', name: 'Generated', kind: 'midi' }),
+                    clips: [generatedClip],
+                },
+            ],
+            selectedTrackId: null,
+        }).tracks[0]!;
+        const action = {
+            type: 'replayGeneratedMidi' as const,
+            payload: {
+                operation: {
+                    kind: 'create-track' as const,
+                    source: {
+                        trackId: 't-drums',
+                        clip: {
+                            id: sourceClip.id,
+                            trackId: sourceClip.trackId,
+                            name: sourceClip.name,
+                            startBeat: sourceClip.startBeat,
+                            endBeat: sourceClip.endBeat,
+                            type: 'midi' as const,
+                        },
+                        notes: sourceNotes,
+                    },
+                    trackJson: JSON.stringify(canonicalGeneratedTrack),
+                    trackIndex: 1,
+                    clip: generatedClip,
+                    notes: [{ id: 'n-gen', pitch: 36, startBeat: 0, duration: 1, velocity: 100 }],
+                },
+            },
+        };
+        const handler = getHandlerMap().replayGeneratedMidi;
+        expect(handler?.validate?.(action, { actions: [action], actionIndex: 0 })).toBe(true);
+        expect(await handler?.execute(action)).toEqual({ status: 'written' });
+        expect(trackById('generated-track')?.clips.map((clip) => clip.id)).toEqual(['generated-clip']);
+
+        // Replace with a colliding peer track holding the same track ID.
+        const colliding = createTrack({ id: 'generated-track', name: 'Peer Track', kind: 'midi' });
+        setTrackStoreState({
+            ...trackStore.value!,
+            tracks: [trackById('t-drums')!, colliding],
+        });
+        const beforeConflictTracks = structuredClone(trackStore.value);
+        const beforeConflictMidi = structuredClone(midiStore.value);
+        expect(handler?.validate?.(action, { actions: [action], actionIndex: 0 })).toBe(false);
+        expect(await handler?.execute(action)).toEqual({ status: 'conflict' });
+        expect(trackStore.value).toEqual(beforeConflictTracks);
+        expect(midiStore.value).toEqual(beforeConflictMidi);
     });
 });
