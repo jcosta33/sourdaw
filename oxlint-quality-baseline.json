@@ -1462,7 +1462,7 @@
     },
     "src/infra/store/storage/reconcileCrdtSlot.ts": {
         "eslint/complexity": {
-            "count": 4
+            "count": 3
         },
         "eslint/max-lines-per-function": {
             "count": 1
@@ -1541,18 +1541,12 @@
         }
     },
     "src/modules/AiGeneration/handlers/generation/createGenerationHandler.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 1
         }
     },
     "src/modules/AiGeneration/handlers/generation/fillPlacement.ts": {
         "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
             "count": 1
         },
         "typescript/no-non-null-assertion": {
@@ -12888,17 +12882,6 @@
             "count": 1
         }
     },
-    "src/modules/Fermenter/presentations/components/SignalFlowView.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 2
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 3
-        }
-    },
     "src/modules/Fermenter/presentations/components/SpectrumAnalyzer.tsx": {
         "typescript/no-non-null-assertion": {
             "count": 5
@@ -15595,30 +15578,6 @@
             "count": 8
         }
     },
-    "src/modules/ProofChamber/presentations/components/IrBrowser.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
-    "src/modules/ProofChamber/presentations/components/SignalFlowDiagram.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 2
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 2
-        },
-        "sourdaw-craft/no-positional-boolean-flags": {
-            "count": 1
-        }
-    },
-    "src/modules/ProofChamber/presentations/components/__tests__/SignalFlowDiagram.spec.tsx": {
-        "sourdaw-craft/no-spread-clone-array-method": {
-            "count": 1
-        }
-    },
     "src/modules/ProofChamber/presentations/views/ProofChamberPanel.tsx": {
         "eslint/complexity": {
             "count": 2
@@ -17656,26 +17615,6 @@
     },
     "src/modules/Yeast/handlers/addYeastProcessor.ts": {
         "eslint/complexity": {
-            "count": 2
-        }
-    },
-    "src/modules/Yeast/handlers/removeYeastProcessor.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        }
-    },
-    "src/modules/Yeast/handlers/reorderYeastProcessor.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        }
-    },
-    "src/modules/Yeast/handlers/setYeastArpPattern.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        }
-    },
-    "src/modules/Yeast/handlers/setYeastProcessorParam.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
             "count": 2
         }
     },

@@ -105,10 +105,18 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
         // The use case writes the store before its first await, so the write
         // lands inside the dispatch's storage transaction; the awaited tail
         // only pushes the runtime projection to the worker.
-        const grooveChanged = await setYeastProcessorParam(rack.deviceId, action.payload.processorId, {
+        let grooveChanged: boolean;
+        const write = {
             name: action.payload.paramId,
             value: action.payload.value,
-        });
+        };
+        if (context?.executionMode === 'isolated-preview') {
+            grooveChanged = await setYeastProcessorParam(rack.deviceId, action.payload.processorId, write, {
+                deferRuntime: true,
+            });
+        } else {
+            grooveChanged = await setYeastProcessorParam(rack.deviceId, action.payload.processorId, write);
+        }
         if (!grooveChanged) {
             return { status: 'written' };
         }
@@ -137,43 +145,45 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
         const processor = findRackProcessor(rack, action.payload.processorId);
         const liveValue = processor ? liveParamValue(processor, action.payload.paramId) : undefined;
         const previousValue = context ? plannedParamValue(liveValue, context, action) : liveValue;
+        // Restores the pre-gesture value; no inverse when the parameter was
+        // unset before (there is no "clear parameter" action) or when the
+        // request rewrote the value it already had.
+        let inverseAction: Extract<AppAction, { type: 'setYeastProcessorParam' }> | null = null;
+        if (previousValue !== undefined && previousValue !== action.payload.value) {
+            inverseAction = {
+                type: 'setYeastProcessorParam',
+                payload: withRackDevice(
+                    {
+                        processorId: action.payload.processorId,
+                        paramId: action.payload.paramId,
+                        value: previousValue,
+                        expectedValue: action.payload.value,
+                    },
+                    rack
+                ),
+            };
+        }
+        // Redo runs against the post-undo state, whose value is exactly the
+        // pre-execution value read here.
+        let redoAction: Extract<AppAction, { type: 'setYeastProcessorParam' }> | undefined;
+        if (previousValue !== undefined) {
+            redoAction = {
+                type: 'setYeastProcessorParam',
+                payload: withRackDevice(
+                    {
+                        processorId: action.payload.processorId,
+                        paramId: action.payload.paramId,
+                        value: action.payload.value,
+                        expectedValue: previousValue,
+                    },
+                    rack
+                ),
+            };
+        }
         return {
             label: 'Set Yeast parameter',
-            // Restores the pre-gesture value; no inverse when the parameter was
-            // unset before (there is no "clear parameter" action) or when the
-            // request rewrote the value it already had.
-            inverseAction:
-                previousValue === undefined || previousValue === action.payload.value
-                    ? null
-                    : {
-                          type: 'setYeastProcessorParam',
-                          payload: withRackDevice(
-                              {
-                                  processorId: action.payload.processorId,
-                                  paramId: action.payload.paramId,
-                                  value: previousValue,
-                                  expectedValue: action.payload.value,
-                              },
-                              rack
-                          ),
-                      },
-            // Redo runs against the post-undo state, whose value is exactly the
-            // pre-execution value read here.
-            redoAction:
-                previousValue === undefined
-                    ? undefined
-                    : {
-                          type: 'setYeastProcessorParam',
-                          payload: withRackDevice(
-                              {
-                                  processorId: action.payload.processorId,
-                                  paramId: action.payload.paramId,
-                                  value: action.payload.value,
-                                  expectedValue: previousValue,
-                              },
-                              rack
-                          ),
-                      },
+            inverseAction,
+            redoAction,
         };
     },
     materializeCommandArguments: (action, context) => {

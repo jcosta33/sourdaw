@@ -157,6 +157,7 @@ const guardedPayloadContractCases = [
             { trackId: 'track-1' },
             { notes: 'a' },
             { trackId: 'track-1', notes: 'x'.repeat(2001) },
+            { trackId: 'track-1', notes: '🎵'.repeat(2001) },
             { trackId: 'track-1', notes: 'a', expectedNotes: 'b' },
             { trackId: 'track-1', notes: 'a', extra: true },
         ],
@@ -1991,6 +1992,19 @@ describe('validateActionPayload / PAYLOAD_VALIDATORS', () => {
 
         it('should mark saveProject as unchecked', () => {
             expect(PAYLOAD_VALIDATORS.saveProject).toBe('unchecked');
+        });
+    });
+
+    describe('setTrackNotes', () => {
+        it('counts astral characters as single code points for setTrackNotes', () => {
+            const guard = PAYLOAD_VALIDATORS.setTrackNotes;
+            expect(guard).not.toBe('unchecked');
+            if (guard === 'unchecked') {
+                return;
+            }
+            expect(guard({ trackId: 'track-1', notes: '🎵'.repeat(1500) })).toBe(true);
+            expect(guard({ trackId: 'track-1', notes: '🎵'.repeat(2000) })).toBe(true);
+            expect(guard({ trackId: 'track-1', notes: '🎵'.repeat(2001) })).toBe(false);
         });
     });
 

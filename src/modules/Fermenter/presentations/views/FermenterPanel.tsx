@@ -895,7 +895,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                                     size={152}
                                 />
                             </Row>
-                            <MacroStrip compact values={patch.macros} onChange={setMacro} />
+                            <MacroStrip compact values={patch.macros} onChange={setMacro} revealKey={modified} />
                             <MacroMatrixEditor mappings={patch.macroMappings} onChange={setMacroMappings} />
                         </Stack>
                     </Stack>

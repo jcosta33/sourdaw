@@ -1586,31 +1586,6 @@ export class LevainInstance {
         wasm.levaininstance_add_legato_transition(this.__wbg_ptr, interval, transition_type, dynamic, sample_id, crossfade_out_ms);
     }
     /**
-     * Add a whole sample to the uniquely-owned loading bank in one call. `data`
-     * is interleaved f32 PCM. Returns `None` if the bank is already shared or
-     * exceeds limits.
-     *
-     * Not what the worklet calls: copying a whole sample is one message-sized
-     * cost on the render thread, which `begin_sample`, `sample_write_ptr` and
-     * `commit_sample_frames` bound to one chunk. The native host (which builds
-     * banks on a control thread) and the pinned wasm measurement recipes
-     * (`benches/wasm/deviceRecipes.js`) still use this one.
-     * @param {Float32Array | number[]} data
-     * @param {number} frame_count
-     * @param {number} channels
-     * @param {number} sample_rate
-     * @returns {number | undefined}
-     */
-    add_sample(data, frame_count, channels, sample_rate) {
-        const val2 = +frame_count;
-        const val3 = +channels;
-        const val4 = +sample_rate;
-        const ptr0 = passArrayF32ToWasm0(data, wasm.__wbindgen_malloc);
-        const len0 = WASM_VECTOR_LEN;
-        const ret = wasm.levaininstance_add_sample(this.__wbg_ptr, ptr0, len0, val2, val3, val4);
-        return ret === Number.MAX_SAFE_INTEGER ? undefined : ret;
-    }
-    /**
      * Add a zone to the zone map. Call build_zone_map() after all zones are added.
      *
      * `tune_cents` is the zone's authored fine tuning, in cents against

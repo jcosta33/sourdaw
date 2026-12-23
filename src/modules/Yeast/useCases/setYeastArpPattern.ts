@@ -23,7 +23,8 @@ import { readYeastDeviceRack } from './readYeastDeviceRack';
 export async function setYeastArpPattern(
     deviceId: string | null,
     id: string,
-    steps: readonly ArpStep[]
+    steps: readonly ArpStep[],
+    options?: { readonly deferRuntime?: boolean }
 ): Promise<boolean> {
     const state = readYeastDeviceRack(deviceId);
     if (!state) {
@@ -41,6 +42,9 @@ export async function setYeastArpPattern(
     // Preview revisions and the runtime push belong to the rack the panel shows.
     if (nonActiveYeastDeviceId(deviceId) !== null) {
         return commitYeastDeviceRack(deviceId, processors);
+    }
+    if (options?.deferRuntime) {
+        return commitYeastDeviceRack(deviceId, processors, options);
     }
     const revisionDetails = { processorId: id, parameterName: 'pattern', transient: false };
     const revision = publishPendingYeastPreviewRevision(revisionDetails);

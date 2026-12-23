@@ -158,6 +158,65 @@ describe('importSclFile typed action and undo integration', () => {
         expect(readStoredTuning()).toEqual(importedTuning);
     });
 
+    it('preserves wide-interval Scala frequencies as exact JS numbers across save, reopen, undo, and redo', async () => {
+        const previousTuning = structuredClone(projectStore.value!.tuning);
+        mocks.pickFiles.mockResolvedValueOnce([new File(['! custom.scl\nBright twelve\n1\n2/1\n'], 'wide.scl')]);
+
+        await importSclFile();
+        flushAutomergeStorageWrites();
+
+        const importedTuning = structuredClone(projectStore.value!.tuning);
+        expect(importedTuning.frequencies).toHaveLength(128);
+        expect(importedTuning.frequencies[113]).toBe(440 * 2 ** 44);
+        expect(typeof importedTuning.frequencies[114]).toBe('number');
+        expect(importedTuning.frequencies[114]).toBe(440 * 2 ** 45);
+        expect(typeof importedTuning.frequencies[127]).toBe('number');
+        expect(importedTuning.frequencies[127]).toBe(440 * 2 ** 58);
+
+        const storedBeforeReopen = readStoredTuning();
+        expect(storedBeforeReopen).toEqual(importedTuning);
+        for (const frequency of storedBeforeReopen!.frequencies) {
+            expect(typeof frequency).toBe('number');
+        }
+        expect(() => JSON.stringify(storedBeforeReopen)).not.toThrow();
+
+        const rootDoc = getCrdtDoc<Record<string, unknown>>('root')!;
+        const savedBytes = save(rootDoc);
+
+        projectStore.set({ ...structuredClone(defaultProjectStoreState), loading: false, initialized: true });
+        flushAutomergeStorageWrites();
+        removeCrdtDoc('root');
+        createCrdtDoc('root');
+        const reopenedDoc = load<Record<string, unknown>>(savedBytes);
+        replaceCrdtDoc({ id: 'root', doc: reopenedDoc });
+        registerProjectSlotProjections();
+        projectCrdtToStores({ resetProjections: true });
+
+        expect(projectStore.value?.tuning).toEqual(importedTuning);
+        const storedAfterReopen = readStoredTuning();
+        expect(storedAfterReopen).toEqual(importedTuning);
+        for (const frequency of storedAfterReopen!.frequencies) {
+            expect(typeof frequency).toBe('number');
+        }
+        expect(() => JSON.stringify(storedAfterReopen)).not.toThrow();
+
+        await undo();
+        flushAutomergeStorageWrites();
+
+        expect(projectStore.value?.tuning).toEqual(previousTuning);
+        expect(readStoredTuning()).toEqual(previousTuning);
+
+        await redo();
+        flushAutomergeStorageWrites();
+
+        expect(projectStore.value?.tuning).toEqual(importedTuning);
+        const storedAfterRedo = readStoredTuning();
+        expect(storedAfterRedo).toEqual(importedTuning);
+        for (const frequency of storedAfterRedo!.frequencies) {
+            expect(typeof frequency).toBe('number');
+        }
+    });
+
     it('keeps B and records only B undo entry when B finishes before pending A', async () => {
         const firstFile = new File([reference.content], 'first.scl');
         const secondFile = new File([secondReference.content], 'second.scl');
