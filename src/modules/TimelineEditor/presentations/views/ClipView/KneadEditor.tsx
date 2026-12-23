@@ -46,26 +46,27 @@ export const KneadEditor = ({ trackId, clipId }: { trackId: string; clipId: stri
     const clipWindow = resolveClipWindow(track, clipId, tempoChanges, transportState.tempo);
     const clip = track?.clips.find((candidate) => candidate.id === clipId);
 
-    const { handlePointerDown, handlePointerMove, handlePointerUp } = useKneadEditorController({
-        canvasRef,
-        dragStartRef,
-        clipId,
-        audioBufferId: clip?.audioBufferId,
-        fileId: clip?.fileId,
-        hasKnead,
-        kneadState,
-        contour,
-        zoom,
-        transportState,
-        tempoChanges,
-        clipStartBeat: clipWindow.clipStartBeat,
-        windowStartSeconds: clipWindow.windowStartSeconds,
-        windowDurationSeconds: clipWindow.windowDurationSeconds,
-        hoveredBlobId,
-        isDragging,
-        setIsDragging,
-        setHoveredBlobId,
-    });
+    const { handlePointerDown, handlePointerMove, handlePointerUp, analysisStatus, retryAnalysis } =
+        useKneadEditorController({
+            canvasRef,
+            dragStartRef,
+            clipId,
+            audioBufferId: clip?.audioBufferId,
+            fileId: clip?.fileId,
+            hasKnead,
+            kneadState,
+            contour,
+            zoom,
+            transportState,
+            tempoChanges,
+            clipStartBeat: clipWindow.clipStartBeat,
+            windowStartSeconds: clipWindow.windowStartSeconds,
+            windowDurationSeconds: clipWindow.windowDurationSeconds,
+            hoveredBlobId,
+            isDragging,
+            setIsDragging,
+            setHoveredBlobId,
+        });
 
     return (
         <Stack grow className="w-full relative bg-surface-sunken overflow-hidden" ref={containerRef}>
@@ -94,6 +95,8 @@ export const KneadEditor = ({ trackId, clipId }: { trackId: string; clipId: stri
                 kneadState={kneadState}
                 contour={contour}
                 analysisProgress={kneadStoreState.analysisProgress}
+                analysisStatus={analysisStatus}
+                onRetryAnalysis={retryAnalysis}
             />
         </Stack>
     );
