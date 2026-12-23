@@ -15,7 +15,7 @@ import {
 } from '#/modules/AudioEngine/useCases';
 import { METER_FLOOR_DB, R128_TARGET_LUFS } from '#/utils/audioLevelLaw';
 
-import { SCREEN_LABEL_FONT, screenColor } from '../renderers/screenPalette';
+import { SCREEN_INSET_PX, SCREEN_LABEL_FONT, screenColor } from '../renderers/screenPalette';
 import { ScreenFrame } from './ScreenFrame';
 
 type LUFSMeterProps = {
@@ -34,11 +34,10 @@ const LABEL_ROW_PX = 13;
 const GRID_STEP_DB = 6;
 /** Narrowest gap between two scale labels before the label step widens. */
 const MIN_LABEL_GAP_PX = 13;
-const SCALE_LABEL_OFFSET_PX = 1;
 /** Font size of SCREEN_LABEL_FONT, used as the label's height. */
 const SCALE_LABEL_HEIGHT_PX = 11;
-/** Width of the bed-coloured patch behind a scale label, wide enough for "-60". */
-const SCALE_LABEL_WIDTH_PX = 20;
+/** Right-hand strip for scale labels, wide enough for "-60". */
+const SCALE_LABEL_GUTTER_PX = 20;
 const BAR_WIDTH_PX = 10;
 const MOMENTARY_BAR_X_PX = 2;
 const SHORT_TERM_BAR_X_PX = 14;
@@ -219,6 +218,10 @@ export const LUFSMeter = ({ height = 160, width = 48, target = R128_TARGET_LUFS 
             ctx.fillStyle = screenColor.bed();
             ctx.fillRect(0, 0, drawWidth, drawHeight);
 
+            // Lines and labels stop at the gutter, so no grid or target line crosses a scale label.
+            const integratedRightX = INTEGRATED_BAR_X_PX + BAR_WIDTH_PX;
+            const gutterX = Math.max(integratedRightX + 2, drawWidth - SCREEN_INSET_PX - SCALE_LABEL_GUTTER_PX);
+
             // Grid every 6 dB at half pixels; scale labels only where they fit.
             const labelStepDb = scaleLabelStepDb(plotHeight / range);
             ctx.strokeStyle = screenColor.grid();
@@ -228,23 +231,48 @@ export const LUFSMeter = ({ height = 160, width = 48, target = R128_TARGET_LUFS 
                 const lineY = Math.round(lufsToY(db));
                 ctx.beginPath();
                 ctx.moveTo(0, lineY + 0.5);
-                ctx.lineTo(drawWidth, lineY + 0.5);
+                ctx.lineTo(gutterX, lineY + 0.5);
                 ctx.stroke();
             }
 
+            // Scale labels centred on their grid lines, kept inside the plot, painted before the bars.
+            ctx.font = SCREEN_LABEL_FONT;
+            ctx.fillStyle = screenColor.label();
+            ctx.textAlign = 'right';
+            ctx.textBaseline = 'middle';
+            const labelX = drawWidth - SCREEN_INSET_PX;
+            const halfLabelHeight = SCALE_LABEL_HEIGHT_PX / 2;
+            for (let db = maxLUFS; db >= minLUFS; db -= GRID_STEP_DB) {
+                if (db % labelStepDb === 0) {
+                    const lineCentreY = Math.round(lufsToY(db)) + 0.5;
+                    const labelY = Math.min(Math.max(lineCentreY, halfLabelHeight), plotHeight - halfLabelHeight);
+                    ctx.fillText(`${db}`, labelX, labelY);
+                }
+            }
+
+            // An unlit column behind each bar; the segment gaps below cut it into unlit segments.
+            const paintUnlitColumn = (barX: number): void => {
+                ctx.globalAlpha = 1;
+                ctx.fillStyle = screenColor.grid();
+                ctx.fillRect(barX, 0, BAR_WIDTH_PX, plotHeight);
+            };
+
             // Momentary bar
+            paintUnlitColumn(MOMENTARY_BAR_X_PX);
             ctx.globalAlpha = 1;
             ctx.fillStyle = levelColor(mom, target);
             const momY = lufsToY(mom);
             ctx.fillRect(MOMENTARY_BAR_X_PX, momY, BAR_WIDTH_PX, plotHeight - momY);
 
             // Short-term bar
+            paintUnlitColumn(SHORT_TERM_BAR_X_PX);
             ctx.globalAlpha = SHORT_TERM_ALPHA;
             ctx.fillStyle = levelColor(st, target);
             const stY = lufsToY(st);
             ctx.fillRect(SHORT_TERM_BAR_X_PX, stY, BAR_WIDTH_PX, plotHeight - stY);
 
             // Integrated bar
+            paintUnlitColumn(INTEGRATED_BAR_X_PX);
             ctx.globalAlpha = 1;
             ctx.fillStyle = screenColor.trace();
             const integY = lufsToY(integ);
@@ -266,29 +294,9 @@ export const LUFSMeter = ({ height = 160, width = 48, target = R128_TARGET_LUFS 
             ctx.setLineDash([3, 3]);
             ctx.beginPath();
             ctx.moveTo(0, targetY + 0.5);
-            ctx.lineTo(drawWidth, targetY + 0.5);
+            ctx.lineTo(gutterX, targetY + 0.5);
             ctx.stroke();
             ctx.setLineDash([]);
-
-            // Scale labels after the target line so its dashes never cross a label
-            ctx.font = SCREEN_LABEL_FONT;
-            ctx.textAlign = 'right';
-            ctx.textBaseline = 'top';
-            const labelX = drawWidth - 2;
-            // The patch never reaches left of the integrated bar, so it cannot cut that bar.
-            const labelPatchX = Math.max(INTEGRATED_BAR_X_PX + BAR_WIDTH_PX, labelX - SCALE_LABEL_WIDTH_PX);
-            const labelPatchWidth = labelX - labelPatchX;
-            for (let db = maxLUFS; db >= minLUFS; db -= GRID_STEP_DB) {
-                const labelY = Math.round(lufsToY(db)) + SCALE_LABEL_OFFSET_PX;
-                const labelFits = labelY + SCALE_LABEL_HEIGHT_PX <= plotHeight;
-                if (db % labelStepDb === 0 && labelFits) {
-                    // fillText does not clear, so a bed patch hides the target dashes behind the glyphs.
-                    ctx.fillStyle = screenColor.bed();
-                    ctx.fillRect(labelPatchX, labelY, labelPatchWidth, SCALE_LABEL_HEIGHT_PX);
-                    ctx.fillStyle = screenColor.label();
-                    ctx.fillText(`${db}`, labelX, labelY);
-                }
-            }
 
             // Bar captions in the bottom row
             ctx.font = SCREEN_LABEL_FONT;
@@ -313,22 +321,27 @@ export const LUFSMeter = ({ height = 160, width = 48, target = R128_TARGET_LUFS 
 
     return (
         <Stack align="center" gap={1} className="h-full">
-            <ScreenFrame className="min-h-0 flex-1">
-                <canvas
-                    ref={canvasRef}
-                    width={width}
-                    height={height}
-                    className="block max-h-full"
-                    style={{ width, height }}
-                    aria-label={`LUFS: Momentary ${momentary > -70 ? momentary.toFixed(1) : '-∞'}, Short-term ${shortTerm > -70 ? shortTerm.toFixed(1) : '-∞'}, Integrated ${integrated > -70 ? integrated.toFixed(1) : '-∞'}`}
-                />
+            <ScreenFrame className="h-full">
+                <Stack align="center" gap={1} className="h-full">
+                    <div className="min-h-0 flex-1">
+                        <canvas
+                            ref={canvasRef}
+                            width={width}
+                            height={height}
+                            className="block max-h-full"
+                            style={{ width, height }}
+                            aria-label={`LUFS: Momentary ${momentary > -70 ? momentary.toFixed(1) : '-∞'}, Short-term ${shortTerm > -70 ? shortTerm.toFixed(1) : '-∞'}, Integrated ${integrated > -70 ? integrated.toFixed(1) : '-∞'}`}
+                        />
+                    </div>
+                    <DawReadoutRow
+                        className="w-full shrink-0 gap-1"
+                        label="I"
+                        labelClassName="text-[11px] uppercase tracking-wider text-[var(--color-screen-label)]"
+                        value={`${integrated > -70 ? integrated.toFixed(1) : '-∞'} LUFS`}
+                        valueClassName="text-[11px] text-[var(--color-screen-label)]"
+                    />
+                </Stack>
             </ScreenFrame>
-            <DawReadoutRow
-                className="w-full shrink-0 gap-1"
-                label="I"
-                labelClassName="text-[11px] uppercase tracking-wider text-muted-foreground"
-                value={`${integrated > -70 ? integrated.toFixed(1) : '-∞'} LUFS`}
-            />
         </Stack>
     );
 };

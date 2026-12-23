@@ -177,18 +177,25 @@ describe('LUFSMeter — canvas backing follows the delivered box on resize', () 
 });
 
 const BAR_WIDTH_PX = 10;
+/** Momentary, short-term and integrated bar columns, in paint order. */
+const BAR_X_PX = [2, 14, 26];
+const MOMENTARY_BAR_X_PX = 2;
+const PLOT_HEIGHT_PX = 147;
 
 type DrawOp =
-    | { kind: 'fillRect'; x: number; width: number }
-    | { kind: 'stroke'; dash: number[]; y: number }
-    | { kind: 'fillText'; text: string };
+    | { kind: 'fillRect'; x: number; y: number; width: number; height: number }
+    | { kind: 'stroke'; dash: number[]; y: number; startX: number; endX: number }
+    | { kind: 'fillText'; text: string; x: number; y: number; textBaseline: string };
 
 /** Renders one frame against a recording 2D context and returns the ops in paint order. */
 const drawFrame = (): { ops: DrawOp[]; shadowBlurWrites: number[] } => {
     const ops: DrawOp[] = [];
     const shadowBlurWrites: number[] = [];
     let dash: number[] = [];
+    let pathStartX = 0;
+    let pathEndX = 0;
     let pathY = 0;
+    let baseline = 'alphabetic';
     const context = {
         fillStyle: '',
         strokeStyle: '',
@@ -196,25 +203,33 @@ const drawFrame = (): { ops: DrawOp[]; shadowBlurWrites: number[] } => {
         lineWidth: 1,
         font: '',
         textAlign: 'left',
-        textBaseline: 'alphabetic',
+        get textBaseline(): string {
+            return baseline;
+        },
+        set textBaseline(value: string) {
+            baseline = value;
+        },
         setTransform: vi.fn(),
         clearRect: vi.fn(),
         beginPath: vi.fn(),
-        moveTo: (_x: number, y: number) => {
+        moveTo: (x: number, y: number) => {
+            pathStartX = x;
             pathY = y;
         },
-        lineTo: vi.fn(),
-        fillText: (text: string) => {
-            ops.push({ kind: 'fillText', text });
+        lineTo: (x: number) => {
+            pathEndX = x;
+        },
+        fillText: (text: string, x: number, y: number) => {
+            ops.push({ kind: 'fillText', text, x, y, textBaseline: baseline });
         },
         setLineDash: (segments: number[]) => {
             dash = [...segments];
         },
         stroke: () => {
-            ops.push({ kind: 'stroke', dash, y: pathY });
+            ops.push({ kind: 'stroke', dash, y: pathY, startX: pathStartX, endX: pathEndX });
         },
-        fillRect: (x: number, _y: number, width: number) => {
-            ops.push({ kind: 'fillRect', x, width });
+        fillRect: (x: number, y: number, width: number, height: number) => {
+            ops.push({ kind: 'fillRect', x, y, width, height });
         },
         get shadowBlur(): number {
             return 0;
@@ -245,7 +260,7 @@ describe('LUFSMeter — canvas painting', () => {
     it('strokes the dashed target line after the bars are painted', () => {
         const { ops } = drawFrame();
         const barIndices = ops.flatMap((op, index) =>
-            op.kind === 'fillRect' && op.width === BAR_WIDTH_PX ? [index] : []
+            op.kind === 'fillRect' && op.width === BAR_WIDTH_PX && BAR_X_PX.includes(op.x) ? [index] : []
         );
         const targetIndex = ops.findIndex((op) => op.kind === 'stroke' && op.dash.length === 2);
         expect(barIndices.length).toBeGreaterThanOrEqual(3);
@@ -260,24 +275,51 @@ describe('LUFSMeter — canvas painting', () => {
         expect(targetOp).toMatchObject({ kind: 'stroke', y: 34.5 });
     });
 
-    it('clears the target line from behind the dB scale labels', () => {
+    it('ends the grid and target lines at the gutter, short of the labels', () => {
+        // Default width 48: the gutter is the integrated bar's right edge (36) plus 2, which is past
+        // the label column's left edge (48 - 3 - 20 = 25), so it wins.
+        const INTEGRATED_BAR_RIGHT_PX = 26 + BAR_WIDTH_PX;
+        const gutterX = INTEGRATED_BAR_RIGHT_PX + 2;
         const { ops } = drawFrame();
-        const targetIndex = ops.findIndex((op) => op.kind === 'stroke' && op.dash.length === 2);
-        const labelIndex = ops.findIndex((op) => op.kind === 'fillText' && op.text === '-12');
-        // Default width 48: the patch starts at the integrated bar's right edge (36) and reaches the label's right edge (46).
-        const maskIndex = ops.findIndex((op) => op.kind === 'fillRect' && op.x === 36 && op.width === 10);
-        expect(labelIndex).toBeGreaterThan(-1);
-        expect(maskIndex).toBeGreaterThan(targetIndex);
-        expect(maskIndex).toBeLessThan(labelIndex);
+        const lines = ops.flatMap((op) => (op.kind === 'stroke' ? [op] : []));
+        const targetLine = lines.find((line) => line.dash.length === 2);
+        expect(lines.length).toBeGreaterThan(1);
+        expect(targetLine?.endX).toBe(gutterX);
+        for (const line of lines) {
+            expect(line.endX).toBeLessThanOrEqual(gutterX);
+        }
     });
 
-    it('never paints a label patch over the integrated bar', () => {
+    it('centres the -12 label on its grid line, inset from the right edge', () => {
+        // -12 LUFS sits 48/60 of the way down the 147px plot: 29.4px, rounded to 29, stroked at 29.5.
         const { ops } = drawFrame();
-        const targetIndex = ops.findIndex((op) => op.kind === 'stroke' && op.dash.length === 2);
-        const INTEGRATED_BAR_RIGHT_PX = 26 + BAR_WIDTH_PX;
-        const overlapsIntegratedBar = ops
-            .slice(targetIndex + 1)
-            .some((op) => op.kind === 'fillRect' && op.x < INTEGRATED_BAR_RIGHT_PX);
-        expect(overlapsIntegratedBar).toBe(false);
+        const gridLineY = 29.5;
+        const gridLine = ops.find((op) => op.kind === 'stroke' && op.dash.length === 0 && op.y === gridLineY);
+        const label = ops.find((op) => op.kind === 'fillText' && op.text === '-12');
+        expect(gridLine).toBeDefined();
+        expect(label).toMatchObject({ kind: 'fillText', x: 45, y: gridLineY, textBaseline: 'middle' });
+    });
+
+    it('paints the unlit column before its lit bar', () => {
+        // Silence: the lit bars have zero height at the plot bottom, and each unlit column spans the plot.
+        const { ops } = drawFrame();
+        const unlitIndex = ops.findIndex(
+            (op) => op.kind === 'fillRect' && op.x === MOMENTARY_BAR_X_PX && op.y === 0 && op.height === PLOT_HEIGHT_PX
+        );
+        const litIndex = ops.findIndex(
+            (op) => op.kind === 'fillRect' && op.x === MOMENTARY_BAR_X_PX && op.y === PLOT_HEIGHT_PX && op.height === 0
+        );
+        expect(unlitIndex).toBeGreaterThan(-1);
+        expect(litIndex).toBeGreaterThan(unlitIndex);
+    });
+});
+
+describe('LUFSMeter — readout inside the screen', () => {
+    it('places the integrated readout inside the black screen with screen label colours', () => {
+        render(<LUFSMeter />);
+        const screen_ = document.querySelector('[data-screen]');
+        const value = screen.getByText('-∞ LUFS');
+        expect(screen_?.contains(value)).toBe(true);
+        expect(value.className).toContain('text-[var(--color-screen-label)]');
     });
 });
