@@ -91,12 +91,8 @@ function createFakeBuffer(frames = FRAMES, marker = 1): AudioBuffer {
         numberOfChannels: 1,
         duration: frames / SAMPLE_RATE,
         getChannelData: () => channel,
-        copyFromChannel: (destination, _channelNumber, bufferOffset = 0) => {
-            destination.set(channel.subarray(bufferOffset, bufferOffset + destination.length));
-        },
-        copyToChannel: (source, _channelNumber, bufferOffset = 0) => {
-            channel.set(source, bufferOffset);
-        },
+        copyFromChannel: (dest, _ch, off = 0) => dest.set(channel.subarray(off, off + dest.length)),
+        copyToChannel: (src, _ch, off = 0) => channel.set(src, off),
     };
 }
 
@@ -108,38 +104,66 @@ function flushPersistence(): Promise<void> {
     return new Promise((resolve) => queueMicrotask(resolve));
 }
 
-function parseSavedSession(): Record<string, unknown> {
+function requireRecord(value: unknown, label: string): Record<string, unknown> {
+    if (!isRecord(value)) {
+        throw new Error(`Expected ${label} record`);
+    }
+    return value;
+}
+
+function mutateSavedSession(mutate: (saved: Record<string, unknown>) => void): void {
     const raw = sessionStorage.getItem(UNDO_SESSION_KEY);
     if (raw === null) {
         throw new Error('Expected saved undo session mirror');
     }
-    const parsed: unknown = JSON.parse(raw);
-    if (!isRecord(parsed)) {
-        throw new Error('Expected saved undo session mirror to be an object');
-    }
-    return parsed;
-}
-
-function mutateSavedSession(mutate: (saved: Record<string, unknown>) => void): void {
-    const saved = parseSavedSession();
+    const saved = requireRecord(JSON.parse(raw), 'saved undo session mirror');
     mutate(saved);
     sessionStorage.setItem(UNDO_SESSION_KEY, JSON.stringify(saved));
 }
 
 function savedHeadEntry(saved: Record<string, unknown>, stack: 'past' | 'future' = 'past'): Record<string, unknown> {
     const entries = saved[stack];
-    if (!Array.isArray(entries) || entries.length === 0 || !isRecord(entries[0])) {
+    if (!Array.isArray(entries) || entries.length === 0) {
         throw new Error(`Expected non-empty saved ${stack} stack`);
     }
-    return entries[0];
+    return requireRecord(entries[0], `${stack}[0]`);
+}
+
+function captureSnapshot() {
+    return {
+        crdt: Automerge.save(getCrdtDoc('root')!),
+        clip: structuredClone(readClip('verse')),
+        knead: structuredClone(kneadStore.value),
+    };
+}
+
+function expectSnapshotUnchanged(before: ReturnType<typeof captureSnapshot>): void {
+    expect(Automerge.save(getCrdtDoc('root')!)).toEqual(before.crdt);
+    expect(readClip('verse')).toEqual(before.clip);
+    expect(kneadStore.value).toEqual(before.knead);
+}
+
+function expectSourceState(expected: Clip): void {
+    const {
+        audioOffsetSeconds,
+        audioUnwrappedOffsetSeconds,
+        audioLoopStartSeconds,
+        audioLoopPassEntrySeconds,
+        audioLoopPassOriginBeat,
+        loopOriginBeat,
+    } = expected;
+    expect(readClip('verse')).toMatchObject({
+        audioOffsetSeconds,
+        audioUnwrappedOffsetSeconds,
+        audioLoopStartSeconds,
+        audioLoopPassEntrySeconds,
+        audioLoopPassOriginBeat,
+        loopOriginBeat,
+    });
 }
 
 function savedLegPayload(entry: Record<string, unknown>, leg: 'inverseAction' | 'redoAction'): Record<string, unknown> {
-    const action = entry[leg];
-    if (!isRecord(action) || !isRecord(action.payload)) {
-        throw new Error(`Expected ${leg}.payload record`);
-    }
-    return action.payload;
+    return requireRecord(requireRecord(entry[leg], leg).payload, `${leg}.payload`);
 }
 
 function hydrateFresh(deferSessionRestore = false): void {
@@ -211,8 +235,6 @@ const SAMPLE_BLOB: KneadPitchBlobSnapshot & { originalPitchCenterCents: number }
 
 function canonicalAudioClip(): Clip {
     return baseAudioClip({
-        startBeat: 4,
-        endBeat: 6,
         audioOffsetSeconds: 0.25,
         audioUnwrappedOffsetSeconds: 0.5,
         audioLoopStartSeconds: 0.1,
@@ -259,15 +281,26 @@ async function reverseAndWaitForMirror(clipId: string, reversedBufferId = 'rever
     await flushPersistence();
 }
 
+function resetFreshRoot(reason: string): void {
+    resetCrdtProjectAuthority(reason);
+    removeCrdtDoc('root');
+    createCrdtDoc('root');
+    registerCrdtStorageRuntime();
+}
+
+async function seedCanonicalAndReverse(): Promise<void> {
+    seedClip(canonicalAudioClip());
+    seedKneadAnalysis('verse');
+    await reverseAndWaitForMirror('verse', 'reversed-buf');
+}
+
 describe('reverseClip session mirror round-trip', () => {
     beforeEach(() => {
         Container.clear();
         sessionStorage.clear();
         vi.stubGlobal('navigator', {
             ...navigator,
-            locks: {
-                request: (_name: string, _options: LockOptions, task: () => unknown) => Promise.resolve(task()),
-            },
+            locks: { request: (_n: string, _o: LockOptions, task: () => unknown) => Promise.resolve(task()) },
         });
         vi.stubGlobal('AudioBuffer', function (options?: { length?: number }) {
             return createFakeBuffer(options?.length, 2);
@@ -285,10 +318,7 @@ describe('reverseClip session mirror round-trip', () => {
             ],
             activeArrangementId: defaultArrangementId,
         });
-        resetCrdtProjectAuthority('reverse clip mirror round-trip');
-        removeCrdtDoc('root');
-        createCrdtDoc('root');
-        registerCrdtStorageRuntime();
+        resetFreshRoot('reverse clip mirror round-trip');
         fillCommandRegisteredPorts();
         fillCrdtDocumentRegisteredPorts();
         registerProjectSlotProjections();
@@ -350,10 +380,8 @@ describe('reverseClip session mirror round-trip', () => {
             const undone = readClip('verse')!;
             expect(Object.hasOwn(undone, 'audioOffsetBeats')).toBe(initialOffset !== undefined);
             expect(undone.audioOffsetBeats).toBe(initialOffset);
-
             await redo();
             expect(readClip('verse')?.audioOffsetBeats).toBe(reversedOffset);
-
             expect((await undo()).headConsumed).toBe(true);
             const undoneAgain = readClip('verse')!;
             expect(Object.hasOwn(undoneAgain, 'audioOffsetBeats')).toBe(initialOffset !== undefined);
@@ -376,24 +404,11 @@ describe('reverseClip session mirror round-trip', () => {
         reloadSavedProject();
 
         expect((await undo()).headConsumed).toBe(true);
-        expect(readClip('verse')).toMatchObject({
-            audioOffsetSeconds: original.audioOffsetSeconds,
-            audioUnwrappedOffsetSeconds: original.audioUnwrappedOffsetSeconds,
-            audioLoopStartSeconds: original.audioLoopStartSeconds,
-            audioLoopPassEntrySeconds: original.audioLoopPassEntrySeconds,
-            audioLoopPassOriginBeat: original.audioLoopPassOriginBeat,
-            loopOriginBeat: original.loopOriginBeat,
-        });
-
+        expectSourceState(original);
         await redo();
-        expect(readClip('verse')).toMatchObject({
-            audioOffsetSeconds: reversed.audioOffsetSeconds,
-            audioUnwrappedOffsetSeconds: reversed.audioUnwrappedOffsetSeconds,
-            audioLoopStartSeconds: reversed.audioLoopStartSeconds,
-            audioLoopPassEntrySeconds: reversed.audioLoopPassEntrySeconds,
-            audioLoopPassOriginBeat: reversed.audioLoopPassOriginBeat,
-            loopOriginBeat: reversed.loopOriginBeat,
-        });
+        expectSourceState(reversed);
+        expect((await undo()).headConsumed).toBe(true);
+        expectSourceState(original);
     });
 
     it('restores undo-only pitch analysis blobs and contour across save/reopen and repeated undo/redo', async () => {
@@ -449,30 +464,26 @@ describe('reverseClip session mirror round-trip', () => {
 
         const replaced = { ...readClip('verse')!, audioBufferId: 'newer-edit-buf' };
         seedClip(replaced);
-        const beforeCrdt = Automerge.save(getCrdtDoc('root')!);
-        const beforeClip = structuredClone(readClip('verse'));
-        const beforeKnead = structuredClone(kneadStore.value);
+        const before = captureSnapshot();
 
         expect((await undo()).headConsumed).toBe(false);
-        expect(Automerge.save(getCrdtDoc('root')!)).toEqual(beforeCrdt);
-        expect(readClip('verse')).toEqual(beforeClip);
-        expect(kneadStore.value).toEqual(beforeKnead);
+        expectSnapshotUnchanged(before);
     });
 
-    it('does not hydrate a saved reverse mirror onto an unrelated CRDT root', async () => {
+    it('does not hydrate a saved reverse mirror onto an unrelated CRDT root with the same projectId', async () => {
         seedClip(baseAudioClip());
         reconcileSessionUndoForProject({ projectId: 'project-a', captureWitness: captureDurableDocumentWitness });
         await reverseAndWaitForMirror('verse', 'reversed-buf');
         const savedMirror = sessionStorage.getItem(UNDO_SESSION_KEY);
         expect(savedMirror).not.toBeNull();
+        reloadSavedProject();
+        reconcileSessionUndoForProject({ projectId: 'project-a', captureWitness: captureDurableDocumentWitness });
+        expect(undoHistoryStore.value?.past).toHaveLength(1);
 
-        resetCrdtProjectAuthority('unrelated project root');
-        removeCrdtDoc('root');
-        createCrdtDoc('root');
-        registerCrdtStorageRuntime();
+        resetFreshRoot('unrelated project root');
         seedClip(baseAudioClip({ id: 'other-clip', audioBufferId: 'other-buf' }));
         hydrateFresh(true);
-        reconcileSessionUndoForProject({ projectId: 'project-b', captureWitness: captureDurableDocumentWitness });
+        reconcileSessionUndoForProject({ projectId: 'project-a', captureWitness: captureDurableDocumentWitness });
 
         expect(undoHistoryStore.value?.past).toHaveLength(0);
         expect(undoHistoryStore.value?.future).toHaveLength(0);
@@ -508,87 +519,81 @@ describe('reverseClip session mirror round-trip', () => {
     });
 
     type Leg = Record<string, unknown>;
+    const dropKey = (leg: Leg, key: string) => {
+        expect(leg[key]).toBeDefined();
+        delete leg[key];
+    };
+    const dropPaired = (key: string) => (inv: Leg, red: Leg) => {
+        expect(inv[key]).toBeDefined();
+        dropKey(red, key);
+    };
+    const forgeRedo = (key: string, value: unknown) => (_inv: Leg, red: Leg) => {
+        expect(red[key]).toBeUndefined();
+        red[key] = value;
+    };
     const forgedCases: readonly [string, (inv: Leg, red: Leg) => void][] = [
-        [
-            'one-sided audioOffsetBeatsCapture',
-            (inv, red) => {
-                delete red.audioOffsetBeatsCapture;
-                expect(inv.audioOffsetBeatsCapture).toBeDefined();
-            },
-        ],
+        ['one-sided audioOffsetBeatsCapture', dropPaired('audioOffsetBeatsCapture')],
         [
             'redo audioOffsetBeatsCapture present: false',
             (_inv, red) => {
+                expect(red.audioOffsetBeatsCapture).toBeDefined();
                 red.audioOffsetBeatsCapture = { present: false };
             },
         ],
         [
             'mixed audioOffsetBeatsCapture and legacy audioOffsetBeats',
             (inv) => {
+                expect(inv.audioOffsetBeatsCapture).toBeDefined();
+                expect(inv.audioOffsetBeats).toBeUndefined();
                 inv.audioOffsetBeats = 1;
             },
         ],
-        [
-            'one-sided audioSource',
-            (_inv, red) => {
-                delete red.audioSource;
-            },
-        ],
+        ['one-sided audioSource', dropPaired('audioSource')],
         [
             'audioSource provenance key presence mismatch',
-            (_inv, red) => {
-                if (isRecord(red.audioSource)) {
-                    delete red.audioSource.audioLoopStartSeconds;
-                }
-            },
+            (_inv, red) => dropKey(requireRecord(red.audioSource, 'redo.audioSource'), 'audioLoopStartSeconds'),
         ],
         [
             'redo audioSource restamp mismatch',
             (_inv, red) => {
-                if (isRecord(red.audioSource)) {
-                    red.audioSource.audioLoopStartSeconds = 999;
-                }
+                const source = requireRecord(red.audioSource, 'redo.audioSource');
+                expect(source.audioLoopStartSeconds).toBeDefined();
+                source.audioLoopStartSeconds = 999;
             },
         ],
-        [
-            'one-sided loopOriginBeat',
-            (_inv, red) => {
-                delete red.loopOriginBeat;
-            },
-        ],
-        [
-            'forged redo blobs',
-            (_inv, red) => {
-                red.blobs = [SAMPLE_BLOB];
-            },
-        ],
-        [
-            'forged redo contour',
-            (_inv, red) => {
-                red.contour = SAMPLE_CONTOUR;
-            },
-        ],
+        ['one-sided loopOriginBeat', dropPaired('loopOriginBeat')],
+        ['forged redo blobs', forgeRedo('blobs', [SAMPLE_BLOB])],
+        ['forged redo contour', forgeRedo('contour', SAMPLE_CONTOUR)],
     ];
     it.each(forgedCases)('drops a forged saved entry with %s before any write', async (_name, mutate) => {
-        seedClip(canonicalAudioClip());
-        seedKneadAnalysis('verse');
-        await reverseAndWaitForMirror('verse', 'reversed-buf');
+        await seedCanonicalAndReverse();
         mutateSavedSession((saved) => {
             const entry = savedHeadEntry(saved);
             mutate(savedLegPayload(entry, 'inverseAction'), savedLegPayload(entry, 'redoAction'));
         });
-
-        const beforeCrdt = Automerge.save(getCrdtDoc('root')!);
-        const beforeClip = structuredClone(readClip('verse'));
-        const beforeKnead = structuredClone(kneadStore.value);
-
+        const before = captureSnapshot();
         reloadSavedProject();
-
         expect(undoHistoryStore.value?.past).toHaveLength(0);
         expect(undoHistoryStore.value?.future).toHaveLength(0);
         expect((await undo()).headConsumed).toBe(false);
-        expect(Automerge.save(getCrdtDoc('root')!)).toEqual(beforeCrdt);
-        expect(readClip('verse')).toEqual(beforeClip);
-        expect(kneadStore.value).toEqual(beforeKnead);
+        expectSnapshotUnchanged(before);
+    });
+
+    it('drops a forged future-side saved entry before any write', async () => {
+        await seedCanonicalAndReverse();
+        expect((await undo()).headConsumed).toBe(true);
+        await flushPersistence();
+        mutateSavedSession((saved) =>
+            forgeRedo('blobs', [SAMPLE_BLOB])({}, savedLegPayload(savedHeadEntry(saved, 'future'), 'redoAction'))
+        );
+        const beforeCrdt = Automerge.save(getCrdtDoc('root')!);
+        const beforeClip = structuredClone(readClip('verse'));
+        reloadSavedProject();
+        expect(undoHistoryStore.value?.future).toHaveLength(0);
+        const beforeRedo = captureSnapshot();
+        expect(beforeRedo.crdt).toEqual(beforeCrdt);
+        expect(beforeRedo.clip).toEqual(beforeClip);
+        await redo();
+        expectSnapshotUnchanged(beforeRedo);
     });
 });

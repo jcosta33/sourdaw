@@ -142,8 +142,28 @@ describe('isReverseClipSessionEntry', () => {
             isReverseClipSessionEntry({
                 action: forward,
                 inverseAction: restore({
-                    blobs: [],
-                    contour: { points: [], sample_rate: 48000, hop_size: 256 },
+                    blobs: [
+                        {
+                            id: 'blob-1',
+                            startTime: 0.1,
+                            endTime: 0.5,
+                            pitchCenterCents: 6300,
+                            originalPitchCenterCents: 6000,
+                            pitchCurveCents: [0, 5, -3],
+                            voicedConfidence: 0.9,
+                            driftPercent: 5,
+                            vibratoDepthPercent: 0,
+                            vibratoRateHz: 0,
+                            formantShiftCents: 0,
+                            gainDb: 0,
+                            muted: false,
+                        },
+                    ],
+                    contour: {
+                        points: [{ time_ms: 0, frequency_hz: 220, confidence: 0.9, voiced: true }],
+                        sample_rate: 48000,
+                        hop_size: 256,
+                    },
                 }),
                 redoAction: redo,
             })
@@ -460,6 +480,69 @@ describe('isReverseClipSessionEntry', () => {
                 action: forward,
                 inverseAction: inverse,
                 redoAction: redoWith({ contour: { points: [], sample_rate: 48000, hop_size: 256 } }),
+            },
+        ],
+        ...(
+            [
+                ['present: false with extra key', { present: false, extra: 1 }],
+                ['present: false with value key', { present: false, value: 0 }],
+                ['present: true with extra key', { present: true, value: 1, extra: 2 }],
+                ['present: true missing value', { present: true }],
+                ['present: true with NaN value', { present: true, value: Number.NaN }],
+                ['present: true with string value', { present: true, value: '1' }],
+                ['non-boolean present', { present: 'true', value: 1 }],
+            ] as const
+        ).map(
+            ([label, capture]) =>
+                [
+                    `audioOffsetBeatsCapture ${label}`,
+                    {
+                        action: forward,
+                        inverseAction: restore({
+                            audioOffsetBeatsCapture: capture as unknown as RestorePayload['audioOffsetBeatsCapture'],
+                        }),
+                        redoAction: redoWith({ audioOffsetBeatsCapture: { present: true, value: 1.5 } }),
+                    },
+                ] as [string, { action: AppAction; inverseAction: AppAction; redoAction: AppAction }]
+        ),
+        [
+            'legacy audioOffsetBeats with NaN on inverse',
+            {
+                action: forward,
+                inverseAction: restore({ audioOffsetBeats: Number.NaN }),
+                redoAction: redoWith({ audioOffsetBeats: 1.5 }),
+            },
+        ],
+        [
+            'legacy audioOffsetBeats with NaN on redo',
+            {
+                action: forward,
+                inverseAction: restore({ audioOffsetBeats: 0 }),
+                redoAction: redoWith({ audioOffsetBeats: Number.NaN }),
+            },
+        ],
+        [
+            'loopOriginBeat with NaN on inverse',
+            {
+                action: forward,
+                inverseAction: restore({ loopOriginBeat: Number.NaN }),
+                redoAction: redoWith({ loopOriginBeat: 4 }),
+            },
+        ],
+        [
+            'loopOriginBeat with NaN on redo',
+            {
+                action: forward,
+                inverseAction: restore({ loopOriginBeat: 2 }),
+                redoAction: redoWith({ loopOriginBeat: Number.NaN }),
+            },
+        ],
+        [
+            'non-finite audioSource field on redo',
+            {
+                action: forward,
+                inverseAction: restore({ audioSource: { audioOffsetSeconds: 0.5 } }),
+                redoAction: redoWith({ audioSource: { audioOffsetSeconds: Number.NaN } }),
             },
         ],
     ])('rejects %s', (_name, entry) => {
