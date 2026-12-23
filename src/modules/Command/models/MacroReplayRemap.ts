@@ -454,6 +454,7 @@ export const macroReplayRemapByActionType: {
     createProjectFromTemplate: leaveReferencesUnmapped,
     setProductionBrief: leaveReferencesUnmapped,
     repairProjectData: leaveReferencesUnmapped,
+    setProjectTuning: leaveReferencesUnmapped,
     createVcaGroup: leaveReferencesUnmapped,
     assignToVca: remapVca,
     removeFromVca: leaveReferencesUnmapped,

@@ -321,6 +321,7 @@ export const legacyLoopAnchorInverseByActionType: {
     createProjectFromTemplate: keepAction,
     setProductionBrief: keepAction,
     repairProjectData: keepAction,
+    setProjectTuning: keepAction,
     createVcaGroup: keepAction,
     assignToVca: keepAction,
     removeFromVca: keepAction,

@@ -342,6 +342,7 @@ const extraTargetsByActionType: {
     createProjectFromTemplate: noExtraTargets,
     setProductionBrief: noExtraTargets,
     repairProjectData: noExtraTargets,
+    setProjectTuning: noExtraTargets,
     createVcaGroup: noExtraTargets,
     assignToVca: noExtraTargets,
     removeFromVca: noExtraTargets,

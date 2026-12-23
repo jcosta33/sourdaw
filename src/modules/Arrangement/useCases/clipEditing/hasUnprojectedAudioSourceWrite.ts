@@ -351,6 +351,7 @@ const hasUnprojectedAudioSourceWriteByActionType: {
     createProjectFromTemplate: noUnprojectedWrite,
     setProductionBrief: noUnprojectedWrite,
     repairProjectData: noUnprojectedWrite,
+    setProjectTuning: noUnprojectedWrite,
     createVcaGroup: noUnprojectedWrite,
     assignToVca: noUnprojectedWrite,
     removeFromVca: noUnprojectedWrite,

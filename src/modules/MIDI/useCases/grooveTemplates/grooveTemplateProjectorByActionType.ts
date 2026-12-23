@@ -475,6 +475,7 @@ export const grooveTemplateProjectorByActionType: {
     createProjectFromTemplate: leaveGrooveTemplateStateUnchanged,
     setProductionBrief: leaveGrooveTemplateStateUnchanged,
     repairProjectData: leaveGrooveTemplateStateUnchanged,
+    setProjectTuning: leaveGrooveTemplateStateUnchanged,
     createVcaGroup: leaveGrooveTemplateStateUnchanged,
     assignToVca: leaveGrooveTemplateStateUnchanged,
     removeFromVca: leaveGrooveTemplateStateUnchanged,

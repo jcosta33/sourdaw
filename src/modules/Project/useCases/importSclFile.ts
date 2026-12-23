@@ -1,3 +1,9 @@
+import {
+    describeAppActionRefusal,
+    executeAppAction,
+    isAppActionCommittedError,
+    isAppActionConflictError,
+} from '#/modules/Command/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { parseScl } from '../repositories/nativeTuning/parseScl';
@@ -5,9 +11,25 @@ import { projectStore } from '../stores/projectStore';
 
 import { pickFiles } from './fileDialog';
 import { captureProjectTransitionAuthority } from './projectPersistence/captureProjectTransitionAuthority';
-import { markDirty } from './projectPersistence/saveProject/markDirty';
 
 let latestImportRequest = 0;
+
+function handleImportSclError(error: unknown, isCurrent: () => boolean): void {
+    if (!isCurrent()) {
+        return;
+    }
+    if (isAppActionConflictError(error)) {
+        notifyUser(describeAppActionRefusal('setProjectTuning'), 'warning');
+        return;
+    }
+    if (isAppActionCommittedError(error)) {
+        notifyUser('Imported scale was stored, but follow-up bookkeeping failed', 'warning');
+        console.error('Scala import error:', error);
+        return;
+    }
+    notifyUser('Failed to import Scala file', 'error');
+    console.error('Scala import error:', error);
+}
 
 export async function importSclFile(): Promise<void> {
     const request = ++latestImportRequest;
@@ -53,19 +75,27 @@ export async function importSclFile(): Promise<void> {
             return;
         }
 
-        projectStore.set({
-            ...project,
-            tuning: {
-                name: result.name || result.description || 'Custom Scale',
-                frequencies: result.frequencies,
+        const commitState = { committed: false };
+        await executeAppAction(
+            {
+                type: 'setProjectTuning',
+                payload: {
+                    tuning: {
+                        name: result.name || result.description || 'Custom Scale',
+                        frequencies: [...result.frequencies],
+                    },
+                },
             },
-        });
-        if (!isCurrent()) {
-            return;
-        }
-
-        markDirty();
-        if (!isCurrent()) {
+            {
+                source: 'manual',
+                shouldExecute: isCurrent,
+                shouldCommit: isCurrent,
+                onCommitted: () => {
+                    commitState.committed = true;
+                },
+            }
+        );
+        if (!commitState.committed || !isCurrent()) {
             return;
         }
 
@@ -78,10 +108,6 @@ export async function importSclFile(): Promise<void> {
             'success'
         );
     } catch (error) {
-        if (!isCurrent()) {
-            return;
-        }
-        notifyUser('Failed to import Scala file', 'error');
-        console.error('Scala import error:', error);
+        handleImportSclError(error, isCurrent);
     }
 }

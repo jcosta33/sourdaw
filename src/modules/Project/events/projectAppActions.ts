@@ -16,6 +16,15 @@ export type ProjectAppAction =
            */
           type: 'repairProjectData';
           payload?: undefined;
+      }
+    | {
+          type: 'setProjectTuning';
+          payload: {
+              tuning: {
+                  name: string;
+                  frequencies: number[];
+              };
+          };
       };
 
 declare module '#/utils/handlerContract' {

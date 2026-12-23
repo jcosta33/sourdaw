@@ -482,6 +482,7 @@ export const macroReplayCreateByActionType: {
     createProjectFromTemplate: notAGeneratedCreate,
     setProductionBrief: notAGeneratedCreate,
     repairProjectData: notAGeneratedCreate,
+    setProjectTuning: notAGeneratedCreate,
     createVcaGroup: beginVcaGroupCreate,
     assignToVca: notAGeneratedCreate,
     removeFromVca: notAGeneratedCreate,

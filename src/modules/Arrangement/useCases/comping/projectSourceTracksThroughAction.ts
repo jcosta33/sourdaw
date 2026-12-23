@@ -326,6 +326,7 @@ const sourceTrackStepByActionType: {
     createProjectFromTemplate: keepTracks,
     setProductionBrief: keepTracks,
     repairProjectData: keepTracks,
+    setProjectTuning: keepTracks,
     createVcaGroup: keepTracks,
     assignToVca: keepTracks,
     removeFromVca: keepTracks,

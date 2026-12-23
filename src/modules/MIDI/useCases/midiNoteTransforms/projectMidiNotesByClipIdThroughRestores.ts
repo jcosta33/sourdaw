@@ -371,6 +371,7 @@ const notesProjectionByActionType: {
     createProjectFromTemplate: noNotesProjection,
     setProductionBrief: noNotesProjection,
     repairProjectData: noNotesProjection,
+    setProjectTuning: noNotesProjection,
     createVcaGroup: noNotesProjection,
     assignToVca: noNotesProjection,
     removeFromVca: noNotesProjection,

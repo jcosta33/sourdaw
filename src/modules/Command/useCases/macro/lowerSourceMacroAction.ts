@@ -391,6 +391,7 @@ const lowerByActionType: {
     createProjectFromTemplate: cloneForReplay,
     setProductionBrief: cloneForReplay,
     repairProjectData: cloneForReplay,
+    setProjectTuning: cloneForReplay,
     createVcaGroup: cloneForReplay,
     assignToVca: cloneForReplay,
     removeFromVca: cloneForReplay,

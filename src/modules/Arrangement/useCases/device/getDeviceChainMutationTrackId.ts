@@ -324,6 +324,7 @@ export const deviceChainMutationTrackIdByActionType: {
     createProjectFromTemplate: noMutatedTrack,
     setProductionBrief: noMutatedTrack,
     repairProjectData: noMutatedTrack,
+    setProjectTuning: noMutatedTrack,
     createVcaGroup: noMutatedTrack,
     assignToVca: noMutatedTrack,
     removeFromVca: noMutatedTrack,

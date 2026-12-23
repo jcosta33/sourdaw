@@ -291,6 +291,7 @@ export const globalTimeMutatesTrackByActionType: { readonly [Type in AppActionTy
     createProjectFromTemplate: false,
     setProductionBrief: false,
     repairProjectData: false,
+    setProjectTuning: false,
     createVcaGroup: false,
     assignToVca: false,
     removeFromVca: false,
