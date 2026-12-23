@@ -47,6 +47,9 @@ class RecordedResponse extends Writable {
         if (typeof encoding === 'function') {
             return super.end(chunk, encoding);
         }
+        if (encoding === undefined) {
+            return super.end(chunk, cb);
+        }
         return super.end(chunk, encoding, cb);
     }
 
