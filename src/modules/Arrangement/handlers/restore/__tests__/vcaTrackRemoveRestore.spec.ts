@@ -96,7 +96,7 @@ describe('Canonical VCA track removeTrack -> restoreTrack (Undo)', () => {
         expect(mocks.applySoloLogic).toHaveBeenCalledTimes(1);
     });
 
-    it('conflicts on undo if a former member was reassigned to another VCA before restore', () => {
+    it('conflicts on undo if a former member was reassigned to another VCA before restore', async () => {
         const kick = { ...createTrack({ id: 'kick', name: 'Kick', kind: 'audio' }), vcaGroupId: 'vca-1' };
         const vca1 = createTrack({ id: 'vca-1', name: 'Drums VCA', kind: 'vca' });
         const vca2 = createTrack({ id: 'vca-2', name: 'Other VCA', kind: 'vca' });
@@ -107,7 +107,7 @@ describe('Canonical VCA track removeTrack -> restoreTrack (Undo)', () => {
         if (!inverse || inverse.type !== 'restoreTrack') {
             throw new Error('expected restoreTrack inverse');
         }
-        handleRemoveTrack.execute(removeAction);
+        await handleRemoveTrack.execute(removeAction);
 
         // Collaborator reassigns kick to vca-2 before undo runs.
         const afterRemove = trackStore.value!;
@@ -119,7 +119,35 @@ describe('Canonical VCA track removeTrack -> restoreTrack (Undo)', () => {
         });
 
         expect(handleRestoreTrack.validate?.(inverse, { actions: [inverse], actionIndex: 0 })).toBe(false);
-        expect(handleRestoreTrack.execute(inverse)).toEqual({ status: 'conflict' });
+        expect(await handleRestoreTrack.execute(inverse)).toEqual({ status: 'conflict' });
         expect(trackStore.value?.tracks.find((t) => t.id === 'kick')?.vcaGroupId).toBe('vca-2');
+    });
+
+    it('rejects tampered vcaMemberPatches that target another VCA id or non-null expectedVcaGroupId', () => {
+        const kick = { ...createTrack({ id: 'kick', name: 'Kick', kind: 'audio' }), vcaGroupId: 'vca-1' };
+        const vca = createTrack({ id: 'vca-1', name: 'Drums VCA', kind: 'vca' });
+        trackStore.set({ ...defaultTrackState, tracks: [kick, vca] });
+
+        const inverse = handleRemoveTrack.describe({
+            type: 'removeTrack',
+            payload: { trackId: 'vca-1' },
+        }).inverseAction;
+        if (!inverse || inverse.type !== 'restoreTrack') {
+            throw new Error('expected restoreTrack inverse');
+        }
+        expect(
+            isRestoreTrackSessionPayload({
+                ...inverse.payload,
+                vcaMemberPatches: [{ trackId: 'kick', expectedVcaGroupId: null, replacementVcaGroupId: 'vca-other' }],
+            })
+        ).toBe(false);
+        expect(
+            isRestoreTrackSessionPayload({
+                ...inverse.payload,
+                vcaMemberPatches: [
+                    { trackId: 'kick', expectedVcaGroupId: 'vca-other', replacementVcaGroupId: 'vca-1' },
+                ],
+            })
+        ).toBe(false);
     });
 });

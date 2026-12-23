@@ -951,6 +951,13 @@ function hasValidProjectRouting(sidechainRoutes: unknown, clapAuxReturn: unknown
     return clapAuxReturn === undefined || isPersistedClapAuxReturn(clapAuxReturn);
 }
 
+function hasValidArrangementMetadata(value: UnknownRecord): boolean {
+    return (
+        (value.activeArrangementId === undefined || typeof value.activeArrangementId === 'string') &&
+        (value.vcaTracksMigrated === undefined || typeof value.vcaTracksMigrated === 'boolean')
+    );
+}
+
 export function isHydratableProjectData(value: unknown): value is HydratableProjectData {
     if (!isRecord(value) || !Number.isInteger(value.version) || !isSupportedProjectVersion(value.version)) {
         return false;
@@ -1003,10 +1010,7 @@ export function isHydratableProjectData(value: unknown): value is HydratableProj
     ) {
         return false;
     }
-    if (value.vcaTracksMigrated !== undefined && typeof value.vcaTracksMigrated !== 'boolean') {
-        return false;
-    }
-    if (value.activeArrangementId !== undefined && typeof value.activeArrangementId !== 'string') {
+    if (!hasValidArrangementMetadata(value)) {
         return false;
     }
     if (value.audioBuffers === undefined) {

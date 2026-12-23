@@ -245,4 +245,19 @@ describe('applyLegacyVcaGroupMigration and VCA persistence round-trip', () => {
         expect(arrangementStore.value?.vcaTracksMigrated).toBe(true);
         expect(trackStore.value?.tracks.filter((t) => t.kind === 'vca')).toHaveLength(1);
     });
+
+    it('clamps negative legacy VCA group gain to 0 during migration', () => {
+        const input = makeProjectData({
+            arrangement: {
+                tracks: [{ id: 't1', name: 'Kick', kind: 'audio', clips: [], vcaGroupId: null }],
+            },
+            vcaGroups: [{ id: 'vca-neg', name: 'Negative Gain', gain: -0.5, muted: false, trackIds: ['t1'] }],
+        });
+
+        const result = applyLegacyVcaGroupMigration(input);
+        expect(result.migrated).toBe(true);
+        const migratedVca = result.data.arrangement.tracks.find((t) => t.id === 'vca-neg');
+        expect(migratedVca?.kind).toBe('vca');
+        expect(migratedVca?.gain).toBe(0);
+    });
 });

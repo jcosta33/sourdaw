@@ -129,10 +129,6 @@ function isValidRoutingState(value: unknown): boolean {
     return true;
 }
 
-function isNullableNonEmptyString(value: unknown): value is string | null {
-    return value === null || isNonEmptyString(value);
-}
-
 function isValidVcaMemberPatch(patch: unknown, trackId: string): patch is { trackId: string } {
     if (!isPlainRecord(patch) || !hasAllowedKeys(patch, VCA_MEMBER_PATCH_KEYS)) {
         return false;
@@ -140,11 +136,7 @@ function isValidVcaMemberPatch(patch: unknown, trackId: string): patch is { trac
     if (!isNonEmptyString(patch.trackId) || patch.trackId === trackId) {
         return false;
     }
-    return (
-        isNullableNonEmptyString(patch.expectedVcaGroupId) &&
-        isNullableNonEmptyString(patch.replacementVcaGroupId) &&
-        patch.expectedVcaGroupId !== patch.replacementVcaGroupId
-    );
+    return patch.expectedVcaGroupId === null && patch.replacementVcaGroupId === trackId;
 }
 
 function isValidVcaMemberPatches(value: unknown, trackId: string, trackKind: string): boolean {

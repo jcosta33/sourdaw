@@ -30,6 +30,7 @@ function buildLegacyVcaGroupIdMap(tracks: readonly HydratableProjectTrack[]): Re
 
 function toCanonicalHydratableVcaTrack(candidate: DormantVcaTrackCandidate): HydratableProjectTrack {
     const defaultAlternativeId = `${candidate.id}-alt-default`;
+    const gain = Number.isFinite(candidate.gain) ? Math.max(0, candidate.gain) : 1.0;
     return {
         id: candidate.id,
         name: candidate.name,
@@ -37,7 +38,7 @@ function toCanonicalHydratableVcaTrack(candidate: DormantVcaTrackCandidate): Hyd
         muted: candidate.muted,
         soloed: candidate.soloed,
         armed: false,
-        gain: candidate.gain,
+        gain,
         pan: 0,
         color: candidate.color,
         clips: [],

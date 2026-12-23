@@ -68,20 +68,25 @@ function captureModulationSnapshots(
     };
 }
 
-function buildVcaMemberPatchesForRemoval(
+function attachVcaMemberPatches(
+    snapshot: RestoreTrackPayloadSnapshot,
     track: { id: string; kind: string },
     remainingTracks: readonly { id: string; vcaGroupId: string | null }[]
-): NonNullable<RestoreTrackPayloadSnapshot['vcaMemberPatches']> {
+): RestoreTrackPayloadSnapshot {
     if (track.kind !== 'vca') {
-        return [];
+        return snapshot;
     }
-    return remainingTracks
+    const vcaMemberPatches = remainingTracks
         .filter((candidate) => candidate.vcaGroupId === track.id)
         .map((candidate) => ({
             trackId: candidate.id,
             expectedVcaGroupId: null,
             replacementVcaGroupId: track.id,
         }));
+    if (vcaMemberPatches.length > 0) {
+        snapshot.vcaMemberPatches = vcaMemberPatches;
+    }
+    return snapshot;
 }
 
 /**
@@ -146,36 +151,35 @@ export function captureTrackRemovalSnapshot(
         sidechainRoutes.filter((route) => route.sourceTrackId === trackId || route.targetTrackId === trackId)
     );
     const modulators = modulationStore.value?.modulators ?? [];
-    const vcaMemberPatches = buildVcaMemberPatchesForRemoval(track, remainingTracks);
 
-    const snapshot: RestoreTrackPayloadSnapshot = {
-        trackId,
-        trackSnapshot,
-        trackName: track.name,
-        trackKind: track.kind,
-        trackGain: track.gain,
-        trackParentId: track.parentId,
-        trackIndex: tracks.indexOf(track),
-        wasSelected: trackState?.selectedTrackId === trackId,
-        routingPatches,
-        automationLaneSnapshots,
-        clipSatellites,
-        midiNotesByClipId,
-        midiCcByClipId,
-        midiPitchBendByClipId,
-        takeLaneSnapshots,
-        sidechainRouteSnapshots,
-        ...captureModulationSnapshots(trackId, modulators),
-        listOrder: {
-            trackIds: tracks.map((candidate) => candidate.id),
-            automationLaneIds: autoState?.lanes.map((lane) => lane.id) ?? [],
-            takeLaneIds,
-            sidechainRouteIds: sidechainRoutes.map((route) => route.id),
-            modulatorIds: modulators.map((modulator) => modulator.id),
+    return attachVcaMemberPatches(
+        {
+            trackId,
+            trackSnapshot,
+            trackName: track.name,
+            trackKind: track.kind,
+            trackGain: track.gain,
+            trackParentId: track.parentId,
+            trackIndex: tracks.indexOf(track),
+            wasSelected: trackState?.selectedTrackId === trackId,
+            routingPatches,
+            automationLaneSnapshots,
+            clipSatellites,
+            midiNotesByClipId,
+            midiCcByClipId,
+            midiPitchBendByClipId,
+            takeLaneSnapshots,
+            sidechainRouteSnapshots,
+            ...captureModulationSnapshots(trackId, modulators),
+            listOrder: {
+                trackIds: tracks.map((candidate) => candidate.id),
+                automationLaneIds: autoState?.lanes.map((lane) => lane.id) ?? [],
+                takeLaneIds,
+                sidechainRouteIds: sidechainRoutes.map((route) => route.id),
+                modulatorIds: modulators.map((modulator) => modulator.id),
+            },
         },
-    };
-    if (vcaMemberPatches.length > 0) {
-        snapshot.vcaMemberPatches = vcaMemberPatches;
-    }
-    return snapshot;
+        track,
+        remainingTracks
+    );
 }

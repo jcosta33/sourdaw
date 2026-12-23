@@ -21,6 +21,7 @@ function buildLegacyVcaGroupIdMap(
 
 function toCanonicalProjectVcaTrack(candidate: DormantVcaTrackCandidate): ProjectTrack {
     const defaultAlternativeId = `${candidate.id}-alt-default`;
+    const gain = Number.isFinite(candidate.gain) ? Math.max(0, candidate.gain) : 1.0;
     return {
         id: candidate.id,
         name: candidate.name,
@@ -28,7 +29,7 @@ function toCanonicalProjectVcaTrack(candidate: DormantVcaTrackCandidate): Projec
         muted: candidate.muted,
         soloed: candidate.soloed,
         armed: false,
-        gain: candidate.gain,
+        gain,
         pan: 0,
         color: candidate.color,
         clips: [],
@@ -59,13 +60,14 @@ function toCanonicalProjectVcaTrack(candidate: DormantVcaTrackCandidate): Projec
 
 function toCanonicalRuntimeVcaTrack(candidate: DormantVcaTrackCandidate): Track {
     const defaultAlternativeId = `${candidate.id}-alt-default`;
+    const gain = Number.isFinite(candidate.gain) ? Math.max(0, candidate.gain) : 1.0;
     return normalizeTrack({
         id: candidate.id,
         name: candidate.name,
         kind: 'vca',
         muted: candidate.muted,
         soloed: candidate.soloed,
-        gain: candidate.gain,
+        gain,
         color: candidate.color,
         activeAlternativeId: defaultAlternativeId,
         alternatives: [{ id: defaultAlternativeId, name: 'Alternative 1', clips: [] }],
