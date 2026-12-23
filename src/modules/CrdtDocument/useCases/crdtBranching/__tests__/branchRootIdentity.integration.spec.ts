@@ -102,7 +102,12 @@ function installBranchFixture(): void {
 }
 
 // The switch stops the transport first; these cases pin root identity, not the stop.
-branchSwitchTransport.configure({ isIdle: () => true, stop: () => Promise.resolve() });
+branchSwitchTransport.configure({
+    isIdle: () => true,
+    stop: () => Promise.resolve(),
+    hasActiveRecording: () => false,
+    stopRecording: () => Promise.resolve(),
+});
 
 describe('branch root identity integration', () => {
     beforeEach(() => {

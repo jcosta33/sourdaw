@@ -11,6 +11,7 @@ import { markerStore, type MarkerStoreState } from '../../stores/markerStore';
 import { removeClipSatelliteData } from '../clip/removeClipSatelliteData';
 import { cutEdgeFadeEntry } from '../clipEditing/cutEdgeFadeEntry';
 import { prepareAudioClipCutFields } from '../clipEditing/prepareAudioClipCutFields';
+import { stripCutEdgeMicroFades } from '../clipEditing/stripCutEdgeMicroFades';
 import { applyTakeReKeyTransitions } from '../comping/applyTakeReKeyTransitions';
 import { captureRetiredTakeLanes } from '../comping/captureRetiredTakeLanes';
 import { captureTrackTakeReKeyTransitions } from '../comping/captureTrackTakeReKeyTransitions';
@@ -946,25 +947,27 @@ function prepareDeletedTracks(
                 // `deletedRightContentEntry`. A looping MIDI source keeps its
                 // whole loop on both fragments, each with the loop length the
                 // source played.
+                const left = {
+                    ...clip,
+                    endBeat: operation.startBeat,
+                    name: `${clip.name} (L)`,
+                    ...cutEdgeFadeEntry({ start: false, end: true }),
+                    ...loopingMidiLengthEntry(clip),
+                    ...leftSource,
+                };
+                const right = {
+                    ...clip,
+                    id: identity.targetClipId,
+                    startBeat: operation.startBeat,
+                    endBeat: clip.endBeat - duration,
+                    name: `${clip.name} (R)`,
+                    audioOffsetBeats: (clip.audioOffsetBeats ?? 0) + (operation.endBeat - clip.startBeat),
+                    ...deletedRightContentEntry(clip, operation),
+                    ...rightSource,
+                };
                 clips.push(
-                    {
-                        ...clip,
-                        endBeat: operation.startBeat,
-                        name: `${clip.name} (L)`,
-                        ...cutEdgeFadeEntry({ start: false, end: true }),
-                        ...loopingMidiLengthEntry(clip),
-                        ...leftSource,
-                    },
-                    {
-                        ...clip,
-                        id: identity.targetClipId,
-                        startBeat: operation.startBeat,
-                        endBeat: clip.endBeat - duration,
-                        name: `${clip.name} (R)`,
-                        audioOffsetBeats: (clip.audioOffsetBeats ?? 0) + (operation.endBeat - clip.startBeat),
-                        ...deletedRightContentEntry(clip, operation),
-                        ...rightSource,
-                    }
+                    stripCutEdgeMicroFades(left, { start: false, end: true }),
+                    stripCutEdgeMicroFades(right, { start: true, end: false })
                 );
                 const midiSplit = planMidiDeleteSplit({
                     trackId: owner.id,
@@ -985,13 +988,14 @@ function prepareDeletedTracks(
                     return null;
                 }
                 trackChanged = true;
-                clips.push({
+                const left = {
                     ...clip,
                     endBeat: operation.startBeat,
                     ...cutEdgeFadeEntry({ start: false, end: true }),
                     ...loopingMidiLengthEntry(clip),
                     ...source,
-                });
+                };
+                clips.push(stripCutEdgeMicroFades(left, { start: false, end: true }));
                 if (continuesLoopingMidiPhase(clip) || clip.type === 'midi') {
                     const identity = getClipIdentity(identityIndex, 'delete-discard', owner.id, clip.id);
                     const midiSplit = planMidiDeleteSplit({
@@ -1017,7 +1021,7 @@ function prepareDeletedTracks(
                 return null;
             }
             // Same per-basis law as the spanning fragment above (#4988).
-            clips.push({
+            const right = {
                 ...clip,
                 id: identity.targetClipId,
                 startBeat: operation.startBeat,
@@ -1025,7 +1029,8 @@ function prepareDeletedTracks(
                 audioOffsetBeats: (clip.audioOffsetBeats ?? 0) + (operation.endBeat - clip.startBeat),
                 ...deletedRightContentEntry(clip, operation),
                 ...source,
-            });
+            };
+            clips.push(stripCutEdgeMicroFades(right, { start: true, end: false }));
             const midiSplit = planMidiDeleteSplit({
                 trackId: owner.id,
                 clip,

@@ -115,7 +115,15 @@ function isCompleteRuntimeClip(value: unknown, targetTrackId: string): value is 
         if (
             !hasOptionalTypes(
                 value,
-                ['loopEnabled', 'generating', 'isGhost', 'isInlineEditing', 'isLinkedInstance'],
+                [
+                    'loopEnabled',
+                    'generating',
+                    'isGhost',
+                    'isInlineEditing',
+                    'isLinkedInstance',
+                    'skipMicroFadeIn',
+                    'skipMicroFadeOut',
+                ],
                 'boolean'
             )
         ) {

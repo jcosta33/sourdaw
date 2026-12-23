@@ -34,7 +34,7 @@ function hydrateClip(clip: SerializedProjectClip): ProjectClip {
             audioTimeFields.audioLoopPassOriginBeat = clip.audioLoopPassOriginBeat;
         }
     }
-    return {
+    const hydrated: ProjectClip = {
         id: clip.id,
         trackId: clip.trackId,
         name: clip.name,
@@ -69,6 +69,13 @@ function hydrateClip(clip: SerializedProjectClip): ProjectClip {
         overrides: clip.overrides,
         kneadState: clip.kneadState,
     };
+    if (clip.skipMicroFadeIn === true) {
+        hydrated.skipMicroFadeIn = true;
+    }
+    if (clip.skipMicroFadeOut === true) {
+        hydrated.skipMicroFadeOut = true;
+    }
+    return hydrated;
 }
 
 function hydrateAlternative(alternative: SerializedProjectTrackAlternative): ProjectTrackAlternative {

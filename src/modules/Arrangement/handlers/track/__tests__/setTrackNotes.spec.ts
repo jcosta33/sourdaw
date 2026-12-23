@@ -53,6 +53,10 @@ describe('handleSetTrackNotes', () => {
         expect(handleSetTrackNotes.undoable).toBe(true);
     });
 
+    it('declares conflict reporting capability', () => {
+        expect(handleSetTrackNotes.canReportConflict).toBe(true);
+    });
+
     describe('validation', () => {
         it('refuses a track that does not exist, with its reason', () => {
             mocks.getTrackStoreState.mockReturnValue({ tracks: [{ id: 't1', notes: '' }] });

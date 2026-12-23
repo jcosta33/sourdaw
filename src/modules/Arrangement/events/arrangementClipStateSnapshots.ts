@@ -53,6 +53,8 @@ export type ClipStateSnapshot = {
         readonly humanizePercent: number;
         readonly formantPreserve: boolean;
     };
+    readonly skipMicroFadeIn?: boolean;
+    readonly skipMicroFadeOut?: boolean;
 };
 export type ClipSatelliteWarpMarkerSnapshot = {
     readonly id: string;

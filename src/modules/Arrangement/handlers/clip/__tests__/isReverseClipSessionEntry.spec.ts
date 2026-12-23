@@ -70,6 +70,23 @@ describe('isReverseClipSessionEntry', () => {
         expect(isReverseClipSessionEntry({ action: forward, inverseAction: null })).toBe(true);
     });
 
+    it('accepts an entry whose skipMicroFadeCapture is mirrored', () => {
+        expect(
+            isReverseClipSessionEntry({
+                action: forward,
+                inverseAction: restore({ skipMicroFadeCapture: { in: true, out: false } }),
+                redoAction: restore({
+                    expectedAudioBufferId: 'source',
+                    audioBufferId: 'reversed-1',
+                    name: 'Verse (reversed)',
+                    fadeInBeats: 0.25,
+                    fadeOutBeats: 1,
+                    skipMicroFadeCapture: { in: false, out: true },
+                }),
+            })
+        ).toBe(true);
+    });
+
     it.each([
         ['absent alias capture', { present: false } as const, { present: true, value: 2.5 } as const],
         ['zero alias capture', { present: true, value: 0 } as const, { present: true, value: 1.5 } as const],
@@ -269,6 +286,29 @@ describe('isReverseClipSessionEntry', () => {
             },
         ],
         ['an inverse that is not a reverse restore', { action: forward, inverseAction: forward, redoAction: redo }],
+        [
+            'an entry with skipMicroFadeCapture on only one side',
+            {
+                action: forward,
+                inverseAction: restore({ skipMicroFadeCapture: { in: true, out: false } }),
+                redoAction: redo,
+            },
+        ],
+        [
+            'an entry with unmirrored skipMicroFadeCapture',
+            {
+                action: forward,
+                inverseAction: restore({ skipMicroFadeCapture: { in: true, out: false } }),
+                redoAction: restore({
+                    expectedAudioBufferId: 'source',
+                    audioBufferId: 'reversed-1',
+                    name: 'Verse (reversed)',
+                    fadeInBeats: 0.25,
+                    fadeOutBeats: 1,
+                    skipMicroFadeCapture: { in: true, out: false },
+                }),
+            },
+        ],
         [
             'an entry of another action',
             {

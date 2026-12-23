@@ -31,6 +31,9 @@ function readLiveNotes(trackId: string): string | undefined {
 }
 
 export const handleSetTrackNotes = createHandler<'setTrackNotes'>({
+    // Conflicts when `expectedNotes` no longer matches the live track. Proven by
+    // the `canReportConflict` registry honesty spec; undo step-over (#2881) relies on it.
+    canReportConflict: true,
     // Only a restore guarded by the notes it expects can be replayed after divergence.
     canReapplyAfterDivergence: (action) => action.payload.expectedNotes !== undefined,
     validate: (action, context) => findRefusal(action, context) === null,

@@ -170,6 +170,10 @@ export type Clip = {
     overrides?: Record<string, boolean>;
     /** Real-time pitch correction state for this clip. */
     kneadState?: ClipKneadState;
+    /** True when the source buffer already carries an anti-click micro-fade or silence at its head. */
+    skipMicroFadeIn?: boolean;
+    /** True when the source buffer already carries an anti-click micro-fade or silence at its tail. */
+    skipMicroFadeOut?: boolean;
 };
 
 export type ClipKneadState = {

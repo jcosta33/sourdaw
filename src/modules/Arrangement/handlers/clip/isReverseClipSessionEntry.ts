@@ -63,6 +63,19 @@ function mirrorsNameAndFades(inverse: RestorePayload, redo: RestorePayload): boo
     );
 }
 
+/** The redo mirrors any captured micro-fade edge flags; both absent stays valid for legacy/unflagged entries. */
+function mirrorsSkipMicroFadeCapture(inverse: RestorePayload, redo: RestorePayload): boolean {
+    const inverseCapture = inverse.skipMicroFadeCapture;
+    const redoCapture = redo.skipMicroFadeCapture;
+    if (inverseCapture === undefined && redoCapture === undefined) {
+        return true;
+    }
+    if (inverseCapture === undefined || redoCapture === undefined) {
+        return false;
+    }
+    return redoCapture.in === inverseCapture.out && redoCapture.out === inverseCapture.in;
+}
+
 function matchesLegacyOffset(inverse: RestorePayload, redo: RestorePayload): boolean {
     const hasInverseLegacy = Object.hasOwn(inverse, 'audioOffsetBeats');
     const hasRedoLegacy = Object.hasOwn(redo, 'audioOffsetBeats');
@@ -175,7 +188,8 @@ function matchesRestorePair(
         matchesAudioOffsetBeats(inverse, redo) &&
         matchesAudioSource(inverse, redo) &&
         matchesLoopOriginBeat(inverse, redo) &&
-        hasUndoOnlyAnalysis(redo)
+        hasUndoOnlyAnalysis(redo) &&
+        mirrorsSkipMicroFadeCapture(inverse, redo)
     );
 }
 
