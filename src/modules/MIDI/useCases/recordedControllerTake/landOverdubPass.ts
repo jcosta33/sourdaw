@@ -1,5 +1,6 @@
 import { logger } from '#/infra/logger/appLogger';
 import { executeAppAction } from '#/modules/Command/useCases';
+import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { type OverdubControllerRowsSnapshot } from '../../events/midiAppActions';
 import { pendingOverdubLandings } from '../../repositories/webMidi/pendingOverdubLandings';
@@ -48,14 +49,47 @@ function planPass(pass: readonly DetachedOverdubClip[]): OverdubControllerRowsSn
     return clips;
 }
 
+type OverdubRowKinds = {
+    hasNotes: boolean;
+    hasControllers: boolean;
+};
+
+function hasRowKinds(
+    pass: readonly DetachedOverdubClip[],
+    clips: readonly OverdubControllerRowsSnapshot[] | null
+): OverdubRowKinds {
+    if (clips !== null) {
+        return {
+            hasNotes: clips.some((clip) => (clip.notes?.length ?? 0) > 0),
+            hasControllers: clips.some((clip) => clip.cc.length > 0 || clip.pitchBend.length > 0),
+        };
+    }
+    return {
+        hasNotes: pass.some(({ buffer }) => buffer.notes.length > 0),
+        hasControllers: pass.some(({ buffer }) => buffer.cc.length > 0 || buffer.pitchBend.length > 0),
+    };
+}
+
+function overdubFailureMessage({ hasNotes, hasControllers }: OverdubRowKinds): string {
+    if (hasNotes && hasControllers) {
+        return 'Overdub recording could not be saved — its controller data and held notes were not kept.';
+    }
+    if (hasNotes) {
+        return 'Overdub recording could not be saved — its held notes were not kept.';
+    }
+    return 'Overdub recording could not be saved — its controller data was not kept.';
+}
+
 async function land(pass: readonly DetachedOverdubClip[]): Promise<void> {
+    let clips: OverdubControllerRowsSnapshot[] | null = null;
     try {
-        const clips = planPass(pass);
+        clips = planPass(pass);
         if (clips.length > 0) {
             await executeAppAction({ type: 'appendOverdubControllers', payload: { clips } });
         }
     } catch (error: unknown) {
         logger.warn('[MIDI] Recording the overdub controllers failed:', error);
+        notifyUser(overdubFailureMessage(hasRowKinds(pass, clips)), 'warning');
     }
 }
 
@@ -70,7 +104,7 @@ async function land(pass: readonly DetachedOverdubClip[]): Promise<void> {
  * waits behind the snapshot transaction queue, and an earlier pass that is
  * refused must leave no trace in the declarations of the next.
  *
- * A refused or failed pass is logged and dropped rather than thrown: the
+ * A refused or failed pass is logged, reported to the musician, and dropped rather than thrown: the
  * caller is the transport stop, and a controller fault must not cost the
  * musician the notes of the take. The returned promise never rejects.
  */
