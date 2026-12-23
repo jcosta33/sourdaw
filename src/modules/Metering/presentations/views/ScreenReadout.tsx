@@ -12,7 +12,7 @@ type ScreenReadoutProps = {
 };
 
 export const ScreenReadout = ({ label, value }: ScreenReadoutProps): ReactElement => (
-    <Row justify="between" gap={1} className="w-full shrink-0">
+    <Row justify="between" gap={1} className="w-full shrink-0 px-1 pb-0.5">
         <span className="text-caption tracking-wider text-[var(--color-screen-label)] uppercase">{label}</span>
         <span className="text-caption font-mono text-[var(--color-screen-label)]">{value}</span>
     </Row>

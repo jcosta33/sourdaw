@@ -23,4 +23,10 @@ describe('ScreenReadout', () => {
         render(<ScreenReadout label="I" value="-14.0 LUFS" />);
         expect(screen.getByText('-14.0 LUFS')).toHaveClass('font-mono');
     });
+
+    it('keeps an inner margin so the text clears the frame edges', () => {
+        render(<ScreenReadout label="I" value="-14.0 LUFS" />);
+        const row = screen.getByText('I').parentElement;
+        expect(row).toHaveClass('px-1', 'pb-0.5');
+    });
 });
