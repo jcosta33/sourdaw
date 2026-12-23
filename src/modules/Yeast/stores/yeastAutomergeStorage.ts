@@ -599,9 +599,11 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
         // hydrate, dropping every edit since. Other devices' racks cannot
         // have changed under this write (it touches only the active key), so
         // keeping their mirror entries is exact.
-        decodedRacks = settledRacks
-            ? new Map(Object.entries(settledRacks.racks).map(([id, rack]) => [id, structuredClone(rack)]))
-            : new Map(decodedRacks);
+        if (settledRacks) {
+            decodedRacks = new Map(Object.entries(settledRacks.racks).map(([id, rack]) => [id, structuredClone(rack)]));
+        } else {
+            decodedRacks = new Map(decodedRacks);
+        }
         decodedRacks.set(deviceId, encodeRack(processors));
         if (adoptedParkedRack) {
             decodedRacks.delete(LEGACY_SHARED_RACK_DEVICE_ID);

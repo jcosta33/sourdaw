@@ -26,9 +26,31 @@ function compareKeys(left: string, right: string): number {
     return 0;
 }
 
-/** Deref Automerge proxies or plain records into fresh plain JSON objects (structuredClone rejects proxies). */
-function clonePlain<T>(value: T): T {
-    return JSON.parse(JSON.stringify(value)) as T;
+/** Deref Automerge proxies or plain records into fresh plain JS values (`structuredClone` rejects proxies). */
+function clonePlainValue(value: unknown): unknown {
+    if (value === null || typeof value !== 'object') {
+        return value;
+    }
+    if (Array.isArray(value)) {
+        return value.map(clonePlainValue);
+    }
+    const copy: MutableRecord = {};
+    for (const [key, entryValue] of Object.entries(value)) {
+        copy[key] = clonePlainValue(entryValue);
+    }
+    return copy;
+}
+
+function clonePlainEntity<TEntity extends RackEntityLike>(entity: TEntity): TEntity {
+    return clonePlainValue(entity) as TEntity;
+}
+
+function clonePlainRack<TRack extends RackLike>(rack: TRack): TRack {
+    return clonePlainValue(rack) as TRack;
+}
+
+function clonePlainSlot<TSlot extends SlotLike>(slot: TSlot): TSlot {
+    return clonePlainValue(slot) as TSlot;
 }
 
 /** Read multi-branch Automerge conflicts on `container[prop]` in deterministic key order. */
@@ -118,13 +140,16 @@ function mergeEntityRecords<TEntity extends RackEntityLike>(
     source: Record<string, TEntity>
 ): void {
     for (const key of Object.keys(source).sort(compareKeys)) {
-        const incoming = source[key]!;
+        const incoming = source[key];
+        if (!incoming) {
+            continue;
+        }
         const existing = target[key];
         if (existing?.deleted === true) {
             continue;
         }
         if (!existing || incoming.deleted === true) {
-            target[key] = clonePlain(incoming);
+            target[key] = clonePlainEntity(incoming);
         }
     }
 }
@@ -151,7 +176,7 @@ export function reconcileYeastSlotConflicts<TRack extends RackLike, TSlot extend
         for (const [deviceId, rack] of parseSlot(value)) {
             const existing = merged.get(deviceId);
             if (!existing) {
-                merged.set(deviceId, clonePlain(rack));
+                merged.set(deviceId, clonePlainRack(rack));
                 continue;
             }
             const combined = { schemaVersion: rackSchemaVersion, processors: {} } as TRack;
@@ -197,12 +222,12 @@ export function applyNestedRackConflicts<TRack extends RackLike, TSlot extends S
             continue;
         }
         if (conflictedId === targetDeviceId) {
-            const resolved = clonePlain(mergedRack);
+            const resolved = clonePlainRack(mergedRack);
             syncTargetRack(resolved.processors);
             slot.racks[targetDeviceId] = resolved;
             resolvedDeviceInPlace = true;
         } else {
-            slot.racks[conflictedId] = clonePlain(mergedRack);
+            slot.racks[conflictedId] = clonePlainRack(mergedRack);
         }
     }
     if (slot.racks[legacyDeviceId] !== undefined && mergedSlot.racks[legacyDeviceId] === undefined) {
@@ -237,10 +262,18 @@ export function resolveYeastSlotForWrite<TRack extends RackLike, TSlot extends S
 } {
     const { doc, key, current, reconciledSlotState, deviceId, slotSchemaVersion, legacyDeviceId, isSlotState } = input;
     const inspection = inspectRawYeastSlot(doc, key, slotSchemaVersion, isSlotState);
-    if (inspection?.hasTopLevelConflict || (reconciledSlotState !== null && !isSlotState(current))) {
-        const slot = inspection?.hasTopLevelConflict
-            ? input.reconcile(inspection.values)
-            : clonePlain(reconciledSlotState!);
+    if (inspection?.hasTopLevelConflict) {
+        const slot = input.reconcile(inspection.values);
+        return {
+            slot,
+            isMutableInPlace: false,
+            settledRacks: slot,
+            resolvedDeviceInPlace: false,
+            adoptedParkedRack: false,
+        };
+    }
+    if (reconciledSlotState !== null && !isSlotState(current)) {
+        const slot = clonePlainSlot(reconciledSlotState);
         return {
             slot,
             isMutableInPlace: false,
@@ -250,25 +283,14 @@ export function resolveYeastSlotForWrite<TRack extends RackLike, TSlot extends S
         };
     }
     if (isSlotState(current)) {
-        if (inspection && inspection.conflictedRackDeviceIds.length > 0) {
-            const mergedSlot = input.reconcile(inspection.values);
-            const applied = applyNestedRackConflicts({
-                slot: current,
-                mergedSlot,
-                conflictedIds: inspection.conflictedRackDeviceIds,
-                targetDeviceId: deviceId,
-                legacyDeviceId,
-                syncTargetRack: input.syncTargetRack,
-            });
-            return { slot: current, isMutableInPlace: true, settledRacks: mergedSlot, ...applied };
-        }
-        return {
+        return resolveExistingV2Slot({
             slot: current,
-            isMutableInPlace: true,
-            settledRacks: null,
-            resolvedDeviceInPlace: false,
-            adoptedParkedRack: false,
-        };
+            inspection,
+            deviceId,
+            legacyDeviceId,
+            reconcile: input.reconcile,
+            syncTargetRack: input.syncTargetRack,
+        });
     }
     const slot = { schemaVersion: slotSchemaVersion, racks: {} } as TSlot;
     if (isRecord(current) && (isRecord(current.processors) || Array.isArray(current.processors))) {
@@ -277,6 +299,42 @@ export function resolveYeastSlotForWrite<TRack extends RackLike, TSlot extends S
     return {
         slot,
         isMutableInPlace: false,
+        settledRacks: null,
+        resolvedDeviceInPlace: false,
+        adoptedParkedRack: false,
+    };
+}
+
+function resolveExistingV2Slot<TRack extends RackLike, TSlot extends SlotLike>(input: {
+    slot: TSlot;
+    inspection: RawSlotInspection | undefined;
+    deviceId: string;
+    legacyDeviceId: string;
+    reconcile: (values: readonly unknown[]) => TSlot;
+    syncTargetRack: (processors: TRack['processors']) => void;
+}): {
+    slot: TSlot;
+    isMutableInPlace: boolean;
+    settledRacks: TSlot | null;
+    resolvedDeviceInPlace: boolean;
+    adoptedParkedRack: boolean;
+} {
+    const { slot, inspection, deviceId, legacyDeviceId, reconcile, syncTargetRack } = input;
+    if (inspection && inspection.conflictedRackDeviceIds.length > 0) {
+        const mergedSlot = reconcile(inspection.values);
+        const applied = applyNestedRackConflicts({
+            slot,
+            mergedSlot,
+            conflictedIds: inspection.conflictedRackDeviceIds,
+            targetDeviceId: deviceId,
+            legacyDeviceId,
+            syncTargetRack,
+        });
+        return { slot, isMutableInPlace: true, settledRacks: mergedSlot, ...applied };
+    }
+    return {
+        slot,
+        isMutableInPlace: true,
         settledRacks: null,
         resolvedDeviceInPlace: false,
         adoptedParkedRack: false,

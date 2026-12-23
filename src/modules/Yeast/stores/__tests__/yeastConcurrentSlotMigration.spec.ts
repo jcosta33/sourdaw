@@ -159,7 +159,8 @@ describe('Yeast concurrent slot migration and rack creation (#8641)', () => {
                 createProcessor('base', { name: 'Base A', bypassed: true, params: { swing: 0.25 } }),
             ]);
 
-            const nextProcessors = [...(mergedView.get()?.processors ?? []), createProcessor('after')];
+            const existingProcessors = mergedView.get()?.processors ?? [];
+            const nextProcessors = [...existingProcessors, createProcessor('after')];
             mergedView.set(createState(nextProcessors));
             flushAutomergeStorageWrites();
 
@@ -317,7 +318,8 @@ describe('Yeast concurrent slot migration and rack creation (#8641)', () => {
             expect(processorIds(mergedView.get())).toEqual(['legacy', 'left', 'right']);
             expect(mergedView.listRackDeviceIds()).not.toContain(LEGACY_SHARED_RACK_DEVICE_ID);
 
-            mergedView.set(createState([...(mergedView.get()?.processors ?? []), createProcessor('after')]));
+            const existingProcessors = mergedView.get()?.processors ?? [];
+            mergedView.set(createState([...existingProcessors, createProcessor('after')]));
             flushAutomergeStorageWrites();
 
             expect(getConflicts(mergedPeer.getDoc(), 'yeast')).toBeUndefined();
@@ -361,7 +363,8 @@ describe('Yeast concurrent slot migration and rack creation (#8641)', () => {
             expect(processorIds(mergedView.readRack('device-2'))).toEqual(['p2']);
             expect(mergedView.listRackDeviceIds()).not.toContain(LEGACY_SHARED_RACK_DEVICE_ID);
 
-            mergedView.set(createState([...(mergedView.get()?.processors ?? []), createProcessor('p3')]));
+            const existingProcessors = mergedView.get()?.processors ?? [];
+            mergedView.set(createState([...existingProcessors, createProcessor('p3')]));
             flushAutomergeStorageWrites();
 
             expect(getConflicts(mergedPeer.getDoc(), 'yeast')).toBeUndefined();
@@ -465,7 +468,8 @@ describe('Yeast concurrent slot migration and rack creation (#8641)', () => {
             expect(processorIds(mergedView.readRack('device-2'))).toEqual(['p2']);
             expect(mergedView.listRackDeviceIds()).not.toContain(LEGACY_SHARED_RACK_DEVICE_ID);
 
-            mergedView.set(createState([...(mergedView.get()?.processors ?? []), createProcessor('after')]));
+            const existingProcessors = mergedView.get()?.processors ?? [];
+            mergedView.set(createState([...existingProcessors, createProcessor('after')]));
             flushAutomergeStorageWrites();
 
             expect(getConflicts(mergedPeer.getDoc(), 'yeast')).toBeUndefined();
