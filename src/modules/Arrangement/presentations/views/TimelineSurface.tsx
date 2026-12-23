@@ -435,13 +435,14 @@ export const TimelineSurface = (): ReactElement => {
                 <Stack
                     align="center"
                     justify="center"
-                    gap={2}
                     className="absolute inset-0 z-10 bg-lit/10 border-2 border-dashed border-lit pointer-events-none"
                     role="status"
                     aria-live="polite"
                 >
-                    <span className="text-sm font-medium text-lit">Drop audio or MIDI files here</span>
-                    <span className="text-xs text-text-secondary">WAV, MP3, FLAC, AIFF, OGG, MIDI</span>
+                    <Stack align="center" gap={2} className="daw-floating-surface rounded-md px-4 py-3">
+                        <span className="text-sm font-medium text-lit">Drop audio or MIDI files here</span>
+                        <span className="text-xs text-text-secondary">WAV, MP3, FLAC, AIFF, OGG, MIDI</span>
+                    </Stack>
                 </Stack>
             ) : null}
             {isImporting ? (
