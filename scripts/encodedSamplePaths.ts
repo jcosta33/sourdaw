@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { createReadStream, statSync, type Stats } from 'node:fs';
 import { extname, resolve, sep } from 'node:path';
 
 import type { Connect, OutgoingHttpHeaders, Plugin, ResolvedConfig } from 'vite';
@@ -79,13 +79,14 @@ function createSamplesMiddleware(samplesRoot: string, headers?: OutgoingHttpHead
             return;
         }
 
-        if (!existsSync(candidate)) {
+        let stats: Stats | undefined;
+        try {
+            stats = statSync(candidate, { throwIfNoEntry: false });
+        } catch {
             sendPlainText(response, 404, 'Not found', headers);
             return;
         }
-
-        const stats = statSync(candidate);
-        if (!stats.isFile()) {
+        if (!stats?.isFile()) {
             sendPlainText(response, 404, 'Not found', headers);
             return;
         }
@@ -101,7 +102,15 @@ function createSamplesMiddleware(samplesRoot: string, headers?: OutgoingHttpHead
             return;
         }
 
-        response.end(readFileSync(candidate));
+        const stream = createReadStream(candidate);
+        stream.on('error', () => {
+            if (!response.headersSent) {
+                sendPlainText(response, 404, 'Not found', headers);
+                return;
+            }
+            response.destroy();
+        });
+        stream.pipe(response);
     };
 }
 

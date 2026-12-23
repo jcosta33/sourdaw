@@ -1,40 +1,53 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Writable } from 'node:stream';
 
 import type { Connect, PreviewServer, ResolvedConfig, ViteDevServer } from 'vite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { encodedSamplePaths } from '../encodedSamplePaths.ts';
 
-type RecordedResponse = {
-    statusCode: number;
-    headers: Map<string, string | number>;
-    body: Buffer;
-    ended: boolean;
-    setHeader: (name: string, value: string | number) => void;
-    end: (chunk?: string | Buffer) => void;
-};
+class RecordedResponse extends Writable {
+    public statusCode = 200;
+    public headersSent = false;
+    public readonly headers = new Map<string, string | number>();
+    public readonly chunks: Buffer[] = [];
+    public ended = false;
 
-function createResponse(): RecordedResponse {
-    const response: RecordedResponse = {
-        statusCode: 200,
-        headers: new Map(),
-        body: Buffer.alloc(0),
-        ended: false,
-        setHeader(name, value) {
-            response.headers.set(name.toLowerCase(), value);
-        },
-        end(chunk) {
-            if (typeof chunk === 'string') {
-                response.body = Buffer.from(chunk);
-            } else if (chunk) {
-                response.body = Buffer.from(chunk);
-            }
-            response.ended = true;
-        },
-    };
-    return response;
+    public override _write(
+        chunk: string | Buffer,
+        _encoding: BufferEncoding,
+        callback: (error?: Error | null) => void
+    ): void {
+        this.chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
+        callback();
+    }
+
+    public setHeader(name: string, value: string | number): void {
+        this.headers.set(name.toLowerCase(), value);
+    }
+
+    public override end(
+        chunk?: string | Buffer | (() => void),
+        encoding?: BufferEncoding | (() => void),
+        cb?: () => void
+    ): this {
+        this.ended = true;
+        this.headersSent = true;
+        if (typeof chunk === 'function') {
+            return super.end(chunk);
+        }
+        if (typeof encoding === 'function') {
+            return super.end(chunk, encoding);
+        }
+        return super.end(chunk, encoding, cb);
+    }
+
+    public get body(): Buffer {
+        return Buffer.concat(this.chunks);
+    }
 }
 
 function createMiddleware(mode: 'server' | 'preview', root: string): Connect.NextHandleFunction {
@@ -58,8 +71,9 @@ function createMiddleware(mode: 'server' | 'preview', root: string): Connect.Nex
         },
     } as unknown as ResolvedConfig;
 
+    const fakeContext = {} as unknown as ThisParameterType<Extract<typeof plugin.configResolved, Function>>;
     if (typeof plugin.configResolved === 'function') {
-        plugin.configResolved.call({} as never, config);
+        plugin.configResolved.call(fakeContext, config);
     }
 
     const fakeServer = {
@@ -72,10 +86,16 @@ function createMiddleware(mode: 'server' | 'preview', root: string): Connect.Nex
     };
 
     if (mode === 'server' && typeof plugin.configureServer === 'function') {
-        plugin.configureServer.call({} as never, fakeServer as unknown as ViteDevServer);
+        plugin.configureServer.call(
+            fakeContext as unknown as ThisParameterType<typeof plugin.configureServer>,
+            fakeServer as unknown as ViteDevServer
+        );
     }
     if (mode === 'preview' && typeof plugin.configurePreviewServer === 'function') {
-        plugin.configurePreviewServer.call({} as never, fakeServer as unknown as PreviewServer);
+        plugin.configurePreviewServer.call(
+            fakeContext as unknown as ThisParameterType<typeof plugin.configurePreviewServer>,
+            fakeServer as unknown as PreviewServer
+        );
     }
 
     if (!captured) {
@@ -84,20 +104,26 @@ function createMiddleware(mode: 'server' | 'preview', root: string): Connect.Nex
     return captured;
 }
 
-function invoke(
+async function invoke(
     middleware: Connect.NextHandleFunction,
     url: string,
     method = 'GET'
-): { response: RecordedResponse; nextCalled: boolean } {
-    const response = createResponse();
+): Promise<{ response: RecordedResponse; nextCalled: boolean }> {
+    const response = new RecordedResponse();
     let nextCalled = false;
-    middleware(
-        { url, method } as unknown as Connect.IncomingMessage,
-        response as unknown as Parameters<Connect.NextHandleFunction>[1],
-        () => {
-            nextCalled = true;
-        }
-    );
+
+    const finished = new Promise<void>((resolve) => {
+        response.once('finish', () => resolve());
+        response.once('close', () => resolve());
+    });
+
+    middleware({ url, method } as unknown as IncomingMessage, response as unknown as ServerResponse, () => {
+        nextCalled = true;
+    });
+
+    if (!nextCalled) {
+        await finished;
+    }
     return { response, nextCalled };
 }
 
@@ -124,9 +150,9 @@ describe('encodedSamplePaths', () => {
 
     for (const mode of ['server', 'preview'] as const) {
         describe(`${mode} mode`, () => {
-            it('serves %23 filenames with audio/wav, exact bytes, and configured COOP/COEP headers', () => {
+            it('serves %23 filenames with audio/wav, exact bytes, and configured COOP/COEP headers', async () => {
                 const middleware = createMiddleware(mode, tempRoot);
-                const { response, nextCalled } = invoke(
+                const { response, nextCalled } = await invoke(
                     middleware,
                     '/samples/levain/double-bass/BKCtbss_SusVib_F%230_v1_rr1.wav'
                 );
@@ -141,9 +167,9 @@ describe('encodedSamplePaths', () => {
                 expect(response.body.equals(sharpBytes)).toBe(true);
             });
 
-            it('handles HEAD requests with Content-Length and empty body', () => {
+            it('handles HEAD requests with Content-Length and empty body', async () => {
                 const middleware = createMiddleware(mode, tempRoot);
-                const { response, nextCalled } = invoke(
+                const { response, nextCalled } = await invoke(
                     middleware,
                     '/samples/levain/double-bass/BKCtbss_SusVib_F%230_v1_rr1.wav',
                     'HEAD'
@@ -156,9 +182,9 @@ describe('encodedSamplePaths', () => {
                 expect(response.body.byteLength).toBe(0);
             });
 
-            it('strips query strings before resolving encoded paths', () => {
+            it('strips query strings before resolving encoded paths', async () => {
                 const middleware = createMiddleware(mode, tempRoot);
-                const { response, nextCalled } = invoke(
+                const { response, nextCalled } = await invoke(
                     middleware,
                     '/samples/levain/double-bass/BKCtbss_SusVib_F%230_v1_rr1.wav?v=2'
                 );
@@ -168,9 +194,12 @@ describe('encodedSamplePaths', () => {
                 expect(response.body.equals(sharpBytes)).toBe(true);
             });
 
-            it('returns 404 without calling next() for missing sample files', () => {
+            it('returns 404 without calling next() for missing sample files', async () => {
                 const middleware = createMiddleware(mode, tempRoot);
-                const { response, nextCalled } = invoke(middleware, '/samples/levain/double-bass/DOES_NOT_EXIST.wav');
+                const { response, nextCalled } = await invoke(
+                    middleware,
+                    '/samples/levain/double-bass/DOES_NOT_EXIST.wav'
+                );
 
                 expect(nextCalled).toBe(false);
                 expect(response.ended).toBe(true);
@@ -179,9 +208,9 @@ describe('encodedSamplePaths', () => {
                 expect(response.body.toString('utf8')).toBe('Not found');
             });
 
-            it('returns 404 without calling next() for directory paths under /samples/', () => {
+            it('returns 404 without calling next() for directory paths under /samples/', async () => {
                 const middleware = createMiddleware(mode, tempRoot);
-                const { response, nextCalled } = invoke(middleware, '/samples/levain/');
+                const { response, nextCalled } = await invoke(middleware, '/samples/levain/');
 
                 expect(nextCalled).toBe(false);
                 expect(response.statusCode).toBe(404);
@@ -192,34 +221,34 @@ describe('encodedSamplePaths', () => {
                 '/samples/%2e%2e/package.json',
                 '/samples/..%2fpackage.json',
                 '/samples/a%00b.wav',
-            ])('returns 403 without calling next() for unsafe path %s', (url) => {
+            ])('returns 403 without calling next() for unsafe path %s', async (url) => {
                 const middleware = createMiddleware(mode, tempRoot);
-                const { response, nextCalled } = invoke(middleware, url);
+                const { response, nextCalled } = await invoke(middleware, url);
 
                 expect(nextCalled).toBe(false);
                 expect(response.statusCode).toBe(403);
             });
 
-            it('returns 400 without calling next() for malformed percent-encoding', () => {
+            it('returns 400 without calling next() for malformed percent-encoding', async () => {
                 const middleware = createMiddleware(mode, tempRoot);
-                const { response, nextCalled } = invoke(middleware, '/samples/bad%E0%A4%A.wav');
+                const { response, nextCalled } = await invoke(middleware, '/samples/bad%E0%A4%A.wav');
 
                 expect(nextCalled).toBe(false);
                 expect(response.statusCode).toBe(400);
             });
 
-            it.each(['/assets/app.js', '/'])('calls next() for non-/samples/ path %s', (url) => {
+            it.each(['/assets/app.js', '/'])('calls next() for non-/samples/ path %s', async (url) => {
                 const middleware = createMiddleware(mode, tempRoot);
-                const { response, nextCalled } = invoke(middleware, url);
+                const { response, nextCalled } = await invoke(middleware, url);
 
                 expect(nextCalled).toBe(true);
                 expect(response.ended).toBe(false);
                 expect(response.headers.size).toBe(0);
             });
 
-            it('calls next() for non-GET/HEAD methods', () => {
+            it('calls next() for non-GET/HEAD methods', async () => {
                 const middleware = createMiddleware(mode, tempRoot);
-                const { response, nextCalled } = invoke(middleware, '/samples/foo.wav', 'POST');
+                const { response, nextCalled } = await invoke(middleware, '/samples/foo.wav', 'POST');
 
                 expect(nextCalled).toBe(true);
                 expect(response.ended).toBe(false);
