@@ -15,7 +15,14 @@ import { DawSearchInput } from '#/components/daw/DawSearchInput';
 import { Button } from '#/components/ui/button';
 import { Input } from '#/components/ui/input';
 
-import { gradientSurfaces, litKeySurface, textColor, tokenColor } from '../testing/controlSurfaces';
+import {
+    gradientSurfaces,
+    litKeyRule,
+    litKeySurface,
+    textColor,
+    tokenColor,
+    type LitKeyUtility,
+} from '../testing/controlSurfaces';
 import { surfaceBackdrops } from '../testing/surfaceBackdrops';
 import { THEMES } from '../testing/themeTokens';
 
@@ -172,12 +179,16 @@ const utilityBlock = (utility: string): string =>
     new RegExp(`@utility ${utility}\\s*\\{([\\s\\S]*?)\\n\\}`, 'u').exec(mainStyles)?.[1] ?? '';
 
 /** The surfaces the label of an on key sits on in Light: its ground, its resting stops and its light. */
-const litKeySurfaces = (key: Element) => {
-    const groundToken = /transparent 75%\s*\),\s*var\((--[\w-]+)\);/u.exec(utilityBlock('daw-key-on'))?.[1];
+const litKeySurfaces = (key: Element, utility: LitKeyUtility = 'daw-key-on') => {
+    const groundToken = /transparent 75%\s*\),\s*var\((--[\w-]+)\);/u.exec(litKeyRule(utility))?.[1];
     if (groundToken === undefined) {
-        throw new Error('daw-key-on does not end its background with a colour token');
+        throw new Error(`${utility} does not end its background with a colour token`);
     }
-    return [tokenColor('light', groundToken), ...gradientSurfaces('light', 'daw-key'), litKeySurface('light', key)];
+    return [
+        tokenColor('light', groundToken),
+        ...gradientSurfaces('light', 'daw-key'),
+        litKeySurface('light', key, utility),
+    ];
 };
 
 const renderActiveChip = (tone: 'amber' | 'cyan' | 'peach' | 'steel') => {
@@ -782,11 +793,16 @@ describe('semantic light theme', () => {
             throw new Error(`Missing rendered ${variant} button`);
         }
         expect([...button.classList]).toEqual(
-            expect.arrayContaining(['text-text-secondary', 'active:daw-key-on', 'active:text-text-primary'])
+            expect.arrayContaining([
+                'text-text-secondary',
+                'active:daw-key-on',
+                'aria-selected:daw-key-on-line',
+                'active:text-text-primary',
+            ])
         );
 
         const primary = readToken(lightBlock, '--color-text-primary');
-        for (const surface of litKeySurfaces(button)) {
+        for (const surface of [...litKeySurfaces(button), ...litKeySurfaces(button, 'daw-key-on-line')]) {
             expect(contrast(primary, surface.color), `${variant} on ${surface.name}`).toBeGreaterThanOrEqual(4.5);
         }
     });
@@ -917,13 +933,12 @@ describe('semantic light theme', () => {
             }
             // The chip is measured on its own key alone, which holds only while the lit key's last
             // background layer and every stop it is measured on are opaque: nothing behind shows.
-            for (const utility of ['daw-key', 'daw-key-on']) {
+            for (const utility of ['daw-key', 'daw-key-on', 'daw-key-on-line', 'daw-key-light']) {
                 const body = new RegExp(`@utility ${utility} \\{([\\s\\S]*?)\\n\\}`, 'u').exec(mainStyles)?.[1];
                 expect(body, utility).toBeDefined();
                 expect(body, utility).not.toMatch(/(?<![\w-])(?:opacity|background-color|filter)\s*:/u);
             }
-            const litKeyRule = /@utility daw-key-on \{([\s\S]*?)\n\}/u.exec(mainStyles)?.[1] ?? '';
-            const groundToken = /transparent 75%\s*\),\s*var\((--[\w-]+)\);/u.exec(litKeyRule)?.[1];
+            const groundToken = /transparent 75%\s*\),\s*var\((--[\w-]+)\);/u.exec(litKeyRule('daw-key-on'))?.[1];
             if (groundToken === undefined) {
                 throw new Error('daw-key-on does not end its background with a colour token');
             }

@@ -7,9 +7,9 @@ import { cn } from '#/utils/Styles/cn';
 
 /** The key states every recessed variant shares: held, pressed, checked and selected all read as on. */
 const KEY_SURFACE =
-    'daw-key hover:daw-key-hover active:daw-key-on aria-pressed:daw-key-on aria-checked:daw-key-on aria-selected:daw-key-on';
+    'daw-key hover:daw-key-hover active:daw-key-on aria-pressed:daw-key-on aria-checked:daw-key-on aria-selected:daw-key-on-line';
 const ON_TEXT = 'active:text-text-primary';
-const ON_SURFACE = 'active:daw-key-on aria-pressed:daw-key-on aria-checked:daw-key-on aria-selected:daw-key-on';
+const ON_SURFACE = 'active:daw-key-on aria-pressed:daw-key-on aria-checked:daw-key-on aria-selected:daw-key-on-line';
 const NEUTRAL_KEY = `text-text-primary ${KEY_SURFACE} ${ON_TEXT}`;
 const QUIET_KEY = `text-text-secondary hover:text-text-primary ${KEY_SURFACE} ${ON_TEXT}`;
 const ON_LABEL =

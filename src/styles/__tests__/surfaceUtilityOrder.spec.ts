@@ -35,6 +35,7 @@ const surfaces = [
     ['daw-key', 'fullyRecoloured'],
     ['daw-key-hover', 'fullyRecoloured'],
     ['daw-key-on', 'fullyRecoloured'],
+    ['daw-key-on-line', 'fullyRecoloured'],
     ['daw-cap', 'fullyRecoloured'],
     // Brass and the knob's cap are drawn as images, which a fill class does not cover.
     ['daw-brass', 'shadowOnly'],
@@ -57,6 +58,9 @@ const rules: Record<(typeof surfaces)[number][1], Expected> = {
     fixed: { background: 'surface', shadow: 'surface', border: 'surface', borderTop: 'surface' },
     shadowOnly: { background: 'surface', shadow: 'class', border: 'surface', borderTop: 'surface' },
 };
+
+// These only name layers for another rule to list, so they win or lose against no colour class.
+const layerDefinitions = ['daw-key-light'];
 
 const drawnOverAnalysisCard = [
     'daw-header-band',
@@ -103,7 +107,18 @@ describe('surface utility order', () => {
     it('has a decision for every daw surface in main.css', () => {
         const declared = Array.from(mainStylesheet.matchAll(/^@utility (daw-[\w-]+)/gmu), (match) => match[1]);
 
-        expect(surfaces.map(([name]) => name).toSorted()).toEqual(declared.toSorted());
+        expect([...surfaces.map(([name]) => name), ...layerDefinitions].toSorted()).toEqual(declared.toSorted());
+    });
+
+    it.each(layerDefinitions)('has %s declare nothing but custom properties', (utility) => {
+        const body = new RegExp(`^@utility ${utility} \\{([\\s\\S]*?)\\n\\}`, 'mu').exec(mainStylesheet)?.[1] ?? '';
+        const properties = body
+            .split(';')
+            .map((declaration) => declaration.split(':')[0]?.trim() ?? '')
+            .filter((property) => property !== '');
+
+        expect(properties.length).toBeGreaterThan(0);
+        expect(properties.filter((property) => !property.startsWith('--'))).toEqual([]);
     });
 
     it.each(surfaces)(

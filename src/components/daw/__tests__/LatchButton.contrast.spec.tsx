@@ -29,6 +29,11 @@ function labelColor(theme: Theme, button: HTMLElement): Painted {
     throw new Error(`LatchButton label has no colour class: ${label.className}`);
 }
 
+/** The element's classes that paint a background, under any variant: a `bg-*`, a surface or an arbitrary one. */
+function backgroundClasses(element: Element): string[] {
+    return Array.from(element.classList).filter((name) => /(?:^|:)!?(?:bg-|daw-|\[background)/u.test(name));
+}
+
 describe('contrast measure', () => {
     it('uses WCAG relative luminance contrast ratios', () => {
         expect(contrastRatio('#000000', '#ffffff')).toBeCloseTo(21, 10);
@@ -44,7 +49,12 @@ describe.each(THEMES)('LatchButton contrast in %s', (theme) => {
             </LatchButton>
         );
         const button = screen.getByRole('button', { name: variant });
-        expect(button).toHaveClass('daw-key-on');
+        // The surfaces below are read from the key utility, so nothing else may paint behind the label.
+        expect(backgroundClasses(button)).toEqual(['daw-key-on']);
+        expect(Array.from(button.querySelectorAll('*')).flatMap(backgroundClasses)).toEqual([]);
+        for (const element of [button, ...button.querySelectorAll('*')]) {
+            expect(element.getAttribute('style') ?? '').not.toContain('background');
+        }
         const surfaces = [
             tokenColor(theme, '--color-key-pressed'),
             ...gradientSurfaces(theme, 'daw-key'),

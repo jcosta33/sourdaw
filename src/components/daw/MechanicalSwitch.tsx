@@ -38,7 +38,7 @@ export function MechanicalSwitch({
                 onClick={() => onChange(!checked)}
                 className={cn(
                     'relative overflow-hidden rounded-sm',
-                    checked ? 'daw-key-on' : 'daw-readout-well',
+                    checked ? 'daw-key-on-line' : 'daw-readout-well',
                     'focus:outline-none focus-visible:ring-1 focus-visible:ring-border-focus',
                     sizeConfig[size]
                 )}
