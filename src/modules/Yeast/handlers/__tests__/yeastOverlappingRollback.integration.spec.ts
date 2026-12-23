@@ -29,7 +29,6 @@ vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 type PendingCallGate = {
     entered: () => void;
     releasePromise: Promise<void>;
-    release: () => void;
 };
 
 const pendingCallGates: PendingCallGate[] = [];
@@ -129,7 +128,6 @@ function queueGate(): { entered: Promise<void>; resolve: () => void; reject: (er
     const gate: PendingCallGate = {
         entered: () => resolveEntered(),
         releasePromise,
-        release: () => resolveGate(),
     };
     activeResolvers.push(() => resolveGate());
     pendingCallGates.push(gate);
@@ -189,6 +187,7 @@ describe('Yeast overlapping transaction rollback (#8671)', () => {
         setActiveYeastDevice(null);
         clearHandlerRegistry();
         trackStore.set(defaultTrackState);
+        undoHistoryStore.set({ past: [], future: [] });
     });
 
     it('drops aborted add x1 when overlapping bypass Y commits after X aborts (viewed device A)', () => {
@@ -328,9 +327,14 @@ describe('Yeast overlapping transaction rollback (#8671)', () => {
         expect(sParams.rate_denom).not.toBe(EDITED_RATE);
         expect(rParams.rate_denom).not.toBe(EDITED_RATE);
 
-        const past = undoHistoryStore.value.past;
+        const past = undoHistoryStore.value?.past ?? [];
         expect(past).toHaveLength(1);
-        expect(past[0]?.action).toEqual({
+        const entry = past[0];
+        expect(entry?.kind).toBe('action');
+        if (entry?.kind !== 'action') {
+            throw new Error('Expected action undo entry');
+        }
+        expect(entry.action).toEqual({
             type: 'setYeastProcessorParam',
             payload: { deviceId: DEVICE_A, processorId: PROC_A0, paramId: 'gate', value: SECOND_GATE },
         });
