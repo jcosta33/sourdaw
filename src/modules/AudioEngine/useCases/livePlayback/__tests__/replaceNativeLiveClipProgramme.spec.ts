@@ -63,7 +63,7 @@ const SAMPLE_RATE = 48_000;
 const LOOP: EngineLoopRegion = { enabled: true, startSeconds: 2, endSeconds: 4 };
 const DELAY = 0.5;
 
-const APPLIED: AudioGraphApplyResult = {
+const APPLIED: Extract<AudioGraphApplyResult, { application: 'applied' }> = {
     acceptance: 'accepted',
     application: 'applied',
     runtimeRevision: 1,

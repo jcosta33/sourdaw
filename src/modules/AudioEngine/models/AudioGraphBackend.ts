@@ -77,7 +77,7 @@
  * own graph to the rest of a runtime does so on its own type, beside this one.
  */
 
-import { type EngineTransportMaps } from './EngineTransportPosition';
+import { type EngineTransportMaps } from './EngineTransportMaps';
 import { type RuntimeGraphCorrelation } from './RuntimeGraphDelta';
 import { type Device } from './TrackViewTypes';
 
