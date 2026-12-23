@@ -813,6 +813,100 @@ describe('audioToMidi trimmed source entry context', () => {
         expect(emitted).toHaveLength(1);
         expect(emitted[0]!.beat).toBeCloseTo(0.13932, 4);
     });
+
+    it('emits no false beat-0 note for a decaying transient just before the trimmed entry', async () => {
+        arrangeClip({
+            id: 'c1',
+            audioBufferId: 'buf1',
+            startBeat: 0,
+            endBeat: 4,
+            name: 'Pre-entry hit just before cut',
+            audioOffsetSeconds: ENTRY_OFFSET_SEC,
+        });
+        mocks.getCachedAudioBuffer.mockReturnValue(
+            makeBuffer(BUFFER_LENGTH, (index) => decayingTransient(index, ENTRY_SAMPLE - 50))
+        );
+
+        expect(await audioToMidi({ clipId: 'c1', trackId: 't1', sensitivity: 0.1 })).toBe(false);
+        expect(notes()).toHaveLength(0);
+    });
+
+    it('does not let a loud pre-entry transient suppress a quieter audible onset via maxFlux', async () => {
+        const audibleOnsetSample = ENTRY_SAMPLE + 22050;
+        // At 120 BPM, 22050 samples (0.5 s) after entry is beat 1.
+        const expectedBeat = ((audibleOnsetSample - ENTRY_SAMPLE) / SAMPLE_RATE) * 2;
+        arrangeClip({
+            id: 'c1',
+            audioBufferId: 'buf1',
+            startBeat: 0,
+            endBeat: 4,
+            name: 'Loud pre-entry before quiet hit',
+            audioOffsetSeconds: ENTRY_OFFSET_SEC,
+        });
+        mocks.getCachedAudioBuffer.mockReturnValue(
+            makeBuffer(BUFFER_LENGTH, (index) => {
+                const preHit = index >= ENTRY_SAMPLE - 512 ? Math.exp(-(index - (ENTRY_SAMPLE - 512)) / 800) : 0;
+                const audibleHit =
+                    index >= audibleOnsetSample ? 0.4 * Math.exp(-(index - audibleOnsetSample) / 800) : 0;
+                return preHit + audibleHit;
+            })
+        );
+
+        expect(await audioToMidi({ clipId: 'c1', trackId: 't1', sensitivity: 0.5 })).toBe(true);
+        const emitted = notes();
+        expect(emitted).toHaveLength(1);
+        expect(emitted[0]!.beat).toBeCloseTo(expectedBeat, 1);
+    });
+
+    it('does not let a loud pre-loop transient suppress quieter in-loop onsets on a looped clip', async () => {
+        const loopStartSample = SAMPLE_RATE;
+        const inLoopOnsetSample = loopStartSample + 22050;
+        arrangeClip({
+            id: 'c1',
+            audioBufferId: 'buf1',
+            startBeat: 0,
+            endBeat: 4,
+            name: 'Looped with pre-loop hit',
+            loopEnabled: true,
+            loopLength: 2,
+            audioLoopStartSeconds: 1,
+            audioOffsetSeconds: 1,
+        });
+        mocks.getCachedAudioBuffer.mockReturnValue(
+            makeBuffer(3 * SAMPLE_RATE, (index) => {
+                const preLoopHit =
+                    index >= loopStartSample - 512 ? Math.exp(-(index - (loopStartSample - 512)) / 800) : 0;
+                const inLoopHit = index >= inLoopOnsetSample ? 0.35 * Math.exp(-(index - inLoopOnsetSample) / 800) : 0;
+                return preLoopHit + inLoopHit;
+            })
+        );
+
+        expect(await audioToMidi({ clipId: 'c1', trackId: 't1', sensitivity: 0.5 })).toBe(true);
+        const emitted = notes().sort((left, right) => left.beat - right.beat);
+        expect(emitted).toHaveLength(2);
+        expect(emitted[0]!.beat).toBeCloseTo(1, 1);
+        expect(emitted[1]!.beat).toBeCloseTo(3, 1);
+    });
+
+    it('detects a decaying transient at a short pre-entry margin (512 samples) at beat 0', async () => {
+        const shortEntrySample = 512;
+        arrangeClip({
+            id: 'c1',
+            audioBufferId: 'buf1',
+            startBeat: 0,
+            endBeat: 4,
+            name: 'Short margin entry',
+            audioOffsetSeconds: shortEntrySample / SAMPLE_RATE,
+        });
+        mocks.getCachedAudioBuffer.mockReturnValue(
+            makeBuffer(shortEntrySample + 4 * SAMPLE_RATE, (index) => decayingTransient(index, shortEntrySample))
+        );
+
+        expect(await audioToMidi({ clipId: 'c1', trackId: 't1', sensitivity: 0.1 })).toBe(true);
+        const emitted = notes();
+        expect(emitted).toHaveLength(1);
+        expect(emitted[0]!.beat).toBeCloseTo(0, 5);
+    });
 });
 
 // Fix 3 (pitch-window bounds clamp in detectPitchForOnsets) has no red/green regression

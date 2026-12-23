@@ -27,6 +27,7 @@ export type AudioToMidiOptions = {
 const FRAME_SIZE = 1024;
 const HOP_SIZE = 512;
 const PRE_ENTRY_CONTEXT_SAMPLES = FRAME_SIZE + HOP_SIZE;
+const PRE_ENTRY_RECENT_PEAK_SAMPLES = 64;
 
 type WindowedOnsetSource = {
     analysisSource: OnsetDetectionSource;
@@ -85,6 +86,29 @@ function estimatePitch(data: Float32Array, start: number, length: number, sample
     return sampleRate / bestLag;
 }
 
+function preEntryBaselineLevel(channel: Float32Array, startSample: number): number {
+    if (startSample <= 0) {
+        return 0;
+    }
+    const longStart = Math.max(0, startSample - FRAME_SIZE);
+    let sumSquares = 0;
+    for (let index = longStart; index < startSample; index++) {
+        const sample = channel[index] ?? 0;
+        sumSquares += sample * sample;
+    }
+    const longRms = Math.sqrt(sumSquares / (startSample - longStart));
+
+    const recentStart = Math.max(0, startSample - PRE_ENTRY_RECENT_PEAK_SAMPLES);
+    let recentPeak = 0;
+    for (let index = recentStart; index < startSample; index++) {
+        const abs = Math.abs(channel[index] ?? 0);
+        if (abs > recentPeak) {
+            recentPeak = abs;
+        }
+    }
+    return Math.max(longRms, recentPeak);
+}
+
 function windowedOnsetSource(buffer: AudioBuffer, startSec: number, durationSec: number): WindowedOnsetSource | null {
     if (!Number.isFinite(startSec) || !Number.isFinite(durationSec) || durationSec <= 0) {
         return null;
@@ -99,20 +123,29 @@ function windowedOnsetSource(buffer: AudioBuffer, startSec: number, durationSec:
     if (endSample <= startSample) {
         return null;
     }
-    const analysisStartSample = Math.max(0, startSample - PRE_ENTRY_CONTEXT_SAMPLES);
-    const leadSamples = startSample - analysisStartSample;
-    const analysisSamples = channel.subarray(analysisStartSample, endSample);
     const audibleSamples = channel.subarray(startSample, endSample);
+    const audibleSource: OnsetDetectionSource = {
+        sampleRate,
+        getChannelData: () => audibleSamples,
+    };
+    if (startSample === 0) {
+        return {
+            analysisSource: audibleSource,
+            audibleSource,
+            leadSec: 0,
+        };
+    }
+    const baseline = preEntryBaselineLevel(channel, startSample);
+    const analysisSamples = new Float32Array(PRE_ENTRY_CONTEXT_SAMPLES + audibleSamples.length);
+    analysisSamples.fill(baseline, 0, PRE_ENTRY_CONTEXT_SAMPLES);
+    analysisSamples.set(audibleSamples, PRE_ENTRY_CONTEXT_SAMPLES);
     return {
         analysisSource: {
             sampleRate,
             getChannelData: () => analysisSamples,
         },
-        audibleSource: {
-            sampleRate,
-            getChannelData: () => audibleSamples,
-        },
-        leadSec: leadSamples / sampleRate,
+        audibleSource,
+        leadSec: PRE_ENTRY_CONTEXT_SAMPLES / sampleRate,
     };
 }
 
