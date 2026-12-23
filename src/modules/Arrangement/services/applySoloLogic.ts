@@ -86,6 +86,17 @@ function restoreSavedGain(
     }
 }
 
+function resolveEffectiveTrackFlags(
+    track: Track,
+    activeVcaById: ReadonlyMap<string, Track>
+): { effectivelyMuted: boolean; effectivelySoloed: boolean } {
+    const controllingVca = getControllingVca(track, activeVcaById);
+    return {
+        effectivelyMuted: track.muted || controllingVca?.muted === true,
+        effectivelySoloed: track.soloed || controllingVca?.soloed === true,
+    };
+}
+
 export function hasActiveSoloTrack(
     tracks: readonly Track[],
     liveStripTrackIds: ReadonlySet<string>,
@@ -121,9 +132,7 @@ export function applySoloLogic({
             continue;
         }
 
-        const controllingVca = getControllingVca(track, activeVcaById);
-        const effectivelyMuted = track.muted || controllingVca?.muted === true;
-        const effectivelySoloed = track.soloed || controllingVca?.soloed === true;
+        const { effectivelyMuted, effectivelySoloed } = resolveEffectiveTrackFlags(track, activeVcaById);
 
         if (track.disabled) {
             restoreSavedGain(track.id, soloMode, nextSavedGains, actions);
