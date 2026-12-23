@@ -9,7 +9,7 @@ import { dbToYLiveAnalyser as dbToY, freqToLogX } from '#/components/daw/spectru
 import { getMasterAnalyser, getTrackAnalyser, getAudioSampleRate } from '#/modules/AudioEngine/useCases';
 import { METER_FLOOR_DB } from '#/utils/audioLevelLaw';
 
-import { SCREEN_LABEL_FONT, screenColor } from '../renderers/screenPalette';
+import { SCREEN_INSET_PX, SCREEN_LABEL_FONT, screenColor } from '../renderers/screenPalette';
 import { ScreenFrame } from './ScreenFrame';
 
 type SpectrumAnalyzerProps = {
@@ -23,9 +23,12 @@ const FREQ_GRID_MARKS = [50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000];
 const FREQ_LABEL_MARKS = [100, 1000, 10000];
 const DB_MARKS = [METER_FLOOR_DB, -48, -36, -24, -12, 0];
 
-/** Height of one 11px label line, and the minimum gap between dB label lines. */
-const LABEL_LINE_PX = 13;
-const LABEL_INSET_PX = 2;
+/** Height of one 11px label line: dB labels are centred on their line and kept this far apart. */
+const LABEL_LINE_PX = 11;
+/** Width of the dB label column, sized for "-48" in the 11px label font. */
+const DB_LABEL_COLUMN_PX = 20;
+/** Horizontal grid lines start here, leaving the dB labels clear of every line. */
+const GRID_GUTTER_PX = SCREEN_INSET_PX + DB_LABEL_COLUMN_PX + SCREEN_INSET_PX;
 
 type Canvas2D = CanvasRenderingContext2D;
 
@@ -35,44 +38,43 @@ const drawGrid = (ctx: Canvas2D, width: number, height: number, maxFreq: number)
     ctx.beginPath();
     for (const freq of FREQ_GRID_MARKS) {
         const x = Math.round(freqToLogX(freq, width, maxFreq)) + 0.5;
-        if (x > 0 && x < width) {
+        if (x >= GRID_GUTTER_PX && x < width) {
             ctx.moveTo(x, 0);
             ctx.lineTo(x, height);
         }
     }
     for (const db of DB_MARKS) {
         const y = Math.round(dbToY(db, height)) + 0.5;
-        ctx.moveTo(0, y);
+        ctx.moveTo(GRID_GUTTER_PX, y);
         ctx.lineTo(width, y);
     }
     ctx.stroke();
 };
 
 /**
- * dB labels sit just below their grid line. A label is dropped when it would
- * sit closer than one line height to the previously drawn dB label, or when it
- * would run into the bottom frequency-label row or past the canvas edge. Grid
- * lines are always drawn.
+ * dB labels are centred on their grid line. A label is dropped when it would
+ * leave the canvas, run into the bottom frequency-label row, or sit closer than
+ * one line height to the previously drawn dB label. Grid lines are always drawn.
  */
 const drawLabels = (ctx: Canvas2D, width: number, height: number, maxFreq: number): void => {
     ctx.globalAlpha = 1;
     ctx.font = SCREEN_LABEL_FONT;
     ctx.fillStyle = screenColor.label();
-    ctx.textBaseline = 'top';
+    ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
 
-    const freqRowTop = height - LABEL_INSET_PX - LABEL_LINE_PX;
-    let previousDbY: number | null = null;
+    const freqRowTop = height - SCREEN_INSET_PX - LABEL_LINE_PX;
+    let previousLineY: number | null = null;
     for (const db of DB_MARKS) {
-        const y = dbToY(db, height);
-        const top = y + LABEL_INSET_PX;
-        const bottom = top + LABEL_LINE_PX;
-        const tooCloseToPrevious = previousDbY !== null && Math.abs(y - previousDbY) < LABEL_LINE_PX;
-        if (tooCloseToPrevious || bottom > freqRowTop || bottom > height) {
+        const lineY = Math.round(dbToY(db, height)) + 0.5;
+        const top = lineY - LABEL_LINE_PX / 2;
+        const bottom = lineY + LABEL_LINE_PX / 2;
+        const tooCloseToPrevious = previousLineY !== null && Math.abs(lineY - previousLineY) < LABEL_LINE_PX;
+        if (tooCloseToPrevious || top < 0 || bottom > freqRowTop) {
             continue;
         }
-        ctx.fillText(`${db}`, LABEL_INSET_PX, top);
-        previousDbY = y;
+        ctx.fillText(`${db}`, SCREEN_INSET_PX, lineY);
+        previousLineY = lineY;
     }
 
     ctx.textBaseline = 'bottom';
@@ -80,12 +82,12 @@ const drawLabels = (ctx: Canvas2D, width: number, height: number, maxFreq: numbe
     for (const freq of FREQ_LABEL_MARKS) {
         const x = freqToLogX(freq, width, maxFreq);
         const label = freq >= 1000 ? `${freq / 1000}k` : `${freq}`;
-        ctx.fillText(label, x, height - LABEL_INSET_PX);
+        ctx.fillText(label, x, height - SCREEN_INSET_PX);
     }
     ctx.textAlign = 'left';
 };
 
-/** Builds the tilted spectrum path once, strokes it wide then sharp, and fills beneath it. */
+/** Builds the tilted spectrum path once and strokes it wide then sharp. */
 const drawTrace = (
     ctx: Canvas2D,
     width: number,
@@ -96,7 +98,6 @@ const drawTrace = (
     traceColor: string
 ): void => {
     const fftSize = freqData.length;
-    let firstX = 0;
 
     ctx.beginPath();
     for (let index = 1; index < fftSize; index++) {
@@ -112,7 +113,6 @@ const drawTrace = (
         const y = dbToY(tiltedDb, height);
 
         if (index === 1) {
-            firstX = x;
             ctx.moveTo(x, y);
         } else {
             ctx.lineTo(x, y);
@@ -126,13 +126,6 @@ const drawTrace = (
     ctx.globalAlpha = 1;
     ctx.lineWidth = 1.25;
     ctx.stroke();
-
-    ctx.lineTo(width, height);
-    ctx.lineTo(firstX, height);
-    ctx.fillStyle = traceColor;
-    ctx.globalAlpha = 0.1;
-    ctx.fill();
-    ctx.globalAlpha = 1;
 };
 
 export const SpectrumAnalyzer = ({

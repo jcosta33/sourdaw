@@ -19,6 +19,7 @@ import { TooltipProvider } from '#/components/ui/tooltip';
 import { getTrackAnalyser } from '#/modules/AudioEngine/useCases';
 
 import { SpectrumAnalyzer } from '../SpectrumAnalyzer';
+import { SCREEN_INSET_PX } from '../../renderers/screenPalette';
 
 const SAMPLE_RATE = 48_000;
 const BIN_COUNT = 1024;
@@ -26,6 +27,20 @@ const HZ_PER_BIN = SAMPLE_RATE / 2 / BIN_COUNT;
 const WIDTH = 300;
 const HEIGHT = 120;
 const NYQUIST_CAP = Math.min(22_000, SAMPLE_RATE / 2);
+/** Inset, 20px dB label column, inset: where horizontal grid lines start. */
+const GRID_GUTTER_PX = 26;
+/** Height of one 11px label line. */
+const LABEL_LINE_PX = 11;
+
+type Point = { x: number; y: number };
+/** Pairs the flat moveTo/lineTo vertex list back into its segments. */
+const segmentsOf = (path: Point[]): Array<[Point, Point]> => {
+    const segments: Array<[Point, Point]> = [];
+    for (let index = 0; index + 1 < path.length; index += 2) {
+        segments.push([path[index]!, path[index + 1]!]);
+    }
+    return segments;
+};
 
 /** A spectrum that is silent everywhere except one 0 dB bin. */
 const spectrumWithToneAt =
@@ -90,16 +105,23 @@ describe('SpectrumAnalyzer — useCase bindings', () => {
     let strokedPaths: Array<Array<{ x: number; y: number }>>;
     /** Every value assigned to shadowBlur on the 2D context. */
     let shadowBlurWrites: number[];
+    /** Count of fill() calls on the 2D context. */
+    let fillCalls: number;
+    /** Every fillText call, with the text baseline in force when it was drawn. */
+    let labelDraws: Array<{ text: string; x: number; y: number; baseline: string }>;
     let originalGetContext: typeof HTMLCanvasElement.prototype.getContext;
 
     const createRecordingContext = () => {
         let currentPath: Array<{ x: number; y: number }> = [];
+        let currentBaseline = 'alphabetic';
         return {
             clearRect: vi.fn(),
             beginPath: vi.fn(() => {
                 currentPath = [];
             }),
-            fill: vi.fn(),
+            fill: vi.fn(() => {
+                fillCalls += 1;
+            }),
             fillRect: vi.fn(),
             moveTo: vi.fn((x: number, y: number) => {
                 currentPath.push({ x, y });
@@ -110,14 +132,21 @@ describe('SpectrumAnalyzer — useCase bindings', () => {
             stroke: vi.fn(() => {
                 strokedPaths.push([...currentPath]);
             }),
-            fillText: vi.fn(),
+            fillText: vi.fn((text: string, x: number, y: number) => {
+                labelDraws.push({ text, x, y, baseline: currentBaseline });
+            }),
             closePath: vi.fn(),
             fillStyle: '',
             strokeStyle: '',
             lineWidth: 0,
             font: '',
             textAlign: 'left',
-            textBaseline: 'alphabetic',
+            get textBaseline(): string {
+                return currentBaseline;
+            },
+            set textBaseline(value: string) {
+                currentBaseline = value;
+            },
             shadowColor: '',
             get shadowBlur(): number {
                 return 0;
@@ -138,6 +167,8 @@ describe('SpectrumAnalyzer — useCase bindings', () => {
         cancelledFrameIds = [];
         strokedPaths = [];
         shadowBlurWrites = [];
+        fillCalls = 0;
+        labelDraws = [];
         originalGetContext = HTMLCanvasElement.prototype.getContext;
         // The 2D context is a recording double so the painted spectrum
         // vertices can be observed and compared against the analyser data.
@@ -255,5 +286,61 @@ describe('SpectrumAnalyzer — useCase bindings', () => {
         // The pending third tick is the one cancellation must stop.
         unmount();
         expect(cancelledFrameIds).toEqual([3]);
+    });
+
+    it('paints the spectrum as a line with no fill under the trace', () => {
+        mountFirstFrame();
+
+        expect(fillCalls).toBe(0);
+    });
+
+    it('centres each dB label on its grid line, inset from the left edge', () => {
+        mountFirstFrame();
+
+        const label = labelDraws.find((draw) => draw.text === '-12');
+        expect(label).toBeDefined();
+        expect(label?.baseline).toBe('middle');
+        expect(label?.x).toBe(SCREEN_INSET_PX);
+        expect(label?.y).toBe(Math.round(dbToY(-12, HEIGHT)) + 0.5);
+    });
+
+    it('starts horizontal grid lines at the label gutter and draws no vertical line inside it', () => {
+        mountFirstFrame();
+
+        // The grid is the first stroke: drawn before the trace.
+        const gridSegments = segmentsOf(strokedPaths[0] ?? []);
+        const horizontal = gridSegments.filter(([start, end]) => start.y === end.y);
+        const vertical = gridSegments.filter(([start, end]) => start.x === end.x);
+        expect(horizontal.length).toBeGreaterThan(0);
+        for (const [start, end] of horizontal) {
+            expect(start.x).toBe(GRID_GUTTER_PX);
+            expect(end.x).toBe(WIDTH);
+        }
+        for (const [start] of vertical) {
+            expect(start.x).toBeGreaterThanOrEqual(GRID_GUTTER_PX);
+        }
+    });
+
+    it('sets frequency labels SCREEN_INSET_PX above the bottom edge', () => {
+        mountFirstFrame();
+
+        const freqLabels = labelDraws.filter((draw) => ['100', '1k', '10k'].includes(draw.text));
+        expect(freqLabels).toHaveLength(3);
+        for (const label of freqLabels) {
+            expect(label.y).toBe(HEIGHT - SCREEN_INSET_PX);
+            expect(label.baseline).toBe('bottom');
+        }
+    });
+
+    it('keeps every dB label inside the canvas and clear of the frequency row', () => {
+        mountFirstFrame();
+
+        const frequencyRowTop = HEIGHT - SCREEN_INSET_PX - LABEL_LINE_PX;
+        const dbLabels = labelDraws.filter((draw) => draw.baseline === 'middle');
+        expect(dbLabels.length).toBeGreaterThan(0);
+        for (const label of dbLabels) {
+            expect(label.y - LABEL_LINE_PX / 2).toBeGreaterThanOrEqual(0);
+            expect(label.y + LABEL_LINE_PX / 2).toBeLessThanOrEqual(frequencyRowTop);
+        }
     });
 });
