@@ -199,6 +199,15 @@ function createClipEditingReplayContracts(): readonly SessionActionContract[] {
     ];
 }
 
+function createMixerVcaSoloAdjustmentReplayContracts(): readonly SessionActionContract[] {
+    return [
+        createInternalReplayContract('restoreTrackSoloStates'),
+        createInternalReplayContract('restoreLegacyVcaState'),
+        createInternalReplayContract('restoreAdjustmentLayerMutation'),
+        createInternalReplayContract('removeAdjustmentRegion'),
+    ];
+}
+
 function createCapturedDeviceReplayContracts(): readonly SessionActionContract[] {
     return [
         createCapturedDeviceReplayContract('setBacteriaFactoryPatch'),
@@ -263,6 +272,7 @@ export function getInternalUndoSessionReplayContracts(): readonly SessionActionC
         ...createTransportToggleReplayContracts(),
         ...createTransportRenderBranchAndPointReplayContracts(),
         ...createClipEditingReplayContracts(),
+        ...createMixerVcaSoloAdjustmentReplayContracts(),
         createInternalReplayContract('discardCreatedTrack'),
         createInternalReplayContract('discardDuplicatedClip'),
         createInternalReplayContract('discardDrawnClip'),

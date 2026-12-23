@@ -55,6 +55,10 @@ export const internalReplayOwnerValidationByActionType = {
     restoreClipLoop: 'required',
     restoreClipLoopLength: 'required',
     restoreClipStretchState: 'required',
+    restoreTrackSoloStates: 'required',
+    restoreLegacyVcaState: 'required',
+    restoreAdjustmentLayerMutation: 'required',
+    removeAdjustmentRegion: 'required',
 } as const satisfies Readonly<Record<string, InternalReplayOwnerValidation>>;
 
 export type InternalReplayActionType = keyof typeof internalReplayOwnerValidationByActionType;

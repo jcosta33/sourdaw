@@ -25,18 +25,8 @@ import { getExecutableCommandRegistration } from '../getExecutableCommandRegistr
 import { getInternalUndoSessionReplayContracts } from '../getInternalUndoSessionReplayContracts';
 import { registerProductionCommandHandlers } from '../registerProductionCommandHandlers';
 
-// #8312: 9 pre-existing executable commands emitting uncontracted inverse/redo types.
-const PRE_EXISTING_MISSING_REPLAY_CONTRACTS = [
-    'addAdjustmentRegion',
-    'assignToVca',
-    'clearSolos',
-    'createVcaGroup',
-    'duplicateTrack',
-    'importStemSet',
-    'removeFromVca',
-    'removeTrack',
-    'setVcaGain',
-].sort();
+// #8312: 3 pre-existing executable commands emitting uncontracted inverse/redo types.
+const PRE_EXISTING_MISSING_REPLAY_CONTRACTS = ['duplicateTrack', 'importStemSet', 'removeTrack'].sort();
 
 // #8312: pre-existing executable commands still missing a whole-entry session validator.
 const PRE_EXISTING_MISSING_ENTRY_VALIDATORS = ['createBus', 'duplicateTrack'].sort();

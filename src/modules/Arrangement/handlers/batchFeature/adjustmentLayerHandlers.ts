@@ -15,6 +15,7 @@ import { handleSetLayerInsertionIndex } from './handleSetLayerInsertionIndex';
 import { handleSetLayerMix } from './handleSetLayerMix';
 import { handleSetLayerParameter } from './handleSetLayerParameter';
 import { handleToggleAdjustmentLayer } from './handleToggleAdjustmentLayer';
+import { isAddAdjustmentRegionSessionEntry, isRemoveAdjustmentRegionPayload } from './isAdjustmentLayerSessionEntry';
 
 type AdjustmentLayerMutationAction = Extract<
     AppAction,
@@ -115,6 +116,7 @@ const addAdjustmentRegionHandler: ActionHandler<Extract<AppAction, { type: 'addA
         }
         return addAdjustmentRegionWithFreezeStaleness.execute(action, context);
     },
+    validateSessionEntry: isAddAdjustmentRegionSessionEntry,
 };
 
 const removeAdjustmentRegionHandler: ActionHandler<Extract<AppAction, { type: 'removeAdjustmentRegion' }>> = {
@@ -138,6 +140,7 @@ const removeAdjustmentRegionHandler: ActionHandler<Extract<AppAction, { type: 'r
         }
         return removeAdjustmentRegionWithFreezeStaleness.execute(action, context);
     },
+    validateSessionActionArguments: isRemoveAdjustmentRegionPayload,
 };
 
 export const adjustmentLayerHandlers = {
