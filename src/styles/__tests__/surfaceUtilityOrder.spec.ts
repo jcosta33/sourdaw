@@ -1,0 +1,113 @@
+/**
+ * Which rule wins when a `daw-*` surface and a colour class sit on one element.
+ *
+ * Tailwind places a custom utility among the other classes by the properties it declares, and the
+ * later rule wins. Removing a declaration can therefore move a surface past every `bg-*` class, so
+ * this compiles `main.css` with the installed Tailwind and reads the order it emits.
+ */
+
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+
+import { compile } from 'tailwindcss';
+import { describe, expect, it } from 'vitest';
+
+// Every `daw-*` utility in main.css, with what a colour class on the same element may change.
+const surfaces = [
+    // A caller may recolour the fill or the shadow of these, for a selected tab say.
+    ['daw-panel-surface', 'recoloured'],
+    ['daw-inset-surface', 'recoloured'],
+    ['daw-floating-surface', 'recoloured'],
+    ['daw-scrollbar-thumb', 'recoloured'],
+    ['daw-empty-state-surface', 'recoloured'],
+    // Its top edge stays when a class recolours only the top border.
+    ['daw-display-surface', 'recolouredKeepingTop'],
+    ['daw-readout-well', 'recoloured'],
+    // Bands, strips and cards keep the look they draw.
+    ['daw-seam', 'fixed'],
+    ['daw-header-band', 'fixed'],
+    ['daw-control-strip', 'fixed'],
+    ['daw-analysis-card', 'fixed'],
+    // It draws a rule along its foot and no shadow, so a shadow class applies.
+    ['daw-analysis-card-header', 'shadowOnly'],
+] as const;
+
+type Winner = 'class' | 'surface';
+type Expected = {
+    readonly background: Winner;
+    readonly shadow: Winner;
+    readonly border: Winner;
+    readonly borderTop: Winner;
+};
+
+const rules: Record<(typeof surfaces)[number][1], Expected> = {
+    recoloured: { background: 'class', shadow: 'class', border: 'surface', borderTop: 'class' },
+    recolouredKeepingTop: { background: 'class', shadow: 'class', border: 'surface', borderTop: 'surface' },
+    fixed: { background: 'surface', shadow: 'surface', border: 'surface', borderTop: 'surface' },
+    shadowOnly: { background: 'surface', shadow: 'class', border: 'surface', borderTop: 'surface' },
+};
+
+const drawnOverAnalysisCard = [
+    'daw-header-band',
+    'daw-control-strip',
+    'bacteria-faceplate',
+    'crust-faceplate',
+    'crumbs-faceplate',
+];
+
+const probes = {
+    background: 'bg-[var(--probe)]',
+    shadow: 'shadow-[0_0_1px_red]',
+    border: 'border-[var(--probe)]',
+    borderTop: 'border-t-[var(--probe)]',
+} as const;
+
+const stylesDirectory = resolve(process.cwd(), 'src/styles');
+const tailwindStylesheet = resolve(process.cwd(), 'node_modules/tailwindcss/index.css');
+const mainStylesheet = readFileSync(resolve(stylesDirectory, 'main.css'), 'utf8');
+
+const compiler = await compile(mainStylesheet, {
+    base: stylesDirectory,
+    loadStylesheet: (id, base) => {
+        const path = id === 'tailwindcss' ? tailwindStylesheet : resolve(base, id);
+        return Promise.resolve({ path, base: dirname(path), content: readFileSync(path, 'utf8') });
+    },
+});
+const css = compiler.build([...surfaces.map(([name]) => name), ...drawnOverAnalysisCard, ...Object.values(probes)]);
+
+function positionOf(className: string): number {
+    const selector = `.${className.replaceAll(/[^\w-]/gu, (character) => `\\${character}`)} {`;
+    const position = css.indexOf(selector);
+    if (position === -1) {
+        throw new Error(`Tailwind emitted no rule for ${className}`);
+    }
+    return position;
+}
+
+function winnerBetween(surface: string, className: string): Winner {
+    return positionOf(className) > positionOf(surface) ? 'class' : 'surface';
+}
+
+describe('surface utility order', () => {
+    it('has a decision for every daw surface in main.css', () => {
+        const declared = Array.from(mainStylesheet.matchAll(/^@utility (daw-[\w-]+)/gmu), (match) => match[1]);
+
+        expect(surfaces.map(([name]) => name).toSorted()).toEqual(declared.toSorted());
+    });
+
+    it.each(surfaces)(
+        'settles %s against background, shadow, border and top-border colour classes',
+        (surface, rule) => {
+            expect({
+                background: winnerBetween(surface, probes.background),
+                shadow: winnerBetween(surface, probes.shadow),
+                border: winnerBetween(surface, probes.border),
+                borderTop: winnerBetween(surface, probes.borderTop),
+            }).toEqual(rules[rule]);
+        }
+    );
+
+    it.each(drawnOverAnalysisCard)('lets %s draw over an analysis card', (utility) => {
+        expect(winnerBetween('daw-analysis-card', utility)).toBe('class');
+    });
+});

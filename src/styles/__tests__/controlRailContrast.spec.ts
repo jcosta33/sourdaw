@@ -62,27 +62,22 @@ const color = (name: string): Rgba => parseColor(readToken(name));
 const lerp = (from: number, to: number, t: number): number => from + (to - from) * t;
 
 /**
- * Brightest point of the `daw-floating-surface` background over `base`: the cream sheen fades from its first
- * to its second alpha down the surface while the black scrim fades out by 18%, so sample the whole height.
+ * The `daw-floating-surface` background over `base`: the cream sheen fades from its first to its second
+ * alpha down the surface, so sample the whole height.
  */
 const floatingSurfaceBackgrounds = (base: Rgba): Rgba[] => {
     const block = /@utility daw-floating-surface \{([^}]*)\}/.exec(floatingSurfaceCss)?.[1];
-    const layers =
-        /linear-gradient\(180deg, (rgba\([^)]*\)), (rgba\([^)]*\))\),\s*linear-gradient\(180deg, (rgba\([^)]*\)), transparent (\d+)%\)/.exec(
-            block ?? ''
-        );
+    const layers = /linear-gradient\(180deg, (rgba\([^)]*\)), (rgba\([^)]*\))\),\s*var\(--color-bg-overlay\)/.exec(
+        block ?? ''
+    );
     if (layers === null) {
         throw new Error('daw-floating-surface background layers not found in main.css');
     }
     const sheenTop = parseColor(layers[1] ?? '');
     const sheenBottom = parseColor(layers[2] ?? '');
-    const scrim = parseColor(layers[3] ?? '');
-    const scrimEnd = Number(layers[4]) / 100;
-    return Array.from({ length: 101 }, (_, step) => {
-        const t = step / 100;
-        const withSheen = over({ ...sheenTop, a: lerp(sheenTop.a, sheenBottom.a, t) }, base);
-        return over({ ...scrim, a: t >= scrimEnd ? 0 : lerp(scrim.a, 0, t / scrimEnd) }, withSheen);
-    });
+    return Array.from({ length: 101 }, (_, step) =>
+        over({ ...sheenTop, a: lerp(sheenTop.a, sheenBottom.a, step / 100) }, base)
+    );
 };
 
 const surfaceTokens = [

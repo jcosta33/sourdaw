@@ -522,7 +522,7 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
                                                         : openPluginGui(device.externalInstanceId!));
                                                 }}
                                             >
-                                                <LayoutGrid className="size-3 text-primary" />
+                                                <LayoutGrid className="size-3 text-text-secondary" />
                                             </Button>
                                         </TooltipTrigger>
                                         <TooltipContent side="top">
@@ -550,7 +550,7 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
                                                     stateReplaceInputRef.current?.click();
                                                 }}
                                             >
-                                                <FileUp className="size-3 text-primary" />
+                                                <FileUp className="size-3 text-text-secondary" />
                                             </Button>
                                         </TooltipTrigger>
                                         <TooltipContent side="top">
