@@ -318,4 +318,24 @@ describe('projectAudioClipFadeSchedule', () => {
         expect(midRamp.events[1]?.gain).toBeCloseTo(0.6, 10);
         expect(midRamp.events[1]?.time).toBe(6);
     });
+
+    it('ramps pre-rolled starts past a partial fade-in end to fadeIn.endGain * clipGain', () => {
+        const result = projectAudioClipFadeSchedule({
+            ...programme,
+            first: { soundStartTime: 4, playDuration: 2, audibleStartTime: 5.5, preRollSeconds: 1.5 },
+            last: { soundStartTime: 4, playDuration: 2, audibleStartTime: 5.5, preRollSeconds: 1.5 },
+            microFadeOut: false,
+            fadeInEndTime: 5,
+            fadeIn: { startGain: 0, endGain: 0.5 },
+            fadeOut: null,
+        });
+
+        expect(result).toEqual({
+            initialGain: 0,
+            events: [
+                { kind: 'set', gain: 0, time: 5.5 },
+                { kind: 'linear', gain: 0.125, time: 5.503 },
+            ],
+        });
+    });
 });

@@ -79,7 +79,7 @@ function partialFadeInAttackEvents(input: FadeInput, effectiveStart: number, fad
     }
     return [
         { kind: 'set', gain: 0, time: effectiveStart },
-        { kind: 'linear', gain: resolvePartialHeadPlateauGain(input), time: effectiveStart + MICRO_FADE_SECONDS },
+        { kind: 'linear', gain: effectiveEndGain * clipGain, time: effectiveStart + MICRO_FADE_SECONDS },
     ];
 }
 

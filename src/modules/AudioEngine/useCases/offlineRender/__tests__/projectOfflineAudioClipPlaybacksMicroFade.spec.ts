@@ -296,4 +296,24 @@ describe('projectOfflineAudioClipPlaybacks skipMicroFade flags', () => {
         );
         expect(fadeInOnly[0]?.fadeOut).toEqual({ userStartSec: undefined });
     });
+
+    it('holds the partial fade-in endGain plateau when regionStartBeat trims past the fade-in end', () => {
+        const playbacks = project(
+            makeClip({
+                startBeat: 0,
+                endBeat: 10,
+                fadeInBeats: 4,
+                fadeInEndGain: 0.5,
+                fadeOutBeats: 0,
+            }),
+            {
+                regionStartBeat: 6,
+                regionStartSec: 3,
+                durationSeconds: 2,
+                regionEndSeconds: 2,
+            }
+        );
+        expect(playbacks).toHaveLength(1);
+        expect(playbacks[0]?.fadeIn).toEqual({ userEndSec: 0, startGain: 0.5, endGain: 0.5 });
+    });
 });

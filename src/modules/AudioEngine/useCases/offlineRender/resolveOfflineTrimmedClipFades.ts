@@ -71,7 +71,16 @@ function resolveEffectiveClipFadeBounds(input: ResolveOfflineTrimmedClipFadesInp
 }
 
 function computeTrimmedFadeIn(clip: TrimmedFadeClip, bounds: ClipFadeBounds): OfflineClipFadeIn | undefined {
-    if (clip.fadeInBeats <= 0 || bounds.inEndSec <= 0 || bounds.inEndSec <= bounds.clipStartSec) {
+    if (clip.fadeInBeats <= 0) {
+        return undefined;
+    }
+    if (bounds.inEndSec <= 0) {
+        if (clip.fadeInEndGain !== undefined && clip.fadeInEndGain < 1) {
+            return { userEndSec: 0, startGain: clip.fadeInEndGain, endGain: clip.fadeInEndGain };
+        }
+        return undefined;
+    }
+    if (bounds.inEndSec <= bounds.clipStartSec) {
         return undefined;
     }
     const startGain = clip.fadeInStartGain ?? 0;
