@@ -68,6 +68,22 @@ function captureModulationSnapshots(
     };
 }
 
+function buildVcaMemberPatchesForRemoval(
+    track: { id: string; kind: string },
+    remainingTracks: readonly { id: string; vcaGroupId: string | null }[]
+): NonNullable<RestoreTrackPayloadSnapshot['vcaMemberPatches']> {
+    if (track.kind !== 'vca') {
+        return [];
+    }
+    return remainingTracks
+        .filter((candidate) => candidate.vcaGroupId === track.id)
+        .map((candidate) => ({
+            trackId: candidate.id,
+            expectedVcaGroupId: null,
+            replacementVcaGroupId: track.id,
+        }));
+}
+
 /**
  * Snapshot everything `removeTrack` deletes for one track, so the inverse action
  * (`restoreTrack`) can replay it. Must run pre-execute, before the track is removed.
@@ -130,16 +146,7 @@ export function captureTrackRemovalSnapshot(
         sidechainRoutes.filter((route) => route.sourceTrackId === trackId || route.targetTrackId === trackId)
     );
     const modulators = modulationStore.value?.modulators ?? [];
-    const vcaMemberPatches =
-        track.kind === 'vca'
-            ? remainingTracks
-                  .filter((candidate) => candidate.vcaGroupId === trackId)
-                  .map((candidate) => ({
-                      trackId: candidate.id,
-                      expectedVcaGroupId: null,
-                      replacementVcaGroupId: trackId,
-                  }))
-            : [];
+    const vcaMemberPatches = buildVcaMemberPatchesForRemoval(track, remainingTracks);
 
     const snapshot: RestoreTrackPayloadSnapshot = {
         trackId,
