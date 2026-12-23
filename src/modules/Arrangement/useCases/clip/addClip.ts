@@ -37,6 +37,8 @@ type AddClipInput = {
     /** Optional source-clip loop anchor to preserve when duplicating or pasting (#4988). */
     loopOriginBeat?: number;
     followAction?: FollowAction;
+    skipMicroFadeIn?: boolean;
+    skipMicroFadeOut?: boolean;
 };
 
 function captureAudioTimeFields(input: AddClipInput) {
@@ -64,6 +66,17 @@ function captureAudioTimeFields(input: AddClipInput) {
         audioTimeFields.audioLoopPassOriginBeat = input.audioLoopPassOriginBeat;
     }
     return audioTimeFields;
+}
+
+function captureSkipMicroFadeFields(input: AddClipInput): Pick<Clip, 'skipMicroFadeIn' | 'skipMicroFadeOut'> {
+    const fields: Pick<Clip, 'skipMicroFadeIn' | 'skipMicroFadeOut'> = {};
+    if (input.skipMicroFadeIn === true) {
+        fields.skipMicroFadeIn = true;
+    }
+    if (input.skipMicroFadeOut === true) {
+        fields.skipMicroFadeOut = true;
+    }
+    return fields;
 }
 
 export function addClip(input: AddClipInput): Clip | null {
@@ -136,6 +149,7 @@ export function addClip(input: AddClipInput): Clip | null {
         ...loopOriginEntry(input.loopOriginBeat),
         followAction: input.followAction,
         isGhost: input.isGhost,
+        ...captureSkipMicroFadeFields(input),
     };
 
     updateTrack(input.trackId, (time) => ({ ...time, clips: [...time.clips, clip] }));

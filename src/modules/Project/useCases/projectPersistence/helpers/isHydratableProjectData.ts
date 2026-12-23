@@ -437,7 +437,15 @@ function isClip(value: unknown): value is ProjectClip {
         }) &&
         hasOptionalType({
             record: value,
-            keys: ['loopEnabled', 'generating', 'isGhost', 'isInlineEditing', 'isLinkedInstance'],
+            keys: [
+                'loopEnabled',
+                'generating',
+                'isGhost',
+                'isInlineEditing',
+                'isLinkedInstance',
+                'skipMicroFadeIn',
+                'skipMicroFadeOut',
+            ],
             type: 'boolean',
         }) &&
         hasOptionalType({

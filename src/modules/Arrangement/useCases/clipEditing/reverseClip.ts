@@ -131,6 +131,14 @@ export function reverseClip(clipId: string, reversedBufferId?: string): boolean 
             ...restampLoopOriginEntry(candidate, candidate.startBeat),
             ...audioSource,
         };
+        delete reversedClip.skipMicroFadeIn;
+        delete reversedClip.skipMicroFadeOut;
+        if (candidate.skipMicroFadeOut) {
+            reversedClip.skipMicroFadeIn = true;
+        }
+        if (candidate.skipMicroFadeIn) {
+            reversedClip.skipMicroFadeOut = true;
+        }
         if (remappedAudioOffsetBeats === undefined) {
             return reversedClip;
         }

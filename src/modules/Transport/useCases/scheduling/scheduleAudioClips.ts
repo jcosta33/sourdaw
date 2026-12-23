@@ -122,6 +122,8 @@ function partProgramme(part: ResolvedAudioPart) {
         part.gain,
         part.fadeInBeats,
         part.fadeOutBeats,
+        part.skipMicroFadeIn,
+        part.skipMicroFadeOut,
     ];
     if (!envelope) {
         return { source, envelope: null };
@@ -395,6 +397,21 @@ function prepareAudioPassSegments(input: AudioPassPreparation): AudioSegmentPlan
     return plans;
 }
 
+function resolveScheduledMicroFades(input: {
+    clip: ResolvedAudioPart;
+    firstPlan: AudioSegmentPlan;
+    now: number;
+    needsMicroFadeIn: boolean;
+    needsMicroFadeOut: boolean;
+}) {
+    const startsMidClip =
+        input.firstPlan.audibleStartTime > input.firstPlan.soundStartTime || input.now > input.firstPlan.soundStartTime;
+    return {
+        microFadeIn: input.needsMicroFadeIn && (startsMidClip || !input.clip.skipMicroFadeIn),
+        microFadeOut: input.needsMicroFadeOut && !input.clip.skipMicroFadeOut,
+    };
+}
+
 /**
  * Emits one resolved part's passes and returns the timing the part that
  * continues it is placed with, or null when nothing may continue it.
@@ -577,15 +594,22 @@ function emitAudioPart(
                         ),
                     };
                 }
+                const firstPlan = plans[0]!;
+                const microFades = resolveScheduledMicroFades({
+                    clip,
+                    firstPlan,
+                    now,
+                    needsMicroFadeIn,
+                    needsMicroFadeOut,
+                });
                 fadeSchedule = projectAudioClipFadeSchedule({
-                    first: plans[0]!,
+                    first: firstPlan,
                     last: plans[plans.length - 1]!,
                     now,
                     clipGain,
                     fadeInEndTime,
                     fadeOut,
-                    microFadeIn: needsMicroFadeIn,
-                    microFadeOut: needsMicroFadeOut,
+                    ...microFades,
                 });
                 // Only this acquired FREE fade node is reset. Cancel its entire
                 // former timeline: intrinsic gain cannot override a pooled unity event.

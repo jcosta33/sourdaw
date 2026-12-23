@@ -89,6 +89,8 @@ const CLIP_UNDEFINED_PROPERTIES = new Set([
     'sourceScaleName',
     'overrides',
     'kneadState',
+    'skipMicroFadeIn',
+    'skipMicroFadeOut',
 ]);
 const FREEZE_STATE_UNDEFINED_PROPERTIES = new Set([
     'freezeId',

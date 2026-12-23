@@ -1,0 +1,157 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import { MICRO_FADE_SECONDS } from '#/utils/clipFadeScheduleClamp';
+
+import {
+    type OfflineProjectableAudioClip,
+    projectOfflineAudioClipPlaybacks,
+} from '../projectOfflineAudioClipPlaybacks';
+import { scheduleOfflineClipSource } from '../scheduleOfflineClipSource';
+
+type ClipWithSkipFlags = OfflineProjectableAudioClip & {
+    skipMicroFadeIn?: boolean;
+    skipMicroFadeOut?: boolean;
+};
+
+function makeClip(overrides: Partial<ClipWithSkipFlags> = {}): ClipWithSkipFlags {
+    return {
+        id: 'clip-1',
+        startBeat: 0,
+        endBeat: 2,
+        loopLength: undefined,
+        loopEnabled: false,
+        loopOriginBeat: undefined,
+        stretchMode: 'off',
+        stretchRatio: 1,
+        gain: 1,
+        fadeInBeats: 0,
+        fadeOutBeats: 0,
+        audioOffsetBeats: 0,
+        audioOffsetSeconds: undefined,
+        audioLoopStartSeconds: undefined,
+        audioLoopPassEntrySeconds: undefined,
+        audioLoopPassOriginBeat: undefined,
+        ...overrides,
+    };
+}
+
+function project(
+    clip: ClipWithSkipFlags,
+    overrides: Partial<Parameters<typeof projectOfflineAudioClipPlaybacks>[0]> = {}
+) {
+    return projectOfflineAudioClipPlaybacks({
+        clip,
+        bufferDurationSeconds: 10,
+        regionStartBeat: 0,
+        regionStartSec: 0,
+        durationSeconds: 10,
+        compensationDelay: 0,
+        projectBeatToSeconds: (beat) => beat * 0.5, // 120 BPM
+        resolveTempoAtBeat: () => 120,
+        ...overrides,
+    });
+}
+
+function recordGainCalls() {
+    const calls: Array<{ node: number; op: 'set' | 'linear'; gain: number; time: number }> = [];
+    let nextNode = 0;
+    const context = {
+        createBufferSource: () => ({
+            buffer: null,
+            playbackRate: { value: 1 },
+            connect: vi.fn(),
+            start: vi.fn(),
+        }),
+        createGain: () => {
+            const node = nextNode++;
+            return {
+                gain: {
+                    value: 1,
+                    setValueAtTime: vi.fn((gain: number, time: number) => {
+                        calls.push({ node, op: 'set', gain, time });
+                    }),
+                    linearRampToValueAtTime: vi.fn((gain: number, time: number) => {
+                        calls.push({ node, op: 'linear', gain, time });
+                    }),
+                },
+                connect: vi.fn(),
+            };
+        },
+        createChannelSplitter: vi.fn(),
+        createChannelMerger: vi.fn(),
+    } as unknown as BaseAudioContext;
+    return { context, calls, destinationNode: {} as AudioNode };
+}
+
+describe('projectOfflineAudioClipPlaybacks skipMicroFade flags', () => {
+    it('omits fadeIn and fadeOut when skipMicroFadeIn and skipMicroFadeOut are true with zero user fades', () => {
+        const playbacks = project(makeClip({ skipMicroFadeIn: true, skipMicroFadeOut: true }));
+        expect(playbacks).toHaveLength(1);
+        expect(playbacks[0]?.fadeIn).toBeUndefined();
+        expect(playbacks[0]?.fadeOut).toBeUndefined();
+    });
+
+    it('schedules a flat unity gain node (no 3 ms ramp) when bounced clip suppresses micro-fades', () => {
+        const playbacks = project(makeClip({ skipMicroFadeIn: true, skipMicroFadeOut: true }));
+        const { context, calls, destinationNode } = recordGainCalls();
+        scheduleOfflineClipSource({
+            context,
+            destinationNode,
+            buffer: { duration: 1 } as AudioBuffer,
+            ...playbacks[0]!,
+            microFadeSeconds: MICRO_FADE_SECONDS,
+        });
+        const fadeNodeRamps = calls.filter((call) => call.op === 'linear');
+        expect(fadeNodeRamps).toEqual([]);
+    });
+
+    it('still schedules user fadeInBeats and fadeOutBeats when skipMicroFade flags are true', () => {
+        const playbacks = project(
+            makeClip({ skipMicroFadeIn: true, skipMicroFadeOut: true, fadeInBeats: 0.5, fadeOutBeats: 0.5 })
+        );
+        expect(playbacks[0]?.fadeIn).toEqual({ userEndSec: 0.25 });
+        expect(playbacks[0]?.fadeOut).toEqual({ userStartSec: 0.75 });
+    });
+
+    it('still emits 3 ms micro-fades on an unflagged clip', () => {
+        const playbacks = project(makeClip());
+        expect(playbacks[0]?.fadeIn).toEqual({ userEndSec: undefined });
+        expect(playbacks[0]?.fadeOut).toEqual({ userStartSec: undefined });
+    });
+
+    it('does not add cutAfterSec when skipMicroFadeOut is true and playback ends at regionEndSeconds', () => {
+        const playbacks = project(makeClip({ startBeat: 0, endBeat: 2, skipMicroFadeOut: true }), {
+            regionEndSeconds: 1,
+            durationSeconds: 1,
+        });
+        expect(playbacks).toHaveLength(1);
+        expect(playbacks[0]?.cutAfterSec).toBeUndefined();
+    });
+
+    it('still adds cutAfterSec when skipMicroFadeOut is true and playback runs past regionEndSeconds', () => {
+        const playbacks = project(makeClip({ startBeat: 0, endBeat: 4, skipMicroFadeOut: true }), {
+            regionEndSeconds: 1,
+            durationSeconds: 1,
+        });
+        expect(playbacks).toHaveLength(1);
+        expect(playbacks[0]?.cutAfterSec).toBeCloseTo(1, 6);
+    });
+
+    it('still adds cutAfterSec when an earlier loop pass stops open at regionEndSeconds even with skipMicroFadeOut', () => {
+        const playbacks = project(
+            makeClip({
+                startBeat: 0,
+                endBeat: 4,
+                loopEnabled: true,
+                loopLength: 2,
+                skipMicroFadeOut: true,
+            }),
+            {
+                regionEndSeconds: 1,
+                durationSeconds: 1,
+            }
+        );
+        expect(playbacks).toHaveLength(1);
+        expect(playbacks[0]?.cutAfterSec).toBeCloseTo(1, 6);
+    });
+});

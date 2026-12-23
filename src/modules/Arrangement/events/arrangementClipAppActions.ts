@@ -506,6 +506,8 @@ export type ArrangementClipAppAction =
                *  before reverse mirrored them still decode. */
               fadeInBeats?: number;
               fadeOutBeats?: number;
+              /** Optional exact micro-fade flag restore. Absent preserves legacy undo entries. */
+              skipMicroFadeCapture?: { in: boolean; out: boolean };
               /** Offset the restore puts back; optional so older undo entries still decode. */
               audioOffsetBeats?: number;
               /** Modern exact optional alias capture. Absent retains the older numeric/omitted contract. */

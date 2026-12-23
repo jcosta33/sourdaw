@@ -216,6 +216,7 @@ describe('bounceTrack', () => {
         const expectedBufferId = 'bounce-track-1-1234567890';
         expect(mocks.renderTrackOffline).toHaveBeenCalledWith(sourceTrack, 2, 8, {
             onScheduled: expect.any(Function),
+            onRenderedEdge: expect.any(Function),
             onWarning: expect.any(Function),
             includeInserts: true,
             includeSends: false,
@@ -935,6 +936,56 @@ describe('bounceTrack', () => {
 
             expect(didWrite).toBe(false);
             expect(mocks.notifyUser).not.toHaveBeenCalled();
+        });
+
+        it('wires onRenderedEdge into bouncedClip skipMicroFadeIn when frame 0 is non-silent', async () => {
+            const sourceTrack = createAudioTrack({
+                clips: [createAudioClip({ id: 'c1', startBeat: 2, endBeat: 8 })],
+            });
+            const makeBuffer = () => {
+                const data = Float32Array.from([0.5, 0.5, 0.5, 0]);
+                return {
+                    sampleRate: 48000,
+                    length: data.length,
+                    duration: data.length / 48000,
+                    numberOfChannels: 1,
+                    getChannelData: () => data,
+                } as unknown as AudioBuffer;
+            };
+            const bounceOptions = {
+                includeInserts: true,
+                includeSends: false,
+                includeAutomation: true,
+                normalization: 'off' as const,
+                tailHandling: 'off' as const,
+                destination: 'replace' as const,
+            };
+
+            setTrackStoreState({ tracks: [sourceTrack], selectedTrackId: 'track-1' });
+            mocks.renderTrackOffline.mockImplementationOnce(async (_track, _start, _end, options) => {
+                const opts = options as {
+                    onRenderedEdge?: (edge: { hasPreEdgeSound: boolean; preEdgeMatchesMicroFadeOut: boolean }) => void;
+                };
+                opts.onRenderedEdge?.({ hasPreEdgeSound: true, preEdgeMatchesMicroFadeOut: false });
+                return makeBuffer();
+            });
+            expect(await bounceTrack('track-1', bounceOptions)).toBe(true);
+            const withPreEdge = mocks.trackStore.value?.tracks[0]?.clips[0];
+            expect(Object.hasOwn(withPreEdge!, 'skipMicroFadeIn')).toBe(false);
+            expect(withPreEdge?.skipMicroFadeOut).toBe(true);
+
+            setTrackStoreState({ tracks: [sourceTrack], selectedTrackId: 'track-1' });
+            mocks.renderTrackOffline.mockImplementationOnce(async (_track, _start, _end, options) => {
+                const opts = options as {
+                    onRenderedEdge?: (edge: { hasPreEdgeSound: boolean; preEdgeMatchesMicroFadeOut: boolean }) => void;
+                };
+                opts.onRenderedEdge?.({ hasPreEdgeSound: false, preEdgeMatchesMicroFadeOut: false });
+                return makeBuffer();
+            });
+            expect(await bounceTrack('track-1', bounceOptions)).toBe(true);
+            const withoutPreEdge = mocks.trackStore.value?.tracks[0]?.clips[0];
+            expect(withoutPreEdge?.skipMicroFadeIn).toBe(true);
+            expect(withoutPreEdge?.skipMicroFadeOut).toBe(true);
         });
     });
 });
