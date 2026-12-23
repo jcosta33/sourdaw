@@ -25,19 +25,20 @@ function hasDuplicateTrackIds(tracks: readonly TrackWithId[]): boolean {
     return false;
 }
 
-function collectAlternativeIds(tracks: readonly TrackWithId[]): Set<string> {
-    const used = new Set<string>();
+function collectReservedIds(tracks: readonly TrackWithId[]): Set<string> {
+    const usedIds = new Set<string>();
     for (const track of tracks) {
+        usedIds.add(track.id);
         if (track.alternatives === undefined) {
             continue;
         }
         for (const alternative of track.alternatives) {
             if (typeof alternative.id === 'string') {
-                used.add(alternative.id);
+                usedIds.add(alternative.id);
             }
         }
     }
-    return used;
+    return usedIds;
 }
 
 function retagClips<TClip extends ClipWithTrackId>(
@@ -170,16 +171,15 @@ export function deduplicateTrackIds<TTrack extends TrackWithId>(tracks: TTrack[]
         return tracks;
     }
 
-    const used = new Set(tracks.map((track) => track.id));
+    const usedIds = collectReservedIds(tracks);
     const assigned = new Set<string>();
-    const usedAltIds = collectAlternativeIds(tracks);
     const assignedAltIds = new Set<string>();
 
     return tracks.map((track) => {
         const oldId = track.id;
         const isDuplicateTrackId = assigned.has(oldId);
-        const nextId = isDuplicateTrackId ? nextUniqueId(oldId, used) : oldId;
-        used.add(nextId);
+        const nextId = isDuplicateTrackId ? nextUniqueId(oldId, usedIds) : oldId;
+        usedIds.add(nextId);
         assigned.add(nextId);
 
         const nextClips = track.clips === undefined ? undefined : retagClips(track.clips, oldId, nextId);
@@ -187,7 +187,7 @@ export function deduplicateTrackIds<TTrack extends TrackWithId>(tracks: TTrack[]
             track,
             oldId,
             nextId,
-            usedAltIds,
+            usedAltIds: usedIds,
             assignedAltIds,
         });
 

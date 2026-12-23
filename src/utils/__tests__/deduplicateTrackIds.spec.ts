@@ -116,4 +116,33 @@ describe('deduplicateTrackIds', () => {
         expect(result[1]?.alternatives[0]?.clips[0]?.trackId).toBe('a-dup-2');
         expect(result[2]).toBe(existingSuffix);
     });
+
+    it('avoids cross-kind suffix collisions between track ids and alternative ids', () => {
+        const tracks = [
+            {
+                id: 'a',
+                activeAlternativeId: 'a-dup-2',
+                alternatives: [{ id: 'a-dup-2', clips: [] }],
+            },
+            {
+                id: 'a',
+                activeAlternativeId: 'alt-1',
+                alternatives: [{ id: 'alt-1', clips: [] }],
+            },
+            {
+                id: 'alt-1-dup-2',
+                activeAlternativeId: 'alt-1',
+                alternatives: [{ id: 'alt-1', clips: [] }],
+            },
+        ];
+
+        const result = deduplicateTrackIds(tracks);
+        const trackIds = result.map((track) => track.id);
+        const altIds = result.flatMap((track) => track.alternatives.map((alt) => alt.id));
+
+        expect(trackIds).toEqual(['a', 'a-dup-3', 'alt-1-dup-2']);
+        expect(altIds).toEqual(['a-dup-2', 'alt-1', 'alt-1-dup-3']);
+        expect(new Set([...trackIds, ...altIds]).size).toBe(6);
+        expect(result[2]?.activeAlternativeId).toBe('alt-1-dup-3');
+    });
 });

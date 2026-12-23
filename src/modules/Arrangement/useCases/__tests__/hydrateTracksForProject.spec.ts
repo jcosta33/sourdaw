@@ -55,4 +55,50 @@ describe('hydrateTracksForProject', () => {
         expect(second?.activeAlternativeId).toBe(second?.alternatives[0]?.id);
         expect(second?.activeAlternativeId).not.toBe(first?.activeAlternativeId);
     });
+
+    it('keeps alternative ids unique when row 0 already owns the renamed duplicate default alternative id', () => {
+        hydrateTracksForProject({
+            tracks: [
+                {
+                    id: 'a',
+                    name: 'A1',
+                    kind: 'audio',
+                    activeAlternativeId: 'a-dup-2-alt-default',
+                    alternatives: [{ id: 'a-dup-2-alt-default', name: 'Alt 1', clips: [] }],
+                },
+                {
+                    id: 'a',
+                    name: 'A2',
+                    kind: 'audio',
+                },
+            ],
+        });
+
+        const tracks = trackStore.value?.tracks ?? [];
+        const allAltIds = tracks.flatMap((track) => track.alternatives.map((alt) => alt.id));
+        expect(new Set(tracks.map((track) => track.id)).size).toBe(2);
+        expect(new Set(allAltIds).size).toBe(2);
+        expect(new Set(tracks.map((track) => track.activeAlternativeId)).size).toBe(2);
+        for (const track of tracks) {
+            expect(track.alternatives.some((alt) => alt.id === track.activeAlternativeId)).toBe(true);
+        }
+    });
+
+    it('keeps activeAlternativeId matching each track alternative when duplicate rows omit alternatives', () => {
+        hydrateTracksForProject({
+            tracks: [
+                { id: 'a', name: 'A1', kind: 'audio', activeAlternativeId: 'a-alt-default' },
+                { id: 'a', name: 'A2', kind: 'audio', activeAlternativeId: 'a-alt-default' },
+            ],
+        });
+
+        const tracks = trackStore.value?.tracks ?? [];
+        const allAltIds = tracks.flatMap((track) => track.alternatives.map((alt) => alt.id));
+        expect(new Set(tracks.map((track) => track.id)).size).toBe(2);
+        expect(new Set(allAltIds).size).toBe(2);
+        expect(new Set(tracks.map((track) => track.activeAlternativeId)).size).toBe(2);
+        for (const track of tracks) {
+            expect(track.activeAlternativeId).toBe(track.alternatives[0]?.id);
+        }
+    });
 });

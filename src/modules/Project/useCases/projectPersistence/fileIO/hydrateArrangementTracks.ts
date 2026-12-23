@@ -136,5 +136,5 @@ function hydrateTrack(track: HydratableProjectTrack): ProjectTrack {
 }
 
 export function hydrateArrangementTracks(tracks: readonly HydratableProjectTrack[]): ProjectTrack[] {
-    return breakTrackParentCycles(deduplicateTrackIds([...tracks]).map(hydrateTrack));
+    return breakTrackParentCycles(deduplicateTrackIds(tracks.map(hydrateTrack)));
 }

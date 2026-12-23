@@ -152,4 +152,46 @@ describe('hydrateArrangementTracks duplicate track ids', () => {
         expect(second?.activeAlternativeId).not.toBe(first?.activeAlternativeId);
         expect(second?.alternatives[0]?.clips[0]?.trackId).toBe('a-dup-2');
     });
+
+    it('keeps alternative ids unique when row 0 already owns the renamed duplicate default alternative id', () => {
+        const hydrated = hydrateArrangementTracks([
+            {
+                id: 'a',
+                name: 'A1',
+                kind: 'audio',
+                clips: [],
+                activeAlternativeId: 'a-dup-2-alt-default',
+                alternatives: [{ id: 'a-dup-2-alt-default', name: 'Alt 1', clips: [] }],
+            },
+            {
+                id: 'a',
+                name: 'A2',
+                kind: 'audio',
+                clips: [],
+            },
+        ]);
+
+        const allAltIds = hydrated.flatMap((track) => track.alternatives.map((alt) => alt.id));
+        expect(new Set(hydrated.map((track) => track.id)).size).toBe(2);
+        expect(new Set(allAltIds).size).toBe(2);
+        expect(new Set(hydrated.map((track) => track.activeAlternativeId)).size).toBe(2);
+        for (const track of hydrated) {
+            expect(track.alternatives.some((alt) => alt.id === track.activeAlternativeId)).toBe(true);
+        }
+    });
+
+    it('keeps activeAlternativeId matching each track alternative when duplicate rows omit alternatives', () => {
+        const hydrated = hydrateArrangementTracks([
+            { id: 'a', name: 'A1', kind: 'audio', clips: [], activeAlternativeId: 'a-alt-default' },
+            { id: 'a', name: 'A2', kind: 'audio', clips: [], activeAlternativeId: 'a-alt-default' },
+        ]);
+
+        const allAltIds = hydrated.flatMap((track) => track.alternatives.map((alt) => alt.id));
+        expect(new Set(hydrated.map((track) => track.id)).size).toBe(2);
+        expect(new Set(allAltIds).size).toBe(2);
+        expect(new Set(hydrated.map((track) => track.activeAlternativeId)).size).toBe(2);
+        for (const track of hydrated) {
+            expect(track.activeAlternativeId).toBe(track.alternatives[0]?.id);
+        }
+    });
 });

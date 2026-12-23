@@ -10,7 +10,7 @@ type HydrateTracksForProjectInput = {
 
 export function hydrateTracksForProject({ tracks }: HydrateTracksForProjectInput): void {
     trackStore.set({
-        tracks: breakTrackParentCycles(deduplicateTrackIds([...tracks]).map(normalizeTrack)),
+        tracks: breakTrackParentCycles(deduplicateTrackIds(tracks.map(normalizeTrack))),
         selectedTrackId: null,
     });
 }
