@@ -13,7 +13,6 @@ function Slider({
     trackClassName,
     rangeClassName,
     thumbClassName,
-    thumbCapClassName,
     defaultValue,
     value,
     onValueChange,
@@ -32,10 +31,7 @@ function Slider({
 }: ComponentProps<typeof SliderPrimitive.Root> & {
     trackClassName?: string;
     rangeClassName?: string;
-    /** The box that is dragged, which is the hit area and takes its place from its size. */
     thumbClassName?: string;
-    /** The metal drawn inside that box. */
-    thumbCapClassName?: string;
 }) {
     const computeValues = (): number[] => {
         if (value !== null && value !== undefined) {
@@ -103,7 +99,6 @@ function Slider({
                     canEdit={onValueChange !== undefined}
                     commitValue={gesture.commitValue}
                     thumbClassName={thumbClassName}
-                    thumbCapClassName={thumbCapClassName}
                     vertical={props.orientation === 'vertical'}
                     ariaLabel={ariaLabel}
                     ariaLabelledBy={ariaLabelledBy}
@@ -122,7 +117,6 @@ function SliderThumbNode({
     canEdit,
     commitValue,
     thumbClassName,
-    thumbCapClassName,
     vertical,
     ariaLabel,
     ariaLabelledBy,
@@ -136,7 +130,6 @@ function SliderThumbNode({
     canEdit: boolean;
     commitValue: (value: number[]) => void;
     thumbClassName?: string;
-    thumbCapClassName?: string;
     vertical: boolean;
     ariaLabel?: string;
     ariaLabelledBy?: string;
@@ -174,9 +167,8 @@ function SliderThumbNode({
                     // The line marks the value along the axis the thumb travels, and the cap turns with it.
                     "after:absolute after:bg-cap-pointer after:content-['']",
                     vertical
-                        ? 'h-2 w-3.5 after:inset-x-[2px] after:top-1/2 after:h-px after:-translate-y-1/2'
-                        : 'h-3.5 w-2 after:inset-y-[2px] after:left-1/2 after:w-px after:-translate-x-1/2',
-                    thumbCapClassName
+                        ? 'h-1/2 w-7/8 after:inset-x-[2px] after:top-1/2 after:h-px after:-translate-y-1/2'
+                        : 'h-7/8 w-1/2 after:inset-y-[2px] after:left-1/2 after:w-px after:-translate-x-1/2'
                 )}
             />
             {isEditing ? (

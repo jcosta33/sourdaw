@@ -273,6 +273,7 @@ function SwitchGallery(): ReactElement {
             <Switch checked={false} onCheckedChange={() => {}} aria-label="Gallery switch off" />
             <Switch checked onCheckedChange={() => {}} aria-label="Gallery switch on" />
             <Switch checked onCheckedChange={() => {}} aria-label="Gallery switch disabled" disabled />
+            <Switch checked={false} onCheckedChange={() => {}} aria-label="Gallery switch off disabled" disabled />
             <MechanicalSwitch checked={checked} onChange={setChecked} size="sm" label="Small" />
             <MechanicalSwitch checked={false} onChange={() => {}} label="Medium" />
             <MechanicalSwitch checked onChange={() => {}} size="lg" label="Large" />

@@ -56,7 +56,6 @@ export const HammondB3Layout = ({ device, trackId, parameters }: DeviceLayoutPro
                                         trackClassName="w-2 rounded-sm border border-control-rail-edge bg-surface-inset shadow-[inset_0_1px_2px_rgba(0,0,0,0.45)]"
                                         rangeClassName="[background:linear-gradient(180deg,var(--color-control-fill-peach-top)_0%,var(--color-control-fill-peach-bottom)_100%)] shadow-[0_0_10px_rgba(201,160,122,0.14)]"
                                         thumbClassName="size-5"
-                                        thumbCapClassName="h-2.5 w-[18px]"
                                         aria-label={param.name}
                                         onValueChange={(values) => {
                                             const nextValue = values[0];

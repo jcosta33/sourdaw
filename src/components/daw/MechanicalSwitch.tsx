@@ -46,7 +46,7 @@ export function MechanicalSwitch({
                 <div
                     className={cn(
                         'absolute inset-x-[1px] h-[62%] rounded-micro',
-                        'border border-border-soft border-t-[var(--color-switch-edge)] [background:linear-gradient(180deg,var(--surface-plate-top),var(--surface-base))]',
+                        'border-t border-t-[var(--color-switch-edge)] [background:linear-gradient(180deg,var(--surface-plate-top),var(--surface-base))]',
                         checked ? 'top-[5px]' : 'bottom-[1px]'
                     )}
                 />

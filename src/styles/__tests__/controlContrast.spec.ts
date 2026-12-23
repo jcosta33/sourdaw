@@ -184,8 +184,13 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
     )("keeps the $name moving part's edge at 3:1 or better on its track (on: $checked)", ({ element, checked }) => {
         render(element(checked));
         const track = screen.getByRole('switch');
-        const edges = [...track.querySelectorAll('*')]
-            .flatMap((part) => [...part.classList])
+        const partClasses = [...track.querySelectorAll('*')].flatMap((part) => [...part.classList]);
+        // The top edge is the only one drawn: no other border class, and no utility that draws its own.
+        expect(partClasses.filter((className) => /^(?:border|daw-|ring|outline)/u.test(className))).toEqual([
+            'border-t',
+            expect.stringMatching(/^border-t-\[var\(--[\w-]+\)\]$/u),
+        ]);
+        const edges = partClasses
             .map((className) => /^border-t-\[var\((--[\w-]+)\)\]$/u.exec(className)?.[1])
             .filter((token) => token !== undefined);
         const [edge, ...others] = edges;

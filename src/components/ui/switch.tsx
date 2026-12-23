@@ -26,7 +26,7 @@ export function Switch({ checked, onCheckedChange, className, ...props }: Switch
                 aria-hidden="true"
                 className={cn(
                     'absolute top-px left-px size-4 rounded-full transition-transform duration-fast',
-                    'border border-border-soft border-t-[var(--color-switch-edge)] [background:linear-gradient(180deg,var(--surface-plate-top),var(--surface-base))]',
+                    'border-t border-t-[var(--color-switch-edge)] [background:linear-gradient(180deg,var(--surface-plate-top),var(--surface-base))]',
                     checked && 'translate-x-4'
                 )}
             />
