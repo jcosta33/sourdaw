@@ -25,10 +25,10 @@ export function takePendingOverdubPass() {
     }
     let plannedClips: OverdubControllerRowsSnapshot[] | null = null;
 
-    function runInOrder<T>(
-        commit: (action: Extract<AppAction, { type: 'appendOverdubControllers' }> | null) => Promise<T>,
+    function runInOrder<TResult>(
+        commit: (action: Extract<AppAction, { type: 'appendOverdubControllers' }> | null) => Promise<TResult>,
         shouldPlan?: () => boolean
-    ): Promise<T> {
+    ): Promise<TResult> {
         const result = recordedControllerTakeState.overdubLanding.then(() => {
             if (shouldPlan?.() === false) {
                 return commit(null);
