@@ -109,6 +109,44 @@ describe('projectChannelBend', () => {
         expect('noteStartOnly' in points[2]!).toBe(false);
     });
 
+    it('carries both an earlier real bend and a later noteStartOnly switch row onto a trimmed clip head in recorded order', () => {
+        const pitchBends: MidiPitchBend[] = [
+            bend('real', 0, 4_096, 0),
+            { ...bend('switch', 2, 0, 0), noteStartOnly: true },
+        ];
+        const pastSwitch = projectChannelBend({
+            clips: [{ clip: { startBeat: 2.5, endBeat: 8, midiOffsetBeats: 2.5 }, controlChanges: [], pitchBends }],
+            frameAtBeat,
+        });
+        const atSwitch = projectChannelBend({
+            clips: [{ clip: { startBeat: 2, endBeat: 8, midiOffsetBeats: 2 }, controlChanges: [], pitchBends }],
+            frameAtBeat,
+        });
+
+        expect(
+            pastSwitch.map(({ beat, recordedBeat, value, noteStartOnly }) => ({
+                beat,
+                recordedBeat,
+                value,
+                noteStartOnly,
+            }))
+        ).toEqual([
+            { beat: 2.5, recordedBeat: 0, value: 4_096, noteStartOnly: undefined },
+            { beat: 2.5, recordedBeat: 2, value: 0, noteStartOnly: true },
+        ]);
+        expect(
+            atSwitch.map(({ beat, recordedBeat, value, noteStartOnly }) => ({
+                beat,
+                recordedBeat,
+                value,
+                noteStartOnly,
+            }))
+        ).toEqual([
+            { beat: 2, recordedBeat: 0, value: 4_096, noteStartOnly: undefined },
+            { beat: 2, recordedBeat: 2, value: 0, noteStartOnly: true },
+        ]);
+    });
+
     it('plays a trimmed head as the untrimmed clip when carried rows of one channel share a beat', () => {
         // An MPE switch-off writes a centred unscoped row and the channel's scoped wheel in one call, on one beat,
         // and the later of them in the list is the one in force. The carry must keep that order, not the order

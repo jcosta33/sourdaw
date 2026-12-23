@@ -75,6 +75,7 @@ export type OverdubControllerRowsSnapshot = {
         readonly beat: number;
         readonly channel: number;
         readonly channelScoped?: boolean;
+        readonly noteStartOnly?: boolean;
     }[];
 };
 /**
