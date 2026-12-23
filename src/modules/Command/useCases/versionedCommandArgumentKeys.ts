@@ -882,6 +882,7 @@ const schemaDefinitions = [
             channel: 0,
             channelScoped: 44,
             id: 1,
+            noteStartOnly: 44,
             value: 0,
         },
         required: ['beat', 'channel', 'id', 'value'],
