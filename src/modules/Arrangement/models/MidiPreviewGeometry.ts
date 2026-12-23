@@ -1,0 +1,297 @@
+import { countClipLoopPasses } from '#/utils/clipLoopProjection';
+
+import {
+    forEachMidiNoteRect,
+    type InlineMidiFrame,
+    type InlineMidiGeometryClip,
+    type MidiNoteLayout,
+    type MidiNoteRectStyle,
+    type MidiPitchWindow,
+    resolveMidiNoteLayout,
+    resolveMidiRowHeight,
+    resolveMidiRowTop,
+    visitMidiNoteRect,
+} from './InlineMidiGeometry';
+
+/**
+ * How a closed clip previews its notes. Notes of one pitch too close together to tell apart are
+ * drawn as one flat band, which blends into separate notes as the zoom opens them up. The inline
+ * editor and the hit test place every note and do not come through here.
+ *
+ * Everything that decides the picture comes from the notes, the clip's timing and the zoom. The
+ * view only limits which loop passes are walked, so scrolling never changes how a run looks.
+ */
+
+/** Note starts closer than this, in CSS pixels, form a run. */
+const CROWDED_GAP_CSS_PX = 2.5;
+/** At this mean gap only the band is drawn; one pixel above it only the notes. */
+const BAND_ONLY_GAP_CSS_PX = 1.5;
+const BAND_STRENGTH = 0.35;
+/** Starts closer than this are one onset, not two crowded ones. */
+const SAME_ONSET_BEATS = 1e-6;
+const PITCH_COUNT = 128;
+
+type Note = InlineMidiGeometryClip['midiNotes'][number];
+
+/**
+ * A note placed in the loop: it starts `start` beats into the clip on its first pass, which is
+ * `phase` beats into loop cycle `cycle`. A clip that draws one pass has one cycle.
+ */
+type Onset = { note: Note; start: number; phase: number; cycle: number };
+
+type SortedOnsets = { loopLength: number; offset: number; onsets: readonly Onset[] };
+
+type Clip = { duration: number; loopLength: number; lastPass: number; cssPixelsPerBeat: number };
+
+export type MidiPreviewStyle = Pick<MidiNoteRectStyle, 'pixelScale' | 'visibleBeats'> & {
+    /** Device pixels per unit of the frame, for the edges of a band. */
+    devicePixelsPerUnit?: number;
+};
+
+/** `strength` multiplies the clip's alpha. */
+type ShapeVisitor = (x: number, y: number, width: number, height: number, strength: number) => void;
+
+const sortedByNotes = new WeakMap<InlineMidiGeometryClip['midiNotes'], SortedOnsets>();
+
+/** The mean crowded gap of each pitch in CSS pixels, 0 when it has none. Refilled by every call. */
+const crowdedGapByPitch = new Float64Array(PITCH_COUNT);
+
+function sortOnsets(notes: InlineMidiGeometryClip['midiNotes'], loopLength: number, offset: number): readonly Onset[] {
+    const cached = sortedByNotes.get(notes);
+    if (cached && cached.loopLength === loopLength && cached.offset === offset) {
+        return cached.onsets;
+    }
+    const onsets = notes.map((note) => {
+        const start = note.startBeat - offset;
+        const cycle = loopLength > 0 ? Math.floor(start / loopLength) : 0;
+        return { note, start, cycle, phase: start - cycle * loopLength };
+    });
+    onsets.sort(
+        (first, second) =>
+            first.note.pitch - second.note.pitch ||
+            first.phase - second.phase ||
+            second.note.duration - first.note.duration
+    );
+    sortedByNotes.set(notes, { loopLength, offset, onsets });
+    return onsets;
+}
+
+function isDrawn({ duration }: Clip, note: Note, relStart: number): boolean {
+    return relStart < duration && relStart + note.duration > 0;
+}
+
+/** Measures one pitch, `onsets[from]` up to `onsets[to]`: its crowded gaps and whether any gap is open. */
+function measurePitch(clip: Clip, onsets: readonly Onset[], from: number, to: number) {
+    let sum = 0;
+    let count = 0;
+    let open = false;
+    let previous = Number.NaN;
+    let firstPhase = Number.NaN;
+    const addGap = (beats: number): void => {
+        const pixels = beats * clip.cssPixelsPerBeat;
+        if (pixels >= CROWDED_GAP_CSS_PX) {
+            open = true;
+        } else if (beats > SAME_ONSET_BEATS) {
+            sum += pixels;
+            count += 1;
+        }
+    };
+    for (let index = from; index < to; index++) {
+        const onset = onsets[index]!;
+        if (clip.loopLength === 0 && !isDrawn(clip, onset.note, onset.start)) {
+            continue;
+        }
+        if (Number.isNaN(previous)) {
+            firstPhase = onset.phase;
+        } else {
+            addGap(onset.phase - previous);
+        }
+        previous = onset.phase;
+    }
+    // The gap from the last note into the next pass.
+    if (clip.loopLength > 0) {
+        addGap(firstPhase + clip.loopLength - previous);
+    }
+    return { meanGap: count === 0 ? 0 : sum / count, open };
+}
+
+type Pitch = {
+    clip: Clip;
+    layout: MidiNoteLayout;
+    onsets: readonly Onset[];
+    from: number;
+    to: number;
+    meanGap: number;
+    devicePixelsPerUnit: number;
+    visit: ShapeVisitor;
+};
+
+/** One flat shape from a run's first start to its last start plus the mean gap, on device pixels. */
+function visitBand(pitch: Pitch, noteStrength: number, runStart: number, lastStart: number): void {
+    const { clip, layout, meanGap, devicePixelsPerUnit, visit } = pitch;
+    const { frame } = layout;
+    const snap = (value: number) => Math.round(value * devicePixelsPerUnit) / devicePixelsPerUnit;
+    const smallest = 1 / devicePixelsPerUnit;
+    const end = Math.min(clip.duration, lastStart + meanGap / clip.cssPixelsPerBeat);
+    const left = snap(frame.x + (Math.max(0, runStart) / clip.duration) * frame.width);
+    const right = Math.max(left + smallest, snap(frame.x + (end / clip.duration) * frame.width));
+    const rowTop = resolveMidiRowTop(layout, pitch.onsets[pitch.from]!.note.pitch);
+    const top = snap(rowTop);
+    const bottom = Math.max(top + smallest, snap(rowTop + resolveMidiRowHeight(layout)));
+    visit(left, top, right - left, bottom - top, BAND_STRENGTH * (1 - noteStrength));
+}
+
+/**
+ * A pitch whose every gap is crowded, seen too close for its notes to show at all, is one band from
+ * its first start to its last. Found without walking the passes, however many there are.
+ */
+function visitSolidLoop(pitch: Pitch): void {
+    const { clip, onsets, from, to } = pitch;
+    let first = Infinity;
+    let last = -Infinity;
+    for (let index = from; index < to; index++) {
+        const { note, start } = onsets[index]!;
+        const firstPass = Math.max(0, Math.floor(-(start + note.duration) / clip.loopLength) + 1);
+        const lastPass = Math.min(clip.lastPass, Math.ceil((clip.duration - start) / clip.loopLength) - 1);
+        if (firstPass > lastPass) {
+            continue;
+        }
+        first = Math.min(first, start + firstPass * clip.loopLength);
+        last = Math.max(last, start + lastPass * clip.loopLength);
+    }
+    if (first <= last) {
+        visitBand(pitch, 0, first, last);
+    }
+}
+
+/** Walks one pitch's starts in order, drawing lone notes as they are and each run as a run. */
+function visitRuns(pitch: Pitch, noteStrength: number, visibleBeats: MidiPreviewStyle['visibleBeats']): void {
+    const { clip, layout, onsets, from, to, visit } = pitch;
+    let firstCycle = 0;
+    let lastCycle = 0;
+    if (clip.loopLength > 0) {
+        firstCycle = Infinity;
+        lastCycle = -Infinity;
+        for (let index = from; index < to; index++) {
+            firstCycle = Math.min(firstCycle, onsets[index]!.cycle);
+            lastCycle = Math.max(lastCycle, onsets[index]!.cycle + clip.lastPass);
+        }
+        if (visibleBeats) {
+            // Two cycles beyond the view, so a run crossing an edge of it is whole where it shows.
+            firstCycle = Math.max(firstCycle, Math.floor(visibleBeats.from / clip.loopLength) - 2);
+            lastCycle = Math.min(lastCycle, Math.floor(visibleBeats.to / clip.loopLength) + 2);
+        }
+    }
+
+    const drawNote = (note: Note, relStart: number, strength: number): void => {
+        visitMidiNoteRect(layout, note, relStart, (_note, x, y, width, height) => {
+            visit(x, y, width, height, strength);
+        });
+    };
+
+    let held: Note | null = null;
+    let heldStart = 0;
+    let joinedBefore = false;
+    let runStart = 0;
+    /** Draws the held note, now that it is known whether the next one joins it. */
+    const release = (joinedAfter: boolean): void => {
+        if (!held) {
+            return;
+        }
+        if (!joinedBefore && !joinedAfter) {
+            drawNote(held, heldStart, 1);
+            return;
+        }
+        if (!joinedBefore) {
+            runStart = heldStart;
+        }
+        if (noteStrength > 0) {
+            drawNote(held, heldStart, noteStrength);
+        }
+        if (!joinedAfter) {
+            visitBand(pitch, noteStrength, runStart, heldStart);
+        }
+    };
+
+    for (let cycle = firstCycle; cycle <= lastCycle; cycle++) {
+        for (let index = from; index < to; index++) {
+            const onset = onsets[index]!;
+            const pass = cycle - onset.cycle;
+            if (pass < 0 || pass > clip.lastPass) {
+                continue;
+            }
+            const relStart = onset.start + pass * clip.loopLength;
+            if (!isDrawn(clip, onset.note, relStart) || (held && relStart - heldStart <= SAME_ONSET_BEATS)) {
+                continue;
+            }
+            const joined = held !== null && (relStart - heldStart) * clip.cssPixelsPerBeat < CROWDED_GAP_CSS_PX;
+            release(joined);
+            held = onset.note;
+            heldStart = relStart;
+            joinedBefore = joined;
+        }
+    }
+    release(false);
+}
+
+/**
+ * Calls `visit` for every shape a closed clip draws for its notes: each note that stands apart at
+ * full strength, and for each run of crowded notes its band and, while they can still be told
+ * apart, its notes. `visibleBeats` are arrangement beats.
+ */
+export function forEachMidiPreviewShape(
+    clip: InlineMidiGeometryClip,
+    frame: InlineMidiFrame,
+    window: MidiPitchWindow,
+    { pixelScale = 1, devicePixelsPerUnit = 1, visibleBeats }: MidiPreviewStyle,
+    visit: ShapeVisitor
+): void {
+    const duration = clip.endBeat - clip.startBeat;
+    if (duration <= 0 || frame.width <= 0) {
+        return;
+    }
+    const configured = clip.loopEnabled && clip.loopLength && clip.loopLength > 0 ? clip.loopLength : 0;
+    const lastPass = configured > 0 ? countClipLoopPasses(duration, configured) - 1 : 0;
+    const shape: Clip = {
+        duration,
+        loopLength: lastPass > 0 ? configured : 0,
+        lastPass,
+        cssPixelsPerBeat: frame.width / pixelScale / duration,
+    };
+    const onsets = sortOnsets(clip.midiNotes, shape.loopLength, clip.midiOffsetBeats ?? 0);
+    const layout = resolveMidiNoteLayout(duration, frame, window, { inline: false, pixelScale });
+    const visibleInClip = visibleBeats && {
+        from: visibleBeats.from - clip.startBeat,
+        to: visibleBeats.to - clip.startBeat,
+    };
+
+    let crowded = false;
+    let from = 0;
+    while (from < onsets.length) {
+        const pitch = onsets[from]!.note.pitch;
+        let to = from + 1;
+        while (to < onsets.length && onsets[to]!.note.pitch === pitch) {
+            to += 1;
+        }
+        const { meanGap, open } = measurePitch(shape, onsets, from, to);
+        crowdedGapByPitch[pitch] = meanGap;
+        if (meanGap > 0) {
+            crowded = true;
+            const run = { clip: shape, layout, onsets, from, to, meanGap, devicePixelsPerUnit, visit };
+            const noteStrength = Math.min(Math.max(meanGap - BAND_ONLY_GAP_CSS_PX, 0), 1);
+            if (noteStrength === 0 && !open && shape.loopLength > 0) {
+                visitSolidLoop(run);
+            } else {
+                visitRuns(run, noteStrength, visibleInClip);
+            }
+        }
+        from = to;
+    }
+
+    // Pitches with room between their notes draw as every note does.
+    forEachMidiNoteRect(clip, frame, window, { inline: false, pixelScale, visibleBeats }, (note, x, y, w, h) => {
+        if (!crowded || crowdedGapByPitch[note.pitch] === 0) {
+            visit(x, y, w, h, 1);
+        }
+    });
+}

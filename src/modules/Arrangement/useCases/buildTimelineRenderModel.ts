@@ -119,6 +119,28 @@ function applyRecordingOverlay(cachedModel: TimelineRenderModel, recClips: reado
     return { ...cachedModel, tracks: recordingOverlayCache.tracks, dataDirty: true };
 }
 
+type SourceMidiNotes = NonNullable<typeof midiStore.value>['notesByClipId'][string];
+
+const miniNotesBySource = new WeakMap<SourceMidiNotes, ClipRenderModel['midiNotes']>();
+
+/**
+ * A clip's notes as the renderers read them. The same array comes back for as long as the store
+ * holds the same notes, so what a renderer derives from it survives a rebuild of the model.
+ */
+function projectMidiNotes(notes: SourceMidiNotes): ClipRenderModel['midiNotes'] {
+    let projected = miniNotesBySource.get(notes);
+    if (!projected) {
+        projected = notes.map((note) => ({
+            id: note.id,
+            pitch: note.pitch,
+            startBeat: note.startBeat,
+            duration: note.duration,
+        }));
+        miniNotesBySource.set(notes, projected);
+    }
+    return projected;
+}
+
 // §74.1 — Coalesce stores into memoization holder.
 const renderCache: {
     model: TimelineRenderModel | null;
@@ -310,12 +332,7 @@ export function buildTimelineRenderModel(
                     color: clip.color || track.color,
                     type: clip.type,
                     muted: clip.muted,
-                    midiNotes: notes.map((node) => ({
-                        id: node.id,
-                        pitch: node.pitch,
-                        startBeat: node.startBeat,
-                        duration: node.duration,
-                    })),
+                    midiNotes: projectMidiNotes(notes),
                     audioBufferId: clip.audioBufferId,
                     audioProgramme:
                         clip.type === 'audio' && hasAudibleProgramme ? (programmeByClip.get(clip.id) ?? []) : undefined,
@@ -351,12 +368,7 @@ export function buildTimelineRenderModel(
                     color: ghost.color || '#3b82f6',
                     type: ghost.type,
                     muted: ghost.muted,
-                    midiNotes: (midiState?.notesByClipId[ghost.id] ?? []).map((node) => ({
-                        id: node.id,
-                        pitch: node.pitch,
-                        startBeat: node.startBeat,
-                        duration: node.duration,
-                    })),
+                    midiNotes: projectMidiNotes(midiState?.notesByClipId[ghost.id] ?? []),
                     audioBufferId: ghost.audioBufferId,
                     loopEnabled: ghost.loopEnabled,
                     loopLength: ghost.loopLength,
@@ -403,12 +415,7 @@ export function buildTimelineRenderModel(
                                       color: clip.color || track.color,
                                       type: clip.type,
                                       muted: clip.muted,
-                                      midiNotes: notes.map((node) => ({
-                                          id: node.id,
-                                          pitch: node.pitch,
-                                          startBeat: node.startBeat,
-                                          duration: node.duration,
-                                      })),
+                                      midiNotes: projectMidiNotes(notes),
                                       audioBufferId: clip.audioBufferId,
                                       loopEnabled: clip.loopEnabled,
                                       loopLength: clip.loopLength,

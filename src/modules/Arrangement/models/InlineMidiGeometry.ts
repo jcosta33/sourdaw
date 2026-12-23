@@ -191,6 +191,68 @@ const resolveLoopPasses = (
     return { first, last: Math.min(last, first + MAX_VISIBLE_LOOP_PASSES - 1) };
 };
 
+/** What places a note of one clip: its note area, its pitch window and the pixel-sized constants. */
+export type MidiNoteLayout = {
+    clipDuration: number;
+    frame: InlineMidiFrame;
+    window: MidiPitchWindow;
+    minWidth: number;
+    heightInset: number;
+};
+
+export const resolveMidiNoteLayout = (
+    clipDuration: number,
+    frame: InlineMidiFrame,
+    window: MidiPitchWindow,
+    { inline, pixelScale = 1 }: Pick<MidiNoteRectStyle, 'inline' | 'pixelScale'>
+): MidiNoteLayout => ({
+    clipDuration,
+    frame,
+    window,
+    minWidth: (inline ? INLINE_NOTE_MIN_WIDTH : PREVIEW_NOTE_MIN_WIDTH) * pixelScale,
+    heightInset: (inline ? 1 : 0) * pixelScale,
+});
+
+/** The top of a pitch's row, and how tall the row's notes are. */
+export const resolveMidiRowTop = ({ frame, window }: MidiNoteLayout, pitch: number): number => {
+    const pitchNorm = (pitch - window.minPitch) / (window.pitchRange + 1);
+    return frame.contentTop + frame.contentHeight - (pitchNorm + 1 / (window.pitchRange + 1)) * frame.contentHeight;
+};
+
+export const resolveMidiRowHeight = ({ frame, window, heightInset }: MidiNoteLayout): number =>
+    Math.max(1, frame.contentHeight / (window.pitchRange + 1)) - heightInset;
+
+type MidiNoteVisitor = (
+    note: InlineMidiGeometryClip['midiNotes'][number],
+    x: number,
+    y: number,
+    width: number,
+    height: number
+) => void;
+
+/** Visits the rectangle of a note starting `relStart` beats into the clip, clipped to the clip, if any shows. */
+export const visitMidiNoteRect = (
+    layout: MidiNoteLayout,
+    note: InlineMidiGeometryClip['midiNotes'][number],
+    relStart: number,
+    visit: MidiNoteVisitor
+): void => {
+    const { clipDuration, frame, minWidth } = layout;
+    if (relStart >= clipDuration || relStart + note.duration <= 0) {
+        return;
+    }
+    const nx = frame.x + (relStart / clipDuration) * frame.width;
+    if (nx >= frame.x + frame.width) {
+        return;
+    }
+    const nw = Math.max(minWidth, (note.duration / clipDuration) * frame.width);
+    const finalX = Math.max(nx, frame.x);
+    const finalW = Math.min(nw - (finalX - nx), frame.x + frame.width - finalX);
+    if (finalW > 0) {
+        visit(note, finalX, resolveMidiRowTop(layout, note.pitch), finalW, resolveMidiRowHeight(layout));
+    }
+};
+
 /**
  * Calls `visit` for every note rectangle the clip draws, loop repeats included,
  * in iteration order. Scalars rather than objects: a clip can hold very many
@@ -201,27 +263,17 @@ export const forEachMidiNoteRect = (
     frame: InlineMidiFrame,
     window: MidiPitchWindow,
     style: MidiNoteRectStyle,
-    visit: (
-        note: InlineMidiGeometryClip['midiNotes'][number],
-        x: number,
-        y: number,
-        width: number,
-        height: number
-    ) => void
+    visit: MidiNoteVisitor
 ): void => {
     const clipDuration = clip.endBeat - clip.startBeat;
     if (clipDuration <= 0) {
         return;
     }
-    const { x: clipX, width: clipW, contentTop, contentHeight } = frame;
-    const { minPitch, pitchRange } = window;
     const loopLen = clip.loopEnabled && clip.loopLength ? clip.loopLength : clipDuration;
     const midiOffset = clip.midiOffsetBeats ?? 0;
-    const pixelScale = style.pixelScale ?? 1;
-    const minWidth = (style.inline ? INLINE_NOTE_MIN_WIDTH : PREVIEW_NOTE_MIN_WIDTH) * pixelScale;
-    const heightInset = (style.inline ? 1 : 0) * pixelScale;
+    const layout = resolveMidiNoteLayout(clipDuration, frame, window, style);
 
-    const minBarBeats = clipW > 0 ? (minWidth * clipDuration) / clipW : 0;
+    const minBarBeats = frame.width > 0 ? (layout.minWidth * clipDuration) / frame.width : 0;
     const { first, last } = resolveLoopPasses(clip, clipDuration, loopLen, minBarBeats, style.visibleBeats);
     for (let pass = first; pass <= last; pass++) {
         const loopOffset = pass * loopLen;
@@ -229,24 +281,7 @@ export const forEachMidiNoteRect = (
             break;
         }
         for (const note of clip.midiNotes) {
-            const relStart = note.startBeat - midiOffset + loopOffset;
-            if (relStart >= clipDuration) {
-                continue;
-            }
-
-            const nx = clipX + (relStart / clipDuration) * clipW;
-            const nw = Math.max(minWidth, (note.duration / clipDuration) * clipW);
-            const pitchNorm = (note.pitch - minPitch) / (pitchRange + 1);
-            const ny = contentTop + contentHeight - (pitchNorm + 1 / (pitchRange + 1)) * contentHeight;
-            const nh = Math.max(1, contentHeight / (pitchRange + 1)) - heightInset;
-
-            if (relStart + note.duration > 0 && nx < clipX + clipW) {
-                const finalX = Math.max(nx, clipX);
-                const finalW = Math.min(nw - (finalX - nx), clipX + clipW - finalX);
-                if (finalW > 0) {
-                    visit(note, finalX, ny, finalW, nh);
-                }
-            }
+            visitMidiNoteRect(layout, note, note.startBeat - midiOffset + loopOffset, visit);
         }
     }
 };

@@ -12,6 +12,7 @@ import {
     resolveMidiClipFrame,
     resolveMidiPitchWindow,
 } from '../../models/InlineMidiGeometry';
+import { forEachMidiPreviewShape } from '../../models/MidiPreviewGeometry';
 import { type TimelineRenderModel, type ClipRenderModel } from '../../models/TimelineRenderModel';
 
 import { getAudioWaveformOccurrences, getAudioWaveformPeakPositions } from './audioWaveformSpan';
@@ -395,7 +396,7 @@ const drawMidiNotePreview = (
         return;
     }
 
-    const window = resolveMidiPitchWindow(clip.midiNotes, isInline, contentHeight);
+    const pitches = resolveMidiPitchWindow(clip.midiNotes, isInline, contentHeight);
     const alpha = ctx.globalAlpha;
 
     if (isInline) {
@@ -408,8 +409,8 @@ const drawMidiNotePreview = (
         // Horizontal lines for pitches
         ctx.strokeStyle = palette.gridBar.css;
         ctx.lineWidth = 0.5;
-        for (let index = 0; index <= window.pitchRange + 1; index++) {
-            const ly = contentTop + index * window.rowHeight;
+        for (let index = 0; index <= pitches.pitchRange + 1; index++) {
+            const ly = contentTop + index * pitches.rowHeight;
             ctx.beginPath();
             ctx.moveTo(clipX, ly);
             ctx.lineTo(clipX + clipW, ly);
@@ -418,26 +419,33 @@ const drawMidiNotePreview = (
     }
 
     ctx.fillStyle = ink.content.css;
+    const visibleBeats = { from: model.viewportStartBeat, to: model.viewportEndBeat };
 
-    forEachMidiNoteRect(
-        clip,
-        frame,
-        window,
-        { inline: isInline, visibleBeats: { from: model.viewportStartBeat, to: model.viewportEndBeat } },
-        (_note, x, y, width, height) => {
-            if (isInline) {
-                ctx.beginPath();
-                ctx.roundRect(x, y, width, height, 1);
-                ctx.fill();
-                // Note border when inline
-                ctx.strokeStyle = ink.edge.css;
-                ctx.lineWidth = 0.5;
-                ctx.stroke();
-            } else {
+    if (!isInline) {
+        const devicePixelsPerUnit = window.devicePixelRatio || 1;
+        forEachMidiPreviewShape(
+            clip,
+            frame,
+            pitches,
+            { visibleBeats, devicePixelsPerUnit },
+            (x, y, width, height, strength) => {
+                ctx.globalAlpha = alpha * strength;
                 ctx.fillRect(x, y, width, height);
             }
-        }
-    );
+        );
+        ctx.globalAlpha = alpha;
+        return;
+    }
+
+    forEachMidiNoteRect(clip, frame, pitches, { inline: true, visibleBeats }, (_note, x, y, width, height) => {
+        ctx.beginPath();
+        ctx.roundRect(x, y, width, height, 1);
+        ctx.fill();
+        // Note border when inline
+        ctx.strokeStyle = ink.edge.css;
+        ctx.lineWidth = 0.5;
+        ctx.stroke();
+    });
 };
 
 const drawWaveformPeaks = (

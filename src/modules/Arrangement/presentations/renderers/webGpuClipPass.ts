@@ -8,6 +8,7 @@ import {
     resolveMidiClipFrame,
     resolveMidiPitchWindow,
 } from '../../models/InlineMidiGeometry';
+import { forEachMidiPreviewShape } from '../../models/MidiPreviewGeometry';
 import { type ClipRenderModel, type TimelineRenderModel } from '../../models/TimelineRenderModel';
 
 import { getAudioWaveformOccurrences, getAudioWaveformPeakPositions } from './audioWaveformSpan';
@@ -232,23 +233,30 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
         }
         // The note area, pitch window, repeats and bar sizes come from the shared law, so this
         // pass draws what the Canvas renderer draws and what a click acts on.
+        const visibleBeats = { from: model.viewportStartBeat, to: model.viewportEndBeat };
+        const fill = (x: number, y: number, shapeWidth: number, shapeHeight: number, strength: number): void => {
+            if (x + shapeWidth < 0 || x > width) {
+                return;
+            }
+            batch.rect(x, y, x + shapeWidth, y + shapeHeight, ink.content.rgba, alpha * strength);
+        };
+        if (!isInline) {
+            forEachMidiPreviewShape(clip, frame, pitchWindow, { pixelScale: dpr, visibleBeats }, fill);
+            return;
+        }
         forEachMidiNoteRect(
             clip,
             frame,
             pitchWindow,
-            {
-                inline: isInline,
-                pixelScale: dpr,
-                visibleBeats: { from: model.viewportStartBeat, to: model.viewportEndBeat },
-            },
+            { inline: true, pixelScale: dpr, visibleBeats },
             (_note, x, y, noteWidth, noteHeight) => {
                 if (x + noteWidth < 0 || x > width) {
                     return;
                 }
-                batch.rect(x, y, x + noteWidth, y + noteHeight, ink.content.rgba, alpha);
+                fill(x, y, noteWidth, noteHeight, 1);
                 // An edge on the left keeps two touching notes of one pitch apart.
                 const noteEdge = Math.max(1, dpr / 2);
-                if (isInline && noteWidth > noteEdge * 2) {
+                if (noteWidth > noteEdge * 2) {
                     batch.rect(x, y, x + noteEdge, y + noteHeight, ink.edge.rgba, alpha);
                 }
             }

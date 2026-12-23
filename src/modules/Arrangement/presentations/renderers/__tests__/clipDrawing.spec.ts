@@ -299,6 +299,99 @@ describe('drawClip (Coordinate Conventions)', () => {
         expect(nameCalls).toEqual([]);
     });
 
+    describe('closely packed preview notes', () => {
+        /** One pitch every `spacing` beats; the clips here are 25 px a beat. */
+        const packed = (spacing: number, beats = 8) =>
+            Array.from({ length: Math.round(beats / spacing) }, (_unused, index) => ({
+                id: `hat-${index}`,
+                pitch: 60,
+                startBeat: index * spacing,
+                duration: spacing / 2,
+            }));
+        const hats = (overrides: Partial<ClipRenderModel>): ClipRenderModel => ({
+            id: 'hats',
+            startBeat: 0,
+            endBeat: 8,
+            name: 'Hats',
+            type: 'midi',
+            color: '#000',
+            muted: false,
+            midiNotes: [],
+            fadeInBeats: 0,
+            fadeOutBeats: 0,
+            ...overrides,
+        });
+        /** The note and band fills: those in the content ink no taller than a note row. */
+        const drawn = (clip: ClipRenderModel, viewportStartBeat = 0) => {
+            const content = readTimelinePalette().clipInk('#000', 'rest').content.css;
+            const shapes: { x: number; width: number; alpha: number }[] = [];
+            mockCtx.fillRect = vi.fn((x: number, _y: number, width: number, height: number) => {
+                if (mockCtx.fillStyle === content && height <= 30) {
+                    shapes.push({ x, width, alpha: Math.round(mockCtx.globalAlpha * 1000) / 1000 });
+                }
+            });
+            const model = create_test_model({ viewportStartBeat, viewportEndBeat: viewportStartBeat + 16 });
+            drawClip(mockCtx, clip, model, 0, 80);
+            return shapes;
+        };
+
+        it('draws notes 0.5 px apart as one band and no single notes', () => {
+            expect(drawn(hats({ midiNotes: packed(0.02) }))).toEqual([{ x: 0, width: 200, alpha: 0.35 }]);
+        });
+
+        it('draws notes 2 px apart at half strength over a band at 0.175', () => {
+            const shapes = drawn(hats({ midiNotes: packed(0.08) }));
+
+            expect(shapes.filter((shape) => shape.alpha === 0.5)).toHaveLength(100);
+            expect(shapes.filter((shape) => shape.alpha === 0.175)).toEqual([{ x: 0, width: 200, alpha: 0.175 }]);
+            expect(shapes).toHaveLength(101);
+        });
+
+        it('leaves notes 3 px apart as they are', () => {
+            const shapes = drawn(hats({ midiNotes: packed(0.12) }));
+
+            expect(shapes).toHaveLength(67);
+            expect(shapes.every((shape) => shape.alpha === 1)).toBe(true);
+        });
+
+        it('keeps a sparse pitch of the same clip at full strength', () => {
+            const sparse = [1, 5].map((startBeat) => ({ id: `kick-${startBeat}`, pitch: 72, startBeat, duration: 1 }));
+
+            const shapes = drawn(hats({ midiNotes: [...packed(0.02), ...sparse] }));
+
+            expect(shapes.filter((shape) => shape.alpha === 1).map((shape) => shape.x)).toEqual([25, 125]);
+            expect(shapes.filter((shape) => shape.alpha === 0.35)).toHaveLength(1);
+        });
+
+        it.each([
+            { loopLength: 1, spacing: 0.02, alpha: 0.35 },
+            { loopLength: 0.96, spacing: 0.08, alpha: 0.175 },
+        ])('draws one band across the passes of a loop of $loopLength beats', ({ loopLength, spacing, alpha }) => {
+            const shapes = drawn(hats({ loopEnabled: true, loopLength, midiNotes: packed(spacing, loopLength) }));
+
+            expect(shapes.filter((shape) => shape.alpha === alpha)).toEqual([{ x: 0, width: 200, alpha }]);
+        });
+
+        it('draws the same runs at two scroll positions', () => {
+            const clip = hats({ endBeat: 96, loopEnabled: true, loopLength: 0.96, midiNotes: packed(0.08, 0.96) });
+            /**
+             * Every shape between beats 12.02 and 17.98, on screen at both positions, as beats and
+             * strength. The window's ends fall between note starts.
+             */
+            const in_beats = (viewportStartBeat: number) =>
+                drawn(clip, viewportStartBeat).flatMap(({ x, width, alpha }) => {
+                    const from = Math.max(12.02, x / 25 + viewportStartBeat);
+                    const to = Math.min(17.98, (x + width) / 25 + viewportStartBeat);
+                    return to > from ? [[from.toFixed(2), to.toFixed(2), alpha]] : [];
+                });
+
+            const near = in_beats(10);
+
+            expect(near.length).toBeGreaterThan(70);
+            expect(in_beats(12)).toEqual(near);
+        });
+    });
+
     it('does not stack-overflow when an inline-editing clip has very many notes', () => {
         // Regression: the inline path used Math.min(...notes.map()) / Math.max(...),
         // which throws `RangeError: Maximum call stack size exceeded` once the spread

@@ -2310,6 +2310,84 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
         );
     });
 
+    /** One pitch every `spacing` beats through a clip of 8 beats, which is 200 px wide. */
+    const packed = (spacing: number, beats = 8) =>
+        Array.from({ length: Math.round(beats / spacing) }, (_unused, index) => ({
+            id: `hat-${index}`,
+            pitch: 60,
+            startBeat: index * spacing,
+            duration: spacing / 2,
+        }));
+    const shapes = (rects: DecodedRect[]): DecodedRect[] =>
+        rects_in(rects, content_ink('#446688')).filter((rect) => rect.upright);
+    const at_alpha = (rects: DecodedRect[], alpha: number): DecodedRect[] =>
+        shapes(rects).filter((rect) => Math.abs(rect.alpha - alpha) < 1e-4);
+
+    it('draws notes 0.5 px apart as one band and no single notes', async () => {
+        const rects = await render_midi(midi_model({ notes: packed(0.02) }));
+
+        expect(shapes(rects)).toHaveLength(1);
+        expect(at_alpha(rects, 0.35)).toEqual([expect.objectContaining({ x1: 50, x2: 250 })]);
+    });
+
+    it('draws notes 2 px apart at half strength over a band at 0.175', async () => {
+        const rects = await render_midi(midi_model({ notes: packed(0.08) }));
+
+        expect(at_alpha(rects, 0.5)).toHaveLength(100);
+        expect(at_alpha(rects, 0.175)).toEqual([expect.objectContaining({ x1: 50, x2: 250 })]);
+        expect(shapes(rects)).toHaveLength(101);
+    });
+
+    it('leaves notes 3 px apart as they are', async () => {
+        const rects = await render_midi(midi_model({ notes: packed(0.12) }));
+
+        expect(at_alpha(rects, 1)).toHaveLength(67);
+        expect(shapes(rects)).toHaveLength(67);
+    });
+
+    it('keeps a sparse pitch of the same clip at full strength', async () => {
+        const sparse = [1, 5].map((startBeat) => ({ id: `kick-${startBeat}`, pitch: 72, startBeat, duration: 1 }));
+
+        const rects = await render_midi(midi_model({ notes: [...packed(0.02), ...sparse] }));
+
+        expect(at_alpha(rects, 0.35)).toHaveLength(1);
+        expect(at_alpha(rects, 1).map((rect) => rect.x1)).toEqual([expect.closeTo(75, 3), expect.closeTo(175, 3)]);
+    });
+
+    it.each([
+        { loopLength: 1, spacing: 0.02, alpha: 0.35 },
+        { loopLength: 0.96, spacing: 0.08, alpha: 0.175 },
+    ])('draws one band across the passes of a loop of $loopLength beats', async ({ loopLength, spacing, alpha }) => {
+        const clip = { loopEnabled: true, loopLength, notes: packed(spacing, loopLength) };
+
+        const rects = await render_midi(midi_model(clip));
+
+        expect(at_alpha(rects, alpha)).toEqual([expect.objectContaining({ x1: 50, x2: 250 })]);
+    });
+
+    it('draws the same runs at two scroll positions', async () => {
+        const clip = { startBeat: 0, endBeat: 96, loopEnabled: true, loopLength: 0.96, notes: packed(0.08, 0.96) };
+        /**
+         * Every shape between beats 12.02 and 17.98, on screen at both positions, as beats and
+         * strength. The window's ends fall between note starts.
+         */
+        const in_beats = async (viewportStartBeat: number) => {
+            const view = { viewportStartBeat, viewportEndBeat: viewportStartBeat + 16 };
+            const rects = await render_midi(midi_model(clip, view));
+            return [0.5, 0.175].flatMap((alpha) =>
+                at_alpha(rects, alpha).flatMap((rect) => {
+                    const from = Math.max(12.02, rect.x1 / 25 + viewportStartBeat);
+                    const to = Math.min(17.98, rect.x2 / 25 + viewportStartBeat);
+                    return to > from ? [[from.toFixed(2), to.toFixed(2), alpha]] : [];
+                })
+            );
+        };
+
+        const near = await in_beats(10);
+        expect(near.length).toBeGreaterThan(70);
+        expect(await in_beats(12)).toEqual(near);
+    });
+
     it('draws every note of a dense inline clip rather than the first 300', async () => {
         const notes = Array.from({ length: 400 }, (_unused, index) => ({
             id: `n${index}`,
