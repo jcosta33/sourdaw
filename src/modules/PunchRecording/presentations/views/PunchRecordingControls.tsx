@@ -56,17 +56,20 @@ const NumberField = ({
         setDraft(String(value));
     }, [value]);
 
+    const syncCommittedDraft = async (pending: Promise<number | undefined>): Promise<void> => {
+        const committed = await pending;
+        if (committed !== undefined) {
+            setDraft(String(committed));
+        }
+    };
+
     const commit = (): void => {
         const parsed = Number.parseFloat(draft);
         const next = Number.isFinite(parsed) ? Math.max(min, parsed) : min;
         setDraft(String(next));
         const result = onCommit(next);
         if (result && typeof result.then === 'function') {
-            void result.then((committed) => {
-                if (committed !== undefined) {
-                    setDraft(String(committed));
-                }
-            });
+            void syncCommittedDraft(result);
         }
     };
 

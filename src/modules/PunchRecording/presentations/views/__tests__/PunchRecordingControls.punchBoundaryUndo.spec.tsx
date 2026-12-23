@@ -245,11 +245,11 @@ describe('PunchRecordingControls punch boundary undo/redo integration', () => {
 
         await waitFor(() => {
             expect(notifications).toHaveLength(1);
+            expect(inInput).toHaveValue(4);
         });
 
         expect(notifications[0]?.level).toBe('warning');
         expect(getPunchRegion()).toEqual({ punchInBeat: 4, punchOutBeat: 16 });
         expect(undoStore.value?.past).toHaveLength(0);
-        expect(inInput).toHaveValue(4);
     });
 });
