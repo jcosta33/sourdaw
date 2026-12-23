@@ -193,6 +193,9 @@ function canonicalRetreatMatchesPrevious(
 }
 
 function audioSourceRetreatHolds(previous: CrossfadeSnapshot, next: CrossfadeSnapshot, clipBDelta: number): boolean {
+    if (next.clipBAudioSource !== undefined && !Object.hasOwn(next.clipBAudioSource, 'audioOffsetSeconds')) {
+        return false;
+    }
     if (clipBDelta === 0) {
         return isSameClipAudioSource(previous.clipBAudioSource ?? {}, next.clipBAudioSource ?? {});
     }

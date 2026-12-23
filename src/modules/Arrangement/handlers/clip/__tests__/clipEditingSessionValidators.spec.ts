@@ -417,6 +417,20 @@ describe('glue, crossfade, loop, and duplicate session validators (#8312 slice 2
         const { clipBAudioSource: _n, ...beatNext } = next;
         expect(cfEntry(beatPrev, beatNext)).toBe(true);
         expect(cfEntry(beatPrev, { ...beatNext, clipBLoopOriginBeat: 999 })).toBe(false);
+        expect(
+            cfEntry(
+                { ...previous, clipBAudioSource: {} },
+                {
+                    ...next,
+                    clipBStartBeat: previous.clipBStartBeat,
+                    clipAFadeOutBeats: 0.25,
+                    clipBFadeInBeats: 0.25,
+                    clipBAudioOffsetBeats: previous.clipBAudioOffsetBeats,
+                    clipBMidiOffsetBeats: previous.clipBMidiOffsetBeats,
+                    clipBAudioSource: {},
+                }
+            )
+        ).toBe(false);
     });
 
     it('validates setClipLoop and setClipLoopLength edge cases', () => {
