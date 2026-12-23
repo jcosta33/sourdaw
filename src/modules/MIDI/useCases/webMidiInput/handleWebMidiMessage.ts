@@ -2,8 +2,9 @@ import { logger } from '#/infra/logger/appLogger';
 import { transportStore } from '#/modules/Transport/stores';
 import { PITCH_BEND_CENTER } from '#/utils/midiData';
 
-import { CC_RESET_ALL_CONTROLLERS } from '../../models/MidiControllerState';
+import { CC_RESET_ALL_CONTROLLERS, isHeldPedalCc } from '../../models/MidiControllerState';
 import { createWebMidiNoteKey, MPE_SLIDE_CC, type WebMidiInputMessage } from '../../models/WebMidiTypes';
+import { admitHeldPedal } from '../../repositories/webMidi/admitHeldPedal';
 import { admitPitchBend } from '../../repositories/webMidi/admitPitchBend';
 import { admitResetAllControllers } from '../../repositories/webMidi/admitResetAllControllers';
 import { captureAdmittedWheels } from '../../repositories/webMidi/captureAdmittedWheels';
@@ -366,6 +367,9 @@ export function handleWebMidiMessage(event: WebMidiInputMessage): Promise<void> 
             }
             if (message.cc === CC_RESET_ALL_CONTROLLERS) {
                 admitResetAllControllers(channel);
+            }
+            if (isHeldPedalCc(message.cc)) {
+                admitHeldPedal(channel, message.cc, message.value);
             }
             const dispatchTime = admitQueuedCcDispatchTime(channel, message.cc, message.value, timeStamp);
             return dispatchExpressionHandler(channel, () => {
