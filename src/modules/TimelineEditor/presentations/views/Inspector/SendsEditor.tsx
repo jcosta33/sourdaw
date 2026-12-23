@@ -4,6 +4,7 @@ import { Plus } from 'lucide-react';
 
 import { DawEmptyState } from '#/components/daw/DawEmptyState';
 import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
+import { DawHitArea } from '#/components/daw/DawHitArea';
 import { DawMicroBadge } from '#/components/daw/DawMicroBadge';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
@@ -104,22 +105,20 @@ const SendCard = ({ track, bus, send }: SendCardProps): ReactElement => {
                             <span className="text-[10px] font-mono text-muted-foreground w-8 text-right">
                                 {formatSendLevel(level)}
                             </span>
-                            <Button
-                                variant="bare"
-                                size="bare"
-                                type="button"
-                                className="shrink-0"
-                                onClick={togglePreFader}
-                                aria-label={`Toggle send to ${bus.name} ${isPreFader ? 'post' : 'pre'}-fader`}
-                                title={isPreFader ? 'Pre-fader (click for post)' : 'Post-fader (click for pre)'}
-                            >
-                                <DawMicroBadge
-                                    tone={isPreFader ? 'peach' : 'muted'}
-                                    className={cn('transition-colors', !isPreFader && 'hover:text-foreground')}
+                            <span className="shrink-0 rounded">
+                                <DawHitArea
+                                    onClick={togglePreFader}
+                                    aria-label={`Toggle send to ${bus.name} ${isPreFader ? 'post' : 'pre'}-fader`}
+                                    title={isPreFader ? 'Pre-fader (click for post)' : 'Post-fader (click for pre)'}
                                 >
-                                    {isPreFader ? 'PRE' : 'POST'}
-                                </DawMicroBadge>
-                            </Button>
+                                    <DawMicroBadge
+                                        tone={isPreFader ? 'peach' : 'muted'}
+                                        className={cn('flex transition-colors', !isPreFader && 'hover:text-foreground')}
+                                    >
+                                        {isPreFader ? 'PRE' : 'POST'}
+                                    </DawMicroBadge>
+                                </DawHitArea>
+                            </span>
                         </Row>
                     }
                     valueClassName="font-normal"

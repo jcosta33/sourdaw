@@ -5,6 +5,7 @@
 import { type ReactElement } from 'react';
 
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
+import { DawHitArea } from '#/components/daw/DawHitArea';
 import { DawPluginSectionHeader } from '#/components/daw/DawPluginSectionHeader';
 import { DawPluginToggle } from '#/components/daw/DawPluginToggle';
 import { RotaryKnob, type GestureAuthority } from '#/components/daw/RotaryKnob';
@@ -101,19 +102,24 @@ export const ProofEqSection = ({ patch, gestureOwner, gestureAuthority, onPatchC
                         key={EQ_BAND_KEYS[i]}
                     >
                         {/* Enable toggle */}
-                        <Button
-                            variant="bare"
-                            size="bare"
-                            type="button"
-                            aria-label={`EQ ${EQ_BAND_LABELS[i]!} band`}
-                            aria-pressed={band.enabled}
-                            className={`w-2 h-2 rounded-full cursor-pointer ${band.enabled ? '' : 'opacity-20'}`}
-                            style={{ backgroundColor: BAND_COLORS[i] }}
-                            onClick={() => {
-                                const next = !band.enabled;
-                                updatePatch(i, 'enabled', next);
-                            }}
-                        />
+                        {/* The 20px press area reaches into the space around the dot and takes no layout of its own. */}
+                        <span className="-mt-2.5 -mb-0.5 block size-5 rounded-full">
+                            <DawHitArea
+                                aria-label={`EQ ${EQ_BAND_LABELS[i]!} band`}
+                                aria-pressed={band.enabled}
+                                onClick={() => {
+                                    const next = !band.enabled;
+                                    updatePatch(i, 'enabled', next);
+                                }}
+                            >
+                                <span className="flex size-5 items-end justify-center pb-0.5">
+                                    <span
+                                        className={`size-2 rounded-full ${band.enabled ? '' : 'opacity-20'}`}
+                                        style={{ backgroundColor: BAND_COLORS[i] }}
+                                    />
+                                </span>
+                            </DawHitArea>
+                        </span>
 
                         {/* Frequency */}
                         <RotaryKnob

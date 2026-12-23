@@ -3,12 +3,12 @@
  */
 import { type ReactElement } from 'react';
 
+import { DawHitArea } from '#/components/daw/DawHitArea';
 import { DawPluginLed } from '#/components/daw/DawPluginLed';
 import { DawPluginReadoutList } from '#/components/daw/DawPluginReadoutList';
 import { DawPluginSectionHeader } from '#/components/daw/DawPluginSectionHeader';
 import { DawReadoutRow } from '#/components/daw/DawReadoutRow';
 import { Grid, Row, Stack } from '#/components/layout';
-import { Button } from '#/components/ui/button';
 
 import { grColor, grTextColor } from './crustMeterColors';
 
@@ -210,24 +210,26 @@ export const CrustMeteringStrip = ({
             <MeterSection
                 title="TP max"
                 actions={
-                    <Button
-                        variant="bare"
-                        size="bare"
-                        type="button"
-                        onClick={onResetTp}
-                        aria-label="Reset true peak indicator"
-                        title="Reset true peak indicator"
-                        className="size-6 shrink-0 rounded-full border-0 bg-transparent p-0"
-                    >
-                        <span
-                            data-testid="true-peak-status-light"
-                            aria-hidden="true"
-                            className="size-2 rounded-full"
-                            style={{
-                                background: truepeakExceeded ? 'var(--color-state-clip)' : 'var(--color-state-success)',
-                            }}
-                        />
-                    </Button>
+                    <div className="size-6 shrink-0 rounded-full">
+                        <DawHitArea
+                            onClick={onResetTp}
+                            aria-label="Reset true peak indicator"
+                            title="Reset true peak indicator"
+                        >
+                            <span className="flex size-6 items-center justify-center">
+                                <span
+                                    data-testid="true-peak-status-light"
+                                    aria-hidden="true"
+                                    className="size-2 rounded-full"
+                                    style={{
+                                        background: truepeakExceeded
+                                            ? 'var(--color-state-clip)'
+                                            : 'var(--color-state-success)',
+                                    }}
+                                />
+                            </span>
+                        </DawHitArea>
+                    </div>
                 }
             >
                 <Row justify="between">
