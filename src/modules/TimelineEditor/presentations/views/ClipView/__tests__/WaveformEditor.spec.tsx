@@ -152,13 +152,17 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     isDesktopRuntime: vi.fn(() => false),
 }));
 
+const mockTrackState = vi.hoisted(() => ({
+    value: { tracks: [] as Array<{ id: string; kind: string; activeAlternativeId?: string; clips: Clip[] }> },
+}));
+
 vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Arrangement/stores')>()),
     trackStore: {
         get value() {
-            return { tracks: [] };
+            return mockTrackState.value;
         },
-        getSnapshot: () => ({ tracks: [] }),
+        getSnapshot: () => mockTrackState.value,
         subscribe: vi.fn<typeof trackStore.subscribe>((_callback) => () => {}),
         subscribeReact: vi.fn(() => () => {}),
     },
@@ -307,6 +311,8 @@ describe('WaveformEditor', () => {
     beforeEach(async () => {
         vi.clearAllMocks();
         projectEpoch.reset();
+        mockTrackState.value = { tracks: [] };
+        vi.mocked(getCachedAudioBuffer).mockReturnValue(null);
         setProjectIdentityTransitionDependencies({ leaveCollaborationSession: async () => undefined });
         const transition = runProjectLoadTransaction();
         expect(await transition.prepare()).toBe(true);
@@ -1242,6 +1248,15 @@ describe('WaveformEditor', () => {
     });
 
     it('swaps only the dropped clip audio when its source is present in the cache', async () => {
+        mockTrackState.value = {
+            tracks: [
+                {
+                    id: 'track-1',
+                    kind: 'audio',
+                    clips: [{ id: 'clip-1', type: 'audio', audioBufferId: 'audio-present' } as Clip],
+                },
+            ],
+        };
         vi.mocked(getCachedAudioBuffer).mockReturnValue({} as AudioBuffer);
         vi.mocked(replaceClipAudioBuffer).mockReturnValue(true);
         vi.mocked(decodeAudioFile).mockResolvedValue({ id: 'audio-dropped', buffer: decodedAudioBuffer() });
@@ -1252,7 +1267,12 @@ describe('WaveformEditor', () => {
         fireEvent.drop(dropZone, { dataTransfer: { files: [audioFile] } });
 
         await waitFor(() => {
-            expect(vi.mocked(replaceClipAudioBuffer)).toHaveBeenCalledWith('clip-1', 'audio-dropped');
+            expect(vi.mocked(replaceClipAudioBuffer)).toHaveBeenCalledWith('clip-1', 'audio-dropped', {
+                audioBufferId: 'audio-present',
+                trackId: 'track-1',
+                trackKind: 'audio',
+                activeAlternativeId: undefined,
+            });
         });
         expect(vi.mocked(relinkClipAudioSource)).not.toHaveBeenCalled();
         expect(vi.mocked(decodeAudioFile)).toHaveBeenCalledWith(audioFile);
@@ -1279,6 +1299,15 @@ describe('WaveformEditor', () => {
     });
 
     it('abandons an in-flight drop after arrangement A to B to A even when the project epoch stays current', async () => {
+        mockTrackState.value = {
+            tracks: [
+                {
+                    id: 'track-1',
+                    kind: 'audio',
+                    clips: [{ id: 'clip-1', type: 'audio', audioBufferId: undefined } as Clip],
+                },
+            ],
+        };
         const decoded = Promise.withResolvers<{ id: string; buffer: AudioBuffer }>();
         vi.mocked(decodeAudioFile).mockReturnValueOnce(decoded.promise);
         vi.mocked(getCachedAudioBuffer).mockReturnValue(decodedAudioBuffer());
@@ -1383,6 +1412,15 @@ describe('WaveformEditor', () => {
 
         vi.mocked(decodeAudioFile).mockResolvedValueOnce({ id: 'audio-successor', buffer: {} as AudioBuffer });
         vi.mocked(replaceClipAudioBuffer).mockReturnValueOnce(true);
+        mockTrackState.value = {
+            tracks: [
+                {
+                    id: 'track-1',
+                    kind: 'audio',
+                    clips: [{ id: 'clip-1', type: 'audio', audioBufferId: undefined } as Clip],
+                },
+            ],
+        };
         // The successor drop targets a clip whose source the cache resolves, so
         // it exercises the per-clip swap rather than the repair flow.
         vi.mocked(getCachedAudioBuffer).mockReturnValue({} as AudioBuffer);
@@ -1391,7 +1429,12 @@ describe('WaveformEditor', () => {
         });
 
         await waitFor(() => {
-            expect(replaceClipAudioBuffer).toHaveBeenCalledWith('clip-1', 'audio-successor');
+            expect(replaceClipAudioBuffer).toHaveBeenCalledWith('clip-1', 'audio-successor', {
+                audioBufferId: undefined,
+                trackId: 'track-1',
+                trackKind: 'audio',
+                activeAlternativeId: undefined,
+            });
         });
         expect(projectEpoch.latest()?.isCurrent()).toBe(true);
         expect(captureArrangementMediaAuthority).toHaveBeenCalledTimes(2);
