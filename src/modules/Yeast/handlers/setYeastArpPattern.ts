@@ -75,7 +75,12 @@ export const handleSetYeastArpPattern = createHandler<'setYeastArpPattern'>({
         // The use case writes the store before its first await, so the write
         // lands inside the dispatch's storage transaction; the awaited tail
         // only pushes the runtime projection to the worker.
-        const grooveChanged = await setYeastArpPattern(rack.deviceId, action.payload.processorId, action.payload.steps);
+        const grooveChanged =
+            context?.executionMode === 'isolated-preview'
+                ? await setYeastArpPattern(rack.deviceId, action.payload.processorId, action.payload.steps, {
+                      deferRuntime: true,
+                  })
+                : await setYeastArpPattern(rack.deviceId, action.payload.processorId, action.payload.steps);
         if (!grooveChanged) {
             return { status: 'written' };
         }

@@ -69,11 +69,12 @@ export const handleSetYeastProcessorBypass = createHandler<'setYeastProcessorByp
         if (processor.bypassed !== action.payload.expectedBypassed) {
             return { status: 'conflict' };
         }
-        const grooveChanged = setYeastProcessorBypass(
-            rack.deviceId,
-            action.payload.processorId,
-            action.payload.bypassed
-        );
+        const grooveChanged =
+            context?.executionMode === 'isolated-preview'
+                ? setYeastProcessorBypass(rack.deviceId, action.payload.processorId, action.payload.bypassed, {
+                      deferRuntime: true,
+                  })
+                : setYeastProcessorBypass(rack.deviceId, action.payload.processorId, action.payload.bypassed);
         if (!grooveChanged) {
             return { status: 'written' };
         }

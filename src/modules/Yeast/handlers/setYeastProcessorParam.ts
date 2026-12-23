@@ -105,10 +105,22 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
         // The use case writes the store before its first await, so the write
         // lands inside the dispatch's storage transaction; the awaited tail
         // only pushes the runtime projection to the worker.
-        const grooveChanged = await setYeastProcessorParam(rack.deviceId, action.payload.processorId, {
-            name: action.payload.paramId,
-            value: action.payload.value,
-        });
+        const grooveChanged =
+            context?.executionMode === 'isolated-preview'
+                ? await setYeastProcessorParam(
+                      rack.deviceId,
+                      action.payload.processorId,
+                      {
+                          name: action.payload.paramId,
+                          value: action.payload.value,
+                      },
+                      false,
+                      { deferRuntime: true }
+                  )
+                : await setYeastProcessorParam(rack.deviceId, action.payload.processorId, {
+                      name: action.payload.paramId,
+                      value: action.payload.value,
+                  });
         if (!grooveChanged) {
             return { status: 'written' };
         }

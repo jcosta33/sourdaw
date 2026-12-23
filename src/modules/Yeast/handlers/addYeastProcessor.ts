@@ -218,7 +218,10 @@ export const handleAddYeastProcessor = createHandler<'addYeastProcessor'>({
                 const processors = [...rack.state.processors];
                 const atIndex = Math.max(0, Math.min(restore.atIndex, processors.length));
                 processors.splice(atIndex, 0, restore.processor);
-                const reconciled = commitYeastDeviceRack(rack.deviceId, processors);
+                const reconciled =
+                    context?.executionMode === 'isolated-preview'
+                        ? commitYeastDeviceRack(rack.deviceId, processors, { deferRuntime: true })
+                        : commitYeastDeviceRack(rack.deviceId, processors);
                 const restored = restoreYeastGrooveAssignments(restore.grooveAssignments ?? []);
                 grooveChanged = reconciled || restored;
             });
@@ -235,6 +238,7 @@ export const handleAddYeastProcessor = createHandler<'addYeastProcessor'>({
             processorId: action.payload.processorId,
             name: action.payload.name,
             recordedInitialParams: capture?.params,
+            ...(context?.executionMode === 'isolated-preview' ? { deferRuntime: true } : {}),
         });
         if (!grooveChanged) {
             return { status: 'written' };

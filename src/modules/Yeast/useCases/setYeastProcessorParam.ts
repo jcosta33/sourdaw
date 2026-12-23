@@ -96,7 +96,15 @@ async function commitActiveGrooveAmount(id: string, { name, value }: YeastParamW
     return false;
 }
 
-async function commitActiveParam(state: YeastState, id: string, { name, value }: YeastParamWrite): Promise<boolean> {
+async function commitActiveParam(
+    state: YeastState,
+    id: string,
+    { name, value }: YeastParamWrite,
+    options?: { readonly deferRuntime?: boolean }
+): Promise<boolean> {
+    if (options?.deferRuntime) {
+        return commitYeastDeviceRack(null, withParam(state.processors, id, name, value), options);
+    }
     const revisionDetails = { processorId: id, parameterName: name, transient: false };
     const revision = publishPendingYeastPreviewRevision(revisionDetails);
     const grooveChanged = commitYeastDeviceRack(null, withParam(state.processors, id, name, value));
@@ -118,7 +126,8 @@ export async function setYeastProcessorParam(
     deviceId: string | null,
     id: string,
     write: YeastParamWrite,
-    isTransient = false
+    isTransient = false,
+    options?: { readonly deferRuntime?: boolean }
 ): Promise<boolean> {
     const state = readYeastDeviceRack(deviceId);
     const processor = state?.processors.find((entry) => entry.id === id);
@@ -133,10 +142,16 @@ export async function setYeastProcessorParam(
         return commitYeastDeviceRack(otherDeviceId, withParam(state.processors, id, write.name, write.value));
     }
     if (isTransient) {
+        if (options?.deferRuntime) {
+            return false;
+        }
         return previewActiveParam(id, write);
     }
     if (isGrooveAmount(processor, write.name)) {
+        if (options?.deferRuntime) {
+            return false;
+        }
         return commitActiveGrooveAmount(id, write);
     }
-    return commitActiveParam(state, id, write);
+    return commitActiveParam(state, id, write, options);
 }

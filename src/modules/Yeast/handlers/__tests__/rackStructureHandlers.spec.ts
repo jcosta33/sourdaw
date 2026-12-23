@@ -332,6 +332,48 @@ describe('handleAddYeastProcessor', () => {
         expect(handleAddYeastProcessor.undoable).toBe(true);
         expect(handleAddYeastProcessor.canReportConflict).toBe(true);
     });
+
+    it('defers live runtime projection during isolated-preview for add and restore', () => {
+        seedRack(rack());
+        useOneYeastDevice();
+        const addAction: Extract<AppAction, { type: 'addYeastProcessor' }> = {
+            type: 'addYeastProcessor',
+            payload: { processorId: 'chord-9', type: 'chord', name: 'Chord' },
+        };
+
+        handleAddYeastProcessor.execute(addAction, {
+            actions: [addAction],
+            actionIndex: 0,
+            executionMode: 'isolated-preview',
+        });
+
+        expect(mocks.addUseCase).toHaveBeenCalledWith('yeast-1', 'chord', {
+            processorId: 'chord-9',
+            name: 'Chord',
+            deferRuntime: true,
+        });
+
+        vi.clearAllMocks();
+        seedRack([rack()[0]!]);
+        const restored = rack()[1]!;
+        const restoreAction: Extract<AppAction, { type: 'addYeastProcessor' }> = {
+            type: 'addYeastProcessor',
+            payload: {
+                processorId: restored.id,
+                type: restored.type,
+                name: restored.name,
+                restore: { processor: restored, atIndex: 1 },
+            },
+        };
+
+        handleAddYeastProcessor.execute(restoreAction, {
+            actions: [restoreAction],
+            actionIndex: 0,
+            executionMode: 'isolated-preview',
+        });
+
+        expect(mocks.commitProjection).toHaveBeenCalledWith([rack()[0]!, restored], { deferRuntime: true });
+    });
 });
 
 describe('handleRemoveYeastProcessor', () => {
@@ -512,6 +554,24 @@ describe('handleRemoveYeastProcessor', () => {
         expect(handleRemoveYeastProcessor.undoable).toBe(true);
         expect(handleRemoveYeastProcessor.canReportConflict).toBe(true);
     });
+
+    it('defers live runtime projection during isolated-preview', () => {
+        useOneYeastDevice();
+        seedRack(rack());
+        const action: Extract<AppAction, { type: 'removeYeastProcessor' }> = {
+            type: 'removeYeastProcessor',
+            payload: { processorId: 'filter-1', expectedProcessor: rack()[1]!, expectedIndex: 1 },
+        };
+
+        const result = handleRemoveYeastProcessor.execute(action, {
+            actions: [action],
+            actionIndex: 0,
+            executionMode: 'isolated-preview',
+        });
+
+        expect(result).toEqual({ status: 'written' });
+        expect(mocks.removeUseCase).toHaveBeenCalledWith('yeast-1', 'filter-1', { deferRuntime: true });
+    });
 });
 
 describe('handleReorderYeastProcessor', () => {
@@ -638,5 +698,23 @@ describe('handleReorderYeastProcessor', () => {
     it('is undoable and declares conflict capability', () => {
         expect(handleReorderYeastProcessor.undoable).toBe(true);
         expect(handleReorderYeastProcessor.canReportConflict).toBe(true);
+    });
+
+    it('defers live runtime projection during isolated-preview', () => {
+        useOneYeastDevice();
+        seedRack(rack());
+        const action: Extract<AppAction, { type: 'reorderYeastProcessor' }> = {
+            type: 'reorderYeastProcessor',
+            payload: { processorId: 'arp-1', toIndex: 1, expectedOrder: ['arp-1', 'filter-1'] },
+        };
+
+        const result = handleReorderYeastProcessor.execute(action, {
+            actions: [action],
+            actionIndex: 0,
+            executionMode: 'isolated-preview',
+        });
+
+        expect(result).toEqual({ status: 'written' });
+        expect(mocks.reorderUseCase).toHaveBeenCalledWith('yeast-1', 0, 1, { deferRuntime: true });
     });
 });

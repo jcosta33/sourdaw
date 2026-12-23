@@ -37,7 +37,10 @@ export const handleRemoveYeastProcessor = createHandler<'removeYeastProcessor'>(
         }
         // Also deletes the processor's groove assignments in the MIDI store;
         // the addYeastProcessor restore leg re-binds the ones captured below.
-        const grooveChanged = removeYeastProcessor(rack.deviceId, action.payload.processorId);
+        const grooveChanged =
+            context?.executionMode === 'isolated-preview'
+                ? removeYeastProcessor(rack.deviceId, action.payload.processorId, { deferRuntime: true })
+                : removeYeastProcessor(rack.deviceId, action.payload.processorId);
         if (!grooveChanged) {
             return { status: 'written' };
         }

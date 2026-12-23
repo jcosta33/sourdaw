@@ -77,7 +77,10 @@ export const handleReorderYeastProcessor = createHandler<'reorderYeastProcessor'
         if (fromIndex === action.payload.toIndex) {
             return { status: 'no-write' };
         }
-        const grooveChanged = reorderYeastProcessor(rack.deviceId, fromIndex, action.payload.toIndex);
+        const grooveChanged =
+            context?.executionMode === 'isolated-preview'
+                ? reorderYeastProcessor(rack.deviceId, fromIndex, action.payload.toIndex, { deferRuntime: true })
+                : reorderYeastProcessor(rack.deviceId, fromIndex, action.payload.toIndex);
         if (!grooveChanged) {
             return { status: 'written' };
         }
