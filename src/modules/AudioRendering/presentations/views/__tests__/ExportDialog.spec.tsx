@@ -875,6 +875,24 @@ describe('ExportDialog', () => {
         expect(screen.getByText(/The Sourdaw bakery/)).toBeInTheDocument();
     });
 
+    it('presses exactly the chosen export type', () => {
+        render(<ExportDialog open onClose={vi.fn()} />);
+        const pressed = () =>
+            ['Mixdown (Whole loaf)', 'Stems (Slices)', 'Render to clip (Inline)'].map((name) =>
+                screen.getByRole('button', { name }).getAttribute('aria-pressed')
+            );
+        expect(pressed()).toEqual(['true', 'false', 'false']);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Stems (Slices)' }));
+        expect(pressed()).toEqual(['false', 'true', 'false']);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Render to clip (Inline)' }));
+        expect(pressed()).toEqual(['false', 'false', 'true']);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Mixdown (Whole loaf)' }));
+        expect(pressed()).toEqual(['true', 'false', 'false']);
+    });
+
     it.each([
         { mode: 'mixdown' as const, suggestedName: /^Sourdaw_Mixdown_\d+\.wav$/ },
         { mode: 'stems' as const, suggestedName: /^Sourdaw_Stems_\d+\.zip$/ },

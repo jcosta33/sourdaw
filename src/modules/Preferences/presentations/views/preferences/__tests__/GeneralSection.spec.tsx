@@ -1,8 +1,18 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
-import { defaultPreferences } from '../../../../models/Preferences';
+import { useStore } from '#/infra/store/useStore';
+
+import { defaultPreferences, type Preferences } from '../../../../models/Preferences';
+import { preferencesStore } from '../../../../stores/preferencesStore';
+import { resetPreferences } from '../../../../useCases/resetPreferences';
+import { updatePreferences } from '../../../../useCases/updatePreferences';
 import { GeneralSection } from '../GeneralSection';
+
+const StoredGeneralSection = () => {
+    const prefs = useStore<Preferences>(preferencesStore, defaultPreferences);
+    return <GeneralSection prefs={prefs} update={(patch) => updatePreferences({ patch })} />;
+};
 
 describe('GeneralSection', () => {
     it('marks the active track height as selected and calls update on click', () => {
@@ -188,5 +198,22 @@ describe('GeneralSection', () => {
         fireEvent.keyDown(window, { key: 'k' });
 
         expect(update).toHaveBeenCalledWith({ voiceCommandKey: 'k' });
+    });
+
+    it('presses exactly the chosen track height', () => {
+        resetPreferences();
+        updatePreferences({ patch: { trackHeight: 'compact' } });
+        render(<StoredGeneralSection />);
+        const pressed = () =>
+            ['compact', 'normal', 'large'].map((name) =>
+                screen.getByRole('button', { name }).getAttribute('aria-pressed')
+            );
+        expect(pressed()).toEqual(['true', 'false', 'false']);
+
+        fireEvent.click(screen.getByRole('button', { name: 'large' }));
+        expect(pressed()).toEqual(['false', 'false', 'true']);
+
+        fireEvent.click(screen.getByRole('button', { name: 'normal' }));
+        expect(pressed()).toEqual(['false', 'true', 'false']);
     });
 });

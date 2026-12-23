@@ -1174,6 +1174,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                             <Button
                                 variant={mode === 'mixdown' ? 'default' : 'outline'}
                                 size="sm"
+                                aria-pressed={mode === 'mixdown'}
                                 onClick={() => setMode('mixdown')}
                                 data-testid="export-mode-mixdown"
                                 className={
@@ -1189,6 +1190,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                             <Button
                                 variant={mode === 'stems' ? 'default' : 'outline'}
                                 size="sm"
+                                aria-pressed={mode === 'stems'}
                                 onClick={() => setMode('stems')}
                                 data-testid="export-mode-stems"
                                 className={
@@ -1204,6 +1206,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                             <Button
                                 variant={mode === 'render-to-clip' ? 'default' : 'outline'}
                                 size="sm"
+                                aria-pressed={mode === 'render-to-clip'}
                                 onClick={() => setMode('render-to-clip')}
                                 className={
                                     mode === 'render-to-clip'
