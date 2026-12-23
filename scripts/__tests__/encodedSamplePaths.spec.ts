@@ -75,9 +75,10 @@ function createMiddleware(mode: 'server' | 'preview', root: string): Connect.Nex
         },
     } as unknown as ResolvedConfig;
 
-    const fakeContext = {} as unknown as ThisParameterType<Extract<typeof plugin.configResolved, Function>>;
-    if (typeof plugin.configResolved === 'function') {
-        plugin.configResolved.call(fakeContext, config);
+    const configResolved = plugin.configResolved;
+    if (typeof configResolved === 'function') {
+        const configContext = {} as unknown as ThisParameterType<typeof configResolved>;
+        configResolved.call(configContext, config);
     }
 
     const fakeServer = {
@@ -90,16 +91,12 @@ function createMiddleware(mode: 'server' | 'preview', root: string): Connect.Nex
     };
 
     if (mode === 'server' && typeof plugin.configureServer === 'function') {
-        plugin.configureServer.call(
-            fakeContext as unknown as ThisParameterType<typeof plugin.configureServer>,
-            fakeServer as unknown as ViteDevServer
-        );
+        const serverContext = {} as unknown as ThisParameterType<typeof plugin.configureServer>;
+        plugin.configureServer.call(serverContext, fakeServer as unknown as ViteDevServer);
     }
     if (mode === 'preview' && typeof plugin.configurePreviewServer === 'function') {
-        plugin.configurePreviewServer.call(
-            fakeContext as unknown as ThisParameterType<typeof plugin.configurePreviewServer>,
-            fakeServer as unknown as PreviewServer
-        );
+        const previewContext = {} as unknown as ThisParameterType<typeof plugin.configurePreviewServer>;
+        plugin.configurePreviewServer.call(previewContext, fakeServer as unknown as PreviewServer);
     }
 
     if (!captured) {
