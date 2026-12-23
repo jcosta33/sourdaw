@@ -1735,6 +1735,12 @@ impl TimelineTrack {
         self
     }
 
+    /// Set the settled level of the declicking solo gate without mutating the
+    /// strip's own `solo_gated` or `soloed` flags.
+    pub fn set_settled_solo_gate(&mut self, solo_closed: bool) {
+        self.solo_gate = GateRamp::settled(solo_closed);
+    }
+
     /// Frames this track's own clips are currently held back by, so that they
     /// meet what other strips route into this track's input.
     pub fn source_delay_frames(&self) -> usize {
@@ -1898,6 +1904,12 @@ impl TimelineBus {
         self.mute_gate = GateRamp::settled(mute_closed);
         self.solo_gate = GateRamp::settled(solo_closed);
         self
+    }
+
+    /// Set the settled level of the declicking solo gate without mutating the
+    /// bus's own `solo_gated` or `soloed` flags.
+    pub fn set_settled_solo_gate(&mut self, solo_closed: bool) {
+        self.solo_gate = GateRamp::settled(solo_closed);
     }
 
     /// Frames this bus's output is currently held back by. See
