@@ -14082,14 +14082,11 @@
         }
     },
     "src/modules/MIDI/useCases/midiNoteTransforms/joinNotes.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "eslint/max-params": {
             "count": 1
         },
         "typescript/no-non-null-assertion": {
-            "count": 10
+            "count": 7
         }
     },
     "src/modules/MIDI/useCases/midiNoteTransforms/legatoNotes.ts": {
