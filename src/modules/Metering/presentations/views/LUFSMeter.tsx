@@ -4,7 +4,7 @@
  */
 import { type ReactElement, useRef, useEffect, useState } from 'react';
 
-import { Stack } from '#/components/layout';
+import { Row, Stack } from '#/components/layout';
 import {
     getAudioSampleRate,
     getMasterStereoAnalysers,
@@ -14,6 +14,7 @@ import {
 } from '#/modules/AudioEngine/useCases';
 import { METER_FLOOR_DB, R128_TARGET_LUFS } from '#/utils/audioLevelLaw';
 
+import { sizeScreenCanvas } from '../renderers/screenCanvas';
 import { SCREEN_INSET_PX, SCREEN_LABEL_FONT, screenColor } from '../renderers/screenPalette';
 import { ScreenFrame } from './ScreenFrame';
 import { ScreenReadout } from './ScreenReadout';
@@ -22,6 +23,8 @@ type LUFSMeterProps = {
     height?: number;
     width?: number;
     target?: number;
+    /** 'below' shows the value alone under the bars; 'beside' puts the bars at full height with "Integrated" beside them. */
+    readout?: 'below' | 'beside';
 };
 
 /** BS.1770-4 momentary block: 400 ms of programme, the granularity the meters change at. */
@@ -36,6 +39,8 @@ const GRID_STEP_DB = 6;
 const MIN_LABEL_GAP_PX = 13;
 /** Font size of SCREEN_LABEL_FONT, used as the label's height. */
 const SCALE_LABEL_HEIGHT_PX = 11;
+/** Closest two drawn scale-label centres may sit: one label height plus 1px. */
+const SCALE_LABEL_SPACING_PX = SCALE_LABEL_HEIGHT_PX + 1;
 /** Right-hand strip for scale labels, wide enough for "-60". */
 const SCALE_LABEL_GUTTER_PX = 20;
 const BAR_WIDTH_PX = 10;
@@ -66,8 +71,15 @@ const scaleLabelStepDb = (pxPerDb: number): number => {
     return 4 * GRID_STEP_DB;
 };
 
-export const LUFSMeter = ({ height = 160, width = 48, target = R128_TARGET_LUFS }: LUFSMeterProps): ReactElement => {
+export const LUFSMeter = ({
+    height = 160,
+    width = 48,
+    target = R128_TARGET_LUFS,
+    readout = 'below',
+}: LUFSMeterProps): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
+    /** The box the canvas is allocated: it follows the frame, while the canvas pins its own CSS size. */
+    const boxRef = useRef<HTMLDivElement>(null);
     const momentaryRef = useRef<MomentaryLUFS | null>(null);
     const shortTermRef = useRef(new ShortTermLUFS());
     const integratedRef = useRef(new IntegratedLUFS());
@@ -77,7 +89,8 @@ export const LUFSMeter = ({ height = 160, width = 48, target = R128_TARGET_LUFS 
 
     useEffect(() => {
         const canvas = canvasRef.current;
-        if (!canvas) {
+        const box = boxRef.current;
+        if (!canvas || !box) {
             return undefined;
         }
         const ctx = canvas.getContext('2d');
@@ -85,20 +98,12 @@ export const LUFSMeter = ({ height = 160, width = 48, target = R128_TARGET_LUFS 
             return undefined;
         }
 
-        // The canvas fills the flex space above the readout row, so its
-        // allocated box (not the height prop) is the height to draw at.
-        const initialRect = canvas.getBoundingClientRect();
+        // The box the canvas is allocated (not the height prop) is the size to draw at.
+        const initialRect = box.getBoundingClientRect();
         let drawWidth = initialRect.width > 0 ? Math.floor(initialRect.width) : width;
         let drawHeight = initialRect.height > 0 ? Math.floor(initialRect.height) : height;
 
-        // HiDPI scaling
-        const sizeCanvas = (): void => {
-            const dpr = window.devicePixelRatio || 1;
-            canvas.width = Math.max(1, Math.round(drawWidth * dpr));
-            canvas.height = Math.max(1, Math.round(drawHeight * dpr));
-            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        };
-        sizeCanvas();
+        sizeScreenCanvas(canvas, ctx, drawWidth, drawHeight);
         const resizeObserver = new ResizeObserver(([entry]) => {
             if (!entry) {
                 return;
@@ -110,9 +115,9 @@ export const LUFSMeter = ({ height = 160, width = 48, target = R128_TARGET_LUFS 
             }
             drawWidth = nextWidth;
             drawHeight = nextHeight;
-            sizeCanvas();
+            sizeScreenCanvas(canvas, ctx, drawWidth, drawHeight);
         });
-        resizeObserver.observe(canvas);
+        resizeObserver.observe(box);
 
         let rafId = 0;
         let lastStateUpdate = 0;
@@ -242,13 +247,28 @@ export const LUFSMeter = ({ height = 160, width = 48, target = R128_TARGET_LUFS 
             ctx.textBaseline = 'middle';
             const labelX = drawWidth - SCREEN_INSET_PX;
             const halfLabelHeight = SCALE_LABEL_HEIGHT_PX / 2;
-            for (let db = maxLUFS; db >= minLUFS; db -= GRID_STEP_DB) {
-                if (db % labelStepDb === 0) {
-                    const lineCentreY = Math.round(lufsToY(db)) + 0.5;
-                    const labelY = Math.min(Math.max(lineCentreY, halfLabelHeight), plotHeight - halfLabelHeight);
-                    ctx.fillText(`${db}`, labelX, labelY);
+            const scaleLabelCentreY = (db: number): number => {
+                const lineCentreY = Math.round(lufsToY(db)) + 0.5;
+                return Math.min(Math.max(lineCentreY, halfLabelHeight), plotHeight - halfLabelHeight);
+            };
+            // The floor label always shows, so it is placed first and wins over a neighbour above it.
+            const floorCentreY = scaleLabelCentreY(minLUFS);
+            let previousCentreY: number | null = null;
+            for (let db = maxLUFS; db > minLUFS; db -= GRID_STEP_DB) {
+                if (db % labelStepDb !== 0) {
+                    continue;
                 }
+                const centreY = scaleLabelCentreY(db);
+                const clashesWithPrevious =
+                    previousCentreY !== null && centreY - previousCentreY < SCALE_LABEL_SPACING_PX;
+                const clashesWithFloor = floorCentreY - centreY < SCALE_LABEL_SPACING_PX;
+                if (clashesWithPrevious || clashesWithFloor) {
+                    continue;
+                }
+                ctx.fillText(`${db}`, labelX, centreY);
+                previousCentreY = centreY;
             }
+            ctx.fillText(`${minLUFS}`, labelX, floorCentreY);
 
             // An unlit column behind each bar; the segment gaps below cut it into unlit segments.
             const paintUnlitColumn = (barX: number): void => {
@@ -319,21 +339,43 @@ export const LUFSMeter = ({ height = 160, width = 48, target = R128_TARGET_LUFS 
         };
     }, [height, width, target]);
 
+    const integratedText = `${integrated > -70 ? integrated.toFixed(1) : '-∞'} LUFS`;
+    const meterCanvas = (
+        <canvas
+            ref={canvasRef}
+            width={width}
+            height={height}
+            className="block max-h-full"
+            style={{ width, height }}
+            aria-label={`LUFS: Momentary ${momentary > -70 ? momentary.toFixed(1) : '-∞'}, Short-term ${shortTerm > -70 ? shortTerm.toFixed(1) : '-∞'}, Integrated ${integrated > -70 ? integrated.toFixed(1) : '-∞'}`}
+        />
+    );
+
+    if (readout === 'beside') {
+        return (
+            <Stack align="center" gap={1} className="h-full">
+                <ScreenFrame className="h-full">
+                    <Row gap={1} className="h-full">
+                        <div ref={boxRef} className="h-full min-h-0 shrink-0">
+                            {meterCanvas}
+                        </div>
+                        <div className="flex min-w-0 flex-1 items-end">
+                            <ScreenReadout label="Integrated" value={integratedText} />
+                        </div>
+                    </Row>
+                </ScreenFrame>
+            </Stack>
+        );
+    }
+
     return (
         <Stack align="center" gap={1} className="h-full">
             <ScreenFrame className="h-full">
                 <Stack align="center" gap={1} className="h-full">
-                    <div className="min-h-0 flex-1">
-                        <canvas
-                            ref={canvasRef}
-                            width={width}
-                            height={height}
-                            className="block max-h-full"
-                            style={{ width, height }}
-                            aria-label={`LUFS: Momentary ${momentary > -70 ? momentary.toFixed(1) : '-∞'}, Short-term ${shortTerm > -70 ? shortTerm.toFixed(1) : '-∞'}, Integrated ${integrated > -70 ? integrated.toFixed(1) : '-∞'}`}
-                        />
+                    <div ref={boxRef} className="min-h-0 flex-1">
+                        {meterCanvas}
                     </div>
-                    <ScreenReadout label="I" value={`${integrated > -70 ? integrated.toFixed(1) : '-∞'} LUFS`} />
+                    <ScreenReadout value={integratedText} />
                 </Stack>
             </ScreenFrame>
         </Stack>

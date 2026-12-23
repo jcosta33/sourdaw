@@ -24,6 +24,15 @@ describe('ScreenReadout', () => {
         expect(screen.getByText('-14.0 LUFS')).toHaveClass('font-mono');
     });
 
+    it('centres the value alone when no label is given', () => {
+        render(<ScreenReadout value="-14.0 LUFS" />);
+        const value = screen.getByText('-14.0 LUFS');
+        const row = value.parentElement;
+        expect(row).toHaveClass('justify-center');
+        expect(row?.childElementCount).toBe(1);
+        expect(value).toHaveClass('text-caption', 'text-[var(--color-screen-label)]', 'font-mono');
+    });
+
     it('keeps an inner margin so the text clears the frame edges', () => {
         render(<ScreenReadout label="I" value="-14.0 LUFS" />);
         const row = screen.getByText('I').parentElement;

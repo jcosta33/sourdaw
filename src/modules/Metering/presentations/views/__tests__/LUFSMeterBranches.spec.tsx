@@ -165,6 +165,8 @@ describe('LUFSMeter — canvas backing follows the delivered box on resize', () 
             expect(canvas.width).toBe(240);
             expect(canvas.height).toBe(88);
             expect(setTransform).toHaveBeenCalledTimes(2);
+            expect(canvas.style.width).toBe('120px');
+            expect(canvas.style.height).toBe('44px');
 
             unmount();
             expect(disconnect).toHaveBeenCalledTimes(1);
@@ -300,6 +302,31 @@ describe('LUFSMeter — canvas painting', () => {
         expect(label).toMatchObject({ kind: 'fillText', x: 45, y: gridLineY, textBaseline: 'middle' });
     });
 
+    it('draws every grid line, one per 6 dB from 0 to the floor', () => {
+        const { ops } = drawFrame();
+        const gridLines = ops.filter((op) => op.kind === 'stroke' && op.dash.length === 0);
+        expect(gridLines).toHaveLength(11);
+    });
+
+    it('draws the 6 dB scale labels that fit, from the top down, and always the floor', () => {
+        // The 6 dB candidates sit 10px apart at 0 and -6 dB, under the 12px spacing, so -6 is dropped.
+        // -54 sits 9px above the floor, so it is dropped too. The floor always shows.
+        const { ops } = drawFrame();
+        const scaleLabels = ops.flatMap((op) => (op.kind === 'fillText' && /^-?\d+$/.test(op.text) ? [op.text] : []));
+        expect(scaleLabels).toEqual(['0', '-12', '-18', '-24', '-30', '-36', '-42', '-48', '-60']);
+    });
+
+    it('keeps drawn scale labels at least one label height plus 1px apart', () => {
+        const { ops } = drawFrame();
+        const centres = ops
+            .flatMap((op) => (op.kind === 'fillText' && /^-?\d+$/.test(op.text) ? [op.y] : []))
+            .sort((a, b) => a - b);
+        expect(centres.length).toBeGreaterThan(1);
+        for (let index = 1; index < centres.length; index++) {
+            expect(centres[index]! - centres[index - 1]!).toBeGreaterThanOrEqual(12);
+        }
+    });
+
     it('paints the unlit column before its lit bar', () => {
         // Silence: the lit bars have zero height at the plot bottom, and each unlit column spans the plot.
         const { ops } = drawFrame();
@@ -321,5 +348,22 @@ describe('LUFSMeter — readout inside the screen', () => {
         const value = screen.getByText('-∞ LUFS');
         expect(screen_?.contains(value)).toBe(true);
         expect(value.className).toContain('text-[var(--color-screen-label)]');
+    });
+
+    it('shows the value alone, centred under the bars, by default', () => {
+        render(<LUFSMeter />);
+        expect(screen.queryByText('Integrated')).toBeNull();
+        expect(screen.getByText('-∞ LUFS').parentElement).toHaveClass('justify-center');
+    });
+
+    it('beside puts the Integrated label and value to the right of the bars, in the screen', () => {
+        render(<LUFSMeter readout="beside" />);
+        const canvas = document.querySelector<HTMLCanvasElement>('canvas[aria-label^="LUFS:"]');
+        const label = screen.getByText('Integrated');
+        const value = screen.getByText('-∞ LUFS');
+        expect(canvas?.parentElement?.contains(value)).toBe(false);
+        expect(canvas?.parentElement?.contains(label)).toBe(false);
+        expect(document.querySelector('[data-screen]')?.contains(label)).toBe(true);
+        expect(document.querySelector('[data-screen]')?.contains(value)).toBe(true);
     });
 });
