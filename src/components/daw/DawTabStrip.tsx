@@ -27,6 +27,9 @@ export type DawTabStripItem<TId extends string> = {
     attributes?: Record<string, string>;
 };
 
+/** `line` underlines the selected tab; `inlay` sets the tabs into a recessed slot and lights the selected key. */
+export type DawTabStripVariant = 'line' | 'inlay';
+
 type DawTabStripProps<TId extends string> = {
     /** Accessible name of the tablist. */
     label: string;
@@ -37,9 +40,30 @@ type DawTabStripProps<TId extends string> = {
     onChange: (id: TId) => void;
     /** DOM id of the tabpanel the tabs control; `aria-controls` is omitted without one. */
     panelId?: string;
+    variant?: DawTabStripVariant;
     className?: string;
     scrollerClassName?: string;
     tabClassName?: string;
+};
+
+const SCROLLER_VARIANT_CLASS: Record<DawTabStripVariant, string> = {
+    line: '',
+    inlay: 'daw-inset-surface rounded-sm p-0.5',
+};
+
+const TAB_VARIANT_CLASS: Record<DawTabStripVariant, string> = {
+    line: 'font-normal text-text-tertiary',
+    inlay: 'font-medium bg-transparent text-text-tertiary',
+};
+
+const selectedTabClassName = (variant: DawTabStripVariant, selected: boolean): string | undefined => {
+    if (!selected) {
+        return undefined;
+    }
+    if (variant === 'inlay') {
+        return 'daw-key-on text-text-primary';
+    }
+    return 'text-text-primary shadow-[inset_0_-1.5px_0_var(--color-lit)]';
 };
 
 /** Width of the edge fade; a revealed tab is kept clear of it. */
@@ -237,6 +261,7 @@ export const DawTabStrip = <TId extends string>({
     activeId,
     onChange,
     panelId,
+    variant = 'line',
     className,
     scrollerClassName,
     tabClassName,
@@ -274,7 +299,11 @@ export const DawTabStrip = <TId extends string>({
                 ref={scrollRef}
                 role="tablist"
                 aria-label={label}
-                className={cn('flex gap-0.5 overflow-x-auto scrollbar-none', scrollerClassName)}
+                className={cn(
+                    'flex gap-0.5 overflow-x-auto scrollbar-none',
+                    SCROLLER_VARIANT_CLASS[variant],
+                    scrollerClassName
+                )}
             >
                 {items.map((item) => {
                     const Icon = item.icon;
@@ -291,10 +320,11 @@ export const DawTabStrip = <TId extends string>({
                             variant="bare"
                             size="bare"
                             className={cn(
-                                'flex h-5 shrink-0 items-center gap-1 rounded-sm px-2 text-caption font-medium text-text-tertiary hover:text-text-primary',
+                                'flex h-5 shrink-0 items-center gap-1 rounded-sm px-2 text-caption hover:text-text-primary',
+                                TAB_VARIANT_CLASS[variant],
                                 tabClassName,
                                 item.className,
-                                selected ? 'text-text-primary shadow-[inset_0_-1.5px_0_var(--color-lit)]' : undefined,
+                                selectedTabClassName(variant, selected),
                                 selected ? item.activeClassName : undefined
                             )}
                             onClick={() => onChange(item.id)}

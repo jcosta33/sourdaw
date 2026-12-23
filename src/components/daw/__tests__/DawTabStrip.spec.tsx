@@ -110,6 +110,20 @@ describe('DawTabStrip semantics', () => {
         expect(tab('Beta').className).toContain('is-active-beta');
     });
 
+    it('underlines the selected tab in the line variant, and recesses the tabs and lights the selected key in the inlay variant', () => {
+        const { rerender } = renderStrip({ activeId: 'a' });
+        expect(screen.getByRole('tablist', { name: 'Letters' })).not.toHaveClass('daw-inset-surface');
+        expect(tab('Alpha').className).toContain('shadow-[inset');
+        expect(tab('Alpha').className).not.toContain('daw-key-on');
+
+        rerender({ variant: 'inlay' });
+        expect(screen.getByRole('tablist', { name: 'Letters' })).toHaveClass('daw-inset-surface', 'rounded-sm');
+        expect(tab('Alpha').className).toContain('daw-key-on');
+        expect(tab('Alpha').className).not.toContain('shadow-[inset');
+        expect(tab('Beta').className).toContain('bg-transparent');
+        expect(tab('Beta').className).not.toContain('daw-key-on');
+    });
+
     it('reports the clicked tab, including the already selected one', () => {
         const { onChange } = renderStrip({ activeId: 'a' });
 
