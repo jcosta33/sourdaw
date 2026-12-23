@@ -466,9 +466,10 @@ describe('bounceTrack', () => {
         const renderedBuffer = createTestAudioBuffer();
         const unmutedClip = createAudioClip({ id: 'clip-unmuted', startBeat: 0, endBeat: 4, muted: false });
         const alreadyMutedClip = createAudioClip({ id: 'clip-already-muted', startBeat: 4, endBeat: 8, muted: true });
+        const secondUnmutedClip = createAudioClip({ id: 'clip-unmuted-2', startBeat: 8, endBeat: 12, muted: false });
         const sourceTrack = createAudioTrack({
             id: 'track-1',
-            clips: [unmutedClip, alreadyMutedClip],
+            clips: [unmutedClip, alreadyMutedClip, secondUnmutedClip],
         });
         const siblingTrack = createAudioTrack({
             id: 'track-2',
@@ -494,6 +495,7 @@ describe('bounceTrack', () => {
         expect(tracks[0]?.muted).toBe(false);
         expect(tracks[0]?.clips.find((clip) => clip.id === 'clip-unmuted')?.muted).toBe(true);
         expect(tracks[0]?.clips.find((clip) => clip.id === 'clip-already-muted')?.muted).toBe(true);
+        expect(tracks[0]?.clips.find((clip) => clip.id === 'clip-unmuted-2')?.muted).toBe(true);
         expect(tracks[1]?.muted).toBe(false);
         expect(tracks[1]?.clips[0]?.muted).toBe(false);
         expect(tracks[2]).toBe(siblingTrack);
@@ -504,6 +506,7 @@ describe('bounceTrack', () => {
         expect(undoneTracks).toHaveLength(2);
         expect(undoneTracks[0]?.clips.find((clip) => clip.id === 'clip-unmuted')?.muted).toBe(false);
         expect(undoneTracks[0]?.clips.find((clip) => clip.id === 'clip-already-muted')?.muted).toBe(true);
+        expect(undoneTracks[0]?.clips.find((clip) => clip.id === 'clip-unmuted-2')?.muted).toBe(false);
         expect(undoneTracks[1]?.id).toBe('track-2');
 
         redo();
@@ -511,6 +514,7 @@ describe('bounceTrack', () => {
         expect(redoneTracks).toHaveLength(3);
         expect(redoneTracks[0]?.clips.find((clip) => clip.id === 'clip-unmuted')?.muted).toBe(true);
         expect(redoneTracks[0]?.clips.find((clip) => clip.id === 'clip-already-muted')?.muted).toBe(true);
+        expect(redoneTracks[0]?.clips.find((clip) => clip.id === 'clip-unmuted-2')?.muted).toBe(true);
     });
 
     it('leaves source clips unmuted and pushes no undo entry when new-track bounce fails or is cancelled', async () => {
