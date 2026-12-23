@@ -3,12 +3,11 @@ import { clampMidiData7, clampVelocity, DEFAULT_NOTE_PROBABILITY, DEFAULT_NOTE_V
 import { pitchBendLaneKey } from './pitchBendLaneKey';
 import { sliceMidiNoteExtent } from './sliceMidiNoteExtent';
 import {
-    applyCarriedBendBeats,
-    applyRetainedCarriedBendBeats,
-    placeSplitEvents,
     registeredParameterCarry,
     splitSourceEvents,
+    type RetainedWindowCarry,
     type SplitEventRow,
+    type SplitSourceEventsCommand,
 } from './splitSourceMidiEvents';
 
 import type { MidiCC, MidiNote, MidiPitchBend } from '../models/MidiNote';
@@ -563,6 +562,60 @@ function copyLoopMaterial(
     }
 
     return { status: 'ready', hasChanges: true, state: nextState };
+}
+
+/** The right clip gets an entry only when it received events, so a split never mints an empty lane. */
+function placeSplitEvents<TRow extends SplitEventRow>(
+    eventsByClipId: Record<string, TRow[]>,
+    command: SplitSourceEventsCommand,
+    existingRightEvents: readonly TRow[],
+    split: { left: TRow[]; right: TRow[] }
+): Record<string, TRow[]> {
+    const next = { ...eventsByClipId, [command.sourceClipId]: split.left };
+    if (split.right.length > 0) {
+        next[command.targetClipId] = [...existingRightEvents, ...split.right];
+    }
+    return next;
+}
+
+function applyCarriedBendBeats(right: MidiPitchBend[], count: number, beats: readonly number[]): MidiPitchBend[] {
+    if (beats.length === 0) {
+        return right;
+    }
+    return right.map((bend, index) => {
+        const beat = beats[index];
+        if (beat !== undefined && index < count) {
+            return { ...bend, beat };
+        }
+        return bend;
+    });
+}
+
+function applyRetainedCarriedBendBeats(
+    left: MidiPitchBend[],
+    retainedWindows: readonly RetainedWindowCarry<MidiPitchBend>[],
+    beatsByWindow: ReadonlyMap<number, readonly number[]>
+): MidiPitchBend[] {
+    if (beatsByWindow.size === 0) {
+        return left;
+    }
+    let nextLeft: MidiPitchBend[] | undefined;
+    for (const window of retainedWindows) {
+        const beats = beatsByWindow.get(window.windowIndex);
+        if (!beats) {
+            continue;
+        }
+        for (const [offset, leftIndex] of window.carriedLeftIndices.entries()) {
+            const beat = beats[offset];
+            const current = left[leftIndex];
+            if (beat === undefined || !current || current.beat === beat) {
+                continue;
+            }
+            nextLeft ??= [...left];
+            nextLeft[leftIndex] = { ...current, beat };
+        }
+    }
+    return nextLeft ?? left;
 }
 
 function transformSplit(

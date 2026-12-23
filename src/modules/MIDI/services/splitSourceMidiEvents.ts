@@ -329,6 +329,19 @@ type SynthesizeRetainedWindowsInput<TRow extends SplitEventRow> = {
     stateMessages: StateMessageCarry<TRow> | undefined;
 };
 
+function collectStateBefore<TRow extends SplitEventRow>(
+    rows: readonly TRow[],
+    beforeBeat: number,
+    stateMessages: StateMessageCarry<TRow> | undefined
+): TRow[] {
+    if (!stateMessages) {
+        return [];
+    }
+    return rows
+        .filter((row) => row.beat < beforeBeat && stateMessages.isStateMessage(row))
+        .toSorted((left, right) => left.beat - right.beat);
+}
+
 function assembleRetainedLeft<TRow extends SplitEventRow>(
     buckets: readonly TRow[][],
     synthesizedByWindow: readonly TRow[][],
@@ -336,7 +349,10 @@ function assembleRetainedLeft<TRow extends SplitEventRow>(
 ): TRow[] {
     const left: TRow[] = [];
     for (const [windowIndex, synthesized] of synthesizedByWindow.entries()) {
-        left.push(...(buckets[windowIndex] ?? []));
+        const bucket = buckets[windowIndex];
+        if (bucket) {
+            left.push(...bucket);
+        }
         const synthOffset = left.length;
         const carryMeta = retainedCarries[windowIndex];
         if (carryMeta) {
@@ -344,83 +360,90 @@ function assembleRetainedLeft<TRow extends SplitEventRow>(
         }
         left.push(...synthesized);
     }
-    left.push(...(buckets[synthesizedByWindow.length] ?? []));
+    const trailingBucket = buckets[synthesizedByWindow.length];
+    if (trailingBucket) {
+        left.push(...trailingBucket);
+    }
     return left;
 }
 
-function synthesizeRetainedWindows<TRow extends SplitEventRow>({
-    events,
-    originalLeft,
-    originalLeftIndices,
-    windows,
-    command,
-    laneKey,
-    carriesInRecordedOrder,
-    idPrefix,
-    stateMessages,
-}: SynthesizeRetainedWindowsInput<TRow>): { left: TRow[]; retainedWindows: RetainedWindowCarry<TRow>[] } {
-    const buckets = partitionLeftBuckets(originalLeft, windows);
-    const coveredSourceIndices = new Set(originalLeftIndices);
-    const synthesizedByWindow: TRow[][] = [];
-    const retainedCarries: RetainedWindowCarry<TRow>[] = [];
-    const stateInLeft: TRow[] = [];
-    let synthesizedCount = 0;
-
-    for (const [windowIndex, window] of windows.entries()) {
-        for (const row of buckets[windowIndex] ?? []) {
-            if (stateMessages?.isStateMessage(row)) {
-                stateInLeft.push(row);
-            }
-        }
-        function createWindowId(key: number | string) {
-            return `${idPrefix}:${command.sourceClipId}:retain:${command.targetClipId}:${windowIndex}:${key}`;
-        }
-        const ownRows = events.filter((event) => event.beat >= window.start && event.beat < window.end);
-        const lanesAtStart = new Set(ownRows.filter((event) => event.beat === window.start).map(laneKey));
-        const inForce = collectLaneCarriesBefore(events, window.start, laneKey, stateMessages?.isStateMessage);
-        const rawCarries = [...inForce].flatMap(([key, carry]) =>
-            coveredSourceIndices.has(carry.sourceIndex) || lanesAtStart.has(key) ? [] : [carry]
-        );
-        const orderedCarries = carriesInRecordedOrder ? inRecordedOrder(rawCarries) : rawCarries;
-        const carriedFromBefore = orderedCarries.map(({ event }) => event);
-        const carriedLaneRows = orderedCarries.map(({ event, sourceIndex }) => {
-            coveredSourceIndices.add(sourceIndex);
-            return { ...event, id: createWindowId(sourceIndex), beat: window.start };
-        });
-        const currentState = stateMessages
-            ? stateInLeft.filter((row) => row.beat < window.start).toSorted((left, right) => left.beat - right.beat)
-            : [];
-        const targetState = stateMessages
-            ? events
-                  .filter((row) => row.beat < window.start && stateMessages.isStateMessage(row))
-                  .toSorted((left, right) => left.beat - right.beat)
-            : [];
-        const declared = stateMessages?.declareRetainedWindow?.({
-            windowIndex,
-            start: window.start,
-            end: window.end,
-            current: currentState,
-            target: targetState,
-            ownRows,
-            createId: createWindowId,
-        }) ?? { origin: [], beforeMoved: [] };
-        const synthesized = [...declared.origin, ...carriedLaneRows, ...declared.beforeMoved];
-        synthesizedCount += synthesized.length;
-        synthesizedByWindow.push(synthesized);
-        stateInLeft.push(...declared.origin, ...declared.beforeMoved);
-        retainedCarries.push({
+function synthesizeSingleRetainedWindow<TRow extends SplitEventRow>(
+    input: SynthesizeRetainedWindowsInput<TRow>,
+    windowIndex: number,
+    window: RetainedWindowSpan,
+    coveredSourceIndices: Set<number>,
+    stateInLeft: TRow[]
+): { synthesized: TRow[]; carry: RetainedWindowCarry<TRow> } {
+    function createWindowId(key: number | string) {
+        return `${input.idPrefix}:${input.command.sourceClipId}:retain:${input.command.targetClipId}:${windowIndex}:${key}`;
+    }
+    const ownRows = input.events.filter((event) => event.beat >= window.start && event.beat < window.end);
+    const lanesAtStart = new Set(ownRows.filter((event) => event.beat === window.start).map(input.laneKey));
+    const inForce = collectLaneCarriesBefore(
+        input.events,
+        window.start,
+        input.laneKey,
+        input.stateMessages?.isStateMessage
+    );
+    const rawCarries = [...inForce].flatMap(([key, carry]) =>
+        coveredSourceIndices.has(carry.sourceIndex) || lanesAtStart.has(key) ? [] : [carry]
+    );
+    const orderedCarries = input.carriesInRecordedOrder ? inRecordedOrder(rawCarries) : rawCarries;
+    const carriedFromBefore = orderedCarries.map(({ event }) => event);
+    const carriedLaneRows = orderedCarries.map(({ event, sourceIndex }) => {
+        coveredSourceIndices.add(sourceIndex);
+        return { ...event, id: createWindowId(sourceIndex), beat: window.start };
+    });
+    const currentState = collectStateBefore(stateInLeft, window.start, input.stateMessages);
+    const targetState = collectStateBefore(input.events, window.start, input.stateMessages);
+    const declared = input.stateMessages?.declareRetainedWindow?.({
+        windowIndex,
+        start: window.start,
+        end: window.end,
+        current: currentState,
+        target: targetState,
+        ownRows,
+        createId: createWindowId,
+    }) ?? { origin: [], beforeMoved: [] };
+    stateInLeft.push(...declared.origin, ...declared.beforeMoved);
+    return {
+        synthesized: [...declared.origin, ...carriedLaneRows, ...declared.beforeMoved],
+        carry: {
             windowIndex,
             start: window.start,
             end: window.end,
             carriedFromBefore,
             carriedLeftIndices: orderedCarries.map((_, idx) => declared.origin.length + idx),
             ownRows,
-        });
+        },
+    };
+}
+
+function synthesizeRetainedWindows<TRow extends SplitEventRow>(
+    input: SynthesizeRetainedWindowsInput<TRow>
+): { left: TRow[]; retainedWindows: RetainedWindowCarry<TRow>[] } {
+    const buckets = partitionLeftBuckets(input.originalLeft, input.windows);
+    const coveredSourceIndices = new Set(input.originalLeftIndices);
+    const synthesizedByWindow: TRow[][] = [];
+    const retainedCarries: RetainedWindowCarry<TRow>[] = [];
+    const stateInLeft: TRow[] = [];
+    let synthesizedCount = 0;
+
+    for (const [windowIndex, window] of input.windows.entries()) {
+        for (const row of buckets[windowIndex] ?? []) {
+            if (input.stateMessages?.isStateMessage(row)) {
+                stateInLeft.push(row);
+            }
+        }
+        const entry = synthesizeSingleRetainedWindow(input, windowIndex, window, coveredSourceIndices, stateInLeft);
+        synthesizedCount += entry.synthesized.length;
+        synthesizedByWindow.push(entry.synthesized);
+        retainedCarries.push(entry.carry);
     }
 
     if (synthesizedCount === 0) {
         return {
-            left: originalLeft.length === events.length ? events : originalLeft,
+            left: input.originalLeft.length === input.events.length ? input.events : input.originalLeft,
             retainedWindows: retainedCarries,
         };
     }
@@ -430,37 +453,30 @@ function synthesizeRetainedWindows<TRow extends SplitEventRow>({
     };
 }
 
-/**
- * Partitions recorded controller events at the cut the way notes are: the left
- * clip keeps what precedes the kept range, the deleted window is dropped, and
- * the right clip takes what follows rebased onto its own origin. Every lane
- * whose value in force at the cut was set earlier starts the right clip with
- * that value, so a held pedal or bend keeps sounding across the cut. The
- * messages of a state machine (`stateMessages`) are carried as the state they
- * leave instead, since the last value of each of their lanes does not say it.
- *
- * Each gap-preceded comp-retained window (`retainOnSourceWindows`) likewise
- * declares at its head the lane values and registered-parameter state in force
- * there when the row(s) that set them were dropped in the gap before it.
- */
-export function splitSourceEvents<TRow extends SplitEventRow>({
-    events,
-    command,
-    existingRightEvents,
-    laneKey,
-    carriesInRecordedOrder = false,
-    idPrefix,
-    stateMessages,
-}: SplitEventsInput<TRow>): SplitEventsResult<TRow> {
-    const keptEnd = command.discardBeforeBeat ?? command.splitBeat;
+type PartitionedSplitEvents<TRow extends SplitEventRow> =
+    | { status: 'rejected' }
+    | {
+          status: 'ready';
+          originalLeft: TRow[];
+          originalLeftIndices: Set<number>;
+          moved: TRow[];
+          stateBefore: TRow[];
+          inForceAtCut: Map<string, IndexedEvent<TRow>>;
+      };
+
+function partitionSplitEvents<TRow extends SplitEventRow>(
+    events: readonly TRow[],
+    command: SplitSourceEventsCommand,
+    keptEnd: number,
+    laneKey: (event: TRow) => string,
+    stateMessages: StateMessageCarry<TRow> | undefined,
+    createRightId: (key: number | string) => string
+): PartitionedSplitEvents<TRow> {
     const originalLeft: TRow[] = [];
     const originalLeftIndices = new Set<number>();
     const moved: TRow[] = [];
     const stateBefore: TRow[] = [];
     const inForceAtCut = new Map<string, IndexedEvent<TRow>>();
-    function createRightId(key: number | string) {
-        return `${idPrefix}:${command.targetClipId}:${key}`;
-    }
 
     for (const [sourceIndex, event] of events.entries()) {
         if (!Number.isFinite(event.beat)) {
@@ -484,32 +500,56 @@ export function splitSourceEvents<TRow extends SplitEventRow>({
             }
             continue;
         }
-
         const rebasedBeat = event.beat - command.splitBeat;
         if (!Number.isFinite(rebasedBeat)) {
             return { status: 'rejected' };
         }
         moved.push({ ...event, id: createRightId(sourceIndex), beat: rebasedBeat });
     }
+    return { status: 'ready', originalLeft, originalLeftIndices, moved, stateBefore, inForceAtCut };
+}
 
+/**
+ * Partitions recorded controller events at the cut, carrying lane values and
+ * registered-parameter state onto the right clip and each gap-preceded
+ * comp-retained window head (`retainOnSourceWindows`).
+ */
+export function splitSourceEvents<TRow extends SplitEventRow>({
+    events,
+    command,
+    existingRightEvents,
+    laneKey,
+    carriesInRecordedOrder = false,
+    idPrefix,
+    stateMessages,
+}: SplitEventsInput<TRow>): SplitEventsResult<TRow> {
+    const keptEnd = command.discardBeforeBeat ?? command.splitBeat;
+    function createRightId(key: number | string) {
+        return `${idPrefix}:${command.targetClipId}:${key}`;
+    }
+    const partitioned = partitionSplitEvents(events, command, keptEnd, laneKey, stateMessages, createRightId);
+    if (partitioned.status === 'rejected') {
+        return { status: 'rejected' };
+    }
+    const { originalLeft, originalLeftIndices, moved, stateBefore, inForceAtCut } = partitioned;
     const gapWindows = normalizeGapPrecededWindows(command.retainOnSourceWindows, keptEnd);
-    const leftResult =
-        gapWindows.length > 0
-            ? synthesizeRetainedWindows({
-                  events,
-                  originalLeft,
-                  originalLeftIndices,
-                  windows: gapWindows,
-                  command,
-                  laneKey,
-                  carriesInRecordedOrder,
-                  idPrefix,
-                  stateMessages,
-              })
-            : {
-                  left: originalLeft.length === events.length ? events : originalLeft,
-                  retainedWindows: [],
-              };
+    let leftResult: { left: TRow[]; retainedWindows: RetainedWindowCarry<TRow>[] } = {
+        left: originalLeft.length === events.length ? events : originalLeft,
+        retainedWindows: [],
+    };
+    if (gapWindows.length > 0) {
+        leftResult = synthesizeRetainedWindows({
+            events,
+            originalLeft,
+            originalLeftIndices,
+            windows: gapWindows,
+            command,
+            laneKey,
+            carriesInRecordedOrder,
+            idPrefix,
+            stateMessages,
+        });
+    }
 
     const lanesStartingAtOrigin = new Set(
         [...existingRightEvents, ...moved].filter((event) => event.beat === 0).map(laneKey)
@@ -537,62 +577,4 @@ export function splitSourceEvents<TRow extends SplitEventRow>({
         moved,
         retainedWindows: leftResult.retainedWindows,
     };
-}
-
-/** The right clip gets an entry only when it received events, so a split never mints an empty lane. */
-export function placeSplitEvents<TRow extends SplitEventRow>(
-    eventsByClipId: Record<string, TRow[]>,
-    command: SplitSourceEventsCommand,
-    existingRightEvents: readonly TRow[],
-    split: { left: TRow[]; right: TRow[] }
-): Record<string, TRow[]> {
-    const next = { ...eventsByClipId, [command.sourceClipId]: split.left };
-    if (split.right.length > 0) {
-        next[command.targetClipId] = [...existingRightEvents, ...split.right];
-    }
-    return next;
-}
-
-export function applyCarriedBendBeats(
-    right: MidiPitchBend[],
-    count: number,
-    beats: readonly number[]
-): MidiPitchBend[] {
-    if (beats.length === 0) {
-        return right;
-    }
-    return right.map((bend, index) => {
-        const beat = beats[index];
-        if (beat !== undefined && index < count) {
-            return { ...bend, beat };
-        }
-        return bend;
-    });
-}
-
-export function applyRetainedCarriedBendBeats(
-    left: MidiPitchBend[],
-    retainedWindows: readonly RetainedWindowCarry<MidiPitchBend>[],
-    beatsByWindow: ReadonlyMap<number, readonly number[]>
-): MidiPitchBend[] {
-    if (beatsByWindow.size === 0) {
-        return left;
-    }
-    let nextLeft: MidiPitchBend[] | undefined;
-    for (const window of retainedWindows) {
-        const beats = beatsByWindow.get(window.windowIndex);
-        if (!beats) {
-            continue;
-        }
-        for (const [offset, leftIndex] of window.carriedLeftIndices.entries()) {
-            const beat = beats[offset];
-            const current = left[leftIndex];
-            if (beat === undefined || !current || current.beat === beat) {
-                continue;
-            }
-            nextLeft ??= [...left];
-            nextLeft[leftIndex] = { ...current, beat };
-        }
-    }
-    return nextLeft ?? left;
 }
