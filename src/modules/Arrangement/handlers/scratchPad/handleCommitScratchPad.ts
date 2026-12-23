@@ -1,14 +1,32 @@
 import { createHandler } from '#/utils/createHandler';
+import { type AppAction } from '#/utils/handlerContract';
+import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type MarkerSectionSnapshot } from '../../events/arrangementClipSnapshots';
 import { markerStore } from '../../stores/markerStore';
 import { scratchPadStore } from '../../stores/scratchPadStore';
 import { commitScratchPadToArrangement } from '../../useCases/scratchPad/captureCommit/commitScratchPadToArrangement';
 
+import { matchesExpectedScratchPadSections } from './createScratchPadSectionEdit';
+
 function hasNothingToCommit(): boolean {
     const padState = scratchPadStore.value;
     const markerState = markerStore.value;
     return !padState || !markerState || padState.sections.length === 0;
+}
+
+function matchesCommitGuards(action: Extract<AppAction, { type: 'commitScratchPad' }>): boolean {
+    if (!matchesExpectedScratchPadSections(action.payload?.expectedSections)) {
+        return false;
+    }
+    const expectedMarkerSections = action.payload?.expectedMarkerSections;
+    if (expectedMarkerSections !== undefined) {
+        const markerState = markerStore.value;
+        if (!markerState || !valuesEqual(markerState.sections, expectedMarkerSections)) {
+            return false;
+        }
+    }
+    return true;
 }
 
 // `commitScratchPadToArrangement` mints fresh marker section ids (`crypto.randomUUID()`),
@@ -20,7 +38,14 @@ function hasNothingToCommit(): boolean {
 const pendingCommittedMarkerSections = new WeakMap<object, MarkerSectionSnapshot[]>();
 
 export const handleCommitScratchPad = createHandler<'commitScratchPad'>({
+    canReportConflict: true,
+    canReapplyAfterDivergence: (action) =>
+        action.payload?.expectedSections !== undefined && action.payload.expectedMarkerSections !== undefined,
+    validate: (action) => matchesCommitGuards(action),
     execute: (action) => {
+        if (!matchesCommitGuards(action)) {
+            return { status: 'conflict' };
+        }
         if (hasNothingToCommit()) {
             return { status: 'no-write' };
         }
@@ -67,6 +92,11 @@ export const handleCommitScratchPad = createHandler<'commitScratchPad'>({
             },
         };
     },
-    isNoop: hasNothingToCommit,
+    isNoop: (action) => {
+        if (!matchesCommitGuards(action)) {
+            return false;
+        }
+        return hasNothingToCommit();
+    },
     undoable: true,
 });

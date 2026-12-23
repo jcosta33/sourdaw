@@ -6,9 +6,37 @@ import { resizeSection } from '../../useCases/marker/sectionOperations/resizeSec
 import { getPlannedMarkerState } from './getPlannedMarkerState';
 
 export const handleResizeSection = createHandler<'resizeSection'>({
-    validate: (action, context) =>
-        getPlannedMarkerState(context)?.sections.some((section) => section.id === action.payload.sectionId) ?? false,
+    canReportConflict: true,
+    canReapplyAfterDivergence: (action) =>
+        action.payload.expectedStartBeat !== undefined && action.payload.expectedEndBeat !== undefined,
+    validate: (action, context) => {
+        const live = getPlannedMarkerState(context)?.sections.find(
+            (section) => section.id === action.payload.sectionId
+        );
+        if (!live) {
+            return false;
+        }
+        if (action.payload.expectedStartBeat !== undefined && live.startBeat !== action.payload.expectedStartBeat) {
+            return false;
+        }
+        if (action.payload.expectedEndBeat !== undefined && live.endBeat !== action.payload.expectedEndBeat) {
+            return false;
+        }
+        return true;
+    },
     execute: (action) => {
+        if (action.payload.expectedStartBeat !== undefined || action.payload.expectedEndBeat !== undefined) {
+            const live = getPlannedMarkerState()?.sections.find((section) => section.id === action.payload.sectionId);
+            if (!live) {
+                return { status: 'conflict' };
+            }
+            if (action.payload.expectedStartBeat !== undefined && live.startBeat !== action.payload.expectedStartBeat) {
+                return { status: 'conflict' };
+            }
+            if (action.payload.expectedEndBeat !== undefined && live.endBeat !== action.payload.expectedEndBeat) {
+                return { status: 'conflict' };
+            }
+        }
         resizeSection(action.payload.sectionId, action.payload.startBeat, action.payload.endBeat);
         return undefined;
     },

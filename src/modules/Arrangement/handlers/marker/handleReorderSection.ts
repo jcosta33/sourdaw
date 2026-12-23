@@ -6,13 +6,31 @@ import { reorderSection } from '../../useCases/marker/sectionOperations/reorderS
 import { getPlannedMarkerState } from './getPlannedMarkerState';
 
 export const handleReorderSection = createHandler<'reorderSection'>({
+    canReportConflict: true,
+    canReapplyAfterDivergence: (action) => action.payload.expectedNeighborId !== undefined,
     validate: (action, context) => {
         const sections = getPlannedMarkerState(context)?.sections ?? [];
         const index = sections.findIndex((section) => section.id === action.payload.sectionId);
         const targetIndex = action.payload.direction === 'left' ? index - 1 : index + 1;
-        return index >= 0 && targetIndex >= 0 && targetIndex < sections.length;
+        if (index < 0 || targetIndex < 0 || targetIndex >= sections.length) {
+            return false;
+        }
+        if (action.payload.expectedNeighborId !== undefined) {
+            return sections[targetIndex]?.id === action.payload.expectedNeighborId;
+        }
+        return true;
     },
     execute: (action) => {
+        if (action.payload.expectedNeighborId !== undefined) {
+            const sections = getPlannedMarkerState()?.sections ?? [];
+            const index = sections.findIndex((section) => section.id === action.payload.sectionId);
+            const targetIndex = action.payload.direction === 'left' ? index - 1 : index + 1;
+            const current = index >= 0 ? sections[index] : undefined;
+            const neighbor = targetIndex >= 0 && targetIndex < sections.length ? sections[targetIndex] : undefined;
+            if (!current || !neighbor || neighbor.id !== action.payload.expectedNeighborId) {
+                return { status: 'conflict' };
+            }
+        }
         reorderSection(action.payload.sectionId, action.payload.direction);
         return undefined;
     },

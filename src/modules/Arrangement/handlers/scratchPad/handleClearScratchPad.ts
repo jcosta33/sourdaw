@@ -4,9 +4,18 @@ import { markerStore } from '../../stores/markerStore';
 import { scratchPadStore } from '../../stores/scratchPadStore';
 import { clearScratchPad } from '../../useCases/scratchPad/scratchPadCrud/clearScratchPad';
 
+import { matchesExpectedScratchPadSections } from './createScratchPadSectionEdit';
+
 export const handleClearScratchPad = createHandler<'clearScratchPad'>({
-    execute: () => {
+    canReportConflict: true,
+    canReapplyAfterDivergence: (action) => action.payload?.expectedSections !== undefined,
+    validate: (action) => matchesExpectedScratchPadSections(action.payload?.expectedSections),
+    execute: (action) => {
+        if (!matchesExpectedScratchPadSections(action.payload?.expectedSections)) {
+            return { status: 'conflict' };
+        }
         clearScratchPad();
+        return undefined;
     },
     describe: () => {
         // Capture the live pad here, before `execute()` wipes it — the post-state this
@@ -39,6 +48,11 @@ export const handleClearScratchPad = createHandler<'clearScratchPad'>({
             },
         };
     },
-    isNoop: () => (scratchPadStore.value?.sections.length ?? 0) === 0,
+    isNoop: (action) => {
+        if (!matchesExpectedScratchPadSections(action.payload?.expectedSections)) {
+            return false;
+        }
+        return (scratchPadStore.value?.sections.length ?? 0) === 0;
+    },
     undoable: true,
 });

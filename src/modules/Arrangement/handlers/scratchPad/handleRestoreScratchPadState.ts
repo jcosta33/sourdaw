@@ -1,4 +1,5 @@
 import { createHandler } from '#/utils/createHandler';
+import { type AppAction } from '#/utils/handlerContract';
 import { valuesEqual } from '#/utils/structuralEquality';
 
 import { markerStore } from '../../stores/markerStore';
@@ -10,8 +11,9 @@ import { isRestorableMarkerSections, isRestorableScratchPadSections } from './is
 // Guards the marker sections by id sequence only, not deep equality: a restore that
 // writes markers (a commit's undo or redo) must refuse when a section was added, removed
 // or reordered since capture, but a field edit to a marker section is tolerated there.
-// The pad is guarded by deep equality instead (see `execute`), since every producer's
-// `expectedSections` is a clone of the live pad store, which carries no derived fields.
+// The pad is guarded by deep equality instead (see `canRestoreScratchPadState`), since
+// every producer's `expectedSections` is a clone of the live pad store, which carries no
+// derived fields.
 //
 // The length equality comes first for a reason. `Array.every` is vacuously true on an
 // empty array, so without it an empty `expected` would admit any live state; with it,
@@ -23,28 +25,41 @@ function idSequenceMatches(liveIds: readonly string[], expected: readonly { read
     return liveIds.length === expected.length && liveIds.every((id, index) => id === expected[index]?.id);
 }
 
+function canRestoreScratchPadState(action: Extract<AppAction, { type: 'restoreScratchPadState' }>): boolean {
+    const padState = scratchPadStore.value;
+    const markerState = markerStore.value;
+    if (!padState || !markerState) {
+        return false;
+    }
+    const { expectedSections, replacementSections, expectedMarkerSections, replacementMarkerSections } = action.payload;
+    // A restore whose marker snapshots are equal never writes markers, so it has no
+    // reason to guard them either: markers edited since the capture stay as they are.
+    const writesMarkers = !valuesEqual(expectedMarkerSections, replacementMarkerSections);
+    const liveMarkerSectionIds = markerState.sections.map((section) => section.id);
+    return (
+        valuesEqual(padState.sections, expectedSections) &&
+        (!writesMarkers || idSequenceMatches(liveMarkerSectionIds, expectedMarkerSections)) &&
+        isRestorableScratchPadSections(replacementSections) &&
+        isRestorableMarkerSections(replacementMarkerSections)
+    );
+}
+
 export const handleRestoreScratchPadState = createHandler<'restoreScratchPadState'>({
     canReportConflict: true,
+    canReapplyAfterDivergence: () => true,
+    validate: (action) => canRestoreScratchPadState(action),
     execute: (action) => {
-        const padState = scratchPadStore.value;
         const markerState = markerStore.value;
-        if (!padState || !markerState) {
-            return { status: 'conflict' };
-        }
-        const { expectedSections, replacementSections, expectedMarkerSections, replacementMarkerSections } =
-            action.payload;
-        // A restore whose marker snapshots are equal never writes markers, so it has no
-        // reason to guard them either: markers edited since the capture stay as they are.
-        const writesMarkers = !valuesEqual(expectedMarkerSections, replacementMarkerSections);
-        const liveMarkerSectionIds = markerState.sections.map((section) => section.id);
+        const { replacementSections, expectedMarkerSections, replacementMarkerSections } = action.payload;
         if (
-            !valuesEqual(padState.sections, expectedSections) ||
-            (writesMarkers && !idSequenceMatches(liveMarkerSectionIds, expectedMarkerSections)) ||
+            !markerState ||
+            !canRestoreScratchPadState(action) ||
             !isRestorableScratchPadSections(replacementSections) ||
             !isRestorableMarkerSections(replacementMarkerSections)
         ) {
             return { status: 'conflict' };
         }
+        const writesMarkers = !valuesEqual(expectedMarkerSections, replacementMarkerSections);
         // The pad is written whole, so it must be exactly the pad the command left: any
         // later edit to it, even one that keeps the ids, would be erased by this write.
         // Both collections were diverged from the same forward command, so both writes
