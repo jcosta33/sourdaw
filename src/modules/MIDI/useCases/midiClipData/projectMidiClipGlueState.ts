@@ -154,24 +154,34 @@ function mergeSourceWindows(
             window: { ...source, timelineStartBeat: glueBeat, closingLineBeat },
             carriesRegisteredParameterLanes: false,
         });
+        const carriedBends = projected.pitchBends.filter(({ recordedBeat }) => recordedBeat < source.visibleStartBeat);
         const registeredParameters = declareGluedRegisteredParameters({
             gluedSoFar: mergedControlChanges,
             sourceControlChanges: controlChanges,
             visibleStartBeat: source.visibleStartBeat,
             glueBeat,
             closingLineBeat,
-            carriedBends: projected.pitchBends.filter(({ recordedBeat }) => recordedBeat < source.visibleStartBeat),
+            carriedBends,
             windowBends: projected.pitchBends.filter(({ recordedBeat }) => recordedBeat >= source.visibleStartBeat),
             windowControlChanges: projected.controlChanges,
             createId: (key) => `cc-glue:${targetClipId}:${sourceIndex}:${key}`,
         });
         mergedNotes.push(...projected.notes);
         mergedControlChanges.push(
-            ...registeredParameters,
+            ...registeredParameters.controlChanges,
             ...projected.controlChanges,
             ...projected.closingControlChanges
         );
-        mergedPitchBends.push(...projected.pitchBends.map(({ recordedBeat: _recordedBeat, ...bend }) => bend));
+        let carriedIndex = 0;
+        for (const { recordedBeat, ...bend } of projected.pitchBends) {
+            if (recordedBeat < source.visibleStartBeat) {
+                const placedBeat = registeredParameters.carriedBendBeats[carriedIndex];
+                carriedIndex += 1;
+                mergedPitchBends.push(placedBeat !== undefined ? { ...bend, beat: placedBeat } : bend);
+            } else {
+                mergedPitchBends.push(bend);
+            }
+        }
     }
     if (hasInvalidMergedRows(mergedNotes, mergedControlChanges, mergedPitchBends)) {
         return null;
