@@ -333,7 +333,7 @@ describe('handleAddYeastProcessor', () => {
         expect(handleAddYeastProcessor.canReportConflict).toBe(true);
     });
 
-    it('defers live runtime projection during isolated-preview for add and restore', () => {
+    it('defers live runtime projection during isolated-preview for add and restore', async () => {
         seedRack(rack());
         useOneYeastDevice();
         const addAction: Extract<AppAction, { type: 'addYeastProcessor' }> = {
@@ -341,7 +341,7 @@ describe('handleAddYeastProcessor', () => {
             payload: { processorId: 'chord-9', type: 'chord', name: 'Chord' },
         };
 
-        handleAddYeastProcessor.execute(addAction, {
+        await handleAddYeastProcessor.execute(addAction, {
             actions: [addAction],
             actionIndex: 0,
             executionMode: 'isolated-preview',
@@ -366,7 +366,7 @@ describe('handleAddYeastProcessor', () => {
             },
         };
 
-        handleAddYeastProcessor.execute(restoreAction, {
+        await handleAddYeastProcessor.execute(restoreAction, {
             actions: [restoreAction],
             actionIndex: 0,
             executionMode: 'isolated-preview',
