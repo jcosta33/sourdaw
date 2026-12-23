@@ -133,10 +133,11 @@ function publishArrangementState(
     activeArrangementId: string,
     vcaTracksMigrated: boolean
 ): void {
-    const state = vcaTracksMigrated
-        ? { arrangements, activeArrangementId, vcaTracksMigrated: true }
-        : { arrangements, activeArrangementId };
-    arrangementStore.set(state);
+    if (vcaTracksMigrated) {
+        arrangementStore.set({ arrangements, activeArrangementId, vcaTracksMigrated: true });
+        return;
+    }
+    arrangementStore.set({ arrangements, activeArrangementId });
 }
 
 export function hydrateArrangementStoreFromProjectData({
@@ -145,9 +146,14 @@ export function hydrateArrangementStoreFromProjectData({
 }: HydrateArrangementStoreFromProjectDataInput): void {
     const { data: migratedData, migrated } = applyLegacyVcaGroupMigration(data);
     const vcaTracksMigrated = migrated || migratedData.vcaTracksMigrated === true;
-    const projectMidi = migratedData.midi
-        ? hydrateProjectMidi(migratedData.midi)
-        : { notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} };
+    let projectMidi: ReturnType<typeof hydrateProjectMidi> = {
+        notesByClipId: {},
+        ccByClipId: {},
+        pitchBendByClipId: {},
+    };
+    if (migratedData.midi) {
+        projectMidi = hydrateProjectMidi(migratedData.midi);
+    }
 
     hydrateMidiProjectState(projectMidi);
 
