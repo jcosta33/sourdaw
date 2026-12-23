@@ -23,15 +23,6 @@ function dropTrimRestorationHints(action: ActionOf<'trimClipStart'>): AppAction 
     return action;
 }
 
-// The recorded copy id was consumed by the recorded gesture's undo: on replay the copy still
-// exists, so the pinned id would make the handler no-write and the step would silently vanish.
-// Clearing it lets the handler mint a fresh copy, like every create. A pattern instance pins its
-// clip id the same way and refuses an id that still exists.
-function dropRecordedCopyId(action: ActionOf<'duplicateClipAt'> | ActionOf<'createPatternInstance'>): AppAction {
-    delete action.payload.targetClipId;
-    return action;
-}
-
 // The recorded reversed buffer id names audio the first reversed clip, its copies and its undo
 // history still point at: replaying it would re-cache different audio under that id. Clearing it
 // lets the command layer mint a fresh buffer id for the replay.
@@ -43,10 +34,15 @@ function dropRecordedReversedBufferId(action: ActionOf<'reverseClip'>): AppActio
 // The recorded plan names the ids the recorded gesture created and the project it read; the
 // handler keeps a carried plan and refuses it once stale. A replay is a new gesture, so clear the
 // plan and let the handler plan it against the project as it now is.
+function dropSplitPlan(action: ActionOf<'splitClip'>): AppAction {
+    delete action.payload.resolvedBeat;
+    delete action.payload.targetNoteIds;
+    return action;
+}
+
 function dropGluePlan(action: ActionOf<'glueClips'>): AppAction {
     delete action.payload.expected;
     delete action.payload.replacement;
-    delete action.payload.targetClipId;
     return action;
 }
 
@@ -140,7 +136,7 @@ export const macroReplayPayloadResetByActionType: {
     duplicateTrack: keepRecordedPayload,
     removeClip: keepRecordedPayload,
     renameClip: keepRecordedPayload,
-    splitClip: keepRecordedPayload,
+    splitClip: dropSplitPlan,
     restoreClipSplitState: keepRecordedPayload,
     trimClipStart: dropTrimRestorationHints,
     trimClipEnd: keepRecordedPayload,
@@ -150,7 +146,7 @@ export const macroReplayPayloadResetByActionType: {
     drawClip: keepRecordedPayload,
     discardDrawnClip: keepRecordedPayload,
     restoreDrawnClip: keepRecordedPayload,
-    duplicateClipAt: dropRecordedCopyId,
+    duplicateClipAt: keepRecordedPayload,
     moveClips: keepRecordedPayload,
     restoreClipMoves: keepRecordedPayload,
     addDevice: keepRecordedPayload,
@@ -405,7 +401,7 @@ export const macroReplayPayloadResetByActionType: {
     renameScratchPadSection: keepRecordedPayload,
     reorderScratchPadSection: keepRecordedPayload,
     setScratchPadSectionColor: keepRecordedPayload,
-    createPatternInstance: dropRecordedCopyId,
+    createPatternInstance: keepRecordedPayload,
     detachPatternInstance: keepRecordedPayload,
     restorePatternInstanceLink: keepRecordedPayload,
     startMacroRecording: keepRecordedPayload,
