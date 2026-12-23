@@ -98,7 +98,7 @@ describe('applyLegacyVcaGroupMigration and VCA persistence round-trip', () => {
     });
 
     it('round-trips canonical vca tracks through serializeArrangementTracks and hydrateArrangementTracks with no audio path', () => {
-        const vca = createTrack({ id: 'vca-1', name: 'VCA 1', kind: 'vca', gain: 0.6 });
+        const vca = { ...createTrack({ id: 'vca-1', name: 'VCA 1', kind: 'vca' }), gain: 0.6 };
         const serialized = serializeArrangementTracks([vca]);
         expect(serialized[0]?.kind).toBe('vca');
         expect(serialized[0]?.outputId).toBe('');

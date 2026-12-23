@@ -99,7 +99,11 @@ function expectedStateMatches(payload: RestoreLegacyVcaStatePayload): boolean {
 
     for (const patch of payload.trackMemberships) {
         const track = trackState?.tracks.find((candidate) => candidate.id === patch.trackId);
-        if (!track || (track.vcaGroupId ?? null) !== patch.expectedVcaGroupId) {
+        if (
+            !track ||
+            (track.kind === 'vca' && patch.replacementVcaGroupId !== null) ||
+            (track.vcaGroupId ?? null) !== patch.expectedVcaGroupId
+        ) {
             return false;
         }
     }

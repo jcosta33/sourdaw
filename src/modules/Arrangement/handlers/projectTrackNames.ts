@@ -6,7 +6,7 @@ type ActionOf<Type extends AppActionType> = Extract<AppAction, { type: Type }>;
 
 export type PlannedTrackName = { readonly id?: string; readonly kind: string; readonly name: string };
 
-const trackKinds: ReadonlySet<string> = new Set(['audio', 'midi', 'bus', 'master', 'folder']);
+const trackKinds: ReadonlySet<string> = new Set(['audio', 'midi', 'bus', 'master', 'folder', 'vca']);
 
 function restoredTrackName(action: ActionOf<'restoreTrack'>): PlannedTrackName {
     const snapshot: unknown = action.payload.trackSnapshot;
