@@ -1302,7 +1302,10 @@ describe('mirrorDeviceChainDelta', () => {
             provenAfterBatch: 12,
             positionSeconds: 4.5,
         });
-        expect(vi.mocked(rearmNativeLiveMidiWriterInPlace)).toHaveBeenCalledWith({ positionSeconds: 4.5 });
+        expect(vi.mocked(rearmNativeLiveMidiWriterInPlace)).toHaveBeenCalledWith({
+            positionSeconds: 4.5,
+            loopWraps: 0,
+        });
     });
 
     // A device type this session's registry has no native body for — never
@@ -1344,7 +1347,10 @@ describe('mirrorDeviceChainDelta', () => {
             provenAfterBatch: 12,
             positionSeconds: 4.5,
         });
-        expect(vi.mocked(rearmNativeLiveMidiWriterInPlace)).toHaveBeenCalledWith({ positionSeconds: 4.5 });
+        expect(vi.mocked(rearmNativeLiveMidiWriterInPlace)).toHaveBeenCalledWith({
+            positionSeconds: 4.5,
+            loopWraps: 0,
+        });
     });
 
     /**
@@ -1396,6 +1402,7 @@ describe('mirrorDeviceChainDelta', () => {
 
             expect(vi.mocked(rearmNativeLiveMidiWriterInPlace)).toHaveBeenCalledWith({
                 positionSeconds: 2,
+                loopWraps: 0,
             });
         } finally {
             nativeLiveMidiWriter.pass = null;

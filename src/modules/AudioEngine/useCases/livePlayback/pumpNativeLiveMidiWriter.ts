@@ -39,6 +39,7 @@ export async function pumpNativeLiveMidiWriter(input: PumpNativeLiveMidiWriterIn
     }
     if (pass.looping) {
         pass.entryLoopWraps ??= input.loopWraps;
+        pass.observedLoopWraps = input.loopWraps;
     }
     // One batch in flight at a time. Stacking a second behind an unanswered one
     // would send the same events twice, since the first has not moved a cursor.
