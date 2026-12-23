@@ -5,7 +5,10 @@ import { areProjectTuningsEqual, cloneProjectTuning, isValidProjectTuning } from
 import { projectStore } from '../../stores/projectStore';
 import { markDirty } from '../../useCases/projectPersistence/saveProject/markDirty';
 
+type SetProjectTuningAction = Extract<AppAction, { type: 'setProjectTuning' }>;
+
 const TUNING_KEYS = ['name', 'frequencies'] as const;
+const PAYLOAD_KEYS = new Set<string>(['tuning', 'expectedTuning']);
 
 function hasExactTuningKeys(value: unknown): boolean {
     if (value === null || typeof value !== 'object' || Array.isArray(value)) {
@@ -15,18 +18,30 @@ function hasExactTuningKeys(value: unknown): boolean {
     return keys.length === TUNING_KEYS.length && TUNING_KEYS.every((key) => Object.hasOwn(value, key));
 }
 
-function isValidTuningAction(action: AppAction | null | undefined): boolean {
+function isValidTuningAction(action: AppAction | null | undefined): action is SetProjectTuningAction {
     if (action?.type !== 'setProjectTuning') {
         return false;
     }
     const payload: unknown = action.payload;
-    if (payload === null || typeof payload !== 'object' || !('tuning' in payload)) {
+    if (payload === null || typeof payload !== 'object' || Array.isArray(payload) || !('tuning' in payload)) {
         return false;
     }
-    return hasExactTuningKeys(payload.tuning) && isValidProjectTuning(payload.tuning);
+    if (!Object.keys(payload).every((key) => PAYLOAD_KEYS.has(key))) {
+        return false;
+    }
+    if (!hasExactTuningKeys(payload.tuning) || !isValidProjectTuning(payload.tuning)) {
+        return false;
+    }
+    if ('expectedTuning' in payload && payload.expectedTuning !== undefined) {
+        return hasExactTuningKeys(payload.expectedTuning) && isValidProjectTuning(payload.expectedTuning);
+    }
+    return true;
 }
 
 export const handleSetProjectTuning = createHandler<'setProjectTuning'>({
+    canReportConflict: true,
+    canReapplyAfterDivergence: (action) =>
+        action.payload.expectedTuning !== undefined && isValidProjectTuning(action.payload.expectedTuning),
     isNoop: (action) => {
         const project = projectStore.value;
         if (!project || !isValidProjectTuning(action.payload.tuning)) {
@@ -48,11 +63,17 @@ export const handleSetProjectTuning = createHandler<'setProjectTuning'>({
             label,
             inverseAction: {
                 type: 'setProjectTuning',
-                payload: { tuning: cloneProjectTuning(project.tuning) },
+                payload: {
+                    tuning: cloneProjectTuning(project.tuning),
+                    expectedTuning: cloneProjectTuning(tuning),
+                },
             },
             redoAction: {
                 type: 'setProjectTuning',
-                payload: { tuning: cloneProjectTuning(tuning) },
+                payload: {
+                    tuning: cloneProjectTuning(tuning),
+                    expectedTuning: cloneProjectTuning(project.tuning),
+                },
             },
         };
     },
@@ -64,6 +85,15 @@ export const handleSetProjectTuning = createHandler<'setProjectTuning'>({
         if (!isValidProjectTuning(action.payload.tuning)) {
             return { status: 'conflict', reason: 'Invalid Scala tuning table.' };
         }
+        const { expectedTuning } = action.payload;
+        if (expectedTuning !== undefined) {
+            if (!isValidProjectTuning(expectedTuning)) {
+                return { status: 'conflict', reason: 'Invalid Scala tuning table.' };
+            }
+            if (!areProjectTuningsEqual(project.tuning, expectedTuning)) {
+                return { status: 'conflict' };
+            }
+        }
         const nextTuning = cloneProjectTuning(action.payload.tuning);
         if (areProjectTuningsEqual(project.tuning, nextTuning)) {
             return { status: 'no-write' };
@@ -71,10 +101,28 @@ export const handleSetProjectTuning = createHandler<'setProjectTuning'>({
         projectStore.set({ ...project, tuning: nextTuning });
         return { status: 'written', afterCommit: markDirty, afterAmbiguousCommit: markDirty };
     },
-    validateSessionEntry: (entry) =>
-        isValidTuningAction(entry.action) &&
-        isValidTuningAction(entry.inverseAction) &&
-        isValidTuningAction(entry.redoAction),
+    validateSessionEntry: (entry) => {
+        if (
+            !isValidTuningAction(entry.action) ||
+            !isValidTuningAction(entry.inverseAction) ||
+            !isValidTuningAction(entry.redoAction)
+        ) {
+            return false;
+        }
+        const inverseExpected = entry.inverseAction.payload.expectedTuning;
+        const redoExpected = entry.redoAction.payload.expectedTuning;
+        if (inverseExpected === undefined && redoExpected === undefined) {
+            return true;
+        }
+        if (inverseExpected === undefined || redoExpected === undefined) {
+            return false;
+        }
+        return (
+            areProjectTuningsEqual(inverseExpected, entry.action.payload.tuning) &&
+            areProjectTuningsEqual(redoExpected, entry.inverseAction.payload.tuning) &&
+            areProjectTuningsEqual(entry.redoAction.payload.tuning, entry.action.payload.tuning)
+        );
+    },
     batchExecution: 'singleton',
     undoable: true,
 });

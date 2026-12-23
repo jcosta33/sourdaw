@@ -1,54 +1,108 @@
 import { createHandler } from '#/utils/createHandler';
+import { type AppAction } from '#/utils/handlerContract';
 
 import { cvGateStore, type CvOutputChannel } from '../../stores/cvGate';
 import { addCvOutput } from '../../useCases/cvOutputOperations/addCvOutput';
 
+type AddCvOutputAction = Extract<AppAction, { type: 'addCvOutput' }>;
+type RemoveCvOutputAction = Extract<AppAction, { type: 'removeCvOutput' }>;
+
 /**
  * #4615 — `executeAppAction` calls `describe()` BEFORE `execute()` to capture
  * the undo entry, and `addCvOutput` is not a stochastic operation, so both calls
- * receive the same action object. The inverse payload is minted up front in a
- * per-action WeakMap and filled in place by the write — the same pattern the
- * generation handlers use — so the recorded entry carries the written output id
- * by reference once the add lands.
+ * receive the same action object. The inverse and redo payloads are minted up
+ * front in a per-action WeakMap and filled in place by the write — so Undo
+ * checks the exact output fields and Redo reuses the exact output id.
  */
-type AddCvOutputUndoState = { inverse: { outputId: string } };
+type AddCvOutputUndoState = {
+    inverse: RemoveCvOutputAction['payload'];
+    redo: AddCvOutputAction['payload'];
+};
 
-const addCvOutputUndoStates = new WeakMap<object, AddCvOutputUndoState>();
+const addCvOutputUndoStates = new WeakMap<AddCvOutputAction, AddCvOutputUndoState>();
 
-function ensureAddCvOutputUndoState(action: object): AddCvOutputUndoState {
+function ensureAddCvOutputUndoState(action: AddCvOutputAction): AddCvOutputUndoState {
     const existing = addCvOutputUndoStates.get(action);
     if (existing) {
         return existing;
     }
-    const state: AddCvOutputUndoState = { inverse: { outputId: '' } };
+    const redo: AddCvOutputAction['payload'] = {
+        name: action.payload.name,
+        channel: action.payload.channel,
+        type: action.payload.type,
+        expectedChannelFree: true,
+    };
+    if (action.payload.outputId !== undefined) {
+        redo.outputId = action.payload.outputId;
+    }
+    const state: AddCvOutputUndoState = {
+        inverse: { outputId: '' },
+        redo,
+    };
     addCvOutputUndoStates.set(action, state);
     return state;
 }
 
 export const handleAddCvOutput = createHandler<'addCvOutput'>({
-    execute: (alpha) => {
-        // Captured before the write: an output already occupying this channel is
-        // exactly what makes the use case refuse the add, so without this guard
-        // the post-write lookup would mistake that unrelated output for the new
-        // one and undo would remove it.
-        const preWriteChannelOccupied = cvGateStore.value?.outputs.some(
-            (output) => output.outputChannel === alpha.payload.channel
+    canReportConflict: true,
+    canReapplyAfterDivergence: (action) => action.payload.expectedChannelFree === true,
+    execute: (action) => {
+        const storeState = cvGateStore.value;
+        const existingOutputs = storeState?.outputs ?? [];
+        // Captured before the write: an output already occupying this channel or id is
+        // what makes the use case refuse the add, so without this guard the post-write
+        // lookup would mistake that unrelated output for the new one.
+        const preWriteChannelOccupied = existingOutputs.some(
+            (output) => output.outputChannel === action.payload.channel
         );
-        addCvOutput(alpha.payload.name, alpha.payload.channel, alpha.payload.type as CvOutputChannel['type']);
-        // The use case enforces one output per channel, so the output now on this
-        // channel is the added one iff the channel was free before and is taken
-        // now. Otherwise (invalid type, duplicate channel, or no store) the use
-        // case refused silently and no undo entry may be recorded.
-        const addedOutput = cvGateStore.value?.outputs.find((output) => output.outputChannel === alpha.payload.channel);
-        if (preWriteChannelOccupied || !addedOutput) {
+        const preWriteIdOccupied =
+            action.payload.outputId !== undefined &&
+            existingOutputs.some((output) => output.id === action.payload.outputId);
+        if (
+            action.payload.expectedChannelFree === true &&
+            (!storeState || preWriteChannelOccupied || preWriteIdOccupied)
+        ) {
+            return { status: 'conflict' };
+        }
+        if (action.payload.outputId !== undefined) {
+            addCvOutput(
+                action.payload.name,
+                action.payload.channel,
+                action.payload.type as CvOutputChannel['type'],
+                action.payload.outputId
+            );
+        } else {
+            addCvOutput(action.payload.name, action.payload.channel, action.payload.type as CvOutputChannel['type']);
+        }
+        const addedOutput = cvGateStore.value?.outputs.find((output) =>
+            action.payload.outputId !== undefined
+                ? output.id === action.payload.outputId
+                : output.outputChannel === action.payload.channel
+        );
+        if (preWriteChannelOccupied || preWriteIdOccupied || !addedOutput) {
             return { status: 'no-write' };
         }
-        ensureAddCvOutputUndoState(alpha).inverse.outputId = addedOutput.id;
+        const undoState = ensureAddCvOutputUndoState(action);
+        undoState.inverse.outputId = addedOutput.id;
+        undoState.inverse.expectedOutput = {
+            name: addedOutput.name,
+            outputChannel: addedOutput.outputChannel,
+            type: addedOutput.type,
+            minVoltage: addedOutput.minVoltage,
+            maxVoltage: addedOutput.maxVoltage,
+            value: addedOutput.value,
+            active: addedOutput.active,
+        };
+        undoState.redo.outputId = addedOutput.id;
         return { status: 'written' };
     },
-    describe: (alpha) => {
-        const state = ensureAddCvOutputUndoState(alpha);
-        return { label: 'Add CV/Gate Output', inverseAction: { type: 'removeCvOutput', payload: state.inverse } };
+    describe: (action) => {
+        const state = ensureAddCvOutputUndoState(action);
+        return {
+            label: 'Add CV/Gate Output',
+            inverseAction: { type: 'removeCvOutput', payload: state.inverse },
+            redoAction: { type: 'addCvOutput', payload: state.redo },
+        };
     },
     undoable: true,
 });

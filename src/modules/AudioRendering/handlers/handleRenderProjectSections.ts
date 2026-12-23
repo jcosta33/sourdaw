@@ -34,6 +34,7 @@ function artifactsDoNotConflict(jobs: readonly RenderProjectSectionJobSnapshot[]
 }
 
 export const handleRenderProjectSections = createHandler<'renderProjectSections'>({
+    canReportConflict: true,
     canReapplyAfterDivergence: (action) => {
         const jobs = getJobs(action);
         return jobs !== null && artifactsDoNotConflict(jobs);

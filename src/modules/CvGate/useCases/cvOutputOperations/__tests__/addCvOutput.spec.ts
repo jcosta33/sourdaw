@@ -51,4 +51,13 @@ describe('addCvOutput', () => {
         expect(outputs).toHaveLength(1);
         expect(outputs[0]).toMatchObject({ name: 'Gate 1', outputChannel: 2, type: 'gate' });
     });
+
+    it('uses an explicit output id when supplied and refuses a duplicate id on another channel', () => {
+        addCvOutput('Gate 1', 1, 'gate', 'cv-stable-id');
+        addCvOutput('Gate 2', 2, 'trigger', 'cv-stable-id');
+
+        const outputs = cvGateStore.value?.outputs ?? [];
+        expect(outputs).toHaveLength(1);
+        expect(outputs[0]).toMatchObject({ id: 'cv-stable-id', name: 'Gate 1', outputChannel: 1, type: 'gate' });
+    });
 });

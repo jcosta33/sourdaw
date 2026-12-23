@@ -15,6 +15,7 @@ export function createDeleteDrumPreviewBranchesHandler({
     canMutateBranchMetadata,
 }: CreateDeleteDrumPreviewBranchesHandlerInput) {
     return createHandler<'deleteDrumPreviewBranches'>({
+        canReportConflict: true,
         canReapplyAfterDivergence: (action) =>
             canMutateBranchMetadata() && drumPreviewBranchDeletionPolicy.hasGuardedCompensation(action),
         validate: (action) => canMutateBranchMetadata() && drumPreviewBranchDeletionPolicy.canDelete(action),

@@ -75,6 +75,8 @@ import { executeAppAction } from '../executeAppAction';
 import { getCommandHandler } from '../getCommandHandler';
 import { materializeCommandHandlerArguments } from '../materializeCommandHandlerArguments';
 
+import { SLICE_1_CONFLICT_FIXTURES } from './slice1ConflictFixtures';
+
 // #2881 — undo step-over advances onto a unit only when every member's inverse
 // resolves to a handler flagged `canReportConflict`. The flag is a declared
 // capability, so it owes proof. This spec seeds the FULL production handler set
@@ -1912,6 +1914,7 @@ const CONFLICT_CAPABLE_FIXTURES: readonly DivergedFixture[] = [
             return { type: 'restoreTimeOperationState', payload: { plan: { version: 1 } } };
         },
     },
+    ...SLICE_1_CONFLICT_FIXTURES,
 ];
 
 /** Every action type a fixture proves — the one legal flagged set. */
