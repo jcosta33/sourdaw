@@ -9,9 +9,11 @@ import { projectPersistentRuntimeDevices } from '../services/matchesRuntimeDevic
 import { getAudioDeviceRuntimeSink } from './audioDeviceRuntimeSink';
 import { createHostedPluginControls, type HostedPluginControls } from './hostedPluginControls';
 import {
-    completePendingDeviceLoad,
     createPlaceholderController,
+    drainPendingPromotionReceipts,
+    drainPendingPromotionWrites,
     managesPlaceholderController,
+    rollbackFailedPromotion,
     type PendingDeviceLoad,
 } from './trackPendingDevicePromotion';
 import { captureGrinderPresetReceipts, discardPendingParameterWrites } from './trackPendingParameterWrites';
@@ -820,36 +822,104 @@ export class TrackNode {
         }
     }
 
+    private createPendingPromotionOptions(
+        deviceId: string,
+        pendingLoad: PendingDeviceLoad,
+        finalDn: BuiltinDeviceNode
+    ) {
+        return {
+            deviceId,
+            pendingLoad,
+            finalDn,
+            state: { passes: 0 },
+            isDisposed: () => this._disposed,
+            getPendingDeviceLoad: (id: string) => this._pendingDeviceLoads.get(id),
+            deviceNodes: () => this.strip.deviceNodes,
+            writeGrinderPreset: (
+                id: string,
+                controller: DeviceController | undefined,
+                input: RuntimeGrinderPresetInput,
+                receipts: readonly DeviceParameterWriteReceipt[]
+            ) => this.writeGrinderPreset(id, controller, input, receipts),
+        };
+    }
+
     private completePendingDeviceLoad(
         deviceId: string,
         pendingLoad: PendingDeviceLoad,
         finalDn: BuiltinDeviceNode
     ): boolean {
-        return completePendingDeviceLoad({
-            deviceId,
-            pendingLoad,
-            finalDn,
-            isDisposed: () => this._disposed,
-            getPendingDeviceLoad: (id) => this._pendingDeviceLoads.get(id),
-            deviceNodes: () => this.strip.deviceNodes,
-            reportAsyncRuntimeGraphMutation: (application, reason) =>
-                this.reportAsyncRuntimeGraphMutation(application, reason),
-            invalidatePendingDeviceLoad: (input) => this.invalidatePendingDeviceLoad(input),
-            writeGrinderPreset: (id, controller, input, receipts) =>
-                this.writeGrinderPreset(id, controller, input, receipts),
-            hasDeviceLoadedListener: () => this.deps.onDeviceLoaded !== undefined,
-            notifyDeviceLoaded: (device) => this.deps.onDeviceLoaded?.(this.trackId, device),
-            notifyDeviceRemoved: (device) => this.deps.onDeviceRemoved?.(this.trackId, device),
-            destroyRejectedDeviceNode: (device) => this.destroyRejectedDeviceNode(device),
-            clearFailedDeviceLoad: (id) => {
-                this._failedDeviceLoads.delete(id);
-            },
-            markNodeReady: (token) => {
-                this.deps.readinessDiagnostics.markNodeReady({ token });
-                this._pendingGraphReadinessTokens.add(token);
-            },
-            scheduleRebuildChain: () => this.scheduleRebuildChain(),
-        });
+        const isCurrentLoad = this._pendingDeviceLoads.get(deviceId) === pendingLoad;
+        const index = this.strip.deviceNodes.findIndex((device) => device.deviceId === deviceId);
+        if (this._disposed || !isCurrentLoad || pendingLoad.resolved || index === -1) {
+            if (isCurrentLoad && !pendingLoad.resolved) {
+                this.invalidatePendingDeviceLoad({ deviceId });
+            }
+            this.destroyRejectedDeviceNode(finalDn);
+            return false;
+        }
+
+        const promotionOptions = this.createPendingPromotionOptions(deviceId, pendingLoad, finalDn);
+        let deviceLoadNotificationStarted = false;
+        let promotionPublished = false;
+        try {
+            finalDn.parameterIds = pendingLoad.parameterIds;
+            // Descriptors with their own placeholder controller replay before onLoaded.
+            if (!drainPendingPromotionReceipts(promotionOptions)) {
+                this.destroyRejectedDeviceNode(finalDn);
+                return false;
+            }
+            if (!drainPendingPromotionWrites(promotionOptions)) {
+                this.destroyRejectedDeviceNode(finalDn);
+                return false;
+            }
+            // This owner callback reserves the next runtime graph generation
+            // before the placeholder reference changes, so no caller can apply
+            // a delta in the promotion/rebuild gap with the old generation.
+            this.reportAsyncRuntimeGraphMutation(
+                'applied',
+                `Async device ${deviceId} promoted from its placeholder into the live graph`
+            );
+            if (!drainPendingPromotionWrites(promotionOptions)) {
+                this.destroyRejectedDeviceNode(finalDn);
+                return false;
+            }
+            const currentIndex = this.strip.deviceNodes.findIndex((device) => device === pendingLoad.placeholder);
+            if (currentIndex === -1) {
+                this.destroyRejectedDeviceNode(finalDn);
+                return false;
+            }
+            this.strip.deviceNodes[currentIndex] = finalDn;
+            promotionPublished = true;
+            if (this.deps.onDeviceLoaded) {
+                deviceLoadNotificationStarted = true;
+                this.deps.onDeviceLoaded(this.trackId, finalDn);
+            }
+        } catch (error) {
+            rollbackFailedPromotion({
+                deviceId,
+                pendingLoad,
+                finalDn,
+                promotionPublished,
+                deviceLoadNotificationStarted,
+                deviceNodes: () => this.strip.deviceNodes,
+                reportAsyncRuntimeGraphMutation: (application, reason) =>
+                    this.reportAsyncRuntimeGraphMutation(application, reason),
+                invalidatePendingDeviceLoad: (input) => this.invalidatePendingDeviceLoad(input),
+                notifyDeviceRemoved: (device) => this.deps.onDeviceRemoved?.(this.trackId, device),
+                destroyRejectedDeviceNode: (device) => this.destroyRejectedDeviceNode(device),
+            });
+            throw error;
+        }
+
+        pendingLoad.resolved = true;
+        this._failedDeviceLoads.delete(deviceId);
+        discardPendingParameterWrites(pendingLoad.parameterWrites);
+        pendingLoad.parameterReceipts.clear();
+        this.deps.readinessDiagnostics.markNodeReady({ token: pendingLoad.readinessToken });
+        this._pendingGraphReadinessTokens.add(pendingLoad.readinessToken);
+        this.scheduleRebuildChain();
+        return true;
     }
 
     private failLoadedDevice(deviceId: string, failedDn: BuiltinDeviceNode, replacementDn: BuiltinDeviceNode): boolean {

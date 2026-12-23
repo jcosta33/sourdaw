@@ -76,34 +76,6 @@ type RollbackFailedPromotionOptions = {
     destroyRejectedDeviceNode: (device: BuiltinDeviceNode) => void;
 };
 
-export type CompletePendingDeviceLoadOptions = {
-    deviceId: string;
-    pendingLoad: PendingDeviceLoad;
-    finalDn: BuiltinDeviceNode;
-    isDisposed: () => boolean;
-    getPendingDeviceLoad: (deviceId: string) => PendingDeviceLoad | undefined;
-    deviceNodes: () => BuiltinDeviceNode[];
-    reportAsyncRuntimeGraphMutation: (application: 'applied' | 'needs-reconcile', reason: string) => void;
-    invalidatePendingDeviceLoad: (input: {
-        deviceId: string;
-        expectedPendingLoad?: PendingDeviceLoad;
-        failureStage?: DeviceReadinessFailureStage;
-    }) => void;
-    writeGrinderPreset: (
-        deviceId: string,
-        controller: DeviceController | undefined,
-        input: RuntimeGrinderPresetInput,
-        receipts: readonly DeviceParameterWriteReceipt[]
-    ) => Promise<void>;
-    hasDeviceLoadedListener: () => boolean;
-    notifyDeviceLoaded: (device: BuiltinDeviceNode) => void;
-    notifyDeviceRemoved: (device: BuiltinDeviceNode) => void;
-    destroyRejectedDeviceNode: (device: BuiltinDeviceNode) => void;
-    clearFailedDeviceLoad: (deviceId: string) => void;
-    markNodeReady: (token: DeviceReadinessToken) => void;
-    scheduleRebuildChain: () => void;
-};
-
 export function managesPlaceholderController(deviceType: string, controller: DeviceController | undefined): boolean {
     // Grinder's scalar, patch and grouped writes must share the same promotion queue.
     return deviceType === 'grinder' || controller === undefined;
@@ -165,7 +137,7 @@ function hasPendingPromotionWork(pendingLoad: PendingDeviceLoad): boolean {
     return pendingLoad.parameterWrites.length > 0 || pendingLoad.bypassed !== undefined;
 }
 
-function drainPendingPromotionReceipts(context: PendingPromotionContext): boolean {
+export function drainPendingPromotionReceipts(context: PendingPromotionContext): boolean {
     const { pendingLoad } = context;
     pendingLoad.receiptsDrained = true;
     if (pendingLoad.parameterReceipts.size === 0) {
@@ -202,7 +174,7 @@ function drainSinglePromotionWriteBatch(options: DrainPendingPromotionWritesOpti
     return true;
 }
 
-function drainPendingPromotionWrites(options: DrainPendingPromotionWritesOptions): boolean {
+export function drainPendingPromotionWrites(options: DrainPendingPromotionWritesOptions): boolean {
     const { deviceId, pendingLoad, finalDn, state } = options;
     while (hasPendingPromotionWork(pendingLoad)) {
         if (state.passes >= MAX_PENDING_PROMOTION_REPLAY_PASSES) {
@@ -228,7 +200,7 @@ function drainPendingPromotionWrites(options: DrainPendingPromotionWritesOptions
     return isPendingPromotionCurrent(options);
 }
 
-function rollbackFailedPromotion({
+export function rollbackFailedPromotion({
     deviceId,
     pendingLoad,
     finalDn,
@@ -268,140 +240,4 @@ function rollbackFailedPromotion({
     }
     invalidatePendingDeviceLoad({ deviceId, expectedPendingLoad: pendingLoad, failureStage: 'node' });
     destroyRejectedDeviceNode(finalDn);
-}
-
-function canStartPendingDevicePromotion(options: CompletePendingDeviceLoadOptions): boolean {
-    const { deviceId, pendingLoad, isDisposed, getPendingDeviceLoad, deviceNodes, invalidatePendingDeviceLoad } =
-        options;
-    const isCurrentLoad = getPendingDeviceLoad(deviceId) === pendingLoad;
-    const index = deviceNodes().findIndex((device) => device.deviceId === deviceId);
-    if (!isDisposed() && isCurrentLoad && !pendingLoad.resolved && index !== -1) {
-        return true;
-    }
-    if (isCurrentLoad && !pendingLoad.resolved) {
-        invalidatePendingDeviceLoad({ deviceId });
-    }
-    return false;
-}
-
-function finalizePendingDevicePromotion(options: CompletePendingDeviceLoadOptions): void {
-    const { deviceId, pendingLoad, clearFailedDeviceLoad, markNodeReady, scheduleRebuildChain } = options;
-    pendingLoad.resolved = true;
-    clearFailedDeviceLoad(deviceId);
-    discardPendingParameterWrites(pendingLoad.parameterWrites);
-    pendingLoad.parameterReceipts.clear();
-    markNodeReady(pendingLoad.readinessToken);
-    scheduleRebuildChain();
-}
-
-type PromotionProgress = {
-    promotionPublished: boolean;
-    deviceLoadNotificationStarted: boolean;
-};
-
-function runPendingDevicePromotion(options: CompletePendingDeviceLoadOptions, progress: PromotionProgress): boolean {
-    const {
-        deviceId,
-        pendingLoad,
-        finalDn,
-        isDisposed,
-        getPendingDeviceLoad,
-        deviceNodes,
-        reportAsyncRuntimeGraphMutation,
-        writeGrinderPreset,
-        hasDeviceLoadedListener,
-        notifyDeviceLoaded,
-        destroyRejectedDeviceNode,
-    } = options;
-    const promotionContext: PendingPromotionContext = {
-        deviceId,
-        pendingLoad,
-        isDisposed,
-        getPendingDeviceLoad,
-        deviceNodes,
-    };
-    const writeOptions: DrainPendingPromotionWritesOptions = {
-        ...promotionContext,
-        finalDn,
-        state: { passes: 0 },
-        writeGrinderPreset,
-    };
-    finalDn.parameterIds = pendingLoad.parameterIds;
-    // Descriptors with their own placeholder controller replay before onLoaded.
-    if (!drainPendingPromotionReceipts(promotionContext)) {
-        destroyRejectedDeviceNode(finalDn);
-        return false;
-    }
-    if (!drainPendingPromotionWrites(writeOptions)) {
-        destroyRejectedDeviceNode(finalDn);
-        return false;
-    }
-    // This owner callback reserves the next runtime graph generation
-    // before the placeholder reference changes, so no caller can apply
-    // a delta in the promotion/rebuild gap with the old generation.
-    reportAsyncRuntimeGraphMutation(
-        'applied',
-        `Async device ${deviceId} promoted from its placeholder into the live graph`
-    );
-    if (!drainPendingPromotionWrites(writeOptions)) {
-        destroyRejectedDeviceNode(finalDn);
-        return false;
-    }
-    const nodes = deviceNodes();
-    const currentIndex = nodes.findIndex((device) => device === pendingLoad.placeholder);
-    if (currentIndex === -1) {
-        destroyRejectedDeviceNode(finalDn);
-        return false;
-    }
-    nodes[currentIndex] = finalDn;
-    progress.promotionPublished = true;
-    if (hasDeviceLoadedListener()) {
-        progress.deviceLoadNotificationStarted = true;
-        notifyDeviceLoaded(finalDn);
-    }
-    return true;
-}
-
-export function completePendingDeviceLoad(options: CompletePendingDeviceLoadOptions): boolean {
-    const {
-        deviceId,
-        pendingLoad,
-        finalDn,
-        deviceNodes,
-        reportAsyncRuntimeGraphMutation,
-        invalidatePendingDeviceLoad,
-        notifyDeviceRemoved,
-        destroyRejectedDeviceNode,
-    } = options;
-    if (!canStartPendingDevicePromotion(options)) {
-        destroyRejectedDeviceNode(finalDn);
-        return false;
-    }
-
-    const progress: PromotionProgress = {
-        promotionPublished: false,
-        deviceLoadNotificationStarted: false,
-    };
-    try {
-        if (!runPendingDevicePromotion(options, progress)) {
-            return false;
-        }
-    } catch (error) {
-        rollbackFailedPromotion({
-            deviceId,
-            pendingLoad,
-            finalDn,
-            promotionPublished: progress.promotionPublished,
-            deviceLoadNotificationStarted: progress.deviceLoadNotificationStarted,
-            deviceNodes,
-            reportAsyncRuntimeGraphMutation,
-            invalidatePendingDeviceLoad,
-            notifyDeviceRemoved,
-            destroyRejectedDeviceNode,
-        });
-        throw error;
-    }
-
-    finalizePendingDevicePromotion(options);
-    return true;
 }
