@@ -16,7 +16,7 @@ import { reconcileTransitionBaseGaps } from '../comping/reconcileTakeReKeySource
 import { restoreTakesForClip } from '../comping/restoreTakesForClip';
 
 import { clipSatelliteStateCodec } from './clipSatelliteStateCodec';
-import { deletedRightContentEntry } from './deletedRightContentEntry';
+import { deletedRightSurvivorClip } from './deletedRightContentEntry';
 import { isValidClipSatelliteStateRestorePlan } from './isValidClipSatelliteStateRestorePlan';
 import { planMarkerStateRestoreTransition } from './planMarkerStateRestoreTransition';
 import { prepareClipSatelliteStateRestore } from './prepareClipSatelliteStateRestore';
@@ -331,14 +331,7 @@ function collectDeletedSatelliteRightSurvivorOwners(
         (candidate) =>
             !beforeIds.has(candidate.id) &&
             afterIdCounts.get(candidate.id) === 1 &&
-            rightSurvivorMatches(candidate, clip, {
-                ...clip,
-                id: candidate.id,
-                startBeat: range.startBeat,
-                endBeat: clip.endBeat - duration,
-                audioOffsetBeats: (clip.audioOffsetBeats ?? 0) + (range.endBeat - clip.startBeat),
-                ...deletedRightContentEntry(clip, range),
-            })
+            rightSurvivorMatches(candidate, clip, deletedRightSurvivorClip(clip, candidate.id, range, duration))
     );
     if (survivors.length === 1) {
         owners.add(clip.id);

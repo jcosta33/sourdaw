@@ -24,7 +24,7 @@ export function prepareAudioClipStartTrim(
     if (!source) {
         return null;
     }
-    return {
+    const next: Clip = {
         ...clip,
         ...source,
         startBeat,
@@ -33,4 +33,8 @@ export function prepareAudioClipStartTrim(
             clip.loopOriginBeat ?? (clip.loopEnabled && startBeat >= clip.startBeat ? clip.startBeat : undefined)
         ),
     };
+    if (startBeat !== clip.startBeat && Object.hasOwn(next, 'skipMicroFadeIn')) {
+        delete next.skipMicroFadeIn;
+    }
+    return next;
 }

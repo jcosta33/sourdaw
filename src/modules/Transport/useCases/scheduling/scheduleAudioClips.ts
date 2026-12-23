@@ -122,6 +122,8 @@ function partProgramme(part: ResolvedAudioPart) {
         part.gain,
         part.fadeInBeats,
         part.fadeOutBeats,
+        part.skipMicroFadeIn,
+        part.skipMicroFadeOut,
     ];
     if (!envelope) {
         return { source, envelope: null };
@@ -577,6 +579,8 @@ function emitAudioPart(
                         ),
                     };
                 }
+                const startsMidClip =
+                    plans[0]!.audibleStartTime > plans[0]!.soundStartTime || now > plans[0]!.soundStartTime;
                 fadeSchedule = projectAudioClipFadeSchedule({
                     first: plans[0]!,
                     last: plans[plans.length - 1]!,
@@ -584,8 +588,8 @@ function emitAudioPart(
                     clipGain,
                     fadeInEndTime,
                     fadeOut,
-                    microFadeIn: needsMicroFadeIn,
-                    microFadeOut: needsMicroFadeOut,
+                    microFadeIn: needsMicroFadeIn && (startsMidClip || !clip.skipMicroFadeIn),
+                    microFadeOut: needsMicroFadeOut && !clip.skipMicroFadeOut,
                 });
                 // Only this acquired FREE fade node is reset. Cancel its entire
                 // former timeline: intrinsic gain cannot override a pooled unity event.

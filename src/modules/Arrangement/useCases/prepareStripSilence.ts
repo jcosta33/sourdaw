@@ -16,7 +16,7 @@ import { resolveEligibleClipWriteTarget } from '../stores/resolveEligibleClipWri
 import { keyMigratedAutomationLanes } from './clip/keyMigratedAutomationLanes';
 import { readClipScopedAutomationLanes, type AutomationLaneValue } from './clip/readClipScopedAutomationLanes';
 import { consumedStretchFactor } from './clipEditing/consumedStretchFactor';
-import { cutEdgeFadeEntry } from './clipEditing/cutEdgeFadeEntry';
+import { cutEdgeFadeEntry, stripCutEdgeMicroFades } from './clipEditing/cutEdgeFadeEntry';
 import { getClipIdCensus } from './clipEditing/getClipIdCensus';
 import { prepareAudioClipCutFields } from './clipEditing/prepareAudioClipCutFields';
 import { liveTempoTimeline } from './liveTempoTimeline';
@@ -404,22 +404,29 @@ export function prepareStripSilence({
             return null;
         }
         const shift = startBeat - targetClip.startBeat;
-        newClips.push({
-            ...targetClip,
-            id: newClipId,
-            startBeat,
-            endBeat,
-            ...cutEdgeFadeEntry({
-                start: startBeat > targetClip.startBeat + CLIP_LOOP_WINDOW_BEAT_TOLERANCE,
-                end: endBeat < targetClip.endBeat - CLIP_LOOP_WINDOW_BEAT_TOLERANCE,
-            }),
-            // Compatibility only; canonical seconds and the original pass anchors govern playback.
-            audioOffsetBeats: (region.sourceStartSeconds * liveTempoTimeline.tempoAtBeat(targetClip.startBeat)) / 60,
-            ...source,
-            // Detection owns this exact source boundary. Round-tripping it
-            // through song beats can move the waveform head one sample early.
-            audioOffsetSeconds: region.sourceStartSeconds,
-        });
+        const cut = {
+            start: startBeat > targetClip.startBeat + CLIP_LOOP_WINDOW_BEAT_TOLERANCE,
+            end: endBeat < targetClip.endBeat - CLIP_LOOP_WINDOW_BEAT_TOLERANCE,
+        };
+        newClips.push(
+            stripCutEdgeMicroFades(
+                {
+                    ...targetClip,
+                    id: newClipId,
+                    startBeat,
+                    endBeat,
+                    ...cutEdgeFadeEntry(cut),
+                    // Compatibility only; canonical seconds and the original pass anchors govern playback.
+                    audioOffsetBeats:
+                        (region.sourceStartSeconds * liveTempoTimeline.tempoAtBeat(targetClip.startBeat)) / 60,
+                    ...source,
+                    // Detection owns this exact source boundary. Round-tripping it
+                    // through song beats can move the waveform head one sample early.
+                    audioOffsetSeconds: region.sourceStartSeconds,
+                },
+                cut
+            )
+        );
         newClipSatellites.push({
             clipId: newClipId,
             gainEnvelope: rebaseGainEnvelope(targetSatelliteEntry.gainEnvelope, newClipId, shift),

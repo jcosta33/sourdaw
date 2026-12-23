@@ -70,6 +70,8 @@ export type ProjectClip = {
     sourceScaleName?: string;
     overrides?: Record<string, boolean>;
     kneadState?: ProjectClipKneadState;
+    skipMicroFadeIn?: boolean;
+    skipMicroFadeOut?: boolean;
 };
 
 export type ProjectDevice = {

@@ -1,5 +1,6 @@
 import { audioBufferCache } from '#/modules/AudioEngine/stores';
 import { DEFAULT_TEMPO_BPM, transportStore } from '#/modules/Transport/stores';
+import { CLIP_LOOP_WINDOW_BEAT_TOLERANCE } from '#/utils/clipLoopOrigin';
 import { resolveFrozenBufferTail } from '#/utils/frozenBufferTail';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -8,6 +9,8 @@ import { updateTrack } from '../../repositories/track/updateTrack';
 import { isSilentAudioBuffer } from '../../services/isSilentAudioBuffer';
 import { resolveEligibleClipWriteTarget } from '../../stores/resolveEligibleClipWriteTarget';
 import { trackStore } from '../../stores/trackStore';
+
+import { hasRightEdgeMicroFadeOrSilence } from './resolveBouncedClipMicroFadeFlags';
 
 export function flattenTrack(trackId: string): boolean {
     const target = resolveEligibleClipWriteTarget({ trackId });
@@ -75,6 +78,16 @@ export function flattenTrack(trackId: string): boolean {
 
     const bakedTail = resolveFrozenBufferTail(track.freezeState.renderSettings);
     const frozenTailSeconds = bakedTail.known ? bakedTail.seconds : bakedTail.atLeastSeconds;
+    const hasAudioClipEndingAtEnd =
+        frozenTailSeconds === 0 &&
+        track.clips.some(
+            (clip) =>
+                clip.type === 'audio' &&
+                !clip.muted &&
+                Math.abs(clip.endBeat - endBeat) <= CLIP_LOOP_WINDOW_BEAT_TOLERANCE
+        );
+    const skipMicroFadeOut =
+        frozenBuffer !== undefined && hasRightEdgeMicroFadeOrSilence(frozenBuffer, hasAudioClipEndingAtEnd);
 
     const newClip: Clip = {
         id: `flattened-${crypto.randomUUID()}`,
@@ -94,6 +107,8 @@ export function flattenTrack(trackId: string): boolean {
         color: track.color,
         locked: false,
         muted: false,
+        skipMicroFadeIn: true,
+        ...(skipMicroFadeOut ? { skipMicroFadeOut: true } : {}),
     };
 
     const altId = `alt-flatten-${crypto.randomUUID().slice(0, 8)}`;

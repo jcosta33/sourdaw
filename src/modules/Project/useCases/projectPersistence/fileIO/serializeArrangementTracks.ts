@@ -89,6 +89,8 @@ function serializeClip(clip: Clip, notesByClipId?: NotesByClipId): ProjectClip {
         overrides: clip.overrides,
         notes: notes ? notes.map(serializeProjectMidiNote) : undefined,
         kneadState: clip.kneadState,
+        ...(typeof clip.skipMicroFadeIn === 'boolean' ? { skipMicroFadeIn: clip.skipMicroFadeIn } : {}),
+        ...(typeof clip.skipMicroFadeOut === 'boolean' ? { skipMicroFadeOut: clip.skipMicroFadeOut } : {}),
     };
 }
 

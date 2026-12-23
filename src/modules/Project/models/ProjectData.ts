@@ -280,6 +280,8 @@ export type ProjectClip = {
     sourceKeyRoot?: number;
     sourceScaleName?: string;
     overrides?: Record<string, boolean>;
+    skipMicroFadeIn?: boolean;
+    skipMicroFadeOut?: boolean;
     // MIDI specific
     notes?: ProjectMidiNote[];
     kneadState?: ProjectClipKneadState;

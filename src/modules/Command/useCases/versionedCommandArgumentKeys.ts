@@ -1330,6 +1330,8 @@ const schemaDefinitions = [
             name: 1,
             overrides: 178,
             parentClipId: 1,
+            skipMicroFadeIn: 44,
+            skipMicroFadeOut: 44,
             sourceKeyRoot: 0,
             sourceScaleName: 1,
             startBeat: 0,

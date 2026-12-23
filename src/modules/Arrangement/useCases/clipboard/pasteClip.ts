@@ -149,6 +149,12 @@ export function pasteClip(): boolean {
                 ...shiftLoopOriginEntry(entry.clip, offset),
                 ...relocateAudioSourceTimeFields(entry.clip, offset),
                 followAction: entry.clip.followAction,
+                ...(typeof entry.clip.skipMicroFadeIn === 'boolean'
+                    ? { skipMicroFadeIn: entry.clip.skipMicroFadeIn }
+                    : {}),
+                ...(typeof entry.clip.skipMicroFadeOut === 'boolean'
+                    ? { skipMicroFadeOut: entry.clip.skipMicroFadeOut }
+                    : {}),
             });
 
             if (!newClip) {

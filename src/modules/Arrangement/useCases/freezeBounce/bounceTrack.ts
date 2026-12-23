@@ -20,6 +20,7 @@ import { commitMixerAutomation, type CommittedMixerAutomation } from './commitMi
 import { detectSilentBake } from './detectSilentBake';
 import { renderTrackOffline, type RenderOfflineOptions, type RenderScheduleTally } from './renderOffline';
 import { resolveBouncedClipEndBeat } from './resolveBouncedClipEndBeat';
+import { type BouncedClipMicroFadeFlags, resolveBouncedClipMicroFadeFlags } from './resolveBouncedClipMicroFadeFlags';
 import { resolveBounceSpan, type BounceSpan, type BounceTailHandling } from './resolveBounceSpan';
 
 /** Fader position of a track whose mixer moves now live in its bounced samples. */
@@ -98,10 +99,12 @@ export type BounceOptions = {
 function resolveRenderOptions(
     options: BounceOptions,
     onScheduled: (tally: RenderScheduleTally) => void,
+    onRenderedEdge: (edge: { hasPreEdgeSound: boolean }) => void,
     isCurrentProject: () => boolean
 ): RenderOfflineOptions {
     const renderOptions: RenderOfflineOptions = {
         onScheduled,
+        onRenderedEdge,
         onWarning: (message) => {
             if (isCurrentProject()) {
                 notifyUser(message, 'warning');
@@ -127,6 +130,7 @@ function buildBouncedClip(input: {
     startBeat: number;
     endBeat: number;
     audioBufferId: string;
+    microFadeFlags: BouncedClipMicroFadeFlags;
 }): Clip {
     return {
         id: `bounced-clip-${crypto.randomUUID()}`,
@@ -142,6 +146,7 @@ function buildBouncedClip(input: {
         color: '',
         locked: false,
         muted: false,
+        ...input.microFadeFlags,
     };
 }
 
@@ -314,6 +319,7 @@ type StageBounceWriteInput = {
     startBeat: number;
     bouncedEndBeat: number;
     renderedBuffer: AudioBuffer;
+    microFadeFlags: BouncedClipMicroFadeFlags;
     verifySource: boolean;
 };
 
@@ -342,6 +348,7 @@ function stageBounceWrite({
     startBeat,
     bouncedEndBeat,
     renderedBuffer,
+    microFadeFlags,
     verifySource,
 }: StageBounceWriteInput): AppliedBounceTrackWrite | null {
     if (verifySource && !source.matches()) {
@@ -362,6 +369,7 @@ function stageBounceWrite({
         startBeat,
         endBeat: bouncedEndBeat,
         audioBufferId,
+        microFadeFlags,
     });
     const tracksBefore = structuredClone(freshState.tracks);
     const commitsMixer = options.includeAutomation && options.recordUndoEntry !== false;
@@ -405,8 +413,9 @@ async function renderBounceAudio(
     span: BounceSpan,
     options: BounceOptions,
     source: BounceTrackSource
-): Promise<{ renderedBuffer: AudioBuffer; scheduleTally: RenderScheduleTally } | null> {
+): Promise<{ renderedBuffer: AudioBuffer; scheduleTally: RenderScheduleTally; hasPreEdgeSound: boolean } | null> {
     let scheduleTally: RenderScheduleTally = { scheduledNotes: 0, scheduledBuffers: [], withheldDeviceTypes: [] };
+    let hasPreEdgeSound = false;
     try {
         const renderedBuffer = await renderTrackOffline(
             track,
@@ -417,13 +426,16 @@ async function renderBounceAudio(
                 (tally) => {
                     scheduleTally = tally;
                 },
+                (edge) => {
+                    hasPreEdgeSound = edge.hasPreEdgeSound;
+                },
                 source.isCurrentProject
             )
         );
         if (!renderedBuffer) {
             return null;
         }
-        return { renderedBuffer, scheduleTally };
+        return { renderedBuffer, scheduleTally, hasPreEdgeSound };
     } catch (error) {
         if (source.isCurrentProject()) {
             notifyUser(error instanceof Error ? error.message : String(error), 'error');
@@ -497,6 +509,13 @@ export async function bounceTrack(trackId: string, options: BounceOptions): Prom
         finalEndBeat: span.finalEndBeat,
         renderedBuffer: rendered.renderedBuffer,
     });
+    const microFadeFlags = resolveBouncedClipMicroFadeFlags({
+        clips: track.clips,
+        startBeat: span.startBeat,
+        endBeat: bouncedEndBeat,
+        renderedBuffer: rendered.renderedBuffer,
+        hasPreEdgeSound: rendered.hasPreEdgeSound,
+    });
 
     if (options.deferTrackWrite) {
         options.deferTrackWrite({
@@ -509,6 +528,7 @@ export async function bounceTrack(trackId: string, options: BounceOptions): Prom
                     startBeat: span.startBeat,
                     bouncedEndBeat,
                     renderedBuffer: rendered.renderedBuffer,
+                    microFadeFlags,
                     verifySource: false,
                 }),
         });
@@ -524,6 +544,7 @@ export async function bounceTrack(trackId: string, options: BounceOptions): Prom
                 startBeat: span.startBeat,
                 bouncedEndBeat,
                 renderedBuffer: rendered.renderedBuffer,
+                microFadeFlags,
                 verifySource: true,
             })
         ) !== null

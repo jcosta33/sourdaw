@@ -162,6 +162,14 @@ export function prepareAudioClipSlip(
     if (source.audioLoopPassEntrySeconds !== undefined) {
         afterClip.audioLoopPassEntrySeconds = source.audioLoopPassEntrySeconds + seconds;
     }
+    if (seconds !== 0) {
+        if (Object.hasOwn(afterClip, 'skipMicroFadeIn')) {
+            delete afterClip.skipMicroFadeIn;
+        }
+        if (Object.hasOwn(afterClip, 'skipMicroFadeOut')) {
+            delete afterClip.skipMicroFadeOut;
+        }
+    }
     if (!Number.isFinite(seconds) || !hasExactAudioSourceFields(afterClip)) {
         return null;
     }

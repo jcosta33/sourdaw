@@ -40,5 +40,7 @@ export function buildDuplicateClipInput(
         ...shiftLoopOriginEntry(clip, input.startBeat - clip.startBeat),
         ...relocateAudioSourceTimeFields(clip, input.startBeat - clip.startBeat),
         followAction: clip.followAction,
+        ...(typeof clip.skipMicroFadeIn === 'boolean' ? { skipMicroFadeIn: clip.skipMicroFadeIn } : {}),
+        ...(typeof clip.skipMicroFadeOut === 'boolean' ? { skipMicroFadeOut: clip.skipMicroFadeOut } : {}),
     };
 }

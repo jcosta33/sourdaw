@@ -1,7 +1,7 @@
 import { midiFragmentWindowEntry, shiftLoopOriginEntry } from '#/utils/clipLoopOrigin';
 
 import { type Clip } from '../../models/Track';
-import { cutEdgeFadeEntry } from '../clipEditing/cutEdgeFadeEntry';
+import { cutEdgeFadeEntry, stripCutEdgeMicroFades } from '../clipEditing/cutEdgeFadeEntry';
 
 /**
  * The content fields of a Delete Time right fragment, which plays the source
@@ -22,4 +22,24 @@ export function deletedRightContentEntry(clip: Clip, operation: { startBeat: num
         return { ...fades, ...midiFragmentWindowEntry(clip, operation.endBeat, operation.startBeat) };
     }
     return { ...fades, midiOffsetBeats: 0, ...shiftLoopOriginEntry(clip, operation.startBeat - operation.endBeat) };
+}
+
+/** Expected right-side clip left after deleting `range` of length `duration` ahead of it. */
+export function deletedRightSurvivorClip(
+    clip: Clip,
+    id: string,
+    range: { startBeat: number; endBeat: number },
+    duration: number
+): Clip {
+    return stripCutEdgeMicroFades(
+        {
+            ...clip,
+            id,
+            startBeat: range.startBeat,
+            endBeat: clip.endBeat - duration,
+            audioOffsetBeats: (clip.audioOffsetBeats ?? 0) + (range.endBeat - clip.startBeat),
+            ...deletedRightContentEntry(clip, range),
+        },
+        { start: true, end: false }
+    );
 }

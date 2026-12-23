@@ -466,7 +466,7 @@ describe('bounceSelection', () => {
             // The selection bounce now watches what the render scheduled, so it
             // can refuse to delete the MIDI in exchange for a silent clip.
             // The bounced clip is placed at the selection start, so the print is put back on the timeline.
-            { onScheduled: expect.any(Function), cropPrintedLatency: true }
+            { onScheduled: expect.any(Function), onRenderedEdge: expect.any(Function), cropPrintedLatency: true }
         );
         expect(mocks.cacheAudioBuffer).toHaveBeenCalledWith({ buffer: renderedBuffer, bufferId: expectedBufferId });
 
