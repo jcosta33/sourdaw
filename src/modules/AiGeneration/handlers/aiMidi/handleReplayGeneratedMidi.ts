@@ -114,6 +114,41 @@ function isReplaySourceCurrent(operation: Extract<ReplayOperation, { kind: 'crea
     });
 }
 
+function canValidateCreateReplayOperation(
+    operation: Extract<ReplayOperation, { kind: 'create-clip' | 'create-track' }>
+): boolean {
+    if (!isReplaySourceCurrent(operation) || hasClipIdCollision(operation.clip.id)) {
+        return false;
+    }
+    if (operation.kind === 'create-clip') {
+        const targetTrack = getTrackStoreState()?.tracks.find((track) => track.id === operation.targetTrackId);
+        return operation.clip.trackId === operation.targetTrackId && targetTrack?.kind === 'midi';
+    }
+    const replayTrack = parseReplayTrack(operation);
+    return replayTrack !== null && !(getTrackStoreState()?.tracks.some((track) => track.id === replayTrack.id) ?? true);
+}
+
+function canValidateReplayOperation(operation: ReplayOperation): boolean {
+    if (!hasValidReplayNotes(operation)) {
+        return false;
+    }
+    if (operation.kind === 'replace-notes') {
+        return (
+            isExactClipResult({
+                trackId: operation.trackId,
+                clip: operation.clip,
+                notes: operation.replacementNotes,
+            }) ||
+            isExactClipResult({
+                trackId: operation.trackId,
+                clip: operation.clip,
+                notes: operation.expectedNotes,
+            })
+        );
+    }
+    return canValidateCreateReplayOperation(operation);
+}
+
 export const handleReplayGeneratedMidi = createHandler<'replayGeneratedMidi'>({
     execute: (action) => {
         const operation = action.payload.operation;
@@ -186,6 +221,9 @@ export const handleReplayGeneratedMidi = createHandler<'replayGeneratedMidi'>({
         return { status: 'written' };
     },
     describe: () => ({ label: 'Replay generated MIDI' }),
+    validate: (action) => canValidateReplayOperation(action.payload.operation),
+    canReapplyAfterDivergence: (action) => hasValidReplayNotes(action.payload.operation),
+    canReportConflict: true,
     previewExecution: 'isolated-project',
     requiresAbortCompensation: false,
     undoable: false,

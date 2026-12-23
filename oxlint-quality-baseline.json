@@ -1549,18 +1549,12 @@
         }
     },
     "src/modules/AiGeneration/handlers/generation/createGenerationHandler.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 1
         }
     },
     "src/modules/AiGeneration/handlers/generation/fillPlacement.ts": {
         "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
             "count": 1
         },
         "typescript/no-non-null-assertion": {

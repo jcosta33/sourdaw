@@ -53,5 +53,6 @@ export const handleGenerateFill = createHandler<'generateFill'>({
         }),
     describe: (alpha) =>
         describeFillPlacement({ action: alpha, label: 'Generate Fill', buildPlan: () => buildFillPlan(alpha) }),
+    canReportConflict: true,
     undoable: true,
 });

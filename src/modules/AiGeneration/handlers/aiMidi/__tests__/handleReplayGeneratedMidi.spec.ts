@@ -316,4 +316,122 @@ describe('handleReplayGeneratedMidi', () => {
         expect(mocks.addClip).not.toHaveBeenCalled();
         expect(mocks.setNotesForClip).not.toHaveBeenCalled();
     });
+
+    it('declares canReportConflict, validate, and canReapplyAfterDivergence for replay operations', () => {
+        const replaceAction = {
+            type: 'replayGeneratedMidi' as const,
+            payload: {
+                operation: {
+                    kind: 'replace-notes' as const,
+                    trackId: 'source-track',
+                    clip: sourceClip,
+                    expectedNotes: sourceNotes,
+                    replacementNotes: generatedNotes,
+                },
+            },
+        };
+        const invalidReplaceAction = {
+            type: 'replayGeneratedMidi' as const,
+            payload: {
+                operation: {
+                    ...replaceAction.payload.operation,
+                    expectedNotes: [invalidCurves[0]!.note],
+                },
+            },
+        };
+
+        expect(handleReplayGeneratedMidi.canReportConflict).toBe(true);
+        expect(
+            handleReplayGeneratedMidi.canReapplyAfterDivergence?.(replaceAction, {
+                actions: [replaceAction],
+                actionIndex: 0,
+            })
+        ).toBe(true);
+        expect(
+            handleReplayGeneratedMidi.canReapplyAfterDivergence?.(invalidReplaceAction, {
+                actions: [invalidReplaceAction],
+                actionIndex: 0,
+            })
+        ).toBe(false);
+
+        mocks.hasDurableMidiGenerationResult.mockReturnValueOnce(true);
+        expect(handleReplayGeneratedMidi.validate?.(replaceAction, { actions: [replaceAction], actionIndex: 0 })).toBe(
+            true
+        );
+
+        mocks.hasDurableMidiGenerationResult.mockReturnValueOnce(false).mockReturnValueOnce(false);
+        expect(handleReplayGeneratedMidi.validate?.(replaceAction, { actions: [replaceAction], actionIndex: 0 })).toBe(
+            false
+        );
+
+        const createClipAction = {
+            type: 'replayGeneratedMidi' as const,
+            payload: {
+                operation: {
+                    kind: 'create-clip' as const,
+                    source: { trackId: 'source-track', clip: sourceClip, notes: sourceNotes },
+                    targetTrackId: 'source-track',
+                    clip: { ...sourceClip, id: 'generated-clip' },
+                    notes: generatedNotes,
+                },
+            },
+        };
+        mocks.hasDurableMidiGenerationResult.mockReturnValueOnce(true);
+        expect(
+            handleReplayGeneratedMidi.validate?.(createClipAction, { actions: [createClipAction], actionIndex: 0 })
+        ).toBe(true);
+
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 'source-track', kind: 'midi', clips: [sourceClip, { id: 'generated-clip' }] }],
+        });
+        mocks.hasDurableMidiGenerationResult.mockReturnValueOnce(true);
+        expect(
+            handleReplayGeneratedMidi.validate?.(createClipAction, { actions: [createClipAction], actionIndex: 0 })
+        ).toBe(false);
+
+        const createTrackAction = {
+            type: 'replayGeneratedMidi' as const,
+            payload: {
+                operation: {
+                    kind: 'create-track' as const,
+                    source: { trackId: 'source-track', clip: sourceClip, notes: sourceNotes },
+                    trackJson: JSON.stringify({
+                        id: 'generated-track',
+                        kind: 'midi',
+                        clips: [
+                            {
+                                id: 'generated-clip',
+                                trackId: 'generated-track',
+                                name: 'Generated',
+                                startBeat: 0,
+                                endBeat: 4,
+                                type: 'midi',
+                            },
+                        ],
+                    }),
+                    trackIndex: 1,
+                    clip: { ...sourceClip, id: 'generated-clip', trackId: 'generated-track', name: 'Generated' },
+                    notes: generatedNotes,
+                },
+            },
+        };
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 'source-track', kind: 'midi', clips: [sourceClip] }],
+        });
+        mocks.hasDurableMidiGenerationResult.mockReturnValueOnce(true);
+        expect(
+            handleReplayGeneratedMidi.validate?.(createTrackAction, { actions: [createTrackAction], actionIndex: 0 })
+        ).toBe(true);
+
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                { id: 'source-track', kind: 'midi', clips: [sourceClip] },
+                { id: 'generated-track', kind: 'midi', clips: [] },
+            ],
+        });
+        mocks.hasDurableMidiGenerationResult.mockReturnValueOnce(true);
+        expect(
+            handleReplayGeneratedMidi.validate?.(createTrackAction, { actions: [createTrackAction], actionIndex: 0 })
+        ).toBe(false);
+    });
 });

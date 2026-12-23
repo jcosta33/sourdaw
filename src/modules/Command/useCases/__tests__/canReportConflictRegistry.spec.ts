@@ -75,6 +75,7 @@ import { executeAppAction } from '../executeAppAction';
 import { getCommandHandler } from '../getCommandHandler';
 import { materializeCommandHandlerArguments } from '../materializeCommandHandlerArguments';
 
+import { AI_AND_VERSIONING_CONFLICT_FIXTURES } from './aiAndVersioningConflictFixtures';
 import { SLICE_1_CONFLICT_FIXTURES } from './slice1ConflictFixtures';
 import { TRANSPORT_CONFLICT_FIXTURES } from './transportConflictFixtures';
 
@@ -1915,6 +1916,7 @@ const CONFLICT_CAPABLE_FIXTURES: readonly DivergedFixture[] = [
             return { type: 'restoreTimeOperationState', payload: { plan: { version: 1 } } };
         },
     },
+    ...AI_AND_VERSIONING_CONFLICT_FIXTURES,
     ...SLICE_1_CONFLICT_FIXTURES,
     ...TRANSPORT_CONFLICT_FIXTURES,
 ];

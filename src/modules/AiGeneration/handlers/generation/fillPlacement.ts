@@ -159,7 +159,7 @@ export function describeFillPlacement(input: {
     return { label: input.label, inverseAction };
 }
 
-export function executeFillPlacement(input: {
+type ExecuteFillPlacementInput = {
     action: object;
     buildPlan: () => FillPlacementPlan | FillPlacementRefusal;
     successMessage: (placement: {
@@ -168,22 +168,151 @@ export function executeFillPlacement(input: {
         startBeat: number;
         fillCount: number;
     }) => string;
+};
+
+function computePlanGeometry(plan: FillPlacementPlan): {
+    startBeat: number;
+    endBeat: number;
+    notes: FillNoteInput[];
+} {
+    const startBeat = Math.min(...plan.absoluteNotes.map((note) => note.startBeat));
+    const endBeat = Math.max(...plan.absoluteNotes.map((note) => note.startBeat + note.duration));
+    const notes = plan.absoluteNotes.map((note) => ({
+        pitch: note.pitch,
+        startBeat: note.startBeat - startBeat,
+        duration: note.duration,
+        velocity: note.velocity,
+    }));
+    return { startBeat, endBeat, notes };
+}
+
+function matchesMaterializedPlan(state: FillPlacementState, plan: FillPlacementPlan): boolean {
+    const geometry = computePlanGeometry(plan);
+    if (geometry.startBeat !== state.clip.startBeat || geometry.endBeat !== state.clip.endBeat) {
+        return false;
+    }
+    if (geometry.notes.length !== state.notes.length) {
+        return false;
+    }
+    return geometry.notes.every((note, index) => {
+        const expected = state.notes[index];
+        return (
+            expected !== undefined &&
+            note.pitch === expected.pitch &&
+            note.startBeat === expected.startBeat &&
+            note.duration === expected.duration &&
+            note.velocity === expected.velocity
+        );
+    });
+}
+
+function finalizePlacement(input: {
+    state: FillPlacementState;
+    placedClip: NonNullable<ReturnType<typeof addClip>>;
+    createdTrack: Track | null;
+    trackName: string;
+    successMessage: ExecuteFillPlacementInput['successMessage'];
 }): HandlerExecutionResult {
+    const { state, placedClip, createdTrack, trackName, successMessage } = input;
+    writePlacementNotes(placedClip.id, state);
+
+    if (state.trackCreationInput) {
+        const guardedTrack = getTrackStoreState()?.tracks.find((track) => track.id === state.trackId);
+        populateGeneratedMidiStateGuard({
+            guard: state.trackInverse.generatedMidiStateGuard,
+            entity: guardedTrack ?? { ...createdTrack!, clips: [placedClip] },
+            clipIds: [placedClip.id],
+        });
+    } else {
+        populateGeneratedMidiStateGuard({
+            guard: state.clipInverse.generatedMidiStateGuard,
+            entity: placedClip,
+            clipIds: [placedClip.id],
+        });
+    }
+    state.materialized = true;
+
+    selectClipWithFocus(placedClip.id);
+    notifyUser(
+        successMessage({
+            trackName,
+            noteCount: state.resultNotes.length,
+            startBeat: placedClip.startBeat,
+            fillCount: state.fillCount,
+        }),
+        'success'
+    );
+
+    return { status: 'written' };
+}
+
+function replayMaterializedFillPlacement(
+    state: FillPlacementState,
+    input: ExecuteFillPlacementInput
+): HandlerExecutionResult {
+    if (hasExactPlacement(state)) {
+        return { status: 'no-write' };
+    }
+    if (isPlacementClipPresent(state)) {
+        return { status: 'conflict' };
+    }
+    const currentPlan = input.buildPlan();
+    if ('message' in currentPlan || !matchesMaterializedPlan(state, currentPlan)) {
+        return { status: 'conflict' };
+    }
+
+    let createdTrack: Track | null = null;
+    let trackName: string;
+    if (state.trackCreationInput) {
+        if (getTrackStoreState()?.tracks.some((track) => track.id === state.trackId)) {
+            return { status: 'conflict' };
+        }
+        createdTrack = addTrack(state.trackCreationInput);
+        if (!createdTrack) {
+            return { status: 'conflict' };
+        }
+        trackName = createdTrack.name;
+    } else {
+        const target = getTrackStoreState()?.tracks.find((track) => track.id === state.trackId);
+        if (!target || target.kind !== 'midi') {
+            return { status: 'conflict' };
+        }
+        trackName = target.name;
+    }
+
+    const placedClip = addClip({
+        id: state.clip.id,
+        trackId: state.trackId,
+        startBeat: state.clip.startBeat,
+        endBeat: state.clip.endBeat,
+        name: state.clip.name,
+        type: 'midi',
+    });
+    if (!placedClip || placedClip.id !== state.clip.id) {
+        return { status: 'conflict' };
+    }
+
+    return finalizePlacement({
+        state,
+        placedClip,
+        createdTrack,
+        trackName,
+        successMessage: input.successMessage,
+    });
+}
+
+export function executeFillPlacement(input: ExecuteFillPlacementInput): HandlerExecutionResult {
+    const existingState = fillPlacementStates.get(input.action);
+    if (existingState?.materialized) {
+        return replayMaterializedFillPlacement(existingState, input);
+    }
+
     const plan = input.buildPlan();
     if ('message' in plan) {
         notifyUser(plan.message, plan.level);
         return { status: 'no-write' };
     }
     const state = ensureFillPlacementState(input.action, plan);
-
-    if (state.materialized && hasExactPlacement(state)) {
-        return { status: 'no-write' };
-    }
-    if (state.materialized && isPlacementClipPresent(state)) {
-        // The material survived but no longer matches what generation wrote —
-        // the user edited it, so re-placing or discarding would clobber that.
-        return { status: 'conflict' };
-    }
 
     let createdTrack: Track | null = null;
     let trackName: string;
@@ -220,34 +349,11 @@ export function executeFillPlacement(input: {
         return { status: 'no-write' };
     }
 
-    writePlacementNotes(placedClip.id, state);
-
-    if (state.trackCreationInput) {
-        const guardedTrack = getTrackStoreState()?.tracks.find((track) => track.id === state.trackId);
-        populateGeneratedMidiStateGuard({
-            guard: state.trackInverse.generatedMidiStateGuard,
-            entity: guardedTrack ?? { ...createdTrack!, clips: [placedClip] },
-            clipIds: [placedClip.id],
-        });
-    } else {
-        populateGeneratedMidiStateGuard({
-            guard: state.clipInverse.generatedMidiStateGuard,
-            entity: placedClip,
-            clipIds: [placedClip.id],
-        });
-    }
-    state.materialized = true;
-
-    selectClipWithFocus(placedClip.id);
-    notifyUser(
-        input.successMessage({
-            trackName,
-            noteCount: state.resultNotes.length,
-            startBeat: placedClip.startBeat,
-            fillCount: state.fillCount,
-        }),
-        'success'
-    );
-
-    return { status: 'written' };
+    return finalizePlacement({
+        state,
+        placedClip,
+        createdTrack,
+        trackName,
+        successMessage: input.successMessage,
+    });
 }
