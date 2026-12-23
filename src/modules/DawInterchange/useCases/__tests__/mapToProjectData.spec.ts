@@ -731,3 +731,140 @@ describe('mapToProjectData — gain/pan clamping', () => {
         expect(track.pan).toBe(1);
     });
 });
+
+describe('mapToProjectData — duplicate track ids', () => {
+    it('deduplicates duplicate parsed track ids and keeps synthesized master as id "master"', () => {
+        const data = mapToProjectData({
+            parsed: minimalParsed({
+                tracks: [
+                    {
+                        id: 'master',
+                        name: 'Imported Non-Master',
+                        kind: 'audio',
+                        color: '',
+                        parentId: null,
+                        volume: 0.8,
+                        pan: 0,
+                        mute: false,
+                        solo: false,
+                        clips: [
+                            {
+                                id: 'clip-m',
+                                name: 'M Clip',
+                                startBeat: 0,
+                                endBeat: 4,
+                                type: 'midi',
+                                notes: [],
+                            },
+                        ],
+                        deviceTypes: [],
+                    },
+                    {
+                        id: 'dup',
+                        name: 'Dup 1',
+                        kind: 'audio',
+                        color: '',
+                        parentId: null,
+                        volume: 0.8,
+                        pan: 0,
+                        mute: false,
+                        solo: false,
+                        clips: [],
+                        deviceTypes: [],
+                    },
+                    {
+                        id: 'dup',
+                        name: 'Dup 2',
+                        kind: 'audio',
+                        color: '',
+                        parentId: null,
+                        volume: 0.8,
+                        pan: 0,
+                        mute: false,
+                        solo: false,
+                        clips: [
+                            {
+                                id: 'clip-d2',
+                                name: 'D2 Clip',
+                                startBeat: 0,
+                                endBeat: 4,
+                                type: 'midi',
+                                notes: [],
+                            },
+                        ],
+                        deviceTypes: [],
+                    },
+                ],
+            }),
+            bufferIdsByPath: new Map(),
+            fileName: 'test.dawproject',
+        });
+
+        const ids = data.arrangement.tracks.map((track) => track.id);
+        expect(data.arrangement.tracks).toHaveLength(4);
+        expect(new Set(ids).size).toBe(4);
+        expect(new Set(data.arrangement.tracks.map((track) => track.activeAlternativeId)).size).toBe(
+            data.arrangement.tracks.length
+        );
+
+        const synthesizedMaster = data.arrangement.tracks.find((track) => track.kind === 'master');
+        expect(synthesizedMaster?.id).toBe('master');
+
+        const importedMasterId = data.arrangement.tracks.find((track) => track.name === 'Imported Non-Master');
+        expect(importedMasterId?.id).not.toBe('master');
+        expect(importedMasterId?.outputId).toBe('master');
+        expect(importedMasterId?.clips[0]?.trackId).toBe(importedMasterId?.id);
+
+        const dup2 = data.arrangement.tracks.find((track) => track.name === 'Dup 2');
+        expect(dup2?.id).not.toBe('dup');
+        expect(dup2?.clips[0]?.trackId).toBe(dup2?.id);
+    });
+
+    it('re-routes non-master outputId to the renamed master when a non-master precedes a master sharing the same id', () => {
+        const data = mapToProjectData({
+            parsed: minimalParsed({
+                tracks: [
+                    {
+                        id: 'm',
+                        name: 'Audio Before Master',
+                        kind: 'audio',
+                        color: '',
+                        parentId: null,
+                        volume: 0.8,
+                        pan: 0,
+                        mute: false,
+                        solo: false,
+                        clips: [],
+                        deviceTypes: [],
+                    },
+                    {
+                        id: 'm',
+                        name: 'Master',
+                        kind: 'master',
+                        color: '',
+                        parentId: null,
+                        volume: 0.8,
+                        pan: 0,
+                        mute: false,
+                        solo: false,
+                        clips: [],
+                        deviceTypes: [],
+                    },
+                ],
+            }),
+            bufferIdsByPath: new Map(),
+            fileName: 'test.dawproject',
+        });
+
+        const audio = data.arrangement.tracks.find((track) => track.name === 'Audio Before Master');
+        const master = data.arrangement.tracks.find((track) => track.kind === 'master');
+        expect(data.arrangement.tracks).toHaveLength(2);
+        expect(audio?.id).toBe('m');
+        expect(master?.id).toBe('m-dup-2');
+        expect(audio?.outputId).toBe(master?.id);
+        expect(master?.outputId).toBe('hw_out');
+        expect(new Set(data.arrangement.tracks.map((track) => track.activeAlternativeId)).size).toBe(
+            data.arrangement.tracks.length
+        );
+    });
+});

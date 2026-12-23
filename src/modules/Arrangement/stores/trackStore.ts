@@ -6,6 +6,7 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { type CrdtEntityIdentityByField } from '#/infra/store/storage/reconcileCrdtSlot';
 import { hasValidAudioSourceState } from '#/utils/audioSourceTime';
+import { deduplicateTrackIds } from '#/utils/deduplicateTrackIds';
 import { readPortablePluginId } from '#/utils/readPortablePluginId';
 import { valuesEqual } from '#/utils/structuralEquality';
 import { breakTrackParentCycles } from '#/utils/trackParentCycles';
@@ -841,7 +842,7 @@ function normalize_tracks(value: unknown): Track[] {
         return [];
     }
 
-    return breakTrackParentCycles(value.map(normalize_track_row).filter(is_not_null));
+    return breakTrackParentCycles(deduplicateTrackIds(value.map(normalize_track_row).filter(is_not_null)));
 }
 
 export function sanitizeTrackSnapshot(value: unknown): TrackSnapshotState {
