@@ -190,7 +190,7 @@ type DrawOp =
     | { kind: 'fillText'; text: string; x: number; y: number; textBaseline: string };
 
 /** Renders one frame against a recording 2D context and returns the ops in paint order. */
-const drawFrame = (): { ops: DrawOp[]; shadowBlurWrites: number[] } => {
+const drawFrame = (width?: number): { ops: DrawOp[]; shadowBlurWrites: number[] } => {
     const ops: DrawOp[] = [];
     const shadowBlurWrites: number[] = [];
     let dash: number[] = [];
@@ -244,7 +244,7 @@ const drawFrame = (): { ops: DrawOp[]; shadowBlurWrites: number[] } => {
     HTMLCanvasElement.prototype.getContext = (() =>
         context) as unknown as typeof HTMLCanvasElement.prototype.getContext;
     try {
-        const { unmount } = render(<LUFSMeter />);
+        const { unmount } = render(<LUFSMeter width={width} />);
         unmount();
     } finally {
         HTMLCanvasElement.prototype.getContext = originalGetContext;
@@ -292,14 +292,23 @@ describe('LUFSMeter — canvas painting', () => {
         }
     });
 
-    it('centres the -12 label on its grid line, inset from the right edge', () => {
+    it('centres the -12 label on its grid line, right-aligned to the 48px canvas edge', () => {
         // -12 LUFS sits 48/60 of the way down the 147px plot: 29.4px, rounded to 29, stroked at 29.5.
+        // At 48px the 4px bar gap (right edge 40) pushes the label past the edge, so it clamps there.
         const { ops } = drawFrame();
         const gridLineY = 29.5;
         const gridLine = ops.find((op) => op.kind === 'stroke' && op.dash.length === 0 && op.y === gridLineY);
         const label = ops.find((op) => op.kind === 'fillText' && op.text === '-12');
         expect(gridLine).toBeDefined();
-        expect(label).toMatchObject({ kind: 'fillText', x: 45, y: gridLineY, textBaseline: 'middle' });
+        expect(label).toMatchObject({ kind: 'fillText', x: 48, y: gridLineY, textBaseline: 'middle' });
+    });
+
+    it('leaves 4px between the integrated bar and the scale labels on a 60px meter', () => {
+        // The integrated bar ends at x=36. A 4px gap and the 20px label gutter put the labels'
+        // right edge at 60, the meter's full width, so the widest label starts 4px past the bar.
+        const { ops } = drawFrame(60);
+        const label = ops.find((op) => op.kind === 'fillText' && op.text === '-12');
+        expect(label).toMatchObject({ kind: 'fillText', x: 60 });
     });
 
     it('draws every grid line, one per 6 dB from 0 to the floor', () => {

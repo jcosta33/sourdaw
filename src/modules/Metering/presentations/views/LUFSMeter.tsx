@@ -43,6 +43,8 @@ const SCALE_LABEL_HEIGHT_PX = 11;
 const SCALE_LABEL_SPACING_PX = SCALE_LABEL_HEIGHT_PX + 1;
 /** Right-hand strip for scale labels, wide enough for "-60". */
 const SCALE_LABEL_GUTTER_PX = 20;
+/** Clear space between the integrated bar and the scale labels, as the level meter leaves. */
+const BAR_SCALE_GAP_PX = 4;
 const BAR_WIDTH_PX = 10;
 const MOMENTARY_BAR_X_PX = 2;
 const SHORT_TERM_BAR_X_PX = 14;
@@ -245,7 +247,7 @@ export const LUFSMeter = ({
             ctx.fillStyle = screenColor.label();
             ctx.textAlign = 'right';
             ctx.textBaseline = 'middle';
-            const labelX = drawWidth - SCREEN_INSET_PX;
+            const labelX = Math.min(drawWidth, integratedRightX + BAR_SCALE_GAP_PX + SCALE_LABEL_GUTTER_PX);
             const halfLabelHeight = SCALE_LABEL_HEIGHT_PX / 2;
             const scaleLabelCentreY = (db: number): number => {
                 const lineCentreY = Math.round(lufsToY(db)) + 0.5;
