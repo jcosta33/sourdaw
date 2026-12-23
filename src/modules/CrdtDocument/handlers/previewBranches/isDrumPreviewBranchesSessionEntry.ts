@@ -2,7 +2,7 @@ import { type AppAction, type HandlerSessionActionEntry } from '#/utils/handlerC
 import { isRecord, valuesEqual } from '#/utils/structuralEquality';
 
 import { drumPreviewBranchDeletionPolicy } from '../../useCases/crdtBranching/deleteDrumPreviewBranches';
-import { hasValidDrumPreviewBranchPlanShape } from '../../useCases/crdtBranching/prepareDrumPreviewBranches';
+import { hasValidDrumPreviewBranchPlanShape } from '../../useCases/crdtBranching/hasValidDrumPreviewBranchPlanShape';
 
 type DeleteDrumPreviewBranchesPayload = Extract<AppAction, { type: 'deleteDrumPreviewBranches' }>['payload'];
 

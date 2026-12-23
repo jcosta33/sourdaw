@@ -7,6 +7,8 @@ import { drumPreviewSourcePort } from '../../ports/drumPreviewSourcePort';
 import { automergeRepository } from '../../repositories/automergeRepository';
 import { branchStore, type BranchRecord } from '../../stores/branchStore';
 
+import { hasValidDrumPreviewBranchPlanShape } from './hasValidDrumPreviewBranchPlanShape';
+
 type CreateDrumPreviewBranchesAction = Extract<AppAction, { type: 'createDrumPreviewBranches' }>;
 
 type DrumPreviewSourceReader = ReturnType<typeof drumPreviewSourcePort.requireReader>;
@@ -105,41 +107,6 @@ function hasExactSourceClip(
         return false;
     }
     return true;
-}
-
-export function hasValidDrumPreviewBranchPlanShape(action: CreateDrumPreviewBranchesAction): boolean {
-    const { payload } = action;
-    const expectedRecipes = ['ghost-note-pocket', 'half-time-space', 'syncopated-hats'] as const;
-    const expectedNames = [
-        'Drum Candidate 1 — Ghost-note Pocket',
-        'Drum Candidate 2 — Half-time Space',
-        'Drum Candidate 3 — Syncopated Hats',
-    ] as const;
-    return (
-        payload.ownerId.length > 0 &&
-        Number.isFinite(payload.createdAt) &&
-        payload.expectedSourceBranchId.length > 0 &&
-        payload.expectedBranchState.activeBranchId === payload.expectedSourceBranchId &&
-        payload.expectedDocuments.length > 0 &&
-        new Set(payload.expectedDocuments.map(({ docId }) => docId)).size === payload.expectedDocuments.length &&
-        payload.expectedDocuments.some(({ docId }) => docId === DOC_PREFIX_ROOT) &&
-        payload.sectionId.length > 0 &&
-        payload.sectionName.length > 0 &&
-        Number.isFinite(payload.sectionStartBeat) &&
-        Number.isFinite(payload.sectionEndBeat) &&
-        payload.sectionEndBeat > payload.sectionStartBeat &&
-        payload.candidates.length === 3 &&
-        new Set(payload.candidates.map(({ branchId }) => branchId)).size === 3 &&
-        new Set(payload.candidates.map(({ rootDocId }) => rootDocId)).size === 3 &&
-        payload.candidates.every(
-            (candidate, index) =>
-                candidate.branchId.length > 0 &&
-                getCandidateActorId(candidate.branchId) !== null &&
-                candidate.rootDocId === `branch_${candidate.branchId}` &&
-                candidate.recipe === expectedRecipes[index] &&
-                candidate.branchName === expectedNames[index]
-        )
-    );
 }
 
 function hasExactDocumentSnapshot(
