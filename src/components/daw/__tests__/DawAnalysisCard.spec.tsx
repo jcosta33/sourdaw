@@ -43,6 +43,36 @@ describe('DawAnalysisCard', () => {
         expect(screen.getByTestId('card')).toHaveClass('h-18', 'basis-full');
     });
 
+    it.each([
+        ['square', 'max-w-[253px]'],
+        ['wide', 'max-w-[514px]'],
+    ] as const)('stops a fixed-display %s card at its maximum width', (size, maxWidth) => {
+        render(
+            <DawAnalysisCard data-testid="card" title="Fixed" size={size} fixedDisplay>
+                <span>body</span>
+            </DawAnalysisCard>
+        );
+        expect(screen.getByTestId('card')).toHaveClass(maxWidth);
+    });
+
+    it('lets a fixed-display full card grow without a maximum width', () => {
+        render(
+            <DawAnalysisCard data-testid="card" title="Fixed" size="full" fixedDisplay>
+                <span>body</span>
+            </DawAnalysisCard>
+        );
+        expect(screen.getByTestId('card').className).not.toContain('max-w-');
+    });
+
+    it('leaves a card without fixedDisplay free to grow past any maximum width', () => {
+        render(
+            <DawAnalysisCard data-testid="card" title="Stretchy" size="square">
+                <span>body</span>
+            </DawAnalysisCard>
+        );
+        expect(screen.getByTestId('card').className).not.toContain('max-w-');
+    });
+
     it('gives the header the same fixed height with and without detail', () => {
         const { unmount } = render(
             <DawAnalysisCard title="Spectrum" size="square">

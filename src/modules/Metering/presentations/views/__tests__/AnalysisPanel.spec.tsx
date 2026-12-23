@@ -16,13 +16,19 @@ vi.mock('#/components/daw/DawAnalysisCard', () => ({
         detail,
         children,
         size,
+        fixedDisplay,
     }: {
         title: string;
         detail?: string;
         children: React.ReactNode;
         size: string;
+        fixedDisplay?: boolean;
     }) => (
-        <div data-testid={`analysis-card-${title.toLowerCase().replaceAll(/\s+/g, '-')}`} data-size={size}>
+        <div
+            data-testid={`analysis-card-${title.toLowerCase().replaceAll(/\s+/g, '-')}`}
+            data-size={size}
+            data-fixed-display={fixedDisplay ? 'true' : undefined}
+        >
             <h3>{title}</h3>
             {detail ? <p>{detail}</p> : null}
             {children}
@@ -176,6 +182,23 @@ describe('AnalysisPanel', () => {
         const card = screen.getByTestId(`analysis-card-${testId}`);
         expect(card).toHaveAttribute('data-size', size);
         expect(card.parentElement).toHaveClass('flex', 'flex-wrap', 'items-start', 'gap-2', 'p-2');
+    });
+
+    it.each([['spatial-panner'], ['lufs']])('keeps the %s card at a fixed display width', (testId) => {
+        render(<AnalysisPanel />);
+        expect(screen.getByTestId(`analysis-card-${testId}`)).toHaveAttribute('data-fixed-display', 'true');
+    });
+
+    it.each([
+        ['spectrum-analyzer'],
+        ['oscilloscope'],
+        ['spectrogram'],
+        ['wavetable-3d'],
+        ['goniometer'],
+        ['phase-correlation'],
+    ])('leaves the %s card free to stretch with its row', (testId) => {
+        render(<AnalysisPanel />);
+        expect(screen.getByTestId(`analysis-card-${testId}`)).not.toHaveAttribute('data-fixed-display');
     });
 
     it.each([

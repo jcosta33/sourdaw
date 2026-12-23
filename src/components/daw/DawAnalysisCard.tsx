@@ -12,11 +12,19 @@ const SIZE_CLASS: Record<DawAnalysisCardSize, string> = {
     full: 'h-18 basis-full',
 };
 
+/** Maximum width for fixed-display cards. Just above the widest these cards reach in the accepted 1280px-window layout (774px panel: 252.67 and 513.33), so that layout is unchanged. */
+const FIXED_MAX_WIDTH_CLASS: Record<DawAnalysisCardSize, string | undefined> = {
+    square: 'max-w-[253px]',
+    wide: 'max-w-[514px]',
+    full: undefined,
+};
+
 type DawAnalysisCardProps = Omit<HTMLAttributes<HTMLDivElement>, 'className' | 'style'> & {
     title: ReactNode;
     detail?: ReactNode;
     size: DawAnalysisCardSize;
     footer?: ReactNode;
+    fixedDisplay?: boolean;
 };
 
 export const DawAnalysisCard = ({
@@ -24,10 +32,14 @@ export const DawAnalysisCard = ({
     detail,
     size,
     footer,
+    fixedDisplay,
     children,
     ...props
 }: DawAnalysisCardProps): ReactElement => (
-    <Stack className={cn('min-w-0', SIZE_CLASS[size])} {...props}>
+    <Stack
+        className={cn('min-w-0', SIZE_CLASS[size], fixedDisplay ? FIXED_MAX_WIDTH_CLASS[size] : undefined)}
+        {...props}
+    >
         <div className="h-7.5 shrink-0 px-1">
             <h3 className="text-caption leading-tight font-medium text-text-tertiary">{title}</h3>
             {detail ? (

@@ -58,11 +58,12 @@ type AnalysisTileProps = {
     title: string;
     detail?: string;
     size: DawAnalysisCardSize;
+    fixedDisplay?: boolean;
     children: (box: MeasuredBox) => ReactNode;
 };
 
-const AnalysisTile = ({ title, detail, size, children }: AnalysisTileProps): ReactElement => (
-    <DawAnalysisCard title={title} detail={detail} size={size}>
+const AnalysisTile = ({ title, detail, size, fixedDisplay, children }: AnalysisTileProps): ReactElement => (
+    <DawAnalysisCard title={title} detail={detail} size={size} fixedDisplay={fixedDisplay}>
         <Measured>{children}</Measured>
     </DawAnalysisCard>
 );
@@ -96,14 +97,19 @@ export const AnalysisPanel = (): ReactElement => {
                         }}
                     </AnalysisTile>
 
-                    <AnalysisTile title="Spatial Panner" detail="Position in space" size="square">
+                    <AnalysisTile title="Spatial Panner" detail="Position in space" size="square" fixedDisplay>
                         {({ width, height }) => {
                             const state = Math.min(width, height);
                             return <SpatialPanner size={state} />;
                         }}
                     </AnalysisTile>
 
-                    <AnalysisTile title="LUFS" detail="Momentary, short-term, and integrated loudness." size="wide">
+                    <AnalysisTile
+                        title="LUFS"
+                        detail="Momentary, short-term, and integrated loudness."
+                        size="wide"
+                        fixedDisplay
+                    >
                         {({ width, height }) => (
                             <LUFSMeter readout="beside" width={Math.min(width, 60)} height={height} />
                         )}
