@@ -1,4 +1,5 @@
 import { createHandler } from '#/utils/createHandler';
+import { isRecord } from '#/utils/structuralEquality';
 
 import { modulationStore } from '../../stores/modulationStore';
 import { removeModulator } from '../../useCases/modulation/removeModulator';
@@ -12,7 +13,7 @@ import {
 
 export const handleRemoveModulator = createHandler<'removeModulator'>({
     canReportConflict: true,
-    canReapplyAfterDivergence: (action) => action.payload.expectedModulator !== undefined,
+    canReapplyAfterDivergence: (action) => isRecord(action.payload.expectedModulator),
     validate: (action, context) => {
         if (action.payload.expectedModulator === undefined) {
             return true;

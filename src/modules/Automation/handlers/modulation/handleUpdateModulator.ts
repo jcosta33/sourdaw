@@ -1,4 +1,5 @@
 import { createHandler } from '#/utils/createHandler';
+import { isRecord } from '#/utils/structuralEquality';
 
 import { modulationStore } from '../../stores/modulationStore';
 import { type ModulatorPatch, updateModulator } from '../../useCases/modulation/updateModulator';
@@ -11,7 +12,7 @@ import {
 
 export const handleUpdateModulator = createHandler<'updateModulator'>({
     canReportConflict: true,
-    canReapplyAfterDivergence: (action) => action.payload.expectedPatch !== undefined,
+    canReapplyAfterDivergence: (action) => isRecord(action.payload.expectedPatch),
     // `updateModulator` throws on an empty trackId rather than writing one; the
     // batch validator refuses before any effect instead.
     validate: (action, context) => {

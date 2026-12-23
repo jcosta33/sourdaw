@@ -465,6 +465,25 @@ describe('Automation conflict guards and undo step-over (#8414 Slice 2b)', () =>
         expect(automationStore.value?.lanes[0]?.points.find((point) => point.id === 'pt-added')?.value).toBe(0.5);
     });
 
+    it('projects batch prefixes cleanly for [scaleAutomation, removeAutomationPoint]', async () => {
+        await executeAppActionBatch(
+            [
+                { type: 'scaleAutomation', payload: { laneId: LANE_ID, factor: 0.5, anchor: 0 } },
+                { type: 'removeAutomationPoint', payload: { laneId: LANE_ID, pointIndex: 1, pointId: 'pt-1' } },
+            ],
+            { groupId: 'batch-scale-remove', groupLabel: 'Scale and remove' }
+        );
+        expect(automationStore.value?.lanes[0]?.points.some((point) => point.id === 'pt-1')).toBe(false);
+        expect(automationStore.value?.lanes[0]?.points.find((point) => point.id === 'pt-2')?.value).toBe(0.4);
+
+        await undo();
+        expect(automationStore.value?.lanes[0]?.points).toEqual(BASE_POINTS);
+
+        await redo();
+        expect(automationStore.value?.lanes[0]?.points.some((point) => point.id === 'pt-1')).toBe(false);
+        expect(automationStore.value?.lanes[0]?.points.find((point) => point.id === 'pt-2')?.value).toBe(0.4);
+    });
+
     it('steps over a diverged transform head during undo while keeping it retained and notifying', async () => {
         await executeAppAction({ type: 'setAutomationLaneEnabled', payload: { laneId: LANE_ID, enabled: false } });
         await executeAppAction({ type: 'scaleAutomation', payload: { laneId: LANE_ID, factor: 0.5, anchor: 0 } });

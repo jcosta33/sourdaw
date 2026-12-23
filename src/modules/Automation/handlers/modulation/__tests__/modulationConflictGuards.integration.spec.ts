@@ -187,5 +187,31 @@ describe('Modulation conflict guards and untrusted payload safety (#8414 Slice 2
                 config: { kind: 'step', steps: badArray, rate: 1, smooth: 0 },
             })
         ).toBe(false);
+
+        const handlers = getAutomationHandlers();
+        const checkReapply = (fn: ((action: never) => boolean) | undefined, action: unknown): boolean | undefined =>
+            (fn as ((candidate: unknown) => boolean) | undefined)?.(action);
+        expect(
+            checkReapply(handlers.removeModulator.canReapplyAfterDivergence, {
+                type: 'removeModulator',
+                payload: { modulatorId: MOD_ID, expectedModulator: null },
+            })
+        ).toBe(false);
+        expect(
+            checkReapply(handlers.updateModulator.canReapplyAfterDivergence, {
+                type: 'updateModulator',
+                payload: { modulatorId: MOD_ID, patch: { name: 'X' }, expectedPatch: null },
+            })
+        ).toBe(false);
+        expect(
+            checkReapply(handlers.removeMapping.canReapplyAfterDivergence, {
+                type: 'removeMapping',
+                payload: {
+                    modulatorId: MOD_ID,
+                    target: { targetTrackId: TRACK_ID, targetDeviceId: 'dev-1', targetParamId: 'cutoff' },
+                    expectedMapping: null,
+                },
+            })
+        ).toBe(false);
     });
 });

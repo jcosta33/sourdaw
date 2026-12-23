@@ -1,5 +1,6 @@
 import { createHandler } from '#/utils/createHandler';
 import { type HandlerValidationContext } from '#/utils/handlerContract';
+import { isRecord } from '#/utils/structuralEquality';
 
 import { removeMapping, type MappingTarget } from '../../useCases/modulation/removeMapping';
 
@@ -19,7 +20,7 @@ function findMapping(modulatorId: string, target: MappingTarget, context?: Handl
 
 export const handleRemoveMapping = createHandler<'removeMapping'>({
     canReportConflict: true,
-    canReapplyAfterDivergence: (action) => action.payload.expectedMapping !== undefined,
+    canReapplyAfterDivergence: (action) => isRecord(action.payload.expectedMapping),
     validate: (action, context) => {
         if (action.payload.expectedMapping === undefined) {
             return true;
