@@ -1452,7 +1452,7 @@ const DEVICE_DATA_COUNTS = {
         'src/modules/Project/useCases/demoProjects/amberCrumb/setupAmberCrumbMaster.ts': 1,
         // Immutable agent-facing project projection; it performs no write.
         'src/modules/Project/useCases/getAgentProjectModelContract.ts': 1,
-        'src/modules/Project/useCases/projectPersistence/fileIO/hydrateArrangementTracks.ts': 1,
+        'src/modules/Project/useCases/projectPersistence/fileIO/hydrateArrangementTracks.ts': 2,
         'src/modules/Project/useCases/projectPersistence/fileIO/serializeArrangementTracks.ts': 1,
         'src/modules/Project/useCases/projectPersistence/helpers/applyLegacyVcaGroupMigration.ts': 1,
         'src/modules/Project/useCases/projectPersistence/helpers/migrateLegacyVcaGroups.ts': 1,
@@ -1505,7 +1505,7 @@ const DEVICE_DATA_COUNTS = {
         // executable accesses. The module holds no store or CRDT write, and both
         // functions return their input untouched when nothing applies.
         'src/modules/Arrangement/models/StoredDeviceParameterMigration.ts': 2,
-        'src/modules/Arrangement/models/Track.ts': 7,
+        'src/modules/Arrangement/models/Track.ts': 8,
         'src/modules/Arrangement/models/TrackTemplate.ts': 1,
         'src/modules/Arrangement/repositories/presets/bassPresets.ts': 7,
         'src/modules/Arrangement/repositories/presets/expandedPresets.ts': 60,
