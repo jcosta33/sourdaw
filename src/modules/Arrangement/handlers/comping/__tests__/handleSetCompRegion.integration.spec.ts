@@ -181,9 +181,8 @@ function selectedCRegion(startBeat: number, endBeat: number, audioSource: typeof
     return { startBeat, endBeat, takeId: 'take-c', audioSource };
 }
 
-// restoreTrack replays its captured lanes through insertTakeLane, which drops a
-// take whose clip is not in the project: the removed-track fixtures below must
-// carry the clips their takes name, or the restore strips the lane bare (#4527).
+// The comped-track fixtures below carry the clips their takes name so live-clip
+// assertions stay honest alongside restoreTrack preserving clipless takes (#4527).
 const compedTrackClips = () => [
     ClipDummy.create({ id: 'clip-a', startBeat: 0, endBeat: 8, audioOffsetSeconds: 0 }),
     ClipDummy.create({ id: 'clip-b', startBeat: 0, endBeat: 8, audioOffsetSeconds: 0 }),

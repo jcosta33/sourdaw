@@ -55,15 +55,20 @@ function projectReKeyOwners(
         const fromById = new Map(from.map((take) => [take.id, take]));
         const toIds = new Set(to.map((take) => take.id));
         const liveById = new Map(lane.takes.map((take) => [take.id, take]));
+        let hasSelectedTake = lane.takes.some(
+            (take) => take.selected && (toIds.has(take.id) || !fromById.has(take.id))
+        );
         const takes: TakeLaneOwners['takes'] = [];
         for (const target of to) {
             const source = fromById.get(target.id);
             const live = liveById.get(target.id);
-            // Selection belongs to the later interaction. Only the operation's
-            // other facets authorize restoring a missing take from its capture.
             const modified = !source || !valuesEqual({ ...source, selected: false }, { ...target, selected: false });
-            if (modified) {
-                takes.push({ ...target, selected: live?.selected ?? target.selected });
+            if (modified && live) {
+                takes.push({ ...target, selected: live.selected });
+            } else if (modified) {
+                const selected = target.selected && !hasSelectedTake;
+                hasSelectedTake = hasSelectedTake || selected;
+                takes.push({ ...target, selected });
             } else if (live) {
                 takes.push(live);
             }

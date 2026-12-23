@@ -29,14 +29,15 @@ import { mergeTakeLane } from './mergeTakeLane';
  * re-inserting it strands the lane and everything it carries — the orphan this
  * work exists to prevent.
  *
- * Liveness is this insert's own rule, not each caller's: the lane it places holds
+ * Liveness is this insert's default rule, not each caller's: the lane it places holds
  * only the takes whose clips are still in the project and only the comp regions
  * naming those takes. A take whose clip is gone has no material to resolve
  * against, and a region left behind for it still advances the resolver's gap
  * cursor over its span, silencing the track's own material there in live playback
  * and in the offline render. Both branches apply the rule — the merge through the
  * ids it may re-add, the insert through the lane it places — so a caller replaying
- * captured state cannot forget it.
+ * captured state cannot forget it. `options.preserveCliplessTakes` opts `restoreTrack`
+ * out so exact track undo preserves clipless takes already on the lane.
  */
 export function insertTakeLane(
     lane: TakeLane,

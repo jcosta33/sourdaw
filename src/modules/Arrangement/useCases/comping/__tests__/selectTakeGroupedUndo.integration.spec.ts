@@ -264,8 +264,20 @@ describe('grouped take-selection and clipless-take restore undo (#7733)', () => 
 
             const afterForward = snapshotStoreAndRaw();
             expect(afterForward.tracks[0]?.clips).toHaveLength(2);
+            expect(afterForward.lanes[0]?.takes).toHaveLength(3);
+            expect(afterForward.lanes[0]?.takes.find((take) => take.id === 'take-a')).toMatchObject({
+                startBeat: 0,
+                endBeat: 4,
+                selected: false,
+            });
+            expect(
+                afterForward.lanes[0]?.takes.find((take) => take.id === 'take-a:time-delete-right:4:4')
+            ).toMatchObject({
+                startBeat: 4,
+                endBeat: 8,
+                selected: false,
+            });
             expect(afterForward.lanes[0]?.takes.find((take) => take.id === 'take-b')?.selected).toBe(true);
-            expect(afterForward.lanes[0]?.takes.find((take) => take.id === 'take-a')?.selected).toBe(false);
             expect(afterForward.rawLanes).toEqual(afterForward.lanes);
 
             await expect(undo({ stepOverConflicts: false })).resolves.toEqual({ headConsumed: true });
@@ -276,6 +288,97 @@ describe('grouped take-selection and clipless-take restore undo (#7733)', () => 
             expect(notifications.filter((entry) => entry.level === 'warning')).toEqual([]);
             expectStoreAndRawEqual({ tracks: afterForward.tracks, lanes: afterForward.lanes });
         }
+    });
+
+    it('preserves a single selected take across [selectTake(b), splitClip(a), selectTake(a)]', async () => {
+        const clipA = ClipDummy.create({ id: 'clip-a', trackId: 'track-1', type: 'audio', startBeat: 0, endBeat: 8 });
+        const track1 = TrackDummy.create({ id: 'track-1', kind: 'audio', clips: [clipA] });
+        const lane: TakeLane = {
+            id: 'lane-1',
+            trackId: 'track-1',
+            takes: [
+                { id: 'take-a', clipId: 'clip-a', name: 'A', startBeat: 0, endBeat: 8, selected: true },
+                { id: 'take-b', clipId: 'clip-b', name: 'B', startBeat: 0, endBeat: 8, selected: false },
+            ],
+            activeCompRegions: [],
+        };
+        trackStore.set({ tracks: [track1], selectedTrackId: 'track-1', ghostClips: [] });
+        takeLaneStore.set({ lanes: [lane] });
+        const before = snapshotStoreAndRaw();
+
+        await expect(
+            executeAppActionBatch(
+                [
+                    { type: 'selectTake', payload: { trackId: 'track-1', takeId: 'take-b' } },
+                    { type: 'splitClip', payload: { clipId: 'clip-a', beat: 4 } },
+                    { type: 'selectTake', payload: { trackId: 'track-1', takeId: 'take-a' } },
+                ],
+                { groupId: 'three-step-select-split-select' }
+            )
+        ).resolves.toMatchObject({ status: 'committed' });
+
+        const afterForward = snapshotStoreAndRaw();
+        expect(afterForward.tracks[0]?.clips).toHaveLength(2);
+        expect(afterForward.lanes[0]?.takes).toHaveLength(3);
+        expect(afterForward.lanes[0]?.takes.filter((take) => take.selected).map((take) => take.id)).toEqual(['take-a']);
+        expect(afterForward.lanes[0]?.takes.find((take) => take.id === 'take-a:time-delete-right:4:4')).toMatchObject({
+            startBeat: 4,
+            endBeat: 8,
+            selected: false,
+        });
+        expect(afterForward.rawLanes).toEqual(afterForward.lanes);
+
+        await expect(undo({ stepOverConflicts: false })).resolves.toEqual({ headConsumed: true });
+        expect(notifications.filter((entry) => entry.level === 'warning')).toEqual([]);
+        expectStoreAndRawEqual({ tracks: before.tracks, lanes: before.lanes });
+
+        await redo();
+        expect(notifications.filter((entry) => entry.level === 'warning')).toEqual([]);
+        expectStoreAndRawEqual({ tracks: afterForward.tracks, lanes: afterForward.lanes });
+    });
+
+    it('projects MIDI splitClip re-keys when paired with selectTake in a plain batch', async () => {
+        const clipM = ClipDummy.create({ id: 'clip-m', trackId: 'track-1', type: 'midi', startBeat: 0, endBeat: 8 });
+        const track1 = TrackDummy.create({ id: 'track-1', kind: 'midi', clips: [clipM] });
+        const lane: TakeLane = {
+            id: 'lane-1',
+            trackId: 'track-1',
+            takes: [
+                { id: 'take-m', clipId: 'clip-m', name: 'M', startBeat: 0, endBeat: 8, selected: true },
+                { id: 'take-b', clipId: 'clip-b', name: 'B', startBeat: 0, endBeat: 8, selected: false },
+            ],
+            activeCompRegions: [],
+        };
+        trackStore.set({ tracks: [track1], selectedTrackId: 'track-1', ghostClips: [] });
+        takeLaneStore.set({ lanes: [lane] });
+        const before = snapshotStoreAndRaw();
+        const rightTakeId = 'take-m:time-delete-right:4:4';
+
+        await expect(
+            executeAppActionBatch(
+                [
+                    { type: 'splitClip', payload: { clipId: 'clip-m', beat: 4 } },
+                    { type: 'selectTake', payload: { trackId: 'track-1', takeId: rightTakeId } },
+                ],
+                { groupId: 'midi-split-select-right-take' }
+            )
+        ).resolves.toMatchObject({ status: 'committed' });
+
+        const afterForward = snapshotStoreAndRaw();
+        expect(afterForward.tracks[0]?.clips).toHaveLength(2);
+        expect(afterForward.lanes[0]?.takes).toHaveLength(3);
+        expect(afterForward.lanes[0]?.takes.filter((take) => take.selected).map((take) => take.id)).toEqual([
+            rightTakeId,
+        ]);
+        expect(afterForward.rawLanes).toEqual(afterForward.lanes);
+
+        await expect(undo({ stepOverConflicts: false })).resolves.toEqual({ headConsumed: true });
+        expect(notifications.filter((entry) => entry.level === 'warning')).toEqual([]);
+        expectStoreAndRawEqual({ tracks: before.tracks, lanes: before.lanes });
+
+        await redo();
+        expect(notifications.filter((entry) => entry.level === 'warning')).toEqual([]);
+        expectStoreAndRawEqual({ tracks: afterForward.tracks, lanes: afterForward.lanes });
     });
 
     it('Defect 2: undoes and redoes [selectTake(b), removeTrack] when the previously selected take is clipless', async () => {
