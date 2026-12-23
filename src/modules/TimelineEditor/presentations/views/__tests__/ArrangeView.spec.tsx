@@ -447,6 +447,12 @@ describe('ArrangeView', () => {
         expect(screen.getByText('MIDI')).toBeInTheDocument();
     });
 
+    it('names each first track choice from its title and description', () => {
+        render(<ArrangeView />);
+        expect(screen.getByRole('button', { name: 'Audio Record or import' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'MIDI Keys & synths' })).toBeInTheDocument();
+    });
+
     it('should render drop hint', () => {
         render(<ArrangeView />);
         expect(screen.getByText(/Drop audio or MIDI files here/)).toBeInTheDocument();
