@@ -1,6 +1,7 @@
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
+import { isGrooveTemplateAssignment } from '../../models/GrooveTemplateState';
 import { grooveTemplateStore } from '../../stores/grooveTemplateStore';
 import { assignGrooveTemplate } from '../../useCases/grooveTemplates/assignGrooveTemplate';
 import { canonicalizeGrooveTemplateAssignment } from '../../useCases/grooveTemplates/canonicalizeGrooveTemplateAssignment';
@@ -63,8 +64,8 @@ export const handleApplyGroove = createHandler<'applyGroove'>({
     validateSessionEntry: isApplyGrooveSessionEntry,
     validate: (action, context) => findApplicationRefusal(action, context) === null,
     validationRefusalReason: findApplicationRefusal,
-    canReapplyAfterDivergence: (action, context) =>
-        action.payload.expectedAssignment !== undefined && findApplicationRefusal(action, context) === null,
+    canReapplyAfterDivergence: (action) =>
+        action.payload.expectedAssignment === null || isGrooveTemplateAssignment(action.payload.expectedAssignment),
     isNoop: (action) => {
         if (action.payload.expectedAssignment !== undefined) {
             if (findTargetClipRefusal(action.payload.clipId) !== null) {
