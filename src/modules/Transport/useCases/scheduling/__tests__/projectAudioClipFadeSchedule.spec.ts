@@ -120,4 +120,106 @@ describe('projectAudioClipFadeSchedule', () => {
             { kind: 'linear', gain: 0, time: 8 },
         ]);
     });
+
+    it('starts a partial fade-out piece immediately at fadeOut.startGain without a 0 micro-fade-in', () => {
+        const result = projectAudioClipFadeSchedule({
+            ...programme,
+            microFadeIn: false,
+            fadeOut: { endTime: 6, duration: 2, startGain: 0.5, endGain: 0 },
+        });
+
+        expect(result).toEqual({
+            initialGain: 0.125,
+            events: [
+                { kind: 'set', gain: 0.125, time: 4 },
+                { kind: 'linear', gain: 0, time: 6 },
+            ],
+        });
+    });
+
+    it('interpolates mid-clip seek inside a partial fade-out', () => {
+        const result = projectAudioClipFadeSchedule({
+            ...programme,
+            now: 5,
+            microFadeIn: false,
+            fadeOut: { endTime: 6, duration: 2, startGain: 0.5, endGain: 0 },
+        });
+
+        expect(result).toEqual({
+            initialGain: 0.0625,
+            events: [
+                { kind: 'set', gain: 0.0625, time: 5 },
+                { kind: 'linear', gain: 0, time: 6 },
+            ],
+        });
+    });
+
+    it('keeps a partial fade-in end gain and allows it to exceed half the clip duration', () => {
+        const result = projectAudioClipFadeSchedule({
+            ...programme,
+            microFadeOut: false,
+            fadeInEndTime: 6,
+            fadeIn: { startGain: 0, endGain: 0.6 },
+        });
+
+        expect(result).toEqual({
+            initialGain: 0,
+            events: [
+                { kind: 'set', gain: 0, time: 4 },
+                { kind: 'linear', gain: 0.15, time: 6 },
+            ],
+        });
+    });
+
+    it('does not emit a stray 3 ms micro-fade-in when a partial fade-out starts at soundStartTime with +1e-15 overshoot', () => {
+        const result = projectAudioClipFadeSchedule({
+            ...programme,
+            microFadeIn: true,
+            fadeOut: { endTime: 6, duration: 2 - 1e-15, startGain: 1, endGain: 0 },
+        });
+
+        expect(result).toEqual({
+            initialGain: 0.25,
+            events: [
+                { kind: 'set', gain: 0.25, time: 4 + 1e-15 },
+                { kind: 'linear', gain: 0, time: 6 },
+            ],
+        });
+    });
+
+    it('does not emit a colliding trailing micro-fade-out when a partial fade-in ends at the clip end', () => {
+        const result = projectAudioClipFadeSchedule({
+            ...programme,
+            microFadeOut: true,
+            fadeInEndTime: 6,
+            fadeIn: { startGain: 0, endGain: 1 },
+        });
+
+        expect(result).toEqual({
+            initialGain: 0,
+            events: [
+                { kind: 'set', gain: 0, time: 4 },
+                { kind: 'linear', gain: 0.25, time: 6 },
+            ],
+        });
+    });
+
+    it('still half-clamps a non-partial full-length fade-in and emits the trailing micro-fade-out', () => {
+        const result = projectAudioClipFadeSchedule({
+            ...programme,
+            microFadeOut: true,
+            fadeInEndTime: 6,
+            fadeOut: null,
+        });
+
+        expect(result).toEqual({
+            initialGain: 0,
+            events: [
+                { kind: 'set', gain: 0, time: 4 },
+                { kind: 'linear', gain: 0.25, time: 5 },
+                { kind: 'set', gain: 0.25, time: 5.997 },
+                { kind: 'linear', gain: 0, time: 6 },
+            ],
+        });
+    });
 });

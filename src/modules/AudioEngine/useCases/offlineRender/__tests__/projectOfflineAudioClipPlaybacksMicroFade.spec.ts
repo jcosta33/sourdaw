@@ -154,4 +154,54 @@ describe('projectOfflineAudioClipPlaybacks skipMicroFade flags', () => {
         expect(playbacks).toHaveLength(1);
         expect(playbacks[0]?.cutAfterSec).toBeCloseTo(1, 6);
     });
+
+    it('suppresses edge micro-fade-in and carries partial fadeOut endpoints', () => {
+        const playbacks = project(
+            makeClip({
+                startBeat: 0,
+                endBeat: 2,
+                fadeOutBeats: 2,
+                fadeOutStartGain: 0.5,
+            })
+        );
+        expect(playbacks[0]?.fadeIn).toBeUndefined();
+        expect(playbacks[0]?.fadeOut).toEqual({ userStartSec: 0, startGain: 0.5 });
+    });
+
+    it('suppresses edge micro-fade-out and cutAfterSec at regionEnd when fadeInEndGain < 1', () => {
+        const playbacks = project(
+            makeClip({
+                startBeat: 0,
+                endBeat: 2,
+                fadeInBeats: 2,
+                fadeInEndGain: 0.5,
+            }),
+            {
+                regionEndSeconds: 1,
+                durationSeconds: 1,
+            }
+        );
+        expect(playbacks[0]?.fadeIn).toEqual({ userEndSec: 1, endGain: 0.5 });
+        expect(playbacks[0]?.fadeOut).toBeUndefined();
+        expect(playbacks[0]?.cutAfterSec).toBeUndefined();
+    });
+
+    it('interpolates a partial fade-in when regionStartBeat trims mid-fade-in', () => {
+        const playbacks = project(
+            makeClip({
+                startBeat: 0,
+                endBeat: 4,
+                fadeInBeats: 4,
+                fadeInStartGain: 0.2,
+                fadeInEndGain: 0.8,
+            }),
+            {
+                regionStartBeat: 2,
+                regionStartSec: 1,
+                durationSeconds: 1,
+            }
+        );
+        expect(playbacks).toHaveLength(1);
+        expect(playbacks[0]?.fadeIn).toEqual({ userEndSec: 1, startGain: 0.5, endGain: 0.8 });
+    });
 });

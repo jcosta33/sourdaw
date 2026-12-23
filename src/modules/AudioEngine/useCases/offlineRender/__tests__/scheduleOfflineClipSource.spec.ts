@@ -349,4 +349,72 @@ describe('scheduleOfflineClipSource — a playback the region end cuts', () => {
         expect(automationOf(uncut.afterFadeNode)).toEqual({ set: [], ramp: [] });
         expect(uncut.source.start).toHaveBeenCalledWith(0, 0, 8);
     });
+
+    it('starts a partial fade-out piece at startGain * clipGainValue without half-duration clamp', () => {
+        const gain = scheduleFades({
+            fadeOut: { userStartSec: 2, startGain: 0.5, endGain: 0 },
+        });
+
+        expect(gain.setValueAtTime.mock.calls).toEqual([[0.4, 2]]);
+        expect(gain.linearRampToValueAtTime.mock.calls).toEqual([[0, 6]]);
+    });
+
+    it('interpolates a partial fade-out when region trim enters past userStartSec', () => {
+        const { context, gain } = makeFadeRecordingContext();
+
+        scheduleOfflineClipSource({
+            context,
+            destinationNode: {} as AudioNode,
+            buffer: {} as AudioBuffer,
+            startSec: 0,
+            bufferOffsetSec: 2,
+            playDuration: 2,
+            playbackRate: 1,
+            clipGainValue: 0.8,
+            microFadeSeconds: 0.003,
+            fadeOut: { userStartSec: -2, startGain: 0.5, endGain: 0 },
+        });
+
+        expect(gain.setValueAtTime.mock.calls).toEqual([[0.2, 0]]);
+        expect(gain.linearRampToValueAtTime.mock.calls).toEqual([[0, 2]]);
+    });
+
+    it('ramps a partial fade-in from startGain to endGain across the full piece when needed', () => {
+        const gain = scheduleFades({
+            fadeIn: { userEndSec: 6, startGain: 0.2, endGain: 0.6 },
+        });
+
+        expect(gain.setValueAtTime.mock.calls).toHaveLength(1);
+        expect(gain.setValueAtTime.mock.calls[0]![0]).toBeCloseTo(0.16, 10);
+        expect(gain.setValueAtTime.mock.calls[0]![1]).toBe(2);
+        expect(gain.linearRampToValueAtTime.mock.calls).toEqual([[0.48, 6]]);
+    });
+
+    it('snaps a partial fade-out starting at startSec (+1e-15 overshoot) to exact startSec without a micro-fade-in or frame-0 spike', () => {
+        const gainOvershoot = scheduleFades({
+            fadeIn: { userEndSec: undefined },
+            fadeOut: { userStartSec: 2 + 1e-15, startGain: 1, endGain: 0 },
+        });
+
+        expect(gainOvershoot.setValueAtTime.mock.calls).toEqual([[0.8, 2]]);
+        expect(gainOvershoot.linearRampToValueAtTime.mock.calls).toEqual([[0, 6]]);
+
+        const gainExact = scheduleFades({
+            fadeIn: { userEndSec: undefined },
+            fadeOut: { userStartSec: 2, startGain: 1, endGain: 0 },
+        });
+
+        expect(gainExact.setValueAtTime.mock.calls).toEqual([[0.8, 2]]);
+        expect(gainExact.linearRampToValueAtTime.mock.calls).toEqual([[0, 6]]);
+    });
+
+    it('omits colliding trailing micro-fade-out when a partial fade-in ends at endSec with endGain 1', () => {
+        const gain = scheduleFades({
+            fadeIn: { userEndSec: 6, startGain: 0, endGain: 1 },
+            fadeOut: { userStartSec: undefined },
+        });
+
+        expect(gain.setValueAtTime.mock.calls).toEqual([[0, 2]]);
+        expect(gain.linearRampToValueAtTime.mock.calls).toEqual([[0.8, 6]]);
+    });
 });

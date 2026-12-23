@@ -7,6 +7,7 @@ import {
 } from '#/modules/MIDI/stores';
 import { isPersistedClapAuxReturn } from '#/modules/Routing/stores';
 import { hasValidAudioSourceTiles, hasValidAudioSourceState, isAudioSourceSnapshot } from '#/utils/audioSourceTime';
+import { isNormalizedFadeGain, PARTIAL_FADE_ENDPOINT_KEYS } from '#/utils/clipFadeEnvelope';
 
 import { isProductionBrief } from '../../../models/ProductionBrief';
 import {
@@ -453,6 +454,7 @@ function isClip(value: unknown): value is ProjectClip {
             keys: ['bufferId', 'audioBufferId', 'assetHash', 'parentClipId', 'sourceScaleName'],
             type: 'string',
         }) &&
+        PARTIAL_FADE_ENDPOINT_KEYS.every((key) => value[key] === undefined || isNormalizedFadeGain(value[key])) &&
         hasOptionalEnum(value, 'stretchMode', ['off', 'repitch', 'timestretch']) &&
         hasOptionalEnum(value, 'followAction', [
             'stop',

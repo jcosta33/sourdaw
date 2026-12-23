@@ -67,6 +67,7 @@
  */
 
 import { clipHasActiveGainEnvelope, type GainEnvelopeStoreState, type Track } from '#/modules/Arrangement/stores';
+import { hasPartialFadeEndpoints } from '#/utils/clipFadeEnvelope';
 
 import { type NativeGraphTransport } from '../../repositories/nativeGraph/nativeGraphTransport';
 import { probeNativeGraphTransport } from '../../repositories/nativeGraph/probeNativeGraphTransport';
@@ -277,6 +278,9 @@ function clipGateReason(input: {
     }
     if (clip.type === 'audio' && clipHasActiveGainEnvelope(clip.id, gainEnvelopes)) {
         return `track "${track.name}" plays a clip gain envelope the native render does not apply`;
+    }
+    if (clip.type === 'audio' && hasPartialFadeEndpoints(clip)) {
+        return `track "${track.name}" plays a clip partial fade the native render does not apply`;
     }
     return null;
 }

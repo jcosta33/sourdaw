@@ -312,38 +312,48 @@ const drawFadeCurves = (
 
     if (clip.fadeInBeats > 0) {
         const fadeInPx = Math.min(clip.fadeInBeats * pixelsPerBeat, clipW);
+        const startY = y + h * (1 - (clip.fadeInStartGain ?? 0));
+        const endY = y + h * (1 - (clip.fadeInEndGain ?? 1));
         ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
         ctx.beginPath();
         ctx.moveTo(clipX, y);
         ctx.lineTo(clipX + fadeInPx, y);
-        ctx.lineTo(clipX, y + h);
+        if (endY > y) {
+            ctx.lineTo(clipX + fadeInPx, endY);
+        }
+        ctx.lineTo(clipX, startY);
         ctx.closePath();
         ctx.fill();
 
         ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
         ctx.lineWidth = 1;
         ctx.beginPath();
-        ctx.moveTo(clipX, y + h);
-        ctx.lineTo(clipX + fadeInPx, y);
+        ctx.moveTo(clipX, startY);
+        ctx.lineTo(clipX + fadeInPx, endY);
         ctx.stroke();
     }
 
     if (clip.fadeOutBeats > 0) {
         const fadeOutPx = Math.min(clip.fadeOutBeats * pixelsPerBeat, clipW);
         const fadeStartX = clipX + clipW - fadeOutPx;
+        const startY = y + h * (1 - (clip.fadeOutStartGain ?? 1));
+        const endY = y + h * (1 - (clip.fadeOutEndGain ?? 0));
         ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
         ctx.beginPath();
         ctx.moveTo(fadeStartX, y);
         ctx.lineTo(clipX + clipW, y);
-        ctx.lineTo(clipX + clipW, y + h);
+        ctx.lineTo(clipX + clipW, endY);
+        if (startY > y) {
+            ctx.lineTo(fadeStartX, startY);
+        }
         ctx.closePath();
         ctx.fill();
 
         ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
         ctx.lineWidth = 1;
         ctx.beginPath();
-        ctx.moveTo(fadeStartX, y + h);
-        ctx.lineTo(clipX + clipW, y + h);
+        ctx.moveTo(fadeStartX, startY);
+        ctx.lineTo(clipX + clipW, endY);
         ctx.stroke();
     }
 };

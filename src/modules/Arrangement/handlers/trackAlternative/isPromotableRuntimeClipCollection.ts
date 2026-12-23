@@ -1,4 +1,5 @@
 import { hasValidAudioSourceState } from '#/utils/audioSourceTime';
+import { isNormalizedFadeGain, PARTIAL_FADE_ENDPOINT_KEYS } from '#/utils/clipFadeEnvelope';
 
 import { type Clip } from '../../models/Track';
 
@@ -107,6 +108,9 @@ function isCompleteRuntimeClip(value: unknown, targetTrackId: string): value is 
                 'sourceKeyRoot',
             ])
         ) {
+            return false;
+        }
+        if (!PARTIAL_FADE_ENDPOINT_KEYS.every((key) => value[key] === undefined || isNormalizedFadeGain(value[key]))) {
             return false;
         }
         if (!hasOptionalTypes(value, ['audioBufferId', 'assetHash', 'parentClipId', 'sourceScaleName'], 'string')) {

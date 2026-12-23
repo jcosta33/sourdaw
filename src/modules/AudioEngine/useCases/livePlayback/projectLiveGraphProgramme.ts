@@ -64,6 +64,7 @@
  */
 
 import { clipHasActiveGainEnvelope, type Track } from '#/modules/Arrangement/stores';
+import { hasPartialFadeEndpoints } from '#/utils/clipFadeEnvelope';
 import { MICRO_FADE_SECONDS } from '#/utils/clipFadeScheduleClamp';
 
 import { type AudioGraphClipPlayback } from '../../models/AudioGraphBackend';
@@ -360,6 +361,10 @@ export function projectLiveGraphProgramme(input: LiveGraphProgrammeInput): LiveG
             // the real curve.
             if (clipHasActiveGainEnvelope(clip.id)) {
                 excludeClip(`clip "${clipLabel}" carries a gain envelope only the Web Audio carrier applies`);
+                continue;
+            }
+            if (hasPartialFadeEndpoints(clip)) {
+                excludeClip(`clip "${clipLabel}" carries a partial fade only the Web Audio carrier applies`);
                 continue;
             }
 

@@ -480,6 +480,31 @@ describe('selectOfflineRenderEngine — the choice and its reason (#2225)', () =
                 reason: 'track "Env A" plays a clip gain envelope the native render does not apply',
             },
             {
+                name: 'a clip partial fade',
+                project: () => {
+                    const track = createTrack({
+                        id: 'track-a',
+                        name: 'Fade A',
+                        clips: [
+                            createClip({
+                                id: 'clip-partial',
+                                trackId: 'track-a',
+                                audioBufferId: 'mat-a',
+                                fadeOutBeats: 2,
+                                fadeOutStartGain: 0.5,
+                            }),
+                        ],
+                    });
+                    return {
+                        renderableTracks: [track],
+                        scheduledTracks: [track],
+                        frameCount: FITTING_FRAME_COUNT,
+                        sidechainRoutes: [],
+                    };
+                },
+                reason: 'track "Fade A" plays a clip partial fade the native render does not apply',
+            },
+            {
                 name: 'a bus routed into a track',
                 project: () => {
                     const track = createTrack({ id: 'track-a', name: 'Sum A' });

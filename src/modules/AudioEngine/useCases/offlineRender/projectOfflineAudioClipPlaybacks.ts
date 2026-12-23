@@ -1,5 +1,10 @@
 import { type GainEnvelopeSeriesPoint, type Track } from '#/modules/Arrangement/stores';
 import { projectAudioPlaybackPassSegments } from '#/utils/audioSourceTime';
+import {
+    fadeSuppressesEdgeMicroFadeIn,
+    fadeSuppressesEdgeMicroFadeOut,
+    hasPartialFadeEndpoints,
+} from '#/utils/clipFadeEnvelope';
 // Not `#/modules/Arrangement/useCases` — same cycle law as `scheduleTrackClips`.
 import { envelopeGainDbToLinear } from '#/utils/clipGainEnvelopeSchedule';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
@@ -31,6 +36,10 @@ export type OfflineProjectableAudioClip = Pick<
     | 'fadeOutBeats'
     | 'skipMicroFadeIn'
     | 'skipMicroFadeOut'
+    | 'fadeInStartGain'
+    | 'fadeInEndGain'
+    | 'fadeOutStartGain'
+    | 'fadeOutEndGain'
     | 'audioOffsetBeats'
     | 'audioOffsetSeconds'
     | 'audioLoopStartSeconds'
@@ -188,6 +197,31 @@ function boundPlaybacks(
         .map((playback) => cutAtRegionEnd(playback, regionEndSec, playback === finalPlaybackWithoutEndMicroFade));
 }
 
+function resolveTrimmedPartialFadeIn(input: {
+    clip: OfflineProjectableAudioClip;
+    projectBeatToSeconds: (beat: number) => number;
+    compensationDelay: number;
+    regionStartSec: number;
+}): OfflineClipFadeIn | undefined {
+    const { clip, projectBeatToSeconds, compensationDelay, regionStartSec } = input;
+    if (clip.fadeInBeats <= 0 || !hasPartialFadeEndpoints(clip)) {
+        return undefined;
+    }
+    const inStartSec = projectBeatToSeconds(clip.startBeat) + compensationDelay - regionStartSec;
+    const userEndSec = projectBeatToSeconds(clip.startBeat + clip.fadeInBeats) + compensationDelay - regionStartSec;
+    if (userEndSec <= 0 || userEndSec <= inStartSec) {
+        return undefined;
+    }
+    const inStartGain = clip.fadeInStartGain ?? 0;
+    const inEndGain = clip.fadeInEndGain ?? 1;
+    const progress = Math.max(0, Math.min(1, -inStartSec / (userEndSec - inStartSec)));
+    return {
+        userEndSec,
+        startGain: inStartGain + progress * (inEndGain - inStartGain),
+        endGain: inEndGain,
+    };
+}
+
 function resolveClipEdgeFadeIn(input: {
     clip: OfflineProjectableAudioClip;
     isFirstEmittedPlayback: boolean;
@@ -198,18 +232,28 @@ function resolveClipEdgeFadeIn(input: {
 }): OfflineClipFadeIn | undefined {
     const { clip, isFirstEmittedPlayback, trimBeforeSec, projectBeatToSeconds, compensationDelay, regionStartSec } =
         input;
-    if (!isFirstEmittedPlayback || trimBeforeSec !== 0) {
+    if (!isFirstEmittedPlayback) {
         return undefined;
     }
-    if (clip.fadeInBeats <= 0 && clip.skipMicroFadeIn) {
+    if (trimBeforeSec !== 0) {
+        return resolveTrimmedPartialFadeIn(input);
+    }
+    if (clip.fadeInBeats <= 0 && (clip.skipMicroFadeIn || fadeSuppressesEdgeMicroFadeIn(clip))) {
         return undefined;
     }
-    return {
-        userEndSec:
-            clip.fadeInBeats > 0
-                ? projectBeatToSeconds(clip.startBeat + clip.fadeInBeats) + compensationDelay - regionStartSec
-                : undefined,
+    if (clip.fadeInBeats <= 0) {
+        return { userEndSec: undefined };
+    }
+    const fadeIn: OfflineClipFadeIn = {
+        userEndSec: projectBeatToSeconds(clip.startBeat + clip.fadeInBeats) + compensationDelay - regionStartSec,
     };
+    if (clip.fadeInStartGain !== undefined) {
+        fadeIn.startGain = clip.fadeInStartGain;
+    }
+    if (clip.fadeInEndGain !== undefined) {
+        fadeIn.endGain = clip.fadeInEndGain;
+    }
+    return fadeIn;
 }
 
 function applyClipEdgeFadeOut(input: {
@@ -237,17 +281,24 @@ function applyClipEdgeFadeOut(input: {
     if (!lastEmitted) {
         return undefined;
     }
-    if (clip.fadeOutBeats <= 0 && clip.skipMicroFadeOut) {
+    if (clip.fadeOutBeats <= 0 && (clip.skipMicroFadeOut || fadeSuppressesEdgeMicroFadeOut(clip))) {
         return lastEmitted;
+    }
+    let fadeOut: OfflineClipFadeOut = { userStartSec: undefined };
+    if (clip.fadeOutBeats > 0) {
+        fadeOut = {
+            userStartSec: projectBeatToSeconds(clip.endBeat - clip.fadeOutBeats) + compensationDelay - regionStartSec,
+        };
+        if (clip.fadeOutStartGain !== undefined) {
+            fadeOut.startGain = clip.fadeOutStartGain;
+        }
+        if (clip.fadeOutEndGain !== undefined) {
+            fadeOut.endGain = clip.fadeOutEndGain;
+        }
     }
     playbacks[playbacks.length - 1] = {
         ...lastEmitted,
-        fadeOut: {
-            userStartSec:
-                clip.fadeOutBeats > 0
-                    ? projectBeatToSeconds(clip.endBeat - clip.fadeOutBeats) + compensationDelay - regionStartSec
-                    : undefined,
-        },
+        fadeOut,
     };
     return undefined;
 }
@@ -433,16 +484,30 @@ export function projectOfflineAudioClipPlaybacks(
                 regionStartSec,
             });
 
-            playbacks.push({
+            const playback: {
+                startSec: number;
+                bufferOffsetSec: number;
+                playDuration: number;
+                playbackRate: number;
+                clipGainValue: number;
+                envelope?: readonly OfflineClipEnvelopeAnchor[];
+                fadeIn?: OfflineClipFadeIn;
+                rawIterEndSec: number;
+            } = {
                 startSec,
                 bufferOffsetSec,
                 playDuration,
                 playbackRate: safeStretchRatio,
                 clipGainValue,
-                ...(envelope ? { envelope } : {}),
-                ...(fadeIn ? { fadeIn } : {}),
                 rawIterEndSec: rawSegmentEndSec,
-            });
+            };
+            if (envelope) {
+                playback.envelope = envelope;
+            }
+            if (fadeIn) {
+                playback.fadeIn = fadeIn;
+            }
+            playbacks.push(playback);
             emittedPlayback = true;
         }
 

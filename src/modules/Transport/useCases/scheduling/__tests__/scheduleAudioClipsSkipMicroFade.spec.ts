@@ -165,4 +165,23 @@ describe('scheduleAudioClips skipMicroFade flags', () => {
             { op: 'linear', gain: 0, time: 1 },
         ]);
     });
+
+    it('starts a partial fade-out piece at fadeOutStartGain * clipGain live without a 0 micro-fade-in', () => {
+        const clip = makeClip({
+            startBeat: 0,
+            endBeat: 2,
+            fadeInBeats: 0,
+            fadeOutBeats: 2,
+            fadeOutStartGain: 0.5,
+        });
+        trackStoreState.value = { tracks: [makeAudioTrack([clip])] };
+        vi.mocked(resolveClipsWithComping).mockReturnValue([clip] as ReturnType<typeof resolveClipsWithComping>);
+
+        scheduleAudioClips(0, 4, 0, new Set(), new Set(), [], { ...defaultTransportState, tempo: 120 }, 0);
+
+        expect(fadeGainEvents).toEqual([
+            { op: 'set', gain: 0.4, time: 0 },
+            { op: 'linear', gain: 0, time: 1 },
+        ]);
+    });
 });

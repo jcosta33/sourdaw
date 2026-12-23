@@ -41,6 +41,10 @@ const CLIP_FIELDS = [
     'fadeOutBeats',
     'skipMicroFadeIn',
     'skipMicroFadeOut',
+    'fadeInStartGain',
+    'fadeInEndGain',
+    'fadeOutStartGain',
+    'fadeOutEndGain',
 ] as const;
 
 function readProgramme(state: LoopAudioScheduleState, transport: TransportState) {
