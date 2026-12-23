@@ -17,9 +17,12 @@ export function removeYeastProcessor(
     let grooveChanged = false;
     batchStoreUpdates(() => {
         const nextProcessors = state.processors.filter((processor) => processor.id !== id);
-        const reconciled = options
-            ? commitYeastDeviceRack(deviceId, nextProcessors, options)
-            : commitYeastDeviceRack(deviceId, nextProcessors);
+        let reconciled: boolean;
+        if (options) {
+            reconciled = commitYeastDeviceRack(deviceId, nextProcessors, options);
+        } else {
+            reconciled = commitYeastDeviceRack(deviceId, nextProcessors);
+        }
         const removed = removeYeastGrooveAssignments(id);
         grooveChanged = reconciled || removed;
     });

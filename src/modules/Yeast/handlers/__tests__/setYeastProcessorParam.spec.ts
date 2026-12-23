@@ -203,8 +203,13 @@ describe('handleSetYeastProcessorParam', () => {
         });
 
         expect(result).toEqual({ status: 'written' });
-        expect(mocks.setParamUseCase).toHaveBeenCalledWith('yeast-1', 'filter-1', { name: 'gate', value: 1.2 }, false, {
-            deferRuntime: true,
-        });
+        expect(mocks.setParamUseCase).toHaveBeenCalledWith(
+            'yeast-1',
+            'filter-1',
+            { name: 'gate', value: 1.2 },
+            {
+                deferRuntime: true,
+            }
+        );
     });
 });

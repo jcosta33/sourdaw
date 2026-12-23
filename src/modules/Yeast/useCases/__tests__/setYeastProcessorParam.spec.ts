@@ -280,9 +280,14 @@ describe('setYeastProcessorParam', () => {
             });
             commit.mockReturnValueOnce(true);
 
-            const result = await setYeastProcessorParam(null, 'cm-1', { name: 'transpose_mode', value: 0 }, false, {
-                deferRuntime: true,
-            });
+            const result = await setYeastProcessorParam(
+                null,
+                'cm-1',
+                { name: 'transpose_mode', value: 0 },
+                {
+                    deferRuntime: true,
+                }
+            );
             unsubscribe();
 
             expect(result).toBe(true);
@@ -306,9 +311,15 @@ describe('setYeastProcessorParam', () => {
                 revisions.push(revision);
             });
 
-            const result = await setYeastProcessorParam(null, 'cm-1', { name: 'transpose_mode', value: 0 }, true, {
-                deferRuntime: true,
-            });
+            const result = await setYeastProcessorParam(
+                null,
+                'cm-1',
+                { name: 'transpose_mode', value: 0 },
+                {
+                    isTransient: true,
+                    deferRuntime: true,
+                }
+            );
             unsubscribe();
 
             expect(result).toBe(false);
@@ -323,9 +334,14 @@ describe('setYeastProcessorParam', () => {
                 revisions.push(revision);
             });
 
-            const result = await setYeastProcessorParam(null, 'groove-1', { name: 'amount', value: 0.75 }, false, {
-                deferRuntime: true,
-            });
+            const result = await setYeastProcessorParam(
+                null,
+                'groove-1',
+                { name: 'amount', value: 0.75 },
+                {
+                    deferRuntime: true,
+                }
+            );
             unsubscribe();
 
             expect(result).toBe(false);
