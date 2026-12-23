@@ -3077,6 +3077,10 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
          * here — give a new sanitizer the accept path and keep it that way.
          */
         setProjected(value: TData | null): void {
+            if (activeAutomergeStoragePreview) {
+                activeAutomergeStoragePreview.values.set(previewIdentity, clonePreviewValue(value));
+                return;
+            }
             projectCachedValue(value, true);
         },
 
