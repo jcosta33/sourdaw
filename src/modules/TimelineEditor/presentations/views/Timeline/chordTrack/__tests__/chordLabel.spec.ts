@@ -20,9 +20,22 @@ describe('fitChordLabel', () => {
         expect(fitChordLabel(fMinor, 11, sixPxEach)).toBe('F');
     });
 
-    it('goes from the full name to the root for a quality with no shorter symbol', () => {
-        const fDim = { fullName: 'Fdim', rootName: 'F', quality: 'dim' } as const;
+    it.each([
+        ['dim', 'F°'],
+        ['dim7', 'F°7'],
+        ['aug', 'F+'],
+        ['aug7', 'F+7'],
+        ['sus2', 'Fsus'],
+        ['sus4', 'Fsus'],
+    ] as const)('marks a narrow %s chord as %s', (quality, label) => {
+        const chord = { fullName: `F${quality}`, rootName: 'F', quality };
 
-        expect(fitChordLabel(fDim, 23, sixPxEach)).toBe('F');
+        expect(fitChordLabel(chord, label.length * 6, sixPxEach)).toBe(label);
+    });
+
+    it('goes from the full name to the root for a quality with no shorter symbol', () => {
+        const fMajorSeventh = { fullName: 'Fmaj7', rootName: 'F', quality: 'maj7' } as const;
+
+        expect(fitChordLabel(fMajorSeventh, 29, sixPxEach)).toBe('F');
     });
 });

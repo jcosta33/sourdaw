@@ -7,9 +7,15 @@ const LABEL_FONT = '450 11px -apple-system, BlinkMacSystemFont, "SF Pro Text", s
 /** A character's rough advance at that size, for where there is no canvas to measure with. */
 const ESTIMATED_CHARACTER_WIDTH = 6.5;
 
-/** Only the qualities whose short symbol everybody reads; the rest are already short or have none. */
+/** Short symbols, so a narrow block does not read as a plain major chord; the other qualities have none. */
 const SHORT_SUFFIXES: Partial<Record<ChordQuality, string>> = {
     minor: 'm',
+    dim: '°',
+    dim7: '°7',
+    aug: '+',
+    aug7: '+7',
+    sus2: 'sus',
+    sus4: 'sus',
     min7: 'm7',
     min6: 'm6',
     min9: 'm9',
