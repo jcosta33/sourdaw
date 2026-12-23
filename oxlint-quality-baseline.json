@@ -12896,17 +12896,6 @@
             "count": 1
         }
     },
-    "src/modules/Fermenter/presentations/components/SignalFlowView.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 2
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 3
-        }
-    },
     "src/modules/Fermenter/presentations/components/SpectrumAnalyzer.tsx": {
         "typescript/no-non-null-assertion": {
             "count": 5
