@@ -68,10 +68,10 @@ const HardwareMappingActions = ({
     onFileChange: (event: ChangeEvent<HTMLInputElement>) => void;
 }): ReactElement => (
     <Row gap={2}>
-        <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={onExport}>
+        <Button type="button" variant="default" size="sm" disabled={disabled} onClick={onExport}>
             Export mappings
         </Button>
-        <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={onImport}>
+        <Button type="button" variant="default" size="sm" disabled={disabled} onClick={onImport}>
             Import mappings
         </Button>
         <input

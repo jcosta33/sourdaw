@@ -415,7 +415,7 @@ export const ElasticEditorPanel = (): ReactElement => {
                     {TOOL_BUTTONS.map((tool) => (
                         <Button
                             key={tool.id}
-                            variant={elasticState.tool === tool.id ? 'secondary' : 'ghost'}
+                            variant={elasticState.tool === tool.id ? 'default' : 'ghost'}
                             size="xs"
                             className="h-6 px-2 text-[10px]"
                             aria-pressed={elasticState.tool === tool.id}
@@ -448,7 +448,7 @@ export const ElasticEditorPanel = (): ReactElement => {
                 </Row>
 
                 <Button
-                    variant="secondary"
+                    variant="default"
                     size="xs"
                     className="h-6 px-2 text-[10px]"
                     data-testid="elastic-detect-button"
@@ -457,7 +457,7 @@ export const ElasticEditorPanel = (): ReactElement => {
                     Detect
                 </Button>
                 <Button
-                    variant="secondary"
+                    variant="default"
                     size="xs"
                     className="h-6 px-2 text-[10px]"
                     data-testid="elastic-quantize-button"

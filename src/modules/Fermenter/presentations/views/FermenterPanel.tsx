@@ -791,7 +791,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                 </Row>
                 <Button
                     type="button"
-                    variant="outline"
+                    variant="default"
                     size="xs"
                     aria-controls={presetsId}
                     onClick={() => {

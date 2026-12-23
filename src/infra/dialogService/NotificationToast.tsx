@@ -37,7 +37,7 @@ const NotificationEntryAction = ({
         {entry.action ? (
             <div className="mt-2">
                 <Button
-                    variant="outline"
+                    variant="default"
                     size="sm"
                     className="pointer-events-auto"
                     disabled={
@@ -111,7 +111,7 @@ const NotificationHistory = ({
             >
                 <PopoverTrigger asChild>
                     <Button
-                        variant="surface"
+                        variant="default"
                         size="sm"
                         aria-label={
                             unreadCount > 0 ? `Notification history, ${unreadCount} unread` : 'Notification history'

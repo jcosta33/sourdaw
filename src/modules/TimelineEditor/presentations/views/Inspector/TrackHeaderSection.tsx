@@ -105,7 +105,7 @@ export const TrackHeaderSection = ({ track }: TrackHeaderSectionProps): ReactEle
                     </Tooltip>
                 ) : null}
                 <Button
-                    variant={track.frozen || isStale ? 'secondary' : 'ghost'}
+                    variant={track.frozen || isStale ? 'default' : 'ghost'}
                     size="xs"
                     className={cn(
                         'h-6 gap-1.5 px-2',

@@ -95,7 +95,7 @@ export const AgentRunDecisionControls = ({
                                                 }
                                                 type="button"
                                                 size="xs"
-                                                variant={isAvailable ? 'secondary' : 'ghost'}
+                                                variant={isAvailable ? 'default' : 'ghost'}
                                                 disabled={!isAvailable}
                                                 aria-describedby={`${statusId} ${alternativeStatusId}`}
                                                 aria-label={`Select ${alternative.label}`}

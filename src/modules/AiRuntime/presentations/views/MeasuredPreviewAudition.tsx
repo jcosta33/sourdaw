@@ -113,19 +113,13 @@ export function MeasuredPreviewAudition(input: AuditionProps) {
                 <Button
                     type="button"
                     size="xs"
-                    variant="secondary"
+                    variant="default"
                     disabled={!available}
                     onClick={() => play('baseline')}
                 >
                     Baseline
                 </Button>
-                <Button
-                    type="button"
-                    size="xs"
-                    variant="secondary"
-                    disabled={!available}
-                    onClick={() => play('preview')}
-                >
+                <Button type="button" size="xs" variant="default" disabled={!available} onClick={() => play('preview')}>
                     Proposal
                 </Button>
                 <Button type="button" size="xs" variant="ghost" disabled={view.phase === 'idle'} onClick={stop}>

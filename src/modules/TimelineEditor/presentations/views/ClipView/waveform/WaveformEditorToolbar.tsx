@@ -35,7 +35,7 @@ const WaveformWarpControls = ({ clipId, warpState }: WaveformWarpControlsProps):
     return (
         <>
             <Button
-                variant={warpState.enabled ? 'secondary' : 'ghost'}
+                variant={warpState.enabled ? 'default' : 'ghost'}
                 size="xs"
                 onClick={handleToggleWarp}
                 className={cn(
@@ -54,7 +54,7 @@ const WaveformWarpControls = ({ clipId, warpState }: WaveformWarpControlsProps):
                             {AVAILABLE_STRETCH_MODES.map((mode) => (
                                 <Button
                                     key={mode}
-                                    variant={warpState.stretchMode === mode ? 'secondary' : 'ghost'}
+                                    variant={warpState.stretchMode === mode ? 'default' : 'ghost'}
                                     size="icon-xs"
                                     onClick={() => handleStretchMode(mode)}
                                     className="text-[9px] w-auto px-1.5 h-5"

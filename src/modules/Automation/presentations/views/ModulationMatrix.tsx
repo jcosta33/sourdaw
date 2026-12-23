@@ -331,7 +331,7 @@ const NewModulatorForm = ({ tracks, onClose }: NewModulatorFormProps): ReactElem
                 <Button variant="ghost" size="xs" onClick={onClose}>
                     Cancel
                 </Button>
-                <Button variant="secondary" size="xs" onClick={handleSubmit} disabled={pending || !hasTrack}>
+                <Button variant="default" size="xs" onClick={handleSubmit} disabled={pending || !hasTrack}>
                     <Plus className="size-3" />
                     <span className="ml-1">Add</span>
                 </Button>
@@ -638,7 +638,7 @@ export const ModulationMatrix = (): ReactElement => {
                 actions={
                     <Button
                         ref={newButtonRef}
-                        variant="secondary"
+                        variant="default"
                         size="xs"
                         onClick={() => setNewFormOpen((open) => !open)}
                         aria-expanded={newFormOpen}

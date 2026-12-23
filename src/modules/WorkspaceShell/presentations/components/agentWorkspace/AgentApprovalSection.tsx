@@ -443,7 +443,7 @@ const ApprovalCard = ({
                         <Button
                             type="button"
                             size="xs"
-                            variant="secondary"
+                            variant="default"
                             aria-label="Confirm agent actions"
                             disabled={!view.canConfirm}
                             className="motion-reduce:transition-none"

@@ -88,7 +88,7 @@ export const TakesSection = ({ trackId }: TakesSectionProps): ReactElement | nul
                         </Row>
                         {!take.selected ? (
                             <Button
-                                variant="secondary"
+                                variant="default"
                                 size="xs"
                                 className="w-full"
                                 onClick={() => void handleSetActive(take.id)}

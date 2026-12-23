@@ -182,7 +182,7 @@ const ExpressionControl = ({
         <>
             <Button
                 ref={expressionToggleRef}
-                variant={showExpressionView ? 'secondary' : 'ghost'}
+                variant={showExpressionView ? 'default' : 'ghost'}
                 size="xs"
                 onClick={onToggleExpressionView}
                 className={cn(
@@ -299,7 +299,7 @@ export const PianoRollToolbar = ({
         {[1, 0.5, 0.25, 0.125].map((value) => (
             <Button
                 key={value}
-                variant={gridSnap === value ? 'secondary' : 'ghost'}
+                variant={gridSnap === value ? 'default' : 'ghost'}
                 size="icon-xs"
                 onClick={() => onGridSnapChange(value)}
                 className="text-[9px] w-6 h-5"
@@ -340,7 +340,7 @@ export const PianoRollToolbar = ({
         </DawCompactSelect>
 
         <Button
-            variant={isFolded ? 'secondary' : 'ghost'}
+            variant={isFolded ? 'default' : 'ghost'}
             size="xs"
             onClick={onToggleFolded}
             className={cn(
@@ -355,7 +355,7 @@ export const PianoRollToolbar = ({
         </Button>
 
         <Button
-            variant={constrainToScale ? 'secondary' : 'ghost'}
+            variant={constrainToScale ? 'default' : 'ghost'}
             size="xs"
             onClick={onToggleConstrainToScale}
             className={cn(
@@ -372,7 +372,7 @@ export const PianoRollToolbar = ({
         <ToolbarDivider />
 
         <Button
-            variant={stepInput ? 'secondary' : 'ghost'}
+            variant={stepInput ? 'default' : 'ghost'}
             size="xs"
             onClick={onToggleStepInput}
             className={cn(
@@ -389,7 +389,7 @@ export const PianoRollToolbar = ({
         <ToolbarDivider />
 
         <Button
-            variant={showGhostNotes ? 'secondary' : 'ghost'}
+            variant={showGhostNotes ? 'default' : 'ghost'}
             size="xs"
             onClick={onToggleGhostNotes}
             className={cn(
@@ -404,7 +404,7 @@ export const PianoRollToolbar = ({
         </Button>
 
         <Button
-            variant={notePreviewEnabled ? 'secondary' : 'ghost'}
+            variant={notePreviewEnabled ? 'default' : 'ghost'}
             size="xs"
             onClick={onToggleNotePreview}
             className={cn(
@@ -418,7 +418,7 @@ export const PianoRollToolbar = ({
         </Button>
 
         <Button
-            variant={chordMode ? 'secondary' : 'ghost'}
+            variant={chordMode ? 'default' : 'ghost'}
             size="xs"
             onClick={onToggleChordMode}
             className={cn(
@@ -449,7 +449,7 @@ export const PianoRollToolbar = ({
         ) : null}
 
         <Button
-            variant={paintMode ? 'secondary' : 'ghost'}
+            variant={paintMode ? 'default' : 'ghost'}
             size="xs"
             onClick={onTogglePaintMode}
             className={cn(
@@ -464,7 +464,7 @@ export const PianoRollToolbar = ({
         </Button>
 
         <Button
-            variant={lassoMode ? 'secondary' : 'ghost'}
+            variant={lassoMode ? 'default' : 'ghost'}
             size="xs"
             onClick={onToggleLassoMode}
             className={cn(

@@ -88,7 +88,7 @@ export const ToolSelector = ({ rippleEditing, onToggleRipple, compact = false }:
                             {TOOLS.map((tool) => (
                                 <Button
                                     key={tool}
-                                    variant={activeTool === tool ? 'secondary' : 'ghost'}
+                                    variant={activeTool === tool ? 'default' : 'ghost'}
                                     size="sm"
                                     role="radio"
                                     aria-checked={activeTool === tool}
@@ -103,7 +103,7 @@ export const ToolSelector = ({ rippleEditing, onToggleRipple, compact = false }:
                         </div>
                         {onToggleRipple !== null && onToggleRipple !== undefined ? (
                             <Button
-                                variant={rippleEditing ? 'secondary' : 'ghost'}
+                                variant={rippleEditing ? 'default' : 'ghost'}
                                 size="sm"
                                 aria-pressed={rippleEditing}
                                 onClick={onToggleRipple}
@@ -123,7 +123,7 @@ export const ToolSelector = ({ rippleEditing, onToggleRipple, compact = false }:
                 <Tooltip key={tool}>
                     <TooltipTrigger asChild>
                         <Button
-                            variant={activeTool === tool ? 'secondary' : 'ghost'}
+                            variant={activeTool === tool ? 'default' : 'ghost'}
                             size="icon-sm"
                             role="radio"
                             aria-checked={activeTool === tool}
@@ -145,7 +145,7 @@ export const ToolSelector = ({ rippleEditing, onToggleRipple, compact = false }:
                     <Tooltip>
                         <TooltipTrigger asChild>
                             <Button
-                                variant={rippleEditing ? 'secondary' : 'ghost'}
+                                variant={rippleEditing ? 'default' : 'ghost'}
                                 size="xs"
                                 onClick={onToggleRipple}
                                 data-testid="tool-ripple"

@@ -2,6 +2,7 @@ import { type ReactElement, useState } from 'react';
 
 import { Sun, Moon, Palette, Monitor } from 'lucide-react';
 
+import { DawKeySlot } from '#/components/daw/DawKeySlot';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Separator } from '#/components/ui/separator';
@@ -37,11 +38,11 @@ export const AppearanceSection = ({ prefs, update }: SectionProps): ReactElement
             <SectionTitle icon={<Palette className="size-4" />} title="Appearance" />
 
             <FieldGroup label="Theme">
-                <Row align="stretch" gap={2}>
+                <DawKeySlot>
                     {(['system', 'light', 'dark'] as const).map((theme) => (
                         <Button
                             key={theme}
-                            variant={prefs.theme === theme ? 'secondary' : 'outline'}
+                            variant="segment"
                             aria-pressed={prefs.theme === theme}
                             size="sm"
                             onClick={() => update({ theme })}
@@ -51,7 +52,7 @@ export const AppearanceSection = ({ prefs, update }: SectionProps): ReactElement
                             {theme}
                         </Button>
                     ))}
-                </Row>
+                </DawKeySlot>
             </FieldGroup>
 
             <Separator />

@@ -405,7 +405,7 @@ export const LoopStationPanel = (): ReactElement => {
                             {syncIndicator}
                         </span>
                         <Button
-                            variant={loopState.syncToTransport ? 'secondary' : 'ghost'}
+                            variant={loopState.syncToTransport ? 'default' : 'ghost'}
                             size="xs"
                             aria-label={
                                 loopState.syncToTransport ? 'Disable sync to transport' : 'Enable sync to transport'
@@ -416,7 +416,7 @@ export const LoopStationPanel = (): ReactElement => {
                             <span className="ml-1">Sync</span>
                         </Button>
                         <Button
-                            variant={loopState.armed ? 'secondary' : 'ghost'}
+                            variant={loopState.armed ? 'default' : 'ghost'}
                             size="xs"
                             className={loopState.armed ? 'text-[var(--color-state-record)]' : ''}
                             aria-label={loopState.armed ? 'Disarm loop station' : 'Arm loop station'}

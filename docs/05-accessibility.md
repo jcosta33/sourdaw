@@ -28,7 +28,7 @@ export const ProjectSettingsDialog = (): ReactElement => {
     return (
         <Dialog>
             <DialogTrigger asChild>
-                <Button variant="outline">Project Settings</Button>
+                <Button variant="default">Project Settings</Button>
             </DialogTrigger>
             <DialogContent>
                 <DialogHeader>

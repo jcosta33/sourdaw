@@ -39,7 +39,7 @@ export const ClipMidiAiVariationsSection = ({ panel, actions }: ClipMidiAiSectio
             default.
         </p>
         <Button
-            variant="secondary"
+            variant="default"
             size="xs"
             className="w-full h-6 text-[10px] bg-[var(--color-accent-lavender)]/20 hover:bg-[var(--color-accent-lavender)]/40 text-[var(--color-accent-lavender)]"
             onClick={actions.handleGenerateVariations}
@@ -66,7 +66,7 @@ const ClipMidiAiInstrumentEmpty = (): ReactElement => (
         description="Get a DDSP instrument from AI Model Manager to render this MIDI clip."
         action={
             <Button
-                variant="secondary"
+                variant="default"
                 size="xs"
                 className="h-6 text-[10px] bg-[var(--color-accent-cyan)]/20 hover:bg-[var(--color-accent-cyan)]/40 text-[var(--color-accent-cyan)]"
                 onClick={openPreferencesDialog}
@@ -93,7 +93,7 @@ const ClipMidiAiInstrumentForm = ({ panel, actions }: ClipMidiAiSectionProps): R
             ))}
         </DawCompactSelect>
         <Button
-            variant="secondary"
+            variant="default"
             size="xs"
             className="w-full h-6 text-[10px] bg-[var(--color-accent-cyan)]/20 hover:bg-[var(--color-accent-cyan)]/40 text-[var(--color-accent-cyan)]"
             onClick={actions.handleRenderDdsp}

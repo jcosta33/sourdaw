@@ -231,7 +231,7 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
             <Popover open={showPanel} onOpenChange={setShowPanel}>
                 <PopoverTrigger asChild>
                     <Button
-                        variant="secondary"
+                        variant="default"
                         size="xs"
                         type="button"
                         className="h-6 gap-1 px-2 text-[10px] font-medium text-lit transition-all"
@@ -264,7 +264,7 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
                         </Row>
                         <Button
                             size="sm"
-                            variant="outline"
+                            variant="default"
                             className="w-full text-xs h-7 text-destructive hover:text-destructive hover:bg-destructive/10 border-destructive/30"
                             onClick={() => {
                                 setShowPanel(false);
@@ -297,7 +297,7 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
             <Popover open={showPanel} onOpenChange={setShowPanel}>
                 <PopoverTrigger asChild>
                     <Button
-                        variant="outline"
+                        variant="default"
                         size="xs"
                         type="button"
                         className="h-6 gap-1 px-2 text-[10px] font-medium border-destructive/30 text-destructive/80 hover:text-destructive hover:bg-destructive/10"
@@ -352,7 +352,7 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
             <Popover open={showPanel} onOpenChange={setShowPanel}>
                 <PopoverTrigger asChild>
                     <Button
-                        variant="outline"
+                        variant="default"
                         size="xs"
                         type="button"
                         className="h-6 gap-1 px-2 text-[10px] font-medium border-destructive/30 text-destructive/80 hover:text-destructive hover:bg-destructive/10"
@@ -388,7 +388,7 @@ export const LlmStatusBadge = ({ status, onLoad }: LlmStatusBadgeProps): ReactEl
     }
     return (
         <Button
-            variant="outline"
+            variant="default"
             size="xs"
             type="button"
             onClick={() => {

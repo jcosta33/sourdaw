@@ -138,7 +138,7 @@ export const PluginBrowser = ({ selectedTrackId, searchQuery }: PluginBrowserPro
                         icon={<Plug className="size-4" aria-hidden="true" />}
                         title="No external plugins found"
                         action={
-                            <Button variant="outline" size="xs" className="gap-1 text-[10px]" onClick={handleScan}>
+                            <Button variant="default" size="xs" className="gap-1 text-[10px]" onClick={handleScan}>
                                 <RefreshCw className="size-3" aria-hidden="true" />
                                 Scan Plugins
                             </Button>

@@ -2,6 +2,7 @@ import { type ReactElement } from 'react';
 
 import { LayoutTemplate } from 'lucide-react';
 
+import { DawKeySlot } from '#/components/daw/DawKeySlot';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 
@@ -25,9 +26,9 @@ export const LayoutSection = ({ prefs, update }: SectionProps): ReactElement => 
             <Stack gap={4}>
                 <Row justify="between">
                     <span className="text-xs text-foreground">Browser (Sidebar)</span>
-                    <Row align="stretch" gap={2}>
+                    <DawKeySlot>
                         <Button
-                            variant={prefs.panelPlacementSidebar === 'left' ? 'secondary' : 'outline'}
+                            variant="segment"
                             size="xs"
                             aria-pressed={prefs.panelPlacementSidebar === 'left'}
                             onClick={() => update({ panelPlacementSidebar: 'left' })}
@@ -35,21 +36,21 @@ export const LayoutSection = ({ prefs, update }: SectionProps): ReactElement => 
                             Left
                         </Button>
                         <Button
-                            variant={prefs.panelPlacementSidebar === 'right' ? 'secondary' : 'outline'}
+                            variant="segment"
                             size="xs"
                             aria-pressed={prefs.panelPlacementSidebar === 'right'}
                             onClick={() => update({ panelPlacementSidebar: 'right' })}
                         >
                             Right
                         </Button>
-                    </Row>
+                    </DawKeySlot>
                 </Row>
 
                 <Row justify="between">
                     <span className="text-xs text-foreground">Inspector</span>
-                    <Row align="stretch" gap={2}>
+                    <DawKeySlot>
                         <Button
-                            variant={prefs.panelPlacementInspector === 'left' ? 'secondary' : 'outline'}
+                            variant="segment"
                             size="xs"
                             aria-pressed={prefs.panelPlacementInspector === 'left'}
                             onClick={() => update({ panelPlacementInspector: 'left' })}
@@ -57,21 +58,21 @@ export const LayoutSection = ({ prefs, update }: SectionProps): ReactElement => 
                             Left
                         </Button>
                         <Button
-                            variant={prefs.panelPlacementInspector === 'right' ? 'secondary' : 'outline'}
+                            variant="segment"
                             size="xs"
                             aria-pressed={prefs.panelPlacementInspector === 'right'}
                             onClick={() => update({ panelPlacementInspector: 'right' })}
                         >
                             Right
                         </Button>
-                    </Row>
+                    </DawKeySlot>
                 </Row>
 
                 <Row justify="between">
                     <span className="text-xs text-foreground">Chat Panel</span>
-                    <Row align="stretch" gap={2}>
+                    <DawKeySlot>
                         <Button
-                            variant={prefs.panelPlacementChat === 'left' ? 'secondary' : 'outline'}
+                            variant="segment"
                             size="xs"
                             aria-pressed={prefs.panelPlacementChat === 'left'}
                             onClick={() => update({ panelPlacementChat: 'left' })}
@@ -79,21 +80,21 @@ export const LayoutSection = ({ prefs, update }: SectionProps): ReactElement => 
                             Left
                         </Button>
                         <Button
-                            variant={prefs.panelPlacementChat === 'right' ? 'secondary' : 'outline'}
+                            variant="segment"
                             size="xs"
                             aria-pressed={prefs.panelPlacementChat === 'right'}
                             onClick={() => update({ panelPlacementChat: 'right' })}
                         >
                             Right
                         </Button>
-                    </Row>
+                    </DawKeySlot>
                 </Row>
 
                 <Row justify="between">
                     <span className="text-xs text-foreground">AI Generation</span>
-                    <Row align="stretch" gap={2}>
+                    <DawKeySlot>
                         <Button
-                            variant={prefs.panelPlacementAi === 'left' ? 'secondary' : 'outline'}
+                            variant="segment"
                             size="xs"
                             aria-pressed={prefs.panelPlacementAi === 'left'}
                             onClick={() => update({ panelPlacementAi: 'left' })}
@@ -101,14 +102,14 @@ export const LayoutSection = ({ prefs, update }: SectionProps): ReactElement => 
                             Left
                         </Button>
                         <Button
-                            variant={prefs.panelPlacementAi === 'right' ? 'secondary' : 'outline'}
+                            variant="segment"
                             size="xs"
                             aria-pressed={prefs.panelPlacementAi === 'right'}
                             onClick={() => update({ panelPlacementAi: 'right' })}
                         >
                             Right
                         </Button>
-                    </Row>
+                    </DawKeySlot>
                 </Row>
             </Stack>
         </FieldGroup>

@@ -133,7 +133,7 @@ export const GridSubdivisionSection = ({
                         return (
                             <Button
                                 key={opt}
-                                variant={value === opt ? 'secondary' : 'ghost'}
+                                variant={value === opt ? 'default' : 'ghost'}
                                 size="xs"
                                 onClick={() => onChange(opt)}
                             >

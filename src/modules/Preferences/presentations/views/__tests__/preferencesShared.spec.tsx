@@ -111,11 +111,11 @@ describe('VoiceKeyEditor', () => {
 });
 
 describe('GridSubdivisionSection', () => {
-    it('marks the currently selected option as the secondary variant', () => {
+    it('marks the currently selected option as the default variant', () => {
         render(<GridSubdivisionSection value="1/4" onChange={vi.fn()} />);
 
         // Stored `1/4` (0.25 beats) renders under its note-value label `1/16`.
-        expect(screen.getByRole('button', { name: '1/16' })).toHaveAttribute('data-variant', 'secondary');
+        expect(screen.getByRole('button', { name: '1/16' })).toHaveAttribute('data-variant', 'default');
     });
 
     it('calls onChange with the clicked option value', () => {
@@ -130,7 +130,7 @@ describe('GridSubdivisionSection', () => {
     it('renders the Off option from the unlabeled group', () => {
         render(<GridSubdivisionSection value="off" onChange={vi.fn()} />);
 
-        expect(screen.getByRole('button', { name: 'Off' })).toHaveAttribute('data-variant', 'secondary');
+        expect(screen.getByRole('button', { name: 'Off' })).toHaveAttribute('data-variant', 'default');
     });
 
     it('renders the piano-roll snap token for each shared beats value', () => {

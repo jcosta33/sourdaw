@@ -184,7 +184,7 @@ export const TunerPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                     <div role="group" aria-label="Display mode" className="flex items-center gap-1">
                         {MODES.map((entry) => (
                             <Button
-                                variant="outline"
+                                variant="default"
                                 size="sm"
                                 key={entry.id}
                                 type="button"
@@ -318,7 +318,7 @@ export const TunerPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                                     }}
                                 />
                                 <Button
-                                    variant="outline"
+                                    variant="default"
                                     size="sm"
                                     type="button"
                                     className="h-auto min-h-6 whitespace-normal text-left"

@@ -788,14 +788,17 @@ describe('semantic light theme', () => {
         }
     });
 
-    it.each(['ghost', 'outline'] as const)('keeps active %s text readable on its lit key in Light', (variant) => {
+    it.each([
+        { variant: 'ghost', restingText: 'text-text-secondary' },
+        { variant: 'default', restingText: 'text-text-primary' },
+    ] as const)('keeps active $variant text readable on its lit key in Light', ({ variant, restingText }) => {
         const markup = renderToStaticMarkup(createElement(Button, { variant }, variant));
         const button = parseActiveHtml(markup).querySelector('button');
         if (button === null) {
             throw new Error(`Missing rendered ${variant} button`);
         }
         expect([...button.classList]).toEqual(
-            expect.arrayContaining(['text-text-secondary', 'active:daw-key-on', 'active:text-text-primary'])
+            expect.arrayContaining([restingText, 'active:daw-key-on', 'active:text-text-primary'])
         );
 
         const primary = readToken(lightBlock, '--color-text-primary');

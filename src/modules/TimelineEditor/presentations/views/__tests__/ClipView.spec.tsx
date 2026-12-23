@@ -470,7 +470,7 @@ describe('ClipView', () => {
 
         const waveformButton = screen.getByText('Waveform');
         const pitchButton = screen.getByText('Knead (Pitch)');
-        expect(waveformButton).toHaveAttribute('data-variant', 'secondary');
+        expect(waveformButton).toHaveAttribute('data-variant', 'default');
         expect(pitchButton).toHaveAttribute('data-variant', 'ghost');
 
         fireEvent.click(waveformButton);
@@ -554,7 +554,7 @@ describe('ClipView', () => {
         const kneadEditor = screen.getByTestId('knead-editor');
         expect(kneadEditor).toHaveAttribute('data-clip-id', 'clip-audio');
         expect(kneadEditor).toHaveAttribute('data-track-id', 'track-1');
-        expect(screen.getByText('Knead (Pitch)')).toHaveAttribute('data-variant', 'secondary');
+        expect(screen.getByText('Knead (Pitch)')).toHaveAttribute('data-variant', 'default');
         expect(screen.getByText('Waveform')).toHaveAttribute('data-variant', 'ghost');
     });
 
@@ -585,7 +585,7 @@ describe('ClipView', () => {
 
         const buttonA = screen.getByText('Clip A');
         const buttonB = screen.getByText('Clip B');
-        expect(buttonB).toHaveAttribute('data-variant', 'secondary');
+        expect(buttonB).toHaveAttribute('data-variant', 'default');
         expect(buttonA).toHaveAttribute('data-variant', 'ghost');
 
         fireEvent.click(buttonA);
@@ -607,7 +607,7 @@ describe('ClipView', () => {
 
         renderWithTooltip(<ClipView />);
 
-        expect(screen.getByText('Clip A')).toHaveAttribute('data-variant', 'secondary');
+        expect(screen.getByText('Clip A')).toHaveAttribute('data-variant', 'default');
     });
 
     it('opens only selected MIDI clips in selection order regardless of track kind', () => {

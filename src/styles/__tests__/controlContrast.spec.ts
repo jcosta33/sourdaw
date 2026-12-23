@@ -21,7 +21,7 @@ import {
 } from '../testing/controlSurfaces';
 import { contrastRatio, THEMES, type Theme } from '../testing/themeTokens';
 
-const KEY_VARIANTS = ['default', 'secondary', 'surface', 'transport', 'outline', 'danger', 'destructive'] as const;
+const KEY_VARIANTS = ['default', 'destructive'] as const;
 const FLAT_VARIANTS = ['ghost'] as const;
 const CHIP_TONES = [
     'neutral',

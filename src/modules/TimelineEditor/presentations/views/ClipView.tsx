@@ -121,7 +121,7 @@ export const ClipView = (): ReactElement => {
                     description="Choose a track in the arrangement, then return here to edit notes, audio, and clip automation."
                     summary="The editor follows the currently selected arrange track and opens its clips inline."
                     action={
-                        <Button variant="outline" size="sm" onClick={() => setWorkspaceMode('arrange')}>
+                        <Button variant="default" size="sm" onClick={() => setWorkspaceMode('arrange')}>
                             Back to Arrange
                         </Button>
                     }
@@ -149,7 +149,7 @@ export const ClipView = (): ReactElement => {
         return (
             <Row gap={1} className="ml-4 bg-muted/50 p-0.5 rounded-md">
                 <Button
-                    variant={audioEditMode === 'waveform' ? 'secondary' : 'ghost'}
+                    variant={audioEditMode === 'waveform' ? 'default' : 'ghost'}
                     size="xs"
                     className="h-5 px-2 text-[10px]"
                     onClick={() => setAudioEditMode('waveform')}
@@ -157,7 +157,7 @@ export const ClipView = (): ReactElement => {
                     Waveform
                 </Button>
                 <Button
-                    variant={audioEditMode === 'pitch' ? 'secondary' : 'ghost'}
+                    variant={audioEditMode === 'pitch' ? 'default' : 'ghost'}
                     size="xs"
                     className="h-5 px-2 text-[10px]"
                     onClick={() => setAudioEditMode('pitch')}
@@ -235,7 +235,7 @@ export const ClipView = (): ReactElement => {
                         {selectedTrack.clips.map((clip) => (
                             <Button
                                 key={clip.id}
-                                variant={clip.id === selectedClip?.id ? 'secondary' : 'ghost'}
+                                variant={clip.id === selectedClip?.id ? 'default' : 'ghost'}
                                 size="icon-xs"
                                 className="h-5 w-auto px-1.5 text-[9px]"
                                 onClick={() => handleSelectClip(clip.id)}
@@ -248,7 +248,7 @@ export const ClipView = (): ReactElement => {
                 {renderAudioEditModeToggle()}
                 {selectedClip?.type === 'midi' ? (
                     <Button
-                        variant={showAutomationTray ? 'secondary' : 'ghost'}
+                        variant={showAutomationTray ? 'default' : 'ghost'}
                         size="xs"
                         className="ml-auto h-5 px-2 text-[10px]"
                         onClick={() => setShowAutomationTray((prev) => !prev)}

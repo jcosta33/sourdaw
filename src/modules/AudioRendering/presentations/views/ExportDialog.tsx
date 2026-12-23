@@ -8,6 +8,7 @@ import { DawDialogBody } from '#/components/daw/DawDialogBody';
 import { DawDialogFooter } from '#/components/daw/DawDialogFooter';
 import { DawDialogSection } from '#/components/daw/DawDialogSection';
 import { DawEyebrowLabel } from '#/components/daw/DawEyebrowLabel';
+import { DawKeySlot } from '#/components/daw/DawKeySlot';
 import { Grid, Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '#/components/ui/dialog';
@@ -1109,7 +1110,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
         if (progress === 100) {
             return (
                 <Button
-                    variant="outline"
+                    variant="default"
                     size="sm"
                     onClick={handleClose}
                     className="border-green-900/50 text-green-400 hover:bg-green-950/30 hover:text-green-300"
@@ -1186,40 +1187,37 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                 <DawDialogBody scrollable className="gap-4 bg-transparent px-6 py-5 scroll-pb-5">
                     <BrowserExportUnavailableNotice unavailable={browserExportUnavailable} />
                     <DawDialogSection tone="warm" title="Export type">
-                        <Grid cols={3} gap={2}>
+                        <DawKeySlot fullWidth>
                             <Button
-                                variant={mode === 'mixdown' ? 'default' : 'outline'}
+                                variant="segment"
                                 size="sm"
                                 aria-pressed={mode === 'mixdown'}
                                 onClick={() => setMode('mixdown')}
                                 data-testid="export-mode-mixdown"
-                                className="w-full"
                                 disabled={exporting}
                             >
                                 Mixdown <span className="ml-1 text-[10px] opacity-60">(Whole loaf)</span>
                             </Button>
                             <Button
-                                variant={mode === 'stems' ? 'default' : 'outline'}
+                                variant="segment"
                                 size="sm"
                                 aria-pressed={mode === 'stems'}
                                 onClick={() => setMode('stems')}
                                 data-testid="export-mode-stems"
-                                className="w-full"
                                 disabled={exporting}
                             >
                                 Stems <span className="ml-1 text-[10px] opacity-60">(Slices)</span>
                             </Button>
                             <Button
-                                variant={mode === 'render-to-clip' ? 'default' : 'outline'}
+                                variant="segment"
                                 size="sm"
                                 aria-pressed={mode === 'render-to-clip'}
                                 onClick={() => setMode('render-to-clip')}
-                                className="w-full"
                                 disabled={exporting}
                             >
                                 Render to clip <span className="ml-1 text-[10px] opacity-60">(Inline)</span>
                             </Button>
-                        </Grid>
+                        </DawKeySlot>
                     </DawDialogSection>
 
                     <DawDialogSection tone="warm" title="Render Range">

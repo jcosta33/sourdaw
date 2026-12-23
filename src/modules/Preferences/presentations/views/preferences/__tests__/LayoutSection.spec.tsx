@@ -32,10 +32,10 @@ describe('LayoutSection', () => {
             />
         );
 
-        expect(findButtonByRow('Browser (Sidebar)', 'Left')).toHaveAttribute('data-variant', 'secondary');
-        expect(findButtonByRow('Browser (Sidebar)', 'Right')).toHaveAttribute('data-variant', 'outline');
-        expect(findButtonByRow('Inspector', 'Right')).toHaveAttribute('data-variant', 'secondary');
-        expect(findButtonByRow('Inspector', 'Left')).toHaveAttribute('data-variant', 'outline');
+        expect(findButtonByRow('Browser (Sidebar)', 'Left')).toHaveAttribute('aria-pressed', 'true');
+        expect(findButtonByRow('Browser (Sidebar)', 'Right')).toHaveAttribute('aria-pressed', 'false');
+        expect(findButtonByRow('Inspector', 'Right')).toHaveAttribute('aria-pressed', 'true');
+        expect(findButtonByRow('Inspector', 'Left')).toHaveAttribute('aria-pressed', 'false');
     });
 
     it('calls update with the clicked side for the Browser panel', () => {

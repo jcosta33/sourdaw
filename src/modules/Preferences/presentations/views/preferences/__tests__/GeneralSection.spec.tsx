@@ -19,8 +19,8 @@ describe('GeneralSection', () => {
         const update = vi.fn();
         render(<GeneralSection prefs={{ ...defaultPreferences, trackHeight: 'compact' }} update={update} />);
 
-        expect(screen.getByRole('button', { name: 'compact' })).toHaveAttribute('data-variant', 'secondary');
-        expect(screen.getByRole('button', { name: 'normal' })).toHaveAttribute('data-variant', 'outline');
+        expect(screen.getByRole('button', { name: 'compact' })).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByRole('button', { name: 'normal' })).toHaveAttribute('aria-pressed', 'false');
 
         fireEvent.click(screen.getByRole('button', { name: 'large' }));
 
@@ -135,7 +135,7 @@ describe('GeneralSection', () => {
         const findCountIn = (label: string): HTMLElement | undefined =>
             countInButtons.find((button) => button.textContent === label);
 
-        expect(findCountIn('1')).toHaveAttribute('data-variant', 'secondary');
+        expect(findCountIn('1')).toHaveAttribute('data-variant', 'default');
         expect(findCountIn('Off')).toHaveAttribute('data-variant', 'ghost');
 
         fireEvent.click(findCountIn('4') as HTMLElement);
@@ -168,7 +168,7 @@ describe('GeneralSection', () => {
         const findBar = (label: string): HTMLElement | undefined =>
             barButtons.find((button) => button.textContent === label);
 
-        expect(findBar('2')).toHaveAttribute('data-variant', 'secondary');
+        expect(findBar('2')).toHaveAttribute('data-variant', 'default');
 
         fireEvent.click(findBar('4') as HTMLElement);
 
@@ -179,7 +179,7 @@ describe('GeneralSection', () => {
         const update = vi.fn();
         render(<GeneralSection prefs={{ ...defaultPreferences, soloMode: 'sip' }} update={update} />);
 
-        expect(screen.getByRole('button', { name: 'SIP' })).toHaveAttribute('data-variant', 'secondary');
+        expect(screen.getByRole('button', { name: 'SIP' })).toHaveAttribute('data-variant', 'default');
         expect(screen.queryByRole('button', { name: 'AFL' })).toBeNull();
         expect(screen.getByRole('button', { name: 'PFL' })).toHaveAttribute('data-variant', 'ghost');
 

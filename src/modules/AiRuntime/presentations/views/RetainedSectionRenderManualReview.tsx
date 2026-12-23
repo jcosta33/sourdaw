@@ -250,7 +250,7 @@ export const RetainedSectionRenderManualReview = ({
                                     <Row gap={2} className="mt-1.5">
                                         <Button
                                             size="xs"
-                                            variant="secondary"
+                                            variant="default"
                                             className="h-7 gap-1 text-[11px]"
                                             aria-label={`${playingJobKey === jobKey ? 'Stop' : 'Play'} ${job.job.sectionName}`}
                                             aria-pressed={playingJobKey === jobKey}
@@ -266,7 +266,7 @@ export const RetainedSectionRenderManualReview = ({
                                         </Button>
                                         <Button
                                             size="xs"
-                                            variant="secondary"
+                                            variant="default"
                                             className="h-7 gap-1 text-[11px]"
                                             aria-label={`Export ${job.job.sectionName} WAV`}
                                             disabled={isSettling || workingJobKey !== null}
@@ -287,7 +287,7 @@ export const RetainedSectionRenderManualReview = ({
             {hasUnavailableEvidence ? (
                 <Button
                     size="xs"
-                    variant="secondary"
+                    variant="default"
                     className="mt-2 h-7 text-[11px]"
                     disabled={isSettling}
                     onClick={() => settle('missing-evidence')}

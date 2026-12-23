@@ -274,13 +274,13 @@ export const TransportControls = ({
             <Tooltip>
                 <TooltipTrigger asChild>
                     <Button
-                        variant="transport"
+                        variant="default"
                         size="icon-sm"
                         aria-label="Stop"
                         onClick={stopPlayback}
                         data-testid="transport-stop"
                     >
-                        <Square className="size-3.5 fill-text-secondary" aria-hidden="true" />
+                        <Square className="size-3.5 fill-current" aria-hidden="true" />
                     </Button>
                 </TooltipTrigger>
                 <TooltipContent>Stop (Esc)</TooltipContent>

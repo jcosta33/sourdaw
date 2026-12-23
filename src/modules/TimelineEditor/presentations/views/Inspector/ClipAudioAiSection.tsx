@@ -126,7 +126,7 @@ export const ClipAudioAiSection = ({ clip, trackId }: ClipAudioAiSectionProps): 
                                 <Tooltip>
                                     <TooltipTrigger asChild>
                                         <Button
-                                            variant={abMode === 'original' ? 'secondary' : 'ghost'}
+                                            variant={abMode === 'original' ? 'default' : 'ghost'}
                                             size="icon-xs"
                                             className="h-5 w-7 text-[9px]"
                                             onClick={() => setAbMode('original')}
@@ -140,7 +140,7 @@ export const ClipAudioAiSection = ({ clip, trackId }: ClipAudioAiSectionProps): 
                                 <Tooltip>
                                     <TooltipTrigger asChild>
                                         <Button
-                                            variant={abMode === 'processed' ? 'secondary' : 'ghost'}
+                                            variant={abMode === 'processed' ? 'default' : 'ghost'}
                                             size="icon-xs"
                                             className="h-5 w-7 text-[9px]"
                                             onClick={() => setAbMode('processed')}
@@ -166,7 +166,7 @@ export const ClipAudioAiSection = ({ clip, trackId }: ClipAudioAiSectionProps): 
                         />
                     </Stack>
                     <Button
-                        variant="secondary"
+                        variant="default"
                         size="xs"
                         className="w-full h-6 text-[10px] bg-[var(--color-accent-lavender)]/20 hover:bg-[var(--color-accent-lavender)]/40 text-[var(--color-accent-lavender)]"
                         onClick={handleDenoise}
@@ -213,7 +213,7 @@ export const ClipAudioAiSection = ({ clip, trackId }: ClipAudioAiSectionProps): 
                         Neural network detects chords, melodies, and pitch bends.
                     </p>
                     <Button
-                        variant="secondary"
+                        variant="default"
                         size="xs"
                         className="w-full h-6 text-[10px] bg-[var(--color-accent-lavender)]/20 hover:bg-[var(--color-accent-lavender)]/40 text-[var(--color-accent-lavender)]"
                         onClick={handlePolyMidi}
@@ -237,7 +237,7 @@ export const ClipAudioAiSection = ({ clip, trackId }: ClipAudioAiSectionProps): 
                         <span className="text-[10px] font-medium text-foreground/90">Audio Analysis</span>
                     </Row>
                     <Button
-                        variant="secondary"
+                        variant="default"
                         size="xs"
                         className="w-full h-6 text-[10px] bg-[var(--color-accent-lavender)]/20 hover:bg-[var(--color-accent-lavender)]/40 text-[var(--color-accent-lavender)]"
                         onClick={handleAnalyze}

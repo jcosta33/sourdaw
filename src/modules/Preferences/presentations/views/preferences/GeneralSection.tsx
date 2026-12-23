@@ -3,6 +3,7 @@ import { type ChangeEvent, type ReactElement, useId } from 'react';
 import { Settings } from 'lucide-react';
 
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
+import { DawKeySlot } from '#/components/daw/DawKeySlot';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Separator } from '#/components/ui/separator';
@@ -39,11 +40,11 @@ export const GeneralSection = ({ prefs, update }: SectionProps): ReactElement =>
         <>
             <SectionTitle icon={<Settings className="size-4" />} title="General" />
             <FieldGroup label="Track Height">
-                <Row align="stretch" gap={2}>
+                <DawKeySlot>
                     {trackHeights.map((h) => (
                         <Button
                             key={h}
-                            variant={prefs.trackHeight === h ? 'secondary' : 'outline'}
+                            variant="segment"
                             size="sm"
                             aria-pressed={prefs.trackHeight === h}
                             onClick={() => update({ trackHeight: h })}
@@ -52,7 +53,7 @@ export const GeneralSection = ({ prefs, update }: SectionProps): ReactElement =>
                             {h}
                         </Button>
                     ))}
-                </Row>
+                </DawKeySlot>
             </FieldGroup>
             <GridSubdivisionSection
                 value={prefs.gridSubdivision}
@@ -139,7 +140,7 @@ export const GeneralSection = ({ prefs, update }: SectionProps): ReactElement =>
                             {([0, 1, 2, 4] as const).map((bars) => (
                                 <Button
                                     key={bars}
-                                    variant={prefs.recordCountIn === bars ? 'secondary' : 'ghost'}
+                                    variant={prefs.recordCountIn === bars ? 'default' : 'ghost'}
                                     size="xs"
                                     aria-pressed={prefs.recordCountIn === bars}
                                     onClick={() => update({ recordCountIn: bars })}
@@ -153,7 +154,7 @@ export const GeneralSection = ({ prefs, update }: SectionProps): ReactElement =>
                         <Row justify="between">
                             <span className="text-xs text-foreground">Pre-roll</span>
                             <Button
-                                variant={prefs.preRollEnabled ? 'secondary' : 'ghost'}
+                                variant={prefs.preRollEnabled ? 'default' : 'ghost'}
                                 size="xs"
                                 onClick={() => update({ preRollEnabled: !prefs.preRollEnabled })}
                             >
@@ -169,7 +170,7 @@ export const GeneralSection = ({ prefs, update }: SectionProps): ReactElement =>
                                     {([1, 2, 4] as const).map((bars) => (
                                         <Button
                                             key={bars}
-                                            variant={prefs.preRollBars === bars ? 'secondary' : 'ghost'}
+                                            variant={prefs.preRollBars === bars ? 'default' : 'ghost'}
                                             size="xs"
                                             aria-pressed={prefs.preRollBars === bars}
                                             onClick={() => update({ preRollBars: bars })}
@@ -208,7 +209,7 @@ export const GeneralSection = ({ prefs, update }: SectionProps): ReactElement =>
                             <Tooltip key={mode.value}>
                                 <TooltipTrigger asChild>
                                     <Button
-                                        variant={prefs.soloMode === mode.value ? 'secondary' : 'ghost'}
+                                        variant={prefs.soloMode === mode.value ? 'default' : 'ghost'}
                                         size="xs"
                                         aria-pressed={prefs.soloMode === mode.value}
                                         onClick={() => update({ soloMode: mode.value })}

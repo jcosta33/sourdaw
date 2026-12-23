@@ -68,7 +68,7 @@ const MissingMediaRowControls = ({
         locateButton = (
             <Button
                 size="sm"
-                variant="outline"
+                variant="default"
                 disabled={locatingBufferId !== null}
                 onClick={() => {
                     void onLocate(item);

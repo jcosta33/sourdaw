@@ -208,7 +208,7 @@ const ChatMessageItem = ({
                     <Row gap={2} className="mt-2">
                         <Button
                             size="xs"
-                            variant="secondary"
+                            variant="default"
                             onClick={() => onProposeSuggestion(msg.id)}
                             aria-label={`Propose ${msg.answerSuggestion.recipeTitle} for ${msg.answerSuggestion.targetName}`}
                             disabled={isGenerating}
@@ -256,7 +256,7 @@ const ChatMessageItem = ({
                     <Row gap={2} className="mt-3 border-t border-emerald-500/20 pt-2">
                         <Button
                             size="xs"
-                            variant="secondary"
+                            variant="default"
                             onClick={() => onConfirmPendingActions(pendingConfirmationId)}
                             aria-label="Confirm pending actions"
                             disabled={approval?.canConfirm !== true}
@@ -316,7 +316,7 @@ const ChatMessageItem = ({
                         <Row gap={2}>
                             <Button
                                 size="xs"
-                                variant="secondary"
+                                variant="default"
                                 onClick={() => {
                                     void revertVibeRun({ runId: revertRunId });
                                 }}
@@ -334,7 +334,7 @@ const ChatMessageItem = ({
                     <Row gap={2} className="mt-3 border-t border-emerald-500/20 pt-2">
                         <Button
                             size="xs"
-                            variant="secondary"
+                            variant="default"
                             onClick={() => onConfirmPendingActions(retryableFollowUpId)}
                             aria-label="Retry missing section renders"
                             className="h-7 gap-1.5 text-[11px]"
@@ -585,7 +585,7 @@ export const ChatPanel = ({ style, routeBadge }: ChatPanelProps): ReactElement =
                             ) : (
                                 <Button
                                     size="xs"
-                                    variant="secondary"
+                                    variant="default"
                                     className="mt-2 h-7 gap-1.5 text-[11px]"
                                     disabled={chatState.isGenerating}
                                     onClick={() =>

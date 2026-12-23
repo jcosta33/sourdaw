@@ -87,7 +87,7 @@ export const AiTaskResultCard = ({ task, onRemove, committedClipActions }: AiTas
                     {committedClipActions ? (
                         <Row gap={1}>
                             <Button
-                                variant="secondary"
+                                variant="default"
                                 size="icon-xs"
                                 className="h-5 w-5 bg-surface-base hover:bg-surface-base"
                                 title={committedClipActions.isPreviewing ? 'Stop preview' : 'Preview'}
@@ -106,7 +106,7 @@ export const AiTaskResultCard = ({ task, onRemove, committedClipActions }: AiTas
                                 this re-focuses the existing material instead of promising
                                 a second apply step the flow does not have. */}
                             <Button
-                                variant="secondary"
+                                variant="default"
                                 size="icon-xs"
                                 className="h-5 w-5 bg-surface-base hover:bg-surface-base"
                                 title="Select clip"

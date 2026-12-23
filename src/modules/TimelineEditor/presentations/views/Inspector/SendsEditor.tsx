@@ -177,7 +177,7 @@ export const SendsEditor = ({ track }: SendsEditorProps): ReactElement => {
                     description="Create a bus to start sharing signal between tracks."
                     action={
                         <Button
-                            variant="outline"
+                            variant="default"
                             size="xs"
                             onClick={() => {
                                 // The registered bus-creation action, not the

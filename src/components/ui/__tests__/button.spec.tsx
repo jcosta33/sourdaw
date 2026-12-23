@@ -48,26 +48,23 @@ describe('Button', () => {
         expect(button).toHaveClass("[&_svg:not([class*='size-'])]:size-3");
     });
 
-    it.each(['danger', 'destructive'] as const)(
-        'takes the mixed key label on a lit %s button and stays in the danger colour at rest',
-        (variant) => {
-            render(
-                <Button type="button" variant={variant}>
-                    Remove
-                </Button>
-            );
+    it('takes the mixed key label on a lit destructive button and stays in the danger colour at rest', () => {
+        render(
+            <Button type="button" variant="destructive">
+                Remove
+            </Button>
+        );
 
-            const button = screen.getByRole('button', { name: 'Remove' });
-            expect(button).toHaveClass(
-                'text-state-danger',
-                'active:text-key-label',
-                'aria-pressed:text-key-label',
-                'aria-checked:text-key-label',
-                'aria-selected:text-key-label'
-            );
-            expect(button).not.toHaveClass('text-key-label');
-        }
-    );
+        const button = screen.getByRole('button', { name: 'Remove' });
+        expect(button).toHaveClass(
+            'text-state-danger',
+            'active:text-key-label',
+            'aria-pressed:text-key-label',
+            'aria-checked:text-key-label',
+            'aria-selected:text-key-label'
+        );
+        expect(button).not.toHaveClass('text-key-label');
+    });
 
     it('should forward an explicit menuitem role', () => {
         render(
@@ -78,9 +75,9 @@ describe('Button', () => {
         expect(screen.getByRole('menuitem', { name: /New Project/i })).toBeTruthy();
     });
 
-    it('uses a theme-aware foreground for secondary buttons', () => {
+    it('uses a theme-aware foreground for default buttons', () => {
         render(
-            <Button type="button" variant="secondary">
+            <Button type="button" variant="default">
                 Selected
             </Button>
         );
@@ -108,7 +105,10 @@ describe('Button', () => {
         expect(button).toHaveClass('disabled:opacity-100');
     });
 
-    it.each(['ghost', 'outline'] as const)('keeps %s text primary while its inset surface is active', (variant) => {
+    it.each([
+        { variant: 'ghost', restingText: 'text-text-secondary' },
+        { variant: 'default', restingText: 'text-text-primary' },
+    ] as const)('keeps $variant text primary while its inset surface is active', ({ variant, restingText }) => {
         render(
             <Button type="button" variant={variant}>
                 Press
@@ -116,27 +116,24 @@ describe('Button', () => {
         );
 
         const button = screen.getByRole('button', { name: 'Press' });
-        expect(button).toHaveClass('text-text-secondary');
+        expect(button).toHaveClass(restingText);
         expect(button).toHaveClass('active:daw-key-on');
         expect(button).toHaveClass('active:text-text-primary');
     });
 
-    it.each(['secondary', 'ghost'] as const)(
-        'leaves a pressed %s button the text colour its caller gave',
-        (variant) => {
-            render(
-                <Button type="button" variant={variant} aria-pressed className="text-accent-mint">
-                    Solo
-                </Button>
-            );
+    it.each(['default', 'ghost'] as const)('leaves a pressed %s button the text colour its caller gave', (variant) => {
+        render(
+            <Button type="button" variant={variant} aria-pressed className="text-accent-mint">
+                Solo
+            </Button>
+        );
 
-            const button = screen.getByRole('button', { name: 'Solo' });
-            const restingAndOnColours = Array.from(button.classList).filter((name) =>
-                /^(?:aria-(?:pressed|checked|selected):)?text-(?!\[11px\]$|xs$)/u.test(name)
-            );
-            expect(restingAndOnColours).toEqual(['text-accent-mint']);
-        }
-    );
+        const button = screen.getByRole('button', { name: 'Solo' });
+        const restingAndOnColours = Array.from(button.classList).filter((name) =>
+            /^(?:aria-(?:pressed|checked|selected):)?text-(?!\[11px\]$|xs$)/u.test(name)
+        );
+        expect(restingAndOnColours).toEqual(['text-accent-mint']);
+    });
 
     it('leaves a segment flat at rest and lights it from each selection attribute', () => {
         render(

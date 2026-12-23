@@ -39,19 +39,7 @@ const KNOB_TONES = [
     'copper',
 ] as const;
 const KNOB_SIZES = ['sm', 'md', 'lg', 'xl'] as const;
-const BUTTON_VARIANTS = [
-    'default',
-    'primary',
-    'secondary',
-    'surface',
-    'transport',
-    'outline',
-    'ghost',
-    'danger',
-    'destructive',
-    'ghost-danger',
-    'link',
-] as const;
+const BUTTON_VARIANTS = ['default', 'primary', 'ghost', 'destructive', 'ghost-danger', 'link'] as const;
 const BUTTON_SIZES = ['xs', 'sm', 'default', 'inline'] as const;
 const SLOT_CHOICES = ['Left', 'Centre', 'Right'] as const;
 const SWATCHES = [
@@ -391,12 +379,12 @@ function ReadoutGallery(): ReactElement {
                 </DawPluginLed>
             ))}
             <DawTransportCluster tone="strip">
-                <Button variant="transport" size="sm">
+                <Button variant="default" size="sm">
                     Strip cluster
                 </Button>
             </DawTransportCluster>
             <DawTransportCluster tone="well">
-                <Button variant="transport" size="sm">
+                <Button variant="default" size="sm">
                     Well cluster
                 </Button>
             </DawTransportCluster>

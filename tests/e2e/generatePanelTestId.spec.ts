@@ -21,7 +21,7 @@ test.describe('Generate panel — test-id targeted', () => {
         const ai = page.getByRole('button', { name: 'AI', exact: true });
 
         // Patterns should be secondary (active), AI should be ghost (inactive).
-        await expect(patterns).toHaveAttribute('data-variant', 'secondary');
+        await expect(patterns).toHaveAttribute('data-variant', 'default');
         await expect(ai).toHaveAttribute('data-variant', 'ghost');
     });
 
@@ -33,7 +33,7 @@ test.describe('Generate panel — test-id targeted', () => {
 
         await ai.click();
 
-        await expect(ai).toHaveAttribute('data-variant', 'secondary');
+        await expect(ai).toHaveAttribute('data-variant', 'default');
         await expect(page.getByText('Describe the Music')).toBeVisible();
     });
 
@@ -44,11 +44,11 @@ test.describe('Generate panel — test-id targeted', () => {
         const ai = page.getByRole('button', { name: 'AI', exact: true });
 
         await ai.click();
-        await expect(ai).toHaveAttribute('data-variant', 'secondary');
+        await expect(ai).toHaveAttribute('data-variant', 'default');
 
         await patterns.click();
 
-        await expect(patterns).toHaveAttribute('data-variant', 'secondary');
+        await expect(patterns).toHaveAttribute('data-variant', 'default');
         await expect(page.getByLabel('Search MIDI patterns')).toBeVisible();
     });
 

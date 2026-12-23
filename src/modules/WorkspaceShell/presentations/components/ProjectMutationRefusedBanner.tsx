@@ -100,7 +100,7 @@ export const ProjectMutationRefusedBanner = ({
             </Stack>
             {refusal.kind === 'repair-required' ? (
                 <Button
-                    variant="outline"
+                    variant="default"
                     size="sm"
                     type="button"
                     className="mt-0.5 shrink-0 self-start"
@@ -112,7 +112,7 @@ export const ProjectMutationRefusedBanner = ({
             ) : null}
             {refusal.kind === 'production-brief-lock' ? (
                 <Button
-                    variant="outline"
+                    variant="default"
                     size="sm"
                     type="button"
                     className="mt-0.5 shrink-0 self-start"

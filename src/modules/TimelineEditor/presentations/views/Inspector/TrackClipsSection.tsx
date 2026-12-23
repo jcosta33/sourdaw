@@ -77,7 +77,7 @@ export const TrackClipsSection = ({ track, onSelectClip }: TrackClipsSectionProp
                             {clip.isGhost ? (
                                 <Row gap={1} className="mt-1.5 pt-1.5 border-t border-border/30">
                                     <Button
-                                        variant="secondary"
+                                        variant="default"
                                         size="xs"
                                         className="h-5 flex-1 text-[10px] bg-[var(--color-accent-lavender)]/20 hover:bg-[var(--color-accent-lavender)]/40 text-[var(--color-accent-lavender)]"
                                         onClick={(event) => {

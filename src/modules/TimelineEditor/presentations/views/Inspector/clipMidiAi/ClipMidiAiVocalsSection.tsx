@@ -81,7 +81,7 @@ const ClipMidiAiDownloadVoiceEmpty = ({ onDownload }: { onDownload: () => void }
         description="Type text and generate a spoken vocal scratch track."
         action={
             <Button
-                variant="secondary"
+                variant="default"
                 size="xs"
                 className="h-6 text-[10px] bg-[var(--color-accent-peach)]/20 hover:bg-[var(--color-accent-peach)]/40 text-[var(--color-accent-peach)]"
                 onClick={onDownload}
@@ -151,7 +151,7 @@ const ClipMidiAiSpokenForm = ({ panel, actions }: ClipMidiAiVocalsSectionProps):
             </DawCompactSelect>
         </Stack>
         <Button
-            variant="secondary"
+            variant="default"
             size="xs"
             className="w-full h-6 text-[10px] bg-[var(--color-accent-peach)]/20 hover:bg-[var(--color-accent-peach)]/40 text-[var(--color-accent-peach)]"
             onClick={actions.handlePreviewVoice}
@@ -201,7 +201,7 @@ const ClipMidiAiSungUnavailable = ({ status }: { status: ClipMidiAiPanelState['v
 const ClipMidiAiSungControls = ({ panel, actions }: ClipMidiAiVocalsSectionProps): ReactElement => (
     <>
         <Button
-            variant="secondary"
+            variant="default"
             size="xs"
             className="w-full h-6 text-[10px] bg-[var(--color-accent-lavender)]/20 hover:bg-[var(--color-accent-lavender)]/40 text-[var(--color-accent-lavender)]"
             onClick={actions.handleRenderSinging}
@@ -244,7 +244,7 @@ const ClipMidiAiSungVoiceEmpty = (): ReactElement => (
         description="Download a singing voice to render your MIDI notes as vocals."
         action={
             <Button
-                variant="secondary"
+                variant="default"
                 size="xs"
                 className="h-6 text-[10px] bg-[var(--color-accent-lavender)]/20 hover:bg-[var(--color-accent-lavender)]/40 text-[var(--color-accent-lavender)]"
                 onClick={openPreferencesDialog}

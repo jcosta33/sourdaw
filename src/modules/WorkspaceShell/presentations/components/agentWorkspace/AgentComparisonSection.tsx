@@ -139,7 +139,7 @@ export const AgentComparisonSection = ({
                 <Button
                     type="button"
                     size="xs"
-                    variant="secondary"
+                    variant="default"
                     aria-label="End comparison"
                     className="motion-reduce:transition-none"
                     onClick={onEnd}

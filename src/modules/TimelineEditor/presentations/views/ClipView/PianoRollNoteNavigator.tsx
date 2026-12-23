@@ -149,7 +149,7 @@ export function PianoRollNoteNavigator({
                 ref={triggerRef}
                 type="button"
                 size="xs"
-                variant={open ? 'secondary' : 'ghost'}
+                variant={open ? 'default' : 'ghost'}
                 className="mr-2 self-center"
                 aria-haspopup="dialog"
                 aria-expanded={open}

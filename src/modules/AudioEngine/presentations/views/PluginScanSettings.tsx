@@ -196,7 +196,7 @@ export const PluginScanSettings = (): ReactElement | null => {
 
                 <Button
                     ref={addFolderButtonRef}
-                    variant="outline"
+                    variant="default"
                     size="xs"
                     className="w-fit gap-1 text-xs"
                     onClick={() => {
@@ -221,7 +221,7 @@ export const PluginScanSettings = (): ReactElement | null => {
 
                 <Row gap={2}>
                     <Button
-                        variant="outline"
+                        variant="default"
                         size="sm"
                         className="gap-1 text-xs"
                         onClick={handleScan}
@@ -294,7 +294,7 @@ export const PluginScanSettings = (): ReactElement | null => {
                                 <span>{state.quarantined.length} quarantined</span>
                             </DawMicroBadge>
                             <Button
-                                variant="outline"
+                                variant="default"
                                 size="xs"
                                 className="gap-1 text-xs"
                                 onClick={handleRetryQuarantined}

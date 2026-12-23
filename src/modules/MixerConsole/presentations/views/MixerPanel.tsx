@@ -162,7 +162,7 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
 
                         <div className="relative">
                             <Button
-                                variant={showSnapshots ? 'secondary' : 'ghost'}
+                                variant={showSnapshots ? 'default' : 'ghost'}
                                 size="icon-xs"
                                 aria-label="Recall mixer snapshot"
                                 data-testid="mixer-recall-snapshot"

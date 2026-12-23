@@ -35,7 +35,7 @@ export const BriefReadingChoices = ({ readings, onChoose }: BriefReadingChoicesP
                     </ul>
                     <Button
                         size="xs"
-                        variant="secondary"
+                        variant="default"
                         onClick={() => onChoose(reading.id)}
                         aria-label={`Plan reading: ${reading.name}`}
                         className="h-7 gap-1.5 text-[11px]"
