@@ -408,4 +408,64 @@ describe('updateNativeLiveGraphSessionTransportMaps single engine batch (#7741)'
         expect(nativeLiveMidiWriter.pendingRearm).toBe(true);
         expect(nativeLiveMidiWriter.pass?.loopRegion).toBeNull();
     });
+
+    it('preserves pendingRearm set while the loop-update batch is in flight', async () => {
+        const reply = Promise.withResolvers<AudioGraphApplyResult>();
+        installAudioAndMidiSession(() => reply.promise);
+
+        const update = updateNativeLiveGraphSessionTransportMaps({ transportMaps: mapsWith(LOOP) });
+        await Promise.resolve();
+        // Simulate a note edit arriving while backend.apply is suspended.
+        nativeLiveMidiWriter.pendingRearm = true;
+        reply.resolve(appliedResult({ loopEnabled: true, admittedBatch: 14 }));
+
+        const result = await update;
+        expect(result).toEqual({ outcome: 'updated' });
+        expect(nativeLiveMidiWriter.pendingRearm).toBe(true);
+        expect(nativeLiveMidiWriter.pass?.loopRegion).toEqual(LOOP);
+    });
+
+    it('commits a 0-command MIDI pass and settles abandoned target clears when the loop batch applies', async () => {
+        const batches: AudioGraphCommandBatch[] = [];
+        installAudioAndMidiSession((batch) => {
+            batches.push(batch);
+            return Promise.resolve(appliedResult({ loopEnabled: true, admittedBatch: 15 }));
+        });
+        nativeLiveGraphSession.nativeChainByStripId = new Map([['midi-1', ['dev-1']]]);
+        mocks.readLiveMidiProgramme.mockReturnValueOnce({
+            probabilitySeed: 7,
+            exclusions: [],
+            nativeVoicedStripIds: new Set<string>(),
+            targets: [],
+        });
+
+        const result = await updateNativeLiveGraphSessionTransportMaps({ transportMaps: mapsWith(LOOP) });
+
+        expect(result).toEqual({ outcome: 'updated' });
+        expect(nativeLiveMidiWriter.pass?.loopRegion).toEqual(LOOP);
+        expect(nativeLiveMidiWriter.pass?.looping).toBe(true);
+        expect(nativeLiveMidiWriter.pass?.targets).toEqual([]);
+        expect(
+            batches.some((batch) =>
+                batch.commands.some(
+                    (command) =>
+                        command.kind === 'clear-midi' &&
+                        command.target.trackId === 'midi-1' &&
+                        command.target.deviceId === 'dev-1'
+                )
+            )
+        ).toBe(true);
+        expect(nativeLiveMidiWriter.owedClears.size).toBe(0);
+    });
+
+    it('preserves a pre-existing inFlightEpoch claim when the loop batch is cleanly declined', async () => {
+        installAudioAndMidiSession(() => Promise.resolve(rejectedResult('loop refused')));
+        // Pre-existing claim owned by an earlier MIDI pump send.
+        nativeLiveMidiWriter.inFlightEpoch = nativeLiveMidiWriter.epoch;
+
+        const result = await updateNativeLiveGraphSessionTransportMaps({ transportMaps: mapsWith(LOOP) });
+
+        expect(result).toEqual({ outcome: 'declined', reason: 'loop refused' });
+        expect(nativeLiveMidiWriter.inFlightEpoch).toBe(nativeLiveMidiWriter.epoch);
+    });
 });

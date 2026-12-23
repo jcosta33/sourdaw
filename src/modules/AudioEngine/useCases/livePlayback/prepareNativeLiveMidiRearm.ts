@@ -15,6 +15,7 @@ import { watchNativeLiveMidiEdits } from './watchNativeLiveMidiEdits';
 export type PreparedNativeLiveMidiRearm = Readonly<{
     prevEpoch: number;
     commands: readonly AudioGraphCommand[];
+    claimInFlight: () => void;
     releaseInFlight: () => void;
     commit: () => Promise<void>;
 }>;
@@ -62,7 +63,6 @@ export function prepareNativeLiveMidiRearm(
         }
         nativeLiveMidiWriter.epoch += 1;
         const newEpoch = nativeLiveMidiWriter.epoch;
-        nativeLiveMidiWriter.pendingRearm = false;
         recordAbandonedMidiTargets(outgoingTargets, nextPass.targets);
         nativeLiveMidiWriter.pass = nextPass;
         watchNativeLiveMidiEdits();
@@ -85,11 +85,19 @@ export function prepareNativeLiveMidiRearm(
         }
     }
 
+    let claimedInFlight = false;
+
     return {
         prevEpoch,
         commands: openingBatch.commands,
+        claimInFlight: () => {
+            if (nativeLiveMidiWriter.inFlightEpoch !== prevEpoch) {
+                nativeLiveMidiWriter.inFlightEpoch = prevEpoch;
+                claimedInFlight = true;
+            }
+        },
         releaseInFlight: () => {
-            if (nativeLiveMidiWriter.inFlightEpoch === prevEpoch) {
+            if (claimedInFlight && nativeLiveMidiWriter.inFlightEpoch === prevEpoch) {
                 nativeLiveMidiWriter.inFlightEpoch = null;
             }
         },

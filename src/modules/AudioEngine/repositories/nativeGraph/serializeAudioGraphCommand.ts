@@ -267,8 +267,7 @@ export type NativeGraphWireCommand =
           channel: number;
       }>
     | Readonly<{ kind: 'clear-midi'; trackId: string; deviceId: string; fromTime: number; toTime: number | null }>
-    | NativeSessionWireCommand
-    | Readonly<{ kind: 'set-strip-vca-multiplier'; trackId: string; multiplier: number }>;
+    | NativeSessionWireCommand;
 
 /** `GraphBatchPayload` in `graph.rs`. */
 export type NativeGraphWireBatch = Readonly<{

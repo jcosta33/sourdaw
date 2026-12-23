@@ -335,13 +335,13 @@ function settleCommittedClips(
     }
 }
 
-async function settleCommittedMidi(plan: LoopPlan, withMidi: boolean, refusalReason: string | null): Promise<void> {
-    if (withMidi && plan.midiPlan) {
+async function settleCommittedMidi(plan: LoopPlan, withMidi: boolean, refusalReason: string | null): Promise<boolean> {
+    if (plan.midiPlan && (withMidi || plan.midiPlan.commands.length === 0)) {
         await plan.midiPlan.commit();
-        return;
+        return true;
     }
     if (!(plan.midiPrepFailed || refusalReason !== null) || !nativeLiveMidiWriter.pass) {
-        return;
+        return false;
     }
     if (refusalReason !== null) {
         logger.warn('[nativeLiveGraph] MIDI re-arm for the new loop region did not apply', {
@@ -349,6 +349,7 @@ async function settleCommittedMidi(plan: LoopPlan, withMidi: boolean, refusalRea
         });
     }
     nativeLiveMidiWriter.pendingRearm = true;
+    return false;
 }
 
 async function commitAppliedLoopOutcome(input: {
@@ -357,6 +358,7 @@ async function commitAppliedLoopOutcome(input: {
     outcome: Extract<AttemptOutcome, { kind: 'applied' }>;
     region: EngineLoopRegion | null;
     predictedLoopEnabled: boolean;
+    hadPendingMidiRearm: boolean;
     request: UpdateNativeLiveGraphSessionTransportMapsInput;
     captureMutation: ReturnType<typeof nativeRecordingCaptureClockState.beginMutation>;
 }): Promise<UpdateNativeLiveGraphSessionTransportMapsResult> {
@@ -371,7 +373,10 @@ async function commitAppliedLoopOutcome(input: {
         captureMutation: input.captureMutation,
     });
     settleCommittedClips(owner, plan.clipPlan, outcome.withClips, outcome.clipRefusalReason);
-    await settleCommittedMidi(plan, outcome.withMidi, outcome.midiRefusalReason);
+    const committedMidi = await settleCommittedMidi(plan, outcome.withMidi, outcome.midiRefusalReason);
+    if (!committedMidi && input.hadPendingMidiRearm) {
+        nativeLiveMidiWriter.pendingRearm = true;
+    }
     rearmAutomationSafely(outcome.result.admittedBatch);
     return buildUpdatedResult(input.request.recordingGeometry, outcome.result.admittedBatch);
 }
@@ -407,16 +412,26 @@ export function updateNativeLiveGraphSessionTransportMaps(
         }
         const effectiveLoopRegion = predictedLoopEnabled ? region : null;
         const plan = prepareLoopPlan(effectiveLoopRegion);
+        const hadPendingMidiRearm = plan.midiPlan !== null && nativeLiveMidiWriter.pendingRearm;
         if (plan.midiPlan) {
-            nativeLiveMidiWriter.inFlightEpoch = plan.midiPlan.prevEpoch;
+            nativeLiveMidiWriter.pendingRearm = false;
+            plan.midiPlan.claimInFlight();
         }
         let outcome: AttemptOutcome;
         try {
             outcome = await runLoopAttempts({ owner, mapsCommand, plan, captureMutation });
+        } catch (error) {
+            if (hadPendingMidiRearm) {
+                nativeLiveMidiWriter.pendingRearm = true;
+            }
+            throw error;
         } finally {
             plan.midiPlan?.releaseInFlight();
         }
         if (outcome.kind === 'declined') {
+            if (hadPendingMidiRearm) {
+                nativeLiveMidiWriter.pendingRearm = true;
+            }
             return { outcome: 'declined', reason: outcome.reason };
         }
         return commitAppliedLoopOutcome({
@@ -425,6 +440,7 @@ export function updateNativeLiveGraphSessionTransportMaps(
             outcome,
             region,
             predictedLoopEnabled,
+            hadPendingMidiRearm,
             request: input,
             captureMutation,
         });
