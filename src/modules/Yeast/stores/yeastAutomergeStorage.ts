@@ -385,7 +385,7 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
      * adopts it after the conflict resolves).
      */
     function reconcileSlotConflicts(values: readonly unknown[]): YeastSlotCrdtState {
-        return reconcileYeastSlotConflicts<RackCrdtState, YeastSlotCrdtState>(values, {
+        return reconcileYeastSlotConflicts(values, {
             parseSlot,
             legacyDeviceId: LEGACY_SHARED_RACK_DEVICE_ID,
             resolveFirstDeviceId: resolveFirstYeastDeviceId,
