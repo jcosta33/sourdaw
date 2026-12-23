@@ -20,14 +20,15 @@ vi.mock('../../../useCases/setTimeSignature', () => ({
 }));
 
 vi.mock('../../../useCases/transportQueries/getTransportState', () => ({
-    getTransportState: vi.fn(() =>
-        transport.present
-            ? {
-                  timeSignatureNumerator: transport.numerator,
-                  timeSignatureDenominator: transport.denominator,
-              }
-            : null
-    ),
+    getTransportState: vi.fn(() => {
+        if (!transport.present) {
+            return null;
+        }
+        return {
+            timeSignatureNumerator: transport.numerator,
+            timeSignatureDenominator: transport.denominator,
+        };
+    }),
 }));
 
 describe('handleSetTimeSignature', () => {
