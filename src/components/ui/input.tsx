@@ -11,8 +11,9 @@ const INPUT_VARIANT_CLASS_NAMES = {
     /** Text edited in place: the parent supplies the surface, so only focus and invalid draw a line. */
     inline: [
         'h-full min-h-5 w-full min-w-0 border-b border-transparent bg-transparent p-0 text-[11px] text-inherit outline-none selection:bg-lit/30 selection:text-text-primary placeholder:text-text-tertiary disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50',
-        'focus-visible:border-current',
-        'aria-invalid:border-destructive',
+        'focus-visible:not-aria-invalid:border-current',
+        // Focus doubles the red line with an inset shadow, which moves no text and no parent can clip.
+        'aria-invalid:border-destructive focus-visible:aria-invalid:shadow-[inset_0_-1px_0_var(--color-destructive)]',
     ],
 };
 

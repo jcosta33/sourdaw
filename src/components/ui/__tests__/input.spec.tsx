@@ -78,7 +78,7 @@ describe('Input', () => {
         render(<Input variant="inline" aria-label="Name" aria-invalid />);
 
         const input = screen.getByRole('textbox', { name: 'Name' });
-        expect(input).toHaveClass('bg-transparent', 'text-inherit', 'focus-visible:border-current');
+        expect(input).toHaveClass('bg-transparent', 'text-inherit', 'focus-visible:not-aria-invalid:border-current');
         expect(input).toHaveClass('aria-invalid:border-destructive', 'min-h-5');
         expect(input).not.toHaveClass('daw-inset-surface');
         expect(input).not.toHaveAttribute('variant');
