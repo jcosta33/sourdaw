@@ -341,13 +341,12 @@ describe('Yeast overlapping transaction rollback (#8671)', () => {
         if (!b0) {
             throw new Error('Expected b0 in device B');
         }
-        const ghostParams = b0.params ? { ...b0.params } : {};
         const ghost: YeastProcessorInfo = {
             id: PROC_GHOST,
             type: 'arpeggiator',
             name: 'Ghost',
             bypassed: false,
-            params: ghostParams,
+            params: b0.params,
         };
 
         const txX = runWithAutomergeStorageTransaction(undefined, () => {
@@ -362,9 +361,10 @@ describe('Yeast overlapping transaction rollback (#8671)', () => {
             if (entry.id !== PROC_GHOST) {
                 return entry;
             }
-            const nextParams = entry.params
-                ? { ...entry.params, rate_denom: EDITED_RATE }
-                : { rate_denom: EDITED_RATE };
+            const nextParams: Record<string, number> = { rate_denom: EDITED_RATE };
+            if (entry.params) {
+                Object.assign(nextParams, entry.params, { rate_denom: EDITED_RATE });
+            }
             return { ...entry, params: nextParams };
         });
         const currentStore = yeastStore.value ?? { processors: [], uiLevel: 1 };
@@ -394,13 +394,12 @@ describe('Yeast overlapping transaction rollback (#8671)', () => {
         if (!b0) {
             throw new Error('Expected b0 in device B');
         }
-        const ghostParams = b0.params ? { ...b0.params } : {};
         const ghost: YeastProcessorInfo = {
             id: PROC_GHOST,
             type: 'arpeggiator',
             name: 'Ghost',
             bypassed: false,
-            params: ghostParams,
+            params: b0.params,
         };
 
         const txX = runWithAutomergeStorageTransaction(undefined, () => {
@@ -415,9 +414,10 @@ describe('Yeast overlapping transaction rollback (#8671)', () => {
             if (entry.id !== PROC_GHOST) {
                 return entry;
             }
-            const nextParams = entry.params
-                ? { ...entry.params, rate_denom: EDITED_RATE }
-                : { rate_denom: EDITED_RATE };
+            const nextParams: Record<string, number> = { rate_denom: EDITED_RATE };
+            if (entry.params) {
+                Object.assign(nextParams, entry.params, { rate_denom: EDITED_RATE });
+            }
             return { ...entry, params: nextParams };
         });
         const currentStore = yeastStore.value ?? { processors: [], uiLevel: 1 };
