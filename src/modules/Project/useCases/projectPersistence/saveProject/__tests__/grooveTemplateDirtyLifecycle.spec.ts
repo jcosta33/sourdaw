@@ -22,18 +22,18 @@ import {
     midiStore,
 } from '#/modules/MIDI/stores';
 import { getMidiGrooveHandlers, hydrateGrooveTemplates } from '#/modules/MIDI/useCases';
-
-import { defaultProjectStoreState, projectStore } from '../../../../stores/projectStore';
-import { resetModuleStoresToDefault } from '../../helpers/resetModuleStoresToDefault';
-import { initGrooveTemplateDirtyTracking } from '../initGrooveTemplateDirtyTracking';
-
-import type { AppAction } from '#/utils/handlerContract';
 import {
     type ConfirmPayload,
     type NotifyPayload,
     type PromptPayload,
     setNotificationEventBus,
 } from '#/utils/Notification/notificationEventBus';
+
+import { defaultProjectStoreState, projectStore } from '../../../../stores/projectStore';
+import { resetModuleStoresToDefault } from '../../helpers/resetModuleStoresToDefault';
+import { initGrooveTemplateDirtyTracking } from '../initGrooveTemplateDirtyTracking';
+
+import type { AppAction } from '#/utils/handlerContract';
 
 type NotificationEvents = {
     'ui.notify': NotifyPayload;
