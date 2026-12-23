@@ -1,0 +1,241 @@
+import { type AppAction, type HandlerSessionActionEntry } from '#/utils/handlerContract';
+
+import { clampDeviceParameterValue } from '../../models/DeviceParameterLaw';
+import { sessionEntryAgreesOnAutomationRecordingPolicy } from '../automationRecordingPolicy';
+
+type SetDeviceParameterAction = Extract<AppAction, { type: 'setDeviceParameter' }>;
+type SetDeviceParameterPayload = SetDeviceParameterAction['payload'];
+
+function isNonEmptyString(value: unknown): value is string {
+    return typeof value === 'string' && value.length > 0;
+}
+
+function hasExecutionGuards(payload: SetDeviceParameterPayload): boolean {
+    return (
+        payload.expectedTrackId !== undefined ||
+        payload.expectedDeviceType !== undefined ||
+        payload.expectedDeviceIds !== undefined ||
+        payload.expectedValue !== undefined ||
+        payload.expectedValuePresent !== undefined ||
+        payload.expectedTrackFrozen !== undefined
+    );
+}
+
+function hasGuardMetadata(payload: SetDeviceParameterPayload): boolean {
+    return hasExecutionGuards(payload) || payload.deleteParameter !== undefined;
+}
+
+function isSelfConsistentPayload(payload: SetDeviceParameterPayload): boolean {
+    if (!Number.isFinite(payload.value)) {
+        return false;
+    }
+    if (payload.expectedValue !== undefined && !Number.isFinite(payload.expectedValue)) {
+        return false;
+    }
+    if (payload.expectedValuePresent === false && payload.expectedValue !== undefined) {
+        return false;
+    }
+    if (payload.expectedDeviceIds !== undefined && !payload.expectedDeviceIds.includes(payload.deviceId)) {
+        return false;
+    }
+    return true;
+}
+
+function sameDeviceIds(left: readonly string[] | undefined, right: readonly string[] | undefined): boolean {
+    if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) {
+        return false;
+    }
+    return left.every((deviceId, index) => deviceId === right[index]);
+}
+
+function agreesOnOptionalGuard<Value>(forwardValue: Value | undefined, inverseValue: Value): boolean {
+    return forwardValue === undefined || forwardValue === inverseValue;
+}
+
+function hasSameTarget(forward: SetDeviceParameterPayload, replay: SetDeviceParameterPayload): boolean {
+    return replay.deviceId === forward.deviceId && replay.paramId === forward.paramId;
+}
+
+function sessionEntryAgreesOnValueUnit(entry: HandlerSessionActionEntry): boolean {
+    if (entry.action.type !== 'setDeviceParameter') {
+        return false;
+    }
+    const forwardUnit = entry.action.payload.valueUnit;
+    return [entry.inverseAction, entry.redoAction].every((replay) => {
+        if (replay === null || replay === undefined) {
+            return true;
+        }
+        return replay.type === 'setDeviceParameter' && replay.payload.valueUnit === forwardUnit;
+    });
+}
+
+function hasCompleteInverseGuards(inverse: SetDeviceParameterPayload): boolean {
+    if (!isNonEmptyString(inverse.expectedTrackId) || !isNonEmptyString(inverse.expectedDeviceType)) {
+        return false;
+    }
+    if (!Array.isArray(inverse.expectedDeviceIds) || !inverse.expectedDeviceIds.includes(inverse.deviceId)) {
+        return false;
+    }
+    if (inverse.expectedValuePresent !== true || typeof inverse.expectedValue !== 'number') {
+        return false;
+    }
+    if (!Number.isFinite(inverse.expectedValue)) {
+        return false;
+    }
+    return inverse.deleteParameter === undefined || inverse.deleteParameter === true;
+}
+
+function forwardExpectedValueAgreesWithInverse(
+    forward: SetDeviceParameterPayload,
+    inverse: SetDeviceParameterPayload
+): boolean {
+    if (
+        forward.expectedValue !== undefined &&
+        (inverse.deleteParameter === true || inverse.value !== forward.expectedValue)
+    ) {
+        return false;
+    }
+    if (forward.expectedValuePresent === false && inverse.deleteParameter !== true) {
+        return false;
+    }
+    if (forward.expectedValuePresent === true && inverse.deleteParameter === true) {
+        return false;
+    }
+    return true;
+}
+
+function forwardAgreesWithGuardedInverse(
+    forward: SetDeviceParameterPayload,
+    inverse: SetDeviceParameterPayload
+): boolean {
+    if (!agreesOnOptionalGuard(forward.expectedTrackId, inverse.expectedTrackId)) {
+        return false;
+    }
+    if (!agreesOnOptionalGuard(forward.expectedDeviceType, inverse.expectedDeviceType)) {
+        return false;
+    }
+    if (
+        forward.expectedDeviceIds !== undefined &&
+        !sameDeviceIds(forward.expectedDeviceIds, inverse.expectedDeviceIds)
+    ) {
+        return false;
+    }
+    if (!agreesOnOptionalGuard(forward.expectedTrackFrozen, inverse.expectedTrackFrozen)) {
+        return false;
+    }
+    return forwardExpectedValueAgreesWithInverse(forward, inverse);
+}
+
+function redoAgreesWithGuardedInverse(
+    inverse: SetDeviceParameterPayload,
+    redo: SetDeviceParameterPayload,
+    committedValue: number
+): boolean {
+    if (redo.deleteParameter !== undefined || redo.value !== committedValue) {
+        return false;
+    }
+    if (
+        redo.expectedTrackId !== inverse.expectedTrackId ||
+        redo.expectedDeviceType !== inverse.expectedDeviceType ||
+        !sameDeviceIds(redo.expectedDeviceIds, inverse.expectedDeviceIds) ||
+        redo.expectedTrackFrozen !== inverse.expectedTrackFrozen
+    ) {
+        return false;
+    }
+    if (inverse.deleteParameter === true) {
+        return redo.expectedValuePresent === false && redo.expectedValue === undefined;
+    }
+    return redo.expectedValuePresent === true && redo.expectedValue === inverse.value;
+}
+
+function validateLegacyEntry(forward: SetDeviceParameterPayload, redo: SetDeviceParameterPayload | undefined): boolean {
+    if (hasExecutionGuards(forward)) {
+        return false;
+    }
+    if (redo === undefined) {
+        return true;
+    }
+    if (hasGuardMetadata(redo)) {
+        return false;
+    }
+    return redo.value === forward.value;
+}
+
+function validateGuardedEntry(
+    forward: SetDeviceParameterPayload,
+    inverse: SetDeviceParameterPayload,
+    redo: SetDeviceParameterPayload | undefined
+): boolean {
+    if (!hasCompleteInverseGuards(inverse) || !forwardAgreesWithGuardedInverse(forward, inverse)) {
+        return false;
+    }
+    const deviceType = inverse.expectedDeviceType;
+    if (!isNonEmptyString(deviceType)) {
+        return false;
+    }
+    const committedValue = clampDeviceParameterValue({
+        deviceType,
+        paramId: forward.paramId,
+        value: forward.value,
+    });
+    if (inverse.expectedValue !== committedValue) {
+        return false;
+    }
+    if (redo === undefined) {
+        return true;
+    }
+    return redoAgreesWithGuardedInverse(inverse, redo, committedValue);
+}
+
+function extractValidRedoPayload(
+    forward: SetDeviceParameterPayload,
+    redoAction: AppAction | undefined
+): { valid: true; payload: SetDeviceParameterPayload | undefined } | { valid: false } {
+    if (redoAction === undefined) {
+        return { valid: true, payload: undefined };
+    }
+    if (redoAction.type !== 'setDeviceParameter') {
+        return { valid: false };
+    }
+    const { payload } = redoAction;
+    if (payload.deleteParameter === true || !isSelfConsistentPayload(payload) || !hasSameTarget(forward, payload)) {
+        return { valid: false };
+    }
+    return { valid: true, payload };
+}
+
+/**
+ * Validates that a persisted `setDeviceParameter` undo entry's forward,
+ * inverse, and redo actions form a coherent replay pair without consulting
+ * live store state.
+ */
+export function validateSetDeviceParameterSessionEntry(entry: HandlerSessionActionEntry): boolean {
+    if (entry.action.type !== 'setDeviceParameter') {
+        return false;
+    }
+    if (!sessionEntryAgreesOnAutomationRecordingPolicy(entry) || !sessionEntryAgreesOnValueUnit(entry)) {
+        return false;
+    }
+    const forward = entry.action.payload;
+    if (forward.deleteParameter === true || !isSelfConsistentPayload(forward)) {
+        return false;
+    }
+    if (entry.inverseAction === null) {
+        return entry.redoAction === undefined;
+    }
+    if (entry.inverseAction.type !== 'setDeviceParameter') {
+        return false;
+    }
+    const inverse = entry.inverseAction.payload;
+    if (!isSelfConsistentPayload(inverse) || !hasSameTarget(forward, inverse)) {
+        return false;
+    }
+    const redo = extractValidRedoPayload(forward, entry.redoAction);
+    if (!redo.valid) {
+        return false;
+    }
+    if (!hasGuardMetadata(inverse)) {
+        return validateLegacyEntry(forward, redo.payload);
+    }
+    return validateGuardedEntry(forward, inverse, redo.payload);
+}

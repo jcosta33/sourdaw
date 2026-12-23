@@ -1,0 +1,546 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { type AppAction } from '#/utils/handlerContract';
+
+import { handleSetDeviceParameter } from '../handleSetDeviceParameter';
+
+const mocks = vi.hoisted(() => ({
+    getTrackStoreState: vi.fn(),
+}));
+
+vi.mock('#/modules/AudioEngine/useCases', () => ({
+    updateDeviceParam: vi.fn(),
+}));
+
+vi.mock('#/modules/Automation/useCases', () => ({
+    captureAutomationRecordingRollback: vi.fn(() => vi.fn()),
+}));
+
+vi.mock('../../../useCases/device/setDeviceParameter/setDeviceParameter', () => ({
+    setDeviceParameter: vi.fn(),
+}));
+
+vi.mock('../../../useCases/getTrackStoreState', () => ({
+    getTrackStoreState: mocks.getTrackStoreState,
+}));
+
+type SetParamAction = Extract<AppAction, { type: 'setDeviceParameter' }>;
+type SetParamPayload = SetParamAction['payload'];
+
+const TRACK_ID = 'track-1';
+const DEVICE_ID = 'comp-1';
+const OTHER_DEVICE_ID = 'comp-2';
+const DEVICE_TYPE = 'builtin-compressor';
+const DEVICE_IDS = [DEVICE_ID];
+
+function action(overrides: Partial<SetParamPayload> = {}): SetParamAction {
+    return {
+        type: 'setDeviceParameter',
+        payload: {
+            deviceId: DEVICE_ID,
+            paramId: 'comp-threshold',
+            value: -45,
+            ...overrides,
+        },
+    };
+}
+
+function guardedInverse(overrides: Partial<SetParamPayload> = {}): SetParamAction {
+    return action({
+        value: -20,
+        expectedTrackId: TRACK_ID,
+        expectedDeviceType: DEVICE_TYPE,
+        expectedDeviceIds: [...DEVICE_IDS],
+        expectedValue: -45,
+        expectedValuePresent: true,
+        expectedTrackFrozen: false,
+        ...overrides,
+    });
+}
+
+function guardedRedo(overrides: Partial<SetParamPayload> = {}): SetParamAction {
+    return action({
+        value: -45,
+        expectedTrackId: TRACK_ID,
+        expectedDeviceType: DEVICE_TYPE,
+        expectedDeviceIds: [...DEVICE_IDS],
+        expectedValue: -20,
+        expectedValuePresent: true,
+        expectedTrackFrozen: false,
+        ...overrides,
+    });
+}
+
+function validate(entry: {
+    action: SetParamAction;
+    inverseAction: AppAction | null;
+    redoAction?: AppAction;
+}): boolean | undefined {
+    const result = handleSetDeviceParameter.validateSessionEntry?.(entry);
+    expect(mocks.getTrackStoreState).not.toHaveBeenCalled();
+    return result;
+}
+
+describe('handleSetDeviceParameter.validateSessionEntry', () => {
+    beforeEach(() => {
+        mocks.getTrackStoreState.mockReset();
+    });
+
+    describe('target identity mismatch checks', () => {
+        it('rejects wrong deviceId in inverseAction', () => {
+            expect(
+                validate({
+                    action: action(),
+                    inverseAction: guardedInverse({ deviceId: OTHER_DEVICE_ID, expectedDeviceIds: [OTHER_DEVICE_ID] }),
+                    redoAction: guardedRedo(),
+                })
+            ).toBe(false);
+        });
+
+        it('rejects wrong deviceId in redoAction', () => {
+            expect(
+                validate({
+                    action: action(),
+                    inverseAction: guardedInverse(),
+                    redoAction: guardedRedo({ deviceId: OTHER_DEVICE_ID, expectedDeviceIds: [OTHER_DEVICE_ID] }),
+                })
+            ).toBe(false);
+        });
+
+        it('rejects wrong paramId in inverseAction (comp-ratio on comp-threshold)', () => {
+            expect(
+                validate({
+                    action: action(),
+                    inverseAction: guardedInverse({ paramId: 'comp-ratio', value: 4, expectedValue: 20 }),
+                    redoAction: guardedRedo(),
+                })
+            ).toBe(false);
+        });
+
+        it('rejects wrong paramId in redoAction', () => {
+            expect(
+                validate({
+                    action: action(),
+                    inverseAction: guardedInverse(),
+                    redoAction: guardedRedo({ paramId: 'comp-ratio', value: 20, expectedValue: 4 }),
+                })
+            ).toBe(false);
+        });
+    });
+
+    describe('expected and restored presence/value checks', () => {
+        it('rejects guarded inverseAction with wrong expectedValue', () => {
+            expect(
+                validate({
+                    action: action({ value: -45 }),
+                    inverseAction: guardedInverse({ expectedValue: -30 }),
+                    redoAction: guardedRedo({ value: -45 }),
+                })
+            ).toBe(false);
+        });
+
+        it.each([false, undefined] as const)(
+            'rejects guarded inverseAction with expectedValuePresent=%s',
+            (expectedValuePresent) => {
+                expect(
+                    validate({
+                        action: action(),
+                        inverseAction: guardedInverse({
+                            expectedValuePresent,
+                            expectedValue: expectedValuePresent === false ? undefined : -45,
+                        }),
+                        redoAction: guardedRedo(),
+                    })
+                ).toBe(false);
+            }
+        );
+
+        it('rejects guarded redoAction with value mismatching clamped forward value', () => {
+            expect(
+                validate({
+                    action: action({ value: -45 }),
+                    inverseAction: guardedInverse({ expectedValue: -45 }),
+                    redoAction: guardedRedo({ value: -35 }),
+                })
+            ).toBe(false);
+        });
+
+        it.each([
+            { expectedValuePresent: true as const, expectedValue: 0 },
+            { expectedValuePresent: false as const, expectedValue: 0 },
+            { expectedValuePresent: undefined, expectedValue: 0 },
+        ])(
+            'rejects absent-restore inverse paired with redo $expectedValuePresent / $expectedValue',
+            (redoOverrides) => {
+                expect(
+                    validate({
+                        action: action({ paramId: 'comp-auto-makeup', value: 1 }),
+                        inverseAction: guardedInverse({
+                            paramId: 'comp-auto-makeup',
+                            value: 0,
+                            expectedValue: 1,
+                            deleteParameter: true,
+                        }),
+                        redoAction: guardedRedo({
+                            paramId: 'comp-auto-makeup',
+                            value: 1,
+                            ...redoOverrides,
+                        }),
+                    })
+                ).toBe(false);
+            }
+        );
+
+        it.each([
+            { expectedValuePresent: false as const, expectedValue: undefined },
+            { expectedValuePresent: true as const, expectedValue: -15 },
+            { expectedValuePresent: true as const, expectedValue: undefined },
+            { expectedValuePresent: undefined, expectedValue: -20 },
+        ])(
+            'rejects present-restore inverse paired with redo $expectedValuePresent / $expectedValue',
+            (redoOverrides) => {
+                expect(
+                    validate({
+                        action: action(),
+                        inverseAction: guardedInverse({ value: -20, expectedValue: -45 }),
+                        redoAction: guardedRedo({ value: -45, ...redoOverrides }),
+                    })
+                ).toBe(false);
+            }
+        );
+    });
+
+    describe('topology and eligibility guard checks', () => {
+        it.each([
+            { field: 'expectedTrackId', value: 'other-track' },
+            { field: 'expectedDeviceType', value: 'builtin-reverb' },
+            { field: 'expectedDeviceIds', value: [DEVICE_ID, 'extra-device'] },
+            { field: 'expectedTrackFrozen', value: true },
+        ] as const)('rejects mismatched $field between forward and inverse', ({ field, value }) => {
+            expect(
+                validate({
+                    action: action({ [field]: value }),
+                    inverseAction: guardedInverse(),
+                    redoAction: guardedRedo(),
+                })
+            ).toBe(false);
+        });
+
+        it.each([
+            { field: 'expectedTrackId', value: 'other-track' },
+            { field: 'expectedDeviceType', value: 'builtin-reverb' },
+            { field: 'expectedDeviceIds', value: [DEVICE_ID, 'extra-device'] },
+            { field: 'expectedTrackFrozen', value: true },
+        ] as const)('rejects mismatched $field between inverse and redo', ({ field, value }) => {
+            expect(
+                validate({
+                    action: action(),
+                    inverseAction: guardedInverse(),
+                    redoAction: guardedRedo({ [field]: value }),
+                })
+            ).toBe(false);
+        });
+
+        it('rejects expectedDeviceIds that do not contain deviceId', () => {
+            expect(
+                validate({
+                    action: action(),
+                    inverseAction: guardedInverse({ expectedDeviceIds: [OTHER_DEVICE_ID] }),
+                    redoAction: guardedRedo({ expectedDeviceIds: [OTHER_DEVICE_ID] }),
+                })
+            ).toBe(false);
+        });
+    });
+
+    describe('self-contradiction and forward/inverse disagreement checks', () => {
+        it('rejects forward with expectedValuePresent: false and expectedValue set', () => {
+            expect(
+                validate({
+                    action: action({ expectedValuePresent: false, expectedValue: -20 }),
+                    inverseAction: guardedInverse({ deleteParameter: true }),
+                    redoAction: guardedRedo({ expectedValuePresent: false, expectedValue: undefined }),
+                })
+            ).toBe(false);
+        });
+
+        it('rejects forward with deleteParameter: true', () => {
+            expect(
+                validate({
+                    action: action({ deleteParameter: true }),
+                    inverseAction: guardedInverse(),
+                    redoAction: guardedRedo(),
+                })
+            ).toBe(false);
+        });
+
+        it('rejects redo with deleteParameter: true', () => {
+            expect(
+                validate({
+                    action: action(),
+                    inverseAction: guardedInverse(),
+                    redoAction: guardedRedo({ deleteParameter: true }),
+                })
+            ).toBe(false);
+        });
+
+        it('rejects non-finite values and expectedValues', () => {
+            expect(
+                validate({
+                    action: action({ value: Number.NaN }),
+                    inverseAction: guardedInverse(),
+                    redoAction: guardedRedo(),
+                })
+            ).toBe(false);
+            expect(
+                validate({
+                    action: action(),
+                    inverseAction: guardedInverse({ expectedValue: Number.POSITIVE_INFINITY }),
+                    redoAction: guardedRedo(),
+                })
+            ).toBe(false);
+        });
+
+        it('rejects forward.expectedValue disagreeing with inverse.value', () => {
+            expect(
+                validate({
+                    action: action({ expectedValue: -10 }),
+                    inverseAction: guardedInverse({ value: -20 }),
+                    redoAction: guardedRedo({ expectedValue: -20 }),
+                })
+            ).toBe(false);
+        });
+
+        it('rejects forward.expectedValue set when inverse deletes parameter', () => {
+            expect(
+                validate({
+                    action: action({ paramId: 'comp-auto-makeup', value: 1, expectedValue: 0 }),
+                    inverseAction: guardedInverse({
+                        paramId: 'comp-auto-makeup',
+                        value: 0,
+                        expectedValue: 1,
+                        deleteParameter: true,
+                    }),
+                    redoAction: guardedRedo({
+                        paramId: 'comp-auto-makeup',
+                        value: 1,
+                        expectedValuePresent: false,
+                        expectedValue: undefined,
+                    }),
+                })
+            ).toBe(false);
+        });
+
+        it('rejects forward.expectedValuePresent: false without inverse.deleteParameter: true', () => {
+            expect(
+                validate({
+                    action: action({ paramId: 'comp-auto-makeup', value: 1, expectedValuePresent: false }),
+                    inverseAction: guardedInverse({
+                        paramId: 'comp-auto-makeup',
+                        value: 0,
+                        expectedValue: 1,
+                        deleteParameter: undefined,
+                    }),
+                    redoAction: guardedRedo({
+                        paramId: 'comp-auto-makeup',
+                        value: 1,
+                        expectedValuePresent: true,
+                        expectedValue: 0,
+                    }),
+                })
+            ).toBe(false);
+        });
+
+        it('rejects forward.expectedValuePresent: true paired with inverse.deleteParameter: true', () => {
+            expect(
+                validate({
+                    action: action({ paramId: 'comp-auto-makeup', value: 1, expectedValuePresent: true }),
+                    inverseAction: guardedInverse({
+                        paramId: 'comp-auto-makeup',
+                        value: 0,
+                        expectedValue: 1,
+                        deleteParameter: true,
+                    }),
+                    redoAction: guardedRedo({
+                        paramId: 'comp-auto-makeup',
+                        value: 1,
+                        expectedValuePresent: false,
+                        expectedValue: undefined,
+                    }),
+                })
+            ).toBe(false);
+        });
+
+        it('rejects downgrading a guarded forward action to an unguarded legacy inverse', () => {
+            expect(
+                validate({
+                    action: action({ expectedTrackId: TRACK_ID }),
+                    inverseAction: action({ value: -20 }),
+                    redoAction: action({ value: -45 }),
+                })
+            ).toBe(false);
+        });
+    });
+
+    describe('mixed guarded/legacy legs and missing inverse checks', () => {
+        it('rejects guarded inverse paired with legacy redo', () => {
+            expect(
+                validate({
+                    action: action(),
+                    inverseAction: guardedInverse(),
+                    redoAction: action({ value: -45 }),
+                })
+            ).toBe(false);
+        });
+
+        it('rejects legacy inverse paired with guarded redo', () => {
+            expect(
+                validate({
+                    action: action(),
+                    inverseAction: action({ value: -20 }),
+                    redoAction: guardedRedo(),
+                })
+            ).toBe(false);
+        });
+
+        it('rejects partially guarded inverse', () => {
+            expect(
+                validate({
+                    action: action(),
+                    inverseAction: action({ value: -20, expectedTrackId: TRACK_ID }),
+                })
+            ).toBe(false);
+        });
+
+        it('rejects legacy redoAction with value disagreeing with forward value', () => {
+            expect(
+                validate({
+                    action: action({ value: -45 }),
+                    inverseAction: action({ value: -20 }),
+                    redoAction: action({ value: -30 }),
+                })
+            ).toBe(false);
+        });
+
+        it('rejects inverseAction: null paired with a defined redoAction', () => {
+            expect(
+                validate({
+                    action: action(),
+                    inverseAction: null,
+                    redoAction: action(),
+                })
+            ).toBe(false);
+        });
+    });
+
+    describe('policy and unit agreement', () => {
+        it('rejects mismatched automationRecordingPolicy across legs', () => {
+            expect(
+                validate({
+                    action: action({ automationRecordingPolicy: 'suppressed' }),
+                    inverseAction: guardedInverse({ automationRecordingPolicy: undefined }),
+                    redoAction: guardedRedo({ automationRecordingPolicy: 'suppressed' }),
+                })
+            ).toBe(false);
+        });
+
+        it('rejects mismatched valueUnit across legs', () => {
+            expect(
+                validate({
+                    action: action({ valueUnit: 'dB' }),
+                    inverseAction: guardedInverse({ valueUnit: 'dB' }),
+                    redoAction: guardedRedo({ valueUnit: 'ms' }),
+                })
+            ).toBe(false);
+        });
+    });
+
+    describe('valid persisted replay pairs', () => {
+        it('accepts guarded present-parameter edit including clamped out-of-range forward value', () => {
+            // comp-threshold minValue is -60, so -99 clamps to -60.
+            expect(
+                validate({
+                    action: action({ value: -99 }),
+                    inverseAction: guardedInverse({ value: -20, expectedValue: -60 }),
+                    redoAction: guardedRedo({ value: -60, expectedValue: -20 }),
+                })
+            ).toBe(true);
+        });
+
+        it('accepts guarded absent-parameter edit with guarded forward', () => {
+            expect(
+                validate({
+                    action: action({
+                        paramId: 'comp-auto-makeup',
+                        value: 1,
+                        expectedTrackId: TRACK_ID,
+                        expectedDeviceType: DEVICE_TYPE,
+                        expectedDeviceIds: [...DEVICE_IDS],
+                        expectedValuePresent: false,
+                        expectedTrackFrozen: false,
+                    }),
+                    inverseAction: guardedInverse({
+                        paramId: 'comp-auto-makeup',
+                        value: 0,
+                        expectedValue: 1,
+                        deleteParameter: true,
+                    }),
+                    redoAction: guardedRedo({
+                        paramId: 'comp-auto-makeup',
+                        value: 1,
+                        expectedValuePresent: false,
+                        expectedValue: undefined,
+                    }),
+                })
+            ).toBe(true);
+        });
+
+        it('accepts guarded forward carrying explicit topology and value guards', () => {
+            expect(
+                validate({
+                    action: action({
+                        value: -45,
+                        expectedTrackId: TRACK_ID,
+                        expectedDeviceType: DEVICE_TYPE,
+                        expectedDeviceIds: [...DEVICE_IDS],
+                        expectedValue: -20,
+                        expectedValuePresent: true,
+                        expectedTrackFrozen: false,
+                    }),
+                    inverseAction: guardedInverse({ value: -20, expectedValue: -45 }),
+                    redoAction: guardedRedo({ value: -45, expectedValue: -20 }),
+                })
+            ).toBe(true);
+        });
+
+        it('accepts valid legacy unguarded pairs with and without redoAction', () => {
+            expect(
+                validate({
+                    action: action({ value: -45 }),
+                    inverseAction: action({ value: -20 }),
+                    redoAction: action({ value: -45 }),
+                })
+            ).toBe(true);
+            expect(
+                validate({
+                    action: action({ value: -45, valueUnit: 'dB', automationRecordingPolicy: 'suppressed' }),
+                    inverseAction: action({ value: -20, valueUnit: 'dB', automationRecordingPolicy: 'suppressed' }),
+                })
+            ).toBe(true);
+        });
+
+        it('accepts null inverse with undefined redo, and valid guarded inverse with undefined redo', () => {
+            expect(
+                validate({
+                    action: action(),
+                    inverseAction: null,
+                })
+            ).toBe(true);
+            expect(
+                validate({
+                    action: action(),
+                    inverseAction: guardedInverse(),
+                })
+            ).toBe(true);
+        });
+    });
+});
