@@ -31,10 +31,11 @@ export function prepareRecordedControllersCommit(input: Parameters<typeof planRe
     const state = recordedControllerTakeState;
     const buffer = state.buffers.get(clipId);
     const carried = state.carriedOverClips.get(clipId);
-    const ccIds = buffer?.cc.map((row) => row.id) ?? [];
-    const bendIds = buffer?.pitchBend.map((row) => row.id) ?? [];
     const seeds = [state.heldPedalSeeds, state.bendRangeSeeds, state.heldWheelSeeds].map((map) => map.get(clipId));
     const rows = structuredClone(planRecordedControllers(input));
+    const ccIds = buffer?.cc.map((row) => row.id) ?? [];
+    const bendIds = buffer?.pitchBend.map((row) => row.id) ?? [];
+    const stateAfterDeclared = carried?.declared?.stateAfter;
     let finished = false;
 
     async function finish(): Promise<void> {
@@ -55,6 +56,9 @@ export function prepareRecordedControllersCommit(input: Parameters<typeof planRe
         buffer?.cc.splice(0, ccIds.length);
         buffer?.pitchBend.splice(0, bendIds.length);
         const hasSuffix = !!buffer && (buffer.notes.length > 0 || buffer.cc.length > 0 || buffer.pitchBend.length > 0);
+        if (hasSuffix && stateAfterDeclared !== undefined) {
+            buffer.registeredStateAtFirstRow = stateAfterDeclared;
+        }
         if (!hasSuffix) {
             state.buffers.delete(clipId);
         }

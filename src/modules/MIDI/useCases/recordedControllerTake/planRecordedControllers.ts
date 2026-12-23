@@ -3,6 +3,7 @@ import { recordedControllerTakeState } from '../../repositories/webMidi/recorded
 import { clipMediaOriginBeat } from '../../services/clipMediaOriginBeat';
 import { pitchBendLaneKey } from '../../services/pitchBendLaneKey';
 
+import { declareOverdubRegisteredState } from './declareOverdubRegisteredState';
 import { planPedalLifts } from './planPedalLifts';
 
 /** The clip a take's rows are planned for, as the timeline holds it. */
@@ -59,10 +60,13 @@ function isRecordedAtBeatZero<TRow extends { beat: number }>(
  */
 export function planRecordedControllers({ clip }: PlanRecordedControllersInput): RecordedControllerPlan {
     const { buffers, openedClipIds, heldPedalSeeds, bendRangeSeeds, heldWheelSeeds } = recordedControllerTakeState;
+    const opened = openedClipIds.has(clip.id);
+    if (opened && recordedControllerTakeState.carriedOverClips.has(clip.id)) {
+        declareOverdubRegisteredState(clip.id);
+    }
     const buffer = buffers.get(clip.id);
     const recordedCc = buffer?.cc ?? [];
     const recordedPitchBend = buffer?.pitchBend ?? [];
-    const opened = openedClipIds.has(clip.id);
     const seedRows = ((opened ? heldPedalSeeds.get(clip.id) : undefined) ?? []).filter(
         (seed) =>
             !isRecordedAtBeatZero(
