@@ -840,7 +840,7 @@ describe('AppShell', () => {
             expect(tabs.length).toBeGreaterThanOrEqual(9);
             expect(tabs.map((t) => t.textContent)).toContain('Mixer');
             const dockHeader = screen.getByRole('button', { name: 'Close bottom dock' }).parentElement;
-            expect(dockHeader).toHaveClass('daw-header-band');
+            expect(dockHeader).toHaveClass('bg-surface-panel', 'border-b', 'border-shadow-edge');
             expect(dockHeader).not.toHaveAttribute('style');
             expect(dockHeader).toContainElement(tablist);
             expect(screen.getByRole('tabpanel').parentElement).toHaveClass('bg-surface-base', 'border-t');

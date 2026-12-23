@@ -14,13 +14,28 @@ export const DawMenuSectionLabel = ({ className, children, ...props }: DawMenuSe
 type DawMenuSeparatorProps = HTMLAttributes<HTMLDivElement>;
 
 export const DawMenuSeparator = ({ className, ...props }: DawMenuSeparatorProps): ReactElement => (
-    <div className={cn('mx-2 my-1 border-t border-border-soft', className)} {...props} />
+    <div
+        className={cn('mx-1 my-0.5 border-t border-shadow-edge shadow-[0_1px_0_var(--color-light-edge)]', className)}
+        {...props}
+    />
 );
 
-type DawMenuMutedRowProps = HTMLAttributes<HTMLDivElement>;
+type DawMenuMutedRowProps = HTMLAttributes<HTMLDivElement> & {
+    tone?: 'muted' | 'strong';
+};
 
-export const DawMenuMutedRow = ({ className, children, ...props }: DawMenuMutedRowProps): ReactElement => (
-    <div className={cn('px-3 py-1 text-caption text-text-tertiary', className)} {...props}>
+const MUTED_ROW_TONE_CLASS_NAMES: Record<NonNullable<DawMenuMutedRowProps['tone']>, string> = {
+    muted: 'text-text-tertiary',
+    strong: 'flex items-center gap-1 font-medium text-text-tertiary',
+};
+
+export const DawMenuMutedRow = ({
+    tone = 'muted',
+    className,
+    children,
+    ...props
+}: DawMenuMutedRowProps): ReactElement => (
+    <div className={cn('px-2 py-1 text-caption', MUTED_ROW_TONE_CLASS_NAMES[tone], className)} {...props}>
         {children}
     </div>
 );

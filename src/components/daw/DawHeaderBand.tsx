@@ -3,12 +3,38 @@ import { type HTMLAttributes, type ReactElement, type ReactNode } from 'react';
 import { Row } from '#/components/layout';
 import { cn } from '#/utils/Styles/cn';
 
+type DawHeaderBandTone = 'muted' | 'strong';
+type DawHeaderBandSize = 'compact' | 'default' | 'roomy';
+
 type DawHeaderBandProps = Omit<HTMLAttributes<HTMLDivElement>, 'title'> & {
     title?: ReactNode;
     actions?: ReactNode;
     startSlot?: ReactNode;
     titleClassName?: string;
+    /** Shorthand for `size="compact"`, used only when `size` is absent. */
     compact?: boolean;
+    size?: DawHeaderBandSize;
+    tone?: DawHeaderBandTone;
+};
+
+const BAND_CLASS_NAME = 'bg-surface-panel border-b border-shadow-edge shadow-[0_1px_0_var(--color-light-edge)]';
+
+const TITLE_CLASS_NAMES: Record<DawHeaderBandTone, string> = {
+    muted: 'text-caption font-medium text-muted-foreground',
+    strong: 'text-xs font-medium text-foreground',
+};
+
+const PADDING_CLASS_NAMES: Record<DawHeaderBandSize, string> = {
+    compact: 'px-2 py-1',
+    default: 'px-3 py-1.5',
+    roomy: 'px-4 py-3',
+};
+
+const readSize = (size: DawHeaderBandSize | undefined, compact: boolean): DawHeaderBandSize => {
+    if (size !== undefined) {
+        return size;
+    }
+    return compact ? 'compact' : 'default';
 };
 
 export const DawHeaderBand = ({
@@ -17,15 +43,17 @@ export const DawHeaderBand = ({
     startSlot,
     titleClassName,
     compact = false,
+    size,
+    tone = 'muted',
     className,
     children,
     ...props
 }: DawHeaderBandProps): ReactElement => {
-    const paddingClassName = compact ? 'px-2 py-1' : 'px-3 py-1.5';
+    const paddingClassName = PADDING_CLASS_NAMES[readSize(size, compact)];
 
     if (title === undefined && actions === undefined && startSlot === undefined) {
         return (
-            <div className={cn('daw-header-band min-w-0 shrink-0', paddingClassName, className)} {...props}>
+            <div className={cn(BAND_CLASS_NAME, 'min-w-0 shrink-0', paddingClassName, className)} {...props}>
                 {children}
             </div>
         );
@@ -36,15 +64,13 @@ export const DawHeaderBand = ({
             justify="between"
             gap={2}
             shrink={false}
-            className={cn('daw-header-band min-w-0', paddingClassName, className)}
+            className={cn(BAND_CLASS_NAME, 'min-w-0', paddingClassName, className)}
             {...props}
         >
             <Row gap={2} className="min-w-0">
                 {startSlot}
                 {title !== undefined ? (
-                    <span className={cn('text-caption font-medium text-muted-foreground', titleClassName)}>
-                        {title}
-                    </span>
+                    <span className={cn(TITLE_CLASS_NAMES[tone], titleClassName)}>{title}</span>
                 ) : null}
                 {children}
             </Row>
