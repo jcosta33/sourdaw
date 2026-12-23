@@ -13655,7 +13655,7 @@
     },
     "src/modules/MIDI/services/transformMidiGlobalTimeState.ts": {
         "eslint/complexity": {
-            "count": 4
+            "count": 3
         },
         "eslint/max-depth": {
             "count": 2
