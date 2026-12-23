@@ -1,0 +1,223 @@
+import { isRecord } from '#/utils/structuralEquality';
+
+const LFO_WAVEFORMS: ReadonlySet<string> = new Set(['sine', 'square', 'saw', 'triangle', 'random']);
+const TRIGGER_MODES: ReadonlySet<string> = new Set(['midi', 'audio', 'sync']);
+
+const SIDECHAIN_ROUTE_KEYS = [
+    'id',
+    'sourceTrackId',
+    'targetTrackId',
+    'targetDeviceId',
+    'targetParameterId',
+    'gain',
+] as const;
+const MODULATOR_KEYS = ['id', 'name', 'trackId', 'kind', 'config', 'mappings', 'enabled'] as const;
+const LFO_CONFIG_KEYS = ['kind', 'waveform', 'rate', 'sync', 'phase', 'depth'] as const;
+const ENVELOPE_CONFIG_KEYS = ['kind', 'attack', 'decay', 'sustain', 'release', 'triggerMode'] as const;
+const STEP_CONFIG_KEYS = ['kind', 'steps', 'rate', 'smooth'] as const;
+const MODULATION_MAPPING_KEYS = ['targetTrackId', 'targetDeviceId', 'targetParamId', 'amount'] as const;
+const INCOMING_MAPPING_REQUIRED_KEYS = ['modulatorId', 'mapping'] as const;
+const INCOMING_MAPPING_OPTIONAL_KEYS = ['targetOrder'] as const;
+const MODULATION_TARGET_KEYS = ['targetTrackId', 'targetDeviceId', 'targetParamId'] as const;
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+    if (!isRecord(value)) {
+        return false;
+    }
+    const proto: unknown = Object.getPrototypeOf(value);
+    return proto === Object.prototype || proto === null;
+}
+
+function hasAllowedKeys(
+    value: Record<string, unknown>,
+    requiredKeys: readonly string[],
+    optionalKeys: readonly string[] = []
+): boolean {
+    const allowed = new Set([...requiredKeys, ...optionalKeys]);
+    return (
+        requiredKeys.every((key) => Object.hasOwn(value, key)) && Object.keys(value).every((key) => allowed.has(key))
+    );
+}
+
+function isDenseArray(value: unknown): value is unknown[] {
+    return Array.isArray(value) && Object.keys(value).length === value.length;
+}
+
+function isNonEmptyString(value: unknown): value is string {
+    return typeof value === 'string' && value.length > 0;
+}
+
+function isFiniteNumber(value: unknown): value is number {
+    return typeof value === 'number' && Number.isFinite(value);
+}
+
+export function isValidSidechainRoutes(value: unknown, trackId: string): string[] | null {
+    if (!isDenseArray(value)) {
+        return null;
+    }
+    const routeIds = new Set<string>();
+    const sourceDevicePairs = new Set<string>();
+    for (const route of value) {
+        if (
+            !isPlainRecord(route) ||
+            !hasAllowedKeys(route, SIDECHAIN_ROUTE_KEYS) ||
+            !isNonEmptyString(route.id) ||
+            !isNonEmptyString(route.sourceTrackId) ||
+            !isNonEmptyString(route.targetTrackId) ||
+            !isNonEmptyString(route.targetDeviceId) ||
+            !isNonEmptyString(route.targetParameterId) ||
+            !isFiniteNumber(route.gain) ||
+            route.gain < 0
+        ) {
+            return null;
+        }
+        const pairKey = JSON.stringify([route.sourceTrackId, route.targetDeviceId]);
+        const touchesTrack = route.sourceTrackId === trackId || route.targetTrackId === trackId;
+        if (!touchesTrack || routeIds.has(route.id) || sourceDevicePairs.has(pairKey)) {
+            return null;
+        }
+        routeIds.add(route.id);
+        sourceDevicePairs.add(pairKey);
+    }
+    return [...routeIds];
+}
+
+function isValidModulatorConfig(config: unknown, kind: unknown): boolean {
+    if (!isPlainRecord(config)) {
+        return false;
+    }
+    if (kind === 'lfo') {
+        return (
+            hasAllowedKeys(config, LFO_CONFIG_KEYS) &&
+            config.kind === 'lfo' &&
+            typeof config.waveform === 'string' &&
+            LFO_WAVEFORMS.has(config.waveform) &&
+            isFiniteNumber(config.rate) &&
+            typeof config.sync === 'boolean' &&
+            isFiniteNumber(config.phase) &&
+            isFiniteNumber(config.depth)
+        );
+    }
+    if (kind === 'envelope') {
+        return (
+            hasAllowedKeys(config, ENVELOPE_CONFIG_KEYS) &&
+            config.kind === 'envelope' &&
+            isFiniteNumber(config.attack) &&
+            isFiniteNumber(config.decay) &&
+            isFiniteNumber(config.sustain) &&
+            isFiniteNumber(config.release) &&
+            typeof config.triggerMode === 'string' &&
+            TRIGGER_MODES.has(config.triggerMode)
+        );
+    }
+    if (kind === 'step') {
+        return (
+            hasAllowedKeys(config, STEP_CONFIG_KEYS) &&
+            config.kind === 'step' &&
+            isDenseArray(config.steps) &&
+            config.steps.every(isFiniteNumber) &&
+            isFiniteNumber(config.rate) &&
+            isFiniteNumber(config.smooth)
+        );
+    }
+    return false;
+}
+
+function readTargetKey(value: Record<string, unknown>): string | null {
+    if (
+        !isNonEmptyString(value.targetTrackId) ||
+        !isNonEmptyString(value.targetDeviceId) ||
+        !isNonEmptyString(value.targetParamId)
+    ) {
+        return null;
+    }
+    return JSON.stringify([value.targetTrackId, value.targetDeviceId, value.targetParamId]);
+}
+
+function isValidModulationMapping(value: unknown): string | null {
+    if (!isPlainRecord(value) || !hasAllowedKeys(value, MODULATION_MAPPING_KEYS) || !isFiniteNumber(value.amount)) {
+        return null;
+    }
+    return readTargetKey(value);
+}
+
+export function isValidOwnedModulators(value: unknown, trackId: string): Set<string> | null {
+    if (!isDenseArray(value)) {
+        return null;
+    }
+    const modulatorIds = new Set<string>();
+    for (const modulator of value) {
+        if (
+            !isPlainRecord(modulator) ||
+            !hasAllowedKeys(modulator, MODULATOR_KEYS) ||
+            !isNonEmptyString(modulator.id) ||
+            typeof modulator.name !== 'string' ||
+            modulator.trackId !== trackId ||
+            typeof modulator.enabled !== 'boolean' ||
+            !isValidModulatorConfig(modulator.config, modulator.kind) ||
+            !isDenseArray(modulator.mappings) ||
+            modulatorIds.has(modulator.id)
+        ) {
+            return null;
+        }
+        const targets = new Set<string>();
+        for (const mapping of modulator.mappings) {
+            const targetKey = isValidModulationMapping(mapping);
+            if (targetKey === null || targets.has(targetKey)) {
+                return null;
+            }
+            targets.add(targetKey);
+        }
+        modulatorIds.add(modulator.id);
+    }
+    return modulatorIds;
+}
+
+function isValidTargetOrder(value: unknown): boolean {
+    if (!isDenseArray(value)) {
+        return false;
+    }
+    const targets = new Set<string>();
+    for (const entry of value) {
+        if (!isPlainRecord(entry) || !hasAllowedKeys(entry, MODULATION_TARGET_KEYS)) {
+            return false;
+        }
+        const targetKey = readTargetKey(entry);
+        if (targetKey === null || targets.has(targetKey)) {
+            return false;
+        }
+        targets.add(targetKey);
+    }
+    return true;
+}
+
+export function isValidIncomingMappings(
+    value: unknown,
+    trackId: string,
+    ownedModulatorIds: ReadonlySet<string>
+): boolean {
+    if (!isDenseArray(value)) {
+        return false;
+    }
+    for (const entry of value) {
+        if (
+            !isPlainRecord(entry) ||
+            !hasAllowedKeys(entry, INCOMING_MAPPING_REQUIRED_KEYS, INCOMING_MAPPING_OPTIONAL_KEYS) ||
+            !isNonEmptyString(entry.modulatorId) ||
+            ownedModulatorIds.has(entry.modulatorId) ||
+            isValidModulationMapping(entry.mapping) === null ||
+            !isPlainRecord(entry.mapping) ||
+            entry.mapping.targetTrackId !== trackId
+        ) {
+            return false;
+        }
+        if (
+            Object.hasOwn(entry, 'targetOrder') &&
+            entry.targetOrder !== undefined &&
+            !isValidTargetOrder(entry.targetOrder)
+        ) {
+            return false;
+        }
+    }
+    return true;
+}

@@ -1,0 +1,403 @@
+import { isExactAutomationLaneSnapshots } from '#/modules/Automation/useCases';
+import { decodeMidiClipDataSnapshots } from '#/modules/MIDI/useCases';
+import { type AppAction } from '#/utils/handlerContract';
+import { isRecord, valuesEqual } from '#/utils/structuralEquality';
+
+import { isExactTrackSnapshot } from '../../stores/isExactTrackSnapshot';
+import { decodeExactTakeLaneSnapshots } from '../../stores/takeLaneStore';
+import { decodeRestoredTrackRows } from '../../useCases/decodeRestoredTrackRows';
+import { clipSatelliteStateCodec } from '../../useCases/timeOperations/clipSatelliteStateCodec';
+
+import {
+    isValidIncomingMappings,
+    isValidOwnedModulators,
+    isValidSidechainRoutes,
+} from './isRestoreTrackModulationAndSidechainValid';
+
+type RestoreTrackPayload = Extract<AppAction, { type: 'restoreTrack' }>['payload'];
+type RestoreTracksPayload = Extract<AppAction, { type: 'restoreTracks' }>['payload'];
+
+const REMOVABLE_TRACK_KINDS: ReadonlySet<string> = new Set(['audio', 'midi', 'bus', 'folder']);
+
+const REQUIRED_RESTORE_KEYS = [
+    'trackId',
+    'trackSnapshot',
+    'trackName',
+    'trackKind',
+    'trackGain',
+    'trackParentId',
+    'trackIndex',
+    'wasSelected',
+    'routingPatches',
+    'automationLaneSnapshots',
+    'clipSatellites',
+    'midiNotesByClipId',
+    'midiCcByClipId',
+    'midiPitchBendByClipId',
+    'takeLaneSnapshots',
+    'sidechainRouteSnapshots',
+    'ownedModulatorSnapshots',
+    'incomingModulationMappingSnapshots',
+] as const;
+
+const OPTIONAL_RESTORE_KEYS = ['batchRestoreTracks', 'listOrder'] as const;
+const ROUTING_PATCH_KEYS = ['trackId', 'expected', 'replacement'] as const;
+const ROUTING_STATE_KEYS = ['outputId', 'sends'] as const;
+const SEND_KEYS = ['busId', 'level', 'preFader'] as const;
+const BATCH_RESTORE_TRACK_KEYS = ['trackId', 'trackIndex'] as const;
+const LIST_ORDER_KEYS = ['trackIds', 'automationLaneIds', 'takeLaneIds', 'sidechainRouteIds', 'modulatorIds'] as const;
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+    if (!isRecord(value)) {
+        return false;
+    }
+    const proto: unknown = Object.getPrototypeOf(value);
+    return proto === Object.prototype || proto === null;
+}
+
+function hasAllowedKeys(
+    value: Record<string, unknown>,
+    requiredKeys: readonly string[],
+    optionalKeys: readonly string[] = []
+): boolean {
+    const allowed = new Set([...requiredKeys, ...optionalKeys]);
+    return (
+        requiredKeys.every((key) => Object.hasOwn(value, key)) && Object.keys(value).every((key) => allowed.has(key))
+    );
+}
+
+function isDenseArray(value: unknown): value is unknown[] {
+    return Array.isArray(value) && Object.keys(value).length === value.length;
+}
+
+function isNonEmptyString(value: unknown): value is string {
+    return typeof value === 'string' && value.length > 0;
+}
+
+function isFiniteNumber(value: unknown): value is number {
+    return typeof value === 'number' && Number.isFinite(value);
+}
+
+function isNonNegativeSafeInt(value: unknown): value is number {
+    return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+function isUniqueNonEmptyStringArray(value: unknown): value is string[] {
+    if (!isDenseArray(value)) {
+        return false;
+    }
+    const seen = new Set<string>();
+    for (const item of value) {
+        if (!isNonEmptyString(item) || seen.has(item)) {
+            return false;
+        }
+        seen.add(item);
+    }
+    return true;
+}
+
+function isValidRoutingState(value: unknown): boolean {
+    if (!isPlainRecord(value) || !hasAllowedKeys(value, ROUTING_STATE_KEYS)) {
+        return false;
+    }
+    if (!isNonEmptyString(value.outputId) || !isDenseArray(value.sends)) {
+        return false;
+    }
+    const busIds = new Set<string>();
+    for (const send of value.sends) {
+        if (
+            !isPlainRecord(send) ||
+            !hasAllowedKeys(send, SEND_KEYS) ||
+            !isNonEmptyString(send.busId) ||
+            !isFiniteNumber(send.level) ||
+            send.level < 0 ||
+            typeof send.preFader !== 'boolean' ||
+            busIds.has(send.busId)
+        ) {
+            return false;
+        }
+        busIds.add(send.busId);
+    }
+    return true;
+}
+
+function isValidRoutingPatches(value: unknown, trackId: string): boolean {
+    if (!isDenseArray(value)) {
+        return false;
+    }
+    const patchTrackIds = new Set<string>();
+    for (const patch of value) {
+        if (
+            !isPlainRecord(patch) ||
+            !hasAllowedKeys(patch, ROUTING_PATCH_KEYS) ||
+            !isNonEmptyString(patch.trackId) ||
+            patch.trackId === trackId ||
+            patchTrackIds.has(patch.trackId) ||
+            !isValidRoutingState(patch.expected) ||
+            !isValidRoutingState(patch.replacement) ||
+            valuesEqual(patch.expected, patch.replacement)
+        ) {
+            return false;
+        }
+        patchTrackIds.add(patch.trackId);
+    }
+    return true;
+}
+
+function isValidMidiMap(value: unknown, ownClipIds: ReadonlySet<string>): value is Record<string, unknown[]> {
+    if (!isPlainRecord(value)) {
+        return false;
+    }
+    for (const [clipId, entries] of Object.entries(value)) {
+        if (!ownClipIds.has(clipId) || !isDenseArray(entries)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+function isValidMidiMaps(
+    notesMap: unknown,
+    ccMap: unknown,
+    pitchBendMap: unknown,
+    ownClipIds: ReadonlySet<string>
+): boolean {
+    if (
+        !isValidMidiMap(notesMap, ownClipIds) ||
+        !isValidMidiMap(ccMap, ownClipIds) ||
+        !isValidMidiMap(pitchBendMap, ownClipIds)
+    ) {
+        return false;
+    }
+    const allClipIds = new Set([...Object.keys(notesMap), ...Object.keys(ccMap), ...Object.keys(pitchBendMap)]);
+    for (const clipId of allClipIds) {
+        const decoded = decodeMidiClipDataSnapshots({
+            notesSnapshot: Object.hasOwn(notesMap, clipId) ? notesMap[clipId] : null,
+            controlChangeSnapshot: Object.hasOwn(ccMap, clipId) ? ccMap[clipId] : null,
+            pitchBendSnapshot: Object.hasOwn(pitchBendMap, clipId) ? pitchBendMap[clipId] : null,
+        });
+        if (decoded === null) {
+            return false;
+        }
+    }
+    return true;
+}
+
+function isValidClipSatellites(value: unknown, ownClipIds: ReadonlySet<string>): boolean {
+    const decoded = clipSatelliteStateCodec.decodeEntries(value);
+    return (
+        decoded !== null &&
+        decoded.every(
+            (entry) => ownClipIds.has(entry.clipId) && (entry.gainEnvelope !== null || entry.warpState !== null)
+        )
+    );
+}
+
+function isValidBatchRestoreTracks(value: unknown, trackId: string, trackIndex: number): boolean {
+    if (!isDenseArray(value) || value.length === 0) {
+        return false;
+    }
+    const seen = new Set<string>();
+    let containsSelf = false;
+    for (const entry of value) {
+        if (
+            !isPlainRecord(entry) ||
+            !hasAllowedKeys(entry, BATCH_RESTORE_TRACK_KEYS) ||
+            !isNonEmptyString(entry.trackId) ||
+            !isNonNegativeSafeInt(entry.trackIndex) ||
+            seen.has(entry.trackId)
+        ) {
+            return false;
+        }
+        seen.add(entry.trackId);
+        if (entry.trackId === trackId && entry.trackIndex === trackIndex) {
+            containsSelf = true;
+        }
+    }
+    return containsSelf;
+}
+
+function containsAllIds(list: readonly string[], requiredIds: Iterable<string>): boolean {
+    const present = new Set(list);
+    for (const id of requiredIds) {
+        if (!present.has(id)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+function isValidListOrder(
+    value: unknown,
+    expected: {
+        trackId: string;
+        automationLaneIds: readonly string[];
+        takeLaneIds: readonly string[];
+        sidechainRouteIds: readonly string[];
+        modulatorIds: ReadonlySet<string>;
+    }
+): boolean {
+    if (!isPlainRecord(value) || !hasAllowedKeys(value, LIST_ORDER_KEYS)) {
+        return false;
+    }
+    if (
+        !isUniqueNonEmptyStringArray(value.trackIds) ||
+        !isUniqueNonEmptyStringArray(value.automationLaneIds) ||
+        !isUniqueNonEmptyStringArray(value.takeLaneIds) ||
+        !isUniqueNonEmptyStringArray(value.sidechainRouteIds) ||
+        !isUniqueNonEmptyStringArray(value.modulatorIds)
+    ) {
+        return false;
+    }
+    return (
+        value.trackIds.includes(expected.trackId) &&
+        containsAllIds(value.automationLaneIds, expected.automationLaneIds) &&
+        containsAllIds(value.takeLaneIds, expected.takeLaneIds) &&
+        containsAllIds(value.sidechainRouteIds, expected.sidechainRouteIds) &&
+        containsAllIds(value.modulatorIds, expected.modulatorIds)
+    );
+}
+
+function hasUniqueIds(ids: readonly string[]): boolean {
+    return new Set(ids).size === ids.length;
+}
+
+/**
+ * Validates the complete owner-only `restoreTrack` session payload, preserving
+ * clipless/orphan take lanes (#7733) while rejecting unknown keys and foreign IDs.
+ */
+export function isRestoreTrackSessionPayload(payload: unknown): payload is RestoreTrackPayload {
+    if (!isPlainRecord(payload) || !hasAllowedKeys(payload, REQUIRED_RESTORE_KEYS, OPTIONAL_RESTORE_KEYS)) {
+        return false;
+    }
+    if (
+        !isNonEmptyString(payload.trackId) ||
+        typeof payload.trackKind !== 'string' ||
+        !REMOVABLE_TRACK_KINDS.has(payload.trackKind) ||
+        !isFiniteNumber(payload.trackGain) ||
+        payload.trackGain < 0 ||
+        !isNonNegativeSafeInt(payload.trackIndex) ||
+        typeof payload.wasSelected !== 'boolean'
+    ) {
+        return false;
+    }
+    if (!isExactTrackSnapshot(payload.trackSnapshot, payload.trackId) || !isDenseArray(payload.takeLaneSnapshots)) {
+        return false;
+    }
+    const decodedTakeLanes = decodeExactTakeLaneSnapshots(payload.takeLaneSnapshots);
+    if (
+        !decodedTakeLanes ||
+        !decodedTakeLanes.every((lane) => isNonEmptyString(lane.id) && lane.trackId === payload.trackId) ||
+        !hasUniqueIds(decodedTakeLanes.map((lane) => lane.id))
+    ) {
+        return false;
+    }
+    if (
+        !isExactAutomationLaneSnapshots(payload.automationLaneSnapshots) ||
+        !payload.automationLaneSnapshots.every((lane) => lane.trackId === payload.trackId)
+    ) {
+        return false;
+    }
+    const ownedModulatorIds = isValidOwnedModulators(payload.ownedModulatorSnapshots, payload.trackId);
+    const sidechainRouteIds = isValidSidechainRoutes(payload.sidechainRouteSnapshots, payload.trackId);
+    if (
+        !ownedModulatorIds ||
+        !sidechainRouteIds ||
+        !isValidRoutingPatches(payload.routingPatches, payload.trackId) ||
+        !isValidIncomingMappings(payload.incomingModulationMappingSnapshots, payload.trackId, ownedModulatorIds)
+    ) {
+        return false;
+    }
+    const restored = decodeRestoredTrackRows(payload as RestoreTrackPayload);
+    if (!restored) {
+        return false;
+    }
+    const { track, ownClipIds } = restored;
+    if (
+        payload.trackName !== track.name ||
+        payload.trackKind !== track.kind ||
+        payload.trackGain !== track.gain ||
+        payload.trackParentId !== track.parentId ||
+        !isValidClipSatellites(payload.clipSatellites, ownClipIds) ||
+        !isValidMidiMaps(payload.midiNotesByClipId, payload.midiCcByClipId, payload.midiPitchBendByClipId, ownClipIds)
+    ) {
+        return false;
+    }
+    if (
+        Object.hasOwn(payload, 'batchRestoreTracks') &&
+        payload.batchRestoreTracks !== undefined &&
+        !isValidBatchRestoreTracks(payload.batchRestoreTracks, payload.trackId, payload.trackIndex)
+    ) {
+        return false;
+    }
+    if (
+        Object.hasOwn(payload, 'listOrder') &&
+        payload.listOrder !== undefined &&
+        !isValidListOrder(payload.listOrder, {
+            trackId: payload.trackId,
+            automationLaneIds: payload.automationLaneSnapshots.map((lane) => lane.id),
+            takeLaneIds: decodedTakeLanes.map((lane) => lane.id),
+            sidechainRouteIds,
+            modulatorIds: ownedModulatorIds,
+        })
+    ) {
+        return false;
+    }
+    return true;
+}
+
+function addAllOrFail(target: Set<string>, items: Iterable<string>): boolean {
+    for (const item of items) {
+        if (target.has(item)) {
+            return false;
+        }
+        target.add(item);
+    }
+    return true;
+}
+
+/**
+ * Validates the owner-only `restoreTracks` payload and enforces cross-restore
+ * disjointness for tracks, held clips, automation lanes, take lanes, and owned modulators.
+ * Sidechain route IDs may be shared across two restored tracks referencing each other.
+ */
+export function isRestoreTracksSessionPayload(payload: unknown): payload is RestoreTracksPayload {
+    if (!isPlainRecord(payload) || !hasAllowedKeys(payload, ['restores']) || !isDenseArray(payload.restores)) {
+        return false;
+    }
+    if (payload.restores.length === 0) {
+        return false;
+    }
+    const trackIds = new Set<string>();
+    const clipIds = new Set<string>();
+    const automationLaneIds = new Set<string>();
+    const takeLaneIds = new Set<string>();
+    const modulatorIds = new Set<string>();
+
+    for (const restore of payload.restores) {
+        if (!isRestoreTrackSessionPayload(restore)) {
+            return false;
+        }
+        const restored = decodeRestoredTrackRows(restore);
+        if (
+            !restored ||
+            !addAllOrFail(trackIds, [restore.trackId]) ||
+            !addAllOrFail(clipIds, restored.ownClipIds) ||
+            !addAllOrFail(
+                automationLaneIds,
+                restore.automationLaneSnapshots.map((lane) => lane.id)
+            ) ||
+            !addAllOrFail(
+                takeLaneIds,
+                restored.takeLanes.map((lane) => lane.id)
+            ) ||
+            !addAllOrFail(
+                modulatorIds,
+                restore.ownedModulatorSnapshots.map((modulator) => modulator.id)
+            )
+        ) {
+            return false;
+        }
+    }
+    return true;
+}

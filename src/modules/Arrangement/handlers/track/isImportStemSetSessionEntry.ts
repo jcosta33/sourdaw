@@ -1,0 +1,339 @@
+import { type AppAction, type HandlerSessionActionEntry } from '#/utils/handlerContract';
+import { isRecord, valuesEqual } from '#/utils/structuralEquality';
+
+import { type StemImportRole } from '../../models/StemImportRole';
+import { isExactTrackSnapshot } from '../../stores/isExactTrackSnapshot';
+
+type DiscardImportedStemSetPayload = Extract<AppAction, { type: 'discardImportedStemSet' }>['payload'];
+type ImportStemSetActionPayload = Extract<AppAction, { type: 'importStemSet' }>['payload'];
+type StemSnapshot = ImportStemSetActionPayload['stems'][number];
+
+const STEM_ROLES: ReadonlySet<StemImportRole> = new Set<StemImportRole>([
+    'kick',
+    'snare',
+    'hi-hat',
+    'tom',
+    'percussion',
+    'bass',
+    'guitar-left',
+    'guitar-right',
+    'keys',
+    'synth',
+    'lead-vocal',
+    'backing-vocal',
+    'fx',
+    'other',
+]);
+
+const DISCARD_KEYS = ['folderId', 'stemTrackIds', 'guards'] as const;
+const GUARD_ENTRY_KEYS = ['trackId', 'generatedMidiStateGuard'] as const;
+const GUARD_KEYS = ['entityJson', 'midiByClipIdJson'] as const;
+
+const IMPORT_REQUIRED_KEYS = ['selectionId', 'groupName', 'projectTempo', 'folderId', 'stems'] as const;
+const IMPORT_OPTIONAL_KEYS = ['folderColor', 'folderAlternativeId'] as const;
+
+const STEM_REQUIRED_KEYS = [
+    'stemId',
+    'sourceName',
+    'role',
+    'sourceTempo',
+    'durationSeconds',
+    'sourceBytes',
+    'decodedBytes',
+    'audioBufferId',
+    'trackId',
+    'trackName',
+    'trackGain',
+    'trackPan',
+    'clipId',
+] as const;
+const STEM_OPTIONAL_KEYS = ['assetHash', 'assetLeaseId', 'trackColor', 'trackAlternativeId'] as const;
+
+const EMPTY_STEM_MIDI_GUARD = {
+    notes: { present: false, value: [] },
+    cc: { present: false, value: [] },
+    pitchBends: { present: false, value: [] },
+    migrated: false,
+} as const;
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+    if (!isRecord(value)) {
+        return false;
+    }
+    const proto: unknown = Object.getPrototypeOf(value);
+    return proto === Object.prototype || proto === null;
+}
+
+function hasAllowedKeys(
+    value: Record<string, unknown>,
+    requiredKeys: readonly string[],
+    optionalKeys: readonly string[] = []
+): boolean {
+    const allowed = new Set([...requiredKeys, ...optionalKeys]);
+    return (
+        requiredKeys.every((key) => Object.hasOwn(value, key)) && Object.keys(value).every((key) => allowed.has(key))
+    );
+}
+
+function isDenseArray(value: unknown): value is unknown[] {
+    return Array.isArray(value) && Object.keys(value).length === value.length;
+}
+
+function isNonEmptyString(value: unknown): value is string {
+    return typeof value === 'string' && value.length > 0;
+}
+
+function isFinitePositive(value: unknown): value is number {
+    return typeof value === 'number' && Number.isFinite(value) && value > 0;
+}
+
+function isFiniteNonNegative(value: unknown): value is number {
+    return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+}
+
+function isOptionalField(value: Record<string, unknown>, key: string, accepts: (field: unknown) => boolean): boolean {
+    return !Object.hasOwn(value, key) || value[key] === undefined || accepts(value[key]);
+}
+
+function parseJsonString(raw: string): { valid: true; value: unknown } | { valid: false } {
+    try {
+        return { valid: true, value: JSON.parse(raw) };
+    } catch {
+        return { valid: false };
+    }
+}
+
+type ParsedGuardTrack = {
+    track: ReturnType<typeof parseTrackFromGuard>;
+    midiByClipId: Record<string, unknown>;
+};
+
+function parseTrackFromGuard(entityJson: string, expectedTrackId: string) {
+    const parsed = parseJsonString(entityJson);
+    if (!parsed.valid || !isExactTrackSnapshot(parsed.value, expectedTrackId)) {
+        return null;
+    }
+    return parsed.value;
+}
+
+function parseGuardEntry(entry: unknown, expectedTrackId: string): ParsedGuardTrack | null {
+    if (!isPlainRecord(entry) || !hasAllowedKeys(entry, GUARD_ENTRY_KEYS) || entry.trackId !== expectedTrackId) {
+        return null;
+    }
+    const guard = entry.generatedMidiStateGuard;
+    if (
+        !isPlainRecord(guard) ||
+        !hasAllowedKeys(guard, GUARD_KEYS) ||
+        typeof guard.entityJson !== 'string' ||
+        typeof guard.midiByClipIdJson !== 'string'
+    ) {
+        return null;
+    }
+    const track = parseTrackFromGuard(guard.entityJson, expectedTrackId);
+    const midiParsed = parseJsonString(guard.midiByClipIdJson);
+    if (!track || !midiParsed.valid || !isPlainRecord(midiParsed.value)) {
+        return null;
+    }
+    return { track, midiByClipId: midiParsed.value };
+}
+
+function parseAndValidateDiscardGuards(payload: unknown): {
+    folder: NonNullable<ParsedGuardTrack['track']>;
+    stems: Array<NonNullable<ParsedGuardTrack['track']>>;
+} | null {
+    if (!isPlainRecord(payload) || !hasAllowedKeys(payload, DISCARD_KEYS)) {
+        return null;
+    }
+    if (
+        !isNonEmptyString(payload.folderId) ||
+        !isDenseArray(payload.stemTrackIds) ||
+        payload.stemTrackIds.length === 0
+    ) {
+        return null;
+    }
+    if (!payload.stemTrackIds.every(isNonEmptyString)) {
+        return null;
+    }
+    const targetIds = [payload.folderId, ...payload.stemTrackIds];
+    if (
+        new Set(targetIds).size !== targetIds.length ||
+        !isDenseArray(payload.guards) ||
+        payload.guards.length !== targetIds.length
+    ) {
+        return null;
+    }
+    const folderGuard = parseGuardEntry(payload.guards[0], payload.folderId);
+    if (
+        !folderGuard?.track ||
+        folderGuard.track.kind !== 'folder' ||
+        folderGuard.track.parentId !== null ||
+        folderGuard.track.clips.length > 0 ||
+        Object.keys(folderGuard.midiByClipId).length > 0
+    ) {
+        return null;
+    }
+    const stemTracks: Array<NonNullable<ParsedGuardTrack['track']>> = [];
+    const clipIds = new Set<string>();
+    for (let index = 1; index < targetIds.length; index += 1) {
+        const stemTrackId = targetIds[index]!;
+        const stemGuard = parseGuardEntry(payload.guards[index], stemTrackId);
+        const clip = stemGuard?.track?.clips[0];
+        if (
+            !stemGuard?.track ||
+            stemGuard.track.kind !== 'audio' ||
+            stemGuard.track.parentId !== payload.folderId ||
+            stemGuard.track.clips.length !== 1 ||
+            !clip ||
+            clip.type !== 'audio' ||
+            clip.trackId !== stemTrackId ||
+            clipIds.has(clip.id) ||
+            !valuesEqual(stemGuard.midiByClipId, { [clip.id]: EMPTY_STEM_MIDI_GUARD })
+        ) {
+            return null;
+        }
+        clipIds.add(clip.id);
+        stemTracks.push(stemGuard.track);
+    }
+    return { folder: folderGuard.track, stems: stemTracks };
+}
+
+export function isDiscardImportedStemSetSessionPayload(payload: unknown): payload is DiscardImportedStemSetPayload {
+    return parseAndValidateDiscardGuards(payload) !== null;
+}
+
+function isValidStemSnapshot(value: unknown, folderId: string): value is StemSnapshot {
+    if (!isPlainRecord(value) || !hasAllowedKeys(value, STEM_REQUIRED_KEYS, STEM_OPTIONAL_KEYS)) {
+        return false;
+    }
+    const validRequired =
+        isNonEmptyString(value.stemId) &&
+        isNonEmptyString(value.sourceName) &&
+        typeof value.role === 'string' &&
+        STEM_ROLES.has(value.role as StemImportRole) &&
+        isFinitePositive(value.sourceTempo) &&
+        isFinitePositive(value.durationSeconds) &&
+        isFiniteNonNegative(value.sourceBytes) &&
+        isFiniteNonNegative(value.decodedBytes) &&
+        isNonEmptyString(value.audioBufferId) &&
+        isNonEmptyString(value.trackId) &&
+        value.trackId !== folderId &&
+        isNonEmptyString(value.trackName) &&
+        isFiniteNonNegative(value.trackGain) &&
+        typeof value.trackPan === 'number' &&
+        Number.isFinite(value.trackPan) &&
+        value.trackPan >= -1 &&
+        value.trackPan <= 1 &&
+        isNonEmptyString(value.clipId);
+    if (!validRequired) {
+        return false;
+    }
+    const validOptional =
+        isOptionalField(value, 'assetHash', (field) => typeof field === 'string') &&
+        isOptionalField(value, 'assetLeaseId', (field) => typeof field === 'string') &&
+        isOptionalField(value, 'trackColor', (field) => typeof field === 'string') &&
+        isOptionalField(value, 'trackAlternativeId', isNonEmptyString);
+    return validOptional && Boolean(value.assetLeaseId) === Boolean(value.assetHash);
+}
+
+function isValidImportStemSetPayload(value: unknown): value is ImportStemSetActionPayload {
+    if (!isPlainRecord(value) || !hasAllowedKeys(value, IMPORT_REQUIRED_KEYS, IMPORT_OPTIONAL_KEYS)) {
+        return false;
+    }
+    if (
+        !isNonEmptyString(value.selectionId) ||
+        !isNonEmptyString(value.groupName) ||
+        !isFinitePositive(value.projectTempo) ||
+        !isNonEmptyString(value.folderId) ||
+        !isOptionalField(value, 'folderColor', (field) => typeof field === 'string') ||
+        !isOptionalField(value, 'folderAlternativeId', isNonEmptyString) ||
+        !isDenseArray(value.stems) ||
+        value.stems.length === 0
+    ) {
+        return false;
+    }
+    const stemIds = new Set<string>();
+    const trackIds = new Set<string>();
+    const clipIds = new Set<string>();
+    for (const stem of value.stems) {
+        if (
+            !isValidStemSnapshot(stem, value.folderId) ||
+            stemIds.has(stem.stemId) ||
+            trackIds.has(stem.trackId) ||
+            clipIds.has(stem.clipId)
+        ) {
+            return false;
+        }
+        stemIds.add(stem.stemId);
+        trackIds.add(stem.trackId);
+        clipIds.add(stem.clipId);
+    }
+    return true;
+}
+
+function stemGuardMatchesSnapshot(
+    track: NonNullable<ParsedGuardTrack['track']>,
+    stem: StemSnapshot,
+    projectTempo: number
+): boolean {
+    const clip = track.clips[0];
+    if (!clip) {
+        return false;
+    }
+    const expectedEndBeat = (stem.durationSeconds * stem.sourceTempo) / 60;
+    const expectedStretchRatio = projectTempo / stem.sourceTempo;
+    const expectedAssetHash = stem.assetHash ? stem.assetHash : undefined;
+    return (
+        track.name === stem.trackName &&
+        track.gain === stem.trackGain &&
+        track.pan === stem.trackPan &&
+        (!stem.trackColor || track.color === stem.trackColor) &&
+        (!stem.trackAlternativeId || track.activeAlternativeId === stem.trackAlternativeId) &&
+        clip.id === stem.clipId &&
+        clip.name === stem.trackName &&
+        clip.startBeat === 0 &&
+        clip.endBeat === expectedEndBeat &&
+        clip.audioBufferId === stem.audioBufferId &&
+        clip.assetHash === expectedAssetHash &&
+        clip.stretchMode === 'timestretch' &&
+        clip.stretchRatio === expectedStretchRatio
+    );
+}
+
+export function isImportStemSetSessionEntry(entry: HandlerSessionActionEntry): boolean {
+    if (
+        entry.action.type !== 'importStemSet' ||
+        entry.inverseAction?.type !== 'discardImportedStemSet' ||
+        entry.redoAction?.type !== 'importStemSet'
+    ) {
+        return false;
+    }
+    const actionPayload = entry.action.payload;
+    if (!isValidImportStemSetPayload(actionPayload) || !valuesEqual(entry.redoAction.payload, actionPayload)) {
+        return false;
+    }
+    const inversePayload = entry.inverseAction.payload;
+    const parsed = parseAndValidateDiscardGuards(inversePayload);
+    if (!parsed) {
+        return false;
+    }
+    if (
+        inversePayload.folderId !== actionPayload.folderId ||
+        !valuesEqual(
+            inversePayload.stemTrackIds,
+            actionPayload.stems.map((stem) => stem.trackId)
+        )
+    ) {
+        return false;
+    }
+    if (
+        parsed.folder.name !== actionPayload.groupName ||
+        (actionPayload.folderColor && parsed.folder.color !== actionPayload.folderColor) ||
+        (actionPayload.folderAlternativeId && parsed.folder.activeAlternativeId !== actionPayload.folderAlternativeId)
+    ) {
+        return false;
+    }
+    return actionPayload.stems.every((stem, index) => {
+        const stemTrack = parsed.stems[index];
+        return stemTrack !== undefined && stemGuardMatchesSnapshot(stemTrack, stem, actionPayload.projectTempo);
+    });
+}
