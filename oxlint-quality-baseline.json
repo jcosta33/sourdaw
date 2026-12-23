@@ -15603,30 +15603,6 @@
             "count": 8
         }
     },
-    "src/modules/ProofChamber/presentations/components/IrBrowser.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
-    "src/modules/ProofChamber/presentations/components/SignalFlowDiagram.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 2
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 2
-        },
-        "sourdaw-craft/no-positional-boolean-flags": {
-            "count": 1
-        }
-    },
-    "src/modules/ProofChamber/presentations/components/__tests__/SignalFlowDiagram.spec.tsx": {
-        "sourdaw-craft/no-spread-clone-array-method": {
-            "count": 1
-        }
-    },
     "src/modules/ProofChamber/presentations/views/ProofChamberPanel.tsx": {
         "eslint/complexity": {
             "count": 2
