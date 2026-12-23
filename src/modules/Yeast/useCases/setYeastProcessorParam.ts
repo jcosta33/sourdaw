@@ -132,7 +132,6 @@ function resolveParamWriteOptions(transientOrOptions: boolean | YeastParamWriteO
 function writeActiveParam(
     state: YeastState,
     processor: YeastProcessorInfo,
-    id: string,
     write: YeastParamWrite,
     options: YeastParamWriteOptions
 ): Promise<boolean> {
@@ -140,15 +139,15 @@ function writeActiveParam(
         if (options.deferRuntime) {
             return Promise.resolve(false);
         }
-        return previewActiveParam(id, write);
+        return previewActiveParam(processor.id, write);
     }
     if (isGrooveAmount(processor, write.name)) {
         if (options.deferRuntime) {
             return Promise.resolve(false);
         }
-        return commitActiveGrooveAmount(id, write);
+        return commitActiveGrooveAmount(processor.id, write);
     }
-    return commitActiveParam(state, id, write, options);
+    return commitActiveParam(state, processor.id, write, options);
 }
 
 /**
@@ -175,5 +174,5 @@ export async function setYeastProcessorParam(
         }
         return commitYeastDeviceRack(otherDeviceId, withParam(state.processors, id, write.name, write.value));
     }
-    return writeActiveParam(state, processor, id, write, options);
+    return writeActiveParam(state, processor, write, options);
 }
