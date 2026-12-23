@@ -4,7 +4,7 @@ import { CLIP_LOOP_WINDOW_BEAT_TOLERANCE } from '#/utils/clipLoopOrigin';
 import { resolveFrozenBufferTail } from '#/utils/frozenBufferTail';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
-import { type Clip } from '../../models/Track';
+import { type Clip, type Track } from '../../models/Track';
 import { updateTrack } from '../../repositories/track/updateTrack';
 import { isSilentAudioBuffer } from '../../services/isSilentAudioBuffer';
 import { resolveEligibleClipWriteTarget } from '../../stores/resolveEligibleClipWriteTarget';
@@ -12,7 +12,31 @@ import { takeLaneStore } from '../../stores/takeLaneStore';
 import { trackStore } from '../../stores/trackStore';
 import { resolveClipsWithComping } from '../resolveComping';
 
-import { hasRightEdgeMicroFadeOrSilence } from './resolveBouncedClipMicroFadeFlags';
+import { hasRightEdgeMicroFadeOrSilence } from './hasRightEdgeMicroFadeOrSilence';
+
+function shouldSkipFlattenMicroFadeOut(
+    track: Track,
+    endBeat: number,
+    frozenTailSeconds: number,
+    frozenBuffer: AudioBuffer | undefined
+): boolean {
+    if (frozenBuffer === undefined) {
+        return false;
+    }
+    const hasActiveCompRegions =
+        takeLaneStore.value?.lanes.some((lane) => lane.trackId === track.id && lane.activeCompRegions.length > 0) ===
+        true;
+    const edgeCheckClips = hasActiveCompRegions ? resolveClipsWithComping(track.id, track.clips) : track.clips;
+    const hasAudioClipEndingAtEnd =
+        frozenTailSeconds === 0 &&
+        edgeCheckClips.some(
+            (clip) =>
+                clip.type === 'audio' &&
+                !clip.muted &&
+                Math.abs(clip.endBeat - endBeat) <= CLIP_LOOP_WINDOW_BEAT_TOLERANCE
+        );
+    return hasRightEdgeMicroFadeOrSilence(frozenBuffer, hasAudioClipEndingAtEnd);
+}
 
 export function flattenTrack(trackId: string): boolean {
     const target = resolveEligibleClipWriteTarget({ trackId });
@@ -80,20 +104,7 @@ export function flattenTrack(trackId: string): boolean {
 
     const bakedTail = resolveFrozenBufferTail(track.freezeState.renderSettings);
     const frozenTailSeconds = bakedTail.known ? bakedTail.seconds : bakedTail.atLeastSeconds;
-    const hasActiveCompRegions =
-        takeLaneStore.value?.lanes.some((lane) => lane.trackId === track.id && lane.activeCompRegions.length > 0) ===
-        true;
-    const edgeCheckClips = hasActiveCompRegions ? resolveClipsWithComping(track.id, track.clips) : track.clips;
-    const hasAudioClipEndingAtEnd =
-        frozenTailSeconds === 0 &&
-        edgeCheckClips.some(
-            (clip) =>
-                clip.type === 'audio' &&
-                !clip.muted &&
-                Math.abs(clip.endBeat - endBeat) <= CLIP_LOOP_WINDOW_BEAT_TOLERANCE
-        );
-    const skipMicroFadeOut =
-        frozenBuffer !== undefined && hasRightEdgeMicroFadeOrSilence(frozenBuffer, hasAudioClipEndingAtEnd);
+    const skipMicroFadeOut = shouldSkipFlattenMicroFadeOut(track, endBeat, frozenTailSeconds, frozenBuffer);
 
     const newClip: Clip = {
         id: `flattened-${crypto.randomUUID()}`,

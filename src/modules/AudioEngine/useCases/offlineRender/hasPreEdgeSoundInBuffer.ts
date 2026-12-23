@@ -14,7 +14,7 @@ export type RenderedEdgeInfo = {
  * micro-fade-out: the final sample must sit near the linear residual and the final 1/6 of the
  * window must be noticeably quieter than the preceding 5/6 (rejecting abrupt hard stops).
  */
-export function channelMatchesMicroFadeOutEnd(data: Float32Array, endExclusive: number, sampleRate: number): boolean {
+function channelMatchesMicroFadeOutEnd(data: Float32Array, endExclusive: number, sampleRate: number): boolean {
     const lastIndex = endExclusive - 1;
     if (lastIndex < 0 || lastIndex >= data.length) {
         return true;
@@ -89,9 +89,4 @@ export function inspectRenderedPreEdge(buffer: AudioBuffer, cropStartFrame: numb
         hasPreEdgeSound,
         preEdgeMatchesMicroFadeOut: hasPreEdgeSound && preEdgeMatchesMicroFadeOut,
     };
-}
-
-/** Returns true when either of the two frames immediately before `cropStartFrame` exceeds -80 dB. */
-export function hasPreEdgeSoundInBuffer(buffer: AudioBuffer, cropStartFrame: number): boolean {
-    return inspectRenderedPreEdge(buffer, cropStartFrame).hasPreEdgeSound;
 }

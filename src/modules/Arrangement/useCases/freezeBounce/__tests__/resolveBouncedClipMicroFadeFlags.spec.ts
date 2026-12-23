@@ -3,11 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { MICRO_FADE_SECONDS } from '#/utils/clipFadeScheduleClamp';
 
 import { type Clip } from '../../../models/Track';
-import {
-    hasRightEdgeMicroFadeOrSilence,
-    isAudioFrameSilent,
-    resolveBouncedClipMicroFadeFlags,
-} from '../resolveBouncedClipMicroFadeFlags';
+import { hasRightEdgeMicroFadeOrSilence } from '../hasRightEdgeMicroFadeOrSilence';
+import { resolveBouncedClipMicroFadeFlags } from '../resolveBouncedClipMicroFadeFlags';
 
 function makeBuffer(samples: number[], sampleRate = 48000): AudioBuffer {
     const channel = Float32Array.from(samples);
@@ -61,13 +58,29 @@ function makeFadedEndSamples(sampleRate = 48000, length = 2000): number[] {
 }
 
 describe('resolveBouncedClipMicroFadeFlags', () => {
-    it('isAudioFrameSilent treats out-of-bounds and <= 1e-4 samples as silent', () => {
-        const buffer = makeBuffer([0, 1e-4, 2e-4]);
-        expect(isAudioFrameSilent(buffer, -1)).toBe(true);
-        expect(isAudioFrameSilent(buffer, 3)).toBe(true);
-        expect(isAudioFrameSilent(buffer, 0)).toBe(true);
-        expect(isAudioFrameSilent(buffer, 1)).toBe(true);
-        expect(isAudioFrameSilent(buffer, 2)).toBe(false);
+    it('treats frame 0 <= 1e-4 as silent and > 1e-4 as non-silent', () => {
+        const midiClips = [makeClip({ startBeat: 4, endBeat: 8, type: 'midi' })];
+        expect(
+            resolveBouncedClipMicroFadeFlags({
+                clips: midiClips,
+                startBeat: 4,
+                endBeat: 8,
+                renderedBuffer: makeBuffer([1e-4, 0.5, 0.5, 0]),
+                hasPreEdgeSound: true,
+            }).skipMicroFadeIn
+        ).toBe(true);
+        expect(
+            Object.hasOwn(
+                resolveBouncedClipMicroFadeFlags({
+                    clips: midiClips,
+                    startBeat: 4,
+                    endBeat: 8,
+                    renderedBuffer: makeBuffer([2e-4, 0.5, 0.5, 0]),
+                    hasPreEdgeSound: true,
+                }),
+                'skipMicroFadeIn'
+            )
+        ).toBe(false);
     });
 
     it.each([44100, 48000, 96000])(

@@ -16,7 +16,8 @@ import { resolveEligibleClipWriteTarget } from '../stores/resolveEligibleClipWri
 import { keyMigratedAutomationLanes } from './clip/keyMigratedAutomationLanes';
 import { readClipScopedAutomationLanes, type AutomationLaneValue } from './clip/readClipScopedAutomationLanes';
 import { consumedStretchFactor } from './clipEditing/consumedStretchFactor';
-import { cutEdgeFadeEntry, stripCutEdgeMicroFades } from './clipEditing/cutEdgeFadeEntry';
+import { cutEdgeFadeEntry } from './clipEditing/cutEdgeFadeEntry';
+import { stripCutEdgeMicroFades } from './clipEditing/stripCutEdgeMicroFades';
 import { getClipIdCensus } from './clipEditing/getClipIdCensus';
 import { prepareAudioClipCutFields } from './clipEditing/prepareAudioClipCutFields';
 import { liveTempoTimeline } from './liveTempoTimeline';

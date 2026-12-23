@@ -23,9 +23,9 @@ import { createOfflineAdjustmentBusChain, type OfflineAdjustmentBus } from './cr
 import { createOfflineTrackStrip } from './createOfflineTrackStrip';
 import { createScheduleTally } from './createScheduleTally';
 import { cropHistoryFromRenderedBuffer } from './cropHistoryFromRenderedBuffer';
-import { inspectRenderedPreEdge, type RenderedEdgeInfo } from './hasPreEdgeSoundInBuffer';
 import { destroyOfflineDeviceStrategies } from './destroyOfflineDeviceStrategies';
 import { EMPTY_MIDI_STATE } from './emptyOfflineMidiState';
+import { inspectRenderedPreEdge, type RenderedEdgeInfo } from './hasPreEdgeSoundInBuffer';
 import { resolveTrackAdjustmentComposition } from './offlineAdjustmentLayers';
 import { planSubgraphPrintedLatency } from './planSubgraphPrintedLatency';
 import { prepareOfflineContext } from './prepareOfflineContext';

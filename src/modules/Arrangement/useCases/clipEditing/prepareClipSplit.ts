@@ -20,7 +20,8 @@ import { resolveZeroCrossingPosition } from '../timelineInteractions/snapToZeroC
 
 import { audioSourceAtBeat } from './audioSourceAtBeat';
 import { consumedStretchFactor } from './consumedStretchFactor';
-import { cutEdgeFadeEntry, stripCutEdgeMicroFades } from './cutEdgeFadeEntry';
+import { cutEdgeFadeEntry } from './cutEdgeFadeEntry';
+import { stripCutEdgeMicroFades } from './stripCutEdgeMicroFades';
 import { type PreparedClipSplit } from './preparedClipSplit';
 import { projectClipSplitSourceWindow } from './projectClipSplitSourceWindow';
 import { readClipSplitIdentityIds } from './readClipSplitIdentityIds';

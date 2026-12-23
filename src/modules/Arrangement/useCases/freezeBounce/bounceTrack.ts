@@ -6,8 +6,8 @@ import { type HandlerCommitValidation } from '#/utils/handlerContract';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { type Clip, type Track } from '../../models/Track';
-import { getTrackEligibility } from '../../stores/trackEligibility';
 import { takeLaneStore } from '../../stores/takeLaneStore';
+import { getTrackEligibility } from '../../stores/trackEligibility';
 import { trackStore, type TrackStoreState } from '../../stores/trackStore';
 import { resolveClipsWithComping } from '../resolveComping';
 import { collectTracksClipBufferIds } from '../timeOperations/collectTracksClipBufferIds';

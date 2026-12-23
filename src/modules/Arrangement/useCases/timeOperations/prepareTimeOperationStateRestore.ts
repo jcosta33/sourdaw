@@ -16,7 +16,7 @@ import { reconcileTransitionBaseGaps } from '../comping/reconcileTakeReKeySource
 import { restoreTakesForClip } from '../comping/restoreTakesForClip';
 
 import { clipSatelliteStateCodec } from './clipSatelliteStateCodec';
-import { deletedRightSurvivorClip } from './deletedRightContentEntry';
+import { deletedRightSurvivorClip } from './deletedRightSurvivorClip';
 import { isValidClipSatelliteStateRestorePlan } from './isValidClipSatelliteStateRestorePlan';
 import { planMarkerStateRestoreTransition } from './planMarkerStateRestoreTransition';
 import { prepareClipSatelliteStateRestore } from './prepareClipSatelliteStateRestore';

@@ -6,7 +6,7 @@ import { decodeTrackSnapshot } from '../../../stores/trackStore';
 import { buildDuplicateClipInput } from '../../clip/buildDuplicateClipInput';
 import { audioClipSlipState } from '../audioClipSlipState';
 import { audioClipStartTrimState } from '../audioClipStartTrimState';
-import { stripCutEdgeMicroFades } from '../cutEdgeFadeEntry';
+import { stripCutEdgeMicroFades } from '../stripCutEdgeMicroFades';
 import { planEndTrim } from '../planEndTrim';
 import { prepareAudioClipSlip } from '../prepareAudioClipSlip';
 import { prepareAudioClipStartTrim } from '../prepareAudioClipStartTrim';

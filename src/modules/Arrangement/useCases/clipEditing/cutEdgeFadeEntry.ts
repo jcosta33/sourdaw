@@ -13,26 +13,3 @@ export function cutEdgeFadeEntry(cut: { start: boolean; end: boolean }): CutEdge
     }
     return entry;
 }
-
-/**
- * Drops `skipMicroFadeIn`/`skipMicroFadeOut` for any edge that was cut, without writing explicit
- * `false` or `undefined` keys onto the clip.
- */
-export function stripCutEdgeMicroFades<T extends Pick<Clip, 'skipMicroFadeIn' | 'skipMicroFadeOut'>>(
-    clip: T,
-    cut: { start: boolean; end: boolean }
-): T {
-    const dropStart = cut.start && Object.hasOwn(clip, 'skipMicroFadeIn');
-    const dropEnd = cut.end && Object.hasOwn(clip, 'skipMicroFadeOut');
-    if (!dropStart && !dropEnd) {
-        return clip;
-    }
-    const next = { ...clip };
-    if (dropStart) {
-        delete next.skipMicroFadeIn;
-    }
-    if (dropEnd) {
-        delete next.skipMicroFadeOut;
-    }
-    return next;
-}

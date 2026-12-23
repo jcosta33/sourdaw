@@ -33,7 +33,8 @@ import { timeOperationDependencies, type TimeOperationDependencies } from '../ti
 import { timeOperationStateCodec } from '../timeOperations/timeOperationStateCodec';
 
 import { consumedStretchFactor } from './consumedStretchFactor';
-import { cutEdgeFadeEntry, stripCutEdgeMicroFades } from './cutEdgeFadeEntry';
+import { cutEdgeFadeEntry } from './cutEdgeFadeEntry';
+import { stripCutEdgeMicroFades } from './stripCutEdgeMicroFades';
 import { prepareAudioClipCutFields } from './prepareAudioClipCutFields';
 import { prepareClipSplitSatellites } from './splitClipSatellites';
 

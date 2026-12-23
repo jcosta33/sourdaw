@@ -16,7 +16,7 @@ import { resolveEligibleClipWriteTarget } from '../../stores/resolveEligibleClip
 import { takeLaneStore } from '../../stores/takeLaneStore';
 import { trackStore, type TrackStoreState } from '../../stores/trackStore';
 import { audioSourceAtBeat } from '../clipEditing/audioSourceAtBeat';
-import { stripCutEdgeMicroFades } from '../clipEditing/cutEdgeFadeEntry';
+import { stripCutEdgeMicroFades } from '../clipEditing/stripCutEdgeMicroFades';
 import { resolveClipsWithComping } from '../resolveComping';
 import { collectTracksClipBufferIds } from '../timeOperations/collectTracksClipBufferIds';
 
