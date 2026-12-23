@@ -9,11 +9,11 @@ export const handleCommitPitchEdit = createHandler<'commitPitchEdit'>({
     execute: (action) => commitPitchEdit(action.payload),
     describe: (action) => {
         // Capture the pre-edit state BEFORE execute consumes it. When the clip is
-        // missing / not audio / has no file, there is nothing to restore, so emit no
-        // inverse (executeAppAction leaves an inverse-less entry inert). The forward
+        // missing or not audio, there is nothing to restore, so emit no inverse
+        // (executeAppAction leaves an inverse-less entry inert). The forward
         // action re-renders on redo, matching every other action-based undo path.
         const targetClip = findPitchEditClip(action.payload.clipId);
-        if (!targetClip?.fileId) {
+        if (!targetClip) {
             return { label: 'Commit Pitch Edit', inverseAction: null };
         }
 
@@ -36,10 +36,11 @@ export const handleCommitPitchEdit = createHandler<'commitPitchEdit'>({
                 type: 'restoreClipFileId',
                 payload: {
                     clipId: action.payload.clipId,
-                    fileId: targetClip.fileId,
+                    fileId: targetClip.fileId ?? null,
                     // `null` records that the clip had no buffer, so undo removes the
                     // rendered one instead of leaving it (native renders need none).
                     audioBufferId: targetClip.audioBufferId ?? null,
+                    assetHash: targetClip.assetHash ?? null,
                     blobs,
                     ...(storedContour === undefined
                         ? {}

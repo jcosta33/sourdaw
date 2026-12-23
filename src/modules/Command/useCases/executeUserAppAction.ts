@@ -40,6 +40,11 @@ export async function executeUserAppAction(action: AppAction, options?: ExecuteA
             notifyUser(describeAppActionRefusal(action.type, error.reason), 'warning');
             return;
         }
+        // A pitch commit conflicts when its source moved mid-render, not because the project is locked.
+        if (action.type === 'commitPitchEdit' && error.reason) {
+            notifyUser(error.reason, 'warning');
+            return;
+        }
         notifyUser(describeAppActionRefusal(action.type), 'warning');
     }
 }

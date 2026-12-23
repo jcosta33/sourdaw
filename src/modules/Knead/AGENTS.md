@@ -14,7 +14,8 @@ Public surface: `useCases/index.ts`, `stores/index.ts`.
 
 ## Invariants & Traps
 
-- `commitPitchEdit` renders through AudioEngine and asks Arrangement to swap the source pointers inside the captured transaction. The active root and original source must still match; a stale success or failure returns a conflict without compensation or history. Its inverse restores both pointers, including the absence of a buffer id, only for an eligible audio clip.
+- `commitPitchEdit` renders through AudioEngine and asks Arrangement to swap the source pointers inside the captured transaction. The active root and original source must still match; a stale success or failure returns a conflict without compensation or history. Its inverse restores both pointers, including the absence of a file id or a buffer id, only for an eligible audio clip. A clip's source is its file, its cached buffer or both; a clip with no file renders from the buffer and stays without one.
+- A commit drops the clip's `assetHash` because it names the original bytes; undo restores it.
 - Analysis callbacks belong to the active project and captured source. Reset invalidates older runs; stale same-project runs settle their progress without publishing results.
 - Pitch render assets use a deterministic identity scoped to the settled project, full source references, and effective render inputs. Keep output paths app-relative and preserve earlier renders for undo branches.
 - Pitch contours and note blobs are stored per clip id in `kneadStore`. A commit clears both for the clip, because they describe audio that the render has replaced.

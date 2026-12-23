@@ -62,7 +62,14 @@ describe('Arrangement Knead operations', () => {
         const track = before!.tracks[0]!;
         trackStore.set({ ...before!, tracks: [{ ...track, clips: [{ ...clip(), type: 'midi' }] }] });
         const midi = trackStore.value;
-        expect(updateKneadClipAudio('c1', { kind: 'restore', fileId: 'old.wav', audioBufferId: null })).toBe(false);
+        expect(
+            updateKneadClipAudio('c1', {
+                kind: 'restore',
+                fileId: 'old.wav',
+                audioBufferId: null,
+                assetHash: undefined,
+            })
+        ).toBe(false);
         expect(updateKneadClipState('c1', state)).toBe(false);
         expect(trackStore.value).toBe(midi);
     });
@@ -83,21 +90,55 @@ describe('Arrangement Knead operations', () => {
         Object.defineProperty(legacyTrack, 'kind', { configurable: true, enumerable: true, value: 'vca' });
         trackStore.set({ ...before, tracks: [legacyTrack] });
         const ineligible = trackStore.value;
-        expect(updateKneadClipAudio('c1', { kind: 'restore', fileId: 'old.wav', audioBufferId: null })).toBe(false);
+        expect(
+            updateKneadClipAudio('c1', {
+                kind: 'restore',
+                fileId: 'old.wav',
+                audioBufferId: null,
+                assetHash: undefined,
+            })
+        ).toBe(false);
         expect(updateKneadClipState('c1', state)).toBe(false);
         expect(trackStore.value).toBe(ineligible);
     });
 
     it('distinguishes an absent, removed and replaced audio buffer on inverse replay', () => {
-        expect(updateKneadClipAudio('c1', { kind: 'restore', fileId: 'first.wav', audioBufferId: undefined })).toBe(
-            true
-        );
+        const restore = (fileId: string, audioBufferId: string | null | undefined) =>
+            updateKneadClipAudio('c1', { kind: 'restore', fileId, audioBufferId, assetHash: undefined });
+
+        expect(restore('first.wav', undefined)).toBe(true);
         expect(clip().audioBufferId).toBe('source-buffer');
-        expect(updateKneadClipAudio('c1', { kind: 'restore', fileId: 'second.wav', audioBufferId: null })).toBe(true);
+        expect(restore('second.wav', null)).toBe(true);
         expect(Object.hasOwn(clip(), 'audioBufferId')).toBe(false);
-        expect(updateKneadClipAudio('c1', { kind: 'restore', fileId: 'third.wav', audioBufferId: 'restored' })).toBe(
-            true
-        );
+        expect(restore('third.wav', 'restored')).toBe(true);
         expect(clip().audioBufferId).toBe('restored');
+    });
+
+    it('drops the asset hash on render and restores, keeps or removes it on inverse replay', () => {
+        const restore = (assetHash: string | null | undefined) =>
+            updateKneadClipAudio('c1', {
+                kind: 'restore',
+                fileId: 'source.wav',
+                audioBufferId: 'source-buffer',
+                assetHash,
+            });
+
+        expect(restore('original-hash')).toBe(true);
+        expect(clip().assetHash).toBe('original-hash');
+        expect(restore(undefined)).toBe(true);
+        expect(clip().assetHash).toBe('original-hash');
+        expect(
+            updateKneadClipAudio('c1', {
+                kind: 'render',
+                expectedFileId: 'source.wav',
+                expectedAudioBufferId: 'source-buffer',
+                fileId: undefined,
+                audioBufferId: 'render-buffer',
+            })
+        ).toBe(true);
+        expect(Object.hasOwn(clip(), 'assetHash')).toBe(false);
+        expect(restore('original-hash')).toBe(true);
+        expect(restore(null)).toBe(true);
+        expect(Object.hasOwn(clip(), 'assetHash')).toBe(false);
     });
 });

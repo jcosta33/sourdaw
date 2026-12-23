@@ -1,6 +1,7 @@
 import { logger } from '#/infra/logger/appLogger';
 import { captureAutomergeStorageTransactionScope } from '#/infra/store/storage/createAutomergeStorage';
 import { resolveEligibleClipWriteTarget } from '#/modules/Arrangement/stores';
+import { audioBufferCache } from '#/modules/AudioEngine/stores';
 import { commitPitchEdit as renderPitchEdit } from '#/modules/AudioEngine/useCases';
 import { getSettledProjectId } from '#/modules/Project/stores';
 import { digest } from '#/utils/canonicalDigest';
@@ -35,6 +36,9 @@ export type CommitPitchEditInput = {
  */
 const PITCH_EDIT_OUTPUT_ROOT = 'pitch-edits';
 
+const SOURCE_CHANGED_MESSAGE =
+    "The pitch edit wasn't committed: the clip's audio changed while it was rendering. Try again.";
+
 function pitchEditOutputAudioPath({
     projectId,
     clipId,
@@ -46,13 +50,13 @@ function pitchEditOutputAudioPath({
     formantPreserve,
 }: CommitPitchEditInput & {
     projectId: string;
-    sourceFileId: string;
+    sourceFileId: string | undefined;
     sourceAudioBufferId: string | undefined;
 }): string {
     const identity = digest({
         projectId,
         clipId,
-        sourceFileId,
+        sourceFileId: sourceFileId ?? null,
         sourceAudioBufferId: sourceAudioBufferId ?? null,
         segments,
         contour: {
@@ -69,8 +73,9 @@ function pitchEditOutputAudioPath({
 
 /**
  * Implementation behind the `commitPitchEdit` AppAction handler. Renders the manual
- * pitch shift through the AudioEngine render and swaps the clip's file
- * pointer to the rendered output.
+ * pitch shift through the AudioEngine render and swaps the clip's source
+ * pointers to the rendered output. A clip's source is its file, its cached
+ * buffer, or both.
  *
  * Undo is handled by the action layer: `handleCommitPitchEdit.describe()` emits a
  * `restoreClipFileId` inverse, and `executeAppAction` pushes the real undo entry — so
@@ -84,11 +89,20 @@ export async function commitPitchEdit({
     contour,
     retuneSpeedMs = 25,
     formantPreserve = false,
-}: CommitPitchEditInput): Promise<{ status: 'conflict'; reason: string } | void> {
+}: CommitPitchEditInput): Promise<{ status: 'conflict'; reason: string } | { status: 'no-write' } | void> {
     const targetClip = findPitchEditClip(clipId);
 
-    if (!targetClip?.fileId) {
-        return undefined;
+    if (!targetClip) {
+        notifyUser("Can't commit the pitch edit: the audio clip is no longer in the project.", 'warning');
+        return { status: 'no-write' };
+    }
+    const hasCachedAudio = targetClip.audioBufferId !== undefined && audioBufferCache.has(targetClip.audioBufferId);
+    if (targetClip.fileId === undefined && !hasCachedAudio) {
+        notifyUser(
+            "Can't commit the pitch edit: the clip's audio is missing. It has no source file and no loaded audio.",
+            'warning'
+        );
+        return { status: 'no-write' };
     }
 
     const projectId = getSettledProjectId();
@@ -140,7 +154,7 @@ export async function commitPitchEdit({
         });
         renderFinished = true;
         if (!sourceIsCurrent()) {
-            return { status: 'conflict', reason: 'Pitch edit source changed during rendering' };
+            return { status: 'conflict', reason: SOURCE_CHANGED_MESSAGE };
         }
 
         const didSwap = scope(() => {
@@ -151,12 +165,13 @@ export async function commitPitchEdit({
                 kind: 'render',
                 expectedFileId: originalFileId,
                 expectedAudioBufferId: originalAudioBufferId,
-                fileId: outputAudioPath,
+                // Nothing writes a file for a clip that never had one, so it must not claim one.
+                fileId: originalFileId === undefined ? undefined : outputAudioPath,
                 audioBufferId: renderedAudioBufferId,
             });
         });
         if (!didSwap) {
-            return { status: 'conflict', reason: 'Pitch edit source changed during rendering' };
+            return { status: 'conflict', reason: SOURCE_CHANGED_MESSAGE };
         }
 
         // The rendered audio replaces the clip's audio, so the analysis that
@@ -169,7 +184,7 @@ export async function commitPitchEdit({
         return undefined;
     } catch (error) {
         if (!renderFinished && !sourceIsCurrent()) {
-            return { status: 'conflict', reason: 'Pitch edit source changed during rendering' };
+            return { status: 'conflict', reason: SOURCE_CHANGED_MESSAGE };
         }
         // Surface the failure so a failed pitch commit does not look like success:
         // log through the project `logger` facade and notify the user. Rethrow so the

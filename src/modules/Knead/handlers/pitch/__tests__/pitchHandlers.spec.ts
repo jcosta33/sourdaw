@@ -100,7 +100,7 @@ describe('Command Pitch Handlers', () => {
             // undo can remove the buffer the commit wrote.
             inverseAction: {
                 type: 'restoreClipFileId',
-                payload: { clipId: 'c1', fileId: 'orig.wav', audioBufferId: null, blobs: [] },
+                payload: { clipId: 'c1', fileId: 'orig.wav', audioBufferId: null, assetHash: null, blobs: [] },
             },
         });
     });
@@ -133,6 +133,43 @@ describe('Command Pitch Handlers', () => {
             });
             return trackStore.value!.tracks[0]!.clips[0]!;
         }
+
+        it.each<[string, string | null | undefined, string | undefined]>([
+            ['puts back the recorded asset hash', 'original-hash', 'original-hash'],
+            ['removes the asset hash when the pre-edit clip had none', null, undefined],
+            ['leaves the asset hash alone for an inverse recorded without one', undefined, 'current-hash'],
+        ])('%s', async (_label, assetHash, expected) => {
+            const state = trackStore.value!;
+            const track = state.tracks[0]!;
+            trackStore.set({
+                ...state,
+                tracks: [{ ...track, clips: [{ ...committedClip, assetHash: 'current-hash' }] }],
+            });
+
+            await handleRestoreClipFileId.execute({
+                type: 'restoreClipFileId',
+                payload: { clipId: 'c1', fileId: 'orig.wav', assetHash },
+            });
+
+            const restored = trackStore.value!.tracks[0]!.clips[0]!;
+            expect(restored.assetHash).toBe(expected);
+            expect('assetHash' in restored).toBe(expected !== undefined);
+        });
+
+        it('removes the file id when the pre-edit clip had none', async () => {
+            const state = trackStore.value!;
+            const track = state.tracks[0]!;
+            trackStore.set({ ...state, tracks: [{ ...track, clips: [committedClip] }] });
+
+            await handleRestoreClipFileId.execute({
+                type: 'restoreClipFileId',
+                payload: { clipId: 'c1', fileId: null, audioBufferId: 'buffer-c1' },
+            });
+
+            const restored = trackStore.value!.tracks[0]!.clips[0]!;
+            expect('fileId' in restored).toBe(false);
+            expect(restored.audioBufferId).toBe('buffer-c1');
+        });
 
         it('removes the buffer id when the pre-edit clip had none', async () => {
             const restored = await restoreOnto(null);

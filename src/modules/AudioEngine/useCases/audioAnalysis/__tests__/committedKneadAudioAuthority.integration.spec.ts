@@ -5,7 +5,10 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { MockAudioBuffer } from '#/helpers/__tests__/audioContext.mock';
-import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
+import {
+    configureAutomergeStoragePort,
+    flushAutomergeStorageWrites,
+} from '#/infra/store/storage/createAutomergeStorage';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
 import { installTransactionalIndexedDb } from '#/infra/testing/installTransactionalIndexedDb';
 import { isDesktopRuntime } from '#/utils/desktopRuntime';
@@ -20,6 +23,7 @@ const TRACK_ID = 'knead-source-track';
 const CLIP_ID = 'knead-source-clip';
 const SOURCE_BUFFER_ID = 'knead-source-pcm';
 const SOURCE_FILE = 'source.wav';
+const SOURCE_ASSET_HASH = 'knead-source-bytes';
 
 async function importRuntime() {
     // Enter one composition graph first: concurrent imports of these barrels
@@ -38,7 +42,9 @@ async function importRuntime() {
     const cache = await import('../../../stores/audioBufferCache');
     const dsp = await import('../../../wasm/daw_dsp.js');
     const project = await import('#/modules/Project/stores');
+    const preflight = await import('#/app/captureCommandBatchPreflightState');
     return {
+        preflight,
         projections,
         arrangement,
         arrangementStores,
@@ -77,7 +83,8 @@ type ClipObservation = {
     id: string;
     fileId?: string;
     audioBufferId?: string;
-    kneadState?: { blobs: unknown[] };
+    assetHash?: string;
+    kneadState?: { blobs: unknown[]; retuneSpeedMs?: number };
 };
 
 function projectedClip(): ClipObservation {
@@ -187,13 +194,16 @@ beforeAll(async () => {
         captureRootIdentity: runtime.crdt.captureProjectRootIdentity,
     });
     runtime.projections.registerProjectSlotProjections();
+    runtime.crdt.sessionUndoWitnessStampPort.setProvider(runtime.command.stampSessionUndoWitness);
+    runtime.crdt.agentProjectInspectionPort.setProvider(runtime.preflight.captureAgentProjectInspectionState);
     // Preinitialise the same unmodified generated module the production adapter
     // imports; its normal async init then returns this real realm singleton.
     runtime.dsp.initSync({
         module: new WebAssembly.Module(readFileSync(resolve(process.cwd(), 'public/wasm/daw-dsp/daw_dsp_bg.wasm'))),
     });
     setupComplete = true;
-}, 30_000);
+    // The first load of this module graph measured 47 s at a load average of 88.
+}, 180_000);
 
 beforeEach(() => {
     publishedBufferIds.clear();
@@ -255,6 +265,153 @@ afterAll(async () => {
 });
 
 describe('Knead committed pitch audio and project authority', () => {
+    it('commits a clip with no source file, and keeps the commit through undo, redo, save and reopen', async () => {
+        const original = new AudioBuffer({ length: SAMPLE_RATE, numberOfChannels: 2, sampleRate: SAMPLE_RATE });
+        for (const [index, channel] of sourceChannels().entries()) {
+            original.copyToChannel(channel, index);
+        }
+        runtime.audio.cacheAudioBuffer({ buffer: original, bufferId: SOURCE_BUFFER_ID });
+        publishedBufferIds.add(SOURCE_BUFFER_ID);
+        await settlePublishedPcm([SOURCE_BUFFER_ID]);
+        await runtime.command.executeAppAction({ type: 'setTempo', payload: { bpm: 120 } });
+        await runtime.command.executeAppAction({
+            type: 'addTrack',
+            payload: { id: TRACK_ID, name: 'Pitch source', kind: 'audio' },
+        });
+        await runtime.command.executeAppAction({
+            type: 'addClip',
+            payload: {
+                id: CLIP_ID,
+                trackId: TRACK_ID,
+                startBeat: 0,
+                endBeat: 2,
+                name: 'No source file',
+                type: 'audio',
+                audioBufferId: SOURCE_BUFFER_ID,
+                assetHash: SOURCE_ASSET_HASH,
+            },
+        });
+        expect((await runtime.knead.analyzeClipPitch(CLIP_ID)).status).toBe('analyzed');
+        runtime.knead.updateClipKneadState(CLIP_ID, (state) => ({ ...state, retuneSpeedMs: 10 }));
+        // The app commits this edit on the next animation frame.
+        flushAutomergeStorageWrites();
+        expect(rawClip().kneadState?.retuneSpeedMs).toBe(10);
+        await runtime.command.executeAppAction({ type: 'splitClip', payload: { clipId: CLIP_ID, beat: 1 } });
+        const analysis = runtime.knead.captureClipPitchAnalysis(CLIP_ID);
+        if (!analysis.contour) {
+            throw new Error('Expected an analysed contour');
+        }
+        const rawClips = () =>
+            runtime.crdt.getCrdtDoc<{ tracks: { tracks: Array<{ clips: ClipObservation[] }> } }>('root')!.tracks
+                .tracks[0]!.clips;
+        const before = structuredClone(rawClips());
+        expect(before).toHaveLength(2);
+        const sibling = before.find((clip) => clip.id !== CLIP_ID)!;
+        expect(sibling.audioBufferId).toBe(SOURCE_BUFFER_ID);
+        expect(before.map((clip) => clip.assetHash)).toEqual([SOURCE_ASSET_HASH, SOURCE_ASSET_HASH]);
+        const comped = () =>
+            runtime.audio.resolveTrackClipsWithComping(
+                TRACK_ID,
+                runtime.arrangementStores.trackStore.value!.tracks[0]!.clips,
+                {
+                    lanes: [
+                        {
+                            id: 'lane',
+                            trackId: TRACK_ID,
+                            takes: [
+                                {
+                                    id: 'take',
+                                    clipId: CLIP_ID,
+                                    name: 'Take',
+                                    startBeat: 0,
+                                    endBeat: 1,
+                                    selected: true,
+                                    sourceOffsetBeats: 0.25,
+                                },
+                            ],
+                            activeCompRegions: [{ startBeat: 0.5, endBeat: 1, takeId: 'take' }],
+                        },
+                    ],
+                }
+            );
+        const compedBefore = comped();
+        // The selected take sounds from beat 0.5, so the comp has its own fragment of the edited clip.
+        expect(compedBefore.some((fragment) => fragment.startBeat === 0.5)).toBe(true);
+
+        await runtime.command.executeAppAction({
+            type: 'commitPitchEdit',
+            payload: {
+                clipId: CLIP_ID,
+                segments: [{ start_time_ms: 0, end_time_ms: 1000, shift_semitones: 12 }],
+                contour: analysis.contour,
+                retuneSpeedMs: 0,
+                formantPreserve: true,
+            },
+        });
+
+        const renderedId = projectedClip().audioBufferId!;
+        expect(renderedId).not.toBe(SOURCE_BUFFER_ID);
+        publishedBufferIds.add(renderedId);
+        await settlePublishedPcm([SOURCE_BUFFER_ID, renderedId]);
+        const rendered = expectShiftedPcm(renderedId);
+        expect('fileId' in rawClip()).toBe(false);
+        // The hash names the original bytes; a peer resolving it would store them as the render.
+        expect('assetHash' in rawClip()).toBe(false);
+        expect('assetHash' in projectedClip()).toBe(false);
+        expect(rawClips().find((clip) => clip.id === sibling.id)).toEqual(sibling);
+        // Every fragment of the edited clip (before beat 1) sounds the render at its old offsets.
+        expect(comped()).toEqual(
+            compedBefore.map((fragment) =>
+                fragment.startBeat < 1
+                    ? { ...fragment, audioBufferId: renderedId, assetHash: undefined, kneadState: expect.anything() }
+                    : fragment
+            )
+        );
+
+        await runtime.command.undo();
+        expect(rawClips()).toStrictEqual(before);
+        expect(projectedClip().assetHash).toBe(SOURCE_ASSET_HASH);
+        await runtime.command.redo();
+        expect(rawClip().audioBufferId).toBe(renderedId);
+        expect('fileId' in rawClip()).toBe(false);
+        expect('assetHash' in rawClip()).toBe(false);
+        await settlePublishedPcm([SOURCE_BUFFER_ID, renderedId]);
+
+        const renderedSamples = rendered.getChannelData(0).slice();
+        await runtime.crdt.persistCrdtProject();
+        runtime.command.clearUndoHistory();
+        runtime.knead.resetKneadForProject();
+        await runtime.audio.clearRuntimeCachedAudioBuffers();
+        configureAutomergeStoragePort(null);
+        runtime.crdt.removeCrdtDoc('root');
+        await expect(runtime.crdt.loadCrdtProject()).resolves.toBe(true);
+        runtime.crdt.registerCrdtStorageRuntime();
+        runtime.crdt.projectCrdtToStores();
+        const stored = await runtime.audio.prepareCachedAudioBuffersFromIdb({
+            audioContext: {
+                createBuffer: (numberOfChannels, length, sampleRate) =>
+                    new AudioBuffer({ numberOfChannels, length, sampleRate }),
+            },
+            bufferIds: [renderedId],
+        });
+        try {
+            expect(stored?.publish()).toBe(1);
+        } finally {
+            stored?.cancel();
+        }
+
+        for (const clip of [rawClip(), projectedClip()]) {
+            expect(clip.audioBufferId).toBe(renderedId);
+            expect(clip.fileId).toBeUndefined();
+            expect(clip.assetHash).toBeUndefined();
+            expect(clip.kneadState?.blobs).toEqual([]);
+        }
+        expect(rawClips().find((clip) => clip.id === sibling.id)?.assetHash).toBe(SOURCE_ASSET_HASH);
+        expect(runtime.kneadStores.kneadStore.value?.clips[CLIP_ID]?.blobs).toEqual([]);
+        expect(runtime.kneadStores.kneadStore.value?.contours[CLIP_ID]).toBeUndefined();
+        expect(runtime.cache.audioBufferCache.get(renderedId)?.getChannelData(0)).toEqual(renderedSamples);
+    });
+
     it('commits actual shifted stereo PCM and restores original media and analysis through real undo and redo', async () => {
         expect(isDesktopRuntime()).toBe(false);
         const channels = sourceChannels();

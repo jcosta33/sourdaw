@@ -6,12 +6,17 @@ type Operations = {
         update:
             | {
                   kind: 'render';
-                  expectedFileId: string;
+                  expectedFileId: string | undefined;
                   expectedAudioBufferId: string | undefined;
-                  fileId: string;
+                  fileId: string | undefined;
                   audioBufferId: string;
               }
-            | { kind: 'restore'; fileId: string; audioBufferId: string | null | undefined }
+            | {
+                  kind: 'restore';
+                  fileId: string | null;
+                  audioBufferId: string | null | undefined;
+                  assetHash: string | null | undefined;
+              }
     ) => boolean;
     updateState: (clipId: string, state: ClipKneadState) => boolean;
     captureRootIdentity: () => string;

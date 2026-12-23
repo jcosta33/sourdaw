@@ -64,6 +64,22 @@ describe('executeUserAppAction', () => {
         );
     });
 
+    it('says why a pitch commit was refused', async () => {
+        const reason = "The pitch edit wasn't committed: the clip's audio changed while it was rendering. Try again.";
+        vi.mocked(executeAppAction).mockRejectedValueOnce(new AppActionConflictError('commitPitchEdit', reason));
+
+        await executeUserAppAction({
+            type: 'commitPitchEdit',
+            payload: {
+                clipId: 'c1',
+                segments: [],
+                contour: { points: [], sample_rate: 44100, hop_size: 256 },
+            },
+        });
+
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(reason, 'warning');
+    });
+
     it('names the protected target when a locked clip or frozen track refused the action', async () => {
         vi.mocked(executeAppAction).mockRejectedValueOnce(
             new AppActionProtectionRefusedError('reverseClip', 'Clip "verse" is locked')
