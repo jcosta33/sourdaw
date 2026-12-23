@@ -211,6 +211,9 @@ export function glueMidiTransitionMatches(
         return false;
     }
     const beforeValues = before.midi.migratedAbsoluteNoteClipIds.value;
+    if (beforeValues.includes(gluedId)) {
+        return false;
+    }
     const firstMigratedIndex = beforeValues.findIndex((id) => sourceIdSet.has(id));
     const expectedIds = beforeValues.filter((id) => !sourceIdSet.has(id) && id !== gluedId);
     if (gluedAfter.data.notes.value.length > 0) {

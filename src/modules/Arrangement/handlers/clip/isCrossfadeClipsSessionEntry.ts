@@ -143,9 +143,10 @@ function hasIllegalZeroPreRollRetreat(previous: CrossfadeSnapshot, clipBDelta: n
     if (prevSource !== undefined && !Object.hasOwn(prevSource, 'audioOffsetSeconds') && prevBeatOffset <= 0) {
         return true;
     }
-    const prevSecOffset = prevSource?.audioOffsetSeconds;
-    const noRetreatRoom = prevSource === undefined || (typeof prevSecOffset === 'number' && prevSecOffset <= 0);
-    return prevBeatOffset <= 0 && noRetreatRoom && clipBDelta !== 0;
+    if (prevSource !== undefined && typeof prevSource.audioOffsetSeconds === 'number') {
+        return prevSource.audioOffsetSeconds <= 0 && clipBDelta !== 0;
+    }
+    return prevBeatOffset <= 0 && clipBDelta !== 0;
 }
 
 function crossfadeGeometryMatches(
@@ -194,6 +195,9 @@ function crossfadeTransitionMatches(
         return false;
     }
     if (next.clipBAudioSource !== undefined && !Object.hasOwn(next.clipBAudioSource, 'audioOffsetSeconds')) {
+        return false;
+    }
+    if (clipBDelta === 0 && !isSameClipAudioSource(previous.clipBAudioSource ?? {}, next.clipBAudioSource ?? {})) {
         return false;
     }
     return (

@@ -241,6 +241,41 @@ describe('glue, crossfade, loop, and duplicate session validators (#8312 slice 2
                 asEntry({ ...entry, action: { ...entry.action, payload: { ...entry.action.payload, extra: 1 } } })
             )
         ).toBe(false);
+        expect(
+            isRestoreClipGlueStatePayload({
+                expected: {
+                    ...expected,
+                    midi: { ...expected.midi, migratedAbsoluteNoteClipIds: { present: true, value: ['c1', 'g1'] } },
+                },
+                replacement,
+            })
+        ).toBe(false);
+        expect(
+            isGlueClipsSessionEntry(
+                asEntry({
+                    ...entry,
+                    action: {
+                        ...entry.action,
+                        payload: {
+                            ...entry.action.payload,
+                            expected: {
+                                ...expected,
+                                clips: [{ ...expected.clips[0]!, gain: Number.NaN }, expected.clips[1]!],
+                            },
+                        },
+                    },
+                })
+            )
+        ).toBe(false);
+        expect(
+            isRestoreClipGlueStatePayload({
+                expected,
+                replacement: {
+                    ...replacement,
+                    clipAutomationLanes: [{ ...replacement.clipAutomationLanes[0]!, parameterName: 'Other' }],
+                },
+            })
+        ).toBe(false);
     });
 
     it('enforces crossfade no-op, pre-roll clamp, audioOffset bounds, loopOrigin preservation, and swap invariants', () => {
@@ -264,26 +299,39 @@ describe('glue, crossfade, loop, and duplicate session validators (#8312 slice 2
             clipBLoopOriginBeat: 2,
             clipBAudioSource: { audioOffsetSeconds: 0.5 },
         };
-        expect(
-            isRestoreCrossfadeClipsPayload({ clipAId: 'a', clipBId: 'b', expected: next, replacement: previous })
-        ).toBe(true);
-        expect(
-            isCrossfadeClipsSessionEntry(
+        const cfEntry = (
+            prev: Record<string, unknown>,
+            nxt: Record<string, unknown>,
+            options: { swap?: boolean; actionExtra?: Record<string, unknown> } = {}
+        ) => {
+            const swap = options.swap ?? true;
+            return isCrossfadeClipsSessionEntry(
                 asEntry({
-                    action: { type: 'crossfadeClips', payload: { clipAId: 'a', clipBId: 'b' } },
+                    action: {
+                        type: 'crossfadeClips',
+                        payload: { clipAId: 'a', clipBId: 'b', ...options.actionExtra },
+                    },
                     inverseAction: {
                         type: 'restoreCrossfadeClips',
-                        payload: { clipAId: 'a', clipBId: 'b', expected: next, replacement: previous },
+                        payload: { clipAId: 'a', clipBId: 'b', expected: nxt, replacement: prev },
                     },
                     redoAction: {
                         type: 'restoreCrossfadeClips',
-                        payload: { clipAId: 'a', clipBId: 'b', expected: previous, replacement: next },
+                        payload: {
+                            clipAId: 'a',
+                            clipBId: 'b',
+                            expected: swap ? prev : nxt,
+                            replacement: swap ? nxt : prev,
+                        },
                     },
                 })
-            )
+            );
+        };
+        expect(
+            isRestoreCrossfadeClipsPayload({ clipAId: 'a', clipBId: 'b', expected: next, replacement: previous })
         ).toBe(true);
+        expect(cfEntry(previous, next)).toBe(true);
 
-        // Anchor-only no-op and {} vs absent no-op
         const baseNoOp = { clipAEndBeat: 4, clipAFadeOutBeats: 0, clipBStartBeat: 4, clipBFadeInBeats: 0 };
         expect(
             isRestoreCrossfadeClipsPayload({
@@ -301,118 +349,53 @@ describe('glue, crossfade, loop, and duplicate session validators (#8312 slice 2
                 replacement: baseNoOp,
             })
         ).toBe(false);
-        // Zero pre-roll retreat rejected
         expect(
-            isCrossfadeClipsSessionEntry(
-                asEntry({
-                    action: { type: 'crossfadeClips', payload: { clipAId: 'a', clipBId: 'b' } },
-                    inverseAction: {
-                        type: 'restoreCrossfadeClips',
-                        payload: {
-                            clipAId: 'a',
-                            clipBId: 'b',
-                            expected: {
-                                clipAEndBeat: 4.25,
-                                clipAFadeOutBeats: 0.5,
-                                clipBStartBeat: 3.75,
-                                clipBFadeInBeats: 0.5,
-                            },
-                            replacement: baseNoOp,
-                        },
-                    },
-                    redoAction: {
-                        type: 'restoreCrossfadeClips',
-                        payload: {
-                            clipAId: 'a',
-                            clipBId: 'b',
-                            expected: baseNoOp,
-                            replacement: {
-                                clipAEndBeat: 4.25,
-                                clipAFadeOutBeats: 0.5,
-                                clipBStartBeat: 3.75,
-                                clipBFadeInBeats: 0.5,
-                            },
-                        },
-                    },
-                })
+            cfEntry(baseNoOp, {
+                clipAEndBeat: 4.25,
+                clipAFadeOutBeats: 0.5,
+                clipBStartBeat: 3.75,
+                clipBFadeInBeats: 0.5,
+            })
+        ).toBe(false);
+        expect(cfEntry(previous, { ...next, clipBLoopOriginBeat: 1.5 })).toBe(false);
+        expect(cfEntry(previous, next, { actionExtra: { extra: 1 } })).toBe(false);
+        expect(cfEntry(previous, { ...next, clipBAudioOffsetBeats: -1 })).toBe(false);
+        expect(cfEntry(previous, { ...next, clipBAudioSource: {} })).toBe(false);
+        expect(cfEntry(previous, next, { swap: false })).toBe(false);
+        expect(
+            cfEntry(
+                { ...previous, clipBAudioSource: { audioOffsetSeconds: 0 }, clipBAudioOffsetBeats: 4 },
+                { ...next, clipBAudioSource: { audioOffsetSeconds: 0 }, clipBAudioOffsetBeats: 3.75 }
             )
         ).toBe(false);
-        // Altered loopOriginBeat when canonical clock present, empty next.clipBAudioSource, bad swap, extra key
-        const badLoop = { ...next, clipBLoopOriginBeat: 1.5 };
+        const stillPrev = { ...previous, clipBAudioSource: { audioOffsetSeconds: 1, audioUnwrappedOffsetSeconds: 1 } };
         expect(
-            isCrossfadeClipsSessionEntry(
-                asEntry({
-                    action: { type: 'crossfadeClips', payload: { clipAId: 'a', clipBId: 'b' } },
-                    inverseAction: {
-                        type: 'restoreCrossfadeClips',
-                        payload: { clipAId: 'a', clipBId: 'b', expected: badLoop, replacement: previous },
-                    },
-                    redoAction: {
-                        type: 'restoreCrossfadeClips',
-                        payload: { clipAId: 'a', clipBId: 'b', expected: previous, replacement: badLoop },
-                    },
-                })
-            )
-        ).toBe(false);
-        expect(
-            isCrossfadeClipsSessionEntry(
-                asEntry({
-                    action: { type: 'crossfadeClips', payload: { clipAId: 'a', clipBId: 'b', extra: 1 } },
-                    inverseAction: {
-                        type: 'restoreCrossfadeClips',
-                        payload: { clipAId: 'a', clipBId: 'b', expected: next, replacement: previous },
-                    },
-                    redoAction: {
-                        type: 'restoreCrossfadeClips',
-                        payload: { clipAId: 'a', clipBId: 'b', expected: previous, replacement: next },
-                    },
-                })
-            )
+            cfEntry(stillPrev, {
+                ...stillPrev,
+                clipAEndBeat: 4.25,
+                clipAFadeOutBeats: 0.25,
+                clipBFadeInBeats: 0.25,
+                clipBAudioSource: { audioOffsetSeconds: 1, audioUnwrappedOffsetSeconds: 2 },
+            })
         ).toBe(false);
     });
 
     it('validates setClipLoop and setClipLoopLength edge cases', () => {
-        expect(
-            isRestoreClipLoopPayload({
-                clipId: 'c1',
-                expected: { present: true, enabled: true },
-                replacement: { present: false, enabled: false, loopOriginBeat: Number.NaN },
-            })
-        ).toBe(false);
-        expect(
+        const loopEntry = (expected: Record<string, unknown>, replacement: Record<string, unknown>) =>
             isSetClipLoopSessionEntry(
                 asEntry({
                     action: { type: 'setClipLoop', payload: { clipId: 'c1', enabled: true } },
-                    inverseAction: {
-                        type: 'restoreClipLoop',
-                        payload: {
-                            clipId: 'c1',
-                            expected: { present: true, enabled: true, loopOriginBeat: 0 },
-                            replacement: { present: false, enabled: false, loopOriginBeat: null },
-                        },
-                    },
+                    inverseAction: { type: 'restoreClipLoop', payload: { clipId: 'c1', expected, replacement } },
                     redoAction: {
                         type: 'restoreClipLoop',
-                        payload: {
-                            clipId: 'c1',
-                            expected: { present: false, enabled: false, loopOriginBeat: null },
-                            replacement: { present: true, enabled: true, loopOriginBeat: 0 },
-                        },
+                        payload: { clipId: 'c1', expected: replacement, replacement: expected },
                     },
                 })
-            )
-        ).toBe(false);
-        expect(
-            isRestoreClipLoopLengthPayload({
-                clipId: 'c1',
-                expected: { present: true, value: 0 },
-                replacement: { present: false, value: 0 },
-            })
-        ).toBe(false);
-        expect(
+            );
+        const lenEntry = (loopLength: number) =>
             isSetClipLoopLengthSessionEntry(
                 asEntry({
-                    action: { type: 'setClipLoopLength', payload: { clipId: 'c1', loopLength: 4 } },
+                    action: { type: 'setClipLoopLength', payload: { clipId: 'c1', loopLength } },
                     inverseAction: {
                         type: 'restoreClipLoopLength',
                         payload: {
@@ -430,8 +413,32 @@ describe('glue, crossfade, loop, and duplicate session validators (#8312 slice 2
                         },
                     },
                 })
+            );
+        expect(
+            isRestoreClipLoopPayload({
+                clipId: 'c1',
+                expected: { present: true, enabled: true },
+                replacement: { present: false, enabled: false, loopOriginBeat: Number.NaN },
+            })
+        ).toBe(false);
+        expect(
+            loopEntry(
+                { present: true, enabled: true, loopOriginBeat: 0 },
+                { present: false, enabled: false, loopOriginBeat: null }
             )
+        ).toBe(false);
+        expect(
+            loopEntry({ present: true, enabled: true }, { present: false, enabled: false, loopOriginBeat: null })
         ).toBe(true);
+        expect(
+            isRestoreClipLoopLengthPayload({
+                clipId: 'c1',
+                expected: { present: true, value: 0 },
+                replacement: { present: false, value: 0 },
+            })
+        ).toBe(false);
+        expect(lenEntry(4)).toBe(true);
+        expect(lenEntry(2)).toBe(false);
     });
 
     it('validates duplicateClip exact clip snapshot, serialized MIDI entry, lane trackId, and retiredTakeLanes trackId', () => {
@@ -486,5 +493,23 @@ describe('glue, crossfade, loop, and duplicate session validators (#8312 slice 2
                 })
             )
         ).toBe(false);
+        const withTakeLane = (trackId: string) =>
+            isDuplicateClipSessionEntry(
+                asEntry({
+                    ...valid,
+                    inverseAction: {
+                        type: 'discardDuplicatedClip',
+                        payload: {
+                            clipId: 'copy',
+                            generatedMidiStateGuard: makeGuard('copy'),
+                            retiredTakeLanes: [
+                                { laneIndex: 0, lane: { id: 'tl-1', trackId, takes: [], activeCompRegions: [] } },
+                            ],
+                        },
+                    },
+                })
+            );
+        expect(withTakeLane('t1')).toBe(true);
+        expect(withTakeLane('t2')).toBe(false);
     });
 });

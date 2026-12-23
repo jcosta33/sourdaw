@@ -146,7 +146,7 @@ function seedProject(): void {
     reconcile();
 }
 
-function reloadWithTamperedLastEntry(mutate: (entry: SavedEntry) => SavedEntry): SavedEntry {
+function reloadWithTamperedLastEntry(expectedType: string, mutate: (entry: SavedEntry) => SavedEntry): SavedEntry {
     flushAutomergeStorageWrites();
     stampSessionUndoWitness();
     const raw = JSON.parse(sessionStorage.getItem(UNDO_SESSION_KEY) ?? 'null') as unknown;
@@ -155,8 +155,8 @@ function reloadWithTamperedLastEntry(mutate: (entry: SavedEntry) => SavedEntry):
     }
     const lastIndex = raw.past.length - 1;
     const original = raw.past[lastIndex];
-    if (!isRecord(original)) {
-        throw new Error('Expected saved undo entry object');
+    if (!isRecord(original) || !isRecord(original.action) || original.action.type !== expectedType) {
+        throw new Error(`Expected last saved undo entry to be ${expectedType}`);
     }
     const tampered = mutate(original);
     sessionStorage.setItem(
@@ -177,12 +177,20 @@ function reloadWithTamperedLastEntry(mutate: (entry: SavedEntry) => SavedEntry):
     return tampered;
 }
 
-function assertNeutralSchemaAcceptsInverse(entry: SavedEntry): void {
-    const inverse = entry.inverseAction;
-    if (!isRecord(inverse) || typeof inverse.type !== 'string') {
-        throw new Error('Expected inverseAction with string type');
+function assertNeutralSchemaAcceptsEntry(entry: SavedEntry): void {
+    const actionFields: Array<unknown> = [entry.action];
+    if (entry.inverseAction !== null && entry.inverseAction !== undefined) {
+        actionFields.push(entry.inverseAction);
     }
-    expect(validateVersionedCommandArguments(inverse.type, inverse.payload)).toBe(true);
+    if (entry.redoAction !== undefined) {
+        actionFields.push(entry.redoAction);
+    }
+    for (const candidate of actionFields) {
+        if (!isRecord(candidate) || typeof candidate.type !== 'string') {
+            throw new Error('Expected entry action with string type');
+        }
+        expect(validateVersionedCommandArguments(candidate.type, candidate.payload)).toBe(true);
+    }
 }
 
 describe('clip-editing reload tamper rejection passes neutral schema and fails owner validator', () => {
@@ -218,7 +226,7 @@ describe('clip-editing reload tamper rejection passes neutral schema and fails o
 
     it('drops glueClips when migratedAbsoluteNoteClipIds is tampered while neutral schema still accepts it', async () => {
         await executeAppAction({ type: 'glueClips', payload: { clipIds: [CLIP_1, CLIP_2] } });
-        const tampered = reloadWithTamperedLastEntry((entry) => {
+        const tampered = reloadWithTamperedLastEntry('glueClips', (entry) => {
             const inverse = isRecord(entry.inverseAction) ? entry.inverseAction : {};
             const payload = isRecord(inverse.payload) ? inverse.payload : {};
             const expected = isRecord(payload.expected) ? payload.expected : {};
@@ -237,7 +245,7 @@ describe('clip-editing reload tamper rejection passes neutral schema and fails o
                 },
             };
         });
-        assertNeutralSchemaAcceptsInverse(tampered);
+        assertNeutralSchemaAcceptsEntry(tampered);
         expect(livePastTypes()).not.toContain('glueClips');
     });
 
@@ -340,8 +348,8 @@ describe('clip-editing reload tamper rejection passes neutral schema and fails o
 
         for (const item of cases) {
             await item.run();
-            const tampered = reloadWithTamperedLastEntry(item.mutate);
-            assertNeutralSchemaAcceptsInverse(tampered);
+            const tampered = reloadWithTamperedLastEntry(item.type, item.mutate);
+            assertNeutralSchemaAcceptsEntry(tampered);
             expect(livePastTypes()).not.toContain(item.type);
         }
     });
