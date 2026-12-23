@@ -295,6 +295,31 @@ describe('planMarkerStateRestoreTransition', () => {
                 sections: [],
             },
         },
+        {
+            name: 'mixed reorder and entity edit plan on a diverged list',
+            current: {
+                markers: [
+                    { id: 'm1', beat: 1, name: 'One', color: '#111' },
+                    { id: 'm2', beat: 2, name: 'Two', color: '#222' },
+                    { id: 'peer', beat: 3, name: 'Peer', color: '#333' },
+                ],
+                sections: [],
+            },
+            expected: {
+                markers: [
+                    { id: 'm1', beat: 1, name: 'One', color: '#111' },
+                    { id: 'm2', beat: 2, name: 'Two', color: '#222' },
+                ],
+                sections: [],
+            },
+            replacement: {
+                markers: [
+                    { id: 'm2', beat: 6, name: 'Two', color: '#222' },
+                    { id: 'm1', beat: 1, name: 'One', color: '#111' },
+                ],
+                sections: [],
+            },
+        },
     ])('refuses atomically on $name', ({ current, expected, replacement }) => {
         expect(
             planMarkerStateRestoreTransition({

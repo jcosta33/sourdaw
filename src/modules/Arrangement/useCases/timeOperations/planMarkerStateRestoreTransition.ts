@@ -65,6 +65,132 @@ function findInsertionIndex<TItem extends { id: string }>(
     return Math.min(replacementIndex, merged.length);
 }
 
+type EntityWriteSet = {
+    removedIds: Set<string>;
+    modifiedIds: Set<string>;
+    addedIds: Set<string>;
+};
+
+function survivingOrderMatches<TItem extends { id: string }>(
+    expected: readonly TItem[],
+    replacement: readonly TItem[],
+    removedIds: ReadonlySet<string>,
+    addedIds: ReadonlySet<string>
+): boolean {
+    const expectedSurviving = expected.filter((item) => !removedIds.has(item.id)).map((item) => item.id);
+    const replacementSurviving = replacement.filter((item) => !addedIds.has(item.id)).map((item) => item.id);
+    if (expectedSurviving.length !== replacementSurviving.length) {
+        return false;
+    }
+    for (let index = 0; index < expectedSurviving.length; index += 1) {
+        if (expectedSurviving[index] !== replacementSurviving[index]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+function classifyEntityWriteSet<TItem extends { id: string }>(
+    expected: readonly TItem[],
+    replacement: readonly TItem[],
+    expectedById: ReadonlyMap<string, TItem>,
+    replacementById: ReadonlyMap<string, TItem>
+): EntityWriteSet | null {
+    const removedIds = new Set<string>();
+    const modifiedIds = new Set<string>();
+    for (const [id, expectedItem] of expectedById) {
+        const replacementItem = replacementById.get(id);
+        if (!replacementItem) {
+            removedIds.add(id);
+        } else if (!timeOperationStateCodec.valuesEqual(expectedItem, replacementItem)) {
+            modifiedIds.add(id);
+        }
+    }
+
+    const addedIds = new Set<string>();
+    for (const id of replacementById.keys()) {
+        if (!expectedById.has(id)) {
+            addedIds.add(id);
+        }
+    }
+
+    if (removedIds.size === 0 && addedIds.size === 0 && modifiedIds.size === 0) {
+        return null;
+    }
+    if (!survivingOrderMatches(expected, replacement, removedIds, addedIds)) {
+        return null;
+    }
+    return { removedIds, modifiedIds, addedIds };
+}
+
+function untouchedIdsMatchExpected<TItem extends { id: string }>(
+    ids: ReadonlySet<string>,
+    currentById: ReadonlyMap<string, TItem>,
+    expectedById: ReadonlyMap<string, TItem>
+): boolean {
+    for (const id of ids) {
+        const currentItem = currentById.get(id);
+        const expectedItem = expectedById.get(id);
+        if (!currentItem || !expectedItem || !timeOperationStateCodec.valuesEqual(currentItem, expectedItem)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+function currentMatchesEntityGuards<TItem extends { id: string }>(
+    currentById: ReadonlyMap<string, TItem>,
+    expectedById: ReadonlyMap<string, TItem>,
+    writeSet: EntityWriteSet
+): boolean {
+    if (!untouchedIdsMatchExpected(writeSet.removedIds, currentById, expectedById)) {
+        return false;
+    }
+    if (!untouchedIdsMatchExpected(writeSet.modifiedIds, currentById, expectedById)) {
+        return false;
+    }
+    for (const id of writeSet.addedIds) {
+        if (currentById.has(id)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+function mergeEntityList<TItem extends { id: string }>(
+    current: readonly TItem[],
+    replacement: readonly TItem[],
+    replacementById: ReadonlyMap<string, TItem>,
+    writeSet: EntityWriteSet
+): TItem[] | null {
+    const merged: TItem[] = [];
+    for (const currentItem of current) {
+        if (writeSet.removedIds.has(currentItem.id)) {
+            continue;
+        }
+        if (writeSet.modifiedIds.has(currentItem.id)) {
+            const replacementItem = replacementById.get(currentItem.id);
+            if (!replacementItem) {
+                return null;
+            }
+            merged.push(cloneItem(replacementItem));
+            continue;
+        }
+        merged.push(cloneItem(currentItem));
+    }
+
+    for (let index = 0; index < replacement.length; index += 1) {
+        const replacementItem = replacement[index];
+        if (!replacementItem || !writeSet.addedIds.has(replacementItem.id)) {
+            continue;
+        }
+        const insertionIndex = findInsertionIndex(replacement, index, merged);
+        merged.splice(insertionIndex, 0, cloneItem(replacementItem));
+    }
+
+    return merged;
+}
+
 function planEntityListTransition<TItem extends { id: string }>(
     current: readonly TItem[],
     expected: readonly TItem[],
@@ -88,73 +214,14 @@ function planEntityListTransition<TItem extends { id: string }>(
     const expectedById = indexById(expected);
     const replacementById = indexById(replacement);
 
-    const removedIds = new Set<string>();
-    const modifiedIds = new Set<string>();
-    for (const [id, expectedItem] of expectedById) {
-        const replacementItem = replacementById.get(id);
-        if (!replacementItem) {
-            removedIds.add(id);
-        } else if (!timeOperationStateCodec.valuesEqual(expectedItem, replacementItem)) {
-            modifiedIds.add(id);
-        }
-    }
-
-    const addedIds = new Set<string>();
-    for (const id of replacementById.keys()) {
-        if (!expectedById.has(id)) {
-            addedIds.add(id);
-        }
-    }
-
-    if (removedIds.size === 0 && addedIds.size === 0 && modifiedIds.size === 0) {
+    const writeSet = classifyEntityWriteSet(expected, replacement, expectedById, replacementById);
+    if (!writeSet || !currentMatchesEntityGuards(currentById, expectedById, writeSet)) {
         return null;
     }
 
-    for (const id of removedIds) {
-        const currentItem = currentById.get(id);
-        const expectedItem = expectedById.get(id);
-        if (!currentItem || !expectedItem || !timeOperationStateCodec.valuesEqual(currentItem, expectedItem)) {
-            return null;
-        }
-    }
-
-    for (const id of modifiedIds) {
-        const currentItem = currentById.get(id);
-        const expectedItem = expectedById.get(id);
-        if (!currentItem || !expectedItem || !timeOperationStateCodec.valuesEqual(currentItem, expectedItem)) {
-            return null;
-        }
-    }
-
-    for (const id of addedIds) {
-        if (currentById.has(id)) {
-            return null;
-        }
-    }
-
-    const merged: TItem[] = [];
-    for (const currentItem of current) {
-        if (removedIds.has(currentItem.id)) {
-            continue;
-        }
-        if (modifiedIds.has(currentItem.id)) {
-            const replacementItem = replacementById.get(currentItem.id);
-            if (!replacementItem) {
-                return null;
-            }
-            merged.push(cloneItem(replacementItem));
-            continue;
-        }
-        merged.push(cloneItem(currentItem));
-    }
-
-    for (let index = 0; index < replacement.length; index += 1) {
-        const replacementItem = replacement[index];
-        if (!replacementItem || !addedIds.has(replacementItem.id)) {
-            continue;
-        }
-        const insertionIndex = findInsertionIndex(replacement, index, merged);
-        merged.splice(insertionIndex, 0, cloneItem(replacementItem));
+    const merged = mergeEntityList(current, replacement, replacementById, writeSet);
+    if (!merged) {
+        return null;
     }
 
     return {
