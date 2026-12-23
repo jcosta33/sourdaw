@@ -184,6 +184,109 @@ describe('handleSetYeastProcessorParam', () => {
         ).toBe(false);
     });
 
+    it('refuses a parameter edit when an intervening removal cleared the added processor', () => {
+        seedRack(rackWith([]));
+        const addAction = {
+            type: 'addYeastProcessor' as const,
+            payload: { processorId: 'arp-4', type: 'arpeggiator' as const, name: 'Arpeggiator' },
+        };
+        const removeAction = {
+            type: 'removeYeastProcessor' as const,
+            payload: {
+                processorId: 'arp-4',
+                expectedProcessor: {
+                    id: 'arp-4',
+                    type: 'arpeggiator' as const,
+                    name: 'Arpeggiator',
+                    bypassed: false,
+                },
+                expectedIndex: 0,
+            },
+        };
+        const editAction = {
+            type: 'setYeastProcessorParam' as const,
+            payload: { processorId: 'arp-4', paramId: 'gate', value: 0.5 },
+        };
+
+        expect(
+            handleSetYeastProcessorParam.validate!(editAction, {
+                actions: [addAction, removeAction, editAction],
+                actionIndex: 2,
+            })
+        ).toBe(false);
+    });
+
+    it('projects params from an earlier addYeastProcessor restore payload', () => {
+        seedRack(rackWith([]));
+        const addAction = {
+            type: 'addYeastProcessor' as const,
+            payload: {
+                processorId: 'arp-4',
+                type: 'arpeggiator' as const,
+                name: 'Arpeggiator',
+                restore: {
+                    processor: {
+                        id: 'arp-4',
+                        type: 'arpeggiator' as const,
+                        name: 'Arpeggiator',
+                        bypassed: false,
+                        params: { gate: 0.35 },
+                    },
+                    atIndex: 0,
+                },
+            },
+        };
+        const editAction = {
+            type: 'setYeastProcessorParam' as const,
+            payload: { processorId: 'arp-4', paramId: 'gate', value: 0.75, expectedValue: 0.35 },
+        };
+        const context = {
+            actions: [addAction, editAction],
+            actionIndex: 1,
+        };
+
+        expect(handleSetYeastProcessorParam.validate!(editAction, context)).toBe(true);
+        const described = handleSetYeastProcessorParam.describe(editAction, context);
+        expect(described.inverseAction).toEqual({
+            type: 'setYeastProcessorParam',
+            payload: {
+                processorId: 'arp-4',
+                paramId: 'gate',
+                value: 0.35,
+                expectedValue: 0.75,
+            },
+        });
+    });
+
+    it('refuses a parameter edit on a missing device after adding on another device', () => {
+        seedRack(rackWith([]));
+        const addAction = {
+            type: 'addYeastProcessor' as const,
+            payload: {
+                processorId: 'arp-4',
+                type: 'arpeggiator' as const,
+                name: 'Arpeggiator',
+                deviceId: 'yeast-1',
+            },
+        };
+        const editAction = {
+            type: 'setYeastProcessorParam' as const,
+            payload: {
+                processorId: 'arp-4',
+                deviceId: 'missing-device',
+                paramId: 'gate',
+                value: 0.5,
+            },
+        };
+
+        expect(
+            handleSetYeastProcessorParam.validate!(editAction, {
+                actions: [addAction, editAction],
+                actionIndex: 1,
+            })
+        ).toBe(false);
+    });
+
     it('is undoable and declares conflict capability', () => {
         expect(handleSetYeastProcessorParam.undoable).toBe(true);
         expect(handleSetYeastProcessorParam.canReportConflict).toBe(true);
