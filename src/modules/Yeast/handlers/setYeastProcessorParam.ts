@@ -4,7 +4,11 @@ import { type AppAction, type HandlerValidationContext } from '#/utils/handlerCo
 
 import { createInitialYeastProcessorParams } from '../models/YeastProcessorInitialParams';
 import { type YeastProcessorInfo } from '../stores/yeastStore';
-import { GROOVE_AMOUNT_PARAM, setYeastProcessorParam } from '../useCases/setYeastProcessorParam';
+import {
+    CHORD_MEMORY_COMMAND_PARAMS,
+    GROOVE_AMOUNT_PARAM,
+    setYeastProcessorParam,
+} from '../useCases/setYeastProcessorParam';
 
 import { admitsBatchYeastEdit } from './admitsBatchYeastEdit';
 import {
@@ -22,6 +26,10 @@ type ParamAction = Extract<AppAction, { type: 'setYeastProcessorParam' }>;
 
 function isGrooveAmount(processor: YeastProcessorInfo, paramId: string): boolean {
     return processor.type === 'groove' && paramId === GROOVE_AMOUNT_PARAM;
+}
+
+function isChordMemoryCommand(processor: YeastProcessorInfo, paramId: string): boolean {
+    return processor.type === 'chordMemory' && CHORD_MEMORY_COMMAND_PARAMS.has(paramId);
 }
 
 function liveParamValue(processor: YeastProcessorInfo, paramId: string): number | undefined {
@@ -131,7 +139,10 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
         }
         // The groove amount is owned by `assignGrooveTemplate`, never by this
         // action — see the contract note on the payload.
-        if (isGrooveAmount(processor, action.payload.paramId)) {
+        if (
+            isGrooveAmount(processor, action.payload.paramId) ||
+            isChordMemoryCommand(processor, action.payload.paramId)
+        ) {
             return false;
         }
         if (!admitsBatchYeastEdit(action, context)) {
@@ -154,6 +165,9 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
             // Delegated at the call sites: the panel settles the groove-amount
             // knob straight into `assignGrooveTemplate`. Refusing as no-write
             // keeps any other dispatcher from double-recording the gesture.
+            return { status: 'no-write' };
+        }
+        if (isChordMemoryCommand(processor, action.payload.paramId)) {
             return { status: 'no-write' };
         }
         if (!valueMatchesExpected(action.payload.expectedValue, liveParamValue(processor, action.payload.paramId))) {
@@ -191,7 +205,10 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
         if (!processor) {
             return false;
         }
-        if (isGrooveAmount(processor, action.payload.paramId)) {
+        if (
+            isGrooveAmount(processor, action.payload.paramId) ||
+            isChordMemoryCommand(processor, action.payload.paramId)
+        ) {
             return true;
         }
         return liveParamValue(processor, action.payload.paramId) === action.payload.value;
