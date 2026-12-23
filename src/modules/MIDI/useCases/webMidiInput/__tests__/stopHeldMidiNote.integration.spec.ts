@@ -237,6 +237,7 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
         registerCrdtStorageRuntime();
         clearHandlerRegistry();
         registerHandlerMap(getArrangementHandlers());
+        registerHandlerMap(getWebMidiInputHandlers());
         clearUndoHistory();
         resetActionReplayAuthority();
         setActionHistoryMetadataPort(noActionHistoryMetadataPort);
@@ -260,7 +261,15 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
         playheadClockRef.pendingLoopSeam = null;
         setMidiInputTrack(TRACK_ID);
         playheadWrapCountRef.current = 0;
-        transportStore.set({ ...transportStore.value!, isPlaying: false, isRecording: true, playheadPosition: 8 });
+        transportStore.set({
+            ...transportStore.value!,
+            isPlaying: false,
+            isRecording: false,
+            overdubEnabled: false,
+            isLooping: false,
+            playheadPosition: 8,
+        });
+        subscribeToRecordedControllerTake();
         mocks.startPlayback.mockClear();
         mocks.notifyUser.mockClear();
         mocks.audioClock.currentTime = 0;
@@ -269,6 +278,8 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
     });
 
     afterEach(() => {
+        webMidiSubscriptionState.disposeRecordedControllerTakeSubscription?.();
+        webMidiSubscriptionState.disposeRecordedControllerTakeSubscription = null;
         vi.restoreAllMocks();
         Reflect.deleteProperty(audioEngine.context, 'currentTime');
         restorePunchHardware();
@@ -326,7 +337,7 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
                 ...transportStore.value!,
                 tempo: 120,
                 isPlaying: true,
-                isRecording: true,
+                isRecording: false,
                 isLooping: true,
                 loopStart: 0,
                 loopEnd: 8,
@@ -342,6 +353,7 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
             if (!clip) {
                 throw new Error('Missing recording clip');
             }
+            transportStore.set({ ...transportStore.value!, isRecording: true });
             // Same planned first-boundary input emitted by stageLoopWrapTakes:
             // clip starts inside [0,8), so pass0 spans source [0,2) and pass1 opens.
             stageRecordingTake({
@@ -506,7 +518,7 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
                 getAudioTimeSeconds: () => mocks.audioClock.currentTime,
                 readNativeCursorBeats: () => beat,
             });
-            transportStore.set({ ...transportStore.value!, isPlaying: true, playheadPosition: 4 });
+            transportStore.set({ ...transportStore.value!, isPlaying: true, isRecording: true, playheadPosition: 4 });
             setMpeEnabledInternal(true);
             const event = (bytes: number[]) => ({ data: new Uint8Array(bytes), timeStamp: undefined });
             mocks.audioClock.currentTime = 0.1;
@@ -585,6 +597,7 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
             if (!clip) {
                 throw new Error('Missing owned MIDI clip');
             }
+            transportStore.set({ ...transportStore.value!, isRecording: true });
             expect(isRecordingMidiInputExcluded(0.5)).toBe(false);
             if (route === 'discard') {
                 const retire = captureRecordingCommitRetirement(clip.id);
@@ -597,6 +610,7 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
             await stopPlayback();
             expect(isRecordingMidiInputExcluded(0.5)).toBe(false);
             startRecording(4);
+            transportStore.set({ ...transportStore.value!, isRecording: true });
             expect(isRecordingMidiInputExcluded(2)).toBe(false);
             await stopPlayback();
         }
@@ -622,6 +636,7 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
         if (!clip) {
             throw new Error('expected a provisional MIDI clip');
         }
+        transportStore.set({ ...transportStore.value!, isRecording: true });
         await handleWebMidiMessage(event([0xe0, 0x00, 0x60]));
         mocks.audioClock.currentTime = 0.5;
         await handleWebMidiMessage(event([0x90, 60, 100]));
@@ -650,6 +665,7 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
         if (!provisional) {
             throw new Error('expected a provisional MIDI clip');
         }
+        transportStore.set({ ...transportStore.value!, isRecording: true });
         flushAutomergeStorageWrites();
         // The live handler registers this note before awaiting Yeast. The
         // worker may still be held when the musician presses Stop.
@@ -730,7 +746,12 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
                 get: () => mocks.audioClock.currentTime,
             });
             mocks.audioClock.currentTime = 0.5;
-            transportStore.set({ ...transportStore.value!, isPlaying: true, playheadPosition: beat });
+            transportStore.set({
+                ...transportStore.value!,
+                isPlaying: true,
+                isRecording: true,
+                playheadPosition: beat,
+            });
             playheadPositionRef.current = beat;
             setGestureClockSource({
                 getAudioTimeSeconds: () => mocks.audioClock.currentTime,
@@ -788,7 +809,6 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
         clipSpecs: readonly OverdubClipSpec[] = [{ id: 'existing-overdub-clip', startBeat: 4, endBeat: 8 }]
     ) {
         registerHandlerMap(getMidiNoteTransformHandlers());
-        registerHandlerMap(getWebMidiInputHandlers());
         const clips = clipSpecs.map((spec) => ({
             ...spec,
             trackId: TRACK_ID,
@@ -818,7 +838,7 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
             ...transportStore.value!,
             tempo: 120,
             isPlaying: true,
-            isRecording: true,
+            isRecording: false,
             isLooping: false,
             overdubEnabled: true,
             playheadPosition: 6,
@@ -862,6 +882,7 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
     it('seals a note held through Stop into its enabled existing-clip merge overdub', async () => {
         const { clip, clock } = prepareExistingClipOverdub();
         expect(startRecording(6)).toEqual([]);
+        transportStore.set({ ...transportStore.value!, isRecording: true });
         expect(activeRecordingRef.current).toEqual([]);
         midiStore.set({
             ...midiStore.value!,
@@ -908,6 +929,7 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
         const { clip, clock } = prepareExistingClipOverdub();
         tempoMapStore.set({ changes: [{ id: 'tempo-60', beat: 6, tempo: 60, curve: 'instant' }] });
         expect(startRecording(6)).toEqual([]);
+        transportStore.set({ ...transportStore.value!, isRecording: true });
 
         clock.beat = 6.5;
         mocks.audioClock.currentTime = 0.5;
@@ -939,6 +961,7 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
     it('keeps an existing-clip overdub note released before Stop (control)', async () => {
         const { clip, clock } = prepareExistingClipOverdub();
         expect(startRecording(6)).toEqual([]);
+        transportStore.set({ ...transportStore.value!, isRecording: true });
 
         clock.beat = 6.5;
         mocks.audioClock.currentTime = 0.5;
@@ -967,6 +990,7 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
         transportStore.set({ ...transportStore.value!, overdubEnabled: false });
 
         const started = startRecording(6);
+        transportStore.set({ ...transportStore.value!, isRecording: true });
         expect(started).toHaveLength(1);
         expect(started[0]?.id).not.toBe(clip.id);
         expect(started[0]?.trackId).toBe(TRACK_ID);
@@ -977,6 +1001,7 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
     it('lands a held overdub note with the pass controller rows as one undo step', async () => {
         const { clip, clock } = prepareExistingClipOverdub();
         expect(startRecording(6)).toEqual([]);
+        transportStore.set({ ...transportStore.value!, isRecording: true });
 
         clock.beat = 6.5;
         mocks.audioClock.currentTime = 0.5;
@@ -1014,6 +1039,8 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
     it('refuses to seal a held overdub note into a clip incarnation replaced before Stop', async () => {
         const { clip, clock } = prepareExistingClipOverdub();
         expect(startRecording(6)).toEqual([]);
+        transportStore.set({ ...transportStore.value!, isRecording: true });
+        flushAutomergeStorageWrites();
         clock.beat = 6.5;
         mocks.audioClock.currentTime = 0.5;
         playheadPositionRef.current = 6.5;
@@ -1048,6 +1075,7 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
     it('refuses to seal a held overdub note into a replaced project root', async () => {
         const { clip, clock } = prepareExistingClipOverdub();
         expect(startRecording(6)).toEqual([]);
+        transportStore.set({ ...transportStore.value!, isRecording: true });
         clock.beat = 6.5;
         mocks.audioClock.currentTime = 0.5;
         playheadPositionRef.current = 6.5;
@@ -1068,64 +1096,59 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
     it('lands a Pause take’s controller rows and sealed held note as one undo step', async () => {
         const { clip, clock } = prepareExistingClipOverdub();
         expect(startRecording(6)).toEqual([]);
-        subscribeToRecordedControllerTake();
-        try {
-            clock.beat = 6.5;
-            mocks.audioClock.currentTime = 0.5;
-            playheadPositionRef.current = 6.5;
-            await handleWebMidiMessage(midiEvent([0x91, 60, 100]));
-            clock.beat = 6.6;
-            mocks.audioClock.currentTime = 0.55;
-            playheadPositionRef.current = 6.6;
-            await handleWebMidiMessage(midiEvent([0xb1, 1, 100]));
+        transportStore.set({ ...transportStore.value!, isRecording: true });
+        clock.beat = 6.5;
+        mocks.audioClock.currentTime = 0.5;
+        playheadPositionRef.current = 6.5;
+        await handleWebMidiMessage(midiEvent([0x91, 60, 100]));
+        clock.beat = 6.6;
+        mocks.audioClock.currentTime = 0.55;
+        playheadPositionRef.current = 6.6;
+        await handleWebMidiMessage(midiEvent([0xb1, 1, 100]));
 
-            clock.beat = 7;
-            mocks.audioClock.currentTime = 0.75;
-            playheadPositionRef.current = 7;
-            const observed: Array<{ isPlaying: boolean; isRecording: boolean }> = [];
-            const stopObserving = transportStore.subscribe((transport) => {
-                if (transport) {
-                    observed.push({ isPlaying: transport.isPlaying, isRecording: transport.isRecording });
-                }
-            });
-            try {
-                setPlayback(false);
-                await waitForOverdubLanding();
-                await waitUntilRecordingClosed();
-                flushAutomergeStorageWrites();
-            } finally {
-                stopObserving();
+        clock.beat = 7;
+        mocks.audioClock.currentTime = 0.75;
+        playheadPositionRef.current = 7;
+        const observed: Array<{ isPlaying: boolean; isRecording: boolean }> = [];
+        const stopObserving = transportStore.subscribe((transport) => {
+            if (transport) {
+                observed.push({ isPlaying: transport.isPlaying, isRecording: transport.isRecording });
             }
-            expect(observed.some((state) => state.isPlaying && !state.isRecording)).toBe(false);
-
-            expect(transportStore.value?.isPlaying).toBe(false);
-            expect(transportStore.value?.isRecording).toBe(false);
-
-            const notes = midiStore.value?.notesByClipId[clip.id] ?? [];
-            const cc = midiStore.value?.ccByClipId[clip.id] ?? [];
-            expect(notes).toHaveLength(1);
-            expect(notes[0]).toMatchObject({ pitch: 60, velocity: 100 });
-            expect(notes[0]?.startBeat).toBeCloseTo(2.5, 9);
-            expect(notes[0]?.duration).toBeCloseTo(0.5, 9);
-            expect(cc.map((row) => ({ controller: row.controller, value: row.value }))).toEqual([
-                { controller: 1, value: 100 },
-            ]);
-            expect(cc[0]?.beat).toBeCloseTo(2.6, 9);
-
-            const passEntries = (undoHistoryStore.value?.past ?? []).filter(
-                (entry) => entry.kind === 'action' && entry.action.type === 'appendOverdubControllers'
-            );
-            expect(passEntries).toHaveLength(1);
-            await undo();
-            expect(midiStore.value?.notesByClipId[clip.id] ?? []).toEqual([]);
-            expect(midiStore.value?.ccByClipId[clip.id] ?? []).toEqual([]);
-            await redo();
-            expect(midiStore.value?.notesByClipId[clip.id] ?? []).toEqual(notes);
-            expect(midiStore.value?.ccByClipId[clip.id] ?? []).toEqual(cc);
+        });
+        try {
+            setPlayback(false);
+            await waitForOverdubLanding();
+            await waitUntilRecordingClosed();
+            flushAutomergeStorageWrites();
         } finally {
-            webMidiSubscriptionState.disposeRecordedControllerTakeSubscription?.();
-            webMidiSubscriptionState.disposeRecordedControllerTakeSubscription = null;
+            stopObserving();
         }
+        expect(observed.some((state) => state.isPlaying && !state.isRecording)).toBe(false);
+
+        expect(transportStore.value?.isPlaying).toBe(false);
+        expect(transportStore.value?.isRecording).toBe(false);
+
+        const notes = midiStore.value?.notesByClipId[clip.id] ?? [];
+        const cc = midiStore.value?.ccByClipId[clip.id] ?? [];
+        expect(notes).toHaveLength(1);
+        expect(notes[0]).toMatchObject({ pitch: 60, velocity: 100 });
+        expect(notes[0]?.startBeat).toBeCloseTo(2.5, 9);
+        expect(notes[0]?.duration).toBeCloseTo(0.5, 9);
+        expect(cc.map((row) => ({ controller: row.controller, value: row.value }))).toEqual([
+            { controller: 1, value: 100 },
+        ]);
+        expect(cc[0]?.beat).toBeCloseTo(2.6, 9);
+
+        const passEntries = (undoHistoryStore.value?.past ?? []).filter(
+            (entry) => entry.kind === 'action' && entry.action.type === 'appendOverdubControllers'
+        );
+        expect(passEntries).toHaveLength(1);
+        await undo();
+        expect(midiStore.value?.notesByClipId[clip.id] ?? []).toEqual([]);
+        expect(midiStore.value?.ccByClipId[clip.id] ?? []).toEqual([]);
+        await redo();
+        expect(midiStore.value?.notesByClipId[clip.id] ?? []).toEqual(notes);
+        expect(midiStore.value?.ccByClipId[clip.id] ?? []).toEqual(cc);
     });
 
     it('files an admitted overdub note into the clip recording placement selects', async () => {
@@ -1135,6 +1158,7 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
         ]);
         const [clipA, clipB] = clips as [(typeof clips)[number], (typeof clips)[number]];
         expect(startRecording(5)).toEqual([]);
+        transportStore.set({ ...transportStore.value!, isRecording: true });
 
         // Audio time follows the beat at 120 BPM: 0.1 beat = 0.05 s.
         clock.beat = 7.2;
@@ -1185,6 +1209,7 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
         // Started inside B, yet 6.2 is nearer A: the admission hint follows the
         // placement rule (nearest clip), not the slot the take opened on.
         expect(startRecording(7)).toEqual([]);
+        transportStore.set({ ...transportStore.value!, isRecording: true });
 
         // Audio time follows the beat at 120 BPM: 0.1 beat = 0.05 s.
         clock.beat = 6.2;
@@ -1244,6 +1269,7 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
         // after-loop clip, the only target the old start-beat capture kept.
         mocks.getCompensationDelay.mockReturnValue(0.02);
         expect(startRecording(9)).toEqual([]);
+        transportStore.set({ ...transportStore.value!, isRecording: true });
 
         // One wrap has been counted: the compensated 3.98 onset is folded to
         // 7.98 by the capture while the placement reads 3.98 and clamps to 0.
@@ -1298,6 +1324,7 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
         });
         mocks.getCompensationDelay.mockReturnValue(0.02);
         expect(startRecording(9)).toEqual([]);
+        transportStore.set({ ...transportStore.value!, isRecording: true });
         playheadWrapCountRef.current = 1;
 
         clock.beat = 4.02;
@@ -1363,6 +1390,7 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
         });
         mocks.getCompensationDelay.mockReturnValue(0.02);
         expect(startRecording(6)).toEqual([]);
+        transportStore.set({ ...transportStore.value!, isRecording: true });
 
         playheadWrapCountRef.current = 1;
         clock.beat = 4.02;
@@ -1393,6 +1421,7 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
         const { clip, clock } = prepareExistingClipOverdub();
         transportStore.set({ ...transportStore.value!, isLooping: true, loopStart: 4, loopEnd: 8 });
         expect(startRecording(6)).toEqual([]);
+        transportStore.set({ ...transportStore.value!, isRecording: true });
 
         // Audio time follows the beat at 120 BPM: 0.5 beat = 0.25 s.
         // One wrap has been counted: beat 5 now sits on loop pass 1.
@@ -1421,6 +1450,7 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
         const { clip, clock } = prepareExistingClipOverdub();
         transportStore.set({ ...transportStore.value!, isLooping: true, loopStart: 4, loopEnd: 8 });
         expect(startRecording(6)).toEqual([]);
+        transportStore.set({ ...transportStore.value!, isRecording: true });
 
         // Audio time follows the beat at 120 BPM: 0.8 beat = 0.4 s.
         playheadWrapCountRef.current = 1;
