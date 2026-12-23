@@ -1083,6 +1083,162 @@ describe('reconcileCrdtSlot exact fractions in accepted composite writes', () =>
     });
 });
 
+type LargeNumberPayload = {
+    entry: number;
+    control: number;
+    nested: { boundary: number; aboveI64: number };
+    curve: number[];
+};
+type LargeNumberRow = LargeNumberPayload & { id: string; name: string };
+type LargeNumberSlot = {
+    rows: LargeNumberRow[];
+    scalar?: number;
+    payload?: LargeNumberPayload | number;
+    values?: number[];
+};
+type LargeNumberDocument = Record<string, unknown> & { slot: LargeNumberSlot };
+
+const maxSafeControl = Number.MAX_SAFE_INTEGER - 1;
+const maxSafeBoundary = Number.MAX_SAFE_INTEGER;
+const wideAboveSafe = 440 * 2 ** 45;
+const wideAboveI64 = 440 * 2 ** 58;
+const largeNumberValues = [maxSafeControl, maxSafeBoundary, wideAboveSafe, wideAboveI64] as const;
+
+function largeNumberPayload(): LargeNumberPayload {
+    return {
+        entry: wideAboveSafe,
+        control: maxSafeControl,
+        nested: { boundary: maxSafeBoundary, aboveI64: wideAboveI64 },
+        curve: [...largeNumberValues],
+    };
+}
+
+function largeNumberRow(id: string, payload = largeNumberPayload()): LargeNumberRow {
+    return { ...payload, id, name: id };
+}
+
+function expectExactLargeNumber(actual: unknown, expected: number): void {
+    expect(typeof actual).toBe('number');
+    expect(Object.is(actual, expected)).toBe(true);
+}
+
+function expectExactLargeNumberPayload(payload: LargeNumberPayload): void {
+    expectExactLargeNumber(payload.entry, wideAboveSafe);
+    expectExactLargeNumber(payload.control, maxSafeControl);
+    expectExactLargeNumber(payload.nested.boundary, maxSafeBoundary);
+    expectExactLargeNumber(payload.nested.aboveI64, wideAboveI64);
+    expect(payload.curve).toHaveLength(largeNumberValues.length);
+    for (const [index, expected] of largeNumberValues.entries()) {
+        expectExactLargeNumber(payload.curve[index], expected);
+    }
+    expect(() => JSON.stringify(payload)).not.toThrow();
+}
+
+describe('reconcileCrdtSlot large integers as Float64 scalars', () => {
+    it.each([
+        'replacement primitive array',
+        'new nested map',
+        'new entity row',
+        'reordered entity row',
+    ] as const)('retains exact JS numbers >= MAX_SAFE_INTEGER through %s and binary reopen', (route) => {
+        const neutralPayload: LargeNumberPayload = {
+            entry: 440,
+            control: 1,
+            nested: { boundary: 2, aboveI64: 3 },
+            curve: [440],
+        };
+        const base: LargeNumberSlot = {
+            rows: [largeNumberRow('a', neutralPayload), largeNumberRow('b', neutralPayload), largeNumberRow('owned', neutralPayload)],
+        };
+        if (route === 'replacement primitive array') {
+            base.values = [440, 880];
+        }
+        let document = from<LargeNumberDocument>({ slot: base });
+        const desired = structuredClone(base);
+        if (route === 'replacement primitive array') {
+            desired.values = [...largeNumberValues];
+        }
+        if (route === 'new nested map') {
+            desired.payload = largeNumberPayload();
+        }
+        if (route === 'new entity row') {
+            desired.rows.push(largeNumberRow('new'));
+        }
+        if (route === 'reordered entity row') {
+            const movedPayload = largeNumberPayload();
+            const movedBase = structuredClone(base);
+            movedBase.rows[2] = largeNumberRow('owned', movedPayload);
+            document = change(document, (draft) => {
+                reconcileCrdtSlot({ doc: draft, key: 'slot', baseValue: base, value: movedBase });
+            });
+            base.rows[2] = largeNumberRow('owned', movedPayload);
+            desired.rows = [largeNumberRow('owned', movedPayload), largeNumberRow('a', neutralPayload), largeNumberRow('b', neutralPayload)];
+        }
+        document = change(document, (draft) => {
+            reconcileCrdtSlot({ doc: draft, key: 'slot', baseValue: base, value: desired });
+        });
+        for (const current of [document, load<LargeNumberDocument>(save(document))]) {
+            expect(() => JSON.stringify(current)).not.toThrow();
+            if (route === 'replacement primitive array') {
+                expect(current.slot.values).toHaveLength(largeNumberValues.length);
+                for (const [index, expected] of largeNumberValues.entries()) {
+                    expectExactLargeNumber(current.slot.values?.[index], expected);
+                }
+            } else if (route === 'new nested map') {
+                const payload = current.slot.payload;
+                if (!payload || typeof payload === 'number') {
+                    throw new Error('Expected the authored composite');
+                }
+                expectExactLargeNumberPayload(payload);
+            } else {
+                const id = route === 'new entity row' ? 'new' : 'owned';
+                const row = current.slot.rows.find((candidate) => candidate.id === id)!;
+                expectExactLargeNumberPayload({
+                    entry: row.entry,
+                    control: row.control,
+                    nested: row.nested,
+                    curve: row.curve,
+                });
+            }
+        }
+    });
+
+    it.each(largeNumberValues)(
+        'retains exact JS number %s through a direct scalar field write on a live Automerge draft',
+        (expected) => {
+            const base: LargeNumberSlot = { rows: [], scalar: 0 };
+            let document = from<LargeNumberDocument>({ slot: base });
+            document = change(document, (draft) => {
+                reconcileCrdtSlot({
+                    doc: draft,
+                    key: 'slot',
+                    baseValue: base,
+                    value: { rows: [], scalar: expected },
+                });
+            });
+            for (const current of [document, load<LargeNumberDocument>(save(document))]) {
+                expectExactLargeNumber(current.slot.scalar, expected);
+                expect(() => JSON.stringify(current)).not.toThrow();
+            }
+        }
+    );
+
+    it('keeps raw JS numbers on a plain storage port for composite and direct scalar writes', () => {
+        const payload = largeNumberPayload();
+        Object.freeze(payload.nested);
+        Object.freeze(payload.curve);
+        Object.freeze(payload);
+        const doc: Doc = {};
+
+        reconcileCrdtSlot({ doc, key: 'slot', baseValue: null, value: payload });
+        expect(doc.slot).toBe(payload);
+        expectExactLargeNumberPayload(payload);
+
+        reconcileCrdtSlot({ doc, key: 'scalar', baseValue: 0, value: wideAboveI64 });
+        expectExactLargeNumber(doc.scalar, wideAboveI64);
+    });
+});
+
 type MixRow = { id: string; name: string; settings: { pan: number; gain: number } };
 type MixSlot = { rows: MixRow[] };
 

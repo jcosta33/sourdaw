@@ -1,3 +1,5 @@
+import { Float64, getObjectId } from '@automerge/automerge';
+
 import {
     capturedRowPresence,
     indexCapturedCollectionPresence,
@@ -252,39 +254,78 @@ type ReconcileChildInput = {
     presence: unknown;
 };
 
+function isAutomergeContainer(container: unknown): boolean {
+    // Automerge declares `getObjectId` as `ObjID | null` but returns `undefined` at runtime on plain objects.
+    return typeof getObjectId(container) === 'string';
+}
+
+function isFiniteFractional(value: unknown): value is number {
+    return typeof value === 'number' && Number.isFinite(value) && !Number.isInteger(value);
+}
+
+function needsFloat64Scalar(value: unknown): value is number {
+    return typeof value === 'number' && Number.isFinite(value) && value >= Number.MAX_SAFE_INTEGER;
+}
+
+function scalarLeafToReemit(value: unknown, isAutomerge: boolean): number | Float64 | undefined {
+    if (isFiniteFractional(value)) {
+        return value;
+    }
+    if (isAutomerge && needsFloat64Scalar(value)) {
+        return new Float64(value);
+    }
+    return undefined;
+}
+
+function assignNumericLeaf(
+    written: MutableContainer | unknown[],
+    key: string | number,
+    value: unknown,
+    isAutomerge: boolean
+): void {
+    const leaf = scalarLeafToReemit(value, isAutomerge);
+    if (leaf === undefined) {
+        writeAssignedFloat64Leaves(readChild(written, key), value);
+        return;
+    }
+    if (Array.isArray(written) && typeof key === 'number') {
+        written[key] = leaf;
+        return;
+    }
+    if (!Array.isArray(written) && typeof key === 'string') {
+        written[key] = leaf;
+    }
+}
+
 /**
- * Automerge 3.5 bulk hydration can import nextDown(1) as integer zero. Only
- * composites just accepted by reconciliation come here: re-emit their finite
- * fractional leaves through the exact scalar proxy path in this same change.
- * Integer leaves stay bulk-imported, including its signed-zero representation.
+ * Automerge 3.5 bulk hydration can import nextDown(1) as integer zero and
+ * encodes finite numbers >= Number.MAX_SAFE_INTEGER as `ScalarValue::Int(i64)`
+ * (reading back as `bigint`, clamping values >= 2^63 to `i64::MAX`). Only
+ * composites just accepted by reconciliation come here: re-emit those leaves
+ * through the exact scalar proxy path in this same change.
+ * Safe integer leaves stay bulk-imported, including its signed-zero representation.
  */
-function writeAssignedFractionalLeaves(written: unknown, intended: unknown): void {
+function writeAssignedFloat64Leaves(written: unknown, intended: unknown): void {
     if (written === intended) {
         return;
     }
     if (Array.isArray(written) && Array.isArray(intended)) {
+        const isAutomerge = isAutomergeContainer(written);
         for (const [index, value] of intended.entries()) {
-            if (typeof value === 'number' && Number.isFinite(value) && !Number.isInteger(value)) {
-                written[index] = value;
-            } else {
-                writeAssignedFractionalLeaves(written[index], value);
-            }
+            assignNumericLeaf(written, index, value, isAutomerge);
         }
         return;
     }
     if (!isUnknownRecord(written) || !isUnknownRecord(intended)) {
         return;
     }
+    const isAutomerge = isAutomergeContainer(written);
     for (const [field, value] of Object.entries(intended)) {
         // Re-emission only owns fields installed by the accepted composite assignment.
         if (!Object.hasOwn(written, field)) {
             continue;
         }
-        if (typeof value === 'number' && Number.isFinite(value) && !Number.isInteger(value)) {
-            written[field] = value;
-        } else {
-            writeAssignedFractionalLeaves(written[field], value);
-        }
+        assignNumericLeaf(written, field, value, isAutomerge);
     }
 }
 
@@ -295,14 +336,15 @@ function writeAssignedFractionalLeaves(written: unknown, intended: unknown): voi
  * wrong shape.
  */
 function writeChild(container: MutableContainer | unknown[], field: string | number, value: unknown): void {
+    const assigned = needsFloat64Scalar(value) && isAutomergeContainer(container) ? new Float64(value) : value;
     if (Array.isArray(container) && typeof field === 'number') {
-        container[field] = value;
-        writeAssignedFractionalLeaves(container[field], value);
+        container[field] = assigned;
+        writeAssignedFloat64Leaves(container[field], value);
         return;
     }
     if (!Array.isArray(container) && typeof field === 'string') {
-        container[field] = value;
-        writeAssignedFractionalLeaves(container[field], value);
+        container[field] = assigned;
+        writeAssignedFloat64Leaves(container[field], value);
         return;
     }
     throw new Error('CRDT slot reconciliation addressed a container with the wrong key kind');
@@ -808,10 +850,10 @@ function placeRows(input: PlaceRowsInput): void {
         const insertAt = Math.min(previousIndex + 1, order.length);
         // A live Automerge list refuses to re-insert a document object: place
         // a plain copy carrying the reconciled row's content. The copy keeps
-        // the source numbers exactly; re-emit its fractional leaves below.
+        // the source numbers exactly; re-emit affected float64 leaves below.
         const inserted = rowToReinsert(identity, desired[desiredIndex], reconciledRowByIdentity);
         current.splice(insertAt, 0, inserted);
-        writeAssignedFractionalLeaves(current[insertAt], inserted);
+        writeAssignedFloat64Leaves(current[insertAt], inserted);
         order.splice(insertAt, 0, identity);
         positionsStale = true;
         previousIndex = insertAt;
