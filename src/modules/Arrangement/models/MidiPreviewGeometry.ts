@@ -26,7 +26,7 @@ import {
 const CROWDED_GAP_CSS_PX = 2.5;
 /** At this mean gap only the band is drawn; one pixel above it only the notes. */
 const BAND_ONLY_GAP_CSS_PX = 1.5;
-const BAND_STRENGTH = 0.35;
+const BAND_STRENGTH = 0.2;
 /** Starts closer than this are one onset, not two crowded ones. */
 const SAME_ONSET_BEATS = 1e-6;
 const PITCH_COUNT = 128;

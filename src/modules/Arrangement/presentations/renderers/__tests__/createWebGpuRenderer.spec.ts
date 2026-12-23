@@ -2327,14 +2327,14 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
         const rects = await render_midi(midi_model({ notes: packed(0.02) }));
 
         expect(shapes(rects)).toHaveLength(1);
-        expect(at_alpha(rects, 0.35)).toEqual([expect.objectContaining({ x1: 50, x2: 250 })]);
+        expect(at_alpha(rects, 0.2)).toEqual([expect.objectContaining({ x1: 50, x2: 250 })]);
     });
 
-    it('draws notes 2 px apart at half strength over a band at 0.175', async () => {
+    it('draws notes 2 px apart at half strength over a band at 0.1', async () => {
         const rects = await render_midi(midi_model({ notes: packed(0.08) }));
 
         expect(at_alpha(rects, 0.5)).toHaveLength(100);
-        expect(at_alpha(rects, 0.175)).toEqual([expect.objectContaining({ x1: 50, x2: 250 })]);
+        expect(at_alpha(rects, 0.1)).toEqual([expect.objectContaining({ x1: 50, x2: 250 })]);
         expect(shapes(rects)).toHaveLength(101);
     });
 
@@ -2350,13 +2350,13 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
 
         const rects = await render_midi(midi_model({ notes: [...packed(0.02), ...sparse] }));
 
-        expect(at_alpha(rects, 0.35)).toHaveLength(1);
+        expect(at_alpha(rects, 0.2)).toHaveLength(1);
         expect(at_alpha(rects, 1).map((rect) => rect.x1)).toEqual([expect.closeTo(75, 3), expect.closeTo(175, 3)]);
     });
 
     it.each([
-        { loopLength: 1, spacing: 0.02, alpha: 0.35 },
-        { loopLength: 0.96, spacing: 0.08, alpha: 0.175 },
+        { loopLength: 1, spacing: 0.02, alpha: 0.2 },
+        { loopLength: 0.96, spacing: 0.08, alpha: 0.1 },
     ])('draws one band across the passes of a loop of $loopLength beats', async ({ loopLength, spacing, alpha }) => {
         const clip = { loopEnabled: true, loopLength, notes: packed(spacing, loopLength) };
 
@@ -2374,7 +2374,7 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
         const in_beats = async (viewportStartBeat: number) => {
             const view = { viewportStartBeat, viewportEndBeat: viewportStartBeat + 16 };
             const rects = await render_midi(midi_model(clip, view));
-            return [0.5, 0.175].flatMap((alpha) =>
+            return [0.5, 0.1].flatMap((alpha) =>
                 at_alpha(rects, alpha).flatMap((rect) => {
                     const from = Math.max(12.02, rect.x1 / 25 + viewportStartBeat);
                     const to = Math.min(17.98, rect.x2 / 25 + viewportStartBeat);

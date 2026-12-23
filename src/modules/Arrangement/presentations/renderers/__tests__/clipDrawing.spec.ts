@@ -340,14 +340,14 @@ describe('drawClip (Coordinate Conventions)', () => {
         };
 
         it('draws notes 0.5 px apart as one band and no single notes', () => {
-            expect(drawn(hats({ midiNotes: packed(0.02) }))).toEqual([{ x: 0, width: 200, alpha: 0.35 }]);
+            expect(drawn(hats({ midiNotes: packed(0.02) }))).toEqual([{ x: 0, width: 200, alpha: 0.2 }]);
         });
 
-        it('draws notes 2 px apart at half strength over a band at 0.175', () => {
+        it('draws notes 2 px apart at half strength over a band at 0.1', () => {
             const shapes = drawn(hats({ midiNotes: packed(0.08) }));
 
             expect(shapes.filter((shape) => shape.alpha === 0.5)).toHaveLength(100);
-            expect(shapes.filter((shape) => shape.alpha === 0.175)).toEqual([{ x: 0, width: 200, alpha: 0.175 }]);
+            expect(shapes.filter((shape) => shape.alpha === 0.1)).toEqual([{ x: 0, width: 200, alpha: 0.1 }]);
             expect(shapes).toHaveLength(101);
         });
 
@@ -364,12 +364,12 @@ describe('drawClip (Coordinate Conventions)', () => {
             const shapes = drawn(hats({ midiNotes: [...packed(0.02), ...sparse] }));
 
             expect(shapes.filter((shape) => shape.alpha === 1).map((shape) => shape.x)).toEqual([25, 125]);
-            expect(shapes.filter((shape) => shape.alpha === 0.35)).toHaveLength(1);
+            expect(shapes.filter((shape) => shape.alpha === 0.2)).toHaveLength(1);
         });
 
         it.each([
-            { loopLength: 1, spacing: 0.02, alpha: 0.35 },
-            { loopLength: 0.96, spacing: 0.08, alpha: 0.175 },
+            { loopLength: 1, spacing: 0.02, alpha: 0.2 },
+            { loopLength: 0.96, spacing: 0.08, alpha: 0.1 },
         ])('draws one band across the passes of a loop of $loopLength beats', ({ loopLength, spacing, alpha }) => {
             const shapes = drawn(hats({ loopEnabled: true, loopLength, midiNotes: packed(spacing, loopLength) }));
 
