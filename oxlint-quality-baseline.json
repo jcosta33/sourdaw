@@ -14135,11 +14135,6 @@
             "count": 1
         }
     },
-    "src/modules/MIDI/useCases/recordedControllerTake/prepareRecordedControllersCommit.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/MIDI/useCases/stepRecording/__tests__/stepRecordNoteOn.spec.ts": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1
