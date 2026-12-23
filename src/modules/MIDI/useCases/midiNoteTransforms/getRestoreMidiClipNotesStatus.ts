@@ -128,6 +128,30 @@ function articulationReplayMatches({
     return sourceNotes !== undefined && midiNotesEqual(sourceNotes, articulationReplayGuard.expectedSourceNotes);
 }
 
+function isRestoreBucketPresenceValid({
+    storedNotes,
+    storedNotesPresent,
+    expectedNotes,
+    notesBucketPresent,
+    expectedNotesBucketPresent,
+    allowMissingExpectedEmpty,
+}: {
+    storedNotes: readonly MidiClipNoteSnapshot[] | undefined;
+    storedNotesPresent: boolean;
+    expectedNotes: readonly MidiClipNoteSnapshot[];
+    notesBucketPresent?: boolean;
+    expectedNotesBucketPresent?: boolean;
+    allowMissingExpectedEmpty: boolean;
+}): boolean {
+    if (expectedNotesBucketPresent !== undefined) {
+        return notesBucketPresent !== undefined && storedNotesPresent === expectedNotesBucketPresent;
+    }
+    if (storedNotes !== undefined) {
+        return true;
+    }
+    return allowMissingExpectedEmpty && expectedNotes.length === 0;
+}
+
 function resolveRestoreBucketStatus({
     storedNotes,
     storedNotesPresent,
@@ -146,17 +170,15 @@ function resolveRestoreBucketStatus({
     allowMissingExpectedEmpty: boolean;
 }): 'written' | 'no-write' | 'conflict' {
     if (
-        expectedNotesBucketPresent !== undefined &&
-        (notesBucketPresent === undefined || storedNotesPresent !== expectedNotesBucketPresent)
+        !isRestoreBucketPresenceValid({
+            storedNotes,
+            storedNotesPresent,
+            expectedNotes,
+            notesBucketPresent,
+            expectedNotesBucketPresent,
+            allowMissingExpectedEmpty,
+        })
     ) {
-        return 'conflict';
-    }
-    const canTreatMissingAsEmpty =
-        expectedNotesBucketPresent === undefined &&
-        storedNotes === undefined &&
-        allowMissingExpectedEmpty &&
-        expectedNotes.length === 0;
-    if (storedNotes === undefined && !canTreatMissingAsEmpty && expectedNotesBucketPresent === undefined) {
         return 'conflict';
     }
     const currentNotes = storedNotes ?? [];

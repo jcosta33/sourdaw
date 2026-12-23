@@ -18,30 +18,40 @@ type GetCopyMidiArticulationsStatusInput = {
     expectedTargetClipLocked: boolean;
 };
 
+function readClipNotes(
+    clipId: string,
+    notesByClipId: Readonly<Record<string, readonly MidiNote[]>> | undefined,
+    projectedNotesByClipId?: Readonly<Record<string, readonly MidiNote[]>>
+): readonly MidiNote[] | undefined {
+    const source = projectedNotesByClipId ?? notesByClipId;
+    return source?.[clipId];
+}
+
+function articulationTargetsMatch(input: GetCopyMidiArticulationsStatusInput): boolean {
+    const track = trackStore.value?.tracks.find((candidate) => candidate.id === input.trackId);
+    const sourceClip = track?.clips.find((clip) => clip.id === input.sourceClipId);
+    const targetClip = track?.clips.find((clip) => clip.id === input.targetClipId);
+    if (!track || !sourceClip || !targetClip || sourceClip.type !== 'midi' || targetClip.type !== 'midi') {
+        return false;
+    }
+    return (
+        (track.frozen === true) === input.expectedTrackFrozen &&
+        (sourceClip.locked === true) === input.expectedSourceClipLocked &&
+        (targetClip.locked === true) === input.expectedTargetClipLocked
+    );
+}
+
 export function getCopyMidiArticulationsStatus(
     input: GetCopyMidiArticulationsStatusInput,
     projectedNotesByClipId?: Readonly<Record<string, readonly MidiNote[]>>
 ): 'written' | 'no-write' | 'conflict' {
-    const track = trackStore.value?.tracks.find((candidate) => candidate.id === input.trackId);
-    const sourceClip = track?.clips.find((clip) => clip.id === input.sourceClipId);
-    const targetClip = track?.clips.find((clip) => clip.id === input.targetClipId);
     const state = midiStore.value;
-    const sourceNotes = projectedNotesByClipId
-        ? projectedNotesByClipId[input.sourceClipId]
-        : state?.notesByClipId[input.sourceClipId];
-    const targetNotes = projectedNotesByClipId
-        ? projectedNotesByClipId[input.targetClipId]
-        : state?.notesByClipId[input.targetClipId];
+    if (!state || !articulationTargetsMatch(input)) {
+        return 'conflict';
+    }
+    const sourceNotes = readClipNotes(input.sourceClipId, state.notesByClipId, projectedNotesByClipId);
+    const targetNotes = readClipNotes(input.targetClipId, state.notesByClipId, projectedNotesByClipId);
     if (
-        !track ||
-        !sourceClip ||
-        !targetClip ||
-        sourceClip.type !== 'midi' ||
-        targetClip.type !== 'midi' ||
-        (track.frozen === true) !== input.expectedTrackFrozen ||
-        (sourceClip.locked === true) !== input.expectedSourceClipLocked ||
-        (targetClip.locked === true) !== input.expectedTargetClipLocked ||
-        !state ||
         !sourceNotes ||
         !targetNotes ||
         !midiNotesEqual(sourceNotes, input.expectedSourceNotes) ||
