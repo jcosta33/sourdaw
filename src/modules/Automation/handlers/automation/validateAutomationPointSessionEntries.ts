@@ -122,15 +122,12 @@ export function isAddAutomationPointSessionEntry(entry: HandlerSessionActionEntr
     if (
         action.type !== 'addAutomationPoint' ||
         redoAction !== undefined ||
+        inverseAction?.type !== 'removeAutomationPoint' ||
         !isValidAddAutomationPointPayload(action.payload)
     ) {
         return false;
     }
-    if (inverseAction === null) {
-        return true;
-    }
     return (
-        inverseAction.type === 'removeAutomationPoint' &&
         isRemoveAutomationPointPayload(inverseAction.payload) &&
         inverseAction.payload.laneId === action.payload.laneId &&
         isNonEmptyString(action.payload.pointId) &&
@@ -186,21 +183,33 @@ function isLinkedFollowerRemovePair(
     );
 }
 
+function isValidUnlinkedRemoveInverse(
+    actionPayload: RemoveAutomationPointPayload,
+    inverseAction: HandlerSessionActionEntry['inverseAction']
+): boolean {
+    if (inverseAction?.type !== 'addAutomationPoint' || !isValidAddAutomationPointPayload(inverseAction.payload)) {
+        return false;
+    }
+    const inverse = inverseAction.payload;
+    return (
+        inverse.value !== undefined &&
+        inverse.curve !== undefined &&
+        inverse.tension !== undefined &&
+        inverse.laneId === actionPayload.laneId &&
+        (actionPayload.pointId === undefined || inverse.pointId === actionPayload.pointId)
+    );
+}
+
 export function isRemoveAutomationPointSessionEntry(entry: HandlerSessionActionEntry): boolean {
     const { action, inverseAction, redoAction } = entry;
     if (action.type !== 'removeAutomationPoint' || !isRemoveAutomationPointPayload(action.payload)) {
         return false;
     }
     if (inverseAction === null && redoAction === undefined) {
-        return true;
+        return action.payload.pointId === undefined;
     }
     if (redoAction === undefined && inverseAction?.type === 'addAutomationPoint') {
-        return (
-            isValidAddAutomationPointPayload(inverseAction.payload) &&
-            inverseAction.payload.value !== undefined &&
-            inverseAction.payload.laneId === action.payload.laneId &&
-            (action.payload.pointId === undefined || inverseAction.payload.pointId === action.payload.pointId)
-        );
+        return isValidUnlinkedRemoveInverse(action.payload, inverseAction);
     }
     return isLinkedFollowerRemovePair(action.payload, inverseAction, redoAction);
 }

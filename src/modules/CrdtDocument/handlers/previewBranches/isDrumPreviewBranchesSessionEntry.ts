@@ -67,34 +67,55 @@ export function isDeleteDrumPreviewBranchesPayload(payload: unknown): payload is
     });
 }
 
-function hasSafePlanStructure(payload: unknown): boolean {
-    if (!isRecord(payload)) {
-        return false;
-    }
-    const { expectedBranchState, expectedDocuments, candidates } = payload;
+function hasValidCandidateMetadata(payload: Record<string, unknown>): boolean {
     return (
-        typeof payload.ownerId === 'string' &&
-        typeof payload.createdAt === 'number' &&
-        typeof payload.expectedSourceBranchId === 'string' &&
+        payload.candidateCount === 3 &&
+        Array.isArray(payload.varyingRoles) &&
+        payload.varyingRoles.length === 2 &&
+        payload.varyingRoles[0] === 'snare' &&
+        payload.varyingRoles[1] === 'hi-hat'
+    );
+}
+
+function hasSafePlanDocumentsAndBranchState(payload: Record<string, unknown>): boolean {
+    const { expectedBranchState, expectedDocuments } = payload;
+    return (
         isRecord(expectedBranchState) &&
         typeof expectedBranchState.activeBranchId === 'string' &&
         isDenseArrayOf(
             expectedDocuments,
             (doc): doc is { docId: string; heads: string[] } => isRecord(doc) && typeof doc.docId === 'string'
-        ) &&
+        )
+    );
+}
+
+function hasSafePlanCandidates(candidates: unknown): boolean {
+    return isDenseArrayOf(
+        candidates,
+        (candidate): candidate is Record<string, unknown> =>
+            isRecord(candidate) &&
+            typeof candidate.branchId === 'string' &&
+            typeof candidate.branchName === 'string' &&
+            typeof candidate.rootDocId === 'string' &&
+            typeof candidate.recipe === 'string'
+    );
+}
+
+function hasSafePlanStructure(payload: unknown): boolean {
+    if (!isRecord(payload)) {
+        return false;
+    }
+    return (
+        hasValidCandidateMetadata(payload) &&
+        typeof payload.ownerId === 'string' &&
+        typeof payload.createdAt === 'number' &&
+        typeof payload.expectedSourceBranchId === 'string' &&
+        hasSafePlanDocumentsAndBranchState(payload) &&
         typeof payload.sectionId === 'string' &&
         typeof payload.sectionName === 'string' &&
         typeof payload.sectionStartBeat === 'number' &&
         typeof payload.sectionEndBeat === 'number' &&
-        isDenseArrayOf(
-            candidates,
-            (candidate): candidate is Record<string, unknown> =>
-                isRecord(candidate) &&
-                typeof candidate.branchId === 'string' &&
-                typeof candidate.branchName === 'string' &&
-                typeof candidate.rootDocId === 'string' &&
-                typeof candidate.recipe === 'string'
-        )
+        hasSafePlanCandidates(payload.candidates)
     );
 }
 

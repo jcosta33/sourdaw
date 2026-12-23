@@ -1,13 +1,16 @@
 import * as Automerge from '@automerge/automerge';
+import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
+import { createEventBus } from '#/infra/events/createEventBus';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
+import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import { addClip, createTrack, getArrangementHandlers, setTrackStoreState } from '#/modules/Arrangement/useCases';
 import {
@@ -43,16 +46,21 @@ import { getTransportHandlers } from '#/modules/Transport/useCases';
 import { getYeastHandlers } from '#/modules/Yeast/useCases';
 import { dbToGain, FADER_MAX_GAIN, gainToDb } from '#/utils/audioLevelLaw';
 import { type AppAction, type HandlerSessionActionEntry } from '#/utils/handlerContract';
+import {
+    type ConfirmPayload,
+    type NotifyPayload,
+    type PromptPayload,
+    setNotificationEventBus,
+} from '#/utils/Notification/notificationEventBus';
 import { isRecord } from '#/utils/structuralEquality';
 
 import { internalReplayOwnerValidationByActionType } from '../../models/InternalReplayOwnerValidation';
 import { clearHandlerRegistry } from '../../stores/handlerRegistry';
-import { captureSessionMirror, writeSessionMirror } from '../../stores/undoSessionMirror';
 import { undoStore } from '../../stores/undoStore';
+import { setActionHistoryMetadataPort } from '../actionHistoryMetadataPort';
 import { clearUndoHistory } from '../clearUndoHistory';
 import { executableAppActionDescriptors } from '../executableAppActionRegistry';
 import { executeAppAction } from '../executeAppAction';
-import { getExecutableCommandRegistrations } from '../getExecutableCommandRegistrations';
 import { getInternalUndoSessionReplayContracts } from '../getInternalUndoSessionReplayContracts';
 import { reconcileSessionUndoForProject } from '../reconcileSessionUndoForProject';
 import { redo } from '../redo';
@@ -228,20 +236,26 @@ function reloadSavedProject(rewrite?: (saved: unknown) => unknown): SavedHistory
     return history;
 }
 
-function primeDrumPreviewFixture(): Extract<AppAction, { type: 'createDrumPreviewBranches' }> {
-    const kickNotes = [
-        { id: 'kick-1', pitch: 36, startBeat: 0, duration: 0.5, velocity: 100, channel: 0 },
-        { id: 'kick-2', pitch: 36, startBeat: 2, duration: 0.5, velocity: 95, channel: 0 },
-    ];
-    const snareNotes = [
-        { id: 'snare-1', pitch: 38, startBeat: 1, duration: 0.5, velocity: 100, channel: 0 },
-        { id: 'snare-2', pitch: 38, startBeat: 3, duration: 0.5, velocity: 95, channel: 0 },
-    ];
-    const hiHatNotes = [
-        { id: 'hihat-1', pitch: 42, startBeat: 0.5, duration: 0.25, velocity: 90, channel: 0 },
-        { id: 'hihat-2', pitch: 42, startBeat: 1.5, duration: 0.25, velocity: 85, channel: 0 },
-    ];
+type NotificationEvents = {
+    'ui.notify': NotifyPayload;
+    'ui.confirm': ConfirmPayload;
+    'ui.prompt': PromptPayload;
+};
 
+const DRUM_PREVIEW_KICK_NOTES = [
+    { id: 'kick-1', pitch: 36, startBeat: 0, duration: 0.5, velocity: 100, channel: 0 },
+    { id: 'kick-2', pitch: 36, startBeat: 2, duration: 0.5, velocity: 95, channel: 0 },
+];
+const DRUM_PREVIEW_SNARE_NOTES = [
+    { id: 'snare-1', pitch: 38, startBeat: 1, duration: 0.5, velocity: 100, channel: 0 },
+    { id: 'snare-2', pitch: 38, startBeat: 3, duration: 0.5, velocity: 95, channel: 0 },
+];
+const DRUM_PREVIEW_HIHAT_NOTES = [
+    { id: 'hihat-1', pitch: 42, startBeat: 0.5, duration: 0.25, velocity: 90, channel: 0 },
+    { id: 'hihat-2', pitch: 42, startBeat: 1.5, duration: 0.25, velocity: 85, channel: 0 },
+];
+
+function seedDrumPreviewProject(): void {
     setTrackStoreState({
         ...defaultTrackState,
         tracks: [
@@ -263,21 +277,14 @@ function primeDrumPreviewFixture(): Extract<AppAction, { type: 'createDrumPrevie
     midiStore.set({
         probabilitySeed: 1,
         notesByClipId: {
-            [KICK_CLIP_ID]: kickNotes,
-            [SNARE_CLIP_ID]: snareNotes,
-            [HIHAT_CLIP_ID]: hiHatNotes,
+            [KICK_CLIP_ID]: DRUM_PREVIEW_KICK_NOTES,
+            [SNARE_CLIP_ID]: DRUM_PREVIEW_SNARE_NOTES,
+            [HIHAT_CLIP_ID]: DRUM_PREVIEW_HIHAT_NOTES,
         },
         ccByClipId: {},
         pitchBendByClipId: {},
     });
-    flushAutomergeStorageWrites();
-
-    const rootDoc = getCrdtDoc<Record<string, unknown>>('root');
-    if (!rootDoc) {
-        throw new Error('Expected root CRDT document');
-    }
-    const rootHeads = Automerge.getHeads(rootDoc).map(String).toSorted();
-    const expectedBranchState = {
+    branchStore.set({
         activeBranchId: MAIN_BRANCH_ID,
         branches: [
             {
@@ -290,15 +297,28 @@ function primeDrumPreviewFixture(): Extract<AppAction, { type: 'createDrumPrevie
                 note: '',
             },
         ],
-    };
-    branchStore.set(structuredClone(expectedBranchState));
+    });
+    flushAutomergeStorageWrites();
+}
+
+function buildDrumPreviewAction(): Extract<AppAction, { type: 'createDrumPreviewBranches' }> {
+    const rootDoc = getCrdtDoc<Record<string, unknown>>('root');
+    if (!rootDoc) {
+        throw new Error('Expected root CRDT document');
+    }
+    const rootHeads = Automerge.getHeads(rootDoc).map(String).toSorted();
+    const currentBranchState = branchStore.value;
+    if (!currentBranchState) {
+        throw new Error('Expected branch state');
+    }
+    const expectedBranchState = structuredClone(currentBranchState);
 
     const candidates = EXPECTED_BRANCH_IDS.map((branchId, index) => {
         const recipe = EXPECTED_BRANCH_RECIPES[index]!;
         const snareCandidate = projectDrumPreviewCandidateNotes({
             branchId,
             endBeat: 8,
-            notes: snareNotes,
+            notes: DRUM_PREVIEW_SNARE_NOTES,
             recipe,
             role: 'snare',
             startBeat: 0,
@@ -306,7 +326,7 @@ function primeDrumPreviewFixture(): Extract<AppAction, { type: 'createDrumPrevie
         const hiHatCandidate = projectDrumPreviewCandidateNotes({
             branchId,
             endBeat: 8,
-            notes: hiHatNotes,
+            notes: DRUM_PREVIEW_HIHAT_NOTES,
             recipe,
             role: 'hi-hat',
             startBeat: 0,
@@ -346,7 +366,7 @@ function primeDrumPreviewFixture(): Extract<AppAction, { type: 'createDrumPrevie
                 clipId: KICK_CLIP_ID,
                 clipName: 'Kick Clip',
                 expectedClipLocked: false,
-                expectedNotes: kickNotes,
+                expectedNotes: DRUM_PREVIEW_KICK_NOTES,
             },
             snare: {
                 trackId: SNARE_TRACK_ID,
@@ -355,7 +375,7 @@ function primeDrumPreviewFixture(): Extract<AppAction, { type: 'createDrumPrevie
                 clipId: SNARE_CLIP_ID,
                 clipName: 'Snare Clip',
                 expectedClipLocked: false,
-                expectedNotes: snareNotes,
+                expectedNotes: DRUM_PREVIEW_SNARE_NOTES,
             },
             hiHat: {
                 trackId: HIHAT_TRACK_ID,
@@ -364,11 +384,16 @@ function primeDrumPreviewFixture(): Extract<AppAction, { type: 'createDrumPrevie
                 clipId: HIHAT_CLIP_ID,
                 clipName: 'Hi-Hat Clip',
                 expectedClipLocked: false,
-                expectedNotes: hiHatNotes,
+                expectedNotes: DRUM_PREVIEW_HIHAT_NOTES,
             },
             candidates,
         },
     };
+}
+
+function primeDrumPreviewFixture(): Extract<AppAction, { type: 'createDrumPreviewBranches' }> {
+    seedDrumPreviewProject();
+    return buildDrumPreviewAction();
 }
 
 function validateUntyped(validator: ((value: unknown) => boolean) | undefined, value: unknown): boolean | undefined {
@@ -396,6 +421,7 @@ function rewriteLastPastEntry(
 
 describe('transport, automation, audio rendering, and drum preview branch session replay contracts (#8312)', () => {
     beforeEach(() => {
+        setNotificationEventBus(createEventBus<NotificationEvents>());
         mocks.renderOffline.mockReset().mockResolvedValue(createFakeAudioBuffer());
         clearAgentSectionRenderArtifacts();
         fillActionDispatchRegisteredPorts();
@@ -423,7 +449,11 @@ describe('transport, automation, audio rendering, and drum preview branch sessio
         setTrackStoreState(defaultTrackState);
         automationStore.set({ lanes: [] });
         midiStore.set({ probabilitySeed: 1, notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} });
+        for (const branchId of EXPECTED_BRANCH_IDS) {
+            removeCrdtDoc(`branch_${branchId}`);
+        }
         branchStore.set({ activeBranchId: MAIN_BRANCH_ID, branches: [] });
+        vi.unstubAllGlobals();
     });
 
     describe('contract registry and owner validation mode', () => {
@@ -801,67 +831,69 @@ describe('transport, automation, audio rendering, and drum preview branch sessio
             expect(liveTypes('past')).toEqual([]);
         });
 
-        it('round-trips real createDrumPreviewBranches describe() through session mirror and drops tampered entries', () => {
-            const action = primeDrumPreviewFixture();
-            const handler = getDrumPreviewBranchHandlers({
-                canMutateBranchMetadata: () => true,
-            }).createDrumPreviewBranches;
-            const described = handler.describe(action);
-
-            const liveEntry = {
-                kind: 'action' as const,
-                id: 'entry-drum-preview',
-                label: described.label,
-                timestamp: 1234,
-                source: 'manual' as const,
-                action,
-                inverseAction: described.inverseAction ?? null,
-                redoAction: described.redoAction,
-            };
-
-            const allContracts = [
-                ...getExecutableCommandRegistrations().map((registration) => ({
-                    actionType: registration.actionType,
-                    operationVersion: registration.operationVersion,
-                    role: 'forward' as const,
-                    validateArguments: registration.runtimeSchema.validate,
-                    validateEntry: registration.sessionEntryValidator,
-                    restoreEntry: registration.sessionEntryRestorer,
-                })),
-                ...getInternalUndoSessionReplayContracts(),
-            ];
-
-            writeSessionMirror({
-                past: [liveEntry],
-                future: [],
-                projectId: PROJECT_ID,
-                witness: 'w-1',
+        it('preserves createDrumPreviewBranches and earlier edit across reload, undoes/redoes, and drops on tamper', async () => {
+            vi.stubGlobal('indexedDB', new IDBFactory());
+            vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
+            setActionHistoryMetadataPort({
+                record: () => [],
+                markReverted: () => ({ status: 'unavailable' as const }),
+                clear: () => undefined,
             });
-            const serialized = sessionStorage.getItem(UNDO_SESSION_KEY);
-            expect(serialized).not.toBeNull();
-            expect(typesOf(savedHistory().past)).toEqual(['createDrumPreviewBranches']);
+            seedDrumPreviewProject();
+            const originalColor = trackStore.value?.tracks.find((track) => track.id === KICK_TRACK_ID)?.color;
+            reconcile();
 
-            const hydrated = captureSessionMirror(allContracts).hydrate();
-            expect(hydrated.past).toHaveLength(1);
-            expect(hydrated.past[0]?.kind === 'action' ? hydrated.past[0].action.type : undefined).toBe(
-                'createDrumPreviewBranches'
+            await executeAppAction({ type: 'setTrackColor', payload: { trackId: KICK_TRACK_ID, color: '#ff8800' } });
+            flushAutomergeStorageWrites();
+            const action = buildDrumPreviewAction();
+            await executeAppAction(action);
+
+            const expectedBranchIds = [...EXPECTED_BRANCH_IDS];
+            const previewBranchIds = () =>
+                (branchStore.value?.branches ?? [])
+                    .filter((branch) => branch.branchId !== MAIN_BRANCH_ID)
+                    .map((branch) => branch.branchId);
+            const previewDocsPresent = () =>
+                expectedBranchIds.map((branchId) => getCrdtDoc(`branch_${branchId}`) !== undefined);
+
+            expect(previewBranchIds()).toEqual(expectedBranchIds);
+            expect(previewDocsPresent()).toEqual([true, true, true]);
+            stampSessionUndoWitness();
+            expect(typesOf(savedHistory().past)).toEqual(['setTrackColor', 'createDrumPreviewBranches']);
+
+            // Reloads the 'root' Automerge doc and undoStore via registerProduction()/reconcile()
+            // while retaining the created branch docs in memory (as IDB restores them on reload).
+            reloadSavedProject();
+            expect(liveTypes('past')).toEqual(['setTrackColor', 'createDrumPreviewBranches']);
+            expect(previewBranchIds()).toEqual(expectedBranchIds);
+            expect(previewDocsPresent()).toEqual([true, true, true]);
+
+            expect((await undo()).headConsumed).toBe(true);
+            expect(previewBranchIds()).toEqual([]);
+            expect(previewDocsPresent()).toEqual([false, false, false]);
+
+            expect((await undo()).headConsumed).toBe(true);
+            expect(trackStore.value?.tracks.find((track) => track.id === KICK_TRACK_ID)?.color).toBe(originalColor);
+
+            await redo();
+            expect(trackStore.value?.tracks.find((track) => track.id === KICK_TRACK_ID)?.color).toBe('#ff8800');
+            await redo();
+            expect(previewBranchIds()).toEqual(expectedBranchIds);
+            expect(previewDocsPresent()).toEqual([true, true, true]);
+
+            reloadSavedProject((saved) =>
+                rewriteLastPastEntry(saved, (entry) => {
+                    const inv = entry.inverseAction;
+                    if (!isRecord(inv) || !isRecord(inv.payload) || !Array.isArray(inv.payload.branches)) {
+                        return entry;
+                    }
+                    const branches = inv.payload.branches.map((branch, index) =>
+                        index === 0 && isRecord(branch) ? { ...branch, branchName: 'Tampered Name' } : branch
+                    );
+                    return { ...entry, inverseAction: { ...inv, payload: { ...inv.payload, branches } } };
+                })
             );
-
-            const parsed = savedHistory();
-            const tampered = rewriteLastPastEntry(parsed, (entry) => {
-                const inv = entry.inverseAction;
-                if (!isRecord(inv) || !isRecord(inv.payload) || !Array.isArray(inv.payload.branches)) {
-                    return entry;
-                }
-                const branches = inv.payload.branches.map((branch, index) =>
-                    index === 0 && isRecord(branch) ? { ...branch, branchName: 'Tampered Name' } : branch
-                );
-                return { ...entry, inverseAction: { ...inv, payload: { ...inv.payload, branches } } };
-            });
-            sessionStorage.setItem(UNDO_SESSION_KEY, JSON.stringify(tampered));
-
-            const dropped = captureSessionMirror(allContracts).hydrate();
-            expect(dropped.past).toEqual([]);
+            expect(liveTypes('past')).toEqual([]);
         });
     });
 
@@ -1108,7 +1140,9 @@ describe('transport, automation, audio rendering, and drum preview branch sessio
                     },
                 })
             ).toBe(false);
-            expect(validateUntypedEntry(validateAddEntry, { action: validAdd.action, inverseAction: null })).toBe(true);
+            expect(validateUntypedEntry(validateAddEntry, { action: validAdd.action, inverseAction: null })).toBe(
+                false
+            );
             for (const bad of [
                 { ...validAdd, redoAction: validAdd.action },
                 {
@@ -1174,6 +1208,12 @@ describe('transport, automation, audio rendering, and drum preview branch sessio
                     action: validRemoveUnlinked.action,
                     inverseAction: null,
                 })
+            ).toBe(false);
+            expect(
+                validateUntypedEntry(validateRemoveEntry, {
+                    action: { type: 'removeAutomationPoint', payload: { laneId: LANE_ID, pointIndex: 0 } },
+                    inverseAction: null,
+                })
             ).toBe(true);
             for (const bad of [
                 { ...validRemoveUnlinked, redoAction: validRemoveUnlinked.action },
@@ -1182,6 +1222,20 @@ describe('transport, automation, audio rendering, and drum preview branch sessio
                     inverseAction: {
                         type: 'addAutomationPoint',
                         payload: { laneId: LANE_ID, pointId: 'p1', beat: 2, valueDb: -6 },
+                    },
+                },
+                {
+                    ...validRemoveUnlinked,
+                    inverseAction: {
+                        type: 'addAutomationPoint',
+                        payload: { laneId: LANE_ID, pointId: 'p1', beat: 2, value: 0.5, tension: 0 },
+                    },
+                },
+                {
+                    ...validRemoveUnlinked,
+                    inverseAction: {
+                        type: 'addAutomationPoint',
+                        payload: { laneId: LANE_ID, pointId: 'p1', beat: 2, value: 0.5, curve: 'linear' },
                     },
                 },
                 {
@@ -1202,8 +1256,34 @@ describe('transport, automation, audio rendering, and drum preview branch sessio
                 expect(validateUntypedEntry(validateRemoveEntry, bad)).toBe(false);
             }
 
+            const presenceContract = getInternalUndoSessionReplayContracts().find(
+                (contract) => contract.actionType === 'restoreAutomationPointPresence'
+            );
             const pt = { id: 'f1', beat: 4, value: 0.25, curve: 'linear', tension: 0 };
+            const peerPt = { id: 'f2', beat: 4, value: 0.6, curve: 'linear', tension: 0 };
             const owner = { trackId: TRACK_ID, parameterId: 'pan', linkedLaneId: LANE_ID };
+            const validPresencePayload = {
+                laneId: FOLLOWER_LANE_ID,
+                owner,
+                point: pt,
+                equalBeatIndex: 0,
+                expectedEqualBeatPoints: [],
+                expectedPresence: 'absent',
+                replacementPresence: 'present',
+            };
+            expect(presenceContract?.validateArguments(validPresencePayload)).toBe(true);
+            for (const badPayload of [
+                { ...validPresencePayload, laneId: '' },
+                { ...validPresencePayload, owner: { ...owner, trackId: '' } },
+                { ...validPresencePayload, owner: { ...owner, parameterId: '' } },
+                { ...validPresencePayload, owner: { ...owner, linkedLaneId: '' } },
+                { ...validPresencePayload, owner: { ...owner, clipId: '' } },
+                { ...validPresencePayload, equalBeatIndex: 1 },
+                { ...validPresencePayload, expectedEqualBeatPoints: [pt] },
+            ]) {
+                expect(presenceContract?.validateArguments(badPayload)).toBe(false);
+            }
+
             const validRemoveFollower = {
                 action: {
                     type: 'removeAutomationPoint',
@@ -1211,24 +1291,12 @@ describe('transport, automation, audio rendering, and drum preview branch sessio
                 },
                 inverseAction: {
                     type: 'restoreAutomationPointPresence',
-                    payload: {
-                        laneId: FOLLOWER_LANE_ID,
-                        owner,
-                        point: pt,
-                        equalBeatIndex: 0,
-                        expectedEqualBeatPoints: [],
-                        expectedPresence: 'absent',
-                        replacementPresence: 'present',
-                    },
+                    payload: validPresencePayload,
                 },
                 redoAction: {
                     type: 'restoreAutomationPointPresence',
                     payload: {
-                        laneId: FOLLOWER_LANE_ID,
-                        owner,
-                        point: pt,
-                        equalBeatIndex: 0,
-                        expectedEqualBeatPoints: [],
+                        ...validPresencePayload,
                         expectedPresence: 'present',
                         replacementPresence: 'absent',
                     },
@@ -1237,6 +1305,56 @@ describe('transport, automation, audio rendering, and drum preview branch sessio
             expect(validateUntypedEntry(validateRemoveEntry, validRemoveFollower)).toBe(true);
             for (const bad of [
                 { ...validRemoveFollower, redoAction: undefined },
+                {
+                    ...validRemoveFollower,
+                    inverseAction: {
+                        ...validRemoveFollower.inverseAction,
+                        payload: { ...validPresencePayload, laneId: 'other-lane' },
+                    },
+                },
+                {
+                    ...validRemoveFollower,
+                    redoAction: {
+                        ...validRemoveFollower.redoAction,
+                        payload: { ...validRemoveFollower.redoAction.payload, laneId: 'other-lane' },
+                    },
+                },
+                {
+                    ...validRemoveFollower,
+                    inverseAction: {
+                        ...validRemoveFollower.inverseAction,
+                        payload: {
+                            ...validPresencePayload,
+                            expectedPresence: 'present',
+                            replacementPresence: 'absent',
+                        },
+                    },
+                },
+                {
+                    ...validRemoveFollower,
+                    redoAction: {
+                        ...validRemoveFollower.redoAction,
+                        payload: {
+                            ...validRemoveFollower.redoAction.payload,
+                            expectedPresence: 'absent',
+                            replacementPresence: 'present',
+                        },
+                    },
+                },
+                {
+                    ...validRemoveFollower,
+                    redoAction: {
+                        ...validRemoveFollower.redoAction,
+                        payload: { ...validRemoveFollower.redoAction.payload, point: { ...pt, value: 0.9 } },
+                    },
+                },
+                {
+                    ...validRemoveFollower,
+                    redoAction: {
+                        ...validRemoveFollower.redoAction,
+                        payload: { ...validRemoveFollower.redoAction.payload, expectedEqualBeatPoints: [peerPt] },
+                    },
+                },
                 {
                     ...validRemoveFollower,
                     redoAction: {
@@ -1361,6 +1479,21 @@ describe('transport, automation, audio rendering, and drum preview branch sessio
                 redoAction: described.redoAction,
             };
             expect(validateUntypedEntry(validateCreate, validEntry)).toBe(true);
+            const duplicateActorBranchId = EXPECTED_BRANCH_IDS[0].replaceAll('-', '');
+            const duplicateActorCandidates = action.payload.candidates.map((candidate, index) => {
+                if (index === 1) {
+                    return {
+                        ...candidate,
+                        branchId: duplicateActorBranchId,
+                        rootDocId: `branch_${duplicateActorBranchId}`,
+                    };
+                }
+                return candidate;
+            });
+            const duplicateActorAction = {
+                ...action,
+                payload: { ...action.payload, candidates: duplicateActorCandidates },
+            };
             for (const bad of [
                 { ...validEntry, inverseAction: null },
                 { ...validEntry, redoAction: undefined },
@@ -1381,6 +1514,35 @@ describe('transport, automation, audio rendering, and drum preview branch sessio
                         type: 'deleteDrumPreviewBranches',
                         payload: { ...validDeletePayload, ownerId: 'other-owner' },
                     },
+                },
+                {
+                    ...validEntry,
+                    inverseAction: {
+                        type: 'deleteDrumPreviewBranches',
+                        payload: { ...validDeletePayload, expectedSourceBranchId: 'other-branch' },
+                    },
+                },
+                {
+                    ...validEntry,
+                    inverseAction: {
+                        type: 'deleteDrumPreviewBranches',
+                        payload: {
+                            ...validDeletePayload,
+                            branches: validDeletePayload.branches.map((branch, index) =>
+                                index === 0 ? { ...branch, branchId: '00000000-0000-0000-0000-000000000099' } : branch
+                            ),
+                        },
+                    },
+                },
+                {
+                    ...validEntry,
+                    action: { ...action, payload: { ...action.payload, candidateCount: 2 } },
+                    redoAction: { ...action, payload: { ...action.payload, candidateCount: 2 } },
+                },
+                {
+                    ...validEntry,
+                    action: duplicateActorAction,
+                    redoAction: duplicateActorAction,
                 },
                 {
                     ...validEntry,

@@ -11,8 +11,12 @@ const EXPECTED_NAMES = [
     'Drum Candidate 3 — Syncopated Hats',
 ] as const;
 
+function normalizeCandidateActorId(branchId: string): string {
+    return branchId.replaceAll('-', '');
+}
+
 function hasValidCandidateActorId(branchId: string): boolean {
-    return /^[0-9a-f]{32}$/u.test(branchId.replaceAll('-', ''));
+    return /^[0-9a-f]{32}$/u.test(normalizeCandidateActorId(branchId));
 }
 
 type PlanPayload = CreateDrumPreviewBranchesAction['payload'];
@@ -39,6 +43,7 @@ function hasValidCandidates(candidates: PlanPayload['candidates']): boolean {
     if (
         candidates.length !== 3 ||
         new Set(candidates.map(({ branchId }) => branchId)).size !== 3 ||
+        new Set(candidates.map(({ branchId }) => normalizeCandidateActorId(branchId))).size !== 3 ||
         new Set(candidates.map(({ rootDocId }) => rootDocId)).size !== 3
     ) {
         return false;
