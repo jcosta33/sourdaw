@@ -36,6 +36,7 @@ export { discardRecordedControllers } from './recordedControllerTake/discardReco
 export { endRecordedControllerTake } from './recordedControllerTake/endRecordedControllerTake';
 export { isOverdubLanding } from './recordedControllerTake/isOverdubLanding';
 export { planRecordedControllers } from './recordedControllerTake/planRecordedControllers';
+export { takePendingOverdubPass } from './recordedControllerTake/takePendingOverdubPass';
 export { waitForOverdubLanding } from './recordedControllerTake/waitForOverdubLanding';
 
 // ── File I/O ──────────────────────────────────────────────────────────────────

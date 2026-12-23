@@ -1,0 +1,57 @@
+import { type AppAction } from '#/utils/handlerContract';
+
+import { type OverdubControllerRowsSnapshot } from '../../events/midiAppActions';
+import { recordedControllerTakeState } from '../../repositories/webMidi/recordedControllerTakeState';
+
+import { detachPendingOverdubPass } from './detachPendingOverdubPass';
+import { planOverdubPass } from './planOverdubPass';
+import { reportOverdubPassFailure } from './reportOverdubPassFailure';
+
+/**
+ * Synchronously detach pending overdub buffers (for clips the recorder did not
+ * open) so a caller committing newly opened MIDI clips can land them in the
+ * same undoable batch without a later `isRecording: false` falling edge seeing
+ * or double-landing them.
+ *
+ * Returns `null` when no non-opened buffers exist. Otherwise returns a handle
+ * that serializes planning and execution onto `recordedControllerTakeState.overdubLanding`
+ * without registering a duplicate `pendingOverdubLandings` entry — the caller's
+ * own recording-commit promise is already tracked by Transport.
+ */
+export function takePendingOverdubPass() {
+    const pass = detachPendingOverdubPass();
+    if (pass.length === 0) {
+        return null;
+    }
+    let plannedClips: OverdubControllerRowsSnapshot[] | null = null;
+
+    function runInOrder<T>(
+        commit: (action: Extract<AppAction, { type: 'appendOverdubControllers' }> | null) => Promise<T>
+    ): Promise<T> {
+        const result = recordedControllerTakeState.overdubLanding.then(() => {
+            let clips: OverdubControllerRowsSnapshot[];
+            try {
+                clips = planOverdubPass(pass);
+            } catch (error: unknown) {
+                reportOverdubPassFailure(pass, null, error);
+                return commit(null);
+            }
+            if (clips.length === 0) {
+                return commit(null);
+            }
+            plannedClips = clips;
+            return commit({ type: 'appendOverdubControllers', payload: { clips } });
+        });
+        recordedControllerTakeState.overdubLanding = result.then(
+            () => undefined,
+            () => undefined
+        );
+        return result;
+    }
+
+    function reportFailure(error: unknown): void {
+        reportOverdubPassFailure(pass, plannedClips, error);
+    }
+
+    return { runInOrder, reportFailure };
+}
