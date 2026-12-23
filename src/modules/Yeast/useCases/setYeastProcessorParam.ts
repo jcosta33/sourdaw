@@ -96,7 +96,15 @@ async function commitActiveGrooveAmount(id: string, { name, value }: YeastParamW
     return false;
 }
 
-async function commitActiveParam(state: YeastState, id: string, { name, value }: YeastParamWrite): Promise<boolean> {
+async function commitActiveParam(
+    state: YeastState,
+    id: string,
+    { name, value }: YeastParamWrite,
+    options?: { readonly deferRuntime?: boolean }
+): Promise<boolean> {
+    if (options?.deferRuntime) {
+        return commitYeastDeviceRack(null, withParam(state.processors, id, name, value), options);
+    }
     const revisionDetails = { processorId: id, parameterName: name, transient: false };
     const revision = publishPendingYeastPreviewRevision(revisionDetails);
     const grooveChanged = commitYeastDeviceRack(null, withParam(state.processors, id, name, value));
@@ -109,6 +117,39 @@ async function commitActiveParam(state: YeastState, id: string, { name, value }:
     return grooveChanged;
 }
 
+type YeastParamWriteOptions = {
+    readonly isTransient?: boolean;
+    readonly deferRuntime?: boolean;
+};
+
+function resolveParamWriteOptions(transientOrOptions: boolean | YeastParamWriteOptions): YeastParamWriteOptions {
+    if (typeof transientOrOptions === 'boolean') {
+        return { isTransient: transientOrOptions };
+    }
+    return transientOrOptions;
+}
+
+function writeActiveParam(
+    state: YeastState,
+    processor: YeastProcessorInfo,
+    write: YeastParamWrite,
+    options: YeastParamWriteOptions
+): Promise<boolean> {
+    if (options.isTransient) {
+        if (options.deferRuntime) {
+            return Promise.resolve(false);
+        }
+        return previewActiveParam(processor.id, write);
+    }
+    if (isGrooveAmount(processor, write.name)) {
+        if (options.deferRuntime) {
+            return Promise.resolve(false);
+        }
+        return commitActiveGrooveAmount(processor.id, write);
+    }
+    return commitActiveParam(state, processor.id, write, options);
+}
+
 /**
  * Write one processor parameter on `deviceId`'s rack (`null`: the active rack). Transient
  * previews, preview revisions and the groove-amount route serve the rack the panel shows, so
@@ -118,8 +159,9 @@ export async function setYeastProcessorParam(
     deviceId: string | null,
     id: string,
     write: YeastParamWrite,
-    isTransient = false
+    transientOrOptions: boolean | YeastParamWriteOptions = false
 ): Promise<boolean> {
+    const options = resolveParamWriteOptions(transientOrOptions);
     const state = readYeastDeviceRack(deviceId);
     const processor = state?.processors.find((entry) => entry.id === id);
     if (!state || !processor || isChordMemoryCommand(processor, write.name)) {
@@ -127,16 +169,10 @@ export async function setYeastProcessorParam(
     }
     const otherDeviceId = nonActiveYeastDeviceId(deviceId);
     if (otherDeviceId !== null) {
-        if (isTransient || isGrooveAmount(processor, write.name)) {
+        if (options.isTransient || isGrooveAmount(processor, write.name)) {
             return false;
         }
         return commitYeastDeviceRack(otherDeviceId, withParam(state.processors, id, write.name, write.value));
     }
-    if (isTransient) {
-        return previewActiveParam(id, write);
-    }
-    if (isGrooveAmount(processor, write.name)) {
-        return commitActiveGrooveAmount(id, write);
-    }
-    return commitActiveParam(state, id, write);
+    return writeActiveParam(state, processor, write, options);
 }
