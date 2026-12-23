@@ -96,11 +96,10 @@ export const LibraryRootCard = ({
             </Button>
 
             <Button
-                variant="bare"
-                size="bare"
+                variant="ghost-danger"
+                size="icon-xs"
                 type="button"
                 aria-label={`Disconnect ${root.name}`}
-                className="size-4 rounded flex items-center justify-center text-muted-foreground/30 hover:text-red-400 hover:bg-red-500/10"
                 onClick={(e) => {
                     e.stopPropagation();
                     onRemove();

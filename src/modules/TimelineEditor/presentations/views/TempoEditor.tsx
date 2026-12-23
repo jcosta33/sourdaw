@@ -290,9 +290,9 @@ export const TempoEditor = (): ReactElement => {
                                           </span>
 
                                           <Button
-                                              variant="ghost"
+                                              variant="ghost-danger"
                                               size="icon-xs"
-                                              className="ml-auto size-5 text-muted-foreground hover:text-destructive"
+                                              className="ml-auto"
                                               onClick={() => time.removeChange(change.id)}
                                               aria-label={`Remove tempo change at beat ${change.beat}`}
                                           >

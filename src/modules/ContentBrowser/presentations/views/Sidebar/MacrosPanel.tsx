@@ -9,12 +9,12 @@ import { type ReactElement, useState, useRef, useEffect } from 'react';
 
 import { Play, Trash2, Pencil, Circle, Square } from 'lucide-react';
 
-import { DawCompactInput } from '#/components/daw/DawCompactInput';
 import { DawEmptyState } from '#/components/daw/DawEmptyState';
 import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
 import { DawPanelSurface } from '#/components/daw/DawPanelSurface';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
+import { Input } from '#/components/ui/input';
 import { useStore } from '#/infra/store/useStore';
 import { macroStore } from '#/modules/Command/stores';
 import { startMacroRecording, stopMacroRecording, executeUserAppAction } from '#/modules/Command/useCases';
@@ -103,9 +103,8 @@ export const MacrosPanel = (): ReactElement => {
             {/* Recording name input (shown while recording) */}
             {state.recording ? (
                 <div className="px-3 py-1.5 border-b border-[var(--color-state-danger)]/20 bg-[var(--color-state-danger)]/5">
-                    <DawCompactInput
-                        size="micro"
-                        className="border-0 bg-transparent px-0 text-[10px] text-foreground/80 shadow-none placeholder:text-muted-foreground/30 focus-visible:ring-0"
+                    <Input
+                        variant="inline"
                         placeholder="Macro name..."
                         value={newMacroName}
                         onChange={(event) => setNewMacroName(event.target.value)}
@@ -132,10 +131,9 @@ export const MacrosPanel = (): ReactElement => {
                                 key={macro.id}
                             >
                                 {editingId === macro.id ? (
-                                    <DawCompactInput
+                                    <Input
                                         ref={inputRef}
-                                        size="micro"
-                                        className="flex-1 border-0 bg-transparent px-0 text-[10px] text-foreground shadow-none focus-visible:ring-0"
+                                        variant="inline"
                                         value={editName}
                                         onChange={(event) => setEditName(event.target.value)}
                                         onBlur={commitRename}
@@ -199,10 +197,9 @@ export const MacrosPanel = (): ReactElement => {
                                             <Pencil className="size-2.5" />
                                         </Button>
                                         <Button
-                                            variant="bare"
-                                            size="bare"
+                                            variant="ghost-danger"
+                                            size="icon-xs"
                                             type="button"
-                                            className="size-4 rounded flex items-center justify-center text-muted-foreground/40 hover:text-destructive/70 hover:bg-destructive/5 transition-colors"
                                             onClick={() => {
                                                 void executeUserAppAction({
                                                     type: 'deleteMacro',

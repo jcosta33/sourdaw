@@ -13,7 +13,6 @@ import {
     Monitor,
 } from 'lucide-react';
 
-import { DawCompactInput } from '#/components/daw/DawCompactInput';
 import { DawEmptyState } from '#/components/daw/DawEmptyState';
 import { DawEyebrowLabel } from '#/components/daw/DawEyebrowLabel';
 import { DawInlineHint } from '#/components/daw/DawInlineHint';
@@ -21,6 +20,7 @@ import { DawMicroBadge } from '#/components/daw/DawMicroBadge';
 import { DawPickerRow } from '#/components/daw/DawPickerRow';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
+import { Input } from '#/components/ui/input';
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 import { useStore } from '#/infra/store/useStore';
 import { executeUserAppAction } from '#/modules/Command/useCases';
@@ -159,15 +159,14 @@ export const PluginBrowser = ({ selectedTrackId, searchQuery }: PluginBrowserPro
                     <Row gap={1} className="px-1">
                         <Row grow gap={1}>
                             <Search className="size-3 text-muted-foreground" aria-hidden="true" />
-                            <DawCompactInput
+                            <Input
                                 type="search"
                                 placeholder="Filter plugins..."
                                 value={localSearch}
                                 onChange={(event) => {
                                     setLocalSearch(event.target.value);
                                 }}
-                                size="micro"
-                                className="h-5 border-0 bg-transparent p-0 text-[10px] shadow-none focus-visible:ring-0"
+                                variant="inline"
                                 aria-label="Filter external plugins"
                             />
                         </Row>

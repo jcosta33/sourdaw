@@ -135,11 +135,10 @@ export function CapabilityReportPanel(): ReactElement {
             title="Browser AI Capabilities"
             actions={
                 <Button
-                    variant="bare"
-                    size="bare"
+                    variant="link"
+                    size="inline"
                     type="button"
                     onClick={handleRefresh}
-                    className="text-[10px] text-muted-foreground/70 hover:text-muted-foreground transition-colors"
                     aria-label="Re-detect capabilities"
                 >
                     Refresh

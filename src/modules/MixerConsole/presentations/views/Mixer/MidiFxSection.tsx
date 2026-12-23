@@ -61,10 +61,10 @@ export const MidiFxSection = ({ track }: MidiFxSectionProps): ReactElement | nul
                         </MixerInsetButton>
                     ))}
                     <Button
-                        variant="bare"
-                        size="bare"
+                        variant="link"
+                        size="inline"
                         type="button"
-                        className="w-full text-[10px] text-muted-foreground hover:text-foreground"
+                        fullWidth
                         onClick={(event) => {
                             event.stopPropagation();
                             setShowAdd(false);

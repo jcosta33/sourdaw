@@ -94,14 +94,8 @@ const FuzzyResultItem = ({
     const Icon = CATEGORY_ICONS[result.preset.category] ?? Zap;
     return (
         <Button
-            variant="bare"
-            size="bare"
+            variant="row"
             type="button"
-            className={`w-full flex items-center gap-2.5 px-3 py-1.5 text-xs transition-colors ${
-                isSelected
-                    ? 'bg-white/[0.08] text-foreground'
-                    : 'text-muted-foreground hover:bg-white/[0.06] hover:text-foreground'
-            }`}
             onMouseDown={(event) => {
                 event.preventDefault();
                 onExecute();
@@ -241,7 +235,7 @@ export const PromptBar = ({ onReviewRun }: { onReviewRun: (runId: string) => voi
                         setTimeout(() => prompt.setIsFocused(false), 200);
                     }}
                     placeholder={inputPlaceholder()}
-                    className="h-7 border-0 bg-transparent text-xs shadow-none focus-visible:ring-0 placeholder:text-muted-foreground/60"
+                    variant="inline"
                     aria-label="Prompt command input"
                     data-testid="prompt-input"
                     role="combobox"

@@ -3,8 +3,7 @@ import { type ReactElement, useId, useRef, useState } from 'react';
 import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
 import { DawMenuInlineEditor } from '#/components/daw/DawMenuInlineEditor';
 import { DawMenuButton, DawMenuMutedRow, DawMenuSeparator } from '#/components/daw/DawMenuParts';
-import { DawSwatchButton } from '#/components/daw/DawSwatchButton';
-import { Row } from '#/components/layout';
+import { DawSwatchRow } from '#/components/daw/DawSwatchRow';
 import { logger } from '#/infra/logger/appLogger';
 import { useStore } from '#/infra/store/useStore';
 import { handleAiDenoiseClip } from '#/modules/AiGeneration/useCases';
@@ -28,6 +27,9 @@ import { copySelectedClip } from '../../useCases/clipboard/copySelectedClip';
 import { toggleInlineEditing } from '../../useCases/clipEditing/toggleInlineEditing';
 import { selectClip } from '../../useCases/clipSelection/selectClip';
 import { exportMidiClip } from '../../useCases/exportMidiClip';
+
+/** The swatch standing for a clip with no colour of its own, stored as `''`. */
+const INHERIT_SWATCH_COLOR = 'var(--color-muted)';
 
 type ClipContextMenuProps = {
     x: number;
@@ -57,6 +59,12 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
 
     const act = (fn: () => void) => () => {
         fn();
+        onClose();
+    };
+
+    const setClipColorFromSwatch = (swatch: string): void => {
+        const color = swatch === INHERIT_SWATCH_COLOR ? '' : swatch;
+        void executeUserAppAction({ type: 'setClipColor', payload: { clipId, color } });
         onClose();
     };
 
@@ -507,22 +515,16 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
                     <DawMenuSeparator className="border-border/50" />
 
                     <DawMenuMutedRow>Color</DawMenuMutedRow>
-                    <Row align="stretch" gap={1} className="px-3 py-1">
-                        {CLIP_COLOR_OPTIONS.map((color) => (
-                            <DawSwatchButton
-                                key={color || 'default'}
-                                color={color || 'var(--color-muted)'}
-                                active={clip?.color === color}
-                                onClick={act(() => {
-                                    void executeUserAppAction({
-                                        type: 'setClipColor',
-                                        payload: { clipId, color },
-                                    });
-                                })}
-                                aria-label={color || 'Default color'}
-                            />
-                        ))}
-                    </Row>
+                    <div className="px-3 py-1">
+                        <DawSwatchRow
+                            colors={CLIP_COLOR_OPTIONS.map((color) => ({
+                                value: color || INHERIT_SWATCH_COLOR,
+                                label: color || 'Default color',
+                            }))}
+                            value={clip?.color === '' ? INHERIT_SWATCH_COLOR : clip?.color}
+                            onChange={setClipColorFromSwatch}
+                        />
+                    </div>
 
                     <DawMenuSeparator className="border-border/50" />
 

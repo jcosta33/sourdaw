@@ -3,9 +3,9 @@ import { type ReactElement } from 'react';
 import { ChevronRight, Folder, FolderPlus, Search, X } from 'lucide-react';
 
 import { DawBlockedState } from '#/components/daw/DawBlockedState';
-import { DawCompactInput } from '#/components/daw/DawCompactInput';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
+import { Input } from '#/components/ui/input';
 import { basename_from_path } from '#/utils/path-basename';
 
 import { type LibraryRoot, type SampleRecord } from '../../../models/LibraryTypes';
@@ -31,13 +31,12 @@ export function LibrarySearchBar({ searchQuery }: { searchQuery: string }): Reac
     return (
         <Row gap={1} shrink={false} className="px-2 pb-1">
             <Search className="size-3 text-muted-foreground/40 shrink-0" />
-            <DawCompactInput
+            <Input
                 type="text"
                 value={searchQuery}
                 onChange={(event) => setSearchQuery(event.target.value)}
                 placeholder="Search samples..."
-                size="micro"
-                className="flex-1 border-0 bg-transparent px-0 text-[10px] text-foreground shadow-none placeholder:text-muted-foreground/30 focus-visible:ring-0"
+                variant="inline"
                 autoFocus
             />
             {searchQuery ? (

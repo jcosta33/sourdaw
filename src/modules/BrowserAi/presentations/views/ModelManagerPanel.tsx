@@ -87,14 +87,7 @@ function DdspModelAction({ id, name, sizeBytes, status, downloadProgress }: Ddsp
 
     if (pendingAction === 'remove') {
         return (
-            <Button
-                variant="bare"
-                size="bare"
-                type="button"
-                disabled
-                aria-label={`Removing ${name} from storage`}
-                className="text-[9px] text-muted-foreground"
-            >
+            <Button variant="link" size="inline" type="button" disabled aria-label={`Removing ${name} from storage`}>
                 Removing…
             </Button>
         );
@@ -108,11 +101,10 @@ function DdspModelAction({ id, name, sizeBytes, status, downloadProgress }: Ddsp
                     Failed
                 </DawMicroBadge>
                 <Button
-                    variant="bare"
-                    size="bare"
+                    variant="link"
+                    size="inline"
                     type="button"
                     onClick={() => void runAction(retryAction)}
-                    className="text-[9px] text-muted-foreground hover:text-foreground transition-colors"
                     aria-label={`Retry ${retryAction === 'download' ? 'downloading' : 'removing'} ${name}`}
                 >
                     Retry
@@ -128,11 +120,10 @@ function DdspModelAction({ id, name, sizeBytes, status, downloadProgress }: Ddsp
                     ✓ Ready
                 </DawMicroBadge>
                 <Button
-                    variant="bare"
-                    size="bare"
+                    variant="link"
+                    size="inline"
                     type="button"
                     onClick={() => void runAction('remove')}
-                    className="text-[9px] text-muted-foreground/50 hover:text-muted-foreground transition-colors"
                     aria-label={`Remove ${name} from storage`}
                 >
                     Remove
@@ -228,11 +219,10 @@ function ModelAction({
                     ✓ Ready
                 </DawMicroBadge>
                 <Button
-                    variant="bare"
-                    size="bare"
+                    variant="link"
+                    size="inline"
                     type="button"
                     onClick={handleRemove}
-                    className="text-[9px] text-muted-foreground/50 hover:text-muted-foreground transition-colors"
                     aria-label={`Remove ${name} from storage`}
                 >
                     Remove
@@ -248,11 +238,10 @@ function ModelAction({
                     Failed
                 </DawMicroBadge>
                 <Button
-                    variant="bare"
-                    size="bare"
+                    variant="link"
+                    size="inline"
                     type="button"
                     onClick={handleDownload}
-                    className="text-[9px] text-muted-foreground hover:text-foreground transition-colors"
                     aria-label={`Retry downloading ${name}`}
                 >
                     Retry

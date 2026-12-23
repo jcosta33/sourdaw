@@ -306,26 +306,16 @@ export const ArrangementSelector = (): ReactElement | null => {
 
                     <DawMenuSeparator role="separator" />
 
-                    <Button
-                        ref={newArrangementRef}
-                        variant="bare"
-                        size="bare"
-                        type="button"
-                        className="flex w-full items-center gap-2 px-3 py-1.5 text-xs text-foreground hover:bg-accent/50 transition-colors"
-                        role="menuitem"
-                        onClick={handleCreate}
-                    >
+                    <Button ref={newArrangementRef} variant="row" type="button" role="menuitem" onClick={handleCreate}>
                         <Plus className="size-3 text-muted-foreground shrink-0" />
                         <span>New Arrangement</span>
                     </Button>
 
                     <Button
                         ref={duplicateArrangementRef}
-                        variant="bare"
-                        size="bare"
+                        variant="row"
                         type="button"
                         disabled={!currentArrangement}
-                        className="flex w-full items-center gap-2 px-3 py-1.5 text-xs text-foreground hover:bg-accent/50 transition-colors"
                         role="menuitem"
                         onClick={handleDuplicate}
                     >

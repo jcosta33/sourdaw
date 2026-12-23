@@ -228,13 +228,11 @@ export const GenerativeAiPanel = (): ReactElement | null => {
 
                             {midiIsProcessing ? (
                                 <Row align="stretch" gap={2}>
-                                    <Button variant="primary" className="flex-1 h-8 text-xs" disabled>
+                                    <Button variant="primary" grow disabled>
                                         <Loader2 className="size-3.5 mr-2 animate-spin" /> Generating…
                                     </Button>
                                     <Button
                                         variant="ghost"
-                                        size="sm"
-                                        className="h-8 px-2 text-xs text-muted-foreground hover:text-foreground"
                                         onClick={handleCancelMidi}
                                         title="Force-stop — the background request may still complete"
                                         aria-label="Stop MIDI generation (background request may still complete)"
@@ -245,7 +243,7 @@ export const GenerativeAiPanel = (): ReactElement | null => {
                             ) : (
                                 <Button
                                     variant="primary"
-                                    className="w-full h-8 text-xs"
+                                    fullWidth
                                     onClick={handleGenerate}
                                     disabled={!prompt.trim() && !midiGenre && !midiInstrument && !midiMood}
                                 >

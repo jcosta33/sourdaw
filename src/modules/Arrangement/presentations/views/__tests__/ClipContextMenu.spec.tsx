@@ -228,14 +228,6 @@ vi.mock('#/components/daw/DawMenuInlineEditor', () => ({
     ),
 }));
 
-vi.mock('#/components/daw/DawSwatchButton', () => ({
-    DawSwatchButton: ({ color, onClick, 'aria-label': ariaLabel }: any) => (
-        <button onClick={onClick} aria-label={ariaLabel} data-color={color}>
-            swatch
-        </button>
-    ),
-}));
-
 describe('ClipContextMenu', () => {
     const mockOnClose = vi.fn();
 

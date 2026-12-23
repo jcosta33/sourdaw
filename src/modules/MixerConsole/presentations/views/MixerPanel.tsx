@@ -204,10 +204,10 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
                                                 />
                                             ) : (
                                                 <Button
-                                                    variant="bare"
-                                                    size="bare"
+                                                    variant="row"
+                                                    size="sm"
                                                     type="button"
-                                                    className="flex-1 rounded px-2 py-1 text-left text-[10px] hover:bg-accent"
+                                                    grow
                                                     onClick={() => handleRecallSnapshot(snap.id)}
                                                 >
                                                     {snap.name}
