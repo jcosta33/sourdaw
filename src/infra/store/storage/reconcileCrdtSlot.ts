@@ -264,7 +264,11 @@ function isFiniteFractional(value: unknown): value is number {
 }
 
 function needsFloat64Scalar(value: unknown): value is number {
-    return typeof value === 'number' && Number.isFinite(value) && value >= Number.MAX_SAFE_INTEGER;
+    return (
+        typeof value === 'number' &&
+        Number.isFinite(value) &&
+        (value >= Number.MAX_SAFE_INTEGER || value < Number.MIN_SAFE_INTEGER)
+    );
 }
 
 function scalarLeafToReemit(value: unknown, isAutomerge: boolean): number | Float64 | undefined {
@@ -299,11 +303,12 @@ function assignNumericLeaf(
 
 /**
  * Automerge 3.5 bulk hydration can import nextDown(1) as integer zero and
- * encodes finite numbers >= Number.MAX_SAFE_INTEGER as `ScalarValue::Int(i64)`
- * (reading back as `bigint`, clamping values >= 2^63 to `i64::MAX`). Only
- * composites just accepted by reconciliation come here: re-emit those leaves
- * through the exact scalar proxy path in this same change.
- * Safe integer leaves stay bulk-imported, including its signed-zero representation.
+ * encodes finite numbers >= Number.MAX_SAFE_INTEGER or < Number.MIN_SAFE_INTEGER
+ * as `ScalarValue::Int(i64)` (reading back as `bigint`, clamping values outside
+ * `i64` range to `i64::MAX`/`i64::MIN`). Only composites just accepted by
+ * reconciliation come here: re-emit those leaves through the exact scalar proxy
+ * path in this same change. Safe integer leaves stay bulk-imported, including
+ * its signed-zero representation.
  */
 function writeAssignedFloat64Leaves(written: unknown, intended: unknown): void {
     if (written === intended) {

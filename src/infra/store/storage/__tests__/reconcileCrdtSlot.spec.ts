@@ -1203,7 +1203,7 @@ describe('reconcileCrdtSlot large integers as Float64 scalars', () => {
         }
     });
 
-    it.each(largeNumberValues)(
+    it.each([...largeNumberValues, Number.MIN_SAFE_INTEGER, Number.MIN_SAFE_INTEGER - 1, -(440 * 2 ** 58)])(
         'retains exact JS number %s through a direct scalar field write on a live Automerge draft',
         (expected) => {
             const base: LargeNumberSlot = { rows: [], scalar: 0 };
@@ -1236,6 +1236,22 @@ describe('reconcileCrdtSlot large integers as Float64 scalars', () => {
 
         reconcileCrdtSlot({ doc, key: 'scalar', baseValue: 0, value: wideAboveI64 });
         expectExactLargeNumber(doc.scalar, wideAboveI64);
+    });
+
+    it('keeps raw JS numbers when a non-Automerge container clones assigned composites', () => {
+        const payload = largeNumberPayload();
+        const backing: Doc = {};
+        const cloningDoc = new Proxy(backing, {
+            set(target, prop, value, receiver) {
+                const stored = typeof value === 'object' && value !== null ? structuredClone(value) : value;
+                return Reflect.set(target, prop, stored, receiver);
+            },
+        });
+
+        reconcileCrdtSlot({ doc: cloningDoc, key: 'slot', baseValue: null, value: payload });
+
+        expect(backing.slot).not.toBe(payload);
+        expectExactLargeNumberPayload(backing.slot as LargeNumberPayload);
     });
 });
 
