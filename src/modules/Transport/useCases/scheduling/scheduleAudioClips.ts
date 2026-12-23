@@ -405,8 +405,7 @@ function resolveScheduledMicroFades(input: {
     needsMicroFadeOut: boolean;
 }) {
     const startsMidClip =
-        input.firstPlan.audibleStartTime > input.firstPlan.soundStartTime ||
-        input.now > input.firstPlan.soundStartTime;
+        input.firstPlan.audibleStartTime > input.firstPlan.soundStartTime || input.now > input.firstPlan.soundStartTime;
     return {
         microFadeIn: input.needsMicroFadeIn && (startsMidClip || !input.clip.skipMicroFadeIn),
         microFadeOut: input.needsMicroFadeOut && !input.clip.skipMicroFadeOut,
