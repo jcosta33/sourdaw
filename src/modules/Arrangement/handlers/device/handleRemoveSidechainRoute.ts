@@ -8,12 +8,34 @@ type RemoveSidechainRouteAction = Extract<AppAction, { type: 'removeSidechainRou
 type RouteResolution =
     { status: 'resolved'; route: SidechainRouteSnapshot } | { status: 'absent' } | { status: 'conflict' };
 
+function hasCompleteSnapshot(action: RemoveSidechainRouteAction): boolean {
+    const { sourceTrackId, targetTrackId, routeId, targetDeviceId, targetParameterId, gain } = action.payload;
+    return (
+        typeof sourceTrackId === 'string' &&
+        sourceTrackId.trim().length > 0 &&
+        typeof targetTrackId === 'string' &&
+        targetTrackId.trim().length > 0 &&
+        typeof routeId === 'string' &&
+        routeId.trim().length > 0 &&
+        typeof targetDeviceId === 'string' &&
+        targetDeviceId.trim().length > 0 &&
+        typeof targetParameterId === 'string' &&
+        targetParameterId.trim().length > 0 &&
+        typeof gain === 'number' &&
+        Number.isFinite(gain)
+    );
+}
+
 function resolveRoute(action: RemoveSidechainRouteAction): RouteResolution {
     const { payload } = action;
     const { gain, routeId, targetDeviceId, targetParameterId } = payload;
-    const hasCompleteSnapshot =
-        routeId !== undefined && targetDeviceId !== undefined && targetParameterId !== undefined && gain !== undefined;
-    if (hasCompleteSnapshot) {
+    if (
+        hasCompleteSnapshot(action) &&
+        routeId !== undefined &&
+        targetDeviceId !== undefined &&
+        targetParameterId !== undefined &&
+        gain !== undefined
+    ) {
         return {
             status: 'resolved',
             route: {
@@ -52,24 +74,6 @@ function resolveRoute(action: RemoveSidechainRouteAction): RouteResolution {
     action.payload.targetParameterId = route.targetParameterId;
     action.payload.gain = route.gain;
     return { status: 'resolved', route };
-}
-
-function hasCompleteSnapshot(action: RemoveSidechainRouteAction): boolean {
-    const { sourceTrackId, targetTrackId, routeId, targetDeviceId, targetParameterId, gain } = action.payload;
-    return (
-        typeof sourceTrackId === 'string' &&
-        sourceTrackId.trim().length > 0 &&
-        typeof targetTrackId === 'string' &&
-        targetTrackId.trim().length > 0 &&
-        typeof routeId === 'string' &&
-        routeId.trim().length > 0 &&
-        typeof targetDeviceId === 'string' &&
-        targetDeviceId.trim().length > 0 &&
-        typeof targetParameterId === 'string' &&
-        targetParameterId.trim().length > 0 &&
-        typeof gain === 'number' &&
-        Number.isFinite(gain)
-    );
 }
 
 export const handleRemoveSidechainRoute = createHandler<'removeSidechainRoute'>({

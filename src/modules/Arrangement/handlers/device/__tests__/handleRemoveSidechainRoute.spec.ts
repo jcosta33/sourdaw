@@ -153,6 +153,12 @@ describe('handleRemoveSidechainRoute', () => {
         ];
         for (const bad of invalidCases) {
             expect(handleRemoveSidechainRoute.canReapplyAfterDivergence?.(bad)).toBe(false);
+            expect(handleRemoveSidechainRoute.validate?.(bad, { actions: [bad], actionIndex: 0 })).toBe(false);
+            expect(() => handleRemoveSidechainRoute.materializeCommandArguments?.(bad)).toThrow(
+                'Sidechain route arguments conflict with current project state'
+            );
+            expect(handleRemoveSidechainRoute.execute(bad)).toEqual({ status: 'conflict' });
         }
+        expect(mocks.removeSidechainRouteSnapshot).not.toHaveBeenCalled();
     });
 });

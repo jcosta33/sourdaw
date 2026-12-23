@@ -206,8 +206,14 @@ describe('handleAddSidechainRoute', () => {
             'Sidechain route arguments conflict with current project state'
         );
         expect(handleAddSidechainRoute.execute(emptyDevice)).toEqual({ status: 'conflict' });
-        expect(handleAddSidechainRoute.canReapplyAfterDivergence?.(badGain)).toBe(false);
-        expect(handleAddSidechainRoute.canReapplyAfterDivergence?.(blankRouteId)).toBe(false);
+        for (const bad of [badGain, blankRouteId]) {
+            expect(handleAddSidechainRoute.canReapplyAfterDivergence?.(bad)).toBe(false);
+            expect(handleAddSidechainRoute.validate?.(bad, { actions: [bad], actionIndex: 0 })).toBe(false);
+            expect(() => handleAddSidechainRoute.materializeCommandArguments?.(bad)).toThrow(
+                'Sidechain route arguments conflict with current project state'
+            );
+            expect(handleAddSidechainRoute.execute(bad)).toEqual({ status: 'conflict' });
+        }
         expect(mocks.addSidechainRouteSnapshot).not.toHaveBeenCalled();
     });
 });

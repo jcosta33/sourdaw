@@ -48,7 +48,19 @@ function resolveTargetDevice(
     };
 }
 
+function hasInvalidExplicitRouteFields(action: AddSidechainRouteAction): boolean {
+    const { sourceTrackId, routeId, gain } = action.payload;
+    return (
+        sourceTrackId.trim().length === 0 ||
+        (routeId !== undefined && routeId.trim().length === 0) ||
+        (gain !== undefined && !Number.isFinite(gain))
+    );
+}
+
 function resolveRoute(action: AddSidechainRouteAction): RouteResolution {
+    if (hasInvalidExplicitRouteFields(action)) {
+        return { status: 'conflict' };
+    }
     const tracks = getTrackStoreState()?.tracks;
     const sourceTrack = tracks?.find((track) => track.id === action.payload.sourceTrackId);
     const targetTrack = tracks?.find((track) => track.id === action.payload.targetTrackId);
