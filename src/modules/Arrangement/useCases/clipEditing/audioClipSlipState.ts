@@ -225,7 +225,13 @@ function projectLanes(
 function projectClip(live: Clip, replacement: Clip): Clip {
     const updated = Object.assign({}, live);
     for (const field of optionalFields) {
-        if (Object.hasOwn(replacement, field)) {
+        if (field === 'skipMicroFadeIn' || field === 'skipMicroFadeOut') {
+            if (replacement[field] === true) {
+                updated[field] = true;
+            } else {
+                delete updated[field];
+            }
+        } else if (Object.hasOwn(replacement, field)) {
             updated[field] = replacement[field];
         } else {
             delete updated[field];
