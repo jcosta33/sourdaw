@@ -337,7 +337,7 @@ describe('SpectrumAnalyzer — useCase bindings', () => {
         expect(label?.y).toBe(Math.round(dbToY(-12, PLOT_HEIGHT)) + 0.5);
     });
 
-    it('labels -72 dB below the -60 floor mark', () => {
+    it('draws the -72 dB label at the -72 dB height', () => {
         mountFirstFrame();
 
         const label = labelDraws.find((draw) => draw.text === '-72');

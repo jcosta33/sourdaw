@@ -291,6 +291,7 @@ describe('LUFSMeter — canvas painting', () => {
         expect(lines.length).toBeGreaterThan(1);
         expect(targetLine?.endX).toBe(gutterX);
         for (const line of lines) {
+            expect(line.endX).toBeLessThanOrEqual(gutterX);
             expect(line.endX).toBeLessThan(labelColumnLeftX);
         }
     });
