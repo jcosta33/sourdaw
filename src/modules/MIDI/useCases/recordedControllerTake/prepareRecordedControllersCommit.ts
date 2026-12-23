@@ -1,8 +1,10 @@
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
 import { transportStore } from '#/modules/Transport/stores';
 
+import { type MidiCC } from '../../models/MidiNote';
 import {
     type RecordedControllerBuffer,
+    type RecordedRowCounts,
     recordedControllerTakeState,
 } from '../../repositories/webMidi/recordedControllerTakeState';
 
@@ -22,6 +24,42 @@ function hasCapturedPrefix(
         ccIds.every((id, index) => buffer.cc[index]?.id === id) &&
         bendIds.every((id, index) => buffer.pitchBend[index]?.id === id)
     );
+}
+
+function consumeBufferPrefix(
+    clipId: string,
+    buffer: RecordedControllerBuffer | undefined,
+    ccIds: readonly string[],
+    bendIds: readonly string[],
+    carried: RecordedRowCounts | undefined,
+    stateAfterDeclared: readonly MidiCC[] | undefined
+): boolean {
+    if (!buffer) {
+        recordedControllerTakeState.buffers.delete(clipId);
+        return false;
+    }
+    buffer.cc.splice(0, ccIds.length);
+    buffer.pitchBend.splice(0, bendIds.length);
+    if (carried?.declared) {
+        const { insertedIds } = carried.declared;
+        buffer.cc = buffer.cc.filter((row) => !insertedIds.has(row.id));
+    }
+    const hasSuffix = buffer.notes.length > 0 || buffer.cc.length > 0 || buffer.pitchBend.length > 0;
+    if (hasSuffix && stateAfterDeclared !== undefined) {
+        buffer.registeredStateAtFirstRow = stateAfterDeclared;
+    } else if (!hasSuffix) {
+        recordedControllerTakeState.buffers.delete(clipId);
+    }
+    return hasSuffix;
+}
+
+function clearCapturedSeeds(clipId: string, seeds: readonly (readonly unknown[] | undefined)[]): void {
+    const state = recordedControllerTakeState;
+    for (const [index, map] of [state.heldPedalSeeds, state.bendRangeSeeds, state.heldWheelSeeds].entries()) {
+        if (map.get(clipId) === seeds[index]) {
+            map.delete(clipId);
+        }
+    }
 }
 
 /** Plan once; publication alone consumes this captured owner's runtime prefix. */
@@ -53,19 +91,7 @@ export function prepareRecordedControllersCommit(input: Parameters<typeof planRe
         if (!hasCapturedPrefix(buffer, ccIds, bendIds)) {
             return;
         }
-        buffer?.cc.splice(0, ccIds.length);
-        buffer?.pitchBend.splice(0, bendIds.length);
-        if (buffer && carried?.declared) {
-            const { insertedIds } = carried.declared;
-            buffer.cc = buffer.cc.filter((row) => !insertedIds.has(row.id));
-        }
-        const hasSuffix = !!buffer && (buffer.notes.length > 0 || buffer.cc.length > 0 || buffer.pitchBend.length > 0);
-        if (hasSuffix && stateAfterDeclared !== undefined) {
-            buffer.registeredStateAtFirstRow = stateAfterDeclared;
-        }
-        if (!hasSuffix) {
-            state.buffers.delete(clipId);
-        }
+        const hasSuffix = consumeBufferPrefix(clipId, buffer, ccIds, bendIds, carried, stateAfterDeclared);
         if (carried) {
             state.carriedOverClips.delete(clipId);
         }
@@ -74,11 +100,7 @@ export function prepareRecordedControllersCommit(input: Parameters<typeof planRe
         } else {
             state.committedClipIds.add(clipId);
         }
-        for (const [index, map] of [state.heldPedalSeeds, state.bendRangeSeeds, state.heldWheelSeeds].entries()) {
-            if (map.get(clipId) === seeds[index]) {
-                map.delete(clipId);
-            }
-        }
+        clearCapturedSeeds(clipId, seeds);
         if (hasSuffix && transportStore.value?.isRecording !== true) {
             await endRecordedControllerTake();
         }

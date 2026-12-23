@@ -55,8 +55,9 @@ function isRecordedAtBeatZero<TRow extends { beat: number }>(
  * engaged (`planPedalLifts`), on the clip's closing line. Empty for a clip with nothing buffered or whose commit already
  * took its buffer.
  *
- * Reads only. The recording commit asks for this while it describes its redo
- * snapshot, ahead of the write that lands the same rows with the same ids.
+ * For an opened carried-over clip, declares any undeclared carried-over rows
+ * into the buffer once so the commit and its redo snapshot carry those
+ * declarations with the same ids. Does not consume the buffer.
  */
 export function planRecordedControllers({ clip }: PlanRecordedControllersInput): RecordedControllerPlan {
     const { buffers, openedClipIds, heldPedalSeeds, bendRangeSeeds, heldWheelSeeds } = recordedControllerTakeState;
