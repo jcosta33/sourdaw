@@ -177,6 +177,47 @@ describe('VCA whole-entry validators', () => {
                 redoAction: { type: 'restoreLegacyVcaState', payload: invert(linearInv) },
             } as HandlerSessionActionEntry)
         ).toBe(false);
+
+        const deltaInv = {
+            ...emptyPatch(),
+            groupGains: [{ groupId: 'vca-a', expectedGain: dbToGain(-3), replacementGain: 1 }],
+        };
+        expect(
+            isSetVcaGainSessionEntry({
+                action: { type: 'setVcaGain', payload: { vcaGroupId: 'vca-a', deltaDb: -3 } },
+                inverseAction: { type: 'restoreLegacyVcaState', payload: deltaInv },
+                redoAction: { type: 'restoreLegacyVcaState', payload: invert(deltaInv) },
+            } as HandlerSessionActionEntry)
+        ).toBe(true);
+        expect(
+            isSetVcaGainSessionEntry({
+                action: { type: 'setVcaGain', payload: { vcaGroupId: 'vca-a', deltaDb: -6 } },
+                inverseAction: { type: 'restoreLegacyVcaState', payload: deltaInv },
+                redoAction: { type: 'restoreLegacyVcaState', payload: invert(deltaInv) },
+            } as HandlerSessionActionEntry)
+        ).toBe(false);
+
+        const halfInv = {
+            ...emptyPatch(),
+            groupGains: [{ groupId: 'vca-a', expectedGain: 0.5, replacementGain: 1 }],
+        };
+        expect(
+            isSetVcaGainSessionEntry({
+                action: {
+                    type: 'setVcaGain',
+                    payload: { vcaGroupId: 'vca-a', gain: 0.5, gainDb: undefined, deltaDb: undefined },
+                },
+                inverseAction: { type: 'restoreLegacyVcaState', payload: halfInv },
+                redoAction: { type: 'restoreLegacyVcaState', payload: invert(halfInv) },
+            } as HandlerSessionActionEntry)
+        ).toBe(true);
+        expect(
+            isSetVcaGainSessionEntry({
+                action: { type: 'setVcaGain', payload: { vcaGroupId: 'vca-a', gain: 0.5, extra: undefined } },
+                inverseAction: { type: 'restoreLegacyVcaState', payload: halfInv },
+                redoAction: { type: 'restoreLegacyVcaState', payload: invert(halfInv) },
+            } as HandlerSessionActionEntry)
+        ).toBe(false);
     });
 
     it('validates createVcaGroup and rejects wrong gain, name, or non-subsequence trackIds', () => {
@@ -241,6 +282,54 @@ describe('VCA whole-entry validators', () => {
                 },
                 inverseAction: { type: 'restoreLegacyVcaState', payload: wrongGain },
                 redoAction: { type: 'restoreLegacyVcaState', payload: invert(wrongGain) },
+            } as HandlerSessionActionEntry)
+        ).toBe(false);
+
+        const reversedInv = {
+            ...emptyPatch(),
+            groupRows: [
+                {
+                    groupId: 'vca-new',
+                    expected: {
+                        group: { id: 'vca-new', name: 'Drums', gain: 1, muted: false, trackIds: ['t2', 't1'] },
+                        index: 1,
+                    },
+                    replacement: null,
+                },
+            ],
+        };
+        expect(
+            isCreateVcaGroupSessionEntry({
+                action: {
+                    type: 'createVcaGroup',
+                    payload: { name: 'Drums', trackIds: ['t1', 't2'], vcaGroupId: 'vca-new' },
+                },
+                inverseAction: { type: 'restoreLegacyVcaState', payload: reversedInv },
+                redoAction: { type: 'restoreLegacyVcaState', payload: invert(reversedInv) },
+            } as HandlerSessionActionEntry)
+        ).toBe(false);
+
+        const unknownTrackInv = {
+            ...emptyPatch(),
+            groupRows: [
+                {
+                    groupId: 'vca-new',
+                    expected: {
+                        group: { id: 'vca-new', name: 'Drums', gain: 1, muted: false, trackIds: ['t3'] },
+                        index: 1,
+                    },
+                    replacement: null,
+                },
+            ],
+        };
+        expect(
+            isCreateVcaGroupSessionEntry({
+                action: {
+                    type: 'createVcaGroup',
+                    payload: { name: 'Drums', trackIds: ['t1', 't2'], vcaGroupId: 'vca-new' },
+                },
+                inverseAction: { type: 'restoreLegacyVcaState', payload: unknownTrackInv },
+                redoAction: { type: 'restoreLegacyVcaState', payload: invert(unknownTrackInv) },
             } as HandlerSessionActionEntry)
         ).toBe(false);
     });

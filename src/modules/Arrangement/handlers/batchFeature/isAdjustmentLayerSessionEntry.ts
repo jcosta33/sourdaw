@@ -326,7 +326,11 @@ export function isRemoveAdjustmentRegionPayload(payload: unknown): payload is Re
     ) {
         return false;
     }
-    if (Object.hasOwn(payload, 'expectedTracks') && !isExpectedTracksArray(payload.expectedTracks)) {
+    if (
+        Object.hasOwn(payload, 'expectedTracks') &&
+        payload.expectedTracks !== undefined &&
+        !isExpectedTracksArray(payload.expectedTracks)
+    ) {
         return false;
     }
     return true;
@@ -381,12 +385,16 @@ function hasValidGuardedAddMetadata(payload: Record<string, unknown>): boolean {
     if (!isOptionalSectionSnapshot(payload, 'sourceSection') || !isOptionalSectionSnapshot(payload, 'targetSection')) {
         return false;
     }
-    return !Object.hasOwn(payload, 'expectedTracks') || isExpectedTracksArray(payload.expectedTracks);
+    return (
+        !Object.hasOwn(payload, 'expectedTracks') ||
+        payload.expectedTracks === undefined ||
+        isExpectedTracksArray(payload.expectedTracks)
+    );
 }
 
 function expectedTracksMatch(payload: Record<string, unknown>, inverse: RemoveAdjustmentRegionPayload): boolean {
-    const actionHasTracks = Object.hasOwn(payload, 'expectedTracks');
-    const inverseHasTracks = Object.hasOwn(inverse, 'expectedTracks');
+    const actionHasTracks = payload.expectedTracks !== undefined;
+    const inverseHasTracks = inverse.expectedTracks !== undefined;
     if (actionHasTracks !== inverseHasTracks) {
         return false;
     }
@@ -427,13 +435,22 @@ function appendSortedRegion(layer: AdjustmentLayerSnapshot, region: AdjustmentRe
     };
 }
 
+function hasOnlyManualKeysOrUndefinedGuarded(payload: Record<string, unknown>): boolean {
+    return Object.keys(payload).every((key) => {
+        if ((MANUAL_ADD_ALLOWED_KEYS as readonly string[]).includes(key)) {
+            return true;
+        }
+        return (GUARDED_ADD_ALLOWED_KEYS as readonly string[]).includes(key) && payload[key] === undefined;
+    });
+}
+
 function isManualAddAdjustmentRegionEntry(
     payload: Record<string, unknown>,
     expected: { readonly layerId: string; readonly region: AdjustmentRegionSnapshot },
     inverseAction: HandlerSessionActionEntry['inverseAction']
 ): boolean {
     if (
-        !hasOnlyAllowedKeys(payload, MANUAL_ADD_ALLOWED_KEYS) ||
+        !hasOnlyManualKeysOrUndefinedGuarded(payload) ||
         inverseAction?.type !== 'restoreAdjustmentLayerMutation' ||
         !isRestoreAdjustmentLayerMutationPayload(inverseAction.payload)
     ) {
@@ -481,10 +498,7 @@ export function isAddAdjustmentRegionSessionEntry(entry: HandlerSessionActionEnt
     if (!expected) {
         return false;
     }
-    if (Object.hasOwn(entry.action.payload, 'expectedLayer')) {
-        if (entry.action.payload.expectedLayer === undefined) {
-            return false;
-        }
+    if (entry.action.payload.expectedLayer !== undefined) {
         return isGuardedAddAdjustmentRegionEntry(entry.action.payload, expected, entry.inverseAction);
     }
     return isManualAddAdjustmentRegionEntry(entry.action.payload, expected, entry.inverseAction);

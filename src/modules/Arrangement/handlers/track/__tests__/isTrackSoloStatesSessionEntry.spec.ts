@@ -96,7 +96,7 @@ describe('isClearSolosSessionEntry', () => {
         expect(
             isClearSolosSessionEntry({
                 ...valid,
-                action: { type: 'clearSolos', payload: {} } as never,
+                action: { type: 'clearSolos', payload: {} } as unknown as HandlerSessionActionEntry['action'],
             })
         ).toBe(false);
 

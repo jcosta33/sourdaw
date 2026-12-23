@@ -45,6 +45,7 @@ import { getProjectHandlers } from '#/modules/Project/useCases';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { getTransportHandlers } from '#/modules/Transport/useCases';
 import { getYeastHandlers } from '#/modules/Yeast/useCases';
+import { VCA_MAX_GAIN } from '#/utils/audioLevelLaw';
 import {
     type ConfirmPayload,
     type NotifyPayload,
@@ -75,6 +76,13 @@ type NotificationEvents = {
 };
 
 type SavedEntry = Record<string, unknown>;
+
+type TamperCase = {
+    label: string;
+    type: string;
+    run: () => Promise<unknown>;
+    mutate: (entry: SavedEntry) => SavedEntry;
+};
 
 function registerProduction(): void {
     clearHandlerRegistry();
@@ -189,12 +197,160 @@ function assertNeutralSchemaAcceptsEntry(entry: SavedEntry): void {
         if (!isRecord(candidate) || typeof candidate.type !== 'string') {
             throw new Error('Expected entry action with string type');
         }
-        expect(
-            validateVersionedCommandArguments(candidate.type, candidate.payload === undefined ? {} : candidate.payload),
-            candidate.type
-        ).toBe(true);
+        const payload = candidate.payload === undefined ? {} : candidate.payload;
+        expect(validateVersionedCommandArguments(candidate.type, payload), candidate.type).toBe(true);
     }
 }
+
+function withInversePayload(entry: SavedEntry, update: (payload: SavedEntry) => SavedEntry): SavedEntry {
+    const inverse = isRecord(entry.inverseAction) ? entry.inverseAction : {};
+    const payload = isRecord(inverse.payload) ? inverse.payload : {};
+    return { ...entry, inverseAction: { ...inverse, payload: update(payload) } };
+}
+
+function stripKey(source: SavedEntry, removedKey: string): SavedEntry {
+    const result: SavedEntry = {};
+    for (const [key, value] of Object.entries(source)) {
+        if (key !== removedKey) {
+            result[key] = value;
+        }
+    }
+    return result;
+}
+
+const TAMPER_CASES: readonly TamperCase[] = [
+    {
+        label: 'clearSolos with inverted direction',
+        type: 'clearSolos',
+        run: () => executeAppAction({ type: 'clearSolos' }),
+        mutate: (entry) => ({ ...entry, inverseAction: entry.redoAction, redoAction: entry.inverseAction }),
+    },
+    {
+        label: 'createVcaGroup with mismatched name',
+        type: 'createVcaGroup',
+        run: () => executeAppAction({ type: 'createVcaGroup', payload: { name: 'Created', trackIds: [TRACK_A] } }),
+        mutate: (entry) => {
+            const action = isRecord(entry.action) ? entry.action : {};
+            const payload = isRecord(action.payload) ? action.payload : {};
+            return { ...entry, action: { ...action, payload: { ...payload, name: 'Tampered' } } };
+        },
+    },
+    {
+        label: 'setVcaGain with mismatched linear gain',
+        type: 'setVcaGain',
+        run: () => executeAppAction({ type: 'setVcaGain', payload: { vcaGroupId: 'vca-a', gain: 0.5 } }),
+        mutate: (entry) => ({
+            ...entry,
+            action: { type: 'setVcaGain', payload: { vcaGroupId: 'vca-a', gain: 0.25 } },
+        }),
+    },
+    {
+        label: 'setVcaGain with mismatched deltaDb',
+        type: 'setVcaGain',
+        run: () => executeAppAction({ type: 'setVcaGain', payload: { vcaGroupId: 'vca-a', deltaDb: -3 } }),
+        mutate: (entry) => ({
+            ...entry,
+            action: { type: 'setVcaGain', payload: { vcaGroupId: 'vca-a', deltaDb: -6 } },
+        }),
+    },
+    {
+        label: 'assignToVca with mismatched trackId',
+        type: 'assignToVca',
+        run: () => executeAppAction({ type: 'assignToVca', payload: { trackId: TRACK_B, vcaGroupId: 'vca-b' } }),
+        mutate: (entry) => ({
+            ...entry,
+            action: { type: 'assignToVca', payload: { trackId: TRACK_A, vcaGroupId: 'vca-b' } },
+        }),
+    },
+    {
+        label: 'removeFromVca with mismatched trackId',
+        type: 'removeFromVca',
+        run: () => executeAppAction({ type: 'removeFromVca', payload: { trackId: TRACK_A } }),
+        mutate: (entry) => ({ ...entry, action: { type: 'removeFromVca', payload: { trackId: TRACK_B } } }),
+    },
+    {
+        label: 'addAdjustmentRegion manual path with tampered fingerprint',
+        type: 'addAdjustmentRegion',
+        run: () =>
+            executeAppAction({ type: 'addAdjustmentRegion', payload: { layerId: LAYER_ID, startBeat: 2, endBeat: 6 } }),
+        mutate: (entry) =>
+            withInversePayload(entry, (payload) => ({
+                ...payload,
+                expectedLayersFingerprint: JSON.stringify(payload.layers),
+            })),
+    },
+    {
+        label: 'addAdjustmentRegion guarded path with missing inverse expectedTracks',
+        type: 'addAdjustmentRegion',
+        run: () =>
+            executeAppAction({
+                type: 'addAdjustmentRegion',
+                payload: {
+                    layerId: LAYER_ID,
+                    regionId: 'region-tamper-guarded',
+                    startBeat: 4,
+                    endBeat: 8,
+                    expectedLayer: makeLayer(),
+                    expectedTracks: [{ trackId: TRACK_A, trackName: 'Drums', frozen: true }],
+                },
+            }),
+        mutate: (entry) => withInversePayload(entry, (payload) => stripKey(payload, 'expectedTracks')),
+    },
+    {
+        label: 'restoreTrackSoloStates inner payload with duplicate trackId',
+        type: 'clearSolos',
+        run: () => executeAppAction({ type: 'clearSolos' }),
+        mutate: (entry) =>
+            withInversePayload(entry, () => ({
+                expected: [
+                    { trackId: TRACK_A, soloed: false },
+                    { trackId: TRACK_A, soloed: false },
+                ],
+                replacement: [
+                    { trackId: TRACK_A, soloed: true },
+                    { trackId: TRACK_A, soloed: true },
+                ],
+            })),
+    },
+    {
+        label: 'restoreLegacyVcaState inner payload with expectedGain above VCA_MAX_GAIN',
+        type: 'setVcaGain',
+        run: () => executeAppAction({ type: 'setVcaGain', payload: { vcaGroupId: 'vca-a', gain: 0.5 } }),
+        mutate: (entry) =>
+            withInversePayload(entry, (payload) => ({
+                ...payload,
+                groupGains: [{ groupId: 'vca-a', expectedGain: VCA_MAX_GAIN + 1, replacementGain: 1 }],
+            })),
+    },
+    {
+        label: 'restoreAdjustmentLayerMutation inner payload with non-JSON fingerprint',
+        type: 'addAdjustmentRegion',
+        run: () =>
+            executeAppAction({ type: 'addAdjustmentRegion', payload: { layerId: LAYER_ID, startBeat: 2, endBeat: 6 } }),
+        mutate: (entry) =>
+            withInversePayload(entry, (payload) => ({ ...payload, expectedLayersFingerprint: 'not-json' })),
+    },
+    {
+        label: 'removeAdjustmentRegion inner payload with mismatched expectedRegion.id',
+        type: 'addAdjustmentRegion',
+        run: () =>
+            executeAppAction({
+                type: 'addAdjustmentRegion',
+                payload: {
+                    layerId: LAYER_ID,
+                    regionId: 'region-tamper-inner',
+                    startBeat: 4,
+                    endBeat: 8,
+                    expectedLayer: makeLayer(),
+                },
+            }),
+        mutate: (entry) =>
+            withInversePayload(entry, (payload) => {
+                const region = isRecord(payload.expectedRegion) ? payload.expectedRegion : {};
+                return { ...payload, expectedRegion: { ...region, id: 'other' } };
+            }),
+    },
+];
 
 describe('solo, VCA, and adjustment layer reload tamper rejection (#8312 slice 3)', () => {
     beforeEach(() => {
@@ -228,121 +384,10 @@ describe('solo, VCA, and adjustment layer reload tamper rejection (#8312 slice 3
         vi.unstubAllGlobals();
     });
 
-    it('drops tampered entries for all 6 commands and both addAdjustmentRegion paths while neutral schema accepts them', async () => {
-        const expectedLayer = makeLayer();
-        const cases: Array<{
-            label: string;
-            type: string;
-            run: () => Promise<unknown>;
-            mutate: (entry: SavedEntry) => SavedEntry;
-        }> = [
-            {
-                label: 'clearSolos with inverted direction',
-                type: 'clearSolos',
-                run: () => executeAppAction({ type: 'clearSolos' }),
-                mutate: (entry) => ({
-                    ...entry,
-                    inverseAction: entry.redoAction,
-                    redoAction: entry.inverseAction,
-                }),
-            },
-            {
-                label: 'createVcaGroup with mismatched name',
-                type: 'createVcaGroup',
-                run: () =>
-                    executeAppAction({
-                        type: 'createVcaGroup',
-                        payload: { name: 'Created', trackIds: [TRACK_A] },
-                    }),
-                mutate: (entry) => {
-                    const action = isRecord(entry.action) ? entry.action : {};
-                    const payload = isRecord(action.payload) ? action.payload : {};
-                    return { ...entry, action: { ...action, payload: { ...payload, name: 'Tampered' } } };
-                },
-            },
-            {
-                label: 'setVcaGain with mismatched gain',
-                type: 'setVcaGain',
-                run: () => executeAppAction({ type: 'setVcaGain', payload: { vcaGroupId: 'vca-a', gain: 0.5 } }),
-                mutate: (entry) => ({
-                    ...entry,
-                    action: { type: 'setVcaGain', payload: { vcaGroupId: 'vca-a', gain: 0.25 } },
-                }),
-            },
-            {
-                label: 'assignToVca with mismatched trackId',
-                type: 'assignToVca',
-                run: () =>
-                    executeAppAction({ type: 'assignToVca', payload: { trackId: TRACK_B, vcaGroupId: 'vca-b' } }),
-                mutate: (entry) => ({
-                    ...entry,
-                    action: { type: 'assignToVca', payload: { trackId: TRACK_A, vcaGroupId: 'vca-b' } },
-                }),
-            },
-            {
-                label: 'removeFromVca with mismatched trackId',
-                type: 'removeFromVca',
-                run: () => executeAppAction({ type: 'removeFromVca', payload: { trackId: TRACK_A } }),
-                mutate: (entry) => ({
-                    ...entry,
-                    action: { type: 'removeFromVca', payload: { trackId: TRACK_B } },
-                }),
-            },
-            {
-                label: 'addAdjustmentRegion manual path with tampered fingerprint',
-                type: 'addAdjustmentRegion',
-                run: () =>
-                    executeAppAction({
-                        type: 'addAdjustmentRegion',
-                        payload: { layerId: LAYER_ID, startBeat: 2, endBeat: 6 },
-                    }),
-                mutate: (entry) => {
-                    const inverse = isRecord(entry.inverseAction) ? entry.inverseAction : {};
-                    const payload = isRecord(inverse.payload) ? inverse.payload : {};
-                    return {
-                        ...entry,
-                        inverseAction: {
-                            ...inverse,
-                            payload: { ...payload, expectedLayersFingerprint: JSON.stringify(payload.layers) },
-                        },
-                    };
-                },
-            },
-            {
-                label: 'addAdjustmentRegion guarded path with missing inverse expectedTracks',
-                type: 'addAdjustmentRegion',
-                run: () =>
-                    executeAppAction({
-                        type: 'addAdjustmentRegion',
-                        payload: {
-                            layerId: LAYER_ID,
-                            regionId: 'region-tamper-guarded',
-                            startBeat: 4,
-                            endBeat: 8,
-                            expectedLayer,
-                            expectedTracks: [{ trackId: TRACK_A, trackName: 'Drums', frozen: true }],
-                        },
-                    }),
-                mutate: (entry) => {
-                    const inverse = isRecord(entry.inverseAction) ? entry.inverseAction : {};
-                    const payload = isRecord(inverse.payload) ? inverse.payload : {};
-                    const stripped: Record<string, unknown> = {};
-                    for (const [key, value] of Object.entries(payload)) {
-                        if (key !== 'expectedTracks') {
-                            stripped[key] = value;
-                        }
-                    }
-                    return { ...entry, inverseAction: { ...inverse, payload: stripped } };
-                },
-            },
-        ];
-
-        for (const item of cases) {
-            seedProject();
-            await item.run();
-            const tampered = reloadWithTamperedLastEntry(item.type, item.mutate);
-            assertNeutralSchemaAcceptsEntry(tampered);
-            expect(livePastTypes(), item.label).not.toContain(item.type);
-        }
+    it.each(TAMPER_CASES)('drops $label while neutral schema accepts it', async ({ type, run, mutate }) => {
+        await run();
+        const tampered = reloadWithTamperedLastEntry(type, mutate);
+        assertNeutralSchemaAcceptsEntry(tampered);
+        expect(livePastTypes()).not.toContain(type);
     });
 });

@@ -103,8 +103,24 @@ describe('isRemoveAdjustmentRegionPayload', () => {
         ).toBe(true);
     });
 
-    it('rejects mismatched regionId, extra keys, and duplicate expectedTracks', () => {
+    it('rejects mismatched regionId, extra keys, and duplicate expectedTracks, and accepts undefined expectedTracks', () => {
         const region = makeRegion();
+        expect(
+            isRemoveAdjustmentRegionPayload({
+                layerId: 'layer-1',
+                regionId: region.id,
+                expectedRegion: region,
+                expectedTracks: undefined,
+            })
+        ).toBe(true);
+        expect(
+            isRemoveAdjustmentRegionPayload({
+                layerId: 'layer-1',
+                regionId: region.id,
+                expectedRegion: region,
+                extra: undefined,
+            })
+        ).toBe(false);
         expect(isRemoveAdjustmentRegionPayload({ layerId: 'layer-1', regionId: 'other', expectedRegion: region })).toBe(
             false
         );
@@ -187,6 +203,37 @@ describe('isAddAdjustmentRegionSessionEntry', () => {
         };
         expect(isAddAdjustmentRegionSessionEntry(disabledWithFreeze)).toBe(false);
 
+        expect(
+            isAddAdjustmentRegionSessionEntry({
+                ...validEntry,
+                action: {
+                    type: 'addAdjustmentRegion',
+                    payload: {
+                        layerId: 'layer-1',
+                        regionId: 'region-new',
+                        startBeat: 4,
+                        endBeat: 6,
+                        expectedLayer: undefined,
+                    },
+                },
+            })
+        ).toBe(true);
+
+        const unsortedFingerprint: HandlerSessionActionEntry = {
+            ...validEntry,
+            inverseAction: {
+                type: 'restoreAdjustmentLayerMutation',
+                payload: {
+                    layers: before,
+                    expectedLayersFingerprint: JSON.stringify([makeLayer({ regions: [earlier, added] })]),
+                    freezeTransitions: [
+                        { trackId: 'track-a', previousStatus: 'frozen', expectedSourceSignature: 'hash||1' },
+                    ],
+                },
+            },
+        };
+        expect(isAddAdjustmentRegionSessionEntry(unsortedFingerprint)).toBe(false);
+
         const guardedMetaWithoutExpectedLayer: HandlerSessionActionEntry = {
             ...validEntry,
             action: {
@@ -238,6 +285,95 @@ describe('isAddAdjustmentRegionSessionEntry', () => {
                 inverseAction: {
                     type: 'removeAdjustmentRegion',
                     payload: { layerId: 'layer-1', regionId: region.id, expectedRegion: region },
+                },
+            })
+        ).toBe(false);
+
+        expect(
+            isAddAdjustmentRegionSessionEntry({
+                action: {
+                    type: 'addAdjustmentRegion',
+                    payload: {
+                        layerId: 'layer-1',
+                        regionId: region.id,
+                        startBeat: 2,
+                        endBeat: 6,
+                        expectedLayer,
+                        expectedTracks: undefined,
+                    },
+                },
+                inverseAction: {
+                    type: 'removeAdjustmentRegion',
+                    payload: {
+                        layerId: 'layer-1',
+                        regionId: region.id,
+                        expectedRegion: region,
+                        expectedTracks: undefined,
+                    },
+                },
+            })
+        ).toBe(true);
+
+        expect(
+            isAddAdjustmentRegionSessionEntry({
+                ...valid,
+                inverseAction: {
+                    type: 'removeAdjustmentRegion',
+                    payload: {
+                        layerId: 'layer-1',
+                        regionId: region.id,
+                        expectedRegion: region,
+                        expectedTracks: [{ trackId: 'track-a', trackName: 'Kick', frozen: true }],
+                    },
+                },
+            })
+        ).toBe(false);
+
+        expect(
+            isAddAdjustmentRegionSessionEntry({
+                ...valid,
+                inverseAction: {
+                    type: 'removeAdjustmentRegion',
+                    payload: {
+                        layerId: 'layer-1',
+                        regionId: region.id,
+                        expectedRegion: { ...region, endBeat: 7 },
+                        expectedTracks,
+                    },
+                },
+            })
+        ).toBe(false);
+
+        expect(
+            isAddAdjustmentRegionSessionEntry({
+                ...valid,
+                action: {
+                    type: 'addAdjustmentRegion',
+                    payload: {
+                        layerId: 'layer-1',
+                        regionId: region.id,
+                        startBeat: 2,
+                        endBeat: 6,
+                        expectedLayer: makeLayer({ id: 'other-layer' }),
+                        expectedTracks,
+                    },
+                },
+            })
+        ).toBe(false);
+
+        expect(
+            isAddAdjustmentRegionSessionEntry({
+                ...valid,
+                action: {
+                    type: 'addAdjustmentRegion',
+                    payload: {
+                        layerId: 'layer-1',
+                        regionId: region.id,
+                        startBeat: 2,
+                        endBeat: 6,
+                        expectedLayer: makeLayer({ regions: [region] }),
+                        expectedTracks,
+                    },
                 },
             })
         ).toBe(false);

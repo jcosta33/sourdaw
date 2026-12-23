@@ -179,32 +179,36 @@ function isValidGroupGains(value: unknown): value is GroupGainPatch[] {
     return true;
 }
 
+function isValidGroupMembershipItem(item: unknown): item is GroupMembershipPatch {
+    return (
+        isRecord(item) &&
+        hasExactKeys(item, GROUP_MEMBERSHIP_KEYS) &&
+        isNonEmptyString(item.groupId) &&
+        isNonEmptyString(item.trackId) &&
+        isStrictlyAscendingIndices(item.expectedIndices) &&
+        isStrictlyAscendingIndices(item.replacementIndices) &&
+        !valuesEqual(item.expectedIndices, item.replacementIndices)
+    );
+}
+
 function isValidGroupMemberships(value: unknown): value is GroupMembershipPatch[] {
     if (!isDenseArray(value)) {
         return false;
     }
-    const seenPairs = new Set<string>();
+    const seenPairs = new Map<string, Set<string>>();
     for (const item of value) {
-        if (
-            !isRecord(item) ||
-            !hasExactKeys(item, GROUP_MEMBERSHIP_KEYS) ||
-            !isNonEmptyString(item.groupId) ||
-            !isNonEmptyString(item.trackId)
-        ) {
+        if (!isValidGroupMembershipItem(item)) {
             return false;
         }
-        const pairKey = `${item.groupId}\0${item.trackId}`;
-        if (seenPairs.has(pairKey)) {
+        let tracksForGroup = seenPairs.get(item.groupId);
+        if (tracksForGroup?.has(item.trackId)) {
             return false;
         }
-        if (
-            !isStrictlyAscendingIndices(item.expectedIndices) ||
-            !isStrictlyAscendingIndices(item.replacementIndices) ||
-            valuesEqual(item.expectedIndices, item.replacementIndices)
-        ) {
-            return false;
+        if (!tracksForGroup) {
+            tracksForGroup = new Set<string>();
+            seenPairs.set(item.groupId, tracksForGroup);
         }
-        seenPairs.add(pairKey);
+        tracksForGroup.add(item.trackId);
     }
     return true;
 }
@@ -299,13 +303,22 @@ function extractLegacyVcaPair(entry: HandlerSessionActionEntry): RestoreLegacyVc
     return inverseAction.payload;
 }
 
+const SET_GAIN_ALLOWED_KEYS = ['vcaGroupId', ...SET_GAIN_FIELD_KEYS] as const;
+
 function parseSetVcaGainField(payload: Record<string, unknown>): { field: SetGainField; value: number } | null {
     const keys = Object.keys(payload);
-    if (keys.length !== 2 || !Object.hasOwn(payload, 'vcaGroupId') || !isNonEmptyString(payload.vcaGroupId)) {
+    if (!keys.every((key) => (SET_GAIN_ALLOWED_KEYS as readonly string[]).includes(key))) {
         return null;
     }
-    const fieldKey = keys.find((key) => key !== 'vcaGroupId');
-    if (fieldKey !== 'gain' && fieldKey !== 'gainDb' && fieldKey !== 'deltaDb') {
+    if (!isNonEmptyString(payload.vcaGroupId)) {
+        return null;
+    }
+    const statedFields = SET_GAIN_FIELD_KEYS.filter((key) => payload[key] !== undefined);
+    if (statedFields.length !== 1) {
+        return null;
+    }
+    const fieldKey = statedFields[0];
+    if (!fieldKey) {
         return null;
     }
     const value = payload[fieldKey];

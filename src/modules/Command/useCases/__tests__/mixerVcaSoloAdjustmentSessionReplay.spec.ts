@@ -235,6 +235,7 @@ describe('solo, VCA, and adjustment layer session replay contracts (#8312 slice 
         await redo();
         expect(findTrack(TRACK_A)?.soloed).toBe(false);
         expect(findTrack(TRACK_B)?.soloed).toBe(false);
+        expect(findTrack(TRACK_C)?.soloed).toBe(false);
 
         expect((await undo()).headConsumed).toBe(true);
         expect((await undo()).headConsumed).toBe(true);
@@ -263,7 +264,9 @@ describe('solo, VCA, and adjustment layer session replay contracts (#8312 slice 
         reloadSavedProject();
         expect(liveTypes('future')).toEqual(['createVcaGroup']);
         await redo();
+        expect(getVcaGroupsState().some((group) => group.id === createdGroup.id)).toBe(true);
         expect(findTrack(TRACK_A)?.vcaGroupId).toBe(createdGroup.id);
+        expect(findTrack(TRACK_B)?.vcaGroupId).toBe(createdGroup.id);
 
         await executeAppAction({ type: 'setVcaGain', payload: { vcaGroupId: 'vca-a', gain: 0.5 } });
         await executeAppAction({ type: 'setVcaGain', payload: { vcaGroupId: 'vca-a', gainDb: -3 } });
