@@ -2163,11 +2163,7 @@ describe('Delete Time take ownership through Command and CRDT', () => {
         const deletedTempo = structuredClone(tempoMapStore.value!);
         const deletedMeters = structuredClone(timeSignatureMapStore.value!);
 
-        await vi.waitFor(() =>
-            expect(
-                (JSON.parse(sessionStorage.getItem('sourdaw-undo-session')!) as { past: unknown[] }).past
-            ).toHaveLength(1)
-        );
+        await vi.waitFor(() => expect(countUndoEntriesIn(sessionStorage.getItem('sourdaw-undo-session'))).toBe(1));
         const doc = getCrdtDoc<MarkerDoc>('root')!;
         replaceCrdtDocInLineage({ id: 'root', doc: Automerge.load<MarkerDoc>(Automerge.save(doc)) });
         projectCrdtToStores({ resetProjections: true });
