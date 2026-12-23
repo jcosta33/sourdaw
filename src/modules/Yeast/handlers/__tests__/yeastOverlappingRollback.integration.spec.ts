@@ -126,8 +126,6 @@ function queueGate(): { entered: Promise<void>; resolve: () => void; reject: (er
         resolveGate = resolve;
         rejectGate = reject;
     });
-    // Prevent unhandled rejections if a gate is rejected during cleanup.
-    releasePromise.catch(() => {});
     const gate: PendingCallGate = {
         entered: () => resolveEntered(),
         releasePromise,
@@ -343,12 +341,13 @@ describe('Yeast overlapping transaction rollback (#8671)', () => {
         if (!b0) {
             throw new Error('Expected b0 in device B');
         }
+        const ghostParams = b0.params ? { ...b0.params } : {};
         const ghost: YeastProcessorInfo = {
             id: PROC_GHOST,
             type: 'arpeggiator',
             name: 'Ghost',
             bypassed: false,
-            params: { ...(b0.params ?? {}) },
+            params: ghostParams,
         };
 
         const txX = runWithAutomergeStorageTransaction(undefined, () => {
@@ -359,13 +358,19 @@ describe('Yeast overlapping transaction rollback (#8671)', () => {
         const visibleOnB = viewedProcessors();
         const ghostSeen = visibleOnB.some((entry) => entry.id === PROC_GHOST);
         expect(ghostSeen).toBe(true);
+        const updatedProcessors = visibleOnB.map((entry) => {
+            if (entry.id !== PROC_GHOST) {
+                return entry;
+            }
+            const nextParams = entry.params
+                ? { ...entry.params, rate_denom: EDITED_RATE }
+                : { rate_denom: EDITED_RATE };
+            return { ...entry, params: nextParams };
+        });
+        const currentStore = yeastStore.value ?? { processors: [], uiLevel: 1 };
         yeastStore.set({
-            ...(yeastStore.value ?? { processors: [], uiLevel: 1 }),
-            processors: visibleOnB.map((entry) =>
-                entry.id === PROC_GHOST
-                    ? { ...entry, params: { ...(entry.params ?? {}), rate_denom: EDITED_RATE } }
-                    : entry
-            ),
+            ...currentStore,
+            processors: updatedProcessors,
         });
         expect(viewedProcessors().find((p) => p.id === PROC_GHOST)?.params?.rate_denom).toBe(EDITED_RATE);
         flushAutomergeStorageWrites();
@@ -389,12 +394,13 @@ describe('Yeast overlapping transaction rollback (#8671)', () => {
         if (!b0) {
             throw new Error('Expected b0 in device B');
         }
+        const ghostParams = b0.params ? { ...b0.params } : {};
         const ghost: YeastProcessorInfo = {
             id: PROC_GHOST,
             type: 'arpeggiator',
             name: 'Ghost',
             bypassed: false,
-            params: { ...(b0.params ?? {}) },
+            params: ghostParams,
         };
 
         const txX = runWithAutomergeStorageTransaction(undefined, () => {
@@ -405,13 +411,19 @@ describe('Yeast overlapping transaction rollback (#8671)', () => {
         const visibleOnB = viewedProcessors();
         const ghostSeen = visibleOnB.some((entry) => entry.id === PROC_GHOST);
         expect(ghostSeen).toBe(true);
+        const updatedProcessors = visibleOnB.map((entry) => {
+            if (entry.id !== PROC_GHOST) {
+                return entry;
+            }
+            const nextParams = entry.params
+                ? { ...entry.params, rate_denom: EDITED_RATE }
+                : { rate_denom: EDITED_RATE };
+            return { ...entry, params: nextParams };
+        });
+        const currentStore = yeastStore.value ?? { processors: [], uiLevel: 1 };
         yeastStore.set({
-            ...(yeastStore.value ?? { processors: [], uiLevel: 1 }),
-            processors: visibleOnB.map((entry) =>
-                entry.id === PROC_GHOST
-                    ? { ...entry, params: { ...(entry.params ?? {}), rate_denom: EDITED_RATE } }
-                    : entry
-            ),
+            ...currentStore,
+            processors: updatedProcessors,
         });
         expect(viewedProcessors().find((p) => p.id === PROC_GHOST)?.params?.rate_denom).toBe(EDITED_RATE);
 
