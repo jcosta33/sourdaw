@@ -2,6 +2,8 @@ import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 import { valuesEqual } from '#/utils/structuralEquality';
 
+import { isGrooveTemplate } from '../../models/GrooveTemplate';
+import { isGrooveTemplateAssignment } from '../../models/GrooveTemplateState';
 import { grooveTemplateStore } from '../../stores/grooveTemplateStore';
 import { deleteGrooveTemplate } from '../../useCases/grooveTemplates/deleteGrooveTemplate';
 import { markGrooveTemplateProjectWrite } from '../../useCases/grooveTemplates/markGrooveTemplateProjectWrite';
@@ -68,8 +70,13 @@ export const handleDeleteGrooveTemplate = createHandler<'deleteGrooveTemplate'>(
     validate: (action, context) => findBatchDeleteConflict(action, context) === null,
     validationRefusalReason: findBatchDeleteConflict,
     // Only the guarded delete (an extraction's undo or a delete's redo) states the template it expects to remove.
-    canReapplyAfterDivergence: (action, context) =>
-        action.payload.expectedTemplate !== undefined && findBatchDeleteConflict(action, context) === null,
+    canReapplyAfterDivergence: (action) =>
+        action.payload.expectedTemplate !== undefined &&
+        isGrooveTemplate(action.payload.expectedTemplate) &&
+        action.payload.expectedTemplate.id === action.payload.templateId &&
+        (action.payload.expectedAssignments === undefined ||
+            (Array.isArray(action.payload.expectedAssignments) &&
+                action.payload.expectedAssignments.every(isGrooveTemplateAssignment))),
     isNoop: (action) => snapshotGrooveTemplateDeletion(action.payload.templateId) === null,
     execute: (action) => {
         const conflict = findGuardedDeleteConflict(action.payload);

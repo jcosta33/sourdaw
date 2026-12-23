@@ -2,7 +2,7 @@ import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 import { valuesEqual } from '#/utils/structuralEquality';
 
-import { type GrooveTemplateState } from '../../models/GrooveTemplateState';
+import { type GrooveTemplateState, isGrooveTemplateAssignment } from '../../models/GrooveTemplateState';
 import { grooveTemplateStore } from '../../stores/grooveTemplateStore';
 import { getGrooveAssignment } from '../../useCases/grooveTemplates/getGrooveAssignment';
 import { getGrooveTemplate } from '../../useCases/grooveTemplates/getGrooveTemplate';
@@ -62,8 +62,8 @@ export const handleRestoreGrooveAssignment = createHandler<'restoreGrooveAssignm
     validate: (action, context) => findRestoreConflict(action, context) === null,
     validationRefusalReason: findRestoreConflict,
     // Only a restore guarded by the assignment it expects can be replayed after divergence.
-    canReapplyAfterDivergence: (action, context) =>
-        action.payload.expectedAssignment !== undefined && findRestoreConflict(action, context) === null,
+    canReapplyAfterDivergence: (action) =>
+        action.payload.expectedAssignment === null || isGrooveTemplateAssignment(action.payload.expectedAssignment),
     execute: (action) => {
         const conflict = findRestoreConflict(action);
         if (conflict !== null) {

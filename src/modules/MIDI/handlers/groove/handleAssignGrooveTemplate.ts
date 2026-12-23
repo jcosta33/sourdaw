@@ -1,6 +1,7 @@
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
+import { isGrooveTemplateAssignment } from '../../models/GrooveTemplateState';
 import { grooveTemplateStore } from '../../stores/grooveTemplateStore';
 import { assignGrooveTemplate } from '../../useCases/grooveTemplates/assignGrooveTemplate';
 import { canonicalizeGrooveTemplateAssignment } from '../../useCases/grooveTemplates/canonicalizeGrooveTemplateAssignment';
@@ -18,8 +19,8 @@ function findAssignConflict(action: AssignGrooveTemplateAction, context?: Handle
 export const handleAssignGrooveTemplate = createHandler<'assignGrooveTemplate'>({
     validate: (action, context) => findAssignConflict(action, context) === null,
     validationRefusalReason: findAssignConflict,
-    canReapplyAfterDivergence: (action, context) =>
-        action.payload.expectedAssignment !== undefined && findAssignConflict(action, context) === null,
+    canReapplyAfterDivergence: (action) =>
+        action.payload.expectedAssignment === null || isGrooveTemplateAssignment(action.payload.expectedAssignment),
     isNoop: (action) => {
         if (
             action.payload.expectedAssignment !== undefined &&

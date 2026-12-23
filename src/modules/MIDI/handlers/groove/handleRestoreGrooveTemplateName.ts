@@ -16,7 +16,8 @@ function findConflict(action: RestoreGrooveTemplateNameAction, context?: Handler
 export const handleRestoreGrooveTemplateName = createHandler<'restoreGrooveTemplateName'>({
     validate: (action, context) => findConflict(action, context) === null,
     validationRefusalReason: findConflict,
-    canReapplyAfterDivergence: (action, context) => findConflict(action, context) === null,
+    canReapplyAfterDivergence: (action) =>
+        typeof action.payload.expectedName === 'string' && action.payload.expectedName.trim().length > 0,
     execute: (action) => {
         const conflict = findRestoreGrooveTemplateNameConflict(action.payload, grooveTemplateStore.value);
         if (conflict !== null) {

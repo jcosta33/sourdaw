@@ -17,8 +17,8 @@ function findRenameConflict(action: RenameGrooveTemplateAction, context?: Handle
 export const handleRenameGrooveTemplate = createHandler<'renameGrooveTemplate'>({
     validate: (action, context) => findRenameConflict(action, context) === null,
     validationRefusalReason: findRenameConflict,
-    canReapplyAfterDivergence: (action, context) =>
-        action.payload.expectedName !== undefined && findRenameConflict(action, context) === null,
+    canReapplyAfterDivergence: (action) =>
+        typeof action.payload.expectedName === 'string' && action.payload.expectedName.trim().length > 0,
     isNoop: (action) => {
         if (
             action.payload.expectedName !== undefined &&
