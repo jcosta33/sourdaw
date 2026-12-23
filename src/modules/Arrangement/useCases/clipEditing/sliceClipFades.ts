@@ -86,6 +86,25 @@ function resolveEffectiveFadeIn(context: ResolveContext): RampSpan | null {
     };
 }
 
+function resolveEffectiveFadeOutStartGain(input: {
+    clip: SliceableClipFade;
+    isPartial: boolean;
+    rawStartSec: number;
+    startSec: number;
+    clipEndSec: number;
+}): number {
+    const rawStartGain = input.clip.fadeOutStartGain ?? 1;
+    if (!input.isPartial || input.rawStartSec >= input.startSec || input.clipEndSec <= input.rawStartSec) {
+        return rawStartGain;
+    }
+    const rawEndGain = input.clip.fadeOutEndGain ?? 0;
+    const progress = Math.max(
+        0,
+        Math.min(1, (input.startSec - input.rawStartSec) / (input.clipEndSec - input.rawStartSec))
+    );
+    return rawStartGain + progress * (rawEndGain - rawStartGain);
+}
+
 function resolveEffectiveFadeOut(context: ResolveContext, fadeIn: RampSpan | null): RampSpan | null {
     const { clip, clipStartSec, clipEndSec, isPartial, timeline } = context;
     if (clip.fadeOutBeats <= 0) {
@@ -114,7 +133,7 @@ function resolveEffectiveFadeOut(context: ResolveContext, fadeIn: RampSpan | nul
         endSec: clipEndSec,
         startBeat,
         endBeat: clip.endBeat,
-        startGain: clip.fadeOutStartGain ?? 1,
+        startGain: resolveEffectiveFadeOutStartGain({ clip, isPartial, rawStartSec, startSec, clipEndSec }),
         endGain: clip.fadeOutEndGain ?? 0,
     };
 }

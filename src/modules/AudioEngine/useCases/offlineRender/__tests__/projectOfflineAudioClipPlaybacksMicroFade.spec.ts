@@ -316,4 +316,24 @@ describe('projectOfflineAudioClipPlaybacks skipMicroFade flags', () => {
         expect(playbacks).toHaveLength(1);
         expect(playbacks[0]?.fadeIn).toEqual({ userEndSec: 0, startGain: 0.5, endGain: 0.5 });
     });
+
+    it('interpolates clamped overlapping partial fade-out start gain when regionStartBeat trims to the fade-in end', () => {
+        const playbacks = project(
+            makeClip({
+                startBeat: 0,
+                endBeat: 4,
+                fadeInBeats: 3,
+                fadeInEndGain: 0.5,
+                fadeOutBeats: 2,
+            }),
+            {
+                regionStartBeat: 3,
+                regionStartSec: 1.5,
+                durationSeconds: 0.5,
+                regionEndSeconds: 0.5,
+            }
+        );
+        expect(playbacks).toHaveLength(1);
+        expect(playbacks[0]?.fadeOut).toEqual({ userStartSec: 0, startGain: 0.5, endGain: 0 });
+    });
 });

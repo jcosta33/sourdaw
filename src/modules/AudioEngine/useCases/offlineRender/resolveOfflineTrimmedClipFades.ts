@@ -14,6 +14,7 @@ type ClipFadeBounds = {
     clipEndSec: number;
     inEndSec: number;
     outStartSec: number;
+    outStartGain: number;
 };
 
 export type ResolveOfflineTrimmedClipFadesInput = {
@@ -63,11 +64,21 @@ function resolveEffectiveClipFadeBounds(input: ResolveOfflineTrimmedClipFadesInp
     }
     const outDur = Math.max(0, clipEndSec - rawOutStartSec);
     let outStartSec = clipEndSec - Math.min(outDur, halfDurSec);
+    let outStartGain = clip.fadeOutStartGain ?? 1;
     if (isPartial) {
         outStartSec = Math.max(inEndSec, clipEndSec - Math.min(outDur, clipDurSec));
+        if (rawOutStartSec < outStartSec && clipEndSec > rawOutStartSec) {
+            outStartGain = interpolateFadeGain({
+                startSec: rawOutStartSec,
+                endSec: clipEndSec,
+                startGain: outStartGain,
+                endGain: clip.fadeOutEndGain ?? 0,
+                atSec: outStartSec,
+            });
+        }
     }
 
-    return { clipStartSec, clipEndSec, inEndSec, outStartSec };
+    return { clipStartSec, clipEndSec, inEndSec, outStartSec, outStartGain };
 }
 
 function computeTrimmedFadeIn(clip: TrimmedFadeClip, bounds: ClipFadeBounds): OfflineClipFadeIn | undefined {
@@ -113,7 +124,7 @@ function computeTrimmedFadeOut(
     ) {
         return null;
     }
-    const startGain = clip.fadeOutStartGain ?? 1;
+    const startGain = bounds.outStartGain;
     const endGain = clip.fadeOutEndGain ?? 0;
     if (bounds.outStartSec <= lastEmittedStartSec) {
         return {

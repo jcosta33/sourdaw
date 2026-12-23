@@ -205,4 +205,27 @@ describe('sliceClipFades', () => {
         expect(Object.hasOwn(applied, 'fadeOutStartGain')).toBe(false);
         expect(Object.hasOwn(applied, 'fadeOutEndGain')).toBe(false);
     });
+
+    it('interpolates clamped overlapping partial fade-out start gain to match live and offline', () => {
+        // Clip [0, 4] at 120 BPM with partial fade-in [0, 3] ending at 0.5 and raw fade-out [2, 4] (1 -> 0).
+        // Fade-out is clamped to [3, 4], so its effective ramp is 0.5 -> 0 over [3, 4]; splitting at 3.5 yields 0.25.
+        const clip = makeAudioClip({
+            startBeat: 0,
+            endBeat: 4,
+            fadeInBeats: 3,
+            fadeInEndGain: 0.5,
+            fadeOutBeats: 2,
+        });
+
+        const left = sliceClipFades(clip, 0, 3.5, flatTimeline);
+        const right = sliceClipFades(clip, 3.5, 4, flatTimeline);
+
+        expect(left.fadeOutBeats).toBeCloseTo(0.5, 10);
+        expect(left.fadeOutStartGain).toBeCloseTo(0.5, 10);
+        expect(left.fadeOutEndGain).toBeCloseTo(0.25, 10);
+
+        expect(right.fadeOutBeats).toBeCloseTo(0.5, 10);
+        expect(right.fadeOutStartGain).toBeCloseTo(0.25, 10);
+        expect(Object.hasOwn(right, 'fadeOutEndGain')).toBe(false);
+    });
 });
