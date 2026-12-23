@@ -76,6 +76,7 @@ import { getCommandHandler } from '../getCommandHandler';
 import { materializeCommandHandlerArguments } from '../materializeCommandHandlerArguments';
 
 import { AI_AND_VERSIONING_CONFLICT_FIXTURES } from './aiAndVersioningConflictFixtures';
+import { ALTERNATIVE_PATTERN_STRETCH_RECORDING_CONFLICT_FIXTURES } from './alternativePatternStretchRecordingConflictFixtures';
 import { AUTOMATION_CONFLICT_FIXTURES } from './automationConflictFixtures';
 import { MIDI_CONFLICT_FIXTURES } from './midiConflictFixtures';
 import { SLICE_1_CONFLICT_FIXTURES } from './slice1ConflictFixtures';
@@ -1944,6 +1945,7 @@ const CONFLICT_CAPABLE_FIXTURES: readonly DivergedFixture[] = [
         },
     },
     ...AI_AND_VERSIONING_CONFLICT_FIXTURES,
+    ...ALTERNATIVE_PATTERN_STRETCH_RECORDING_CONFLICT_FIXTURES,
     ...AUTOMATION_CONFLICT_FIXTURES,
     ...MIDI_CONFLICT_FIXTURES,
     ...SLICE_1_CONFLICT_FIXTURES,

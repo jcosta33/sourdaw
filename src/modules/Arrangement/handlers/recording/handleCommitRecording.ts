@@ -81,17 +81,20 @@ function snapshotRows<TRow>(stored: readonly TRow[] | undefined, planned: readon
  * survive the forward write and the later restoration alike.
  */
 export const handleCommitRecording = createHandler<'commitRecording'>({
+    canReportConflict: true,
     previewExecution: 'unsupported-external',
     validateSessionEntry: isRecordingSessionEntry,
     // Runtime consumption is deferred; every execute write belongs to the CRDT transaction.
     requiresAbortCompensation: false,
     validate: owningTrackExists,
+    validationRefusalReason: (action) =>
+        owningTrackExists(action) ? null : `Track "${action.payload.clip.trackId}" does not exist`,
     execute: (action) => {
         const { clip } = action.payload;
         if (!owningTrackExists(action)) {
             // Refusal publishes nothing and cannot consume runtime capture.
             // The captured terminal retires only its committed missing owner.
-            return toHandlerExecutionResult(false);
+            return { status: 'conflict' };
         }
         updateTrack(clip.trackId, (time) => {
             const provisional = time.clips.find((existing) => existing.id === clip.id);

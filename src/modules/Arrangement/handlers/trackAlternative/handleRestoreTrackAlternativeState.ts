@@ -372,6 +372,34 @@ function resolveReplacementCollections(inputs: ValidatedRestoreInputs): TrackCli
  * back (or goes forward again, for redo) together in one guarded write.
  */
 export const handleRestoreTrackAlternativeState = createHandler<'restoreTrackAlternativeState'>({
+    canReportConflict: true,
+    canReapplyAfterDivergence: (action) =>
+        typeof action.payload.trackId === 'string' &&
+        action.payload.trackId.length > 0 &&
+        isValidReplacementShape(action.payload.replacement, action.payload.trackId) &&
+        isRecord(action.payload.expected) &&
+        Array.isArray(action.payload.expected.alternatives) &&
+        Array.isArray(action.payload.expected.clips),
+    validate: (action) => {
+        const inputs = validateRestoreInputs(action);
+        if (!inputs) {
+            return false;
+        }
+        const replacementCollections = resolveReplacementCollections(inputs);
+        if (!replacementCollections) {
+            return false;
+        }
+        if (inputs.retiredClips.kind === 'move') {
+            return retiredClipOwnersMatch({
+                tracks: inputs.state.tracks,
+                track: inputs.track,
+                expected: inputs.expected,
+                replacement: replacementCollections,
+                clipIds: inputs.retiredClips.expected.clipIds,
+            });
+        }
+        return true;
+    },
     execute: (action) => {
         const inputs = validateRestoreInputs(action);
         if (!inputs) {

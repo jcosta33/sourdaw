@@ -1877,6 +1877,7 @@ const schemaDefinitions = [
         properties: {
             alternativeId: 1,
             duplicateActive: 13,
+            expectedActiveAlternativeId: 1,
             name: 1,
             trackId: 1,
         },
@@ -1984,6 +1985,7 @@ const schemaDefinitions = [
         type: 'object',
         properties: {
             alternativeId: 1,
+            expectedActiveAlternativeId: 1,
             fallbackAlternativeId: 1,
             trackId: 1,
         },
@@ -4478,6 +4480,7 @@ const schemaDefinitions = [
         type: 'object',
         properties: {
             alternativeId: 1,
+            expectedName: 1,
             name: 1,
             trackId: 1,
         },
@@ -7847,6 +7850,7 @@ const schemaDefinitions = [
         type: 'object',
         properties: {
             alternativeId: 1,
+            expectedActiveAlternativeId: 1,
             trackId: 1,
         },
         required: ['alternativeId', 'trackId'],

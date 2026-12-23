@@ -4,13 +4,43 @@ import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { setTrackStoreState } from '../../useCases/setTrackStoreState';
 
 export const handleRenameTrackAlternative = createHandler<'renameTrackAlternative'>({
-    execute: (action) => {
-        const state = getTrackStoreState();
-        if (!state) {
-            return;
+    canReportConflict: true,
+    canReapplyAfterDivergence: (action) => typeof action.payload.expectedName === 'string',
+    validate: (action) => {
+        const { trackId, alternativeId, name, expectedName } = action.payload;
+        if (typeof name !== 'string') {
+            return false;
         }
-
-        const { trackId, alternativeId, name } = action.payload;
+        const alternative = getTrackStoreState()
+            ?.tracks.find((track) => track.id === trackId)
+            ?.alternatives.find((alt) => alt.id === alternativeId);
+        if (!alternative) {
+            return false;
+        }
+        return expectedName === undefined || alternative.name === expectedName;
+    },
+    isNoop: (action) => {
+        const alternative = getTrackStoreState()
+            ?.tracks.find((track) => track.id === action.payload.trackId)
+            ?.alternatives.find((alt) => alt.id === action.payload.alternativeId);
+        return (
+            alternative !== undefined &&
+            alternative.name === action.payload.name &&
+            (action.payload.expectedName === undefined || alternative.name === action.payload.expectedName)
+        );
+    },
+    execute: (action) => {
+        const { trackId, alternativeId, name, expectedName } = action.payload;
+        const guarded = expectedName !== undefined;
+        const state = getTrackStoreState();
+        const targetTrack = state?.tracks.find((track) => track.id === trackId);
+        const targetAlt = targetTrack?.alternatives.find((alt) => alt.id === alternativeId);
+        if (!state || typeof name !== 'string' || !targetTrack || !targetAlt) {
+            return guarded ? { status: 'conflict' } : { status: 'no-write' };
+        }
+        if (guarded && targetAlt.name !== expectedName) {
+            return { status: 'conflict' };
+        }
 
         setTrackStoreState({
             ...state,
@@ -25,19 +55,35 @@ export const handleRenameTrackAlternative = createHandler<'renameTrackAlternativ
                 };
             }),
         });
+        return { status: 'written' };
     },
     describe: (action) => {
         const prev = getTrackStoreState()
             ?.tracks.find((track) => track.id === action.payload.trackId)
             ?.alternatives.find((alt) => alt.id === action.payload.alternativeId);
+        if (!prev) {
+            return { label: 'Rename Alternative', inverseAction: null };
+        }
         return {
             label: 'Rename Alternative',
-            inverseAction: prev
-                ? {
-                      type: 'renameTrackAlternative',
-                      payload: { trackId: action.payload.trackId, alternativeId: prev.id, name: prev.name },
-                  }
-                : null,
+            inverseAction: {
+                type: 'renameTrackAlternative',
+                payload: {
+                    trackId: action.payload.trackId,
+                    alternativeId: prev.id,
+                    name: prev.name,
+                    expectedName: action.payload.name,
+                },
+            },
+            redoAction: {
+                type: 'renameTrackAlternative',
+                payload: {
+                    trackId: action.payload.trackId,
+                    alternativeId: prev.id,
+                    name: action.payload.name,
+                    expectedName: prev.name,
+                },
+            },
         };
     },
     undoable: true,
