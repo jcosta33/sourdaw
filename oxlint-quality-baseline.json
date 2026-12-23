@@ -7544,13 +7544,13 @@
             "count": 10
         },
         "eslint/max-depth": {
-            "count": 2
+            "count": 1
         },
         "eslint/max-lines-per-function": {
             "count": 3
         },
         "eslint/max-params": {
-            "count": 3
+            "count": 2
         }
     },
     "src/modules/Arrangement/useCases/timeOperations/isReKeyLaneTransition.ts": {
