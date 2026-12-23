@@ -31,7 +31,7 @@ import {
     setActionHistoryMetadataPort,
     undo,
 } from '#/modules/Command/useCases';
-import { midiLearnStore, type MidiLearnState } from '#/modules/ControlSurface/stores';
+import { midiLearnStore } from '#/modules/ControlSurface/stores';
 import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
 import {
     createCrdtDoc,
@@ -156,6 +156,8 @@ function committedEntryCount(): number {
 function midiEvent(bytes: number[]): { data: Uint8Array; timeStamp: number } {
     return { data: new Uint8Array(bytes), timeStamp: performance.now() };
 }
+
+type MidiLearnState = NonNullable<typeof midiLearnStore.value>;
 
 const emptyMidiLearnState: MidiLearnState = {
     mappingsSchemaVersion: 1,
