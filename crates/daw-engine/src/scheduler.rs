@@ -1016,6 +1016,7 @@ pub enum GraphCommand {
     SetBusVca(usize, Option<usize>),
     AddVca(TimelineVca),
     RemoveVca(usize),
+    /// Set immediate VCA gain and clear any active or pending `VcaGain` automation.
     SetVcaGain(usize, f32),
     SetVcaMute(usize, bool),
     SetVcaSolo(usize, bool),
@@ -12865,7 +12866,9 @@ mod tests {
                 "guarded VCA render must produce audible output"
             );
 
-            // Dynamic mute/solo/gain/unassign/remove on the audio thread.
+            // Dynamic mute/solo/gain/solo-safe on the audio thread — render an
+            // intermediate block while muted & soloed so those paths execute
+            // inside `assert_no_alloc`, then unassign and remove.
             command_tx
                 .push(GraphCommand::SetVcaMute(100, true))
                 .unwrap();
@@ -12873,9 +12876,27 @@ mod tests {
                 .push(GraphCommand::SetVcaSolo(100, true))
                 .unwrap();
             command_tx
+                .push(GraphCommand::SetTrackSolo(2, false))
+                .unwrap();
+            command_tx.push(GraphCommand::SetBusSolo(10, true)).unwrap();
+            command_tx
+                .push(GraphCommand::SetBusSoloSafe(10, false))
+                .unwrap();
+            command_tx
                 .push(GraphCommand::SetVcaGain(100, 0.75))
                 .unwrap();
+
+            assert_no_alloc(|| {
+                scheduler.update_graph();
+                scheduler.process_block(&mut left, &mut right, 64);
+            });
+            assert!(
+                left.iter().any(|sample| sample.abs() > 0.1),
+                "solo-safe track 2 keeps muted/soloed VCA block audible"
+            );
+
             command_tx.push(GraphCommand::SetTrackVca(1, None)).unwrap();
+            command_tx.push(GraphCommand::SetBusVca(10, None)).unwrap();
             command_tx.push(GraphCommand::RemoveVca(100)).unwrap();
 
             assert_no_alloc(|| {

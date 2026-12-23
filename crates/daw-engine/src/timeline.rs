@@ -2953,6 +2953,7 @@ impl TimelineGraph {
         }
     }
 
+    /// Set immediate VCA gain and clear any active or pending `VcaGain` automation.
     pub(crate) fn set_vca_gain(&mut self, id: usize, gain: f32) {
         if !gain.is_finite() || gain < 0.0 {
             return;
@@ -4796,10 +4797,10 @@ fn any_solo_active(
         || buses.iter().any(|bus| bus.soloed)
 }
 
-fn vca_render_state(vca_id: Option<usize>, vcas: &[TimelineVca]) -> Option<(RampedParam, bool)> {
+fn vca_render_state(vca_id: Option<usize>, vcas: &[TimelineVca]) -> Option<(&RampedParam, bool)> {
     let id = vca_id?;
     let vca = vcas.iter().find(|vca| vca.id == id)?;
-    Some((vca.gain, vca.muted))
+    Some((&vca.gain, vca.muted))
 }
 
 fn vca_is_muted(vca_id: Option<usize>, vcas: &[TimelineVca]) -> bool {
@@ -4846,6 +4847,12 @@ fn routed_to_effectively_soloed(
     false
 }
 
+/// Compute whether a strip's pre-fader solo gate should close.
+///
+/// `explicit_solo_gated` (`SetTrackSoloGate` / `SetBusSoloGate`) is the explicit
+/// external gate override (used for disabled strips even when `solo_safe` is true,
+/// per `applySoloLogic.ts`, and for legacy external SIP gating), while `solo_safe`
+/// protects against native/VCA solo cascades.
 #[allow(clippy::too_many_arguments)]
 fn strip_is_solo_gated(
     solo_safe: bool,
@@ -4858,11 +4865,11 @@ fn strip_is_solo_gated(
     buses: &[Box<TimelineBus>],
     vcas: &[TimelineVca],
 ) -> bool {
-    if solo_safe {
-        return false;
-    }
     if explicit_solo_gated {
         return true;
+    }
+    if solo_safe {
+        return false;
     }
     if !any_solo {
         return false;
@@ -4872,7 +4879,7 @@ fn strip_is_solo_gated(
 }
 
 fn apply_vca_gain(
-    mut gain: RampedParam,
+    gain: &RampedParam,
     block_start: u64,
     frames: usize,
     left: &mut [f32],
@@ -4889,9 +4896,10 @@ fn apply_vca_gain(
         return;
     }
 
+    let mut ramping = *gain;
     let mut scratch_diagnostics = TimelineRtDiagnostics::new();
     for index in 0..frames {
-        let value = gain.value_at(block_start + index as u64, &mut scratch_diagnostics);
+        let value = ramping.value_at(block_start + index as u64, &mut scratch_diagnostics);
         left[index] *= value;
         right[index] *= value;
     }
@@ -7411,6 +7419,24 @@ mod vca_tests {
             assert!(graph
                 .add_send(1, 10, SendTap::PostFader, 0.5, zero_delay())
                 .is_none());
+            graph.automate(
+                AutomationTarget::TrackGain(1),
+                AutomationWrite::Append(AutomationEvent {
+                    at_frame: 0,
+                    duration_frames: 0,
+                    value: 0.75,
+                    shape: RampShape::Step,
+                }),
+            );
+            graph.automate(
+                AutomationTarget::TrackPan(1),
+                AutomationWrite::Append(AutomationEvent {
+                    at_frame: 0,
+                    duration_frames: 0,
+                    value: 0.35,
+                    shape: RampShape::Step,
+                }),
+            );
             assert!(graph.insert_track_device(
                 1,
                 ChainEntry {
@@ -7467,54 +7493,105 @@ mod vca_tests {
 
     #[test]
     fn vca_post_fader_send_scaling() {
-        let mut graph = TimelineGraph::new();
-        assert!(graph.add_track(TimelineTrack::new(1)).is_none());
-        assert!(graph.add_bus(TimelineBus::new(10)).is_none()); // pre-fader send bus
-        assert!(graph.add_bus(TimelineBus::new(20)).is_none()); // post-fader send bus
-        assert!(graph.add_clip(1, constant_clip(1, 1.0, 256)).is_none());
-        assert!(graph
-            .add_send(1, 10, SendTap::PreFader, 1.0, zero_delay())
-            .is_none());
-        assert!(graph
-            .add_send(1, 20, SendTap::PostFader, 1.0, zero_delay())
-            .is_none());
+        // Build an isolated probe graph where Track 1 (base fader 0.5, clip 1.0)
+        // feeds direct output (via Bus 30), a pre-fader send (Bus 10), and a
+        // post-fader send (Bus 20). Muting two of the three buses at a time
+        // measures each path independently with zero algebraic aliasing.
+        let build_track_probe = |vca_gain: f32, active_bus: usize| {
+            let mut graph = TimelineGraph::new();
+            assert!(graph.add_track(TimelineTrack::new(1)).is_none());
+            assert!(graph.add_bus(TimelineBus::new(10)).is_none()); // pre-fader
+            assert!(graph.add_bus(TimelineBus::new(20)).is_none()); // post-fader
+            assert!(graph.add_bus(TimelineBus::new(30)).is_none()); // direct output
+            assert!(graph.add_clip(1, constant_clip(1, 1.0, 256)).is_none());
+            graph.set_track_output(1, RouteTarget::Bus(30));
+            assert!(graph
+                .add_send(1, 10, SendTap::PreFader, 1.0, zero_delay())
+                .is_none());
+            assert!(graph
+                .add_send(1, 20, SendTap::PostFader, 1.0, zero_delay())
+                .is_none());
+            graph.automate(
+                AutomationTarget::TrackGain(1),
+                AutomationWrite::Append(AutomationEvent {
+                    at_frame: 0,
+                    duration_frames: 0,
+                    value: 0.5,
+                    shape: RampShape::Step,
+                }),
+            );
+            graph.add_vca(TimelineVca::with_state(100, vca_gain, false, false));
+            graph.set_track_vca(1, Some(100));
+            for bus_id in [10, 20, 30] {
+                if bus_id != active_bus {
+                    graph.set_bus_mute(bus_id, true);
+                    graph.bus_mut(bus_id).unwrap().mute_gate = GateRamp::settled(true);
+                }
+            }
+            graph
+        };
 
-        // Set track base fader to 0.5 and assign VCA at 0.5.
-        graph.automate(
-            AutomationTarget::TrackGain(1),
-            AutomationWrite::Append(AutomationEvent {
-                at_frame: 0,
-                duration_frames: 0,
-                value: 0.5,
-                shape: RampShape::Step,
-            }),
-        );
-        graph.add_vca(TimelineVca::with_state(100, 0.5, false, false));
-        graph.set_track_vca(1, Some(100));
+        // At VCA = 0.5: pre-fader = 1.0 (untouched), post-fader = 0.25, direct = 0.25.
+        for (bus_id, expected) in [(10, 1.0), (20, 0.25), (30, 0.25)] {
+            let mut g = build_track_probe(0.5, bus_id);
+            let (left, _) = render_block(&mut g, 0, 16);
+            assert!(
+                (left[0] - expected).abs() < 1e-6,
+                "bus {bus_id} at VCA 0.5: expected {expected}, got {}",
+                left[0]
+            );
+            // Member track's own base fader must remain untouched at 0.5.
+            assert_eq!(g.track(1).unwrap().gain().value(), 0.5);
 
-        // Isolate each path by muting the other buses/tracks via separate graphs:
-        // Here we check the combined sum first:
-        // Track 1 direct = 1.0 * 0.5 (fader) * 0.5 (VCA) = 0.25
-        // Bus 10 (pre-fader) = 1.0 (untouched by fader and VCA)
-        // Bus 20 (post-fader) = 1.0 * 0.5 * 0.5 = 0.25
-        let (left, _) = render_block(&mut graph, 0, 16);
-        assert!((left[0] - 1.5).abs() < 1e-6, "got {}", left[0]);
-        // Member track base fader must remain untouched at 0.5.
-        assert_eq!(graph.track(1).unwrap().gain().value(), 0.5);
+            // Dynamic VCA gain update to 0.0: pre-fader stays 1.0, post-fader & direct -> 0.0.
+            g.set_vca_gain(100, 0.0);
+            let expected_zero = if bus_id == 10 { 1.0 } else { 0.0 };
+            let (left_zero, _) = render_block(&mut g, 16, 16);
+            assert!(
+                (left_zero[0] - expected_zero).abs() < 1e-6,
+                "bus {bus_id} at VCA 0.0: expected {expected_zero}, got {}",
+                left_zero[0]
+            );
+            assert_eq!(g.track(1).unwrap().gain().value(), 0.5);
+        }
 
-        // Dynamic VCA gain update to 0.0: direct (0) + post-fader bus (0) + pre-fader bus (1.0) = 1.0.
-        graph.set_vca_gain(100, 0.0);
-        let (left, _) = render_block(&mut graph, 16, 16);
-        assert!((left[0] - 1.0).abs() < 1e-6, "got {}", left[0]);
-        assert_eq!(graph.track(1).unwrap().gain().value(), 0.5);
-
-        // Sample-accurate VCA gain ramp across two member tracks: both tracks
-        // receive identical per-sample VCA scaling.
+        // Sample-accurate VCA gain ramp across two member tracks isolated by L/R:
+        // Track 1 feeds Left only (1.0, 0.0), Track 2 feeds Right only (0.0, 0.5).
         let mut ramp_graph = TimelineGraph::new();
         assert!(ramp_graph.add_track(TimelineTrack::new(1)).is_none());
         assert!(ramp_graph.add_track(TimelineTrack::new(2)).is_none());
-        assert!(ramp_graph.add_clip(1, constant_clip(1, 1.0, 64)).is_none());
-        assert!(ramp_graph.add_clip(2, constant_clip(2, 1.0, 64)).is_none());
+        assert!(ramp_graph
+            .add_clip(
+                1,
+                TimelineClip::new(
+                    1,
+                    vec![1.0; 64].into(),
+                    vec![0.0; 64].into(),
+                    ClipPlacement {
+                        start_frame: 0,
+                        source_offset_frames: 0,
+                        length_frames: 64,
+                    },
+                    ClipPlayback::at_gain(1.0),
+                ),
+            )
+            .is_none());
+        assert!(ramp_graph
+            .add_clip(
+                2,
+                TimelineClip::new(
+                    2,
+                    vec![0.0; 64].into(),
+                    vec![0.5; 64].into(),
+                    ClipPlacement {
+                        start_frame: 0,
+                        source_offset_frames: 0,
+                        length_frames: 64,
+                    },
+                    ClipPlayback::at_gain(1.0),
+                ),
+            )
+            .is_none());
         ramp_graph.add_vca(TimelineVca::with_state(100, 0.0, false, false));
         ramp_graph.set_track_vca(1, Some(100));
         ramp_graph.set_track_vca(2, Some(100));
@@ -7527,16 +7604,23 @@ mod vca_tests {
                 shape: RampShape::Linear,
             }),
         );
-        let (left, _) = render_block(&mut ramp_graph, 0, 16);
-        // Each track contributes `frame / 8.0`, so sum of 2 tracks = `2.0 * frame / 8.0`.
-        for (frame, &sample) in left.iter().enumerate().take(9) {
-            let expected = 2.0 * (frame as f32 / 8.0);
+        let (left, right) = render_block(&mut ramp_graph, 0, 16);
+        for frame in 0..=8 {
+            let expected_l = frame as f32 / 8.0;
+            let expected_r = 0.5 * (frame as f32 / 8.0);
             assert!(
-                (sample - expected).abs() < 1e-5,
-                "frame {frame}: expected {expected}, got {sample}",
+                (left[frame] - expected_l).abs() < 1e-5,
+                "L frame {frame}: expected {expected_l}, got {}",
+                left[frame]
+            );
+            assert!(
+                (right[frame] - expected_r).abs() < 1e-5,
+                "R frame {frame}: expected {expected_r}, got {}",
+                right[frame]
             );
         }
-        assert!((left[12] - 2.0).abs() < 1e-5);
+        assert!((left[12] - 1.0).abs() < 1e-5);
+        assert!((right[12] - 0.5).abs() < 1e-5);
 
         // Hold / seek cancels pending VCA automation cleanly.
         ramp_graph.automate(
@@ -7549,39 +7633,118 @@ mod vca_tests {
             }),
         );
         ramp_graph.hold_automation(20);
-        let (left, _) = render_block(&mut ramp_graph, 32, 8);
-        assert!((left[0] - 2.0).abs() < 1e-5);
+        let (left, right) = render_block(&mut ramp_graph, 32, 8);
+        assert!((left[0] - 1.0).abs() < 1e-5);
+        assert!((right[0] - 0.5).abs() < 1e-5);
 
-        // Bus VCA assignment: scales bus output and post-fader send, leaves pre-fader send untouched.
-        let mut bus_graph = TimelineGraph::new();
-        assert!(bus_graph.add_track(TimelineTrack::new(1)).is_none());
-        assert!(bus_graph.add_bus(TimelineBus::new(10)).is_none());
-        assert!(bus_graph.add_bus(TimelineBus::new(20)).is_none()); // pre-fader from bus 10
-        assert!(bus_graph.add_bus(TimelineBus::new(30)).is_none()); // post-fader from bus 10
-        assert!(bus_graph.add_clip(1, constant_clip(1, 1.0, 64)).is_none());
-        bus_graph.set_track_output(1, RouteTarget::Bus(10));
-        assert!(bus_graph
-            .add_bus_send(10, 20, SendTap::PreFader, 1.0, zero_delay())
-            .is_none());
-        assert!(bus_graph
-            .add_bus_send(10, 30, SendTap::PostFader, 1.0, zero_delay())
-            .is_none());
-        bus_graph.add_vca(TimelineVca::with_state(200, 0.25, false, false));
-        bus_graph.set_bus_vca(10, Some(200));
-        // Bus 10 direct (0.25) + Bus 20 pre-fader (1.0) + Bus 30 post-fader (0.25) = 1.5.
-        let (left, _) = render_block(&mut bus_graph, 0, 16);
-        assert!((left[0] - 1.5).abs() < 1e-6, "got {}", left[0]);
+        // Bus VCA assignment: isolate Bus 10 direct (via Bus 40), Bus 20 pre-fader,
+        // and Bus 30 post-fader independently.
+        for (active_bus, expected) in [(20, 1.0), (30, 0.25), (40, 0.25)] {
+            let mut bus_graph = TimelineGraph::new();
+            assert!(bus_graph.add_track(TimelineTrack::new(1)).is_none());
+            assert!(bus_graph.add_bus(TimelineBus::new(10)).is_none());
+            assert!(bus_graph.add_bus(TimelineBus::new(20)).is_none()); // pre-fader from bus 10
+            assert!(bus_graph.add_bus(TimelineBus::new(30)).is_none()); // post-fader from bus 10
+            assert!(bus_graph.add_bus(TimelineBus::new(40)).is_none()); // direct output of bus 10
+            assert!(bus_graph.add_clip(1, constant_clip(1, 1.0, 64)).is_none());
+            bus_graph.set_track_output(1, RouteTarget::Bus(10));
+            bus_graph.set_bus_output(10, RouteTarget::Bus(40));
+            assert!(bus_graph
+                .add_bus_send(10, 20, SendTap::PreFader, 1.0, zero_delay())
+                .is_none());
+            assert!(bus_graph
+                .add_bus_send(10, 30, SendTap::PostFader, 1.0, zero_delay())
+                .is_none());
+            bus_graph.add_vca(TimelineVca::with_state(200, 0.25, false, false));
+            bus_graph.set_bus_vca(10, Some(200));
+            for bus_id in [20, 30, 40] {
+                if bus_id != active_bus {
+                    bus_graph.set_bus_mute(bus_id, true);
+                    bus_graph.bus_mut(bus_id).unwrap().mute_gate = GateRamp::settled(true);
+                }
+            }
+            let (left, _) = render_block(&mut bus_graph, 0, 16);
+            assert!(
+                (left[0] - expected).abs() < 1e-6,
+                "bus VCA probe {active_bus}: expected {expected}, got {}",
+                left[0]
+            );
+        }
     }
 
     #[test]
     fn vca_mute_cascade_without_mutating_member_flag_and_unassign_restores_immediately() {
+        // Isolate direct, pre-fader, and post-fader during VCA mute.
+        for (active_bus, expected_muted) in [(10, 1.0), (20, 0.0), (30, 0.0)] {
+            let mut probe = TimelineGraph::new();
+            assert!(probe.add_track(TimelineTrack::new(1)).is_none());
+            assert!(probe.add_bus(TimelineBus::new(10)).is_none()); // pre-fader
+            assert!(probe.add_bus(TimelineBus::new(20)).is_none()); // post-fader
+            assert!(probe.add_bus(TimelineBus::new(30)).is_none()); // direct
+            assert!(probe.add_clip(1, constant_clip(1, 1.0, 8192)).is_none());
+            probe.set_track_output(1, RouteTarget::Bus(30));
+            assert!(probe
+                .add_send(1, 10, SendTap::PreFader, 1.0, zero_delay())
+                .is_none());
+            assert!(probe
+                .add_send(1, 20, SendTap::PostFader, 1.0, zero_delay())
+                .is_none());
+            probe.add_vca(TimelineVca::with_state(100, 1.0, true, false));
+            probe.set_track_vca(1, Some(100));
+            for bus_id in [10, 20, 30] {
+                if bus_id != active_bus {
+                    probe.set_bus_mute(bus_id, true);
+                    probe.bus_mut(bus_id).unwrap().mute_gate = GateRamp::settled(true);
+                }
+            }
+            let mut f = 0u64;
+            let (left, _) = render_until_gates_settle(&mut probe, &mut f, 128);
+            assert!(
+                (left[127] - expected_muted).abs() < 1e-6,
+                "muted VCA probe bus {active_bus}: expected {expected_muted}, got {}",
+                left[127]
+            );
+        }
+
+        // Track 1 (Left-only 1.0, unmuted) and Track 2 (Right-only 0.5, individually muted)
+        // share VCA 100 so Track 1 and Track 2 are isolated on separate channels.
         let mut graph = TimelineGraph::new();
         assert!(graph.add_track(TimelineTrack::new(1)).is_none());
         assert!(graph.add_track(TimelineTrack::new(2)).is_none());
-        assert!(graph.add_bus(TimelineBus::new(10)).is_none()); // pre-fader send bus
-        assert!(graph.add_bus(TimelineBus::new(20)).is_none()); // post-fader send bus
-        assert!(graph.add_clip(1, constant_clip(1, 1.0, 32_768)).is_none());
-        assert!(graph.add_clip(2, constant_clip(2, 0.5, 32_768)).is_none());
+        assert!(graph.add_bus(TimelineBus::new(10)).is_none()); // pre-fader
+        assert!(graph.add_bus(TimelineBus::new(20)).is_none()); // post-fader
+        assert!(graph
+            .add_clip(
+                1,
+                TimelineClip::new(
+                    1,
+                    vec![1.0; 32_768].into(),
+                    vec![0.0; 32_768].into(),
+                    ClipPlacement {
+                        start_frame: 0,
+                        source_offset_frames: 0,
+                        length_frames: 32_768,
+                    },
+                    ClipPlayback::at_gain(1.0),
+                ),
+            )
+            .is_none());
+        assert!(graph
+            .add_clip(
+                2,
+                TimelineClip::new(
+                    2,
+                    vec![0.0; 32_768].into(),
+                    vec![0.5; 32_768].into(),
+                    ClipPlacement {
+                        start_frame: 0,
+                        source_offset_frames: 0,
+                        length_frames: 32_768,
+                    },
+                    ClipPlayback::at_gain(1.0),
+                ),
+            )
+            .is_none());
         assert!(graph
             .add_send(1, 10, SendTap::PreFader, 1.0, zero_delay())
             .is_none());
@@ -7595,40 +7758,53 @@ mod vca_tests {
         graph.set_track_mute(2, true);
 
         let mut frame = 0u64;
-        // Engage VCA mute: member 1's own `is_muted()` stays false, effective muted is true.
         graph.set_vca_mute(100, true);
         assert!(!graph.track(1).unwrap().is_muted());
         assert_eq!(graph.track_effective_muted(1), Some(true));
         assert!(graph.track(2).unwrap().is_muted());
         assert_eq!(graph.track_effective_muted(2), Some(true));
 
-        // After settling, track 1 direct (0.0) + post-fader bus 20 (0.0) + pre-fader bus 10 (1.0) = 1.0.
-        let (left, _) = render_until_gates_settle(&mut graph, &mut frame, 128);
+        let (left, right) = render_until_gates_settle(&mut graph, &mut frame, 128);
         assert!((left[127] - 1.0).abs() < 1e-6, "got {}", left[127]);
+        assert!((right[127] - 0.0).abs() < 1e-6, "got {}", right[127]);
 
-        // Un-assigning track 1 while VCA is still muted restores effective mute immediately.
+        // Un-assigning track 1 while VCA is still muted restores effective mute
+        // immediately: sample 0 holds pre-unassign level (no click step), sample 1
+        // already rises above it, and after settling full level (3.0) is restored.
         graph.set_track_vca(1, None);
         assert!(!graph.track(1).unwrap().is_muted());
         assert_eq!(graph.track_effective_muted(1), Some(false));
         let (immediate_l, _) = render_block(&mut graph, frame, 128);
         frame += 128;
         assert!(
-            immediate_l[127] > 1.0,
-            "unassigning from muted VCA must begin restoring audio on the next block, got {}",
-            immediate_l[127]
+            (immediate_l[0] - 1.0).abs() < 1e-6,
+            "sample 0 must hold pre-unassign level with no step discontinuity, got {}",
+            immediate_l[0]
+        );
+        assert!(
+            immediate_l[1] > immediate_l[0],
+            "sample 1 must begin opening immediately, got {} vs {}",
+            immediate_l[1],
+            immediate_l[0]
         );
         let (settled_l, _) = render_until_gates_settle(&mut graph, &mut frame, 128);
-        // Track 1 direct (1.0) + pre-fader bus (1.0) + post-fader bus (1.0) = 3.0.
         assert!(
             (settled_l[127] - 3.0).abs() < 1e-6,
             "got {}",
             settled_l[127]
         );
 
-        // Individual mute on track 2 is preserved when VCA mute turns off.
+        // Individual mute on track 2 is preserved in both flag AND rendered audio
+        // when VCA mute turns off.
         graph.set_vca_mute(100, false);
         assert!(graph.track(2).unwrap().is_muted());
         assert_eq!(graph.track_effective_muted(2), Some(true));
+        let (_, right_after_unmute) = render_until_gates_settle(&mut graph, &mut frame, 128);
+        assert!(
+            (right_after_unmute[127] - 0.0).abs() < 1e-6,
+            "individually muted track 2 must stay silent in audio after VCA unmute, got {}",
+            right_after_unmute[127]
+        );
 
         // Removing a muted VCA clears assignment and restores unmuted members.
         graph.set_track_vca(1, Some(100));
@@ -7643,6 +7819,27 @@ mod vca_tests {
             "got {}",
             after_remove[127]
         );
+
+        // TimelineBus VCA mute cascade + unassign restore.
+        let mut bus_graph = TimelineGraph::new();
+        assert!(bus_graph.add_track(TimelineTrack::new(1)).is_none());
+        assert!(bus_graph.add_bus(TimelineBus::new(10)).is_none());
+        assert!(bus_graph
+            .add_clip(1, constant_clip(1, 0.75, 16_384))
+            .is_none());
+        bus_graph.set_track_output(1, RouteTarget::Bus(10));
+        bus_graph.add_vca(TimelineVca::with_state(200, 1.0, true, false));
+        bus_graph.set_bus_vca(10, Some(200));
+        assert!(!bus_graph.bus(10).unwrap().is_muted());
+        assert_eq!(bus_graph.bus_effective_muted(10), Some(true));
+        let mut bf = 0u64;
+        let (bus_muted, _) = render_until_gates_settle(&mut bus_graph, &mut bf, 128);
+        assert!((bus_muted[127] - 0.0).abs() < 1e-6);
+
+        bus_graph.set_bus_vca(10, None);
+        assert_eq!(bus_graph.bus_effective_muted(10), Some(false));
+        let (bus_restored, _) = render_until_gates_settle(&mut bus_graph, &mut bf, 128);
+        assert!((bus_restored[127] - 0.75).abs() < 1e-6);
     }
 
     #[test]
@@ -7653,16 +7850,21 @@ mod vca_tests {
         assert!(graph.add_track(TimelineTrack::new(3)).is_none()); // solo-safe non-member
         assert!(graph.add_track(TimelineTrack::new(4)).is_none()); // individually soloed member
         assert!(graph.add_bus(TimelineBus::new(10)).is_none()); // solo-safe return bus
+        assert!(graph.add_bus(TimelineBus::new(11)).is_none()); // non-solo-safe bus
+                                                                // Distinct powers of two so every combination has a unique sum:
+                                                                // T1 = 1.0, T1->B10 = 1.0, T2 = 0.5, T2->B10 = 0.5, T3 = 0.25, T4 = 0.125, T5->B11 = 0.0625.
+        assert!(graph.add_track(TimelineTrack::new(5)).is_none());
         assert!(graph.add_clip(1, constant_clip(1, 1.0, 32_768)).is_none());
         assert!(graph.add_clip(2, constant_clip(2, 0.5, 32_768)).is_none());
         assert!(graph.add_clip(3, constant_clip(3, 0.25, 32_768)).is_none());
         assert!(graph.add_clip(4, constant_clip(4, 0.125, 32_768)).is_none());
-        // Pre-fader send from track 2 into solo-safe bus 10: track 2's pre-fader
-        // solo gate must silence this send when track 2 is solo-gated.
+        assert!(graph
+            .add_clip(5, constant_clip(5, 0.0625, 32_768))
+            .is_none());
+        graph.set_track_output(5, RouteTarget::Bus(11));
         assert!(graph
             .add_send(2, 10, SendTap::PreFader, 1.0, zero_delay())
             .is_none());
-        // Pre-fader send from track 1 into solo-safe bus 10: stays audible.
         assert!(graph
             .add_send(1, 10, SendTap::PreFader, 1.0, zero_delay())
             .is_none());
@@ -7674,44 +7876,117 @@ mod vca_tests {
         graph.set_bus_solo_safe(10, true);
         graph.set_vca_solo(100, true);
 
-        // Member flags are NOT mutated by VCA solo cascade.
+        // 1 & 2: Member flags NOT mutated; non-solo-safe Bus 11 is solo-gated.
         assert!(!graph.track(1).unwrap().is_soloed());
         assert_eq!(graph.track_effective_soloed(1), Some(true));
         assert_eq!(graph.track_effective_solo_gated(1), Some(false));
         assert_eq!(graph.track_effective_solo_gated(2), Some(true));
         assert_eq!(graph.track_effective_solo_gated(3), Some(false));
         assert_eq!(graph.bus_effective_solo_gated(10), Some(false));
+        assert_eq!(graph.bus_effective_solo_gated(11), Some(true));
 
         let mut frame = 0u64;
         let (left, _) = render_until_gates_settle(&mut graph, &mut frame, 128);
-        // Track 1 (1.0) + Bus 10 from track 1 (1.0) + Track 3 solo-safe (0.25) + Track 4 (0.125) = 2.375.
-        // Track 2 (0.5) and Track 2's pre-fader send (0.5) are both silenced.
+        // T1 (1.0) + B10 from T1 (1.0) + T3 solo-safe (0.25) + T4 (0.125) = 2.375.
+        // T2 (0.5), T2->B10 (0.5), and non-solo-safe B11 (0.0625) are silenced.
         assert!((left[127] - 2.375).abs() < 1e-5, "got {}", left[127]);
 
-        // Pre-existing member solo survives VCA solo off.
+        // 3: explicit_solo_gated == true overrides solo_safe == true at audio level.
+        graph.set_track_solo_gate(3, true);
+        assert_eq!(graph.track_effective_solo_gated(3), Some(true));
+        let (left_override, _) = render_until_gates_settle(&mut graph, &mut frame, 128);
+        assert!(
+            (left_override[127] - 2.125).abs() < 1e-5,
+            "explicit_solo_gated must override solo_safe, got {}",
+            left_override[127]
+        );
+        graph.set_track_solo_gate(3, false);
+
+        // 4: Pre-existing member solo survives VCA solo off at audio level.
         graph.set_track_solo(4, true);
         graph.set_vca_solo(100, false);
         assert!(graph.track(4).unwrap().is_soloed());
-        assert_eq!(graph.track_effective_soloed(4), Some(true));
         assert_eq!(graph.track_effective_solo_gated(1), Some(true));
-        assert_eq!(graph.track_effective_solo_gated(2), Some(true));
-        assert_eq!(graph.track_effective_solo_gated(3), Some(false));
+        let (left_t4_only, _) = render_until_gates_settle(&mut graph, &mut frame, 128);
+        // T3 solo-safe (0.25) + T4 individually soloed (0.125) = 0.375.
+        assert!(
+            (left_t4_only[127] - 0.375).abs() < 1e-5,
+            "got {}",
+            left_t4_only[127]
+        );
 
-        // Backward-compatible explicit solo gate still works when no solo is active.
+        // 5: Un-assigning a member from a soloed VCA silences it at audio level.
         graph.set_track_solo(4, false);
-        graph.set_track_solo_gate(2, true);
-        assert_eq!(graph.track_effective_solo_gated(2), Some(true));
-        assert_eq!(graph.track_effective_solo_gated(1), Some(false));
+        graph.set_vca_solo(100, true);
+        let _ = render_until_gates_settle(&mut graph, &mut frame, 128);
+        graph.set_track_vca(1, None);
+        assert_eq!(graph.track_effective_solo_gated(1), Some(true));
+        let (left_unassigned, _) = render_until_gates_settle(&mut graph, &mut frame, 128);
+        // Only T3 solo-safe (0.25) + T4 (0.125) = 0.375 remain audible.
+        assert!(
+            (left_unassigned[127] - 0.375).abs() < 1e-5,
+            "got {}",
+            left_unassigned[127]
+        );
 
-        // Track routed to a VCA-soloed bus stays un-gated.
+        // 6: Empty soloed VCA silences non-solo-safe strips at audio level.
+        let mut empty_vca = TimelineGraph::new();
+        assert!(empty_vca.add_track(TimelineTrack::new(1)).is_none());
+        assert!(empty_vca
+            .add_clip(1, constant_clip(1, 0.75, 8192))
+            .is_none());
+        empty_vca.add_vca(TimelineVca::with_state(100, 1.0, false, true));
+        let mut ef = 0u64;
+        let (empty_l, _) = render_until_gates_settle(&mut empty_vca, &mut ef, 128);
+        assert!(
+            (empty_l[127] - 0.0).abs() < 1e-6,
+            "empty soloed VCA must silence non-solo-safe strips, got {}",
+            empty_l[127]
+        );
+
+        // 7: Soloed VCA + muted member keeps pre-fader send alive while silencing direct + post-fader.
+        let mut solo_muted = TimelineGraph::new();
+        assert!(solo_muted.add_track(TimelineTrack::new(1)).is_none());
+        assert!(solo_muted.add_bus(TimelineBus::new(10)).is_none()); // pre-fader, solo-safe
+        assert!(solo_muted.add_bus(TimelineBus::new(20)).is_none()); // post-fader, solo-safe
+        assert!(solo_muted
+            .add_clip(1, constant_clip(1, 0.5, 8192))
+            .is_none());
+        assert!(solo_muted
+            .add_send(1, 10, SendTap::PreFader, 1.0, zero_delay())
+            .is_none());
+        assert!(solo_muted
+            .add_send(1, 20, SendTap::PostFader, 1.0, zero_delay())
+            .is_none());
+        solo_muted.set_bus_solo_safe(10, true);
+        solo_muted.set_bus_solo_safe(20, true);
+        solo_muted.add_vca(TimelineVca::with_state(100, 1.0, false, true));
+        solo_muted.set_track_vca(1, Some(100));
+        solo_muted.set_track_mute(1, true);
+        let mut smf = 0u64;
+        let (sm_l, _) = render_until_gates_settle(&mut solo_muted, &mut smf, 128);
+        // Only pre-fader bus 10 (0.5) sounds; direct and post-fader bus 20 are muted.
+        assert!((sm_l[127] - 0.5).abs() < 1e-6, "got {}", sm_l[127]);
+
+        // 8: Track routed to a VCA-soloed bus stays audible at audio level.
         let mut route_graph = TimelineGraph::new();
         assert!(route_graph.add_track(TimelineTrack::new(1)).is_none());
         assert!(route_graph.add_bus(TimelineBus::new(10)).is_none());
+        assert!(route_graph
+            .add_clip(1, constant_clip(1, 0.6, 8192))
+            .is_none());
         route_graph.set_track_output(1, RouteTarget::Bus(10));
         route_graph.add_vca(TimelineVca::with_state(100, 1.0, false, true));
         route_graph.set_bus_vca(10, Some(100));
         assert_eq!(route_graph.bus_effective_soloed(10), Some(true));
         assert_eq!(route_graph.track_effective_solo_gated(1), Some(false));
+        let mut rf = 0u64;
+        let (route_l, _) = render_until_gates_settle(&mut route_graph, &mut rf, 128);
+        assert!(
+            (route_l[127] - 0.6).abs() < 1e-6,
+            "track feeding VCA-soloed bus must remain audible, got {}",
+            route_l[127]
+        );
     }
 
     #[test]
