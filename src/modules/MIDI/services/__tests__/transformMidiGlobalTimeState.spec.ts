@@ -1688,7 +1688,7 @@ describe('transformMidiGlobalTimeState split controllers and pitch bends', () =>
             const bends = projectChannelBend({
                 clips: [
                     {
-                        clip: { startBeat: 0, endBeat: 12, duration: 12, midiOffsetBeats: 0 },
+                        clip: { startBeat: 0, endBeat: 12, midiOffsetBeats: 0 },
                         controlChanges: sourceCcs,
                         pitchBends: result.state.pitchBendByClipId.source ?? [],
                     },
@@ -1729,7 +1729,7 @@ describe('transformMidiGlobalTimeState split controllers and pitch bends', () =>
             const bends = projectChannelBend({
                 clips: [
                     {
-                        clip: { startBeat: 0, endBeat: 12, duration: 12, midiOffsetBeats: 0 },
+                        clip: { startBeat: 0, endBeat: 12, midiOffsetBeats: 0 },
                         controlChanges: sourceCcs,
                         pitchBends: sourceBends,
                     },
@@ -1783,7 +1783,7 @@ describe('transformMidiGlobalTimeState split controllers and pitch bends', () =>
             const bends = projectChannelBend({
                 clips: [
                     {
-                        clip: { startBeat: 0, endBeat: 12, duration: 12, midiOffsetBeats: 0 },
+                        clip: { startBeat: 0, endBeat: 12, midiOffsetBeats: 0 },
                         controlChanges: sourceCcs,
                         pitchBends: sourceBends,
                     },
