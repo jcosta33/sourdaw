@@ -21,8 +21,8 @@ use daw_engine::offline::OfflineCommandError;
 use daw_engine::scheduler::TIMELINE_CHAIN_SLOT_BUDGET;
 use daw_engine::timeline::{
     TimelineRtDiagnosticsSnapshot, AUTOMATION_QUEUE_CAPACITY, BUILTIN_PARAM_NAME_CAPACITY,
-    DEVICE_PARAM_QUEUE_CAPACITY, MAX_TIMELINE_BUSES, MAX_TIMELINE_TRACKS, MAX_TRACK_CLIPS,
-    MAX_TRACK_SENDS,
+    DEVICE_PARAM_QUEUE_CAPACITY, MAX_TIMELINE_BUSES, MAX_TIMELINE_TRACKS, MAX_TIMELINE_VCAS,
+    MAX_TRACK_CLIPS, MAX_TRACK_SENDS,
 };
 
 use super::graph::{
@@ -301,6 +301,18 @@ pub(crate) enum GraphRefusal {
     },
     TrackCapacity,
     BusCapacity,
+    VcaExists {
+        command: &'static str,
+        vca_id: String,
+    },
+    UnknownVca {
+        command: &'static str,
+        vca_id: String,
+    },
+    VcaCapacity,
+    VcaGainRange {
+        command: &'static str,
+    },
     NegativeVcaMultiplier {
         command: &'static str,
     },
@@ -812,6 +824,19 @@ impl fmt::Display for GraphRefusal {
                 f,
                 "create-bus-strip: the graph holds its maximum of {MAX_TIMELINE_BUSES} buses"
             ),
+            Self::VcaExists { command, vca_id } => {
+                write!(f, "{command}: vca id '{vca_id}' already exists")
+            }
+            Self::UnknownVca { command, vca_id } => {
+                write!(f, "{command}: unknown vca '{vca_id}'")
+            }
+            Self::VcaCapacity => write!(
+                f,
+                "create-vca-track: the graph holds its maximum of {MAX_TIMELINE_VCAS} VCA tracks"
+            ),
+            Self::VcaGainRange { command } => {
+                write!(f, "{command}: requires a finite nonnegative f32 gain")
+            }
             Self::NegativeVcaMultiplier { command } => {
                 write!(f, "{command}: vcaMultiplier is negative")
             }
