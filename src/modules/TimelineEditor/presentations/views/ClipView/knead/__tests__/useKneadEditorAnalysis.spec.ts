@@ -1,4 +1,4 @@
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -181,13 +181,13 @@ describe('useKneadEditorAnalysis', () => {
 
         expect(hook.result.current.analysisStatus).toBe('running');
 
-        await act(async () => {
+        act(() => {
             run(0).fail(new Error('decode failed'));
-            await Promise.resolve();
-            await Promise.resolve();
         });
 
-        expect(hook.result.current.analysisStatus).toBe('failed');
+        await waitFor(() => {
+            expect(hook.result.current.analysisStatus).toBe('failed');
+        });
         expect(engine.runs).toHaveLength(1);
 
         act(() => {
@@ -197,27 +197,27 @@ describe('useKneadEditorAnalysis', () => {
         expect(engine.runs).toHaveLength(2);
         expect(hook.result.current.analysisStatus).toBe('running');
 
-        await act(async () => {
+        act(() => {
             run(1).finish();
-            await Promise.resolve();
-            await Promise.resolve();
         });
 
-        expect(kneadStore.value?.contours['clip-1']).toEqual(contour);
-        expect(hook.result.current.analysisStatus).toBe('idle');
+        await waitFor(() => {
+            expect(kneadStore.value?.contours['clip-1']).toEqual(contour);
+            expect(hook.result.current.analysisStatus).toBe('idle');
+        });
     });
 
     it('reports no-buffer status without looping and allows manual retry', async () => {
         seedClip([], {});
         const hook = renderAnalysis(undefined);
 
-        await act(async () => {
+        act(() => {
             run(0).finishNoBuffer();
-            await Promise.resolve();
-            await Promise.resolve();
         });
 
-        expect(hook.result.current.analysisStatus).toBe('no-buffer');
+        await waitFor(() => {
+            expect(hook.result.current.analysisStatus).toBe('no-buffer');
+        });
         expect(engine.runs).toHaveLength(1);
 
         act(() => {
@@ -234,27 +234,27 @@ describe('useKneadEditorAnalysis', () => {
         const hook = renderAnalysis('buffer-1');
 
         currentRootIdentity = 'root-2';
-        await act(async () => {
+        act(() => {
             run(0).finish();
-            await Promise.resolve();
-            await Promise.resolve();
         });
 
-        expect(kneadStore.value?.contours['clip-1']).toBeUndefined();
-        expect(hook.result.current.analysisStatus).toBe('failed');
+        await waitFor(() => {
+            expect(kneadStore.value?.contours['clip-1']).toBeUndefined();
+            expect(hook.result.current.analysisStatus).toBe('failed');
+        });
     });
 
     it('automatically retries when audio arrives after an earlier failure', async () => {
         seedClip([], {});
         const hook = renderAnalysis(undefined);
 
-        await act(async () => {
+        act(() => {
             run(0).finishNoBuffer();
-            await Promise.resolve();
-            await Promise.resolve();
         });
 
-        expect(hook.result.current.analysisStatus).toBe('no-buffer');
+        await waitFor(() => {
+            expect(hook.result.current.analysisStatus).toBe('no-buffer');
+        });
         expect(engine.runs).toHaveLength(1);
 
         hook.rerender({ audioBufferId: 'buffer-arrived' });
@@ -262,13 +262,13 @@ describe('useKneadEditorAnalysis', () => {
         expect(engine.runs).toHaveLength(2);
         expect(hook.result.current.analysisStatus).toBe('running');
 
-        await act(async () => {
+        act(() => {
             run(1).finish();
-            await Promise.resolve();
-            await Promise.resolve();
         });
 
-        expect(kneadStore.value?.contours['clip-1']).toEqual(contour);
-        expect(hook.result.current.analysisStatus).toBe('idle');
+        await waitFor(() => {
+            expect(kneadStore.value?.contours['clip-1']).toEqual(contour);
+            expect(hook.result.current.analysisStatus).toBe('idle');
+        });
     });
 });
