@@ -13,7 +13,9 @@ type ScreenReadoutProps = {
 };
 
 export const ScreenReadout = ({ label, value }: ScreenReadoutProps): ReactElement => {
-    const valueText = <span className="text-caption font-mono text-[var(--color-screen-label)]">{value}</span>;
+    const valueText = (
+        <span className="text-caption font-mono whitespace-nowrap text-[var(--color-screen-label)]">{value}</span>
+    );
     if (label === undefined) {
         return (
             <Row justify="center" className="w-full shrink-0 px-1 pb-0.5">
@@ -22,7 +24,7 @@ export const ScreenReadout = ({ label, value }: ScreenReadoutProps): ReactElemen
         );
     }
     return (
-        <Row justify="between" gap={1} className="w-full shrink-0 px-1 pb-0.5">
+        <Row wrap justify="between" gap={1} className="w-full shrink-0 px-1 pb-0.5">
             <span className="text-caption tracking-wider text-[var(--color-screen-label)] uppercase">{label}</span>
             {valueText}
         </Row>

@@ -33,6 +33,17 @@ describe('ScreenReadout', () => {
         expect(value).toHaveClass('text-caption', 'text-[var(--color-screen-label)]', 'font-mono');
     });
 
+    it('wraps the label onto its own line when the row has no room for both', () => {
+        render(<ScreenReadout label="Integrated" value="-16.1 LUFS" />);
+        const row = screen.getByText('Integrated').parentElement;
+        expect(row).toHaveClass('flex-wrap');
+    });
+
+    it('keeps the value on one unbroken line', () => {
+        render(<ScreenReadout label="Integrated" value="-16.1 LUFS" />);
+        expect(screen.getByText('-16.1 LUFS')).toHaveClass('whitespace-nowrap');
+    });
+
     it('keeps an inner margin so the text clears the frame edges', () => {
         render(<ScreenReadout label="I" value="-14.0 LUFS" />);
         const row = screen.getByText('I').parentElement;
