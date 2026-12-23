@@ -115,11 +115,13 @@ vi.mock('../../../useCases/refreshToasterPadBindings', () => ({
 }));
 
 vi.mock('#/modules/Automation/useCases', () => ({
+    isExactAutomationLaneSnapshots: vi.fn(),
     restoreAutomationLanes: mocks.restoreAutomationLanes,
     restoreTrackModulationReferences: mocks.restoreTrackModulationReferences,
 }));
 
 vi.mock('#/modules/MIDI/useCases', () => ({
+    decodeMidiClipDataSnapshots: vi.fn(),
     replaceFrozenMidiTakeRow: vi.fn(),
     restoreMidiClipData: mocks.restoreMidiClipData,
 }));

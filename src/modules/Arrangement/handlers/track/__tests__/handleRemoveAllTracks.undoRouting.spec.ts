@@ -72,10 +72,15 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     rearmCommittedTrackInputMonitoring: vi.fn(),
 }));
 vi.mock('#/modules/Automation/useCases', () => ({
+    isExactAutomationLaneSnapshots: vi.fn(),
     restoreAutomationLanes: vi.fn(),
     restoreTrackModulationReferences: vi.fn(),
 }));
-vi.mock('#/modules/MIDI/useCases', () => ({ replaceFrozenMidiTakeRow: vi.fn(), restoreMidiClipData: vi.fn() }));
+vi.mock('#/modules/MIDI/useCases', () => ({
+    decodeMidiClipDataSnapshots: vi.fn(),
+    replaceFrozenMidiTakeRow: vi.fn(),
+    restoreMidiClipData: vi.fn(),
+}));
 vi.mock('#/modules/Routing/useCases', () => ({
     ensureBusStrip: vi.fn(),
     getAllSidechainRoutes: () => [],
