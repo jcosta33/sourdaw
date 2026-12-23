@@ -11,6 +11,7 @@ export type CaseScope = {
 
 type ActiveCase = {
     cancel: () => unknown[];
+    drainCleanupErrors: () => unknown[];
     settled: Promise<void>;
 };
 
@@ -120,7 +121,7 @@ export function createIsolatedCaseRunner(): {
                 return undefined;
             });
 
-        activeCase = { cancel, settled };
+        activeCase = { cancel, drainCleanupErrors: () => cleanupErrors.splice(0), settled };
         return bodyDone;
     };
 
@@ -131,6 +132,9 @@ export function createIsolatedCaseRunner(): {
         const errors = current?.cancel() ?? [];
         await releaseFixtures();
         await current?.settled;
+        if (current) {
+            errors.push(...current.drainCleanupErrors());
+        }
         if (errors.length === 1) {
             throw errors[0];
         }

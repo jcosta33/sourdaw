@@ -120,7 +120,6 @@ function encodeFloat32(values: Float32Array): string {
 function loadProjectModules() {
     return Promise.all([
         import('../../fileIO/buildProjectData'),
-        import('#/modules/Command/stores'),
         import('#/modules/WorkspaceShell/useCases'),
         import('#/modules/AudioEngine/useCases'),
         import('#/modules/AudioEngine/stores'),
@@ -182,7 +181,6 @@ describe('saveProject audio durability integration', () => {
             runIsolatedCase(async (scope) => {
                 const [
                     buildProjectDataModule,
-                    ,
                     { getWorkspaceHandlers },
                     {
                         clearRuntimeCachedAudioBuffers,
@@ -267,7 +265,7 @@ describe('saveProject audio durability integration', () => {
                 expect(importedClip).toBeDefined();
                 await awaitBeforeSettlement(
                     indexedDb.audioWriteSettlementPending(),
-                    withProjectAudioStorageLock(() => Promise.resolve()),
+                    scope.track(withProjectAudioStorageLock(() => Promise.resolve())),
                     'audio storage settled without leaving an audio write pending',
                     scope.signal
                 );
@@ -276,7 +274,7 @@ describe('saveProject audio durability integration', () => {
                 indexedDb.releaseNextAudioWriteSettlement();
                 await awaitBeforeSettlement(
                     indexedDb.audioWriteRejected(),
-                    withProjectAudioStorageLock(() => Promise.resolve()),
+                    scope.track(withProjectAudioStorageLock(() => Promise.resolve())),
                     'audio storage settled without rejecting the audio write',
                     scope.signal
                 );
@@ -288,6 +286,7 @@ describe('saveProject audio durability integration', () => {
                     throw new Error('expected the real import path to publish an audio clip');
                 }
                 const saved = await project.saveProject();
+                scope.throwIfAborted();
                 const dirtyAfterSave = projectStore.value?.dirty;
                 const workingSamples = getCachedAudioBuffer({ bufferId })?.getChannelData(0);
 
@@ -356,6 +355,7 @@ describe('saveProject audio durability integration', () => {
 
                 indexedDb.releaseNextNamedProjectWriteSettlement();
                 const saveBeforeRename = await savingBeforeRename;
+                scope.throwIfAborted();
                 const dirtyAfterRename = projectStore.value?.dirty;
                 const staleJson = indexedDb.get(
                     'sourdaw-projects',
@@ -393,6 +393,7 @@ describe('saveProject audio durability integration', () => {
                 await expect(project.loadRecentProject(project.getProjectSnapshotKey(CREATED_AT))).resolves.toBe(
                     'committed'
                 );
+                scope.throwIfAborted();
                 const reopenedClip = trackStore.value?.tracks.flatMap((track) => track.clips)[0];
                 expect(reopenedClip?.audioBufferId).toBe(bufferId);
                 expect(getCachedAudioBuffer({ bufferId })?.getChannelData(0)).toEqual(PCM);
@@ -460,6 +461,7 @@ describe('saveProject audio durability integration', () => {
 
                 indexedDb.abortAudioWrites();
                 await expect(project.loadRecentProject(importedProjectKey)).resolves.toBe('committed');
+                scope.throwIfAborted();
                 expect(getCachedAudioBuffer({ bufferId: IMPORTED_BUFFER_ID })?.getChannelData(0)).toEqual(
                     IMPORTED_SOURCE_PCM
                 );
@@ -486,6 +488,7 @@ describe('saveProject audio durability integration', () => {
                 indexedDb.seed('sourdaw-projects', 'projects', metadataOnlyKey, JSON.stringify(metadataOnlyProject));
 
                 await expect(project.loadRecentProject(metadataOnlyKey)).resolves.toBe('committed');
+                scope.throwIfAborted();
                 expect(getCachedAudioBuffer({ bufferId: IMPORTED_BUFFER_ID })?.getChannelData(0)).toEqual(
                     IMPORTED_SOURCE_PCM
                 );
@@ -519,6 +522,7 @@ describe('saveProject audio durability integration', () => {
                 });
                 expect(getCachedAudioBuffer({ bufferId: IMPORTED_BUFFER_ID })).toBeNull();
                 await expect(project.loadRecentProject(metadataOnlyKey)).resolves.toBe('committed');
+                scope.throwIfAborted();
                 const reopenedImportedClip = trackStore.value?.tracks.flatMap((track) => track.clips)[0];
                 expect(reopenedImportedClip?.audioBufferId).toBe(IMPORTED_BUFFER_ID);
                 expect(getCachedAudioBuffer({ bufferId: IMPORTED_BUFFER_ID })?.getChannelData(0)).toEqual(

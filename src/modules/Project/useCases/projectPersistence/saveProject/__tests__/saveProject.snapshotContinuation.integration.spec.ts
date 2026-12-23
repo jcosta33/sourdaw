@@ -243,6 +243,9 @@ type SlowWorkerRequest = {
 };
 
 function rejectWhenAborted(signal: AbortSignal): Promise<never> {
+    if (signal.aborted) {
+        return Promise.reject(new Error('Worker request abandoned'));
+    }
     return new Promise<never>((_resolve, reject) => {
         signal.addEventListener('abort', () => reject(new Error('Worker request abandoned')), { once: true });
     });
@@ -293,6 +296,9 @@ async function awaitWorkerAbortAfterEdit(
 }
 
 function afterEditFrame(callback: () => void, caseSignal: AbortSignal): void {
+    if (caseSignal.aborted) {
+        return;
+    }
     const onAbort = (): void => {
         cancelAnimationFrame(frameId);
     };
@@ -311,6 +317,9 @@ async function awaitAbortAfterEdit(
     applyEdit: () => void,
     caseSignal: AbortSignal
 ): Promise<void> {
+    if (caseSignal.aborted) {
+        throw new Error('Test case cancelled during teardown');
+    }
     const missed = Promise.withResolvers<never>();
     const onCaseAbort = (): void => {
         missed.reject(new Error('Test case cancelled during teardown'));
@@ -381,6 +390,9 @@ async function stubSlowMaterializationWorker(
                     attempt,
                     signal,
                     afterTask: (callback) => {
+                        if (caseSignal?.aborted) {
+                            return;
+                        }
                         const onAbort = (): void => {
                             clearTimeout(timer);
                         };
@@ -730,7 +742,7 @@ describe('saveProject snapshot continuation', () => {
                 const opened = await openProjectWithCachedStereoClip(scope);
                 await awaitBeforeSettlement(
                     indexedDb.audioWriteSettlementPending(),
-                    opened.withProjectAudioStorageLock(() => Promise.resolve()),
+                    scope.track(opened.withProjectAudioStorageLock(() => Promise.resolve())),
                     'audio storage settled without leaving an audio write pending',
                     scope.signal
                 );
@@ -948,7 +960,7 @@ describe('saveProject snapshot continuation', () => {
                             opened.renameTrack(opened.track.id, 'Edited after admission');
                         });
                         // The Worker answers although the edit already made that answer stale.
-                        await new Promise<void>((resolve) => afterTask(resolve));
+                        await scope.wait(new Promise<void>((resolve) => afterTask(resolve)));
                     },
                     1,
                     scope.signal
@@ -1247,6 +1259,7 @@ describe('saveProject snapshot continuation', () => {
                 expect(opened.projectStore.value?.dirty).toBe(true);
                 expect(writtenTrackNames(indexedDb, opened)).toEqual([['Close Drums']]);
 
+                scope.throwIfAborted();
                 expect(await scope.track(opened.project.saveProject())).toBe(true);
                 expect(opened.projectStore.value?.dirty).toBe(false);
                 expect(writtenTrackNames(indexedDb, opened)).toEqual([
@@ -1337,6 +1350,7 @@ describe('saveProject snapshot continuation', () => {
                 expect(opened.persistenceFailures()).toEqual([]);
                 expect(opened.supersededWarnings()).toBe(1);
 
+                scope.throwIfAborted();
                 expect(await scope.track(opened.project.saveProject())).toBe(true);
                 expect(opened.projectStore.value?.dirty).toBe(false);
                 expect(savedTrackNames(indexedDb, opened)).toEqual(['Edited during the background snapshot write']);
