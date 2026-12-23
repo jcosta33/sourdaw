@@ -79,6 +79,7 @@ import { AI_AND_VERSIONING_CONFLICT_FIXTURES } from './aiAndVersioningConflictFi
 import { AUTOMATION_CONFLICT_FIXTURES } from './automationConflictFixtures';
 import { BATCH_FEATURE_CONFLICT_FIXTURES } from './batchFeatureConflictFixtures';
 import { CLIP_LIFECYCLE_CONFLICT_FIXTURES } from './clipLifecycleConflictFixtures';
+import { DEVICE_PRESET_TEMPLATE_CONFLICT_FIXTURES } from './devicePresetTemplateConflictFixtures';
 import { MARKER_SCRATCH_PAD_CONFLICT_FIXTURES } from './markerScratchPadConflictFixtures';
 import { MIDI_CONFLICT_FIXTURES } from './midiConflictFixtures';
 import { SLICE_1_CONFLICT_FIXTURES } from './slice1ConflictFixtures';
@@ -1950,9 +1951,10 @@ const CONFLICT_CAPABLE_FIXTURES: readonly DivergedFixture[] = [
     ...AUTOMATION_CONFLICT_FIXTURES,
     ...BATCH_FEATURE_CONFLICT_FIXTURES,
     ...CLIP_LIFECYCLE_CONFLICT_FIXTURES,
+    ...DEVICE_PRESET_TEMPLATE_CONFLICT_FIXTURES,
+    ...MARKER_SCRATCH_PAD_CONFLICT_FIXTURES,
     ...MIDI_CONFLICT_FIXTURES,
     ...SLICE_1_CONFLICT_FIXTURES,
-    ...MARKER_SCRATCH_PAD_CONFLICT_FIXTURES,
     ...TRANSPORT_CONFLICT_FIXTURES,
 ];
 

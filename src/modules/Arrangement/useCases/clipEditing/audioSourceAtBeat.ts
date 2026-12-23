@@ -1,4 +1,8 @@
-import { captureAudioSourceState, projectAudioLoopPassSegments } from '#/utils/audioSourceTime';
+import {
+    captureAudioSourceState,
+    getAudioSourcePositionSeconds,
+    projectAudioLoopPassSegments,
+} from '#/utils/audioSourceTime';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 
 import { type TempoTimeline } from '../../models/TempoTimeline';
@@ -36,12 +40,13 @@ export function audioSourceAtBeat(clip: SourceClip, beat: number, timeline: Temp
     if (!source) {
         return null;
     }
+    const stretchRatio = consumedStretchFactor(clip);
     const segment = projectAudioLoopPassSegments({
         clip,
         loopLengthBeats: loop.loopLengthBeats,
         iterationStartBeat: beat,
         iterationEndBeat: beat + loop.loopLengthBeats,
-        stretchRatio: consumedStretchFactor(clip),
+        stretchRatio,
         tempoAtClipStart: tempo,
         secondsAtBeat: timeline.secondsAtBeat,
     })[0];
@@ -51,9 +56,12 @@ export function audioSourceAtBeat(clip: SourceClip, beat: number, timeline: Temp
     const projectedSource = {
         ...source,
         audioOffsetSeconds: segment.sourceStartSeconds,
-        // Unplaced take entry advances without rate; placed takes retain their own origin pair.
-        audioUnwrappedOffsetSeconds:
-            source.audioUnwrappedOffsetSeconds + timeline.secondsAtBeat(beat) - timeline.secondsAtBeat(clip.startBeat),
+        // Unplaced take entry advances at the clip's consumed stretch factor; placed takes retain their own origin pair.
+        audioUnwrappedOffsetSeconds: getAudioSourcePositionSeconds(
+            source.audioUnwrappedOffsetSeconds,
+            timeline.secondsAtBeat(beat) - timeline.secondsAtBeat(clip.startBeat),
+            stretchRatio
+        ),
     };
     if (clip.loopEnabled) {
         return { ...projectedSource, loopLength: loop.loopLengthBeats };
