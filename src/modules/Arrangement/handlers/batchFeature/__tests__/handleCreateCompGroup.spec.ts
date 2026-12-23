@@ -118,6 +118,24 @@ describe('handleCreateCompGroup', () => {
                 { actions: [], actionIndex: 0 }
             )
         ).toBe(false);
+        expect(
+            handleCreateCompGroup.canReapplyAfterDivergence?.(
+                {
+                    type: 'createCompGroup',
+                    payload: { name: 'Drums', trackIds: [], expectedActiveGroupId: null },
+                },
+                { actions: [], actionIndex: 0 }
+            )
+        ).toBe(false);
+        expect(
+            handleCreateCompGroup.canReapplyAfterDivergence?.(
+                {
+                    type: 'createCompGroup',
+                    payload: { name: 'Drums', trackIds: [], groupId: '', expectedActiveGroupId: null },
+                },
+                { actions: [], actionIndex: 0 }
+            )
+        ).toBe(false);
     });
 
     it('conflicts when expectedActiveGroupId diverges or groupId already exists', () => {
@@ -165,6 +183,16 @@ describe('handleCreateCompGroup', () => {
             payload: { name: 'B', trackIds: [], groupId: 'grp-b', expectedActiveGroupId: 'grp-a' },
         };
         expect(handleCreateCompGroup.validate?.(createA, { actions: [createA], actionIndex: 0 })).toBe(false);
+        const createWithoutExpected = {
+            type: 'createCompGroup' as const,
+            payload: { name: 'A', trackIds: [], groupId: 'grp-a' },
+        };
+        expect(
+            handleCreateCompGroup.validate?.(createWithoutExpected, {
+                actions: [createWithoutExpected],
+                actionIndex: 0,
+            })
+        ).toBe(false);
         expect(
             handleCreateCompGroup.describe(createA, { actions: [createA], actionIndex: 0 }).inverseAction
         ).toBeNull();

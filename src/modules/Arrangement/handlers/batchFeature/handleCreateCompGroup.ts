@@ -7,7 +7,8 @@ import { projectCompGroupState } from './discardCreatedCompGroup';
 
 export const handleCreateCompGroup = createHandler<'createCompGroup'>({
     canReportConflict: true,
-    canReapplyAfterDivergence: (action) => action.payload.expectedActiveGroupId !== undefined,
+    canReapplyAfterDivergence: (action) =>
+        Boolean(action.payload.groupId) && action.payload.expectedActiveGroupId !== undefined,
     validate: (action, context) => {
         const projected = projectCompGroupState(context);
         if (!projected) {

@@ -24,13 +24,14 @@ export function projectCompGroupState(context: HandlerValidationContext): Projec
                 return null;
             }
             const nextId = priorAction.payload.groupId;
-            if (nextId !== undefined) {
-                if (groups.some((group) => group.id === nextId)) {
-                    return null;
-                }
-                groups = [...groups, { id: nextId }];
-                activeGroupId = nextId;
+            if (!nextId) {
+                return null;
             }
+            if (groups.some((group) => group.id === nextId)) {
+                return null;
+            }
+            groups = [...groups, { id: nextId }];
+            activeGroupId = nextId;
         } else if (priorAction.type === 'discardCreatedCompGroup') {
             if (
                 activeGroupId !== priorAction.payload.expectedActiveGroupId ||

@@ -464,6 +464,10 @@ describe('batchFeature conflict guards integration (#8414 slice 4d)', () => {
                 type: 'addAdjustmentRegion',
                 payload: { layerId: liveLayer.id, startBeat: 4, endBeat: 8 },
             };
+            const manualRemove: AppAction = {
+                type: 'removeAdjustmentRegion',
+                payload: { layerId: liveLayer.id, regionId: liveRegion.id },
+            };
             const guardedAdd: AppAction = {
                 type: 'addAdjustmentRegion',
                 payload: {
@@ -491,7 +495,34 @@ describe('batchFeature conflict guards integration (#8414 slice 4d)', () => {
 
             const manualInverse = addHandler?.describe(manualAdd).inverseAction;
             expect(manualInverse?.type).toBe('restoreAdjustmentLayerMutation');
+            expect(removeHandler?.describe(manualRemove).inverseAction?.type).toBe('restoreAdjustmentLayerMutation');
             expect(handlerMap.restoreAdjustmentLayerMutation?.canReportConflict).toBe(true);
+
+            expect(
+                addHandler?.canReapplyAfterDivergence?.(
+                    {
+                        type: 'addAdjustmentRegion',
+                        payload: { layerId: liveLayer.id, startBeat: 4, endBeat: 8, expectedLayer: snapshot },
+                    },
+                    { actions: [], actionIndex: 0 }
+                )
+            ).toBe(false);
+            expect(
+                addHandler?.canReapplyAfterDivergence?.(
+                    {
+                        type: 'addAdjustmentRegion',
+                        payload: {
+                            layerId: liveLayer.id,
+                            startBeat: 4,
+                            endBeat: 8,
+                            regionId: '',
+                            expectedLayer: snapshot,
+                        },
+                    },
+                    { actions: [], actionIndex: 0 }
+                )
+            ).toBe(false);
+            expect(addHandler?.canReapplyAfterDivergence?.(guardedAdd, { actions: [], actionIndex: 0 })).toBe(true);
 
             expect(await addHandler?.execute(guardedAdd)).toEqual({ status: 'conflict' });
             expect(await removeHandler?.execute(guardedRemove)).toEqual({ status: 'conflict' });

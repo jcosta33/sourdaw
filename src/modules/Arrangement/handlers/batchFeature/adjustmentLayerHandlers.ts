@@ -151,7 +151,8 @@ const removeAdjustmentRegionWithFreezeStaleness = withFreezeStaleness(handleRemo
 
 const addAdjustmentRegionHandler: ActionHandler<Extract<AppAction, { type: 'addAdjustmentRegion' }>> = {
     undoable: true,
-    canReapplyAfterDivergence: (action) => handleAddAdjustmentRegion.canReapplyAfterDivergence?.(action) === true,
+    canReapplyAfterDivergence: (action) =>
+        Boolean(action.payload.regionId) && handleAddAdjustmentRegion.canReapplyAfterDivergence?.(action) === true,
     validate: (action, context) => {
         if (!action.payload.expectedLayer || !action.payload.regionId) {
             return context.actions.length === 1;
