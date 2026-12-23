@@ -29,13 +29,13 @@ import {
 
 import { type MidiNote } from '../../../models/MidiNote';
 import { midiStore } from '../../../stores/midiStore';
-import { getMidiNoteTransformHandlers } from '../../../useCases/getMidiNoteTransformHandlers';
 import { copyMidiArticulationsToNotes } from '../../../transformers/copyMidiArticulationsToNotes';
 import { humanizeMidiNotes } from '../../../transformers/humanizeMidiNotes';
 import { mapMidiVelocitiesByCurve } from '../../../transformers/mapMidiVelocitiesByCurve';
 import { scaleMidiVelocities } from '../../../transformers/scaleMidiVelocities';
 import { setMidiVelocities } from '../../../transformers/setMidiVelocities';
 import { transposeMidiNotes } from '../../../transformers/transposeMidiNotes';
+import { getMidiNoteTransformHandlers } from '../../../useCases/getMidiNoteTransformHandlers';
 import { projectShortMidiOverlapRemoval } from '../../../useCases/midiNoteTransforms/projectShortMidiOverlapRemoval';
 import { handleInvertNotes } from '../handleInvertNotes';
 import { handleQuantizeNoteLengths } from '../handleQuantizeNoteLengths';
