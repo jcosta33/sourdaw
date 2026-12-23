@@ -54,7 +54,7 @@ function serializeClip(clip: Clip, notesByClipId?: NotesByClipId): ProjectClip {
             0
         );
     }
-    return {
+    const serialized: ProjectClip = {
         id: clip.id,
         trackId: clip.trackId,
         name: clip.name,
@@ -89,9 +89,14 @@ function serializeClip(clip: Clip, notesByClipId?: NotesByClipId): ProjectClip {
         overrides: clip.overrides,
         notes: notes ? notes.map(serializeProjectMidiNote) : undefined,
         kneadState: clip.kneadState,
-        ...(clip.skipMicroFadeIn === true ? { skipMicroFadeIn: true } : {}),
-        ...(clip.skipMicroFadeOut === true ? { skipMicroFadeOut: true } : {}),
     };
+    if (clip.skipMicroFadeIn === true) {
+        serialized.skipMicroFadeIn = true;
+    }
+    if (clip.skipMicroFadeOut === true) {
+        serialized.skipMicroFadeOut = true;
+    }
+    return serialized;
 }
 
 function serializeAlternative(

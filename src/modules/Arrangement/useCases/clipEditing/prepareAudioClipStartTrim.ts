@@ -7,6 +7,12 @@ import { liveTempoTimeline } from '../liveTempoTimeline';
 
 import { audioSourceAtBeat } from './audioSourceAtBeat';
 
+function clearStartTrimMicroFade(next: Clip, startBeat: number, previousStartBeat: number): void {
+    if (startBeat !== previousStartBeat && Object.hasOwn(next, 'skipMicroFadeIn')) {
+        delete next.skipMicroFadeIn;
+    }
+}
+
 /** Read the old head and clock before changing the visible source window. */
 export function prepareAudioClipStartTrim(
     clip: Clip,
@@ -33,8 +39,6 @@ export function prepareAudioClipStartTrim(
             clip.loopOriginBeat ?? (clip.loopEnabled && startBeat >= clip.startBeat ? clip.startBeat : undefined)
         ),
     };
-    if (startBeat !== clip.startBeat && Object.hasOwn(next, 'skipMicroFadeIn')) {
-        delete next.skipMicroFadeIn;
-    }
+    clearStartTrimMicroFade(next, startBeat, clip.startBeat);
     return next;
 }

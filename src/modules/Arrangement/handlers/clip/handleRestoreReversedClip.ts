@@ -101,7 +101,7 @@ export const handleRestoreReversedClip = createHandler<'restoreReversedClip'>({
             if (capture === undefined) {
                 return restored;
             }
-            const next = { ...restored };
+            const next: Clip = Object.assign({}, restored);
             delete next.skipMicroFadeIn;
             delete next.skipMicroFadeOut;
             if (capture.in) {

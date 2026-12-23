@@ -15,7 +15,7 @@ export function buildDuplicateClipInput(
         existingClipNames: Iterable<string>;
     }
 ): Clip {
-    return {
+    const result: Clip = {
         id: input.targetClipId,
         trackId: input.destinationTrackId,
         startBeat: input.startBeat,
@@ -40,7 +40,12 @@ export function buildDuplicateClipInput(
         ...shiftLoopOriginEntry(clip, input.startBeat - clip.startBeat),
         ...relocateAudioSourceTimeFields(clip, input.startBeat - clip.startBeat),
         followAction: clip.followAction,
-        ...(clip.skipMicroFadeIn === true ? { skipMicroFadeIn: true } : {}),
-        ...(clip.skipMicroFadeOut === true ? { skipMicroFadeOut: true } : {}),
     };
+    if (clip.skipMicroFadeIn === true) {
+        result.skipMicroFadeIn = true;
+    }
+    if (clip.skipMicroFadeOut === true) {
+        result.skipMicroFadeOut = true;
+    }
+    return result;
 }

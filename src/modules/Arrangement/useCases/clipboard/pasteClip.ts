@@ -123,7 +123,7 @@ export function pasteClip(): boolean {
             // Apart from identity and position a pasted clip equals its
             // source, same carry-over list as `duplicateClipCore`: only the
             // id, target track, span and name differ.
-            const newClip = addClip({
+            const addInput: Parameters<typeof addClip>[0] = {
                 trackId: targetTrackId,
                 startBeat,
                 endBeat,
@@ -149,9 +149,14 @@ export function pasteClip(): boolean {
                 ...shiftLoopOriginEntry(entry.clip, offset),
                 ...relocateAudioSourceTimeFields(entry.clip, offset),
                 followAction: entry.clip.followAction,
-                ...(entry.clip.skipMicroFadeIn === true ? { skipMicroFadeIn: true } : {}),
-                ...(entry.clip.skipMicroFadeOut === true ? { skipMicroFadeOut: true } : {}),
-            });
+            };
+            if (entry.clip.skipMicroFadeIn === true) {
+                addInput.skipMicroFadeIn = true;
+            }
+            if (entry.clip.skipMicroFadeOut === true) {
+                addInput.skipMicroFadeOut = true;
+            }
+            const newClip = addClip(addInput);
 
             if (!newClip) {
                 pasteCompleted = false;

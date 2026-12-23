@@ -125,8 +125,10 @@ export function flattenTrack(trackId: string): boolean {
         locked: false,
         muted: false,
         skipMicroFadeIn: true,
-        ...(skipMicroFadeOut ? { skipMicroFadeOut: true } : {}),
     };
+    if (skipMicroFadeOut) {
+        newClip.skipMicroFadeOut = true;
+    }
 
     const altId = `alt-flatten-${crypto.randomUUID().slice(0, 8)}`;
     updateTrack(target.trackId, (time) => ({

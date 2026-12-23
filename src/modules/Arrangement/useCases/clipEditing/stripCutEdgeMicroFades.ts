@@ -13,7 +13,7 @@ export function stripCutEdgeMicroFades<T extends Pick<Clip, 'skipMicroFadeIn' | 
     if (!dropStart && !dropEnd) {
         return clip;
     }
-    const next = { ...clip };
+    const next: T = Object.assign({}, clip);
     if (dropStart) {
         delete next.skipMicroFadeIn;
     }

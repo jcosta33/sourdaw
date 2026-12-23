@@ -462,6 +462,30 @@ function isEligibleBounceTarget(trackId: string): boolean {
     );
 }
 
+function resolveBounceEdgeMicroFadeFlags(
+    track: Track,
+    startBeat: number,
+    endBeat: number,
+    rendered: {
+        renderedBuffer: AudioBuffer;
+        hasPreEdgeSound: boolean;
+        preEdgeMatchesMicroFadeOut: boolean;
+    }
+): BouncedClipMicroFadeFlags {
+    const hasActiveCompRegions =
+        takeLaneStore.value?.lanes.some((lane) => lane.trackId === track.id && lane.activeCompRegions.length > 0) ===
+        true;
+    const edgeCheckClips = hasActiveCompRegions ? resolveClipsWithComping(track.id, track.clips) : track.clips;
+    return resolveBouncedClipMicroFadeFlags({
+        clips: edgeCheckClips,
+        startBeat,
+        endBeat,
+        renderedBuffer: rendered.renderedBuffer,
+        hasPreEdgeSound: rendered.hasPreEdgeSound,
+        preEdgeMatchesMicroFadeOut: rendered.preEdgeMatchesMicroFadeOut,
+    });
+}
+
 export async function bounceTrack(trackId: string, options: BounceOptions): Promise<boolean> {
     if (options.signal?.aborted) {
         return false;
@@ -518,18 +542,7 @@ export async function bounceTrack(trackId: string, options: BounceOptions): Prom
         finalEndBeat: span.finalEndBeat,
         renderedBuffer: rendered.renderedBuffer,
     });
-    const hasActiveCompRegions =
-        takeLaneStore.value?.lanes.some((lane) => lane.trackId === track.id && lane.activeCompRegions.length > 0) ===
-        true;
-    const edgeCheckClips = hasActiveCompRegions ? resolveClipsWithComping(track.id, track.clips) : track.clips;
-    const microFadeFlags = resolveBouncedClipMicroFadeFlags({
-        clips: edgeCheckClips,
-        startBeat: span.startBeat,
-        endBeat: bouncedEndBeat,
-        renderedBuffer: rendered.renderedBuffer,
-        hasPreEdgeSound: rendered.hasPreEdgeSound,
-        preEdgeMatchesMicroFadeOut: rendered.preEdgeMatchesMicroFadeOut,
-    });
+    const microFadeFlags = resolveBounceEdgeMicroFadeFlags(track, span.startBeat, bouncedEndBeat, rendered);
 
     if (options.deferTrackWrite) {
         options.deferTrackWrite({

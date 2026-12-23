@@ -168,7 +168,11 @@ function cutSupersededParts(
 ): boolean {
     let cutAny = false;
     for (let index = activeAudioSources.length - 1; index >= 0; index--) {
-        const source: ScheduledPartSource = activeAudioSources[index]!;
+        const entry = activeAudioSources[index];
+        if (!entry) {
+            continue;
+        }
+        const source: ScheduledPartSource = entry;
         const tag = source.scheduledPart;
         if (!tag || tag.trackId !== trackId) {
             continue;
@@ -579,22 +583,26 @@ function emitAudioPart(
                         ),
                     };
                 }
-                const startsMidClip =
-                    plans[0]!.audibleStartTime > plans[0]!.soundStartTime || now > plans[0]!.soundStartTime;
-                fadeSchedule = projectAudioClipFadeSchedule({
-                    first: plans[0]!,
-                    last: plans[plans.length - 1]!,
-                    now,
-                    clipGain,
-                    fadeInEndTime,
-                    fadeOut,
-                    microFadeIn: needsMicroFadeIn && (startsMidClip || !clip.skipMicroFadeIn),
-                    microFadeOut: needsMicroFadeOut && !clip.skipMicroFadeOut,
-                });
-                // Only this acquired FREE fade node is reset. Cancel its entire
-                // former timeline: intrinsic gain cannot override a pooled unity event.
-                fadeGain.gain.cancelScheduledValues(0);
-                fadeGain.gain.value = fadeSchedule.initialGain;
+                const firstPlan = plans[0];
+                const lastPlan = plans[plans.length - 1];
+                if (firstPlan && lastPlan) {
+                    const startsMidClip =
+                        firstPlan.audibleStartTime > firstPlan.soundStartTime || now > firstPlan.soundStartTime;
+                    fadeSchedule = projectAudioClipFadeSchedule({
+                        first: firstPlan,
+                        last: lastPlan,
+                        now,
+                        clipGain,
+                        fadeInEndTime,
+                        fadeOut,
+                        microFadeIn: needsMicroFadeIn && (startsMidClip || !clip.skipMicroFadeIn),
+                        microFadeOut: needsMicroFadeOut && !clip.skipMicroFadeOut,
+                    });
+                    // Only this acquired FREE fade node is reset. Cancel its entire
+                    // former timeline: intrinsic gain cannot override a pooled unity event.
+                    fadeGain.gain.cancelScheduledValues(0);
+                    fadeGain.gain.value = fadeSchedule.initialGain;
+                }
             }
         } catch (error) {
             releaseGainNode(fadeGain, ctx);
@@ -684,14 +692,18 @@ function emitAudioPart(
 
         // One ordered programme drives both initialization and automation.
         // Keep writes after starts so each partial source is already owned if a write fails.
-        for (const event of fadeSchedule!.events) {
+        const firstAudiblePlan = plans[0];
+        if (!fadeSchedule || !firstAudiblePlan) {
+            continue;
+        }
+        for (const event of fadeSchedule.events) {
             if (event.kind === 'set') {
                 fadeGain.gain.setValueAtTime(event.gain, event.time);
             } else {
                 fadeGain.gain.linearRampToValueAtTime(event.gain, event.time);
             }
         }
-        const audibleStartTime = plans[0]!.audibleStartTime;
+        const audibleStartTime = firstAudiblePlan.audibleStartTime;
 
         if (envGainNode && envelopeSeries) {
             // #2865 — the envelope's breakpoints, mapped through the

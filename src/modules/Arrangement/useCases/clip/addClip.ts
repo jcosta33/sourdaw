@@ -69,10 +69,14 @@ function captureAudioTimeFields(input: AddClipInput) {
 }
 
 function captureSkipMicroFadeFields(input: AddClipInput): Pick<Clip, 'skipMicroFadeIn' | 'skipMicroFadeOut'> {
-    return {
-        ...(input.skipMicroFadeIn === true ? { skipMicroFadeIn: true } : {}),
-        ...(input.skipMicroFadeOut === true ? { skipMicroFadeOut: true } : {}),
-    };
+    const fields: Pick<Clip, 'skipMicroFadeIn' | 'skipMicroFadeOut'> = {};
+    if (input.skipMicroFadeIn === true) {
+        fields.skipMicroFadeIn = true;
+    }
+    if (input.skipMicroFadeOut === true) {
+        fields.skipMicroFadeOut = true;
+    }
+    return fields;
 }
 
 export function addClip(input: AddClipInput): Clip | null {

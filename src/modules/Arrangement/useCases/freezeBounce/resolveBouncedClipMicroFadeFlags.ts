@@ -58,8 +58,12 @@ export function resolveBouncedClipMicroFadeFlags(input: {
     const skipMicroFadeOut =
         !audioClipCrossesEnd && hasRightEdgeMicroFadeOrSilence(input.renderedBuffer, hasAudioClipEndingAtEnd);
 
-    return {
-        ...(skipMicroFadeIn ? { skipMicroFadeIn: true } : {}),
-        ...(skipMicroFadeOut ? { skipMicroFadeOut: true } : {}),
-    };
+    const flags: BouncedClipMicroFadeFlags = {};
+    if (skipMicroFadeIn) {
+        flags.skipMicroFadeIn = true;
+    }
+    if (skipMicroFadeOut) {
+        flags.skipMicroFadeOut = true;
+    }
+    return flags;
 }
