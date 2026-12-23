@@ -2660,6 +2660,44 @@ describe('createWebGpuRenderer frame composition', () => {
         expect(rects).toHaveLength(unfaded.rects.length + 4);
     });
 
+    it('takes a fade-out that starts at zero gain down to the foot, not the default full gain', async () => {
+        const faded = { ...clip_at('faded', 0, 4), fadeOutBeats: 1, fadeOutStartGain: 0 };
+
+        const { rects } = await render([track_of('t', 0, [faded])], 48);
+
+        expect(fades_of(rects).wedges).toEqual([
+            [
+                [100, 2],
+                [75, 2],
+                [100, 46],
+                [75, 46],
+            ],
+        ]);
+    });
+
+    it('gives the wedge of a fade-in cut below full gain four corners', async () => {
+        const faded = { ...clip_at('faded', 0, 4), fadeInBeats: 1, fadeInEndGain: 0.5 };
+
+        const { rects } = await render([track_of('t', 0, [faded])], 48);
+
+        expect(fades_of(rects)).toEqual({
+            wedges: [
+                [
+                    [0, 2],
+                    [25, 2],
+                    [0, 46],
+                    [25, 24],
+                ],
+            ],
+            lines: [
+                [
+                    [0, 46],
+                    [25, 24],
+                ],
+            ],
+        });
+    });
+
     it('fills a folder row in the folder ink and names it', async () => {
         const folder: TrackRenderModel = { ...track_of('Drums', 0, []), kind: 'folder', height: 26 };
 
