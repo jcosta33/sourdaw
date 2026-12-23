@@ -19,7 +19,11 @@ import {
     type Track,
     type VcaGroupState,
 } from '#/modules/Arrangement/stores';
-import { getFactoryDrumKitByIndex, resolveDrumKitBy } from '#/modules/AudioEngine/useCases';
+import {
+    getFactoryDrumKitByIndex,
+    projectNoteExpressionCurves,
+    resolveDrumKitBy,
+} from '#/modules/AudioEngine/useCases';
 import { automationStore, type AutomationLane } from '#/modules/Automation/stores';
 import { registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import { executeAppAction, getUndoRedoHandlers } from '#/modules/Command/useCases';
@@ -42,7 +46,7 @@ import {
     type GrooveTemplateState,
     type MidiStoreState,
 } from '#/modules/MIDI/stores';
-import { getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
+import { getMidiNoteTransformHandlers, projectChannelBend } from '#/modules/MIDI/useCases';
 import { getDrumKitDefByIndex } from '#/modules/Synth/useCases';
 import {
     defaultTransportState,
@@ -959,6 +963,36 @@ it('loads Glass Canopy as a complete editable orchestral performance with ten Le
         [0, 226.5],
         [0, 332],
     ]);
+    for (const track of playableTracks) {
+        for (const note of absoluteNotes(track)) {
+            expect(Object.hasOwn(note, 'pitchBend')).toBe(false);
+        }
+    }
+    const themeFrameAtBeat = (beat: number) => Math.round(beat * (60 / 74) * 48_000);
+    const themeChannelBend = projectChannelBend({
+        clips: [
+            {
+                clip: themeClip,
+                controlChanges: themeControllers,
+                pitchBends: midiStore.value?.pitchBendByClipId[themeClip.id] ?? [],
+            },
+        ],
+        frameAtBeat: themeFrameAtBeat,
+    });
+    const themeBendNotes = themeNotes.filter((note) => [98.5, 225.5].includes(note.absoluteStart));
+    expect(themeBendNotes).toHaveLength(2);
+    expect(
+        themeBendNotes.map(
+            (note) =>
+                projectNoteExpressionCurves({
+                    note,
+                    channelBend: themeChannelBend,
+                    startBeat: note.absoluteStart,
+                    releaseFrame: themeFrameAtBeat(note.absoluteStart + note.duration),
+                    frameAtBeat: themeFrameAtBeat,
+                }).atStart.pitchBend
+        )
+    ).toEqual([350, -250]);
 
     expect(trackByName.get('Canopy Hall')?.devices[0]?.type).toBe('builtin-reverb');
     expect(trackByName.get('Cathedral Air')?.devices[0]?.type).toBe('dutch-oven');
