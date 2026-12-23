@@ -67,6 +67,7 @@ import { setPlayback, stopPlayback, waitUntilRecordingClosed } from '#/modules/T
 
 import { createWebMidiNoteKey } from '../../../models/WebMidiTypes';
 import { processRealtimeMidiInput } from '../../../repositories/webMidi/processRealtimeMidiInput';
+import { recordedControllerTakeState } from '../../../repositories/webMidi/recordedControllerTakeState';
 import { setMpeEnabledInternal } from '../../../repositories/webMidi/setMpeEnabledInternal';
 import { activeNotes } from '../../../repositories/webMidi/state';
 import { handleWebMidiMessage } from '../handleWebMidiMessage';
@@ -282,6 +283,13 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         takeLaneStore.set({ lanes: [] });
         midiStore.set(structuredClone(defaultMidiStoreState));
+        recordedControllerTakeState.buffers.clear();
+        recordedControllerTakeState.openedClipIds.clear();
+        recordedControllerTakeState.committedClipIds.clear();
+        recordedControllerTakeState.carriedOverClips.clear();
+        recordedControllerTakeState.heldPedalSeeds.clear();
+        recordedControllerTakeState.bendRangeSeeds.clear();
+        recordedControllerTakeState.heldWheelSeeds.clear();
         activeNotes.clear();
         setMidiInputTrack(null);
         setMpeEnabledInternal(false);
@@ -555,6 +563,7 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
             ).toEqual([100]);
             expect(midiStore.value?.pitchBendByClipId[clip.id]?.map((row) => row.value)).toEqual([100]);
             expect(committedEntryCount()).toBe(1);
+            expect(mocks.notifyUser).not.toHaveBeenCalled();
             await handleWebMidiMessage(event([0x81, 60, 0]));
             expect(midiStore.value?.notesByClipId[clip.id]).toEqual(notes);
             await undo();
@@ -628,6 +637,7 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
         expect(notes[0]).not.toHaveProperty('pressure');
         expect(notes[0]).not.toHaveProperty('slide');
         expect(midiStore.value?.pitchBendByClipId[clip.id]?.map((row) => row.value)).toEqual([4096]);
+        expect(mocks.notifyUser).not.toHaveBeenCalled();
         expect(getCrdtDoc<{ midi?: typeof midiStore.value }>('root')?.midi?.notesByClipId[clip.id]).toEqual(notes);
         await undo();
         await redo();

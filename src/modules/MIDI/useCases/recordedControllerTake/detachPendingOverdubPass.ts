@@ -16,13 +16,17 @@ export type DetachedOverdubClip = {
  * Detach buffers for clips the recorder did not open (overdubs into existing
  * clips) from `recordedControllerTakeState.buffers` so a later recording
  * falling edge cannot see or double-land them.
+ *
+ * `excludeClipIds` lets a caller committing newly opened clips keep their
+ * buffers intact even if `beginRecordedControllerTake` never marked them in
+ * `openedClipIds`.
  */
-export function detachPendingOverdubPass(): DetachedOverdubClip[] {
+export function detachPendingOverdubPass(excludeClipIds?: ReadonlySet<string>): DetachedOverdubClip[] {
     const { buffers, openedClipIds } = recordedControllerTakeState;
     const pass: DetachedOverdubClip[] = [];
 
     for (const clipId of [...buffers.keys()]) {
-        if (openedClipIds.has(clipId)) {
+        if (openedClipIds.has(clipId) || excludeClipIds?.has(clipId)) {
             continue;
         }
         const clip = findLiveClip(clipId);

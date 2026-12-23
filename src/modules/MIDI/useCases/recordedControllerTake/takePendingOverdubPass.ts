@@ -13,13 +13,17 @@ import { reportOverdubPassFailure } from './reportOverdubPassFailure';
  * same undoable batch without a later `isRecording: false` falling edge seeing
  * or double-landing them.
  *
+ * `excludeClipIds` names the newly opened clips the caller is committing, so
+ * their buffers stay for `commitRecording` even when `beginRecordedControllerTake`
+ * did not mark them in `openedClipIds`.
+ *
  * Returns `null` when no non-opened buffers exist. Otherwise returns a handle
  * that serializes planning and execution onto `recordedControllerTakeState.overdubLanding`
  * without registering a duplicate `pendingOverdubLandings` entry — the caller's
  * own recording-commit promise is already tracked by Transport.
  */
-export function takePendingOverdubPass() {
-    const pass = detachPendingOverdubPass();
+export function takePendingOverdubPass(excludeClipIds: readonly string[] = []) {
+    const pass = detachPendingOverdubPass(new Set(excludeClipIds));
     if (pass.length === 0) {
         return null;
     }

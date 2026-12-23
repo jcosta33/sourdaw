@@ -122,8 +122,8 @@ export async function commitMidiRecordingWithOverdub(input: {
     if (input.clips.length === 0) {
         return 'closed';
     }
-    const overdubPass = takePendingOverdubPass();
     const clipIds = input.clips.map((clip) => clip.id);
+    const overdubPass = takePendingOverdubPass(clipIds);
     if (!overdubPass || recordingCommitGroups.attachOverdubPass(clipIds, overdubPass)) {
         const outcomes = await Promise.all(input.clips.map((clip) => input.commitClip(clip)));
         return outcomes.every((outcome) => outcome === 'refused') ? 'refused' : 'closed';
