@@ -5,6 +5,7 @@ import { type AppAction } from '#/utils/handlerContract';
 import { isReverseClipSessionEntry } from '../isReverseClipSessionEntry';
 
 type RestorePayload = Extract<AppAction, { type: 'restoreReversedClip' }>['payload'];
+type AudioSourcePayload = NonNullable<RestorePayload['audioSource']>;
 
 const forward: AppAction = { type: 'reverseClip', payload: { clipId: 'verse', reversedBufferId: 'reversed-1' } };
 
@@ -23,14 +24,42 @@ function restore(overrides: Partial<RestorePayload>): AppAction {
     };
 }
 
+function redoWith(overrides: Partial<RestorePayload> = {}): AppAction {
+    return restore({
+        expectedAudioBufferId: 'source',
+        audioBufferId: 'reversed-1',
+        name: 'Verse (reversed)',
+        fadeInBeats: 0.25,
+        fadeOutBeats: 1,
+        ...overrides,
+    });
+}
+
+function fullAudioSource(
+    entrySeconds: number,
+    passOriginBeat: number
+): AudioSourcePayload & { audioOffsetSeconds: number } {
+    return {
+        audioOffsetSeconds: entrySeconds,
+        audioUnwrappedOffsetSeconds: entrySeconds,
+        audioLoopStartSeconds: entrySeconds,
+        audioLoopPassEntrySeconds: entrySeconds,
+        audioLoopPassOriginBeat: passOriginBeat,
+    };
+}
+
 const inverse = restore({});
-const redo = restore({
-    expectedAudioBufferId: 'source',
-    audioBufferId: 'reversed-1',
-    name: 'Verse (reversed)',
-    fadeInBeats: 0.25,
-    fadeOutBeats: 1,
-});
+const redo = redoWith();
+
+const fullInverseSource: AudioSourcePayload = {
+    audioOffsetSeconds: 0.5,
+    audioUnwrappedOffsetSeconds: 1.25,
+    audioLoopStartSeconds: 0.25,
+    audioLoopPassEntrySeconds: 0.75,
+    audioLoopPassOriginBeat: 2,
+};
+
+const fullRedoSource = fullAudioSource(3.5, 4);
 
 describe('isReverseClipSessionEntry', () => {
     it('accepts the entry the handler describes', () => {
@@ -39,6 +68,76 @@ describe('isReverseClipSessionEntry', () => {
 
     it('accepts an entry that recorded no inverse and no redo', () => {
         expect(isReverseClipSessionEntry({ action: forward, inverseAction: null })).toBe(true);
+    });
+
+    it.each([
+        ['absent alias capture', { present: false } as const, { present: true, value: 2.5 } as const],
+        ['zero alias capture', { present: true, value: 0 } as const, { present: true, value: 1.5 } as const],
+        ['nonzero alias capture', { present: true, value: 1.25 } as const, { present: true, value: 0 } as const],
+    ])('accepts paired audioOffsetBeatsCapture with %s', (_name, inverseCapture, redoCapture) => {
+        expect(
+            isReverseClipSessionEntry({
+                action: forward,
+                inverseAction: restore({ audioOffsetBeatsCapture: inverseCapture }),
+                redoAction: redoWith({ audioOffsetBeatsCapture: redoCapture }),
+            })
+        ).toBe(true);
+    });
+
+    it.each([
+        ['zero inverse and nonzero redo', 0, 1.5],
+        ['nonzero inverse and zero redo', 1.25, 0],
+    ])('accepts legacy paired numeric audioOffsetBeats (%s)', (_name, inverseOffset, redoOffset) => {
+        expect(
+            isReverseClipSessionEntry({
+                action: forward,
+                inverseAction: restore({ audioOffsetBeats: inverseOffset }),
+                redoAction: redoWith({ audioOffsetBeats: redoOffset }),
+            })
+        ).toBe(true);
+    });
+
+    it('accepts canonical audioSource with matching provenance keys and restamped redo fields', () => {
+        expect(
+            isReverseClipSessionEntry({
+                action: forward,
+                inverseAction: restore({ audioSource: fullInverseSource, loopOriginBeat: 2 }),
+                redoAction: redoWith({ audioSource: fullRedoSource, loopOriginBeat: 4 }),
+            })
+        ).toBe(true);
+    });
+
+    it('accepts minimal canonical audioSource without optional provenance keys', () => {
+        expect(
+            isReverseClipSessionEntry({
+                action: forward,
+                inverseAction: restore({ audioSource: { audioOffsetSeconds: 0.5 } }),
+                redoAction: redoWith({ audioSource: { audioOffsetSeconds: 3.5 } }),
+            })
+        ).toBe(true);
+    });
+
+    it('accepts paired loopOriginBeat without audioSource', () => {
+        expect(
+            isReverseClipSessionEntry({
+                action: forward,
+                inverseAction: restore({ loopOriginBeat: 1 }),
+                redoAction: redoWith({ loopOriginBeat: 4 }),
+            })
+        ).toBe(true);
+    });
+
+    it('accepts undo-only pitch analysis blobs and contour on the inverse leg', () => {
+        expect(
+            isReverseClipSessionEntry({
+                action: forward,
+                inverseAction: restore({
+                    blobs: [],
+                    contour: { points: [], sample_rate: 48000, hop_size: 256 },
+                }),
+                redoAction: redo,
+            })
+        ).toBe(true);
     });
 
     it.each([
@@ -146,6 +245,219 @@ describe('isReverseClipSessionEntry', () => {
                 action: { type: 'removeClip', payload: { clipId: 'verse' } } as AppAction,
                 inverseAction: inverse,
                 redoAction: redo,
+            },
+        ],
+        [
+            'inverse audioOffsetBeatsCapture without redo capture',
+            {
+                action: forward,
+                inverseAction: restore({ audioOffsetBeatsCapture: { present: false } }),
+                redoAction: redo,
+            },
+        ],
+        [
+            'redo audioOffsetBeatsCapture without inverse capture',
+            {
+                action: forward,
+                inverseAction: inverse,
+                redoAction: redoWith({ audioOffsetBeatsCapture: { present: true, value: 1.5 } }),
+            },
+        ],
+        [
+            'redo audioOffsetBeatsCapture with present: false',
+            {
+                action: forward,
+                inverseAction: restore({ audioOffsetBeatsCapture: { present: true, value: 0 } }),
+                redoAction: redoWith({ audioOffsetBeatsCapture: { present: false } }),
+            },
+        ],
+        [
+            'mixed audioOffsetBeatsCapture and legacy audioOffsetBeats on inverse',
+            {
+                action: forward,
+                inverseAction: restore({ audioOffsetBeatsCapture: { present: true, value: 0 }, audioOffsetBeats: 0 }),
+                redoAction: redoWith({ audioOffsetBeatsCapture: { present: true, value: 1.5 } }),
+            },
+        ],
+        [
+            'mixed audioOffsetBeatsCapture and legacy audioOffsetBeats on redo',
+            {
+                action: forward,
+                inverseAction: restore({ audioOffsetBeatsCapture: { present: true, value: 0 } }),
+                redoAction: redoWith({ audioOffsetBeatsCapture: { present: true, value: 1.5 }, audioOffsetBeats: 1.5 }),
+            },
+        ],
+        [
+            'inverse audioOffsetBeatsCapture paired with redo legacy audioOffsetBeats',
+            {
+                action: forward,
+                inverseAction: restore({ audioOffsetBeatsCapture: { present: true, value: 0 } }),
+                redoAction: redoWith({ audioOffsetBeats: 1.5 }),
+            },
+        ],
+        [
+            'inverse legacy audioOffsetBeats paired with redo audioOffsetBeatsCapture',
+            {
+                action: forward,
+                inverseAction: restore({ audioOffsetBeats: 0 }),
+                redoAction: redoWith({ audioOffsetBeatsCapture: { present: true, value: 1.5 } }),
+            },
+        ],
+        [
+            'one-sided legacy audioOffsetBeats on inverse',
+            {
+                action: forward,
+                inverseAction: restore({ audioOffsetBeats: 0.5 }),
+                redoAction: redo,
+            },
+        ],
+        [
+            'one-sided legacy audioOffsetBeats on redo',
+            {
+                action: forward,
+                inverseAction: inverse,
+                redoAction: redoWith({ audioOffsetBeats: 1.5 }),
+            },
+        ],
+        [
+            'one-sided audioSource on inverse',
+            {
+                action: forward,
+                inverseAction: restore({ audioSource: fullInverseSource, loopOriginBeat: 2 }),
+                redoAction: redoWith({ loopOriginBeat: 4 }),
+            },
+        ],
+        [
+            'one-sided audioSource on redo',
+            {
+                action: forward,
+                inverseAction: restore({ loopOriginBeat: 2 }),
+                redoAction: redoWith({ audioSource: fullRedoSource, loopOriginBeat: 4 }),
+            },
+        ],
+        ...(
+            [
+                'audioUnwrappedOffsetSeconds',
+                'audioLoopStartSeconds',
+                'audioLoopPassEntrySeconds',
+                'audioLoopPassOriginBeat',
+            ] as const
+        ).flatMap((field) => {
+            const { [field]: _ignoredInverse, ...inverseWithout } = fullInverseSource;
+            const { [field]: _ignoredRedo, ...redoWithout } = fullRedoSource;
+            return [
+                [
+                    `audioSource missing ${field} on redo`,
+                    {
+                        action: forward,
+                        inverseAction: restore({ audioSource: fullInverseSource, loopOriginBeat: 2 }),
+                        redoAction: redoWith({ audioSource: redoWithout, loopOriginBeat: 4 }),
+                    },
+                ],
+                [
+                    `audioSource missing ${field} on inverse`,
+                    {
+                        action: forward,
+                        inverseAction: restore({ audioSource: inverseWithout, loopOriginBeat: 2 }),
+                        redoAction: redoWith({ audioSource: fullRedoSource, loopOriginBeat: 4 }),
+                    },
+                ],
+            ] as [string, { action: AppAction; inverseAction: AppAction; redoAction: AppAction }][];
+        }),
+        ...(['audioUnwrappedOffsetSeconds', 'audioLoopStartSeconds', 'audioLoopPassEntrySeconds'] as const).map(
+            (field) =>
+                [
+                    `redo audioSource restamp mismatch on ${field}`,
+                    {
+                        action: forward,
+                        inverseAction: restore({ audioSource: fullInverseSource, loopOriginBeat: 2 }),
+                        redoAction: redoWith({
+                            audioSource: { ...fullRedoSource, [field]: fullRedoSource.audioOffsetSeconds + 0.5 },
+                            loopOriginBeat: 4,
+                        }),
+                    },
+                ] as [string, { action: AppAction; inverseAction: AppAction; redoAction: AppAction }]
+        ),
+        [
+            'redo audioSource audioLoopPassOriginBeat mismatch with redo loopOriginBeat',
+            {
+                action: forward,
+                inverseAction: restore({ audioSource: fullInverseSource, loopOriginBeat: 2 }),
+                redoAction: redoWith({
+                    audioSource: { ...fullRedoSource, audioLoopPassOriginBeat: 5 },
+                    loopOriginBeat: 4,
+                }),
+            },
+        ],
+        [
+            'redo audioSource audioLoopPassOriginBeat without loopOriginBeat',
+            {
+                action: forward,
+                inverseAction: restore({ audioSource: fullInverseSource }),
+                redoAction: redoWith({ audioSource: fullRedoSource }),
+            },
+        ],
+        [
+            'non-finite audioSource field',
+            {
+                action: forward,
+                inverseAction: restore({ audioSource: { audioOffsetSeconds: Number.NaN } }),
+                redoAction: redoWith({ audioSource: { audioOffsetSeconds: 3.5 } }),
+            },
+        ],
+        [
+            'audioSource with extra unknown key',
+            {
+                action: forward,
+                inverseAction: restore({
+                    audioSource: { ...fullInverseSource, extra: 1 } as AudioSourcePayload,
+                    loopOriginBeat: 2,
+                }),
+                redoAction: redoWith({ audioSource: fullRedoSource, loopOriginBeat: 4 }),
+            },
+        ],
+        [
+            'audioSource with provenance key but missing audioOffsetSeconds',
+            {
+                action: forward,
+                inverseAction: restore({
+                    audioSource: { audioLoopStartSeconds: 0.25 },
+                }),
+                redoAction: redoWith({
+                    audioSource: { audioLoopStartSeconds: 3.5 },
+                }),
+            },
+        ],
+        [
+            'one-sided loopOriginBeat on inverse',
+            {
+                action: forward,
+                inverseAction: restore({ loopOriginBeat: 2 }),
+                redoAction: redo,
+            },
+        ],
+        [
+            'one-sided loopOriginBeat on redo',
+            {
+                action: forward,
+                inverseAction: inverse,
+                redoAction: redoWith({ loopOriginBeat: 4 }),
+            },
+        ],
+        [
+            'forged blobs on redo',
+            {
+                action: forward,
+                inverseAction: inverse,
+                redoAction: redoWith({ blobs: [] }),
+            },
+        ],
+        [
+            'forged contour on redo',
+            {
+                action: forward,
+                inverseAction: inverse,
+                redoAction: redoWith({ contour: { points: [], sample_rate: 48000, hop_size: 256 } }),
             },
         ],
     ])('rejects %s', (_name, entry) => {
