@@ -81,7 +81,7 @@ describe('handleSetLoopEnabled', () => {
         });
     });
 
-    it('returns null inverse when the projected state already matches the requested enabled value', () => {
+    it('emits guarded inverse and redo even when projected state already matches requested enabled value', () => {
         vi.mocked(getTransportState).mockReturnValue({
             ...defaultTransportState,
             loopStart: 4,
@@ -91,7 +91,8 @@ describe('handleSetLoopEnabled', () => {
 
         expect(handleSetLoopEnabled.describe({ type: 'setLoopEnabled', payload: { enabled: false } })).toEqual({
             label: 'Disable loop',
-            inverseAction: null,
+            inverseAction: { type: 'setLoopEnabled', payload: { enabled: false, expectedEnabled: false } },
+            redoAction: { type: 'setLoopEnabled', payload: { enabled: false, expectedEnabled: false } },
         });
     });
 

@@ -3,7 +3,10 @@ import { createHandler } from '#/utils/createHandler';
 import { setTimeSignature } from '../../useCases/setTimeSignature';
 import { getTransportState } from '../../useCases/transportQueries/getTransportState';
 
-import { projectTimeSignatureThroughPriorBatchActions } from './projectTransportSettingThroughPriorBatchActions';
+import {
+    isValidTimeSignature,
+    projectTimeSignatureThroughPriorBatchActions,
+} from './projectTransportSettingThroughPriorBatchActions';
 
 type TimeSignature = { numerator: number; denominator: number };
 
@@ -33,6 +36,9 @@ export const handleSetTimeSignature = createHandler<'setTimeSignature'>({
     canReapplyAfterDivergence: (action) =>
         action.payload.expectedNumerator !== undefined && action.payload.expectedDenominator !== undefined,
     validate: (action, context) => {
+        if (!isValidTimeSignature(action.payload.numerator, action.payload.denominator)) {
+            return false;
+        }
         if (action.payload.expectedNumerator === undefined && action.payload.expectedDenominator === undefined) {
             return true;
         }
@@ -44,7 +50,14 @@ export const handleSetTimeSignature = createHandler<'setTimeSignature'>({
         return matchesExpectedTimeSignature(projected, action.payload);
     },
     execute: (action) => {
-        if (!matchesExpectedTimeSignature(readCurrentTimeSignature(), action.payload)) {
+        const current = readCurrentTimeSignature();
+        if (!matchesExpectedTimeSignature(current, action.payload)) {
+            return { status: 'conflict' };
+        }
+        if (!current) {
+            return { status: 'no-write' };
+        }
+        if (!isValidTimeSignature(action.payload.numerator, action.payload.denominator)) {
             return { status: 'conflict' };
         }
         setTimeSignature(action.payload.numerator, action.payload.denominator);
@@ -60,7 +73,7 @@ export const handleSetTimeSignature = createHandler<'setTimeSignature'>({
     describe: (action, context) => {
         const label = `Set time signature ${action.payload.numerator}/${action.payload.denominator}`;
         const current = readCurrentTimeSignature();
-        if (!current) {
+        if (!current || !isValidTimeSignature(action.payload.numerator, action.payload.denominator)) {
             return { label, inverseAction: null };
         }
         const previous = projectTimeSignatureThroughPriorBatchActions(current, context);

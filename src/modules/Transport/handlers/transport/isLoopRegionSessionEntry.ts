@@ -109,8 +109,9 @@ function isValidSetLoopEnabledPayload(payload: unknown): payload is { enabled: b
     return (
         isRecord(payload) &&
         Object.keys(payload).every((key) => SET_LOOP_ENABLED_ALLOWED_KEYS.has(key)) &&
+        Object.hasOwn(payload, 'enabled') &&
         typeof payload.enabled === 'boolean' &&
-        (payload.expectedEnabled === undefined || typeof payload.expectedEnabled === 'boolean')
+        (!Object.hasOwn(payload, 'expectedEnabled') || typeof payload.expectedEnabled === 'boolean')
     );
 }
 

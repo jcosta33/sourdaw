@@ -14,7 +14,7 @@ function priorActions(context: HandlerValidationContext | undefined): readonly A
     return context === undefined ? [] : context.actions.slice(0, context.actionIndex);
 }
 
-function isValidTimeSignature(numerator: number, denominator: number): boolean {
+export function isValidTimeSignature(numerator: number, denominator: number): boolean {
     return (
         Number.isInteger(numerator) &&
         numerator >= 1 &&

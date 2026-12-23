@@ -277,6 +277,15 @@ describe('loop and soloSafe session replay contracts and validation', () => {
                     },
                     redoAction: { type: 'setLoopEnabled', payload: { enabled: true, expectedEnabled: false } },
                 },
+                {
+                    action: { type: 'setLoopEnabled', payload: { enabled: true } },
+                    inverseAction: { type: 'setLoopEnabled', payload: { enabled: false, expectedEnabled: false } },
+                    redoAction: { type: 'setLoopEnabled', payload: { enabled: true, expectedEnabled: false } },
+                },
+                {
+                    ...entry,
+                    action: { type: 'setLoopEnabled', payload: { enabled: true, expectedEnabled: true } },
+                },
             ];
             for (const malformed of malformedEntries) {
                 expect(validateMalformedEntry(handlers.setLoopEnabled.validateSessionEntry, malformed)).toBe(false);

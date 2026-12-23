@@ -39,6 +39,8 @@ type RootDocument = {
         timeSignatureNumerator: number;
         timeSignatureDenominator: number;
         punchInEnabled: boolean;
+        punchInBeat: number;
+        punchOutBeat: number;
     };
 };
 
@@ -134,6 +136,8 @@ describe('Transport undo conflict guards and grouped replay', () => {
         expect(transportStore.value?.metronomeEnabled).toBe(false);
         setMetronomeEnabled(true);
         await redo();
+        expect(transportStore.value?.metronomeEnabled).toBe(true);
+        expect(readCrdtTransport()?.metronomeEnabled).toBe(true);
         expect(undoStore.value?.future).toHaveLength(1);
 
         // Metronome volume conflict on undo/redo.
@@ -320,6 +324,35 @@ describe('Transport undo conflict guards and grouped replay', () => {
         }
     );
 
+    it('conflicts (rather than rejects) on a diverged guarded setLoopEnabled under requireCompensation', async () => {
+        transportStore.set({ ...defaultTransportState, loopStart: 0, loopEnd: 8, isLooping: true });
+        flushAutomergeStorageWrites();
+
+        const result = await executeAppActionBatch(
+            [{ type: 'setLoopEnabled', payload: { enabled: true, expectedEnabled: false } }],
+            { requireCompensation: true }
+        );
+        expect(result.status).toBe('conflicted');
+        expect(transportStore.value).toMatchObject({ loopStart: 0, loopEnd: 8, isLooping: true });
+        expect(readCrdtTransport()).toMatchObject({ loopStart: 0, loopEnd: 8, isLooping: true });
+    });
+
+    it('commits idempotent [setLoopEnabled(false), setLoopEnabled(false)] under requireCompensation', async () => {
+        transportStore.set({ ...defaultTransportState, loopStart: 0, loopEnd: 8, isLooping: true });
+        flushAutomergeStorageWrites();
+
+        const result = await executeAppActionBatch(
+            [
+                { type: 'setLoopEnabled', payload: { enabled: false } },
+                { type: 'setLoopEnabled', payload: { enabled: false } },
+            ],
+            { groupId: 'idempotent-loop-atomic', requireCompensation: true }
+        );
+        expect(result.status === 'rejected' ? result.reason : result.status).toBe('committed');
+        expect(transportStore.value).toMatchObject({ loopStart: 0, loopEnd: 8, isLooping: false });
+        expect(readCrdtTransport()).toMatchObject({ loopStart: 0, loopEnd: 8, isLooping: false });
+    });
+
     it('admits guarded restorePunchRegion compensation inside an atomic batch', async () => {
         transportStore.set({ ...defaultTransportState, punchInBeat: 4, punchOutBeat: 12 });
         flushAutomergeStorageWrites();
@@ -330,12 +363,15 @@ describe('Transport undo conflict guards and grouped replay', () => {
         });
         expect(result.status === 'rejected' ? result.reason : result.status).toBe('committed');
         expect(transportStore.value).toMatchObject({ punchInBeat: 6, punchOutBeat: 12 });
+        expect(readCrdtTransport()).toMatchObject({ punchInBeat: 6, punchOutBeat: 12 });
 
         await undo();
         expect(transportStore.value).toMatchObject({ punchInBeat: 4, punchOutBeat: 12 });
+        expect(readCrdtTransport()).toMatchObject({ punchInBeat: 4, punchOutBeat: 12 });
 
         await redo();
         expect(transportStore.value).toMatchObject({ punchInBeat: 6, punchOutBeat: 12 });
+        expect(readCrdtTransport()).toMatchObject({ punchInBeat: 6, punchOutBeat: 12 });
     });
 
     it('projects prior setLoopRegion, setTimeSignature, and toggleMetronome actions when describing guarded inverses', () => {
