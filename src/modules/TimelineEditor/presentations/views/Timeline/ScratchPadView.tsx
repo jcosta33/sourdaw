@@ -11,7 +11,7 @@
 
 import { type ReactElement, type MouseEvent, useState, useRef, useEffect } from 'react';
 
-import { Copy, ArrowUpFromLine, Trash2, ChevronDown, ChevronUp, GripHorizontal } from 'lucide-react';
+import { Copy, ArrowUpFromLine, Trash2, ChevronDown, ChevronUp, GripHorizontal, X } from 'lucide-react';
 
 import { DawCompactInput } from '#/components/daw/DawCompactInput';
 import { DawInlineHint } from '#/components/daw/DawInlineHint';
@@ -51,10 +51,6 @@ const SECTION_COLORS = [
     'oklch(0.40 0.08 200)',
     'oklch(0.40 0.08 80)',
 ];
-
-/** The header's actions are quiet keys set into the panel; none of them is the primary action. */
-const SCRATCH_PAD_KEY_CLASS =
-    'daw-inset-surface flex items-center justify-center rounded-sm text-[11px] text-text-secondary hover:text-text-primary transition-colors';
 
 type ContextMenuState = { kind: 'none' } | { kind: 'section'; x: number; y: number; section: ScratchPadSectionView };
 
@@ -142,10 +138,9 @@ export const ScratchPadView = ({
                 <Tooltip>
                     <TooltipTrigger asChild>
                         <Button
-                            variant="bare"
-                            size="bare"
+                            variant="secondary"
+                            size="sm"
                             type="button"
-                            className={cn(SCRATCH_PAD_KEY_CLASS, 'h-5 px-1.5 gap-1')}
                             onClick={() => void executeUserAppAction({ type: 'captureScratchPad' })}
                         >
                             <Copy className="size-2.5" />
@@ -160,10 +155,9 @@ export const ScratchPadView = ({
                     <Tooltip>
                         <TooltipTrigger asChild>
                             <Button
-                                variant="bare"
-                                size="bare"
+                                variant="secondary"
+                                size="sm"
                                 type="button"
-                                className={cn(SCRATCH_PAD_KEY_CLASS, 'h-5 px-1.5 gap-1')}
                                 onClick={() => void executeUserAppAction({ type: 'commitScratchPad' })}
                             >
                                 <ArrowUpFromLine className="size-2.5" />
@@ -179,14 +173,13 @@ export const ScratchPadView = ({
                     <Tooltip>
                         <TooltipTrigger asChild>
                             <Button
-                                variant="bare"
-                                size="bare"
+                                variant="ghost"
+                                size="icon-xs"
                                 type="button"
-                                className={cn(SCRATCH_PAD_KEY_CLASS, 'size-5 hover:text-destructive')}
                                 aria-label="Clear scratch pad"
                                 onClick={() => void executeUserAppAction({ type: 'clearScratchPad' })}
                             >
-                                <Trash2 className="size-2.5" />
+                                <Trash2 />
                             </Button>
                         </TooltipTrigger>
                         <TooltipContent side="top">Clear scratch pad</TooltipContent>
@@ -195,26 +188,18 @@ export const ScratchPadView = ({
 
                 {/* Collapse toggle */}
                 <Button
-                    variant="bare"
-                    size="bare"
+                    variant="ghost"
+                    size="icon-xs"
                     type="button"
-                    className="size-5 rounded-sm flex items-center justify-center text-text-tertiary hover:text-text-primary hover:bg-surface-raised transition-colors"
                     aria-label={collapsed ? 'Expand scratch pad' : 'Collapse scratch pad'}
                     onClick={() => onCollapsedChange(!collapsed)}
                 >
-                    {collapsed ? <ChevronUp className="size-3" /> : <ChevronDown className="size-3" />}
+                    {collapsed ? <ChevronUp /> : <ChevronDown />}
                 </Button>
 
                 {/* Close */}
-                <Button
-                    variant="bare"
-                    size="bare"
-                    type="button"
-                    className="size-5 rounded-sm flex items-center justify-center text-text-tertiary hover:text-text-primary hover:bg-surface-raised transition-colors text-[11px] font-medium"
-                    aria-label="Close scratch pad"
-                    onClick={onToggle}
-                >
-                    ✕
+                <Button variant="ghost" size="icon-xs" type="button" aria-label="Close scratch pad" onClick={onToggle}>
+                    <X />
                 </Button>
             </Row>
             {/* ── Sections area ── */}
