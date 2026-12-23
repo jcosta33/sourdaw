@@ -7,6 +7,7 @@ import { type ReactElement, useRef, useEffect } from 'react';
 
 import { getMasterStereoAnalysers, PhaseCorrelationMeter as PhaseMeter } from '#/modules/AudioEngine/useCases';
 
+import { sizeScreenCanvas } from '../renderers/screenCanvas';
 import { SCREEN_INSET_PX, SCREEN_LABEL_FONT, screenColor } from '../renderers/screenPalette';
 import { ScreenFrame } from './ScreenFrame';
 
@@ -38,14 +39,19 @@ const correlationColor = (correlation: number): string => {
     return screenColor.meterClip();
 };
 
-/** Paints the span from fromX to toX as 3px segments with 1px gaps, starting at fromX and clipped at toX. */
+/**
+ * Paints the span from fromX to toX as 3px segments with 1px gaps, starting at fromX and clipped at toX.
+ * The segments share one path, so each pass is a single fill; they never overlap, so the pixels match.
+ */
 const drawSegments = (ctx: Canvas2D, fromX: number, toX: number, barH: number, color: string, alpha: number): void => {
     ctx.globalAlpha = alpha;
     ctx.fillStyle = color;
+    ctx.beginPath();
     for (let x = fromX; x < toX; x += SEGMENT_PX + SEGMENT_GAP_PX) {
         const segmentW = Math.min(SEGMENT_PX, toX - x);
-        ctx.fillRect(x, BAR_TOP_PX, segmentW, barH);
+        ctx.rect(x, BAR_TOP_PX, segmentW, barH);
     }
+    ctx.fill();
 };
 
 const drawTrack = (ctx: Canvas2D, width: number, height: number, barH: number): void => {
@@ -82,6 +88,7 @@ export const PhaseCorrelationDisplay = ({ width = 160, height = 24 }: PhaseCorre
         if (!ctx) {
             return undefined;
         }
+        sizeScreenCanvas(canvas, ctx, width, height);
 
         let rafId = 0;
         // Reused across frames — reallocated only if fftSize changes.
@@ -138,7 +145,14 @@ export const PhaseCorrelationDisplay = ({ width = 160, height = 24 }: PhaseCorre
                 aria-valuemax={1}
                 aria-valuenow={0}
             >
-                <canvas ref={canvasRef} width={width} height={height} className="block" aria-hidden="true" />
+                <canvas
+                    ref={canvasRef}
+                    width={width}
+                    height={height}
+                    style={{ width: `${width}px`, height: `${height}px` }}
+                    className="block"
+                    aria-hidden="true"
+                />
             </div>
         </ScreenFrame>
     );

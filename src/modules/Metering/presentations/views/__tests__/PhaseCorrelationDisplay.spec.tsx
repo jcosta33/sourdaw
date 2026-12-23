@@ -77,6 +77,10 @@ describe('PhaseCorrelationDisplay', () => {
         HTMLCanvasElement.prototype.getContext = (() => ({
             fillRect,
             fillText: vi.fn(),
+            setTransform: vi.fn(),
+            beginPath: vi.fn(),
+            rect: vi.fn(),
+            fill: vi.fn(),
             fillStyle: '',
             font: '',
             textAlign: 'left',
@@ -128,6 +132,10 @@ describe('PhaseCorrelationDisplay', () => {
                     fills.push({ x, y, w, fill: ctx.fillStyle });
                 },
                 fillText: () => {},
+                setTransform: () => {},
+                beginPath: () => {},
+                rect: () => {},
+                fill: () => {},
             };
             const originalGetContext = HTMLCanvasElement.prototype.getContext;
             HTMLCanvasElement.prototype.getContext = (() =>
@@ -174,12 +182,18 @@ describe('PhaseCorrelationDisplay', () => {
             globalAlpha: number;
             fillRect: (x: number, y: number, w: number, h: number) => void;
             fillText: (text: string, x: number, y: number) => void;
+            setTransform: (...args: number[]) => void;
+            beginPath: () => void;
+            rect: (x: number, y: number, w: number, h: number) => void;
+            fill: () => void;
         };
 
+        /** Segment passes record their rects on the path; each fill() paints them with the fill state in force. */
         const drawAt = (correlation: number): { fills: TrackFill[]; texts: TrackText[] } => {
             meterUpdate.mockReturnValue(correlation);
             const fills: TrackFill[] = [];
             const texts: TrackText[] = [];
+            let pathRects: Array<{ x: number; w: number }> = [];
             const ctx: TrackContext = {
                 fillStyle: '',
                 font: '',
@@ -191,6 +205,18 @@ describe('PhaseCorrelationDisplay', () => {
                 },
                 fillText: (text, x, y) => {
                     texts.push({ text, x, y });
+                },
+                setTransform: () => {},
+                beginPath: () => {
+                    pathRects = [];
+                },
+                rect: (x, _y, w) => {
+                    pathRects.push({ x, w });
+                },
+                fill: () => {
+                    for (const rect of pathRects) {
+                        fills.push({ x: rect.x, w: rect.w, fill: ctx.fillStyle, alpha: ctx.globalAlpha });
+                    }
                 },
             };
             const originalGetContext = HTMLCanvasElement.prototype.getContext;
@@ -215,6 +241,73 @@ describe('PhaseCorrelationDisplay', () => {
             const { texts } = drawAt(0.75);
             expect(texts).toContainEqual({ text: '-1', x: SCREEN_INSET_PX, y: 24 - SCREEN_INSET_PX });
             expect(texts).toContainEqual({ text: '+1', x: 160 - SCREEN_INSET_PX, y: 24 - SCREEN_INSET_PX });
+        });
+    });
+
+    describe('segment passes and backing size', () => {
+        it('fills each segment pass once, with one rect per segment', () => {
+            meterUpdate.mockReturnValue(0.75);
+            const counts = { fill: 0, rect: 0 };
+            const ctx = {
+                fillStyle: '',
+                font: '',
+                textAlign: 'left',
+                textBaseline: 'alphabetic',
+                globalAlpha: 1,
+                setTransform: vi.fn(),
+                beginPath: vi.fn(),
+                fillRect: vi.fn(),
+                fillText: vi.fn(),
+                rect: () => {
+                    counts.rect += 1;
+                },
+                fill: () => {
+                    counts.fill += 1;
+                },
+            };
+            const originalGetContext = HTMLCanvasElement.prototype.getContext;
+            HTMLCanvasElement.prototype.getContext = (() =>
+                ctx) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+            try {
+                renderWithTooltip(<PhaseCorrelationDisplay width={160} height={24} />);
+            } finally {
+                HTMLCanvasElement.prototype.getContext = originalGetContext;
+            }
+            // Track: 39 segments from x=2 to 158. Indicator from x=80 to 137: 15 segments. Two fills in all.
+            expect(counts.fill).toBe(2);
+            expect(counts.rect).toBe(54);
+        });
+
+        it('backs the canvas at the device ratio and sizes it once per effect run', () => {
+            vi.stubGlobal('devicePixelRatio', 2);
+            const setTransform = vi.fn();
+            const originalGetContext = HTMLCanvasElement.prototype.getContext;
+            HTMLCanvasElement.prototype.getContext = (() => ({
+                setTransform,
+                fillStyle: '',
+                font: '',
+                textAlign: 'left',
+                textBaseline: 'alphabetic',
+                globalAlpha: 1,
+                fillRect: vi.fn(),
+                fillText: vi.fn(),
+                beginPath: vi.fn(),
+                rect: vi.fn(),
+                fill: vi.fn(),
+            })) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+            try {
+                const { container } = renderWithTooltip(<PhaseCorrelationDisplay width={160} height={24} />);
+                const canvas = container.querySelector('canvas')!;
+                expect(canvas.width).toBe(320);
+                expect(canvas.height).toBe(48);
+                expect(canvas.style.width).toBe('160px');
+                expect(canvas.style.height).toBe('24px');
+                expect(setTransform).toHaveBeenCalledTimes(1);
+                expect(setTransform).toHaveBeenCalledWith(2, 0, 0, 2, 0, 0);
+            } finally {
+                HTMLCanvasElement.prototype.getContext = originalGetContext;
+                vi.unstubAllGlobals();
+            }
         });
     });
 });
