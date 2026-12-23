@@ -846,9 +846,9 @@ const AdjustmentLayerParamEditor = ({
                 showCloseButton={false}
                 aria-modal="true"
                 aria-label={`Adjustment Layer: ${layer.name}`}
-                className="gap-0 w-[380px] sm:max-w-[380px] p-4 rounded-md daw-floating-surface border border-border"
+                className="w-[380px] sm:max-w-[380px]"
             >
-                <Row justify="between" className="mb-3">
+                <Row justify="between">
                     <div>
                         <div
                             className={cn('text-xs font-medium', SIGNAL_TEXT_CLASS)}
@@ -860,19 +860,12 @@ const AdjustmentLayerParamEditor = ({
                             {layer.effectType}
                         </div>
                     </div>
-                    <Button
-                        variant="bare"
-                        size="bare"
-                        type="button"
-                        className="flex size-5 items-center justify-center rounded-sm hover:bg-surface-raised"
-                        onClick={onClose}
-                        aria-label="Close inspector"
-                    >
-                        <X className="size-3" />
+                    <Button variant="ghost" size="icon-xs" type="button" onClick={onClose} aria-label="Close inspector">
+                        <X />
                     </Button>
                 </Row>
 
-                <div className="mb-3">
+                <div>
                     <div className="mb-1 text-[11px] font-medium text-text-tertiary">Mix</div>
                     <Slider
                         aria-label="Mix"
@@ -961,9 +954,9 @@ const AffectedTracksPicker = ({ layer, tracks, onClose, onChange }: AffectedTrac
                 showCloseButton={false}
                 aria-modal="true"
                 aria-label={`Affected tracks for ${layer.name}`}
-                className="gap-0 w-[320px] sm:max-w-[320px] p-4 rounded-md daw-floating-surface border border-border"
+                className="w-[320px] sm:max-w-[320px]"
             >
-                <Row justify="between" className="mb-3">
+                <Row justify="between">
                     <div>
                         <div
                             className={cn('text-xs font-medium', SIGNAL_TEXT_CLASS)}
@@ -974,24 +967,23 @@ const AffectedTracksPicker = ({ layer, tracks, onClose, onChange }: AffectedTrac
                         <div className="text-[11px] uppercase tracking-wider text-text-tertiary">Affected Tracks</div>
                     </div>
                     <Button
-                        variant="bare"
-                        size="bare"
+                        variant="ghost"
+                        size="icon-xs"
                         type="button"
-                        className="flex size-5 items-center justify-center rounded-sm hover:bg-surface-raised"
                         onClick={onClose}
                         aria-label="Close tracks picker"
                     >
-                        <X className="size-3" />
+                        <X />
                     </Button>
                 </Row>
 
-                <p className="mb-2 text-[11px] text-text-tertiary">
+                <p className="text-[11px] text-text-tertiary">
                     {selected.size === 0
                         ? 'No selection — all tracks at or below the insertion index receive this layer.'
                         : `${String(selected.size)} track${selected.size === 1 ? '' : 's'} selected.`}
                 </p>
 
-                <Stack gap={1} className="mb-3 max-h-[260px] overflow-y-auto pr-1">
+                <Stack gap={1} className="max-h-[260px] overflow-y-auto pr-1">
                     {tracks.length === 0 ? (
                         <p className="text-[11px] text-text-tertiary">No tracks available.</p>
                     ) : (
@@ -1018,22 +1010,10 @@ const AffectedTracksPicker = ({ layer, tracks, onClose, onChange }: AffectedTrac
                 </Stack>
 
                 <Row justify="between">
-                    <Button
-                        variant="bare"
-                        size="bare"
-                        type="button"
-                        onClick={clearAll}
-                        className="text-[11px] text-text-tertiary hover:text-text-primary"
-                    >
+                    <Button variant="ghost" size="sm" type="button" onClick={clearAll}>
                         Clear (= all below)
                     </Button>
-                    <Button
-                        variant="bare"
-                        size="bare"
-                        type="button"
-                        onClick={onClose}
-                        className="daw-inset-surface rounded-sm px-2.5 py-1 text-[11px] text-text-primary hover:bg-surface-raised"
-                    >
+                    <Button variant="secondary" size="sm" type="button" onClick={onClose}>
                         Done
                     </Button>
                 </Row>
