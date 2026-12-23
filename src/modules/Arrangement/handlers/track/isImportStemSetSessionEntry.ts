@@ -189,11 +189,10 @@ function hasCleanStemClipTimingAndStretch(clip: NonNullable<ParsedGuardTrack['tr
 }
 
 function hasCleanStemClipDefaults(clip: NonNullable<ParsedGuardTrack['track']>['clips'][number]): boolean {
-    const record: Record<string, unknown> = { ...clip };
-    if (!hasAllowedKeys(record, STEM_CLIP_REQUIRED_KEYS, STEM_CLIP_OPTIONAL_KEYS)) {
+    if (!isPlainRecord(clip) || !hasAllowedKeys(clip, STEM_CLIP_REQUIRED_KEYS, STEM_CLIP_OPTIONAL_KEYS)) {
         return false;
     }
-    if (!isOptionalField(record, 'assetHash', isNonEmptyString)) {
+    if (!isOptionalField(clip, 'assetHash', isNonEmptyString)) {
         return false;
     }
     return (
