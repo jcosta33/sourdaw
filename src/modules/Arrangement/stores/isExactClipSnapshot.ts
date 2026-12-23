@@ -82,6 +82,8 @@ const optionalClipFields: Record<string, (value: unknown) => boolean> = {
     sourceScaleName: (value) => typeof value === 'string',
     overrides: (value) => isRecord(value) && Object.values(value).every((entry) => typeof entry === 'boolean'),
     kneadState: isKneadState,
+    skipMicroFadeIn: (value) => typeof value === 'boolean',
+    skipMicroFadeOut: (value) => typeof value === 'boolean',
 };
 
 const requiredClipFields = new Set([

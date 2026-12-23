@@ -1409,13 +1409,13 @@
                 "wasm-pack 0.15.1",
                 "wasm-bindgen 0.2.130",
                 "wasm-opt bundled-by-wasm-pack@0.15.1",
-                "daw-dsp sha256:7d6e9934e6b5139cdd4deb5513314694ea425e2748bec60d551a4dbf78900563",
+                "daw-dsp sha256:b8d7a6d92a63a7036d5f1bfa109dad6b03f957afa8ee20096deb1562b9218d54",
                 "daw-wasm-decoder sha256:8480178847a2baf751289eb5bfefb43097f250958f0f6393d645962ea4620e5b",
                 "proof-chamber sha256:f877ed630dabc825a53134f49cc80f1851c08d1fcfcda019606353580bd71191",
-                "scoring sha256:69394adf6bb8f359dbc5cb6e1ce50d6eec7a61c2f9b5f1329f8c7d78549dc2fc"
+                "scoring sha256:8a0377c1c47be63323aa168e18543de279e3b575032381e59bc9a917b21d440d"
             ],
             "digests": [
-                "sha256:4263ae195aa9f8d2725948d19387cc0cc0f8f2e1de4e78d01d955790f3391e33:public/wasm/manifest.json"
+                "sha256:c7b705344439996a4ce10c7d658afbcc4ad7f96c6e65a24bfa84e05b309e1be6:public/wasm/manifest.json"
             ],
             "licenses": [
                 "Apache-2.0",
@@ -1487,7 +1487,7 @@
                 "not-applicable:direct-project-source"
             ],
             "digests": [
-                "sha256:a6c90c62675f2ae94810be1eebd6d5061a9baa9d11ff2d5fb57068c3999a2405:public/themePrepaint.js"
+                "sha256:4a1bea47b5d0ad1b62675863d8e0907fbaab7b4d50f4bea2574cf56d34bda592:public/themePrepaint.js"
             ],
             "licenses": [
                 "Apache-2.0"
@@ -1972,7 +1972,7 @@
         },
         {
             "path": "public/wasm/manifest.json",
-            "sha256": "4263ae195aa9f8d2725948d19387cc0cc0f8f2e1de4e78d01d955790f3391e33"
+            "sha256": "c7b705344439996a4ce10c7d658afbcc4ad7f96c6e65a24bfa84e05b309e1be6"
         }
     ],
     "externalReferences": [
@@ -2327,6 +2327,11 @@
             "surface": "project-source",
             "file": "scripts/aptWithoutMicrosoftFeed.sh",
             "value": "https://packages.microsoft.com/ubuntu/"
+        },
+        {
+            "surface": "project-source",
+            "file": "scripts/guestKernelArchives.py",
+            "value": "http://archive.ubuntu.com/ubuntu/"
         },
         {
             "surface": "project-source",

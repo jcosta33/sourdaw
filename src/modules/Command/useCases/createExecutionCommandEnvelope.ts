@@ -333,6 +333,7 @@ const seedMaterializerByActionType: {
     createProjectFromTemplate: leaveSeedUnminted,
     setProductionBrief: leaveSeedUnminted,
     repairProjectData: leaveSeedUnminted,
+    setProjectTuning: leaveSeedUnminted,
     createVcaGroup: leaveSeedUnminted,
     assignToVca: leaveSeedUnminted,
     removeFromVca: leaveSeedUnminted,

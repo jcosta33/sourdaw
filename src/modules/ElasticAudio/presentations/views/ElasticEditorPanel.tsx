@@ -35,6 +35,7 @@ import {
     transportStore,
     type TempoSourceClock,
 } from '#/modules/Transport/stores';
+import { resolveWarpMap, warpedBeatAtSource, type WarpMap } from '#/utils/audioWarpMap';
 import { resolveToken } from '#/utils/UI/resolveToken';
 
 import { audioWarpStore, WARP_ALGORITHMS, type WarpAlgorithm } from '../../stores/audioWarp';
@@ -195,6 +196,7 @@ export const ElasticEditorPanel = (): ReactElement => {
             clipAudioBufferId: clip?.audioBufferId ?? null,
             audibleSpans,
             tempo: sourceTempo,
+            projectBaseTempo: tempo,
             scrollKey: `${sourceFrameKey}:${audibleSpans[0]?.startBeats ?? 0}`,
             scrolledToWindowRef,
             viewScrollLeft,
@@ -596,6 +598,7 @@ type DrawArgs = {
     clipAudioBufferId: string | null;
     audibleSpans: ReturnType<typeof resolveAudibleSourceSpans>;
     tempo: number;
+    projectBaseTempo: number;
     scrollKey: string;
     scrolledToWindowRef: { current: string | null };
     viewScrollLeft: number;
@@ -644,24 +647,40 @@ function buildWaveformDrawing(input: {
     clipAudioBufferId: string | null;
     audibleSpans: ReturnType<typeof resolveAudibleSourceSpans>;
     tempo: number;
+    projectBaseTempo: number;
     viewScrollLeft: number;
 }): {
     drawing: WaveformDrawing;
     windows: { startX: number; endX: number }[];
     peaks: Float32Array | null;
+    warpMap: WarpMap | null;
 } {
-    const { canvas, ctx, container, beatWidth, warpState, clipAudioBufferId, audibleSpans, tempo, viewScrollLeft } =
-        input;
+    const {
+        canvas,
+        ctx,
+        container,
+        beatWidth,
+        warpState,
+        clipAudioBufferId,
+        audibleSpans,
+        tempo,
+        projectBaseTempo,
+        viewScrollLeft,
+    } = input;
     // Markers and peaks share the source tempo captured for this clip and buffer. Live project tempo
     // changes only the playback projection, never this saved marker coordinate frame.
     const sourceSeconds = clipAudioBufferId ? (audioBufferCache.get(clipAudioBufferId)?.duration ?? 0) : 0;
     const sourceBeats = (sourceSeconds * tempo) / 60;
+    const warpMap = resolveWarpMap(warpState, projectBaseTempo);
+    const warpedEndBeats =
+        warpMap && sourceSeconds > 0 ? Math.max(0, warpedBeatAtSource(warpMap, sourceSeconds)) + 8 : 0;
     const lastWindowEndBeats = audibleSpans.reduce((max, span) => Math.max(max, span.endBeats), 0);
     // The source and the audible windows set the extent, so the canvas keeps its size when Detect adds
     // markers: growing the backing store inside the commit frame re-layouts, repaints and re-commits it.
     const contentBeats = Math.max(
         64,
         sourceBeats + 8,
+        warpedEndBeats,
         lastWindowEndBeats + 8,
         warpState.markers.reduce((max, m) => Math.max(max, m.warpedBeat, m.originalBeat), 0) + 8
     );
@@ -698,9 +717,12 @@ function buildWaveformDrawing(input: {
         cssWidth: canvas.style.width,
         cssHeight: canvas.style.height,
         markers: warpState.markers,
+        warpEnabled: warpState.enabled,
+        warpReferenceTempo: warpMap?.referenceTempo ?? null,
+        sourceSeconds,
         strokeStyle: ctx.strokeStyle,
     };
-    return { drawing, windows, peaks };
+    return { drawing, windows, peaks, warpMap };
 }
 
 function drawWaveform(args: DrawArgs): void {
@@ -713,7 +735,7 @@ function drawWaveform(args: DrawArgs): void {
     if (!ctx) {
         return;
     }
-    const { drawing, windows, peaks } = buildWaveformDrawing({
+    const { drawing, windows, peaks, warpMap } = buildWaveformDrawing({
         canvas,
         ctx,
         container,
@@ -722,6 +744,7 @@ function drawWaveform(args: DrawArgs): void {
         clipAudioBufferId: args.clipAudioBufferId,
         audibleSpans: args.audibleSpans,
         tempo: args.tempo,
+        projectBaseTempo: args.projectBaseTempo,
         viewScrollLeft: args.viewScrollLeft,
     });
     if (sameWaveformDrawing(args.previousDrawingRef.current, drawing)) {
@@ -735,7 +758,12 @@ function drawWaveform(args: DrawArgs): void {
         container.scrollLeft = windows[0]?.startX ?? 0;
     }
     // Only the bins in view are stroked, so a scroll redraw costs the viewport, not the source length.
-    const binRange = visibleBinRange(container.scrollLeft, container.clientWidth, peaks?.length ?? 0);
+    const binRange = visibleBinRange(
+        container.scrollLeft,
+        container.clientWidth,
+        peaks?.length ?? 0,
+        warpMap ? { map: warpMap, sourceSeconds: drawing.sourceSeconds, beatWidth: args.beatWidth } : null
+    );
     const markers = visibleMarkers(args.warpState.markers, args.beatWidth, container.scrollLeft, container.clientWidth);
     paintWaveformCanvas({
         ctx,
@@ -747,6 +775,8 @@ function drawWaveform(args: DrawArgs): void {
         binRange,
         windows,
         markers,
+        warpMap,
+        sourceSeconds: drawing.sourceSeconds,
     });
     args.previousDrawingRef.current = {
         ...drawing,

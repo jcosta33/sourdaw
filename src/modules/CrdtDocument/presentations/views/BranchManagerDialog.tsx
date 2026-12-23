@@ -66,7 +66,7 @@ export const BranchManagerDialog = ({ onClose }: BranchManagerDialogProps): Reac
 
     const handleCreate = async () => {
         const requestedName = newBranchName.trim();
-        if (!requestedName) {
+        if (!requestedName || creating) {
             return;
         }
         setCreating(true);

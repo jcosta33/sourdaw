@@ -373,6 +373,7 @@ const midiSnapshotByActionType: {
     createProjectFromTemplate: unchangedSnapshot,
     setProductionBrief: unchangedSnapshot,
     repairProjectData: unchangedSnapshot,
+    setProjectTuning: unchangedSnapshot,
     createVcaGroup: unchangedSnapshot,
     assignToVca: unchangedSnapshot,
     removeFromVca: unchangedSnapshot,

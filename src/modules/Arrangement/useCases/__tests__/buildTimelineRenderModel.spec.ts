@@ -34,6 +34,7 @@ const {
     clipSelectionStoreMock,
     preferencesStoreMock,
     takeLaneStoreMock,
+    warpStateStoreMock,
 } = vi.hoisted(() => ({
     trackStoreMock: (() => {
         const subscribers = new Set<Parameters<TrackStoreSubscribe>[0]>();
@@ -81,6 +82,22 @@ const {
     },
     preferencesStoreMock: { value: null as Partial<Preferences> | null, set: vi.fn() },
     takeLaneStoreMock: { value: null as TakeLaneStoreState | null },
+    warpStateStoreMock: (() => {
+        const mock: {
+            value: {
+                states: Record<
+                    string,
+                    {
+                        enabled: boolean;
+                        originalTempo: number | null;
+                        markers: Array<{ id: string; originalBeat: number; warpedBeat: number }>;
+                        stretchMode: string;
+                    }
+                >;
+            } | null;
+        } = { value: { states: {} } };
+        return mock;
+    })(),
 }));
 
 vi.mock('../../stores/trackStore', async (importOriginal) => {
@@ -90,6 +107,10 @@ vi.mock('../../stores/trackStore', async (importOriginal) => {
 vi.mock('../../stores/takeLaneStore', async (importOriginal) => {
     const actual = await importOriginal<Record<string, unknown>>();
     return { ...actual, takeLaneStore: takeLaneStoreMock };
+});
+vi.mock('../../stores/warpStates', async (importOriginal) => {
+    const actual = await importOriginal<Record<string, unknown>>();
+    return { ...actual, warpStateStore: warpStateStoreMock };
 });
 vi.mock('#/modules/Transport/stores', async (importOriginal) => {
     const actual = await importOriginal<Record<string, unknown>>();
@@ -483,6 +504,7 @@ function seedStores(overrides: {
 }): void {
     tempoMapStoreMock.value = { changes: [] };
     takeLaneStoreMock.value = overrides.takeLanes ?? null;
+    warpStateStoreMock.value = { states: {} };
     trackStoreMock.value = {
         tracks: overrides.tracks ?? [],
         selectedTrackId: null,
@@ -1545,5 +1567,39 @@ describe('buildTimelineRenderModel — drag preview offsets', () => {
         };
         const ids = buildTimelineRenderModel().tracks[0]!.clips.map((c) => c.id);
         expect(ids).toEqual(['c1', 'c2']);
+    });
+
+    it('attaches warp state onto audio clips and invalidates cache when warpStateStore changes', () => {
+        const audioClip = clip({ id: 'w1', type: 'audio', audioBufferId: 'buf-w1', startBeat: 0, endBeat: 4 });
+        seedStores({
+            tracks: [{ ...createTrack({ id: 't', name: 'Audio', kind: 'audio' }), clips: [audioClip] }],
+        });
+        const initialWarp = {
+            enabled: true,
+            originalTempo: 120,
+            stretchMode: 'repitch',
+            markers: [
+                { id: 'm0', originalBeat: 0, warpedBeat: 0 },
+                { id: 'm1', originalBeat: 2, warpedBeat: 3 },
+            ],
+        };
+        warpStateStoreMock.value = { states: { w1: initialWarp } };
+
+        const first = buildTimelineRenderModel();
+        const firstTracks = first.tracks;
+        expect(first.tracks[0]!.clips[0]!.warp).toBe(initialWarp);
+
+        const updatedWarp = {
+            ...initialWarp,
+            markers: [
+                { id: 'm0', originalBeat: 0, warpedBeat: 0 },
+                { id: 'm1', originalBeat: 2, warpedBeat: 3.5 },
+            ],
+        };
+        warpStateStoreMock.value = { states: { w1: updatedWarp } };
+
+        const second = buildTimelineRenderModel();
+        expect(second.tracks).not.toBe(firstTracks);
+        expect(second.tracks[0]!.clips[0]!.warp).toBe(updatedWarp);
     });
 });

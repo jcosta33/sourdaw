@@ -206,6 +206,7 @@ export async function playMacro(macroId: string): Promise<void> {
         sectionIds: new Map(),
         trackAlternativeIds: new Map(),
         scratchPadSectionIds: new Map(),
+        clipIds: new Map(),
     };
 
     for (const action of macro.actions) {

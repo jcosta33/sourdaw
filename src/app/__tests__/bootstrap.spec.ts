@@ -856,6 +856,7 @@ vi.mock('#/modules/Project/useCases', () => ({
     subscribeToProductionBriefChanges: briefAdmissionWiring.subscribeToProductionBriefChanges,
     getProjectHandlers: sentinelHandlers('Project'),
     initGrooveTemplateDirtyTracking: noop,
+    initMissingMediaTracking: noop,
     initPluginStateDirtyTracking: noop,
     initProjectDirtyTracking: noop,
     getDurableProjectOwnerId: getDurableProjectOwnerIdMock,

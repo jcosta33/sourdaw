@@ -14,7 +14,7 @@ Public surface: `events/index.ts`, `useCases/index.ts`, `stores/index.ts`, `pres
 
 ## Invariants & Traps
 
-- Factory presets commit through `setCrustFactoryPreset` as one history entry. Undo restores the exact sparse numeric footprint on the original device, and committed runtime replay sends style before algorithm so an explicit algorithm wins. Disclosure lives in the existing device state chunk and the preset display name is session state.
+- Factory presets commit through `setCrustFactoryPreset` as one history entry. Undo restores the exact sparse numeric footprint and prior preset/target metadata on the original device while preserving other device state fields such as disclosure, and committed runtime replay sends style before algorithm so an explicit algorithm wins. Disclosure, factory preset display name (`presetName`), and loudness target (`streamingPreset`) live in the existing version-1 device state chunk.
 - Oversampling factor is strictly limited to `[1, 2, 4, 8, 16, 32]`; `asCrustOversampleFactor` narrows values without silent fallbacks. The Arrangement descriptor (`PluginDescriptors/CrustDescriptor.ts`) declares the same legal set, guarded by `CrustPatch.spec.ts`.
 - Real-time gain reduction and true-peak telemetry update store state directly without triggering expensive component tree re-renders.
 - Audio DSP in `crates/daw-dsp/src/crust/` executes with zero allocations and zero locks on the render thread.

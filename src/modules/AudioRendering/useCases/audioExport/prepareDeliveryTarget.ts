@@ -19,7 +19,7 @@ function includeFiniteSamples(peak: number, channels: readonly Float32Array[]): 
 
 function createPreparedSource(
     source: ReturnType<typeof createDeliveryPcmSource>,
-    levels: Pick<ExportAudioSource, 'samplePeak' | 'gain' | 'normalized'>
+    levels: Pick<ExportAudioSource, 'samplePeak' | 'setPeak' | 'gain' | 'normalized'>
 ): ExportAudioSource {
     const shape = {
         length: source.length,
@@ -46,7 +46,30 @@ function createPreparedSource(
     };
 }
 
-/** Meter converted target PCM in bounded blocks, then use the existing single-gain law. */
+/** Hand every block of the converted PCM to `meter`, keeping cancel and the UI alive. */
+async function replayInBlocks(
+    source: ReturnType<typeof createDeliveryPcmSource>,
+    checkCancelled: () => void,
+    meter: (channels: readonly Float32Array[]) => void
+): Promise<void> {
+    let blocks = 0;
+    for (let start = 0; start < source.length; start += 4096) {
+        checkCancelled();
+        meter(readExportPcmBlock({ source, start, length: Math.min(4096, source.length - start) }));
+        // Real tasks let cancellation/UI events run, bounded independently of programme length.
+        if (++blocks % 4 === 0) {
+            await new Promise<void>((resolve) => setTimeout(resolve, 0));
+            checkCancelled();
+        }
+    }
+    checkCancelled();
+}
+
+/**
+ * Meter converted target PCM in bounded blocks, then use the existing single-gain law. This is where a
+ * file's peak is measured: after rate and channel conversion, before gain and dither. An un-normalised
+ * source that carries a `setPeak` is not read at all, since its gain can only answer to that.
+ */
 export async function prepareDeliveryTarget(input: {
     source: ExportAudioSource;
     target: {
@@ -68,7 +91,7 @@ export async function prepareDeliveryTarget(input: {
     if (!Number.isFinite(sourceGain) || sourceGain < 0) {
         throw new Error('Invalid delivery PCM gain.');
     }
-    let samplePeak = 0;
+    let samplePeak: number | undefined;
     const truePeak = createTruePeakAccumulator(source.numberOfChannels);
     const replay = async (relativeGatePower?: number) => {
         let loudness: ReturnType<typeof createIntegratedLoudnessAccumulator> | undefined;
@@ -79,12 +102,9 @@ export async function prepareDeliveryTarget(input: {
                 relativeGatePower,
             });
         }
-        let blocks = 0;
-        for (let start = 0; start < source.length; start += 4096) {
-            checkCancelled();
-            const channels = readExportPcmBlock({ source, start, length: Math.min(4096, source.length - start) });
+        await replayInBlocks(source, checkCancelled, (channels) => {
             if (relativeGatePower === undefined) {
-                samplePeak = includeFiniteSamples(samplePeak, channels);
+                samplePeak = includeFiniteSamples(samplePeak ?? 0, channels);
             }
             if (loudness) {
                 let measured: readonly Float32Array[];
@@ -98,16 +118,17 @@ export async function prepareDeliveryTarget(input: {
                     truePeak.push(measured);
                 }
             }
-            // Real tasks let cancellation/UI events run, bounded independently of programme length.
-            if (++blocks % 4 === 0) {
-                await new Promise<void>((resolve) => setTimeout(resolve, 0));
-                checkCancelled();
-            }
-        }
-        checkCancelled();
+        });
         return loudness;
     };
-    const first = await replay();
+    // A normalised file answers to its own loudness target, never to the set it travels with.
+    const setPeak = target.normalization === 'off' ? input.source.setPeak : undefined;
+    checkCancelled();
+    let first: Awaited<ReturnType<typeof replay>>;
+    if (setPeak === undefined) {
+        samplePeak = 0;
+        first = await replay();
+    }
     const second = first ? await replay(first.relativeGatePower()) : undefined;
     let normalization: ReturnType<typeof normalizeExportBuffer> | undefined;
     if (second) {
@@ -122,6 +143,7 @@ export async function prepareDeliveryTarget(input: {
     // AudioBuffer's PCM access lives on its prototype and requires its original receiver.
     const prepared = createPreparedSource(source, {
         samplePeak,
+        setPeak,
         gain: sourceGain * (normalization?.appliedGain ?? 1),
         normalized: target.normalization === 'r128',
     });

@@ -9,7 +9,13 @@ import {
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { automationStore } from '#/modules/Automation/stores';
-import { clearHandlerRegistry, macroStore, registerHandlerMap, undoStore } from '#/modules/Command/stores';
+import {
+    clearHandlerRegistry,
+    macroStore,
+    registerHandlerMap,
+    undoHistoryStore,
+    undoStore,
+} from '#/modules/Command/stores';
 import {
     clearUndoHistory,
     executeAppAction,
@@ -22,6 +28,7 @@ import {
 } from '#/modules/Command/useCases';
 import {
     createCrdtDoc,
+    getCrdtDoc,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
     resetCrdtProjectAuthority,
@@ -1052,6 +1059,209 @@ describe('clip edits batched with actions the plan does not project', () => {
             split,
         ]);
         expect(observed).toEqual(expected);
+    });
+
+    describe('batched clip nudge automation undo accuracy (#7725)', () => {
+        function seedMidiClipWithPoints(startBeat: number, endBeat: number, beats: number[]): void {
+            seedMidiClip({ startBeat, endBeat });
+            automationStore.set({
+                lanes: [
+                    {
+                        id: 'clip-lane',
+                        trackId: 'track-1',
+                        clipId: CLIP_ID,
+                        parameterId: 'gain',
+                        parameterName: 'Gain',
+                        points: beats.map((beat, index) => ({
+                            id: `pt-${index + 1}`,
+                            beat,
+                            value: (index + 1) / (beats.length + 1),
+                            curve: 'linear' as const,
+                            tension: 0,
+                        })),
+                        objects: [],
+                        visible: true,
+                        enabled: true,
+                        collapsed: false,
+                        minValue: 0,
+                        maxValue: 1,
+                    },
+                ],
+            });
+            flushAutomergeStorageWrites();
+        }
+
+        function readStoreLaneBeats(): number[] {
+            const lane = automationStore.value?.lanes.find((candidate) => candidate.clipId === CLIP_ID);
+            return (lane?.points ?? []).map((point) => point.beat);
+        }
+
+        function readCrdtLaneBeats(): number[] {
+            const doc = getCrdtDoc<{
+                automation?: { lanes?: Array<{ clipId?: string; points: Array<{ beat: number }> }> };
+            }>('root');
+            const lane = doc?.automation?.lanes?.find((candidate) => candidate.clipId === CLIP_ID);
+            return (lane?.points ?? []).map((point) => point.beat);
+        }
+
+        function readUndoNudgePayloads(): Array<Extract<AppAction, { type: 'nudgeClip' }>['payload']> {
+            const entries = undoHistoryStore.value?.past ?? [];
+            return entries
+                .filter(
+                    (
+                        entry
+                    ): entry is Extract<(typeof entries)[number], { kind: 'action' }> & {
+                        inverseAction: Extract<AppAction, { type: 'nudgeClip' }>;
+                    } =>
+                        entry.kind === 'action' &&
+                        entry.groupId === ATOMIC_OPTIONS.groupId &&
+                        entry.inverseAction?.type === 'nudgeClip'
+                )
+                .map((entry) => entry.inverseAction.payload);
+        }
+
+        it('restores exact pre-batch automation points after a clamped-to-0 double nudge batch', async () => {
+            seedMidiClipWithPoints(1, 9, [0.5, 1.25]);
+
+            const result = await executeAppActionBatch([nudgeBy(-2), nudgeBy(0)], ATOMIC_OPTIONS);
+            expect(result.status).toBe('committed');
+            expect([clipA()?.startBeat, clipA()?.endBeat]).toEqual([0, 8]);
+            expect(readStoreLaneBeats()).toEqual([0, 0.25]);
+            expect(readCrdtLaneBeats()).toEqual([0, 0.25]);
+
+            const nudgeInverses = readUndoNudgePayloads();
+            expect(nudgeInverses).toHaveLength(2);
+            expect(nudgeInverses[0]?.expectedAutomationLanes?.[0]?.points.map((p) => p.beat)).toEqual([0, 0.25]);
+            expect(nudgeInverses[0]?.automationLanes?.[0]?.points.map((p) => p.beat)).toEqual([0.5, 1.25]);
+            expect(nudgeInverses[1]?.expectedAutomationLanes?.[0]?.points.map((p) => p.beat)).toEqual([0, 0.25]);
+            expect(nudgeInverses[1]?.automationLanes?.[0]?.points.map((p) => p.beat)).toEqual([0, 0.25]);
+
+            await undo();
+            expect(notifications).toEqual([]);
+            expect([clipA()?.startBeat, clipA()?.endBeat]).toEqual([1, 9]);
+            expect(readStoreLaneBeats()).toEqual([0.5, 1.25]);
+            expect(readCrdtLaneBeats()).toEqual([0.5, 1.25]);
+
+            await redo();
+            expect(notifications).toEqual([]);
+            expect([clipA()?.startBeat, clipA()?.endBeat]).toEqual([0, 8]);
+            expect(readStoreLaneBeats()).toEqual([0, 0.25]);
+            expect(readCrdtLaneBeats()).toEqual([0, 0.25]);
+        });
+
+        it('restores exact pre-batch automation points after a trimClipStart then clamped nudgeClip batch', async () => {
+            seedMidiClipWithPoints(0, 8, [1]);
+
+            const result = await executeAppActionBatch([trimStartTo(2), nudgeBy(-2)], ATOMIC_OPTIONS);
+            expect(result.status).toBe('committed');
+            expect([clipA()?.startBeat, clipA()?.endBeat]).toEqual([0, 6]);
+            expect(readStoreLaneBeats()).toEqual([0]);
+            expect(readCrdtLaneBeats()).toEqual([0]);
+
+            const nudgeInverses = readUndoNudgePayloads();
+            expect(nudgeInverses).toHaveLength(1);
+            expect(nudgeInverses[0]?.expectedAutomationLanes?.[0]?.points.map((p) => p.beat)).toEqual([0]);
+            expect(nudgeInverses[0]?.automationLanes?.[0]?.points.map((p) => p.beat)).toEqual([1]);
+
+            await undo();
+            expect(notifications).toEqual([]);
+            expect([clipA()?.startBeat, clipA()?.endBeat]).toEqual([0, 8]);
+            expect(readStoreLaneBeats()).toEqual([1]);
+            expect(readCrdtLaneBeats()).toEqual([1]);
+
+            await redo();
+            expect(notifications).toEqual([]);
+            expect([clipA()?.startBeat, clipA()?.endBeat]).toEqual([0, 6]);
+            expect(readStoreLaneBeats()).toEqual([0]);
+            expect(readCrdtLaneBeats()).toEqual([0]);
+        });
+
+        it('chains prefix projections across multiple nudges so clamped points restore exactly', async () => {
+            seedMidiClipWithPoints(1, 9, [0.5, 1.25]);
+
+            const result = await executeAppActionBatch([nudgeBy(-2), nudgeBy(1)], ATOMIC_OPTIONS);
+            expect(result.status).toBe('committed');
+            expect([clipA()?.startBeat, clipA()?.endBeat]).toEqual([1, 9]);
+            expect(readStoreLaneBeats()).toEqual([1, 1.25]);
+            expect(readCrdtLaneBeats()).toEqual([1, 1.25]);
+
+            const nudgeInverses = readUndoNudgePayloads();
+            expect(nudgeInverses).toHaveLength(2);
+            expect(nudgeInverses[0]?.expectedAutomationLanes?.[0]?.points.map((p) => p.beat)).toEqual([0, 0.25]);
+            expect(nudgeInverses[0]?.automationLanes?.[0]?.points.map((p) => p.beat)).toEqual([0.5, 1.25]);
+            expect(nudgeInverses[1]?.expectedAutomationLanes?.[0]?.points.map((p) => p.beat)).toEqual([1, 1.25]);
+            expect(nudgeInverses[1]?.automationLanes?.[0]?.points.map((p) => p.beat)).toEqual([0, 0.25]);
+
+            await undo();
+            expect(notifications).toEqual([]);
+            expect([clipA()?.startBeat, clipA()?.endBeat]).toEqual([1, 9]);
+            expect(readStoreLaneBeats()).toEqual([0.5, 1.25]);
+            expect(readCrdtLaneBeats()).toEqual([0.5, 1.25]);
+
+            await redo();
+            expect(notifications).toEqual([]);
+            expect([clipA()?.startBeat, clipA()?.endBeat]).toEqual([1, 9]);
+            expect(readStoreLaneBeats()).toEqual([1, 1.25]);
+            expect(readCrdtLaneBeats()).toEqual([1, 1.25]);
+        });
+
+        it('refuses undo when a peer mutates the clip automation lane after a batched trim and nudge', async () => {
+            seedMidiClipWithPoints(0, 8, [1]);
+
+            const result = await executeAppActionBatch([trimStartTo(2), nudgeBy(-2)], ATOMIC_OPTIONS);
+            expect(result.status).toBe('committed');
+            expect([clipA()?.startBeat, clipA()?.endBeat]).toEqual([0, 6]);
+
+            const current = automationStore.value;
+            if (!current) {
+                throw new Error('Expected automation store state');
+            }
+            automationStore.set({
+                lanes: current.lanes.map((lane) => ({
+                    ...lane,
+                    points: lane.points.map((point) => ({ ...point, beat: 3 })),
+                })),
+            });
+            flushAutomergeStorageWrites();
+
+            await undo();
+
+            expect([clipA()?.startBeat, clipA()?.endBeat]).toEqual([0, 6]);
+            expect(readStoreLaneBeats()).toEqual([3]);
+            expect(readCrdtLaneBeats()).toEqual([3]);
+            expect(notifications).toEqual([
+                expect.objectContaining({ level: 'warning', message: expect.stringContaining('Cannot undo') }),
+            ]);
+        });
+
+        it('refuses undo when a peer mutates the clip automation lane after a batched nudge and trim', async () => {
+            seedMidiClipWithPoints(1, 9, [0.5, 1.25]);
+
+            const result = await executeAppActionBatch([nudgeBy(-2), trimStartTo(2)], ATOMIC_OPTIONS);
+            expect(result.status).toBe('committed');
+            expect([clipA()?.startBeat, clipA()?.endBeat]).toEqual([2, 8]);
+
+            const current = automationStore.value;
+            if (!current) {
+                throw new Error('Expected automation store state');
+            }
+            automationStore.set({
+                lanes: current.lanes.map((lane) => ({
+                    ...lane,
+                    points: lane.points.map((point, index) => ({ ...point, beat: index === 0 ? 4 : 5 })),
+                })),
+            });
+            flushAutomergeStorageWrites();
+
+            await undo();
+
+            expect([clipA()?.startBeat, clipA()?.endBeat]).toEqual([2, 8]);
+            expect(readStoreLaneBeats()).toEqual([4, 5]);
+            expect(readCrdtLaneBeats()).toEqual([4, 5]);
+            expect(notifications).toEqual([
+                expect.objectContaining({ level: 'warning', message: expect.stringContaining('Cannot undo') }),
+            ]);
+        });
     });
 
     describe('edits a peer makes are still refused', () => {

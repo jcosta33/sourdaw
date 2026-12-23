@@ -106,6 +106,7 @@ export type ArrangementDeviceAppAction =
                     stateChunk: string;
                     expectedInstanceId: string;
                     expectedStateChunk: string | null;
+                    portableId?: string;
                 }
               | { intent: 'replacement'; deviceId: string; stateChunk: string };
       }

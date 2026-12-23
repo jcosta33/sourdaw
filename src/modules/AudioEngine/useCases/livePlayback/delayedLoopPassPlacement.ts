@@ -11,8 +11,12 @@
  *
  * - `every-pass`: the loop's own material the delay keeps inside the loop, and
  *   everything when nothing loops or nothing is delayed.
- * - `entry-pass`: material written before the loop start. Only the pass that
- *   enters the loop from before it plays that stretch of the timeline.
+ * - `entry-pass`: material written before the loop start whose delayed frame
+ *   stays before the loop end. Only the pass that enters the loop from before
+ *   it plays that stretch of the timeline.
+ * - `post-entry-pass`: lead-in material written before the loop start whose
+ *   delayed frame reaches or passes the loop end, folded modulo the loop length
+ *   to sound once on the pass after the entry pass.
  * - `later-passes`: loop material the delay pushes past the loop end, placed at
  *   `loopStart + overshoot`. The pass that wrote it has ended by then, so it
  *   sounds on every pass after the first.
@@ -21,7 +25,7 @@
 import { secondsToFrames } from './secondsToFrames';
 
 /** The passes a delayed piece of material sounds on. */
-export type LoopPassScope = 'every-pass' | 'entry-pass' | 'later-passes';
+export type LoopPassScope = 'every-pass' | 'entry-pass' | 'post-entry-pass' | 'later-passes';
 
 export type LoopPassPlacement = Readonly<{ time: number; scope: LoopPassScope }>;
 
@@ -59,12 +63,12 @@ export function placeDelayedInLoopPass(
     }
     const loopStartFrame = secondsToFrames(loop.startSeconds, sampleRate);
     const loopEndFrame = secondsToFrames(loop.endSeconds, sampleRate);
-    if (writtenFrame < loopStartFrame) {
-        return { time: delayed, scope: 'entry-pass' };
-    }
     if (delayedFrame < loopEndFrame) {
-        return { time: delayed, scope: 'every-pass' };
+        return { time: delayed, scope: writtenFrame < loopStartFrame ? 'entry-pass' : 'every-pass' };
     }
     const overshootFrames = (delayedFrame - loopEndFrame) % (loopEndFrame - loopStartFrame);
-    return { time: (loopStartFrame + overshootFrames) / sampleRate, scope: 'later-passes' };
+    return {
+        time: (loopStartFrame + overshootFrames) / sampleRate,
+        scope: writtenFrame < loopStartFrame ? 'post-entry-pass' : 'later-passes',
+    };
 }

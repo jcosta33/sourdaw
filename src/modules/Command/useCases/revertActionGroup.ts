@@ -24,10 +24,6 @@ import { UNDO_CONFLICT } from './undoResult';
  * restore anchorless — a slip's captured offset verbatim, rows unmoved — not
  * replay the fresh-action mint or wrap laws.
  */
-function revertEntry(entry: UndoEntry, authorizeFirstHandler?: () => string | null): Promise<boolean> {
-    return runPreparedUndoReplay({ entries: [entry] }, () => replayEntryInverse(entry, authorizeFirstHandler));
-}
-
 async function replayEntryInverse(entry: UndoEntry, authorizeFirstHandler?: () => string | null): Promise<boolean> {
     if (entry.kind === 'callback') {
         if (!runCallbackTransition(entry.undo, UNDO_CONFLICT, { entry })) {
@@ -79,32 +75,35 @@ async function revertActionGroupImpl(groupId: string): Promise<void> {
         throw new AppActionConflictError('trimClipStart', 'A callback prefix cannot prove the legacy trim coordinates');
     }
 
-    const revertedEntries: UndoEntry[] = [];
-    let failure: unknown;
-    for (let index = groupEntries.length - 1; index >= 0; index--) {
-        const entry = groupEntries[index]!;
-        try {
-            const remainingInverses = groupEntries
-                .slice(0, index + 1)
-                .reverse()
-                .flatMap((candidate) =>
-                    isActionEntry(candidate) && candidate.inverseAction ? [candidate.inverseAction] : []
-                );
-            let authorizeReplay: (() => string | null) | undefined;
-            if (hasLegacyTrim) {
-                authorizeReplay = () => getLegacyInverseReplayFailure(remainingInverses, 'revertActionGroup');
+    const { revertedEntries, failure } = await runPreparedUndoReplay({ entries: groupEntries }, async () => {
+        const revertedEntries: UndoEntry[] = [];
+        let failure: unknown;
+        for (let index = groupEntries.length - 1; index >= 0; index--) {
+            const entry = groupEntries[index]!;
+            try {
+                const remainingInverses = groupEntries
+                    .slice(0, index + 1)
+                    .reverse()
+                    .flatMap((candidate) =>
+                        isActionEntry(candidate) && candidate.inverseAction ? [candidate.inverseAction] : []
+                    );
+                let authorizeReplay: (() => string | null) | undefined;
+                if (hasLegacyTrim) {
+                    authorizeReplay = () => getLegacyInverseReplayFailure(remainingInverses, 'revertActionGroup');
+                }
+                if (await replayEntryInverse(entry, authorizeReplay)) {
+                    revertedEntries.unshift(entry);
+                }
+            } catch (error) {
+                if (isAppActionCommittedError(error)) {
+                    revertedEntries.unshift(entry);
+                }
+                failure = error;
+                break;
             }
-            if (await revertEntry(entry, authorizeReplay)) {
-                revertedEntries.unshift(entry);
-            }
-        } catch (error) {
-            if (isAppActionCommittedError(error)) {
-                revertedEntries.unshift(entry);
-            }
-            failure = error;
-            break;
         }
-    }
+        return { revertedEntries, failure };
+    });
 
     commitRevertedEntries(revertedEntries);
     if (failure !== undefined) {

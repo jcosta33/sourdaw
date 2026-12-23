@@ -13,8 +13,11 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { type TempoTimeline } from '../../models/TempoTimeline';
 import { type Clip, type Track } from '../../models/Track';
 import { resolveEligibleClipWriteTarget } from '../../stores/resolveEligibleClipWriteTarget';
+import { takeLaneStore } from '../../stores/takeLaneStore';
 import { trackStore, type TrackStoreState } from '../../stores/trackStore';
 import { audioSourceAtBeat } from '../clipEditing/audioSourceAtBeat';
+import { stripCutEdgeMicroFades } from '../clipEditing/stripCutEdgeMicroFades';
+import { resolveClipsWithComping } from '../resolveComping';
 import { collectTracksClipBufferIds } from '../timeOperations/collectTracksClipBufferIds';
 
 import { BOUNCE_SOURCE_CHANGED_MESSAGE } from './bounceAuthorityConstants';
@@ -22,6 +25,7 @@ import { captureSelectionBounceRawAuthority } from './captureSelectionBounceRawA
 import { captureSelectionBounceSource } from './captureSelectionBounceSource';
 import { detectSilentBake } from './detectSilentBake';
 import { renderTrackOffline, type RenderScheduleTally } from './renderOffline';
+import { resolveBouncedClipMicroFadeFlags } from './resolveBouncedClipMicroFadeFlags';
 import { runBounceAutomergeTransaction } from './runBounceAutomergeTransaction';
 import { type MidiClipDataSnapshot, pushSelectionBounceUndo } from './selectionBounceUndo';
 
@@ -218,6 +222,8 @@ export async function bounceSelection(
     const track = source.track;
 
     let scheduleTally: RenderScheduleTally = { scheduledNotes: 0, scheduledBuffers: [], withheldDeviceTypes: [] };
+    let hasPreEdgeSound = false;
+    let preEdgeMatchesMicroFadeOut = false;
     // Same refusal channel as `bounceTrack`: the render throws rather than hand
     // back a buffer missing a device the session is sounding, and this bounce is
     // the most destructive of the bake paths — it removes MIDI data outright —
@@ -228,6 +234,10 @@ export async function bounceSelection(
             abortSignal: options.signal,
             onScheduled: (tally) => {
                 scheduleTally = tally;
+            },
+            onRenderedEdge: (edge) => {
+                hasPreEdgeSound = edge.hasPreEdgeSound;
+                preEdgeMatchesMicroFadeOut = edge.preEdgeMatchesMicroFadeOut;
             },
             cropPrintedLatency: true,
         });
@@ -330,22 +340,28 @@ export async function bounceSelection(
                 // The fragment anchor follows the basis it creates (#4988):
                 // `bouncedRightContentEntry`.
                 keptClips.push(
-                    {
-                        ...clip,
-                        endBeat: startBeat,
-                        name: `${clip.name} (L)`,
-                        fadeOutBeats: 0,
-                        ...bouncedLeftContentEntry(clip),
-                    },
-                    {
-                        ...clip,
-                        id: rightClipId,
-                        startBeat: endBeat,
-                        name: `${clip.name} (R)`,
-                        fadeInBeats: 0,
-                        audioOffsetBeats: (clip.audioOffsetBeats ?? 0) + (endBeat - clip.startBeat),
-                        ...rightSource,
-                    }
+                    stripCutEdgeMicroFades(
+                        {
+                            ...clip,
+                            endBeat: startBeat,
+                            name: `${clip.name} (L)`,
+                            fadeOutBeats: 0,
+                            ...bouncedLeftContentEntry(clip),
+                        },
+                        { start: false, end: true }
+                    ),
+                    stripCutEdgeMicroFades(
+                        {
+                            ...clip,
+                            id: rightClipId,
+                            startBeat: endBeat,
+                            name: `${clip.name} (R)`,
+                            fadeInBeats: 0,
+                            audioOffsetBeats: (clip.audioOffsetBeats ?? 0) + (endBeat - clip.startBeat),
+                            ...rightSource,
+                        },
+                        { start: true, end: false }
+                    )
                 );
                 if (clip.type === 'midi') {
                     generatedMidiClipIds.push(rightClipId);
@@ -362,7 +378,12 @@ export async function bounceSelection(
             if (clip.startBeat < startBeat) {
                 // Crosses the left edge: keep the left part; in-selection notes
                 // move to a throwaway id and are removed.
-                keptClips.push({ ...clip, endBeat: startBeat, fadeOutBeats: 0, ...bouncedLeftContentEntry(clip) });
+                keptClips.push(
+                    stripCutEdgeMicroFades(
+                        { ...clip, endBeat: startBeat, fadeOutBeats: 0, ...bouncedLeftContentEntry(clip) },
+                        { start: false, end: true }
+                    )
+                );
                 if (clip.type === 'midi') {
                     const mediaSplit = startBeat - clip.startBeat + (clip.midiOffsetBeats ?? 0);
                     const discardId = `clip-bsel-discard-${crypto.randomUUID().slice(0, 8)}`;
@@ -385,14 +406,19 @@ export async function bounceSelection(
             const rightClipId = `clip-bsel-${crypto.randomUUID().slice(0, 8)}`;
             keptRightClipIds.push(rightClipId);
             // Same per-basis law as the spanning fragment above (#4988).
-            keptClips.push({
-                ...clip,
-                id: rightClipId,
-                startBeat: endBeat,
-                fadeInBeats: 0,
-                audioOffsetBeats: (clip.audioOffsetBeats ?? 0) + (endBeat - clip.startBeat),
-                ...rightSource,
-            });
+            keptClips.push(
+                stripCutEdgeMicroFades(
+                    {
+                        ...clip,
+                        id: rightClipId,
+                        startBeat: endBeat,
+                        fadeInBeats: 0,
+                        audioOffsetBeats: (clip.audioOffsetBeats ?? 0) + (endBeat - clip.startBeat),
+                        ...rightSource,
+                    },
+                    { start: true, end: false }
+                )
+            );
             if (clip.type === 'midi') {
                 generatedMidiClipIds.push(rightClipId);
                 const mediaSplit = endBeat - clip.startBeat + (clip.midiOffsetBeats ?? 0);
@@ -417,6 +443,11 @@ export async function bounceSelection(
             midiSnapshotsBefore.set(clipId, captureMidiClipData(clipId));
         }
 
+        const hasActiveCompRegions =
+            takeLaneStore.value?.lanes.some(
+                (lane) => lane.trackId === track.id && lane.activeCompRegions.length > 0
+            ) === true;
+        const edgeCheckClips = hasActiveCompRegions ? resolveClipsWithComping(track.id, track.clips) : track.clips;
         const audioBufferId = `bounce-sel-${trackId}-${crypto.randomUUID()}`;
         const bouncedClip: Clip = {
             id: `bounced-sel-${crypto.randomUUID()}`,
@@ -432,6 +463,14 @@ export async function bounceSelection(
             color: '',
             locked: false,
             muted: false,
+            ...resolveBouncedClipMicroFadeFlags({
+                clips: edgeCheckClips,
+                startBeat,
+                endBeat,
+                renderedBuffer,
+                hasPreEdgeSound,
+                preEdgeMatchesMicroFadeOut,
+            }),
         };
 
         commitBounceSelectionWrites({

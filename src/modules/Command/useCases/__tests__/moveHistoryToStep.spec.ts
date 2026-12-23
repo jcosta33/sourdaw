@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { fillUndoRecordingSettlementPort } from '../../__tests__/fillRegisteredPorts';
 import { moveHistoryToStep } from '../moveHistoryToStep';
+import { undoRecordingSettlementPort } from '../undoRecordingSettlementPort';
 
 import type { ActionUndoEntry } from '../../models/UndoEntry';
 import type { UndoStoreState } from '../../stores/undoStore';
@@ -91,6 +93,7 @@ function mockRedoConsumingHead(): void {
 
 describe('moveHistoryToStep', () => {
     beforeEach(() => {
+        fillUndoRecordingSettlementPort();
         mocks.redo.mockReset();
         mocks.undo.mockReset();
         mocks.undoTreeMoveTo.mockReset();
@@ -288,5 +291,75 @@ describe('moveHistoryToStep', () => {
         await moveHistoryToStep('three');
 
         expect(mocks.redo).toHaveBeenCalledTimes(1);
+    });
+
+    it('waits for recording settlement before deciding E0 is already newest (#8337)', async () => {
+        mockUndoConsumingHead();
+        const entered = Promise.withResolvers<void>();
+        const gate = Promise.withResolvers<void>();
+        undoRecordingSettlementPort.setProvider(async () => {
+            entered.resolve();
+            await gate.promise;
+        });
+
+        mocks.undoStoreValue.value = {
+            past: [actionEntry('E0')],
+            future: [],
+        };
+
+        let settled = false;
+        const movePromise = moveHistoryToStep('E0').then(() => {
+            settled = true;
+            return undefined;
+        });
+        await entered.promise;
+
+        expect(settled).toBe(false);
+        expect(mocks.undo).not.toHaveBeenCalled();
+
+        mocks.undoStoreValue.value = {
+            past: [actionEntry('E0'), actionEntry('E1')],
+            future: [],
+        };
+        gate.resolve();
+
+        await movePromise;
+        expect(mocks.undo).toHaveBeenCalledExactlyOnceWith({ stepOverConflicts: false });
+        expect(mocks.undoStoreValue.value.past.map((entry) => entry.id)).toEqual(['E0']);
+    });
+
+    it('waits for recording settlement before redoing a stale future target (#8337)', async () => {
+        mockRedoConsumingHead();
+        const entered = Promise.withResolvers<void>();
+        const gate = Promise.withResolvers<void>();
+        undoRecordingSettlementPort.setProvider(async () => {
+            entered.resolve();
+            await gate.promise;
+        });
+
+        mocks.undoStoreValue.value = {
+            past: [actionEntry('E0')],
+            future: [actionEntry('F1')],
+        };
+
+        let settled = false;
+        const movePromise = moveHistoryToStep('F1').then(() => {
+            settled = true;
+            return undefined;
+        });
+        await entered.promise;
+
+        expect(settled).toBe(false);
+        expect(mocks.redo).not.toHaveBeenCalled();
+
+        mocks.undoStoreValue.value = {
+            past: [actionEntry('E0'), actionEntry('E1')],
+            future: [],
+        };
+        gate.resolve();
+
+        await movePromise;
+        expect(mocks.redo).not.toHaveBeenCalled();
+        expect(mocks.undoStoreValue.value.past.map((entry) => entry.id)).toEqual(['E0', 'E1']);
     });
 });

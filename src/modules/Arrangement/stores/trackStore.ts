@@ -6,6 +6,8 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { type CrdtEntityIdentityByField } from '#/infra/store/storage/reconcileCrdtSlot';
 import { hasValidAudioSourceState } from '#/utils/audioSourceTime';
+import { deduplicateTrackIds } from '#/utils/deduplicateTrackIds';
+import { readPortablePluginId } from '#/utils/readPortablePluginId';
 import { valuesEqual } from '#/utils/structuralEquality';
 import { breakTrackParentCycles } from '#/utils/trackParentCycles';
 
@@ -15,6 +17,7 @@ import {
 } from '../models/StoredDeviceParameterMigration';
 import { normalizeTrack } from '../models/Track';
 
+import { applySkipMicroFadeFlags } from './applySkipMicroFadeFlags';
 import { decodeRebasedTrackSnapshot } from './decodeRebasedTrackSnapshot';
 import {
     captureTempoAudioSourceTrackMetadata,
@@ -361,6 +364,7 @@ function normalize_clip(value: unknown): Clip | null {
     if (knead_state) {
         clip.kneadState = knead_state;
     }
+    applySkipMicroFadeFlags(value, clip);
 
     return clip;
 }
@@ -404,6 +408,10 @@ function normalize_device(value: unknown): Device | null {
     }
     if (typeof value.externalStateChunk === 'string') {
         device.externalStateChunk = value.externalStateChunk;
+    }
+    const portablePluginId = readPortablePluginId(value.externalPluginPortableId);
+    if (portablePluginId !== undefined) {
+        device.externalPluginPortableId = portablePluginId;
     }
     const device_state = normalize_device_state(value.deviceState);
     if (device_state) {
@@ -834,7 +842,7 @@ function normalize_tracks(value: unknown): Track[] {
         return [];
     }
 
-    return breakTrackParentCycles(value.map(normalize_track_row).filter(is_not_null));
+    return breakTrackParentCycles(deduplicateTrackIds(value.map(normalize_track_row).filter(is_not_null)));
 }
 
 export function sanitizeTrackSnapshot(value: unknown): TrackSnapshotState {

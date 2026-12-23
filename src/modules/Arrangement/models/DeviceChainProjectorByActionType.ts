@@ -324,6 +324,7 @@ export const deviceChainProjectorByActionType: {
     createProjectFromTemplate: null,
     setProductionBrief: null,
     repairProjectData: null,
+    setProjectTuning: null,
     createVcaGroup: null,
     assignToVca: null,
     removeFromVca: null,

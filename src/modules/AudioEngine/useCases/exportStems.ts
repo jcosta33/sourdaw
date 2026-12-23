@@ -285,7 +285,12 @@ export const exportStems: ExportStemsFn = async function exportStems(
         const frameCount = clampRenderFrameCount({ durationSeconds, sampleRate, onWarning });
         const onStem = typeof optsOrBeats === 'object' ? optsOrBeats.onStem : undefined;
         if (typeof optsOrBeats === 'object') {
-            optsOrBeats.onStemPlan?.(eligible.map((track) => track.id));
+            await optsOrBeats.onStemPlan?.(
+                eligible.map((track) => track.id),
+                // Every stem context is stereo, and the history before the region is cropped away.
+                { frameCount: Math.min(frameCount, outputFrameCount), channelCount: 2 }
+            );
+            checkCancel(cancellationSignal);
         }
         const failures: { trackId: string; reason: string }[] = [];
         let successful = 0;

@@ -39,24 +39,27 @@ function createRuntimeGraphTopologyNode(track: Track): RuntimeGraphTopologyNode 
     return {
         id: track.id,
         kind: track.kind,
-        devices: track.devices
-            .filter((device) => !isMidiTransformDevice(device.type))
-            .map((device) => ({
-                id: device.id,
-                type: device.type,
-                ...(device.externalInstanceId !== undefined ? { externalInstanceId: device.externalInstanceId } : {}),
-                parameterIds: Object.keys(device.parameterValues).sort((left, right) => left.localeCompare(right)),
-            })),
+        devices: track.devices.map((device) => ({
+            id: device.id,
+            type: device.type,
+            ...(device.externalInstanceId !== undefined ? { externalInstanceId: device.externalInstanceId } : {}),
+            parameterIds: Object.keys(device.parameterValues).sort((left, right) => left.localeCompare(right)),
+        })),
     };
 }
 
-/** Scheduler instruments remain project/native truth but have no Web Audio chain node. */
+/** Scheduler instruments and MIDI-transform devices remain project/native truth but have no Web Audio chain node. */
 function createWebAudioGraphTopologyNode(track: Track): RuntimeGraphTopologyNode {
     const node = createRuntimeGraphTopologyNode(track);
     return {
         ...node,
         devices: node.devices
-            .filter((device) => !isBuiltinSynthDevice(device.type) && !isDrumDevice(device.type))
+            .filter(
+                (device) =>
+                    !isBuiltinSynthDevice(device.type) &&
+                    !isDrumDevice(device.type) &&
+                    !isMidiTransformDevice(device.type)
+            )
             // These devices persist sparse patch fields without changing the node's declared controls.
             .map((device) => {
                 const parameterIds = WEB_AUDIO_CONTROL_IDS.get(device.type);

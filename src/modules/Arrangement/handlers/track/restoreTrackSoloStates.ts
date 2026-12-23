@@ -3,6 +3,7 @@ import { createHandler } from '#/utils/createHandler';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { restoreTrackSoloStates } from '../../useCases/toggleTrackState/restoreTrackSoloStates';
 
+import { isRestoreTrackSoloStatesPayload } from './isTrackSoloStatesSessionEntry';
 import { toSoloStateExecutionResult } from './toSoloStateExecutionResult';
 
 type TrackSoloState = { trackId: string; soloed: boolean };
@@ -42,5 +43,6 @@ export const handleRestoreTrackSoloStates = createHandler<'restoreTrackSoloState
     isNoop: (action) =>
         haveSameTrackIds(action.payload.expected, action.payload.replacement) &&
         statesMatch(action.payload.replacement),
+    validateSessionActionArguments: isRestoreTrackSoloStatesPayload,
     undoable: false,
 });

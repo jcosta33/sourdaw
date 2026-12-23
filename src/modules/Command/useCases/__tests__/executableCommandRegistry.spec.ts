@@ -1886,19 +1886,35 @@ const EXPECTED_GROUNDING = [
         actionType: 'trimClipStart',
         intentPhrases: ['trim clip start', 'trim start'],
         targetRules: [{ argument: 'clipId', capability: 'editable-clip' }],
-        valueRules: [{ argument: 'newStartBeat', kind: 'number-if-present', requiredInPrompt: true }],
+        valueRules: [
+            {
+                argument: 'newStartBeat',
+                kind: 'number-if-present',
+                requiredInPrompt: true,
+                unit: 'beat-or-bar-position',
+            },
+        ],
     },
     {
         actionType: 'trimClipEnd',
         intentPhrases: ['trim clip end', 'trim end'],
         targetRules: [{ argument: 'clipId', capability: 'editable-clip' }],
-        valueRules: [{ argument: 'newEndBeat', kind: 'number-if-present', requiredInPrompt: true }],
+        valueRules: [
+            {
+                argument: 'newEndBeat',
+                kind: 'number-if-present',
+                requiredInPrompt: true,
+                unit: 'beat-or-bar-position',
+            },
+        ],
     },
     {
         actionType: 'nudgeClip',
         intentPhrases: ['nudge clip', 'nudge'],
         targetRules: [{ argument: 'clipId', capability: 'editable-clip' }],
-        valueRules: [{ argument: 'beats', kind: 'number-if-present', requiredInPrompt: true }],
+        valueRules: [
+            { argument: 'beats', kind: 'number-if-present', requiredInPrompt: true, unit: 'beat-or-bar-delta' },
+        ],
     },
     {
         actionType: 'slipClipContent',

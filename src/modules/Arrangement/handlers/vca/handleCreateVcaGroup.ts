@@ -5,6 +5,7 @@ import { captureLegacyVcaState } from '../../useCases/vca/captureLegacyVcaState'
 import { createVcaGroup } from '../../useCases/vca/createVcaGroup';
 import { getVcaGroups } from '../../useCases/vca/getVcaGroups';
 
+import { isCreateVcaGroupSessionEntry } from './isLegacyVcaSessionEntry';
 import { toVcaGainExecutionResult } from './toVcaGainExecutionResult';
 
 type CreateVcaGroupAction = Extract<AppAction, { type: 'createVcaGroup' }>;
@@ -35,5 +36,6 @@ export const handleCreateVcaGroup = createHandler<'createVcaGroup'>({
         };
     },
     isNoop: (alpha) => getVcaGroups().some((group) => group.id === ensureVcaGroupId(alpha)),
+    validateSessionEntry: isCreateVcaGroupSessionEntry,
     undoable: true,
 });

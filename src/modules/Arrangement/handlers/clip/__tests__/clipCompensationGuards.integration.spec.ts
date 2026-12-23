@@ -1029,11 +1029,25 @@ describe('clip edit compensation guards', () => {
             // The first nudge leaves the locked clip where it is, so the second plans against the real start.
             expect(description.inverseAction).toEqual({
                 type: 'nudgeClip',
-                payload: { clipId: 'clip-1', beats: 0, expectedPlacement: realPlacement, placement: realPlacement },
+                payload: {
+                    clipId: 'clip-1',
+                    beats: 0,
+                    expectedPlacement: realPlacement,
+                    placement: realPlacement,
+                    automationLanes: [],
+                    expectedAutomationLanes: [],
+                },
             });
             expect(description.redoAction).toEqual({
                 type: 'nudgeClip',
-                payload: { clipId: 'clip-1', beats: 1, expectedPlacement: realPlacement, placement: realPlacement },
+                payload: {
+                    clipId: 'clip-1',
+                    beats: 1,
+                    expectedPlacement: realPlacement,
+                    placement: realPlacement,
+                    automationLanes: [],
+                    expectedAutomationLanes: [],
+                },
             });
             const movesNothing: AppAction = {
                 type: 'nudgeClip',

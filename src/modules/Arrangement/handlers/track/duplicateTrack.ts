@@ -12,6 +12,8 @@ import { collectHostedPluginInstances } from '../../useCases/device/collectHoste
 import { duplicateTrack } from '../../useCases/duplicateTrack';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 
+import { isDuplicateTrackSessionEntry } from './isTrackLifecycleSessionEntry';
+
 type DuplicateTrackAction = { payload: { trackId: string; targetTrackId?: string; select?: boolean } };
 const duplicableTrackKinds: ReadonlySet<string> = new Set(['audio', 'midi', 'bus', 'folder']);
 
@@ -64,6 +66,7 @@ function finalizeDuplicateDescription(pending: PendingDuplicateDescription, comm
 }
 
 export const handleDuplicateTrack = createHandler<'duplicateTrack'>({
+    validateSessionEntry: isDuplicateTrackSessionEntry,
     materializeCommandArguments: (action) => {
         ensureTargetTrackId(action);
     },

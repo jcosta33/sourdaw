@@ -437,7 +437,15 @@ function isClip(value: unknown): value is ProjectClip {
         }) &&
         hasOptionalType({
             record: value,
-            keys: ['loopEnabled', 'generating', 'isGhost', 'isInlineEditing', 'isLinkedInstance'],
+            keys: [
+                'loopEnabled',
+                'generating',
+                'isGhost',
+                'isInlineEditing',
+                'isLinkedInstance',
+                'skipMicroFadeIn',
+                'skipMicroFadeOut',
+            ],
             type: 'boolean',
         }) &&
         hasOptionalType({
@@ -548,7 +556,7 @@ function isMidiPitchBend(value: unknown): boolean {
     return (
         isRecord(value) &&
         hasType({ record: value, keys: ['beat', 'value', 'channel'], type: 'number' }) &&
-        (value.channelScoped === undefined || typeof value.channelScoped === 'boolean')
+        ['channelScoped', 'noteStartOnly'].every((k) => value[k] === undefined || typeof value[k] === 'boolean')
     );
 }
 
@@ -708,7 +716,7 @@ function isCompRegion(value: unknown): boolean {
     return (
         isRecord(value) &&
         typeof value.takeId === 'string' &&
-        hasType({ record: value, keys: ['startBeat', 'endBeat'], type: 'number' }) &&
+        isValidTakeRange(value) &&
         (value.audioSource === undefined || isAudioSourceSnapshot(value.audioSource))
     );
 }

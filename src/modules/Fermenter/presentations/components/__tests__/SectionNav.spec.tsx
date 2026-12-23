@@ -70,6 +70,27 @@ describe('SectionNav', () => {
         }
     });
 
+    it('keeps the selected label its lit colour on hover while unselected tabs use foreground hover text', () => {
+        for (const [section, label] of SECTION_LABELS) {
+            const { unmount } = renderSectionNav(section);
+            const selectedTab = screen.getByRole('tab', { name: label });
+            expect(selectedTab).toHaveAttribute('aria-selected', 'true');
+            expect(selectedTab).toHaveClass('hover:text-key-label');
+            expect(selectedTab).not.toHaveClass('hover:text-foreground');
+
+            for (const [unselectedSection, unselectedLabel] of SECTION_LABELS) {
+                if (unselectedSection === section) {
+                    continue;
+                }
+                const unselectedTab = screen.getByRole('tab', { name: unselectedLabel });
+                expect(unselectedTab).toHaveAttribute('aria-selected', 'false');
+                expect(unselectedTab).toHaveClass('hover:text-foreground');
+                expect(unselectedTab).not.toHaveClass('hover:text-key-label');
+            }
+            unmount();
+        }
+    });
+
     it.each(SECTION_LABELS)('routes a %s tab click to onChange with that section id', (section, label) => {
         const onChange = vi.fn();
         renderSectionNav('osc', onChange);

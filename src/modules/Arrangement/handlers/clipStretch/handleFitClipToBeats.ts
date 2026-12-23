@@ -6,6 +6,8 @@ import { clampRatio } from '../../useCases/clipStretch/helpers';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
+import { isFitClipToBeatsSessionEntry } from './isClipStretchSessionEntry';
+
 type StretchableClip = {
     endBeat: number;
     startBeat: number;
@@ -84,5 +86,6 @@ export const handleFitClipToBeats = createHandler<'fitClipToBeats'>({
     },
     previewExecution: 'isolated-project',
     requiresAbortCompensation: false,
+    validateSessionEntry: isFitClipToBeatsSessionEntry,
     undoable: true,
 });

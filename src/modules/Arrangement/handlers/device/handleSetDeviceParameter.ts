@@ -3,7 +3,7 @@ import { type AutomationRecordingPolicy } from '#/modules/Automation/events';
 import { captureAutomationRecordingRollback } from '#/modules/Automation/useCases';
 import { createHandler } from '#/utils/createHandler';
 import { normalizeDeviceParameterValueUnit, type DeviceParameterValueUnit } from '#/utils/deviceParameterValueUnit';
-import { type HandlerSessionActionEntry, type HandlerValidationContext } from '#/utils/handlerContract';
+import { type HandlerValidationContext } from '#/utils/handlerContract';
 import { runAllEffects } from '#/utils/runEffects';
 
 import { getPluginById } from '../../models/DeviceParameter';
@@ -12,8 +12,9 @@ import { type Device } from '../../models/Track';
 import { getPlannedDevicePatchState } from '../../useCases/device/getPlannedDevicePatchState';
 import { setDeviceParameter } from '../../useCases/device/setDeviceParameter/setDeviceParameter';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
-import { sessionEntryAgreesOnAutomationRecordingPolicy } from '../automationRecordingPolicy';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
+
+import { validateSetDeviceParameterSessionEntry } from './validateSetDeviceParameterSessionEntry';
 
 function hasExecutionGuards(action: {
     payload: {
@@ -109,19 +110,6 @@ function nativeUnitMatches(
         action.payload.value >= parameter.minValue &&
         action.payload.value <= parameter.maxValue
     );
-}
-
-function sessionEntryAgreesOnValueUnit(entry: HandlerSessionActionEntry): boolean {
-    if (entry.action.type !== 'setDeviceParameter') {
-        return false;
-    }
-    const forwardUnit = entry.action.payload.valueUnit;
-    return [entry.inverseAction, entry.redoAction].every((replay) => {
-        if (replay === null || replay === undefined) {
-            return true;
-        }
-        return replay.type === 'setDeviceParameter' && replay.payload.valueUnit === forwardUnit;
-    });
 }
 
 function executionGuardsMatch(
@@ -313,8 +301,7 @@ export const handleSetDeviceParameter = createHandler<'setDeviceParameter'>({
         };
     },
     execute: handleGuardedSetDeviceParameter,
-    validateSessionEntry: (entry) =>
-        sessionEntryAgreesOnAutomationRecordingPolicy(entry) && sessionEntryAgreesOnValueUnit(entry),
+    validateSessionEntry: validateSetDeviceParameterSessionEntry,
     isNoop: (action) => {
         if (!executionGuardsMatch(action) || !nativeUnitMatches(action)) {
             return false;

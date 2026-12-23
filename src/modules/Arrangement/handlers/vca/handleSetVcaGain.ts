@@ -6,6 +6,7 @@ import { getVcaGroupsState } from '../../stores/vcaGroupStore';
 import { captureLegacyVcaState } from '../../useCases/vca/captureLegacyVcaState';
 import { setVcaGain } from '../../useCases/vca/setVcaGain';
 
+import { isSetVcaGainSessionEntry } from './isLegacyVcaSessionEntry';
 import { toVcaGainExecutionResult } from './toVcaGainExecutionResult';
 
 type Action = Extract<AppAction, { type: 'setVcaGain' }>;
@@ -68,5 +69,6 @@ export const handleSetVcaGain = createHandler<'setVcaGain'>({
         const requested = requestedGain(action, group.gain);
         return requested.ok && group.gain === requested.linear;
     },
+    validateSessionEntry: isSetVcaGainSessionEntry,
     undoable: true,
 });

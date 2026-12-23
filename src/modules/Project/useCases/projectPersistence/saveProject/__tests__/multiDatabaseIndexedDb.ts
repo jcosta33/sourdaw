@@ -275,15 +275,20 @@ class FakeObjectStore {
     }
 }
 
+type SettlementWaiter = {
+    resolve: () => void;
+    reject: (error: Error) => void;
+};
+
 type SettlementQueue = {
     pending: Array<() => void>;
-    waiters: Array<() => void>;
+    waiters: SettlementWaiter[];
 };
 
 function holdSettlement(queue: SettlementQueue, settle: () => void): void {
     queue.pending.push(settle);
-    for (const resolve of queue.waiters.splice(0)) {
-        resolve();
+    for (const waiter of queue.waiters.splice(0)) {
+        waiter.resolve();
     }
 }
 
@@ -291,7 +296,7 @@ function settlementPending(queue: SettlementQueue): Promise<void> {
     if (queue.pending.length > 0) {
         return Promise.resolve();
     }
-    return new Promise((resolve) => queue.waiters.push(resolve));
+    return new Promise((resolve, reject) => queue.waiters.push({ resolve, reject }));
 }
 
 const installedWriteReleases: Array<() => void> = [];
@@ -311,10 +316,11 @@ export function installMultiDatabaseIndexedDb(): InstallMultiDatabaseIndexedDbRe
     const audioSettlements: SettlementQueue = { pending: [], waiters: [] };
     const namedProjectSettlements: SettlementQueue = { pending: [], waiters: [] };
     let rejectAudioWrites = false;
+    let released = false;
     let pauseAudioSettlements = false;
     let pauseNamedProjectSettlements = false;
     let rejectedAudioWrites = 0;
-    const firstAudioWriteRejection = Promise.withResolvers<void>();
+    const audioWriteRejectionWaiters: SettlementWaiter[] = [];
     const committedWriteLog: { databaseName: string; storeName: string; key: IDBValidKey; value: unknown }[] = [];
 
     function databaseState(name: string): DatabaseState {
@@ -392,7 +398,9 @@ export function installMultiDatabaseIndexedDb(): InstallMultiDatabaseIndexedDbRe
                         () => pauseNamedProjectSettlements,
                         () => {
                             rejectedAudioWrites++;
-                            firstAudioWriteRejection.resolve();
+                            for (const waiter of audioWriteRejectionWaiters.splice(0)) {
+                                waiter.resolve();
+                            }
                         },
                         (storeName, key, value) =>
                             committedWriteLog.push({ databaseName: name, storeName, key, value }),
@@ -459,10 +467,24 @@ export function installMultiDatabaseIndexedDb(): InstallMultiDatabaseIndexedDbRe
     });
 
     installedWriteReleases.push(() => {
+        released = true;
         pauseAudioSettlements = false;
         pauseNamedProjectSettlements = false;
-        for (const settle of [...audioSettlements.pending.splice(0), ...namedProjectSettlements.pending.splice(0)]) {
+        for (const settle of audioSettlements.pending.splice(0)) {
             settle();
+        }
+        for (const settle of namedProjectSettlements.pending.splice(0)) {
+            settle();
+        }
+        const teardownError = new Error('IndexedDB fixture released during teardown');
+        for (const waiter of audioSettlements.waiters.splice(0)) {
+            waiter.reject(teardownError);
+        }
+        for (const waiter of namedProjectSettlements.waiters.splice(0)) {
+            waiter.reject(teardownError);
+        }
+        for (const waiter of audioWriteRejectionWaiters.splice(0)) {
+            waiter.reject(teardownError);
         }
     });
 
@@ -474,8 +496,21 @@ export function installMultiDatabaseIndexedDb(): InstallMultiDatabaseIndexedDbRe
             rejectAudioWrites = false;
             pauseAudioSettlements = false;
         },
-        audioWriteRejected: () => firstAudioWriteRejection.promise,
-        audioWriteSettlementPending: () => settlementPending(audioSettlements),
+        audioWriteRejected: () => {
+            if (released) {
+                return Promise.reject(new Error('IndexedDB fixture released during teardown'));
+            }
+            if (rejectedAudioWrites > 0) {
+                return Promise.resolve();
+            }
+            return new Promise((resolve, reject) => audioWriteRejectionWaiters.push({ resolve, reject }));
+        },
+        audioWriteSettlementPending: () => {
+            if (released) {
+                return Promise.reject(new Error('IndexedDB fixture released during teardown'));
+            }
+            return settlementPending(audioSettlements);
+        },
         committedWrites: (databaseName, storeName, key) =>
             committedWriteLog
                 .filter(
@@ -483,11 +518,22 @@ export function installMultiDatabaseIndexedDb(): InstallMultiDatabaseIndexedDbRe
                 )
                 .map((write) => write.value),
         get: (databaseName, storeName, key) => databases.get(databaseName)?.stores.get(storeName)?.get(key),
-        namedProjectWriteSettlementPending: () => settlementPending(namedProjectSettlements),
+        namedProjectWriteSettlementPending: () => {
+            if (released) {
+                return Promise.reject(new Error('IndexedDB fixture released during teardown'));
+            }
+            return settlementPending(namedProjectSettlements);
+        },
         pauseAudioWriteSettlements: () => {
+            if (released) {
+                return;
+            }
             pauseAudioSettlements = true;
         },
         pauseNamedProjectWriteSettlements: () => {
+            if (released) {
+                return;
+            }
             pauseNamedProjectSettlements = true;
         },
         pendingAudioWriteSettlements: () => audioSettlements.pending.length,
