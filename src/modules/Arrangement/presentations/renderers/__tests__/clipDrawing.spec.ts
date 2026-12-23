@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { applyTimelineTestTokens, removeTimelineTestTokens } from '../../../__tests__/timelineThemeTokens';
+import { resolveMidiClipFrame } from '../../../models/InlineMidiGeometry';
 import { type ClipRenderModel, type TimelineRenderModel } from '../../../models/TimelineRenderModel';
 import { drawClip } from '../clipDrawing';
 import { computeClipLabelLayout } from '../clipLabel';
@@ -321,12 +322,15 @@ describe('drawClip (Coordinate Conventions)', () => {
             fadeOutBeats: 0,
             ...overrides,
         });
-        /** The note and band fills: those in the content ink no taller than a note row. */
+        /** The note and band fills: those in the content ink inside the preview note area. */
         const drawn = (clip: ClipRenderModel, viewportStartBeat = 0) => {
             const content = readTimelinePalette().clipInk('#000', 'rest').content.css;
+            const { contentTop, contentHeight } = resolveMidiClipFrame(false, 0, 0, 0, 80);
+            // Row edges are fractions, so the foot of the lowest row can land a rounding error outside.
+            const foot = contentTop + contentHeight + 1e-6;
             const shapes: { x: number; width: number; alpha: number }[] = [];
-            mockCtx.fillRect = vi.fn((x: number, _y: number, width: number, height: number) => {
-                if (mockCtx.fillStyle === content && height <= 30) {
+            mockCtx.fillRect = vi.fn((x: number, y: number, width: number, height: number) => {
+                if (mockCtx.fillStyle === content && y >= contentTop - 1e-6 && y + height <= foot) {
                     shapes.push({ x, width, alpha: Math.round(mockCtx.globalAlpha * 1000) / 1000 });
                 }
             });
