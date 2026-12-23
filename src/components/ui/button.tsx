@@ -23,7 +23,7 @@ const buttonVariants = cva(
         variants: {
             variant: {
                 default: NEUTRAL_KEY,
-                /** One choice in a `DawKeySlot`; its selected and resting looks are added by `Button`. */
+                /** One choice in a `DawKeySlot`, and meaningless outside one; `Button` adds both of its looks. */
                 segment: '',
                 /** A full-width line in a list; its selected and resting looks are added by `Button`. */
                 row: `w-full justify-start text-left whitespace-normal focus-visible:ring-0 focus-visible:outline-solid ${FOCUS_ROW_CLASS_NAME}`,
@@ -71,9 +71,13 @@ const isCurrent = (state: ComponentProps<'button'>['aria-current']): boolean =>
 function selectionClassName(variant: string | null, props: ComponentProps<'button'>): string | undefined {
     const selected = isOn(props['aria-pressed']) || isOn(props['aria-checked']) || isOn(props['aria-selected']);
     if (variant === 'segment') {
-        return selected
-            ? 'daw-key-on text-text-primary'
-            : 'border border-transparent text-text-secondary hover:text-text-primary active:daw-key-on active:text-text-primary';
+        // Both states keep one clear edge, so choosing a key changes no size.
+        return cn(
+            'border border-transparent',
+            selected
+                ? 'daw-segment-on text-text-primary'
+                : 'text-text-secondary hover:text-text-primary active:daw-segment-on active:text-text-primary'
+        );
     }
     if (variant === 'row') {
         return selected || isCurrent(props['aria-current'])

@@ -158,8 +158,9 @@ describe('Button', () => {
 
         for (const name of ['Rest', 'Expanded']) {
             const button = screen.getByRole('button', { name });
-            expect(button).toHaveClass('border-transparent', 'text-text-secondary');
-            expect(button).not.toHaveClass('daw-key-on');
+            expect(button).toHaveClass('text-text-secondary', 'hover:text-text-primary', 'active:daw-segment-on');
+            expect(button).not.toHaveClass('daw-segment-on');
+            expect(button).not.toHaveClass('daw-key-on', 'active:daw-key-on');
             expect(button).not.toHaveClass('daw-key');
         }
         for (const button of [
@@ -167,8 +168,12 @@ describe('Button', () => {
             screen.getByRole('radio', { name: 'Checked' }),
             screen.getByRole('tab', { name: 'Selected' }),
         ]) {
-            expect(button).toHaveClass('daw-key-on', 'text-text-primary');
-            expect(button).not.toHaveClass('border-transparent');
+            expect(button).toHaveClass('daw-segment-on', 'text-text-primary');
+            expect(button).not.toHaveClass('daw-key-on', 'active:daw-key-on');
+        }
+        // The same clear edge in both states, so choosing a key moves nothing.
+        for (const button of screen.getAllByText(/^(?:Rest|Pressed|Checked|Selected|Expanded)$/u)) {
+            expect(button).toHaveClass('border', 'border-transparent');
         }
     });
 

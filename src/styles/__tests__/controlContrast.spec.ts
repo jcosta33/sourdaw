@@ -19,6 +19,7 @@ import {
     litKeyFootSurface,
     litKeyRule,
     litKeySurface,
+    segmentSurfaces,
     shortfalls,
     textColor,
     tokenColor,
@@ -147,6 +148,46 @@ describe('the short lamp and the line', () => {
 
         expect(button).toHaveClass('aria-pressed:daw-key-on');
         expect(button).not.toHaveClass('aria-pressed:daw-key-on-line');
+    });
+
+    it('draws the lamp on a selected segment, with only the light edge along its top', () => {
+        const rule = litKeyRule('daw-segment-on');
+
+        expect(rule).toMatch(/background:\s*linear-gradient\(\s*90deg/u);
+        expect(rule).toMatch(lamp);
+        expect(rule).not.toContain(line);
+        expect(/--tw-shadow:\s*([^;]+);/u.exec(rule)?.[1]).toBe('inset 0 1px 0 var(--color-light-edge)');
+        expect(rule).not.toMatch(/border-color|--color-recess-cut/u);
+    });
+});
+
+describe.each(THEMES)('selected segment contrast in %s', (theme) => {
+    const segment = (selected: boolean): HTMLElement => {
+        render(createElement(Button, { variant: 'segment', 'aria-pressed': selected }, 'Beat'));
+        return screen.getByRole('button', { name: 'Beat' });
+    };
+
+    it('keeps the selected label at 4.5:1 or better on its face and glow', () => {
+        const key = segment(true);
+        expect(key).toHaveClass('daw-segment-on');
+
+        expect(shortfalls(theme, labelColor(theme, key), segmentSurfaces(theme, key), 4.5)).toEqual([]);
+    });
+
+    it('keeps the lamp at 3:1 or better against its face and glow', () => {
+        const key = segment(true);
+
+        expect(shortfalls(theme, keyLampColor(theme, key), segmentSurfaces(theme, key), 3)).toEqual([]);
+    });
+
+    it('keeps the resting label at 4.5:1 or better on the slot, pointed at or not', () => {
+        const key = segment(false);
+        const slot = gradientSurfaces(theme, 'daw-inset-surface');
+
+        expect([
+            ...shortfalls(theme, labelColor(theme, key), slot, 4.5),
+            ...shortfalls(theme, labelColor(theme, key, 'hover:'), slot, 4.5),
+        ]).toEqual([]);
     });
 });
 
