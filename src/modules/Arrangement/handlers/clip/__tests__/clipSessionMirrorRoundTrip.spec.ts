@@ -6966,19 +6966,20 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             const original = ownerProjections();
             const originalRaw = structuredClone(getCrdtDoc('root'));
             const group = { source: 'manual' as const, groupId: `split-ripple-loop-${anchored}` };
+            const pastLength = anchored ? 3 : 2;
             await executeAppAction(
                 { type: 'splitClip', payload: { clipId: 'clip-b', beat: 8, rightClipId: 'clip-right' } },
                 group
             );
             await executeAppAction({ type: 'removeClip', payload: { clipId: 'clip-a', ripple: true } }, group);
             await vi.waitFor(() =>
-                expect(parsePersistedUndoState(sessionStorage.getItem(UNDO_SESSION_KEY)).past).toHaveLength(2)
+                expect(parsePersistedUndoState(sessionStorage.getItem(UNDO_SESSION_KEY)).past).toHaveLength(pastLength)
             );
             const changed = ownerProjections();
             const changedRaw = structuredClone(getCrdtDoc('root'));
             reloadSavedProject();
             expectValidProject();
-            const removal = undoHistoryStore.value?.past[1];
+            const removal = undoHistoryStore.value?.past.at(-1);
             if (removal?.kind !== 'action' || removal.inverseAction?.type !== 'restoreClip') {
                 throw new Error('Expected a genuine saved ripple inverse');
             }
@@ -7004,7 +7005,9 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
                 expect(ownerProjections()).toEqual(changed);
                 expect(getCrdtDoc('root')).toEqual(changedRaw);
                 await vi.waitFor(() =>
-                    expect(parsePersistedUndoState(sessionStorage.getItem(UNDO_SESSION_KEY)).past).toHaveLength(2)
+                    expect(parsePersistedUndoState(sessionStorage.getItem(UNDO_SESSION_KEY)).past).toHaveLength(
+                        pastLength
+                    )
                 );
                 reloadSavedProject();
                 expectValidProject();
@@ -7144,7 +7147,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             { source: 'manual' }
         );
         await vi.waitFor(() =>
-            expect(parsePersistedUndoState(sessionStorage.getItem(UNDO_SESSION_KEY)).past).toHaveLength(1)
+            expect(parsePersistedUndoState(sessionStorage.getItem(UNDO_SESSION_KEY)).past).toHaveLength(2)
         );
         const saved = parsePersistedUndoState(sessionStorage.getItem(UNDO_SESSION_KEY));
         if (!Array.isArray(saved.past)) {
@@ -7154,7 +7157,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             ['inverseAction', 'replacement'],
             ['redoAction', 'expected'],
         ] as const) {
-            const snapshot = savedSplitSnapshot(saved.past[0], actionName, side);
+            const snapshot = savedSplitSnapshot(saved.past[1], actionName, side);
             if (!isRecord(snapshot.leftClip)) {
                 throw new TypeError('Expected saved left clip');
             }
@@ -12210,7 +12213,9 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
                     { source: 'manual' }
                 );
             }
-            const pastLength = grouped ? 2 : 1;
+            const setupPastLength = enabled ? 1 : 2;
+            const operationLength = grouped ? 2 : 1;
+            const pastLength = setupPastLength + operationLength;
             await vi.waitFor(() =>
                 expect(parsePersistedUndoState(sessionStorage.getItem(UNDO_SESSION_KEY)).past).toHaveLength(pastLength)
             );
@@ -12223,7 +12228,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
                 expect(clipOnTrack(TRACK_ID, 'clip-a')?.loopOriginBeat).toBe(0);
                 await vi.waitFor(() =>
                     expect(parsePersistedUndoState(sessionStorage.getItem(UNDO_SESSION_KEY)).future).toHaveLength(
-                        grouped ? 2 : 1
+                        operationLength
                     )
                 );
                 reloadSavedProject();
