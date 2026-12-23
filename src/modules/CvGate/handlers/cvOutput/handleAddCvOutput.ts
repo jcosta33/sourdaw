@@ -1,7 +1,7 @@
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction } from '#/utils/handlerContract';
 
-import { cvGateStore, type CvOutputChannel } from '../../stores/cvGate';
+import { cvGateStore, VOLTAGE_RANGES, type CvOutputChannel } from '../../stores/cvGate';
 import { addCvOutput } from '../../useCases/cvOutputOperations/addCvOutput';
 
 type AddCvOutputAction = Extract<AppAction, { type: 'addCvOutput' }>;
@@ -78,7 +78,11 @@ function recordAddedOutputUndoState(action: AddCvOutputAction, addedOutput: CvOu
 
 export const handleAddCvOutput = createHandler<'addCvOutput'>({
     canReportConflict: true,
-    canReapplyAfterDivergence: (action) => action.payload.expectedChannelFree === true,
+    canReapplyAfterDivergence: (action) =>
+        action.payload.expectedChannelFree === true &&
+        Number.isFinite(action.payload.channel) &&
+        Object.hasOwn(VOLTAGE_RANGES, action.payload.type) &&
+        (action.payload.outputId === undefined || action.payload.outputId.length > 0),
     execute: (action) => {
         const storeState = cvGateStore.value;
         const existingOutputs = storeState?.outputs ?? [];

@@ -91,6 +91,30 @@ describe('setProjectTuning session replay contract', () => {
             })
         ).toBe(false);
         expect(validateEntryRaw({ ...guarded, redoAction: legacy.redoAction })).toBe(false);
+        expect(
+            validateEntryRaw({
+                ...legacy,
+                redoAction: { type: 'setProjectTuning', payload: { tuning: tampered } },
+            })
+        ).toBe(false);
+        expect(
+            validateEntryRaw({
+                ...legacy,
+                action: { type: 'setProjectTuning', payload: { tuning: next, expectedTuning: prior } },
+            })
+        ).toBe(false);
+        expect(
+            validateEntryRaw({
+                ...guarded,
+                action: { type: 'setProjectTuning', payload: { tuning: next, expectedTuning: tampered } },
+            })
+        ).toBe(false);
+        expect(
+            validateEntryRaw({
+                ...legacy,
+                action: { type: 'setProjectTuning', payload: { tuning: next, expectedTuning: undefined } },
+            })
+        ).toBe(false);
     });
 
     it('validates reversible entries and rejects missing legs, extra keys, wrong length, or non-positive frequencies', () => {

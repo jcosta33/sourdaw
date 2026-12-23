@@ -12,7 +12,13 @@ const mocks = vi.hoisted((): { cvGateStore: { value: { outputs: CvOutputChannel[
     },
 }));
 
-vi.mock('../../../stores/cvGate', () => ({ cvGateStore: mocks.cvGateStore }));
+vi.mock('../../../stores/cvGate', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../../../stores/cvGate')>();
+    return {
+        ...actual,
+        cvGateStore: mocks.cvGateStore,
+    };
+});
 vi.mock('../../../useCases/cvOutputOperations/addCvOutput', () => ({ addCvOutput: vi.fn() }));
 
 function makeOutput(overrides: Partial<CvOutputChannel> = {}): CvOutputChannel {
@@ -53,6 +59,30 @@ describe('handleAddCvOutput', () => {
                 payload: { name: 'Gate 1', channel: 0, type: 'gate', outputId: 'cv-1', expectedChannelFree: true },
             })
         ).toBe(true);
+        expect(
+            handleAddCvOutput.canReapplyAfterDivergence?.({
+                type: 'addCvOutput',
+                payload: {
+                    name: 'Gate 1',
+                    channel: Number.NaN,
+                    type: 'gate',
+                    outputId: 'cv-1',
+                    expectedChannelFree: true,
+                },
+            })
+        ).toBe(false);
+        expect(
+            handleAddCvOutput.canReapplyAfterDivergence?.({
+                type: 'addCvOutput',
+                payload: { name: 'Gate 1', channel: 0, type: 'invalid', outputId: 'cv-1', expectedChannelFree: true },
+            })
+        ).toBe(false);
+        expect(
+            handleAddCvOutput.canReapplyAfterDivergence?.({
+                type: 'addCvOutput',
+                payload: { name: 'Gate 1', channel: 0, type: 'gate', outputId: '', expectedChannelFree: true },
+            })
+        ).toBe(false);
     });
 
     it('forwards name, channel and type to addCvOutput', () => {
@@ -108,16 +138,36 @@ describe('handleAddCvOutput', () => {
         expect(addCvOutput).toHaveBeenCalledWith('Gate 2', 4, 'gate');
     });
 
-    it('returns no-write when the channel is already occupied on an unguarded add', () => {
-        // A duplicate channel makes the use case refuse silently; the pre-existing
+    it('returns no-write when the channel or explicit id is already occupied on an unguarded add', () => {
+        // A duplicate channel or id makes the use case refuse silently; the pre-existing
         // output must never be mistaken for the added one, or undo would remove it.
         storeWithOutputs([makeOutput({ id: 'cv-existing', outputChannel: 4, type: 'gate' })]);
-        const result = handleAddCvOutput.execute({
-            type: 'addCvOutput',
-            payload: { name: 'Gate 2', channel: 4, type: 'gate' },
-        });
-        expect(result).toEqual({ status: 'no-write' });
+        expect(
+            handleAddCvOutput.execute({
+                type: 'addCvOutput',
+                payload: { name: 'Gate 2', channel: 4, type: 'gate' },
+            })
+        ).toEqual({ status: 'no-write' });
+        expect(
+            handleAddCvOutput.execute({
+                type: 'addCvOutput',
+                payload: { name: 'Gate 2', channel: 5, type: 'gate', outputId: 'cv-existing' },
+            })
+        ).toEqual({ status: 'no-write' });
         expect(addCvOutput).toHaveBeenCalledWith('Gate 2', 4, 'gate');
+        expect(addCvOutput).toHaveBeenCalledWith('Gate 2', 5, 'gate', 'cv-existing');
+    });
+
+    it('preserves an explicit outputId on describe().redoAction', () => {
+        const action: Extract<AppAction, { type: 'addCvOutput' }> = {
+            type: 'addCvOutput',
+            payload: { name: 'Gate 1', channel: 2, type: 'gate', outputId: 'cv-explicit' },
+        };
+        const described = handleAddCvOutput.describe(action);
+        expect(described.redoAction).toEqual({
+            type: 'addCvOutput',
+            payload: { name: 'Gate 1', channel: 2, type: 'gate', outputId: 'cv-explicit', expectedChannelFree: true },
+        });
     });
 
     it('returns conflict without calling addCvOutput when expectedChannelFree is true and channel, id, or store conflicts', () => {

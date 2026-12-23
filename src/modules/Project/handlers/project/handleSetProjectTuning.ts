@@ -37,7 +37,7 @@ function isValidTuningAction(action: AppAction | null | undefined): action is Se
     if (!isValidExactTuning(payload.tuning)) {
         return false;
     }
-    return payload.expectedTuning === undefined || isValidExactTuning(payload.expectedTuning);
+    return !Object.hasOwn(payload, 'expectedTuning') || isValidExactTuning(payload.expectedTuning);
 }
 
 export const handleSetProjectTuning = createHandler<'setProjectTuning'>({
@@ -47,6 +47,13 @@ export const handleSetProjectTuning = createHandler<'setProjectTuning'>({
     isNoop: (action) => {
         const project = projectStore.value;
         if (!project || !isValidProjectTuning(action.payload.tuning)) {
+            return false;
+        }
+        const { expectedTuning } = action.payload;
+        if (
+            expectedTuning !== undefined &&
+            (!isValidProjectTuning(expectedTuning) || !areProjectTuningsEqual(project.tuning, expectedTuning))
+        ) {
             return false;
         }
         return areProjectTuningsEqual(project.tuning, action.payload.tuning);
@@ -111,18 +118,27 @@ export const handleSetProjectTuning = createHandler<'setProjectTuning'>({
         ) {
             return false;
         }
+        if (!areProjectTuningsEqual(entry.redoAction.payload.tuning, entry.action.payload.tuning)) {
+            return false;
+        }
+        const actionExpected = entry.action.payload.expectedTuning;
         const inverseExpected = entry.inverseAction.payload.expectedTuning;
         const redoExpected = entry.redoAction.payload.expectedTuning;
         if (inverseExpected === undefined && redoExpected === undefined) {
-            return true;
+            return actionExpected === undefined;
         }
         if (inverseExpected === undefined || redoExpected === undefined) {
             return false;
         }
+        if (
+            actionExpected !== undefined &&
+            !areProjectTuningsEqual(actionExpected, entry.inverseAction.payload.tuning)
+        ) {
+            return false;
+        }
         return (
             areProjectTuningsEqual(inverseExpected, entry.action.payload.tuning) &&
-            areProjectTuningsEqual(redoExpected, entry.inverseAction.payload.tuning) &&
-            areProjectTuningsEqual(entry.redoAction.payload.tuning, entry.action.payload.tuning)
+            areProjectTuningsEqual(redoExpected, entry.inverseAction.payload.tuning)
         );
     },
     batchExecution: 'singleton',

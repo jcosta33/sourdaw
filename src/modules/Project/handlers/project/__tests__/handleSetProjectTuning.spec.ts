@@ -122,21 +122,26 @@ describe('handleSetProjectTuning', () => {
         const other = makeTuning('Meantone', 415);
         mocks.projectStore.value = { tuning: live };
 
-        // Even when payload.tuning === live, a diverged expectedTuning must conflict (not no-write).
-        expect(
-            handleSetProjectTuning.execute({
-                type: 'setProjectTuning',
-                payload: { tuning: live, expectedTuning: other },
-            })
-        ).toEqual({ status: 'conflict' });
+        const divergedSameTuning = {
+            type: 'setProjectTuning' as const,
+            payload: { tuning: live, expectedTuning: other },
+        };
+        const invalidExpected = {
+            type: 'setProjectTuning' as const,
+            payload: { tuning: live, expectedTuning: { name: 'Bad', frequencies: [440] } },
+        };
+
+        // Even when payload.tuning === live, isNoop must return false so executeAppAction
+        // reaches execute() and reports conflict instead of silently swallowing the divergence.
+        expect(handleSetProjectTuning.isNoop?.(divergedSameTuning)).toBe(false);
+        expect(handleSetProjectTuning.execute(divergedSameTuning)).toEqual({ status: 'conflict' });
         expect(mocks.projectStore.set).not.toHaveBeenCalled();
 
-        expect(
-            handleSetProjectTuning.execute({
-                type: 'setProjectTuning',
-                payload: { tuning: other, expectedTuning: { name: 'Bad', frequencies: [440] } },
-            })
-        ).toEqual({ status: 'conflict', reason: 'Invalid Scala tuning table.' });
+        expect(handleSetProjectTuning.isNoop?.(invalidExpected)).toBe(false);
+        expect(handleSetProjectTuning.execute(invalidExpected)).toEqual({
+            status: 'conflict',
+            reason: 'Invalid Scala tuning table.',
+        });
         expect(mocks.projectStore.set).not.toHaveBeenCalled();
 
         // Matching expectedTuning writes normally.
@@ -282,6 +287,37 @@ describe('handleSetProjectTuning', () => {
                     type: 'setProjectTuning',
                     payload: { tuning: prior, expectedTuning: { ...next, extra: true } },
                 },
+            })
+        ).toBe(false);
+        // Tightened checks: legacy redo tuning mismatch, action.expectedTuning tampering, explicit undefined own key
+        expect(
+            validateRaw({
+                ...legacyValid,
+                redoAction: { type: 'setProjectTuning', payload: { tuning: other } },
+            })
+        ).toBe(false);
+        expect(
+            validateRaw({
+                ...legacyValid,
+                action: { type: 'setProjectTuning', payload: { tuning: next, expectedTuning: prior } },
+            })
+        ).toBe(false);
+        expect(
+            validateRaw({
+                ...guardedValid,
+                action: { type: 'setProjectTuning', payload: { tuning: next, expectedTuning: other } },
+            })
+        ).toBe(false);
+        expect(
+            validateRaw({
+                ...guardedValid,
+                action: { type: 'setProjectTuning', payload: { tuning: next, expectedTuning: prior } },
+            })
+        ).toBe(true);
+        expect(
+            validateRaw({
+                ...legacyValid,
+                action: { type: 'setProjectTuning', payload: { tuning: next, expectedTuning: undefined } },
             })
         ).toBe(false);
     });

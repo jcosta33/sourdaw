@@ -2,13 +2,20 @@ import { audioWarpStore, DEFAULT_WARP_SETTINGS } from '#/modules/ElasticAudio/st
 import { setPitchShift } from '#/modules/ElasticAudio/useCases';
 import { createExpectedValueHandler } from '#/utils/createExpectedValueHandler';
 
+function normalizeZero(value: number): number {
+    return value === 0 ? 0 : value;
+}
+
 function clampPitchShiftSemitones(semitones: number): number {
-    return Math.max(-24, Math.min(24, semitones));
+    return normalizeZero(Math.max(-24, Math.min(24, semitones)));
 }
 
 export const handleSetWarpPitchShift = createExpectedValueHandler<'setWarpPitchShift', number>({
     canReportConflict: true,
     label: () => 'Set Warp Pitch Shift',
+    admits: (action) =>
+        Number.isFinite(action.payload.semitones) &&
+        (action.payload.expectedSemitones === undefined || Number.isFinite(action.payload.expectedSemitones)),
     refuse: (action) => {
         if (
             !Number.isFinite(action.payload.semitones) ||
@@ -19,13 +26,18 @@ export const handleSetWarpPitchShift = createExpectedValueHandler<'setWarpPitchS
         return null;
     },
     requested: (action) => clampPitchShiftSemitones(action.payload.semitones),
-    expected: (action) => action.payload.expectedSemitones,
+    expected: (action) =>
+        action.payload.expectedSemitones !== undefined && Number.isFinite(action.payload.expectedSemitones)
+            ? normalizeZero(action.payload.expectedSemitones)
+            : undefined,
     read: (action, context) => {
         const state = audioWarpStore.value;
         if (!state) {
             return undefined;
         }
-        let semitones = (state.clipSettings.get(action.payload.clipId) ?? DEFAULT_WARP_SETTINGS).pitchShiftSemitones;
+        let semitones = normalizeZero(
+            (state.clipSettings.get(action.payload.clipId) ?? DEFAULT_WARP_SETTINGS).pitchShiftSemitones
+        );
         for (const earlier of context?.actions.slice(0, context.actionIndex) ?? []) {
             if (
                 earlier.type === 'setWarpPitchShift' &&
@@ -45,7 +57,7 @@ export const handleSetWarpPitchShift = createExpectedValueHandler<'setWarpPitchS
         if (!audioWarpStore.value) {
             return { status: 'no-write' };
         }
-        setPitchShift(action.payload.clipId, action.payload.semitones);
+        setPitchShift(action.payload.clipId, normalizeZero(action.payload.semitones));
         return { status: 'written' };
     },
 });

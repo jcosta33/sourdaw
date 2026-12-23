@@ -1,41 +1,63 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
+import { clearUndoHistory, executeAppActionBatch, redo, undo } from '#/modules/Command/useCases';
 import { audioWarpStore, DEFAULT_WARP_SETTINGS } from '#/modules/ElasticAudio/stores';
 
 import { handleSetWarpAlgorithm } from '../handleSetWarpAlgorithm';
 import { handleSetWarpPitchShift } from '../handleSetWarpPitchShift';
 
-const mocks = vi.hoisted(() => ({
-    setWarpAlgorithm: vi.fn(),
-    setPitchShift: vi.fn(),
-}));
+const DEFAULT_STORE_STATE = {
+    clipSettings: new Map(),
+    defaultAlgorithm: 'repitch' as const,
+    globalPitchShift: 0,
+};
 
-vi.mock('#/modules/ElasticAudio/useCases', () => ({
-    setWarpAlgorithm: mocks.setWarpAlgorithm,
-    setPitchShift: mocks.setPitchShift,
-}));
+function resetWarpStore(): void {
+    audioWarpStore.set({
+        ...DEFAULT_STORE_STATE,
+        clipSettings: new Map(),
+    });
+}
 
 describe('Warping Handlers', () => {
     beforeEach(() => {
-        vi.clearAllMocks();
-        audioWarpStore.set({
-            clipSettings: new Map(),
-            defaultAlgorithm: 'repitch',
-            globalPitchShift: 0,
+        fillCommandRegisteredPorts();
+        clearHandlerRegistry();
+        clearUndoHistory();
+        registerHandlerMap({
+            setWarpAlgorithm: handleSetWarpAlgorithm,
+            setWarpPitchShift: handleSetWarpPitchShift,
         });
+        resetWarpStore();
     });
 
-    it('handleSetWarpAlgorithm delegates to use case', () => {
+    afterEach(() => {
+        clearUndoHistory();
+        clearHandlerRegistry();
+        resetWarpStore();
+    });
+
+    it('handleSetWarpAlgorithm writes real warp store state and returns no-write when store is absent', () => {
         expect(
             handleSetWarpAlgorithm.execute({
                 type: 'setWarpAlgorithm',
                 payload: { clipId: 'c1', algorithm: 'wsola' },
             })
         ).toEqual({ status: 'written' });
-        expect(mocks.setWarpAlgorithm).toHaveBeenCalledWith('c1', 'wsola');
+        expect(audioWarpStore.value?.clipSettings.get('c1')?.algorithm).toBe('wsola');
+
+        audioWarpStore.set(null);
+        expect(
+            handleSetWarpAlgorithm.execute({
+                type: 'setWarpAlgorithm',
+                payload: { clipId: 'c1', algorithm: 'phase-vocoder' },
+            })
+        ).toEqual({ status: 'no-write' });
     });
 
-    it('handleSetWarpAlgorithm declares canReportConflict, guards undo/redo, and projects grouped prefix state', () => {
+    it('handleSetWarpAlgorithm declares canReportConflict, guards undo/redo, and replays grouped batches', async () => {
         expect(handleSetWarpAlgorithm.canReportConflict).toBe(true);
         const first = { type: 'setWarpAlgorithm' as const, payload: { clipId: 'c1', algorithm: 'wsola' } };
         const second = { type: 'setWarpAlgorithm' as const, payload: { clipId: 'c1', algorithm: 'phase-vocoder' } };
@@ -51,9 +73,11 @@ describe('Warping Handlers', () => {
             type: 'setWarpAlgorithm',
             payload: { clipId: 'c1', algorithm: 'wsola', expectedAlgorithm: 'repitch' },
         });
-        expect(handleSetWarpAlgorithm.canReapplyAfterDivergence?.(described.inverseAction!)).toBe(true);
+        if (described.inverseAction?.type !== 'setWarpAlgorithm') {
+            throw new Error('Expected setWarpAlgorithm inverseAction');
+        }
+        expect(handleSetWarpAlgorithm.canReapplyAfterDivergence?.(described.inverseAction)).toBe(true);
 
-        // Grouped prefix projection: second action sees first's 'wsola', not store's 'repitch'.
         const secondDescribed = handleSetWarpAlgorithm.describe(second, {
             actions: [first, second],
             actionIndex: 1,
@@ -62,28 +86,67 @@ describe('Warping Handlers', () => {
             type: 'setWarpAlgorithm',
             payload: { clipId: 'c1', algorithm: 'wsola', expectedAlgorithm: 'phase-vocoder' },
         });
+        expect(secondDescribed.redoAction).toEqual({
+            type: 'setWarpAlgorithm',
+            payload: { clipId: 'c1', algorithm: 'phase-vocoder', expectedAlgorithm: 'wsola' },
+        });
 
-        // Diverged expectedAlgorithm refuses with conflict without calling the use case.
         expect(
             handleSetWarpAlgorithm.execute({
                 type: 'setWarpAlgorithm',
                 payload: { clipId: 'c1', algorithm: 'wsola', expectedAlgorithm: 'phase-vocoder' },
             })
         ).toEqual({ status: 'conflict' });
-        expect(mocks.setWarpAlgorithm).not.toHaveBeenCalled();
+        expect(audioWarpStore.value?.clipSettings.get('c1')).toBeUndefined();
+
+        await executeAppActionBatch([first, second]);
+        expect(audioWarpStore.value?.clipSettings.get('c1')?.algorithm).toBe('phase-vocoder');
+
+        await undo();
+        expect(audioWarpStore.value?.clipSettings.get('c1')?.algorithm).toBe('wsola');
+
+        await undo();
+        expect(audioWarpStore.value?.clipSettings.get('c1')?.algorithm).toBe('repitch');
+
+        await redo();
+        expect(audioWarpStore.value?.clipSettings.get('c1')?.algorithm).toBe('wsola');
+
+        await redo();
+        expect(audioWarpStore.value?.clipSettings.get('c1')?.algorithm).toBe('phase-vocoder');
     });
 
-    it('handleSetWarpPitchShift delegates to use case', () => {
+    it('handleSetWarpPitchShift writes real clamped warp store state and returns no-write when store is absent', () => {
         expect(
             handleSetWarpPitchShift.execute({ type: 'setWarpPitchShift', payload: { clipId: 'c1', semitones: 12 } })
         ).toEqual({
             status: 'written',
         });
-        expect(mocks.setPitchShift).toHaveBeenCalledWith('c1', 12);
+        expect(audioWarpStore.value?.clipSettings.get('c1')?.pitchShiftSemitones).toBe(12);
+
+        audioWarpStore.set(null);
+        expect(
+            handleSetWarpPitchShift.execute({ type: 'setWarpPitchShift', payload: { clipId: 'c1', semitones: 4 } })
+        ).toEqual({ status: 'no-write' });
     });
 
-    it('handleSetWarpPitchShift declares canReportConflict, clamps inverse/redo, refuses non-finite values, and projects prefix state', () => {
+    it('handleSetWarpPitchShift validates finiteness, normalizes -0, clamps, and replays grouped batches', async () => {
         expect(handleSetWarpPitchShift.canReportConflict).toBe(true);
+
+        // -0 normalizes to +0 for isNoop and describe()
+        const negZero = { type: 'setWarpPitchShift' as const, payload: { clipId: 'c1', semitones: -0 } };
+        expect(handleSetWarpPitchShift.isNoop?.(negZero)).toBe(true);
+        const negZeroDescribed = handleSetWarpPitchShift.describe(negZero);
+        expect(
+            negZeroDescribed.inverseAction?.type === 'setWarpPitchShift'
+                ? Object.is(negZeroDescribed.inverseAction.payload.expectedSemitones, 0)
+                : false
+        ).toBe(true);
+        expect(
+            negZeroDescribed.redoAction?.type === 'setWarpPitchShift'
+                ? Object.is(negZeroDescribed.redoAction.payload.semitones, 0)
+                : false
+        ).toBe(true);
+
         audioWarpStore.set({
             clipSettings: new Map([['c1', { ...DEFAULT_WARP_SETTINGS, pitchShiftSemitones: 3 }]]),
             defaultAlgorithm: 'repitch',
@@ -100,9 +163,11 @@ describe('Warping Handlers', () => {
             type: 'setWarpPitchShift',
             payload: { clipId: 'c1', semitones: 24, expectedSemitones: 3 },
         });
-        expect(handleSetWarpPitchShift.canReapplyAfterDivergence?.(described.inverseAction!)).toBe(true);
+        if (described.inverseAction?.type !== 'setWarpPitchShift') {
+            throw new Error('Expected setWarpPitchShift inverseAction');
+        }
+        expect(handleSetWarpPitchShift.canReapplyAfterDivergence?.(described.inverseAction)).toBe(true);
 
-        // Grouped prefix projection: second action sees clamped 24 from first action.
         const second = { type: 'setWarpPitchShift' as const, payload: { clipId: 'c1', semitones: -30 } };
         const secondDescribed = handleSetWarpPitchShift.describe(second, {
             actions: [unclamped, second],
@@ -112,28 +177,56 @@ describe('Warping Handlers', () => {
             type: 'setWarpPitchShift',
             payload: { clipId: 'c1', semitones: 24, expectedSemitones: -24 },
         });
+        expect(secondDescribed.redoAction).toEqual({
+            type: 'setWarpPitchShift',
+            payload: { clipId: 'c1', semitones: -24, expectedSemitones: 24 },
+        });
 
-        // Non-finite semitones or expectedSemitones refuse cleanly.
-        expect(
-            handleSetWarpPitchShift.execute({
-                type: 'setWarpPitchShift',
-                payload: { clipId: 'c1', semitones: Number.NaN },
-            })
-        ).toEqual({ status: 'conflict', reason: 'Pitch shift semitones must be finite.' });
-        expect(
-            handleSetWarpPitchShift.execute({
-                type: 'setWarpPitchShift',
-                payload: { clipId: 'c1', semitones: 0, expectedSemitones: Number.POSITIVE_INFINITY },
-            })
-        ).toEqual({ status: 'conflict', reason: 'Pitch shift semitones must be finite.' });
+        // Non-finite inputs rejected by validate, canReapplyAfterDivergence, and execute
+        const nanValue = { type: 'setWarpPitchShift' as const, payload: { clipId: 'c1', semitones: Number.NaN } };
+        const infExpected = {
+            type: 'setWarpPitchShift' as const,
+            payload: { clipId: 'c1', semitones: 0, expectedSemitones: Number.POSITIVE_INFINITY },
+        };
+        const nanExpected = {
+            type: 'setWarpPitchShift' as const,
+            payload: { clipId: 'c1', semitones: 0, expectedSemitones: Number.NaN },
+        };
+        expect(handleSetWarpPitchShift.validate?.(nanValue, { actions: [nanValue], actionIndex: 0 })).toBe(false);
+        expect(handleSetWarpPitchShift.validate?.(infExpected, { actions: [infExpected], actionIndex: 0 })).toBe(false);
+        expect(handleSetWarpPitchShift.canReapplyAfterDivergence?.(nanExpected)).toBe(false);
+        expect(handleSetWarpPitchShift.execute(nanValue)).toEqual({
+            status: 'conflict',
+            reason: 'Pitch shift semitones must be finite.',
+        });
+        expect(handleSetWarpPitchShift.execute(infExpected)).toEqual({
+            status: 'conflict',
+            reason: 'Pitch shift semitones must be finite.',
+        });
 
-        // Diverged expectedSemitones refuses with conflict.
+        // Diverged expectedSemitones refuses with conflict and leaves store unchanged.
         expect(
             handleSetWarpPitchShift.execute({
                 type: 'setWarpPitchShift',
                 payload: { clipId: 'c1', semitones: 0, expectedSemitones: 7 },
             })
         ).toEqual({ status: 'conflict' });
-        expect(mocks.setPitchShift).not.toHaveBeenCalled();
+        expect(audioWarpStore.value?.clipSettings.get('c1')?.pitchShiftSemitones).toBe(3);
+
+        // Real grouped batch replay
+        await executeAppActionBatch([unclamped, second]);
+        expect(audioWarpStore.value?.clipSettings.get('c1')?.pitchShiftSemitones).toBe(-24);
+
+        await undo();
+        expect(audioWarpStore.value?.clipSettings.get('c1')?.pitchShiftSemitones).toBe(24);
+
+        await undo();
+        expect(audioWarpStore.value?.clipSettings.get('c1')?.pitchShiftSemitones).toBe(3);
+
+        await redo();
+        expect(audioWarpStore.value?.clipSettings.get('c1')?.pitchShiftSemitones).toBe(24);
+
+        await redo();
+        expect(audioWarpStore.value?.clipSettings.get('c1')?.pitchShiftSemitones).toBe(-24);
     });
 });

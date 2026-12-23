@@ -8,7 +8,7 @@ import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutom
 import { defaultTrackState, markerStore, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack, setArrangementEventBus, setTrackStoreState } from '#/modules/Arrangement/useCases';
 import { automationStore } from '#/modules/Automation/stores';
-import { clearHandlerRegistry, macroStore } from '#/modules/Command/stores';
+import { clearHandlerRegistry, macroStore, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
     executeAppAction,
@@ -172,18 +172,42 @@ describe('CV/Gate output undo', () => {
         const state = cvGateStore.value!;
         const collaboratorOutput: CvOutputChannel = { ...state.outputs[0]!, name: 'Collaborator Gate', value: 5 };
         cvGateStore.set({ ...state, outputs: [collaboratorOutput] });
+        const pastBefore = undoHistoryStore.value?.past.length ?? 0;
 
-        await undo();
+        const result = await undo({ stepOverConflicts: false });
 
+        expect(result).toEqual({ headConsumed: false });
+        expect(undoHistoryStore.value?.past).toHaveLength(pastBefore);
+        expect(undoHistoryStore.value?.future).toHaveLength(0);
+        expect(notifications).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({
+                    level: 'warning',
+                    message: expect.stringContaining('project state has changed'),
+                }),
+            ])
+        );
         expect(cvGateStore.value?.outputs).toEqual([collaboratorOutput]);
     });
 
     it('refuses Undo with conflict when a collaborator deletes the added output', async () => {
         await executeAppAction({ type: 'addCvOutput', payload: { name: 'Gate 1', channel: 2, type: 'gate' } });
         cvGateStore.set({ ...cvGateStore.value!, outputs: [] });
+        const pastBefore = undoHistoryStore.value?.past.length ?? 0;
 
-        await undo();
+        const result = await undo({ stepOverConflicts: false });
 
+        expect(result).toEqual({ headConsumed: false });
+        expect(undoHistoryStore.value?.past).toHaveLength(pastBefore);
+        expect(undoHistoryStore.value?.future).toHaveLength(0);
+        expect(notifications).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({
+                    level: 'warning',
+                    message: expect.stringContaining('project state has changed'),
+                }),
+            ])
+        );
         expect(cvGateStore.value?.outputs).toEqual([]);
     });
 
@@ -191,6 +215,9 @@ describe('CV/Gate output undo', () => {
         await executeAppAction({ type: 'addCvOutput', payload: { name: 'Trigger 1', channel: 3, type: 'trigger' } });
         await undo();
         expect(outputsOnChannel(3)).toHaveLength(0);
+        const pastBefore = undoHistoryStore.value?.past.length ?? 0;
+        const futureBefore = undoHistoryStore.value?.future.length ?? 0;
+        expect(futureBefore).toBe(1);
 
         const collaboratorOutput: CvOutputChannel = {
             id: 'cv-collaborator',
@@ -206,6 +233,16 @@ describe('CV/Gate output undo', () => {
 
         await redo();
 
+        expect(undoHistoryStore.value?.past).toHaveLength(pastBefore);
+        expect(undoHistoryStore.value?.future).toHaveLength(futureBefore);
+        expect(notifications).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({
+                    level: 'warning',
+                    message: expect.stringContaining('project state has changed'),
+                }),
+            ])
+        );
         expect(cvGateStore.value?.outputs).toEqual([collaboratorOutput]);
     });
 });

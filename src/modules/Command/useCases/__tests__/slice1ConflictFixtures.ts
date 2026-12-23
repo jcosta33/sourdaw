@@ -1,6 +1,5 @@
 import { expect } from 'vitest';
 
-import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -9,7 +8,6 @@ import { defaultTrackState, markerStore, scratchPadStore, trackStore, type Track
 import { createTrack, setTrackStoreState } from '#/modules/Arrangement/useCases';
 import { agentSectionRenderArtifactStore } from '#/modules/AudioRendering/stores';
 import { midiLearnStore } from '#/modules/ControlSurface/stores';
-import { branchStore, MAIN_BRANCH_ID } from '#/modules/CrdtDocument/stores';
 import {
     createCrdtDoc,
     getCrdtDoc,
@@ -26,15 +24,9 @@ import { type AppAction } from '#/utils/handlerContract';
 
 import { getCommandHandler } from '../getCommandHandler';
 
-export type Slice1DivergedFixture = {
-    readonly title: string;
-    readonly actionType: string;
-    readonly divergedAction?: AppAction;
-    readonly createDivergedAction?: () => AppAction | Promise<AppAction>;
-    readonly reason?: string;
-    readonly verifyRefusalNonEffects?: () => void;
-    readonly cleanup?: () => void;
-};
+import { DRUM_PREVIEW_BRANCH_CONFLICT_FIXTURES, type Slice1DivergedFixture } from './drumPreviewBranchConflictFixtures';
+
+export type { Slice1DivergedFixture };
 
 function makeTuning(name: string, base: number) {
     return {
@@ -70,6 +62,7 @@ function makeSectionRenderArtifact() {
         endBeat: 16,
         sampleRate: 44_100,
         tailSeconds: 0,
+        sourceRevision: 'rev-conflict',
         owner: 'agent-section-render' as const,
         retention: 'session' as const,
         renderedAt: Date.now(),
@@ -142,6 +135,7 @@ function createGrandBouleFixture(): Slice1DivergedFixture {
         },
         verifyRefusalNonEffects: () => {
             expect(getCrdtDoc<Root>('root')?.tracks.tracks[0]?.devices[0]?.deviceState).toEqual(peerChunk);
+            expect(trackStore.value?.tracks[0]?.devices[0]?.deviceState).toEqual(peerChunk);
         },
     };
 }
@@ -179,9 +173,7 @@ function createMidiLearnFixture(): Slice1DivergedFixture {
             expect(midiLearnStore.value?.mappings).toEqual([liveMapping]);
         },
         cleanup: () => {
-            if (saved) {
-                midiLearnStore.set(saved);
-            }
+            midiLearnStore.set(saved);
             saved = null;
         },
     };
@@ -189,37 +181,38 @@ function createMidiLearnFixture(): Slice1DivergedFixture {
 
 function createProductionBriefFixture(): Slice1DivergedFixture {
     let saved: typeof projectStore.value = null;
+    const liveBrief = {
+        ...defaultProjectStoreState.productionBrief,
+        revision: 2,
+        vision: 'Live collaborator vision',
+        updatedAt: 100,
+    };
     return {
         title: 'setProductionBrief refuses when expectedRevision diverges from live brief revision',
         actionType: 'setProductionBrief',
         createDivergedAction: () => {
             saved = structuredClone(projectStore.value);
-            const liveProject = {
+            projectStore.set({
                 ...defaultProjectStoreState,
                 createdAt: 100,
                 updatedAt: 100,
                 loading: false,
-                productionBrief: {
-                    ...defaultProjectStoreState.productionBrief,
-                    revision: 2,
-                },
-            };
-            projectStore.set(liveProject);
+                productionBrief: liveBrief,
+            });
             return {
                 type: 'setProductionBrief',
                 payload: {
                     expectedRevision: 1,
-                    brief: { ...liveProject.productionBrief, revision: 2 },
+                    brief: { ...liveBrief, revision: 2, vision: 'Diverged write', updatedAt: 200 },
                 },
             };
         },
         verifyRefusalNonEffects: () => {
-            expect(projectStore.value?.productionBrief.revision).toBe(2);
+            expect(projectStore.value?.productionBrief).toEqual(liveBrief);
+            expect(projectStore.value?.updatedAt).toBe(100);
         },
         cleanup: () => {
-            if (saved) {
-                projectStore.set(saved);
-            }
+            projectStore.set(saved);
             saved = null;
         },
     };
@@ -251,9 +244,7 @@ function createProjectTuningFixture(): Slice1DivergedFixture {
             expect(projectStore.value?.tuning).toEqual(liveTuning);
         },
         cleanup: () => {
-            if (saved) {
-                projectStore.set(saved);
-            }
+            projectStore.set(saved);
             saved = null;
         },
     };
@@ -286,101 +277,7 @@ function createClapAuxReturnFixture(): Slice1DivergedFixture {
             expect(clapAuxReturnStore.value?.routesByBusId).toEqual({ 'bus-a': liveRoute });
         },
         cleanup: () => {
-            if (saved) {
-                clapAuxReturnStore.set(saved);
-            }
-            saved = null;
-        },
-    };
-}
-
-function createDrumPreviewBranchFixture(
-    actionType: 'createDrumPreviewBranches' | 'deleteDrumPreviewBranches'
-): Slice1DivergedFixture {
-    let saved: typeof branchStore.value = null;
-    const candidateIds = [
-        '00000000-0000-4000-8000-000000000001',
-        '00000000-0000-4000-8000-000000000002',
-        '00000000-0000-4000-8000-000000000003',
-    ] as const;
-    return {
-        title: `${actionType} refuses when expectedSourceBranchId diverges from the active branch`,
-        actionType,
-        createDivergedAction: () => {
-            registerProjectSlotProjections();
-            saved = structuredClone(branchStore.value);
-            branchStore.set({
-                activeBranchId: MAIN_BRANCH_ID,
-                branches: [
-                    {
-                        branchId: MAIN_BRANCH_ID,
-                        name: 'Main',
-                        rootDocId: 'root',
-                        sourceBranchId: null,
-                        createdAt: 0,
-                        createdFromHeads: [],
-                        note: '',
-                    },
-                ],
-            });
-            if (actionType === 'deleteDrumPreviewBranches') {
-                return {
-                    type: 'deleteDrumPreviewBranches',
-                    payload: {
-                        ownerId: 'owner-1',
-                        expectedSourceBranchId: 'other-branch',
-                        branches: candidateIds.map((branchId, index) => ({
-                            branchId,
-                            branchName: `Candidate ${String(index + 1)}`,
-                            rootDocId: `branch_${branchId}`,
-                            expectedHeads: ['deadbeef'],
-                        })),
-                    },
-                };
-            }
-            return {
-                type: 'createDrumPreviewBranches',
-                payload: {
-                    ownerId: 'owner-1',
-                    expectedSourceBranchId: 'other-branch',
-                    expectedBranchState: { activeBranchId: 'other-branch', branchIds: ['other-branch'] },
-                    expectedDocuments: [{ docId: 'root', heads: ['deadbeef'] }],
-                    sectionId: 'section-1',
-                    sectionName: 'Chorus',
-                    sectionStartBeat: 0,
-                    sectionEndBeat: 16,
-                    createdAt: 100,
-                    candidates: [
-                        {
-                            branchId: candidateIds[0],
-                            rootDocId: `branch_${candidateIds[0]}`,
-                            recipe: 'ghost-note-pocket',
-                            branchName: 'Drum Candidate 1 — Ghost-note Pocket',
-                        },
-                        {
-                            branchId: candidateIds[1],
-                            rootDocId: `branch_${candidateIds[1]}`,
-                            recipe: 'half-time-space',
-                            branchName: 'Drum Candidate 2 — Half-time Space',
-                        },
-                        {
-                            branchId: candidateIds[2],
-                            rootDocId: `branch_${candidateIds[2]}`,
-                            recipe: 'syncopated-hats',
-                            branchName: 'Drum Candidate 3 — Syncopated Hats',
-                        },
-                    ],
-                },
-            };
-        },
-        verifyRefusalNonEffects: () => {
-            expect(branchStore.value?.activeBranchId).toBe(MAIN_BRANCH_ID);
-            expect(branchStore.value?.branches).toHaveLength(1);
-        },
-        cleanup: () => {
-            if (saved) {
-                branchStore.set(saved);
-            }
+            clapAuxReturnStore.set(saved);
             saved = null;
         },
     };
@@ -415,9 +312,7 @@ function createAudioRenderingFixture(
             expect(agentSectionRenderArtifactStore.value?.artifacts).toEqual([existing]);
         },
         cleanup: () => {
-            if (saved) {
-                agentSectionRenderArtifactStore.set(saved);
-            }
+            agentSectionRenderArtifactStore.set(saved);
             saved = null;
         },
     };
@@ -448,12 +343,8 @@ function createScratchPadFixture(): Slice1DivergedFixture {
             expect(scratchPadStore.value?.sections).toEqual(livePad);
         },
         cleanup: () => {
-            if (savedPad) {
-                scratchPadStore.set(savedPad);
-            }
-            if (savedMarkers) {
-                markerStore.set(savedMarkers);
-            }
+            scratchPadStore.set(savedPad);
+            markerStore.set(savedMarkers);
             savedPad = null;
             savedMarkers = null;
         },
@@ -513,9 +404,7 @@ function createCvGateFixture(actionType: 'addCvOutput' | 'removeCvOutput'): Slic
             expect(cvGateStore.value?.outputs).toEqual([liveOutput]);
         },
         cleanup: () => {
-            if (saved) {
-                cvGateStore.set(saved);
-            }
+            cvGateStore.set(saved);
             saved = null;
         },
     };
@@ -557,9 +446,7 @@ function createWarpFixture(actionType: 'setWarpAlgorithm' | 'setWarpPitchShift')
             expect(settings?.pitchShiftSemitones).toBe(0);
         },
         cleanup: () => {
-            if (saved) {
-                audioWarpStore.set(saved);
-            }
+            audioWarpStore.set(saved);
             saved = null;
         },
     };
@@ -571,8 +458,7 @@ export const SLICE_1_CONFLICT_FIXTURES: readonly Slice1DivergedFixture[] = [
     createProductionBriefFixture(),
     createProjectTuningFixture(),
     createClapAuxReturnFixture(),
-    createDrumPreviewBranchFixture('createDrumPreviewBranches'),
-    createDrumPreviewBranchFixture('deleteDrumPreviewBranches'),
+    ...DRUM_PREVIEW_BRANCH_CONFLICT_FIXTURES,
     createAudioRenderingFixture('renderProjectSections'),
     createAudioRenderingFixture('removeRenderedProjectSections'),
     createScratchPadFixture(),

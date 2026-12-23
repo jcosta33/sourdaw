@@ -1,17 +1,10 @@
 import { createHandler } from '#/utils/createHandler';
+import { type AppAction } from '#/utils/handlerContract';
 
 import { cvGateStore, type CvOutputChannel } from '../../stores/cvGate';
 import { removeCvOutput } from '../../useCases/cvOutputOperations/removeCvOutput';
 
-type ExpectedCvOutput = {
-    name: string;
-    outputChannel: number;
-    type: string;
-    minVoltage: number;
-    maxVoltage: number;
-    value: number;
-    active: boolean;
-};
+type ExpectedCvOutput = NonNullable<Extract<AppAction, { type: 'removeCvOutput' }>['payload']['expectedOutput']>;
 
 function matchesExpectedOutput(existing: CvOutputChannel, expected: ExpectedCvOutput): boolean {
     return (
