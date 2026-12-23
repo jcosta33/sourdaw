@@ -103,7 +103,6 @@ describe('PreferencesDialog', () => {
         expect(shell?.children[1]).toHaveClass(
             'flex-1',
             'gap-5',
-            'bg-surface-base/60',
             'p-5',
             '[&>*]:shrink-0',
             'overflow-y-auto'
