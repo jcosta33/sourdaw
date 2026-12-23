@@ -38,6 +38,7 @@ function sendPlainText(
     headers?: OutgoingHttpHeaders
 ): void {
     applyConfiguredHeaders(response, headers);
+    response.removeHeader('Content-Length');
     response.statusCode = statusCode;
     response.setHeader('Content-Type', 'text/plain; charset=utf-8');
     response.end(message);

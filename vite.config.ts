@@ -207,7 +207,6 @@ export default defineConfig({
     plugins: [
         tanstackRouter({ routesDirectory: './src/routes', routeFileIgnorePattern: '^__tests__$' }),
         basicPitchAssets(),
-        encodedSamplePaths(),
         packagedDecoderAssets(),
         babel({ presets: [reactCompilerPreset()] }),
         react(),
@@ -215,6 +214,7 @@ export default defineConfig({
         sourdawE2eServingCheckoutPlugin(),
         sourdawE2eStartupDiagnosticsPlugin(),
         sourdawE2eUncachedResponsesPlugin(),
+        encodedSamplePaths(),
         sourdawE2ePersistenceEntryPlugin(),
         sourdawAutomergeStreamingEntryPlugin(),
     ],

@@ -29,6 +29,10 @@ class RecordedResponse extends Writable {
         this.headers.set(name.toLowerCase(), value);
     }
 
+    public removeHeader(name: string): void {
+        this.headers.delete(name.toLowerCase());
+    }
+
     public override end(
         chunk?: string | Buffer | (() => void),
         encoding?: BufferEncoding | (() => void),
@@ -179,6 +183,8 @@ describe('encodedSamplePaths', () => {
                 expect(response.ended).toBe(true);
                 expect(response.statusCode).toBe(200);
                 expect(response.headers.get('content-length')).toBe(sharpBytes.byteLength);
+                expect(response.headers.get('cross-origin-opener-policy')).toBe('same-origin');
+                expect(response.headers.get('cross-origin-embedder-policy')).toBe('require-corp');
                 expect(response.body.byteLength).toBe(0);
             });
 
@@ -205,6 +211,8 @@ describe('encodedSamplePaths', () => {
                 expect(response.ended).toBe(true);
                 expect(response.statusCode).toBe(404);
                 expect(response.headers.get('content-type')).toBe('text/plain; charset=utf-8');
+                expect(response.headers.get('cross-origin-opener-policy')).toBe('same-origin');
+                expect(response.headers.get('cross-origin-embedder-policy')).toBe('require-corp');
                 expect(response.body.toString('utf8')).toBe('Not found');
             });
 
@@ -227,6 +235,8 @@ describe('encodedSamplePaths', () => {
 
                 expect(nextCalled).toBe(false);
                 expect(response.statusCode).toBe(403);
+                expect(response.headers.get('cross-origin-opener-policy')).toBe('same-origin');
+                expect(response.headers.get('cross-origin-embedder-policy')).toBe('require-corp');
             });
 
             it('returns 400 without calling next() for malformed percent-encoding', async () => {
@@ -235,6 +245,8 @@ describe('encodedSamplePaths', () => {
 
                 expect(nextCalled).toBe(false);
                 expect(response.statusCode).toBe(400);
+                expect(response.headers.get('cross-origin-opener-policy')).toBe('same-origin');
+                expect(response.headers.get('cross-origin-embedder-policy')).toBe('require-corp');
             });
 
             it.each(['/assets/app.js', '/'])('calls next() for non-/samples/ path %s', async (url) => {
