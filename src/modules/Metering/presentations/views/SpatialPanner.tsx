@@ -12,7 +12,7 @@ import {
     useState,
 } from 'react';
 
-import { SCREEN_LABEL_FONT, screenColor } from '../renderers/screenPalette';
+import { SCREEN_INSET_PX, SCREEN_LABEL_FONT, screenColor } from '../renderers/screenPalette';
 import { ScreenFrame } from './ScreenFrame';
 
 /** Keyboard azimuth step in degrees — the slider's aria contract is operable via arrows. */
@@ -130,12 +130,12 @@ export const SpatialPanner = ({
         ctx.textAlign = 'right';
         ctx.fillText('R', cx + maxRadius - LABEL_INSET, cy);
 
-        // Readout at the bottom edge
-        ctx.fillStyle = screenColor.label();
-        ctx.font = SCREEN_LABEL_FONT;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'bottom';
-        ctx.fillText(`${azimuth.toFixed(0)}° ${(distance * 100).toFixed(0)}%`, cx, size - 1);
+        // Readouts sit in the top corners, clear of the bottom-edge "B" label.
+        ctx.textBaseline = 'top';
+        ctx.textAlign = 'left';
+        ctx.fillText(`${azimuth.toFixed(0)}°`, SCREEN_INSET_PX, SCREEN_INSET_PX);
+        ctx.textAlign = 'right';
+        ctx.fillText(`${(distance * 100).toFixed(0)}%`, size - SCREEN_INSET_PX, SCREEN_INSET_PX);
     }, [azimuth, distance, size, color, cx, cy, maxRadius]);
 
     const handlePointer = (event: MouseEvent<HTMLCanvasElement>): void => {

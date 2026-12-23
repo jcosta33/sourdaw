@@ -7,7 +7,7 @@ import { type ReactElement, useRef, useEffect } from 'react';
 
 import { getMasterStereoAnalysers, PhaseCorrelationMeter as PhaseMeter } from '#/modules/AudioEngine/useCases';
 
-import { SCREEN_LABEL_FONT, screenColor } from '../renderers/screenPalette';
+import { SCREEN_INSET_PX, SCREEN_LABEL_FONT, screenColor } from '../renderers/screenPalette';
 import { ScreenFrame } from './ScreenFrame';
 
 type PhaseCorrelationDisplayProps = {
@@ -25,7 +25,6 @@ const SEGMENT_PX = 3;
 const SEGMENT_GAP_PX = 1;
 const MARKER_PX = 2;
 const SEGMENT_ALPHA = 0.75;
-const LABEL_INSET_PX = 4;
 const INDICATOR_INSET_PX = 4;
 
 /** Safe above +0.5, hot above 0, clip at or below 0. */
@@ -39,17 +38,9 @@ const correlationColor = (correlation: number): string => {
     return screenColor.meterClip();
 };
 
-const drawTrack = (ctx: Canvas2D, width: number, height: number, barH: number): void => {
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = screenColor.bed();
-    ctx.fillRect(0, 0, width, height);
-    ctx.fillStyle = screenColor.grid();
-    ctx.fillRect(TRACK_INSET_PX, BAR_TOP_PX, width - TRACK_INSET_PX * 2, barH);
-};
-
-/** Fill from the centre to the value as 3px segments with 1px gaps, clipped to the fill's extent. */
-const drawFillSegments = (ctx: Canvas2D, fromX: number, toX: number, barH: number, color: string): void => {
-    ctx.globalAlpha = SEGMENT_ALPHA;
+/** Paints the span from fromX to toX as 3px segments with 1px gaps, starting at fromX and clipped at toX. */
+const drawSegments = (ctx: Canvas2D, fromX: number, toX: number, barH: number, color: string, alpha: number): void => {
+    ctx.globalAlpha = alpha;
     ctx.fillStyle = color;
     for (let x = fromX; x < toX; x += SEGMENT_PX + SEGMENT_GAP_PX) {
         const segmentW = Math.min(SEGMENT_PX, toX - x);
@@ -57,18 +48,25 @@ const drawFillSegments = (ctx: Canvas2D, fromX: number, toX: number, barH: numbe
     }
 };
 
+const drawTrack = (ctx: Canvas2D, width: number, height: number, barH: number): void => {
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = screenColor.bed();
+    ctx.fillRect(0, 0, width, height);
+    drawSegments(ctx, TRACK_INSET_PX, width - TRACK_INSET_PX, barH, screenColor.grid(), 1);
+};
+
 const drawLabels = (ctx: Canvas2D, width: number, height: number, midX: number): void => {
     ctx.globalAlpha = 1;
     ctx.font = SCREEN_LABEL_FONT;
     ctx.fillStyle = screenColor.label();
     ctx.textBaseline = 'bottom';
-    const baselineY = height - 1;
+    const baselineY = height - SCREEN_INSET_PX;
     ctx.textAlign = 'left';
-    ctx.fillText('-1', LABEL_INSET_PX, baselineY);
+    ctx.fillText('-1', SCREEN_INSET_PX, baselineY);
     ctx.textAlign = 'center';
     ctx.fillText('0', midX, baselineY);
     ctx.textAlign = 'right';
-    ctx.fillText('+1', width - LABEL_INSET_PX, baselineY);
+    ctx.fillText('+1', width - SCREEN_INSET_PX, baselineY);
 };
 
 export const PhaseCorrelationDisplay = ({ width = 160, height = 24 }: PhaseCorrelationDisplayProps): ReactElement => {
@@ -115,7 +113,7 @@ export const PhaseCorrelationDisplay = ({ width = 160, height = 24 }: PhaseCorre
 
             const indicatorX = midX + correlation * (midX - INDICATOR_INSET_PX);
             const color = correlationColor(correlation);
-            drawFillSegments(ctx, Math.min(midX, indicatorX), Math.max(midX, indicatorX), barH, color);
+            drawSegments(ctx, Math.min(midX, indicatorX), Math.max(midX, indicatorX), barH, color, SEGMENT_ALPHA);
 
             const markerX = Math.min(Math.max(indicatorX - MARKER_PX / 2, 0), width - MARKER_PX);
             ctx.globalAlpha = 1;

@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
 
-import { screenColor } from '../../renderers/screenPalette';
+import { SCREEN_INSET_PX, screenColor } from '../../renderers/screenPalette';
 import { PhaseCorrelationDisplay } from '../PhaseCorrelationDisplay';
 
 const renderWithTooltip = (ui: React.ReactElement) => {
@@ -160,6 +160,61 @@ describe('PhaseCorrelationDisplay', () => {
             const marker = drawFrameAt(0);
             expect(marker.fill).toBe(screenColor.meterClip());
             expect(marker.x).toBeCloseTo(79, 5);
+        });
+    });
+
+    describe('unlit track and label insets', () => {
+        type TrackFill = { x: number; w: number; fill: string; alpha: number };
+        type TrackText = { text: string; x: number; y: number };
+        type TrackContext = {
+            fillStyle: string;
+            font: string;
+            textAlign: string;
+            textBaseline: string;
+            globalAlpha: number;
+            fillRect: (x: number, y: number, w: number, h: number) => void;
+            fillText: (text: string, x: number, y: number) => void;
+        };
+
+        const drawAt = (correlation: number): { fills: TrackFill[]; texts: TrackText[] } => {
+            meterUpdate.mockReturnValue(correlation);
+            const fills: TrackFill[] = [];
+            const texts: TrackText[] = [];
+            const ctx: TrackContext = {
+                fillStyle: '',
+                font: '',
+                textAlign: 'left',
+                textBaseline: 'alphabetic',
+                globalAlpha: 1,
+                fillRect: (x, _y, w) => {
+                    fills.push({ x, w, fill: ctx.fillStyle, alpha: ctx.globalAlpha });
+                },
+                fillText: (text, x, y) => {
+                    texts.push({ text, x, y });
+                },
+            };
+            const originalGetContext = HTMLCanvasElement.prototype.getContext;
+            HTMLCanvasElement.prototype.getContext = (() =>
+                ctx) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+            try {
+                renderWithTooltip(<PhaseCorrelationDisplay width={160} height={24} />);
+            } finally {
+                HTMLCanvasElement.prototype.getContext = originalGetContext;
+            }
+            return { fills, texts };
+        };
+
+        it('paints the unlit track as 3px segments with 1px gaps, not one solid bar', () => {
+            const { fills } = drawAt(0.75);
+            const track = fills.filter((call) => call.fill === screenColor.grid() && call.alpha === 1);
+            expect(track.map((call) => call.x)).toEqual(expect.arrayContaining([2, 6, 10]));
+            expect(track.every((call) => call.w <= 3)).toBe(true);
+        });
+
+        it('sets the -1 and +1 labels SCREEN_INSET_PX in from the left, right and bottom edges', () => {
+            const { texts } = drawAt(0.75);
+            expect(texts).toContainEqual({ text: '-1', x: SCREEN_INSET_PX, y: 24 - SCREEN_INSET_PX });
+            expect(texts).toContainEqual({ text: '+1', x: 160 - SCREEN_INSET_PX, y: 24 - SCREEN_INSET_PX });
         });
     });
 });

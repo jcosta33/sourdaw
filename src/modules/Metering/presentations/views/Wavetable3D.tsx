@@ -5,11 +5,8 @@
  */
 import { type ReactElement, useRef, useEffect } from 'react';
 
-import { SCREEN_LABEL_FONT, screenColor } from '../renderers/screenPalette';
+import { SCREEN_INSET_PX, SCREEN_LABEL_FONT, screenColor } from '../renderers/screenPalette';
 import { ScreenFrame } from './ScreenFrame';
-
-/** Fill under each frame is drawn at this fraction of the stroke alpha (40 of 255). */
-const FILL_ALPHA_SCALE = 40 / 255;
 
 type Wavetable3DProps = {
     /** Wavetable data: array of waveform frames (each frame is Float32Array of samples) */
@@ -85,14 +82,6 @@ export const Wavetable3D = ({
             ctx.strokeStyle = traceColor;
             ctx.lineWidth = 1;
             ctx.stroke();
-
-            // Fill below for depth
-            ctx.lineTo(xOffset + waveWidth, yBase + depthStep);
-            ctx.lineTo(xOffset, yBase + depthStep);
-            ctx.closePath();
-            ctx.globalAlpha = alpha * FILL_ALPHA_SCALE;
-            ctx.fillStyle = traceColor;
-            ctx.fill();
         }
         ctx.globalAlpha = 1;
 
@@ -101,7 +90,7 @@ export const Wavetable3D = ({
         ctx.font = SCREEN_LABEL_FONT;
         ctx.textAlign = 'left';
         ctx.textBaseline = 'bottom';
-        ctx.fillText(`${frameCount} frames`, 4, height - 3);
+        ctx.fillText(`${frameCount} frames`, SCREEN_INSET_PX, height - SCREEN_INSET_PX);
     }, [frames, width, height, color]);
 
     return (

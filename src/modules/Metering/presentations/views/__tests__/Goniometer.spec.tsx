@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
 
+import { SCREEN_INSET_PX } from '../../renderers/screenPalette';
 import { Goniometer, computeLissajousPoint } from '../Goniometer';
 
 const renderWithTooltip = (ui: React.ReactElement) => {
@@ -122,6 +123,15 @@ describe('Goniometer — per-frame drawing', () => {
 
     afterEach(() => {
         vi.restoreAllMocks();
+    });
+
+    it('sets the M, L, R and S labels SCREEN_INSET_PX in from their edges', () => {
+        renderWithTooltip(<Goniometer size={120} />);
+        const calls = visible.methods.fillText.mock.calls;
+        expect(calls).toContainEqual(['M', 60, SCREEN_INSET_PX]);
+        expect(calls).toContainEqual(['L', SCREEN_INSET_PX, SCREEN_INSET_PX]);
+        expect(calls).toContainEqual(['R', 120 - SCREEN_INSET_PX, SCREEN_INSET_PX]);
+        expect(calls).toContainEqual(['S', 120 - SCREEN_INSET_PX, 60]);
     });
 
     it('never writes shadowBlur, so points are drawn without a glow pass', () => {

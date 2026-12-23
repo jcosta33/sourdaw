@@ -1,6 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { SCREEN_INSET_PX } from '../../renderers/screenPalette';
 import { Wavetable3D } from '../Wavetable3D';
 
 type Point = [number, number];
@@ -8,11 +9,15 @@ type Point = [number, number];
 describe('Wavetable3D', () => {
     let strokes: Point[][];
     let labels: string[];
+    let labelPositions: [string, number, number][];
+    let fillCalls: number;
     let originalGetContext: typeof HTMLCanvasElement.prototype.getContext;
 
     beforeEach(() => {
         strokes = [];
         labels = [];
+        labelPositions = [];
+        fillCalls = 0;
         originalGetContext = HTMLCanvasElement.prototype.getContext;
         HTMLCanvasElement.prototype.getContext = (() => {
             let points: Point[] = [];
@@ -20,7 +25,9 @@ describe('Wavetable3D', () => {
                 clearRect: vi.fn(),
                 fillRect: vi.fn(),
                 closePath: vi.fn(),
-                fill: vi.fn(),
+                fill: () => {
+                    fillCalls += 1;
+                },
                 fillStyle: '',
                 strokeStyle: '',
                 lineWidth: 0,
@@ -37,8 +44,9 @@ describe('Wavetable3D', () => {
                 stroke: () => {
                     strokes.push([...points]);
                 },
-                fillText: (text: string) => {
+                fillText: (text: string, x: number, y: number) => {
                     labels.push(text);
+                    labelPositions.push([text, x, y]);
                 },
             };
         }) as unknown as typeof HTMLCanvasElement.prototype.getContext;
@@ -47,6 +55,17 @@ describe('Wavetable3D', () => {
     afterEach(() => {
         cleanup();
         HTMLCanvasElement.prototype.getContext = originalGetContext;
+    });
+
+    it('strokes each frame without a fill beneath it', () => {
+        render(<Wavetable3D frames={[new Float32Array([-1, 0, 1, 0])]} width={200} height={100} />);
+        expect(strokes).toHaveLength(1);
+        expect(fillCalls).toBe(0);
+    });
+
+    it('sets the frame count label SCREEN_INSET_PX from the left and bottom edges', () => {
+        render(<Wavetable3D frames={[new Float32Array([0, 0])]} width={200} height={100} />);
+        expect(labelPositions).toEqual([['1 frames', SCREEN_INSET_PX, 100 - SCREEN_INSET_PX]]);
     });
 
     it('draws supplied frames in depth order and redraws changed frames without mutating them', () => {

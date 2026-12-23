@@ -6,7 +6,7 @@ import { type ReactElement, useRef, useEffect } from 'react';
 
 import { getMasterStereoAnalysers } from '#/modules/AudioEngine/useCases';
 
-import { SCREEN_LABEL_FONT, screenColor } from '../renderers/screenPalette';
+import { SCREEN_INSET_PX, SCREEN_LABEL_FONT, screenColor } from '../renderers/screenPalette';
 import { ScreenFrame } from './ScreenFrame';
 
 type GoniometerProps = {
@@ -70,14 +70,14 @@ const drawLabels = (ctx: Canvas2D, size: number, cy: number): void => {
 
     ctx.textBaseline = 'top';
     ctx.textAlign = 'center';
-    ctx.fillText('M', size / 2, 3);
+    ctx.fillText('M', size / 2, SCREEN_INSET_PX);
     ctx.textAlign = 'left';
-    ctx.fillText('L', 3, 3);
+    ctx.fillText('L', SCREEN_INSET_PX, SCREEN_INSET_PX);
     ctx.textAlign = 'right';
-    ctx.fillText('R', size - 3, 3);
+    ctx.fillText('R', size - SCREEN_INSET_PX, SCREEN_INSET_PX);
 
     ctx.textBaseline = 'middle';
-    ctx.fillText('S', size - 3, cy);
+    ctx.fillText('S', size - SCREEN_INSET_PX, cy);
 };
 
 const drawPoints = (
