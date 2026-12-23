@@ -1,5 +1,4 @@
 import { logger } from '#/infra/logger/appLogger';
-import { readLastObservationSequence } from '#/infra/ordering/observationSequence';
 import { trackStore, takeLaneStore, activeRecordingRef } from '#/modules/Arrangement/stores';
 import {
     startRecording,
@@ -17,11 +16,9 @@ import {
     createNativeRecordingCaptureClock,
     getCompensationDelay,
     readAudioEngine,
-    scheduleAdjustmentLayers,
     cacheAudioBuffer,
-    refreshSidechainAlignment,
 } from '#/modules/AudioEngine/useCases';
-import { startAutomationRecording, applyModulation, applyModulationToEngine } from '#/modules/Automation/useCases';
+import { startAutomationRecording } from '#/modules/Automation/useCases';
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -35,13 +32,6 @@ import { soundedLoopSeamRef } from '../../stores/soundedLoopSeamRef';
 import { tempoMapStore, type TempoChange } from '../../stores/tempoMapStore';
 import { transportStore } from '../../stores/transportStore';
 import { evaluateFollowActions } from '../evaluateFollowActions';
-import {
-    appliedAutomationBases,
-    appliedAutomationWriteSequences,
-} from '../scheduling/applyAutomation/appliedAutomationBases';
-import { applyAutomation } from '../scheduling/applyAutomation/applyAutomation';
-import { applyVcaGains } from '../scheduling/applyAutomation/applyVcaGains';
-import { deviceReadBeatByTrack } from '../scheduling/applyAutomation/deviceReadBeatByTrack';
 import { discardStaleStoredMoves } from '../scheduling/discardStaleStoredMoves';
 import { forgetHeldNoteExpression } from '../scheduling/forgetHeldNoteExpression';
 import { resetMetronomeBeat } from '../scheduling/resetMetronomeBeat';
@@ -57,6 +47,8 @@ import { recordingLifecycle } from '../transportControls/recordingLifecycle';
 
 import { advancePreviewRelocationEpoch } from './advancePreviewRelocationEpoch';
 import { advanceSchedulerDiscontinuityEpoch } from './advanceSchedulerDiscontinuityEpoch';
+import { applyMidiPassIdentity } from './applyMidiPassIdentity';
+import { applyTickAutomationAndModulation } from './applyTickAutomationAndModulation';
 import { beatAtSecondsFromAnchor } from './beatAtSecondsFromAnchor';
 import { closeAutomaticPunch } from './closeAutomaticPunch';
 import { createLoopAudioSchedule } from './createLoopAudioSchedule';
@@ -192,44 +184,6 @@ function isSchedulerWorkerTick(value: unknown, receivedAtMs: number): value is S
  * there, and an extra nudge below would emit the destination twice.
  */
 const REEMIT_EPSILON_BEATS = 0.0001;
-
-function resolveClosedMidiPassIndex(boundary: { planned?: boolean; laterClosedPasses?: number }): number {
-    const countedPasses = playheadWrapCountRef.current - activeRecordingRef.startWrapCount;
-    if (boundary.planned) {
-        return countedPasses;
-    }
-    return countedPasses - 1 - (boundary.laterClosedPasses ?? 0);
-}
-
-function applyMidiPassIdentity(input: {
-    stagedTake: Parameters<typeof stageRecordingTake>[0];
-    lane:
-        | { takes: readonly { id: string; clipId: string; sourceOffsetBeats?: number; recordingPassIndex?: number }[] }
-        | undefined;
-    clipId: string;
-    passIndex: number;
-    boundary: { planned?: boolean; laterClosedPasses?: number };
-}): void {
-    input.stagedTake.recordingPassIndex = input.passIndex;
-    // MIDI wraps stage only after the pass closes (at the sounded seam,
-    // a late wrap, or a jump), so the wrap count names the closed pass
-    // less any later passes closed on the same tick. If a pass take
-    // already exists for that index, retime it instead of doubling it.
-    // A late wrap that crossed several seams counted them all before
-    // staging its passes in order, so the earlier ones close the
-    // passes before the last counted.
-    const closedPassIndex = resolveClosedMidiPassIndex(input.boundary);
-    const stagedPassTake = input.lane?.takes.find(
-        (take) =>
-            take.clipId === input.clipId &&
-            take.sourceOffsetBeats !== undefined &&
-            take.recordingPassIndex === closedPassIndex
-    );
-    if (stagedPassTake) {
-        input.stagedTake.replacedTakeId = stagedPassTake.id;
-        input.stagedTake.recordingPassIndex = closedPassIndex;
-    }
-}
 
 /**
  * Stage the wrap take for every armed track with a clip that is actively
@@ -2112,33 +2066,7 @@ export function startPlayheadScheduler(
                 return;
             }
         }
-        // applyAutomation runs first and returns the tracks whose fader gain it
-        // composed (VCA multiplier folded in); applyVcaGains then drives only the
-        // VCA-member tracks it did NOT write, so the two never race the fader.
-        // These appliers drive what is audible, so they follow the published
-        // clock — the dying pass on a seam tick and while the seam is still
-        // pending — not the scheduler's negative-phase integration.
-        const beforeAutomation = readLastObservationSequence();
-        const gainAutomatedTrackIds = applyAutomation(publishedBeat);
-        applyVcaGains(gainAutomatedTrackIds);
-        // FX-5 — same per-tick recompute discipline applyAutomation uses for its
-        // compensation: a latency change anywhere (native plugin push, device
-        // added/removed/bypassed) moves the sidechain key alignment within one
-        // grain instead of holding a stale value for the rest of the session.
-        refreshSidechainAlignment();
-        applyModulation(publishedBeat);
-        // Hand modulation the values applyAutomation just applied, so a
-        // param both automated and modulated combines onto the value the engine
-        // actually holds rather than a separately recomputed raw curve value.
-        // deviceReadBeatByTrack keeps indexAutomatedBases's clip gate and curve
-        // read on the same compensated clock applyAutomation used for its own
-        // device-family lanes this tick (#4684).
-        applyModulationToEngine(publishedBeat, schedulerSession.discontinuityEpoch, appliedAutomationBases, {
-            deviceReadBeats: deviceReadBeatByTrack,
-            didWriteAutomation: (deviceId, parameterId) =>
-                (appliedAutomationWriteSequences.get(deviceId)?.get(parameterId) ?? 0) > beforeAutomation,
-        });
-        scheduleAdjustmentLayers(publishedBeat);
+        applyTickAutomationAndModulation(publishedBeat, schedulerSession.discontinuityEpoch);
     }
 
     function startWorker(): void {
