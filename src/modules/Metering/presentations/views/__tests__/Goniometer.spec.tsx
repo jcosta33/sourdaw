@@ -96,6 +96,7 @@ function makeFakeContext() {
         getImageData: vi.fn(),
         putImageData: vi.fn(),
         setLineDash: vi.fn(),
+        setTransform: vi.fn(),
     };
     const shadowBlur = vi.fn();
     const ctx = { ...methods, globalAlpha: 1, globalCompositeOperation: 'source-over' };
@@ -152,6 +153,22 @@ describe('Goniometer — per-frame drawing', () => {
         renderWithTooltip(<Goniometer />);
         expect(trail.methods.fillRect).toHaveBeenCalled();
         expect(visible.methods.drawImage).toHaveBeenCalledTimes(1);
+    });
+
+    it('backs the visible canvas and the trail at the device ratio, and blits the trail at CSS size', () => {
+        vi.stubGlobal('devicePixelRatio', 2);
+        try {
+            const { container } = renderWithTooltip(<Goniometer size={120} />);
+            const canvas = container.querySelector('canvas')!;
+            expect(canvas.width).toBe(240);
+            expect(canvas.height).toBe(240);
+            expect(canvas.style.width).toBe('120px');
+            expect(canvas.style.height).toBe('120px');
+            expect(trail.methods.setTransform).toHaveBeenCalledWith(2, 0, 0, 2, 0, 0);
+            expect(visible.methods.drawImage).toHaveBeenCalledWith(expect.anything(), 0, 0, 120, 120);
+        } finally {
+            vi.unstubAllGlobals();
+        }
     });
 
     it('plots a known L/R sample at its M/S-rotated point on a size/2 centre with size*0.35 scale', () => {

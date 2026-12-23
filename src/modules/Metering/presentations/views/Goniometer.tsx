@@ -6,6 +6,7 @@ import { type ReactElement, useRef, useEffect } from 'react';
 
 import { getMasterStereoAnalysers } from '#/modules/AudioEngine/useCases';
 
+import { sizeScreenCanvas } from '../renderers/screenCanvas';
 import { SCREEN_INSET_PX, SCREEN_LABEL_FONT, screenColor } from '../renderers/screenPalette';
 import { ScreenFrame } from './ScreenFrame';
 
@@ -118,12 +119,14 @@ export const Goniometer = ({ size = 120, color }: GoniometerProps): ReactElement
         if (!ctx) {
             return undefined;
         }
+        sizeScreenCanvas(canvas, ctx, size, size);
 
         // Offscreen trail holds the phosphor decay between frames. Without it, points are drawn directly.
         const trailCanvas = document.createElement('canvas');
-        trailCanvas.width = size;
-        trailCanvas.height = size;
         const trailCtx = trailCanvas.getContext('2d');
+        if (trailCtx) {
+            sizeScreenCanvas(trailCanvas, trailCtx, size, size);
+        }
 
         let rafId = 0;
         // Reused across frames — reallocated only if fftSize changes.
@@ -157,7 +160,7 @@ export const Goniometer = ({ size = 120, color }: GoniometerProps): ReactElement
 
             drawGrid(ctx, cx, cy, scale);
             if (trailCtx) {
-                ctx.drawImage(trailCanvas, 0, 0);
+                ctx.drawImage(trailCanvas, 0, 0, size, size);
             } else {
                 drawPoints(ctx, leftData, rightData, cx, cy, scale, pointColor);
             }
@@ -177,6 +180,7 @@ export const Goniometer = ({ size = 120, color }: GoniometerProps): ReactElement
                 ref={canvasRef}
                 width={size}
                 height={size}
+                style={{ width: `${size}px`, height: `${size}px` }}
                 className="block"
                 aria-label="Stereo goniometer"
                 role="img"
