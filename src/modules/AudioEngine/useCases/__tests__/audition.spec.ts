@@ -436,7 +436,9 @@ describe('playAuditionNote', () => {
         const noteOff = vi.fn();
         mocks.trackStrips.set(
             'parent',
-            createTestTrackStrip('parent', [createToasterDeviceNode('toaster', 'toaster', { ready: true, noteOn, noteOff })])
+            createTestTrackStrip('parent', [
+                createToasterDeviceNode('toaster', 'toaster', { ready: true, noteOn, noteOff }),
+            ])
         );
         mocks.trackStoreValue = {
             tracks: [{ id: 'parent', devices: [{ id: 'toaster', type: 'toaster', parameterValues: {} }] }],
@@ -453,7 +455,9 @@ describe('playAuditionNote', () => {
         const noteOff = vi.fn();
         mocks.trackStrips.set(
             'parent',
-            createTestTrackStrip('parent', [createToasterDeviceNode('toaster', 'toaster', { ready: true, noteOn, noteOff })])
+            createTestTrackStrip('parent', [
+                createToasterDeviceNode('toaster', 'toaster', { ready: true, noteOn, noteOff }),
+            ])
         );
         mocks.trackStoreValue = {
             tracks: [{ id: 'parent', devices: [{ id: 'toaster', type: 'toaster', parameterValues: {} }] }],
@@ -677,9 +681,7 @@ describe('playAuditionNote device dispatch', () => {
 
     it('grand-boule device: no-ops when controls not ready (does not trigger noteOn)', () => {
         const noteOn = vi.fn();
-        setStrip('tk', [
-            createGrandBouleDeviceNode('gb-d', 'grand-boule', { ready: false, noteOn, noteOff: vi.fn() }),
-        ]);
+        setStrip('tk', [createGrandBouleDeviceNode('gb-d', 'grand-boule', { ready: false, noteOn, noteOff: vi.fn() })]);
         setTrack({
             tracks: [{ id: 'tk', devices: [{ id: 'gb-d', type: 'grand-boule', parameterValues: {} }], parentId: null }],
         });
