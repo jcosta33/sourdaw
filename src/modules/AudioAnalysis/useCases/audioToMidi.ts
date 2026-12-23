@@ -25,6 +25,14 @@ export type AudioToMidiOptions = {
 };
 
 const FRAME_SIZE = 1024;
+const HOP_SIZE = 512;
+const PRE_ENTRY_CONTEXT_SAMPLES = FRAME_SIZE + HOP_SIZE;
+
+type WindowedOnsetSource = {
+    analysisSource: OnsetDetectionSource;
+    audibleSource: OnsetDetectionSource;
+    leadSec: number;
+};
 
 /**
  * Autocorrelation-based pitch estimation on a windowed sample region.
@@ -77,7 +85,7 @@ function estimatePitch(data: Float32Array, start: number, length: number, sample
     return sampleRate / bestLag;
 }
 
-function windowedOnsetSource(buffer: AudioBuffer, startSec: number, durationSec: number): OnsetDetectionSource | null {
+function windowedOnsetSource(buffer: AudioBuffer, startSec: number, durationSec: number): WindowedOnsetSource | null {
     if (!Number.isFinite(startSec) || !Number.isFinite(durationSec) || durationSec <= 0) {
         return null;
     }
@@ -91,10 +99,20 @@ function windowedOnsetSource(buffer: AudioBuffer, startSec: number, durationSec:
     if (endSample <= startSample) {
         return null;
     }
-    const samples = channel.subarray(startSample, endSample);
+    const analysisStartSample = Math.max(0, startSample - PRE_ENTRY_CONTEXT_SAMPLES);
+    const leadSamples = startSample - analysisStartSample;
+    const analysisSamples = channel.subarray(analysisStartSample, endSample);
+    const audibleSamples = channel.subarray(startSample, endSample);
     return {
-        sampleRate,
-        getChannelData: () => samples,
+        analysisSource: {
+            sampleRate,
+            getChannelData: () => analysisSamples,
+        },
+        audibleSource: {
+            sampleRate,
+            getChannelData: () => audibleSamples,
+        },
+        leadSec: leadSamples / sampleRate,
     };
 }
 
@@ -175,14 +193,17 @@ export async function audioToMidi(options: AudioToMidiOptions): Promise<boolean>
         const transcribed: Array<{ startBeat: number; amplitude: number; pitch?: number }> = [];
 
         for (const span of audible.spans) {
-            const source = windowedOnsetSource(buffer, span.startSec, span.durationSec);
-            if (!source) {
+            const window = windowedOnsetSource(buffer, span.startSec, span.durationSec);
+            if (!window) {
                 continue;
             }
 
-            let onsets = detectOnsets(source, sensitivity, minIntervalSec);
+            let onsets = detectOnsets(window.analysisSource, sensitivity, minIntervalSec).map((onset) => ({
+                ...onset,
+                timeSec: Math.max(0, onset.timeSec - window.leadSec),
+            }));
             if (mode === 'pitched') {
-                onsets = detectPitchForOnsets(onsets, source, targetPitch);
+                onsets = detectPitchForOnsets(onsets, window.audibleSource, targetPitch);
             }
 
             for (const onset of onsets) {

@@ -597,6 +597,224 @@ describe('audioToMidi converts only the audio a clip plays', () => {
     });
 });
 
+describe('audioToMidi trimmed source entry context', () => {
+    const ENTRY_SAMPLE = 51200;
+    const ENTRY_OFFSET_SEC = ENTRY_SAMPLE / SAMPLE_RATE;
+    const BUFFER_LENGTH = ENTRY_SAMPLE + 4 * SAMPLE_RATE;
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        mocks.clipStartTempo = null;
+        mocks.tempoChangeBeat = null;
+        mocks.tempoAfterChange = null;
+        mocks.getTransportState.mockReturnValue({ tempo: 120 });
+    });
+
+    function arrangeClip(clip: Record<string, unknown>): void {
+        mocks.getAllTracks.mockReturnValue([{ id: 't1', kind: 'midi', clips: [clip] }]);
+    }
+
+    function decayingTransient(index: number, onsetSample: number): number {
+        return index >= onsetSample ? 0.8 * Math.exp(-(index - onsetSample) / 800) : 0;
+    }
+
+    function notes(): Array<{ pitch: number; beat: number }> {
+        return noteCalls().map((call) => ({ pitch: call[1], beat: call[2] }));
+    }
+
+    it('detects a decaying transient at the exact trimmed entry at beat 0', async () => {
+        arrangeClip({
+            id: 'c1',
+            audioBufferId: 'buf1',
+            startBeat: 0,
+            endBeat: 4,
+            name: 'Trimmed hit',
+            audioOffsetSeconds: ENTRY_OFFSET_SEC,
+        });
+        mocks.getCachedAudioBuffer.mockReturnValue(
+            makeBuffer(BUFFER_LENGTH, (index) => decayingTransient(index, ENTRY_SAMPLE))
+        );
+
+        expect(await audioToMidi({ clipId: 'c1', trackId: 't1', sensitivity: 0.1 })).toBe(true);
+        const emitted = notes();
+        expect(emitted).toHaveLength(1);
+        expect(emitted[0]!.beat).toBeCloseTo(0, 5);
+    });
+
+    it('detects a rising step from silence at the exact trimmed entry at beat 0', async () => {
+        arrangeClip({
+            id: 'c1',
+            audioBufferId: 'buf1',
+            startBeat: 0,
+            endBeat: 4,
+            name: 'Trimmed step',
+            audioOffsetSeconds: ENTRY_OFFSET_SEC,
+        });
+        mocks.getCachedAudioBuffer.mockReturnValue(
+            makeBuffer(BUFFER_LENGTH, (index) => (index >= ENTRY_SAMPLE ? 0.8 : 0))
+        );
+
+        expect(await audioToMidi({ clipId: 'c1', trackId: 't1', sensitivity: 0.1 })).toBe(true);
+        const emitted = notes();
+        expect(emitted).toHaveLength(1);
+        expect(emitted[0]!.beat).toBeCloseTo(0, 5);
+    });
+
+    it('resolves pitch from the audible attack for a 440 Hz tone starting at the exact trimmed entry', async () => {
+        arrangeClip({
+            id: 'c1',
+            audioBufferId: 'buf1',
+            startBeat: 0,
+            endBeat: 4,
+            name: 'Trimmed tone',
+            audioOffsetSeconds: ENTRY_OFFSET_SEC,
+        });
+        mocks.getCachedAudioBuffer.mockReturnValue(
+            makeBuffer(BUFFER_LENGTH, (index) =>
+                index >= ENTRY_SAMPLE ? 0.8 * Math.sin((2 * Math.PI * 440 * (index - ENTRY_SAMPLE)) / SAMPLE_RATE) : 0
+            )
+        );
+
+        expect(await audioToMidi({ clipId: 'c1', trackId: 't1', sensitivity: 0.1, mode: 'pitched', targetPitch: 36 })).toBe(
+            true
+        );
+        const emitted = notes();
+        expect(emitted).toHaveLength(1);
+        expect(emitted[0]!.beat).toBeCloseTo(0, 5);
+        expect(emitted[0]!.pitch).toBe(69);
+    });
+
+    it('maps an exact-entry hit to beat 0 and a later hit through the tempo inverse for a non-zero startBeat clip', async () => {
+        mocks.tempoChangeBeat = 3;
+        mocks.tempoAfterChange = 60;
+        const secondOnsetSample = ENTRY_SAMPLE + Math.round(1.5 * SAMPLE_RATE);
+        arrangeClip({
+            id: 'c1',
+            audioBufferId: 'buf1',
+            startBeat: 2,
+            endBeat: 6,
+            name: 'Tempo-mapped trimmed hits',
+            audioOffsetSeconds: ENTRY_OFFSET_SEC,
+        });
+        mocks.getCachedAudioBuffer.mockReturnValue(
+            makeBuffer(
+                BUFFER_LENGTH,
+                (index) => decayingTransient(index, ENTRY_SAMPLE) + decayingTransient(index, secondOnsetSample)
+            )
+        );
+
+        expect(await audioToMidi({ clipId: 'c1', trackId: 't1', sensitivity: 0.1 })).toBe(true);
+        const emitted = notes().sort((left, right) => left.beat - right.beat);
+        expect(emitted).toHaveLength(2);
+        expect(emitted[0]!.beat).toBeCloseTo(0, 5);
+        // Clip beat 2→3 takes 0.5 s (120 BPM); beat 3→4 takes 1.0 s (60 BPM).
+        // An onset 1.5 s into the clip sits at clip-relative beat 2.
+        expect(emitted[1]!.beat).toBeCloseTo(2, 1);
+    });
+
+    it('does not fabricate an attack for sustained pre-existing sound across the trimmed entry', async () => {
+        arrangeClip({
+            id: 'c1',
+            audioBufferId: 'buf1',
+            startBeat: 0,
+            endBeat: 4,
+            name: 'Sustained',
+            audioOffsetSeconds: ENTRY_OFFSET_SEC,
+        });
+        mocks.getCachedAudioBuffer.mockReturnValue(makeBuffer(BUFFER_LENGTH, () => 0.8));
+
+        expect(await audioToMidi({ clipId: 'c1', trackId: 't1', sensitivity: 0.1 })).toBe(false);
+        expect(notes()).toHaveLength(0);
+    });
+
+    it('emits no notes for silence across the trimmed entry', async () => {
+        arrangeClip({
+            id: 'c1',
+            audioBufferId: 'buf1',
+            startBeat: 0,
+            endBeat: 4,
+            name: 'Silent',
+            audioOffsetSeconds: ENTRY_OFFSET_SEC,
+        });
+        mocks.getCachedAudioBuffer.mockReturnValue(makeBuffer(BUFFER_LENGTH, () => 0));
+
+        expect(await audioToMidi({ clipId: 'c1', trackId: 't1', sensitivity: 0.1 })).toBe(false);
+        expect(notes()).toHaveLength(0);
+    });
+
+    it('emits no note for a pre-entry decaying transient before the trimmed entry', async () => {
+        arrangeClip({
+            id: 'c1',
+            audioBufferId: 'buf1',
+            startBeat: 0,
+            endBeat: 4,
+            name: 'Pre-entry transient',
+            audioOffsetSeconds: ENTRY_OFFSET_SEC,
+        });
+        mocks.getCachedAudioBuffer.mockReturnValue(
+            makeBuffer(BUFFER_LENGTH, (index) => decayingTransient(index, ENTRY_SAMPLE - 2048))
+        );
+
+        expect(await audioToMidi({ clipId: 'c1', trackId: 't1', sensitivity: 0.1 })).toBe(false);
+        expect(notes()).toHaveLength(0);
+    });
+
+    it('emits no note for a pre-entry step already sounding at the trimmed entry', async () => {
+        arrangeClip({
+            id: 'c1',
+            audioBufferId: 'buf1',
+            startBeat: 0,
+            endBeat: 4,
+            name: 'Pre-entry step',
+            audioOffsetSeconds: ENTRY_OFFSET_SEC,
+        });
+        mocks.getCachedAudioBuffer.mockReturnValue(
+            makeBuffer(BUFFER_LENGTH, (index) => (index >= ENTRY_SAMPLE - 512 ? 0.8 : 0))
+        );
+
+        expect(await audioToMidi({ clipId: 'c1', trackId: 't1', sensitivity: 0.1 })).toBe(false);
+        expect(notes()).toHaveLength(0);
+    });
+
+    it('emits no note for a transient at or past the clip audible end', async () => {
+        // At 120 BPM, 4 beats = 2.0 s.
+        const endSample = ENTRY_SAMPLE + 2 * SAMPLE_RATE;
+        arrangeClip({
+            id: 'c1',
+            audioBufferId: 'buf1',
+            startBeat: 0,
+            endBeat: 4,
+            name: 'Post-end transient',
+            audioOffsetSeconds: ENTRY_OFFSET_SEC,
+        });
+        mocks.getCachedAudioBuffer.mockReturnValue(
+            makeBuffer(BUFFER_LENGTH, (index) => decayingTransient(index, endSample))
+        );
+
+        expect(await audioToMidi({ clipId: 'c1', trackId: 't1', sensitivity: 0.1 })).toBe(false);
+        expect(notes()).toHaveLength(0);
+    });
+
+    it('keeps a later in-window decaying transient aligned at beat 0.13932', async () => {
+        arrangeClip({
+            id: 'c1',
+            audioBufferId: 'buf1',
+            startBeat: 0,
+            endBeat: 4,
+            name: 'Later hit',
+            audioOffsetSeconds: ENTRY_OFFSET_SEC,
+        });
+        mocks.getCachedAudioBuffer.mockReturnValue(
+            makeBuffer(BUFFER_LENGTH, (index) => decayingTransient(index, ENTRY_SAMPLE + 4096))
+        );
+
+        expect(await audioToMidi({ clipId: 'c1', trackId: 't1', sensitivity: 0.1 })).toBe(true);
+        const emitted = notes();
+        expect(emitted).toHaveLength(1);
+        expect(emitted[0]!.beat).toBeCloseTo(0.13932, 4);
+    });
+});
+
 // Fix 3 (pitch-window bounds clamp in detectPitchForOnsets) has no red/green regression
 // test here, deliberately. The clamp slides the pitch window left so estimatePitch always
 // receives a full `2 * FRAME_SIZE` window instead of a silently shrunk one near the clip
