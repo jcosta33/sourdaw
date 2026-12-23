@@ -1185,9 +1185,109 @@ describe('transport, automation, audio rendering, and drum preview branch sessio
                         payload: { laneId: LANE_ID, pointIndex: 0, pointId: 'other-pt' },
                     },
                 },
+                {
+                    ...validAdd,
+                    inverseAction: {
+                        type: 'removeAutomationPoint',
+                        payload: { laneId: LANE_ID, pointIndex: 0, pointId: 'p1', expectedPoint: null },
+                    },
+                },
+                {
+                    ...validAdd,
+                    inverseAction: {
+                        type: 'removeAutomationPoint',
+                        payload: {
+                            laneId: LANE_ID,
+                            pointIndex: 0,
+                            pointId: 'p1',
+                            expectedPoint: { id: 'p1', beat: 9, value: 0.5, curve: 'linear', tension: 0 },
+                        },
+                    },
+                },
+                {
+                    ...validAdd,
+                    inverseAction: {
+                        type: 'removeAutomationPoint',
+                        payload: {
+                            laneId: LANE_ID,
+                            pointIndex: 0,
+                            pointId: 'p1',
+                            expectedPoint: { id: 'p1', beat: 2, value: 0.99, curve: 'linear', tension: 0 },
+                        },
+                    },
+                },
+                {
+                    ...validAdd,
+                    inverseAction: {
+                        type: 'removeAutomationPoint',
+                        payload: {
+                            laneId: LANE_ID,
+                            pointIndex: 0,
+                            pointId: 'p1',
+                            expectedPoint: { id: 'p1', beat: 2, value: 0.5, curve: 'step', tension: 0 },
+                        },
+                    },
+                },
+                {
+                    ...validAdd,
+                    inverseAction: {
+                        type: 'removeAutomationPoint',
+                        payload: {
+                            laneId: LANE_ID,
+                            pointIndex: 0,
+                            pointId: 'p1',
+                            expectedPoint: { id: 'p1', beat: 2, value: 0.5, curve: 'linear', tension: 0.4 },
+                        },
+                    },
+                },
+                {
+                    ...validAdd,
+                    inverseAction: {
+                        type: 'removeAutomationPoint',
+                        payload: {
+                            laneId: LANE_ID,
+                            pointIndex: 0,
+                            pointId: 'p1',
+                            expectedPoint: {
+                                id: 'p1',
+                                beat: 2,
+                                value: 0.5,
+                                curve: 'linear',
+                                tension: 0,
+                                cp1: { x: 0.2, y: 0.3 },
+                            },
+                        },
+                    },
+                },
+                {
+                    ...validAdd,
+                    inverseAction: {
+                        type: 'removeAutomationPoint',
+                        payload: {
+                            laneId: LANE_ID,
+                            pointIndex: 0,
+                            pointId: 'p1',
+                            expectedPoint: { id: 'other-id', beat: 2, value: 0.5, curve: 'linear', tension: 0 },
+                        },
+                    },
+                },
             ]) {
                 expect(validateUntypedEntry(validateAddEntry, bad)).toBe(false);
             }
+            expect(
+                validateUntypedEntry(validateAddEntry, {
+                    ...validAdd,
+                    inverseAction: {
+                        type: 'removeAutomationPoint',
+                        payload: {
+                            laneId: LANE_ID,
+                            pointIndex: 0,
+                            pointId: 'p1',
+                            expectedPoint: { id: 'p1', beat: 2, value: 0.5, curve: 'linear', tension: 0 },
+                        },
+                    },
+                })
+            ).toBe(true);
 
             const validRemoveUnlinked = {
                 action: { type: 'removeAutomationPoint', payload: { laneId: LANE_ID, pointIndex: 0, pointId: 'p1' } },
@@ -1197,6 +1297,73 @@ describe('transport, automation, audio rendering, and drum preview branch sessio
                 },
             };
             expect(validateUntypedEntry(validateRemoveEntry, validRemoveUnlinked)).toBe(true);
+            expect(
+                validateUntypedEntry(validateRemoveEntry, {
+                    ...validRemoveUnlinked,
+                    action: {
+                        ...validRemoveUnlinked.action,
+                        payload: {
+                            ...validRemoveUnlinked.action.payload,
+                            expectedPoint: { id: 'p1', beat: 2, value: 0.5, curve: 'linear', tension: 0 },
+                        },
+                    },
+                })
+            ).toBe(true);
+            expect(
+                validateUntypedEntry(validateRemoveEntry, {
+                    ...validRemoveUnlinked,
+                    action: {
+                        ...validRemoveUnlinked.action,
+                        payload: {
+                            ...validRemoveUnlinked.action.payload,
+                            expectedPoint: { id: 'p1', beat: 2, value: 0.99, curve: 'linear', tension: 0 },
+                        },
+                    },
+                })
+            ).toBe(false);
+            expect(
+                validateUntypedEntry(validateRemoveEntry, {
+                    ...validRemoveUnlinked,
+                    action: {
+                        ...validRemoveUnlinked.action,
+                        payload: {
+                            ...validRemoveUnlinked.action.payload,
+                            expectedPoint: { id: 'p1', beat: 2, value: 0.5, curve: 'step', tension: 0 },
+                        },
+                    },
+                })
+            ).toBe(false);
+            expect(
+                validateUntypedEntry(validateRemoveEntry, {
+                    ...validRemoveUnlinked,
+                    action: {
+                        ...validRemoveUnlinked.action,
+                        payload: {
+                            ...validRemoveUnlinked.action.payload,
+                            expectedPoint: { id: 'p1', beat: 2, value: 0.5, curve: 'linear', tension: 0.3 },
+                        },
+                    },
+                })
+            ).toBe(false);
+            expect(
+                validateUntypedEntry(validateRemoveEntry, {
+                    ...validRemoveUnlinked,
+                    action: {
+                        ...validRemoveUnlinked.action,
+                        payload: {
+                            ...validRemoveUnlinked.action.payload,
+                            expectedPoint: {
+                                id: 'p1',
+                                beat: 2,
+                                value: 0.5,
+                                curve: 'linear',
+                                tension: 0,
+                                cp1: { x: 0.1, y: 0.2 },
+                            },
+                        },
+                    },
+                })
+            ).toBe(false);
             expect(
                 validateUntypedEntry(validateRemoveEntry, {
                     action: validRemoveUnlinked.action,
@@ -1305,6 +1472,24 @@ describe('transport, automation, audio rendering, and drum preview branch sessio
                 },
             };
             expect(validateUntypedEntry(validateRemoveEntry, validRemoveFollower)).toBe(true);
+            expect(
+                validateUntypedEntry(validateRemoveEntry, {
+                    ...validRemoveFollower,
+                    action: {
+                        ...validRemoveFollower.action,
+                        payload: { ...validRemoveFollower.action.payload, expectedPoint: pt },
+                    },
+                })
+            ).toBe(true);
+            expect(
+                validateUntypedEntry(validateRemoveEntry, {
+                    ...validRemoveFollower,
+                    action: {
+                        ...validRemoveFollower.action,
+                        payload: { ...validRemoveFollower.action.payload, expectedPoint: { ...pt, value: 0.99 } },
+                    },
+                })
+            ).toBe(false);
             for (const bad of [
                 { ...validRemoveFollower, redoAction: undefined },
                 {

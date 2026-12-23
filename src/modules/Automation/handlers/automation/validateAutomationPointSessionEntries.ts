@@ -1,13 +1,15 @@
 import { type AppAction, type HandlerSessionActionEntry } from '#/utils/handlerContract';
 import { isRecord } from '#/utils/structuralEquality';
 
+import { is_exact_automation_point } from '../../stores/automationStore';
+
 import { automationPointSnapshotsMatch } from './automationPointSnapshotsMatch';
 import { isRestoreAutomationPointPresencePayload } from './handleRestoreAutomationPointPresence';
 
 type RemoveAutomationPointPayload = Extract<AppAction, { type: 'removeAutomationPoint' }>['payload'];
 type AddAutomationPointPayload = Extract<AppAction, { type: 'addAutomationPoint' }>['payload'];
 
-const REMOVE_POINT_ALLOWED_KEYS = new Set(['laneId', 'pointIndex', 'pointId']);
+const REMOVE_POINT_ALLOWED_KEYS = new Set(['laneId', 'pointIndex', 'pointId', 'expectedPoint']);
 const ADD_POINT_ALLOWED_KEYS = new Set([
     'laneId',
     'pointId',
@@ -55,6 +57,16 @@ function ownersMatch(
     );
 }
 
+function hasValidOptionalExpectedPoint(payload: Record<string, unknown>): boolean {
+    if (payload.expectedPoint === undefined) {
+        return true;
+    }
+    if (!is_exact_automation_point(payload.expectedPoint)) {
+        return false;
+    }
+    return payload.pointId === undefined || payload.expectedPoint.id === payload.pointId;
+}
+
 export function isRemoveAutomationPointPayload(payload: unknown): payload is RemoveAutomationPointPayload {
     return (
         isRecord(payload) &&
@@ -65,7 +77,8 @@ export function isRemoveAutomationPointPayload(payload: unknown): payload is Rem
         typeof payload.pointIndex === 'number' &&
         Number.isSafeInteger(payload.pointIndex) &&
         payload.pointIndex >= 0 &&
-        (payload.pointId === undefined || isNonEmptyString(payload.pointId))
+        (payload.pointId === undefined || isNonEmptyString(payload.pointId)) &&
+        hasValidOptionalExpectedPoint(payload)
     );
 }
 
@@ -117,6 +130,62 @@ export function isValidAddAutomationPointPayload(payload: unknown): payload is A
     return presentLevelKeys.length === 1 && levelKey !== undefined && isFiniteNumber(payload[levelKey]);
 }
 
+function controlPointMatches(
+    left: { readonly x: number; readonly y: number } | undefined,
+    right: { readonly x: number; readonly y: number } | undefined
+): boolean {
+    return left?.x === right?.x && left?.y === right?.y;
+}
+
+function expectedPointMatchesAddPayload(
+    expectedPoint: NonNullable<RemoveAutomationPointPayload['expectedPoint']>,
+    addPayload: AddAutomationPointPayload
+): boolean {
+    if (
+        expectedPoint.id !== addPayload.pointId ||
+        expectedPoint.beat !== addPayload.beat ||
+        expectedPoint.curve !== (addPayload.curve ?? 'linear') ||
+        expectedPoint.tension !== (addPayload.tension ?? 0) ||
+        expectedPoint.stairSteps !== addPayload.stairSteps ||
+        !controlPointMatches(expectedPoint.cp1, addPayload.cp1) ||
+        !controlPointMatches(expectedPoint.cp2, addPayload.cp2)
+    ) {
+        return false;
+    }
+    return addPayload.value === undefined || expectedPoint.value === addPayload.value;
+}
+
+function toInversePointSnapshot(inverse: AddAutomationPointPayload) {
+    const snapshot: {
+        id?: string;
+        beat: number;
+        value: number;
+        curve: string;
+        tension: number;
+        stairSteps?: number;
+        cp1?: { x: number; y: number };
+        cp2?: { x: number; y: number };
+    } = {
+        beat: inverse.beat,
+        value: inverse.value ?? Number.NaN,
+        curve: inverse.curve ?? '',
+        tension: inverse.tension ?? Number.NaN,
+    };
+    if (inverse.pointId !== undefined) {
+        snapshot.id = inverse.pointId;
+    }
+    if (inverse.stairSteps !== undefined) {
+        snapshot.stairSteps = inverse.stairSteps;
+    }
+    if (inverse.cp1 !== undefined) {
+        snapshot.cp1 = inverse.cp1;
+    }
+    if (inverse.cp2 !== undefined) {
+        snapshot.cp2 = inverse.cp2;
+    }
+    return snapshot;
+}
+
 export function isAddAutomationPointSessionEntry(entry: HandlerSessionActionEntry): boolean {
     const { action, inverseAction, redoAction } = entry;
     if (
@@ -127,12 +196,19 @@ export function isAddAutomationPointSessionEntry(entry: HandlerSessionActionEntr
     ) {
         return false;
     }
-    return (
-        isRemoveAutomationPointPayload(inverseAction.payload) &&
-        inverseAction.payload.laneId === action.payload.laneId &&
-        isNonEmptyString(action.payload.pointId) &&
-        inverseAction.payload.pointId === action.payload.pointId
-    );
+    if (
+        !isRemoveAutomationPointPayload(inverseAction.payload) ||
+        inverseAction.payload.laneId !== action.payload.laneId ||
+        !isNonEmptyString(action.payload.pointId) ||
+        inverseAction.payload.pointId !== action.payload.pointId
+    ) {
+        return false;
+    }
+    const expectedPoint = inverseAction.payload.expectedPoint;
+    if (expectedPoint !== undefined) {
+        return expectedPointMatchesAddPayload(expectedPoint, action.payload);
+    }
+    return true;
 }
 
 type RestorePresencePayload = Extract<AppAction, { type: 'restoreAutomationPointPresence' }>['payload'];
@@ -179,7 +255,9 @@ function isLinkedFollowerRemovePair(
     return (
         hasMatchingPresencePair(actionPayload.laneId, inv, redo) &&
         ownersMatch(inv.owner, redo.owner) &&
-        hasMatchingPointSnapshots(actionPayload.pointId, inv, redo)
+        hasMatchingPointSnapshots(actionPayload.pointId, inv, redo) &&
+        (actionPayload.expectedPoint === undefined ||
+            automationPointSnapshotsMatch([actionPayload.expectedPoint], [inv.point]))
     );
 }
 
@@ -191,13 +269,19 @@ function isValidUnlinkedRemoveInverse(
         return false;
     }
     const inverse = inverseAction.payload;
-    return (
-        inverse.value !== undefined &&
-        inverse.curve !== undefined &&
-        inverse.tension !== undefined &&
-        inverse.laneId === actionPayload.laneId &&
-        (actionPayload.pointId === undefined || inverse.pointId === actionPayload.pointId)
-    );
+    if (
+        inverse.value === undefined ||
+        inverse.curve === undefined ||
+        inverse.tension === undefined ||
+        inverse.laneId !== actionPayload.laneId ||
+        (actionPayload.pointId !== undefined && inverse.pointId !== actionPayload.pointId)
+    ) {
+        return false;
+    }
+    if (actionPayload.expectedPoint !== undefined) {
+        return automationPointSnapshotsMatch([actionPayload.expectedPoint], [toInversePointSnapshot(inverse)]);
+    }
+    return true;
 }
 
 export function isRemoveAutomationPointSessionEntry(entry: HandlerSessionActionEntry): boolean {
