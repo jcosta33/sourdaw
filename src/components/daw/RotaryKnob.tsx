@@ -548,8 +548,8 @@ export const RotaryKnob = ({
                         className="absolute left-1/2 -translate-x-1/2 rounded-full bg-cap-pointer"
                         style={{
                             top: '12%',
-                            width: px >= 72 ? 3 : 2,
-                            height: px >= 72 ? '25%' : '28%',
+                            width: px >= 72 ? 3 : 1.5,
+                            height: px >= 72 ? '25%' : '34%',
                         }}
                     />
                 </div>

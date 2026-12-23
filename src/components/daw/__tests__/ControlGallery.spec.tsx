@@ -20,7 +20,7 @@ describe('ControlGallery', () => {
         expect(names).toEqual(
             expect.arrayContaining(['--text-metadata', '--text-label', '--text-value', '--text-body'])
         );
-        expect(rows).toHaveLength(233);
+        expect(rows).toHaveLength(241);
     });
 
     it('renders every exact Dark value and only source-declared Light overrides', () => {

@@ -148,7 +148,7 @@
 
     /* Controls: a key is cut into the panel, brass fills the primary action and a cap is brushed metal that
        stays below the panel edge. controlContrast.spec.ts measures the text and pointer pairs in both themes. */
-    --color-key-shade: rgba(0, 0, 0, 0.45);
+    --color-key-shade: rgba(0, 0, 0, 0.59);
     --color-key-bottom: #161412;
     --color-key-hover-bottom: #201d1a;
     --color-key-pressed: #030303;
@@ -159,6 +159,15 @@
     --color-cap-mid: #3b352f;
     --color-cap-high: #6a6056;
     --color-cap-pointer: #ffeed6;
+    /* The fader's slot, darkest at its cut left edge and top, and the face of the cap that rides in it. */
+    --color-fader-slot-cut: #000000;
+    --color-fader-slot-floor: #040303;
+    --color-fader-slot-lip: #25221f;
+    --color-fader-cap-top: #1b1815;
+    --color-fader-cap-upper: #3c362f;
+    --color-fader-cap-lower: #443d35;
+    --color-fader-cap-bottom: #645a4f;
+    --color-fader-cap-cut: rgba(0, 0, 0, 0.8);
     /* A key that is on: how strong the light under it is, and how much of that light its label keeps
        before the text colour takes over. */
     --key-light-strength: 20%;
@@ -403,6 +412,14 @@
     --color-cap-mid: #c9bfb1;
     --color-cap-high: #e4dccf;
     --color-cap-pointer: #292521;
+    --color-fader-slot-cut: #b9afa1;
+    --color-fader-slot-floor: #ded8cf;
+    --color-fader-slot-lip: #ece7df;
+    --color-fader-cap-top: #b3a899;
+    --color-fader-cap-upper: #c9bfb1;
+    --color-fader-cap-lower: #d1c8bb;
+    --color-fader-cap-bottom: #e4dccf;
+    --color-fader-cap-cut: rgba(70, 55, 40, 0.34);
     --key-light-strength: 12%;
     --key-label-tone: 80%;
 }

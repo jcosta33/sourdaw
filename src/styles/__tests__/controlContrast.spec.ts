@@ -165,4 +165,12 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
         expect(surfaces).toHaveLength(3);
         expect(shortfalls(theme, tokenColor(theme, '--color-cap-pointer'), surfaces, 3)).toEqual([]);
     });
+
+    it("keeps the cap pointer at 3:1 or better against every shade of the fader's own cap face", () => {
+        const surfaces = ['top', 'upper', 'lower', 'bottom'].map((stop) =>
+            tokenColor(theme, `--color-fader-cap-${stop}`)
+        );
+
+        expect(shortfalls(theme, tokenColor(theme, '--color-cap-pointer'), surfaces, 3)).toEqual([]);
+    });
 });

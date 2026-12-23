@@ -478,7 +478,7 @@ export const Fader = ({
             ) : null}
 
             {/* The painted slot. It takes no pointer: the track and the cap box are the hit area. */}
-            <div className="daw-inset-surface pointer-events-none absolute top-0 bottom-0 left-1/2 w-[22px] -translate-x-1/2 rounded-sm">
+            <div className="pointer-events-none absolute top-0 bottom-0 left-1/2 w-[22px] -translate-x-1/2 rounded-sm [background:linear-gradient(180deg,var(--color-fader-slot-cut),transparent_6px),linear-gradient(90deg,var(--color-fader-slot-cut),var(--color-fader-slot-floor)_25%_85%,var(--color-fader-slot-lip))]">
                 {/* Unity gain line */}
                 <div
                     data-role="fader-unity"
@@ -523,7 +523,7 @@ export const Fader = ({
                 {/* The box above is the hit area; the metal is narrower, centred on the same value. */}
                 <div
                     data-pressed={isDragging}
-                    className="daw-cap flex h-[22px] w-[18px] items-center rounded-micro data-[pressed=true]:[background:linear-gradient(180deg,var(--color-cap-low),var(--color-cap-mid))]"
+                    className="daw-cap flex h-[22px] w-[18px] items-center rounded-micro shadow-[inset_0_1px_2px_var(--color-fader-cap-cut)] [background:linear-gradient(180deg,var(--color-fader-cap-top),var(--color-fader-cap-upper)_46%,var(--color-fader-cap-lower)_54%,var(--color-fader-cap-bottom))] data-[pressed=true]:[background:linear-gradient(180deg,var(--color-fader-cap-top),var(--color-fader-cap-upper))]"
                 >
                     <div className={cn('h-px w-full', TONE_CLASS_NAMES[tone])} />
                 </div>
