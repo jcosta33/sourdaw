@@ -90,8 +90,8 @@ export const SpectrumAnalyzer = ({
         }
 
         // Idle label
-        ctx.fillStyle = 'rgba(255,255,255,0.22)';
-        ctx.font = '9px monospace';
+        ctx.fillStyle = 'rgba(255,255,255,0.7)';
+        ctx.font = '12px monospace';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText('No spectrum signal', width / 2, height / 2);

@@ -416,8 +416,8 @@ const PresetRail = ({
 };
 
 const PlayHero = ({ deviceId, state }: { deviceId: string; state: BacteriaState }): ReactElement => (
-    <Grid gap={2.5} className="grid-cols-[repeat(auto-fit,minmax(min(100%,14rem),1fr))] p-2.5">
-        <Stack gap={3} className="bacteria-window min-w-0 p-3">
+    <Grid gap={2} className="p-2 @[36rem]/morph:grid-cols-2">
+        <Stack gap={2} className="bacteria-window min-w-0 p-2 @[36rem]/morph:col-start-1 @[36rem]/morph:row-start-1">
             <SectionHeader
                 eyebrow="Petri pad"
                 title="Morph field"
@@ -438,7 +438,13 @@ const PlayHero = ({ deviceId, state }: { deviceId: string; state: BacteriaState 
                     )}
                 </FitRendererWidth>
             </Stack>
-            <Grid gap={2} className="grid-cols-[repeat(auto-fit,minmax(min(100%,5rem),1fr))]">
+        </Stack>
+        <div
+            role="group"
+            aria-label="Morph snapshots"
+            className="@container/snapshots @[36rem]/morph:col-span-2 @[36rem]/morph:row-start-2"
+        >
+            <Grid gap={2} className="grid-cols-2 @[24rem]/snapshots:grid-cols-4">
                 {state.patch.snapshots.slice(0, 4).map((snapshot, index) => {
                     const populated = Object.keys(snapshot.paramValues).length > 0;
                     return (
@@ -450,11 +456,12 @@ const PlayHero = ({ deviceId, state }: { deviceId: string; state: BacteriaState 
                                 {snapshot.name}
                             </span>
                             <BChip
-                                className={
+                                className={`focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus ${
                                     populated
                                         ? 'border-[var(--color-accent-mint)]/60 bg-[var(--color-accent-mint)]/12 text-[var(--color-accent-mint)]'
-                                        : undefined
-                                }
+                                        : ''
+                                }`}
+                                caps={false}
                                 aria-label={`Capture snapshot ${snapshot.id}`}
                                 aria-description={
                                     populated ? 'Populated; capturing overwrites the stored snapshot' : undefined
@@ -467,9 +474,9 @@ const PlayHero = ({ deviceId, state }: { deviceId: string; state: BacteriaState 
                     );
                 })}
             </Grid>
-        </Stack>
+        </div>
 
-        <Stack gap={2.5} className="min-w-0">
+        <Stack gap={2.5} className="min-w-0 @[36rem]/morph:col-start-2 @[36rem]/morph:row-start-1">
             <Stack gap={3} className="bacteria-window p-3">
                 <SectionHeader
                     eyebrow="Quick read"
@@ -517,14 +524,14 @@ const PlayHero = ({ deviceId, state }: { deviceId: string; state: BacteriaState 
 
 const PlayDeck = ({ deviceId, state }: { deviceId: string; state: BacteriaState }): ReactElement => (
     <Stack gap={2} className="gap-2.5 p-2.5">
-        <Stack gap={3} className="bacteria-window p-3">
+        <Stack gap={3} className="@container/macros bacteria-window min-w-0 p-3">
             <SectionHeader
                 eyebrow="Macros"
                 title="Performance cluster"
                 description="Eight knobs for pushing the patch around without diving into the microscope."
                 detail="8 slots"
             />
-            <Grid gapX={2} gapY={4} className="grid-cols-[repeat(auto-fit,minmax(min(100%,4rem),1fr))]">
+            <Grid gapX={2} gapY={4} className="grid-cols-2 @[18rem]/macros:grid-cols-4 @[36rem]/macros:grid-cols-8">
                 {([1, 2, 3, 4, 5, 6, 7, 8] as const).map((index) => (
                     <K
                         key={index}
@@ -1892,7 +1899,7 @@ export const BacteriaPanel = ({ deviceId }: { deviceId: string }): ReactElement 
                 <DawPluginLed tone="mint">{moduleMeta.label}</DawPluginLed>
             </Row>
             <Stack gap={1} className="bacteria-window min-h-0 p-2">
-                <Row wrap gap={3}>
+                <Grid gap={3} className="grid-cols-3 justify-items-center">
                     <BacteriaInputGainKnob key={deviceId} deviceId={deviceId} committedValue={state.patch.inputGain} />
                     <K
                         deviceId={deviceId}
@@ -1915,7 +1922,7 @@ export const BacteriaPanel = ({ deviceId }: { deviceId: string }): ReactElement 
                         step={0.01}
                         def={1}
                     />
-                </Row>
+                </Grid>
             </Stack>
             {pickerOpen ? (
                 <PresetRail
@@ -1930,7 +1937,9 @@ export const BacteriaPanel = ({ deviceId }: { deviceId: string }): ReactElement 
                 />
             ) : null}
             <Grid gap={2.5} className="@[52rem]/bacteria-controls:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
-                <section className="bacteria-window min-w-0">{renderHero(deviceId, state, task)}</section>
+                <section className="@container/morph bacteria-window min-w-0">
+                    {renderHero(deviceId, state, task)}
+                </section>
                 <section className="bacteria-window min-w-0">{renderDeck(deviceId, state, task)}</section>
             </Grid>
             <Grid gap={2.5} className="grid-cols-[repeat(auto-fit,minmax(min(100%,6rem),1fr))]">
