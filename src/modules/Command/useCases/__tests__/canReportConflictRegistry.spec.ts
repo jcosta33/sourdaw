@@ -76,6 +76,7 @@ import { getCommandHandler } from '../getCommandHandler';
 import { materializeCommandHandlerArguments } from '../materializeCommandHandlerArguments';
 
 import { SLICE_1_CONFLICT_FIXTURES } from './slice1ConflictFixtures';
+import { TRANSPORT_CONFLICT_FIXTURES } from './transportConflictFixtures';
 
 // #2881 — undo step-over advances onto a unit only when every member's inverse
 // resolves to a handler flagged `canReportConflict`. The flag is a declared
@@ -1915,6 +1916,7 @@ const CONFLICT_CAPABLE_FIXTURES: readonly DivergedFixture[] = [
         },
     },
     ...SLICE_1_CONFLICT_FIXTURES,
+    ...TRANSPORT_CONFLICT_FIXTURES,
 ];
 
 /** Every action type a fixture proves — the one legal flagged set. */

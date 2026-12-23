@@ -92,6 +92,32 @@ describe('handleSetTimeSignature', () => {
         expect(handleSetTimeSignature.isNoop?.(inverse)).toBe(false);
     });
 
+    it('declares conflict reporting and checks single-field expectedNumerator/expectedDenominator guards', () => {
+        expect(handleSetTimeSignature.canReportConflict).toBe(true);
+
+        const numeratorOnly = {
+            type: 'setTimeSignature' as const,
+            payload: { numerator: 4, denominator: 4, expectedNumerator: 7 },
+        };
+        expect(handleSetTimeSignature.validate?.(numeratorOnly, { actions: [numeratorOnly], actionIndex: 0 })).toBe(
+            false
+        );
+        expect(handleSetTimeSignature.isNoop?.(numeratorOnly)).toBe(false);
+        expect(handleSetTimeSignature.execute(numeratorOnly)).toEqual({ status: 'conflict' });
+        expect(handleSetTimeSignature.canReapplyAfterDivergence?.(numeratorOnly)).toBe(false);
+
+        const denominatorOnly = {
+            type: 'setTimeSignature' as const,
+            payload: { numerator: 4, denominator: 4, expectedDenominator: 8 },
+        };
+        expect(handleSetTimeSignature.validate?.(denominatorOnly, { actions: [denominatorOnly], actionIndex: 0 })).toBe(
+            false
+        );
+        expect(handleSetTimeSignature.isNoop?.(denominatorOnly)).toBe(false);
+        expect(handleSetTimeSignature.execute(denominatorOnly)).toEqual({ status: 'conflict' });
+        expect(handleSetTimeSignature.canReapplyAfterDivergence?.(denominatorOnly)).toBe(false);
+    });
+
     it('recognizes a request that already matches the current time signature', () => {
         expect(
             handleSetTimeSignature.isNoop?.({

@@ -201,9 +201,19 @@ describe('Transport Handlers', () => {
         expect(mocks.setCountInEnabled).toHaveBeenNthCalledWith(2, { enabled: false, expectedEnabled: true });
     });
 
-    it('handleToggleMetronome delegates to use case', () => {
-        void handleToggleMetronome.execute({ type: 'toggleMetronome', payload: undefined });
+    it('handleToggleMetronome delegates to use case and describes guarded setMetronomeEnabled inverse and redo', () => {
+        transportStore.set({ ...defaultTransportState, metronomeEnabled: false });
+
+        expect(handleToggleMetronome.execute({ type: 'toggleMetronome', payload: undefined })).toEqual({
+            status: 'written',
+        });
         expect(mocks.toggleMetronome).toHaveBeenCalled();
+        expect(handleToggleMetronome.describe({ type: 'toggleMetronome', payload: undefined })).toEqual({
+            label: 'Enable metronome',
+            inverseAction: { type: 'setMetronomeEnabled', payload: { enabled: false, expectedEnabled: true } },
+            redoAction: { type: 'setMetronomeEnabled', payload: { enabled: true, expectedEnabled: false } },
+        });
+        expect(handleToggleMetronome.canReportConflict).not.toBe(true);
     });
 
     it('handleTogglePreRoll delegates to use case', () => {

@@ -37,7 +37,38 @@ describe('handleSetLoopEnabled', () => {
         });
     });
 
-    it('captures the previous enabled state as its inverse', () => {
+    it('declares conflict reporting and reapplies only when guarded', () => {
+        expect(handleSetLoopEnabled.canReportConflict).toBe(true);
+        expect(
+            handleSetLoopEnabled.canReapplyAfterDivergence?.({ type: 'setLoopEnabled', payload: { enabled: true } })
+        ).toBe(false);
+        expect(
+            handleSetLoopEnabled.canReapplyAfterDivergence?.({
+                type: 'setLoopEnabled',
+                payload: { enabled: true, expectedEnabled: false },
+            })
+        ).toBe(true);
+    });
+
+    it('conflicts without writing when live isLooping diverges from expectedEnabled', () => {
+        vi.mocked(getTransportState).mockReturnValue({
+            ...defaultTransportState,
+            loopStart: 4,
+            loopEnd: 12,
+            isLooping: true,
+        });
+        const action = {
+            type: 'setLoopEnabled' as const,
+            payload: { enabled: true, expectedEnabled: false },
+        };
+
+        expect(handleSetLoopEnabled.validate?.(action, { actions: [action], actionIndex: 0 })).toBe(false);
+        expect(handleSetLoopEnabled.isNoop?.(action)).toBe(false);
+        expect(handleSetLoopEnabled.execute(action)).toEqual({ status: 'conflict' });
+        expect(setLoopEnabled).not.toHaveBeenCalled();
+    });
+
+    it('captures the previous enabled state as its inverse and redo with expectedEnabled guards', () => {
         vi.mocked(getTransportState).mockReturnValue({
             ...defaultTransportState,
             loopStart: 4,
@@ -45,7 +76,8 @@ describe('handleSetLoopEnabled', () => {
             isLooping: false,
         });
         expect(handleSetLoopEnabled.describe({ type: 'setLoopEnabled', payload: { enabled: true } })).toMatchObject({
-            inverseAction: { type: 'setLoopEnabled', payload: { enabled: false } },
+            inverseAction: { type: 'setLoopEnabled', payload: { enabled: false, expectedEnabled: true } },
+            redoAction: { type: 'setLoopEnabled', payload: { enabled: true, expectedEnabled: false } },
         });
     });
 

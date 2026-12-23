@@ -5,6 +5,8 @@ import { restorePunchRegion } from '../../useCases/transportControls/restorePunc
 import { isRestorePunchRegionPayload } from './isPunchRegionSessionEntry';
 
 export const handleRestorePunchRegion = createHandler<'restorePunchRegion'>({
+    canReportConflict: true,
+    canReapplyAfterDivergence: () => true,
     execute: (action) => restorePunchRegion(action.payload),
     describe: () => ({ label: 'Restore punch region' }),
     validateSessionActionArguments: isRestorePunchRegionPayload,
