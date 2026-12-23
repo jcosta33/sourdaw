@@ -167,7 +167,12 @@ async function checkInlineHeader(row: Locator, trackName: string) {
     return { nameWidth: metrics.client, controlLefts };
 }
 
-async function checkStackedHeader(row: Locator, trackName: string, hasInput: boolean): Promise<void> {
+async function checkStackedHeader(
+    row: Locator,
+    trackName: string,
+    hasInput: boolean,
+    actionGap: 2 | 4 = 4
+): Promise<void> {
     await row.scrollIntoViewIfNeeded();
     const mute = await hitArea(trackControl(row, 'mute'));
     expect([mute.width, mute.height], 'usable mute target in application CSS pixels').toEqual([24, 24]);
@@ -185,12 +190,15 @@ async function checkStackedHeader(row: Locator, trackName: string, hasInput: boo
     for (const target of actions) {
         expect([target.width, target.height, target.hitTest]).toEqual([24, 24, true]);
     }
+    const rowBounds = await row.evaluate((element) => element.getBoundingClientRect().toJSON());
+    expect(monitor.left).toBeGreaterThanOrEqual(rowBounds.left);
+    expect(solo.right).toBeLessThanOrEqual(rowBounds.right);
     for (const [previous, target] of [
         [monitor, arm],
         [arm, mute],
         [mute, solo],
     ] as const) {
-        expect(target.left - previous.right).toBe(4);
+        expect(target.left - previous.right).toBe(actionGap);
     }
 
     if (hasInput) {
@@ -223,6 +231,16 @@ async function expectKeyboardFocus(control: Locator, affordance: 'ring' | 'outli
         .toBe(true);
 }
 
+async function trackListScrollbarGutter(app: FrameLocator): Promise<number> {
+    return app.getByRole('grid', { name: 'Track list', exact: true }).evaluate((grid) => {
+        const scroller = grid.parentElement;
+        if (!scroller) {
+            throw new Error('Track list grid has no scroll container');
+        }
+        return scroller.offsetWidth - scroller.clientWidth;
+    });
+}
+
 async function resizeTrackList(page: Page, handle: Locator, width: number, scale: number): Promise<void> {
     const current = Number(await handle.getAttribute('aria-valuenow'));
     const bounds = await handle.boundingBox();
@@ -236,7 +254,13 @@ async function resizeTrackList(page: Page, handle: Locator, width: number, scale
     await expect(handle).toHaveAttribute('aria-valuenow', String(width));
 }
 
-async function checkControlInteractions(page: Page, app: FrameLocator, audio: Locator, midi: Locator): Promise<void> {
+async function checkControlInteractions(
+    page: Page,
+    app: FrameLocator,
+    audio: Locator,
+    midi: Locator,
+    actionGap: 2 | 4
+): Promise<void> {
     const name = audio.getByText(AUDIO_NAME, { exact: true });
     const tooltip = app.getByRole('tooltip').filter({ hasText: AUDIO_NAME });
     await name.hover();
@@ -310,8 +334,8 @@ async function checkControlInteractions(page: Page, app: FrameLocator, audio: Lo
     await expect(midi).toHaveAttribute('aria-selected', 'true');
     await expect(audio).toHaveAttribute('aria-selected', 'false');
     await expect(input).toHaveCount(0);
-    await checkStackedHeader(midi, MIDI_NAME, false);
-    await checkStackedHeader(audio, AUDIO_NAME, false);
+    await checkStackedHeader(midi, MIDI_NAME, false, actionGap);
+    await checkStackedHeader(audio, AUDIO_NAME, false, actionGap);
     await audio.click({ position: { x: 8, y: 8 } });
     await expect(input).toHaveValue('room-mic');
     await variation.focus();
@@ -374,8 +398,12 @@ for (const scale of [100, 125]) {
         expect(kickInput.bottom).toBeLessThanOrEqual(kickName.y);
         expect(kickMute.top).toBeLessThan(kickName.bottom);
         expect(kickMute.bottom).toBeGreaterThan(kickName.top);
+        const gutter = await trackListScrollbarGutter(app);
         const kickInputControl = kick.getByRole('combobox', { name: 'Audio input device' });
-        for (const width of [260, 280]) {
+        for (const [width, expectInline] of [
+            [260 + gutter, false],
+            [280 + gutter, true],
+        ] as const) {
             await resizeTrackList(page, widthHandle, width, scale);
             await expect(kick).toHaveAttribute('aria-selected', 'true');
             await kick.scrollIntoViewIfNeeded();
@@ -385,7 +413,7 @@ for (const scale of [100, 125]) {
             const input = await hitArea(kickInputControl);
             expect(input.hitTest).toBe(true);
             const nameCenter = (name.top + name.bottom) / 2;
-            if (width === 260) {
+            if (!expectInline) {
                 expect(input.bottom).toBeLessThanOrEqual(name.top);
             } else {
                 expect(Math.abs((input.top + input.bottom) / 2 - nameCenter)).toBeLessThanOrEqual(1);
@@ -458,27 +486,28 @@ for (const scale of [100, 125]) {
         await audio.click({ position: { x: 6, y: 8 } });
         const widthAt220 = await layoutWidth();
 
-        await resizeTrackList(page, widthHandle, 175, scale);
+        await resizeTrackList(page, widthHandle, 175 + gutter, scale);
         await checkStackedHeader(audio, AUDIO_NAME, true);
 
-        await resizeTrackList(page, widthHandle, 176, scale);
+        await resizeTrackList(page, widthHandle, 176 + gutter, scale);
         expect((await checkInlineHeader(audio, AUDIO_NAME)).nameWidth).toBe(16);
         await checkStackedHeader(midi, MIDI_NAME, false);
 
-        await resizeTrackList(page, widthHandle, 197, scale);
+        await resizeTrackList(page, widthHandle, 197 + gutter, scale);
         await checkStackedHeader(midi, MIDI_NAME, false);
 
-        await resizeTrackList(page, widthHandle, 198, scale);
+        await resizeTrackList(page, widthHandle, 198 + gutter, scale);
         const nestedFirstFit = await checkInlineHeader(midi, MIDI_NAME);
         expect(nestedFirstFit.nameWidth).toBe(16);
         const topLevelPeer = await checkInlineHeader(audio, AUDIO_NAME);
         expect(nestedFirstFit.controlLefts).toEqual(topLevelPeer.controlLefts);
 
+        const minWidthActionGap = 120 - 1 - gutter < 116 ? 2 : 4;
         await widthHandle.press('Home');
         await expect(widthHandle).toHaveAttribute('aria-valuenow', '120');
-        await checkStackedHeader(audio, AUDIO_NAME, true);
-        await checkStackedHeader(midi, MIDI_NAME, false);
-        await checkControlInteractions(page, app, audio, midi);
+        await checkStackedHeader(audio, AUDIO_NAME, true, minWidthActionGap);
+        await checkStackedHeader(midi, MIDI_NAME, false, minWidthActionGap);
+        await checkControlInteractions(page, app, audio, midi, minWidthActionGap);
         const widthAt120 = await layoutWidth();
 
         expect(widthAt120 - widthAt220).toBeCloseTo(100, 1);

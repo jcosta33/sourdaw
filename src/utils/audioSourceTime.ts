@@ -125,7 +125,7 @@ export function resolveAudioTakeSource(
     const depth = take.sourceOffsetSeconds ?? ((take.sourceOffsetBeats ?? 0) * 60) / tempo;
     const entry = resolveAudioUnwrappedOffsetSeconds(clip, tempo) + depth;
     const offsetSecondsAt = (beat: number) =>
-        entry + timeline.secondsAtBeat(beat) - timeline.secondsAtBeat(clip.startBeat);
+        entry + (timeline.secondsAtBeat(beat) - timeline.secondsAtBeat(clip.startBeat)) * rate;
     return {
         earliestBeat: clip.startBeat,
         sourceStartBeat: clip.startBeat - (take.sourceOffsetBeats ?? 0),

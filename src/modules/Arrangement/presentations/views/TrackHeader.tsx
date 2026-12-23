@@ -110,7 +110,7 @@ function getHeaderLayoutClasses(track: Track, trackHeight: number) {
     return {
         container: responsive.container,
         outerRow: cn(
-            'h-full px-2 @max-[240px]/track-header:px-1 track-header-stacked:grid track-header-stacked:grid-cols-[minmax(0,1fr)_auto] track-header-stacked:content-start track-header-stacked:gap-y-0.5 track-header-stacked:pt-0.5',
+            'h-full px-2 @max-[240px]/track-header:px-1 @max-[116px]/track-header:px-0.5 track-header-stacked:grid track-header-stacked:grid-cols-[minmax(0,1fr)_auto] track-header-stacked:content-start track-header-stacked:gap-y-0.5 track-header-stacked:pt-0.5',
             responsive.row,
             bands.rows
         ),
@@ -430,7 +430,7 @@ function TrackControls({
             <Row
                 gap={1}
                 className={cn(
-                    '[&>button:focus-visible]:outline-1 [&>button:focus-visible]:outline-solid [&>button:focus-visible]:outline-offset-1 [&>button:focus-visible]:outline-border-focus track-header-stacked:col-span-2 track-header-stacked:row-start-3 track-header-stacked:[&>button]:shrink-0',
+                    '[&>button:focus-visible]:outline-1 [&>button:focus-visible]:outline-solid [&>button:focus-visible]:outline-offset-1 [&>button:focus-visible]:outline-border-focus track-header-stacked:col-span-2 track-header-stacked:row-start-3 track-header-stacked:[&>button]:shrink-0 @max-[116px]/track-header:gap-0.5',
                     headerLayout.actions
                 )}
             >
