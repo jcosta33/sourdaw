@@ -20,6 +20,7 @@ import {
     EMPTY_TRACK_HINT,
     emptyTrackTitle,
     folderRowTitle,
+    LOOP_EDGE_ALPHA,
     PLAYHEAD_HALF_HEAD,
     PLAYHEAD_HEAD_HEIGHT,
     SELECTED_ROW_LINE_ALPHA,
@@ -373,7 +374,8 @@ function drawLoopRegion(
     const x1 = (transport.loopStart - viewportStartBeat) * pixelsPerBeat;
     const x2 = (transport.loopEnd - viewportStartBeat) * pixelsPerBeat;
 
-    ctx.strokeStyle = palette.lit.css;
+    ctx.globalAlpha = LOOP_EDGE_ALPHA;
+    ctx.strokeStyle = palette.textTertiary.css;
     ctx.lineWidth = 1;
     ctx.setLineDash([4, 4]);
     ctx.beginPath();
@@ -383,4 +385,5 @@ function drawLoopRegion(
     ctx.lineTo(x2, scrollY + viewportHeight);
     ctx.stroke();
     ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
 }

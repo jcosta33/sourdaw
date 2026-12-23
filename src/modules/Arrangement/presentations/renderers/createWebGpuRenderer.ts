@@ -15,6 +15,7 @@ import {
     EMPTY_TRACK_HINT,
     emptyTrackTitle,
     folderRowTitle,
+    LOOP_EDGE_ALPHA,
     PLAYHEAD_HALF_HEAD,
     PLAYHEAD_HEAD_HEIGHT,
     SELECTED_ROW_LINE_ALPHA,
@@ -212,8 +213,8 @@ function drawLoopRegion(
     const end = (transport.loopEnd - model.viewportStartBeat) * perBeat;
 
     for (let y = 0; y < height; y += 8 * dpr) {
-        batch.rect(start, y, start + dpr, y + 4 * dpr, palette.lit.rgba);
-        batch.rect(end, y, end + dpr, y + 4 * dpr, palette.lit.rgba);
+        batch.rect(start, y, start + dpr, y + 4 * dpr, palette.textTertiary.rgba, LOOP_EDGE_ALPHA);
+        batch.rect(end, y, end + dpr, y + 4 * dpr, palette.textTertiary.rgba, LOOP_EDGE_ALPHA);
     }
 }
 

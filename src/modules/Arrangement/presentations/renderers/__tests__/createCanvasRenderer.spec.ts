@@ -252,8 +252,13 @@ describe('createCanvasRenderer', () => {
     it('draws the loop region from loopStart/loopEnd pixel bounds only while the transport is looping', () => {
         const renderer = createCanvasRenderer(canvas);
         renderer.resize(400, 200);
-        const { lit } = readTimelinePalette();
+        const { lit, textTertiary } = readTimelinePalette();
         const region = () => fillRectLog.find((entry) => entry.w === 80);
+        const strokeAlphas: number[] = [];
+        vi.mocked(ctx.stroke).mockImplementation(() => {
+            strokeAlphas.push(ctx.globalAlpha);
+            strokeLog.push(String(ctx.strokeStyle));
+        });
 
         mocks.transport = { isLooping: false, loopStart: 4, loopEnd: 8 };
         renderer.render(createTestModel({ playheadPosition: 999 }));
@@ -265,12 +270,20 @@ describe('createCanvasRenderer', () => {
         // x1 = 4 * 20 = 80, x2 = 8 * 20 = 160. The ends are dashed and the range between is not filled.
         expect(region()).toBeUndefined();
         expect(ctx.setLineDash).toHaveBeenCalledWith([4, 4]);
-        expect(strokePaths.at(-1)?.commands).toEqual([
-            ['moveTo', 80, 0],
-            ['lineTo', 80, 200],
-            ['moveTo', 160, 0],
-            ['lineTo', 160, 200],
-        ]);
+        expect(strokeLog).toEqual([textTertiary.css]);
+        expect(strokeAlphas).toEqual([0.4]);
+        expect(vi.mocked(ctx.moveTo).mock.calls).toEqual(
+            expect.arrayContaining([
+                [80, 0],
+                [160, 0],
+            ])
+        );
+        expect(vi.mocked(ctx.lineTo).mock.calls).toEqual(
+            expect.arrayContaining([
+                [80, 200],
+                [160, 200],
+            ])
+        );
         expect(fillRectLog.filter((entry) => entry.fillStyle === lit.css).map((entry) => entry.w)).toEqual([1, 1]);
     });
 

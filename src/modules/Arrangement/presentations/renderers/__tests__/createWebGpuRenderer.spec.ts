@@ -2546,12 +2546,13 @@ describe('createWebGpuRenderer frame composition', () => {
             const { rects } = await render_loop();
 
             const palette = readTimelinePalette();
-            const lit = rects_in(rects, palette.lit.rgba);
-            const dashes = lit.slice(0, -2);
+            const dashes = rects_in(rects, palette.textTertiary.rgba, 0.4);
+            // Only the playhead stays in the lit ink.
+            expect(rects_in(rects, palette.lit.rgba)).toHaveLength(2);
             for (const end of [100, 300]) {
                 const column = dashes.filter((rect) => rect.x1 === end);
                 expect(column.map(box_of)).toEqual(
-                    Array.from({ length: 12 }, (_unused, index) => [end, index * 8, end + 1, index * 8 + 4, 1])
+                    Array.from({ length: 12 }, (_unused, index) => [end, index * 8, end + 1, index * 8 + 4, 0.4])
                 );
             }
             expect(dashes).toHaveLength(24);
