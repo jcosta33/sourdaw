@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
 import { useStore } from '#/infra/store/useStore';
@@ -198,6 +198,33 @@ describe('GeneralSection', () => {
         fireEvent.keyDown(window, { key: 'k' });
 
         expect(update).toHaveBeenCalledWith({ voiceCommandKey: 'k' });
+    });
+
+    it('presses exactly the chosen grid snap', () => {
+        resetPreferences();
+        updatePreferences({ patch: { gridSubdivision: '1/4' } });
+        render(<StoredGeneralSection />);
+        const section = screen.getByText('Grid Snap').closest('section');
+        if (section === null) {
+            throw new Error('Grid Snap has no section');
+        }
+        const options = within(section).getAllByRole('button');
+        const pressed = () => {
+            expect(options.filter((option) => option.getAttribute('aria-pressed') === 'false')).toHaveLength(
+                options.length - 1
+            );
+            return options.filter((option) => option.getAttribute('aria-pressed') === 'true');
+        };
+        const startingOption = pressed();
+        expect(startingOption).toHaveLength(1);
+
+        const nextOption = within(section).getByRole('button', { name: '1/32' });
+        expect(startingOption).not.toContain(nextOption);
+        fireEvent.click(nextOption);
+        expect(pressed()).toEqual([nextOption]);
+
+        fireEvent.click(startingOption[0]!);
+        expect(pressed()).toEqual(startingOption);
     });
 
     it('presses exactly the chosen track height', () => {
