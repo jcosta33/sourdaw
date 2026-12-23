@@ -1,6 +1,6 @@
 import { valuesEqual } from '#/utils/structuralEquality';
 
-import { createDurableYeastProcessors } from '../models/YeastProcessorProjection';
+import { createDurableYeastProcessorParams, createDurableYeastProcessors } from '../models/YeastProcessorProjection';
 import { type YeastProcessorInfo, type YeastState } from '../models/YeastState';
 
 /**
@@ -24,7 +24,44 @@ function hasSameProcessorIdSequence(
     return left.every((processor, index) => processor.id === right[index]?.id);
 }
 
-/** The pending processors replayed over a newly hydrated rack: the edits since `base` win, peers' other entries survive. */
+function rebaseProcessor(
+    base: YeastProcessorInfo,
+    pending: YeastProcessorInfo,
+    hydrated: YeastProcessorInfo
+): YeastProcessorInfo {
+    const baseParams = createDurableYeastProcessorParams(base.type, base.params);
+    const pendingParams = createDurableYeastProcessorParams(pending.type, pending.params);
+    const hydratedParams = createDurableYeastProcessorParams(hydrated.type, hydrated.params);
+    const mergedParams = { ...hydratedParams };
+    for (const key of new Set([...Object.keys(baseParams), ...Object.keys(pendingParams)])) {
+        const hasBase = Object.hasOwn(baseParams, key);
+        const hasPending = Object.hasOwn(pendingParams, key);
+        if (hasBase === hasPending && valuesEqual(baseParams[key], pendingParams[key])) {
+            continue;
+        }
+        if (hasPending) {
+            mergedParams[key] = pendingParams[key]!;
+        } else {
+            delete mergedParams[key];
+        }
+    }
+    const merged: YeastProcessorInfo = {
+        id: hydrated.id,
+        type: pending.type !== base.type ? pending.type : hydrated.type,
+        name: pending.name !== base.name ? pending.name : hydrated.name,
+        bypassed: pending.bypassed !== base.bypassed ? pending.bypassed : hydrated.bypassed,
+    };
+    if (Object.keys(mergedParams).length > 0) {
+        merged.params = mergedParams;
+    }
+    return merged;
+}
+
+/**
+ * The pending processors replayed over a newly hydrated rack: per-field and per-param edits
+ * since `base` win (with durable param normalization), peers' other entries/fields/params survive,
+ * and peer deletion wins over a concurrent local edit.
+ */
 export function rebaseProcessors({
     base,
     pending,
@@ -43,11 +80,19 @@ export function rebaseProcessors({
         if (sameDurableProcessor(baseProcessor, pendingProcessor)) {
             continue;
         }
-        if (pendingProcessor) {
-            rebasedById.set(id, pendingProcessor);
-        } else {
+        if (!pendingProcessor) {
             rebasedById.delete(id);
+            continue;
         }
+        if (!baseProcessor) {
+            rebasedById.set(id, pendingProcessor);
+            continue;
+        }
+        const hydratedProcessor = rebasedById.get(id);
+        if (!hydratedProcessor) {
+            continue;
+        }
+        rebasedById.set(id, rebaseProcessor(baseProcessor, pendingProcessor, hydratedProcessor));
     }
     if (hasSameProcessorIdSequence(pending, base)) {
         // Same id sequence as the last hydrated base: keep Map insertion
