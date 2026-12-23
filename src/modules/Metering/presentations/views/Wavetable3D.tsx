@@ -5,6 +5,8 @@
  */
 import { type ReactElement, useRef, useEffect } from 'react';
 
+import { useThemeRevision } from '#/utils/UI/useThemeRevision';
+
 import { sizeScreenCanvas } from '../renderers/screenCanvas';
 import { SCREEN_INSET_PX, SCREEN_LABEL_FONT, screenColor } from '../renderers/screenPalette';
 import { ScreenFrame } from './ScreenFrame';
@@ -41,6 +43,8 @@ export const Wavetable3D = ({
 }: Wavetable3DProps): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const frames = inputFrames ?? generateDefaultFrames();
+    // Repaints the draw effect on a theme switch, so the bed and traces take the new theme's colours.
+    const themeRevision = useThemeRevision();
 
     // Sized on box changes only: frames are rebuilt on every render when no prop is given.
     useEffect(() => {
@@ -101,7 +105,7 @@ export const Wavetable3D = ({
         ctx.textAlign = 'left';
         ctx.textBaseline = 'bottom';
         ctx.fillText(`${frameCount} frames`, SCREEN_INSET_PX, height - SCREEN_INSET_PX);
-    }, [frames, width, height, color]);
+    }, [frames, width, height, color, themeRevision]);
 
     return (
         <ScreenFrame>
