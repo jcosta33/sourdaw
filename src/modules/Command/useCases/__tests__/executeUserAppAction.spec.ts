@@ -126,6 +126,35 @@ describe('executeUserAppAction', () => {
         );
     });
 
+    it('falls back to the generic warning when a conflict reason is a kebab-case machine code', async () => {
+        vi.mocked(executeAppAction).mockRejectedValueOnce(
+            new AppActionConflictError('extractGroove', 'source-revision-mismatch')
+        );
+
+        await executeUserAppAction({ type: 'extractGroove', payload: { clipId: 'clip-1' } });
+
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
+            "Extract groove was refused because the project can't be changed right now.",
+            'warning'
+        );
+    });
+
+    it('does not append a period when a conflict reason already ends with an exclamation mark', async () => {
+        vi.mocked(executeAppAction).mockRejectedValueOnce(
+            new AppActionConflictError('removeDevice', 'Stop playback first!')
+        );
+
+        await executeUserAppAction({
+            type: 'removeDevice',
+            payload: { deviceId: 'device-1', expectedTrackId: 'track-1' },
+        });
+
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
+            'Remove device was refused: Stop playback first!',
+            'warning'
+        );
+    });
+
     it('keeps the generic warning for an admission refusal even when it carries a reason', async () => {
         vi.mocked(executeAppAction).mockRejectedValueOnce(
             new AppActionAdmissionRefusedError('addTrack', 'Production brief is locked')

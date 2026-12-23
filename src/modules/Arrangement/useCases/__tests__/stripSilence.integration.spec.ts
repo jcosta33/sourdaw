@@ -936,7 +936,7 @@ describe('stripSilence satellite migration (ledger #2108)', () => {
             { action: undefined, message: 'Strip silence was refused: The clip is locked.', level: 'warning' },
         ]);
         expect(trackStore.value!.tracks).toEqual(tracksBefore);
-        expect(undoStore.value?.past ?? []).toHaveLength(0);
-        expect(undoStore.value?.future ?? []).toHaveLength(0);
+        expect(undoStore.value?.past).toHaveLength(0);
+        expect(undoStore.value?.future).toHaveLength(0);
     });
 });
