@@ -83,18 +83,6 @@ type ExecuteUndoInput = {
 type AppliedUndoOutcome =
     Exclude<UndoOutcome, { status: 'undone' }> | { readonly status: 'undone'; readonly applied: boolean };
 
-async function executeUndo(input: ExecuteUndoInput): Promise<AppliedUndoOutcome> {
-    try {
-        return await runPreparedUndoReplay({ entries: [input.entry] }, () => applyUndo(input));
-    } catch (error) {
-        // `applyUndo` settles its own refusals, so only a refused preparation reaches here.
-        if (error instanceof AppActionBlockedError) {
-            return { status: 'conflict', blocked: true };
-        }
-        throw error;
-    }
-}
-
 async function applyUndo({ entry, runExecuteAppAction }: ExecuteUndoInput): Promise<AppliedUndoOutcome> {
     if (entry.kind === 'callback') {
         if (!runCallbackTransition(entry.undo, UNDO_CONFLICT, { entry })) {
@@ -228,12 +216,23 @@ type CandidateOutcome =
  *  an atomic action group: a single entry, or a group mixing callbacks, inert
  *  entries and actions, whose members can only be replayed one at a time. */
 async function undoEntriesNewestFirst(entries: readonly UndoEntry[]): Promise<CandidateOutcome> {
+    try {
+        return await runPreparedUndoReplay({ entries }, () => replayEntriesNewestFirst(entries));
+    } catch (error) {
+        if (error instanceof AppActionBlockedError) {
+            return { status: 'conflict', retained: entries, blocked: true };
+        }
+        throw error;
+    }
+}
+
+async function replayEntriesNewestFirst(entries: readonly UndoEntry[]): Promise<CandidateOutcome> {
     const undone: UndoEntry[] = [];
     let applied = false;
 
     for (let index = entries.length - 1; index >= 0; index--) {
         const entry = entries[index]!;
-        const outcome = await executeUndo({ entry, runExecuteAppAction: executeAppAction });
+        const outcome = await applyUndo({ entry, runExecuteAppAction: executeAppAction });
 
         if (outcome.status === 'inert') {
             continue;
