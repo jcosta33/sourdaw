@@ -31,6 +31,8 @@ const NYQUIST_CAP = Math.min(22_000, SAMPLE_RATE / 2);
 const GRID_GUTTER_PX = 26;
 /** Height of one 11px label line. */
 const LABEL_LINE_PX = 11;
+/** The plot sits above the frequency-label strip (one label line plus the inset). */
+const PLOT_HEIGHT = HEIGHT - LABEL_LINE_PX - SCREEN_INSET_PX;
 
 type Point = { x: number; y: number };
 /** Pairs the flat moveTo/lineTo vertex list back into its segments. */
@@ -109,15 +111,39 @@ describe('SpectrumAnalyzer — useCase bindings', () => {
     let fillCalls: number;
     /** Every fillText call, with the text baseline in force when it was drawn. */
     let labelDraws: Array<{ text: string; x: number; y: number; baseline: string }>;
+    /** Ordered names of the save, clip, stroke and restore calls on the 2D context. */
+    let stateEvents: string[];
+    /** The rectangle passed to each clip() call. */
+    let clipRects: number[][];
+    /** Every setTransform() call on the 2D context. */
+    let transforms: number[][];
     let originalGetContext: typeof HTMLCanvasElement.prototype.getContext;
+    let originalDevicePixelRatio: number;
 
     const createRecordingContext = () => {
         let currentPath: Array<{ x: number; y: number }> = [];
         let currentBaseline = 'alphabetic';
+        let pendingRect: number[] = [];
         return {
             clearRect: vi.fn(),
             beginPath: vi.fn(() => {
                 currentPath = [];
+            }),
+            save: vi.fn(() => {
+                stateEvents.push('save');
+            }),
+            restore: vi.fn(() => {
+                stateEvents.push('restore');
+            }),
+            rect: vi.fn((x: number, y: number, w: number, h: number) => {
+                pendingRect = [x, y, w, h];
+            }),
+            clip: vi.fn(() => {
+                stateEvents.push('clip');
+                clipRects.push(pendingRect);
+            }),
+            setTransform: vi.fn((...args: number[]) => {
+                transforms.push(args);
             }),
             fill: vi.fn(() => {
                 fillCalls += 1;
@@ -130,6 +156,7 @@ describe('SpectrumAnalyzer — useCase bindings', () => {
                 currentPath.push({ x, y });
             }),
             stroke: vi.fn(() => {
+                stateEvents.push('stroke');
                 strokedPaths.push([...currentPath]);
             }),
             fillText: vi.fn((text: string, x: number, y: number) => {
@@ -169,6 +196,11 @@ describe('SpectrumAnalyzer — useCase bindings', () => {
         shadowBlurWrites = [];
         fillCalls = 0;
         labelDraws = [];
+        stateEvents = [];
+        clipRects = [];
+        transforms = [];
+        originalDevicePixelRatio = window.devicePixelRatio;
+        window.devicePixelRatio = 1;
         originalGetContext = HTMLCanvasElement.prototype.getContext;
         // The 2D context is a recording double so the painted spectrum
         // vertices can be observed and compared against the analyser data.
@@ -185,6 +217,7 @@ describe('SpectrumAnalyzer — useCase bindings', () => {
 
     afterEach(() => {
         cleanup();
+        window.devicePixelRatio = originalDevicePixelRatio;
         HTMLCanvasElement.prototype.getContext = originalGetContext;
         vi.unstubAllGlobals();
     });
@@ -212,7 +245,7 @@ describe('SpectrumAnalyzer — useCase bindings', () => {
         const bin = Math.round(hz / HZ_PER_BIN);
         const freq = bin * HZ_PER_BIN;
         const tiltedDb = 3 * Math.log2(Math.max(1, freq / 1000));
-        return { x: freqToLogX(freq, WIDTH, NYQUIST_CAP), y: dbToY(tiltedDb, HEIGHT) };
+        return { x: freqToLogX(freq, WIDTH, NYQUIST_CAP), y: dbToY(tiltedDb, PLOT_HEIGHT) };
     };
 
     it('should read from the master analyser when no trackId is given', () => {
@@ -301,7 +334,72 @@ describe('SpectrumAnalyzer — useCase bindings', () => {
         expect(label).toBeDefined();
         expect(label?.baseline).toBe('middle');
         expect(label?.x).toBe(SCREEN_INSET_PX);
-        expect(label?.y).toBe(Math.round(dbToY(-12, HEIGHT)) + 0.5);
+        expect(label?.y).toBe(Math.round(dbToY(-12, PLOT_HEIGHT)) + 0.5);
+    });
+
+    it('labels -72 dB so the labelled scale reaches the bottom of the drawn range', () => {
+        mountFirstFrame();
+
+        const label = labelDraws.find((draw) => draw.text === '-72');
+        expect(label).toBeDefined();
+        expect(label?.y).toBe(Math.round(dbToY(-72, PLOT_HEIGHT)) + 0.5);
+    });
+
+    it('sizes the backing store to the CSS size times the device ratio, capped at 2', () => {
+        window.devicePixelRatio = 3;
+        const { container } = mountFirstFrame();
+
+        const canvas = container.querySelector('canvas')!;
+        expect(canvas.width).toBe(WIDTH * 2);
+        expect(canvas.height).toBe(HEIGHT * 2);
+        expect(canvas.style.width).toBe(`${WIDTH}px`);
+        expect(canvas.style.height).toBe(`${HEIGHT}px`);
+        expect(transforms[0]).toEqual([2, 0, 0, 2, 0, 0]);
+    });
+
+    it('lays the canvas out at the CSS size from its first render', () => {
+        const { container } = renderWithTooltip(<SpectrumAnalyzer width={200} height={80} />);
+
+        const canvas = container.querySelector('canvas')!;
+        expect(canvas.style.width).toBe('200px');
+        expect(canvas.style.height).toBe('80px');
+    });
+
+    it('sizes the canvas once per effect run and never per frame', () => {
+        mountFirstFrame();
+        frameCallbacks[0]?.(0);
+        frameCallbacks[1]?.(16);
+
+        expect(transforms).toHaveLength(1);
+    });
+
+    it('clips the plot and draws the trace inside the clip, restoring the context after', () => {
+        mountFirstFrame();
+
+        expect(clipRects).toEqual([[0, 0, WIDTH, PLOT_HEIGHT]]);
+        const clipAt = stateEvents.indexOf('clip');
+        const restoreAt = stateEvents.indexOf('restore');
+        const traceStrokeAt = stateEvents.lastIndexOf('stroke');
+        expect(stateEvents.indexOf('save')).toBeLessThan(clipAt);
+        expect(clipAt).toBeLessThan(traceStrokeAt);
+        expect(traceStrokeAt).toBeLessThan(restoreAt);
+    });
+
+    it('keeps the trace within the plot height, so it never enters the label strip', () => {
+        mountFirstFrame();
+
+        const lowest = tracePoints().reduce((bottom, point) => (point.y > bottom.y ? point : bottom));
+        expect(lowest.y).toBeCloseTo(PLOT_HEIGHT, 6);
+    });
+
+    it('places the frequency labels in a strip one label line below the plot', () => {
+        mountFirstFrame();
+
+        const freqLabels = labelDraws.filter((draw) => ['100', '1k', '10k'].includes(draw.text));
+        expect(freqLabels).toHaveLength(3);
+        for (const label of freqLabels) {
+            expect(label.y - LABEL_LINE_PX).toBe(PLOT_HEIGHT);
+        }
     });
 
     it('starts horizontal grid lines at the label gutter and draws no vertical line inside it', () => {
@@ -335,12 +433,11 @@ describe('SpectrumAnalyzer — useCase bindings', () => {
     it('keeps every dB label inside the canvas and clear of the frequency row', () => {
         mountFirstFrame();
 
-        const frequencyRowTop = HEIGHT - SCREEN_INSET_PX - LABEL_LINE_PX;
         const dbLabels = labelDraws.filter((draw) => draw.baseline === 'middle');
         expect(dbLabels.length).toBeGreaterThan(0);
         for (const label of dbLabels) {
             expect(label.y - LABEL_LINE_PX / 2).toBeGreaterThanOrEqual(0);
-            expect(label.y + LABEL_LINE_PX / 2).toBeLessThanOrEqual(frequencyRowTop);
+            expect(label.y + LABEL_LINE_PX / 2).toBeLessThanOrEqual(PLOT_HEIGHT);
         }
     });
 });
