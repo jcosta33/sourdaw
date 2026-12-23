@@ -107,7 +107,7 @@ function hasExactSourceClip(
     return true;
 }
 
-function hasValidPlanShape(action: CreateDrumPreviewBranchesAction): boolean {
+export function hasValidDrumPreviewBranchPlanShape(action: CreateDrumPreviewBranchesAction): boolean {
     const { payload } = action;
     const expectedRecipes = ['ghost-note-pocket', 'half-time-space', 'syncopated-hats'] as const;
     const expectedNames = [
@@ -239,7 +239,7 @@ export function prepareDrumPreviewBranches(
     if (
         !state ||
         !sourceDoc ||
-        !hasValidPlanShape(action) ||
+        !hasValidDrumPreviewBranchPlanShape(action) ||
         !snapshotsEqual(state, payload.expectedBranchState) ||
         !hasExactDocumentSnapshot(action) ||
         state.activeBranchId !== payload.expectedSourceBranchId ||

@@ -73,7 +73,7 @@ function areValidEqualBeatPoints(value: unknown, beat: number): value is Automat
     return true;
 }
 
-function isValidPayload(payload: unknown): payload is ValidatedReplayPayload {
+export function isRestoreAutomationPointPresencePayload(payload: unknown): payload is ValidatedReplayPayload {
     if (!isRecord(payload) || !isValidOwner(payload.owner) || !is_exact_automation_point(payload.point)) {
         return false;
     }
@@ -143,7 +143,7 @@ function samePoints(actual: readonly AutomationPoint[], expected: readonly Autom
 export const handleRestoreAutomationPointPresence = createHandler<'restoreAutomationPointPresence'>({
     execute: (action) => {
         const payload = action.payload;
-        if (!isValidPayload(payload)) {
+        if (!isRestoreAutomationPointPresencePayload(payload)) {
             return { status: 'conflict' };
         }
         const resolved = resolveMatch(action);
@@ -161,6 +161,6 @@ export const handleRestoreAutomationPointPresence = createHandler<'restoreAutoma
     },
     canReportConflict: true,
     describe: () => ({ label: 'Restore automation point' }),
-    validateSessionActionArguments: isValidPayload,
+    validateSessionActionArguments: isRestoreAutomationPointPresencePayload,
     undoable: false,
 });

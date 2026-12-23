@@ -25,13 +25,11 @@ import { getExecutableCommandRegistration } from '../getExecutableCommandRegistr
 import { getInternalUndoSessionReplayContracts } from '../getInternalUndoSessionReplayContracts';
 import { registerProductionCommandHandlers } from '../registerProductionCommandHandlers';
 
-// #8312: 22 pre-existing executable commands emitting uncontracted inverse/redo types.
+// #8312: 16 pre-existing executable commands emitting uncontracted inverse/redo types.
 const PRE_EXISTING_MISSING_REPLAY_CONTRACTS = [
     'addAdjustmentRegion',
-    'addAutomationPoint',
     'assignToVca',
     'clearSolos',
-    'createDrumPreviewBranches',
     'createVcaGroup',
     'crossfadeClips',
     'duplicateTrack',
@@ -40,14 +38,10 @@ const PRE_EXISTING_MISSING_REPLAY_CONTRACTS = [
     'importStemSet',
     'removeFromVca',
     'removeTrack',
-    'renderProjectSections',
     'setClipLoop',
     'setClipLoopLength',
     'setClipStretchMode',
     'setClipStretchRatio',
-    'setMasterGain',
-    'setPunchIn',
-    'setPunchOut',
     'setVcaGain',
 ].sort();
 

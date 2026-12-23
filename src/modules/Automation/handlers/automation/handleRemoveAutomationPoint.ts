@@ -4,6 +4,11 @@ import { removeAutomationPoint } from '../../useCases/automation/removeAutomatio
 import { removeAutomationPointById } from '../../useCases/automation/removeAutomationPointById';
 import { getAutomationStoreState } from '../../useCases/getAutomationStoreState';
 
+import {
+    isRemoveAutomationPointPayload,
+    isRemoveAutomationPointSessionEntry,
+} from './validateAutomationPointSessionEntries';
+
 type RemoveAutomationPointPayload = {
     laneId: string;
     pointIndex: number;
@@ -112,17 +117,19 @@ export const handleRemoveAutomationPoint = createHandler<'removeAutomationPoint'
                 type: 'addAutomationPoint',
                 payload: {
                     laneId: action.payload.laneId,
-                    pointId: point.id,
+                    ...(point.id === undefined ? {} : { pointId: point.id }),
                     beat: point.beat,
                     value: point.value,
                     curve: point.curve,
                     tension: point.tension,
-                    stairSteps: point.stairSteps,
-                    cp1: point.cp1,
-                    cp2: point.cp2,
+                    ...(point.stairSteps === undefined ? {} : { stairSteps: point.stairSteps }),
+                    ...(point.cp1 === undefined ? {} : { cp1: point.cp1 }),
+                    ...(point.cp2 === undefined ? {} : { cp2: point.cp2 }),
                 },
             },
         };
     },
+    validateSessionActionArguments: isRemoveAutomationPointPayload,
+    validateSessionEntry: isRemoveAutomationPointSessionEntry,
     undoable: true,
 });

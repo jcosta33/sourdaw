@@ -10,6 +10,8 @@ import { getSendAutomationBusId } from '../../useCases/automation/getSendAutomat
 import { isLinearGainAutomationLane } from '../../useCases/automation/isLinearGainAutomationLane';
 import { getAutomationStoreState } from '../../useCases/getAutomationStoreState';
 
+import { isAddAutomationPointSessionEntry } from './validateAutomationPointSessionEntries';
+
 type AddAutomationPointAction = Extract<AppAction, { type: 'addAutomationPoint' }>;
 type AddAutomationLaneAction = Extract<AppAction, { type: 'addAutomationLane' }>;
 
@@ -211,5 +213,6 @@ export const handleAddAutomationPoint = createHandler<'addAutomationPoint'>({
             },
         };
     },
+    validateSessionEntry: isAddAutomationPointSessionEntry,
     undoable: true,
 });

@@ -227,6 +227,19 @@ export function getInternalUndoSessionReplayContracts(): readonly SessionActionC
         ...createLoopAndSoloSafeReplayContracts(),
         ...createTransportBarsReplayContracts(),
         ...createTransportToggleReplayContracts(),
+        {
+            actionType: 'removeAutomationPoint',
+            operationVersion: 1,
+            role: 'forward',
+            validateArguments: (payload: unknown) =>
+                validateVersionedCommandArguments('removeAutomationPoint', payload) &&
+                getHandlerByType('removeAutomationPoint')?.validateSessionActionArguments?.(payload) === true,
+            validateEntry: (entry) => getHandlerByType('removeAutomationPoint')?.validateSessionEntry?.(entry) === true,
+        },
+        createInternalReplayContract('restorePunchRegion'),
+        createInternalReplayContract('restoreMasterGain'),
+        createInternalReplayContract('removeRenderedProjectSections'),
+        createInternalReplayContract('deleteDrumPreviewBranches'),
         createInternalReplayContract('discardCreatedTrack'),
         createInternalReplayContract('discardDuplicatedClip'),
         createInternalReplayContract('discardDrawnClip'),

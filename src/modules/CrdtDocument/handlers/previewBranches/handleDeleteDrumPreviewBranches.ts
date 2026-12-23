@@ -5,6 +5,8 @@ import {
     drumPreviewBranchDeletionPolicy,
 } from '../../useCases/crdtBranching/deleteDrumPreviewBranches';
 
+import { isDeleteDrumPreviewBranchesPayload } from './isDrumPreviewBranchesSessionEntry';
+
 type CreateDeleteDrumPreviewBranchesHandlerInput = {
     canMutateBranchMetadata: () => boolean;
 };
@@ -25,6 +27,7 @@ export function createDeleteDrumPreviewBranchesHandler({
             return { status: deleted ? 'written' : 'conflict' };
         },
         describe: () => ({ label: 'Delete three guarded drum preview branches' }),
+        validateSessionActionArguments: isDeleteDrumPreviewBranchesPayload,
         batchExecution: 'singleton',
         requiresAbortCompensation: false,
         undoable: false,
