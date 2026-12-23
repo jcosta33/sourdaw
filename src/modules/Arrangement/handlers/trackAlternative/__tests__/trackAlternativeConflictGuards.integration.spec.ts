@@ -12,7 +12,6 @@ import {
     clearUndoHistory,
     executeAppAction,
     executeAppActionBatch,
-    isAppActionConflictError,
     redo,
     resetActionReplayAuthority,
     undo,
@@ -103,7 +102,7 @@ describe('trackAlternative conflict guards and batch compensation', () => {
         removeCrdtDoc('root');
     });
 
-    it('conflicts on undo/redo for create, rename, and switch after collaborator divergence', async () => {
+    it('conflicts on undo and redo for createTrackAlternative after collaborator divergence', async () => {
         await executeAppAction({
             type: 'createTrackAlternative',
             payload: { trackId: 'track-1', name: 'Alt 3', duplicateActive: false, alternativeId: 'alt-3' },
@@ -207,7 +206,36 @@ describe('trackAlternative conflict guards and batch compensation', () => {
         ]);
     });
 
-    it('commits valid and refuses diverged trackAlternative actions under requireCompensation without unguarded error', async () => {
+    it('steps over a diverged restoreTrackAlternativeState undo onto the guarded rename beneath it', async () => {
+        await executeAppAction({
+            type: 'renameTrackAlternative',
+            payload: { trackId: 'track-1', alternativeId: 'alt-1', name: 'Verse' },
+        });
+        await executeAppAction({
+            type: 'deleteTrackAlternative',
+            payload: { trackId: 'track-1', alternativeId: 'alt-2' },
+        });
+        mutateCrdtDoc<RootDocument>({
+            id: 'root',
+            changeFn: (doc) => {
+                doc.tracks.tracks[0]!.alternatives.push({ id: 'alt-peer', name: 'Peer', clips: [] });
+            },
+        });
+        trackStore.hydrate();
+
+        const result = await undo();
+        expect(result.headConsumed).toBe(false);
+        expect(readRawTrack()?.alternatives.map((alt) => alt.id)).toEqual(['alt-1', 'alt-peer']);
+        expect(readRawTrack()?.alternatives[0]?.name).toBe('Main');
+        expect(undoStore.value?.past).toHaveLength(1);
+        expect(undoStore.value?.future).toHaveLength(1);
+        expect(notifications.map((entry) => entry.message)).toEqual([
+            'Cannot undo "Delete Alternative": project state has changed',
+            'Skipped "Delete Alternative": project state has changed; undid "Rename Alternative"',
+        ]);
+    });
+
+    it('commits valid and refuses diverged or invalid trackAlternative actions under requireCompensation', async () => {
         const createRes = await executeAppActionBatch(
             [
                 {
@@ -262,7 +290,6 @@ describe('trackAlternative conflict guards and batch compensation', () => {
             { requireCompensation: true }
         );
         expect(divergedCreate.status).toBe('conflicted');
-        expect(isAppActionConflictError(new Error('not conflict'))).toBe(false);
 
         const divergedDelete = await executeAppActionBatch(
             [
@@ -279,5 +306,44 @@ describe('trackAlternative conflict guards and batch compensation', () => {
             { requireCompensation: true }
         );
         expect(divergedDelete.status).toBe('conflicted');
+
+        const emptySwitch = await executeAppActionBatch(
+            [{ type: 'switchTrackAlternative', payload: { trackId: 'track-1', alternativeId: '' } }],
+            { requireCompensation: true }
+        );
+        expect(emptySwitch.status).toBe('rejected');
+        expect(emptySwitch.status === 'rejected' ? emptySwitch.reason : '').toContain('An alternative ID is required');
+
+        const nonStringRename = {
+            type: 'renameTrackAlternative' as const,
+            payload: { trackId: 'track-1', alternativeId: 'alt-1', name: 'Placeholder' },
+        };
+        Reflect.set(nonStringRename.payload, 'name', 42);
+        const badRename = await executeAppActionBatch([nonStringRename], { requireCompensation: true });
+        expect(badRename.status).toBe('rejected');
+        expect(badRename.status === 'rejected' ? badRename.reason : '').toContain('Alternative name must be a string');
+
+        const missingCreate = await executeAppActionBatch(
+            [
+                {
+                    type: 'createTrackAlternative',
+                    payload: { trackId: 'missing-track', name: 'X', duplicateActive: false },
+                },
+            ],
+            { requireCompensation: true }
+        );
+        expect(missingCreate.status).toBe('rejected');
+        expect(missingCreate.status === 'rejected' ? missingCreate.reason : '').toContain(
+            'Track "missing-track" cannot create alternatives'
+        );
+
+        const missingDelete = await executeAppActionBatch(
+            [{ type: 'deleteTrackAlternative', payload: { trackId: 'missing-track', alternativeId: 'alt-1' } }],
+            { requireCompensation: true }
+        );
+        expect(missingDelete.status).toBe('rejected');
+        expect(missingDelete.status === 'rejected' ? missingDelete.reason : '').toContain(
+            'Alternative "alt-1" cannot be deleted on track "missing-track"'
+        );
     });
 });

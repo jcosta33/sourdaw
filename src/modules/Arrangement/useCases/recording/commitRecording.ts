@@ -1,9 +1,10 @@
-import { executeAppAction } from '#/modules/Command/useCases';
+import { executeAppAction, isAppActionConflictError } from '#/modules/Command/useCases';
 import { readSecondsAtBeat, readTempoAtBeat } from '#/modules/Transport/stores';
 import { CLIP_LOOP_WINDOW_BEAT_TOLERANCE } from '#/utils/clipLoopOrigin';
 
 import { startFirstPassAtRecordPoint } from '../../models/TakeLane';
 import { clipEntrySeconds } from '../../models/TempoTimeline';
+import { getTrackState } from '../../repositories/track/getTrackState';
 import { takeLaneStore } from '../../stores/takeLaneStore';
 import { type Clip } from '../../stores/trackStore';
 import { liveTempoTimeline } from '../liveTempoTimeline';
@@ -143,6 +144,21 @@ function coverRecordedPasses(clip: Clip, capture: RecordedCapture): Clip {
  * would leave the staged clip, take, and notes behind with no entry and call it
  * a success (#4439). The wrapper keeps that behaviour for every other action.
  */
+async function dispatchCommitRecording(
+    action: { type: 'commitRecording'; payload: { clip: Clip } },
+    submit: ReturnType<typeof recordingCommitGroups.captureSubmission>,
+    dispatchOptions: { shouldExecute: () => boolean } | undefined
+): Promise<void> {
+    try {
+        await (submit ? submit(action, dispatchOptions?.shouldExecute) : executeAppAction(action, dispatchOptions));
+    } catch (error: unknown) {
+        const trackExists = getTrackState()?.tracks.some((track) => track.id === action.payload.clip.trackId) === true;
+        if (!isAppActionConflictError(error) || trackExists) {
+            throw error;
+        }
+    }
+}
+
 export async function commitRecording(
     clip: Clip,
     capture?: RecordedCapture,
@@ -161,7 +177,7 @@ export async function commitRecording(
     };
     if (capture === undefined) {
         const action = { type: 'commitRecording' as const, payload: { clip } };
-        await (submit ? submit(action, dispatchOptions?.shouldExecute) : executeAppAction(action, dispatchOptions));
+        await dispatchCommitRecording(action, submit, dispatchOptions);
         recordingPassTiming.retireIfOwner(clip.id, passOwner);
         return;
     }
@@ -181,6 +197,6 @@ export async function commitRecording(
     const committed = withMinimumRecordingLength(coverRecordedPasses(placed, capture));
     fitFlatTakesToClip(committed);
     const action = { type: 'commitRecording' as const, payload: { clip: committed } };
-    await (submit ? submit(action, dispatchOptions?.shouldExecute) : executeAppAction(action, dispatchOptions));
+    await dispatchCommitRecording(action, submit, dispatchOptions);
     recordingPassTiming.retireIfOwner(clip.id, passOwner);
 }

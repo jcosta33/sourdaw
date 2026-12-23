@@ -1,6 +1,12 @@
+import { logger } from '#/infra/logger/appLogger';
 import { readAudioEngine } from '#/modules/AudioEngine/useCases';
-import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
-import { captureEventPositionAt, endRecordedControllerTake, sealHeldRecordedMidiNotes } from '#/modules/MIDI/useCases';
+import { captureProjectRootIdentity, getCrdtDoc } from '#/modules/CrdtDocument/useCases';
+import {
+    captureEventPositionAt,
+    captureRecordedControllerRetirement,
+    endRecordedControllerTake,
+    sealHeldRecordedMidiNotes,
+} from '#/modules/MIDI/useCases';
 import { playheadClockRef, soundedLoopSeamRef, transportStore } from '#/modules/Transport/stores';
 import { CLIP_LOOP_WINDOW_BEAT_TOLERANCE } from '#/utils/clipLoopOrigin';
 import { notifyUser } from '#/utils/Notification/notifyUser';
@@ -16,11 +22,16 @@ import {
 import { takeLaneStore } from '../../stores/takeLaneStore';
 import { type Clip } from '../../stores/trackStore';
 
-import { commitFinalizedMidiClip, type StopRecordingOutcome } from './commitFinalizedMidiClip';
 import { commitMidiRecordingWithOverdub } from './commitMidiRecordingWithOverdub';
+import { commitRecording } from './commitRecording';
+import { discardRecording } from './discardRecording';
 import { passDepthAt } from './passDepthAt';
 import { readRecordingClipOwner } from './readRecordingClipOwner';
-import { recordingCommitGroups } from './recordingCommitGroup';
+import {
+    RecordingCommitOwnershipRefusal,
+    RecordingRootMovedRefusal,
+    recordingCommitGroups,
+} from './recordingCommitGroup';
 import { recordingMidiBound } from './recordingMidiBound';
 import { recordingMidiPlacementBeatsFor } from './recordingMidiPlacementBeatsFor';
 import { recordingMidiSourceBeatAt } from './recordingMidiSourceBeatAt';
@@ -145,7 +156,7 @@ function finalMidiPassOffsetsAtStop(
  * Omitting it keeps the stationary behaviour — close at the store playhead.
  */
 /** What a stop did: `refused` closed nothing (the root moved), `closed` finished normally. */
-export type { StopRecordingOutcome };
+export type StopRecordingOutcome = 'refused' | 'closed';
 
 function closeRecordedTakes(input: {
     clipIds: ReadonlySet<string>;
@@ -374,6 +385,61 @@ function finishAudioRecordingPasses(
         }
     }
     return pendingEnds;
+}
+
+function commitFinalizedMidiClip(clip: Clip, stillOwnsCaptureRoot: () => boolean): Promise<StopRecordingOutcome> {
+    let retireControllers = () => {};
+    if (!recordingCommitGroups.has(clip.id)) {
+        retireControllers = captureRecordedControllerRetirement(clip.id);
+    }
+    // The queued commit must re-check the root; a refused resume is distinct
+    // from a commit that landed just before the root moved.
+    return commitRecording(clip, undefined, {
+        shouldExecute: () => {
+            if (!stillOwnsCaptureRoot()) {
+                throw new RecordingRootMovedRefusal();
+            }
+            return true;
+        },
+    })
+        .then(() => {
+            const raw = getCrdtDoc<{ tracks: { tracks: { clips: { id: string }[] }[] } }>('root');
+            if (
+                stillOwnsCaptureRoot() &&
+                !raw?.tracks.tracks.some((track) => track.clips.some((row) => row.id === clip.id))
+            ) {
+                retireControllers();
+                return 'refused' as const;
+            }
+            return 'closed' as const;
+        })
+        .catch((error: unknown) => {
+            if (error instanceof RecordingCommitOwnershipRefusal) {
+                notifyUser('Recording changed while it was finishing; your current edit was kept.', 'warning');
+                return 'refused' as const;
+            }
+            if (error instanceof RecordingRootMovedRefusal) {
+                notifyUser(
+                    'Recording stopped — the project switched branches while the take was landing, so it was not kept.',
+                    'warning'
+                );
+                return 'refused' as const;
+            }
+            logger.error(new Error('MIDI recording commit failed', { cause: error }));
+            // A failed commit retires its provisional result only on the root
+            // that owns the take, never on a successor branch.
+            if (stillOwnsCaptureRoot()) {
+                notifyUser('Recording failed — the take was discarded. Try recording again.', 'error');
+                discardRecording(clip.id);
+                retireControllers();
+            } else {
+                notifyUser(
+                    'Recording stopped — the project switched branches while the take was landing, so it was not kept.',
+                    'warning'
+                );
+            }
+            return 'closed' as const;
+        });
 }
 
 function boundedRecordingEnd(ending: RecordingEnd | undefined, manualAudioEnd: boolean) {

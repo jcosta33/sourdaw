@@ -139,26 +139,40 @@ function resolveFallbackAlternative(
     return fallbackAlternative;
 }
 
+function findDeleteRefusal(action: {
+    payload: {
+        trackId: string;
+        alternativeId: string;
+        fallbackAlternativeId?: string;
+        expectedActiveAlternativeId?: string;
+    };
+}): string | null {
+    const { trackId, alternativeId, fallbackAlternativeId, expectedActiveAlternativeId } = action.payload;
+    const target = resolveEligibleDeletionTarget(trackId, alternativeId);
+    if (!target) {
+        return `Alternative "${alternativeId}" cannot be deleted on track "${trackId}"`;
+    }
+    const guarded = expectedActiveAlternativeId !== undefined;
+    if (guarded && target.targetTrack.activeAlternativeId !== expectedActiveAlternativeId) {
+        return `Track "${trackId}" active alternative has changed`;
+    }
+    if (
+        target.targetTrack.activeAlternativeId === alternativeId &&
+        resolveFallbackAlternative(target, fallbackAlternativeId, guarded) === null
+    ) {
+        return `Track "${trackId}" has no valid fallback alternative`;
+    }
+    return null;
+}
+
 export const handleDeleteTrackAlternative = createHandler<'deleteTrackAlternative'>({
     canReportConflict: true,
     canReapplyAfterDivergence: (action) =>
         typeof action.payload.expectedActiveAlternativeId === 'string' &&
         action.payload.expectedActiveAlternativeId.length > 0,
-    validate: (action) => {
-        const { trackId, alternativeId, fallbackAlternativeId, expectedActiveAlternativeId } = action.payload;
-        const target = resolveEligibleDeletionTarget(trackId, alternativeId);
-        if (!target) {
-            return false;
-        }
-        const guarded = expectedActiveAlternativeId !== undefined;
-        if (guarded && target.targetTrack.activeAlternativeId !== expectedActiveAlternativeId) {
-            return false;
-        }
-        if (target.targetTrack.activeAlternativeId === alternativeId) {
-            return resolveFallbackAlternative(target, fallbackAlternativeId, guarded) !== null;
-        }
-        return true;
-    },
+    validate: (action) => findDeleteRefusal(action) === null,
+    validationRefusalReason: findDeleteRefusal,
+    compensationRefusalReason: findDeleteRefusal,
     execute: (action) => {
         const { trackId, alternativeId, expectedActiveAlternativeId, fallbackAlternativeId } = action.payload;
         const guarded = expectedActiveAlternativeId !== undefined;

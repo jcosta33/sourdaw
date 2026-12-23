@@ -378,6 +378,9 @@ export const handleRestoreTrackAlternativeState = createHandler<'restoreTrackAlt
         action.payload.trackId.length > 0 &&
         isValidReplacementShape(action.payload.replacement, action.payload.trackId) &&
         isRecord(action.payload.expected) &&
+        (action.payload.expected.activeAlternativeId === null ||
+            (typeof action.payload.expected.activeAlternativeId === 'string' &&
+                action.payload.expected.activeAlternativeId.length > 0)) &&
         Array.isArray(action.payload.expected.alternatives) &&
         Array.isArray(action.payload.expected.clips),
     validate: (action) => {

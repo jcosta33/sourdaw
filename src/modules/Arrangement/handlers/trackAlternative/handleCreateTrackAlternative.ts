@@ -107,9 +107,41 @@ function resolveEligibleCreateTarget(
     return { state, targetTrack };
 }
 
+function findCreateRefusal(action: CreateTrackAlternativeAction): string | null {
+    const { trackId, name, duplicateActive, alternativeId, expectedActiveAlternativeId } = action.payload;
+    if (typeof name !== 'string' || typeof duplicateActive !== 'boolean') {
+        return 'Invalid track alternative parameters';
+    }
+    const resolution = resolveEligibleClipWriteTarget({ trackId });
+    if (resolution.status !== 'eligible') {
+        return `Track "${trackId}" cannot create alternatives`;
+    }
+    const state = getTrackStoreState();
+    const targetTrack = state?.tracks.find((track) => track.id === resolution.trackId);
+    if (!targetTrack) {
+        return `Track "${trackId}" does not exist`;
+    }
+    if (expectedActiveAlternativeId !== undefined && targetTrack.activeAlternativeId !== expectedActiveAlternativeId) {
+        return `Track "${trackId}" active alternative has changed`;
+    }
+    if (
+        alternativeId !== undefined &&
+        Array.isArray(targetTrack.alternatives) &&
+        targetTrack.alternatives.some((alternative) => alternative.id === alternativeId)
+    ) {
+        return `Alternative "${alternativeId}" already exists on track "${trackId}"`;
+    }
+    if (!resolveEligibleCreateTarget(action)) {
+        return `Track "${trackId}" alternatives are invalid`;
+    }
+    return null;
+}
+
 export const handleCreateTrackAlternative = createHandler<'createTrackAlternative'>({
     canReportConflict: true,
     validate: (action) => resolveEligibleCreateTarget(action) !== null,
+    validationRefusalReason: findCreateRefusal,
+    compensationRefusalReason: findCreateRefusal,
     canReapplyAfterDivergence: (action) =>
         typeof action.payload.expectedActiveAlternativeId === 'string' &&
         action.payload.expectedActiveAlternativeId.length > 0 &&
@@ -124,10 +156,6 @@ export const handleCreateTrackAlternative = createHandler<'createTrackAlternativ
         }
         const { state, targetTrack } = target;
         const { name, duplicateActive } = action.payload;
-
-        if (guarded && targetTrack.activeAlternativeId !== action.payload.expectedActiveAlternativeId) {
-            return { status: 'conflict' };
-        }
 
         const newAltId = ensureAlternativeId(action);
         if (targetTrack.alternatives.some((alternative) => alternative.id === newAltId)) {
@@ -174,7 +202,12 @@ export const handleCreateTrackAlternative = createHandler<'createTrackAlternativ
         const prevActiveId = getTrackStoreState()?.tracks.find(
             (track) => track.id === action.payload.trackId
         )?.activeAlternativeId;
-        if (typeof prevActiveId !== 'string' || prevActiveId.length === 0) {
+        if (
+            typeof prevActiveId !== 'string' ||
+            prevActiveId.length === 0 ||
+            typeof action.payload.name !== 'string' ||
+            typeof action.payload.duplicateActive !== 'boolean'
+        ) {
             return { label: 'Create Alternative', inverseAction: null };
         }
         const newAltId = ensureAlternativeId(action);

@@ -12,6 +12,7 @@ import {
     clearUndoHistory,
     executeAppAction,
     executeAppActionBatch,
+    redo,
     resetActionReplayAuthority,
     undo,
 } from '#/modules/Command/useCases';
@@ -200,7 +201,7 @@ describe('patternInstance conflict guards and batch compensation', () => {
         );
         expect(invalidCreate.status).toBe('rejected');
         const createReason = invalidCreate.status === 'rejected' ? invalidCreate.reason : '';
-        expect(createReason).not.toContain('Action compensation is not guarded inside an atomic batch');
+        expect(createReason).toContain('Clip "missing-source" does not exist');
 
         const invalidDetach = await executeAppActionBatch(
             [{ type: 'detachPatternInstance', payload: { clipId: 'missing-clip' } }],
@@ -208,7 +209,53 @@ describe('patternInstance conflict guards and batch compensation', () => {
         );
         expect(invalidDetach.status).toBe('rejected');
         const detachReason = invalidDetach.status === 'rejected' ? invalidDetach.reason : '';
-        expect(detachReason).not.toContain('Action compensation is not guarded inside an atomic batch');
+        expect(detachReason).toContain('Clip "missing-clip" does not exist');
+    });
+
+    it('conflicts on diverged createPatternInstance redo and keeps the redo entry', async () => {
+        await executeAppAction({
+            type: 'createPatternInstance',
+            payload: {
+                sourceClipId: 'src-clip',
+                targetTrackId: 'midi-1',
+                startBeat: 16,
+                targetClipId: 'redo-inst',
+            },
+        });
+        expect((await undo()).headConsumed).toBe(true);
+        expect(readRawTracks()[0]?.clips.some((clip) => clip.id === 'redo-inst')).toBe(false);
+
+        mutateCrdtDoc<RootDocument>({
+            id: 'root',
+            changeFn: (doc) => {
+                doc.tracks.tracks[0]!.frozen = true;
+            },
+        });
+        trackStore.hydrate();
+
+        await redo();
+        expect(readRawTracks()[0]?.clips.some((clip) => clip.id === 'redo-inst')).toBe(false);
+        expect(undoStore.value?.future).toHaveLength(1);
+    });
+
+    it('refuses detachPatternInstance when the link diverges between describe and execute', async () => {
+        const action = { type: 'detachPatternInstance' as const, payload: { clipId: 'inst-clip' } };
+        const handler = getArrangementHandlers().detachPatternInstance;
+        expect(handler.describe(action).inverseAction).not.toBeNull();
+
+        mutateCrdtDoc<RootDocument>({
+            id: 'root',
+            changeFn: (doc) => {
+                const clip = doc.tracks.tracks[0]!.clips.find((candidate) => candidate.id === 'inst-clip');
+                if (clip) {
+                    clip.parentClipId = 'peer-parent';
+                }
+            },
+        });
+        trackStore.hydrate();
+
+        expect(handler.execute(action)).toEqual({ status: 'conflict' });
+        expect(readRawTracks()[0]?.clips.find((clip) => clip.id === 'inst-clip')?.parentClipId).toBe('peer-parent');
     });
 
     it('refuses restorePatternInstanceLink inside a diverged batch with conflict', async () => {

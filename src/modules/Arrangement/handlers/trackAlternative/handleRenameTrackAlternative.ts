@@ -3,22 +3,34 @@ import { createHandler } from '#/utils/createHandler';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { setTrackStoreState } from '../../useCases/setTrackStoreState';
 
+function findRenameRefusal(action: {
+    payload: { trackId: string; alternativeId: string; name: string; expectedName?: string };
+}): string | null {
+    const { trackId, alternativeId, name, expectedName } = action.payload;
+    if (typeof name !== 'string') {
+        return 'Alternative name must be a string';
+    }
+    const state = getTrackStoreState();
+    const targetTrack = state?.tracks.find((track) => track.id === trackId);
+    if (!targetTrack) {
+        return `Track "${trackId}" does not exist`;
+    }
+    const alternative = targetTrack.alternatives.find((alt) => alt.id === alternativeId);
+    if (!alternative) {
+        return `Alternative "${alternativeId}" does not exist on track "${trackId}"`;
+    }
+    if (expectedName !== undefined && alternative.name !== expectedName) {
+        return `Alternative "${alternativeId}" name has changed`;
+    }
+    return null;
+}
+
 export const handleRenameTrackAlternative = createHandler<'renameTrackAlternative'>({
     canReportConflict: true,
     canReapplyAfterDivergence: (action) => typeof action.payload.expectedName === 'string',
-    validate: (action) => {
-        const { trackId, alternativeId, name, expectedName } = action.payload;
-        if (typeof name !== 'string') {
-            return false;
-        }
-        const alternative = getTrackStoreState()
-            ?.tracks.find((track) => track.id === trackId)
-            ?.alternatives.find((alt) => alt.id === alternativeId);
-        if (!alternative) {
-            return false;
-        }
-        return expectedName === undefined || alternative.name === expectedName;
-    },
+    validate: (action) => findRenameRefusal(action) === null,
+    validationRefusalReason: findRenameRefusal,
+    compensationRefusalReason: findRenameRefusal,
     isNoop: (action) => {
         const alternative = getTrackStoreState()
             ?.tracks.find((track) => track.id === action.payload.trackId)
@@ -61,7 +73,7 @@ export const handleRenameTrackAlternative = createHandler<'renameTrackAlternativ
         const prev = getTrackStoreState()
             ?.tracks.find((track) => track.id === action.payload.trackId)
             ?.alternatives.find((alt) => alt.id === action.payload.alternativeId);
-        if (!prev) {
+        if (!prev || typeof action.payload.name !== 'string') {
             return { label: 'Rename Alternative', inverseAction: null };
         }
         return {

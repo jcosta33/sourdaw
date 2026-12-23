@@ -143,6 +143,9 @@ export const handleCreatePatternInstance = createHandler<'createPatternInstance'
         const source = findSourceClip(action.payload.sourceClipId);
         const destination = getTrackStoreState()?.tracks.find((track) => track.id === action.payload.targetTrackId);
         state.describedValid =
+            Number.isFinite(action.payload.startBeat) &&
+            action.payload.startBeat >= 0 &&
+            state.targetClipId.trim().length > 0 &&
             source?.type === 'midi' &&
             destination !== undefined &&
             getTrackEligibility(destination.kind).acceptsClipAdd &&

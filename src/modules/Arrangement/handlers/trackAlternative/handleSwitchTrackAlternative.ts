@@ -37,47 +37,44 @@ function isValidAlternativeCollection(value: unknown): value is TrackAlternative
     return true;
 }
 
+type SwitchTrackAlternativeAction = {
+    payload: { trackId: string; alternativeId: string; expectedActiveAlternativeId?: string };
+};
+
 type EligibleSwitchTarget = {
     state: TrackState;
     targetTrack: Track;
     targetAlternative: TrackAlternative;
 };
 
-function resolveEligibleSwitchTarget(action: {
-    payload: { trackId: string; alternativeId: string; expectedActiveAlternativeId?: string };
-}): EligibleSwitchTarget | null {
-    const { trackId, alternativeId, expectedActiveAlternativeId } = action.payload;
-    const resolution = resolveEligibleClipWriteTarget({ trackId });
-    if (resolution.status !== 'eligible') {
-        return null;
-    }
+type SwitchInspection = { ok: true; target: EligibleSwitchTarget } | { ok: false; reason: string };
 
-    const state = getTrackStoreState();
-    if (!state) {
-        return null;
-    }
+function hasValidTrackAlternatives(targetTrack: Track): boolean {
+    return (
+        Array.isArray(targetTrack.clips) &&
+        isValidAlternativeCollection(targetTrack.alternatives) &&
+        typeof targetTrack.activeAlternativeId === 'string' &&
+        targetTrack.activeAlternativeId.length > 0
+    );
+}
 
-    const targetTrack = state.tracks.find((track) => track.id === resolution.trackId);
-    if (!targetTrack) {
-        return null;
-    }
-    if (expectedActiveAlternativeId !== undefined && targetTrack.activeAlternativeId !== expectedActiveAlternativeId) {
-        return null;
-    }
-    if (targetTrack.activeAlternativeId === alternativeId) {
-        return null;
-    }
-    if (
-        typeof alternativeId !== 'string' ||
-        alternativeId.length === 0 ||
-        !Array.isArray(targetTrack.clips) ||
-        !isValidAlternativeCollection(targetTrack.alternatives) ||
-        typeof targetTrack.activeAlternativeId !== 'string' ||
-        targetTrack.activeAlternativeId.length === 0
-    ) {
-        return null;
-    }
+function hasPromotableSwitchClips(state: TrackState, targetTrack: Track, targetAlternative: TrackAlternative): boolean {
+    const activeOk = isPromotableRuntimeClipCollection({
+        value: targetTrack.clips,
+        targetTrackId: targetTrack.id,
+        tracks: state.tracks,
+        source: { kind: 'active', trackId: targetTrack.id, activeAlternativeId: targetTrack.activeAlternativeId },
+    });
+    const targetOk = isPromotableRuntimeClipCollection({
+        value: targetAlternative.clips,
+        targetTrackId: targetTrack.id,
+        tracks: state.tracks,
+        source: { kind: 'alternative', trackId: targetTrack.id, alternativeId: targetAlternative.id },
+    });
+    return activeOk && targetOk;
+}
 
+function findUniqueTargetAlternative(targetTrack: Track, alternativeId: string): TrackAlternative | null {
     const targetAlternatives = targetTrack.alternatives.filter((alternative) => alternative.id === alternativeId);
     const activeAlternatives = targetTrack.alternatives.filter(
         (alternative) => alternative.id === targetTrack.activeAlternativeId
@@ -85,33 +82,45 @@ function resolveEligibleSwitchTarget(action: {
     if (targetAlternatives.length !== 1 || activeAlternatives.length !== 1) {
         return null;
     }
+    return targetAlternatives[0] ?? null;
+}
 
-    const targetAlternative = targetAlternatives[0];
-    if (!targetAlternative) {
-        return null;
+function inspectSwitchTarget(action: SwitchTrackAlternativeAction): SwitchInspection {
+    const { trackId, alternativeId, expectedActiveAlternativeId } = action.payload;
+    if (typeof alternativeId !== 'string' || alternativeId.length === 0) {
+        return { ok: false, reason: 'An alternative ID is required' };
     }
-    if (
-        !isPromotableRuntimeClipCollection({
-            value: targetTrack.clips,
-            targetTrackId: targetTrack.id,
-            tracks: state.tracks,
-            source: {
-                kind: 'active',
-                trackId: targetTrack.id,
-                activeAlternativeId: targetTrack.activeAlternativeId,
-            },
-        }) ||
-        !isPromotableRuntimeClipCollection({
-            value: targetAlternative.clips,
-            targetTrackId: targetTrack.id,
-            tracks: state.tracks,
-            source: { kind: 'alternative', trackId: targetTrack.id, alternativeId: targetAlternative.id },
-        })
-    ) {
-        return null;
+    const resolution = resolveEligibleClipWriteTarget({ trackId });
+    if (resolution.status !== 'eligible') {
+        return { ok: false, reason: `Track "${trackId}" cannot switch alternatives` };
     }
+    const state = getTrackStoreState();
+    if (!state) {
+        return { ok: false, reason: 'Track state is unavailable' };
+    }
+    const targetTrack = state.tracks.find((track) => track.id === resolution.trackId);
+    if (!targetTrack) {
+        return { ok: false, reason: `Track "${trackId}" does not exist` };
+    }
+    if (expectedActiveAlternativeId !== undefined && targetTrack.activeAlternativeId !== expectedActiveAlternativeId) {
+        return { ok: false, reason: `Track "${trackId}" active alternative has changed` };
+    }
+    if (targetTrack.activeAlternativeId === alternativeId) {
+        return { ok: false, reason: `Alternative "${alternativeId}" is already active` };
+    }
+    if (!hasValidTrackAlternatives(targetTrack)) {
+        return { ok: false, reason: `Track "${trackId}" alternatives are invalid` };
+    }
+    const targetAlternative = findUniqueTargetAlternative(targetTrack, alternativeId);
+    if (!targetAlternative || !hasPromotableSwitchClips(state, targetTrack, targetAlternative)) {
+        return { ok: false, reason: `Alternative "${alternativeId}" cannot be activated on track "${trackId}"` };
+    }
+    return { ok: true, target: { state, targetTrack, targetAlternative } };
+}
 
-    return { state, targetTrack, targetAlternative };
+function findSwitchRefusal(action: SwitchTrackAlternativeAction): string | null {
+    const inspection = inspectSwitchTarget(action);
+    return inspection.ok ? null : inspection.reason;
 }
 
 export const handleSwitchTrackAlternative = createHandler<'switchTrackAlternative'>({
@@ -119,7 +128,9 @@ export const handleSwitchTrackAlternative = createHandler<'switchTrackAlternativ
     canReapplyAfterDivergence: (action) =>
         typeof action.payload.expectedActiveAlternativeId === 'string' &&
         action.payload.expectedActiveAlternativeId.length > 0,
-    validate: (action) => resolveEligibleSwitchTarget(action) !== null,
+    validate: (action) => inspectSwitchTarget(action).ok,
+    validationRefusalReason: findSwitchRefusal,
+    compensationRefusalReason: findSwitchRefusal,
     isNoop: (action) => {
         const track = getTrackStoreState()?.tracks.find((candidate) => candidate.id === action.payload.trackId);
         return (
@@ -133,11 +144,11 @@ export const handleSwitchTrackAlternative = createHandler<'switchTrackAlternativ
         const { alternativeId, expectedActiveAlternativeId } = action.payload;
         const guarded = expectedActiveAlternativeId !== undefined;
         const refuse = () => (guarded ? ({ status: 'conflict' } as const) : toHandlerExecutionResult(false));
-        const target = resolveEligibleSwitchTarget(action);
-        if (!target) {
+        const inspection = inspectSwitchTarget(action);
+        if (!inspection.ok) {
             return refuse();
         }
-        const { state, targetTrack, targetAlternative } = target;
+        const { state, targetTrack, targetAlternative } = inspection.target;
 
         const updatedAlternatives = targetTrack.alternatives.map((alternative) => {
             if (alternative.id === targetTrack.activeAlternativeId) {
@@ -167,7 +178,12 @@ export const handleSwitchTrackAlternative = createHandler<'switchTrackAlternativ
         const prevActiveId = getTrackStoreState()?.tracks.find(
             (track) => track.id === action.payload.trackId
         )?.activeAlternativeId;
-        if (typeof prevActiveId !== 'string' || prevActiveId.length === 0) {
+        if (
+            typeof prevActiveId !== 'string' ||
+            prevActiveId.length === 0 ||
+            typeof action.payload.alternativeId !== 'string' ||
+            action.payload.alternativeId.length === 0
+        ) {
             return { label: 'Switch Alternative', inverseAction: null };
         }
         return {

@@ -12,6 +12,7 @@ import {
     clearUndoHistory,
     executeAppAction,
     executeAppActionBatch,
+    redo,
     resetActionReplayAuthority,
     undo,
 } from '#/modules/Command/useCases';
@@ -105,7 +106,7 @@ describe('clipStretch conflict guards and batch compensation', () => {
         removeCrdtDoc('root');
     });
 
-    it('refuses undo on collaborator divergence and steps over onto the guarded stretch edit beneath it', async () => {
+    it('keeps both undo entries blocked when collaborator diverges stretch ratio on the same clip', async () => {
         await executeAppAction({
             type: 'setClipStretchMode',
             payload: { clipId: 'clip-1', mode: 'repitch' },
@@ -114,8 +115,6 @@ describe('clipStretch conflict guards and batch compensation', () => {
             type: 'setClipStretchRatio',
             payload: { clipId: 'clip-1', ratio: 2 },
         });
-        // Peer edits clip geometry so undoing ratio conflicts while mode inverse is still valid?
-        // Only the top entry needs to diverge: mutate stretchRatio to 1.5 directly, then check step-over.
         mutateCrdtDoc<RootDocument>({
             id: 'root',
             changeFn: (doc) => {
@@ -129,10 +128,10 @@ describe('clipStretch conflict guards and batch compensation', () => {
         expect(readRawClip()?.stretchRatio).toBe(1.5);
         expect(undoStore.value?.past).toHaveLength(2);
 
-        // Step-over skips the conflicted ratio undo and checks the mode undo beneath it (which also diverges on ratio).
         const stepped = await undo();
         expect(stepped.headConsumed).toBe(false);
         expect(readRawClip()?.stretchRatio).toBe(1.5);
+        expect(undoStore.value?.past).toHaveLength(2);
         expect(notifications[0]?.message).toContain('project state has changed');
     });
 
@@ -210,15 +209,42 @@ describe('clipStretch conflict guards and batch compensation', () => {
         );
         expect(fitRes.status === 'rejected' ? fitRes.reason : fitRes.status).toBe('committed');
 
-        for (const badAction of [
-            { type: 'fitClipToBeats' as const, payload: { clipId: 'clip-1', targetBeats: 0 } },
-            { type: 'setClipStretchRatio' as const, payload: { clipId: 'clip-1', ratio: Number.NaN } },
-            { type: 'setClipStretchMode' as const, payload: { clipId: 'missing-clip', mode: 'repitch' as const } },
-        ]) {
+        for (const [badAction, expectedReason] of [
+            [
+                { type: 'fitClipToBeats' as const, payload: { clipId: 'clip-1', targetBeats: 0 } },
+                'The target length must be a finite, positive number of beats',
+            ],
+            [
+                { type: 'setClipStretchRatio' as const, payload: { clipId: 'clip-1', ratio: Number.NaN } },
+                'The stretch ratio must be a finite number',
+            ],
+            [
+                { type: 'setClipStretchMode' as const, payload: { clipId: 'missing-clip', mode: 'repitch' as const } },
+                'Clip "missing-clip" does not exist',
+            ],
+        ] as const) {
             const refused = await executeAppActionBatch([badAction], { requireCompensation: true });
             expect(refused.status).toBe('rejected');
             const reason = refused.status === 'rejected' ? refused.reason : '';
-            expect(reason).not.toContain('Action compensation is not guarded inside an atomic batch');
+            expect(reason).toContain(expectedReason);
         }
+    });
+
+    it('conflicts on diverged redo for setClipStretchRatio without overwriting peer edits', async () => {
+        await executeAppAction({ type: 'setClipStretchRatio', payload: { clipId: 'clip-1', ratio: 2 } });
+        expect((await undo()).headConsumed).toBe(true);
+        expect(readRawClip()?.stretchRatio).toBe(1);
+
+        mutateCrdtDoc<RootDocument>({
+            id: 'root',
+            changeFn: (doc) => {
+                doc.tracks.tracks[0]!.clips[0]!.stretchRatio = 3;
+            },
+        });
+        trackStore.hydrate();
+
+        await redo();
+        expect(readRawClip()?.stretchRatio).toBe(3);
+        expect(undoStore.value?.future).toHaveLength(1);
     });
 });
