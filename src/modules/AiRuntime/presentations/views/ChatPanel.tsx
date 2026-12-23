@@ -153,7 +153,7 @@ const ChatMessageItem = ({
 
     let msgBubbleClassName = 'bg-surface-raised text-foreground border border-border/50 rounded-tl-sm w-full';
     if (msg.role === 'user') {
-        msgBubbleClassName = 'bg-primary text-primary-foreground rounded-tr-sm';
+        msgBubbleClassName = 'bg-surface-recess text-text-primary border border-border rounded-tr-sm';
     } else if (msg.isCommandAction) {
         msgBubbleClassName = 'bg-emerald-500/10 text-foreground border border-emerald-500/20 rounded-tl-sm w-full';
     }

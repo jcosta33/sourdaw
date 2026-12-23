@@ -430,12 +430,12 @@ export const TimelineSurface = (): ReactElement => {
                     align="center"
                     justify="center"
                     gap={2}
-                    className="absolute inset-0 z-10 bg-primary/10 border-2 border-dashed border-primary pointer-events-none"
+                    className="absolute inset-0 z-10 bg-lit/10 border-2 border-dashed border-lit pointer-events-none"
                     role="status"
                     aria-live="polite"
                 >
-                    <span className="text-sm font-medium text-primary">Drop audio or MIDI files here</span>
-                    <span className="text-xs text-primary/60">WAV, MP3, FLAC, AIFF, OGG, MIDI</span>
+                    <span className="text-sm font-medium text-lit">Drop audio or MIDI files here</span>
+                    <span className="text-xs text-text-secondary">WAV, MP3, FLAC, AIFF, OGG, MIDI</span>
                 </Stack>
             ) : null}
             {isImporting ? (
@@ -448,7 +448,7 @@ export const TimelineSurface = (): ReactElement => {
                     <Row gap={2} className="daw-floating-surface rounded-md px-4 py-2">
                         {/* Decorative spinner: only animate when the user has not
                             requested reduced motion (prefers-reduced-motion). */}
-                        <div className="size-4 motion-safe:animate-spin rounded-full border-2 border-primary border-t-transparent" />
+                        <div className="size-4 motion-safe:animate-spin rounded-full border-2 border-lit border-t-transparent" />
                         <span className="text-sm font-medium text-foreground">Importing audio…</span>
                     </Row>
                 </Row>
@@ -510,7 +510,7 @@ export const TimelineSurface = (): ReactElement => {
 
             {marqueeStyle ? (
                 <div
-                    className="absolute border border-primary/60 bg-primary/10 pointer-events-none z-10"
+                    className="absolute border border-lit/60 bg-lit/10 pointer-events-none z-10"
                     style={marqueeStyle}
                 />
             ) : null}

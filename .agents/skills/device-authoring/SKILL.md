@@ -33,7 +33,7 @@ A built-in device is one identity spread over a descriptor, a Rust engine, an en
 | Offline project hydration                       | `OFFLINE_DEVICE_HYDRATION` in `src/app/prepareOfflineDeviceSetup.ts`                                                      |
 | Panel                                           | the device module's `presentations/views` barrel, mounted by `WorkspaceShell/presentations/hooks/useActiveDevicePanel.ts` |
 | Panel gate                                      | `PANELLED_DEVICE_TYPES` in `src/modules/WorkspaceShell/useCases/panels/devicePanels/showDevicePanelForType.ts`            |
-| Stylesheet                                      | `src/styles/utilities/modules/<device>.css`                                                                               |
+| Stylesheet                                      | `<device>-faceplate`, `-window`, `-tab-active` if tabbed, in `src/styles/main.css`                                        |
 | Handler map, only if the device owns AppActions | `src/app/getProductionCommandHandlerMaps.ts`                                                                              |
 
 ## Core rules

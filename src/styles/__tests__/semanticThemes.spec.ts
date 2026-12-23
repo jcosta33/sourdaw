@@ -14,6 +14,8 @@ import { DawPluginMetricTile } from '#/components/daw/DawPluginMetricTile';
 import { DawSearchInput } from '#/components/daw/DawSearchInput';
 import { Input } from '#/components/ui/input';
 
+import { surfaceBackdrops } from '../testing/surfaceBackdrops';
+
 const tokens = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8');
 const indexHtml = readFileSync(resolve(process.cwd(), 'index.html'), 'utf8');
 const chipSource = readFileSync(resolve(process.cwd(), 'src/components/daw/DawPluginChip.tsx'), 'utf8');
@@ -237,8 +239,8 @@ describe('semantic light theme', () => {
         expect(automationSource).not.toMatch(/\btext-muted-foreground\/\d+/u);
 
         const muted = readLightColor('--color-muted-foreground');
-        for (const [stop, background] of Object.entries(mainWindowStops('daw-floating-surface'))) {
-            expect(contrast(muted, background), `Automation muted text on ${stop}`).toBeGreaterThanOrEqual(4.5);
+        for (const background of surfaceBackdrops('light', 'daw-floating-surface')) {
+            expect(contrast(muted, background), `Automation muted text on ${background}`).toBeGreaterThanOrEqual(4.5);
         }
     });
 
@@ -429,14 +431,18 @@ describe('semantic light theme', () => {
         expect(contrast(placeholderColor(placeholderClass, background), background)).toBeGreaterThanOrEqual(4.5);
     });
 
-    const controlForeground = (foregroundClass: string, background: string): string => {
+    const controlForeground = (
+        foregroundClass: string,
+        background: string,
+        readColor: ThemeColorReader = readLightColor
+    ): string => {
         const match = /^(?:placeholder:)?text-(white|muted-foreground|text-primary|text-disabled)(?:\/(\d+))?$/u.exec(
             foregroundClass
         );
         if (match === null) {
             throw new Error(`Unsupported control foreground: ${foregroundClass}`);
         }
-        const foreground = match[1] === 'white' ? '#ffffff' : readLightColor(`--color-${match[1]}`);
+        const foreground = match[1] === 'white' ? '#ffffff' : readColor(`--color-${match[1]}`);
         return match[2] === undefined ? foreground : composite(foreground, background, Number(match[2]) / 100);
     };
 
@@ -455,21 +461,14 @@ describe('semantic light theme', () => {
         const backgroundSource =
             /background:([\s\S]*?);\n {4}border:/u.exec(utilityBlock('daw-inset-surface'))?.[1] ?? '';
         const layers = Array.from(backgroundSource.matchAll(/rgba\([^)]*\)/gu), (match) => parseCssColor(match[0]));
-        const [topWhite, bottomWhite, topBlack] = layers;
-        const fadeEndpoint = Number(/transparent\s+([\d.]+)%/u.exec(backgroundSource)?.[1]);
-        if (
-            topWhite === undefined ||
-            bottomWhite === undefined ||
-            topBlack === undefined ||
-            !Number.isFinite(fadeEndpoint)
-        ) {
+        const [topWhite, bottomWhite] = layers;
+        if (layers.length !== 2 || topWhite === undefined || bottomWhite === undefined) {
             throw new Error('Missing daw-inset-surface gradient layers');
         }
         const panelInset = readColor('--color-bg-panelInset');
         const at = (position: number): string => {
             const whiteAlpha = topWhite.alpha + (bottomWhite.alpha - topWhite.alpha) * (position / 100);
-            const blackAlpha = topBlack.alpha * Math.max(0, 1 - position / fadeEndpoint);
-            return composite(topWhite.color, composite(topBlack.color, panelInset, blackAlpha), whiteAlpha);
+            return composite(topWhite.color, panelInset, whiteAlpha);
         };
         return { top: at(0), center: at(50), bottom: at(100) };
     };
@@ -486,10 +485,13 @@ describe('semantic light theme', () => {
             utilityBlock('daw-header-band').matchAll(/var\((--[a-z-]+)\)\s+(?:0|100)%/giu),
             (match) => match[1]
         );
-        expect(stopTokens).toEqual(['--color-bg-panelInset', '--color-bg-well']);
-        for (const token of stopTokens) {
-            const background = readLightColor(token ?? '');
-            expect(contrast(controlForeground(foregroundClass, background), background)).toBeGreaterThanOrEqual(4.5);
+        expect(stopTokens).toEqual(['--surface-plate-top', '--surface-base']);
+        for (const readColor of [readDarkColor, readLightColor]) {
+            for (const token of stopTokens) {
+                const background = readColor(token ?? '');
+                const foreground = controlForeground(foregroundClass, background, readColor);
+                expect(contrast(foreground, background)).toBeGreaterThanOrEqual(4.5);
+            }
         }
         expect(foregroundClass).toBe('text-muted-foreground');
 
@@ -760,27 +762,18 @@ describe('semantic light theme', () => {
         expect(variantClass).toContain('active:text-text-primary');
 
         const insetBlock = utilityBlock('daw-inset-surface');
-        const [topWhite, bottomWhite, topBlack] = Array.from(
-            insetBlock.matchAll(/rgba\(\s*\d+,\s*\d+,\s*\d+,\s*[\d.]+\)/gu),
-            (match) => parseCssColor(match[0])
+        const layers = Array.from(insetBlock.matchAll(/rgba\(\s*\d+,\s*\d+,\s*\d+,\s*[\d.]+\)/gu), (match) =>
+            parseCssColor(match[0])
         );
-        const fadeEndpoint = Number(/transparent\s+([\d.]+)%/u.exec(insetBlock)?.[1]);
-        if (
-            topWhite === undefined ||
-            bottomWhite === undefined ||
-            topBlack === undefined ||
-            !Number.isFinite(fadeEndpoint)
-        ) {
+        const [topWhite, bottomWhite] = layers;
+        if (layers.length !== 2 || topWhite === undefined || bottomWhite === undefined) {
             throw new Error('Missing Light inset gradient stops');
         }
         const panelInset = readToken(lightBlock, '--color-bg-panelInset');
-        const fadeWhiteAlpha = topWhite.alpha + (bottomWhite.alpha - topWhite.alpha) * (fadeEndpoint / 100);
-        const overPanel = (white: CssColor, blackAlpha: number): string =>
-            composite(white.color, composite(topBlack.color, panelInset, blackAlpha), white.alpha);
+        const overPanel = (white: CssColor): string => composite(white.color, panelInset, white.alpha);
         const stops = {
-            top: overPanel(topWhite, topBlack.alpha),
-            fade: overPanel({ color: topWhite.color, alpha: fadeWhiteAlpha }, 0),
-            bottom: overPanel(bottomWhite, 0),
+            top: overPanel(topWhite),
+            bottom: overPanel(bottomWhite),
         };
         const primary = readToken(lightBlock, '--color-text-primary');
         for (const [stop, background] of Object.entries(stops)) {
