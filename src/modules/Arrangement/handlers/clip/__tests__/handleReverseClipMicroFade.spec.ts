@@ -90,4 +90,50 @@ describe('handleReverseClip / handleRestoreReversedClip skipMicroFadeCapture', (
         expect(afterUndo.skipMicroFadeIn).toBe(true);
         expect(Object.hasOwn(afterUndo, 'skipMicroFadeOut')).toBe(false);
     });
+
+    it('swaps partialFadeCapture forward and restores original partial endpoints on undo', () => {
+        setTrackWithClip(
+            makeAudioClip({
+                fadeInBeats: 2,
+                fadeOutBeats: 1,
+                fadeInStartGain: 0.2,
+                fadeInEndGain: 0.7,
+                fadeOutStartGain: 0.8,
+            })
+        );
+        const described = handleReverseClip.describe({
+            type: 'reverseClip',
+            payload: { clipId: 'clip-1', reversedBufferId: 'buf-rev' },
+        });
+        if (
+            described.inverseAction?.type !== 'restoreReversedClip' ||
+            described.redoAction?.type !== 'restoreReversedClip'
+        ) {
+            throw new Error('expected restoreReversedClip inverse and redo');
+        }
+        expect(described.inverseAction.payload.partialFadeCapture).toEqual({
+            fadeInStartGain: 0.2,
+            fadeInEndGain: 0.7,
+            fadeOutStartGain: 0.8,
+        });
+        expect(described.redoAction.payload.partialFadeCapture).toEqual({
+            fadeInEndGain: 0.8,
+            fadeOutStartGain: 0.7,
+            fadeOutEndGain: 0.2,
+        });
+
+        expect(handleRestoreReversedClip.execute(described.redoAction)).toEqual({ status: 'written' });
+        const afterRedo = trackStore.value!.tracks[0]!.clips[0]!;
+        expect(Object.hasOwn(afterRedo, 'fadeInStartGain')).toBe(false);
+        expect(afterRedo.fadeInEndGain).toBe(0.8);
+        expect(afterRedo.fadeOutStartGain).toBe(0.7);
+        expect(afterRedo.fadeOutEndGain).toBe(0.2);
+
+        expect(handleRestoreReversedClip.execute(described.inverseAction)).toEqual({ status: 'written' });
+        const afterUndo = trackStore.value!.tracks[0]!.clips[0]!;
+        expect(afterUndo.fadeInStartGain).toBe(0.2);
+        expect(afterUndo.fadeInEndGain).toBe(0.7);
+        expect(afterUndo.fadeOutStartGain).toBe(0.8);
+        expect(Object.hasOwn(afterUndo, 'fadeOutEndGain')).toBe(false);
+    });
 });

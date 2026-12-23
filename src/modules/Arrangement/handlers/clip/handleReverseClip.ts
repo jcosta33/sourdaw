@@ -1,6 +1,7 @@
 import { getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
 import { captureClipPitchAnalysis } from '#/modules/Knead/useCases';
 import { readTempoAtBeat } from '#/modules/Transport/stores';
+import { hasPartialFadeEndpoints, type PartialClipFadeEndpoints } from '#/utils/clipFadeEnvelope';
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction } from '#/utils/handlerContract';
 
@@ -130,6 +131,28 @@ function buildReverseRestorePayloads(input: {
             in: clip.skipMicroFadeOut === true,
             out: clip.skipMicroFadeIn === true,
         };
+    }
+    if (hasPartialFadeEndpoints(clip)) {
+        const inversePartial: PartialClipFadeEndpoints = {};
+        const redoPartial: PartialClipFadeEndpoints = {};
+        if (clip.fadeInStartGain !== undefined) {
+            inversePartial.fadeInStartGain = clip.fadeInStartGain;
+            redoPartial.fadeOutEndGain = clip.fadeInStartGain;
+        }
+        if (clip.fadeInEndGain !== undefined) {
+            inversePartial.fadeInEndGain = clip.fadeInEndGain;
+            redoPartial.fadeOutStartGain = clip.fadeInEndGain;
+        }
+        if (clip.fadeOutStartGain !== undefined) {
+            inversePartial.fadeOutStartGain = clip.fadeOutStartGain;
+            redoPartial.fadeInEndGain = clip.fadeOutStartGain;
+        }
+        if (clip.fadeOutEndGain !== undefined) {
+            inversePartial.fadeOutEndGain = clip.fadeOutEndGain;
+            redoPartial.fadeInStartGain = clip.fadeOutEndGain;
+        }
+        inversePayload.partialFadeCapture = inversePartial;
+        redoPayload.partialFadeCapture = redoPartial;
     }
     if (clip.loopOriginBeat !== undefined) {
         inversePayload.loopOriginBeat = clip.loopOriginBeat;

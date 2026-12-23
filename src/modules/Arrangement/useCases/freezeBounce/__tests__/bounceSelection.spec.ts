@@ -725,17 +725,25 @@ describe('bounceSelection', () => {
             ]);
         });
 
-        it('keeps an outer fade at full length when a selection edge lies inside it', async () => {
+        it('slices audio outer fades to the cut edge and keeps MIDI outer fades at full length', async () => {
             const clips = await bounceFadedClip(
                 { startBeat: 0, endBeat: 10, fadeInBeats: 4, fadeOutBeats: 3 },
                 { startBeat: 2, endBeat: 8 }
             );
+            const expected = {
+                audio: [
+                    { startBeat: 0, endBeat: 2, fadeInBeats: 2, fadeOutBeats: 0 },
+                    { startBeat: 8, endBeat: 10, fadeInBeats: 0, fadeOutBeats: 2 },
+                    { startBeat: 2, endBeat: 8, fadeInBeats: 0, fadeOutBeats: 0 },
+                ],
+                midi: [
+                    { startBeat: 0, endBeat: 2, fadeInBeats: 4, fadeOutBeats: 0 },
+                    { startBeat: 8, endBeat: 10, fadeInBeats: 0, fadeOutBeats: 3 },
+                    { startBeat: 2, endBeat: 8, fadeInBeats: 0, fadeOutBeats: 0 },
+                ],
+            };
 
-            expect(clips).toEqual([
-                { startBeat: 0, endBeat: 2, fadeInBeats: 4, fadeOutBeats: 0 },
-                { startBeat: 8, endBeat: 10, fadeInBeats: 0, fadeOutBeats: 3 },
-                { startBeat: 2, endBeat: 8, fadeInBeats: 0, fadeOutBeats: 0 },
-            ]);
+            expect(clips).toEqual(expected[type]);
         });
 
         it('keeps no piece and no fade when the selection covers the whole clip', async () => {
@@ -1490,6 +1498,39 @@ describe('bounceSelection', () => {
             expect(right?.skipMicroFadeOut).toBe(true);
             expect(Object.hasOwn(bounced!, 'skipMicroFadeIn')).toBe(false);
             expect(Object.hasOwn(bounced!, 'skipMicroFadeOut')).toBe(false);
+        });
+
+        it('slices partial fade endpoints onto kept left and right fragments when consolidating inside fades', async () => {
+            const spanning = createAudioClip({
+                id: 'span-fade',
+                startBeat: 0,
+                endBeat: 10,
+                fadeInBeats: 4,
+                fadeOutBeats: 4,
+            });
+            const sourceTrack = createAudioTrack({ clips: [spanning] });
+            setTrackStoreState({ tracks: [sourceTrack], selectedTrackId: 'track-1' });
+            mocks.renderTrackOffline.mockImplementationOnce(async () => {
+                const data = Float32Array.from([0.5, 0.5, 0.5, 0.5]);
+                return {
+                    sampleRate: 48000,
+                    length: data.length,
+                    duration: data.length / 48000,
+                    numberOfChannels: 1,
+                    getChannelData: () => data,
+                } as unknown as AudioBuffer;
+            });
+
+            expect(await bounceSelection('track-1', 2, 8)).toBe(true);
+            const clips = mocks.trackStore.value?.tracks[0]?.clips ?? [];
+            const left = clips.find((clip) => clip.id === 'span-fade');
+            const right = clips.find((clip) => clip.name.endsWith('(R)'));
+            expect(left?.fadeInBeats).toBeCloseTo(2, 10);
+            expect(left?.fadeInEndGain).toBeCloseTo(0.5, 10);
+            expect(left?.fadeOutBeats).toBe(0);
+            expect(right?.fadeInBeats).toBe(0);
+            expect(right?.fadeOutBeats).toBeCloseTo(2, 10);
+            expect(right?.fadeOutStartGain).toBeCloseTo(0.5, 10);
         });
     });
 });

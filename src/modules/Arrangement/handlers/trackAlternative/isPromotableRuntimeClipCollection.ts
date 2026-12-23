@@ -1,4 +1,5 @@
 import { hasValidAudioSourceState } from '#/utils/audioSourceTime';
+import { isNormalizedFadeGain, PARTIAL_FADE_ENDPOINT_KEYS } from '#/utils/clipFadeEnvelope';
 
 import { type Clip } from '../../models/Track';
 
@@ -57,6 +58,21 @@ function isValidKneadState(value: unknown): boolean {
     });
 }
 
+function hasOptionalFiniteNumbersAndFades(value: UnknownRecord): boolean {
+    if (
+        !hasOptionalFiniteNumbers(value, [
+            'audioOffsetBeats',
+            'midiOffsetBeats',
+            'stretchRatio',
+            'loopLength',
+            'sourceKeyRoot',
+        ])
+    ) {
+        return false;
+    }
+    return PARTIAL_FADE_ENDPOINT_KEYS.every((key) => value[key] === undefined || isNormalizedFadeGain(value[key]));
+}
+
 function isCompleteRuntimeClip(value: unknown, targetTrackId: string): value is Clip {
     if (!isRecord(value) || !hasValidAudioSourceState(value)) {
         return false;
@@ -98,15 +114,7 @@ function isCompleteRuntimeClip(value: unknown, targetTrackId: string): value is 
         if (endBeat <= startBeat || fadeInBeats < 0 || fadeOutBeats < 0) {
             return false;
         }
-        if (
-            !hasOptionalFiniteNumbers(value, [
-                'audioOffsetBeats',
-                'midiOffsetBeats',
-                'stretchRatio',
-                'loopLength',
-                'sourceKeyRoot',
-            ])
-        ) {
+        if (!hasOptionalFiniteNumbersAndFades(value)) {
             return false;
         }
         if (!hasOptionalTypes(value, ['audioBufferId', 'assetHash', 'parentClipId', 'sourceScaleName'], 'string')) {

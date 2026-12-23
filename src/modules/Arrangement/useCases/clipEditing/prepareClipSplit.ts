@@ -18,9 +18,9 @@ import { captureClipSplitTakeReKeyTransitions } from '../comping/captureClipSpli
 import { liveTempoTimeline } from '../liveTempoTimeline';
 import { resolveZeroCrossingPosition } from '../timelineInteractions/snapToZeroCrossing';
 
+import { applySlicedClipFades } from './applySlicedClipFades';
 import { audioSourceAtBeat } from './audioSourceAtBeat';
 import { consumedStretchFactor } from './consumedStretchFactor';
-import { cutEdgeFadeEntry } from './cutEdgeFadeEntry';
 import { type PreparedClipSplit } from './preparedClipSplit';
 import { projectClipSplitSourceWindow } from './projectClipSplitSourceWindow';
 import { readClipSplitIdentityIds } from './readClipSplitIdentityIds';
@@ -208,13 +208,17 @@ export function prepareClipSplit({
     });
 
     const leftClip: Clip = stripCutEdgeMicroFades(
-        {
-            ...clip,
-            endBeat: adjustedSplitBeat,
-            name: `${clip.name} (L)`,
-            ...cutEdgeFadeEntry({ start: false, end: true }),
-            ...loopingMidiLengthEntry(clip),
-        },
+        applySlicedClipFades(
+            {
+                ...clip,
+                endBeat: adjustedSplitBeat,
+                name: `${clip.name} (L)`,
+                ...loopingMidiLengthEntry(clip),
+            },
+            clip,
+            { startBeat: clip.startBeat, endBeat: adjustedSplitBeat },
+            timeline
+        ),
         { start: false, end: true }
     );
     // The right fragment's loop anchor follows its basis (#4988). A MIDI
@@ -243,15 +247,19 @@ export function prepareClipSplit({
     // `timelineSplitDelta * (stretch - 1)` source beats and the fragment
     // enters on the wrong material at the cut.
     const rightClip: Clip = stripCutEdgeMicroFades(
-        {
-            ...clip,
-            id: effectiveRightClipId,
-            name: `${clip.name} (R)`,
-            startBeat: adjustedSplitBeat,
-            ...cutEdgeFadeEntry({ start: true, end: false }),
-            ...projectClipSplitSourceWindow(clip, adjustedSplitBeat),
-            audioOffsetBeats: contentSplitBeats,
-        },
+        applySlicedClipFades(
+            {
+                ...clip,
+                id: effectiveRightClipId,
+                name: `${clip.name} (R)`,
+                startBeat: adjustedSplitBeat,
+                ...projectClipSplitSourceWindow(clip, adjustedSplitBeat),
+                audioOffsetBeats: contentSplitBeats,
+            },
+            clip,
+            { startBeat: adjustedSplitBeat, endBeat: clip.endBeat },
+            timeline
+        ),
         { start: true, end: false }
     );
     if (capturesAudioSource) {

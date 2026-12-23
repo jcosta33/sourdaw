@@ -1,3 +1,4 @@
+import { isNormalizedFadeGain, PARTIAL_FADE_ENDPOINT_KEYS } from '#/utils/clipFadeEnvelope';
 import { type AppAction, type HandlerSessionActionEntry } from '#/utils/handlerContract';
 import { hasExactAudioSourceFields } from '#/utils/hasExactAudioSourceFields';
 import { isRecord } from '#/utils/structuralEquality';
@@ -74,6 +75,34 @@ function mirrorsSkipMicroFadeCapture(inverse: RestorePayload, redo: RestorePaylo
         return false;
     }
     return redoCapture.in === inverseCapture.out && redoCapture.out === inverseCapture.in;
+}
+
+function isValidPartialFadeCapture(value: unknown): value is NonNullable<RestorePayload['partialFadeCapture']> {
+    if (!isRecord(value)) {
+        return false;
+    }
+    const allowedKeys: ReadonlySet<string> = new Set(PARTIAL_FADE_ENDPOINT_KEYS);
+    return Object.entries(value).every(
+        ([key, entry]) => allowedKeys.has(key) && (entry === undefined || isNormalizedFadeGain(entry))
+    );
+}
+
+/** The redo mirrors any captured partial fade endpoints; both absent stays valid for legacy/unflagged entries. */
+function mirrorsPartialFadeCapture(inverse: RestorePayload, redo: RestorePayload): boolean {
+    const inverseCapture = inverse.partialFadeCapture;
+    const redoCapture = redo.partialFadeCapture;
+    if (inverseCapture === undefined && redoCapture === undefined) {
+        return true;
+    }
+    if (!isValidPartialFadeCapture(inverseCapture) || !isValidPartialFadeCapture(redoCapture)) {
+        return false;
+    }
+    return (
+        redoCapture.fadeInStartGain === inverseCapture.fadeOutEndGain &&
+        redoCapture.fadeInEndGain === inverseCapture.fadeOutStartGain &&
+        redoCapture.fadeOutStartGain === inverseCapture.fadeInEndGain &&
+        redoCapture.fadeOutEndGain === inverseCapture.fadeInStartGain
+    );
 }
 
 function matchesLegacyOffset(inverse: RestorePayload, redo: RestorePayload): boolean {
@@ -189,7 +218,8 @@ function matchesRestorePair(
         matchesAudioSource(inverse, redo) &&
         matchesLoopOriginBeat(inverse, redo) &&
         hasUndoOnlyAnalysis(redo) &&
-        mirrorsSkipMicroFadeCapture(inverse, redo)
+        mirrorsSkipMicroFadeCapture(inverse, redo) &&
+        mirrorsPartialFadeCapture(inverse, redo)
     );
 }
 
