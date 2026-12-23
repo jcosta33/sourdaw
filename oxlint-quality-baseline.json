@@ -1426,7 +1426,7 @@
     },
     "src/infra/store/storage/createAutomergeStorage.ts": {
         "eslint/complexity": {
-            "count": 10
+            "count": 9
         },
         "eslint/max-depth": {
             "count": 15
@@ -17723,13 +17723,7 @@
         }
     },
     "src/modules/Yeast/stores/yeastAutomergeStorage.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
             "count": 1
         }
     },
