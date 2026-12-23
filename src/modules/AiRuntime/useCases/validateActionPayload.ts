@@ -29,10 +29,11 @@
  */
 import { TRACK_FADER_LAW } from '#/utils/audioLevelLaw';
 import { MIN_CLIP_LOOP_LENGTH_BEATS } from '#/utils/clipLoopProjection';
+import { countCodePoints } from '#/utils/countCodePoints';
 import { normalizeDeviceParameterValueUnit } from '#/utils/deviceParameterValueUnit';
 import { resolveMarkerColorName } from '#/utils/markerColorPalette';
 import { MAX_TRACK_HEIGHT, MIN_TRACK_HEIGHT } from '#/utils/trackHeightLimits';
-import { countTrackNotesCodePoints, MAX_TRACK_NOTES_LENGTH } from '#/utils/trackNotesLimits';
+import { MAX_TRACK_NOTES_LENGTH } from '#/utils/trackNotesLimits';
 import { MAX_TRANSPORT_BARS, MIN_TRANSPORT_BARS } from '#/utils/transportBarsLimits';
 
 import { type RuntimeAction, type RuntimeActionType } from '../models/RuntimeAction';
@@ -866,7 +867,7 @@ const validators = {
         hasExactKeys(param, ['trackId', 'notes']) &&
         isNonEmptyString(param.trackId) &&
         typeof param.notes === 'string' &&
-        countTrackNotesCodePoints(param.notes) <= MAX_TRACK_NOTES_LENGTH,
+        countCodePoints(param.notes) <= MAX_TRACK_NOTES_LENGTH,
     hideTrack: (param): param is PayloadOf<'hideTrack'> =>
         isObj(param) &&
         hasExactKeys(param, ['trackId', 'hidden']) &&

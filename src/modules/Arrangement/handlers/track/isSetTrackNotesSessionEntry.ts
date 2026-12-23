@@ -1,5 +1,6 @@
+import { countCodePoints } from '#/utils/countCodePoints';
 import { type HandlerSessionActionEntry } from '#/utils/handlerContract';
-import { countTrackNotesCodePoints, MAX_TRACK_NOTES_LENGTH } from '#/utils/trackNotesLimits';
+import { MAX_TRACK_NOTES_LENGTH } from '#/utils/trackNotesLimits';
 
 type NotesPayload = { trackId: string; notes: string; expectedNotes?: string };
 
@@ -34,7 +35,7 @@ export function isSetTrackNotesSessionEntry(entry: HandlerSessionActionEntry): b
     if (
         forward === null ||
         forward.expectedNotes !== undefined ||
-        countTrackNotesCodePoints(forward.notes) > MAX_TRACK_NOTES_LENGTH
+        countCodePoints(forward.notes) > MAX_TRACK_NOTES_LENGTH
     ) {
         return false;
     }

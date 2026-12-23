@@ -1,3 +1,5 @@
+import { countCodePoints } from '#/utils/countCodePoints';
+
 import { DEFAULT_AGENT_RESOURCE_LIMITS } from './AgentResourceLimits';
 import { MAX_LLM_ACTIONS_PER_BATCH } from './LlmActionLimits';
 
@@ -486,11 +488,12 @@ function matchesSchema(value: unknown, schema: unknown, depth = 0): boolean {
     if (Array.isArray(schema.enum) && !schema.enum.some((entry) => jsonValuesEqual(entry, value))) {
         return false;
     }
-    if (typeof value === 'string') {
-        if (typeof schema.minLength === 'number' && value.length < schema.minLength) {
+    if (typeof value === 'string' && (typeof schema.minLength === 'number' || typeof schema.maxLength === 'number')) {
+        const codePointLength = countCodePoints(value);
+        if (typeof schema.minLength === 'number' && codePointLength < schema.minLength) {
             return false;
         }
-        if (typeof schema.maxLength === 'number' && value.length > schema.maxLength) {
+        if (typeof schema.maxLength === 'number' && codePointLength > schema.maxLength) {
             return false;
         }
     }

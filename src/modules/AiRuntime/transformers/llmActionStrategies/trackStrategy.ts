@@ -1,7 +1,8 @@
 import { FADER_MAX_GAIN, type LevelArgument, TRACK_FADER_LAW } from '#/utils/audioLevelLaw';
+import { countCodePoints } from '#/utils/countCodePoints';
 import { wouldCreateRoutingCycle } from '#/utils/routingCycle';
 import { MAX_TRACK_HEIGHT, MIN_TRACK_HEIGHT } from '#/utils/trackHeightLimits';
-import { countTrackNotesCodePoints, MAX_TRACK_NOTES_LENGTH } from '#/utils/trackNotesLimits';
+import { MAX_TRACK_NOTES_LENGTH } from '#/utils/trackNotesLimits';
 
 import { type ProjectContext } from '../../models/ProjectContext';
 import { type RuntimeAction, type RuntimeActionType } from '../../models/RuntimeAction';
@@ -364,7 +365,7 @@ const trackStrategyDefinitions = [
                 !hasExactKeys(args, ['trackId', 'notes']) ||
                 !hasTrack(context, args.trackId) ||
                 typeof args.notes !== 'string' ||
-                countTrackNotesCodePoints(args.notes) > MAX_TRACK_NOTES_LENGTH
+                countCodePoints(args.notes) > MAX_TRACK_NOTES_LENGTH
             ) {
                 return rejection(
                     index,
