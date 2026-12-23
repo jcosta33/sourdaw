@@ -1,5 +1,5 @@
 import { createHandler } from '#/utils/createHandler';
-import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
+import { type AppAction, type HandlerNoopContext, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { invertMidiNotes } from '../../transformers/invertMidiNotes';
 import { invertNotes } from '../../useCases/midiNoteTransforms/invertNotes';
@@ -17,7 +17,10 @@ function findInvertNotesRefusal(
         : null;
 }
 
-function prepareInvertNotes(action: Extract<AppAction, { type: 'invertNotes' }>, context?: HandlerValidationContext) {
+function prepareInvertNotes(
+    action: Extract<AppAction, { type: 'invertNotes' }>,
+    context?: HandlerValidationContext | HandlerNoopContext
+) {
     return prepareMidiNoteTransformUndo({
         context,
         clipId: action.payload.clipId,
@@ -37,7 +40,7 @@ export const handleInvertNotes = createHandler<'invertNotes'>({
     validate: (action, context) => findInvertNotesRefusal(action, context) === null,
     validationRefusalReason: findInvertNotesRefusal,
     describe: (action, context) => prepareInvertNotes(action, context).description,
-    isNoop: (action) => prepareInvertNotes(action).isNoop,
+    isNoop: (action, context) => prepareInvertNotes(action, context).isNoop,
     validateSessionEntry: (entry) => {
         const { action } = entry;
         if (action.type !== 'invertNotes') {

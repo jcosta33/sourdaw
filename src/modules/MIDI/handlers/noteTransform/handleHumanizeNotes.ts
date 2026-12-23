@@ -1,5 +1,5 @@
 import { createHandler } from '#/utils/createHandler';
-import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
+import { type AppAction, type HandlerNoopContext, type HandlerValidationContext } from '#/utils/handlerContract';
 import { generateSeed } from '#/utils/SeededRandom/SeededRandom';
 
 import { humanizeMidiNotes } from '../../transformers/humanizeMidiNotes';
@@ -36,7 +36,7 @@ function findHumanizeRefusal(action: HumanizeNotesAction, context?: HandlerValid
         : null;
 }
 
-function prepareHumanizeNotes(action: HumanizeNotesAction, context?: HandlerValidationContext) {
+function prepareHumanizeNotes(action: HumanizeNotesAction, context?: HandlerValidationContext | HandlerNoopContext) {
     // describe runs before execute, so the seed is minted here when absent and
     // captured into the payload — execute then draws with the same seed and
     // the previewed transform matches the write exactly.
@@ -82,7 +82,7 @@ export const handleHumanizeNotes = createHandler<'humanizeNotes'>({
     validate: (action, context) => findHumanizeRefusal(action, context) === null,
     validationRefusalReason: findHumanizeRefusal,
     describe: (action, context) => prepareHumanizeNotes(action, context).description,
-    isNoop: (action) => prepareHumanizeNotes(action).isNoop,
+    isNoop: (action, context) => prepareHumanizeNotes(action, context).isNoop,
     validateSessionEntry: (entry) => {
         const { action } = entry;
         if (action.type !== 'humanizeNotes' || action.payload.seed === undefined) {

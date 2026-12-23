@@ -189,120 +189,8 @@ export function reconcileRegisteredParameterMessages({
     return reconciled;
 }
 
-/** A bend a cut carries onto the head of the clip it opens, and the beat its row was recorded at on the source. */
-export type CarriedBendRecording = { channel: number; recordedBeat: number };
-
-type BeatRegisteredParameterMessage = ChannelRegisteredParameterMessage & { beat: number };
-
-type CarriedBendRangeMessages = {
-    /** On the head, after the messages that open it: they bring each channel to the state its carried row was recorded under. */
-    onHead: ChannelRegisteredParameterMessage[];
-    /** Just after the head (`carriedBendReturnBeat`): they return each channel to the state at the cut. */
-    afterHead: ChannelRegisteredParameterMessage[];
-};
-
-type PlayedRow = { channel: number; beat: number };
-
-/** Where the edited clip's head plays, and the rows of its own the clip plays from there, its carries excluded. */
-export type EditedClipHead = {
-    beat: number;
-    bends: readonly PlayedRow[];
-    controlChanges: readonly (PlayedRow & { controller: number })[];
-};
-
-/**
- * The channels whose state a row of the edited clip's own reads or writes on its head: a bend or a
- * registered-parameter message within the same-beat tolerance of it, which `createStoredBendRangeReader` reads
- * with the rows on the head. The carried bend is replaced, or the state it would be read under rewritten, at the
- * instant it starts, so the channel keeps the state at the cut, as a lane starting at the head does.
- */
-function channelsAddressedOnHead(head: EditedClipHead): Set<number> {
-    const onHead = (row: PlayedRow) => row.beat <= head.beat + SAME_BEAT_TOLERANCE;
-    return new Set(
-        [
-            ...head.bends.filter(onHead),
-            ...head.controlChanges.filter((row) => onHead(row) && isRegisteredParameterController(row.controller)),
-        ].map(({ channel }) => channel)
-    );
-}
-
-/**
- * A channel can carry two bends onto one head, its unscoped row and its recorded wheel (`pitchBendLaneKey`), but
- * the range reader reads every row on the head under one state per channel. The later one is the bend the
- * channel's own notes hear, so its recorded state is the one the head declares.
- */
-function latestCarryPerChannel(carried: readonly CarriedBendRecording[]): CarriedBendRecording[] {
-    const latest = new Map<number, CarriedBendRecording>();
-    for (const carry of carried) {
-        const current = latest.get(carry.channel);
-        if (!current || current.recordedBeat <= carry.recordedBeat) {
-            latest.set(carry.channel, carry);
-        }
-    }
-    return [...latest.values()];
-}
-
-/**
- * The messages that keep a bend carried onto a cut at the range its row was recorded under. Before the cut the
- * row is a carry, read at the beat it was recorded at (`projectChannelBend`); on the edited clip's head it is an
- * ordinary row, read under the state in force there, which is the state at the cut. A channel whose carried row
- * was recorded under the state at the cut gets nothing, and neither does one the clip's own rows address on its
- * head (`channelsAddressedOnHead`).
- *
- * The recorded state is the one `createStoredBendRangeReader` reads at the recorded beat: every message up to it,
- * within the same-beat tolerance.
- */
-export function reconcileCarriedBendRanges({
-    opening,
-    before,
-    carried,
-    head,
-}: {
-    /** The messages the edited clip reads up to and on its head, the declaration that opens it included, in order. */
-    opening: readonly ChannelRegisteredParameterMessage[];
-    /** The source's messages before the cut, at their beats on the source, in the order the machine reads them. */
-    before: readonly BeatRegisteredParameterMessage[];
-    carried: readonly CarriedBendRecording[];
-    head: EditedClipHead;
-}): CarriedBendRangeMessages {
-    const messages: CarriedBendRangeMessages = { onHead: [], afterHead: [] };
-    const addressedOnHead = channelsAddressedOnHead(head);
-    for (const { channel, recordedBeat } of latestCarryPerChannel(carried)) {
-        if (addressedOnHead.has(channel)) {
-            continue;
-        }
-        const openingOnChannel = opening.filter((message) => message.channel === channel);
-        const beforeOnChannel = before.filter((message) => message.channel === channel);
-        const toRecorded = reconcileRegisteredParameterMessages({
-            current: openingOnChannel,
-            target: beforeOnChannel.filter((message) => message.beat <= recordedBeat + SAME_BEAT_TOLERANCE),
-        });
-        if (toRecorded.length === 0) {
-            continue;
-        }
-        messages.onHead.push(...toRecorded);
-        messages.afterHead.push(
-            ...reconcileRegisteredParameterMessages({
-                current: [...openingOnChannel, ...toRecorded],
-                target: beforeOnChannel,
-            })
-        );
-    }
-    return messages;
-}
-
-/**
- * Where the messages that follow a carried bend go: one tick after the head, so a bend placed anywhere after the
- * carried one, now or by a later edit, reads the state at the cut; earlier still when a row of the clip's own plays
- * within that tick, so that row reads it too. Not on the head itself, because the range reader reads every message
- * on the head before the carried bend.
- */
-export function carriedBendReturnBeat(head: EditedClipHead): number {
-    return [...head.bends, ...head.controlChanges].reduce(
-        (returnBeat, { beat }) => (beat > head.beat + SAME_BEAT_TOLERANCE ? Math.min(returnBeat, beat) : returnBeat),
-        head.beat + SEQUENCER_TICK_BEATS
-    );
-}
+/** Sub-frame offset separating a second carried bend on one channel so each carry reads its own bend range. */
+export const SECOND_CARRY_BEAT_OFFSET = 4 * SAME_BEAT_TOLERANCE;
 
 /** The id key of the rows that return a channel to the state at the cut, which the cut itself derives (`carriedBendReturnBeat`). */
 const CARRIED_BEND_RETURN_ID_KEY = 'rpn-after-carried';
@@ -377,6 +265,18 @@ export function isCarriedBendReturnOnEditedHead(
     return afterEdit >= -SAME_BEAT_TOLERANCE && afterEdit <= SEQUENCER_TICK_BEATS + SAME_BEAT_TOLERANCE;
 }
 
+function selectPrefixByWitness(witnesses: ReadonlyMap<string, number>, maxBeat: number): string | undefined {
+    let selectedPrefix: string | undefined;
+    let selectedBeat = Number.NEGATIVE_INFINITY;
+    for (const [prefix, beat] of witnesses) {
+        if (beat <= maxBeat && beat >= selectedBeat) {
+            selectedPrefix = prefix;
+            selectedBeat = beat;
+        }
+    }
+    return selectedPrefix;
+}
+
 /**
  * The single source family the edit addresses. Timing admits candidates, while the shared writer-id prefix
  * ties a return to its source head. A previous source's return on the next head is never a head witness.
@@ -388,7 +288,9 @@ export function getCarriedBendReturnFamily(
     const candidates = rows.filter((row) => isCarriedBendReturnOnEditedHead(row, head));
     const prefixes = new Set(candidates.map((row) => row.id.replace(CARRIED_BEND_RETURN_ID, '')));
     const headByPrefix = new Map<string, number>();
+    const carriedHeadByPrefix = new Map<string, number>();
     const writerId = /:rpn-(?:carried-)?\d+$/;
+    const carriedWriterId = /:rpn-carried-\d+$/;
     for (const row of rows) {
         if (row.channel !== head.channel || !writerId.test(row.id)) {
             continue;
@@ -398,17 +300,17 @@ export function getCarriedBendReturnFamily(
             continue;
         }
         headByPrefix.set(prefix, Math.min(headByPrefix.get(prefix) ?? row.beat, row.beat));
-    }
-    let selectedPrefix: string | undefined;
-    let selectedBeat = Number.NEGATIVE_INFINITY;
-    for (const [prefix, beat] of headByPrefix) {
-        // A future source head must not join this edit, however short the preceding window is.
-        // Equal heads follow source/list order, just as the state reader does.
-        if (beat <= head.beat && beat >= selectedBeat) {
-            selectedPrefix = prefix;
-            selectedBeat = beat;
+        if (carriedWriterId.test(row.id)) {
+            carriedHeadByPrefix.set(prefix, Math.min(carriedHeadByPrefix.get(prefix) ?? row.beat, row.beat));
         }
     }
+    // A future source head must not join this edit, however short the preceding window is.
+    // Equal heads follow source/list order, just as the state reader does. A dual-carry head's
+    // first witness can sit at `secondBeat` when opening and first carry matched; only
+    // `:rpn-carried-<n>` qualifies, never a future source's `:rpn-<n>` opening declaration.
+    let selectedPrefix =
+        selectPrefixByWitness(headByPrefix, head.beat) ??
+        selectPrefixByWitness(carriedHeadByPrefix, head.beat + SECOND_CARRY_BEAT_OFFSET + SAME_BEAT_TOLERANCE);
     if (selectedPrefix === undefined && prefixes.size === 1) {
         const [prefix] = prefixes;
         if (prefix !== undefined && !headByPrefix.has(prefix)) {

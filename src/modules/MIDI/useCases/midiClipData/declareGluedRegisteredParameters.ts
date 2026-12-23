@@ -1,12 +1,14 @@
 import { type MidiCC } from '../../models/MidiNote';
 import {
-    carriedBendReturnBeat,
-    carriedBendReturnIdKey,
     reconcileCarriedBendRanges,
-    reconcileRegisteredParameterMessages,
     type CarriedBendRecording,
-    type ChannelRegisteredParameterMessage,
     type EditedClipHead,
+    type PlacedCarriedBendRangeMessage,
+} from '../../services/reconcileCarriedBendRanges';
+import {
+    carriedBendReturnIdKey,
+    reconcileRegisteredParameterMessages,
+    type ChannelRegisteredParameterMessage,
 } from '../../services/registeredParameterState';
 
 type DeclareGluedRegisteredParametersInput = {
@@ -48,6 +50,24 @@ function placeMessages(
     }));
 }
 
+function placePlacedMessages(
+    messages: readonly PlacedCarriedBendRangeMessage[],
+    createId: (index: number) => string
+): MidiCC[] {
+    return messages.map(({ channel, controller, value, beat }, index) => ({
+        id: createId(index),
+        controller,
+        value,
+        beat,
+        channel,
+    }));
+}
+
+export type DeclaredGluedRegisteredParameters = {
+    controlChanges: MidiCC[];
+    carriedBendBeats: number[];
+};
+
 /**
  * The rows that open one source's window in a glued clip with the registered-parameter state the source
  * itself was in there: its bend range, and the parameter it had selected. Its own earlier rows are left
@@ -71,7 +91,7 @@ export function declareGluedRegisteredParameters({
     windowBends,
     windowControlChanges,
     createId,
-}: DeclareGluedRegisteredParametersInput): MidiCC[] {
+}: DeclareGluedRegisteredParametersInput): DeclaredGluedRegisteredParameters {
     const current = rowsBefore(gluedSoFar, Number.POSITIVE_INFINITY);
     const before = rowsBefore(sourceControlChanges, visibleStartBeat);
     const opening = reconcileRegisteredParameterMessages({ current, target: before });
@@ -81,12 +101,14 @@ export function declareGluedRegisteredParameters({
         before,
         carried: carriedBends,
         head,
+        closingLineBeat,
     });
-    // Never past the window's closing line, where the next source's own state begins.
-    const returnBeat = Math.min(carriedBendReturnBeat(head), closingLineBeat);
-    return [
-        ...placeMessages(opening, glueBeat, (index) => createId(`rpn-${index}`)),
-        ...placeMessages(carried.onHead, glueBeat, (index) => createId(`rpn-carried-${index}`)),
-        ...placeMessages(carried.afterHead, returnBeat, (index) => createId(carriedBendReturnIdKey(index))),
-    ];
+    return {
+        controlChanges: [
+            ...placeMessages(opening, glueBeat, (index) => createId(`rpn-${index}`)),
+            ...placePlacedMessages(carried.onHead, (index) => createId(`rpn-carried-${index}`)),
+            ...placePlacedMessages(carried.afterHead, (index) => createId(carriedBendReturnIdKey(index))),
+        ],
+        carriedBendBeats: carried.carriedBeats,
+    };
 }

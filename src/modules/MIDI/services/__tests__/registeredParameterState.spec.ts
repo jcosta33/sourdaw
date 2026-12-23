@@ -1,8 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
 import { createMidiChannelControllerState } from '../../models/MidiControllerState';
+import { SAME_BEAT_TOLERANCE } from '../../models/SameBeatTolerance';
+import { SEQUENCER_TICK_BEATS } from '../../models/SequencerTick';
 import { applyRegisteredParameterChange } from '../applyRegisteredParameterChange';
-import { isRegisteredParameterController, reconcileRegisteredParameterMessages } from '../registeredParameterState';
+import { reconcileCarriedBendRanges, SECOND_CARRY_BEAT_OFFSET } from '../reconcileCarriedBendRanges';
+import {
+    getCarriedBendReturnFamily,
+    isRegisteredParameterController,
+    reconcileRegisteredParameterMessages,
+} from '../registeredParameterState';
 
 type Message = { channel: number; controller: number; value: number };
 
@@ -226,5 +233,207 @@ describe('isRegisteredParameterController', () => {
 
     it.each([0, 1, 7, 10, 64, 102, 120])('takes controller %i for a lane value', (controller) => {
         expect(isRegisteredParameterController(controller)).toBe(false);
+    });
+});
+
+describe('reconcileCarriedBendRanges', () => {
+    function atBeat(messages: readonly Message[], beat: number) {
+        return messages.map((row) => ({ ...row, beat }));
+    }
+
+    const emptyHead = { beat: 0, bends: [], controlChanges: [] };
+
+    it('keeps a single carry on the head beat with its reconciliation and return', () => {
+        const before = [...atBeat(declareRange(12), 0.5), ...atBeat(declareRange(2), 1.5)];
+        const opening = declareRange(2);
+        const result = reconcileCarriedBendRanges({
+            opening,
+            before,
+            carried: [{ channel: 0, recordedBeat: 1 }],
+            head: emptyHead,
+        });
+
+        expect(result.carriedBeats).toEqual([0]);
+        expect(result.onHead.length).toBeGreaterThan(0);
+        expect(result.onHead.every((row) => row.beat === 0)).toBe(true);
+        expect(replay([...opening, ...result.onHead]).bendRangeSemitones).toBe(12);
+        expect(result.afterHead.length).toBeGreaterThan(0);
+        expect(result.afterHead.every((row) => row.beat === SEQUENCER_TICK_BEATS)).toBe(true);
+        expect(replay([...opening, ...result.onHead, ...result.afterHead]).bendRangeSemitones).toBe(2);
+    });
+
+    it('keeps both carries on the head beat when their recorded states are identical', () => {
+        const before = [...atBeat(declareRange(12), 0.5), ...atBeat(declareRange(2), 2)];
+        const opening = declareRange(2);
+        const result = reconcileCarriedBendRanges({
+            opening,
+            before,
+            carried: [
+                { channel: 0, recordedBeat: 1 },
+                { channel: 0, recordedBeat: 1.5 },
+            ],
+            head: emptyHead,
+        });
+
+        expect(result.carriedBeats).toEqual([0, 0]);
+        expect(result.onHead.length).toBeGreaterThan(0);
+        expect(result.onHead.every((row) => row.beat === 0)).toBe(true);
+        expect(replay([...opening, ...result.onHead]).bendRangeSemitones).toBe(12);
+        expect(result.afterHead.length).toBeGreaterThan(0);
+        expect(result.afterHead.every((row) => row.beat === SEQUENCER_TICK_BEATS)).toBe(true);
+        expect(replay([...opening, ...result.onHead, ...result.afterHead]).bendRangeSemitones).toBe(2);
+    });
+
+    it('places carry 2 at secondBeat in afterHead when carry 2 already matches the cut state', () => {
+        const before = atBeat(declareRange(12), 1.5);
+        const opening = declareRange(12);
+        const result = reconcileCarriedBendRanges({
+            opening,
+            before,
+            carried: [
+                { channel: 0, recordedBeat: 1 },
+                { channel: 0, recordedBeat: 2 },
+            ],
+            head: emptyHead,
+        });
+
+        expect(result.carriedBeats).toEqual([0, SECOND_CARRY_BEAT_OFFSET]);
+        expect(result.onHead.every((row) => row.beat === 0)).toBe(true);
+        expect(replay([...opening, ...result.onHead]).bendRangeSemitones).toBe(2);
+        expect(result.afterHead.length).toBeGreaterThan(0);
+        expect(result.afterHead.every((row) => row.beat === SECOND_CARRY_BEAT_OFFSET)).toBe(true);
+        expect(replay([...opening, ...result.onHead, ...result.afterHead]).bendRangeSemitones).toBe(12);
+    });
+
+    it('handles three distinct states across carry 1, carry 2, and the cut state', () => {
+        const before = [...atBeat(declareRange(5), 1.25), ...atBeat(declareRange(12), 2)];
+        const opening = declareRange(12);
+        const result = reconcileCarriedBendRanges({
+            opening,
+            before,
+            carried: [
+                { channel: 0, recordedBeat: 1 },
+                { channel: 0, recordedBeat: 1.5 },
+            ],
+            head: emptyHead,
+        });
+
+        expect(result.carriedBeats).toEqual([0, SECOND_CARRY_BEAT_OFFSET]);
+        const onHeadAtZero = result.onHead.filter((row) => row.beat === 0);
+        const onHeadAtSecond = result.onHead.filter((row) => row.beat === SECOND_CARRY_BEAT_OFFSET);
+        expect(onHeadAtZero.length).toBeGreaterThan(0);
+        expect(onHeadAtSecond.length).toBeGreaterThan(0);
+        expect(replay([...opening, ...onHeadAtZero]).bendRangeSemitones).toBe(2);
+        expect(replay([...opening, ...onHeadAtZero, ...onHeadAtSecond]).bendRangeSemitones).toBe(5);
+        expect(result.afterHead.every((row) => row.beat === SEQUENCER_TICK_BEATS)).toBe(true);
+        expect(replay([...opening, ...onHeadAtZero, ...onHeadAtSecond, ...result.afterHead]).bendRangeSemitones).toBe(
+            12
+        );
+    });
+
+    it('falls back to the single-carry beat when the window before returnBeat is at most 2 * SAME_BEAT_TOLERANCE', () => {
+        const before = atBeat(declareRange(12), 1.5);
+        const opening = declareRange(12);
+        const result = reconcileCarriedBendRanges({
+            opening,
+            before,
+            carried: [
+                { channel: 0, recordedBeat: 1 },
+                { channel: 0, recordedBeat: 2 },
+            ],
+            head: emptyHead,
+            closingLineBeat: 2 * SAME_BEAT_TOLERANCE,
+        });
+
+        expect(result.carriedBeats).toEqual([0, 0]);
+        expect(result.onHead).toEqual([]);
+        expect(result.afterHead).toEqual([]);
+    });
+
+    it('clamps secondBeat to the midpoint when returnBeat is closer than 2 * SECOND_CARRY_BEAT_OFFSET', () => {
+        const before = atBeat(declareRange(12), 1.5);
+        const opening = declareRange(12);
+        const closingLineBeat = 5 * SAME_BEAT_TOLERANCE;
+        const result = reconcileCarriedBendRanges({
+            opening,
+            before,
+            carried: [
+                { channel: 0, recordedBeat: 1 },
+                { channel: 0, recordedBeat: 2 },
+            ],
+            head: emptyHead,
+            closingLineBeat,
+        });
+
+        expect(result.carriedBeats).toEqual([0, closingLineBeat / 2]);
+        expect(result.afterHead.length).toBeGreaterThan(0);
+        expect(result.afterHead.every((row) => row.beat === closingLineBeat / 2)).toBe(true);
+        expect(replay([...opening, ...result.onHead]).bendRangeSemitones).toBe(2);
+        expect(replay([...opening, ...result.onHead, ...result.afterHead]).bendRangeSemitones).toBe(12);
+    });
+});
+
+describe('getCarriedBendReturnFamily', () => {
+    it('falls back to a dual-carry :rpn-carried witness at secondBeat when opening and toFirst are empty', () => {
+        const rows = [
+            {
+                id: 'cc-glue:target:1:rpn-carried-0',
+                controller: 101,
+                value: 0,
+                beat: SECOND_CARRY_BEAT_OFFSET,
+                channel: 0,
+            },
+            {
+                id: 'cc-glue:target:1:rpn-after-carried-0',
+                controller: 6,
+                value: 2,
+                beat: SEQUENCER_TICK_BEATS,
+                channel: 0,
+            },
+        ];
+
+        expect(getCarriedBendReturnFamily(rows, { channel: 0, beat: 0 }).map((row) => row.id)).toEqual([
+            'cc-glue:target:1:rpn-after-carried-0',
+        ]);
+    });
+
+    it('keeps source 0 when an adjacent glued source opens at head.beat + 4e-9', () => {
+        const rows = [
+            { id: 'cc-glue:target:0:rpn-0', controller: 101, value: 0, beat: 0, channel: 0 },
+            {
+                id: 'cc-glue:target:0:rpn-after-carried-0',
+                controller: 6,
+                value: 2,
+                beat: SECOND_CARRY_BEAT_OFFSET,
+                channel: 0,
+            },
+            { id: 'cc-glue:target:1:rpn-0', controller: 101, value: 0, beat: SECOND_CARRY_BEAT_OFFSET, channel: 0 },
+            {
+                id: 'cc-glue:target:1:rpn-after-carried-0',
+                controller: 6,
+                value: 5,
+                beat: SECOND_CARRY_BEAT_OFFSET + SEQUENCER_TICK_BEATS / 2,
+                channel: 0,
+            },
+        ];
+
+        expect(getCarriedBendReturnFamily(rows, { channel: 0, beat: 0 }).map((row) => row.id)).toEqual([
+            'cc-glue:target:0:rpn-after-carried-0',
+        ]);
+    });
+
+    it('does not admit a future source opening declaration (:rpn-0) as a dual-carry witness', () => {
+        const rows = [
+            { id: 'cc-glue:target:1:rpn-0', controller: 101, value: 0, beat: SECOND_CARRY_BEAT_OFFSET, channel: 0 },
+            {
+                id: 'cc-glue:target:1:rpn-after-carried-0',
+                controller: 6,
+                value: 5,
+                beat: SECOND_CARRY_BEAT_OFFSET + SEQUENCER_TICK_BEATS / 2,
+                channel: 0,
+            },
+        ];
+
+        expect(getCarriedBendReturnFamily(rows, { channel: 0, beat: 0 })).toEqual([]);
     });
 });

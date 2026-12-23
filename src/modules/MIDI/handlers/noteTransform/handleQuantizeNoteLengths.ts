@@ -1,5 +1,5 @@
 import { createHandler } from '#/utils/createHandler';
-import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
+import { type AppAction, type HandlerNoopContext, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { type MidiNote } from '../../models/MidiNote';
 import { quantizeMidiNoteLengths } from '../../transformers/quantizeMidiNoteLengths';
@@ -28,7 +28,10 @@ function findQuantizeNoteLengthsRefusal(
         : null;
 }
 
-function prepareQuantizeNoteLengths(action: QuantizeNoteLengthsAction, context?: HandlerValidationContext) {
+function prepareQuantizeNoteLengths(
+    action: QuantizeNoteLengthsAction,
+    context?: HandlerValidationContext | HandlerNoopContext
+) {
     const label =
         action.payload.noteIds && action.payload.noteIds.length > 0
             ? 'Quantize selected note lengths'
@@ -55,7 +58,7 @@ export const handleQuantizeNoteLengths = createHandler<'quantizeNoteLengths'>({
     validate: (action, context) => findQuantizeNoteLengthsRefusal(action, context) === null,
     validationRefusalReason: findQuantizeNoteLengthsRefusal,
     describe: (action, context) => prepareQuantizeNoteLengths(action, context).description,
-    isNoop: (action) => prepareQuantizeNoteLengths(action).isNoop,
+    isNoop: (action, context) => prepareQuantizeNoteLengths(action, context).isNoop,
     validateSessionEntry: (entry) => {
         const { action } = entry;
         if (action.type !== 'quantizeNoteLengths') {
