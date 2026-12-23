@@ -335,7 +335,7 @@
     --color-screen-meter-clip: #c4574a;
     --color-screen-heat: #cda75a;
     --color-screen-lit: #f4c480;
-    /* Meter tints are composited over the bed at this alpha; Light dims them so they do not glare on the cream well */
+    /* Meter tints are composited over the bed at this alpha; Light uses a higher one so the tints keep 3:1 on the well */
     --screen-dim-alpha: 0.6;
 }
 
@@ -452,7 +452,7 @@
     --key-light-strength: 12%;
     --key-label-tone: 80%;
 
-    /* Screens sit on the light well here: ink is dark warm, and the meter tints are dimmed so they do not glare. */
+    /* Screens sit on the light well here: ink is dark warm, and meter tints use a higher alpha to keep 3:1 on the well. */
     --color-screen: var(--color-bg-well);
     --color-screen-grid: rgba(70, 55, 40, 0.14);
     --color-screen-grid-strong: rgba(70, 55, 40, 0.28);

@@ -1,9 +1,9 @@
 /**
  * Spectrogram (Waterfall) component.
  * Time×frequency heat map using Canvas2D.
- * Scrolls horizontally over time, displaying FFT magnitude as
- * colour intensity along the dark-screen palette, from the screen bed up to
- * the lit colour.
+ * Scrolls horizontally over time, displaying FFT magnitude as colour intensity
+ * along the screen palette. The ramp runs from the screen bed towards the text
+ * end: louder is brighter in Dark and darker in Light.
  *
  * The frequency axis is logarithmic, which is what audio analysers use: pitch
  * tracks the ratio of frequencies, not their difference, so a log axis gives
@@ -13,6 +13,8 @@
 import { type ReactElement, useRef, useEffect } from 'react';
 
 import { getMasterAnalyser, getTrackAnalyser } from '#/modules/AudioEngine/useCases';
+
+import { useThemeRevision } from '#/utils/UI/useThemeRevision';
 
 import { screenColor } from '../renderers/screenPalette';
 import { ScreenFrame } from './ScreenFrame';
@@ -90,9 +92,11 @@ const mixRgb = (from: Rgb, to: Rgb, amount: number): Rgb => ({
 
 /**
  * Builds the 256-entry RGB byte LUT from the screen palette: bed at 0, a
- * bed/trace midpoint at 0.3, trace at 0.55, then meter hot and lit. Each entry
- * interpolates linearly between its two neighbouring stops. The stops are
- * luminance-monotonic, so a louder bin never paints darker.
+ * bed/trace midpoint at 0.3, trace at 0.55, heat at 0.8, then lit at 1. The ramp
+ * runs from the bed towards the text end: louder is brighter in Dark and darker
+ * in Light. Each entry interpolates linearly between its two neighbouring stops.
+ * The stops are luminance-monotonic within each theme, so a louder bin never
+ * paints against the grain of its theme.
  */
 const buildSpectrogramLut = (): Uint8ClampedArray => {
     const bed = parseHexColor(screenColor.bed());
@@ -101,7 +105,7 @@ const buildSpectrogramLut = (): Uint8ClampedArray => {
         { position: 0, color: bed },
         { position: 0.3, color: mixRgb(bed, trace, 0.5) },
         { position: 0.55, color: trace },
-        { position: 0.8, color: parseHexColor(screenColor.meterHot()) },
+        { position: 0.8, color: parseHexColor(screenColor.heat()) },
         { position: 1, color: parseHexColor(screenColor.lit()) },
     ];
 
@@ -126,6 +130,9 @@ const buildSpectrogramLut = (): Uint8ClampedArray => {
 export const Spectrogram = ({ trackId, width = 300, height = 100 }: SpectrogramProps): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const columnRef = useRef(0);
+    // A theme switch changes the revision, which rebuilds the colour table below and
+    // clears the history to the new bed, so two palettes never sit side by side.
+    const themeRevision = useThemeRevision();
 
     useEffect(() => {
         const canvas = canvasRef.current;
@@ -205,7 +212,7 @@ export const Spectrogram = ({ trackId, width = 300, height = 100 }: SpectrogramP
 
         draw();
         return () => cancelAnimationFrame(rafId);
-    }, [trackId, width, height]);
+    }, [trackId, width, height, themeRevision]);
 
     return (
         <ScreenFrame>

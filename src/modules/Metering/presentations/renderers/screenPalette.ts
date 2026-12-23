@@ -1,8 +1,9 @@
 /**
- * Colours and label font for the dark instrument screens (spectrum analyzer and
- * other canvas meters). The screen tokens are the same in both themes. The level
- * meter gradient and spectrogram LUT are built when their effect runs, not per frame,
- * so colours set from these tokens only refresh on remount.
+ * Colours and label font for the instrument screens (spectrum analyzer and other
+ * canvas meters). Each theme has its own screen values: a dark bed in Dark, a light
+ * well in Light. Drawings that cache colours (the level meter gradient, the
+ * spectrogram LUT) are rebuilt when `useThemeRevision` changes, so they repaint on a
+ * theme switch.
  */
 import { resolveToken } from '#/utils/UI/resolveToken';
 
@@ -22,5 +23,6 @@ export const screenColor = {
     meterSafe: (): string => resolveToken('--color-screen-meter-safe', '#5f9c74'),
     meterHot: (): string => resolveToken('--color-screen-meter-hot', '#cda75a'),
     meterClip: (): string => resolveToken('--color-screen-meter-clip', '#c4574a'),
+    heat: (): string => resolveToken('--color-screen-heat', '#cda75a'),
     lit: (): string => resolveToken('--color-screen-lit', '#f4c480'),
 };
