@@ -17,6 +17,21 @@ import {
     glueSatellitesTransitionMatches,
 } from './isGlueClipsTransitionValid';
 
+const GLUED_CLIP_KEYS = [
+    'id',
+    'trackId',
+    'name',
+    'startBeat',
+    'endBeat',
+    'type',
+    'fadeInBeats',
+    'fadeOutBeats',
+    'gain',
+    'color',
+    'locked',
+    'muted',
+] as const;
+
 const PAYLOAD_KEYS = ['expected', 'replacement'] as const;
 const SNAPSHOT_KEYS = ['trackId', 'clips', 'clipOrder', 'midi', 'clipSatellites', 'clipAutomationLanes'] as const;
 const MIDI_SNAPSHOT_KEYS = ['clips', 'migratedAbsoluteNoteClipIds'] as const;
@@ -196,6 +211,7 @@ function crossSnapshotInvariantsHold(expected: ClipGlueActionSnapshot, replaceme
         return false;
     }
     return (
+        gluedClipMatchesSources(direction.before, direction.after) &&
         clipOrderTransitionMatches(direction.before, direction.after) &&
         glueMidiTransitionMatches(direction.before, direction.after, sourceIdSet, direction.gluedId) &&
         glueSatellitesTransitionMatches({
@@ -226,7 +242,7 @@ function gluedClipMatchesSources(before: ClipGlueActionSnapshot, after: ClipGlue
     const first = sorted[0];
     const last = sorted.at(-1);
     const glued = after.clips[0];
-    if (!first || !last || !glued) {
+    if (!first || !last || !isRecord(glued) || !hasExactKeys(glued, GLUED_CLIP_KEYS)) {
         return false;
     }
     const adjacent = sorted.every((clip, index) => index === 0 || sorted[index - 1]?.endBeat === clip.startBeat);

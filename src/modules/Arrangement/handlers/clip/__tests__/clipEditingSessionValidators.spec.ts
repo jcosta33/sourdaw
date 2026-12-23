@@ -276,6 +276,22 @@ describe('glue, crossfade, loop, and duplicate session validators (#8312 slice 2
                 },
             })
         ).toBe(false);
+        for (const extra of [{ midiOffsetBeats: 4 }, { loopLength: 4 }]) {
+            const forgedAfter = { ...replacement, clips: [{ ...replacement.clips[0]!, ...extra }] };
+            expect(isRestoreClipGlueStatePayload({ expected, replacement: forgedAfter })).toBe(false);
+            expect(
+                isGlueClipsSessionEntry(
+                    asEntry({
+                        action: { ...entry.action, payload: { ...entry.action.payload, replacement: forgedAfter } },
+                        inverseAction: {
+                            type: 'restoreClipGlueState',
+                            payload: { expected: forgedAfter, replacement: expected },
+                        },
+                        redoAction: { type: 'restoreClipGlueState', payload: { expected, replacement: forgedAfter } },
+                    })
+                )
+            ).toBe(false);
+        }
     });
 
     it('enforces crossfade no-op, pre-roll clamp, audioOffset bounds, loopOrigin preservation, and swap invariants', () => {
