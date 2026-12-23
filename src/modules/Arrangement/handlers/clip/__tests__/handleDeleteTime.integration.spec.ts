@@ -1795,7 +1795,11 @@ describe('Delete Time take ownership through Command and CRDT', () => {
         }>({
             id: 'root',
             changeFn: (project) => {
-                project.tempoMap.changes[0]!.tempo = 100;
+                const firstTempo = project.tempoMap.changes[0];
+                if (!firstTempo) {
+                    throw new Error('Expected initial tempo change');
+                }
+                firstTempo.tempo = 100;
                 project.tempoMap.changes.push({ id: 'peer-t64', beat: 64, tempo: 95, curve: 'instant' });
                 project.timeSignatureMap.changes.push({ id: 'peer-m64', beat: 64, numerator: 6, denominator: 8 });
             },
@@ -1851,7 +1855,10 @@ describe('Delete Time take ownership through Command and CRDT', () => {
                     id: 'root',
                     changeFn: (project) => {
                         const carried = project.tempoMap.changes.find((change) => change.beat === 4);
-                        carried!.tempo = 160;
+                        if (!carried) {
+                            throw new Error('Expected carried tempo at beat 4');
+                        }
+                        carried.tempo = 160;
                     },
                 });
             },
@@ -1888,7 +1895,10 @@ describe('Delete Time take ownership through Command and CRDT', () => {
                     id: 'root',
                     changeFn: (project) => {
                         const shifted = project.tempoMap.changes.find((change) => change.id === 't-shift');
-                        shifted!.tempo = 145;
+                        if (!shifted) {
+                            throw new Error('Expected shifted tempo t-shift');
+                        }
+                        shifted.tempo = 145;
                     },
                 });
             },
@@ -1905,7 +1915,51 @@ describe('Delete Time take ownership through Command and CRDT', () => {
                     id: 'root',
                     changeFn: (project) => {
                         const shifted = project.timeSignatureMap.changes.find((change) => change.id === 'm-shift');
-                        shifted!.numerator = 5;
+                        if (!shifted) {
+                            throw new Error('Expected shifted meter m-shift');
+                        }
+                        shifted.numerator = 5;
+                    },
+                });
+            },
+        },
+        {
+            name: 'peer edits governing meter predecessor before carried meter',
+            initialTempo: [{ id: 't0', beat: 0, tempo: 120, curve: 'instant' as const }],
+            initialMeters: [
+                { id: 'm0', beat: 0, numerator: 3, denominator: 4 },
+                { id: 'm-shift', beat: 10, numerator: 6, denominator: 8 },
+            ],
+            applyConflict: () => {
+                mutateCrdtDoc<{ timeSignatureMap: NonNullable<typeof timeSignatureMapStore.value> }>({
+                    id: 'root',
+                    changeFn: (project) => {
+                        const governing = project.timeSignatureMap.changes.find((change) => change.id === 'm0');
+                        if (!governing) {
+                            throw new Error('Expected governing meter m0');
+                        }
+                        governing.numerator = 4;
+                    },
+                });
+            },
+        },
+        {
+            name: 'peer inserts intervening meter before carried meter',
+            initialTempo: [{ id: 't0', beat: 0, tempo: 120, curve: 'instant' as const }],
+            initialMeters: [
+                { id: 'm0', beat: 0, numerator: 3, denominator: 4 },
+                { id: 'm-shift', beat: 10, numerator: 6, denominator: 8 },
+            ],
+            applyConflict: () => {
+                mutateCrdtDoc<{ timeSignatureMap: NonNullable<typeof timeSignatureMapStore.value> }>({
+                    id: 'root',
+                    changeFn: (project) => {
+                        project.timeSignatureMap.changes.splice(1, 0, {
+                            id: 'peer-m',
+                            beat: 2,
+                            numerator: 4,
+                            denominator: 4,
+                        });
                     },
                 });
             },
@@ -1958,7 +2012,11 @@ describe('Delete Time take ownership through Command and CRDT', () => {
                 mutateCrdtDoc<{ tempoMap: NonNullable<typeof tempoMapStore.value> }>({
                     id: 'root',
                     changeFn: (project) => {
-                        project.tempoMap.changes[0]!.tempo = 110;
+                        const rampStart = project.tempoMap.changes[0];
+                        if (!rampStart) {
+                            throw new Error('Expected ramp-start tempo change');
+                        }
+                        rampStart.tempo = 110;
                     },
                 });
             },

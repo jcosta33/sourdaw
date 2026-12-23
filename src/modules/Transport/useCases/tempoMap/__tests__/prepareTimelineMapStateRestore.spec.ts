@@ -698,6 +698,42 @@ describe('prepareTimelineMapStateRestore', () => {
                 return fixture.plan;
             },
         },
+        {
+            name: 'peer edits governing meter predecessor before carried meter',
+            setup: () => {
+                const fixture = createAppliedPlan({
+                    tempo: tempoState([tempoChange('tempo-zero', 0, 120)]),
+                    timeSignature: timeSignatureState([timeSignatureChange('meter-zero', 0, 4)]),
+                    durationBeats: 2,
+                });
+                timeSignatureMapStore.set(
+                    timeSignatureState(
+                        fixture.appliedTimeSignature.changes.map((row) =>
+                            row.id === 'meter-zero' ? { ...row, numerator: 3 } : row
+                        )
+                    )
+                );
+                return fixture.plan;
+            },
+        },
+        {
+            name: 'peer inserts intervening meter before carried meter',
+            setup: () => {
+                const fixture = createAppliedPlan({
+                    tempo: tempoState([tempoChange('tempo-zero', 0, 120)]),
+                    timeSignature: timeSignatureState([timeSignatureChange('meter-zero', 0, 4)]),
+                    durationBeats: 2,
+                });
+                const [first, carried] = fixture.appliedTimeSignature.changes;
+                if (!first || !carried) {
+                    throw new Error('Expected initial and carried meters');
+                }
+                timeSignatureMapStore.set(
+                    timeSignatureState([first, { id: 'peer-meter-2', beat: 2, numerator: 3, denominator: 4 }, carried])
+                );
+                return fixture.plan;
+            },
+        },
     ])('rejects with zero writes on true conflict: $name', ({ setup }) => {
         const plan = setup();
         const capturedTempo = tempoMapStore.value;

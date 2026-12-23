@@ -469,4 +469,102 @@ describe('planTimelineMapRestoreTransition', () => {
             tempo('peer-after', 16, 140),
         ]);
     });
+
+    it.each([
+        {
+            name: 'undo removes carried meter after peer edits governing predecessor',
+            expected: pair([], [meter('m0', 0, 4, 4), meter('m-carry', 6, 4, 4)]),
+            replacement: pair([], [meter('m0', 0, 4, 4)]),
+            live: pair([], [meter('m0', 0, 3, 4), meter('m-carry', 6, 4, 4)]),
+        },
+        {
+            name: 'redo adds carried meter after peer edits governing predecessor',
+            expected: pair([], [meter('m0', 0, 4, 4)]),
+            replacement: pair([], [meter('m0', 0, 4, 4), meter('m-carry', 6, 4, 4)]),
+            live: pair([], [meter('m0', 0, 3, 4)]),
+        },
+        {
+            name: 'undo removes carried meter after peer inserts intervening meter',
+            expected: pair([], [meter('m0', 0, 4, 4), meter('m-carry', 6, 4, 4)]),
+            replacement: pair([], [meter('m0', 0, 4, 4)]),
+            live: pair([], [meter('m0', 0, 4, 4), meter('peer-m', 2, 3, 4), meter('m-carry', 6, 4, 4)]),
+        },
+        {
+            name: 'redo adds carried meter after peer inserts intervening meter',
+            expected: pair([], [meter('m0', 0, 4, 4)]),
+            replacement: pair([], [meter('m0', 0, 4, 4), meter('m-carry', 6, 4, 4)]),
+            live: pair([], [meter('m0', 0, 4, 4), meter('peer-m', 2, 3, 4)]),
+        },
+        {
+            name: 'undo removes carried meter after peer deletes governing predecessor',
+            expected: pair([], [meter('m0', 0, 4, 4), meter('m-carry', 6, 4, 4)]),
+            replacement: pair([], [meter('m0', 0, 4, 4)]),
+            live: pair([], [meter('m-carry', 6, 4, 4)]),
+        },
+        {
+            name: 'undo removes carried meter after peer adds meter over empty implied predecessor',
+            expected: pair([], [meter('m-carry', 6, 4, 4)]),
+            replacement: pair([], []),
+            live: pair([], [meter('peer-m', 0, 3, 4), meter('m-carry', 6, 4, 4)]),
+        },
+        {
+            name: 'redo adds carried meter after peer adds meter over empty implied predecessor',
+            expected: pair([], []),
+            replacement: pair([], [meter('m-carry', 6, 4, 4)]),
+            live: pair([], [meter('peer-m', 2, 3, 4)]),
+        },
+        {
+            name: 'delete-time carried meter undo after peer edits governing predecessor',
+            expected: pair([], [meter('m0', 0, 3, 4), meter('m-carry', 5, 3, 4), meter('m1', 6, 6, 8)]),
+            replacement: pair([], [meter('m0', 0, 3, 4), meter('m1', 10, 6, 8)]),
+            live: pair([], [meter('m0', 0, 4, 4), meter('m-carry', 5, 3, 4), meter('m1', 6, 6, 8)]),
+        },
+        {
+            name: 'delete-time carried meter undo after peer inserts intervening meter',
+            expected: pair([], [meter('m0', 0, 3, 4), meter('m-carry', 5, 3, 4), meter('m1', 6, 6, 8)]),
+            replacement: pair([], [meter('m0', 0, 3, 4), meter('m1', 10, 6, 8)]),
+            live: pair(
+                [],
+                [meter('m0', 0, 3, 4), meter('peer-m', 2, 4, 4), meter('m-carry', 5, 3, 4), meter('m1', 6, 6, 8)]
+            ),
+        },
+    ])('rejects meter predecessor conflict when $name', ({ expected, replacement, live }) => {
+        expect(runTransition(expected, replacement, live)).toBeNull();
+    });
+
+    it('allows editing an earlier non-governing meter before an added or removed carried meter', () => {
+        const expected = pair([], [meter('m0', 0, 4, 4), meter('m1', 2, 3, 4), meter('m-carry', 6, 3, 4)]);
+        const replacement = pair([], [meter('m0', 0, 4, 4), meter('m1', 2, 3, 4)]);
+        const live = pair([], [meter('m0', 0, 5, 4), meter('m1', 2, 3, 4), meter('m-carry', 6, 3, 4)]);
+
+        const result = runTransition(expected, replacement, live);
+        expect(result).not.toBeNull();
+        expect(result?.replacementTimeSignatureState.changes).toEqual([meter('m0', 0, 5, 4), meter('m1', 2, 3, 4)]);
+    });
+
+    it('allows editing an earlier meter during a whole-bar shift with no added or removed meter', () => {
+        const expected = pair([], [meter('m0', 0, 4, 4), meter('m-shift', 12, 3, 4)]);
+        const replacement = pair([], [meter('m0', 0, 4, 4), meter('m-shift', 8, 3, 4)]);
+        const live = pair([], [meter('m0', 0, 5, 4), meter('m-shift', 12, 3, 4)]);
+
+        const result = runTransition(expected, replacement, live);
+        expect(result).not.toBeNull();
+        expect(result?.replacementTimeSignatureState.changes).toEqual([
+            meter('m0', 0, 5, 4),
+            meter('m-shift', 8, 3, 4),
+        ]);
+    });
+
+    it('allows adding a disjoint meter after a removed carried meter', () => {
+        const expected = pair([], [meter('m0', 0, 4, 4), meter('m-carry', 6, 4, 4)]);
+        const replacement = pair([], [meter('m0', 0, 4, 4)]);
+        const live = pair([], [meter('m0', 0, 4, 4), meter('m-carry', 6, 4, 4), meter('peer-m', 64, 6, 8)]);
+
+        const result = runTransition(expected, replacement, live);
+        expect(result).not.toBeNull();
+        expect(result?.replacementTimeSignatureState.changes).toEqual([
+            meter('m0', 0, 4, 4),
+            meter('peer-m', 64, 6, 8),
+        ]);
+    });
 });

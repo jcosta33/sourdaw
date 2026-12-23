@@ -552,7 +552,11 @@ describe('Insert Time moves each tempo and meter change with the material on its
                     }>({
                         id: 'root',
                         changeFn: (project) => {
-                            project.tempoMap.changes[0]!.tempo = 100;
+                            const firstTempo = project.tempoMap.changes[0];
+                            if (!firstTempo) {
+                                throw new Error('Expected initial tempo change');
+                            }
+                            firstTempo.tempo = 100;
                         },
                     });
                 },
@@ -613,7 +617,11 @@ describe('Insert Time moves each tempo and meter change with the material on its
                     }>({
                         id: 'root',
                         changeFn: (project) => {
-                            project.tempoMap.changes[0]!.tempo = 100;
+                            const firstTempo = project.tempoMap.changes[0];
+                            if (!firstTempo) {
+                                throw new Error('Expected initial tempo change');
+                            }
+                            firstTempo.tempo = 100;
                             project.timeSignatureMap.changes.push({
                                 id: 'peer-meter-64',
                                 beat: 64,
@@ -719,7 +727,10 @@ describe('Insert Time moves each tempo and meter change with the material on its
                         id: 'root',
                         changeFn: (project) => {
                             const carried = project.timeSignatureMap.changes.find((change) => change.beat === 6);
-                            carried!.numerator = 3;
+                            if (!carried) {
+                                throw new Error('Expected carried meter at beat 6');
+                            }
+                            carried.numerator = 3;
                         },
                     });
                 },
@@ -733,7 +744,47 @@ describe('Insert Time moves each tempo and meter change with the material on its
                         id: 'root',
                         changeFn: (project) => {
                             const index = project.timeSignatureMap.changes.findIndex((change) => change.beat === 6);
+                            if (index === -1) {
+                                throw new Error('Expected carried meter at beat 6');
+                            }
                             project.timeSignatureMap.changes.splice(index, 1);
+                        },
+                    });
+                },
+            },
+            {
+                name: 'peer edits governing meter predecessor before carried meter',
+                initialTempo: [{ id: 'tempo-start', beat: 0, tempo: 120, curve: 'instant' as const }],
+                initialMeters: [{ id: 'meter-start', beat: 0, numerator: 4, denominator: 4 }],
+                applyConflict: () => {
+                    mutateCrdtDoc<{ timeSignatureMap: NonNullable<typeof timeSignatureMapStore.value> }>({
+                        id: 'root',
+                        changeFn: (project) => {
+                            const governing = project.timeSignatureMap.changes.find(
+                                (change) => change.id === 'meter-start'
+                            );
+                            if (!governing) {
+                                throw new Error('Expected meter-start at beat 0');
+                            }
+                            governing.numerator = 3;
+                        },
+                    });
+                },
+            },
+            {
+                name: 'peer inserts intervening meter before carried meter',
+                initialTempo: [{ id: 'tempo-start', beat: 0, tempo: 120, curve: 'instant' as const }],
+                initialMeters: [{ id: 'meter-start', beat: 0, numerator: 4, denominator: 4 }],
+                applyConflict: () => {
+                    mutateCrdtDoc<{ timeSignatureMap: NonNullable<typeof timeSignatureMapStore.value> }>({
+                        id: 'root',
+                        changeFn: (project) => {
+                            project.timeSignatureMap.changes.splice(1, 0, {
+                                id: 'peer-meter-2',
+                                beat: 2,
+                                numerator: 3,
+                                denominator: 4,
+                            });
                         },
                     });
                 },
@@ -750,7 +801,10 @@ describe('Insert Time moves each tempo and meter change with the material on its
                         id: 'root',
                         changeFn: (project) => {
                             const shifted = project.tempoMap.changes.find((change) => change.id === 'tempo-shift');
-                            shifted!.tempo = 155;
+                            if (!shifted) {
+                                throw new Error('Expected tempo-shift');
+                            }
+                            shifted.tempo = 155;
                         },
                     });
                 },
@@ -769,7 +823,10 @@ describe('Insert Time moves each tempo and meter change with the material on its
                             const shifted = project.timeSignatureMap.changes.find(
                                 (change) => change.id === 'meter-shift'
                             );
-                            shifted!.numerator = 5;
+                            if (!shifted) {
+                                throw new Error('Expected meter-shift');
+                            }
+                            shifted.numerator = 5;
                         },
                     });
                 },
@@ -786,7 +843,10 @@ describe('Insert Time moves each tempo and meter change with the material on its
                         id: 'root',
                         changeFn: (project) => {
                             const rampStart = project.tempoMap.changes.find((change) => change.id === 'ramp-start');
-                            rampStart!.tempo = 110;
+                            if (!rampStart) {
+                                throw new Error('Expected ramp-start');
+                            }
+                            rampStart.tempo = 110;
                         },
                     });
                 },
