@@ -126,7 +126,8 @@ async function seedProjectAAndBuildSuccessor(options?: {
     return { projectA, successorData };
 }
 
-function assertSuccessorUntouched(): void {
+function assertSuccessorUntouched(expectedProjectId: string): void {
+    expect(projectStore.value?.projectId).toBe(expectedProjectId);
     expect(projectStore.value?.name).toBe('Test Project');
     expect(projectStore.value?.loading).toBe(false);
     expect(projectStore.value?.initialized).toBe(true);
@@ -179,6 +180,8 @@ describe('importSclFile post-activation replacement fencing integration', () => 
         audioRuntime.prepareCachedAudioBuffersFromIdb.mockImplementation(() =>
             Promise.resolve({ cancel: () => undefined, publish: () => 0 })
         );
+        uiMocks.pickFiles.mockReset();
+        uiMocks.notifyUser.mockReset();
         agentProjectRepairStateStore.set(null);
         stopDirtyTracking = initProjectDirtyTracking();
     });
@@ -244,7 +247,7 @@ describe('importSclFile post-activation replacement fencing integration', () => 
         flushAutomergeStorageWrites();
 
         expect(textSpy).not.toHaveBeenCalled();
-        assertSuccessorUntouched();
+        assertSuccessorUntouched(successorData.meta.projectId!);
 
         uiMocks.pickFiles.mockResolvedValueOnce([new File([secondReference.content], 'fresh-b.scl')]);
         await importSclFile();
@@ -255,11 +258,14 @@ describe('importSclFile post-activation replacement fencing integration', () => 
         expect(readStoredTuning()).toEqual(projectStore.value?.tuning);
         expect(projectStore.value?.dirty).toBe(true);
         expect(undoHistoryStore.value?.past).toHaveLength(1);
-        expect(uiMocks.notifyUser).toHaveBeenCalledTimes(1);
+        expect(uiMocks.notifyUser).toHaveBeenCalledExactlyOnceWith(
+            'Imported scale "Unnamed" — stored on the project; no instrument consumes project tuning yet',
+            'success'
+        );
     });
 
     it('fences an import admitted after transaction.activate() across a same-ID replacement', async () => {
-        const { successorData } = await seedProjectAAndBuildSuccessor({ sameProjectId: true });
+        const { projectA, successorData } = await seedProjectAAndBuildSuccessor({ sameProjectId: true });
 
         const importEntered = Promise.withResolvers<void>();
         const importGate = Promise.withResolvers<{ persist: () => Promise<boolean>; publish: () => number } | null>();
@@ -302,7 +308,7 @@ describe('importSclFile post-activation replacement fencing integration', () => 
         flushAutomergeStorageWrites();
 
         expect(textSpy).not.toHaveBeenCalled();
-        assertSuccessorUntouched();
+        assertSuccessorUntouched(projectA.projectId!);
     });
 
     it('fences an import admitted during clearRuntimeCachedAudioBuffers after authority switch', async () => {
@@ -347,7 +353,7 @@ describe('importSclFile post-activation replacement fencing integration', () => 
         flushAutomergeStorageWrites();
 
         expect(textSpy).not.toHaveBeenCalled();
-        assertSuccessorUntouched();
+        assertSuccessorUntouched(successorData.meta.projectId!);
     });
 
     it('fences a mid-transition import when replacement aborts after activation and retains fresh post-abort edits', async () => {
@@ -410,5 +416,40 @@ describe('importSclFile post-activation replacement fencing integration', () => 
             'Imported scale "Unnamed" — stored on the project; no instrument consumes project tuning yet',
             'success'
         );
+    });
+
+    it('fences a pending import when CRDT document identity changes directly without a transition or initialized flip', async () => {
+        const { projectA } = await seedProjectAAndBuildSuccessor();
+
+        const pickerEntered = Promise.withResolvers<void>();
+        const pickerGate = Promise.withResolvers<File[] | null>();
+        uiMocks.pickFiles.mockImplementationOnce(() => {
+            pickerEntered.resolve();
+            return pickerGate.promise;
+        });
+
+        const staleImport = importSclFile();
+        await pickerEntered.promise;
+
+        resetCrdtProjectAuthority('Direct CRDT switch');
+        if (!projectStore.value?.initialized) {
+            projectStore.set({ ...projectA, dirty: false });
+        }
+        flushAutomergeStorageWrites();
+        expect(projectStore.value?.initialized).toBe(true);
+        const priorTuning = structuredClone(projectStore.value!.tuning);
+
+        const staleFile = new File([reference.content], 'direct-crdt-switch.scl');
+        const textSpy = vi.spyOn(staleFile, 'text');
+        pickerGate.resolve([staleFile]);
+        await staleImport;
+        flushAutomergeStorageWrites();
+
+        expect(textSpy).not.toHaveBeenCalled();
+        expect(projectStore.value?.tuning).toEqual(priorTuning);
+        expect(readStoredTuning()).toEqual(priorTuning);
+        expect(projectStore.value?.dirty).toBe(false);
+        expect(undoHistoryStore.value?.past).toHaveLength(0);
+        expect(uiMocks.notifyUser).not.toHaveBeenCalled();
     });
 });
