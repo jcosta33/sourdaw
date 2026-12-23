@@ -98,7 +98,7 @@ describe('Button', () => {
         expect(button).toHaveAttribute('data-variant', 'primary');
         expect(button).toHaveClass('bg-primary');
         expect(button).toHaveClass('text-primary-foreground');
-        expect(button).not.toHaveClass('daw-key');
+        expect(button.className).not.toContain('daw-key');
         expect(button.className).not.toContain('text-white');
         expect(button).toHaveClass('disabled:bg-surface-inset');
         expect(button).toHaveClass('disabled:text-text-secondary');
