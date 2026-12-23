@@ -28,6 +28,59 @@ function liveParamValue(processor: YeastProcessorInfo, paramId: string): number 
     return processor.params?.[paramId];
 }
 
+type AddProcessorAction = Extract<AppAction, { type: 'addYeastProcessor' }>;
+
+function addedProcessorSnapshot(action: AddProcessorAction): YeastProcessorInfo {
+    if (action.payload.restore) {
+        return action.payload.restore.processor;
+    }
+    return {
+        id: action.payload.processorId,
+        type: action.payload.type,
+        name: action.payload.name,
+        bypassed: false,
+        params: createInitialYeastProcessorParams(action.payload.type),
+    };
+}
+
+function projectProcessorAction(
+    processor: YeastProcessorInfo | undefined,
+    action: AppAction,
+    current: ParamAction,
+    context: HandlerValidationContext
+): YeastProcessorInfo | undefined {
+    if (action.type === 'addYeastProcessor') {
+        if (action.payload.processorId !== current.payload.processorId) {
+            return processor;
+        }
+        const currentRack = resolveAddRack(current.payload, context);
+        const addRack = resolveAddRack(action.payload, context);
+        if (!currentRack || !addRack || currentRack.deviceId !== addRack.deviceId) {
+            return processor;
+        }
+        return addedProcessorSnapshot(action);
+    }
+    if (action.type === 'removeYeastProcessor') {
+        if (action.payload.processorId !== current.payload.processorId || !editsSameRack(current, action, context)) {
+            return processor;
+        }
+        return undefined;
+    }
+    if (action.type !== 'setYeastProcessorParam') {
+        return processor;
+    }
+    if (action.payload.processorId !== current.payload.processorId || !editsSameRack(current, action, context)) {
+        return processor;
+    }
+    if (!processor) {
+        return undefined;
+    }
+    return {
+        ...processor,
+        params: { ...processor.params, [action.payload.paramId]: action.payload.value },
+    };
+}
+
 /**
  * The processor as the batch's preceding actions on the same rack leave it.
  * Walks earlier `addYeastProcessor`, `removeYeastProcessor`, and same-processor
@@ -41,48 +94,7 @@ function plannedProcessor(
 ): YeastProcessorInfo | undefined {
     let processor = liveProcessor;
     for (const action of context.actions.slice(0, context.actionIndex)) {
-        if (action.type === 'addYeastProcessor') {
-            if (action.payload.processorId !== current.payload.processorId) {
-                continue;
-            }
-            const currentRack = resolveAddRack(current.payload, context);
-            const addRack = resolveAddRack(action.payload, context);
-            if (!currentRack || !addRack || currentRack.deviceId !== addRack.deviceId) {
-                continue;
-            }
-            processor = action.payload.restore
-                ? action.payload.restore.processor
-                : {
-                      id: action.payload.processorId,
-                      type: action.payload.type,
-                      name: action.payload.name,
-                      bypassed: false,
-                      params: createInitialYeastProcessorParams(action.payload.type),
-                  };
-            continue;
-        }
-        if (action.type === 'removeYeastProcessor') {
-            if (
-                action.payload.processorId !== current.payload.processorId ||
-                !editsSameRack(current, action, context)
-            ) {
-                continue;
-            }
-            processor = undefined;
-            continue;
-        }
-        if (action.type !== 'setYeastProcessorParam') {
-            continue;
-        }
-        if (action.payload.processorId !== current.payload.processorId || !editsSameRack(current, action, context)) {
-            continue;
-        }
-        if (processor) {
-            processor = {
-                ...processor,
-                params: { ...processor.params, [action.payload.paramId]: action.payload.value },
-            };
-        }
+        processor = projectProcessorAction(processor, action, current, context);
     }
     return processor;
 }

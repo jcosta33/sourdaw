@@ -64,6 +64,27 @@ function isYeastEdit(action: AppAction): action is YeastEditAction {
     return YEAST_EDIT_TYPES.has(action.type);
 }
 
+function isUnprojectedStructureChange(
+    action: YeastEditAction,
+    other: Extract<AppAction, { type: 'addYeastProcessor' | 'removeYeastProcessor' }>,
+    otherIndex: number,
+    context: HandlerValidationContext
+): boolean {
+    if (action.type === 'setYeastProcessorParam' && other.payload.processorId === action.payload.processorId) {
+        if (!editsSameRack(action, other, context)) {
+            return false;
+        }
+        if (other.type === 'addYeastProcessor') {
+            return otherIndex > context.actionIndex;
+        }
+        return !(otherIndex > context.actionIndex && context.replaysRecordedHistory === true);
+    }
+    // The order holds every processor, so any addition or removal moves it.
+    const touchesPlan =
+        action.type === 'reorderYeastProcessor' || other.payload.processorId === action.payload.processorId;
+    return touchesPlan && editsSameRack(action, other, context);
+}
+
 /** Whether `other` changes rack state the plan does not replay for `action`. Only a rack-wide action reaches
  *  across racks; another device's rack holds its own processors and its own order. */
 function isUnprojectedNeighbour(
@@ -76,19 +97,7 @@ function isUnprojectedNeighbour(
         return true;
     }
     if (other.type === 'addYeastProcessor' || other.type === 'removeYeastProcessor') {
-        if (action.type === 'setYeastProcessorParam' && other.payload.processorId === action.payload.processorId) {
-            if (!editsSameRack(action, other, context)) {
-                return false;
-            }
-            if (other.type === 'addYeastProcessor') {
-                return otherIndex > context.actionIndex;
-            }
-            return !(otherIndex > context.actionIndex && context.replaysRecordedHistory === true);
-        }
-        // The order holds every processor, so any addition or removal moves it.
-        const touchesPlan =
-            action.type === 'reorderYeastProcessor' || other.payload.processorId === action.payload.processorId;
-        return touchesPlan && editsSameRack(action, other, context);
+        return isUnprojectedStructureChange(action, other, otherIndex, context);
     }
     return isYeastEdit(other) && writesArpPatternTwoWays(action, other) && editsSameRack(action, other, context);
 }
