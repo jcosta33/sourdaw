@@ -33,6 +33,7 @@ import { isRestoreTrackSessionPayload } from './isRestoreTrackSessionPayload';
  * `undoable: false` — invoked only by undo machinery; must not create new undo entries.
  */
 export const handleRestoreTrack = createHandler<'restoreTrack'>({
+    canReportConflict: true,
     validateSessionActionArguments: isRestoreTrackSessionPayload,
     canReapplyAfterDivergence: () => true,
     // The removal this undoes recorded plugin state that may be newer than the snapshot.

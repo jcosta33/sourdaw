@@ -115,6 +115,25 @@ describe('handleGroupTracks', () => {
         expect(desc.label).toBe('Group tracks: "Guitars"');
     });
 
+    it('conflicts when expectedParents diverges from live parent membership', () => {
+        setTracks([makeTrack('f-peer', 'Peer', 'folder'), makeTrack('t1', 'Kick', 'audio', 'f-peer')]);
+        const action = {
+            type: 'groupTracks' as const,
+            payload: {
+                trackIds: ['t1'],
+                name: 'Drums',
+                folderTrackId: 'folder-new',
+                expectedParents: [{ trackId: 't1', parentId: null }],
+            },
+        };
+
+        expect(handleGroupTracks.canReapplyAfterDivergence?.(action)).toBe(true);
+        expect(handleGroupTracks.validate?.(action, { actions: [action], actionIndex: 0 })).toBe(false);
+        expect(handleGroupTracks.isNoop?.(action)).toBe(false);
+        expect(handleGroupTracks.execute(action)).toEqual({ status: 'conflict' });
+        expect(mocks.groupTracks).not.toHaveBeenCalled();
+    });
+
     it('is undoable', () => {
         expect(handleGroupTracks.undoable).toBe(true);
     });

@@ -52,6 +52,37 @@ describe('handleUngroupTracks', () => {
         expect(desc.label).toBe('Ungroup tracks');
     });
 
+    it('conflicts when expectedParents or expectedMemberships diverge from live state', () => {
+        setTracks([
+            makeTrack('f1', 'Drums', 'folder'),
+            makeTrack('c1', 'Kick', 'audio', 'f1'),
+            makeTrack('c-peer', 'Hat', 'audio', 'f1'),
+        ]);
+        const folderAction = {
+            type: 'ungroupTracks' as const,
+            payload: { groupId: 'f1', expectedParents: [{ trackId: 'c1', parentId: 'f1' }] },
+        };
+
+        expect(handleUngroupTracks.canReapplyAfterDivergence?.(folderAction)).toBe(true);
+        expect(handleUngroupTracks.validate?.(folderAction, { actions: [folderAction], actionIndex: 0 })).toBe(false);
+        expect(handleUngroupTracks.isNoop?.(folderAction)).toBe(false);
+        expect(handleUngroupTracks.execute(folderAction)).toEqual({ status: 'conflict' });
+        expect(mocks.ungroupTracks).not.toHaveBeenCalled();
+
+        setTracks([
+            { ...makeTrack('t1', 'Kick'), groupId: 'g1' },
+            { ...makeTrack('t-peer', 'Clap'), groupId: 'g1' },
+        ]);
+        const legacyAction = {
+            type: 'ungroupTracks' as const,
+            payload: { groupId: 'g1', expectedMemberships: [{ trackId: 't1', groupId: 'g1' }] },
+        };
+
+        expect(handleUngroupTracks.validate?.(legacyAction, { actions: [legacyAction], actionIndex: 0 })).toBe(false);
+        expect(handleUngroupTracks.execute(legacyAction)).toEqual({ status: 'conflict' });
+        expect(mocks.ungroupTracks).not.toHaveBeenCalled();
+    });
+
     it('is undoable', () => {
         expect(handleUngroupTracks.undoable).toBe(true);
     });

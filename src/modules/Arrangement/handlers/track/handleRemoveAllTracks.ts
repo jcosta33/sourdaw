@@ -17,10 +17,24 @@ import { removeTrackModulationReferences } from '../../useCases/removeTrackModul
 import { recordDiscardedPluginStates } from './discardedPluginStateCarry';
 import { rememberRedoInverse, stageRedoInverseCapture } from './trackRemovalRedoInverse';
 
+type RemoveAllTracksAction = Extract<AppAction, { type: 'removeAllTracks' }>;
+
 // `removeTrack` refuses the master bus, so "all tracks" never includes it and
 // its undo must not try to put the surviving master back.
 function getRemovableTracks() {
     return (getTrackStoreState()?.tracks ?? []).filter((track) => track.kind !== 'master');
+}
+
+function matchesExpectedTrackIds(action: RemoveAllTracksAction): boolean {
+    const expectedTrackIds = action.payload?.expectedTrackIds;
+    if (expectedTrackIds === undefined) {
+        return true;
+    }
+    if (!getTrackStoreState()) {
+        return false;
+    }
+    const liveIds = getRemovableTracks().map((track) => track.id);
+    return liveIds.length === expectedTrackIds.length && liveIds.every((id, index) => id === expectedTrackIds[index]);
 }
 
 function isRestoreSnapshot(value: RestoreTrackPayloadSnapshot | null): value is RestoreTrackPayloadSnapshot {
@@ -83,8 +97,40 @@ function restoreSurvivorRoutingOnce(
     });
 }
 
+function removeAllCurrentTracks(tracks: readonly Track[]) {
+    const removals: Array<{
+        trackId: string;
+        finalizeRuntimeRemoval: () => Promise<void>;
+        modulationRemoval: ReturnType<typeof removeTrackModulationReferences>;
+    }> = [];
+    for (const track of tracks) {
+        const result = removeTrack(track.id, {
+            deferRuntimeEffects: true,
+            suppressRemovedEvent: true,
+        });
+        if (result.removed) {
+            removals.push({
+                trackId: track.id,
+                finalizeRuntimeRemoval: result.finalizeRuntimeRemoval,
+                modulationRemoval: removeTrackModulationReferences({
+                    trackId: track.id,
+                    deferRuntimeEffects: true,
+                }),
+            });
+        }
+    }
+    return removals;
+}
+
 export const handleRemoveAllTracks = createHandler<'removeAllTracks'>({
+    canReportConflict: true,
+    batchExecution: 'singleton',
+    canReapplyAfterDivergence: (action) => action.payload?.expectedTrackIds !== undefined,
+    validate: (action) => matchesExpectedTrackIds(action),
     execute: (action, context) => {
+        if (!matchesExpectedTrackIds(action)) {
+            return { status: 'conflict' };
+        }
         // A replay that removed nothing would return the entry to `past` with the first removal's snapshot.
         if (context?.replaysRecordedHistory === true && getRemovableTracks().length === 0) {
             return { status: 'conflict' };
@@ -99,27 +145,7 @@ export const handleRemoveAllTracks = createHandler<'removeAllTracks'>({
         }
         stageRedoInverseCapture(action, context);
         const runtimeAuthority = captureTrackRemovalRuntimeAuthority();
-        const removals: Array<{
-            trackId: string;
-            finalizeRuntimeRemoval: () => Promise<void>;
-            modulationRemoval: ReturnType<typeof removeTrackModulationReferences>;
-        }> = [];
-        for (const track of state.tracks) {
-            const result = removeTrack(track.id, {
-                deferRuntimeEffects: true,
-                suppressRemovedEvent: true,
-            });
-            if (result.removed) {
-                removals.push({
-                    trackId: track.id,
-                    finalizeRuntimeRemoval: result.finalizeRuntimeRemoval,
-                    modulationRemoval: removeTrackModulationReferences({
-                        trackId: track.id,
-                        deferRuntimeEffects: true,
-                    }),
-                });
-            }
-        }
+        const removals = removeAllCurrentTracks(state.tracks);
         if (removals.length === 0) {
             return { status: 'no-write' };
         }
@@ -191,7 +217,12 @@ export const handleRemoveAllTracks = createHandler<'removeAllTracks'>({
         };
     },
     // A replay must reach `execute`, which refuses it; a no-op would count it as applied.
-    isNoop: (_action, context) => context?.replaysRecordedHistory !== true && getRemovableTracks().length === 0,
+    isNoop: (action, context) => {
+        if (!matchesExpectedTrackIds(action)) {
+            return false;
+        }
+        return context?.replaysRecordedHistory !== true && getRemovableTracks().length === 0;
+    },
     previewExecution: 'isolated-project',
     requiresAbortCompensation: false,
     undoable: true,

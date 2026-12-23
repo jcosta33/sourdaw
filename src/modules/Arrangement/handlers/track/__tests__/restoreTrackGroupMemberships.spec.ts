@@ -352,7 +352,19 @@ describe('handleRestoreTrackGroupMemberships — execute (folder groups)', () =>
 });
 
 describe('handleRestoreTrackGroupMemberships — isNoop', () => {
-    it('returns true when the replacement already matches live state', () => {
+    it('returns true when both expected and replacement match live state', () => {
+        expect(
+            handleRestoreTrackGroupMemberships.isNoop!({
+                type: 'restoreTrackGroupMemberships',
+                payload: {
+                    expected: [{ trackId: 't1', groupId: 'g1' }],
+                    replacement: [{ trackId: 't1', groupId: 'g1' }],
+                },
+            })
+        ).toBe(true);
+    });
+
+    it('returns false when live state diverged from expected even if it matches replacement', () => {
         expect(
             handleRestoreTrackGroupMemberships.isNoop!({
                 type: 'restoreTrackGroupMemberships',
@@ -361,7 +373,7 @@ describe('handleRestoreTrackGroupMemberships — isNoop', () => {
                     replacement: [{ trackId: 't1', groupId: 'g1' }],
                 },
             })
-        ).toBe(true);
+        ).toBe(false);
     });
 
     it('returns false when the replacement differs from live state', () => {

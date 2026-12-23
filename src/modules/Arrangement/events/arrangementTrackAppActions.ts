@@ -181,7 +181,7 @@ export type ArrangementTrackAppAction =
           type: 'discardCreatedTrack';
           payload: { trackId: string; generatedMidiStateGuard?: GeneratedMidiStateGuard };
       }
-    | { type: 'removeAllTracks'; payload?: undefined }
+    | { type: 'removeAllTracks'; payload?: { expectedTrackIds?: readonly string[] } }
     | { type: 'renameTrack'; payload: { trackId: string; name: string; expectedName?: string } }
     | {
           type: 'createTrackAlternative';
@@ -249,7 +249,7 @@ export type ArrangementTrackAppAction =
       }
     | { type: 'flattenTrack'; payload: { trackId: string } }
     | { type: 'bounceInPlace'; payload: { trackId: string } }
-    | { type: 'reorderTrack'; payload: { trackId: string; newIndex: number } }
+    | { type: 'reorderTrack'; payload: { trackId: string; newIndex: number; expectedIndex?: number } }
     | { type: 'duplicateTrack'; payload: { trackId: string; targetTrackId?: string; select?: boolean } }
     | {
           type: 'createBus';
@@ -276,7 +276,10 @@ export type ArrangementTrackAppAction =
               /** Internal replay metadata pinned before the first execution, as `createBus` does. */ initialAlternativeId?: string;
           };
       }
-    | { type: 'setTrackInput'; payload: { trackId: string; inputId: string | null } }
+    | {
+          type: 'setTrackInput';
+          payload: { trackId: string; inputId: string | null; expectedInputId?: string | null };
+      }
     | {
           /** Guarded inverse and redo of `setTrackInput`. Replaying the captured prior
            *  input unconditionally overwrites any routing change made between the forward
@@ -359,8 +362,23 @@ export type ArrangementTrackAppAction =
           /** `expectedFolded` is internal replay metadata: the state this write expects to find. */
           payload: { trackId: string; folded: boolean; expectedFolded?: boolean };
       }
-    | { type: 'groupTracks'; payload: { trackIds: string[]; name: string } }
-    | { type: 'ungroupTracks'; payload: { groupId: string } }
+    | {
+          type: 'groupTracks';
+          payload: {
+              trackIds: string[];
+              name: string;
+              folderTrackId?: string;
+              expectedParents?: readonly TrackParentMembershipSnapshot[];
+          };
+      }
+    | {
+          type: 'ungroupTracks';
+          payload: {
+              groupId: string;
+              expectedParents?: readonly TrackParentMembershipSnapshot[];
+              expectedMemberships?: readonly TrackGroupMembershipSnapshot[];
+          };
+      }
     | { type: 'clearSolos'; payload?: undefined }
     | {
           type: 'restoreTrackSoloStates';
@@ -459,8 +477,11 @@ export type ArrangementTrackAppAction =
               trackMemberships: readonly LegacyVcaTrackMembershipPatch[];
           };
       }
-    | { type: 'setMidiOutput'; payload: { trackId: string; destinationTrackId: string } }
-    | { type: 'clearMidiOutput'; payload: { trackId: string } }
+    | {
+          type: 'setMidiOutput';
+          payload: { trackId: string; destinationTrackId: string; expectedMidiOutputTrackId?: string | null };
+      }
+    | { type: 'clearMidiOutput'; payload: { trackId: string; expectedMidiOutputTrackId?: string | null } }
     | {
           /** Guarded inverse and redo of `setMidiOutput` and `clearMidiOutput`, in both
            *  directions. Replaying the captured prior destination through a bare set or

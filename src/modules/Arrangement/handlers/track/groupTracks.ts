@@ -90,11 +90,47 @@ function captureFolderSnapshot(tracks: readonly Track[], folderId: string): Fold
     };
 }
 
+type GroupTracksAction = Extract<AppAction, { type: 'groupTracks' }>;
+
+function matchesGroupTracksPreconditions(action: GroupTracksAction): boolean {
+    const { folderTrackId, expectedParents } = action.payload;
+    if (folderTrackId === undefined && expectedParents === undefined) {
+        return true;
+    }
+    const tracks = getTrackStoreState()?.tracks;
+    if (!tracks) {
+        return false;
+    }
+    if (folderTrackId !== undefined && tracks.some((track) => track.id === folderTrackId)) {
+        return false;
+    }
+    if (expectedParents !== undefined) {
+        return expectedParents.every((entry) => {
+            const track = tracks.find((candidate) => candidate.id === entry.trackId);
+            return track !== undefined && track.parentId === entry.parentId;
+        });
+    }
+    return true;
+}
+
 export const handleGroupTracks = createHandler<'groupTracks'>({
+    canReportConflict: true,
+    batchExecution: 'singleton',
+    canReapplyAfterDivergence: (action) => action.payload.expectedParents !== undefined,
+    validate: (action) => matchesGroupTracksPreconditions(action),
     execute: (action) => {
+        if (!matchesGroupTracksPreconditions(action)) {
+            pendingGroupContexts.delete(action);
+            return { status: 'conflict' };
+        }
         const pending = pendingGroupContexts.get(action);
         const identity = pending?.identity ?? pinCreationIdentity({});
-        const folderId = groupTracks(action.payload.trackIds, action.payload.name, undefined, identity);
+        const folderId = groupTracks(
+            action.payload.trackIds,
+            action.payload.name,
+            action.payload.folderTrackId,
+            identity
+        );
         if (!folderId) {
             return { status: 'no-write' };
         }
@@ -158,6 +194,11 @@ export const handleGroupTracks = createHandler<'groupTracks'>({
         });
         return result;
     },
-    isNoop: (action) => captureTopLevelTargets(action.payload.trackIds) === null,
+    isNoop: (action) => {
+        if (!matchesGroupTracksPreconditions(action)) {
+            return false;
+        }
+        return captureTopLevelTargets(action.payload.trackIds) === null;
+    },
     undoable: true,
 });

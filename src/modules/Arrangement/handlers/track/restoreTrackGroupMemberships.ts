@@ -289,6 +289,12 @@ function folderGroupMatchesState(tracks: readonly Track[], payload: RestoreGroup
 }
 
 export const handleRestoreTrackGroupMemberships = createHandler<'restoreTrackGroupMemberships'>({
+    canReportConflict: true,
+    canReapplyAfterDivergence: (action) => action.payload.expected.length > 0 || hasFolderGroupFields(action.payload),
+    validate: (action) => {
+        const state = getTrackStoreState();
+        return state !== null && !hasRestoreConflict(state, action.payload);
+    },
     execute: (action) => {
         const state = getTrackStoreState();
         if (!state || hasRestoreConflict(state, action.payload)) {
@@ -300,7 +306,7 @@ export const handleRestoreTrackGroupMemberships = createHandler<'restoreTrackGro
     describe: () => ({ label: 'Restore track group memberships', inverseAction: null }),
     isNoop: (action) => {
         const state = getTrackStoreState();
-        if (!state) {
+        if (!state || hasRestoreConflict(state, action.payload)) {
             return false;
         }
         if (!hasFolderGroupFields(action.payload)) {
