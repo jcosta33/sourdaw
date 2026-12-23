@@ -49,32 +49,26 @@ function getControllingVca(track: Track, activeVcaById: ReadonlyMap<string, Trac
     return activeVcaById.get(track.vcaGroupId);
 }
 
-function isRoutedToSoloedTrack(
-    track: Track,
-    allTracks: readonly Track[],
-    liveStripTrackIds: ReadonlySet<string>,
-    activeVcaById: ReadonlyMap<string, Track>,
-    visited = new Set<string>()
-): boolean {
-    if (track.outputId === 'master') {
-        return false;
-    }
-    if (visited.has(track.id)) {
+type RoutingSoloContext = {
+    allTracks: readonly Track[];
+    liveStripTrackIds: ReadonlySet<string>;
+    activeVcaById: ReadonlyMap<string, Track>;
+};
+
+function isRoutedToSoloedTrack(track: Track, context: RoutingSoloContext, visited = new Set<string>()): boolean {
+    if (track.outputId === 'master' || visited.has(track.id)) {
         return false;
     }
     visited.add(track.id);
-    const outputTrack = allTracks.find((candidate) => candidate.id === track.outputId);
-    if (!outputTrack) {
+    const outputTrack = context.allTracks.find((candidate) => candidate.id === track.outputId);
+    if (!outputTrack || outputTrack.disabled) {
         return false;
     }
-    if (outputTrack.disabled) {
-        return false;
-    }
-    const outputSoloed = outputTrack.soloed || getControllingVca(outputTrack, activeVcaById)?.soloed === true;
-    if (outputSoloed && liveStripTrackIds.has(outputTrack.id)) {
+    const outputSoloed = outputTrack.soloed || getControllingVca(outputTrack, context.activeVcaById)?.soloed === true;
+    if (outputSoloed && context.liveStripTrackIds.has(outputTrack.id)) {
         return true;
     }
-    return isRoutedToSoloedTrack(outputTrack, allTracks, liveStripTrackIds, activeVcaById, visited);
+    return isRoutedToSoloedTrack(outputTrack, context, visited);
 }
 
 function restoreSavedGain(
@@ -141,7 +135,7 @@ export function applySoloLogic({
             continue;
         }
 
-        const routedToSoloed = isRoutedToSoloedTrack(track, tracks, liveStripTrackIds, activeVcaById);
+        const routedToSoloed = isRoutedToSoloedTrack(track, { allTracks: tracks, liveStripTrackIds, activeVcaById });
 
         if (soloMode === 'pfl' && effectivelySoloed) {
             if (!nextSavedGains.has(track.id)) {

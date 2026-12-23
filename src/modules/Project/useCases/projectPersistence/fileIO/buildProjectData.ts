@@ -345,7 +345,7 @@ export async function buildProjectData({
         // the submix reopens louder than it was saved — in playback and in the
         // bounce alike.
         vcaGroups: structuredClone(vcaGroupStore.value?.groups ?? []),
-        ...(arrState.vcaTracksMigrated === true ? { vcaTracksMigrated: true } : {}),
+        vcaTracksMigrated: arrState.vcaTracksMigrated === true ? true : undefined,
         gainEnvelopes: Object.values(gainEnvelopeStore.value?.envelopes ?? {}).map((envelope) =>
             structuredClone(envelope)
         ),

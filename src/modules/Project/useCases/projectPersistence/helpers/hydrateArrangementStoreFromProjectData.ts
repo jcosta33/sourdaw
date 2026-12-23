@@ -128,30 +128,39 @@ type HydrateArrangementStoreFromProjectDataInput = {
     preserveSavedArrangements?: boolean;
 };
 
+function publishArrangementState(
+    arrangements: ArrangementSnapshot[],
+    activeArrangementId: string,
+    vcaTracksMigrated: boolean
+): void {
+    const state = vcaTracksMigrated
+        ? { arrangements, activeArrangementId, vcaTracksMigrated: true }
+        : { arrangements, activeArrangementId };
+    arrangementStore.set(state);
+}
+
 export function hydrateArrangementStoreFromProjectData({
     data,
     preserveSavedArrangements = false,
 }: HydrateArrangementStoreFromProjectDataInput): void {
     const { data: migratedData, migrated } = applyLegacyVcaGroupMigration(data);
-    const vcaTracksMigrated = migrated || migratedData.vcaTracksMigrated === true ? { vcaTracksMigrated: true } : {};
+    const vcaTracksMigrated = migrated || migratedData.vcaTracksMigrated === true;
+    const projectMidi = migratedData.midi
+        ? hydrateProjectMidi(migratedData.midi)
+        : { notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} };
 
-    hydrateMidiProjectState(
-        migratedData.midi
-            ? hydrateProjectMidi(migratedData.midi)
-            : { notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} }
-    );
+    hydrateMidiProjectState(projectMidi);
 
     if (preserveSavedArrangements && migratedData.arrangements && migratedData.arrangements.length > 0) {
         const arrangements = migratedData.arrangements.map((snapshot) =>
             hydrateSavedArrangement({ data: migratedData, snapshot })
         );
-
         const fallbackArrangement = arrangements[0];
         if (fallbackArrangement) {
             const effectiveActiveArrangementId = resolveActiveArrangementSnapshot(migratedData)?.id;
             const activeArrangement =
                 arrangements.find((snapshot) => snapshot.id === effectiveActiveArrangementId) ?? fallbackArrangement;
-            arrangementStore.set({ arrangements, activeArrangementId: activeArrangement.id, ...vcaTracksMigrated });
+            publishArrangementState(arrangements, activeArrangement.id, vcaTracksMigrated);
             loadSnapshot(activeArrangement);
             return;
         }
@@ -176,10 +185,6 @@ export function hydrateArrangementStoreFromProjectData({
         markers: { markers: migratedData.markers ?? [], sections: [] },
         takeLanes: migratedData.takeLanes,
     };
-    arrangementStore.set({
-        arrangements: [arrangement],
-        activeArrangementId: defaultArrangementId,
-        ...vcaTracksMigrated,
-    });
+    publishArrangementState([arrangement], defaultArrangementId, vcaTracksMigrated);
     loadSnapshot(arrangement);
 }

@@ -900,7 +900,7 @@ export function sanitize_arrangement_store_state(value: unknown): ArrangementSto
 
     const default_state = create_default_arrangement_store_state();
 
-    return {
+    const sanitized: ArrangementStoreState = {
         arrangements: Array.isArray(value.arrangements)
             ? value.arrangements.map(normalize_snapshot).filter(is_not_null)
             : default_state.arrangements,
@@ -908,8 +908,11 @@ export function sanitize_arrangement_store_state(value: unknown): ArrangementSto
             typeof value.activeArrangementId === 'string'
                 ? value.activeArrangementId
                 : default_state.activeArrangementId,
-        ...(typeof value.vcaTracksMigrated === 'boolean' ? { vcaTracksMigrated: value.vcaTracksMigrated } : {}),
     };
+    if (typeof value.vcaTracksMigrated === 'boolean') {
+        sanitized.vcaTracksMigrated = value.vcaTracksMigrated;
+    }
+    return sanitized;
 }
 
 /**

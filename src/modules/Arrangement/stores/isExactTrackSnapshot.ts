@@ -364,6 +364,17 @@ function hasValidTrackRangesAndEnums(value: Record<string, unknown>): boolean {
     );
 }
 
+function hasValidTrackNullableRefs(value: Record<string, unknown>, trackId: string): boolean {
+    return (
+        isNullableNonEmptyString(value.parentId) &&
+        value.parentId !== trackId &&
+        isNullableNonEmptyString(value.groupId) &&
+        isNullableNonEmptyString(value.inputId) &&
+        isNullableNonEmptyString(value.vcaGroupId) &&
+        isNullableNonEmptyString(value.midiOutputTrackId)
+    );
+}
+
 function hasValidTrackStringsAndRefs(value: Record<string, unknown>, trackId: string): boolean {
     const validOutputId = value.kind === 'vca' ? value.outputId === '' : isNonEmptyString(value.outputId);
     return (
@@ -371,12 +382,7 @@ function hasValidTrackStringsAndRefs(value: Record<string, unknown>, trackId: st
         typeof value.notes === 'string' &&
         validOutputId &&
         isNonEmptyString(value.activeAlternativeId) &&
-        isNullableNonEmptyString(value.parentId) &&
-        value.parentId !== trackId &&
-        isNullableNonEmptyString(value.groupId) &&
-        isNullableNonEmptyString(value.inputId) &&
-        isNullableNonEmptyString(value.vcaGroupId) &&
-        isNullableNonEmptyString(value.midiOutputTrackId) &&
+        hasValidTrackNullableRefs(value, trackId) &&
         isOptionalField(value, 'frozenBufferId', isNonEmptyString) &&
         isOptionalField(value, 'showVariationLanes', (field) => typeof field === 'boolean')
     );

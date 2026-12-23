@@ -172,13 +172,17 @@ export function applyLegacyVcaGroupMigration(data: HydratableProjectData): Apply
     );
     const nextArrangements = migrateArrangementSnapshots(data.arrangements, assignmentsByCollectionId, vcaTracks);
 
+    const migratedData: HydratableProjectData = {
+        ...data,
+        arrangement: { ...data.arrangement, tracks: nextRootTracks },
+        vcaTracksMigrated: true,
+    };
+    if (nextArrangements !== undefined) {
+        migratedData.arrangements = nextArrangements;
+    }
+
     return {
-        data: {
-            ...data,
-            arrangement: { ...data.arrangement, tracks: nextRootTracks },
-            ...(nextArrangements !== undefined ? { arrangements: nextArrangements } : {}),
-            vcaTracksMigrated: true,
-        },
+        data: migratedData,
         migrated: true,
     };
 }

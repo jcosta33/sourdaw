@@ -107,12 +107,12 @@ export const removeTrack = inject({ eventBus: ArrangementEventBus })(
                 removedOutputId: track.outputId,
                 remainingTracks: survivors,
             });
-            const tracks =
-                removedTrack.kind === 'vca'
-                    ? routedTracks.map((candidate) =>
-                          candidate.vcaGroupId === trackId ? { ...candidate, vcaGroupId: null } : candidate
-                      )
-                    : routedTracks;
+            let tracks = routedTracks;
+            if (removedTrack.kind === 'vca') {
+                tracks = routedTracks.map((candidate) =>
+                    candidate.vcaGroupId === trackId ? { ...candidate, vcaGroupId: null } : candidate
+                );
+            }
             setTrackState({
                 ...state,
                 tracks,

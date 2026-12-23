@@ -260,6 +260,50 @@ export function reserveNextTrackColor(): string {
     return color;
 }
 
+function createVcaTrack(input: {
+    color: string;
+    gain?: number;
+    id?: string;
+    initialAltId: string;
+    name: string;
+    parentId?: string;
+}): Track {
+    return {
+        id: input.id ?? `track-${crypto.randomUUID()}`,
+        name: input.name,
+        kind: 'vca',
+        muted: false,
+        soloed: false,
+        armed: false,
+        gain: input.gain ?? 1.0,
+        pan: 0,
+        color: input.color,
+        clips: [],
+        devices: [],
+        sends: [],
+        midiFx: [],
+        frozen: false,
+        freezeState: { status: 'unfrozen' },
+        parentId: input.parentId ?? null,
+        collapsed: false,
+        inputMonitoring: 'auto',
+        hidden: false,
+        disabled: false,
+        height: 80,
+        outputId: '',
+        automationMode: 'read',
+        groupId: null,
+        soloSafe: false,
+        notes: '',
+        inputId: null,
+        activeAlternativeId: input.initialAltId,
+        alternatives: [{ id: input.initialAltId, name: 'Alternative 1', clips: [] }],
+        vcaGroupId: null,
+        midiOutputTrackId: null,
+        followChordTrack: false,
+    };
+}
+
 export function createTrack(input: {
     color?: string;
     gain?: number;
@@ -273,22 +317,29 @@ export function createTrack(input: {
     withoutDefaultDevice?: boolean;
 }): Track {
     const color = input.color ?? reserveNextTrackColor();
-
-    const defaultDevices: Device[] =
-        input.kind === 'midi' && !input.withoutDefaultDevice
-            ? [
-                  {
-                      id: input.initialDeviceId ?? `dev-synth-${crypto.randomUUID()}`,
-                      name: 'Synth',
-                      type: 'builtin-synth',
-                      bypassed: false,
-                      parameterValues: {},
-                  },
-              ]
-            : [];
-
-    const isVca = input.kind === 'vca';
     const initialAltId = input.initialAlternativeId ?? `alt-${crypto.randomUUID()}`;
+    if (input.kind === 'vca') {
+        return createVcaTrack({
+            color,
+            gain: input.gain,
+            id: input.id,
+            initialAltId,
+            name: input.name,
+            parentId: input.parentId,
+        });
+    }
+
+    const defaultDevices: Device[] = [];
+    if (input.kind === 'midi' && !input.withoutDefaultDevice) {
+        defaultDevices.push({
+            id: input.initialDeviceId ?? `dev-synth-${crypto.randomUUID()}`,
+            name: 'Synth',
+            type: 'builtin-synth',
+            bypassed: false,
+            parameterValues: {},
+        });
+    }
+
     return {
         id: input.id ?? (input.kind === 'master' ? 'master' : `track-${crypto.randomUUID()}`),
         name: input.name,
@@ -296,11 +347,11 @@ export function createTrack(input: {
         muted: false,
         soloed: false,
         armed: false,
-        gain: input.gain ?? (isVca ? 1.0 : 0.8),
+        gain: input.gain ?? 0.8,
         pan: 0,
         color,
         clips: [],
-        devices: isVca ? [] : defaultDevices,
+        devices: defaultDevices,
         sends: [],
         midiFx: [],
         frozen: false,
@@ -311,10 +362,10 @@ export function createTrack(input: {
         hidden: false,
         disabled: false,
         height: 80,
-        outputId: isVca ? '' : (input.outputId ?? (input.kind === 'master' ? 'hw_out' : 'master')),
+        outputId: input.outputId ?? (input.kind === 'master' ? 'hw_out' : 'master'),
         automationMode: 'read',
         groupId: null,
-        soloSafe: isVca ? false : input.kind === 'bus',
+        soloSafe: input.kind === 'bus',
         notes: '',
         inputId: null,
         activeAlternativeId: initialAltId,
@@ -343,51 +394,92 @@ function decodeTrackHeight(height: number | undefined): number {
     return Math.max(MIN_TRACK_HEIGHT, Math.min(MAX_TRACK_HEIGHT, height || DEFAULT_DECODED_TRACK_HEIGHT));
 }
 
-export function normalizeTrack(track: Partial<Track> & { id: string; name: string; kind: TrackKind }): Track {
-    // Derived deterministically from track.id so re-hydration (CRDT sync) produces the
-    // same alternative id each time. A random UUID here would flip on every remote change.
-    const defaultAltId = `${track.id}-alt-default`;
-    const isVca = track.kind === 'vca';
+function normalizeVcaTrack(
+    track: Partial<Track> & { id: string; name: string; kind: 'vca' },
+    defaultAltId: string
+): Track {
     const rawAlternatives = track.alternatives ?? [{ id: defaultAltId, name: 'Alternative 1', clips: [] }];
-    const alternatives = isVca
-        ? rawAlternatives.map((alternative) => ({ id: alternative.id, name: alternative.name, clips: [] }))
-        : rawAlternatives;
     return {
         id: track.id,
         name: track.name,
-        kind: track.kind,
+        kind: 'vca',
         muted: track.muted ?? false,
         soloed: track.soloed ?? false,
-        // Master and VCA tracks cannot be armed: neither has a row to hold a take,
-        // and stored or peer state must not arm them past the eligibility refusal.
-        armed: !isVca && track.kind !== 'master' && (track.armed ?? false),
-        gain: track.gain ?? (isVca ? 1.0 : 0.8),
-        pan: isVca ? 0 : (track.pan ?? 0),
+        armed: false,
+        gain: track.gain ?? 1.0,
+        pan: 0,
         color: track.color ?? '',
-        clips: isVca ? [] : (track.clips ?? []),
-        devices: isVca ? [] : (track.devices ?? []),
-        sends: isVca ? [] : (track.sends ?? []),
-        midiFx: isVca ? [] : (track.midiFx ?? []).map(normalizeMidiFx),
-        frozen: isVca ? false : (track.frozen ?? false),
-        frozenBufferId: isVca ? undefined : track.frozenBufferId,
-        freezeState: isVca ? { status: 'unfrozen' } : (track.freezeState ?? { status: 'unfrozen' }),
+        clips: [],
+        devices: [],
+        sends: [],
+        midiFx: [],
+        frozen: false,
+        frozenBufferId: undefined,
+        freezeState: { status: 'unfrozen' },
         parentId: track.parentId ?? null,
         collapsed: track.collapsed ?? false,
         inputMonitoring: track.inputMonitoring ?? 'auto',
         hidden: track.hidden ?? false,
         disabled: track.disabled ?? false,
         height: decodeTrackHeight(track.height),
-        outputId: isVca ? '' : (track.outputId ?? (track.kind === 'master' ? 'hw_out' : 'master')),
+        outputId: '',
         automationMode: track.automationMode ?? 'read',
         groupId: track.groupId ?? null,
-        soloSafe: isVca ? false : (track.soloSafe ?? track.kind === 'bus'),
+        soloSafe: false,
         notes: track.notes ?? '',
-        inputId: isVca ? null : (track.inputId ?? null),
+        inputId: null,
         activeAlternativeId: track.activeAlternativeId ?? defaultAltId,
-        alternatives,
-        vcaGroupId: isVca ? null : (track.vcaGroupId ?? null),
-        midiOutputTrackId: isVca ? null : (track.midiOutputTrackId ?? null),
-        followChordTrack: isVca ? false : (track.followChordTrack ?? false),
+        alternatives: rawAlternatives.map((alternative) => ({ id: alternative.id, name: alternative.name, clips: [] })),
+        vcaGroupId: null,
+        midiOutputTrackId: null,
+        followChordTrack: false,
+        showVariationLanes: track.showVariationLanes,
+    };
+}
+
+export function normalizeTrack(track: Partial<Track> & { id: string; name: string; kind: TrackKind }): Track {
+    // Derived deterministically from track.id so re-hydration (CRDT sync) produces the
+    // same alternative id each time. A random UUID here would flip on every remote change.
+    const defaultAltId = `${track.id}-alt-default`;
+    if (track.kind === 'vca') {
+        return normalizeVcaTrack({ ...track, kind: 'vca' }, defaultAltId);
+    }
+    return {
+        id: track.id,
+        name: track.name,
+        kind: track.kind,
+        muted: track.muted ?? false,
+        soloed: track.soloed ?? false,
+        // Master cannot be armed: it has no row to hold a take, and stored or
+        // peer state must not be able to arm it past the eligibility refusal.
+        armed: track.kind !== 'master' && (track.armed ?? false),
+        gain: track.gain ?? 0.8,
+        pan: track.pan ?? 0,
+        color: track.color ?? '',
+        clips: track.clips ?? [],
+        devices: track.devices ?? [],
+        sends: track.sends ?? [],
+        midiFx: (track.midiFx ?? []).map(normalizeMidiFx),
+        frozen: track.frozen ?? false,
+        frozenBufferId: track.frozenBufferId,
+        freezeState: track.freezeState ?? { status: 'unfrozen' },
+        parentId: track.parentId ?? null,
+        collapsed: track.collapsed ?? false,
+        inputMonitoring: track.inputMonitoring ?? 'auto',
+        hidden: track.hidden ?? false,
+        disabled: track.disabled ?? false,
+        height: decodeTrackHeight(track.height),
+        outputId: track.outputId ?? (track.kind === 'master' ? 'hw_out' : 'master'),
+        automationMode: track.automationMode ?? 'read',
+        groupId: track.groupId ?? null,
+        soloSafe: track.soloSafe ?? track.kind === 'bus',
+        notes: track.notes ?? '',
+        inputId: track.inputId ?? null,
+        activeAlternativeId: track.activeAlternativeId ?? defaultAltId,
+        alternatives: track.alternatives ?? [{ id: defaultAltId, name: 'Alternative 1', clips: [] }],
+        vcaGroupId: track.vcaGroupId ?? null,
+        midiOutputTrackId: track.midiOutputTrackId ?? null,
+        followChordTrack: track.followChordTrack ?? false,
         showVariationLanes: track.showVariationLanes,
     };
 }

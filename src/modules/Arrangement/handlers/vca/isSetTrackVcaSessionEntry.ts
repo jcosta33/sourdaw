@@ -59,6 +59,26 @@ function readValidPayload(value: unknown): ValidSetTrackVcaPayload | null {
     };
 }
 
+function sessionPayloadsAgree(
+    forward: ValidSetTrackVcaPayload,
+    inverse: ValidSetTrackVcaPayload,
+    redo: ValidSetTrackVcaPayload
+): boolean {
+    if (inverse.trackId !== forward.trackId || redo.trackId !== forward.trackId) {
+        return false;
+    }
+    if (inverse.expectedVcaTrackId !== forward.vcaTrackId || redo.vcaTrackId !== forward.vcaTrackId) {
+        return false;
+    }
+    if (redo.expectedVcaTrackId !== inverse.vcaTrackId) {
+        return false;
+    }
+    if (forward.expectedVcaTrackId !== undefined && forward.expectedVcaTrackId !== inverse.vcaTrackId) {
+        return false;
+    }
+    return inverse.vcaTrackId !== forward.vcaTrackId;
+}
+
 export function isSetTrackVcaSessionEntry(entry: HandlerSessionActionEntry): boolean {
     if (
         entry.action.type !== 'setTrackVca' ||
@@ -73,17 +93,5 @@ export function isSetTrackVcaSessionEntry(entry: HandlerSessionActionEntry): boo
     if (!forward || !inverse || !redo) {
         return false;
     }
-    if (inverse.trackId !== forward.trackId || redo.trackId !== forward.trackId) {
-        return false;
-    }
-    if (inverse.expectedVcaTrackId !== forward.vcaTrackId) {
-        return false;
-    }
-    if (redo.vcaTrackId !== forward.vcaTrackId || redo.expectedVcaTrackId !== inverse.vcaTrackId) {
-        return false;
-    }
-    if (forward.expectedVcaTrackId !== undefined && forward.expectedVcaTrackId !== inverse.vcaTrackId) {
-        return false;
-    }
-    return inverse.vcaTrackId !== forward.vcaTrackId;
+    return sessionPayloadsAgree(forward, inverse, redo);
 }
