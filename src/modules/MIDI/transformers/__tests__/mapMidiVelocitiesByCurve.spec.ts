@@ -57,6 +57,24 @@ describe('mapMidiVelocitiesByCurve', () => {
         expect(multipleNotes.map((n) => n.velocity)).toEqual([expectedVelocity, expectedVelocity, expectedVelocity]);
     });
 
+    it.each([
+        { curve: 'linear', expectedVelocities: [21, 41, 61, 81, 101] },
+        { curve: 'exponential', expectedVelocities: [21, 26, 41, 66, 101] },
+        { curve: 'logarithmic', expectedVelocities: [21, 61, 78, 90, 101] },
+        { curve: 's-curve', expectedVelocities: [21, 31, 61, 91, 101] },
+        { curve: 'compress', expectedVelocities: [45, 53, 61, 69, 77] },
+        { curve: 'expand', expectedVelocities: [21, 33, 61, 89, 101] },
+    ])('maps a 5-note velocity span through the $curve curve', ({ curve, expectedVelocities }) => {
+        const result = mapMidiVelocitiesByCurve({
+            notes: [note('n0', 20), note('n1', 40), note('n2', 60), note('n3', 80), note('n4', 100)],
+            curve,
+            minVelocity: 21,
+            maxVelocity: 101,
+        });
+
+        expect(result.map((n) => n.velocity)).toEqual(expectedVelocities);
+    });
+
     it('maps an unknown curve name as linear', () => {
         const notes = [note('a', 20), note('b', 60), note('c', 100)];
         const linear = mapMidiVelocitiesByCurve({ notes, curve: 'linear', minVelocity: 10, maxVelocity: 110 });

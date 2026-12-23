@@ -1398,14 +1398,27 @@ const CONFLICT_CAPABLE_FIXTURES: readonly DivergedFixture[] = [
         title: 'restoreChordTrackState refuses an undo over a chord track edited since the command it undoes',
         actionType: 'restoreChordTrackState',
         createDivergedAction: () => {
-            chordTrackStore.set({ enabled: true, events: [] });
+            const live = {
+                enabled: true,
+                events: [{ id: 'chord-live', beat: 0, root: 0, quality: 'major' as const, duration: 4 }],
+            };
+            chordTrackStore.set(live);
             return {
                 type: 'restoreChordTrackState',
-                payload: { expected: { enabled: false, events: [] }, replacement: { enabled: true, events: [] } },
+                payload: {
+                    expected: { enabled: false, events: [] },
+                    replacement: {
+                        enabled: true,
+                        events: [{ id: 'chord-replaced', beat: 4, root: 7, quality: 'minor' as const, duration: 2 }],
+                    },
+                },
             };
         },
         verifyRefusalNonEffects: () => {
-            expect(chordTrackStore.value).toEqual({ enabled: true, events: [] });
+            expect(chordTrackStore.value).toEqual({
+                enabled: true,
+                events: [{ id: 'chord-live', beat: 0, root: 0, quality: 'major', duration: 4 }],
+            });
         },
         cleanup: () => {
             chordTrackStore.set({ enabled: false, events: [] });
