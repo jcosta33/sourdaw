@@ -80,8 +80,9 @@ function applyMonoBassSteepSwitch(steepGain: GainNode, legacyGain: GainNode, ste
     // The main thread's currentTime trails the render thread by up to baseLatency on a live AudioContext
     // (outputLatency is downstream of the render clock and excluded). OfflineAudioContext has no
     // baseLatency, so max(one render quantum, baseLatency) keeps offline renders one quantum ahead
-    // while starting live toggles at their first frame.
-    const start = context.currentTime + monoBassFadeLeadSeconds(context);
+    // while starting live toggles at their first frame. Clamp against state.fadeStart so a shrinking
+    // baseLatency cannot step backward into an earlier uncancelled fade.
+    const start = Math.max(context.currentTime + monoBassFadeLeadSeconds(context), state.fadeStart);
     const level = steepLevelAt(state, start);
     const target = steep ? 1 : 0;
     fadeGain(steepGain.gain, level, target, start);

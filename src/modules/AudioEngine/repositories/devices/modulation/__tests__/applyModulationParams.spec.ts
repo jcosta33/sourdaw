@@ -437,6 +437,37 @@ describe('applyStereoWidenerParams', () => {
             expect(steep.setValueAtTime).not.toHaveBeenCalled();
         });
 
+        it('clamps a toggle fade start to the previous fadeStart when baseLatency shrinks across rapid toggles', () => {
+            const { device } = createWidenerWithMockContext();
+            const { steep, legacy } = switchGains(device);
+            applyStereoWidenerParams(device, { 'width-mono-bass-steep': 1 });
+
+            setCurrentTime(device.nodes[14], 2);
+            setContextProperty(device.nodes[14], 'baseLatency', 0.01);
+            applyStereoWidenerParams(device, { 'width-mono-bass-steep': 0 });
+
+            setCurrentTime(device.nodes[14], 2.002);
+            setContextProperty(device.nodes[14], 'baseLatency', 0.04);
+            applyStereoWidenerParams(device, { 'width-mono-bass-steep': 1 });
+
+            // baseLatency shrinks so 2.005 + 0.01 (2.015) would step before Toggle 2's fadeStart (2.042).
+            setCurrentTime(device.nodes[14], 2.005);
+            setContextProperty(device.nodes[14], 'baseLatency', 0.01);
+            applyStereoWidenerParams(device, { 'width-mono-bass-steep': 0 });
+
+            const clampedStart = 2.042;
+            expect(steep.cancelScheduledValues).toHaveBeenLastCalledWith(clampedStart);
+            expect(legacy.cancelScheduledValues).toHaveBeenLastCalledWith(clampedStart);
+            expectFade(steep, [
+                [0, clampedStart],
+                [0, clampedStart + 0.01],
+            ]);
+            expectFade(legacy, [
+                [1, clampedStart],
+                [1, clampedStart + 0.01],
+            ]);
+        });
+
         it('schedules nothing when a write repeats the position the switch already holds', () => {
             const { device } = createWidenerWithMockContext();
             const { steep, legacy } = switchGains(device);
