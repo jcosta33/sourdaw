@@ -28,8 +28,13 @@ import { restoreTakesForClip } from '../comping/restoreTakesForClip';
 import { type TakeReKeyLaneTransition } from '../comping/takeReKeyTransition';
 import { liveTempoTimeline } from '../liveTempoTimeline';
 import { createTakeLaneTransitionPlan } from '../timeOperations/createTakeLaneTransitionPlan';
+import { planMidiDeleteSplit } from '../timeOperations/planMidiDeleteSplit';
 import { prepareClipSatelliteStateRestore } from '../timeOperations/prepareClipSatelliteStateRestore';
-import { timeOperationDependencies, type TimeOperationDependencies } from '../timeOperations/timeOperationDependencies';
+import {
+    type MidiSplitOperation,
+    timeOperationDependencies,
+    type TimeOperationDependencies,
+} from '../timeOperations/timeOperationDependencies';
 import { timeOperationStateCodec } from '../timeOperations/timeOperationStateCodec';
 
 import { consumedStretchFactor } from './consumedStretchFactor';
@@ -131,13 +136,7 @@ type PlannedLocalState = {
         type: 'delete';
         startBeat: number;
         endBeat: number;
-        splits: readonly {
-            sourceClipId: string;
-            newClipId: string;
-            splitBeat: number;
-            discardBeforeBeat?: number;
-            copiesLoopMaterial?: true;
-        }[];
+        splits: readonly MidiSplitOperation[];
         removeClipIds: readonly string[];
     };
     spanningClips: readonly SpanningClipRecord[];
@@ -677,13 +676,7 @@ function planTrack(
     operation: SelectedTimeRangeOperation,
     identities: readonly ClipReplayIdentity[],
     initialIdentityIndex: number,
-    splits: Array<{
-        sourceClipId: string;
-        newClipId: string;
-        splitBeat: number;
-        discardBeforeBeat?: number;
-        copiesLoopMaterial?: true;
-    }>,
+    splits: MidiSplitOperation[],
     removeClipIds: string[],
     spanningClips: SpanningClipRecord[]
 ): { track: Track; identityIndex: number } | null {
@@ -751,20 +744,16 @@ function planTrack(
                 ...rightSource,
             };
             finalClips.push(leftClip, rightClip);
-            if (continuesLoopingMidiPhase(clip)) {
-                splits.push({
-                    sourceClipId: clip.id,
-                    newClipId: identity.targetClipId,
-                    splitBeat: operation.endBeat - clip.startBeat + (clip.midiOffsetBeats ?? 0),
-                    copiesLoopMaterial: true,
-                });
-            } else if (clip.type === 'midi') {
-                splits.push({
-                    sourceClipId: clip.id,
-                    newClipId: identity.targetClipId,
-                    splitBeat: operation.endBeat - clip.startBeat + (clip.midiOffsetBeats ?? 0),
-                    discardBeforeBeat: operation.startBeat - clip.startBeat + (clip.midiOffsetBeats ?? 0),
-                });
+            const midiSplit = planMidiDeleteSplit({
+                trackId: owner.id,
+                clip,
+                newClipId: identity.targetClipId,
+                splitTimelineBeat: operation.endBeat,
+                discardBeforeTimelineBeat: operation.startBeat,
+                retainLeftPieceEndBeat: operation.startBeat,
+            });
+            if (midiSplit) {
+                splits.push(midiSplit);
             }
             spanningClips.push({
                 sourceClipId: clip.id,
@@ -864,13 +853,7 @@ function prepareLocalState(
     }
 
     const tracks: Track[] = [];
-    const splits: Array<{
-        sourceClipId: string;
-        newClipId: string;
-        splitBeat: number;
-        discardBeforeBeat?: number;
-        copiesLoopMaterial?: true;
-    }> = [];
+    const splits: MidiSplitOperation[] = [];
     const removeClipIds: string[] = [];
     const spanningClips: SpanningClipRecord[] = [];
     let identityIndex = 0;
