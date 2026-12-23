@@ -27,6 +27,7 @@ import { collectHostedPluginInstances } from './device/collectHostedPluginInstan
 import { unloadDiscardedHostedPlugins } from './device/unloadDiscardedHostedPlugins';
 import { finalizeCommittedTrackRuntimeRemoval } from './finalizeCommittedTrackRuntimeRemoval';
 import { refreshToasterPadBindings } from './refreshToasterPadBindings';
+import { applySoloLogic } from './toggleTrackState/applySoloLogic';
 
 type RemoveTrackOptions = {
     deferRuntimeEffects?: boolean;
@@ -166,6 +167,8 @@ export const removeTrack = inject({ eventBus: ArrangementEventBus })(
                 for (const repointed of repointedOutputs) {
                     effects.push(() => setTrackOutput(repointed.trackId, repointed.outputId));
                 }
+                // Removing a strip changes what an engaged solo has to silence.
+                effects.push(() => applySoloLogic());
                 effects.push(() => refreshToasterPadBindings(tracks, removedTrack.parentId));
                 if (!options.suppressRemovedEvent) {
                     effects.push(() => {

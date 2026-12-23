@@ -1,7 +1,9 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { asAudioNode, createMockAudioNode } from '#/helpers/__tests__/audioContext.mock';
+import { type Track } from '#/modules/Arrangement/stores';
+import { createTrack } from '#/modules/Arrangement/useCases';
 import { registerFaustDSP } from '#/modules/PluginHost/useCases';
 import * as synthVoices from '#/modules/Synth/useCases';
 import {
@@ -412,6 +414,86 @@ describe('playAuditionNote', () => {
         expect(toasterNoteOn).toHaveBeenCalledWith(1, 64, 48);
         stopNote();
         expect(toasterNoteOff).toHaveBeenCalledWith(1);
+    });
+});
+
+describe('playAuditionNote of a kit pad under solo', () => {
+    const noteOn = vi.fn<(pad: number, velocity: number, pitch: number) => void>();
+    const noteOff = vi.fn<(pad: number) => void>();
+
+    /** The solo is planned from the project store itself, past the spec's track store double. */
+    async function publish(tracks: Track[]): Promise<void> {
+        const { trackStore } =
+            await vi.importActual<typeof import('#/modules/Arrangement/stores')>('#/modules/Arrangement/stores');
+        trackStore.set({ tracks, selectedTrackId: null, ghostClips: [] });
+        mocks.trackStoreValue = { tracks };
+    }
+
+    function kitTracks({ soloed, soloSafe }: { soloed: string[]; soloSafe: string[] }): Track[] {
+        const track = (id: string, kind: Track['kind'], over: Partial<Track>): Track => ({
+            ...createTrack({ id, name: id, kind, withoutDefaultDevice: true }),
+            ...over,
+            soloed: soloed.includes(id),
+            soloSafe: soloSafe.includes(id),
+        });
+        const pad = { parentId: 'kit', outputId: 'kit' };
+        return [
+            track('kit', 'folder', {
+                devices: [
+                    { id: 'toaster-dev', name: 'Toaster', type: 'toaster', bypassed: false, parameterValues: {} },
+                ],
+            }),
+            track('pad-0', 'midi', pad),
+            track('pad-1', 'midi', pad),
+        ];
+    }
+
+    beforeEach(() => {
+        fillAudioEngineToken(audioEngine as unknown as Parameters<typeof fillAudioEngineToken>[0]);
+        noteOn.mockClear();
+        noteOff.mockClear();
+        mocks.previewIntents.current?.dispose();
+        mocks.previewIntents.current = createAudioPreviewIntents();
+        mocks.previewReady.current = undefined;
+        mocks.trackStrips.clear();
+        mocks.trackStrips.set('kit', {
+            gainNode: {} as AudioNode,
+            deviceNodes: [
+                { deviceId: 'toaster-dev', type: 'toaster', toasterControls: { ready: true, noteOn, noteOff } },
+            ],
+        });
+    });
+
+    afterEach(async () => {
+        await publish([]);
+    });
+
+    it.each([
+        { name: 'pad 1 is soloed', soloed: ['pad-1'], soloSafe: [], pads: [1] },
+        { name: 'nothing is soloed', soloed: [], soloSafe: [], pads: [0, 1] },
+        { name: 'the kit is Solo Safe', soloed: ['pad-1'], soloSafe: ['kit'], pads: [0, 1] },
+    ])('starts and releases pads $pads when $name', async ({ soloed, soloSafe, pads }) => {
+        await publish(kitTracks({ soloed, soloSafe }));
+
+        const stops = [playAuditionNote('pad-0', 48, 64), playAuditionNote('pad-1', 48, 64)];
+        for (const stop of stops) {
+            stop();
+        }
+
+        expect(noteOn.mock.calls.map(([pad]) => pad)).toEqual(pads);
+        expect(noteOff.mock.calls.map(([pad]) => pad)).toEqual(pads);
+    });
+
+    it("starts only the soloed pad's key when previewing on the kit folder itself", async () => {
+        await publish(kitTracks({ soloed: ['pad-1'], soloSafe: [] }));
+
+        const stops = [playAuditionNote('kit', 36, 64), playAuditionNote('kit', 37, 64)];
+        for (const stop of stops) {
+            stop();
+        }
+
+        expect(noteOn.mock.calls.map(([pad]) => pad)).toEqual([1]);
+        expect(noteOff.mock.calls.map(([pad]) => pad)).toEqual([1]);
     });
 });
 

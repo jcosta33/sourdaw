@@ -6035,11 +6035,6 @@
             "count": 3
         }
     },
-    "src/modules/Arrangement/services/applySoloLogic.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/Arrangement/services/collectTrackClipIds.ts": {
         "eslint/complexity": {
             "count": 1
@@ -7616,11 +7611,6 @@
     },
     "src/modules/Arrangement/useCases/timelineInteractions/hitTestClipEdge.ts": {
         "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
-    "src/modules/Arrangement/useCases/toggleTrackState/applySoloLogic.ts": {
-        "eslint/complexity": {
             "count": 1
         }
     },

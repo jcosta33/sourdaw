@@ -32,6 +32,7 @@ vi.mock('#/modules/AiRuntime/useCases', () => ({
 }));
 
 vi.mock('#/modules/Arrangement/stores', () => ({
+    readSoloWithheldPadTrackIds: () => new Set<string>(),
     sanitizeTrackSnapshot: vi.fn(),
     getTrackEligibility: vi.fn(),
     readMusicalRangeInputs: vi.fn(() => []),

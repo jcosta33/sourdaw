@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import { type Clip, trackStore } from '#/modules/Arrangement/stores';
+import { type Clip, deriveEffectiveAudibility, type Track, trackStore } from '#/modules/Arrangement/stores';
 import { resolveClipsWithComping } from '#/modules/Arrangement/useCases';
-import { ensureTrackStrip } from '#/modules/AudioEngine/useCases';
+import { ensureTrackStrip, getTrackStrip } from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { midiStore } from '#/modules/MIDI/stores';
 import { projectClipMidiEvents, projectCommittedGroove } from '#/modules/MIDI/useCases';
@@ -11,6 +11,7 @@ import { processYeastMidi } from '#/modules/Yeast/useCases';
 import { defaultTransportState } from '../../../models/TransportState';
 import { tempoMapStore } from '../../../stores/tempoMapStore';
 import { timeSignatureMapStore } from '../../../stores/timeSignatureMapStore';
+import { scheduleFrozenTrack } from '../scheduleFrozenTrack';
 import { scheduleMidiNotes } from '../scheduleMidiNotes';
 
 /** Types withheld only inside tests that exercise the generic admission guard. */
@@ -54,7 +55,8 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
         soloModeStore: actual.soloModeStore,
         takeLaneStore: actual.takeLaneStore,
         vcaGroupStore: actual.vcaGroupStore,
-        trackStore: { value: { tracks: [] } },
+        readSoloWithheldPadTrackIds: actual.readSoloWithheldPadTrackIds,
+        trackStore: actual.trackStore,
     };
 });
 vi.mock('#/modules/MIDI/stores', async (importOriginal) => ({
@@ -197,6 +199,11 @@ function midiClip(overrides: Record<string, unknown> = {}): Clip {
     } as Clip;
 }
 
+/** The session the scheduler and the real solo rule both read. */
+function publish(tracks: Track[]): void {
+    trackStore.set({ tracks, selectedTrackId: null, ghostClips: [] });
+}
+
 // Audit #4591 — a muted track's pre-fader (cue) sends keep feeding their bus:
 // the audio scheduler keeps such a track scheduled (FX-8 / #3651) and the
 // offline mixdown schedules it too (`resolveOfflineMixAudibility`). The MIDI
@@ -205,7 +212,7 @@ describe('scheduleMidiNotes — muted MIDI track with a pre-fader send', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         injectedWithheldDeviceTypes.clear();
-        (trackStore as { value: unknown }).value = { tracks: [] };
+        publish([]);
         (midiStore as { value: unknown }).value = null;
         (automationStore as { value: unknown }).value = null;
         (tempoMapStore as { value: unknown }).value = { changes: [] };
@@ -241,7 +248,7 @@ describe('scheduleMidiNotes — muted MIDI track with a pre-fader send', () => {
             sends: [{ id: 'send-1', busId: 'bus-verb', level: 1, preFader: true }],
         });
         const bus = midiTrack({ id: 'bus-verb', kind: 'bus', clips: [] });
-        (trackStore as { value: unknown }).value = { tracks: [synth, bus] };
+        publish([synth, bus]);
         (midiStore as { value: unknown }).value = {
             notesByClipId: { 'clip-1': [{ id: 'n1', pitch: 60, startBeat: 1, duration: 0.5, velocity: 100 }] },
         };
@@ -253,7 +260,7 @@ describe('scheduleMidiNotes — muted MIDI track with a pre-fader send', () => {
 
     it('still skips a muted MIDI track with no pre-fader send', async () => {
         const synth = midiTrack({ muted: true, clips: [midiClip()], sends: [] });
-        (trackStore as { value: unknown }).value = { tracks: [synth] };
+        publish([synth]);
         (midiStore as { value: unknown }).value = {
             notesByClipId: { 'clip-1': [{ id: 'n1', pitch: 60, startBeat: 1, duration: 0.5, velocity: 100 }] },
         };
@@ -271,7 +278,7 @@ describe('scheduleMidiNotes — muted MIDI track with a pre-fader send', () => {
             sends: [{ id: 'send-1', busId: 'bus-verb', level: 1, preFader: true }],
         });
         const bus = midiTrack({ id: 'bus-verb', kind: 'bus', disabled: false, clips: [] });
-        (trackStore as { value: unknown }).value = { tracks: [synth, bus] };
+        publish([synth, bus]);
         (midiStore as { value: unknown }).value = {
             notesByClipId: { 'clip-1': [{ id: 'n1', pitch: 60, startBeat: 1, duration: 0.5, velocity: 100 }] },
         };
@@ -289,7 +296,7 @@ describe('scheduleMidiNotes — muted MIDI track with a pre-fader send', () => {
             sends: [{ id: 'send-1', busId: 'bus-verb', level: 1, preFader: true }],
         });
         const bus = midiTrack({ id: 'bus-verb', kind: 'bus', disabled: true, clips: [] });
-        (trackStore as { value: unknown }).value = { tracks: [synth, bus] };
+        publish([synth, bus]);
         (midiStore as { value: unknown }).value = {
             notesByClipId: { 'clip-1': [{ id: 'n1', pitch: 60, startBeat: 1, duration: 0.5, velocity: 100 }] },
         };
@@ -297,5 +304,202 @@ describe('scheduleMidiNotes — muted MIDI track with a pre-fader send', () => {
         await scheduleMidiNotes(0, 4, 0, new Set<string>(), [], defaultTransportState, 120);
 
         expect(scheduleNote).not.toHaveBeenCalled();
+    });
+});
+
+// A solo-gated pad's own strip is closed, but its notes would still reach the
+// kit, whose shared reverb and delay leave through the folder strip the soloed
+// pad keeps open. The same solo cases and pads are pinned for the export in
+// `toasterSoloKitAudio.spec.ts`.
+describe('scheduleMidiNotes — Toaster pads under solo', () => {
+    const noteOn = vi.fn<(pad: number, velocity: number, note: number, sampleFrame?: number) => void>();
+    const padIds = ['pad-a', 'pad-b', 'pad-c'];
+
+    function padTrack(id: string, overrides: Record<string, unknown> = {}) {
+        return {
+            id,
+            kind: 'midi',
+            muted: false,
+            disabled: false,
+            soloed: false,
+            soloSafe: false,
+            parentId: 'toaster',
+            outputId: 'toaster',
+            followChordTrack: false,
+            devices: [],
+            sends: [],
+            clips: [midiClip({ id: `clip-${id}`, endBeat: 8 })],
+            freezeState: { status: 'unfrozen' },
+            ...overrides,
+        };
+    }
+
+    function session(soloed: readonly string[], padOverrides: Record<string, Record<string, unknown>> = {}) {
+        const bus = { muted: false, disabled: false, soloSafe: false, parentId: null, clips: [], sends: [] };
+        return [
+            {
+                ...bus,
+                id: 'toaster',
+                kind: 'folder',
+                outputId: 'drums',
+                devices: [{ id: 'kit', type: 'toaster', parameterValues: {} }],
+                freezeState: { status: 'unfrozen' },
+            },
+            ...padIds.map((id) => padTrack(id, padOverrides[id])),
+            { ...bus, id: 'drums', kind: 'bus', outputId: 'master', devices: [], freezeState: { status: 'unfrozen' } },
+        ].map((track) => ({ ...track, soloed: soloed.includes(track.id) })) as unknown as Track[];
+    }
+
+    function scheduleWindow(fromBeat: number, scheduled: Set<string>) {
+        return scheduleMidiNotes(fromBeat, fromBeat + 4, 0, scheduled, [], defaultTransportState, 120);
+    }
+
+    const postedPads = () => noteOn.mock.calls.map((call) => call[0]).sort((left, right) => left - right);
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        (automationStore as { value: unknown }).value = null;
+        (tempoMapStore as { value: unknown }).value = { changes: [] };
+        (timeSignatureMapStore as { value: unknown }).value = { changes: [] };
+        (midiStore as { value: unknown }).value = {
+            notesByClipId: Object.fromEntries(
+                [...padIds, 'synth'].map((id) => [
+                    `clip-${id}`,
+                    [1, 5].map((beat) => ({
+                        id: `${id}-${beat}`,
+                        pitch: 60,
+                        startBeat: beat,
+                        duration: 0.5,
+                        velocity: 100,
+                    })),
+                ])
+            ),
+        };
+        vi.mocked(resolveClipsWithComping).mockImplementation((_trackId, clips) =>
+            clips.map((clip) => ({
+                ...clip,
+                regionStartBeat: clip.startBeat,
+                regionEndBeat: clip.endBeat,
+                sourceStartBeat: clip.startBeat,
+            }))
+        );
+        vi.mocked(projectClipMidiEvents).mockImplementation((input) =>
+            input.events.map((event) => ({ ...event, startBeat: projectedStartBeat(input, event.startBeat) }))
+        );
+        vi.mocked(projectCommittedGroove).mockImplementation(({ events }) => events);
+        const strip = (trackId: string) =>
+            ({
+                gainNode: {},
+                preFaderTap: { connect: vi.fn() },
+                deviceNodes:
+                    trackId === 'toaster' ? [{ deviceId: 'kit', type: 'toaster', toasterControls: { noteOn } }] : [],
+            }) as never;
+        vi.mocked(ensureTrackStrip).mockImplementation(strip);
+        vi.mocked(getTrackStrip).mockImplementation(strip);
+        shouldPlayProbability.mockImplementation(() => true);
+    });
+
+    it.each([
+        ['nothing', [], [0, 1, 2]],
+        ['one pad', ['pad-a'], [0]],
+        ['two pads', ['pad-a', 'pad-b'], [0, 1]],
+        ['the Toaster folder', ['toaster'], [0, 1, 2]],
+        ['the drums bus', ['drums'], [0, 1, 2]],
+    ])('posts the audible pads to the kit when %s is soloed', async (_case, soloed, pads) => {
+        publish(session(soloed));
+
+        await scheduleWindow(0, new Set());
+
+        expect(postedPads()).toEqual(pads);
+    });
+
+    // pad-b's strip is gated, its dry sound passing the soloed folder by, but the
+    // kit's effects for it leave through that folder.
+    it('posts a master-routed pad while the Toaster folder is soloed', async () => {
+        publish(session(['toaster'], { 'pad-b': { outputId: 'master' } }));
+
+        await scheduleWindow(0, new Set());
+
+        expect(postedPads()).toEqual([0, 1, 2]);
+    });
+
+    it('posts every pad of a Solo Safe kit folder while an unrelated track is soloed', async () => {
+        const tracks = session([]).map((track) => (track.id === 'toaster' ? { ...track, soloSafe: true } : track));
+        const unrelated = midiTrack({
+            id: 'synth',
+            soloed: true,
+            disabled: false,
+            soloSafe: false,
+            outputId: 'master',
+            sends: [],
+        });
+        publish([...tracks, unrelated]);
+
+        await scheduleWindow(0, new Set());
+
+        expect(postedPads()).toEqual([0, 1, 2]);
+    });
+
+    it('posts the other pads again once the solo clears during playback', async () => {
+        const scheduled = new Set<string>();
+        publish(session(['pad-a']));
+        await scheduleWindow(0, scheduled);
+        expect(postedPads()).toEqual([0]);
+
+        noteOn.mockClear();
+        publish(session([]));
+        await scheduleWindow(4, scheduled);
+
+        expect(postedPads()).toEqual([0, 1, 2]);
+    });
+
+    // A folder that hosts no pad outputs has no strip, so soloing it engages nothing.
+    it('posts every pad when only an ordinary folder with no strip is soloed', async () => {
+        const folder = midiTrack({
+            id: 'group',
+            kind: 'folder',
+            soloed: true,
+            disabled: false,
+            soloSafe: false,
+            outputId: 'master',
+            sends: [],
+        });
+        publish([...session([]), folder]);
+
+        await scheduleWindow(0, new Set());
+
+        expect(postedPads()).toEqual([0, 1, 2]);
+    });
+
+    it('withholds a gated pad even when it has a pre-fader send, whose tap the gate closes', async () => {
+        const sends = [{ id: 'send-1', busId: 'drums', level: 1, preFader: true }];
+        publish(session(['pad-a'], { 'pad-b': { sends } }));
+
+        await scheduleWindow(0, new Set());
+
+        expect(postedPads()).toEqual([0]);
+    });
+
+    it('still hands a gated frozen pad to its frozen playback', async () => {
+        publish(session(['pad-a'], { 'pad-b': { freezeState: { status: 'frozen', frozenBufferId: 'frozen-b' } } }));
+
+        await scheduleWindow(0, new Set());
+
+        expect(vi.mocked(scheduleFrozenTrack).mock.calls.map((call) => call[0].id)).toEqual(['pad-b']);
+    });
+
+    it('still plays the notes of an ordinary solo-gated MIDI track', async () => {
+        const synth = padTrack('synth', { parentId: null, outputId: 'master' });
+        publish([...session(['pad-a']), synth as unknown as Track]);
+        const { soloGatedByTrackId } = deriveEffectiveAudibility({
+            tracks: trackStore.value!.tracks,
+            soloMode: 'sip',
+            stripTrackIds: new Set(trackStore.value!.tracks.map((track) => track.id)),
+        });
+        expect(soloGatedByTrackId.get('synth')).toBe(true);
+
+        await scheduleWindow(0, new Set());
+
+        expect(vi.mocked(scheduleNote)).toHaveBeenCalledTimes(1);
     });
 });

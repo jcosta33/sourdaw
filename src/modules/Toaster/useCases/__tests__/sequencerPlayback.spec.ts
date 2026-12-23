@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { Container } from '#/infra/di/Container';
+import { defaultSoloModeState, soloModeStore, trackStore, type Track } from '#/modules/Arrangement/stores';
+import { createTrack } from '#/modules/Arrangement/useCases';
 import { getAudioTime } from '#/modules/AudioEngine/useCases';
 import { defaultGrooveTemplateState, grooveTemplateStore } from '#/modules/MIDI/stores';
 import { assignGrooveTemplate, createGrooveTemplate } from '#/modules/MIDI/useCases';
@@ -19,11 +21,7 @@ import { TOASTER_ENGINE_MAP } from '../toasterEngineMap';
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
-        resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
-        findPadOutputHost: actual.findPadOutputHost,
-        hasPadOutputHost: actual.hasPadOutputHost,
-        findMidiTransformDevice: actual.findMidiTransformDevice,
-        isMidiTransformDevice: actual.isMidiTransformDevice,
+        ...actual,
         builtinSynthVoice: { read: vi.fn() },
         startFaustNote: vi.fn(),
         takesCarriedNativeNotes: vi.fn(() => false),
@@ -41,11 +39,6 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         discardNativeLiveHoldReleases: () => Promise.resolve(),
         sendNativeLiveMidiControl: () => Promise.resolve(true),
         sendNativeLiveMidiNote: () => Promise.resolve(true),
-        isBypassedNoteReceiver: actual.isBypassedNoteReceiver,
-        resolveDrumKitBy: actual.resolveDrumKitBy,
-        resolveDrumKitOutputGain: actual.resolveDrumKitOutputGain,
-        resolveLiveNoteControls: actual.resolveLiveNoteControls,
-        resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
     };
 });
 
@@ -496,5 +489,134 @@ describe('startSequencer', () => {
         expect(calls).toHaveLength(3);
         const expectedZeroEngine = [{ name: 'engineType', value: 0 }];
         expect(calls.map((hit) => hit.padParams)).toEqual([expectedZeroEngine, expectedZeroEngine, expectedZeroEngine]);
+    });
+});
+
+// A gated pad's hit would still reach the kit's shared effects through a folder
+// that a soloed pad keeps open. The planner and the stores are the real ones.
+describe('sequencer pads under solo', () => {
+    const PADS = [0, 1, 2];
+
+    function kitTracks(kitId: string, deviceId: string): Track[] {
+        const track = (id: string, kind: Track['kind'], over: Partial<Track>): Track => ({
+            ...createTrack({ id, name: id, kind, withoutDefaultDevice: true }),
+            ...over,
+        });
+        return [
+            track(kitId, 'folder', {
+                devices: [{ id: deviceId, name: 'Toaster', type: 'toaster', bypassed: false, parameterValues: {} }],
+            }),
+            ...PADS.map((pad) => track(`${kitId}-pad-${pad}`, 'midi', { parentId: kitId, outputId: kitId })),
+        ];
+    }
+
+    function publish({
+        soloed = [],
+        soloSafe = [],
+        disabled = [],
+    }: {
+        soloed?: string[];
+        soloSafe?: string[];
+        disabled?: string[];
+    }): void {
+        const tracks = [...kitTracks('kit', DEVICE), ...kitTracks('second-kit', OTHER)].map((track) => ({
+            ...track,
+            soloed: soloed.includes(track.id),
+            soloSafe: soloSafe.includes(track.id),
+            disabled: disabled.includes(track.id),
+        }));
+        trackStore.set({ tracks, selectedTrackId: null, ghostClips: [] });
+    }
+
+    function seedSequencer(deviceId: string): void {
+        const kit = kitWithStep(activeStep());
+        kit.patterns[0]!.tracks = PADS.map((padIndex) => ({ padIndex, steps: [activeStep()] }));
+        toasterStore.set({ ...toasterStore.value, [deviceId]: { ...defaultToasterState, kit } });
+    }
+
+    /** The pads handed a hit for this kit since the mock was last cleared. */
+    function scheduledPads(deviceId: string): number[] {
+        const hits = vi.mocked(scheduleToasterHit).mock.calls.map(([input]) => input);
+        const pads = hits.filter((hit) => hit.deviceId === deviceId).map((hit) => hit.padIndex);
+        return [...new Set(pads)].sort((left, right) => left - right);
+    }
+
+    beforeEach(() => {
+        Container.clear();
+        vi.useFakeTimers();
+        vi.clearAllMocks();
+        vi.mocked(getAudioTime).mockReturnValue(0);
+        toasterStore.set({});
+        soloModeStore.set(defaultSoloModeState);
+        grooveTemplateStore.set(structuredClone(defaultGrooveTemplateState));
+        transportStore.set({ ...transportStore.value!, tempo: 120 });
+        seedSequencer(DEVICE);
+        seedSequencer(OTHER);
+    });
+
+    afterEach(() => {
+        stopSequencer(DEVICE);
+        stopSequencer(OTHER);
+        vi.useRealTimers();
+        toasterStore.set({});
+        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+    });
+
+    it.each([
+        { name: 'one pad is soloed', soloed: ['kit-pad-1'], pads: [1] },
+        { name: 'nothing is soloed', soloed: [], pads: [0, 1, 2] },
+        { name: 'the kit folder is soloed', soloed: ['kit'], pads: [0, 1, 2] },
+    ])('schedules the audible pads when $name', ({ soloed, pads }) => {
+        publish({ soloed });
+
+        startSequencer(DEVICE, 120);
+
+        expect(scheduledPads(DEVICE)).toEqual(pads);
+    });
+
+    it.each([
+        { name: 'another pad is soloed', soloed: ['kit-pad-1'], soloSafe: [], pads: [1] },
+        { name: 'nothing is soloed', soloed: [], soloSafe: [], pads: [0, 1, 2] },
+        { name: 'the kit folder is soloed', soloed: ['kit'], soloSafe: [], pads: [0, 1, 2] },
+        { name: 'the kit folder is Solo Safe', soloed: ['kit-pad-1'], soloSafe: ['kit'], pads: [0, 1, 2] },
+    ])('schedules pads $pads with pad 0 disabled when $name', ({ soloed, soloSafe, pads }) => {
+        publish({ soloed, soloSafe, disabled: ['kit-pad-0'] });
+
+        startSequencer(DEVICE, 120);
+
+        expect(scheduledPads(DEVICE)).toEqual(pads);
+    });
+
+    it('returns the other pads on the next scheduled step once the solo clears', () => {
+        publish({ soloed: ['kit-pad-1'] });
+        startSequencer(DEVICE, 120);
+        expect(scheduledPads(DEVICE)).toEqual([1]);
+
+        publish({});
+        vi.mocked(scheduleToasterHit).mockClear();
+        vi.mocked(getAudioTime).mockReturnValue(2);
+        vi.advanceTimersByTime(2000);
+
+        expect(scheduledPads(DEVICE)).toEqual([0, 1, 2]);
+    });
+
+    it("leaves a second kit's pads alone while this kit's are withheld", () => {
+        publish({ soloed: ['kit-pad-0'], soloSafe: ['second-kit'] });
+
+        startSequencer(DEVICE, 120);
+        startSequencer(OTHER, 120);
+
+        expect(scheduledPads(OTHER)).toEqual([0, 1, 2]);
+        expect(scheduledPads(DEVICE)).toEqual([0]);
+    });
+
+    it("withholds a second kit's pads, pad 1 included, while this kit's pad 1 is soloed", () => {
+        publish({ soloed: ['kit-pad-1'] });
+
+        startSequencer(DEVICE, 120);
+        startSequencer(OTHER, 120);
+
+        expect(scheduledPads(DEVICE)).toEqual([1]);
+        expect(scheduledPads(OTHER)).toEqual([]);
     });
 });

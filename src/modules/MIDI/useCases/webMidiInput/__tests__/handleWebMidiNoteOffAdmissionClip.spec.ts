@@ -36,6 +36,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     const engine_double = { context: audio_clock, getTrackStrip: get_track_strip };
     return {
+        readSoloWithheldPadIndexes: actual.readSoloWithheldPadIndexes,
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         findPadOutputHost: actual.findPadOutputHost,
         hasPadOutputHost: actual.hasPadOutputHost,

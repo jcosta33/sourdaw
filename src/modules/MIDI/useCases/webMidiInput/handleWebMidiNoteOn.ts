@@ -37,6 +37,7 @@ import { resolveInstrumentTrack } from './resolveInstrumentTrack';
 import { resolveLiveInputNoteReceiver } from './resolveLiveInputNoteReceiver';
 import { resolveNativeNoteSink } from './resolveNativeNoteSink';
 import { retireDrainOfRemovedYeast } from './retireDrainOfRemovedYeast';
+import { startsToasterPad } from './startsToasterPad';
 import { velocityCalibration } from './velocityCalibration';
 import { voiceYeastNoteOn } from './voiceYeastNoteOn';
 
@@ -448,7 +449,7 @@ export const handleWebMidiNoteOn = inject({
                         }
                         pitchNote = 60;
                     }
-                    if (pad >= 0 && pad < 16) {
+                    if (startsToasterPad(deviceNode.deviceId, pad)) {
                         deviceNode.toasterControls.noteOn(pad, velocity, pitchNote, dispatchFrame);
                         noteData.toasterRoute = { deviceId: deviceNode.deviceId, pad };
                     }

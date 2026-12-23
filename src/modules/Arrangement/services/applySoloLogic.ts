@@ -8,13 +8,14 @@ export type SoloLogicAction =
 export type ApplySoloLogicInput = {
     tracks: readonly Track[];
     soloMode: SoloMode;
-    savedGains: ReadonlyMap<string, number>;
+    /** The strips an earlier plan held at unity, each still owed its fader gain. */
+    unityHeldTrackIds: ReadonlySet<string>;
     liveStripTrackIds: ReadonlySet<string>;
 };
 
 export type ApplySoloLogicOutput = {
     actions: SoloLogicAction[];
-    savedGains: ReadonlyMap<string, number>;
+    unityHeldTrackIds: ReadonlySet<string>;
     /**
      * FX-8 — the tracks solo is silencing *because they are not being listened
      * to*, as opposed to the tracks the user muted by hand. `actions` cannot
@@ -30,7 +31,29 @@ export type ApplySoloLogicOutput = {
      * the reverb tails of the material it was supposed to isolate.
      */
     soloGatedTrackIds: ReadonlySet<string>;
+    /**
+     * The kit pads whose notes solo withholds: gated pads whose kit folder is
+     * not being listened to either. A gated pad outside this set must still
+     * play, because the kit's effects for it leave through that folder.
+     */
+    withheldPadTrackIds: ReadonlySet<string>;
 };
+
+/**
+ * The kit folder a track is a pad of. A folder only has a live strip when it
+ * hosts pad outputs (`shouldCreateLiveTrackStrip`), so no device is read here.
+ */
+function findKitFolder(
+    track: Track,
+    allTracks: readonly Track[],
+    liveStripTrackIds: ReadonlySet<string>
+): Track | undefined {
+    const parent = allTracks.find((candidate) => candidate.id === track.parentId);
+    if (!parent || parent.kind !== 'folder' || parent.disabled || !liveStripTrackIds.has(parent.id)) {
+        return undefined;
+    }
+    return parent;
+}
 
 function isRoutedToSoloedTrack(
     track: Track,
@@ -58,19 +81,95 @@ function isRoutedToSoloedTrack(
     return isRoutedToSoloedTrack(outputTrack, allTracks, liveStripTrackIds, visited);
 }
 
-function restoreSavedGain(
-    trackId: string,
-    soloMode: SoloMode,
-    savedGains: Map<string, number>,
-    actions: SoloLogicAction[]
-): void {
-    if (soloMode === 'pfl' && savedGains.has(trackId)) {
-        const savedGain = savedGains.get(trackId);
-        if (savedGain !== undefined) {
-            actions.push({ type: 'setGain', trackId, gain: savedGain });
+/** Whether an engaged solo still plays this strip in its own right. */
+function isListenedTo(track: Track, allTracks: readonly Track[], liveStripTrackIds: ReadonlySet<string>): boolean {
+    return track.soloed || track.soloSafe || isRoutedToSoloedTrack(track, allTracks, liveStripTrackIds);
+}
+
+/**
+ * The strips a soloed strip is heard through: every output hop towards the
+ * master from each engaging solo and, for a kit pad, from its kit folder, which
+ * carries the pad's shared effects. The walk ends where the engines send audio
+ * straight to the master instead (no such track, a disabled one, one without a
+ * strip), and at a strip already collected, so a routing cycle terminates.
+ */
+function collectStripsPlayedThroughBySolos(
+    tracks: readonly Track[],
+    soloedTracks: readonly Track[],
+    liveStripTrackIds: ReadonlySet<string>
+): ReadonlySet<string> {
+    const playedThrough = new Set<string>();
+    for (const soloed of soloedTracks) {
+        const kitFolder = findKitFolder(soloed, tracks, liveStripTrackIds);
+        const firstHops = kitFolder ? [soloed.outputId, kitFolder.id] : [soloed.outputId];
+        for (const firstHop of firstHops) {
+            let outputId = firstHop;
+            while (outputId !== '' && outputId !== 'master' && outputId !== 'hw_out' && !playedThrough.has(outputId)) {
+                const outputTrack = tracks.find((candidate) => candidate.id === outputId);
+                if (!outputTrack || outputTrack.disabled || !liveStripTrackIds.has(outputTrack.id)) {
+                    break;
+                }
+                playedThrough.add(outputTrack.id);
+                outputId = outputTrack.outputId;
+            }
         }
-        savedGains.delete(trackId);
     }
+    return playedThrough;
+}
+
+function releaseUnityHold(track: Track, unityHeldTrackIds: Set<string>, actions: SoloLogicAction[]): void {
+    if (unityHeldTrackIds.delete(track.id)) {
+        actions.push({ type: 'setGain', trackId: track.id, gain: track.gain });
+    }
+}
+
+type SoloPlanContext = {
+    tracks: readonly Track[];
+    soloMode: SoloMode;
+    liveStripTrackIds: ReadonlySet<string>;
+    anySoloed: boolean;
+    playedThroughBySolos: ReadonlySet<string>;
+};
+
+type StripState = { muted: boolean; gated: boolean };
+
+function planStripState(track: Track, context: SoloPlanContext): StripState {
+    const { tracks, soloMode, liveStripTrackIds, anySoloed, playedThroughBySolos } = context;
+    if (track.disabled) {
+        return { muted: true, gated: true };
+    }
+    if (!anySoloed) {
+        return { muted: track.muted, gated: false };
+    }
+
+    const routedToSoloed = isRoutedToSoloedTrack(track, tracks, liveStripTrackIds);
+    // A strip routed into a soloed one follows that rule below, even when
+    // another solo also plays through it.
+    const onlyPlayedThroughBySolo = !track.soloed && !routedToSoloed && playedThroughBySolos.has(track.id);
+
+    // Solo-safe strips, and those only played through, stay open with only
+    // the user's own mute in force.
+    if (track.soloSafe || onlyPlayedThroughBySolo) {
+        return { muted: track.muted, gated: false };
+    }
+
+    const silencedBySolo = !track.soloed && !routedToSoloed;
+    // PFL listens past the user's own mute; solo-in-place keeps it.
+    if (soloMode === 'pfl') {
+        return { muted: silencedBySolo, gated: silencedBySolo };
+    }
+    return { muted: silencedBySolo || track.muted, gated: silencedBySolo };
+}
+
+/** Whether an engaged solo withholds this pad's notes: a gated pad of a kit that is not listened to. */
+function isWithheldPad(track: Track, state: StripState, context: SoloPlanContext): boolean {
+    const { tracks, liveStripTrackIds, anySoloed } = context;
+    // A disabled strip is gated with no solo too.
+    if (!state.gated || !anySoloed) {
+        return false;
+    }
+    const kitFolder = findKitFolder(track, tracks, liveStripTrackIds);
+    return kitFolder !== undefined && !isListenedTo(kitFolder, tracks, liveStripTrackIds);
 }
 
 // Authoritative solo/mute planner for the live engine. The offline exporter does
@@ -80,61 +179,47 @@ function restoreSavedGain(
 export function applySoloLogic({
     tracks,
     soloMode,
-    savedGains,
+    unityHeldTrackIds,
     liveStripTrackIds,
 }: ApplySoloLogicInput): ApplySoloLogicOutput {
-    const nextSavedGains = new Map(savedGains);
+    const nextUnityHeldTrackIds = new Set(unityHeldTrackIds);
     const actions: SoloLogicAction[] = [];
     const soloGatedTrackIds = new Set<string>();
-    const anySoloed = tracks.some(
+    const withheldPadTrackIds = new Set<string>();
+    const soloedTracks = tracks.filter(
         (track) => track.kind !== 'master' && !track.disabled && track.soloed && liveStripTrackIds.has(track.id)
     );
+    const context: SoloPlanContext = {
+        tracks,
+        soloMode,
+        liveStripTrackIds,
+        anySoloed: soloedTracks.length > 0,
+        playedThroughBySolos: collectStripsPlayedThroughBySolos(tracks, soloedTracks, liveStripTrackIds),
+    };
 
     for (const track of tracks) {
         if (!liveStripTrackIds.has(track.id) || track.kind === 'master') {
             continue;
         }
 
-        if (track.disabled) {
-            restoreSavedGain(track.id, soloMode, nextSavedGains, actions);
-            actions.push({ type: 'setMute', trackId: track.id, muted: true });
-            soloGatedTrackIds.add(track.id);
-            continue;
-        }
-
-        if (!anySoloed) {
-            restoreSavedGain(track.id, soloMode, nextSavedGains, actions);
-            actions.push({ type: 'setMute', trackId: track.id, muted: track.muted });
-            continue;
-        }
-
-        if (track.soloSafe) {
-            actions.push({ type: 'setMute', trackId: track.id, muted: track.muted });
-            continue;
-        }
-
-        const routedToSoloed = isRoutedToSoloedTrack(track, tracks, liveStripTrackIds);
-
-        if (soloMode === 'pfl' && track.soloed) {
-            if (!nextSavedGains.has(track.id)) {
-                nextSavedGains.set(track.id, track.gain);
-            }
+        // Only a strip this plan holds at unity stays owed its fader gain.
+        const heldAtUnity = soloMode === 'pfl' && track.soloed && !track.soloSafe && !track.disabled;
+        if (heldAtUnity) {
+            nextUnityHeldTrackIds.add(track.id);
             actions.push({ type: 'setGain', trackId: track.id, gain: 1.0 });
-            actions.push({ type: 'setMute', trackId: track.id, muted: false });
-        } else if (soloMode === 'pfl' && !track.soloed) {
-            actions.push({ type: 'setMute', trackId: track.id, muted: !routedToSoloed });
         } else {
-            const shouldMute = !track.soloed && !routedToSoloed;
-            actions.push({ type: 'setMute', trackId: track.id, muted: shouldMute || track.muted });
+            releaseUnityHold(track, nextUnityHeldTrackIds, actions);
         }
 
-        // Disabled tracks returned above as gated regardless of solo; solo-safe
-        // and soloed tracks returned above or are explicitly audible; everything
-        // else that solo is silencing is gated while a solo is engaged.
-        if (!track.soloed && !routedToSoloed) {
+        const state = planStripState(track, context);
+        actions.push({ type: 'setMute', trackId: track.id, muted: state.muted });
+        if (state.gated) {
             soloGatedTrackIds.add(track.id);
+        }
+        if (isWithheldPad(track, state, context)) {
+            withheldPadTrackIds.add(track.id);
         }
     }
 
-    return { actions, savedGains: nextSavedGains, soloGatedTrackIds };
+    return { actions, unityHeldTrackIds: nextUnityHeldTrackIds, soloGatedTrackIds, withheldPadTrackIds };
 }

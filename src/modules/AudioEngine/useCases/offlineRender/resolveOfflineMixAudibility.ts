@@ -25,7 +25,7 @@ export function resolveOfflineMixAudibility(input: ReturnType<typeof captureOffl
             .filter((track) => projectTracks.filter((candidate) => candidate.id === track.id).length === 1)
             .map((track) => track.id)
     );
-    const { audibleByTrackId, soloGatedByTrackId } = deriveEffectiveAudibility({
+    const { audibleByTrackId, soloGatedByTrackId, withheldPadTrackIds } = deriveEffectiveAudibility({
         tracks: projectTracks,
         soloMode: input.soloMode,
         stripTrackIds,
@@ -57,5 +57,13 @@ export function resolveOfflineMixAudibility(input: ReturnType<typeof captureOffl
     });
     const scheduledTracks = [...sourceTracks, ...cueSendOnlyTracks];
 
-    return { allRenderableTracks, sourceTracks, scheduledTracks, soloGatedByTrackId, busTrackIds, trackTrackIds };
+    return {
+        allRenderableTracks,
+        sourceTracks,
+        scheduledTracks,
+        soloGatedByTrackId,
+        withheldPadTrackIds,
+        busTrackIds,
+        trackTrackIds,
+    };
 }

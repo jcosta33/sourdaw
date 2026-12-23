@@ -157,8 +157,15 @@ export function resolveOfflineMixPlan(
     // matching what `createWebAudioEngine.setMasterGain` clamps live playback to.
     const masterGainValue = Math.max(0, Math.min(FADER_MAX_GAIN, (transport?.masterGain ?? 80) / 100));
 
-    const { allRenderableTracks, sourceTracks, scheduledTracks, soloGatedByTrackId, busTrackIds, trackTrackIds } =
-        resolveOfflineMixAudibility(input);
+    const {
+        allRenderableTracks,
+        sourceTracks,
+        scheduledTracks,
+        soloGatedByTrackId,
+        withheldPadTrackIds,
+        busTrackIds,
+        trackTrackIds,
+    } = resolveOfflineMixAudibility(input);
     // Snapshot once: every strip and every gain lane in this render must see
     // the same group levels, however long the render takes.
     const vcaGroups = input.vcaGroups;
@@ -191,6 +198,7 @@ export function resolveOfflineMixPlan(
         scheduledTracks,
         contributingTrackIds,
         soloGatedByTrackId,
+        withheldPadTrackIds,
         vcaMultiplierByTrackId,
         renderContext: {
             ...renderContext,

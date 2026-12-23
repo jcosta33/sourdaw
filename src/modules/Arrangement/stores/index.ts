@@ -64,6 +64,7 @@ export { isFrozenTrackRefusingRecording } from './frozenTrackRecording';
 // solo planner into a per-track audibility map the offline exporter consumes,
 // closing the store-vs-engine solo split without duplicating the math (OE-4).
 export { deriveEffectiveAudibility, hasActiveSolo } from './effectiveAudibility';
+export { readSoloWithheldPadTrackIds } from './readSoloWithheldPadTrackIds';
 export type { EffectiveAudibility, EffectiveAudibilityInput } from './effectiveAudibility';
 export { soloModeStore, defaultSoloModeState } from './soloModeStore';
 export type { SoloModeState } from './soloModeStore';

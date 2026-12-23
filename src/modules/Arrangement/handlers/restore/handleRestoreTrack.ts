@@ -21,6 +21,7 @@ import { readCreatedTrackIdFromAction } from '../../useCases/readCreatedTrackIdF
 import { refreshToasterPadBindings } from '../../useCases/refreshToasterPadBindings';
 import { restoreTrackMatchesState } from '../../useCases/restoreTrackMatchesState';
 import { setTrackState } from '../../useCases/setTrackState';
+import { applySoloLogic } from '../../useCases/toggleTrackState/applySoloLogic';
 import { getPlannedTrackState } from '../getPlannedTrackState';
 import { forgetDiscardedPluginStates, overlayDiscardedPluginStates } from '../track/discardedPluginStateCarry';
 
@@ -147,6 +148,8 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
                     ...routingPatches.map((patch) => () => {
                         projectTrackToLiveStrip({ trackId: patch.trackId, deferSidechainWiring: true });
                     }),
+                    // Each projection re-plans only its own strip; the returning track changes the others too.
+                    () => applySoloLogic(),
                     () => rearmCommittedTrackInputMonitoring(alpha.payload.trackId),
                     () => refreshToasterPadBindings(tracks, trackParentId),
                     finalizeSidechainRestore
@@ -190,6 +193,7 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
                     }
                 }
                 effects.push(
+                    () => applySoloLogic(),
                     () => rearmCommittedTrackInputMonitoring(committedTrack.id),
                     () => refreshToasterPadBindings(committedState.tracks, committedTrack.parentId),
                     () => wireSidechainRoutes()

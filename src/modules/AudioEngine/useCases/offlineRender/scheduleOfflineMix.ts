@@ -128,6 +128,7 @@ export async function scheduleOfflineMix(args: ScheduleInput): Promise<AudioBuff
             // Same multiplier the strip was seeded with, so a gain lane on a
             // VCA-member track rides its group instead of nullifying it.
             vcaMultiplier: vcaMultiplierByTrackId.get(track.id) ?? 1,
+            withheldPadTrackIds: plan.withheldPadTrackIds,
             abortSignal,
         });
 

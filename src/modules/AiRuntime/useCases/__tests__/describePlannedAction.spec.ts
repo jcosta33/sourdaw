@@ -14,6 +14,7 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
     sanitizeTrackSnapshot: (await importOriginal<typeof import('#/modules/Arrangement/stores')>())
         .sanitizeTrackSnapshot,
     isFrozenTrackRefusingRecording: vi.fn(() => false),
+    readSoloWithheldPadTrackIds: () => new Set<string>(),
     readMusicalRangeInputs: vi.fn(() => []),
     timelineEditingStore: { value: null },
     getGainEnvelopeSeries: vi.fn(),

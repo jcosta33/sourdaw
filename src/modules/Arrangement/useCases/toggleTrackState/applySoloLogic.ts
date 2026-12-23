@@ -1,11 +1,11 @@
 import { hostsPadOutputs, setTrackGain, setTrackMute, setTrackSoloGate } from '#/modules/AudioEngine/useCases';
 
 import { applySoloLogic as calculateSoloLogic } from '../../services/applySoloLogic';
+import { readLiveStripTrackIds } from '../../stores/liveStripTrackIds';
 import { soloModeStore } from '../../stores/soloModeStore';
-import { shouldCreateLiveTrackStrip } from '../../stores/trackEligibility';
 import { getTrackStoreState } from '../getTrackStoreState';
 
-let savedGains = new Map<string, number>();
+let unityHeldTrackIds: ReadonlySet<string> = new Set();
 
 type ApplySoloLogicUseCaseInput = {
     applyActions?: boolean;
@@ -13,37 +13,21 @@ type ApplySoloLogicUseCaseInput = {
     trackId?: string;
 };
 
-export function applySoloLogic({
-    applyActions = true,
-    resetSavedGains = false,
-    trackId,
-}: ApplySoloLogicUseCaseInput = {}): void {
-    if (resetSavedGains) {
-        savedGains = new Map();
-    }
-    const state = getTrackStoreState();
-    if (!state) {
-        return;
-    }
+type ApplyStripActionsInput = {
+    plan: ReturnType<typeof calculateSoloLogic>;
+    applyActions: boolean;
+    trackId: string | undefined;
+};
 
-    const liveStripTrackIds = new Set(
-        state.tracks
-            .filter(
-                (track) =>
-                    shouldCreateLiveTrackStrip(track, hostsPadOutputs) &&
-                    state.tracks.filter((candidate) => candidate.id === track.id).length === 1
-            )
-            .map((track) => track.id)
-    );
-    const result = calculateSoloLogic({
-        tracks: state.tracks,
-        soloMode: soloModeStore.value?.soloMode ?? 'sip',
-        savedGains,
-        liveStripTrackIds,
-    });
-
-    for (const action of result.actions) {
+/** Writes the planned strip actions and returns the unity holds still owed afterwards. */
+function applyStripActions({ plan, applyActions, trackId }: ApplyStripActionsInput): ReadonlySet<string> {
+    const nextUnityHeldTrackIds = new Set(plan.unityHeldTrackIds);
+    for (const action of plan.actions) {
         if (!applyActions || (trackId && action.trackId !== trackId)) {
+            // A fader gain that was not written back is still owed.
+            if (action.type === 'setGain' && unityHeldTrackIds.has(action.trackId)) {
+                nextUnityHeldTrackIds.add(action.trackId);
+            }
             continue;
         }
         if (action.type === 'setGain') {
@@ -53,6 +37,31 @@ export function applySoloLogic({
 
         setTrackMute(action.trackId, action.muted);
     }
+    return nextUnityHeldTrackIds;
+}
+
+export function applySoloLogic({
+    applyActions = true,
+    resetSavedGains = false,
+    trackId,
+}: ApplySoloLogicUseCaseInput = {}): void {
+    if (resetSavedGains) {
+        unityHeldTrackIds = new Set();
+    }
+    const state = getTrackStoreState();
+    if (!state) {
+        return;
+    }
+
+    const liveStripTrackIds = readLiveStripTrackIds(state.tracks, hostsPadOutputs);
+    const result = calculateSoloLogic({
+        tracks: state.tracks,
+        soloMode: soloModeStore.value?.soloMode ?? 'sip',
+        unityHeldTrackIds,
+        liveStripTrackIds,
+    });
+
+    const nextUnityHeldTrackIds = applyStripActions({ plan: result, applyActions, trackId });
 
     // FX-8 — the mute actions above cannot carry solo-in-place on their own. They
     // land on `postFaderGain`, which is downstream of the pre-fader send tap, so a
@@ -69,5 +78,5 @@ export function applySoloLogic({
         }
     }
 
-    savedGains = new Map(result.savedGains);
+    unityHeldTrackIds = nextUnityHeldTrackIds;
 }

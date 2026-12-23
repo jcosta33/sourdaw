@@ -1,5 +1,5 @@
 import { isDeviceReleaseAdmitted } from '#/infra/release/deviceReleaseAdmission';
-import { type Track, trackStore } from '#/modules/Arrangement/stores';
+import { readSoloWithheldPadTrackIds, type Track, trackStore } from '#/modules/Arrangement/stores';
 import { getSynthParamsForTrack } from '#/modules/Arrangement/useCases';
 import {
     applyNoteExpression,
@@ -102,8 +102,16 @@ function collectEnabledBusIds(tracks: readonly Track[]): ReadonlySet<string> {
     );
 }
 
-function shouldWithholdTrackMidi(track: Track, busTrackIds: ReadonlySet<string>): boolean {
+function shouldWithholdTrackMidi(
+    track: Track,
+    busTrackIds: ReadonlySet<string>,
+    withheldPadTrackIds: ReadonlySet<string>
+): boolean {
     if (track.disabled) {
+        return true;
+    }
+    // A frozen pad plays its own buffer, which its closed strip covers.
+    if (withheldPadTrackIds.has(track.id) && !frozenBufferIdOf(track)) {
         return true;
     }
     return track.muted && !track.sends.some((send) => send.preFader && busTrackIds.has(send.busId));
@@ -519,6 +527,7 @@ export async function scheduleMidiNotes(
         return;
     }
     const voice = builtinSynthVoice.read('scheduleMidiNotes');
+    const withheldPadTrackIds = readSoloWithheldPadTrackIds(hostsPadOutputs);
 
     // The frozen path's window floor (#4784) binds on the same emissions the
     // audio-clip twin's does — a wrap handover or a landing, where the window
@@ -777,7 +786,7 @@ export async function scheduleMidiNotes(
                 onTrackComplete?.(track.id);
             }
         };
-        if (shouldWithholdTrackMidi(track, busTrackIds)) {
+        if (shouldWithholdTrackMidi(track, busTrackIds, withheldPadTrackIds)) {
             noteStoredControllersTrackMuteWithheld(track.id);
             completeTrack();
             continue;

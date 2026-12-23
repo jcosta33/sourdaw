@@ -39,7 +39,7 @@ describe('applySoloLogic use case', () => {
         mocks.soloModeStore.value = { soloMode: 'pfl' };
     });
 
-    it('reads track and solo mode state, applies the calculation, and persists saved gains', () => {
+    it('reads track and solo mode state, applies the calculation, and persists unity holds', () => {
         const track = TrackDummy.create({ id: 't1', gain: 0.5, soloed: true });
         const state = { tracks: [track], selectedTrackId: null };
         const firstResult: ApplySoloLogicOutput = {
@@ -47,13 +47,15 @@ describe('applySoloLogic use case', () => {
                 { type: 'setGain', trackId: 't1', gain: 1 },
                 { type: 'setMute', trackId: 't1', muted: false },
             ],
-            savedGains: new Map([['t1', 0.5]]),
+            unityHeldTrackIds: new Set(['t1']),
             soloGatedTrackIds: new Set(),
+            withheldPadTrackIds: new Set(),
         };
         const secondResult: ApplySoloLogicOutput = {
             actions: [{ type: 'setGain', trackId: 't1', gain: 0.5 }],
-            savedGains: new Map(),
+            unityHeldTrackIds: new Set(),
             soloGatedTrackIds: new Set(),
+            withheldPadTrackIds: new Set(),
         };
         mocks.getTrackStoreState.mockReturnValue(state);
         mocks.calculateSoloLogic.mockReturnValueOnce(firstResult).mockReturnValueOnce(secondResult);
@@ -64,18 +66,43 @@ describe('applySoloLogic use case', () => {
         expect(mocks.calculateSoloLogic).toHaveBeenNthCalledWith(1, {
             tracks: state.tracks,
             soloMode: 'pfl',
-            savedGains: new Map(),
+            unityHeldTrackIds: new Set(),
             liveStripTrackIds: new Set(['t1']),
         } satisfies ApplySoloLogicInput);
         expect(mocks.calculateSoloLogic).toHaveBeenNthCalledWith(2, {
             tracks: state.tracks,
             soloMode: 'pfl',
-            savedGains: new Map([['t1', 0.5]]),
+            unityHeldTrackIds: new Set(['t1']),
             liveStripTrackIds: new Set(['t1']),
         } satisfies ApplySoloLogicInput);
         expect(mocks.setTrackGain).toHaveBeenNthCalledWith(1, 't1', 1);
         expect(mocks.setTrackMute).toHaveBeenNthCalledWith(1, 't1', false);
         expect(mocks.setTrackGain).toHaveBeenNthCalledWith(2, 't1', 0.5);
+    });
+
+    it('keeps a strip owed when it was not asked to give the gain back', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [TrackDummy.create({ id: 't1' }), TrackDummy.create({ id: 't2' })],
+            selectedTrackId: null,
+        });
+        const plan = (actions: ApplySoloLogicOutput['actions'], unityHeldTrackIds: string[]) => ({
+            actions,
+            unityHeldTrackIds: new Set(unityHeldTrackIds),
+            soloGatedTrackIds: new Set<string>(),
+            withheldPadTrackIds: new Set<string>(),
+        });
+        mocks.calculateSoloLogic
+            .mockReturnValueOnce(plan([{ type: 'setGain', trackId: 't1', gain: 1 }], ['t1']))
+            .mockReturnValueOnce(plan([{ type: 'setGain', trackId: 't1', gain: 0.5 }], []))
+            .mockReturnValueOnce(plan([], []));
+
+        applySoloLogic({ resetSavedGains: true });
+        applySoloLogic({ trackId: 't2' });
+        applySoloLogic();
+
+        expect(mocks.calculateSoloLogic).toHaveBeenLastCalledWith(
+            expect.objectContaining({ unityHeldTrackIds: new Set(['t1']) })
+        );
     });
 
     it('does not calculate or write when Arrangement state is unavailable', () => {
@@ -103,7 +130,7 @@ describe('applySoloLogic use case', () => {
         });
         mocks.calculateSoloLogic.mockReturnValue({
             actions: [],
-            savedGains: new Map(),
+            unityHeldTrackIds: new Set(),
             soloGatedTrackIds: new Set(),
         });
 
@@ -123,7 +150,7 @@ describe('applySoloLogic use case', () => {
         mocks.getTrackStoreState.mockReturnValue({ tracks: [lead, strings], selectedTrackId: null });
         mocks.calculateSoloLogic.mockReturnValue({
             actions: [],
-            savedGains: new Map(),
+            unityHeldTrackIds: new Set(),
             soloGatedTrackIds: new Set(['strings']),
         });
 
@@ -140,7 +167,7 @@ describe('applySoloLogic use case', () => {
         });
         mocks.calculateSoloLogic.mockReturnValue({
             actions: [],
-            savedGains: new Map(),
+            unityHeldTrackIds: new Set(),
             soloGatedTrackIds: new Set(['lead']),
         });
 
@@ -155,7 +182,7 @@ describe('applySoloLogic use case', () => {
         mocks.getTrackStoreState.mockReturnValue({ tracks: [lead, strings], selectedTrackId: null });
         mocks.calculateSoloLogic.mockReturnValue({
             actions: [],
-            savedGains: new Map(),
+            unityHeldTrackIds: new Set(),
             soloGatedTrackIds: new Set(['strings']),
         });
 

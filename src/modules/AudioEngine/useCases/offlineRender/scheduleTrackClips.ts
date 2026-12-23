@@ -165,6 +165,12 @@ export type ScheduleTrackClipsInput = {
     deviceEntriesByTrack?: ReadonlyMap<string, DeviceNodeEntry[]>;
     /** Full mix honors child-track mute; isolated stem/bounce renders include it. */
     honorMuted?: boolean;
+    /**
+     * The mix plan's Toaster pads that solo keeps out of the kit, whose shared
+     * effects would otherwise sound them. Stems, freeze and bounce omit it: they
+     * render a track whatever is soloed.
+     */
+    withheldPadTrackIds?: ReadonlySet<string>;
     regionStartBeat?: number;
     /**
      * False bakes the take without the track's automation moves — a bounce
@@ -224,6 +230,21 @@ function resolveRegionBoundSeconds(regionEndSeconds: number | undefined): number
     return regionEndSeconds ?? Number.POSITIVE_INFINITY;
 }
 
+/** Whether a Toaster pad stays out of the kit: muted where mutes are honoured, disabled, or withheld by solo. */
+function isPadKeptOutOfKit(
+    pad: Track,
+    honorMuted: boolean,
+    withheldPadTrackIds: ReadonlySet<string> | undefined
+): boolean {
+    if (honorMuted && pad.muted) {
+        return true;
+    }
+    if (pad.disabled) {
+        return true;
+    }
+    return withheldPadTrackIds?.has(pad.id) ?? false;
+}
+
 export async function scheduleTrackClips({
     captured,
     latency,
@@ -246,6 +267,7 @@ export async function scheduleTrackClips({
     allTracks,
     deviceEntriesByTrack,
     honorMuted = true,
+    withheldPadTrackIds,
     regionStartBeat = 0,
     includeAutomation = true,
     vcaMultiplier = 1,
@@ -470,7 +492,8 @@ export async function scheduleTrackClips({
         const children = allTracks.filter((time) => time.parentId === track.id);
         for (let index = 0; index < children.length; index++) {
             const childTrack = children[index];
-            if (!childTrack || (honorMuted && childTrack.muted) || childTrack.disabled) {
+            // Skipped after indexing, so the other pads keep their numbers.
+            if (!childTrack || isPadKeptOutOfKit(childTrack, honorMuted, withheldPadTrackIds)) {
                 continue;
             }
             const childClips = resolveTrackClipsWithComping(
