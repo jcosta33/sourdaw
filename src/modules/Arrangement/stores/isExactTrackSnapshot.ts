@@ -2,9 +2,9 @@ import { readPortablePluginId } from '#/utils/readPortablePluginId';
 import { isRecord } from '#/utils/structuralEquality';
 import { MAX_TRACK_HEIGHT, MIN_TRACK_HEIGHT } from '#/utils/trackHeightLimits';
 
-import { isClipShape } from './isExactClipSnapshot';
-
 import { PAN_FIELD_FULL_SCALE, type Track } from '../models/Track';
+
+import { isClipShape } from './isExactClipSnapshot';
 
 const TRACK_KINDS: ReadonlySet<string> = new Set(['audio', 'midi', 'bus', 'master', 'folder']);
 const INPUT_MONITORING_MODES: ReadonlySet<string> = new Set(['auto', 'on', 'off']);
