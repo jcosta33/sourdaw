@@ -50,6 +50,9 @@ const ChordPowerToggle = ({ enabled, pending, onToggle }: ChordPowerToggleProps)
     </Tooltip>
 );
 
+/** Shared with the spacer that holds this button's place, so adding the first chord moves nothing. */
+const CLEAR_SLOT_CLASS = 'size-4 shrink-0';
+
 type ChordClearButtonProps = { pending: boolean; onClear: () => void };
 
 const ChordClearButton = ({ pending, onClear }: ChordClearButtonProps): ReactElement => (
@@ -59,7 +62,10 @@ const ChordClearButton = ({ pending, onClear }: ChordClearButtonProps): ReactEle
                 variant="bare"
                 size="bare"
                 type="button"
-                className="size-4 rounded-sm flex items-center justify-center text-text-tertiary hover:text-destructive hover:bg-destructive/10 transition-colors"
+                className={cn(
+                    CLEAR_SLOT_CLASS,
+                    'rounded-sm flex items-center justify-center text-text-tertiary hover:text-destructive hover:bg-destructive/10 transition-colors'
+                )}
                 aria-label="Clear all chords"
                 disabled={pending}
                 onClick={onClear}
@@ -102,7 +108,11 @@ export const ChordTrackControls = ({
             </Button>
             {showAddMenu ? <ChordPickerPopover onPick={onQuickAdd} /> : null}
         </div>
-        {eventCount > 0 ? <ChordClearButton pending={pending} onClear={onClear} /> : null}
+        {eventCount > 0 ? (
+            <ChordClearButton pending={pending} onClear={onClear} />
+        ) : (
+            <span aria-hidden="true" className={CLEAR_SLOT_CLASS} />
+        )}
     </Row>
 );
 
