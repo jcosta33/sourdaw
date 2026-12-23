@@ -1,19 +1,15 @@
 import { clampMidiData7, clampVelocity, DEFAULT_NOTE_PROBABILITY, DEFAULT_NOTE_VELOCITY } from '#/utils/midiData';
 
 import { pitchBendLaneKey } from './pitchBendLaneKey';
-import {
-    reconcileCarriedBendRanges,
-    type CarriedBendRecording,
-    type EditedClipHead,
-    type PlacedCarriedBendRangeMessage,
-} from './reconcileCarriedBendRanges';
-import {
-    carriedBendReturnIdKey,
-    isRegisteredParameterController,
-    reconcileRegisteredParameterMessages,
-    type ChannelRegisteredParameterMessage,
-} from './registeredParameterState';
 import { sliceMidiNoteExtent } from './sliceMidiNoteExtent';
+import {
+    applyCarriedBendBeats,
+    applyRetainedCarriedBendBeats,
+    placeSplitEvents,
+    registeredParameterCarry,
+    splitSourceEvents,
+    type SplitEventRow,
+} from './splitSourceMidiEvents';
 
 import type { MidiCC, MidiNote, MidiPitchBend } from '../models/MidiNote';
 
@@ -498,267 +494,6 @@ function splitSourceNotes(
     return { status: 'ready', left: leftNotes, right: rightNotes };
 }
 
-type SplitEventRow = { id: string; beat: number };
-
-/**
- * Rows that are messages to a per-channel state machine, not values of a lane. A lane's last value says
- * nothing of the state the machine is in (the Null RPN comes after the data entry it closes), so the cut
- * carries the state itself: `declare` returns the rows, on the right clip's origin, that bring a fresh machine
- * to the state the rows before the cut leave, and any that must precede the rows after the cut.
- */
-type StateMessageCarry<TRow extends SplitEventRow> = {
-    isStateMessage: (event: TRow) => boolean;
-    declare: (input: {
-        /** The state messages before the cut, in beat order with source order breaking ties. */
-        before: readonly TRow[];
-        existingRightEvents: readonly TRow[];
-        /** The rows after the cut, rebased onto the right clip's origin. */
-        moved: readonly TRow[];
-        createId: (key: string) => string;
-    }) => DeclaredStateRows<TRow>;
-};
-
-type DeclaredStateRows<TRow> = {
-    /** Ahead of every other row on the right clip's origin. */
-    origin: TRow[];
-    /** Ahead of the rows after the cut that share their beat. */
-    beforeMoved: TRow[];
-};
-
-type SplitEventsInput<TRow extends SplitEventRow> = {
-    events: TRow[];
-    command: Extract<MidiGlobalTimeCommand, { type: 'split-notes' }>;
-    existingRightEvents: readonly TRow[];
-    /** Rows that share a key share one controller lane; the lane's value in force at the cut is carried per key. */
-    laneKey: (event: TRow) => string;
-    /**
-     * Whether the rows carried onto the right clip's origin keep the order they were recorded in (by beat, rows on
-     * one beat in source order) rather than the order their lanes first appear. A player that reads the last of them that reaches a note needs it (pitch
-     * bend, whose lanes overlap); a controller lane's carry is the only one of its lane.
-     */
-    carriesInRecordedOrder?: boolean;
-    idPrefix: string;
-    stateMessages?: StateMessageCarry<TRow>;
-};
-
-type SplitEventsResult<TRow extends SplitEventRow> =
-    | { status: 'rejected' }
-    | {
-          status: 'ready';
-          left: TRow[];
-          right: TRow[];
-          /** The source rows before the cut whose values the right clip opens with, as the source holds them. */
-          carriedFromBefore: TRow[];
-          /** The rows after the cut, rebased onto the right clip's origin. */
-          moved: TRow[];
-      };
-
-/** What the right clip's bend lane takes from the cut: the rows it carries onto its origin, and the rows after it. */
-type RightClipBends = {
-    carried: readonly CarriedBendRecording[];
-    moved: readonly MidiPitchBend[];
-    onCarriedBendBeats?: (beats: number[]) => void;
-};
-
-function placeDeclaration(
-    messages: readonly ChannelRegisteredParameterMessage[],
-    beat: number,
-    createId: (index: number) => string
-): MidiCC[] {
-    return messages.map(({ channel, controller, value }, index) => ({
-        id: createId(index),
-        controller,
-        value,
-        beat,
-        channel,
-    }));
-}
-
-function placePlacedMessages(
-    messages: readonly PlacedCarriedBendRangeMessage[],
-    createId: (index: number) => string
-): MidiCC[] {
-    return messages.map(({ channel, controller, value, beat }, index) => ({
-        id: createId(index),
-        controller,
-        value,
-        beat,
-        channel,
-    }));
-}
-
-/**
- * The origin rows that declare, per channel, the registered-parameter state the control changes before the
- * cut leave, so the right clip's bend range and selection are those of the source at the cut. A channel whose
- * state the target already opens on keeps its own, as a lane starting at the origin does.
- *
- * A bend carried onto the origin was read, in the source, under the state it was recorded in; on the right clip
- * it is an ordinary row at the origin. Its channel is therefore brought to that state on the origin, after the
- * declaration, and back to the state at the cut just after the origin (`reconcileCarriedBendRanges`,
- * `carriedBendReturnBeat`), unless a row of the right clip's own addresses the channel on its origin.
- */
-function declareRegisteredParameterRows(
-    { before, existingRightEvents, moved, createId }: Parameters<StateMessageCarry<MidiCC>['declare']>[0],
-    bends: RightClipBends
-): DeclaredStateRows<MidiCC> {
-    const owned = new Set(
-        existingRightEvents
-            .filter((event) => event.beat === 0 && isRegisteredParameterController(event.controller))
-            .map((event) => event.channel)
-    );
-    const target = before.filter((event) => !owned.has(event.channel));
-    const declaration = reconcileRegisteredParameterMessages({ current: [], target });
-    const head: EditedClipHead = { beat: 0, bends: bends.moved, controlChanges: moved };
-    const indexedCarried = bends.carried
-        .map((entry, index) => ({ entry, index }))
-        .filter(({ entry }) => !owned.has(entry.channel));
-    const carried = reconcileCarriedBendRanges({
-        opening: declaration,
-        before: target,
-        carried: indexedCarried.map(({ entry }) => entry),
-        head,
-    });
-    const carriedBendBeats = bends.carried.map(() => 0);
-    for (const [filteredIndex, { index }] of indexedCarried.entries()) {
-        const beat = carried.carriedBeats[filteredIndex];
-        if (beat !== undefined) {
-            carriedBendBeats[index] = beat;
-        }
-    }
-    bends.onCarriedBendBeats?.(carriedBendBeats);
-    const placedOnHead = placePlacedMessages(carried.onHead, (index) => createId(`rpn-carried-${index}`));
-    const placedAfterHead = placePlacedMessages(carried.afterHead, (index) => createId(carriedBendReturnIdKey(index)));
-    return {
-        origin: [
-            ...placeDeclaration(declaration, 0, (index) => createId(`rpn-${index}`)),
-            ...placedOnHead.filter((row) => row.beat === 0),
-        ],
-        beforeMoved: [...placedOnHead.filter((row) => row.beat > 0), ...placedAfterHead],
-    };
-}
-
-function registeredParameterCarry(bends: RightClipBends): StateMessageCarry<MidiCC> {
-    return {
-        isStateMessage: (event) => isRegisteredParameterController(event.controller),
-        declare: (input) => declareRegisteredParameterRows(input, bends),
-    };
-}
-
-function inRecordedOrder<TCarry extends { event: { beat: number }; sourceIndex: number }>(
-    carries: readonly TCarry[]
-): TCarry[] {
-    return carries.toSorted(
-        (left, right) => left.event.beat - right.event.beat || left.sourceIndex - right.sourceIndex
-    );
-}
-
-/**
- * Partitions recorded controller events at the cut the way notes are: the left
- * clip keeps what precedes the kept range, the deleted window is dropped, and
- * the right clip takes what follows rebased onto its own origin. Every lane
- * whose value in force at the cut was set earlier starts the right clip with
- * that value, so a held pedal or bend keeps sounding across the cut. The
- * messages of a state machine (`stateMessages`) are carried as the state they
- * leave instead, since the last value of each of their lanes does not say it.
- *
- * Retention first, on top of the stored-position distribution: an event inside
- * a played window stays whole on the source clip in its own coordinates,
- * mirroring the notes path (#5112), so a comped pass's controllers act within
- * the windows the resolver plays. The distribution below still runs, so the
- * right fragment keeps its rebased copy and the carried-at-origin lanes.
- *
- * Right-clip ids derive from the target clip id and the source row's index, so
- * the same command on the same state yields the same ids without the replay
- * plan that note identities need.
- */
-function splitSourceEvents<TRow extends SplitEventRow>({
-    events,
-    command,
-    existingRightEvents,
-    laneKey,
-    carriesInRecordedOrder = false,
-    idPrefix,
-    stateMessages,
-}: SplitEventsInput<TRow>): SplitEventsResult<TRow> {
-    const keptEnd = command.discardBeforeBeat ?? command.splitBeat;
-    const left: TRow[] = [];
-    const moved: TRow[] = [];
-    const stateBefore: TRow[] = [];
-    const inForceAtCut = new Map<string, { event: TRow; sourceIndex: number }>();
-    const createRightId = (key: number | string) => `${idPrefix}:${command.targetClipId}:${key}`;
-
-    for (const [sourceIndex, event] of events.entries()) {
-        if (!Number.isFinite(event.beat)) {
-            return { status: 'rejected' };
-        }
-        const retained = command.retainOnSourceWindows?.some(
-            (window) => event.beat >= window.start && event.beat < window.end
-        );
-        // A controller row is instantaneous, so retention keeps the whole row
-        // and the left-keep clause needs no slice companion — one exclusive push.
-        if (retained || event.beat < keptEnd) {
-            left.push(event);
-        }
-        if (event.beat < command.splitBeat) {
-            if (stateMessages?.isStateMessage(event)) {
-                stateBefore.push(event);
-                continue;
-            }
-            const current = inForceAtCut.get(laneKey(event));
-            if (!current || current.event.beat <= event.beat) {
-                inForceAtCut.set(laneKey(event), { event, sourceIndex });
-            }
-            continue;
-        }
-
-        const rebasedBeat = event.beat - command.splitBeat;
-        if (!Number.isFinite(rebasedBeat)) {
-            return { status: 'rejected' };
-        }
-        moved.push({ ...event, id: createRightId(sourceIndex), beat: rebasedBeat });
-    }
-
-    const lanesStartingAtOrigin = new Set(
-        [...existingRightEvents, ...moved].filter((event) => event.beat === 0).map(laneKey)
-    );
-    const declared = stateMessages?.declare({
-        before: stateBefore.toSorted((first, second) => first.beat - second.beat),
-        existingRightEvents,
-        moved,
-        createId: createRightId,
-    }) ?? { origin: [], beforeMoved: [] };
-    const carries = [...inForceAtCut].flatMap(([key, carry]) => (lanesStartingAtOrigin.has(key) ? [] : [carry]));
-    const orderedCarries = carriesInRecordedOrder ? inRecordedOrder(carries) : carries;
-    const carriedFromBefore = orderedCarries.map(({ event }) => event);
-    const carried = orderedCarries.map(({ event, sourceIndex }) => ({
-        ...event,
-        id: createRightId(sourceIndex),
-        beat: 0,
-    }));
-
-    return {
-        status: 'ready',
-        left: left.length === events.length ? events : left,
-        right: [...declared.origin, ...carried, ...declared.beforeMoved, ...moved],
-        carriedFromBefore,
-        moved,
-    };
-}
-
-/** The right clip gets an entry only when it received events, so a split never mints an empty lane. */
-function placeSplitEvents<TRow extends SplitEventRow>(
-    eventsByClipId: Record<string, TRow[]>,
-    command: Extract<MidiGlobalTimeCommand, { type: 'split-notes' }>,
-    existingRightEvents: readonly TRow[],
-    split: { left: TRow[]; right: TRow[] }
-): Record<string, TRow[]> {
-    const next = { ...eventsByClipId, [command.sourceClipId]: split.left };
-    if (split.right.length > 0) {
-        next[command.targetClipId] = [...existingRightEvents, ...split.right];
-    }
-    return next;
-}
-
 /**
  * A looping source's cut (`copiesLoopMaterial`): the target holds every source
  * row unchanged but for its id, so the loop the source plays is the loop the
@@ -830,19 +565,6 @@ function copyLoopMaterial(
     return { status: 'ready', hasChanges: true, state: nextState };
 }
 
-function applyCarriedBendBeats(right: MidiPitchBend[], count: number, beats: readonly number[]): MidiPitchBend[] {
-    if (beats.length === 0) {
-        return right;
-    }
-    return right.map((bend, index) => {
-        const beat = beats[index];
-        if (beat !== undefined && index < count) {
-            return { ...bend, beat };
-        }
-        return bend;
-    });
-}
-
 function transformSplit(
     state: MidiGlobalTimeState,
     command: Extract<MidiGlobalTimeCommand, { type: 'split-notes' }>,
@@ -905,6 +627,7 @@ function transformSplit(
     }
 
     let carriedBendBeats: number[] = [];
+    const retainedCarriedBendBeats = new Map<number, number[]>();
     if (sourceControlChanges.length > 0) {
         const existingRightEvents = state.ccByClipId[command.targetClipId] ?? [];
         const controlChanges = splitSourceEvents({
@@ -919,6 +642,14 @@ function transformSplit(
                 onCarriedBendBeats: (beats) => {
                     carriedBendBeats = beats;
                 },
+                retainedWindows: pitchBends.retainedWindows.map((window) => ({
+                    windowIndex: window.windowIndex,
+                    carried: window.carriedFromBefore.map(({ channel, beat }) => ({ channel, recordedBeat: beat })),
+                    ownBends: window.ownRows,
+                })),
+                onRetainedCarriedBendBeats: (windowIndex, beats) => {
+                    retainedCarriedBendBeats.set(windowIndex, beats);
+                },
             }),
         });
         if (controlChanges.status === 'rejected') {
@@ -931,6 +662,11 @@ function transformSplit(
     }
 
     if (sourcePitchBends.length > 0) {
+        const leftPitchBends = applyRetainedCarriedBendBeats(
+            pitchBends.left,
+            pitchBends.retainedWindows,
+            retainedCarriedBendBeats
+        );
         const rightPitchBends = applyCarriedBendBeats(
             pitchBends.right,
             pitchBends.carriedFromBefore.length,
@@ -939,7 +675,7 @@ function transformSplit(
         nextState = {
             ...nextState,
             pitchBendByClipId: placeSplitEvents(nextState.pitchBendByClipId, command, existingRightPitchBends, {
-                ...pitchBends,
+                left: leftPitchBends,
                 right: rightPitchBends,
             }),
         };

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { createStoredBendRangeReader } from '../../useCases/midiClipData/createStoredBendRangeReader';
+import { projectChannelBend } from '../../useCases/midiClipData/projectChannelBend';
 import { transformMidiGlobalTimeState, type MidiGlobalTimeCommand } from '../transformMidiGlobalTimeState';
 
 import type { MidiStoreState } from '../../stores/midiStore';
@@ -1643,6 +1645,318 @@ describe('transformMidiGlobalTimeState split controllers and pitch bends', () =>
 
             expect(second).toEqual(first);
             expect(new Set(first?.map((row) => row.id)).size).toBe(first?.length);
+        });
+
+        it('declares controller and bend-range state at a comp-retained window head when dropped between kept range and window (#5527)', () => {
+            const prepared = state({
+                ccByClipId: {
+                    source: [
+                        ...nullTerminatedRange(0, 12, 0, 'keep'),
+                        ...nullTerminatedRange(5, 24, 0, 'gap'),
+                        cc('mod-gap', 5, 99, 1, 0),
+                    ],
+                },
+                pitchBendByClipId: {
+                    source: [pitchBend('pb-window', 9, 4096, 0)],
+                },
+            });
+
+            const result = transformMidiGlobalTimeState({
+                state: prepared,
+                commands: [
+                    {
+                        type: 'split-notes',
+                        sourceClipId: 'source',
+                        targetClipId: 'right',
+                        discardBeforeBeat: 2,
+                        splitBeat: 3,
+                        retainOnSourceWindows: [{ start: 8, end: 12 }],
+                    },
+                ],
+                targetNoteIds: [],
+            });
+
+            expect(result.status).toBe('ready');
+            const sourceCcs = result.state.ccByClipId.source ?? [];
+            const readRange = createStoredBendRangeReader(sourceCcs);
+            expect(readRange(0, 1)).toBe(12);
+            expect(readRange(0, 9)).toBe(24);
+            expect(sourceCcs).toContainEqual(expect.objectContaining({ beat: 8, controller: 1, value: 99, channel: 0 }));
+
+            const bends = projectChannelBend({
+                clips: [
+                    {
+                        clip: { id: 'source', startBeat: 0, endBeat: 12, duration: 12, midiOffsetBeats: 0 },
+                        controlChanges: sourceCcs,
+                        pitchBends: result.state.pitchBendByClipId.source ?? [],
+                    },
+                ],
+                frameAtBeat: (beat) => Math.round(beat * 24000),
+            });
+            expect(bends.find((point) => point.beat === 9)?.rangeSemitones).toBe(24);
+        });
+
+        it('preserves the recorded bend range of a pitch bend carried into a retained window and restores the window-head range before window end', () => {
+            const prepared = state({
+                ccByClipId: {
+                    source: [
+                        ...nullTerminatedRange(0, 12, 0, 'keep'),
+                        ...nullTerminatedRange(5, 24, 0, 'gap'),
+                    ],
+                },
+                pitchBendByClipId: {
+                    source: [pitchBend('pb-gap', 4, 4096, 0), pitchBend('pb-window', 9, 2048, 0)],
+                },
+            });
+
+            const result = transformMidiGlobalTimeState({
+                state: prepared,
+                commands: [
+                    {
+                        type: 'split-notes',
+                        sourceClipId: 'source',
+                        targetClipId: 'right',
+                        discardBeforeBeat: 2,
+                        splitBeat: 3,
+                        retainOnSourceWindows: [{ start: 8, end: 12 }],
+                    },
+                ],
+                targetNoteIds: [],
+            });
+
+            expect(result.status).toBe('ready');
+            const sourceCcs = result.state.ccByClipId.source ?? [];
+            const sourceBends = result.state.pitchBendByClipId.source ?? [];
+            const bends = projectChannelBend({
+                clips: [
+                    {
+                        clip: { id: 'source', startBeat: 0, endBeat: 12, duration: 12, midiOffsetBeats: 0 },
+                        controlChanges: sourceCcs,
+                        pitchBends: sourceBends,
+                    },
+                ],
+                frameAtBeat: (beat) => Math.round(beat * 24000),
+            });
+            expect(bends.find((point) => point.value === 4096)).toMatchObject({
+                beat: 8,
+                rangeSemitones: 12,
+            });
+            expect(bends.find((point) => point.value === 2048)).toMatchObject({
+                beat: 9,
+                rangeSemitones: 24,
+            });
+            const returnRows = sourceCcs.filter((row) => row.id.includes(':rpn-after-carried-'));
+            expect(returnRows.length).toBeGreaterThan(0);
+            expect(returnRows.every((row) => row.beat > 8 && row.beat <= 12)).toBe(true);
+        });
+
+        it('keeps dual carried pitch bends (unscoped and channel-scoped) at distinct sub-frame beats with their own recorded ranges', () => {
+            const prepared = state({
+                ccByClipId: {
+                    source: [
+                        ...nullTerminatedRange(0, 12, 0, 'keep'),
+                        ...nullTerminatedRange(5, 24, 0, 'gap'),
+                    ],
+                },
+                pitchBendByClipId: {
+                    source: [
+                        { id: 'pb-unscoped', value: 1111, beat: 4, channel: 0 },
+                        { id: 'pb-scoped', value: 2222, beat: 6.5, channel: 0, channelScoped: true },
+                    ],
+                },
+            });
+
+            const result = transformMidiGlobalTimeState({
+                state: prepared,
+                commands: [
+                    {
+                        type: 'split-notes',
+                        sourceClipId: 'source',
+                        targetClipId: 'right',
+                        discardBeforeBeat: 2,
+                        splitBeat: 3,
+                        retainOnSourceWindows: [{ start: 8, end: 12 }],
+                    },
+                ],
+                targetNoteIds: [],
+            });
+
+            expect(result.status).toBe('ready');
+            const sourceCcs = result.state.ccByClipId.source ?? [];
+            const sourceBends = result.state.pitchBendByClipId.source ?? [];
+            const bends = projectChannelBend({
+                clips: [
+                    {
+                        clip: { id: 'source', startBeat: 0, endBeat: 12, duration: 12, midiOffsetBeats: 0 },
+                        controlChanges: sourceCcs,
+                        pitchBends: sourceBends,
+                    },
+                ],
+                frameAtBeat: (beat) => Math.round(beat * 24000),
+            });
+            const unscoped = bends.find((point) => point.value === 1111);
+            const scoped = bends.find((point) => point.value === 2222);
+            expect(unscoped).toMatchObject({ beat: 8, rangeSemitones: 12, channelScoped: false });
+            expect(scoped).toMatchObject({ rangeSemitones: 24, channelScoped: true });
+            expect(scoped?.beat).toBeGreaterThan(8);
+            expect(scoped?.beat).toBeLessThan(12);
+        });
+
+        it('suppresses redundant lane carry when a retained window has its own row at start, while ordering RPN declarations ahead of the window start RPN row', () => {
+            const ownCc = cc('own-cc', 8, 12, 1, 0);
+            const ownRpn = cc('own-rpn', 8, 0, RPN_MSB, 0);
+            const ownPb = pitchBend('own-pb', 8, 3000, 0);
+            const prepared = state({
+                ccByClipId: {
+                    source: [
+                        ...nullTerminatedRange(5, 24, 0, 'gap'),
+                        cc('gap-cc', 5, 99, 1, 0),
+                        ownCc,
+                        ownRpn,
+                    ],
+                },
+                pitchBendByClipId: {
+                    source: [pitchBend('gap-pb', 5, 1000, 0), ownPb],
+                },
+            });
+
+            const result = transformMidiGlobalTimeState({
+                state: prepared,
+                commands: [
+                    {
+                        type: 'split-notes',
+                        sourceClipId: 'source',
+                        targetClipId: 'right',
+                        discardBeforeBeat: 2,
+                        splitBeat: 3,
+                        retainOnSourceWindows: [{ start: 8, end: 12 }],
+                    },
+                ],
+                targetNoteIds: [],
+            });
+
+            expect(result.status).toBe('ready');
+            const sourceCcs = result.state.ccByClipId.source ?? [];
+            expect(sourceCcs.filter((row) => row.controller === 1 && row.beat === 8)).toEqual([ownCc]);
+            expect(result.state.pitchBendByClipId.source).toEqual([ownPb]);
+
+            const ownRpnIndex = sourceCcs.findIndex((row) => row.id === 'own-rpn');
+            const declIndices = sourceCcs
+                .map((row, index) => (row.id.includes(':retain:right:0:rpn-') ? index : -1))
+                .filter((index) => index >= 0);
+            expect(declIndices.length).toBeGreaterThan(0);
+            expect(declIndices.every((index) => index < ownRpnIndex)).toBe(true);
+        });
+
+        it('normalizes unsorted, overlapping, and adjacent retained windows and carries only real state changes across disjoint windows', () => {
+            const prepared = state({
+                ccByClipId: {
+                    source: [
+                        ...nullTerminatedRange(0, 12, 0, 'keep'),
+                        ...nullTerminatedRange(4, 24, 0, 'gap1'),
+                        cc('cc-gap1', 4, 80, 1, 0),
+                        ...nullTerminatedRange(13, 36, 0, 'gap2'),
+                        cc('cc-gap2', 13, 40, 1, 0),
+                    ],
+                },
+            });
+
+            const result = transformMidiGlobalTimeState({
+                state: prepared,
+                commands: [
+                    {
+                        type: 'split-notes',
+                        sourceClipId: 'source',
+                        targetClipId: 'right',
+                        discardBeforeBeat: 2,
+                        splitBeat: 3,
+                        retainOnSourceWindows: [
+                            { start: 15, end: 18 },
+                            { start: 10, end: 12 },
+                            { start: 8, end: 10 },
+                        ],
+                    },
+                ],
+                targetNoteIds: [],
+            });
+
+            expect(result.status).toBe('ready');
+            const sourceCcs = result.state.ccByClipId.source ?? [];
+            expect(sourceCcs.some((row) => row.beat === 10)).toBe(false);
+            expect(sourceCcs.filter((row) => row.controller === 1 && row.beat === 8)).toHaveLength(1);
+            expect(sourceCcs.filter((row) => row.controller === 1 && row.beat === 15)).toHaveLength(1);
+
+            const readRange = createStoredBendRangeReader(sourceCcs);
+            expect(readRange(0, 1)).toBe(12);
+            expect(readRange(0, 9)).toBe(24);
+            expect(readRange(0, 16)).toBe(36);
+
+            // Second disjoint window with no change in gap 2 must not re-carry CC1 or re-declare RPN.
+            const noChangeGap2 = transformMidiGlobalTimeState({
+                state: state({
+                    ccByClipId: {
+                        source: [
+                            ...nullTerminatedRange(0, 12, 0, 'keep'),
+                            ...nullTerminatedRange(4, 24, 0, 'gap1'),
+                            cc('cc-gap1', 4, 80, 1, 0),
+                        ],
+                    },
+                }),
+                commands: [
+                    {
+                        type: 'split-notes',
+                        sourceClipId: 'source',
+                        targetClipId: 'right',
+                        discardBeforeBeat: 2,
+                        splitBeat: 3,
+                        retainOnSourceWindows: [
+                            { start: 8, end: 12 },
+                            { start: 15, end: 18 },
+                        ],
+                    },
+                ],
+                targetNoteIds: [],
+            });
+            const noChangeCcs = noChangeGap2.state.ccByClipId.source ?? [];
+            expect(noChangeCcs.some((row) => row.beat === 15)).toBe(false);
+        });
+
+        it('is a deterministic no-op when nothing changed in the gap and replaces source array even when drop and synthesize lengths match', () => {
+            const cleanSource = [cc('keep', 1, 64, 1, 0), cc('in-win', 9, 32, 1, 0)];
+            const cleanPrepared = state({ ccByClipId: { source: cleanSource } });
+            const cleanResult = transformMidiGlobalTimeState({
+                state: cleanPrepared,
+                commands: [
+                    {
+                        type: 'split-notes',
+                        sourceClipId: 'source',
+                        targetClipId: 'right',
+                        discardBeforeBeat: 2,
+                        splitBeat: 3,
+                        retainOnSourceWindows: [{ start: 8, end: 12 }],
+                    },
+                ],
+                targetNoteIds: [],
+            });
+            expect(cleanResult.state.ccByClipId.source).toBe(cleanSource);
+
+            const sameLengthSource = [cc('dropped', 5, 99, 1, 0)];
+            const sameLengthPrepared = state({ ccByClipId: { source: sameLengthSource } });
+            const command: Extract<MidiGlobalTimeCommand, { type: 'split-notes' }> = {
+                type: 'split-notes',
+                sourceClipId: 'source',
+                targetClipId: 'right',
+                discardBeforeBeat: 2,
+                splitBeat: 3,
+                retainOnSourceWindows: [{ start: 8, end: 12 }],
+            };
+            const first = transformMidiGlobalTimeState({ state: sameLengthPrepared, commands: [command], targetNoteIds: [] });
+            const second = transformMidiGlobalTimeState({ state: sameLengthPrepared, commands: [command], targetNoteIds: [] });
+            expect(first.state.ccByClipId.source).not.toBe(sameLengthSource);
+            expect(first.state.ccByClipId.source).toEqual([
+                expect.objectContaining({ beat: 8, controller: 1, value: 99, channel: 0 }),
+            ]);
+            expect(second.state.ccByClipId.source).toEqual(first.state.ccByClipId.source);
         });
     });
 });
