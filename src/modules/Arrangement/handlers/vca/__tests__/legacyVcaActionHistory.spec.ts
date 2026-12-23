@@ -22,7 +22,6 @@ import { actionHistoryStore } from '#/modules/CrdtDocument/stores';
 import {
     clearActionHistory as clearCrdtActionHistory,
     createCrdtDoc,
-    getCrdtDoc,
     markActionHistoryEntryReverted,
     recordActionHistoryEntry,
     registerCrdtStorageRuntime,
@@ -56,16 +55,6 @@ const noActionHistoryMetadataPort = {
 type LegacyVcaState = {
     groups: ReturnType<typeof getVcaGroupsState>;
     memberships: Array<{ trackId: string; vcaGroupId: string | null }>;
-};
-
-type RawTrackCleanupState = {
-    id: string;
-    inputId?: unknown;
-    armed?: unknown;
-};
-
-type RawProjectDocument = {
-    tracks?: { tracks: RawTrackCleanupState[] };
 };
 
 type NotificationEvents = {
