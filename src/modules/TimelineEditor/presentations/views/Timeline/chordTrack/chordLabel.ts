@@ -1,0 +1,54 @@
+/** Which form of a chord name a block shows, so a name is never cut mid-word. */
+
+import { type ChordQuality } from './chordTrackModel';
+
+/** The block label's own type: 11px at the medium weight in the app font. */
+const LABEL_FONT = '450 11px -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif';
+/** A character's rough advance at that size, for where there is no canvas to measure with. */
+const ESTIMATED_CHARACTER_WIDTH = 6.5;
+
+/** Only the qualities whose short symbol everybody reads; the rest are already short or have none. */
+const SHORT_SUFFIXES: Partial<Record<ChordQuality, string>> = {
+    minor: 'm',
+    min7: 'm7',
+    min6: 'm6',
+    min9: 'm9',
+};
+
+type ChordNameParts = {
+    fullName: string;
+    rootName: string;
+    quality: ChordQuality;
+};
+
+export function fitChordLabel(
+    { fullName, rootName, quality }: ChordNameParts,
+    innerWidth: number,
+    measure: (text: string) => number
+): string {
+    const suffix = SHORT_SUFFIXES[quality];
+    const forms = suffix === undefined ? [fullName] : [fullName, `${rootName}${suffix}`];
+    return forms.find((form) => measure(form) <= innerWidth) ?? rootName;
+}
+
+/** Undefined until first use; null where the platform has no 2d canvas. */
+let measuringContext: CanvasRenderingContext2D | null | undefined;
+/** A name is measured once, however often its block redraws. */
+const measuredWidths = new Map<string, number>();
+
+export function measureChordLabel(text: string): number {
+    const known = measuredWidths.get(text);
+    if (known !== undefined) {
+        return known;
+    }
+    if (measuringContext === undefined) {
+        measuringContext = document.createElement('canvas').getContext('2d');
+    }
+    if (!measuringContext) {
+        return text.length * ESTIMATED_CHARACTER_WIDTH;
+    }
+    measuringContext.font = LABEL_FONT;
+    const { width } = measuringContext.measureText(text);
+    measuredWidths.set(text, width);
+    return width;
+}

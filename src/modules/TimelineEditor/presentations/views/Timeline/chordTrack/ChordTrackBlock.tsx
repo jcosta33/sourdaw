@@ -7,6 +7,7 @@ import { formatChordName } from '#/modules/MIDI/useCases';
 import { cn } from '#/utils/Styles/cn';
 import { SIGNAL_TINT_CLASS, SIGNAL_TOP_LINE_CLASS, signalColorStyle } from '#/utils/UI/signalTintStyle';
 
+import { fitChordLabel, measureChordLabel } from './chordLabel';
 import { type ChordTrackEvent, type DragState, beatToX, chordRootColor, isChordBlockCulled } from './chordTrackModel';
 
 type ChordTrackDragHandlers = Pick<
@@ -72,9 +73,18 @@ const ChordTrackBlock = ({
         onPointerDown={(pointerEvent) => onPointerDown(pointerEvent, event)}
         title={`${formatChordName(event)} — ${event.duration} beats`}
     >
-        {/* Clipped without an ellipsis, which would cost a letter in a narrow block. */}
+        {/* The label is chosen to fit; the clip only guards a font that measures differently. */}
         <span className="text-[11px] leading-[17px] font-medium whitespace-nowrap overflow-hidden text-clip px-0.5">
-            {formatChordName(event)}
+            {fitChordLabel(
+                {
+                    fullName: formatChordName(event),
+                    rootName: formatChordName({ ...event, quality: 'major' }),
+                    quality: event.quality,
+                },
+                // The block's width less the label's 2px of padding on each side.
+                Math.max(width, 24) - 4,
+                measureChordLabel
+            )}
         </span>
     </Button>
 );
