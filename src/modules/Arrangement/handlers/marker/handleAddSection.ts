@@ -87,6 +87,15 @@ export const handleAddSection = createHandler<'addSection'>({
         return undefined;
     },
     describe: (action) => {
+        if (
+            action.payload.expectedAbsent === true &&
+            (typeof action.payload.sectionId !== 'string' || action.payload.sectionId.length === 0)
+        ) {
+            return {
+                label: `Add section "${action.payload.name}" from beat ${String(action.payload.startBeat)} to beat ${String(action.payload.endBeat)}`,
+                inverseAction: null,
+            };
+        }
         const sectionId = ensureSectionId(action);
         const color = action.payload.color ?? SECTION_COLORS[0];
         return {

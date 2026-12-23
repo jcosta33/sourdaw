@@ -42,7 +42,7 @@ type NotificationEvents = {
 };
 
 type RootDocument = {
-    markers: {
+    markers?: {
         markers: Array<{ id: string; beat: number; name: string; color: string }>;
         sections: Array<{ id: string; startBeat: number; endBeat: number; name: string; color: string }>;
     };
@@ -110,7 +110,7 @@ describe('marker and section field/identity conflict guards', () => {
             payload: { markerId: 'm1', beat: 4, name: 'Verse' },
         });
         applyPeerChange((doc) => {
-            const marker = doc.markers.markers.find((candidate) => candidate.id === 'm1');
+            const marker = doc.markers?.markers.find((candidate) => candidate.id === 'm1');
             if (marker) {
                 marker.name = 'Peer Verse';
             }
@@ -121,7 +121,7 @@ describe('marker and section field/identity conflict guards', () => {
 
         // Reset to the created marker so undo succeeds, then re-create the same id before redo.
         applyPeerChange((doc) => {
-            const marker = doc.markers.markers.find((candidate) => candidate.id === 'm1');
+            const marker = doc.markers?.markers.find((candidate) => candidate.id === 'm1');
             if (marker) {
                 marker.name = 'Verse';
             }
@@ -130,7 +130,7 @@ describe('marker and section field/identity conflict guards', () => {
         expect(markerStore.value?.markers).toEqual([]);
 
         applyPeerChange((doc) => {
-            doc.markers.markers.push({
+            doc.markers?.markers.push({
                 id: 'm1',
                 beat: 12,
                 name: 'Peer Recreated',
@@ -150,7 +150,7 @@ describe('marker and section field/identity conflict guards', () => {
             payload: { sectionId: 's1', startBeat: 0, endBeat: 8, name: 'Intro' },
         });
         applyPeerChange((doc) => {
-            const section = doc.markers.sections.find((candidate) => candidate.id === 's1');
+            const section = doc.markers?.sections.find((candidate) => candidate.id === 's1');
             if (section) {
                 section.endBeat = 16;
             }
@@ -160,7 +160,7 @@ describe('marker and section field/identity conflict guards', () => {
         expect(markerStore.value?.sections[0]).toMatchObject({ id: 's1', endBeat: 16 });
 
         applyPeerChange((doc) => {
-            const section = doc.markers.sections.find((candidate) => candidate.id === 's1');
+            const section = doc.markers?.sections.find((candidate) => candidate.id === 's1');
             if (section) {
                 section.endBeat = 8;
             }
@@ -169,7 +169,7 @@ describe('marker and section field/identity conflict guards', () => {
         expect(markerStore.value?.sections).toEqual([]);
 
         applyPeerChange((doc) => {
-            doc.markers.sections.push({
+            doc.markers?.sections.push({
                 id: 's1',
                 startBeat: 8,
                 endBeat: 24,
@@ -195,7 +195,7 @@ describe('marker and section field/identity conflict guards', () => {
 
         await executeAppAction({ type: 'renameMarker', payload: { markerId: 'm1', name: 'Chorus' } });
         applyPeerChange((doc) => {
-            const marker = doc.markers.markers.find((candidate) => candidate.id === 'm1');
+            const marker = doc.markers?.markers.find((candidate) => candidate.id === 'm1');
             if (marker) {
                 marker.name = 'Peer Name';
             }
@@ -209,7 +209,7 @@ describe('marker and section field/identity conflict guards', () => {
         });
         await undo({ stepOverConflicts: false });
         applyPeerChange((doc) => {
-            const marker = doc.markers.markers.find((candidate) => candidate.id === 'm1');
+            const marker = doc.markers?.markers.find((candidate) => candidate.id === 'm1');
             if (marker) {
                 marker.color = MARKER_COLOR_PRESETS[2];
             }
@@ -219,7 +219,7 @@ describe('marker and section field/identity conflict guards', () => {
 
         await executeAppAction({ type: 'renameSection', payload: { sectionId: 's1', name: 'Bridge' } });
         applyPeerChange((doc) => {
-            const section = doc.markers.sections.find((candidate) => candidate.id === 's1');
+            const section = doc.markers?.sections.find((candidate) => candidate.id === 's1');
             if (section) {
                 section.name = 'Peer Bridge';
             }
@@ -233,7 +233,7 @@ describe('marker and section field/identity conflict guards', () => {
         });
         await undo({ stepOverConflicts: false });
         applyPeerChange((doc) => {
-            const section = doc.markers.sections.find((candidate) => candidate.id === 's1');
+            const section = doc.markers?.sections.find((candidate) => candidate.id === 's1');
             if (section) {
                 section.color = SECTION_COLORS[2];
             }
@@ -255,7 +255,7 @@ describe('marker and section field/identity conflict guards', () => {
         await executeAppAction({ type: 'renameSection', payload: { sectionId: 's1', name: 'Verse' } });
 
         applyPeerChange((doc) => {
-            const section = doc.markers.sections.find((candidate) => candidate.id === 's1');
+            const section = doc.markers?.sections.find((candidate) => candidate.id === 's1');
             if (section) {
                 section.name = 'Peer Verse';
             }
@@ -336,4 +336,27 @@ describe('marker and section field/identity conflict guards', () => {
         expect(markerStore.value?.sections.map((section) => section.id)).toEqual(['s2', 's1']);
         expect(markerStore.value?.sections[1]).toMatchObject({ startBeat: 8, endBeat: 20 });
     });
+
+    it.each([undefined, ''])(
+        'refuses executeAppAction for addMarker and addSection when expectedAbsent has id %j without minting or writing',
+        async (id) => {
+            const markerAction = {
+                type: 'addMarker' as const,
+                payload: { beat: 4, name: 'Ghost', markerId: id, expectedAbsent: true as const },
+            };
+            await expect(executeAppAction(markerAction)).rejects.toThrow(/conflicts with current project state/);
+            expect(markerAction.payload.markerId).toBe(id);
+            expect(markerStore.value?.markers).toEqual([]);
+            expect(rootDocument().markers).toBeUndefined();
+
+            const sectionAction = {
+                type: 'addSection' as const,
+                payload: { startBeat: 0, endBeat: 8, name: 'Ghost', sectionId: id, expectedAbsent: true as const },
+            };
+            await expect(executeAppAction(sectionAction)).rejects.toThrow(/conflicts with current project state/);
+            expect(sectionAction.payload.sectionId).toBe(id);
+            expect(markerStore.value?.sections).toEqual([]);
+            expect(rootDocument().markers).toBeUndefined();
+        }
+    );
 });

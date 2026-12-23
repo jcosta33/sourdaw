@@ -71,6 +71,12 @@ export const handleAddMarker = createHandler<'addMarker'>({
         );
     },
     describe: (action) => {
+        if (
+            action.payload.expectedAbsent === true &&
+            (typeof action.payload.markerId !== 'string' || action.payload.markerId.length === 0)
+        ) {
+            return { label: `Add marker "${action.payload.name}"`, inverseAction: null };
+        }
         const markerId = ensureMarkerId(action);
         const color = action.payload.color ?? MARKER_COLOR_PRESETS[0];
         return {
