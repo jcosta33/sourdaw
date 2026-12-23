@@ -243,7 +243,8 @@ function isValidMidiPitchBend(value: unknown): value is MidiPitchBend {
         isFiniteNumber(value.beat) &&
         'channel' in value &&
         isFiniteNumber(value.channel) &&
-        (!('channelScoped' in value) || typeof value.channelScoped === 'boolean')
+        (!('channelScoped' in value) || typeof value.channelScoped === 'boolean') &&
+        (!('noteStartOnly' in value) || typeof value.noteStartOnly === 'boolean')
     );
 }
 
@@ -267,6 +268,9 @@ function normalizeMidiPitchBend(event: MidiPitchBend): MidiPitchBend {
     };
     if (event.channelScoped !== undefined) {
         normalized.channelScoped = event.channelScoped;
+    }
+    if (event.noteStartOnly !== undefined) {
+        normalized.noteStartOnly = event.noteStartOnly;
     }
     return normalized;
 }

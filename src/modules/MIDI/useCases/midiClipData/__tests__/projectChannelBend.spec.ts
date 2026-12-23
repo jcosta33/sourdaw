@@ -84,6 +84,31 @@ describe('projectChannelBend', () => {
         ]);
     });
 
+    it('preserves noteStartOnly on MPE switch rows and omits it on ordinary rows', () => {
+        const points = projectChannelBend({
+            clips: [
+                {
+                    clip: { startBeat: 0, endBeat: 8, midiOffsetBeats: 0 },
+                    controlChanges: [],
+                    pitchBends: [
+                        { ...bend('switch', 1, 0, 0), noteStartOnly: true },
+                        { ...bend('false-flag', 2, 1024, 0), noteStartOnly: false },
+                        bend('ordinary', 3, 2048, 0),
+                    ],
+                },
+            ],
+            frameAtBeat,
+        });
+
+        expect(points.map(({ beat, noteStartOnly }) => ({ beat, noteStartOnly }))).toEqual([
+            { beat: 1, noteStartOnly: true },
+            { beat: 2, noteStartOnly: undefined },
+            { beat: 3, noteStartOnly: undefined },
+        ]);
+        expect('noteStartOnly' in points[1]!).toBe(false);
+        expect('noteStartOnly' in points[2]!).toBe(false);
+    });
+
     it('plays a trimmed head as the untrimmed clip when carried rows of one channel share a beat', () => {
         // An MPE switch-off writes a centred unscoped row and the channel's scoped wheel in one call, on one beat,
         // and the later of them in the list is the one in force. The carry must keep that order, not the order

@@ -208,12 +208,20 @@ export function startNoteExpression({
             { pressure: note.pressure, slide: note.slide, pitchBend: note.pitchBend },
             note.pitchBendRangeSemitones
         );
-    const inForce = findChannelBendInForce(channelBend, startFrame, note.channel);
+    const noteStartBeat = startBeat - beatsIntoNote;
+    let acceptBend: ((move: ChannelBendPoint) => boolean) | undefined;
+    if (beatsIntoNote > 0) {
+        const uncutStartFrame = channelBendFrameAtBeat(noteStartBeat);
+        acceptBend = (move) =>
+            move.noteStartOnly !== true ||
+            (getChannelBendOrderingFrame(move, channelBendFrameAtBeat) ?? Number.NEGATIVE_INFINITY) <= uncutStartFrame;
+    }
+    const inForce = findChannelBendInForce(channelBend, startFrame, note.channel, acceptBend);
     const channel = inForce && { value: inForce.value, rangeSemitones: inForce.rangeSemitones };
     const ownBendFrame = findOwnBendFrame({
         scalarBend: note.pitchBend,
         passedMoments: moments.slice(0, passedCount),
-        noteStartBeat: startBeat - beatsIntoNote,
+        noteStartBeat,
         recordedOwnBendBeat,
         frameAtBeat: channelBendFrameAtBeat,
     });

@@ -66,6 +66,9 @@ function hydrateProjectMidiPitchBend({
     if (pb.channelScoped === true) {
         hydrated.channelScoped = true;
     }
+    if (pb.noteStartOnly === true) {
+        hydrated.noteStartOnly = true;
+    }
     return hydrated;
 }
 

@@ -18,9 +18,10 @@ function listOffCentreWheels(): [number, number][] {
 }
 
 /**
- * The rows a take needs where MPE is switched, so stored playback bends the notes the live input bends.
+ * The rows a take needs where MPE is switched, so notes struck after the switch replay under the wheel
+ * live input uses without retuning notes already held across the switch (`noteStartOnly: true`).
  *
- * Switched on, every note starts under the zone master's wheel: one unscoped master row overrides the
+ * Switched on, every note struck after starts under the zone master's wheel: one unscoped master row overrides the
  * scoped rows recorded before it. Switched off, the master's reach ends and each channel is back under its
  * own wheel: a centred unscoped row ends the master's reach, then each off-centre wheel is scoped again.
  * With every wheel centred the rows already in force agree with the live input, so none is written.
@@ -46,7 +47,7 @@ function recordSwitchRows(deps: RecordChannelEventDependencies, enabled: boolean
         recordChannelEvent(deps, {
             trackId,
             channel,
-            event: { kind: 'pitchBend', value, channelScoped },
+            event: { kind: 'pitchBend', value, channelScoped, noteStartOnly: true },
             timeStamp: undefined,
         });
     }
