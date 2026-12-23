@@ -7,12 +7,16 @@ import { Button } from '#/components/ui/button';
 import { executeAddDeviceAction } from '#/modules/Arrangement/useCases';
 import { type KneadClipState, type PitchContour } from '#/modules/Knead/stores';
 
+import { type KneadAnalysisStatus } from './knead/useKneadEditorAnalysis';
+
 type KneadEditorOverlayProps = {
     hasKnead: boolean;
     trackId: string;
     kneadState: KneadClipState | undefined;
     contour: PitchContour | undefined;
     analysisProgress: number;
+    analysisStatus: KneadAnalysisStatus;
+    onRetryAnalysis: () => void;
 };
 
 export const KneadEditorOverlay = ({
@@ -21,6 +25,8 @@ export const KneadEditorOverlay = ({
     kneadState,
     contour,
     analysisProgress,
+    analysisStatus,
+    onRetryAnalysis,
 }: KneadEditorOverlayProps): ReactElement | null => {
     if (!hasKnead) {
         return (
@@ -60,6 +66,53 @@ export const KneadEditorOverlay = ({
                     className="absolute inset-0 z-30 bg-surface-base/80 backdrop-blur-sm animate-in fade-in duration-300"
                 >
                     <p className="text-xs text-muted-foreground font-medium">No pitch detected in this clip.</p>
+                </Stack>
+            );
+        }
+        if (analysisStatus === 'failed') {
+            return (
+                <Stack
+                    align="center"
+                    justify="center"
+                    gap={3}
+                    className="absolute inset-0 z-30 bg-surface-base/80 backdrop-blur-sm animate-in fade-in duration-300"
+                >
+                    <p className="text-xs text-muted-foreground font-medium">Pitch analysis failed.</p>
+                    <Button onClick={onRetryAnalysis} variant="default" size="sm">
+                        Try Again
+                    </Button>
+                </Stack>
+            );
+        }
+        if (analysisStatus === 'no-buffer') {
+            return (
+                <Stack
+                    align="center"
+                    justify="center"
+                    gap={3}
+                    className="absolute inset-0 z-30 bg-surface-base/80 backdrop-blur-sm animate-in fade-in duration-300"
+                >
+                    <p className="text-xs text-muted-foreground font-medium">
+                        No audio buffer available for pitch analysis.
+                    </p>
+                    <Button onClick={onRetryAnalysis} variant="default" size="sm">
+                        Try Again
+                    </Button>
+                </Stack>
+            );
+        }
+        if (analysisStatus === 'idle') {
+            return (
+                <Stack
+                    align="center"
+                    justify="center"
+                    gap={3}
+                    className="absolute inset-0 z-30 bg-surface-base/80 backdrop-blur-sm animate-in fade-in duration-300"
+                >
+                    <p className="text-xs text-muted-foreground font-medium">Ready to analyze pitch.</p>
+                    <Button onClick={onRetryAnalysis} variant="default" size="sm">
+                        Analyze Pitch
+                    </Button>
                 </Stack>
             );
         }
