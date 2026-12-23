@@ -126,7 +126,11 @@ function takePendingRearm(writerEpoch: number, positionSeconds: number): number 
  * stacking a second batch on the same notes.
  */
 function takePendingMidiRearm(writerEpoch: number, positionSeconds: number, loopWraps: number): number {
-    if (!nativeLiveMidiWriter.pendingRearm || nativeLiveMidiWriter.epoch !== writerEpoch) {
+    if (
+        !nativeLiveMidiWriter.pendingRearm ||
+        nativeLiveMidiWriter.epoch !== writerEpoch ||
+        nativeLiveMidiWriter.loopBatchInFlight
+    ) {
         return writerEpoch;
     }
     void rearmNativeLiveMidiWriterInPlace({ positionSeconds, loopWraps });

@@ -43,7 +43,7 @@ export async function pumpNativeLiveMidiWriter(input: PumpNativeLiveMidiWriterIn
     }
     // One batch in flight at a time. Stacking a second behind an unanswered one
     // would send the same events twice, since the first has not moved a cursor.
-    if (nativeLiveMidiWriter.inFlightEpoch === input.writerEpoch) {
+    if (nativeLiveMidiWriter.inFlightEpoch === input.writerEpoch || nativeLiveMidiWriter.loopBatchInFlight) {
         return;
     }
     if (!nativeLiveGraphSession.backend) {

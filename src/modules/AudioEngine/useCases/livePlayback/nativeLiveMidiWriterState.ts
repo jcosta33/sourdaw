@@ -192,6 +192,8 @@ export const nativeLiveMidiWriter: {
     epoch: number;
     /** The epoch whose batch is unanswered, or `null` when none is. */
     inFlightEpoch: number | null;
+    /** Held exclusively by an in-flight loop-update batch spanning clip and MIDI updates. */
+    loopBatchInFlight: boolean;
     pass: LiveMidiWriterPass | null;
     /**
      * What the previous arm excluded. Every locate, loop edit and note edit
@@ -232,6 +234,7 @@ export const nativeLiveMidiWriter: {
 } = {
     epoch: 0,
     inFlightEpoch: null,
+    loopBatchInFlight: false,
     pass: null,
     reportedExclusions: null,
     pendingRearm: false,
