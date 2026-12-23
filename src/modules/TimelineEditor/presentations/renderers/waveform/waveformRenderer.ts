@@ -1,3 +1,4 @@
+import { warpedBeatAtSource, type WarpMap } from '#/utils/audioWarpMap';
 import { resolveToken } from '#/utils/UI/resolveToken';
 
 import { type WaveformWarpState } from '../../views/ClipView/waveform/waveformModel';
@@ -11,6 +12,8 @@ export type WaveformRendererInput = {
     hasBuffer: boolean;
     beatWidth: number;
     warpState: WaveformWarpState;
+    warpMap?: WarpMap | null;
+    sourceDurationSeconds?: number;
 };
 
 type WaveformPeaksInput = {
@@ -18,6 +21,9 @@ type WaveformPeaksInput = {
     height: number;
     peaks: ArrayLike<number>;
     hasBuffer: boolean;
+    beatWidth: number;
+    warpMap?: WarpMap | null;
+    sourceDurationSeconds?: number;
 };
 
 type WaveformGridInput = {
@@ -51,21 +57,25 @@ const drawWaveformPlaceholder = (ctx: CanvasRenderingContext2D, width: number, h
 };
 
 const drawWaveformPeaks = (ctx: CanvasRenderingContext2D, input: WaveformPeaksInput): void => {
-    const { width, height, peaks, hasBuffer } = input;
+    const { width, height, peaks, hasBuffer, beatWidth, warpMap, sourceDurationSeconds } = input;
     const middleY = height / 2;
     if (!hasBuffer || peaks.length === 0) {
         drawWaveformPlaceholder(ctx, width, height);
         return;
     }
+    const useWarp =
+        warpMap !== null && warpMap !== undefined && sourceDurationSeconds !== undefined && sourceDurationSeconds > 0;
+    const xForBin = (index: number): number =>
+        useWarp ? warpedBeatAtSource(warpMap, (index / peaks.length) * sourceDurationSeconds) * beatWidth : index;
     ctx.fillStyle = 'rgba(90, 150, 115, 0.5)';
     ctx.beginPath();
-    ctx.moveTo(0, middleY);
+    ctx.moveTo(xForBin(0), middleY);
     for (let peakIndex = 0; peakIndex < peaks.length; peakIndex++) {
-        ctx.lineTo(peakIndex, middleY - (peaks[peakIndex] ?? 0) * middleY * 0.9);
+        ctx.lineTo(xForBin(peakIndex), middleY - (peaks[peakIndex] ?? 0) * middleY * 0.9);
     }
-    ctx.lineTo(peaks.length - 1, middleY);
+    ctx.lineTo(xForBin(peaks.length - 1), middleY);
     for (let peakIndex = peaks.length - 1; peakIndex >= 0; peakIndex--) {
-        ctx.lineTo(peakIndex, middleY + (peaks[peakIndex] ?? 0) * middleY * 0.9);
+        ctx.lineTo(xForBin(peakIndex), middleY + (peaks[peakIndex] ?? 0) * middleY * 0.9);
     }
     ctx.closePath();
     ctx.fill();
@@ -115,7 +125,18 @@ const drawWaveformWarpMarkers = (ctx: CanvasRenderingContext2D, input: WaveformM
 };
 
 export const drawWaveform = (input: WaveformRendererInput): void => {
-    const { canvas, width, height, devicePixelRatio, peaks, hasBuffer, beatWidth, warpState } = input;
+    const {
+        canvas,
+        width,
+        height,
+        devicePixelRatio,
+        peaks,
+        hasBuffer,
+        beatWidth,
+        warpState,
+        warpMap,
+        sourceDurationSeconds,
+    } = input;
     const ctx = canvas.getContext('2d');
     if (!ctx) {
         return;
@@ -135,7 +156,7 @@ export const drawWaveform = (input: WaveformRendererInput): void => {
     ctx.lineTo(width, middleY);
     ctx.stroke();
 
-    drawWaveformPeaks(ctx, { width, height, peaks, hasBuffer });
+    drawWaveformPeaks(ctx, { width, height, peaks, hasBuffer, beatWidth, warpMap, sourceDurationSeconds });
     drawWaveformBeatGrid(ctx, { width, height, beatWidth });
     drawWaveformWarpMarkers(ctx, { width, height, beatWidth, warpState });
 };

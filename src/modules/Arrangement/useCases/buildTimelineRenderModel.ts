@@ -28,6 +28,7 @@ import { takeLaneStore } from '../stores/takeLaneStore';
 import { getTimelineTrackHeightMode, getTimelineTrackHeightScale } from '../stores/timelineTrackHeightPreference';
 import { timelineViewStore } from '../stores/timelineViewStore';
 import { trackStore } from '../stores/trackStore';
+import { warpStateStore } from '../stores/warpStates';
 import { getVisibleTimelineTracks } from '../transformers/getVisibleTimelineTracks';
 
 import { audioProgrammePart } from './audioProgrammePart';
@@ -131,6 +132,7 @@ const renderCache: {
     timeSig: unknown;
     tempoMap: unknown;
     takeLane: unknown;
+    warpStates: unknown;
     automation: unknown;
     automationSubLanes: unknown;
     showHiddenTracks: boolean | null;
@@ -145,6 +147,7 @@ const renderCache: {
     timeSig: null,
     tempoMap: null,
     takeLane: null,
+    warpStates: null,
     automation: null,
     automationSubLanes: null,
     showHiddenTracks: null,
@@ -216,14 +219,17 @@ function updateRenderGeometryCache(
     trackHeightMode: Preferences['trackHeight'],
     showHiddenTracks: boolean
 ): boolean {
+    const warpStatesState = warpStateStore.value;
     const automationSubLanes = editing?.automationSubLanes ?? null;
     const changed =
         takeLaneState !== renderCache.takeLane ||
+        warpStatesState !== renderCache.warpStates ||
         lanes !== renderCache.automation ||
         automationSubLanes !== renderCache.automationSubLanes ||
         trackHeightMode !== renderCache.trackHeightMode ||
         showHiddenTracks !== renderCache.showHiddenTracks;
     renderCache.takeLane = takeLaneState;
+    renderCache.warpStates = warpStatesState;
     renderCache.automation = lanes;
     renderCache.automationSubLanes = automationSubLanes;
     renderCache.trackHeightMode = trackHeightMode;
@@ -243,6 +249,7 @@ export function buildTimelineRenderModel(
     const timeSigState = timeSignatureMapStore.value;
     const tempoMapState = tempoMapStore.value;
     const takeLaneState = takeLaneStore.value;
+    const warpStatesState = warpStateStore.value;
     const automation = readInlineAutomationSnapshot(inlineAutomation);
     const showHiddenTracks = readShowHiddenTracks();
     const geometryChanged = updateRenderGeometryCache(takeLaneState, automation, trackHeightMode, showHiddenTracks);
@@ -295,7 +302,7 @@ export function buildTimelineRenderModel(
                         continue;
                     }
                     const parts = programmeByClip.get(resolved.id) ?? [];
-                    parts.push(audioProgrammePart(resolved, timeline));
+                    parts.push(audioProgrammePart(resolved, timeline, warpStatesState?.states[resolved.id]));
                     programmeByClip.set(resolved.id, parts);
                 }
             }
@@ -331,6 +338,7 @@ export function buildTimelineRenderModel(
                     midiOffsetBeats: clip.midiOffsetBeats,
                     stretchRatio: clip.stretchRatio,
                     stretchMode: clip.stretchMode,
+                    warp: clip.type === 'audio' ? warpStatesState?.states[clip.id] : undefined,
                     fadeInBeats: clip.fadeInBeats,
                     fadeOutBeats: clip.fadeOutBeats,
                     generating: clip.generating,
@@ -370,6 +378,7 @@ export function buildTimelineRenderModel(
                     midiOffsetBeats: ghost.midiOffsetBeats,
                     stretchRatio: ghost.stretchRatio,
                     stretchMode: ghost.stretchMode,
+                    warp: ghost.type === 'audio' ? warpStatesState?.states[ghost.id] : undefined,
                     fadeInBeats: ghost.fadeInBeats,
                     fadeOutBeats: ghost.fadeOutBeats,
                     isGhost: true,
@@ -422,6 +431,7 @@ export function buildTimelineRenderModel(
                                       midiOffsetBeats: clip.midiOffsetBeats,
                                       stretchRatio: clip.stretchRatio,
                                       stretchMode: clip.stretchMode,
+                                      warp: clip.type === 'audio' ? warpStatesState?.states[clip.id] : undefined,
                                       fadeInBeats: clip.fadeInBeats,
                                       fadeOutBeats: clip.fadeOutBeats,
                                       generating: clip.generating,
@@ -543,7 +553,9 @@ export function buildTimelineRenderModel(
                                 audioLoopStartSeconds: source.audioLoopStartSeconds,
                                 audioLoopPassEntrySeconds: source.audioLoopPassEntrySeconds,
                                 audioLoopPassOriginBeat: source.audioLoopPassOriginBeat,
-                                audioProgramme: programme.map((part) => audioProgrammePart(part, timeline)),
+                                audioProgramme: programme.map((part) =>
+                                    audioProgrammePart(part, timeline, warpStatesState?.states[part.id])
+                                ),
                             });
                             continue;
                         }

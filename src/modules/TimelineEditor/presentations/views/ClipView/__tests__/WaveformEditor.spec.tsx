@@ -566,6 +566,98 @@ describe('WaveformEditor', () => {
         });
     });
 
+    it('draws warped transient peaks at their warped beat x and reverts to linear when warp is disabled', () => {
+        const lineCalls: Array<[number, number]> = [];
+        const canvasContext = {
+            scale: vi.fn(),
+            fillRect: vi.fn(),
+            beginPath: vi.fn(),
+            moveTo: vi.fn(),
+            lineTo: vi.fn((x: number, y: number) => {
+                lineCalls.push([x, y]);
+            }),
+            stroke: vi.fn(),
+            closePath: vi.fn(),
+            fill: vi.fn(),
+            setLineDash: vi.fn(),
+            fillText: vi.fn(),
+        };
+        Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
+            configurable: true,
+            value: vi.fn((contextId: string) => (contextId === '2d' ? canvasContext : null)),
+        });
+        Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+            configurable: true,
+            get: () => 200,
+        });
+        Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+            configurable: true,
+            get: () => 100,
+        });
+        vi.mocked(getCachedAudioBuffer).mockReturnValue({
+            numberOfChannels: 1,
+            length: 96_000,
+            sampleRate: 48_000,
+            duration: 2,
+            getChannelData: () => new Float32Array(96_000),
+            copyFromChannel: () => {},
+            copyToChannel: () => {},
+        });
+        vi.mocked(getCachedAudioBufferWaveformPeaks).mockImplementation(({ numBins }) => {
+            const peaks = new Float32Array(numBins);
+            peaks[Math.floor(numBins / 2)] = 1;
+            return peaks;
+        });
+
+        // middleY = 50, peak Y = 50 - 1 * 50 * 0.9 = 5
+        const peakY = 5;
+        vi.mocked(getWarpState).mockReturnValue({
+            enabled: true,
+            originalTempo: 120,
+            stretchMode: 'repitch',
+            markers: [
+                { id: 'm0', originalBeat: 0, warpedBeat: 0 },
+                { id: 'm1', originalBeat: 2, warpedBeat: 3 },
+                { id: 'm2', originalBeat: 4, warpedBeat: 4 },
+            ],
+        });
+
+        try {
+            const { rerender } = render(<WaveformEditor clipId="clip-warped" />);
+            const warpedPeakXs = lineCalls.filter(([, y]) => Math.abs(y - peakY) < 1e-6).map(([x]) => x);
+            expect(warpedPeakXs.length).toBeGreaterThan(0);
+            // sourceSeconds = 1.0 (originalBeat = 2) -> warpedBeat = 3 * beatWidth(40) = 120
+            expect(warpedPeakXs[0]).toBeCloseTo(120, 0);
+
+            lineCalls.length = 0;
+            vi.mocked(getWarpState).mockReturnValue({
+                enabled: false,
+                originalTempo: 120,
+                stretchMode: 'repitch',
+                markers: [
+                    { id: 'm0', originalBeat: 0, warpedBeat: 0 },
+                    { id: 'm1', originalBeat: 2, warpedBeat: 3 },
+                    { id: 'm2', originalBeat: 4, warpedBeat: 4 },
+                ],
+            });
+            rerender(<WaveformEditor clipId="clip-unwarped" />);
+            const unwarpedPeakXs = lineCalls.filter(([, y]) => Math.abs(y - peakY) < 1e-6).map(([x]) => x);
+            expect(unwarpedPeakXs.length).toBeGreaterThan(0);
+            // Linear unwarped midpoint of width 200 is bin 100 (or beat 2 * 40 = 80 if source-sized)
+            expect(unwarpedPeakXs[0]).not.toBeCloseTo(120, 0);
+            expect(unwarpedPeakXs[0]).toBeCloseTo(100, 0);
+        } finally {
+            vi.mocked(getCachedAudioBuffer).mockReturnValue(null);
+            vi.mocked(getCachedAudioBufferWaveformPeaks).mockImplementation(() => new Float32Array([0.35, 0.15]));
+            vi.mocked(getWarpState).mockImplementation(() => ({
+                enabled: false,
+                markers: [],
+                stretchMode: 'phase-vocoder',
+                originalTempo: null,
+            }));
+        }
+    });
+
     it('should have correct aria-label for canvas', () => {
         render(<WaveformEditor {...defaultProps} />);
         expect(screen.getByLabelText('Waveform editor')).toBeInTheDocument();
