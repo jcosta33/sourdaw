@@ -918,15 +918,16 @@ function transformSplit(
     }
 
     if (sourcePitchBends.length > 0) {
-        const rightPitchBends =
-            carriedBendBeats.length === 0
-                ? pitchBends.right
-                : pitchBends.right.map((bend, index) => {
-                      const beat = carriedBendBeats[index];
-                      return beat !== undefined && index < pitchBends.carriedFromBefore.length
-                          ? { ...bend, beat }
-                          : bend;
-                  });
+        let rightPitchBends = pitchBends.right;
+        if (carriedBendBeats.length > 0) {
+            rightPitchBends = pitchBends.right.map((bend, index) => {
+                const beat = carriedBendBeats[index];
+                if (beat !== undefined && index < pitchBends.carriedFromBefore.length) {
+                    return { ...bend, beat };
+                }
+                return bend;
+            });
+        }
         nextState = {
             ...nextState,
             pitchBendByClipId: placeSplitEvents(nextState.pitchBendByClipId, command, existingRightPitchBends, {

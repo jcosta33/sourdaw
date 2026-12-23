@@ -715,11 +715,11 @@ describe('prepareMidiClipSplit bend range', () => {
                     ccByClipId: { right: [...plan.nextRight.controlChanges.value] },
                     pitchBendByClipId: { right: [...plan.nextRight.pitchBends.value] },
                 };
-                const before = [...(mocks.state.value.ccByClipId.right ?? [])];
+                const before = Array.from(mocks.state.value.ccByClipId.right ?? []);
                 expect(createStoredBendRangeReader(before)(0, 1)).toBe(expectedBefore);
 
                 const edit = addMidiCC('right', 6, 7, 0, 0);
-                const afterEdit = [...(mocks.state.value.ccByClipId.right ?? [])];
+                const afterEdit = Array.from(mocks.state.value.ccByClipId.right ?? []);
                 expect(createStoredBendRangeReader(afterEdit)(0, 1)).toBe(7);
 
                 removeHandEditedReturnFamily('right', { channel: 0, beat: 0 });
