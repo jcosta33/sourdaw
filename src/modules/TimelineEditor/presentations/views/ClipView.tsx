@@ -4,7 +4,7 @@ import { DawBlockedState } from '#/components/daw/DawBlockedState';
 import { DawControlStrip } from '#/components/daw/DawControlStrip';
 import { DawEmptyState } from '#/components/daw/DawEmptyState';
 import { DawPanelSurface } from '#/components/daw/DawPanelSurface';
-import { Row } from '#/components/layout';
+import { Grid, Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { useStore } from '#/infra/store/useStore';
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
@@ -113,7 +113,7 @@ export const ClipView = (): ReactElement => {
 
     if (!selectedTrack) {
         return (
-            <div className="grid h-full p-4">
+            <Grid className="h-full p-4">
                 <DawBlockedState
                     eyebrow="Clip Editor"
                     title="Select a track to edit clips"
@@ -125,7 +125,7 @@ export const ClipView = (): ReactElement => {
                         </Button>
                     }
                 />
-            </div>
+            </Grid>
         );
     }
 
@@ -188,13 +188,13 @@ export const ClipView = (): ReactElement => {
             return <WaveformEditor clipId={selectedClip.id} audioBufferId={selectedClip.audioBufferId} />;
         }
         return (
-            <div className="grid min-w-0 flex-1 p-4">
+            <Grid className="min-w-0 flex-1 p-4">
                 <DawEmptyState
                     compact
                     title="No clips on this track"
                     description="Add or record a clip in Arrange view, then return here to edit it."
                 />
-            </div>
+            </Grid>
         );
     };
 

@@ -99,8 +99,10 @@ vi.mock('#/modules/Command/stores', async (importOriginal) => ({
 
 // Mock child components
 vi.mock('#/components/daw/DawChannelStripShell', () => ({
-    DawChannelStripShell: ({ children }: { children: React.ReactNode }) => (
-        <div data-testid="channel-strip-shell">{children}</div>
+    DawChannelStripShell: ({ children, className }: { children: React.ReactNode; className?: string }) => (
+        <div data-testid="channel-strip-shell" className={className}>
+            {children}
+        </div>
     ),
 }));
 
@@ -168,7 +170,7 @@ describe('MasterChannelStrip', () => {
 
     it('should render with correct width class', () => {
         render(<MasterChannelStrip widthClass="w-36" />);
-        expect(screen.getByTestId('channel-strip-shell').parentElement).toHaveClass('w-36');
+        expect(screen.getByTestId('channel-strip-shell')).toHaveClass('w-36');
     });
 
     it('should show "Master" label', () => {

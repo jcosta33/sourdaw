@@ -75,7 +75,7 @@ export const TempoEditor = (): ReactElement => {
             </span>
             <Tooltip>
                 <TooltipTrigger asChild>
-                    <div data-testid="transport-tempo-bpm" className="w-16">
+                    <div data-testid="transport-tempo-bpm" className="w-16 shrink-0">
                         <ValueField
                             value={tempoField.tempo}
                             onChange={time.setTempoValue}
