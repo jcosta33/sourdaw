@@ -18,6 +18,206 @@ type ReverbDecayProps = {
     height?: number;
 };
 
+type ReverbDecayPalette = {
+    bgTop: string;
+    bgBottom: string;
+    accentLavender: string;
+    labelColor: string;
+    gridColor: string;
+};
+
+type EnvelopeParams = {
+    size: number;
+    decay: number;
+    damping: number;
+    predelayFrac: number;
+    maxTimeMs: number;
+};
+
+type PlotLayout = {
+    padX: number;
+    padTop: number;
+    plotW: number;
+    plotH: number;
+    plotBottom: number;
+};
+
+const readReverbDecayPalette = (): ReverbDecayPalette => ({
+    bgTop: resolveToken('--color-bg-well', '#0e0c0b'),
+    bgBottom: resolveToken('--color-bg-panelInset', '#070503'),
+    accentLavender: resolveToken('--color-accent-lavender', '#a89bc4'),
+    labelColor: resolveToken('--color-text-secondary', '#a3a3a3'),
+    gridColor: resolveToken('--color-meter-grid', 'rgba(255, 255, 255, 0.08)'),
+});
+
+const computeEnvelopeAmplitude = (tFrac: number, params: EnvelopeParams): number => {
+    const { size, decay, damping, predelayFrac, maxTimeMs } = params;
+    if (tFrac < predelayFrac) {
+        return 0;
+    }
+    if (tFrac < predelayFrac + 0.02) {
+        const attackFrac = (tFrac - predelayFrac) / 0.02;
+        return attackFrac * (0.6 + size * 0.4);
+    }
+    const decayStart = predelayFrac + 0.02;
+    const decayFrac = (tFrac - decayStart) / (1 - decayStart);
+    const tau = decay / 6.9;
+    const normalizedDecay = (tau * 1000) / maxTimeMs;
+    const expDecay = Math.exp(-decayFrac / Math.max(normalizedDecay, 0.01));
+    const dampFactor = 1 - damping * 0.3;
+    const ripple = 1 + Math.sin(decayFrac * (30 + size * 50)) * 0.08 * expDecay;
+    return (0.6 + size * 0.4) * expDecay * dampFactor * ripple;
+};
+
+const traceEnvelopePath = (
+    ctx: CanvasRenderingContext2D,
+    layout: PlotLayout,
+    params: EnvelopeParams,
+    closeForFill: boolean
+): void => {
+    const { padX, padTop, plotW, plotH, plotBottom } = layout;
+    const steps = plotW;
+    ctx.beginPath();
+    if (closeForFill) {
+        ctx.moveTo(padX, plotBottom);
+    }
+
+    for (let index = 0; index <= steps; index++) {
+        const tFrac = index / steps;
+        const xPos = padX + index;
+        const amp = computeEnvelopeAmplitude(tFrac, params);
+        const yPos = Math.max(padTop, plotBottom - amp * plotH);
+        if (!closeForFill && index === 0) {
+            ctx.moveTo(xPos, yPos);
+        } else {
+            ctx.lineTo(xPos, yPos);
+        }
+    }
+
+    if (closeForFill) {
+        ctx.lineTo(padX + plotW, plotBottom);
+        ctx.closePath();
+    }
+};
+
+const observeThemeRedraw = (draw: () => void): (() => void) => {
+    draw();
+    const observer = new MutationObserver(() => {
+        draw();
+    });
+    observer.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['class', 'style'],
+    });
+    return () => {
+        observer.disconnect();
+    };
+};
+
+type DrawReverbDecayParams = {
+    size: number;
+    decay: number;
+    damping: number;
+    predelay: number;
+    width: number;
+    height: number;
+};
+
+const drawReverbDecay = (
+    canvas: HTMLCanvasElement,
+    ctx: CanvasRenderingContext2D,
+    params: DrawReverbDecayParams
+): void => {
+    const { size, decay, damping, predelay, width, height } = params;
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = width * dpr;
+    canvas.height = height * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+
+    const palette = readReverbDecayPalette();
+
+    const bgGrad = ctx.createLinearGradient(0, 0, 0, height);
+    bgGrad.addColorStop(0, palette.bgTop);
+    bgGrad.addColorStop(1, palette.bgBottom);
+    ctx.fillStyle = bgGrad;
+    ctx.beginPath();
+    ctx.roundRect(0, 0, width, height, 4);
+    ctx.fill();
+
+    const padX = 6;
+    const padTop = 6;
+    const footerH = 14;
+    const plotW = Math.max(1, width - padX * 2);
+    const plotH = Math.max(1, height - padTop - footerH);
+    const plotBottom = padTop + plotH;
+    const layout: PlotLayout = { padX, padTop, plotW, plotH, plotBottom };
+
+    // Subtle dotted gridlines strictly within plot area, plus baseline at plotBottom
+    ctx.strokeStyle = palette.gridColor;
+    ctx.lineWidth = 0.5;
+    ctx.setLineDash([1, 4]);
+    for (let index = 1; index < 4; index++) {
+        const yPos = padTop + (index / 4) * plotH;
+        ctx.beginPath();
+        ctx.moveTo(padX, yPos);
+        ctx.lineTo(padX + plotW, yPos);
+        ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.moveTo(padX, plotBottom);
+    ctx.lineTo(padX + plotW, plotBottom);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    const maxTimeMs = Math.max(decay * 1000 * 1.2, 500);
+    const predelayFrac = Math.min(predelay / maxTimeMs, 0.3);
+    const envelopeParams: EnvelopeParams = { size, decay, damping, predelayFrac, maxTimeMs };
+
+    // Gradient fill
+    traceEnvelopePath(ctx, layout, envelopeParams, true);
+    const grad = ctx.createLinearGradient(0, padTop, 0, plotBottom);
+    grad.addColorStop(0, `${palette.accentLavender}38`);
+    grad.addColorStop(1, `${palette.accentLavender}06`);
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    // Stroke outline — glow pass
+    traceEnvelopePath(ctx, layout, envelopeParams, false);
+    ctx.strokeStyle = `${palette.accentLavender}28`;
+    ctx.lineWidth = 5;
+    ctx.stroke();
+
+    // Stroke outline — sharp pass
+    traceEnvelopePath(ctx, layout, envelopeParams, false);
+    ctx.strokeStyle = palette.accentLavender;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Footer timing labels
+    ctx.font = '10px monospace';
+    ctx.fillStyle = palette.labelColor;
+    ctx.textBaseline = 'alphabetic';
+
+    if (predelay > 1) {
+        const pdX = padX + predelayFrac * plotW;
+        ctx.beginPath();
+        ctx.setLineDash([2, 2]);
+        ctx.moveTo(pdX, padTop);
+        ctx.lineTo(pdX, plotBottom);
+        ctx.strokeStyle = `${palette.accentLavender}cc`;
+        ctx.lineWidth = 0.75;
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.textAlign = 'left';
+        ctx.fillText(`${Math.round(predelay)}ms`, padX, height - 3);
+    }
+
+    ctx.textAlign = 'right';
+    ctx.fillText(`${decay.toFixed(1)}s`, width - padX, height - 3);
+};
+
 export const ReverbDecay = ({
     size,
     decay,
@@ -30,190 +230,13 @@ export const ReverbDecay = ({
 
     useEffect(() => {
         const canvas = canvasRef.current;
-        if (!canvas) {
-            return;
+        const ctx = canvas?.getContext('2d');
+        if (!canvas || !ctx) {
+            return undefined;
         }
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-            return;
-        }
-
-        const dpr = window.devicePixelRatio || 1;
-        canvas.width = width * dpr;
-        canvas.height = height * dpr;
-        ctx.scale(dpr, dpr);
-
-        ctx.clearRect(0, 0, width, height);
-
-        // Background — deep gradient
-        const bgGrad = ctx.createLinearGradient(0, 0, 0, height);
-        bgGrad.addColorStop(0, '#0e0e12');
-        bgGrad.addColorStop(1, '#060608');
-        ctx.fillStyle = bgGrad;
-        ctx.beginPath();
-        ctx.roundRect(0, 0, width, height, 4);
-        ctx.fill();
-
-        // Grid — subtle dotted
-        ctx.strokeStyle = 'rgba(255,255,255,0.04)';
-        ctx.lineWidth = 0.5;
-        ctx.setLineDash([1, 4]);
-        for (let index = 1; index < 4; index++) {
-            const yPos = (index / 4) * height;
-            ctx.beginPath();
-            ctx.moveTo(0, yPos);
-            ctx.lineTo(width, yPos);
-            ctx.stroke();
-        }
-        ctx.setLineDash([]);
-
-        const accentLavender = resolveToken('--color-accent-lavender', '#c488f0');
-        const pad = 4;
-        const plotW = width - pad * 2;
-        const plotH = height - pad * 2;
-
-        // Normalize predelay to plot space (max display ~500ms context)
-        const maxTimeMs = Math.max(decay * 1000 * 1.2, 500);
-        const predelayFrac = Math.min(predelay / maxTimeMs, 0.3);
-
-        // Build envelope
-        const steps = plotW;
-        ctx.beginPath();
-        ctx.moveTo(pad, pad + plotH); // bottom-left
-
-        for (let index = 0; index <= steps; index++) {
-            const tFrac = index / steps;
-            const xPos = pad + index;
-            let amp: number;
-
-            if (tFrac < predelayFrac) {
-                // Before predelay — silence
-                amp = 0;
-            } else if (tFrac < predelayFrac + 0.02) {
-                // Initial transient — fast rise modulated by size
-                const attackFrac = (tFrac - predelayFrac) / 0.02;
-                amp = attackFrac * (0.6 + size * 0.4);
-            } else {
-                // Decay envelope — exponential with damping modulation
-                const decayStart = predelayFrac + 0.02;
-                const decayFrac = (tFrac - decayStart) / (1 - decayStart);
-                // Decay constant based on RT60
-                const tau = decay / 6.9; // seconds to time constant
-                const normalizedDecay = (tau * 1000) / maxTimeMs;
-                const expDecay = Math.exp(-decayFrac / Math.max(normalizedDecay, 0.01));
-                // Damping reduces high reflections (faster initial drop)
-                const dampFactor = 1 - damping * 0.3;
-                // Add diffusion ripple based on size
-                const ripple = 1 + Math.sin(decayFrac * (30 + size * 50)) * 0.08 * expDecay;
-                amp = (0.6 + size * 0.4) * expDecay * dampFactor * ripple;
-            }
-
-            const yPos = pad + plotH - amp * plotH;
-            ctx.lineTo(xPos, Math.max(pad, yPos));
-        }
-
-        // Close path for fill
-        ctx.lineTo(pad + plotW, pad + plotH);
-        ctx.closePath();
-
-        // Gradient fill — more visible
-        const grad = ctx.createLinearGradient(0, pad, 0, pad + plotH);
-        grad.addColorStop(0, `${accentLavender}38`);
-        grad.addColorStop(1, `${accentLavender}06`);
-        ctx.fillStyle = grad;
-        ctx.fill();
-
-        // Stroke outline — glow pass
-        ctx.beginPath();
-        for (let index = 0; index <= steps; index++) {
-            const tFrac = index / steps;
-            const xPos = pad + index;
-            let amp: number;
-
-            if (tFrac < predelayFrac) {
-                amp = 0;
-            } else if (tFrac < predelayFrac + 0.02) {
-                const attackFrac = (tFrac - predelayFrac) / 0.02;
-                amp = attackFrac * (0.6 + size * 0.4);
-            } else {
-                const decayStart = predelayFrac + 0.02;
-                const decayFrac = (tFrac - decayStart) / (1 - decayStart);
-                const tau = decay / 6.9;
-                const normalizedDecay = (tau * 1000) / maxTimeMs;
-                const expDecay = Math.exp(-decayFrac / Math.max(normalizedDecay, 0.01));
-                const dampFactor = 1 - damping * 0.3;
-                const ripple = 1 + Math.sin(decayFrac * (30 + size * 50)) * 0.08 * expDecay;
-                amp = (0.6 + size * 0.4) * expDecay * dampFactor * ripple;
-            }
-
-            const yPos = pad + plotH - amp * plotH;
-            if (index === 0) {
-                ctx.moveTo(xPos, Math.max(pad, yPos));
-            } else {
-                ctx.lineTo(xPos, Math.max(pad, yPos));
-            }
-        }
-        ctx.strokeStyle = `${accentLavender}28`;
-        ctx.lineWidth = 5;
-        ctx.stroke();
-
-        // Stroke outline — sharp pass
-        ctx.beginPath();
-        for (let index = 0; index <= steps; index++) {
-            const tFrac = index / steps;
-            const xPos = pad + index;
-            let amp: number;
-
-            if (tFrac < predelayFrac) {
-                amp = 0;
-            } else if (tFrac < predelayFrac + 0.02) {
-                const attackFrac = (tFrac - predelayFrac) / 0.02;
-                amp = attackFrac * (0.6 + size * 0.4);
-            } else {
-                const decayStart = predelayFrac + 0.02;
-                const decayFrac = (tFrac - decayStart) / (1 - decayStart);
-                const tau = decay / 6.9;
-                const normalizedDecay = (tau * 1000) / maxTimeMs;
-                const expDecay = Math.exp(-decayFrac / Math.max(normalizedDecay, 0.01));
-                const dampFactor = 1 - damping * 0.3;
-                const ripple = 1 + Math.sin(decayFrac * (30 + size * 50)) * 0.08 * expDecay;
-                amp = (0.6 + size * 0.4) * expDecay * dampFactor * ripple;
-            }
-
-            const yPos = pad + plotH - amp * plotH;
-            if (index === 0) {
-                ctx.moveTo(xPos, Math.max(pad, yPos));
-            } else {
-                ctx.lineTo(xPos, Math.max(pad, yPos));
-            }
-        }
-        ctx.strokeStyle = accentLavender;
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-
-        // Predelay marker
-        if (predelay > 1) {
-            const pdX = pad + predelayFrac * plotW;
-            ctx.beginPath();
-            ctx.setLineDash([2, 2]);
-            ctx.moveTo(pdX, pad);
-            ctx.lineTo(pdX, pad + plotH);
-            ctx.strokeStyle = `${accentLavender}50`;
-            ctx.lineWidth = 0.75;
-            ctx.stroke();
-            ctx.setLineDash([]);
-
-            ctx.fillStyle = `${accentLavender}80`;
-            ctx.font = '7px monospace';
-            ctx.textAlign = 'left';
-            ctx.fillText(`${Math.round(predelay)}ms`, pdX + 2, pad + 8);
-        }
-
-        // Decay label — very dim
-        ctx.fillStyle = '#383838';
-        ctx.font = '7px monospace';
-        ctx.textAlign = 'right';
-        ctx.fillText(`${decay.toFixed(1)}s`, width - pad, height - 2);
+        return observeThemeRedraw(() => {
+            drawReverbDecay(canvas, ctx, { size, decay, damping, predelay, width, height });
+        });
     }, [size, decay, damping, predelay, width, height]);
 
     return (

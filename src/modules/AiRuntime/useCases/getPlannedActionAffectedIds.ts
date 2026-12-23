@@ -459,6 +459,7 @@ const affectedIdsByActionType: { readonly [Type in AppActionType]: AffectedIdRea
     createProjectFromTemplate: unaffected,
     setProductionBrief: unaffected,
     repairProjectData: unaffected,
+    setProjectTuning: unaffected,
     createVcaGroup: unaffected,
     assignToVca: unaffected,
     removeFromVca: unaffected,

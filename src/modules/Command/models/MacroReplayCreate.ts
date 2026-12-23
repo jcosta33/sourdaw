@@ -1,5 +1,12 @@
 import { type AppAction, type AppActionType } from '#/utils/handlerContract';
 
+import {
+    beginAddClipCreate,
+    beginDuplicateClipCreate,
+    beginGlueClipsCreate,
+    beginPatternInstanceCreate,
+    beginSplitClipCreate,
+} from './MacroReplayClipCreate';
 import { type MacroReplayIdMappings } from './MacroReplayIdMappings';
 
 type ActionOf<Type extends AppActionType> = Extract<AppAction, { type: Type }>;
@@ -235,15 +242,15 @@ export const macroReplayCreateByActionType: {
     setMetronomeEnabled: notAGeneratedCreate,
     restoreLoopRegion: notAGeneratedCreate,
     restoreTimeSignatureChanges: notAGeneratedCreate,
-    addClip: notAGeneratedCreate,
+    addClip: beginAddClipCreate,
     moveClip: notAGeneratedCreate,
     restoreClipPlacement: notAGeneratedCreate,
-    duplicateClip: notAGeneratedCreate,
-    duplicateClipToNextBar: notAGeneratedCreate,
+    duplicateClip: beginDuplicateClipCreate,
+    duplicateClipToNextBar: beginDuplicateClipCreate,
     duplicateTrack: notAGeneratedCreate,
     removeClip: notAGeneratedCreate,
     renameClip: notAGeneratedCreate,
-    splitClip: notAGeneratedCreate,
+    splitClip: beginSplitClipCreate,
     restoreClipSplitState: notAGeneratedCreate,
     trimClipStart: notAGeneratedCreate,
     trimClipEnd: notAGeneratedCreate,
@@ -253,7 +260,7 @@ export const macroReplayCreateByActionType: {
     drawClip: notAGeneratedCreate,
     discardDrawnClip: notAGeneratedCreate,
     restoreDrawnClip: notAGeneratedCreate,
-    duplicateClipAt: notAGeneratedCreate,
+    duplicateClipAt: beginDuplicateClipCreate,
     moveClips: notAGeneratedCreate,
     restoreClipMoves: notAGeneratedCreate,
     addDevice: notAGeneratedCreate,
@@ -354,7 +361,7 @@ export const macroReplayCreateByActionType: {
     relinkClipAudioSources: notAGeneratedCreate,
     reverseClip: notAGeneratedCreate,
     restoreReversedClip: notAGeneratedCreate,
-    glueClips: notAGeneratedCreate,
+    glueClips: beginGlueClipsCreate,
     restoreClipGlueState: notAGeneratedCreate,
     setCompRegion: notAGeneratedCreate,
     removeCompRegion: notAGeneratedCreate,
@@ -475,6 +482,7 @@ export const macroReplayCreateByActionType: {
     createProjectFromTemplate: notAGeneratedCreate,
     setProductionBrief: notAGeneratedCreate,
     repairProjectData: notAGeneratedCreate,
+    setProjectTuning: notAGeneratedCreate,
     createVcaGroup: beginVcaGroupCreate,
     assignToVca: notAGeneratedCreate,
     removeFromVca: notAGeneratedCreate,
@@ -508,7 +516,7 @@ export const macroReplayCreateByActionType: {
     renameScratchPadSection: notAGeneratedCreate,
     reorderScratchPadSection: notAGeneratedCreate,
     setScratchPadSectionColor: notAGeneratedCreate,
-    createPatternInstance: notAGeneratedCreate,
+    createPatternInstance: beginPatternInstanceCreate,
     detachPatternInstance: notAGeneratedCreate,
     restorePatternInstanceLink: notAGeneratedCreate,
     startMacroRecording: notAGeneratedCreate,

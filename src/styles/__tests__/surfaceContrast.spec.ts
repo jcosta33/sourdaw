@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { CONTROL_FACES } from '../testing/controlSurfaces';
 import { stylesheetRules } from '../testing/mainStylesheetRules';
 import { gradientSurfaceNames, surfaceBackdrops } from '../testing/surfaceBackdrops';
 import { contrastRatio, darkDeclarations, lightDeclarations, readThemeToken, THEMES } from '../testing/themeTokens';
@@ -10,9 +11,14 @@ const surfaces = ['deep', 'base', 'default', 'plate-top', 'raised', 'overlay', '
 const wells = ['tray', 'well', 'recess', 'panelInset'].map((name) => `--color-bg-${name}`);
 const textLevels = ['primary', 'secondary', 'tertiary'].map((name) => `--color-text-${name}`);
 
-// A scrollbar thumb carries no text.
-const gradientsWithoutText = ['daw-scrollbar-thumb'];
-const textBearingGradientSurfaces = gradientSurfaceNames.filter((name) => !gradientsWithoutText.includes(name));
+// A scrollbar thumb carries no text, and the key light paints nothing itself: its layers are measured on
+// the lit key.
+const gradientsWithoutText = ['daw-scrollbar-thumb', 'daw-key-light'];
+// Control faces carry one known label or pointer, or none: controlContrast.spec measures them with those.
+const controlFaces = CONTROL_FACES.map(({ utility }) => utility);
+const textBearingGradientSurfaces = gradientSurfaceNames.filter(
+    (name) => !gradientsWithoutText.includes(name) && !controlFaces.includes(name)
+);
 
 describe('gradient surfaces', () => {
     it('reads the shared surfaces that draw a gradient', () => {

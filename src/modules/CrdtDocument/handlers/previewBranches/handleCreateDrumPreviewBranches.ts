@@ -4,6 +4,8 @@ import { createDrumPreviewBranches } from '../../useCases/crdtBranching/createDr
 import { prepareDrumPreviewBranches } from '../../useCases/crdtBranching/prepareDrumPreviewBranches';
 import { rollbackCreatedDrumPreviewBranches } from '../../useCases/crdtBranching/rollbackCreatedDrumPreviewBranches';
 
+import { isCreateDrumPreviewBranchesSessionEntry } from './isDrumPreviewBranchesSessionEntry';
+
 function createDeleteAction(prepared: NonNullable<ReturnType<typeof prepareDrumPreviewBranches>>) {
     return {
         type: 'deleteDrumPreviewBranches' as const,
@@ -26,6 +28,7 @@ type CreateDrumPreviewBranchesHandlerInput = {
 
 export function createDrumPreviewBranchesHandler({ canMutateBranchMetadata }: CreateDrumPreviewBranchesHandlerInput) {
     return createHandler<'createDrumPreviewBranches'>({
+        canReportConflict: true,
         previewExecution: 'unsupported-external',
         execute: async (action) => {
             if (!canMutateBranchMetadata()) {
@@ -55,6 +58,7 @@ export function createDrumPreviewBranchesHandler({ canMutateBranchMetadata }: Cr
                 redoAction: action,
             };
         },
+        validateSessionEntry: isCreateDrumPreviewBranchesSessionEntry,
         prepareAbort: (action) => {
             if (!canMutateBranchMetadata()) {
                 return () => undefined;

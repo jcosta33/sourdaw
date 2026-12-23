@@ -103,6 +103,7 @@ const UNSUPPORTED_COMMAND_REASONS: Partial<Record<AudioGraphCommand['kind'], str
     'disconnect-clap-aux-return': 'CLAP auxiliary returns require native desktop playback',
     'clear-clips': 'an offline render schedules each clip once and never re-places a programme',
     'set-transport': "an offline render's transport is fixed by the region it was created for",
+    'set-transport-maps': 'an offline render has a fixed tempo map and no live loop region',
     'set-monitor-shadow': 'an offline render has no monitor to shadow: its output is the file, not a speaker',
     'set-master-gain': 'an offline render applies the master level itself, from the project',
     'set-strip-vca-multiplier': 'live VCA changes require a cancelable native queue; offline folds its captured state',
@@ -426,6 +427,7 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
             case 'start-grand-boule-preview':
             case 'release-grand-boule-preview':
             case 'set-transport':
+            case 'set-transport-maps':
             case 'set-monitor-shadow':
             case 'set-track-input-monitoring':
             case 'release-track-input-carrier':

@@ -1,3 +1,4 @@
+import { type AppAction } from '#/utils/handlerContract';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import {
@@ -17,7 +18,7 @@ import { getProjectMutationAdmissionFailure } from './getProjectMutationAdmissio
 import { normalizeLegacyLoopAnchorInverse } from './normalizeLegacyLoopAnchorInverse';
 import { normalizeSingletonUndoGroups } from './normalizeSingletonUndoGroups';
 import { runCallbackTransition } from './runCallbackTransition';
-import { undoRecordingSettlementPort } from './undoRecordingSettlementPort';
+import { runAfterPendingRecordingSettlement } from './undoRecordingSettlementPort';
 import { runUndoRedoExclusive } from './undoRedo';
 import { runPreparedUndoReplay } from './undoReplayPreparationPort';
 import { UNDO_CONFLICT } from './undoResult';
@@ -71,7 +72,34 @@ function commitUndoTransition(
 type ExecuteUndoInput = {
     entry: UndoEntry;
     runExecuteAppAction: typeof executeAppAction;
+    authorizeFirstHandler?: (() => string | null) | undefined;
 };
+
+function isLegacyTrimInverse(action: AppAction): boolean {
+    return action.type === 'trimClipStart' && action.payload.midiOffsetBeats === undefined;
+}
+
+function isLegacyTrimEntry(entry: UndoEntry): boolean {
+    return isActionEntry(entry) && entry.inverseAction !== null && isLegacyTrimInverse(entry.inverseAction);
+}
+
+function remainingInverseActions(entries: readonly UndoEntry[], throughIndex: number): AppAction[] {
+    const actions: AppAction[] = [];
+    for (const candidate of entries.slice(0, throughIndex + 1).reverse()) {
+        if (isActionEntry(candidate) && candidate.inverseAction !== null) {
+            actions.push(normalizeLegacyLoopAnchorInverse(candidate.inverseAction));
+        }
+    }
+    return actions;
+}
+
+function legacyTrimAuthorizer(entries: readonly UndoEntry[], index: number, oldest: number) {
+    const entry = entries[index];
+    if (oldest === -1 || index < oldest || !entry || !isActionEntry(entry) || entry.inverseAction === null) {
+        return undefined;
+    }
+    return () => getLegacyInverseReplayFailure(remainingInverseActions(entries, index), 'undo');
+}
 
 /**
  * Performs the undo side-effect for one entry and reports what happened.
@@ -83,19 +111,11 @@ type ExecuteUndoInput = {
 type AppliedUndoOutcome =
     Exclude<UndoOutcome, { status: 'undone' }> | { readonly status: 'undone'; readonly applied: boolean };
 
-async function executeUndo(input: ExecuteUndoInput): Promise<AppliedUndoOutcome> {
-    try {
-        return await runPreparedUndoReplay({ entries: [input.entry] }, () => applyUndo(input));
-    } catch (error) {
-        // `applyUndo` settles its own refusals, so only a refused preparation reaches here.
-        if (error instanceof AppActionBlockedError) {
-            return { status: 'conflict', blocked: true };
-        }
-        throw error;
-    }
-}
-
-async function applyUndo({ entry, runExecuteAppAction }: ExecuteUndoInput): Promise<AppliedUndoOutcome> {
+async function applyUndo({
+    entry,
+    runExecuteAppAction,
+    authorizeFirstHandler,
+}: ExecuteUndoInput): Promise<AppliedUndoOutcome> {
     if (entry.kind === 'callback') {
         if (!runCallbackTransition(entry.undo, UNDO_CONFLICT, { entry })) {
             return { status: 'conflict' };
@@ -118,8 +138,8 @@ async function applyUndo({ entry, runExecuteAppAction }: ExecuteUndoInput): Prom
                 applied = true;
             },
         };
-        if (inverseAction.type === 'trimClipStart' && inverseAction.payload.midiOffsetBeats === undefined) {
-            options.authorizeFirstHandler = () => getLegacyInverseReplayFailure([inverseAction], 'undo');
+        if (authorizeFirstHandler) {
+            options.authorizeFirstHandler = authorizeFirstHandler;
         }
         await runExecuteAppAction(inverseAction, options);
         return { status: 'undone', applied };
@@ -228,12 +248,34 @@ type CandidateOutcome =
  *  an atomic action group: a single entry, or a group mixing callbacks, inert
  *  entries and actions, whose members can only be replayed one at a time. */
 async function undoEntriesNewestFirst(entries: readonly UndoEntry[]): Promise<CandidateOutcome> {
+    const oldestLegacyTrimIndex = entries.findIndex(isLegacyTrimEntry);
+    if (
+        oldestLegacyTrimIndex !== -1 &&
+        entries.slice(oldestLegacyTrimIndex + 1).some((entry) => entry.kind === 'callback')
+    ) {
+        return { status: 'conflict', retained: entries };
+    }
+    try {
+        return await runPreparedUndoReplay({ entries }, () => replayEntriesNewestFirst(entries, oldestLegacyTrimIndex));
+    } catch (error) {
+        if (error instanceof AppActionBlockedError) {
+            return { status: 'conflict', retained: entries, blocked: true };
+        }
+        throw error;
+    }
+}
+
+async function replayEntriesNewestFirst(
+    entries: readonly UndoEntry[],
+    oldestLegacyTrimIndex: number
+): Promise<CandidateOutcome> {
     const undone: UndoEntry[] = [];
     let applied = false;
 
     for (let index = entries.length - 1; index >= 0; index--) {
         const entry = entries[index]!;
-        const outcome = await executeUndo({ entry, runExecuteAppAction: executeAppAction });
+        const authorizeFirstHandler = legacyTrimAuthorizer(entries, index, oldestLegacyTrimIndex);
+        const outcome = await applyUndo({ entry, runExecuteAppAction: executeAppAction, authorizeFirstHandler });
 
         if (outcome.status === 'inert') {
             continue;
@@ -547,12 +589,6 @@ export type UndoOptions = {
     /** Called once after an inverse applies, including a step beneath a retained conflict or a committed error. */
     readonly onCommitted?: () => void;
 };
-
-/** Waits for any in-flight recording settlement before starting `operation`, avoiding an extra microtask when idle. */
-function runAfterPendingRecordingSettlement<TResult>(operation: () => Promise<TResult>): Promise<TResult> {
-    const settlement = undoRecordingSettlementPort.waitIfSettling();
-    return settlement ? settlement.then(operation) : operation();
-}
 
 export function undo(options: UndoOptions = {}): Promise<UndoResult> {
     return runUndoRedoExclusive(() =>

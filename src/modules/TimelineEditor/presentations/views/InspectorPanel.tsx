@@ -142,9 +142,8 @@ export const InspectorPanel = ({ style }: InspectorPanelProps): ReactElement => 
             data-onboarding="inspector"
         >
             <DawHeaderBand
-                className="rounded-none px-3 py-2"
                 title="Inspector"
-                titleClassName="text-xs font-medium text-muted-foreground uppercase tracking-wider"
+                tone="strong"
                 actions={
                     <Button variant="ghost" size="icon-xs" onClick={toggleInspector} aria-label="Close inspector">
                         <X className="size-3.5" />

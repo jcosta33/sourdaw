@@ -32,7 +32,7 @@ const VoiceSetupProgress = ({ status }: { status: VoiceSetupStatus }): ReactElem
     <span
         role="status"
         data-testid="voice-setup-progress"
-        className="inline-flex h-6 items-center gap-1 px-2 text-[10px] font-medium text-lit whitespace-nowrap tabular-nums"
+        className="daw-readout-well inline-flex h-6 items-center gap-1 rounded-sm px-2 text-caption font-medium text-lit whitespace-nowrap tabular-nums"
     >
         <Loader2 className="size-3 animate-spin" aria-hidden="true" />
         {status.state === 'downloading' ? `${String(Math.round(status.progress * 100))}%` : 'Enabling…'}

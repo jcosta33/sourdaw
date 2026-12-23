@@ -18,12 +18,14 @@ function utilityBody(name: string): string {
 }
 
 describe('mainStylesheetRules', () => {
-    it('ships warm highlights for floating surfaces', () => {
+    it('draws floating surfaces as the panel metal sheet with a black surround, not a lighter sheen', () => {
         const floatingSurface = utilityBody('daw-floating-surface');
 
-        expect(floatingSurface).toContain('rgba(255, 249, 242, 0.04)');
-        expect(floatingSurface).toContain('rgba(255, 249, 242, 0.12)');
-        expect(floatingSurface).not.toContain('rgba(255, 255, 255');
+        expect(floatingSurface).toContain('linear-gradient(180deg, var(--surface-plate-top), var(--surface-base))');
+        expect(floatingSurface).toContain('border: 1px solid var(--color-edge-sheet)');
+        expect(floatingSurface).toContain('border-top-color: var(--color-edge-sheet)');
+        expect(floatingSurface).toContain('box-shadow: var(--floating-surround)');
+        expect(floatingSurface).not.toContain('rgba(255, 249, 242');
     });
 
     it('uses theme colors and restores native scrollbars in forced colors', () => {

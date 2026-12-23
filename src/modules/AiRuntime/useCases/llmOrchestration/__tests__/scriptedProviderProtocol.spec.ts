@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { getAgentMeasurementMetricIds } from '#/modules/AudioAnalysis/useCases';
 
 import {
     CREATIVE_INTERPRETATION_TOOL_NAME,
@@ -10,16 +11,22 @@ import {
 import { type ToolSchema } from '../../../models/ToolDefinitions';
 import { generateAnthropicToolCalls } from '../../../repositories/cloudLlm/cloudInference/generateAnthropicToolCalls';
 import { generateOpenAiCompatibleToolCalls } from '../../../repositories/cloudLlm/cloudInference/generateOpenAiCompatibleToolCalls';
+import {
+    compileProviderAdapterInstallation,
+    OPENAI_RESPONSES_ADAPTER_ID,
+} from '../../../repositories/providerAdapterRegistry';
 import { agentRunLifecycle } from '../../agentRunLifecycle';
 import { runApplicationOwnedToolLoop } from '../../applicationOwnedToolLoop';
 import { getApplicationOwnedToolSchemas } from '../../getApplicationOwnedToolSchemas';
 import { getPlanningProviderToolSchemas } from '../../getPlanningProviderToolSchemas';
+import { projectAnswerRespondToolSchema } from '../../projectAnswerRespondToolSchema';
 import {
     VIBE_BATCH_VALUE_CHOOSE_TOOL_NAME,
     VIBE_BATCH_VALUE_TOOLS,
     type VibeBatchValueRequest,
 } from '../../vibeRun/buildVibeBatchValueRequest';
 import { chooseVibeBatchValues } from '../../vibeRun/chooseVibeBatchValues';
+import { generateToolPlanningOutcome } from '../inference';
 
 registerDeviceEnginePorts();
 
@@ -43,7 +50,7 @@ const transportMocks = vi.hoisted(() => ({
     anthropic: vi.fn(),
     openAiCompatible: vi.fn(),
 }));
-const valueChoiceRoute = vi.hoisted((): { transport: { value: 'anthropic' | 'openai-compatible' } } => ({
+const valueChoiceRoute = vi.hoisted((): { transport: { value: 'anthropic' | 'openai-compatible' | 'openai' } } => ({
     transport: { value: 'anthropic' },
 }));
 
@@ -59,10 +66,13 @@ vi.mock('../backendResolution/getBackendChain', () => ({ getBackendChain: () => 
 vi.mock('../backendResolution/helpers', () => ({ resolveBackend: () => 'cloud' }));
 vi.mock('../../../repositories/webLlm/isWebLlmLoaded', () => ({ isWebLlmLoaded: () => true }));
 vi.mock('../../../repositories/cloudLlm/usesStrictCloudToolSchemas', () => ({
-    usesStrictCloudToolSchemas: () => false,
+    usesStrictCloudToolSchemas: () => valueChoiceRoute.transport.value === 'openai',
 }));
 vi.mock('../../../repositories/cloudLlm/getCloudProviderInfo', () => ({
     getCloudProviderInfo: () => {
+        if (valueChoiceRoute.transport.value === 'openai') {
+            return { provider: 'openai', model: 'gpt-4-turbo', baseUrl: 'https://api.openai.com/v1' };
+        }
         if (valueChoiceRoute.transport.value === 'anthropic') {
             return { provider: 'anthropic', model: 'claude-test', baseUrl: 'https://api.anthropic.com' };
         }
@@ -71,6 +81,22 @@ vi.mock('../../../repositories/cloudLlm/getCloudProviderInfo', () => ({
 }));
 vi.mock('../../../repositories/cloudLlm/getCloudProviderRuntime', () => ({
     getCloudProviderRuntime: () => {
+        if (valueChoiceRoute.transport.value === 'openai') {
+            return {
+                provider: 'openai',
+                authentication: 'api-key',
+                model: 'gpt-4-turbo',
+                base_url: 'https://api.openai.com/v1',
+                adapter: compileProviderAdapterInstallation({
+                    adapterId: OPENAI_RESPONSES_ADAPTER_ID,
+                    providerId: 'openai',
+                    modelId: 'gpt-4-turbo',
+                    protocolFamily: 'openai-responses',
+                    origin: 'https://api.openai.com',
+                }),
+                session_id: `provider-session-${'0'.repeat(32)}`,
+            };
+        }
         if (valueChoiceRoute.transport.value === 'anthropic') {
             return {
                 provider: 'anthropic',
@@ -1024,4 +1050,163 @@ describe('scripted value choice follows the provider protocols', () => {
             }).toThrow();
         }
     );
+});
+
+describe('a strict OpenAI Responses reply that sends null for an optional field inside a composed schema', () => {
+    beforeEach(() => {
+        valueChoiceRoute.transport.value = 'openai';
+    });
+
+    afterEach(() => {
+        valueChoiceRoute.transport.value = 'anthropic';
+    });
+
+    function answerRespondSchema(): ToolSchema {
+        const entry = getPlanningProviderToolSchemas().find((schema) => schema.function.name === 'answer.respond');
+        if (entry === undefined) {
+            throw new Error('Expected the production planning tools to include answer.respond.');
+        }
+        return projectAnswerRespondToolSchema(entry, true);
+    }
+
+    function replyWithCall(wireName: string, args: Record<string, unknown>): void {
+        transportMocks.openAiCompatible.mockImplementation((request: MockOpenAiTransportInput) => {
+            const payload = {
+                id: 'resp-optional-null',
+                status: 'completed',
+                output: [
+                    {
+                        type: 'function_call',
+                        id: 'fc-optional-null',
+                        call_id: 'call-optional-null',
+                        name: wireName,
+                        arguments: JSON.stringify(args),
+                    },
+                ],
+            };
+            request.onBodyChunk(new TextEncoder().encode(JSON.stringify(payload)));
+            return Promise.resolve({ status: 200, contentType: 'application/json' });
+        });
+    }
+
+    async function admittedCalls(tool: ToolSchema) {
+        const outcome = await generateToolPlanningOutcome('system', 'How loud is the master in the chorus?', [tool]);
+        if (outcome.status !== 'complete') {
+            throw new Error(`Expected a complete outcome, got ${outcome.status}.`);
+        }
+        return outcome.toolCalls.map(({ name, arguments: args }) => ({ name, arguments: args }));
+    }
+
+    const metricId = getAgentMeasurementMetricIds()[0];
+    const reference = { callId: 'measure-1', targetId: 'master', metricId };
+    const nullBandReference = { ...reference, band: null };
+
+    it.each([
+        {
+            label: 'a metric statement',
+            sent: { kind: 'metric', reference: nullBandReference },
+            admitted: { kind: 'metric', reference },
+        },
+        {
+            label: 'both sides of a difference statement',
+            sent: { kind: 'difference', left: nullBandReference, right: nullBandReference },
+            admitted: { kind: 'difference', left: reference, right: reference },
+        },
+        {
+            label: 'every reference of a ranking statement',
+            sent: { kind: 'ranking', references: [nullBandReference, nullBandReference], operation: 'maximum' },
+            admitted: { kind: 'ranking', references: [reference, reference], operation: 'maximum' },
+        },
+    ])('reads the null band of $label as left out', async ({ sent, admitted }) => {
+        replyWithCall('answer_respond', { intakeCallId: 'intake-1', statements: [sent] });
+
+        const calls = await admittedCalls(answerRespondSchema());
+
+        expect(calls).toStrictEqual([
+            { name: 'answer.respond', arguments: { intakeCallId: 'intake-1', statements: [admitted] } },
+        ]);
+    });
+
+    it('still refuses a null in a field the statement requires', async () => {
+        replyWithCall('answer_respond', {
+            intakeCallId: 'intake-1',
+            statements: [{ kind: 'metric', reference: { ...nullBandReference, targetId: null } }],
+        });
+
+        await expect(admittedCalls(answerRespondSchema())).rejects.toThrow('The model provider request failed.');
+    });
+
+    it('keeps a null that the matching branch of a composed schema allows', async () => {
+        const tool: ToolSchema = {
+            type: 'function',
+            function: {
+                name: 'notes.write',
+                description: 'Write notes.',
+                parameters: {
+                    type: 'object',
+                    additionalProperties: false,
+                    properties: {
+                        entries: {
+                            type: 'array',
+                            items: {
+                                oneOf: [
+                                    {
+                                        type: 'object',
+                                        additionalProperties: false,
+                                        properties: { kind: { const: 'noted' }, note: { type: ['string', 'null'] } },
+                                        required: ['kind'],
+                                    },
+                                ],
+                            },
+                        },
+                    },
+                    required: ['entries'],
+                },
+            },
+        };
+        replyWithCall('notes_write', { entries: [{ kind: 'noted', note: null }] });
+
+        const calls = await admittedCalls(tool);
+
+        expect(calls).toStrictEqual([{ name: 'notes.write', arguments: { entries: [{ kind: 'noted', note: null }] } }]);
+    });
+
+    it('keeps a required null and drops an optional one in the same branch of a composed schema', async () => {
+        const tool: ToolSchema = {
+            type: 'function',
+            function: {
+                name: 'notes.write',
+                description: 'Write notes.',
+                parameters: {
+                    type: 'object',
+                    additionalProperties: false,
+                    properties: {
+                        entries: {
+                            type: 'array',
+                            items: {
+                                oneOf: [
+                                    {
+                                        type: 'object',
+                                        additionalProperties: false,
+                                        properties: {
+                                            kind: { const: 'noted' },
+                                            note: { type: ['string', 'null'] },
+                                            label: { type: 'string' },
+                                        },
+                                        required: ['kind', 'note'],
+                                    },
+                                ],
+                            },
+                        },
+                    },
+                    required: ['entries'],
+                },
+            },
+        };
+        replyWithCall('notes_write', { entries: [{ kind: 'noted', note: null, label: null }] });
+
+        const calls = await admittedCalls(tool);
+
+        expect(calls).toStrictEqual([{ name: 'notes.write', arguments: { entries: [{ kind: 'noted', note: null }] } }]);
+    });
 });

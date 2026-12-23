@@ -18,6 +18,31 @@ import {
 } from './arrangementTrackSnapshots';
 
 export type TrackGroupMembershipSnapshot = { readonly trackId: string; readonly groupId: string | null };
+export type TrackParentMembershipSnapshot = { readonly trackId: string; readonly parentId: string | null };
+export type FolderGroupTrackSnapshot = {
+    readonly id: string;
+    readonly name: string;
+    readonly color: string;
+    readonly parentId: string | null;
+    readonly collapsed: boolean;
+    readonly hidden: boolean;
+    readonly disabled: boolean;
+    readonly height: number;
+    readonly outputId: string;
+    readonly notes: string;
+    readonly initialAlternativeId: string;
+    readonly index: number;
+    readonly muted?: boolean;
+    readonly soloed?: boolean;
+    readonly gain?: number;
+    readonly pan?: number;
+    readonly soloSafe?: boolean;
+    readonly automationMode?: AutomationMode;
+    readonly vcaGroupId?: string | null;
+    readonly midiOutputTrackId?: string | null;
+    readonly followChordTrack?: boolean;
+    readonly groupId?: string | null;
+};
 export type TrackHeightSnapshot = { readonly trackId: string; readonly height: number };
 /** A clip-scoped automation lane and the automation-store index it held when captured. */
 export type PositionedClipAutomationLaneSnapshot = {
@@ -357,13 +382,19 @@ export type ArrangementTrackAppAction =
           payload: { expected: readonly TrackHeightSnapshot[]; replacement: readonly TrackHeightSnapshot[] };
       }
     | {
-          /** Inverse of `groupTracks` / `ungroupTracks`. Grouping rewrites `groupId` on
-           *  every named track, and the tracks were not necessarily ungrouped before, so
-           *  the inverse restores the prior membership map instead of ungrouping. */
+          /** Inverse of `groupTracks` / `ungroupTracks`. Restores legacy `groupId` maps
+           *  or folder-backed group state (`parentId`s, folder insertion/removal, and
+           *  subset track ordering) atomically with collaboration conflict guards. */
           type: 'restoreTrackGroupMemberships';
           payload: {
               expected: readonly TrackGroupMembershipSnapshot[];
               replacement: readonly TrackGroupMembershipSnapshot[];
+              expectedParents?: readonly TrackParentMembershipSnapshot[];
+              replacementParents?: readonly TrackParentMembershipSnapshot[];
+              removeFolderId?: string;
+              restoreFolder?: FolderGroupTrackSnapshot;
+              expectedTrackOrder?: readonly string[];
+              replacementTrackOrder?: readonly string[];
           };
       }
     | {

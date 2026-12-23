@@ -45,6 +45,7 @@ export const GeneralSection = ({ prefs, update }: SectionProps): ReactElement =>
                             key={h}
                             variant={prefs.trackHeight === h ? 'secondary' : 'outline'}
                             size="sm"
+                            aria-pressed={prefs.trackHeight === h}
                             onClick={() => update({ trackHeight: h })}
                             className="capitalize"
                         >

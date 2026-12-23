@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { createTrack, type Track } from '../../../models/Track';
 import { handleGroupTracks } from '../groupTracks';
 
 const mocks = vi.hoisted(() => ({
@@ -15,26 +16,95 @@ vi.mock('../../../useCases/getTrackStoreState', () => ({
     getTrackStoreState: mocks.getTrackStoreState,
 }));
 
-function setTracks(tracks: Array<{ id: string; groupId: string | null }> | null) {
-    mocks.getTrackStoreState.mockReturnValue(tracks ? { tracks } : null);
+function makeTrack(id: string, name: string, kind: Track['kind'] = 'audio', parentId?: string): Track {
+    return createTrack({ id, name, kind, parentId });
+}
+
+function setTracks(tracks: Track[] | null) {
+    mocks.getTrackStoreState.mockReturnValue(tracks ? { tracks, selectedTrackId: null, ghostClips: [] } : null);
 }
 
 describe('handleGroupTracks', () => {
     beforeEach(() => {
         vi.clearAllMocks();
-        setTracks([
-            { id: 't1', groupId: null },
-            { id: 't2', groupId: null },
-        ]);
+        setTracks([makeTrack('t1', 'Kick'), makeTrack('t2', 'Snare'), makeTrack('master', 'Master', 'master')]);
     });
 
-    it('executes groupTracks with the provided payload', () => {
-        void handleGroupTracks.execute({
-            type: 'groupTracks',
+    it('executes groupTracks with the provided payload and pinned identity', () => {
+        mocks.groupTracks.mockReturnValue('folder-1');
+        const action = {
+            type: 'groupTracks' as const,
             payload: { trackIds: ['t1', 't2'], name: 'Guitars' },
+        };
+        const desc = handleGroupTracks.describe(action);
+
+        mocks.groupTracks.mockImplementation(() => {
+            setTracks([
+                makeTrack('folder-1', 'Guitars', 'folder'),
+                makeTrack('t1', 'Kick', 'audio', 'folder-1'),
+                makeTrack('t2', 'Snare', 'audio', 'folder-1'),
+                makeTrack('master', 'Master', 'master'),
+            ]);
+            return 'folder-1';
         });
 
-        expect(mocks.groupTracks).toHaveBeenCalledWith(['t1', 't2'], 'Guitars');
+        const result = handleGroupTracks.execute(action);
+
+        expect(result).toEqual({ status: 'written' });
+        expect(mocks.groupTracks).toHaveBeenCalledWith(
+            ['t1', 't2'],
+            'Guitars',
+            undefined,
+            expect.objectContaining({
+                color: expect.any(String),
+                initialAlternativeId: expect.any(String),
+            })
+        );
+        expect(desc.inverseAction).toMatchObject({
+            type: 'restoreTrackGroupMemberships',
+            payload: {
+                removeFolderId: 'folder-1',
+                expectedParents: [
+                    { trackId: 't1', parentId: 'folder-1' },
+                    { trackId: 't2', parentId: 'folder-1' },
+                ],
+                replacementParents: [
+                    { trackId: 't1', parentId: null },
+                    { trackId: 't2', parentId: null },
+                ],
+                expectedTrackOrder: ['folder-1', 't1', 't2', 'master'],
+                replacementTrackOrder: ['t1', 't2', 'master'],
+            },
+        });
+        expect(desc.redoAction).toMatchObject({
+            type: 'restoreTrackGroupMemberships',
+            payload: {
+                restoreFolder: expect.objectContaining({
+                    id: 'folder-1',
+                    name: 'Guitars',
+                    index: 0,
+                }),
+                expectedParents: [
+                    { trackId: 't1', parentId: null },
+                    { trackId: 't2', parentId: null },
+                ],
+                replacementParents: [
+                    { trackId: 't1', parentId: 'folder-1' },
+                    { trackId: 't2', parentId: 'folder-1' },
+                ],
+                expectedTrackOrder: ['t1', 't2', 'master'],
+                replacementTrackOrder: ['folder-1', 't1', 't2', 'master'],
+            },
+        });
+    });
+
+    it('returns no-write when groupTracks returns null', () => {
+        mocks.groupTracks.mockReturnValue(null);
+        const result = handleGroupTracks.execute({
+            type: 'groupTracks',
+            payload: { trackIds: ['t1'], name: 'Empty' },
+        });
+        expect(result).toEqual({ status: 'no-write' });
     });
 
     it('provides a description reflecting the group name', () => {
@@ -49,89 +119,25 @@ describe('handleGroupTracks', () => {
         expect(handleGroupTracks.undoable).toBe(true);
     });
 
-    it('captures the prior membership map as the inverse replacement, and finalizes the resolved group id after execute', () => {
-        setTracks([
-            { id: 't1', groupId: 'old-group' },
-            { id: 't2', groupId: null },
-        ]);
-        const action = {
-            type: 'groupTracks' as const,
-            payload: { trackIds: ['t1', 't2'], name: 'Guitars' },
-        };
-        const description = handleGroupTracks.describe(action);
-
-        // Pre-state is captured before execute runs, and lands as the inverse's
-        // replacement / the redo's expected value.
-        expect(description.inverseAction).toMatchObject({
-            type: 'restoreTrackGroupMemberships',
-            payload: {
-                replacement: [
-                    { trackId: 't1', groupId: 'old-group' },
-                    { trackId: 't2', groupId: null },
-                ],
-            },
-        });
-        expect(description.redoAction).toMatchObject({
-            type: 'restoreTrackGroupMemberships',
-            payload: {
-                expected: [
-                    { trackId: 't1', groupId: 'old-group' },
-                    { trackId: 't2', groupId: null },
-                ],
-            },
-        });
-
-        mocks.groupTracks.mockImplementation(() => {
-            setTracks([
-                { id: 't1', groupId: 'group-123' },
-                { id: 't2', groupId: 'group-123' },
-            ]);
-        });
-
-        void handleGroupTracks.execute(action);
-
-        // The group id is only known once execute() resolves it. describe() returned the
-        // same objects execute() finalizes, so the already-emitted inverse/redo actions
-        // observe the resolved id rather than a placeholder.
-        expect(description.inverseAction).toMatchObject({
-            payload: {
-                expected: [
-                    { trackId: 't1', groupId: 'group-123' },
-                    { trackId: 't2', groupId: 'group-123' },
-                ],
-            },
-        });
-        expect(description.redoAction).toMatchObject({
-            payload: {
-                replacement: [
-                    { trackId: 't1', groupId: 'group-123' },
-                    { trackId: 't2', groupId: 'group-123' },
-                ],
-            },
-        });
-    });
-
-    it('emits no inverse when none of the named tracks exist', () => {
-        setTracks([]);
+    it('emits no inverse when none of the named eligible tracks exist', () => {
         expect(
             handleGroupTracks.describe({
                 type: 'groupTracks',
-                payload: { trackIds: ['missing'], name: 'Guitars' },
+                payload: { trackIds: ['missing', 'master'], name: 'Guitars' },
             })
         ).toEqual({ label: 'Group tracks: "Guitars"', inverseAction: null });
     });
 
-    it('reports a no-op when no named track exists', () => {
-        setTracks([]);
+    it('reports a no-op when no eligible non-master track exists', () => {
         expect(
             handleGroupTracks.isNoop?.({
                 type: 'groupTracks',
-                payload: { trackIds: ['missing'], name: 'Guitars' },
+                payload: { trackIds: ['missing', 'master'], name: 'Guitars' },
             })
         ).toBe(true);
     });
 
-    it('is not a no-op when a named track exists', () => {
+    it('is not a no-op when an eligible track exists', () => {
         expect(
             handleGroupTracks.isNoop?.({
                 type: 'groupTracks',

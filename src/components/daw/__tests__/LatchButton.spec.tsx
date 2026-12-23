@@ -3,41 +3,6 @@ import { describe, it, expect, vi } from 'vitest';
 
 import { LatchButton } from '../LatchButton';
 
-function gradientEndpointStops(background: string): { first: string; last: string } {
-    const prefix = 'linear-gradient(180deg, ';
-    const start = background.indexOf(prefix);
-    if (start === -1) {
-        throw new Error('LatchButton has no linear gradient background');
-    }
-
-    const stops: string[] = [];
-    let nesting = 0;
-    let stop = '';
-    for (const character of background.slice(start + prefix.length)) {
-        if (character === '(') {
-            nesting += 1;
-        } else if (character === ')') {
-            if (nesting === 0) {
-                stops.push(stop.trim());
-                break;
-            }
-            nesting -= 1;
-        } else if (character === ',' && nesting === 0) {
-            stops.push(stop.trim());
-            stop = '';
-            continue;
-        }
-        stop += character;
-    }
-
-    const first = stops[0];
-    const last = stops.at(-1);
-    if (first === undefined || last === undefined) {
-        throw new Error('LatchButton gradient has no endpoint stops');
-    }
-    return { first, last };
-}
-
 describe('LatchButton — active state', () => {
     it('reflects active=true on data-active', () => {
         render(<LatchButton active>Solo</LatchButton>);
@@ -56,111 +21,66 @@ describe('LatchButton — active state', () => {
 });
 
 describe('LatchButton — active vs inactive styling', () => {
-    it('applies the sunken/inset style when active', () => {
+    it('is a lit key when active, and does not move', () => {
         render(<LatchButton active>Test</LatchButton>);
         const btn = screen.getByRole('button', { name: 'Test' });
-        const style = btn.style;
-        // Active runs exactly from the default surface to the raised surface.
-        expect(gradientEndpointStops(style.background)).toEqual({
-            first: 'var(--surface-default) 0%',
-            last: 'var(--surface-raised) 100%',
-        });
-        // Active has inset shadow.
-        expect(style.boxShadow).toContain('inset');
-        // Active sinks down 1px.
-        expect(style.transform).toBe('translateY(1px)');
+        expect(btn).toHaveClass('daw-key-on');
+        expect(btn).not.toHaveClass('daw-key', 'hover:daw-key-hover');
+        expect(btn.getAttribute('style')).toBeNull();
+        expect(btn.className).not.toContain('translate');
     });
 
-    it('applies the raised style when inactive', () => {
+    it('is a key at rest with a hover when inactive', () => {
         render(<LatchButton active={false}>Test</LatchButton>);
         const btn = screen.getByRole('button', { name: 'Test' });
-        const style = btn.style;
-        // Inactive runs exactly from the raised surface to the default surface.
-        expect(gradientEndpointStops(style.background)).toEqual({
-            first: 'var(--surface-raised) 0%',
-            last: 'var(--surface-default) 100%',
-        });
-        // Inactive has a drop shadow (not inset-only).
-        expect(style.boxShadow).toContain('0px 2px 4px');
-        // Inactive does not translate.
-        expect(style.transform).toBe('');
+        expect(btn).toHaveClass('daw-key', 'hover:daw-key-hover');
+        expect(btn).not.toHaveClass('daw-key-on');
     });
 });
 
-describe('LatchButton — variant glow', () => {
-    it('applies the red variant glow shadow when active', () => {
+describe('LatchButton — meaning of the light', () => {
+    it.each([
+        ['lit', '--color-lit'],
+        ['solo', '--color-state-solo'],
+        ['mute', '--color-state-mute'],
+        ['record', '--color-state-record'],
+        ['play', '--color-state-play'],
+    ] as const)('lights an active %s latch in its own colour and labels it from that light', (variant, light) => {
         render(
-            <LatchButton active variant="red">
-                Rec
+            <LatchButton active variant={variant}>
+                Key
             </LatchButton>
         );
-        const btn = screen.getByRole('button', { name: 'Rec' });
-        // The red variant adds a red-tinted glow.
-        expect(btn.style.boxShadow).toContain('rgba(255, 64, 50');
+        const btn = screen.getByRole('button', { name: 'Key' });
+        expect(btn).toHaveClass(`[--key-light:var(${light})]`);
+        expect(btn.querySelector('span')).toHaveClass('text-key-label');
     });
 
-    it('applies the cyan variant glow shadow when active', () => {
+    it.each(['solo', 'mute', 'record'] as const)('keeps an inactive %s latch muted and unlit', (variant) => {
         render(
-            <LatchButton active variant="cyan">
-                Sync
+            <LatchButton active={false} variant={variant}>
+                Key
             </LatchButton>
         );
-        const btn = screen.getByRole('button', { name: 'Sync' });
-        expect(btn.style.boxShadow).toContain('rgba(127, 184, 196');
+        const btn = screen.getByRole('button', { name: 'Key' });
+        expect(btn.className).not.toContain('--key-light');
+        expect(btn.querySelector('span')).toHaveClass('text-text-secondary');
+        expect(btn.querySelector('span')!.className).not.toContain('state-');
     });
 
-    it('applies no extra glow for the neutral variant when active', () => {
-        render(
-            <LatchButton active variant="neutral">
-                OK
-            </LatchButton>
-        );
-        const btn = screen.getByRole('button', { name: 'OK' });
-        // Neutral has no glow — boxShadow ends after the inset shadows.
-        expect(btn.style.boxShadow).not.toContain('0px 0px 8px');
-    });
+    it('is brass at rest and pressed brass when active for the primary latch', () => {
+        const { rerender } = render(<LatchButton variant="primary">Play</LatchButton>);
+        const btn = screen.getByRole('button', { name: 'Play' });
+        expect(btn).toHaveClass('daw-brass', 'data-[active=true]:daw-brass-pressed');
+        expect(btn).toHaveAttribute('data-active', 'false');
 
-    it('applies the active text color class for the variant when active', () => {
-        render(
-            <LatchButton active variant="amber">
-                Solo
+        rerender(
+            <LatchButton variant="primary" active>
+                Play
             </LatchButton>
         );
-        const btn = screen.getByRole('button', { name: 'Solo' });
-        expect(btn.querySelector('span')!.className).toContain('text-state-solo');
-    });
-
-    it('uses the bright red accent for active text while retaining the record glow', () => {
-        render(
-            <LatchButton active variant="red">
-                Rec
-            </LatchButton>
-        );
-        const btn = screen.getByRole('button', { name: 'Rec' });
-        expect(btn.querySelector('span')!.className).toContain('text-accent-red');
-        expect(btn.querySelector('span')!.className).toContain('drop-shadow-[0_0_5px_var(--color-state-record)]');
-    });
-
-    it('keeps inactive red text muted without the active red text glow', () => {
-        render(
-            <LatchButton active={false} variant="red">
-                Rec
-            </LatchButton>
-        );
-        const label = screen.getByRole('button', { name: 'Rec' }).querySelector('span')!;
-        expect(label.className).toContain('text-text-secondary');
-        expect(label.className).not.toContain('text-accent-red');
-        expect(label.className).not.toContain('drop-shadow-[0_0_5px_var(--color-state-record)]');
-    });
-
-    it('applies the muted text class when inactive', () => {
-        render(
-            <LatchButton active={false} variant="amber">
-                Solo
-            </LatchButton>
-        );
-        const btn = screen.getByRole('button', { name: 'Solo' });
-        expect(btn.querySelector('span')!.className).toContain('text-text-secondary');
+        expect(btn).toHaveAttribute('data-active', 'true');
+        expect(btn).not.toHaveClass('daw-key', 'daw-key-on');
     });
 });
 

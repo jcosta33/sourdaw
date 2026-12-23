@@ -417,7 +417,7 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
     } else {
         menuInnerContent = actions.map((item, index) =>
             item.label === '---' ? (
-                <DawMenuSeparator key={index} className="border-border/50" />
+                <DawMenuSeparator key={index} />
             ) : (
                 <DawMenuButton
                     key={index}

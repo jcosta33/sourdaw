@@ -45,7 +45,8 @@ function excludeAlreadyMissing(unloadedBufferIds: readonly string[]): string[] {
  * unless it was already missing.
  */
 export async function prepareCachedAudioBuffersForReplay(
-    bufferIds: readonly string[]
+    bufferIds: readonly string[],
+    options?: { readonly isCurrent?: () => boolean }
 ): Promise<AudioBufferReplayPreparation> {
     const hold = openAudioBufferResidencyHold();
     for (const id of bufferIds) {
@@ -55,8 +56,17 @@ export async function prepareCachedAudioBuffersForReplay(
     let handedOff = false;
     try {
         const admittedTransitionRevision = audioBufferCache.readTransitionRevision();
-        const { readFailed, superseded } = await audioBufferCache.restoreUnpinned(bufferIds);
-        if (superseded === true || audioBufferCache.readTransitionRevision() !== admittedTransitionRevision) {
+        function isCurrent(): boolean {
+            return (
+                audioBufferCache.readTransitionRevision() === admittedTransitionRevision &&
+                options?.isCurrent?.() !== false
+            );
+        }
+        if (!isCurrent()) {
+            return { status: 'refused', reason: 'the project changed before the audio finished loading' };
+        }
+        const { readFailed, superseded } = await audioBufferCache.restoreUnpinned(bufferIds, isCurrent);
+        if (superseded === true || !isCurrent()) {
             return { status: 'refused', reason: 'the project changed before the audio finished loading' };
         }
         const unloadedBufferIds = bufferIds.filter((id) => !audioBufferCache.has(id));

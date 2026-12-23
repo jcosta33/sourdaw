@@ -1,11 +1,12 @@
 import { type TempoTimeline } from '../models/TempoTimeline';
-import { type AudioWaveformProgrammePart } from '../models/TimelineRenderModel';
+import { type AudioWaveformProgrammePart, type ClipRenderModel } from '../models/TimelineRenderModel';
 
 import { type resolveCompingProgramme } from './comping/resolveCompingProgramme';
 
 export function audioProgrammePart(
     clip: ReturnType<typeof resolveCompingProgramme>[number],
-    timeline: TempoTimeline
+    timeline: TempoTimeline,
+    warp?: ClipRenderModel['warp']
 ): AudioWaveformProgrammePart {
     return {
         startBeat: clip.startBeat,
@@ -19,6 +20,7 @@ export function audioProgrammePart(
         clipStartTempo: timeline.tempoAtBeat(clip.startBeat),
         stretchRatio: clip.stretchRatio,
         stretchMode: clip.stretchMode,
+        warp,
         loopEnabled: clip.loopEnabled,
         loopLength: clip.loopLength,
     };

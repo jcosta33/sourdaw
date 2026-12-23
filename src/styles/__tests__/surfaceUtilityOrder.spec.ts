@@ -20,22 +20,45 @@ const surfaces = [
     ['daw-floating-surface', 'recoloured'],
     ['daw-scrollbar-thumb', 'recoloured'],
     ['daw-empty-state-surface', 'recoloured'],
-    ['daw-display-surface', 'recoloured'],
+    // Its top edge stays when a class recolours only the top border.
+    ['daw-display-surface', 'recolouredKeepingTop'],
     ['daw-readout-well', 'recoloured'],
     // Bands, strips and cards keep the look they draw.
     ['daw-seam', 'fixed'],
     ['daw-header-band', 'fixed'],
     ['daw-control-strip', 'fixed'],
     ['daw-analysis-card', 'fixed'],
+    // A key shades whatever ground it is given, so a caller's fill keeps the recess.
+    // A screen's own border colour wins on a key.
+    ['daw-key', 'fullyRecoloured'],
+    ['daw-key-hover', 'fullyRecoloured'],
+    ['daw-key-on', 'fullyRecoloured'],
+    ['daw-key-on-line', 'fullyRecoloured'],
+    ['daw-cap', 'fullyRecoloured'],
+    // Brass and the knob's cap are drawn as images, which a fill class does not cover.
+    ['daw-brass', 'shadowOnly'],
+    ['daw-brass-pressed', 'shadowOnly'],
+    ['daw-knob-cap', 'shadowOnly'],
 ] as const;
 
 type Winner = 'class' | 'surface';
-type Expected = { readonly background: Winner; readonly shadow: Winner; readonly border: Winner };
+type Expected = {
+    readonly background: Winner;
+    readonly shadow: Winner;
+    readonly border: Winner;
+    readonly borderTop: Winner;
+};
 
 const rules: Record<(typeof surfaces)[number][1], Expected> = {
-    recoloured: { background: 'class', shadow: 'class', border: 'surface' },
-    fixed: { background: 'surface', shadow: 'surface', border: 'surface' },
+    recoloured: { background: 'class', shadow: 'class', border: 'surface', borderTop: 'class' },
+    fullyRecoloured: { background: 'class', shadow: 'class', border: 'class', borderTop: 'class' },
+    recolouredKeepingTop: { background: 'class', shadow: 'class', border: 'surface', borderTop: 'surface' },
+    fixed: { background: 'surface', shadow: 'surface', border: 'surface', borderTop: 'surface' },
+    shadowOnly: { background: 'surface', shadow: 'class', border: 'surface', borderTop: 'surface' },
 };
+
+// These only name layers for another rule to list, so they win or lose against no colour class.
+const layerDefinitions = ['daw-key-light'];
 
 const drawnOverAnalysisCard = [
     'daw-header-band',
@@ -49,6 +72,7 @@ const probes = {
     background: 'bg-[var(--probe)]',
     shadow: 'shadow-[0_0_1px_red]',
     border: 'border-[var(--probe)]',
+    borderTop: 'border-t-[var(--probe)]',
 } as const;
 
 const stylesDirectory = resolve(process.cwd(), 'src/styles');
@@ -81,16 +105,31 @@ describe('surface utility order', () => {
     it('has a decision for every daw surface in main.css', () => {
         const declared = Array.from(mainStylesheet.matchAll(/^@utility (daw-[\w-]+)/gmu), (match) => match[1]);
 
-        expect(surfaces.map(([name]) => name).toSorted()).toEqual(declared.toSorted());
+        expect([...surfaces.map(([name]) => name), ...layerDefinitions].toSorted()).toEqual(declared.toSorted());
     });
 
-    it.each(surfaces)('settles %s against background, shadow and border colour classes', (surface, rule) => {
-        expect({
-            background: winnerBetween(surface, probes.background),
-            shadow: winnerBetween(surface, probes.shadow),
-            border: winnerBetween(surface, probes.border),
-        }).toEqual(rules[rule]);
+    it.each(layerDefinitions)('has %s declare nothing but custom properties', (utility) => {
+        const body = new RegExp(`^@utility ${utility} \\{([\\s\\S]*?)\\n\\}`, 'mu').exec(mainStylesheet)?.[1] ?? '';
+        const properties = body
+            .split(';')
+            .map((declaration) => declaration.split(':')[0]?.trim() ?? '')
+            .filter((property) => property !== '');
+
+        expect(properties.length).toBeGreaterThan(0);
+        expect(properties.filter((property) => !property.startsWith('--'))).toEqual([]);
     });
+
+    it.each(surfaces)(
+        'settles %s against background, shadow, border and top-border colour classes',
+        (surface, rule) => {
+            expect({
+                background: winnerBetween(surface, probes.background),
+                shadow: winnerBetween(surface, probes.shadow),
+                border: winnerBetween(surface, probes.border),
+                borderTop: winnerBetween(surface, probes.borderTop),
+            }).toEqual(rules[rule]);
+        }
+    );
 
     it.each(drawnOverAnalysisCard)('lets %s draw over an analysis card', (utility) => {
         expect(winnerBetween('daw-analysis-card', utility)).toBe('class');

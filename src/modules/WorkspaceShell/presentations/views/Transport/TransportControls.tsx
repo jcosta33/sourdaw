@@ -84,7 +84,7 @@ const TransportSettingsContent = ({
             {includeSecondaryActions && showOverdub ? (
                 <LatchButton
                     active={overdubEnabled}
-                    variant="cyan"
+                    variant="lit"
                     size="sm"
                     aria-label="Overdub"
                     aria-pressed={overdubEnabled}
@@ -98,7 +98,7 @@ const TransportSettingsContent = ({
             {includeSecondaryActions ? (
                 <LatchButton
                     active={metronomeEnabled}
-                    variant="cyan"
+                    variant="lit"
                     size="sm"
                     aria-label="Metronome"
                     aria-pressed={metronomeEnabled}
@@ -125,7 +125,7 @@ const TransportSettingsContent = ({
             {includeSecondaryActions ? (
                 <LatchButton
                     active={punchInEnabled}
-                    variant="amber"
+                    variant="lit"
                     size="sm"
                     aria-label="Punch in/out"
                     aria-pressed={punchInEnabled}
@@ -140,7 +140,7 @@ const TransportSettingsContent = ({
             {includeSecondaryActions ? (
                 <LatchButton
                     active={countInEnabled}
-                    variant="cyan"
+                    variant="lit"
                     size="sm"
                     aria-label="Count-in"
                     aria-pressed={countInEnabled}
@@ -254,7 +254,7 @@ export const TransportControls = ({
                 <TooltipTrigger asChild>
                     <LatchButton
                         active={isPlaying}
-                        variant="mint"
+                        variant="primary"
                         size="icon"
                         aria-label={isPlaying ? 'Pause' : 'Play'}
                         onClick={togglePlayback}
@@ -290,13 +290,13 @@ export const TransportControls = ({
                 <TooltipTrigger asChild>
                     <LatchButton
                         active={isRecording}
-                        variant="red"
+                        variant="record"
                         size="icon"
                         aria-label={isRecording ? 'Stop recording' : 'Record'}
                         aria-pressed={isRecording}
                         onClick={toggleRecording}
                         data-testid="transport-record"
-                        className={cn(!isRecording && anyTrackArmed && 'ring-1 ring-state-danger')}
+                        className={cn(!isRecording && anyTrackArmed && 'ring-1 ring-state-danger focus-visible:ring-2')}
                     >
                         <Circle
                             className={cn('size-3.5', isRecording ? 'fill-state-record' : 'text-text-primary')}
@@ -312,7 +312,7 @@ export const TransportControls = ({
                 <TooltipTrigger asChild>
                     <LatchButton
                         active={isLooping}
-                        variant="amber"
+                        variant="lit"
                         size="icon"
                         aria-label="Loop"
                         aria-pressed={isLooping}
@@ -330,7 +330,7 @@ export const TransportControls = ({
                     <TooltipTrigger asChild>
                         <LatchButton
                             active={overdubEnabled}
-                            variant="cyan"
+                            variant="lit"
                             size="icon"
                             aria-label="Overdub"
                             aria-pressed={overdubEnabled}
@@ -348,7 +348,7 @@ export const TransportControls = ({
                     <TooltipTrigger asChild>
                         <LatchButton
                             active={metronomeEnabled}
-                            variant="cyan"
+                            variant="lit"
                             size="icon"
                             aria-label="Metronome"
                             aria-pressed={metronomeEnabled}
@@ -398,7 +398,7 @@ export const TransportControls = ({
                     <TooltipTrigger asChild>
                         <LatchButton
                             active={punchInEnabled}
-                            variant="amber"
+                            variant="lit"
                             size="icon"
                             aria-label="Punch in/out"
                             aria-pressed={punchInEnabled}
@@ -418,7 +418,7 @@ export const TransportControls = ({
                     <TooltipTrigger asChild>
                         <LatchButton
                             active={countInEnabled}
-                            variant="cyan"
+                            variant="lit"
                             size="icon"
                             aria-label="Count-in"
                             aria-pressed={countInEnabled}

@@ -35,16 +35,7 @@ describe('DawPanelSurface', () => {
         ],
         [
             'tray',
-            [
-                'contain-strict',
-                'flex',
-                'shrink-0',
-                'flex-col',
-                'border-l',
-                'border-border-hairline',
-                'bg-surface-tray',
-                'shadow-[inset_1px_0_0_rgba(255,255,255,0.02),inset_0_1px_0_rgba(255,255,255,0.04)]',
-            ],
+            ['contain-strict', 'flex', 'shrink-0', 'flex-col', 'border-l', 'border-border-hairline', 'bg-surface-tray'],
         ],
     ] as const)('renders every %s tone hook', (tone, expectedClassNames) => {
         render(

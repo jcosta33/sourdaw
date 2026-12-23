@@ -110,6 +110,23 @@ describe('DawTabStrip semantics', () => {
         expect(tab('Beta').className).toContain('is-active-beta');
     });
 
+    it('underlines the selected tab in the line variant, and recesses the tabs and lights the selected key in the inlay variant', () => {
+        const { rerender } = renderStrip({ activeId: 'a' });
+        expect(screen.getByRole('tablist', { name: 'Letters' })).not.toHaveClass('daw-inset-surface');
+        expect(tab('Alpha').className).toContain('shadow-[inset');
+        expect(tab('Alpha').className).not.toContain('daw-key-on');
+
+        rerender({ variant: 'inlay' });
+        expect(screen.getByRole('tablist', { name: 'Letters' }).parentElement).toHaveClass(
+            'daw-inset-surface',
+            'rounded-sm'
+        );
+        expect(tab('Alpha').className).toContain('daw-key-on-line');
+        expect(tab('Alpha').className).not.toContain('shadow-[inset');
+        expect(tab('Beta').className).toContain('bg-transparent');
+        expect(tab('Beta').className).not.toContain('daw-key-on');
+    });
+
     it('reports the clicked tab, including the already selected one', () => {
         const { onChange } = renderStrip({ activeId: 'a' });
 
@@ -418,7 +435,7 @@ const rectAt = (left: number, right: number): DOMRect => ({
 });
 
 // The scroller spans 0..300 and the tabs sit at fixed viewport positions, so a tab past either
-// edge is hidden or under the 24px fade. Tabs not listed sit comfortably inside.
+// edge is hidden or under the 36px fade. Tabs not listed sit comfortably inside.
 const mockTabPositions = (positions: Record<string, [number, number]>) =>
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
         if (this.getAttribute('role') === 'tablist') {
@@ -437,8 +454,8 @@ describe('DawTabStrip reveal on selection', () => {
 
         rerender({ activeId: 'c' });
 
-        // Gamma ends at 420; it must clear the 24px fade at 276, so 144px of scroll.
-        expect(metrics.scrollLeft).toBe(144);
+        // Gamma ends at 420; it must clear the 36px fade at 264, so 156px of scroll.
+        expect(metrics.scrollLeft).toBe(156);
     });
 
     it('scrolls a newly selected tab that is clipped on the left into view', () => {
@@ -449,8 +466,8 @@ describe('DawTabStrip reveal on selection', () => {
 
         rerender({ activeId: 'a' });
 
-        // Alpha starts at -120; it must clear the 24px fade at 24, so 144px back.
-        expect(metrics.scrollLeft).toBe(56);
+        // Alpha starts at -120; it must clear the 36px fade at 36, so 156px back.
+        expect(metrics.scrollLeft).toBe(44);
     });
 
     it('leaves the scroll position alone when the selected tab is already visible', () => {
@@ -472,7 +489,8 @@ describe('DawTabStrip reveal on selection', () => {
         // The strip gains a second tab and the selection moves onto it in the same render.
         rerender({ items: ITEMS.slice(0, 2), activeId: 'b' });
 
-        expect(metrics.scrollLeft).toBe(144);
+        // Beta ends at 420; it must clear the 36px fade at 264, so 156px of scroll.
+        expect(metrics.scrollLeft).toBe(156);
     });
 });
 

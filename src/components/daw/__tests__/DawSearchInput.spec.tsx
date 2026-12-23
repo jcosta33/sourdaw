@@ -122,7 +122,7 @@ describe('DawSearchInput', () => {
         );
 
         const wrapper = container.firstChild as HTMLElement;
-        expect(wrapper).toHaveClass('rounded', 'border-border/40', 'bg-surface-inset', 'shadow-none');
+        expect(wrapper).toHaveClass('rounded-sm', 'daw-inset-surface');
 
         rerender(<DawSearchInput value="" onChange={vi.fn()} variant="ghost" aria-label="Search" />);
 

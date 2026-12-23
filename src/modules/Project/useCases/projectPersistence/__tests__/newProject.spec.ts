@@ -651,6 +651,24 @@ describe('newProject injectable', () => {
         expect(projectStore.value).toMatchObject({ name: 'Existing Project', loading: false, initialized: true });
     });
 
+    it('bails before teardown when its caller withdraws it during stopPlayback', async () => {
+        const playbackStop = createDeferred<void>();
+        let isStillChosen = true;
+        vi.mocked(stopPlayback).mockReturnValueOnce(playbackStop.promise);
+
+        const activation = newProject('Withdrawn Project', { shouldProceed: () => isStillChosen });
+        await vi.waitFor(() => expect(stopPlayback).toHaveBeenCalledOnce());
+        isStillChosen = false;
+        playbackStop.resolve(undefined);
+
+        await expect(activation).resolves.toBe(false);
+        expect(resetAudioGraph).not.toHaveBeenCalled();
+        expect(pluginHostMocks.unloadPluginsBeforeProjectSwitch).not.toHaveBeenCalled();
+        expect(pluginHostMocks.unloadPlugin).not.toHaveBeenCalled();
+        expect(resetCrdtProject).not.toHaveBeenCalled();
+        expect(projectStore.value).toMatchObject({ name: 'Existing Project', loading: false, initialized: true });
+    });
+
     it('hands the reset a switch check that reads its caller withdrawal', async () => {
         let isStillChosen = true;
         resetMocks.resetCrdtProject.mockImplementationOnce(

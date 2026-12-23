@@ -65,7 +65,6 @@ import {
     type AudioGraphSetDeviceModAssignmentsCommand,
     type AudioGraphSetDeviceParametersCommand,
     type AudioGraphSetGrinderModelCommand,
-    type AudioGraphSetTransportCommand,
     type AudioGraphStartGrandBoulePreviewCommand,
     type AudioGraphStripParameterTarget,
     type AudioGraphStripState,
@@ -75,6 +74,11 @@ import {
 } from '../../models/AudioGraphBackend';
 
 import { serializeReleaseLiveHolds } from './serializeReleaseLiveHolds';
+import {
+    serializeSessionCommand,
+    type AudioGraphSessionCommand,
+    type NativeSessionWireCommand,
+} from './serializeSessionCommand';
 
 /** `DevicePayload` in `graph.rs`: project truth minus the opaque state. */
 export type NativeGraphWireDevice = Readonly<{
@@ -263,9 +267,7 @@ export type NativeGraphWireCommand =
           channel: number;
       }>
     | Readonly<{ kind: 'clear-midi'; trackId: string; deviceId: string; fromTime: number; toTime: number | null }>
-    | Readonly<{ kind: 'set-transport'; playing: boolean; positionSeconds: number; locate?: boolean }>
-    | Readonly<{ kind: 'set-monitor-shadow'; shadowed: boolean }>
-    | Readonly<{ kind: 'set-master-gain'; gain: number }>;
+    | NativeSessionWireCommand;
 
 /** `GraphBatchPayload` in `graph.rs`. */
 export type NativeGraphWireBatch = Readonly<{
@@ -529,22 +531,6 @@ function serializeLiveInput(command: AudioGraphLiveInputCommand): NativeGraphWir
 }
 
 /**
- * The transport command, whose `locate` is this file's one field that says
- * something by being absent.
- */
-function serializeTransport(command: AudioGraphSetTransportCommand): NativeGraphWireCommand {
-    return {
-        kind: 'set-transport',
-        playing: command.playing,
-        positionSeconds: command.positionSeconds,
-        // Absence is the contract's meaning of "this is a locate", and the
-        // native default matches it, so only the withheld locate travels — the
-        // same law `replaceTopology` follows.
-        ...(command.locate === false ? { locate: false } : {}),
-    };
-}
-
-/**
  * Every command that writes onto an already-inserted device, addressed either
  * by the contract's own `target` object (the two `write-*` commands, whose
  * mirror wants that target nested) or by a `target.{trackId,deviceId}` pair
@@ -678,7 +664,21 @@ function serializeRoutingCommand(command: AudioGraphRoutingCommand): NativeGraph
     throw new Error(`unhandled command: ${JSON.stringify(unhandled)}`);
 }
 
+const SESSION_COMMANDS: ReadonlySet<AudioGraphCommand['kind']> = new Set<AudioGraphSessionCommand['kind']>([
+    'set-transport',
+    'set-transport-maps',
+    'set-monitor-shadow',
+    'set-master-gain',
+]);
+
+function isSessionCommand(command: AudioGraphCommand): command is AudioGraphSessionCommand {
+    return SESSION_COMMANDS.has(command.kind);
+}
+
 export function serializeAudioGraphCommand(command: AudioGraphCommand): NativeGraphWireCommand {
+    if (isSessionCommand(command)) {
+        return serializeSessionCommand(command);
+    }
     if (isDeviceWriteCommand(command)) {
         return serializeDeviceWrite(command);
     }
@@ -721,12 +721,6 @@ export function serializeAudioGraphCommand(command: AudioGraphCommand): NativeGr
             };
         case 'remove-device':
             return { kind: 'remove-device', trackId: command.trackId, deviceId: command.deviceId };
-        case 'set-transport':
-            return serializeTransport(command);
-        case 'set-monitor-shadow':
-            return { kind: 'set-monitor-shadow', shadowed: command.shadowed };
-        case 'set-master-gain':
-            return { kind: 'set-master-gain', gain: command.gain };
         case 'set-strip-vca-multiplier':
             return { kind: 'set-strip-vca-multiplier', trackId: command.trackId, multiplier: command.multiplier };
     }

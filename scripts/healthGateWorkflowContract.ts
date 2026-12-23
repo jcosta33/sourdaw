@@ -108,6 +108,7 @@ const NATIVE_LINUX_STEPS = [
     'Test the native crate',
 ] as const;
 const NATIVE_LINUX_GUEST_STEPS = [
+    'Prepare sequencer guest tools',
     'Install sequencer guest tools',
     'Fetch a generic kernel with the ALSA sequencer',
     'Unpack the verified guest kernel',
@@ -214,7 +215,12 @@ export const STEP_INVENTORY: Readonly<Record<string, Readonly<Record<string, rea
         'native-windows-crate': NATIVE_WINDOWS_CRATE_STEPS,
     },
     'guest-kernel-cache.yml': {
-        seed: ['Checkout', 'Refresh signed Ubuntu package metadata', 'Seed the generic guest kernel archive cache'],
+        seed: [
+            'Checkout',
+            'Install ALSA development headers',
+            'Seed the guest tools archive cache',
+            'Seed the generic guest kernel archive cache',
+        ],
     },
     'quantum-measurements.yml': {
         measure: [
@@ -459,6 +465,7 @@ export const CONDITIONAL_STEP_ALLOWLIST: readonly ConditionalStepPin[] = [
     pin('validation.yml', 'static', 'List surviving processes', ALWAYS_EXPRESSION),
     pin('health-gates.yml', 'gate', 'Require selected checks to succeed', ALWAYS_EXPRESSION),
     pin('validation.yml', 'validation-gate', 'Require selected validation jobs to succeed', '${{ !cancelled() }}'),
+    pin('guest-kernel-cache.yml', 'seed', 'Seed the generic guest kernel archive cache', '${{ !cancelled() }}'),
     ...['Install pinned generation toolchain', 'Build and qualify complete artifact', 'Upload qualified artifact'].map(
         (step) => pin('wasm-artifacts.yml', 'build-artifacts', step, WASM_SELECT)
     ),

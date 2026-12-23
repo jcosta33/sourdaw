@@ -11,6 +11,7 @@ import { clearHandlerRegistry } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
     executeAppAction,
+    executeAppActionBatch,
     redo,
     registerProductionCommandHandlers,
     resetActionReplayAuthority,
@@ -329,5 +330,70 @@ describe('scratch pad section edits are undoable', () => {
         // The refused entry stays on the past stack, so there is nothing on the future stack to redo.
         await redo();
         expect(padSections()).toEqual(diverged);
+    });
+
+    it('refuses redo when the pad diverged after undoing a per-section edit', async () => {
+        await executeAppAction({
+            type: 'renameScratchPadSection',
+            payload: { sectionId: CHORUS.id, name: 'Hook' },
+        });
+        await undo({ stepOverConflicts: false });
+        expect(padSections()).toEqual([VERSE, CHORUS, BRIDGE]);
+
+        const diverged = [VERSE, { ...CHORUS, name: 'Peer Hook' }, BRIDGE];
+        scratchPadStore.set({ sections: structuredClone(diverged) });
+
+        await redo();
+
+        expect(padSections()).toEqual(diverged);
+        expect(notifications.some((notification) => notification.level === 'warning')).toBe(true);
+    });
+
+    it('steps over a conflicted scratch pad edit during undo to revert the older edit', async () => {
+        await executeAppAction({
+            type: 'addMarker',
+            payload: { markerId: 'm-older', beat: 4, name: 'Older' },
+        });
+        await executeAppAction({
+            type: 'renameScratchPadSection',
+            payload: { sectionId: CHORUS.id, name: 'Hook' },
+        });
+
+        const diverged = [VERSE, { ...CHORUS, name: 'Peer Hook' }, BRIDGE];
+        scratchPadStore.set({ sections: structuredClone(diverged) });
+
+        await undo();
+
+        expect(padSections()).toEqual(diverged);
+        expect(markerStore.value?.markers).toEqual([]);
+    });
+
+    it('commits, undoes, and redoes scratch pad edits inside requireCompensation batches', async () => {
+        const batchResult = await executeAppActionBatch(
+            [{ type: 'renameScratchPadSection', payload: { sectionId: CHORUS.id, name: 'Hook' } }],
+            { groupId: 'pad-rename-comp', groupLabel: 'Rename pad section', requireCompensation: true }
+        );
+        expect(batchResult.status).toBe('committed');
+        expect(padSections()?.[1]?.name).toBe('Hook');
+
+        await undo({ stepOverConflicts: false });
+        expect(padSections()?.[1]?.name).toBe('Chorus');
+
+        await redo();
+        expect(padSections()?.[1]?.name).toBe('Hook');
+    });
+
+    it('rejects a multi-action scratch pad batch as singleton without mutating the pad', async () => {
+        const before = structuredClone(padSections());
+        const result = await executeAppActionBatch([
+            { type: 'renameScratchPadSection', payload: { sectionId: VERSE.id, name: 'Intro' } },
+            { type: 'renameScratchPadSection', payload: { sectionId: CHORUS.id, name: 'Hook' } },
+        ]);
+
+        expect(result).toMatchObject({
+            status: 'rejected',
+            reason: 'Action must execute as a singleton batch: renameScratchPadSection',
+        });
+        expect(padSections()).toEqual(before);
     });
 });

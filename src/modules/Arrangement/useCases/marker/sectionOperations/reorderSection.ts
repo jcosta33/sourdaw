@@ -1,3 +1,4 @@
+import { computeReorderedSectionPair } from '../../../models/MarkerSectionBeats';
 import { markerStore } from '../../../stores/markerStore';
 
 export function reorderSection(sectionId: string, direction: 'left' | 'right'): void {
@@ -17,20 +18,9 @@ export function reorderSection(sectionId: string, direction: 'left' | 'right'): 
 
     const current = sections[index]!;
     const neighbor = sections[targetIndex]!;
-    const currentDuration = current.endBeat - current.startBeat;
-    const neighborDuration = neighbor.endBeat - neighbor.startBeat;
-
-    if (direction === 'left') {
-        const newCurrentStart = neighbor.startBeat;
-        const newNeighborStart = newCurrentStart + currentDuration;
-        sections[targetIndex] = { ...current, startBeat: newCurrentStart, endBeat: newCurrentStart + currentDuration };
-        sections[index] = { ...neighbor, startBeat: newNeighborStart, endBeat: newNeighborStart + neighborDuration };
-    } else {
-        const newNeighborStart = current.startBeat;
-        const newCurrentStart = newNeighborStart + neighborDuration;
-        sections[index] = { ...neighbor, startBeat: newNeighborStart, endBeat: newNeighborStart + neighborDuration };
-        sections[targetIndex] = { ...current, startBeat: newCurrentStart, endBeat: newCurrentStart + currentDuration };
-    }
+    const reordered = computeReorderedSectionPair(current, neighbor, direction);
+    sections[targetIndex] = { ...current, ...reordered.current };
+    sections[index] = { ...neighbor, ...reordered.neighbor };
 
     markerStore.set({ ...state, sections });
 }

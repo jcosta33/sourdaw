@@ -15,8 +15,6 @@ export const DawMiniSectionHeader = ({
 }: DawMiniSectionHeaderProps): ReactElement => (
     <div className={cn('w-full space-y-0.5', className)} {...props}>
         {showSeam ? <div className="daw-seam my-1 h-px" /> : null}
-        <div className="block text-center text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/60">
-            {label}
-        </div>
+        <div className="block text-center text-caption font-medium text-text-tertiary">{label}</div>
     </div>
 );

@@ -35,7 +35,7 @@ use crate::timeline::{
     ClapAuxReturnRoutes, ClipPlacement, ClipPlayback, CompensationDevices, DetectorRoute,
     DeviceChain, DeviceParam, DeviceParamEvent, DeviceParamQueue, DeviceParamTarget, GeneratorMix,
     LoopPass, MonitorInput, RetiredTimelineObject, RouteTarget, SendTap, TimelineBus, TimelineClip,
-    TimelineGraph, TimelineRtDiagnosticsSnapshot, TimelineTrack, MAX_BUS_DEVICES,
+    TimelineGraph, TimelineRtDiagnosticsSnapshot, TimelineTrack, TimelineVca, MAX_BUS_DEVICES,
     MAX_TIMELINE_BUSES, MAX_TIMELINE_TRACKS, MAX_TRACK_DEVICES,
 };
 use crate::transport_map::{LoopRegion, TransportMaps};
@@ -901,6 +901,9 @@ pub enum GraphCommand {
     /// acts at a different point of the strip and for a different reason; see
     /// [`crate::timeline::TimelineTrack`].
     SetTrackSoloGate(usize, bool),
+    SetTrackSolo(usize, bool),
+    SetTrackSoloSafe(usize, bool),
+    SetTrackVca(usize, Option<usize>),
     /// Splice an effect into a track's device chain at `index`, clamped to the
     /// chain's length. The effect itself is added by `AddEffect`/`AddPlugin`;
     /// this is the ordering and the splice point.
@@ -1008,6 +1011,15 @@ pub enum GraphCommand {
     /// [`GraphCommand::SetTrackSoloGate`]. See
     /// [`crate::timeline::TimelineBus`].
     SetBusSoloGate(usize, bool),
+    SetBusSolo(usize, bool),
+    SetBusSoloSafe(usize, bool),
+    SetBusVca(usize, Option<usize>),
+    AddVca(TimelineVca),
+    RemoveVca(usize),
+    /// Set immediate VCA gain and clear any active or pending `VcaGain` automation.
+    SetVcaGain(usize, f32),
+    SetVcaMute(usize, bool),
+    SetVcaSolo(usize, bool),
     /// Add a clip, with its decoded material, to a track.
     AddClip(usize, Box<TimelineClip>),
     RemoveClip(usize, usize),
@@ -1185,6 +1197,9 @@ impl GraphCommand {
             | Self::ReleaseTrackInputCarrier(..)
             | Self::SetTrackMute(..)
             | Self::SetTrackSoloGate(..)
+            | Self::SetTrackSolo(..)
+            | Self::SetTrackSoloSafe(..)
+            | Self::SetTrackVca(..)
             | Self::InsertTrackDevice { .. }
             | Self::RemoveTrackDevice { .. }
             | Self::InsertBusDevice { .. }
@@ -1198,6 +1213,14 @@ impl GraphCommand {
             | Self::SetBusOutput(..)
             | Self::SetBusMute(..)
             | Self::SetBusSoloGate(..)
+            | Self::SetBusSolo(..)
+            | Self::SetBusSoloSafe(..)
+            | Self::SetBusVca(..)
+            | Self::AddVca(..)
+            | Self::RemoveVca(..)
+            | Self::SetVcaGain(..)
+            | Self::SetVcaMute(..)
+            | Self::SetVcaSolo(..)
             | Self::AddClip(..)
             | Self::RemoveClip(..)
             | Self::SetClipPlacement(..)
@@ -1292,8 +1315,19 @@ impl GraphCommand {
             | Self::ReleaseTrackInputCarrier(..)
             | Self::SetTrackMute(..)
             | Self::SetTrackSoloGate(..)
+            | Self::SetTrackSolo(..)
+            | Self::SetTrackSoloSafe(..)
+            | Self::SetTrackVca(..)
             | Self::SetBusMute(..)
             | Self::SetBusSoloGate(..)
+            | Self::SetBusSolo(..)
+            | Self::SetBusSoloSafe(..)
+            | Self::SetBusVca(..)
+            | Self::AddVca(..)
+            | Self::RemoveVca(..)
+            | Self::SetVcaGain(..)
+            | Self::SetVcaMute(..)
+            | Self::SetVcaSolo(..)
             | Self::AddClip(..)
             | Self::RemoveClip(..)
             | Self::SetClipPlacement(..)
@@ -3591,8 +3625,10 @@ const PROOF_PATCH_PRECEDENCE: &[&str] = &[];
 /// session gesture, not a saved value.
 ///
 /// `ab_bypass` is the mastering panel's A/B compare, which `ProofChain::process`
-/// answers by returning the dry signal scaled by the loudness offset it has been
-/// tracking (`crates/daw-dsp/src/proof/chain.rs`); a compare pressed while the
+/// answers by bypassing the entire chain at input (including input gain, all
+/// processing stages, dither, and output gain) and returning the raw input
+/// delayed by the latency the chain reports at unity gain
+/// (`crates/daw-dsp/src/proof/chain.rs`); a compare pressed while the
 /// session rolls natively is a gesture on the carrier that is sounding. Before 11563e86b
 /// (2026-08-16) the panel persisted it into the device row like any other
 /// control; that commit stopped the persistence, but a project saved before it
@@ -7934,6 +7970,18 @@ impl AudioScheduler {
                     self.timeline.set_track_solo_gate(id, gated);
                     None
                 }
+                GraphCommand::SetTrackSolo(id, soloed) => {
+                    self.timeline.set_track_solo(id, soloed);
+                    None
+                }
+                GraphCommand::SetTrackSoloSafe(id, solo_safe) => {
+                    self.timeline.set_track_solo_safe(id, solo_safe);
+                    None
+                }
+                GraphCommand::SetTrackVca(track_id, vca_id) => {
+                    self.timeline.set_track_vca(track_id, vca_id);
+                    None
+                }
                 GraphCommand::InsertTrackDevice {
                     track_id,
                     entry,
@@ -8099,6 +8147,38 @@ impl AudioScheduler {
                 }
                 GraphCommand::SetBusSoloGate(id, gated) => {
                     self.timeline.set_bus_solo_gate(id, gated);
+                    None
+                }
+                GraphCommand::SetBusSolo(id, soloed) => {
+                    self.timeline.set_bus_solo(id, soloed);
+                    None
+                }
+                GraphCommand::SetBusSoloSafe(id, solo_safe) => {
+                    self.timeline.set_bus_solo_safe(id, solo_safe);
+                    None
+                }
+                GraphCommand::SetBusVca(bus_id, vca_id) => {
+                    self.timeline.set_bus_vca(bus_id, vca_id);
+                    None
+                }
+                GraphCommand::AddVca(vca) => {
+                    self.timeline.add_vca(vca);
+                    None
+                }
+                GraphCommand::RemoveVca(id) => {
+                    self.timeline.remove_vca(id);
+                    None
+                }
+                GraphCommand::SetVcaGain(id, gain) => {
+                    self.timeline.set_vca_gain(id, gain);
+                    None
+                }
+                GraphCommand::SetVcaMute(id, muted) => {
+                    self.timeline.set_vca_mute(id, muted);
+                    None
+                }
+                GraphCommand::SetVcaSolo(id, soloed) => {
+                    self.timeline.set_vca_solo(id, soloed);
                     None
                 }
                 GraphCommand::AddClip(track_id, clip) => {
@@ -12683,6 +12763,150 @@ mod tests {
                 retired_count += 1;
             }
             assert_eq!(retired_count, removals);
+        }
+
+        #[test]
+        fn vca_render_and_commands_do_not_allocate() {
+            let (mut command_tx, mut scheduler, _retired_rx) = create_scheduler();
+            command_tx
+                .push(GraphCommand::AddTrack(TimelineTrack::new(1)))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::AddTrack(TimelineTrack::new(2)))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::AddBus(TimelineBus::new(10)))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::AddSend {
+                    track_id: 1,
+                    bus_id: 10,
+                    tap: SendTap::PostFader,
+                    level: 0.5,
+                    delay: Box::new(CompensationDelay::new(MAX_COMPENSATION_FRAMES)),
+                })
+                .unwrap();
+            command_tx
+                .push(GraphCommand::AddClip(
+                    1,
+                    TimelineClip::new(
+                        1,
+                        vec![0.5; 256].into(),
+                        vec![0.5; 256].into(),
+                        ClipPlacement {
+                            start_frame: 0,
+                            source_offset_frames: 0,
+                            length_frames: 256,
+                        },
+                        ClipPlayback::at_gain(1.0),
+                    ),
+                ))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::AddClip(
+                    2,
+                    TimelineClip::new(
+                        2,
+                        vec![0.25; 256].into(),
+                        vec![0.25; 256].into(),
+                        ClipPlacement {
+                            start_frame: 0,
+                            source_offset_frames: 0,
+                            length_frames: 256,
+                        },
+                        ClipPlayback::at_gain(1.0),
+                    ),
+                ))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::SetTransportPlayback {
+                    is_playing: true,
+                    song_pos_seconds: 0.0,
+                })
+                .unwrap();
+            scheduler.update_graph();
+
+            // Queue VCA creation, assignment, active ramp, solo-safe, mute, solo,
+            // unassign, and removal — then execute update_graph + process_block
+            // strictly inside assert_no_alloc.
+            command_tx
+                .push(GraphCommand::AddVca(TimelineVca::with_state(
+                    100, 0.5, false, false,
+                )))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::SetTrackVca(1, Some(100)))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::SetBusVca(10, Some(100)))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::SetTrackSoloSafe(2, true))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::AutomateParam {
+                    target: AutomationTarget::VcaGain(100),
+                    write: AutomationWrite::Append(crate::timeline::AutomationEvent {
+                        at_frame: 0,
+                        duration_frames: 64,
+                        value: 1.0,
+                        shape: crate::timeline::RampShape::Linear,
+                    }),
+                })
+                .unwrap();
+
+            let mut left = [0.0f32; 64];
+            let mut right = [0.0f32; 64];
+            assert_no_alloc(|| {
+                scheduler.update_graph();
+                scheduler.process_block(&mut left, &mut right, 64);
+            });
+            assert!(
+                left.iter().any(|sample| sample.abs() > 0.1),
+                "guarded VCA render must produce audible output"
+            );
+
+            // Dynamic mute/solo/gain/solo-safe on the audio thread — render an
+            // intermediate block while muted & soloed so those paths execute
+            // inside `assert_no_alloc`, then unassign and remove.
+            command_tx
+                .push(GraphCommand::SetVcaMute(100, true))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::SetVcaSolo(100, true))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::SetTrackSolo(2, false))
+                .unwrap();
+            command_tx.push(GraphCommand::SetBusSolo(10, true)).unwrap();
+            command_tx
+                .push(GraphCommand::SetBusSoloSafe(10, false))
+                .unwrap();
+            command_tx
+                .push(GraphCommand::SetVcaGain(100, 0.75))
+                .unwrap();
+
+            assert_no_alloc(|| {
+                scheduler.update_graph();
+                scheduler.process_block(&mut left, &mut right, 64);
+            });
+            assert!(
+                left.iter().any(|sample| sample.abs() > 0.1),
+                "solo-safe track 2 keeps muted/soloed VCA block audible"
+            );
+
+            command_tx.push(GraphCommand::SetTrackVca(1, None)).unwrap();
+            command_tx.push(GraphCommand::SetBusVca(10, None)).unwrap();
+            command_tx.push(GraphCommand::RemoveVca(100)).unwrap();
+
+            assert_no_alloc(|| {
+                scheduler.update_graph();
+                scheduler.process_block(&mut left, &mut right, 64);
+            });
+            assert!(
+                left.iter().any(|sample| sample.abs() > 0.1),
+                "post-unassign/remove render must remain audible"
+            );
         }
 
         /// The transport maps and the loop seam are per-block work, so they
@@ -28297,13 +28521,12 @@ mod timeline_tests {
     /// untouched — so the equality is what says it did not.
     ///
     /// `ab_bypass` is the opposite claim on the same door. Engaged, the chain
-    /// returns the dry input at the delay the chain reports, scaled by the
-    /// A/B gain offset — which opens at 0 dB and is re-derived only on a pass
-    /// the chain processes, so a body that has never processed a block
-    /// returns the delayed input at unity gain. Comparing against
-    /// [`delayed_dry`] rather than the raw input is what still tells a
-    /// forwarded compare from a refused one, because a forwarded compare no
-    /// longer equals the raw input either. Released, it processes again.
+    /// bypasses input gain, all processing stages, dither, and output gain,
+    /// returning the raw input delayed by the latency the chain reports at
+    /// unity gain. Comparing against [`delayed_dry`] rather than the raw input
+    /// is what still tells a forwarded compare from a refused one, because a
+    /// forwarded compare no longer equals the raw input either. Released, it
+    /// processes again.
     /// Both directions are asserted because a body that dropped the name
     /// would satisfy neither.
     ///
@@ -28378,15 +28601,10 @@ mod timeline_tests {
     /// discriminates a refused load from a forwarded one.
     ///
     /// The live write is proven on a second body built the same way — through
-    /// `proof_body`, which is `load_patch` again — rather than by reusing
-    /// `loaded` after its first render: `ProofChain::process` re-derives the
-    /// A/B gain offset from `input_lufs`/`output_lufs` on every processed
-    /// pass, and those momentary meters have no warm-up gate the way the
-    /// integrated reading does, so `loaded`'s offset is no longer the 0 dB it
-    /// opens at once it has rendered a real block. `live` never processes
-    /// before the compare engages, so its render is the dry input at the
-    /// delay the chain reports, rather than that same delayed line scaled by
-    /// whatever offset a prior pass left.
+    /// `proof_body`, which is `load_patch` again — keeping the record-refusal
+    /// and live-write checks isolated on separate bodies. `live` returns the
+    /// raw input delayed by the latency the chain reports at unity gain,
+    /// matching [`delayed_dry`].
     #[test]
     fn a_proof_body_refuses_a_persisted_ab_bypass_but_a_live_write_still_engages_it() {
         const FRAMES: usize = 4096;
@@ -28415,6 +28633,98 @@ mod timeline_tests {
         assert_eq!(
             live_render, live_delayed,
             "a live set_param on a load_patch-built body did not engage the A/B compare"
+        );
+    }
+
+    #[test]
+    fn a_proof_body_ab_compare_bypasses_chain_and_output_gain_after_wet_processing() {
+        const BLOCK: usize = 512;
+        const SETTLE_BLOCKS: usize = 96; // 49_152 frames (> 1.0 s at 48 kHz)
+        const TONE_L_HZ: f64 = 440.0;
+        const TONE_R_HZ: f64 = 1_000.0;
+        const AMPLITUDE_L: f32 = 0.05;
+        const AMPLITUDE_R: f32 = 0.08;
+
+        let tone_l = |n: usize| -> f32 {
+            AMPLITUDE_L
+                * (2.0 * std::f64::consts::PI * TONE_L_HZ * n as f64 / PROOF_RATE as f64).sin()
+                    as f32
+        };
+        let tone_r = |n: usize| -> f32 {
+            AMPLITUDE_R
+                * (2.0 * std::f64::consts::PI * TONE_R_HZ * n as f64 / PROOF_RATE as f64).sin()
+                    as f32
+        };
+
+        let patch: Vec<(&str, f32)> = PROOF_SHELF_INTO_CEILING
+            .iter()
+            .copied()
+            .chain([("output_gain", -24.0), ("input_gain", -12.0)])
+            .collect();
+        let mut body = proof_body(&patch);
+        let latency = body.latency_samples() as usize;
+        assert!(
+            latency > 0,
+            "PROOF_SHELF_INTO_CEILING reports nonzero latency"
+        );
+
+        let render_tone_block = |body: &mut ProofBody, n: usize| -> (Vec<f32>, Vec<f32>) {
+            let mut left: Vec<f32> = (0..BLOCK).map(|i| tone_l(n + i)).collect();
+            let mut right: Vec<f32> = (0..BLOCK).map(|i| tone_r(n + i)).collect();
+            body.process(&mut left, &mut right);
+            (left, right)
+        };
+
+        let mut n = 0usize;
+        let mut settled_wet_peak = 0.0f32;
+        for _ in 0..SETTLE_BLOCKS {
+            let (left, right) = render_tone_block(&mut body, n);
+            settled_wet_peak = proof_peak(&left).max(proof_peak(&right));
+            n += BLOCK;
+        }
+        assert!(
+            settled_wet_peak < 0.015,
+            "settled attenuated wet block peaked at {settled_wet_peak}, expected < 0.015 vs ({AMPLITUDE_L}, {AMPLITUDE_R}) input"
+        );
+
+        body.set_param("ab_bypass", 1.0);
+        let (dry_l, dry_r) = render_tone_block(&mut body, n);
+        for i in 0..BLOCK {
+            let expected_l = tone_l(n + i - latency);
+            let expected_r = tone_r(n + i - latency);
+            assert!(
+                (dry_l[i] - expected_l).abs() < 1e-4 && (dry_r[i] - expected_r).abs() < 1e-4,
+                "ab_bypass after wet processing: sample {i} read ({}, {}) against expected unity delayed raw input ({expected_l}, {expected_r})",
+                dry_l[i],
+                dry_r[i]
+            );
+        }
+        n += BLOCK;
+
+        body.set_param("output_gain", 24.0);
+        let (dry2_l, dry2_r) = render_tone_block(&mut body, n);
+        for i in 0..BLOCK {
+            let expected_l = tone_l(n + i - latency);
+            let expected_r = tone_r(n + i - latency);
+            assert!(
+                (dry2_l[i] - expected_l).abs() < 1e-4 && (dry2_r[i] - expected_r).abs() < 1e-4,
+                "ab_bypass with +24 dB output_gain: sample {i} read ({}, {}) against expected unity delayed raw input ({expected_l}, {expected_r})",
+                dry2_l[i],
+                dry2_r[i]
+            );
+        }
+        n += BLOCK;
+
+        body.set_param("ab_bypass", 0.0);
+        let mut resumed_peak = 0.0f32;
+        for _ in 0..4 {
+            let (left, right) = render_tone_block(&mut body, n);
+            resumed_peak = proof_peak(&left).max(proof_peak(&right));
+            n += BLOCK;
+        }
+        assert!(
+            resumed_peak > AMPLITUDE_R * 2.0,
+            "releasing ab_bypass with +24 dB output_gain peaked at {resumed_peak}, expected hotter than {AMPLITUDE_R} dry input"
         );
     }
 

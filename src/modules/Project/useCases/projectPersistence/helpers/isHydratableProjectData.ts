@@ -7,6 +7,7 @@ import {
 } from '#/modules/MIDI/stores';
 import { isPersistedClapAuxReturn } from '#/modules/Routing/stores';
 import { hasValidAudioSourceTiles, hasValidAudioSourceState, isAudioSourceSnapshot } from '#/utils/audioSourceTime';
+import { isNormalizedFadeGain, PARTIAL_FADE_ENDPOINT_KEYS } from '#/utils/clipFadeEnvelope';
 
 import { isProductionBrief } from '../../../models/ProductionBrief';
 import {
@@ -401,6 +402,16 @@ function isFreezeState(value: unknown): boolean {
     );
 }
 
+function hasValidOptionalClipStringsAndFades(value: UnknownRecord): boolean {
+    return (
+        hasOptionalType({
+            record: value,
+            keys: ['bufferId', 'audioBufferId', 'assetHash', 'parentClipId', 'sourceScaleName'],
+            type: 'string',
+        }) && PARTIAL_FADE_ENDPOINT_KEYS.every((key) => value[key] === undefined || isNormalizedFadeGain(value[key]))
+    );
+}
+
 function isClip(value: unknown): value is ProjectClip {
     if (!isRecord(value)) {
         return false;
@@ -437,14 +448,18 @@ function isClip(value: unknown): value is ProjectClip {
         }) &&
         hasOptionalType({
             record: value,
-            keys: ['loopEnabled', 'generating', 'isGhost', 'isInlineEditing', 'isLinkedInstance'],
+            keys: [
+                'loopEnabled',
+                'generating',
+                'isGhost',
+                'isInlineEditing',
+                'isLinkedInstance',
+                'skipMicroFadeIn',
+                'skipMicroFadeOut',
+            ],
             type: 'boolean',
         }) &&
-        hasOptionalType({
-            record: value,
-            keys: ['bufferId', 'audioBufferId', 'assetHash', 'parentClipId', 'sourceScaleName'],
-            type: 'string',
-        }) &&
+        hasValidOptionalClipStringsAndFades(value) &&
         hasOptionalEnum(value, 'stretchMode', ['off', 'repitch', 'timestretch']) &&
         hasOptionalEnum(value, 'followAction', [
             'stop',
@@ -548,7 +563,7 @@ function isMidiPitchBend(value: unknown): boolean {
     return (
         isRecord(value) &&
         hasType({ record: value, keys: ['beat', 'value', 'channel'], type: 'number' }) &&
-        (value.channelScoped === undefined || typeof value.channelScoped === 'boolean')
+        ['channelScoped', 'noteStartOnly'].every((k) => value[k] === undefined || typeof value[k] === 'boolean')
     );
 }
 
@@ -708,7 +723,7 @@ function isCompRegion(value: unknown): boolean {
     return (
         isRecord(value) &&
         typeof value.takeId === 'string' &&
-        hasType({ record: value, keys: ['startBeat', 'endBeat'], type: 'number' }) &&
+        isValidTakeRange(value) &&
         (value.audioSource === undefined || isAudioSourceSnapshot(value.audioSource))
     );
 }

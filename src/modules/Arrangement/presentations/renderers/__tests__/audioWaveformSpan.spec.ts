@@ -642,3 +642,152 @@ describe('getAudioWaveformOccurrences — explicit audible programme', () => {
         ).toEqual([200, 400]);
     });
 });
+
+describe('warped clip waveform mapping', () => {
+    const model: TimelineRenderModel = {
+        dataDirty: true,
+        tracks: [],
+        selectedTrackId: null,
+        selectedClipId: null,
+        selectedClipIds: [],
+        playheadPosition: 0,
+        viewportStartBeat: 0,
+        viewportEndBeat: 8,
+        beatsPerPixel: 0.01,
+        pixelsPerBeat: 100,
+        trackHeight: 80,
+        scrollY: 0,
+        tempo: 120,
+        timeSignatureNumerator: 4,
+        timeSignatureDenominator: 4,
+    };
+
+    const baseClip: ClipRenderModel = {
+        id: 'warped',
+        startBeat: 0,
+        endBeat: 4,
+        name: 'Warped',
+        color: '',
+        type: 'audio',
+        muted: false,
+        midiNotes: [],
+        audioOffsetSeconds: 0,
+        fadeInBeats: 0,
+        fadeOutBeats: 0,
+    };
+
+    const warpMarkers = [
+        { id: 'm0', originalBeat: 0, warpedBeat: 0 },
+        { id: 'm1', originalBeat: 2, warpedBeat: 3 },
+        { id: 'm2', originalBeat: 4, warpedBeat: 4 },
+    ];
+
+    it('maps the midpoint source peak to its warped beat while keeping start and end anchored', () => {
+        const clip: ClipRenderModel = {
+            ...baseClip,
+            warp: { enabled: true, originalTempo: 120, markers: warpMarkers },
+        };
+        const occurrences = getAudioWaveformOccurrences({
+            clip,
+            model,
+            sampleRate: sampleRate48k,
+            bufferLength: sampleRate48k * 2,
+            maxBins: 1000,
+        });
+        expect(occurrences).toHaveLength(1);
+        const positions = Array.from(
+            getAudioWaveformPeakPositions({ clip, model, occurrence: occurrences[0]!, binCount: 2 })
+        );
+        expect(positions[0]).toBeCloseTo(0, 6);
+        expect(positions[1]).toBeCloseTo(300, 6);
+        expect(positions[2]).toBeCloseTo(400, 6);
+    });
+
+    it('returns to linear unwarped placement when warp is disabled', () => {
+        const clip: ClipRenderModel = {
+            ...baseClip,
+            warp: { enabled: false, originalTempo: 120, markers: warpMarkers },
+        };
+        const occurrences = getAudioWaveformOccurrences({
+            clip,
+            model,
+            sampleRate: sampleRate48k,
+            bufferLength: sampleRate48k * 2,
+            maxBins: 1000,
+        });
+        expect(occurrences).toHaveLength(1);
+        const positions = Array.from(
+            getAudioWaveformPeakPositions({ clip, model, occurrence: occurrences[0]!, binCount: 2 })
+        );
+        expect(positions[0]).toBeCloseTo(0, 6);
+        expect(positions[1]).toBeCloseTo(200, 6);
+        expect(positions[2]).toBeCloseTo(400, 6);
+    });
+
+    it('keeps a warped clip beat-locked across a stepped tempo change', () => {
+        const timeline = capturedTimeline([
+            { id: 'base', beat: 0, tempo: 120, curve: 'instant' },
+            { id: 'slow', beat: 2, tempo: 60, curve: 'instant' },
+        ]);
+        const clip: ClipRenderModel = {
+            ...baseClip,
+            warp: { enabled: true, originalTempo: 120, markers: warpMarkers },
+        };
+        const tempoModel: TimelineRenderModel = { ...model, sourceTimeline: timeline };
+        const occurrences = getAudioWaveformOccurrences({
+            clip,
+            model: tempoModel,
+            sampleRate: sampleRate48k,
+            bufferLength: sampleRate48k * 2,
+            maxBins: 1000,
+        });
+        expect(occurrences).toHaveLength(1);
+        const positions = Array.from(
+            getAudioWaveformPeakPositions({ clip, model: tempoModel, occurrence: occurrences[0]!, binCount: 2 })
+        );
+        expect(positions[0]).toBeCloseTo(0, 6);
+        expect(positions[1]).toBeCloseTo(300, 6);
+        expect(positions[2]).toBeCloseTo(400, 6);
+    });
+
+    it('re-anchors each loop pass of a looped warped clip', () => {
+        const clip: ClipRenderModel = {
+            ...baseClip,
+            loopEnabled: true,
+            loopLength: 2,
+            audioLoopStartSeconds: 0,
+            audioLoopPassEntrySeconds: 0,
+            audioLoopPassOriginBeat: 0,
+            loopOriginBeat: 0,
+            warp: {
+                enabled: true,
+                originalTempo: 120,
+                markers: [
+                    { id: 'm0', originalBeat: 0, warpedBeat: 0 },
+                    { id: 'm1', originalBeat: 1, warpedBeat: 1.5 },
+                    { id: 'm2', originalBeat: 2, warpedBeat: 2 },
+                ],
+            },
+        };
+        const occurrences = getAudioWaveformOccurrences({
+            clip,
+            model,
+            sampleRate: sampleRate48k,
+            bufferLength: sampleRate48k * 2,
+            maxBins: 1000,
+        });
+        expect(occurrences).toHaveLength(2);
+        const pass1 = Array.from(
+            getAudioWaveformPeakPositions({ clip, model, occurrence: occurrences[0]!, binCount: 2 })
+        );
+        const pass2 = Array.from(
+            getAudioWaveformPeakPositions({ clip, model, occurrence: occurrences[1]!, binCount: 2 })
+        );
+        expect(pass1[0]).toBeCloseTo(0, 6);
+        expect(pass1[1]).toBeCloseTo(150, 6);
+        expect(pass1[2]).toBeCloseTo(200, 6);
+        expect(pass2[0]).toBeCloseTo(200, 6);
+        expect(pass2[1]).toBeCloseTo(350, 6);
+        expect(pass2[2]).toBeCloseTo(400, 6);
+    });
+});

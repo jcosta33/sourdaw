@@ -150,6 +150,9 @@ function materializeByIdRule(action: AppAction): MaterializedCommandApplicationI
             applicationAssignedIds: [{ argument: rule.argument, value: existingValue }],
         };
     }
+    if ((action.type === 'addMarker' || action.type === 'addSection') && payload.expectedAbsent === true) {
+        return { action, applicationAssignedIds: [] };
+    }
 
     const cloned = structuredClone(action);
     const clonedPayload: unknown = 'payload' in cloned ? cloned.payload : undefined;
@@ -459,6 +462,7 @@ const applicationIdMaterializerByActionType: {
     createProjectFromTemplate: materializeByIdRule,
     setProductionBrief: materializeByIdRule,
     repairProjectData: materializeByIdRule,
+    setProjectTuning: materializeByIdRule,
     createVcaGroup: materializeByIdRule,
     assignToVca: materializeByIdRule,
     removeFromVca: materializeByIdRule,

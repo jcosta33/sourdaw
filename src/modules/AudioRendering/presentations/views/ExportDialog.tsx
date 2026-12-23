@@ -45,6 +45,7 @@ import { listToasterPatternsOutsideArrangement } from '#/modules/Toaster/useCase
 import { transportStore, defaultTransportState } from '#/modules/Transport/stores';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { type ExportAudioSource } from '../../models/ExportAudioSource';
 import {
     EXPORT_SAMPLE_RATES,
     MAX_MANUAL_TAIL_SECONDS,
@@ -169,7 +170,7 @@ const DetectedTailLabel = ({
 }): ReactElement => {
     if (detected.clamped) {
         return (
-            <span className="text-[10px] text-amber-400">
+            <span className="text-[10px] text-accent-amber">
                 capped at {detected.seconds.toFixed(2)}s — this project needs a longer tail than one export can reserve,
                 so it will be cut short
             </span>
@@ -178,13 +179,13 @@ const DetectedTailLabel = ({
 
     if (detected.seconds < minimumSeconds) {
         return (
-            <span className="text-[10px] text-orange-400/70">
+            <span className="text-[10px] text-text-tertiary">
                 {minimumSeconds.toFixed(2)}s minimum ({detected.seconds.toFixed(2)}s detected)
             </span>
         );
     }
 
-    return <span className="text-[10px] text-orange-400/70">{detected.seconds.toFixed(2)}s detected</span>;
+    return <span className="text-[10px] text-text-tertiary">{detected.seconds.toFixed(2)}s detected</span>;
 };
 
 const AutoDetectedTailLabel = ({
@@ -758,8 +759,10 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
             // Stems keep muted tracks, so they may need a longer tail than the
             // mixdown of the same project.
             const tail = effectiveTailSeconds(mode !== 'stems', tailSnapshot);
+            // Stems held for a common gain all render before any is written; the bar gives each half.
+            let encodingStartsAt = 0;
             const serializeAudio = async (
-                buffer: Parameters<NonNullable<Parameters<typeof renderOffline>[0]['onRendered']>>[0],
+                buffer: ExportAudioSource,
                 name: string,
                 index: number,
                 total: number,
@@ -781,7 +784,8 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                         );
                         const target = targetPlan.find((candidate) => candidate.id === targetId)!;
                         setStatusText(`Encoding ${name} — ${target.name} (${format.toUpperCase()})…`);
-                        setProgress(((index + (pass + fraction) / passes.length) / total) * 100);
+                        const encoded = (index + (pass + fraction) / passes.length) / total;
+                        setProgress(encodingStartsAt + encoded * (100 - encodingStartsAt));
                     }),
                     onLimited: (target) =>
                         notifyUser(
@@ -790,7 +794,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                             'warning'
                         ),
                 });
-                loweredRun.add(written.lowered);
+                loweredRun.add(written.lowered, passes.length);
             };
 
             // ── ACTUAL PROCESS ORCHESTRATION ──
@@ -850,33 +854,44 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                 // Accumulate warnings and emit a single summary toast to avoid notification spam
                 const stemWarnings = new Set<string>();
                 let stemBaseNames = new Map<string, string>();
+                const stemSet = output?.holdStems((source, stem) =>
+                    serializeAudio(source, stem.name, stem.index, stem.total, stem.stemId)
+                );
+                if (!stemSet) {
+                    throw new Error('Export storage is unavailable.');
+                }
+                const renderShare = stemSet.holds ? 50 : 100;
+                encodingStartsAt = 100 - renderShare;
                 await exportStems({
                     durationBeats,
                     startBeat,
                     tailSeconds: tail,
                     sampleRate: canonicalSampleRate,
-                    onStemPlan: (ids) => {
+                    onStemPlan: async (ids, shape) => {
                         stemBaseNames = deriveStemFileBaseNames({ stemTrackIds: ids, orderedTracks: tracks });
+                        await stemSet.plan({ stemCount: ids.length, ...shape });
                     },
                     onStem: async (trackId, buffer, index, total) => {
-                        await serializeAudio(buffer, stemBaseNames.get(trackId) ?? trackId, index, total, trackId);
+                        const name = stemBaseNames.get(trackId) ?? trackId;
+                        await stemSet.add(buffer, { name, index, total, stemId: trackId });
                     },
-                    onProgress: whileNotCancelled((fraction: number) => setProgress(fraction * 100)),
+                    onProgress: whileNotCancelled((fraction: number) => setProgress(fraction * renderShare)),
                     onWarning: whileNotCancelled((message: string) => {
                         logger.warn(message);
                         stemWarnings.add(message);
                     }),
                 });
-                if (stemWarnings.size > 0) {
+                if (endedCancelled()) {
+                    return;
+                }
+                await stemSet.writeHeld();
+                if (stemWarnings.size > 0 && !endedCancelled()) {
                     notifyUser(
                         stemWarnings.size === 1
                             ? `Export warning: ${[...stemWarnings][0]}`
                             : `Export completed with ${stemWarnings.size} warnings — check the console for details.`,
                         'warning'
                     );
-                }
-                if (endedCancelled()) {
-                    return;
                 }
             } else {
                 setStatusText('Rendering mixdown…');
@@ -1016,10 +1031,10 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
             return (
                 <Stack gap={1.5} className="animate-in fade-in duration-300">
                     <Row align="end" justify="between" className="text-xs">
-                        <span className={`font-medium ${progress === 100 ? 'text-green-400' : 'text-orange-400'}`}>
+                        <span className={`font-medium ${progress === 100 ? 'text-accent-mint' : 'text-lit'}`}>
                             {statusText}
                         </span>
-                        <span className="font-mono text-[10px] text-orange-500/50">{progress.toFixed(0)}%</span>
+                        <span className="font-mono text-[10px] text-text-tertiary">{progress.toFixed(0)}%</span>
                     </Row>
                     <div
                         className="h-2 w-full overflow-hidden rounded-full border border-border-hairline bg-surface-well shadow-inner"
@@ -1084,7 +1099,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                     variant="destructive"
                     size="sm"
                     onClick={handleCancel}
-                    className="border border-red-900/50 bg-red-950 text-red-400 hover:bg-red-900 hover:text-red-200"
+                    className="border border-red-900/50 bg-red-950 text-red-200 hover:bg-red-900 hover:text-red-200"
                 >
                     <X className="mr-1 size-3.5" />
                     Cancel export
@@ -1146,76 +1161,54 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
         >
             <DialogContent
                 aria-describedby={browserExportDescriptionId}
-                className="max-h-[calc(100vh-2rem)] w-[min(620px,calc(100vw-2rem))] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden rounded-xl border border-orange-900/40 bg-surface-base p-0 sm:max-w-[620px]"
+                size="lg"
+                frame="flush"
+                className="max-h-[calc(100vh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto]"
                 showCloseButton={!exporting && progress !== 100}
             >
-                <DialogHeader
-                    className="relative overflow-hidden px-6 pb-4 pt-6 rounded-t-xl"
-                    style={{
-                        background: 'linear-gradient(180deg, rgba(120,53,15,0.4) 0%, rgba(10,10,10,1) 100%)',
-                        boxShadow: 'inset 0 1px 0 rgba(251,146,60,0.1), inset 0 -1px rgba(251,146,60,0.05)',
-                        margin: '-1.5rem -1.5rem 0 -1.5rem',
-                    }}
-                >
-                    <div className="absolute inset-0 bg-[radial-gradient(circle_at_top,_var(--tw-gradient-stops))] from-amber-500/10 via-transparent to-transparent" />
-                    <DialogTitle className="relative flex items-center gap-2 text-base font-semibold text-orange-50/90">
+                <DialogHeader className="px-6 pb-4 pt-6 border-b border-shadow-edge shadow-[0_1px_0_var(--color-light-edge)]">
+                    <DialogTitle className="flex items-center gap-2 text-base font-semibold">
                         <Flame className="size-4 text-orange-500" />
                         Export audio
                     </DialogTitle>
-                    <p className="mt-0.5 text-xs tracking-wide text-orange-500/70">
+                    <p className="mt-0.5 text-xs tracking-wide text-muted-foreground">
                         The Sourdaw bakery — fresh mixes, ready to share.
                     </p>
                 </DialogHeader>
 
-                <DawDialogBody scrollable className="gap-4 bg-transparent px-6 py-5 scroll-pb-5">
+                <DawDialogBody scrollable className="gap-4 px-6 py-5 scroll-pb-5">
                     <BrowserExportUnavailableNotice unavailable={browserExportUnavailable} />
                     <DawDialogSection tone="warm" title="Export type">
                         <Grid cols={3} gap={2}>
                             <Button
                                 variant={mode === 'mixdown' ? 'default' : 'outline'}
                                 size="sm"
+                                aria-pressed={mode === 'mixdown'}
                                 onClick={() => setMode('mixdown')}
                                 data-testid="export-mode-mixdown"
-                                className={
-                                    mode === 'mixdown'
-                                        ? 'w-full border-orange-500/30 bg-orange-700/20 text-orange-300 hover:bg-orange-700/30'
-                                        : 'w-full border-orange-900/40 text-muted-foreground hover:border-orange-500/20 hover:bg-orange-950/20 hover:text-orange-200'
-                                }
+                                className="w-full"
                                 disabled={exporting}
-                                style={mode === 'mixdown' ? { boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.05)' } : {}}
                             >
                                 Mixdown <span className="ml-1 text-[10px] opacity-60">(Whole loaf)</span>
                             </Button>
                             <Button
                                 variant={mode === 'stems' ? 'default' : 'outline'}
                                 size="sm"
+                                aria-pressed={mode === 'stems'}
                                 onClick={() => setMode('stems')}
                                 data-testid="export-mode-stems"
-                                className={
-                                    mode === 'stems'
-                                        ? 'w-full border-amber-500/30 bg-amber-700/20 text-amber-300 hover:bg-amber-700/30'
-                                        : 'w-full border-orange-900/40 text-muted-foreground hover:border-amber-500/20 hover:bg-amber-950/20 hover:text-amber-200'
-                                }
+                                className="w-full"
                                 disabled={exporting}
-                                style={mode === 'stems' ? { boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.05)' } : {}}
                             >
                                 Stems <span className="ml-1 text-[10px] opacity-60">(Slices)</span>
                             </Button>
                             <Button
                                 variant={mode === 'render-to-clip' ? 'default' : 'outline'}
                                 size="sm"
+                                aria-pressed={mode === 'render-to-clip'}
                                 onClick={() => setMode('render-to-clip')}
-                                className={
-                                    mode === 'render-to-clip'
-                                        ? 'w-full border-amber-500/30 bg-amber-700/20 text-amber-300 hover:bg-amber-700/30'
-                                        : 'w-full border-orange-900/40 text-muted-foreground hover:border-amber-500/20 hover:bg-amber-950/20 hover:text-amber-200'
-                                }
+                                className="w-full"
                                 disabled={exporting}
-                                style={
-                                    mode === 'render-to-clip'
-                                        ? { boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.05)' }
-                                        : {}
-                                }
                             >
                                 Render to clip <span className="ml-1 text-[10px] opacity-60">(Inline)</span>
                             </Button>
@@ -1283,7 +1276,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                     checked={autoTail}
                                     onChange={(e) => setAutoTail(e.target.checked)}
                                     disabled={exporting}
-                                    className="accent-orange-500"
+                                    className="accent-[var(--color-lit)]"
                                 />
                                 Auto-detect
                             </Row>
@@ -1309,7 +1302,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                 onChange={(e) => setRenderTargetTrackId(e.target.value)}
                                 disabled={exporting}
                                 aria-label="Target track"
-                                className="w-full rounded-md border border-border-hairline bg-surface-well px-2 py-1.5 text-xs text-foreground"
+                                className="h-7 w-full"
                             >
                                 <option value="new">New audio track</option>
                                 {audioTracks.map((t) => (
@@ -1651,7 +1644,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                 <Row
                                     key={`${entry.trackId}-${entry.deviceName}`}
                                     role="status"
-                                    className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-300"
+                                    className="rounded-lg border border-accent-amber/30 bg-accent-amber/10 px-3 py-2 text-xs text-accent-amber"
                                 >
                                     Toaster &quot;{entry.deviceName}&quot; on &quot;{entry.trackName}&quot; has a
                                     sequencer pattern that is not in the arrangement. Use To timeline on the device to
@@ -1684,7 +1677,7 @@ const RangeRadio = ({ label, value, activeValue, disabled, onChange }: RangeRadi
         <label
             className={`flex cursor-pointer items-center gap-2 rounded-md border px-2 py-1.5 text-compact transition-all ${
                 active
-                    ? 'border-orange-500/30 bg-orange-950/40 text-orange-200'
+                    ? 'border-lit/50 bg-lit/10 text-lit'
                     : 'border-border-hairline bg-surface-raised text-muted-foreground hover:border-border hover:text-foreground'
             } ${disabled ? 'cursor-not-allowed opacity-40' : ''}`}
         >
@@ -1695,7 +1688,7 @@ const RangeRadio = ({ label, value, activeValue, disabled, onChange }: RangeRadi
                 checked={active}
                 disabled={disabled}
                 onChange={() => onChange(value)}
-                className="accent-orange-500"
+                className="accent-[var(--color-lit)]"
             />
             {label}
         </label>

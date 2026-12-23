@@ -176,6 +176,20 @@ const ChamberLed = ({ tone = 'cyan', ...props }: ComponentProps<typeof DawPlugin
     <DawPluginLed tone={tone} {...props} />
 );
 
+const ShimmerStatusLed = ({ active, gate }: { active: boolean; gate: ChamberControlGate }): ReactElement => {
+    if (!active) {
+        return <ChamberLed>Shimmer off</ChamberLed>;
+    }
+    if (gate.isInert) {
+        return (
+            <ChamberLed tone="neutral" title={gate.explanation ?? undefined}>
+                Shimmer inactive
+            </ChamberLed>
+        );
+    }
+    return <ChamberLed>Shimmer on</ChamberLed>;
+};
+
 /**
  * A chip that refuses its write while the live algorithm cannot hear the
  * parameter behind it.
@@ -577,6 +591,7 @@ export const ProofChamberPanel = ({ deviceId }: { deviceId: string }): ReactElem
     const decayEqVisible = section === 'Decay EQ';
     const routingVisible = section === 'Routing';
     const decayEqBandValues = PROOF_CHAMBER_DECAY_EQ_BANDS.map((band) => params[band]);
+    const shimmerGate = gateFor('shimmer', 'Shimmer');
 
     function changeDecayEqBand(band: number, multiplier: number): void {
         if (decayEqGate.isInert) {
@@ -852,7 +867,7 @@ export const ProofChamberPanel = ({ deviceId }: { deviceId: string }): ReactElem
                                     <SectionCard title="Shimmer">
                                         <Row wrap gap={1}>
                                             <GatedChip
-                                                gate={gateFor('shimmer', 'Shimmer')}
+                                                gate={shimmerGate}
                                                 active={params.shimmer}
                                                 onClick={() => setParam('shimmer', !params.shimmer)}
                                             >
@@ -1077,7 +1092,7 @@ export const ProofChamberPanel = ({ deviceId }: { deviceId: string }): ReactElem
                                 </DawPluginReadoutList>
                                 <Row wrap gap={1}>
                                     <ChamberLed>{params.freeze ? 'Freeze on' : 'Freeze off'}</ChamberLed>
-                                    <ChamberLed>{params.shimmer ? 'Shimmer on' : 'Shimmer off'}</ChamberLed>
+                                    <ShimmerStatusLed active={params.shimmer} gate={shimmerGate} />
                                 </Row>
                             </SectionCard>
                         </div>

@@ -14,6 +14,7 @@ import { getPendingActionConfirmation } from '../../stores/pendingActionConfirma
 import { extractAgentPlanProposal } from '../../transformers/normalizeAgentPlanProposal';
 import { admitProposalRefinement } from '../../validators/admitProposalRefinement';
 import { admitBriefProposal } from '../admitBriefProposal';
+import { getApplicationProtectedObjects } from '../agentReference/getApplicationProtectedObjects';
 import { AGENT_COMMAND_INDEX_SEARCH_TOOL_NAME, COMMAND_BATCH_PROPOSAL_TOOL_NAME } from '../agentToolCatalog';
 import { collectMetricGoalProof } from '../collectMetricGoalProof';
 import { type MetricGoalState } from '../metricGoalContractTypes';
@@ -22,6 +23,7 @@ import { readBriefMixIntent } from '../readBriefMixIntent';
 import { buildBriefReadings } from '../vibeRun/buildBriefReadings';
 import { describeBriefReadings } from '../vibeRun/describeBriefReadings';
 import { planBriefVibeRun } from '../vibeRun/planBriefVibeRun';
+import { withProtectedTargets } from '../withProtectedTargets';
 
 import { promptPlanningResults } from './promptPlanningResults';
 
@@ -142,6 +144,8 @@ type BriefPlan = {
     mixIntent: NonNullable<ReturnType<typeof readBriefMixIntent>>;
     metricGoalState: string;
     readings: ReturnType<typeof buildBriefReadings>;
+    /** The provider's proposal, declaring the protection the card shows for this brief. */
+    providerProposal: PromptPlanningProposal['providerProposal'];
 };
 
 type BriefResolutionInput = {
@@ -428,9 +432,9 @@ function resolveMetricState(
 }
 
 function createBriefReadingsResult(input: BriefResolutionInput & { plan: BriefPlan }): IntentResult {
-    const { run, refinement, plan, creativeAuthorityFields } = input;
+    const { run, plan, creativeAuthorityFields } = input;
     const { prompt } = run.input;
-    const providerProposal = refinement.providerProposal;
+    const { providerProposal } = plan;
     const briefReadings: BriefReadingOffer = {
         catalogId: plan.mixIntent.catalogId,
         metricGoalState: plan.metricGoalState,
@@ -461,7 +465,7 @@ function createBriefReadingsResult(input: BriefResolutionInput & { plan: BriefPl
 }
 
 async function createBriefVibeResult(input: BriefResolutionInput & { plan: BriefPlan }): Promise<IntentResult> {
-    const { run, refinement, plan, creativeAuthorityFields } = input;
+    const { run, plan, creativeAuthorityFields } = input;
     const { prompt, context, projectRevision, streamIdentity, signal, onMeasurementAttempt, onVibeRunProgress } =
         run.input;
     const vibeRun = await planBriefVibeRun({
@@ -485,8 +489,8 @@ async function createBriefVibeResult(input: BriefResolutionInput & { plan: Brief
         ...run.applicationToolReceiptFields,
         ...creativeAuthorityFields,
     };
-    if (refinement.providerProposal !== null) {
-        result.providerProposal = refinement.providerProposal;
+    if (plan.providerProposal !== null) {
+        result.providerProposal = plan.providerProposal;
     }
     return { ...result, ...vibeRun };
 }
@@ -555,7 +559,16 @@ async function resolveBriefOutcome(input: BriefResolutionInput): Promise<IntentR
         });
     }
     const readings = buildBriefReadings(briefCompilation.mixAlternatives ?? []);
+    const protectedObjects = getApplicationProtectedObjects({
+        actions: [brief.action],
+        context: run.input.context,
+        prompt,
+    });
     const plan: BriefPlan = {
+        providerProposal: withProtectedTargets(
+            refinement.providerProposal,
+            protectedObjects.map((object) => object.id)
+        ),
         brief: briefCompilation,
         action: brief.action,
         mixIntent,

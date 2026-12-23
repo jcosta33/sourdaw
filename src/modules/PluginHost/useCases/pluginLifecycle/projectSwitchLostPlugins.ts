@@ -6,4 +6,4 @@
  * back without those edits, and forgotten silently once it switches, since the
  * user chose to leave the project they belonged to.
  */
-export const projectSwitchLostPlugins = new Set<string>();
+export const projectSwitchLostPlugins = new Set<string | undefined>();

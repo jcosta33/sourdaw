@@ -20,7 +20,7 @@ describe('ControlGallery', () => {
         expect(names).toEqual(
             expect.arrayContaining(['--text-metadata', '--text-label', '--text-value', '--text-body'])
         );
-        expect(rows).toHaveLength(231);
+        expect(rows).toHaveLength(257);
     });
 
     it('renders every exact Dark value and only source-declared Light overrides', () => {
@@ -101,6 +101,17 @@ describe('ControlGallery', () => {
         expect(screen.getByText('Clipping')).toBeInTheDocument();
         expect(screen.getByText('−12.4 dBFS')).toBeInTheDocument();
         expect(screen.getByText(/RECORDING/)).toBeInTheDocument();
+    });
+
+    it('shows solo, mute, record and monitor latches lit side by side', () => {
+        render(<ControlGallery tokenCss={tokenSource} />);
+        const latches = within(screen.getByRole('group', { name: 'Lit latches' })).getAllByRole('button');
+
+        expect(latches.map((latch) => latch.textContent)).toEqual(['S', 'M', 'R', 'O']);
+        for (const latch of latches) {
+            expect(latch).toHaveAttribute('data-active', 'true');
+            expect(latch).toHaveClass('daw-key-on');
+        }
     });
 
     it('keeps interactions local and exposes visible state changes', () => {
