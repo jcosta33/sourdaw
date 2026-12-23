@@ -18,24 +18,26 @@ function hasExactTuningKeys(value: unknown): boolean {
     return keys.length === TUNING_KEYS.length && TUNING_KEYS.every((key) => Object.hasOwn(value, key));
 }
 
+function isValidExactTuning(value: unknown): boolean {
+    return hasExactTuningKeys(value) && isValidProjectTuning(value);
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+    return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
 function isValidTuningAction(action: AppAction | null | undefined): action is SetProjectTuningAction {
     if (action?.type !== 'setProjectTuning') {
         return false;
     }
     const payload: unknown = action.payload;
-    if (payload === null || typeof payload !== 'object' || Array.isArray(payload) || !('tuning' in payload)) {
+    if (!isPlainRecord(payload) || !Object.keys(payload).every((key) => PAYLOAD_KEYS.has(key))) {
         return false;
     }
-    if (!Object.keys(payload).every((key) => PAYLOAD_KEYS.has(key))) {
+    if (!isValidExactTuning(payload.tuning)) {
         return false;
     }
-    if (!hasExactTuningKeys(payload.tuning) || !isValidProjectTuning(payload.tuning)) {
-        return false;
-    }
-    if ('expectedTuning' in payload && payload.expectedTuning !== undefined) {
-        return hasExactTuningKeys(payload.expectedTuning) && isValidProjectTuning(payload.expectedTuning);
-    }
-    return true;
+    return payload.expectedTuning === undefined || isValidExactTuning(payload.expectedTuning);
 }
 
 export const handleSetProjectTuning = createHandler<'setProjectTuning'>({

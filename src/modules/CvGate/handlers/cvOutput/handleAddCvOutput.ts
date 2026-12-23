@@ -43,6 +43,39 @@ function ensureAddCvOutputUndoState(action: AddCvOutputAction): AddCvOutputUndoS
     return state;
 }
 
+function invokeAddCvOutput(action: AddCvOutputAction): void {
+    const { name, channel, type, outputId } = action.payload;
+    if (outputId !== undefined) {
+        addCvOutput(name, channel, type as CvOutputChannel['type'], outputId);
+        return;
+    }
+    addCvOutput(name, channel, type as CvOutputChannel['type']);
+}
+
+function findAddedOutput(action: AddCvOutputAction): CvOutputChannel | undefined {
+    const outputs = cvGateStore.value?.outputs ?? [];
+    const { outputId, channel } = action.payload;
+    if (outputId !== undefined) {
+        return outputs.find((output) => output.id === outputId);
+    }
+    return outputs.find((output) => output.outputChannel === channel);
+}
+
+function recordAddedOutputUndoState(action: AddCvOutputAction, addedOutput: CvOutputChannel): void {
+    const undoState = ensureAddCvOutputUndoState(action);
+    undoState.inverse.outputId = addedOutput.id;
+    undoState.inverse.expectedOutput = {
+        name: addedOutput.name,
+        outputChannel: addedOutput.outputChannel,
+        type: addedOutput.type,
+        minVoltage: addedOutput.minVoltage,
+        maxVoltage: addedOutput.maxVoltage,
+        value: addedOutput.value,
+        active: addedOutput.active,
+    };
+    undoState.redo.outputId = addedOutput.id;
+}
+
 export const handleAddCvOutput = createHandler<'addCvOutput'>({
     canReportConflict: true,
     canReapplyAfterDivergence: (action) => action.payload.expectedChannelFree === true,
@@ -58,42 +91,16 @@ export const handleAddCvOutput = createHandler<'addCvOutput'>({
         const preWriteIdOccupied =
             action.payload.outputId !== undefined &&
             existingOutputs.some((output) => output.id === action.payload.outputId);
-        if (
-            action.payload.expectedChannelFree === true &&
-            (!storeState || preWriteChannelOccupied || preWriteIdOccupied)
-        ) {
+        const occupied = preWriteChannelOccupied || preWriteIdOccupied;
+        if (action.payload.expectedChannelFree === true && (!storeState || occupied)) {
             return { status: 'conflict' };
         }
-        if (action.payload.outputId !== undefined) {
-            addCvOutput(
-                action.payload.name,
-                action.payload.channel,
-                action.payload.type as CvOutputChannel['type'],
-                action.payload.outputId
-            );
-        } else {
-            addCvOutput(action.payload.name, action.payload.channel, action.payload.type as CvOutputChannel['type']);
-        }
-        const addedOutput = cvGateStore.value?.outputs.find((output) =>
-            action.payload.outputId !== undefined
-                ? output.id === action.payload.outputId
-                : output.outputChannel === action.payload.channel
-        );
-        if (preWriteChannelOccupied || preWriteIdOccupied || !addedOutput) {
+        invokeAddCvOutput(action);
+        const addedOutput = findAddedOutput(action);
+        if (occupied || !addedOutput) {
             return { status: 'no-write' };
         }
-        const undoState = ensureAddCvOutputUndoState(action);
-        undoState.inverse.outputId = addedOutput.id;
-        undoState.inverse.expectedOutput = {
-            name: addedOutput.name,
-            outputChannel: addedOutput.outputChannel,
-            type: addedOutput.type,
-            minVoltage: addedOutput.minVoltage,
-            maxVoltage: addedOutput.maxVoltage,
-            value: addedOutput.value,
-            active: addedOutput.active,
-        };
-        undoState.redo.outputId = addedOutput.id;
+        recordAddedOutputUndoState(action, addedOutput);
         return { status: 'written' };
     },
     describe: (action) => {

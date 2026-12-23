@@ -527,9 +527,12 @@ function createWarpFixture(actionType: 'setWarpAlgorithm' | 'setWarpPitchShift')
         title: `${actionType} refuses when the expected value diverges from live warp settings`,
         actionType,
         createDivergedAction: () => {
-            saved = audioWarpStore.value
-                ? { ...audioWarpStore.value, clipSettings: new Map(audioWarpStore.value.clipSettings) }
-                : null;
+            const current = audioWarpStore.value;
+            if (current) {
+                saved = { ...current, clipSettings: new Map(current.clipSettings) };
+            } else {
+                saved = null;
+            }
             audioWarpStore.set({
                 clipSettings: new Map([
                     ['clip-live', { ...DEFAULT_WARP_SETTINGS, algorithm: 'repitch', pitchShiftSemitones: 0 }],
