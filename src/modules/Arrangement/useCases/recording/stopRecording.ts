@@ -22,6 +22,7 @@ import {
 import { takeLaneStore } from '../../stores/takeLaneStore';
 import { type Clip } from '../../stores/trackStore';
 
+import { commitMidiRecordingWithOverdub } from './commitMidiRecordingWithOverdub';
 import { commitRecording } from './commitRecording';
 import { discardRecording } from './discardRecording';
 import { passDepthAt } from './passDepthAt';
@@ -154,14 +155,6 @@ function finalMidiPassOffsetsAtStop(
  * events only, so mid-playback it still holds the beat playback started at.
  * Omitting it keeps the stationary behaviour — close at the store playhead.
  */
-/**
- * Why a dispatched commit refused to resume: the root was replaced while the
- * dispatch was parked on the snapshot-transaction queue (#5517). Thrown from
- * the `shouldExecute` hook so the refusal rejects into `executeAppAction`'s
- * catch — a silent `false` return cannot be told apart from a
- * commit that landed just before the root moved.
- */
-
 /** What a stop did: `refused` closed nothing (the root moved), `closed` finished normally. */
 export type StopRecordingOutcome = 'refused' | 'closed';
 
@@ -502,6 +495,7 @@ function landHeldOverdubPasses(input: {
     ending: RecordingEnd | undefined;
     automaticOwned: boolean;
     clipIds: readonly string[];
+    hasLiveMidiClips: boolean;
 }): void {
     const liveTargets = input.overdubTargets.filter((target) => {
         const owner = readRecordingClipOwner(target.clipId);
@@ -529,10 +523,8 @@ function landHeldOverdubPasses(input: {
             landing: 'overdub-pass',
         });
     }
-    // An overdub-only stop has no recording clip commit to keep in order, so settle
-    // its pass here. A later recording falling edge (clearRecordingStatus, after
-    // this finalizer) finds the buffer gone.
-    if (liveTargets.length > 0 && (transportStore.value?.isRecording !== true || input.clipIds.length === 0)) {
+    const immediateFlush = transportStore.value?.isRecording !== true || input.clipIds.length === 0;
+    if (liveTargets.length > 0 && !input.hasLiveMidiClips && immediateFlush) {
         void endRecordedControllerTake();
     }
 }
@@ -611,16 +603,6 @@ function resolveStopPosition(ending: RecordingEnd | undefined): { beat: number; 
     return ending?.midiPosition ?? captureEventPositionAt({ audioTime: ending?.contextSeconds ?? 0 });
 }
 
-async function settleFinalizedMidiClips(
-    finalizedMidiClips: readonly Clip[],
-    stillOwnsCaptureRoot: () => boolean
-): Promise<StopRecordingOutcome> {
-    const outcomes = await Promise.all(
-        finalizedMidiClips.map((clip) => commitFinalizedMidiClip(clip, stillOwnsCaptureRoot))
-    );
-    return outcomes.length > 0 && outcomes.every((outcome) => outcome === 'refused') ? 'refused' : 'closed';
-}
-
 export async function stopRecording(
     atBeat?: number,
     ending?: RecordingEnd,
@@ -680,6 +662,7 @@ export async function stopRecording(
         ending,
         automaticOwned: bounded.automaticOwned,
         clipIds,
+        hasLiveMidiClips: midiSourceEndBeats.size > 0,
     });
     const clipIdSet = currentRecordingClipIds(trackState.tracks, clipIds);
     if (clipIdSet.size === 0) {
@@ -699,5 +682,9 @@ export async function stopRecording(
     closeRecordedTakes({ clipIds: clipIdSet, endBeat, pendingEnds, finalMidiPassOffsets, finalizedMidiClips });
     // A landed or retired sibling still settles this gesture even when another
     // clip refuses. With no MIDI commits, the audio finalizer also closes normally.
-    return settleFinalizedMidiClips(finalizedMidiClips, stillOwnsCaptureRoot);
+    return commitMidiRecordingWithOverdub({
+        clips: finalizedMidiClips,
+        stillOwnsCaptureRoot,
+        commitClip: (clip) => commitFinalizedMidiClip(clip, stillOwnsCaptureRoot),
+    });
 }

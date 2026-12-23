@@ -102,6 +102,7 @@ vi.mock('#/modules/MIDI/useCases', async () => {
         downloadMidiFile: actual.downloadMidiFile,
         commitRecordedControllers: actual.commitRecordedControllers,
         endRecordedControllerTake: actual.endRecordedControllerTake,
+        takePendingOverdubPass: actual.takePendingOverdubPass,
         discardRecordedControllers: actual.discardRecordedControllers,
         planRecordedControllers: actual.planRecordedControllers,
         duplicateClipNotes: actual.duplicateClipNotes,
