@@ -399,7 +399,7 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
         if (inspection && (inspection.hasTopLevelConflict || inspection.conflictedRackDeviceIds.length > 0)) {
             return reconcileSlotConflicts(inspection.values);
         }
-        return reconciledSlotState;
+        return isSlotCrdtState(doc[key]) ? null : reconciledSlotState;
     }
 
     /**

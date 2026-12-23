@@ -638,4 +638,54 @@ describe('Yeast concurrent slot migration and rack creation (#8641)', () => {
             expect(readerView.listRackDeviceIds()).not.toContain(LEGACY_SHARED_RACK_DEVICE_ID);
         }
     });
+
+    it('ignores a stale reconciledSlotState when committing over a clean conflict-free v2 doc without hydrating', () => {
+        const baseline = createV2Baseline('device-0', [createProcessor('base')]);
+
+        const peerLeft = createPeer(clone(baseline));
+        const viewLeft = createDeviceView({ activeDeviceId: 'device-1', firstDeviceId: 'device-0' });
+        configureAutomergeStoragePort(peerLeft.port);
+        viewLeft.hydrate();
+        viewLeft.set(createState([createProcessor('left')]));
+        flushAutomergeStorageWrites();
+
+        const peerRight = createPeer(clone(baseline));
+        const viewRight = createDeviceView({ activeDeviceId: 'device-1', firstDeviceId: 'device-0' });
+        configureAutomergeStoragePort(peerRight.port);
+        viewRight.hydrate();
+        viewRight.set(createState([createProcessor('right')]));
+        flushAutomergeStorageWrites();
+
+        const conflictedDoc = merge(clone(peerLeft.getDoc()), clone(peerRight.getDoc()));
+
+        // Peer A hydrates the nested conflict, caching reconciledSlotState.
+        const peerA = createPeer(clone(conflictedDoc));
+        const viewA = createDeviceView({ activeDeviceId: 'device-1', firstDeviceId: 'device-0' });
+        configureAutomergeStoragePort(peerA.port);
+        expect(viewA.hydrate()).toBe(true);
+        expect(processorIds(viewA.get())).toEqual(['left', 'right']);
+
+        // Peer B resolves the conflict and adds `remote`, yielding a clean conflict-free v2 slot.
+        const peerB = createPeer(clone(conflictedDoc));
+        const viewB = createDeviceView({ activeDeviceId: 'device-1', firstDeviceId: 'device-0' });
+        configureAutomergeStoragePort(peerB.port);
+        expect(viewB.hydrate()).toBe(true);
+        const resolved = viewB.get()?.processors ?? [];
+        viewB.set(createState([...resolved, createProcessor('remote')]));
+        flushAutomergeStorageWrites();
+        expect(getConflicts(getSlotRacks(peerB.getDoc()), 'device-1')).toBeUndefined();
+
+        // Peer A receives Peer B's clean v2 doc and commits a local edit without an intervening hydrate().
+        peerA.replaceDoc(clone(peerB.getDoc()));
+        configureAutomergeStoragePort(peerA.port);
+        const localBase = viewA.get()?.processors ?? [];
+        viewA.set(createState([...localBase, createProcessor('local')]));
+        flushAutomergeStorageWrites();
+
+        const readerPeer = createPeer(clone(peerA.getDoc()));
+        const readerView = createDeviceView({ activeDeviceId: 'device-1', firstDeviceId: 'device-0' });
+        configureAutomergeStoragePort(readerPeer.port);
+        expect(readerView.hydrate()).toBe(true);
+        expect(processorIds(readerView.get())).toEqual(['left', 'right', 'local', 'remote']);
+    });
 });
