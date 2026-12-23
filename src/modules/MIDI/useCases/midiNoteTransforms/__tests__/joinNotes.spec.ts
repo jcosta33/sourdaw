@@ -387,20 +387,13 @@ describe('joinNotes', () => {
     });
 
     it('scales the preserved clip pitch bend using the clip RPN 0 bend range', () => {
+        const cc1 = { id: 'cc1', controller: 101, value: 0, beat: 0, channel: 0 };
+        const cc2 = { id: 'cc2', controller: 100, value: 0, beat: 0, channel: 0 };
+        const cc3 = { id: 'cc3', controller: 6, value: 12, beat: 0, channel: 0 };
         midiStore.set({
-            notesByClipId: {
-                clip1: [{ ...note('a', 60, 0, 1), pitchBend: 2048 }, note('b', 60, 1, 1)],
-            },
-            ccByClipId: {
-                clip1: [
-                    { id: 'cc1', controller: 101, value: 0, beat: 0, channel: 0 },
-                    { id: 'cc2', controller: 100, value: 0, beat: 0, channel: 0 },
-                    { id: 'cc3', controller: 6, value: 12, beat: 0, channel: 0 },
-                ],
-            },
-            pitchBendByClipId: {
-                clip1: [{ id: 'pb1', beat: 0, value: 4096, channel: 0 }],
-            },
+            notesByClipId: { clip1: [{ ...note('a', 60, 0, 1), pitchBend: 2048 }, note('b', 60, 1, 1)] },
+            ccByClipId: { clip1: [cc1, cc2, cc3] },
+            pitchBendByClipId: { clip1: [{ id: 'pb1', beat: 0, value: 4096, channel: 0 }] },
         });
         joinNotes('clip1', ['a', 'b']);
         const joined = midiStore.value?.notesByClipId.clip1?.[0];
@@ -410,28 +403,38 @@ describe('joinNotes', () => {
     });
 
     it('widens the joined pitchBendRangeSemitones when a non-zero clip bend uses a wider RPN 0 range', () => {
+        const cc1 = { id: 'cc1', controller: 101, value: 0, beat: 0, channel: 0 };
+        const cc2 = { id: 'cc2', controller: 100, value: 0, beat: 0, channel: 0 };
+        const cc3 = { id: 'cc3', controller: 6, value: 12, beat: 0, channel: 0 };
+        const a = { ...note('a', 60, 0, 1), pitchBend: 4096, pitchBendRangeSemitones: 2 };
+        const b = { ...note('b', 60, 1, 1), pitchBendRangeSemitones: 2 };
         midiStore.set({
-            notesByClipId: {
-                clip1: [
-                    { ...note('a', 60, 0, 1), pitchBend: 4096, pitchBendRangeSemitones: 2 },
-                    { ...note('b', 60, 1, 1), pitchBendRangeSemitones: 2 },
-                ],
-            },
-            ccByClipId: {
-                clip1: [
-                    { id: 'cc1', controller: 101, value: 0, beat: 0, channel: 0 },
-                    { id: 'cc2', controller: 100, value: 0, beat: 0, channel: 0 },
-                    { id: 'cc3', controller: 6, value: 12, beat: 0, channel: 0 },
-                ],
-            },
-            pitchBendByClipId: {
-                clip1: [{ id: 'pb1', beat: 0, value: 8191, channel: 0 }],
-            },
+            notesByClipId: { clip1: [a, b] },
+            ccByClipId: { clip1: [cc1, cc2, cc3] },
+            pitchBendByClipId: { clip1: [{ id: 'pb1', beat: 0, value: 8191, channel: 0 }] },
         });
         joinNotes('clip1', ['a', 'b']);
         const joined = midiStore.value?.notesByClipId.clip1?.[0];
         expect(joined?.pitchBendRangeSemitones).toBe(12);
         expect(joined?.pitchBend).toBe((4096 * 2) / 12);
+        expect(joined?.expression?.pitchBend).toEqual([{ offsetBeats: 1, value: 8191 }]);
+        expect(isValidMidiNoteExpression(joined?.expression, joined?.duration ?? 0)).toBe(true);
+    });
+
+    it('clamps scaled pitch bend against float overshoot at equal fractional RPN 0 range', () => {
+        const c1 = { id: 'c1', controller: 101, value: 0, beat: 0, channel: 0 };
+        const c2 = { id: 'c2', controller: 100, value: 0, beat: 0, channel: 0 };
+        const c3 = { id: 'c3', controller: 6, value: 0, beat: 0, channel: 0 };
+        const c4 = { id: 'c4', controller: 38, value: 53, beat: 0, channel: 0 };
+        const a = { ...note('a', 60, 0, 1), pitchBend: 2048, pitchBendRangeSemitones: 0.5 };
+        const b = { ...note('b', 60, 1, 1), pitchBendRangeSemitones: 0.5 };
+        midiStore.set({
+            notesByClipId: { clip1: [a, b] },
+            ccByClipId: { clip1: [c1, c2, c3, c4] },
+            pitchBendByClipId: { clip1: [{ id: 'pb1', beat: 0, value: 8191, channel: 0 }] },
+        });
+        joinNotes('clip1', ['a', 'b']);
+        const joined = midiStore.value?.notesByClipId.clip1?.[0];
         expect(joined?.expression?.pitchBend).toEqual([{ offsetBeats: 1, value: 8191 }]);
         expect(isValidMidiNoteExpression(joined?.expression, joined?.duration ?? 0)).toBe(true);
     });

@@ -21,7 +21,7 @@ type ClipPitchBend = {
 
 type ClipPitchBendLookup = (beat: number, noteChannel: number | undefined) => ClipPitchBend | undefined;
 
-function clampClipPitchBend(rawValue: number): number {
+function clampPitchBend(rawValue: number): number {
     if (!Number.isFinite(rawValue)) {
         return 0;
     }
@@ -52,7 +52,7 @@ function createClipPitchBendLookup(
             return undefined;
         }
         return {
-            value: clampClipPitchBend(active.value),
+            value: clampPitchBend(active.value),
             rangeSemitones: readRange(active.channel, active.beat),
         };
     };
@@ -62,7 +62,10 @@ function scalePitchBend(value: number, sourceRangeSemitones: number, targetRange
     if (targetRangeSemitones === 0) {
         return 0;
     }
-    return (value * sourceRangeSemitones) / targetRangeSemitones;
+    if (sourceRangeSemitones === targetRangeSemitones) {
+        return clampPitchBend(value);
+    }
+    return clampPitchBend((value * sourceRangeSemitones) / targetRangeSemitones);
 }
 
 function scaleJoinedValue(
@@ -252,7 +255,7 @@ function joinedExpression(
     }
     const result: Pick<MidiNote, MidiExpressionDimension | 'expression' | 'pitchBendRangeSemitones'> = {};
     const expression: MidiNoteExpression = {};
-    const hasBend = notes.some((note) => note.pitchBend !== undefined || note.expression?.pitchBend !== undefined);
+    const hasBend = notes.some(noteHasOwnBend);
     const resolvedBends = hasBend ? resolveJoinedClipBends(notes, readClipBendAt) : undefined;
     const bendRange = resolvedBends?.bendRange;
     const clipBendByNoteIndex = resolvedBends?.clipBendByNoteIndex ?? [];
