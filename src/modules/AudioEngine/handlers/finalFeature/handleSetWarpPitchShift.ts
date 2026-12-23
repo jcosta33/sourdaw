@@ -26,10 +26,13 @@ export const handleSetWarpPitchShift = createExpectedValueHandler<'setWarpPitchS
         return null;
     },
     requested: (action) => clampPitchShiftSemitones(action.payload.semitones),
-    expected: (action) =>
-        action.payload.expectedSemitones !== undefined && Number.isFinite(action.payload.expectedSemitones)
-            ? normalizeZero(action.payload.expectedSemitones)
-            : undefined,
+    expected: (action) => {
+        const expectedSemitones = action.payload.expectedSemitones;
+        if (expectedSemitones === undefined || !Number.isFinite(expectedSemitones)) {
+            return undefined;
+        }
+        return normalizeZero(expectedSemitones);
+    },
     read: (action, context) => {
         const state = audioWarpStore.value;
         if (!state) {

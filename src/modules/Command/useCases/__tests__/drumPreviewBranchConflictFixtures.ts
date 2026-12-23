@@ -59,7 +59,7 @@ function sortedHeads(docId: string): string[] {
     if (!doc) {
         return [];
     }
-    return [...getHeads(doc)].map(String).toSorted();
+    return getHeads(doc).map(String).toSorted();
 }
 
 function resetRootAndBranchState() {

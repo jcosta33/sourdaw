@@ -136,16 +136,14 @@ describe('Warping Handlers', () => {
         const negZero = { type: 'setWarpPitchShift' as const, payload: { clipId: 'c1', semitones: -0 } };
         expect(handleSetWarpPitchShift.isNoop?.(negZero)).toBe(true);
         const negZeroDescribed = handleSetWarpPitchShift.describe(negZero);
-        expect(
-            negZeroDescribed.inverseAction?.type === 'setWarpPitchShift'
-                ? Object.is(negZeroDescribed.inverseAction.payload.expectedSemitones, 0)
-                : false
-        ).toBe(true);
-        expect(
-            negZeroDescribed.redoAction?.type === 'setWarpPitchShift'
-                ? Object.is(negZeroDescribed.redoAction.payload.semitones, 0)
-                : false
-        ).toBe(true);
+        if (
+            negZeroDescribed.inverseAction?.type !== 'setWarpPitchShift' ||
+            negZeroDescribed.redoAction?.type !== 'setWarpPitchShift'
+        ) {
+            throw new Error('Expected setWarpPitchShift inverse and redo actions');
+        }
+        expect(Object.is(negZeroDescribed.inverseAction.payload.expectedSemitones, 0)).toBe(true);
+        expect(Object.is(negZeroDescribed.redoAction.payload.semitones, 0)).toBe(true);
 
         audioWarpStore.set({
             clipSettings: new Map([['c1', { ...DEFAULT_WARP_SETTINGS, pitchShiftSemitones: 3 }]]),
