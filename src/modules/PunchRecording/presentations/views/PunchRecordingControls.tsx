@@ -34,7 +34,7 @@ type NumberFieldProps = {
     value: number;
     min?: number;
     step?: number;
-    onCommit: (value: number) => void;
+    onCommit: (value: number) => void | Promise<number | undefined>;
     tooltip: string;
     ariaLabel: string;
     testId?: string;
@@ -59,8 +59,15 @@ const NumberField = ({
     const commit = (): void => {
         const parsed = Number.parseFloat(draft);
         const next = Number.isFinite(parsed) ? Math.max(min, parsed) : min;
-        onCommit(next);
         setDraft(String(next));
+        const result = onCommit(next);
+        if (result && typeof result.then === 'function') {
+            void result.then((committed) => {
+                if (committed !== undefined) {
+                    setDraft(String(committed));
+                }
+            });
+        }
     };
 
     return (
@@ -111,15 +118,23 @@ export const PunchRecordingControls = ({ compact = false }: PunchRecordingContro
         definePunchRegion(activeCapture.id, transport.punchInBeat, transport.punchOutBeat);
     };
 
+    const commitPunchIn = async (beat: number): Promise<number | undefined> => {
+        await executeUserAppAction({ type: 'setPunchIn', payload: { beat } });
+        return transportStore.value?.punchInBeat;
+    };
+
+    const commitPunchOut = async (beat: number): Promise<number | undefined> => {
+        await executeUserAppAction({ type: 'setPunchOut', payload: { beat } });
+        return transportStore.value?.punchOutBeat;
+    };
+
     const punchFields = (
         <>
             <NumberField
                 label="In"
                 value={transport.punchInBeat}
                 step={0.25}
-                onCommit={(beat) => {
-                    void executeUserAppAction({ type: 'setPunchIn', payload: { beat } });
-                }}
+                onCommit={commitPunchIn}
                 tooltip="Punch-in beat"
                 ariaLabel="Punch-in beat"
                 testId="punch-in-beat"
@@ -128,9 +143,7 @@ export const PunchRecordingControls = ({ compact = false }: PunchRecordingContro
                 label="Out"
                 value={transport.punchOutBeat}
                 step={0.25}
-                onCommit={(beat) => {
-                    void executeUserAppAction({ type: 'setPunchOut', payload: { beat } });
-                }}
+                onCommit={commitPunchOut}
                 tooltip="Punch-out beat"
                 ariaLabel="Punch-out beat"
                 testId="punch-out-beat"

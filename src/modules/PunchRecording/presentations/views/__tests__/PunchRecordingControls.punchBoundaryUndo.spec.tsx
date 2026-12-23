@@ -166,6 +166,9 @@ describe('PunchRecordingControls punch boundary undo/redo integration', () => {
         fireEvent.change(outInput, { target: { value: '16' } });
         fireEvent.keyDown(outInput, { key: 'Enter' });
 
+        expect(getPunchRegion()).toEqual({ punchInBeat: 4, punchOutBeat: 16 });
+        expect(undoStore.value?.past).toHaveLength(0);
+
         fireEvent.change(inInput, { target: { value: '8.5' } });
         fireEvent.blur(inInput);
 
@@ -210,6 +213,9 @@ describe('PunchRecordingControls punch boundary undo/redo integration', () => {
         fireEvent.change(outInput, { target: { value: '24' } });
         fireEvent.keyDown(outInput, { key: 'Enter', isComposing: true });
 
+        expect(getPunchRegion()).toEqual({ punchInBeat: 4, punchOutBeat: 16 });
+        expect(undoStore.value?.past).toHaveLength(0);
+
         fireEvent.change(outInput, { target: { value: '20' } });
         fireEvent.keyDown(outInput, { key: 'Enter' });
 
@@ -244,5 +250,6 @@ describe('PunchRecordingControls punch boundary undo/redo integration', () => {
         expect(notifications[0]?.level).toBe('warning');
         expect(getPunchRegion()).toEqual({ punchInBeat: 4, punchOutBeat: 16 });
         expect(undoStore.value?.past).toHaveLength(0);
+        expect(inInput).toHaveValue(4);
     });
 });
