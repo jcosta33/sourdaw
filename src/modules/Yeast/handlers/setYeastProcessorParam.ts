@@ -43,6 +43,19 @@ function addedProcessorSnapshot(action: AddProcessorAction): YeastProcessorInfo 
     };
 }
 
+function addsSameRackProcessor(
+    current: ParamAction,
+    action: AddProcessorAction,
+    context: HandlerValidationContext
+): boolean {
+    if (action.payload.processorId !== current.payload.processorId) {
+        return false;
+    }
+    const currentRack = resolveAddRack(current.payload, context);
+    const addRack = resolveAddRack(action.payload, context);
+    return currentRack !== null && addRack !== null && currentRack.deviceId === addRack.deviceId;
+}
+
 function projectProcessorAction(
     processor: YeastProcessorInfo | undefined,
     action: AppAction,
@@ -50,12 +63,7 @@ function projectProcessorAction(
     context: HandlerValidationContext
 ): YeastProcessorInfo | undefined {
     if (action.type === 'addYeastProcessor') {
-        if (action.payload.processorId !== current.payload.processorId) {
-            return processor;
-        }
-        const currentRack = resolveAddRack(current.payload, context);
-        const addRack = resolveAddRack(action.payload, context);
-        if (!currentRack || !addRack || currentRack.deviceId !== addRack.deviceId) {
+        if (!addsSameRackProcessor(current, action, context)) {
             return processor;
         }
         return addedProcessorSnapshot(action);
