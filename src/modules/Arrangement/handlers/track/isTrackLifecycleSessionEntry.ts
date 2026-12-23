@@ -2,11 +2,12 @@ import { type HandlerSessionActionEntry } from '#/utils/handlerContract';
 import { jsonValuesEqual, matchesJsonFingerprint } from '#/utils/jsonSemanticEquality';
 import { isRecord, valuesEqual } from '#/utils/structuralEquality';
 
-import { getAlternativeClips } from '../../models/TrackAlternativeClips';
-import { collectTrackClipIds } from '../../services/collectTrackClipIds';
+import { getAlternativeClips, getHeldClips } from '../../models/TrackAlternativeClips';
 import { isExactTrackSnapshot } from '../../stores/isExactTrackSnapshot';
 import { decodeTrackSnapshot } from '../../stores/trackStore';
 import { isRestoreTrackSessionPayload, isRestoreTracksSessionPayload } from '../restore/isRestoreTrackSessionPayload';
+
+import { hasCleanCreatedTrackDefaults } from './hasCleanCreatedTrackDefaults';
 
 const REMOVE_TRACK_REQUIRED_KEYS = ['trackId'] as const;
 const REMOVE_TRACK_OPTIONAL_KEYS = [
@@ -166,9 +167,6 @@ export function isRemoveTrackSessionEntry(entry: HandlerSessionActionEntry): boo
     const track = decodeTrackSnapshot(inverse.trackSnapshot);
     if (!track || !hasMatchingRemoveTrackGuards(actionPayload, track)) {
         return false;
-    }
-    if (inverse.batchRestoreTracks !== undefined) {
-        return true;
     }
     return inverse.routingPatches.every(
         (patch) =>
@@ -339,7 +337,11 @@ function matchesDuplicateRestore(
     if (!decodedTrack) {
         return false;
     }
-    const ownClipIds = collectTrackClipIds(decodedTrack);
+    const activeAlt = decodedTrack.alternatives.find((alt) => alt.id === decodedTrack.activeAlternativeId);
+    if (!activeAlt || !valuesEqual(activeAlt.clips, decodedTrack.clips)) {
+        return false;
+    }
+    const ownClipIds = [...new Set(getHeldClips(decodedTrack).map((clip) => clip.id))];
     return (
         matchesDuplicateMidiGuard(guard.midiByClipIdJson, ownClipIds, restore) &&
         matchesDuplicateAutomationGuard(
@@ -467,7 +469,8 @@ function busGuardMatchesAction(
         bus.activeAlternativeId === action.initialAlternativeId &&
         bus.parentId === null &&
         bus.clips.length === 0 &&
-        bus.gain === action.expectedGain
+        bus.gain === action.expectedGain &&
+        hasCleanCreatedTrackDefaults(bus, { soloSafe: true, checkPanZero: true })
     );
 }
 

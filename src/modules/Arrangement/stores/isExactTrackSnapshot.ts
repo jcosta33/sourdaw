@@ -4,7 +4,7 @@ import { MAX_TRACK_HEIGHT, MIN_TRACK_HEIGHT } from '#/utils/trackHeightLimits';
 
 import { isClipShape } from './isExactClipSnapshot';
 
-import type { Track } from '../models/Track';
+import { PAN_FIELD_FULL_SCALE, type Track } from '../models/Track';
 
 const TRACK_KINDS: ReadonlySet<string> = new Set(['audio', 'midi', 'bus', 'master', 'folder']);
 const INPUT_MONITORING_MODES: ReadonlySet<string> = new Set(['auto', 'on', 'off']);
@@ -166,7 +166,7 @@ function isTrackClipsArray(value: unknown, trackId: string): boolean {
     }
     const clipIds = new Set<string>();
     for (const clip of value) {
-        if (!isClipShape(clip) || clip.trackId !== trackId || clipIds.has(clip.id)) {
+        if (!isClipShape(clip) || !isNonEmptyString(clip.id) || clip.trackId !== trackId || clipIds.has(clip.id)) {
             return false;
         }
         clipIds.add(clip.id);
@@ -183,8 +183,8 @@ function isValidDevice(value: unknown): value is { id: string } {
         isNonEmptyString(value.type) &&
         typeof value.bypassed === 'boolean' &&
         isParameterValueRecord(value.parameterValues) &&
-        isOptionalField(value, 'externalPluginId', (field) => typeof field === 'string') &&
-        isOptionalField(value, 'externalInstanceId', (field) => typeof field === 'string') &&
+        isOptionalField(value, 'externalPluginId', isNonEmptyString) &&
+        isOptionalField(value, 'externalInstanceId', isNonEmptyString) &&
         isOptionalField(value, 'externalStateChunk', (field) => typeof field === 'string') &&
         isOptionalField(value, 'externalPluginPortableId', (field) => readPortablePluginId(field) !== undefined) &&
         isOptionalField(value, 'deviceState', isDeviceStateChunk)
@@ -267,13 +267,12 @@ function isRenderSettings(value: unknown): boolean {
     );
 }
 
-const FREEZE_STRING_FIELDS = [
+const FREEZE_ID_FIELDS = [
     'freezeId',
     'frozenBufferId',
     'frozenAudioHash',
     'sourceContentHash',
     'deviceChainHash',
-    'errorMessage',
 ] as const;
 
 function isStringField(field: unknown): boolean {
@@ -284,6 +283,10 @@ function isNonNegativeFinite(field: unknown): boolean {
     return isFiniteNumber(field) && field >= 0;
 }
 
+function isUnitInterval(field: unknown): boolean {
+    return isFiniteNumber(field) && field >= 0 && field <= 1;
+}
+
 function isFreezeState(value: unknown): boolean {
     if (!isPlainRecord(value) || !hasAllowedKeys(value, REQUIRED_FREEZE_KEYS, OPTIONAL_FREEZE_KEYS)) {
         return false;
@@ -291,10 +294,11 @@ function isFreezeState(value: unknown): boolean {
     return (
         typeof value.status === 'string' &&
         FREEZE_STATUSES.has(value.status) &&
-        FREEZE_STRING_FIELDS.every((key) => isOptionalField(value, key, isStringField)) &&
+        FREEZE_ID_FIELDS.every((key) => isOptionalField(value, key, isNonEmptyString)) &&
+        isOptionalField(value, 'errorMessage', isStringField) &&
         isOptionalField(value, 'renderSettings', isRenderSettings) &&
         isOptionalField(value, 'compensationSeconds', isNonNegativeFinite) &&
-        isOptionalField(value, 'renderProgress', isNonNegativeFinite) &&
+        isOptionalField(value, 'renderProgress', isUnitInterval) &&
         isOptionalField(value, 'renderedAt', isFiniteNumber)
     );
 }
@@ -352,8 +356,8 @@ function hasValidTrackRangesAndEnums(value: Record<string, unknown>): boolean {
         isFiniteNumber(value.gain) &&
         value.gain >= 0 &&
         isFiniteNumber(value.pan) &&
-        value.pan >= -1 &&
-        value.pan <= 1 &&
+        value.pan >= -PAN_FIELD_FULL_SCALE &&
+        value.pan <= PAN_FIELD_FULL_SCALE &&
         isFiniteNumber(value.height) &&
         value.height >= MIN_TRACK_HEIGHT &&
         value.height <= MAX_TRACK_HEIGHT
@@ -372,7 +376,7 @@ function hasValidTrackStringsAndRefs(value: Record<string, unknown>, trackId: st
         isNullableNonEmptyString(value.inputId) &&
         isNullableNonEmptyString(value.vcaGroupId) &&
         isNullableNonEmptyString(value.midiOutputTrackId) &&
-        isOptionalField(value, 'frozenBufferId', (field) => typeof field === 'string') &&
+        isOptionalField(value, 'frozenBufferId', isNonEmptyString) &&
         isOptionalField(value, 'showVariationLanes', (field) => typeof field === 'boolean')
     );
 }

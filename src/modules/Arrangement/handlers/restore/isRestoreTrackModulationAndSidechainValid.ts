@@ -221,20 +221,28 @@ function isValidTargetOrder(value: unknown): boolean {
     return true;
 }
 
-function isValidIncomingMappingEntry(entry: unknown, trackId: string, ownedModulatorIds: ReadonlySet<string>): boolean {
+function readValidIncomingMappingKey(
+    entry: unknown,
+    trackId: string,
+    ownedModulatorIds: ReadonlySet<string>
+): string | null {
     if (
         !isPlainRecord(entry) ||
         !hasAllowedKeys(entry, INCOMING_MAPPING_REQUIRED_KEYS, INCOMING_MAPPING_OPTIONAL_KEYS) ||
         !isNonEmptyString(entry.modulatorId) ||
-        ownedModulatorIds.has(entry.modulatorId) ||
-        isValidModulationMapping(entry.mapping) === null ||
-        !isPlainRecord(entry.mapping) ||
-        entry.mapping.targetTrackId !== trackId
+        ownedModulatorIds.has(entry.modulatorId)
     ) {
-        return false;
+        return null;
+    }
+    const targetKey = isValidModulationMapping(entry.mapping);
+    if (targetKey === null || !isPlainRecord(entry.mapping) || entry.mapping.targetTrackId !== trackId) {
+        return null;
     }
     const hasTargetOrder = Object.hasOwn(entry, 'targetOrder') && entry.targetOrder !== undefined;
-    return !hasTargetOrder || isValidTargetOrder(entry.targetOrder);
+    if (hasTargetOrder && !isValidTargetOrder(entry.targetOrder)) {
+        return null;
+    }
+    return JSON.stringify([entry.modulatorId, targetKey]);
 }
 
 export function isValidIncomingMappings(
@@ -242,7 +250,16 @@ export function isValidIncomingMappings(
     trackId: string,
     ownedModulatorIds: ReadonlySet<string>
 ): boolean {
-    return (
-        isDenseArray(value) && value.every((entry) => isValidIncomingMappingEntry(entry, trackId, ownedModulatorIds))
-    );
+    if (!isDenseArray(value)) {
+        return false;
+    }
+    const seen = new Set<string>();
+    for (const entry of value) {
+        const key = readValidIncomingMappingKey(entry, trackId, ownedModulatorIds);
+        if (key === null || seen.has(key)) {
+            return false;
+        }
+        seen.add(key);
+    }
+    return true;
 }

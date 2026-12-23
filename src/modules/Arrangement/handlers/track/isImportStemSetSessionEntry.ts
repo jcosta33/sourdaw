@@ -2,7 +2,10 @@ import { type AppAction, type HandlerSessionActionEntry } from '#/utils/handlerC
 import { isRecord, valuesEqual } from '#/utils/structuralEquality';
 
 import { type StemImportRole } from '../../models/StemImportRole';
+import { PAN_FIELD_FULL_SCALE } from '../../models/Track';
 import { isExactTrackSnapshot } from '../../stores/isExactTrackSnapshot';
+
+import { hasCleanCreatedTrackDefaults } from './hasCleanCreatedTrackDefaults';
 
 type DiscardImportedStemSetPayload = Extract<AppAction, { type: 'discardImportedStemSet' }>['payload'];
 type ImportStemSetActionPayload = Extract<AppAction, { type: 'importStemSet' }>['payload'];
@@ -141,13 +144,28 @@ function isValidFolderGuard(folderGuard: ParsedGuardTrack | null): folderGuard i
     track: NonNullable<ParsedGuardTrack['track']>;
     midiByClipId: Record<string, unknown>;
 } {
+    const track = folderGuard?.track;
     return (
-        folderGuard !== null &&
-        folderGuard.track !== null &&
-        folderGuard.track.kind === 'folder' &&
-        folderGuard.track.parentId === null &&
-        folderGuard.track.clips.length === 0 &&
+        track !== null &&
+        track !== undefined &&
+        track.kind === 'folder' &&
+        track.parentId === null &&
+        track.clips.length === 0 &&
+        track.gain === 0.8 &&
+        hasCleanCreatedTrackDefaults(track, { soloSafe: false, checkPanZero: true }) &&
         Object.keys(folderGuard.midiByClipId).length === 0
+    );
+}
+
+function hasCleanStemClipDefaults(clip: NonNullable<ParsedGuardTrack['track']>['clips'][number]): boolean {
+    return (
+        clip.type === 'audio' &&
+        clip.fadeInBeats === 0 &&
+        clip.fadeOutBeats === 0 &&
+        clip.gain === 1 &&
+        clip.color === '' &&
+        clip.locked === false &&
+        clip.muted === false
     );
 }
 
@@ -157,15 +175,17 @@ function isValidStemGuard(
     folderId: string,
     clipIds: Set<string>
 ): stemGuard is { track: NonNullable<ParsedGuardTrack['track']>; midiByClipId: Record<string, unknown> } {
-    const clip = stemGuard?.track?.clips[0];
+    const track = stemGuard?.track;
+    const clip = track?.clips[0];
     return (
-        stemGuard !== null &&
-        stemGuard.track !== null &&
-        stemGuard.track.kind === 'audio' &&
-        stemGuard.track.parentId === folderId &&
-        stemGuard.track.clips.length === 1 &&
+        track !== null &&
+        track !== undefined &&
+        track.kind === 'audio' &&
+        track.parentId === folderId &&
+        track.clips.length === 1 &&
+        hasCleanCreatedTrackDefaults(track, { soloSafe: false, checkPanZero: false }) &&
         clip !== undefined &&
-        clip.type === 'audio' &&
+        hasCleanStemClipDefaults(clip) &&
         clip.trackId === stemTrackId &&
         !clipIds.has(clip.id) &&
         valuesEqual(stemGuard.midiByClipId, { [clip.id]: EMPTY_STEM_MIDI_GUARD })
@@ -238,15 +258,15 @@ function hasValidStemMetrics(value: Record<string, unknown>): boolean {
         isFiniteNonNegative(value.trackGain) &&
         typeof value.trackPan === 'number' &&
         Number.isFinite(value.trackPan) &&
-        value.trackPan >= -1 &&
-        value.trackPan <= 1
+        value.trackPan >= -PAN_FIELD_FULL_SCALE &&
+        value.trackPan <= PAN_FIELD_FULL_SCALE
     );
 }
 
 function hasValidStemOptionalFields(value: Record<string, unknown>): boolean {
     return (
-        isOptionalField(value, 'assetHash', (field) => typeof field === 'string') &&
-        isOptionalField(value, 'assetLeaseId', (field) => typeof field === 'string') &&
+        isOptionalField(value, 'assetHash', isNonEmptyString) &&
+        isOptionalField(value, 'assetLeaseId', isNonEmptyString) &&
         isOptionalField(value, 'trackColor', (field) => typeof field === 'string') &&
         isOptionalField(value, 'trackAlternativeId', isNonEmptyString) &&
         Boolean(value.assetLeaseId) === Boolean(value.assetHash)

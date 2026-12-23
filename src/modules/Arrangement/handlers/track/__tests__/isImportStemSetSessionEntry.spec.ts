@@ -27,8 +27,8 @@ function makeImportAction(): ImportStemSetAction {
             stems: [
                 {
                     stemId: 'stem-kick',
-                    sourceName: 'kick.wav',
-                    role: 'kick',
+                    sourceName: 'hihat.wav',
+                    role: 'hi-hat',
                     sourceTempo: 100,
                     durationSeconds: 6,
                     sourceBytes: 1024,
@@ -37,26 +37,26 @@ function makeImportAction(): ImportStemSetAction {
                     assetHash: 'hash-kick',
                     assetLeaseId: 'lease-kick',
                     trackId: 'track-kick',
-                    trackName: 'Kick',
-                    trackGain: 0.9,
-                    trackPan: 0,
+                    trackName: 'Hi-Hat',
+                    trackGain: 0.58,
+                    trackPan: 15,
                     trackColor: '#aa2222',
                     trackAlternativeId: 'alt-kick',
                     clipId: 'clip-kick',
                 },
                 {
                     stemId: 'stem-bass',
-                    sourceName: 'bass.wav',
-                    role: 'bass',
+                    sourceName: 'guitar-l.wav',
+                    role: 'guitar-left',
                     sourceTempo: 120,
                     durationSeconds: 4,
                     sourceBytes: 512,
                     decodedBytes: 1024,
                     audioBufferId: 'buf-bass',
                     trackId: 'track-bass',
-                    trackName: 'Bass',
-                    trackGain: 0.8,
-                    trackPan: -0.2,
+                    trackName: 'Guitar L',
+                    trackGain: 0.62,
+                    trackPan: -20,
                     trackColor: '#22aa22',
                     trackAlternativeId: 'alt-bass',
                     clipId: 'clip-bass',
@@ -120,6 +120,41 @@ describe('isDiscardImportedStemSetSessionPayload and isImportStemSetSessionEntry
         const dupClip = makeImportAction();
         dupClip.payload.stems[1] = { ...dupClip.payload.stems[1]!, clipId: dupClip.payload.stems[0]!.clipId };
         expect(isImportStemSetSessionEntry(makeValidEntry(dupClip))).toBe(false);
+
+        const emptyAssetPair = makeImportAction();
+        emptyAssetPair.payload.stems[0] = { ...emptyAssetPair.payload.stems[0]!, assetHash: '', assetLeaseId: '' };
+        expect(isImportStemSetSessionEntry(makeValidEntry(emptyAssetPair))).toBe(false);
+
+        const outOfRangePan = makeImportAction();
+        outOfRangePan.payload.stems[0] = { ...outOfRangePan.payload.stems[0]!, trackPan: 50.1 };
+        expect(isImportStemSetSessionEntry(makeValidEntry(outOfRangePan))).toBe(false);
+
+        const negativeOutOfRangePan = makeImportAction();
+        negativeOutOfRangePan.payload.stems[0] = { ...negativeOutOfRangePan.payload.stems[0]!, trackPan: -50.1 };
+        expect(isImportStemSetSessionEntry(makeValidEntry(negativeOutOfRangePan))).toBe(false);
+    });
+
+    it('rejects forged sends and alternative clips inside importStemSet guards', () => {
+        const action = makeImportAction();
+        const valid = makeValidEntry(action);
+        const inversePayload = valid.inverseAction?.payload as Extract<
+            AppAction,
+            { type: 'discardImportedStemSet' }
+        >['payload'];
+        const forgedGuards = structuredClone(inversePayload.guards);
+        const folder = JSON.parse(forgedGuards[0]!.generatedMidiStateGuard.entityJson) as { sends: unknown[] };
+        folder.sends = [{ busId: 'bus-x', level: 0.5, preFader: false }];
+        forgedGuards[0]!.generatedMidiStateGuard.entityJson = JSON.stringify(folder);
+        expect(isDiscardImportedStemSetSessionPayload({ ...inversePayload, guards: forgedGuards })).toBe(false);
+
+        const altGuards = structuredClone(inversePayload.guards);
+        const stem = JSON.parse(altGuards[1]!.generatedMidiStateGuard.entityJson) as {
+            clips: unknown[];
+            alternatives: { clips: unknown[] }[];
+        };
+        stem.alternatives[0]!.clips = stem.clips;
+        altGuards[1]!.generatedMidiStateGuard.entityJson = JSON.stringify(stem);
+        expect(isDiscardImportedStemSetSessionPayload({ ...inversePayload, guards: altGuards })).toBe(false);
     });
 
     it('rejects mismatched redo, mismatched stretch ratio, and non-empty stem MIDI guard', () => {

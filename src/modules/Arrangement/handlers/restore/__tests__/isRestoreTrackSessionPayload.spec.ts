@@ -251,6 +251,41 @@ describe('isRestoreTrackSessionPayload', () => {
         expect(
             isRestoreTrackSessionPayload(
                 makeRestorePayload({
+                    batchRestoreTracks: [{ trackId: 'track-1', trackIndex: 0 }],
+                })
+            )
+        ).toBe(false);
+
+        expect(
+            isRestoreTrackSessionPayload(
+                makeRestorePayload({
+                    incomingModulationMappingSnapshots: [
+                        {
+                            modulatorId: 'mod-dup',
+                            mapping: {
+                                targetTrackId: 'track-1',
+                                targetDeviceId: 'dev-1',
+                                targetParamId: 'gain',
+                                amount: 0.5,
+                            },
+                        },
+                        {
+                            modulatorId: 'mod-dup',
+                            mapping: {
+                                targetTrackId: 'track-1',
+                                targetDeviceId: 'dev-1',
+                                targetParamId: 'gain',
+                                amount: 0.25,
+                            },
+                        },
+                    ],
+                })
+            )
+        ).toBe(false);
+
+        expect(
+            isRestoreTrackSessionPayload(
+                makeRestorePayload({
                     batchRestoreTracks: [{ trackId: 'track-2', trackIndex: 1 }],
                 })
             )
@@ -294,6 +329,22 @@ describe('isRestoreTracksSessionPayload', () => {
         });
 
         expect(isRestoreTracksSessionPayload({ restores: [restoreA, restoreB] })).toBe(true);
+
+        const conflictingRoute = { ...sharedRoute, gain: 0.25 };
+        expect(
+            isRestoreTracksSessionPayload({
+                restores: [restoreA, { ...restoreB, sidechainRouteSnapshots: [conflictingRoute] }],
+            })
+        ).toBe(false);
+
+        expect(
+            isRestoreTracksSessionPayload({
+                restores: [
+                    makeRestorePayload({ trackId: 'track-idx-1', trackIndex: 2 }),
+                    makeRestorePayload({ trackId: 'track-idx-2', trackIndex: 2 }),
+                ],
+            })
+        ).toBe(false);
     });
 
     it('rejects empty restores, extra keys, and duplicate track or clip IDs across restores', () => {

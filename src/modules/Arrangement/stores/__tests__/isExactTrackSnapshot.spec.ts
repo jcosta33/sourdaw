@@ -91,8 +91,11 @@ describe('isExactTrackSnapshot', () => {
         expect(isExactTrackSnapshot({ ...base, kind: 'aux' })).toBe(false);
         expect(isExactTrackSnapshot({ ...base, gain: -0.1 })).toBe(false);
         expect(isExactTrackSnapshot({ ...base, gain: Number.NaN })).toBe(false);
-        expect(isExactTrackSnapshot({ ...base, pan: -1.1 })).toBe(false);
-        expect(isExactTrackSnapshot({ ...base, pan: 1.1 })).toBe(false);
+        expect(isExactTrackSnapshot({ ...base, pan: -50 })).toBe(true);
+        expect(isExactTrackSnapshot({ ...base, pan: 50 })).toBe(true);
+        expect(isExactTrackSnapshot({ ...base, pan: -20 })).toBe(true);
+        expect(isExactTrackSnapshot({ ...base, pan: -50.1 })).toBe(false);
+        expect(isExactTrackSnapshot({ ...base, pan: 50.1 })).toBe(false);
         expect(isExactTrackSnapshot({ ...base, height: MIN_TRACK_HEIGHT - 1 })).toBe(false);
         expect(isExactTrackSnapshot({ ...base, height: MAX_TRACK_HEIGHT + 1 })).toBe(false);
         expect(isExactTrackSnapshot({ ...base, parentId: 'track-1' })).toBe(false);
@@ -104,6 +107,7 @@ describe('isExactTrackSnapshot', () => {
 
     it('validates clips and alternatives ownership and uniqueness', () => {
         const base = makeTrack();
+        expect(isExactTrackSnapshot({ ...base, clips: [makeClip({ id: '' })] })).toBe(false);
         expect(isExactTrackSnapshot({ ...base, clips: [makeClip(), makeClip()] })).toBe(false);
         expect(isExactTrackSnapshot({ ...base, clips: [makeClip({ trackId: 'other' })] })).toBe(false);
         expect(isExactTrackSnapshot({ ...base, alternatives: [] })).toBe(false);
@@ -188,6 +192,18 @@ describe('isExactTrackSnapshot', () => {
             isExactTrackSnapshot({
                 ...base,
                 freezeState: { status: 'frozen', compensationSeconds: -0.1 },
+            })
+        ).toBe(false);
+        expect(
+            isExactTrackSnapshot({
+                ...base,
+                freezeState: { status: 'freezing', renderProgress: 1.5 },
+            })
+        ).toBe(false);
+        expect(
+            isExactTrackSnapshot({
+                ...base,
+                devices: [{ ...base.devices[0]!, externalPluginId: '' }],
             })
         ).toBe(false);
         expect(

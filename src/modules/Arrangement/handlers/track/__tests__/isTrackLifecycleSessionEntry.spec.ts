@@ -137,6 +137,22 @@ describe('isRemoveTrackSessionEntry', () => {
                 inverseAction: { type: 'restoreTrack', payload: cleanRestore },
             })
         ).toBe(false);
+
+        expect(
+            isRemoveTrackSessionEntry({
+                action: { type: 'removeTrack', payload: { trackId: 'track-1' } },
+                inverseAction: {
+                    type: 'restoreTrack',
+                    payload: {
+                        ...restore,
+                        batchRestoreTracks: [
+                            { trackId: 'track-1', trackIndex: 0 },
+                            { trackId: 'track-2', trackIndex: 1 },
+                        ],
+                    },
+                },
+            })
+        ).toBe(false);
     });
 });
 
@@ -174,6 +190,39 @@ describe('isDuplicateTrackSessionEntry', () => {
 
     it('accepts a consistent duplicateTrack entry', () => {
         expect(isDuplicateTrackSessionEntry(makeValidDuplicateEntry())).toBe(true);
+    });
+
+    it('rejects a tampered active-alternative copy holding a foreign clip', () => {
+        const valid = makeValidDuplicateEntry();
+        const redo = valid.redoAction?.payload as { restores: RestoreTrackPayload[] };
+        const restore = structuredClone(redo.restores[0]!);
+        const foreignClip = makeClip('foreign-clip', 'track-dup');
+        const track = restore.trackSnapshot as {
+            clips: Clip[];
+            alternatives: { id: string; name: string; clips: Clip[] }[];
+        };
+        track.alternatives[0]!.clips = [foreignClip];
+        expect(
+            isDuplicateTrackSessionEntry({
+                ...valid,
+                inverseAction: {
+                    type: 'discardCreatedTrack',
+                    payload: {
+                        trackId: 'track-dup',
+                        generatedMidiStateGuard: {
+                            entityJson: JSON.stringify(restore.trackSnapshot),
+                            midiByClipIdJson: (
+                                valid.inverseAction?.payload as {
+                                    generatedMidiStateGuard: { midiByClipIdJson: string };
+                                }
+                            ).generatedMidiStateGuard.midiByClipIdJson,
+                            clipAutomationLanesJson: '[]',
+                        },
+                    },
+                },
+                redoAction: { type: 'restoreTracks', payload: { restores: [restore] } },
+            })
+        ).toBe(false);
     });
 
     it('rejects self-duplication, mismatched redo entity, and mismatched midi guard', () => {
@@ -301,6 +350,30 @@ describe('isCreateBusSessionEntry', () => {
                             ...inversePayload.generatedMidiStateGuard,
                             midiByClipIdJson: '{"c1":{}}',
                         },
+                    },
+                },
+            })
+        ).toBe(false);
+
+        const forgedBus = createTrack({
+            id: 'bus-1',
+            name: 'Reverb',
+            kind: 'bus',
+            color: '#ff6600',
+            gain: 0.5,
+            initialAlternativeId: 'alt-bus-1',
+        });
+        forgedBus.devices = [
+            { id: 'dev-forged', name: 'EQ', type: 'builtin-eq', bypassed: false, parameterValues: {} },
+        ];
+        expect(
+            isCreateBusSessionEntry({
+                ...entry,
+                inverseAction: {
+                    type: 'discardCreatedTrack',
+                    payload: {
+                        trackId: 'bus-1',
+                        generatedMidiStateGuard: { entityJson: JSON.stringify(forgedBus), midiByClipIdJson: '{}' },
                     },
                 },
             })

@@ -201,7 +201,7 @@ function isValidClipSatellites(value: unknown, ownClipIds: ReadonlySet<string>):
 }
 
 function isValidBatchRestoreTracks(value: unknown, trackId: string, trackIndex: number): boolean {
-    if (!isDenseArray(value) || value.length === 0) {
+    if (!isDenseArray(value) || value.length < 2) {
         return false;
     }
     const seen = new Set<string>();
@@ -416,21 +416,35 @@ function addAllOrFail(target: Set<string>, items: Iterable<string>): boolean {
 
 type SeenRestoreIds = {
     trackIds: Set<string>;
+    trackIndexes: Set<number>;
     clipIds: Set<string>;
     automationLaneIds: Set<string>;
     takeLaneIds: Set<string>;
     modulatorIds: Set<string>;
+    sidechainRoutesById: Map<string, unknown>;
 };
+
+function claimConsistentSidechainRoutes(routes: readonly { id: string }[], seen: Map<string, unknown>): boolean {
+    for (const route of routes) {
+        if (seen.has(route.id) && !valuesEqual(seen.get(route.id), route)) {
+            return false;
+        }
+        seen.set(route.id, route);
+    }
+    return true;
+}
 
 function claimRestoreBatchIds(restore: unknown, seen: SeenRestoreIds): boolean {
     if (!isRestoreTrackSessionPayload(restore)) {
         return false;
     }
     const restored = decodeRestoredTrackRows(restore);
-    if (!restored) {
+    if (!restored || seen.trackIndexes.has(restore.trackIndex)) {
         return false;
     }
+    seen.trackIndexes.add(restore.trackIndex);
     return (
+        claimConsistentSidechainRoutes(restore.sidechainRouteSnapshots, seen.sidechainRoutesById) &&
         addAllOrFail(seen.trackIds, [restore.trackId]) &&
         addAllOrFail(seen.clipIds, restored.ownClipIds) &&
         addAllOrFail(
@@ -450,8 +464,8 @@ function claimRestoreBatchIds(restore: unknown, seen: SeenRestoreIds): boolean {
 
 /**
  * Validates the owner-only `restoreTracks` payload and enforces cross-restore
- * disjointness for tracks, held clips, automation lanes, take lanes, and owned modulators.
- * Sidechain route IDs may be shared across two restored tracks referencing each other.
+ * disjointness for tracks, track indices, held clips, automation lanes, take lanes,
+ * and owned modulators. Shared sidechain route IDs must carry identical route bodies.
  */
 export function isRestoreTracksSessionPayload(payload: unknown): payload is RestoreTracksPayload {
     if (!isPlainRecord(payload) || !hasAllowedKeys(payload, ['restores']) || !isDenseArray(payload.restores)) {
@@ -462,10 +476,12 @@ export function isRestoreTracksSessionPayload(payload: unknown): payload is Rest
     }
     const seen: SeenRestoreIds = {
         trackIds: new Set<string>(),
+        trackIndexes: new Set<number>(),
         clipIds: new Set<string>(),
         automationLaneIds: new Set<string>(),
         takeLaneIds: new Set<string>(),
         modulatorIds: new Set<string>(),
+        sidechainRoutesById: new Map<string, unknown>(),
     };
     return payload.restores.every((restore) => claimRestoreBatchIds(restore, seen));
 }

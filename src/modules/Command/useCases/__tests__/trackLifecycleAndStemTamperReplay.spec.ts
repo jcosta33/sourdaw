@@ -92,7 +92,6 @@ type SavedEntry = Record<string, unknown>;
 type TamperCase = {
     label: string;
     type: string;
-    checkNeutralSchema: boolean;
     run: () => Promise<unknown>;
     mutate: (entry: SavedEntry) => SavedEntry;
 };
@@ -222,14 +221,32 @@ const TAMPER_CASES: readonly TamperCase[] = [
     {
         label: 'removeTrack with mismatched expectedMuted guard',
         type: 'removeTrack',
-        checkNeutralSchema: true,
         run: () => executeAppAction({ type: 'removeTrack', payload: { trackId: TRACK_TARGET, expectedMuted: false } }),
         mutate: (entry) => withPayloadField(entry, 'action', (payload) => ({ ...payload, expectedMuted: true })),
     },
     {
+        label: 'removeTrack with spoofed batchRestoreTracks and unrelated routingPatches',
+        type: 'removeTrack',
+        run: () => executeAppAction({ type: 'removeTrack', payload: { trackId: TRACK_TARGET } }),
+        mutate: (entry) =>
+            withPayloadField(entry, 'inverseAction', (payload) => ({
+                ...payload,
+                batchRestoreTracks: [
+                    { trackId: TRACK_TARGET, trackIndex: 0 },
+                    { trackId: 'track-other', trackIndex: 1 },
+                ],
+                routingPatches: [
+                    {
+                        trackId: 'track-other',
+                        expected: { outputId: TRACK_TARGET, sends: [] },
+                        replacement: { outputId: 'master', sends: [] },
+                    },
+                ],
+            })),
+    },
+    {
         label: 'restoreTrack owner-only payload with tampered trackName',
         type: 'removeTrack',
-        checkNeutralSchema: true,
         run: () => executeAppAction({ type: 'removeTrack', payload: { trackId: TRACK_TARGET } }),
         mutate: (entry) =>
             withPayloadField(entry, 'inverseAction', (payload) => ({ ...payload, trackName: 'Tampered Name' })),
@@ -237,7 +254,6 @@ const TAMPER_CASES: readonly TamperCase[] = [
     {
         label: 'duplicateTrack with tampered redo restoreTracks trackName',
         type: 'duplicateTrack',
-        checkNeutralSchema: true,
         run: () =>
             executeAppAction({ type: 'duplicateTrack', payload: { trackId: TRACK_TARGET, targetTrackId: 'dup-1' } }),
         mutate: (entry) =>
@@ -250,7 +266,6 @@ const TAMPER_CASES: readonly TamperCase[] = [
     {
         label: 'duplicateTrack with tampered inverse guard midiByClipIdJson',
         type: 'duplicateTrack',
-        checkNeutralSchema: true,
         run: () =>
             executeAppAction({ type: 'duplicateTrack', payload: { trackId: TRACK_TARGET, targetTrackId: 'dup-2' } }),
         mutate: (entry) =>
@@ -262,7 +277,6 @@ const TAMPER_CASES: readonly TamperCase[] = [
     {
         label: 'importStemSet with mismatched redo projectTempo',
         type: 'importStemSet',
-        checkNeutralSchema: true,
         run: () =>
             executeAppAction({
                 type: 'importStemSet',
@@ -274,17 +288,17 @@ const TAMPER_CASES: readonly TamperCase[] = [
                     stems: [
                         {
                             stemId: 'stem-1',
-                            sourceName: 'kick.wav',
-                            role: 'kick',
+                            sourceName: 'hihat.wav',
+                            role: 'hi-hat',
                             sourceTempo: 120,
                             durationSeconds: 4,
                             sourceBytes: 100,
                             decodedBytes: 200,
                             audioBufferId: 'buf-1',
                             trackId: 'track-stem-1',
-                            trackName: 'Kick',
-                            trackGain: 0.8,
-                            trackPan: 0,
+                            trackName: 'Hi-Hat',
+                            trackGain: 0.58,
+                            trackPan: 15,
                             clipId: 'clip-stem-1',
                         },
                     ],
@@ -293,9 +307,47 @@ const TAMPER_CASES: readonly TamperCase[] = [
         mutate: (entry) => withPayloadField(entry, 'redoAction', (payload) => ({ ...payload, projectTempo: 140 })),
     },
     {
+        label: 'discardImportedStemSet inverse with tampered stem midiByClipIdJson guard',
+        type: 'importStemSet',
+        run: () =>
+            executeAppAction({
+                type: 'importStemSet',
+                payload: {
+                    selectionId: 'sel-tamper-2',
+                    groupName: 'Stems',
+                    projectTempo: 120,
+                    folderId: 'folder-tamper-2',
+                    stems: [
+                        {
+                            stemId: 'stem-1',
+                            sourceName: 'guitar-l.wav',
+                            role: 'guitar-left',
+                            sourceTempo: 120,
+                            durationSeconds: 4,
+                            sourceBytes: 100,
+                            decodedBytes: 200,
+                            audioBufferId: 'buf-1',
+                            trackId: 'track-stem-1',
+                            trackName: 'Guitar L',
+                            trackGain: 0.62,
+                            trackPan: -20,
+                            clipId: 'clip-stem-1',
+                        },
+                    ],
+                },
+            }),
+        mutate: (entry) =>
+            withPayloadField(entry, 'inverseAction', (payload) => {
+                const guards = Array.isArray(payload.guards) ? structuredClone(payload.guards) : [];
+                const stemEntry = isRecord(guards[1]) ? guards[1] : {};
+                const guard = isRecord(stemEntry.generatedMidiStateGuard) ? stemEntry.generatedMidiStateGuard : {};
+                guards[1] = { ...stemEntry, generatedMidiStateGuard: { ...guard, midiByClipIdJson: '{}' } };
+                return { ...payload, guards };
+            }),
+    },
+    {
         label: 'createBus with mismatched initialGain',
         type: 'createBus',
-        checkNeutralSchema: true,
         run: () =>
             executeAppAction({
                 type: 'createBus',
@@ -306,7 +358,6 @@ const TAMPER_CASES: readonly TamperCase[] = [
     {
         label: 'createBus with non-empty midiByClipIdJson guard',
         type: 'createBus',
-        checkNeutralSchema: true,
         run: () =>
             executeAppAction({
                 type: 'createBus',
@@ -359,15 +410,10 @@ describe('track lifecycle and stem import reload tamper rejection (#8312 slice 4
         vi.unstubAllGlobals();
     });
 
-    it.each(TAMPER_CASES)(
-        'drops $label while neutral schema accepts it',
-        async ({ type, checkNeutralSchema, run, mutate }) => {
-            await run();
-            const tampered = reloadWithTamperedLastEntry(type, mutate);
-            if (checkNeutralSchema) {
-                assertNeutralSchemaAcceptsEntry(tampered);
-            }
-            expect(livePastTypes()).not.toContain(type);
-        }
-    );
+    it.each(TAMPER_CASES)('drops $label while neutral schema accepts it', async ({ type, run, mutate }) => {
+        await run();
+        const tampered = reloadWithTamperedLastEntry(type, mutate);
+        assertNeutralSchemaAcceptsEntry(tampered);
+        expect(livePastTypes()).not.toContain(type);
+    });
 });

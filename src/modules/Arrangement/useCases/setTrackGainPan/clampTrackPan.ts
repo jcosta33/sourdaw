@@ -1,8 +1,6 @@
-/**
- * Full-left to full-right on the track's own `pan` field. The automation lane is
- * normalised instead, so the two are not interchangeable — see `setTrackPan`.
- */
-export const PAN_FIELD_FULL_SCALE = 50;
+import { PAN_FIELD_FULL_SCALE } from '../../models/Track';
+
+export { PAN_FIELD_FULL_SCALE };
 
 /**
  * The pan a request for `pan` actually becomes.
