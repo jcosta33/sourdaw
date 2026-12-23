@@ -124,6 +124,28 @@ describe('ScratchPadView', () => {
         expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
     });
 
+    // user-event is not a dependency. A typed character replaces the field's
+    // current selection, which a change event with a fixed value would ignore.
+    const typeCharacter = (input: HTMLInputElement, character: string): void => {
+        const start = input.selectionStart ?? input.value.length;
+        const end = input.selectionEnd ?? input.value.length;
+        fireEvent.change(input, {
+            target: { value: `${input.value.slice(0, start)}${character}${input.value.slice(end)}` },
+        });
+    };
+
+    it('keeps both letters when two are typed into the name field', () => {
+        mockScratchPadState = { sections: [sectionA] };
+        render(<ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />);
+        fireEvent.doubleClick(screen.getByText('Verse'));
+        const input = screen.getByRole<HTMLInputElement>('textbox');
+
+        typeCharacter(input, 'I');
+        typeCharacter(input, 'n');
+
+        expect(input).toHaveValue('In');
+    });
+
     it('cancels renaming on Escape without committing', () => {
         mockScratchPadState = { sections: [sectionA] };
         render(<ScratchPadView height={160} collapsed={false} onCollapsedChange={vi.fn()} onToggle={vi.fn()} />);

@@ -81,12 +81,13 @@ export const ScratchPadView = ({
     const menuRef = useRef<HTMLDivElement>(null);
     const inputRef = useRef<HTMLInputElement>(null);
 
+    const editingSectionId = editing?.sectionId;
     useEffect(() => {
-        if (editing && inputRef.current) {
+        if (editingSectionId !== undefined && inputRef.current) {
             inputRef.current.focus();
             inputRef.current.select();
         }
-    }, [editing]);
+    }, [editingSectionId]);
 
     useContextMenuDismiss(menuRef, () => setContextMenu({ kind: 'none' }));
 
