@@ -1,13 +1,14 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Writable } from 'node:stream';
 
-import type { Connect, PreviewServer, ResolvedConfig, ViteDevServer } from 'vite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { encodedSamplePaths } from '../encodedSamplePaths.ts';
+
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { Connect, PreviewServer, ResolvedConfig, ViteDevServer } from 'vite';
 
 class RecordedResponse extends Writable {
     public statusCode = 200;
