@@ -68,6 +68,25 @@ function gradientTokens(utility: string): string[] {
     return tokens;
 }
 
+/**
+ * A lit key rule as it paints: where it applies `daw-key-light`, the lamp and glow it lists by name are
+ * written out from that utility. A layer it does not list, or lists without applying it, stays unread.
+ */
+export function litKeyRule(utility: string): string {
+    const body = utilityBody(utility);
+    if (!body.includes('@apply daw-key-light;')) {
+        return body;
+    }
+    const layers = utilityBody('daw-key-light');
+    return body.replaceAll(/var\((--key-(?:lamp|glow))\)/gu, (_reference, name: string) => {
+        const layer = new RegExp(`${name}:\\s*([^;]+);`, 'u').exec(layers)?.[1];
+        if (layer === undefined) {
+            throw new Error(`daw-key-light does not define ${name}`);
+        }
+        return layer;
+    });
+}
+
 // A shading gradient over one ground colour, which a caller's `bg-*` class replaces.
 const SHADED_GROUND = /background:\s*linear-gradient\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\),\s*var\(--[\w-]+\);/u;
 
@@ -117,13 +136,17 @@ const KEY_LABEL_DECLARATION = /--color-key-label:\s*([^;]+);/u;
 
 /** The light a key has with no `--key-light` of its own, as both rules that paint it name it. */
 function fallbackLight(): string {
-    const rules = [KEY_LABEL_DECLARATION.exec(mainStylesheet)?.[1] ?? '', utilityBody('daw-key-on')];
+    const rules = [
+        KEY_LABEL_DECLARATION.exec(mainStylesheet)?.[1] ?? '',
+        litKeyRule('daw-key-on'),
+        litKeyRule('daw-key-on-line'),
+    ];
     const named = rules.map((rule) =>
         Array.from(rule.matchAll(/var\(--key-light,\s*var\((--[\w-]+)\)\)/gu), (match) => match[1] ?? '')
     );
     const [token, ...others] = new Set(named.flat());
     if (named.some((tokens) => tokens.length === 0) || token === undefined || others.length > 0) {
-        throw new Error('--color-key-label and daw-key-on do not agree on one fallback light');
+        throw new Error('--color-key-label and the lit key rules do not agree on one fallback light');
     }
     return token;
 }
@@ -151,17 +174,61 @@ function themedShare(theme: Theme, element: Element, token: string): number {
     return Number(share) / 100;
 }
 
-/** A key that is on, at the brightest the light under it can be: its whole strength over the pressed ground. */
-export function litKeySurface(theme: Theme, key: Element): Surface {
+/** The rules that paint a key that is on: with the short lamp, or with the line across its foot. */
+export type LitKeyUtility = 'daw-key-on' | 'daw-key-on-line';
+
+/** The lamp on a pressed key, read from the top layer of the shipped `daw-key-on` rule. */
+export function keyLampColor(theme: Theme, key: Element): Painted {
+    const lamp =
+        /background:\s*linear-gradient\(\s*90deg,\s*transparent,\s*var\(--key-light,\s*var\(--[\w-]+\)\)\s+1px calc\(100% - 1px\),\s*transparent\s*\)\s*center\s+bottom\s*\/\s*10px 2px no-repeat,/u;
+    if (!lamp.test(litKeyRule('daw-key-on'))) {
+        throw new Error('daw-key-on has no readable lamp as its top layer');
+    }
     const light = keyLightToken(key);
-    const body = utilityBody('daw-key-on');
+    return { name: `lamp ${light}`, color: readThemeToken(theme, light) };
+}
+
+/**
+ * The ground of a pressed key where its lamp sits, at the bottom centre. The glow is centred below the
+ * key, so the key itself never shows its whole strength: it has faded this far by the bottom edge.
+ */
+export function litKeyFootSurface(theme: Theme, key: Element): Surface {
+    const body = litKeyRule('daw-key-on');
+    const glow =
+        /radial-gradient\(\s*ellipse \d+% (\d+)% at 50% (\d+)%,\s*color-mix\(\s*in srgb,\s*var\(--key-light,\s*var\(--[\w-]+\)\)\s*var\((--[\w-]+)\),\s*transparent\),\s*transparent (\d+)%\s*\),\s*var\((--[\w-]+)\);/u.exec(
+            body
+        );
+    const [, height, centre, strength, end, ground] = glow ?? [];
+    if (
+        height === undefined ||
+        centre === undefined ||
+        strength === undefined ||
+        end === undefined ||
+        ground === undefined
+    ) {
+        throw new Error('daw-key-on has no readable glow over its ground');
+    }
+    // How far along the glow's radius the bottom edge lies, then the strength left there.
+    const reached = (Number(centre) - 100) / Number(height) / (Number(end) / 100);
+    const light = keyLightToken(key);
+    const share = themedShare(theme, key, strength) * (1 - reached);
+    return {
+        name: `daw-key-on foot ${ground} under ${light} at ${(share * 100).toFixed(1)}%`,
+        color: mix(readThemeToken(theme, light), readThemeToken(theme, ground), share),
+    };
+}
+
+/** A key that is on, at the brightest the light under it can be: its whole strength over the pressed ground. */
+export function litKeySurface(theme: Theme, key: Element, utility: LitKeyUtility = 'daw-key-on'): Surface {
+    const light = keyLightToken(key);
+    const body = litKeyRule(utility);
     const strength = /var\((--[\w-]+)\),\s*transparent\)/u.exec(body)?.[1];
     const ground = /transparent 75%\s*\),\s*var\((--[\w-]+)\)/u.exec(body)?.[1];
     if (strength === undefined || ground === undefined) {
-        throw new Error('daw-key-on has no readable light and ground');
+        throw new Error(`${utility} has no readable light and ground`);
     }
     return {
-        name: `daw-key-on ${ground} under ${light}`,
+        name: `${utility} ${ground} under ${light}`,
         color: mix(readThemeToken(theme, light), readThemeToken(theme, ground), themedShare(theme, key, strength)),
     };
 }
@@ -257,6 +324,13 @@ export const CONTROL_FACES: readonly ControlFace[] = [
         utility: 'daw-key-on',
         element: () => createElement(LatchButton, { active: true }, 'On'),
         surfaces: (theme, face) => [litKeySurface(theme, face)],
+        foreground: faceLabelColor,
+        minimum: 4.5,
+    },
+    {
+        utility: 'daw-key-on-line',
+        element: () => createElement(Button, { 'aria-selected': true }, 'Tab'),
+        surfaces: (theme, face) => [litKeySurface(theme, face, 'daw-key-on-line')],
         foreground: faceLabelColor,
         minimum: 4.5,
     },

@@ -11,8 +11,9 @@ const surfaces = ['deep', 'base', 'default', 'plate-top', 'raised', 'overlay', '
 const wells = ['tray', 'well', 'recess', 'panelInset'].map((name) => `--color-bg-${name}`);
 const textLevels = ['primary', 'secondary', 'tertiary'].map((name) => `--color-text-${name}`);
 
-// A scrollbar thumb carries no text, and the card header's gradient is a one-pixel rule.
-const gradientsWithoutText = ['daw-scrollbar-thumb', 'daw-analysis-card-header'];
+// A scrollbar thumb carries no text, the card header's gradient is a one-pixel rule, and the key light
+// paints nothing itself: its layers are measured on the lit key.
+const gradientsWithoutText = ['daw-scrollbar-thumb', 'daw-analysis-card-header', 'daw-key-light'];
 // Control faces carry one known label or pointer, or none: controlContrast.spec measures them with those.
 const controlFaces = CONTROL_FACES.map(({ utility }) => utility);
 const textBearingGradientSurfaces = gradientSurfaceNames.filter(
