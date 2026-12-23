@@ -286,7 +286,7 @@ function TimelineClipNavigatorView({
                 aria-activedescendant={active ? `${id}-${active.key}` : undefined}
                 tabIndex={0}
                 onKeyDown={onKeyDown}
-                className="max-h-64 overflow-auto rounded border border-border p-1 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="max-h-56 overflow-auto rounded border border-border p-1 outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
                 {unfilteredTotal === 0 ? <p>No clips</p> : null}
                 {unfilteredTotal > 0 && total === 0 ? <p>No matching clips</p> : null}
