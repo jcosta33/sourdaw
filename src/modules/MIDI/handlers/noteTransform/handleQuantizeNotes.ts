@@ -96,5 +96,6 @@ export const handleQuantizeNotes = createHandler<'quantizeNotes'>({
             transform: (notes) => transformQuantizeNotes(action, notes),
         });
     },
+    canReportConflict: true,
     undoable: true,
 });

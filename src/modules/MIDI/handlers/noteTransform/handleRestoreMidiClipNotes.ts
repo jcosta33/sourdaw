@@ -111,5 +111,6 @@ export const handleRestoreMidiClipNotes = createHandler<'restoreMidiClipNotes'>(
     previewExecution: 'isolated-project',
     requiresAbortCompensation: false,
     validateSessionActionArguments: isRestoreMidiClipNotesReplayArguments,
+    canReportConflict: true,
     undoable: false,
 });

@@ -52,5 +52,6 @@ export const handleRetrogradeNotes = createHandler<'retrogradeNotes'>({
             transform: retrogradeMidiNotes,
         });
     },
+    canReportConflict: true,
     undoable: true,
 });

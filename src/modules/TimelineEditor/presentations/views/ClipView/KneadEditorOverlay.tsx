@@ -7,12 +7,51 @@ import { Button } from '#/components/ui/button';
 import { executeAddDeviceAction } from '#/modules/Arrangement/useCases';
 import { type KneadClipState, type PitchContour } from '#/modules/Knead/stores';
 
+import { type KneadAnalysisStatus } from './knead/useKneadEditorAnalysis';
+
+const ACTION_STATE_COPY = {
+    failed: { message: 'Pitch analysis failed.', actionLabel: 'Try Again' },
+    'no-buffer': { message: 'No audio buffer available for pitch analysis.', actionLabel: 'Try Again' },
+    idle: { message: 'Ready to analyze pitch.', actionLabel: 'Analyze Pitch' },
+} as const;
+
+function renderAnalyzingOverlay(analysisProgress: number): ReactElement {
+    return (
+        <Stack
+            align="center"
+            justify="center"
+            className="absolute inset-0 z-30 bg-surface-base/80 backdrop-blur-sm animate-in fade-in duration-300"
+        >
+            <Stack align="center" gap={2} className="mb-4">
+                <div className="size-8 rounded-full border-2 border-primary/20 border-t-primary animate-spin" />
+                <p className="text-xs text-muted-foreground font-medium">Analyzing pitch tracking data...</p>
+                {/* The analyser reports progress through `onProgress`; an
+                    indeterminate spinner throws that away and leaves a long
+                    take indistinguishable from a hang. */}
+                <Row gap={2}>
+                    <div className="w-24 h-1.5 bg-surface-sunken rounded overflow-hidden">
+                        <div
+                            className="h-full bg-primary transition-all duration-100"
+                            style={{ width: `${Math.max(5, analysisProgress * 100)}%` }}
+                        />
+                    </div>
+                    <span className="text-[10px] font-mono text-muted-foreground tabular-nums">
+                        {Math.round(analysisProgress * 100)}%
+                    </span>
+                </Row>
+            </Stack>
+        </Stack>
+    );
+}
+
 type KneadEditorOverlayProps = {
     hasKnead: boolean;
     trackId: string;
     kneadState: KneadClipState | undefined;
     contour: PitchContour | undefined;
     analysisProgress: number;
+    analysisStatus: KneadAnalysisStatus;
+    onRetryAnalysis: () => void;
 };
 
 export const KneadEditorOverlay = ({
@@ -21,6 +60,8 @@ export const KneadEditorOverlay = ({
     kneadState,
     contour,
     analysisProgress,
+    analysisStatus,
+    onRetryAnalysis,
 }: KneadEditorOverlayProps): ReactElement | null => {
     if (!hasKnead) {
         return (
@@ -63,32 +104,23 @@ export const KneadEditorOverlay = ({
                 </Stack>
             );
         }
-        return (
-            <Stack
-                align="center"
-                justify="center"
-                className="absolute inset-0 z-30 bg-surface-base/80 backdrop-blur-sm animate-in fade-in duration-300"
-            >
-                <Stack align="center" gap={2} className="mb-4">
-                    <div className="size-8 rounded-full border-2 border-primary/20 border-t-primary animate-spin" />
-                    <p className="text-xs text-muted-foreground font-medium">Analyzing pitch tracking data...</p>
-                    {/* The analyser reports progress through `onProgress`; an
-                        indeterminate spinner throws that away and leaves a long
-                        take indistinguishable from a hang. */}
-                    <Row gap={2}>
-                        <div className="w-24 h-1.5 bg-surface-sunken rounded overflow-hidden">
-                            <div
-                                className="h-full bg-primary transition-all duration-100"
-                                style={{ width: `${Math.max(5, analysisProgress * 100)}%` }}
-                            />
-                        </div>
-                        <span className="text-[10px] font-mono text-muted-foreground tabular-nums">
-                            {Math.round(analysisProgress * 100)}%
-                        </span>
-                    </Row>
+        if (analysisStatus !== 'running') {
+            const copy = ACTION_STATE_COPY[analysisStatus];
+            return (
+                <Stack
+                    align="center"
+                    justify="center"
+                    gap={3}
+                    className="absolute inset-0 z-30 bg-surface-base/80 backdrop-blur-sm animate-in fade-in duration-300"
+                >
+                    <p className="text-xs text-muted-foreground font-medium">{copy.message}</p>
+                    <Button onClick={onRetryAnalysis} variant="default" size="sm">
+                        {copy.actionLabel}
+                    </Button>
                 </Stack>
-            </Stack>
-        );
+            );
+        }
+        return renderAnalyzingOverlay(analysisProgress);
     }
     return null;
 };

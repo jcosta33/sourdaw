@@ -102,6 +102,10 @@ export type ArmNativeLiveMidiWriterInput = Readonly<{
     sampleRate: number;
     /** Where this pass begins, on the engine clock. */
     positionSeconds: number;
+    /** Wrap count that opened the ongoing loop pass, preserved across in-place re-arms. */
+    entryLoopWraps?: number | null;
+    /** Current engine wrap count for an in-place re-arm inside an ongoing loop pass. */
+    loopWraps?: number | null;
 }>;
 
 type PassSpan = LiveMidiSpan & Readonly<{ looping: boolean }>;
@@ -224,8 +228,8 @@ function recordAbandonedTargets(
 }
 
 /** The opening batch: every target's store wiped, then filled to the horizon. */
-function openingBatch(pass: LiveMidiWriterPass, positionSeconds: number): MidiWriterBatch {
-    return loopMidiWindowBatch(pass, positionSeconds, null, true);
+function openingBatch(pass: LiveMidiWriterPass, positionSeconds: number, loopWraps: number | null): MidiWriterBatch {
+    return loopMidiWindowBatch(pass, positionSeconds, loopWraps, true);
 }
 
 function prepareLoopMidi(
@@ -291,7 +295,8 @@ export async function armNativeLiveMidiWriter(input: ArmNativeLiveMidiWriterInpu
         looping: span.looping,
         loopRegion,
         lastLoopWraps: null,
-        entryLoopWraps: null,
+        entryLoopWraps: span.looping ? (input.entryLoopWraps ?? null) : null,
+        observedLoopWraps: span.looping ? (input.loopWraps ?? null) : null,
         // The opening batch wipes each store whole, so the trail starts at the
         // head of the timeline and walks forward from there.
         lastClearedBeforeSeconds: 0,
@@ -348,9 +353,10 @@ export async function armNativeLiveMidiWriter(input: ArmNativeLiveMidiWriterInpu
         return;
     }
 
+    const openingLoopWraps = pass.looping ? (input.loopWraps ?? null) : null;
     await applyMidiBatch({
         pass,
-        batch: openingBatch(pass, input.positionSeconds),
+        batch: openingBatch(pass, input.positionSeconds, openingLoopWraps),
         epoch,
     });
 }

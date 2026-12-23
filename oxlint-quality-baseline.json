@@ -13522,11 +13522,6 @@
             "count": 1
         }
     },
-    "src/modules/MIDI/handlers/groove/validateApplyGrooveCommand.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/MIDI/handlers/groove/validateExtractGrooveCommand.ts": {
         "eslint/complexity": {
             "count": 1

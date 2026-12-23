@@ -49,5 +49,6 @@ export const handleInvertNotes = createHandler<'invertNotes'>({
             transform: invertMidiNotes,
         });
     },
+    canReportConflict: true,
     undoable: true,
 });

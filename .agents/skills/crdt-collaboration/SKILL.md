@@ -25,6 +25,8 @@ Undo is not Automerge history. It is an inverse-action stack beside the document
 
 **Why:** a write that skips the transaction is invisible to undo, persistence, and merge — three features lost for the price of one shortcut. An inverse is captured only by the handler that knows the state it overwrites; no document history can reconstruct it after the fact.
 
+See [src/modules/Command/AGENTS.md](../../../src/modules/Command/AGENTS.md) §Invariants & Traps for the session-mirror verification rule when admitting a previously unpersisted command to the session undo mirror.
+
 ### 2. Re-enter the transaction scope after an `await`
 
 `runWithAutomergeStorageTransaction` installs the transaction for the **synchronous** execution of the handler only. Capture the scope synchronously, before the first `await`, and re-enter it for each later write:
