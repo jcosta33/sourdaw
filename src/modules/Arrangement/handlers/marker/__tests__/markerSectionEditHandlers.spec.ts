@@ -65,11 +65,18 @@ describe('handleRenameMarker', () => {
             markers: [{ id: 'm1', beat: 8, name: 'Chorus', color: '#f00' }],
             sections: [],
         });
-        const { inverseAction } = handleRenameMarker.describe({
+        const { inverseAction, redoAction } = handleRenameMarker.describe({
             type: 'renameMarker',
             payload: { markerId: 'm1', name: 'Bridge' },
         });
-        expect(inverseAction).toEqual({ type: 'renameMarker', payload: { markerId: 'm1', name: 'Chorus' } });
+        expect(inverseAction).toEqual({
+            type: 'renameMarker',
+            payload: { markerId: 'm1', name: 'Chorus', expectedName: 'Bridge' },
+        });
+        expect(redoAction).toEqual({
+            type: 'renameMarker',
+            payload: { markerId: 'm1', name: 'Bridge', expectedName: 'Chorus' },
+        });
     });
 
     it('carries no inverse when the marker is gone', () => {
@@ -419,11 +426,18 @@ describe('handleSetSectionColor', () => {
             markers: [],
             sections: [{ id: 's1', startBeat: 0, endBeat: 16, name: 'Verse', color: '#111' }],
         });
-        const { inverseAction } = handleSetSectionColor.describe({
+        const { inverseAction, redoAction } = handleSetSectionColor.describe({
             type: 'setSectionColor',
             payload: { sectionId: 's1', color: '#222' },
         });
-        expect(inverseAction).toEqual({ type: 'setSectionColor', payload: { sectionId: 's1', color: '#111' } });
+        expect(inverseAction).toEqual({
+            type: 'setSectionColor',
+            payload: { sectionId: 's1', color: '#111', expectedColor: '#222' },
+        });
+        expect(redoAction).toEqual({
+            type: 'setSectionColor',
+            payload: { sectionId: 's1', color: '#222', expectedColor: '#111' },
+        });
     });
 });
 

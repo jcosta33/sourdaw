@@ -1,3 +1,4 @@
+import { copyPartialFadeEndpoints } from '#/utils/clipFadeEnvelope';
 import { shiftLoopOriginEntry } from '#/utils/clipLoopOrigin';
 
 import { nextDuplicateClipName } from '../../models/DuplicateClipName';
@@ -47,5 +48,6 @@ export function buildDuplicateClipInput(
     if (clip.skipMicroFadeOut === true) {
         result.skipMicroFadeOut = true;
     }
+    copyPartialFadeEndpoints(clip, result);
     return result;
 }
