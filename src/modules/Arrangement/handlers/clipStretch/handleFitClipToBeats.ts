@@ -55,9 +55,20 @@ function isValidTargetBeats(value: unknown): value is number {
 }
 
 function findClip(clipId: string) {
-    return getTrackStoreState()
-        ?.tracks.flatMap((track) => track.clips)
-        .find((candidate) => candidate.id === clipId);
+    const state = getTrackStoreState();
+    if (!state || !Array.isArray(state.tracks)) {
+        return undefined;
+    }
+    for (const track of state.tracks) {
+        if (!Array.isArray(track.clips)) {
+            continue;
+        }
+        const clip = track.clips.find((candidate) => candidate.id === clipId);
+        if (clip) {
+            return clip;
+        }
+    }
+    return undefined;
 }
 
 function findRefusal(action: { payload: { clipId: string; targetBeats: number } }): string | null {
@@ -80,13 +91,10 @@ export const handleFitClipToBeats = createHandler<'fitClipToBeats'>({
     validate: (action) => findRefusal(action) === null,
     validationRefusalReason: findRefusal,
     compensationRefusalReason: findRefusal,
-    execute: (action) => {
+    execute: (action, context) => {
         const captured = capturedStretchStates.get(action);
-        const state = getTrackStoreState();
         if (captured !== undefined) {
-            const clip = state?.tracks
-                .flatMap((track) => track.clips)
-                .find((candidate) => candidate.id === action.payload.clipId);
+            const clip = findClip(action.payload.clipId);
             if (
                 !clip ||
                 !isValidTargetBeats(action.payload.targetBeats) ||
@@ -94,15 +102,12 @@ export const handleFitClipToBeats = createHandler<'fitClipToBeats'>({
             ) {
                 return { status: 'conflict' };
             }
-        } else if (state !== null) {
-            const clip = state.tracks
-                .flatMap((track) => track.clips)
-                .find((candidate) => candidate.id === action.payload.clipId);
-            if (!clip || !isValidTargetBeats(action.payload.targetBeats)) {
-                return { status: 'conflict' };
-            }
         }
-        return toHandlerExecutionResult(fitClipToBeats(action.payload.clipId, action.payload.targetBeats));
+        const written = fitClipToBeats(action.payload.clipId, action.payload.targetBeats);
+        if (!written && context?.replaysRecordedHistory === true) {
+            return { status: 'conflict' };
+        }
+        return toHandlerExecutionResult(written);
     },
     describe: (action) => {
         const clip = findClip(action.payload.clipId);

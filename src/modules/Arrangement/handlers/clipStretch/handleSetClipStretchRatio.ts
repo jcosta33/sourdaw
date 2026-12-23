@@ -59,9 +59,20 @@ function statesMatch(left: ClipStretchStateSnapshot, right: ClipStretchStateSnap
 }
 
 function findClip(clipId: string) {
-    return getTrackStoreState()
-        ?.tracks.flatMap((track) => track.clips)
-        .find((candidate) => candidate.id === clipId);
+    const state = getTrackStoreState();
+    if (!state || !Array.isArray(state.tracks)) {
+        return undefined;
+    }
+    for (const track of state.tracks) {
+        if (!Array.isArray(track.clips)) {
+            continue;
+        }
+        const clip = track.clips.find((candidate) => candidate.id === clipId);
+        if (clip) {
+            return clip;
+        }
+    }
+    return undefined;
 }
 
 function findRefusal(action: { payload: { clipId: string; ratio: number } }): string | null {
@@ -84,25 +95,19 @@ export const handleSetClipStretchRatio = createHandler<'setClipStretchRatio'>({
     validate: (action) => findRefusal(action) === null,
     validationRefusalReason: findRefusal,
     compensationRefusalReason: findRefusal,
-    execute: (action) => {
+    execute: (action, context) => {
         const captured = capturedStretchStates.get(action);
-        const state = getTrackStoreState();
         if (captured !== undefined) {
-            const clip = state?.tracks
-                .flatMap((track) => track.clips)
-                .find((candidate) => candidate.id === action.payload.clipId);
+            const clip = findClip(action.payload.clipId);
             if (!clip || !isValidRatio(action.payload.ratio) || !statesMatch(readStretchState(clip), captured)) {
                 return { status: 'conflict' };
             }
-        } else if (state !== null) {
-            const clip = state.tracks
-                .flatMap((track) => track.clips)
-                .find((candidate) => candidate.id === action.payload.clipId);
-            if (!clip || !isValidRatio(action.payload.ratio)) {
-                return { status: 'conflict' };
-            }
         }
-        return toHandlerExecutionResult(setClipStretchRatio(action.payload.clipId, action.payload.ratio));
+        const written = setClipStretchRatio(action.payload.clipId, action.payload.ratio);
+        if (!written && context?.replaysRecordedHistory === true) {
+            return { status: 'conflict' };
+        }
+        return toHandlerExecutionResult(written);
     },
     describe: (action) => {
         const clip = findClip(action.payload.clipId);

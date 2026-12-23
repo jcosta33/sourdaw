@@ -247,4 +247,65 @@ describe('clipStretch conflict guards and batch compensation', () => {
         expect(readRawClip()?.stretchRatio).toBe(3);
         expect(undoStore.value?.future).toHaveLength(1);
     });
+
+    it('returns no-write for uncaptured invalid/missing calls, conflict for captured divergence, and conflict on recorded-history replay of a missing clip', () => {
+        const handlers = getArrangementHandlers();
+        const replayContext = { actions: [], actionIndex: 0, replaysRecordedHistory: true };
+
+        expect(
+            handlers.fitClipToBeats.execute({
+                type: 'fitClipToBeats',
+                payload: { clipId: 'clip-1', targetBeats: 0 },
+            })
+        ).toEqual({ status: 'no-write' });
+        expect(
+            handlers.fitClipToBeats.execute({
+                type: 'fitClipToBeats',
+                payload: { clipId: 'missing-clip', targetBeats: 8 },
+            })
+        ).toEqual({ status: 'no-write' });
+        expect(
+            handlers.fitClipToBeats.execute(
+                { type: 'fitClipToBeats', payload: { clipId: 'missing-clip', targetBeats: 8 } },
+                replayContext
+            )
+        ).toEqual({ status: 'conflict' });
+
+        expect(
+            handlers.setClipStretchMode.execute({
+                type: 'setClipStretchMode',
+                payload: { clipId: 'missing-clip', mode: 'timestretch' },
+            })
+        ).toEqual({ status: 'no-write' });
+        expect(
+            handlers.setClipStretchMode.execute(
+                { type: 'setClipStretchMode', payload: { clipId: 'missing-clip', mode: 'timestretch' } },
+                replayContext
+            )
+        ).toEqual({ status: 'conflict' });
+
+        expect(
+            handlers.setClipStretchRatio.execute({
+                type: 'setClipStretchRatio',
+                payload: { clipId: 'clip-1', ratio: Number.NaN },
+            })
+        ).toEqual({ status: 'no-write' });
+        expect(
+            handlers.setClipStretchRatio.execute(
+                { type: 'setClipStretchRatio', payload: { clipId: 'missing-clip', ratio: 2 } },
+                replayContext
+            )
+        ).toEqual({ status: 'conflict' });
+
+        const capturedFit = { type: 'fitClipToBeats' as const, payload: { clipId: 'clip-1', targetBeats: 8 } };
+        expect(handlers.fitClipToBeats.describe(capturedFit).inverseAction).not.toBeNull();
+        mutateCrdtDoc<RootDocument>({
+            id: 'root',
+            changeFn: (doc) => {
+                doc.tracks.tracks[0]!.clips[0]!.stretchRatio = 2;
+            },
+        });
+        trackStore.hydrate();
+        expect(handlers.fitClipToBeats.execute(capturedFit)).toEqual({ status: 'conflict' });
+    });
 });
