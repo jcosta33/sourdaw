@@ -90,12 +90,16 @@ function appendOptionalPoints(
     return sortByBeat(merged);
 }
 
+function sourceOrderIndex(lane: GlueAutomationLane, sortedSourceIds: readonly string[]): number {
+    return lane.clipId === undefined ? -1 : sortedSourceIds.indexOf(lane.clipId);
+}
+
 function buildExpectedLaneGroups(
     lanes: readonly GlueAutomationLane[],
     sortedSourceIds: readonly string[]
 ): MergedLaneGroup[] {
     const ordered = lanes.toSorted(
-        (left, right) => sortedSourceIds.indexOf(left.clipId) - sortedSourceIds.indexOf(right.clipId)
+        (left, right) => sourceOrderIndex(left, sortedSourceIds) - sourceOrderIndex(right, sortedSourceIds)
     );
     const byParameterId = new Map<string, MergedLaneGroup>();
     for (const lane of ordered) {
