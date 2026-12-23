@@ -149,6 +149,7 @@ function drawRows(
     addLabel: AddTimelineLabel
 ): void {
     let top = -model.scrollY * dpr;
+    const hintTrackId = findEmptyHintTrackId(model.tracks);
     for (const track of model.tracks) {
         const rowHeight = track.height * dpr;
         const extent = getRenderedTrackExtent(track) * dpr;
