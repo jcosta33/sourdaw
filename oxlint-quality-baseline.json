@@ -17737,9 +17737,6 @@
         "eslint/max-lines-per-function": {
             "count": 1
         },
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 1
-        },
         "typescript/no-non-null-assertion": {
             "count": 1
         }
