@@ -701,13 +701,39 @@ describe('compRegionInterval', () => {
                 regionsBefore: [],
                 regionsAfter: [],
             };
+            const emptyMidi = {
+                notes: { present: false, value: [] },
+                controlChanges: { present: false, value: [] },
+                pitchBends: { present: false, value: [] },
+            };
+            const unsplitSnapshot = {
+                trackId: 'track-1',
+                leftClip: { ...leftClip, endBeat: 8 },
+                rightClip: null,
+                rightClipIndex: 1,
+                sourceMidi: emptyMidi,
+                rightMidi: emptyMidi,
+            };
+            const splitSnapshot = {
+                trackId: 'track-1',
+                leftClip,
+                rightClip,
+                rightClipIndex: 1,
+                sourceMidi: emptyMidi,
+                rightMidi: emptyMidi,
+            };
             const splitAction: Extract<AppAction, { type: 'splitClip' }> = {
                 type: 'splitClip',
                 payload: { clipId: 'clip-a', beat: 4, rightClipId: rightClip.id },
             };
             preparedClipSplits.set(splitAction, {
+                adjustedMediaSplit: 4,
+                previous: unsplitSnapshot,
+                next: splitSnapshot,
+                rightClipId: rightClip.id,
+                targetNoteIds: [],
                 takeReKeyTransitions: [transition],
-            } as unknown as NonNullable<ReturnType<typeof preparedClipSplits.get>>);
+            });
 
             const afterSplit = projectTakeLaneStateThroughActionPrefix(
                 { lanes: [initialLane] },
@@ -721,12 +747,8 @@ describe('compRegionInterval', () => {
                 payload: {
                     clipId: leftClip.id,
                     rightClipId: rightClip.id,
-                    expected: { trackId: 'track-1', leftClip, rightClip },
-                    replacement: {
-                        trackId: 'track-1',
-                        leftClip: { ...leftClip, endBeat: 8 },
-                        rightClip: null,
-                    },
+                    expected: splitSnapshot,
+                    replacement: unsplitSnapshot,
                     reKeyedTakeLanes: [transition],
                 },
             };
@@ -742,12 +764,8 @@ describe('compRegionInterval', () => {
                 payload: {
                     clipId: leftClip.id,
                     rightClipId: rightClip.id,
-                    expected: {
-                        trackId: 'track-1',
-                        leftClip: { ...leftClip, endBeat: 8 },
-                        rightClip: null,
-                    },
-                    replacement: { trackId: 'track-1', leftClip, rightClip },
+                    expected: unsplitSnapshot,
+                    replacement: splitSnapshot,
                     reKeyedTakeLanes: [transition],
                 },
             };
