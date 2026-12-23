@@ -12,6 +12,7 @@ import {
 import { type DeviceStateChunkSnapshot } from '#/modules/Arrangement/events';
 import {
     defaultTrackState,
+    markerStore,
     resolveEligibleDeviceWriteTarget,
     takeLaneStore,
     trackStore,
@@ -1842,6 +1843,56 @@ const CONFLICT_CAPABLE_FIXTURES: readonly DivergedFixture[] = [
         },
     },
     {
+        title: 'moveMarker refuses to write against a diverged marker beat',
+        actionType: 'moveMarker',
+        divergedAction: {
+            type: 'moveMarker',
+            payload: { markerId: 'marker-live', beat: 4, expectedBeat: 12 },
+        },
+        verifyRefusalNonEffects: () => {
+            expect(markerStore.value?.markers).toEqual([
+                { id: 'marker-live', beat: 8, name: 'Live marker', color: '#ff0000' },
+            ]);
+        },
+    },
+    {
+        title: 'moveSection refuses to write against a diverged section startBeat',
+        actionType: 'moveSection',
+        divergedAction: {
+            type: 'moveSection',
+            payload: { sectionId: 'section-live', startBeat: 4, expectedStartBeat: 12 },
+        },
+        verifyRefusalNonEffects: () => {
+            expect(markerStore.value?.sections).toEqual([
+                { id: 'section-live', startBeat: 0, endBeat: 16, name: 'Live section', color: '#00ff00' },
+            ]);
+        },
+    },
+    {
+        title: 'restoreSectionBeats refuses to write against a diverged section span',
+        actionType: 'restoreSectionBeats',
+        divergedAction: {
+            type: 'restoreSectionBeats',
+            payload: {
+                sections: [
+                    {
+                        sectionId: 'section-live',
+                        startBeat: 4,
+                        endBeat: 12,
+                        index: 0,
+                        expectedStartBeat: 0,
+                        expectedEndBeat: 20,
+                    },
+                ],
+            },
+        },
+        verifyRefusalNonEffects: () => {
+            expect(markerStore.value?.sections).toEqual([
+                { id: 'section-live', startBeat: 0, endBeat: 16, name: 'Live section', color: '#00ff00' },
+            ]);
+        },
+    },
+    {
         title: 'restoreTimeOperationState refuses a restore plan the live project no longer matches',
         actionType: 'restoreTimeOperationState',
         createDivergedAction: () => {
@@ -1869,6 +1920,10 @@ const FIXTURE_PROVEN_ACTION_TYPES = [...new Set(CONFLICT_CAPABLE_FIXTURES.map((f
 /** The live project state every divergence guard above is checked against. */
 function seedLiveProjectState(): void {
     transportStore.set({ ...defaultTransportState, loopStart: 0, loopEnd: 8, isLooping: true });
+    markerStore.set({
+        markers: [{ id: 'marker-live', beat: 8, name: 'Live marker', color: '#ff0000' }],
+        sections: [{ id: 'section-live', startBeat: 0, endBeat: 16, name: 'Live section', color: '#00ff00' }],
+    });
     setTrackStoreState({
         ...defaultTrackState,
         // No `gain` here: `CreateTrackInput` does not take one, so the track is
@@ -2017,6 +2072,7 @@ describe('canReportConflict handler registry honesty (#2881)', () => {
             midiPreviousLanes = null;
         }
         automationStore.set({ lanes: [] });
+        markerStore.set({ markers: [], sections: [] });
         clearHandlerRegistry();
     });
 

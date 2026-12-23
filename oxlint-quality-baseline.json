@@ -7334,11 +7334,6 @@
             "count": 2
         }
     },
-    "src/modules/Arrangement/useCases/marker/sectionOperations/restoreSectionBeats.ts": {
-        "typescript/no-non-null-assertion": {
-            "count": 1
-        }
-    },
     "src/modules/Arrangement/useCases/patternInstance/createPatternInstance.ts": {
         "eslint/complexity": {
             "count": 1
