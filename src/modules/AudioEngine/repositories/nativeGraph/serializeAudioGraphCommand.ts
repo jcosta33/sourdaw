@@ -65,8 +65,6 @@ import {
     type AudioGraphSetDeviceModAssignmentsCommand,
     type AudioGraphSetDeviceParametersCommand,
     type AudioGraphSetGrinderModelCommand,
-    type AudioGraphSetTransportCommand,
-    type AudioGraphSetTransportMapsCommand,
     type AudioGraphStartGrandBoulePreviewCommand,
     type AudioGraphStripParameterTarget,
     type AudioGraphStripState,
@@ -77,10 +75,10 @@ import {
 
 import { serializeReleaseLiveHolds } from './serializeReleaseLiveHolds';
 import {
-    serializeTransportCommand,
-    type SetTransportMapsWire,
-    type SetTransportWire,
-} from './serializeTransportCommand';
+    serializeSessionCommand,
+    type AudioGraphSessionCommand,
+    type NativeSessionWireCommand,
+} from './serializeSessionCommand';
 
 /** `DevicePayload` in `graph.rs`: project truth minus the opaque state. */
 export type NativeGraphWireDevice = Readonly<{
@@ -269,10 +267,8 @@ export type NativeGraphWireCommand =
           channel: number;
       }>
     | Readonly<{ kind: 'clear-midi'; trackId: string; deviceId: string; fromTime: number; toTime: number | null }>
-    | SetTransportWire
-    | SetTransportMapsWire
-    | Readonly<{ kind: 'set-monitor-shadow'; shadowed: boolean }>
-    | Readonly<{ kind: 'set-master-gain'; gain: number }>;
+    | NativeSessionWireCommand
+    | Readonly<{ kind: 'set-strip-vca-multiplier'; trackId: string; multiplier: number }>;
 
 /** `GraphBatchPayload` in `graph.rs`. */
 export type NativeGraphWireBatch = Readonly<{
@@ -669,15 +665,20 @@ function serializeRoutingCommand(command: AudioGraphRoutingCommand): NativeGraph
     throw new Error(`unhandled command: ${JSON.stringify(unhandled)}`);
 }
 
-function isTransportCommand(
-    command: AudioGraphCommand
-): command is AudioGraphSetTransportCommand | AudioGraphSetTransportMapsCommand {
-    return command.kind === 'set-transport' || command.kind === 'set-transport-maps';
+const SESSION_COMMANDS: ReadonlySet<AudioGraphCommand['kind']> = new Set<AudioGraphSessionCommand['kind']>([
+    'set-transport',
+    'set-transport-maps',
+    'set-monitor-shadow',
+    'set-master-gain',
+]);
+
+function isSessionCommand(command: AudioGraphCommand): command is AudioGraphSessionCommand {
+    return SESSION_COMMANDS.has(command.kind);
 }
 
 export function serializeAudioGraphCommand(command: AudioGraphCommand): NativeGraphWireCommand {
-    if (isTransportCommand(command)) {
-        return serializeTransportCommand(command);
+    if (isSessionCommand(command)) {
+        return serializeSessionCommand(command);
     }
     if (isDeviceWriteCommand(command)) {
         return serializeDeviceWrite(command);
@@ -721,10 +722,6 @@ export function serializeAudioGraphCommand(command: AudioGraphCommand): NativeGr
             };
         case 'remove-device':
             return { kind: 'remove-device', trackId: command.trackId, deviceId: command.deviceId };
-        case 'set-monitor-shadow':
-            return { kind: 'set-monitor-shadow', shadowed: command.shadowed };
-        case 'set-master-gain':
-            return { kind: 'set-master-gain', gain: command.gain };
         case 'set-strip-vca-multiplier':
             return { kind: 'set-strip-vca-multiplier', trackId: command.trackId, multiplier: command.multiplier };
     }
