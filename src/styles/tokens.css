@@ -67,9 +67,9 @@
     --color-lit: #f4c480;
 
     /* Timeline */
-    --color-timeline-grid-bar: rgba(255, 240, 218, 0.1);
-    --color-timeline-grid-beat: rgba(255, 240, 218, 0.035);
-    --color-timeline-row-line: rgba(255, 240, 218, 0.045);
+    --color-timeline-grid-bar: rgba(255, 255, 255, 0.08);
+    --color-timeline-grid-beat: rgba(255, 255, 255, 0.025);
+    --color-timeline-row-line: rgba(255, 255, 255, 0.035);
     --color-clip-edge: #d8c8b0;
 
     /* LED tinted off-states */
