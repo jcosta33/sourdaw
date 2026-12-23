@@ -13,6 +13,7 @@ import { compRegionPatchFromState } from './captureCompRegionPatchFromState';
 import { compRegionIntervalValidation } from './compRegionIntervalValidation';
 import { sourceInputsAfterPrefix, type TakeLanePrefixContext } from './compSourcePlan';
 import { originalMidiTakeRowReplacement } from './prepareOriginalMidiTakeRowReplacement';
+import { projectedTakeLaneOwners } from './projectedTakeLaneOwners';
 import { takeLaneSelection } from './takeLaneSelection';
 
 const { captureCompRegionIntervalPatchFromState, captureRemovedCompRegionPatchFromState } = compRegionPatchFromState;
@@ -66,6 +67,13 @@ function replaceOriginalMidiTakeRowStep(
         return null;
     }
     return prepareOriginalMidiTakeRowReplacement({ ...action.payload, copyScope }, state);
+}
+
+function projectSplitTakeLanesStep(
+    action: ActionOf<'splitClip' | 'restoreClipSplitState'>,
+    state: TakeLaneStoreValue
+): TakeLaneStoreValue {
+    return { lanes: projectedTakeLaneOwners([action], state.lanes) };
 }
 
 function removeTrackLanesStep(action: ActionOf<'removeTrack'>, state: TakeLaneStoreValue): TakeLaneStoreValue {
@@ -214,8 +222,8 @@ const projectTakeLaneActionByActionType: {
     duplicateTrack: keepLanes,
     removeClip: keepLanes,
     renameClip: keepLanes,
-    splitClip: keepLanes,
-    restoreClipSplitState: keepLanes,
+    splitClip: projectSplitTakeLanesStep,
+    restoreClipSplitState: projectSplitTakeLanesStep,
     trimClipStart: keepLanes,
     trimClipEnd: keepLanes,
     restoreAudioClipStartTrim: keepLanes,

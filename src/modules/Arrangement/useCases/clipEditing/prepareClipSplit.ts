@@ -287,31 +287,25 @@ export function prepareClipSplit({
         capturesAudioSource,
         audioSourceTempoAtStart
     );
-    const prepared = {
+    return {
         adjustedMediaSplit,
         previous,
         next,
         rightClipId: effectiveRightClipId,
         targetNoteIds: midiPlan.targetNoteIds,
+        takeReKeyTransitions: snapshotTakeReKeyTransitions(
+            captureClipSplitTakeReKeyTransitions({
+                sourceClip: structuredClone(clip),
+                trackId: track.id,
+                clipId,
+                rightClipId: effectiveRightClipId,
+                splitBeat: adjustedSplitBeat,
+                clipStartBeat: clip.startBeat,
+                clipEndBeat: clip.endBeat,
+                lanes: owners?.takeLanes,
+                timeline,
+                sourceMidi: midiPlan.previousSource,
+            })
+        ),
     };
-    if (capturesAudioSource) {
-        return {
-            ...prepared,
-            takeReKeyTransitions: snapshotTakeReKeyTransitions(
-                captureClipSplitTakeReKeyTransitions({
-                    sourceClip: structuredClone(clip),
-                    trackId: track.id,
-                    clipId,
-                    rightClipId: effectiveRightClipId,
-                    splitBeat: adjustedSplitBeat,
-                    clipStartBeat: clip.startBeat,
-                    clipEndBeat: clip.endBeat,
-                    lanes: owners?.takeLanes,
-                    timeline,
-                    sourceMidi: midiPlan.previousSource,
-                })
-            ),
-        };
-    }
-    return prepared;
 }
