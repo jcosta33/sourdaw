@@ -52,7 +52,7 @@ export const handleAddSend = createHandler<'addSend'>({
         const assessment = assessRequest(action, context);
         return assessment.admitted ? null : assessment.reason;
     },
-    execute: (alpha) => {
+    execute: (alpha, context) => {
         const state = getTrackStoreState();
         const track = state?.tracks.find((candidate) => candidate.id === alpha.payload.trackId);
         const target = state?.tracks.find((candidate) => candidate.id === alpha.payload.busId);
@@ -60,7 +60,7 @@ export const handleAddSend = createHandler<'addSend'>({
             (track && !getTrackEligibility(track.kind).acceptsSend) ||
             (target && !getTrackEligibility(target.kind).acceptsRoutingEndpoint)
         ) {
-            if (alpha.payload.expectedAbsent) {
+            if (alpha.payload.expectedAbsent || context?.replaysRecordedHistory === true) {
                 return { status: 'conflict' };
             }
             return { status: 'no-write' };

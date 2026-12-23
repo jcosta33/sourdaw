@@ -1,32 +1,45 @@
 import { createHandler } from '#/utils/createHandler';
+import { type AppAction } from '#/utils/handlerContract';
 
 import { removeSend } from '../../useCases/device/sendManagement/removeSend';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { getPlannedTrackState } from '../getPlannedTrackState';
 import { readPlannedDisplayTrack } from '../track/readPlannedDisplayTrack';
 
+type RemoveSendAction = Extract<AppAction, { type: 'removeSend' }>;
+
+function hasCompleteSendExpectation(payload: RemoveSendAction['payload']): boolean {
+    return payload.expectedLevel !== undefined && payload.expectedPreFader !== undefined;
+}
+
+function matchesExpectedSend(
+    payload: RemoveSendAction['payload'],
+    existing: { level: number; preFader: boolean } | undefined
+): boolean {
+    return (
+        (payload.expectedLevel === undefined || existing?.level === payload.expectedLevel) &&
+        (payload.expectedPreFader === undefined || existing?.preFader === payload.expectedPreFader)
+    );
+}
+
 export const handleRemoveSend = createHandler<'removeSend'>({
     // Proven by the canReportConflict registry honesty spec; enables undo/redo step-over (#2881/#2878).
     canReportConflict: true,
-    canReapplyAfterDivergence: (action) =>
-        action.payload.expectedLevel !== undefined && action.payload.expectedPreFader !== undefined,
+    canReapplyAfterDivergence: (action) => hasCompleteSendExpectation(action.payload),
     validate: (action, context) => {
         const existing = getPlannedTrackState(context, action.payload.trackId)?.sends.find(
             (send) => send.busId === action.payload.busId
         );
-        return (
-            (action.payload.expectedLevel === undefined || existing?.level === action.payload.expectedLevel) &&
-            (action.payload.expectedPreFader === undefined || existing?.preFader === action.payload.expectedPreFader)
-        );
+        return matchesExpectedSend(action.payload, existing);
     },
-    execute: (alpha) => {
+    execute: (alpha, context) => {
+        if (context?.replaysRecordedHistory === true && !hasCompleteSendExpectation(alpha.payload)) {
+            return { status: 'conflict' };
+        }
         const existing = getTrackStoreState()
             ?.tracks.find((track) => track.id === alpha.payload.trackId)
             ?.sends.find((send) => send.busId === alpha.payload.busId);
-        if (
-            (alpha.payload.expectedLevel !== undefined && existing?.level !== alpha.payload.expectedLevel) ||
-            (alpha.payload.expectedPreFader !== undefined && existing?.preFader !== alpha.payload.expectedPreFader)
-        ) {
+        if (!matchesExpectedSend(alpha.payload, existing)) {
             return { status: 'conflict' };
         }
         const runtimeEffect = removeSend(alpha.payload.trackId, alpha.payload.busId, {

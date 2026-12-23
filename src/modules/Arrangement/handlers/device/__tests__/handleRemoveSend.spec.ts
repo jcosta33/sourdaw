@@ -79,6 +79,22 @@ describe('handleRemoveSend', () => {
         expect(mocks.removeSend).not.toHaveBeenCalled();
     });
 
+    it('rejects an unguarded removeSend when replaying recorded history', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 't1', sends: [{ busId: 'bus-1', level: 0.8, preFader: true }] }],
+        });
+        const action = { type: 'removeSend' as const, payload: { trackId: 't1', busId: 'bus-1' } };
+
+        const result = handleRemoveSend.execute(action, {
+            actions: [action],
+            actionIndex: 0,
+            replaysRecordedHistory: true,
+        });
+
+        expect(result).toEqual({ status: 'conflict' });
+        expect(mocks.removeSend).not.toHaveBeenCalled();
+    });
+
     it('provides a description', () => {
         const desc = handleRemoveSend.describe({
             type: 'removeSend',

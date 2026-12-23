@@ -50,13 +50,14 @@ function hasUniqueDeviceIds(devices: readonly { id: string }[]): boolean {
 
 function hasStructuralExpectedBefore(trackId: string, expectedBefore: DeviceChainTopologySnapshot): boolean {
     return (
-        trackId.length > 0 &&
+        trackId.trim().length > 0 &&
         expectedBefore.id === trackId &&
         hasUniqueDeviceIds(expectedBefore.devices) &&
         expectedBefore.devices.every(
             (device) =>
-                device.id.length > 0 &&
-                device.type.length > 0 &&
+                device.id.trim().length > 0 &&
+                device.type.trim().length > 0 &&
+                device.parameterIds.every((id) => id.trim().length > 0) &&
                 new Set(device.parameterIds).size === device.parameterIds.length
         )
     );
@@ -337,7 +338,7 @@ export const handleLoadPreset = createHandler<'loadPreset'>({
     // Proven by the canReportConflict registry honesty spec; enables undo/redo step-over (#2881/#2878).
     canReportConflict: true,
     canReapplyAfterDivergence: (action) =>
-        action.payload.presetId.length > 0 &&
+        action.payload.presetId.trim().length > 0 &&
         typeof action.payload.expectedFrozen === 'boolean' &&
         hasPresetDevices(action) &&
         action.payload.devices.length <= 64 &&

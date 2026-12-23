@@ -165,4 +165,49 @@ describe('handleAddSidechainRoute', () => {
         expect(handleAddSidechainRoute.execute(unguardedAction)).toEqual({ status: 'no-write' });
         expect(mocks.addSidechainRouteSnapshot).not.toHaveBeenCalled();
     });
+
+    it('rejects empty/whitespace snapshot fields and non-finite gain in guards and resolveRoute', () => {
+        const emptyDevice: Extract<AppAction, { type: 'addSidechainRoute' }> = {
+            type: 'addSidechainRoute',
+            payload: {
+                sourceTrackId: 'source',
+                targetTrackId: 'target',
+                routeId: 'route-1',
+                targetDeviceId: '',
+                targetParameterId: 'threshold',
+                gain: 0.5,
+            },
+        };
+        const badGain: Extract<AppAction, { type: 'addSidechainRoute' }> = {
+            type: 'addSidechainRoute',
+            payload: {
+                sourceTrackId: 'source',
+                targetTrackId: 'target',
+                routeId: 'route-1',
+                targetDeviceId: 'sidechain-device',
+                targetParameterId: 'threshold',
+                gain: Number.NaN,
+            },
+        };
+        const blankRouteId: Extract<AppAction, { type: 'addSidechainRoute' }> = {
+            type: 'addSidechainRoute',
+            payload: {
+                sourceTrackId: 'source',
+                targetTrackId: 'target',
+                routeId: '   ',
+                targetDeviceId: 'sidechain-device',
+                targetParameterId: 'threshold',
+                gain: 0.5,
+            },
+        };
+
+        expect(handleAddSidechainRoute.canReapplyAfterDivergence?.(emptyDevice)).toBe(false);
+        expect(() => handleAddSidechainRoute.materializeCommandArguments?.(emptyDevice)).toThrow(
+            'Sidechain route arguments conflict with current project state'
+        );
+        expect(handleAddSidechainRoute.execute(emptyDevice)).toEqual({ status: 'conflict' });
+        expect(handleAddSidechainRoute.canReapplyAfterDivergence?.(badGain)).toBe(false);
+        expect(handleAddSidechainRoute.canReapplyAfterDivergence?.(blankRouteId)).toBe(false);
+        expect(mocks.addSidechainRouteSnapshot).not.toHaveBeenCalled();
+    });
 });

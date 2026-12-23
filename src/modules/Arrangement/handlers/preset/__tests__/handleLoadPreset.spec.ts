@@ -883,6 +883,18 @@ describe('handleLoadPreset', () => {
         const validLoad = action();
         expect(handleLoadPreset.canReapplyAfterDivergence?.(validLoad)).toBe(true);
         expect(handleLoadPreset.canReapplyAfterDivergence?.(action({ devices: [] }))).toBe(false);
+        expect(handleLoadPreset.canReapplyAfterDivergence?.(action({ presetId: '   ' }))).toBe(false);
+        expect(
+            handleLoadPreset.canReapplyAfterDivergence?.(
+                action({
+                    expectedBefore: {
+                        id: 'track-1',
+                        kind: 'midi',
+                        devices: [{ id: 'old-device', type: 'builtin-synth', parameterIds: [''] }],
+                    },
+                })
+            )
+        ).toBe(false);
         expect(
             handleLoadPreset.canReapplyAfterDivergence?.(
                 action({ expectedBefore: { ...validLoad.payload.expectedBefore, id: 'other-track' } })

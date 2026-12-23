@@ -26,6 +26,7 @@ import {
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
 import { sidechainStore } from '#/modules/Routing/stores';
+import { sendTargetStripProjection } from '#/modules/Routing/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { defaultTrackState, trackStore, type Track } from '../../../stores/trackStore';
@@ -130,6 +131,7 @@ describe('device, preset, and template conflict guards integration', () => {
         fillCommandRegisteredPorts();
         fillAudioEngineToken();
         deviceFactoryPresetSources.configure([]);
+        sendTargetStripProjection.configure(vi.fn());
         notifyUserMock.mockClear();
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('device preset conflict guards');
@@ -366,5 +368,138 @@ describe('device, preset, and template conflict guards integration', () => {
         expect(trackStore.value?.tracks[0]?.devices.map((device) => device.id)).toEqual(['comp-1', 'eq-1']);
         await redo();
         expect(trackStore.value?.tracks[0]?.devices.map((device) => device.id)).toEqual(['eq-1', 'comp-1']);
+    });
+
+    it('conflicts loadPreset in a requireCompensation batch when only expectedFrozen diverged', async () => {
+        const frozenMismatch: AppAction = {
+            type: 'loadPreset',
+            payload: {
+                presetId: 'fermenter-default',
+                trackId: 't-midi',
+                expectedBefore: MIDI_BEFORE_TOPOLOGY,
+                expectedFrozen: true,
+                devices: [
+                    {
+                        id: 'fermenter-1',
+                        name: 'Fermenter',
+                        type: 'fermenter',
+                        bypassed: false,
+                        parameterValues: {},
+                    },
+                ],
+            },
+        };
+
+        const result = await executeAppActionBatch([frozenMismatch], { requireCompensation: true });
+        expect(result.status).toBe('conflicted');
+        expect(result.status === 'conflicted' ? result.reason : '').not.toContain(
+            'Action compensation is not guarded inside an atomic batch'
+        );
+        expect(trackStore.value?.tracks[1]?.devices.map((device) => device.id)).toEqual(['sc-comp-1']);
+    });
+
+    it('steps over a conflicted send entry during undo (#2881) to undo loadPreset and reorderDevices', async () => {
+        await executeAppAction({ type: 'addSend', payload: { trackId: 't-audio', busId: 't-bus', level: 0.4 } });
+        await executeAppAction({
+            type: 'reorderDevices',
+            payload: {
+                trackId: 't-audio',
+                deviceId: 'comp-1',
+                targetIndex: 1,
+                expectedBefore: AUDIO_BEFORE_TOPOLOGY,
+            },
+        });
+        await executeAppAction({
+            type: 'loadPreset',
+            payload: {
+                presetId: 'fermenter-default',
+                trackId: 't-midi',
+                expectedBefore: MIDI_BEFORE_TOPOLOGY,
+                expectedFrozen: false,
+                devices: [
+                    {
+                        id: 'fermenter-1',
+                        name: 'Fermenter',
+                        type: 'fermenter',
+                        bypassed: false,
+                        parameterValues: {},
+                    },
+                ],
+            },
+        });
+        await executeAppAction({ type: 'setSend', payload: { trackId: 't-audio', busId: 't-bus', level: 0.7 } });
+
+        // Collaborator edits the send so the head setSend inverse conflicts.
+        const current = trackStore.value!;
+        setTrackStoreState({
+            ...current,
+            tracks: current.tracks.map((track) =>
+                track.id === 't-audio' ? { ...track, sends: [{ busId: 't-bus', level: 0.95, preFader: false }] } : track
+            ),
+        });
+
+        expect(await undo()).toEqual({ headConsumed: false });
+        expect(trackStore.value?.tracks[1]?.devices.map((device) => device.id)).toEqual(['sc-comp-1']);
+        expect(undoStore.value?.past[undoStore.value.past.length - 1]?.label).toBe('Set send level');
+        expect(undoStore.value?.future.map((entry) => entry.label)).toEqual(['Load preset "Fermenter"']);
+
+        expect(await undo()).toEqual({ headConsumed: false });
+        expect(trackStore.value?.tracks[0]?.devices.map((device) => device.id)).toEqual(['comp-1', 'eq-1']);
+        expect(undoStore.value?.past[undoStore.value.past.length - 1]?.label).toBe('Set send level');
+        expect(undoStore.value?.future.map((entry) => entry.label)).toEqual([
+            'Reorder devices',
+            'Load preset "Fermenter"',
+        ]);
+    });
+
+    it('steps over a conflicted reorderDevices entry during redo (#2878) to redo loadPreset', async () => {
+        await executeAppAction({
+            type: 'reorderDevices',
+            payload: {
+                trackId: 't-audio',
+                deviceId: 'comp-1',
+                targetIndex: 1,
+                expectedBefore: AUDIO_BEFORE_TOPOLOGY,
+            },
+        });
+        await executeAppAction({
+            type: 'loadPreset',
+            payload: {
+                presetId: 'fermenter-default',
+                trackId: 't-midi',
+                expectedBefore: MIDI_BEFORE_TOPOLOGY,
+                expectedFrozen: false,
+                devices: [
+                    {
+                        id: 'fermenter-1',
+                        name: 'Fermenter',
+                        type: 'fermenter',
+                        bypassed: false,
+                        parameterValues: {},
+                    },
+                ],
+            },
+        });
+
+        expect((await undo()).headConsumed).toBe(true);
+        expect((await undo()).headConsumed).toBe(true);
+        expect(undoStore.value?.future.map((entry) => entry.label)).toEqual([
+            'Reorder devices',
+            'Load preset "Fermenter"',
+        ]);
+
+        // Collaborator alters audio track chain so reorderDevices conflicts on redo.
+        const current = trackStore.value!;
+        setTrackStoreState({
+            ...current,
+            tracks: current.tracks.map((track) =>
+                track.id === 't-audio' ? { ...track, devices: [structuredClone(EQ_DEVICE)] } : track
+            ),
+        });
+
+        await redo();
+        expect(trackStore.value?.tracks[1]?.devices.map((device) => device.id)).toEqual(['fermenter-1']);
+        expect(undoStore.value?.future.map((entry) => entry.label)).toEqual(['Reorder devices']);
+        expect(trackStore.value?.tracks[0]?.devices.map((device) => device.id)).toEqual(['eq-1']);
     });
 });

@@ -227,6 +227,17 @@ describe('handleAddSend', () => {
                 payload: { trackId: 'vca-1', busId: 'bus-1', level: 0.5, expectedAbsent: true },
             })
         ).toEqual({ status: 'conflict' });
+        const replayAction = {
+            type: 'addSend' as const,
+            payload: { trackId: 'vca-1', busId: 'bus-1', level: 0.5 },
+        };
+        expect(
+            handleAddSend.execute(replayAction, {
+                actions: [replayAction],
+                actionIndex: 0,
+                replaysRecordedHistory: true,
+            })
+        ).toEqual({ status: 'conflict' });
         expect(mocks.setSend).not.toHaveBeenCalled();
     });
 

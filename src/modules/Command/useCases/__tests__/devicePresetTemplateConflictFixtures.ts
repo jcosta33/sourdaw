@@ -42,7 +42,7 @@ function seedDevicePresetWorld(options?: { readonly includeTargetTrack?: boolean
                 name: 'Compressor',
                 type: 'builtin-compressor',
                 bypassed: false,
-                parameterValues: { threshold: -12 },
+                parameterValues: { 'comp-auto-makeup': 1, threshold: -12 },
             },
             {
                 id: EQ_ID,
@@ -123,7 +123,7 @@ const DIVERGED_TOPOLOGY = {
     kind: 'audio' as const,
     devices: [
         { id: EQ_ID, type: 'builtin-eq', parameterIds: ['frequency'] },
-        { id: COMPRESSOR_ID, type: 'builtin-compressor', parameterIds: ['threshold'] },
+        { id: COMPRESSOR_ID, type: 'builtin-compressor', parameterIds: ['comp-auto-makeup', 'threshold'] },
     ],
 };
 
@@ -131,7 +131,7 @@ const MATCHING_TOPOLOGY = {
     id: SOURCE_TRACK_ID,
     kind: 'audio' as const,
     devices: [
-        { id: COMPRESSOR_ID, type: 'builtin-compressor', parameterIds: ['threshold'] },
+        { id: COMPRESSOR_ID, type: 'builtin-compressor', parameterIds: ['comp-auto-makeup', 'threshold'] },
         { id: EQ_ID, type: 'builtin-eq', parameterIds: ['frequency'] },
     ],
 };
@@ -278,7 +278,7 @@ export const DEVICE_PRESET_TEMPLATE_CONFLICT_FIXTURES: readonly Slice1DivergedFi
                         name: 'Compressor',
                         type: 'builtin-compressor',
                         bypassed: false,
-                        parameterValues: { threshold: -12 },
+                        parameterValues: { 'comp-auto-makeup': 1, threshold: -12 },
                     },
                 ],
             },

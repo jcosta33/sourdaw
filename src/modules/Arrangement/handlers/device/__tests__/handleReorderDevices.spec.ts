@@ -279,8 +279,37 @@ describe('handleReorderDevices', () => {
             ...validAction,
             payload: { ...validAction.payload, targetIndex: 9 },
         };
+        const whitespaceTrack: ReorderDevicesAction = {
+            ...validAction,
+            payload: {
+                ...validAction.payload,
+                trackId: '   ',
+                expectedBefore: { ...preReorderTopology, id: '   ' },
+            },
+        };
+        const emptyParamId: ReorderDevicesAction = {
+            ...validAction,
+            payload: {
+                ...validAction.payload,
+                expectedBefore: {
+                    ...preReorderTopology,
+                    devices: [
+                        { id: 'device-1', type: 'builtin-compressor', parameterIds: [''] },
+                        ...preReorderTopology.devices.slice(1),
+                    ],
+                },
+            },
+        };
 
-        for (const bad of [mismatchedTrack, duplicateDevice, duplicateParam, missingDevice, outOfRange]) {
+        for (const bad of [
+            mismatchedTrack,
+            duplicateDevice,
+            duplicateParam,
+            missingDevice,
+            outOfRange,
+            whitespaceTrack,
+            emptyParamId,
+        ]) {
             expect(handleReorderDevices.canReapplyAfterDivergence?.(bad)).toBe(false);
             expect(handleReorderDevices.describe(bad).inverseAction).toBeNull();
         }

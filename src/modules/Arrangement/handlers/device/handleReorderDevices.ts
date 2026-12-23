@@ -37,13 +37,20 @@ function hasUniqueParameterIds(action: ReorderDevicesAction): boolean {
 
 function hasStructuralReorderGuard(action: ReorderDevicesAction): boolean {
     const { trackId, deviceId, targetIndex, expectedBefore } = action.payload;
-    if (trackId.length === 0 || deviceId.length === 0 || expectedBefore.id !== trackId) {
+    if (trackId.trim().length === 0 || deviceId.trim().length === 0 || expectedBefore.id !== trackId) {
         return false;
     }
     if (!Number.isInteger(targetIndex) || targetIndex < 0 || targetIndex >= expectedBefore.devices.length) {
         return false;
     }
-    if (expectedBefore.devices.some((device) => device.id.length === 0 || device.type.length === 0)) {
+    if (
+        expectedBefore.devices.some(
+            (device) =>
+                device.id.trim().length === 0 ||
+                device.type.trim().length === 0 ||
+                device.parameterIds.some((id) => id.trim().length === 0)
+        )
+    ) {
         return false;
     }
     const deviceIds = expectedBefore.devices.map((device) => device.id);

@@ -54,14 +54,28 @@ function resolveRoute(action: RemoveSidechainRouteAction): RouteResolution {
     return { status: 'resolved', route };
 }
 
+function hasCompleteSnapshot(action: RemoveSidechainRouteAction): boolean {
+    const { sourceTrackId, targetTrackId, routeId, targetDeviceId, targetParameterId, gain } = action.payload;
+    return (
+        typeof sourceTrackId === 'string' &&
+        sourceTrackId.trim().length > 0 &&
+        typeof targetTrackId === 'string' &&
+        targetTrackId.trim().length > 0 &&
+        typeof routeId === 'string' &&
+        routeId.trim().length > 0 &&
+        typeof targetDeviceId === 'string' &&
+        targetDeviceId.trim().length > 0 &&
+        typeof targetParameterId === 'string' &&
+        targetParameterId.trim().length > 0 &&
+        typeof gain === 'number' &&
+        Number.isFinite(gain)
+    );
+}
+
 export const handleRemoveSidechainRoute = createHandler<'removeSidechainRoute'>({
     // Proven by the canReportConflict registry honesty spec; enables undo/redo step-over (#2881/#2878).
     canReportConflict: true,
-    canReapplyAfterDivergence: (action) =>
-        action.payload.routeId !== undefined &&
-        action.payload.targetDeviceId !== undefined &&
-        action.payload.targetParameterId !== undefined &&
-        action.payload.gain !== undefined,
+    canReapplyAfterDivergence: hasCompleteSnapshot,
     validate: (action) => resolveRoute(action).status !== 'conflict',
     materializeCommandArguments: (action) => {
         if (resolveRoute(action).status === 'conflict') {
