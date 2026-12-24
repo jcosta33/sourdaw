@@ -1,8 +1,8 @@
 import { MAX_AUDIBLE_FREQ_HZ, MIN_AUDIBLE_FREQ_HZ } from '#/utils/audioSpectrum';
 
 import { isToasterPadAudible } from '../../models/isToasterPadAudible';
+import { type SixteenLevelsTarget } from '../../models/SixteenLevelsTarget';
 import { TOASTER_PAD_COUNT, type PadState } from '../../models/ToasterKit';
-import { type SixteenLevelsTarget } from '../../useCases/sixteenLevels';
 
 /** What one pad shows: its own drum, or one level of the chosen drum in 16 Levels. */
 export type PadView = {
