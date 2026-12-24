@@ -3,9 +3,20 @@ import { type ButtonHTMLAttributes, type ReactElement, type ReactNode } from 're
 import { Row } from '#/components/layout';
 import { cn } from '#/utils/Styles/cn';
 
-import { FOCUS_ROW_CLASS_NAME, HOVER_ROW_CLASS_NAME, PICK_ONE_ROW_CLASS_NAMES } from './rowState';
+import {
+    FOCUS_ROW_CLASS_NAME,
+    HOVER_ROW_CLASS_NAME,
+    MULTI_SELECT_ROW_CLASS_NAMES,
+    PICK_ONE_ROW_CLASS_NAMES,
+} from './rowState';
+
+const SELECTION_CLASS_NAMES = {
+    'pick-one': PICK_ONE_ROW_CLASS_NAMES,
+    'multi-select': MULTI_SELECT_ROW_CLASS_NAMES,
+} as const;
 
 type DawChooserCardProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'title'> & {
+    selection?: keyof typeof SELECTION_CLASS_NAMES;
     title: ReactNode;
     description?: ReactNode;
     startSlot?: ReactNode;
@@ -23,6 +34,7 @@ export const DawChooserCard = ({
     endSlot,
     badge,
     active = false,
+    selection = 'pick-one',
     dimmed = false,
     compact = false,
     className,
@@ -36,8 +48,8 @@ export const DawChooserCard = ({
             'my-px w-full rounded-sm text-left transition-all',
             compact ? 'px-2 py-2' : 'px-3 py-3',
             active
-                ? PICK_ONE_ROW_CLASS_NAMES.selected
-                : cn(PICK_ONE_ROW_CLASS_NAMES.idle, 'daw-flush', HOVER_ROW_CLASS_NAME),
+                ? SELECTION_CLASS_NAMES[selection].selected
+                : cn(SELECTION_CLASS_NAMES[selection].idle, 'daw-flush', HOVER_ROW_CLASS_NAME),
             FOCUS_ROW_CLASS_NAME,
             dimmed ? 'text-text-tertiary' : '',
             className

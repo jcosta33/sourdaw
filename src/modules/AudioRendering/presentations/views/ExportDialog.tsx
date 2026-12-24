@@ -1422,6 +1422,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                                 description={freq.desc}
                                                 compact
                                                 active={active}
+                                                selection="multi-select"
                                                 onClick={() => toggleFormat(freq.value)}
                                                 role="checkbox"
                                                 aria-checked={active}
