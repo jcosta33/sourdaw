@@ -105,12 +105,12 @@ export const LUFSMeter = ({
     const [integrated, setIntegrated] = useState(-70);
     const themeRevision = useThemeRevision();
     /** Short-term bar alpha from `--screen-dim-alpha`: draw() reads this ref, never the token. */
-    const shortTermAlphaRef = useRef(0.6);
+    const shortTermAlphaRef = useRef(0.75);
 
     // Declared before the main effect so the first frame has the theme's value. It runs on a
     // theme switch only, and the main effect must not rerun then: that would reset the readings.
     useEffect(() => {
-        shortTermAlphaRef.current = Number.parseFloat(resolveToken('--screen-dim-alpha', '0.6'));
+        shortTermAlphaRef.current = Number.parseFloat(resolveToken('--screen-dim-alpha', '0.75'));
     }, [themeRevision]);
 
     useEffect(() => {

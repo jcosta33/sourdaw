@@ -2,8 +2,8 @@
  * The short-term loudness bar keeps its legibility in Light, and the readings
  * survive the switch.
  *
- * The bar is drawn at the theme's `--screen-dim-alpha`: 0.6 in Dark, 0.85 in Light,
- * where 0.6 would leave the bar below 3:1 on the light well. A theme switch must
+ * The bar is drawn at the theme's `--screen-dim-alpha`: 0.75 in Dark, 0.85 in Light,
+ * where a lower alpha would leave the bar below 3:1 on the light well. A theme switch must
  * change that alpha without restarting the meter, so the measured readings and the
  * frame loop carry on.
  */
@@ -191,7 +191,7 @@ describe('LUFSMeter theme', () => {
         resetResolvedTokenCache();
     });
 
-    it('draws the short-term bar at 0.6 in Dark and at 0.85 after a live switch to Light, with the readings kept', async () => {
+    it('draws the short-term bar at 0.75 in Dark and at 0.85 after a live switch to Light, with the readings kept', async () => {
         applyTheme('dark');
         resetResolvedTokenCache();
         const { container, unmount } = render(<LUFSMeter />);

@@ -59,10 +59,19 @@ describe('screen colours meet contrast limits in both themes', () => {
         });
     });
 
-    it.each(METER_TOKENS)('keeps %s at 3:1 or better once dimmed by the light screen alpha', (name) => {
-        const bed = readThemeToken('light', '--color-screen');
-        const alpha = Number(readThemeToken('light', '--screen-dim-alpha'));
-        const dimmed = mix(readThemeToken('light', name), bed, alpha);
-        expect(contrastRatio(dimmed, bed)).toBeGreaterThanOrEqual(3);
+    describe.each(THEMES)('%s dimmed meter bars', (theme) => {
+        const bed = readThemeToken(theme, '--color-screen');
+        const alpha = Number(readThemeToken(theme, '--screen-dim-alpha'));
+
+        it.each(METER_TOKENS)('keeps %s at 3:1 or better once dimmed by the screen alpha', (name) => {
+            const dimmed = mix(readThemeToken(theme, name), bed, alpha);
+            expect(contrastRatio(dimmed, bed)).toBeGreaterThanOrEqual(3);
+        });
+
+        it.each(METER_TOKENS)('dims %s to less contrast on the screen bed than at full opacity', (name) => {
+            const full = readThemeToken(theme, name);
+            const dimmed = mix(full, bed, alpha);
+            expect(contrastRatio(dimmed, bed)).toBeLessThan(contrastRatio(full, bed));
+        });
     });
 });

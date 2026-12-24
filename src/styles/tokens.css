@@ -336,7 +336,7 @@
     --color-screen-heat: #cda75a;
     --color-screen-lit: #f4c480;
     /* Meter tints are composited over the bed at this alpha; Light uses a higher one so the tints keep 3:1 on the well */
-    --screen-dim-alpha: 0.6;
+    --screen-dim-alpha: 0.75;
 }
 
 :root {

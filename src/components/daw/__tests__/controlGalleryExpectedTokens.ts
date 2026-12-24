@@ -347,5 +347,5 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
     { name: '--color-screen-meter-clip', darkValue: '#c4574a', lightValue: '#983c32' },
     { name: '--color-screen-heat', darkValue: '#cda75a', lightValue: '#654509' },
     { name: '--color-screen-lit', darkValue: '#f4c480', lightValue: '#5a2c12' },
-    { name: '--screen-dim-alpha', darkValue: '0.6', lightValue: '0.85' },
+    { name: '--screen-dim-alpha', darkValue: '0.75', lightValue: '0.85' },
 ];
