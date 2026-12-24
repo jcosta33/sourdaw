@@ -67,14 +67,33 @@ const contrast = (a: Rgba, b: Rgba): number => {
     return (lighter + 0.05) / (darker + 0.05);
 };
 
+const selectedBackground = (): string => {
+    const background = stylesheetRules()
+        .find((rule) => rule.selector === '.track-row-ground[data-selected]')
+        ?.declarations.find(({ property }) => property === 'background')?.value;
+    if (background === undefined) {
+        throw new Error('the selected track row has no background');
+    }
+    return background.replace(/\s+/gu, ' ');
+};
+
+/** The tokens the selected row's wash starts from, as `main.css` draws it. */
+const washStartTokens = (): { weight: string; base: string; floor: string } => {
+    const start =
+        /oklch\( from color-mix\( in oklab, var\(--track-color, var\(--color-text-tertiary\)\) var\((?<weight>--[\w-]+)\), var\((?<base>--[\w-]+)\) \) max\(var\((?<floor>--[\w-]+)\), l\) c h \)/u.exec(
+            selectedBackground()
+        )?.groups;
+    if (!start?.weight || !start.base || !start.floor) {
+        throw new Error('the selected track row does not start its wash from its colour and three tokens');
+    }
+    return { weight: start.weight, base: start.base, floor: start.floor };
+};
+
 const washMix = (theme: Theme, color: Rgba): Rgba =>
-    mixOklab(color, share(theme, '--track-wash-weight'), token(theme, '--color-track-wash-base'));
+    mixOklab(color, share(theme, washStartTokens().weight), token(theme, washStartTokens().base));
 
 const washLightness = (theme: Theme, color: Rgba): number =>
-    Math.max(
-        oklabLightness(washMix(theme, color)),
-        Number.parseFloat(readThemeToken(theme, '--track-wash-min-lightness'))
-    );
+    Math.max(oklabLightness(washMix(theme, color)), Number.parseFloat(readThemeToken(theme, washStartTokens().floor)));
 
 const washGround = (theme: Theme, color: Rgba): Rgba => {
     const mixed = washMix(theme, color);
@@ -83,10 +102,7 @@ const washGround = (theme: Theme, color: Rgba): Rgba => {
 
 /** The token the selected row's wash ends in, as `main.css` draws it. */
 const washEndToken = (): string => {
-    const background = stylesheetRules()
-        .find((rule) => rule.selector === '.track-row-ground[data-selected]')
-        ?.declarations.find(({ property }) => property === 'background')?.value;
-    const end = /var\((--[\w-]+)\) 75%\s*\)$/u.exec(background ?? '')?.[1];
+    const end = /var\((--[\w-]+)\) 75%\s*\)$/u.exec(selectedBackground())?.[1];
     if (end === undefined) {
         throw new Error('the selected track row does not end its wash in a colour token');
     }
@@ -110,6 +126,14 @@ const worst = (theme: Theme, ink: (color: Rgba) => Rgba): number =>
     );
 
 describe('the selected track row', () => {
+    it('starts its wash from the track colour mixed by the wash tokens', () => {
+        expect(washStartTokens()).toEqual({
+            weight: '--track-wash-weight',
+            base: '--color-track-wash-base',
+            floor: '--track-wash-min-lightness',
+        });
+    });
+
     it('fades into the idle row ground on light paper', () => {
         expect(token('light', washEndToken())).toEqual(token('light', '--color-surface-panel'));
     });
