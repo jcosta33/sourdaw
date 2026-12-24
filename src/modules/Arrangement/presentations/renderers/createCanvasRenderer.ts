@@ -313,6 +313,8 @@ type LaidTake = {
     y: number;
     w: number;
     h: number;
+    /** The height of the strip under the box, 0 where there is none. */
+    stripH: number;
     name: LaidTakeName | null;
 };
 type LaidTakeLane = { lane: TakeLane; trackColor: string; trackY: number; trackHeight: number; takes: LaidTake[] };
@@ -347,10 +349,14 @@ function layOutTakeLane(frame: CanvasFrame, lane: TakeLane, row: TakeRow): LaidT
         const box = takeBox(take, view, bounds, index);
         box.top += scrolled;
         box.bottom += scrolled;
+        box.stripBottom += scrolled;
         const x = box.left / dpr;
         const y = box.top / dpr;
+        const w = box.right / dpr - x;
+        const h = box.bottom / dpr - y;
+        const stripH = (box.stripBottom - box.bottom) / dpr;
         const name = named ? layOutTakeName(frame, take.name, box) : null;
-        return { take, x, y, w: box.right / dpr - x, h: box.bottom / dpr - y, name };
+        return { take, x, y, w, h, stripH, name };
     });
     return { lane, ...row, takes };
 }
@@ -381,12 +387,19 @@ function drawTakeLane(frame: CanvasFrame, { lane, trackColor, trackY, trackHeigh
     const { ctx, model, palette, dpr } = frame;
     const { pixelsPerBeat, viewportStartBeat } = model;
 
-    for (const { take, x, y, w, h } of takes) {
+    for (const { take, x, y, w, h, stripH } of takes) {
         const ink = palette.takeInk(trackColor, take.selected);
 
         ctx.globalAlpha = ink.fillAlpha;
         ctx.fillStyle = ink.fill.css;
         ctx.fillRect(x, y, w, h);
+        if (stripH > 0) {
+            // Veiled as a take that is not chosen, whichever take stands over it.
+            const veil = palette.takeInk(trackColor, false);
+            ctx.globalAlpha = veil.fillAlpha;
+            ctx.fillStyle = veil.fill.css;
+            ctx.fillRect(x, y + h, w, stripH);
+        }
         ctx.globalAlpha = 1;
         ctx.strokeStyle = ink.line.css;
         // A stroke centres on its path, so this one is inset to lie inside the box, as WebGPU draws it.

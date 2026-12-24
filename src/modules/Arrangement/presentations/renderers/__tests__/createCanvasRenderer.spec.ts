@@ -790,6 +790,106 @@ describe('createCanvasRenderer', () => {
         expect(rights[0]).toBeCloseTo(clipRight, 6);
     });
 
+    /** Every fill in the ink of a take that is chosen or not, in device px as [left, top, right, bottom]. */
+    const recordInkedTakes = (dpr: number) => {
+        const veiled: number[][] = [];
+        const chosen: number[][] = [];
+        const palette = readTimelinePalette();
+        const veil = palette.takeInk('#336699', false);
+        const fill = palette.takeInk('#336699', true);
+        expect(veil.fill.css).not.toBe(fill.fill.css);
+        vi.mocked(ctx.fillRect).mockImplementation((x, y, w, h) => {
+            const box = [x * dpr, y * dpr, (x + w) * dpr, (y + h) * dpr].map(Math.round);
+            if (ctx.fillStyle === veil.fill.css && ctx.globalAlpha === veil.fillAlpha) {
+                veiled.push(box);
+            }
+            if (ctx.fillStyle === fill.fill.css && ctx.globalAlpha === fill.fillAlpha) {
+                chosen.push(box);
+            }
+        });
+        return { veiled, chosen };
+    };
+
+    // Takes 1 and 2 of three each veil the strip down to the take below, as wide as their own box,
+    // wherever the rows leave a whole pixel there. Take 0 has none. createWebGpuRenderer.spec pins
+    // the same boxes.
+    it.each([
+        { height: 40, dpr: 1, strips: [[75, 72, 124, 73]] },
+        {
+            height: 40,
+            dpr: 1.5,
+            strips: [
+                [225, 118, 373, 119],
+                [113, 108, 186, 109],
+            ],
+        },
+        {
+            height: 40,
+            dpr: 2,
+            strips: [
+                [300, 156, 498, 159],
+                [150, 143, 248, 145],
+            ],
+        },
+        { height: 64, dpr: 1, strips: [[75, 80, 124, 81]] },
+        {
+            height: 64,
+            dpr: 1.5,
+            strips: [
+                [225, 142, 373, 143],
+                [113, 120, 186, 121],
+            ],
+        },
+        {
+            height: 64,
+            dpr: 2,
+            strips: [
+                [300, 188, 498, 191],
+                [150, 159, 248, 161],
+            ],
+        },
+    ])('veils the strips between takes on a $height px row at ratio $dpr', ({ height, dpr, strips }) => {
+        Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: dpr });
+        // All chosen, so that only a strip is drawn in the veil of a take that is not.
+        const takes = [
+            { id: 'a', name: 'Take A', startBeat: 2, endBeat: 6, selected: true },
+            { id: 'b', name: 'Take B', startBeat: 6, endBeat: 10, selected: true },
+            { id: 'c', name: 'Take C', startBeat: 3, endBeat: 5, selected: true },
+        ];
+        takeLaneMock.takeLanes = { lanes: [{ trackId: 't1', takes, activeCompRegions: [] }] };
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(400, 200);
+        const { veiled, chosen } = recordInkedTakes(dpr);
+        const tracks = [
+            createTestTrack({ id: 't0', index: 0, height: 48 }),
+            createTestTrack({ id: 't1', index: 1, height }),
+        ];
+
+        renderer.render(createTestModel({ tracks, pixelsPerBeat: 25 }));
+
+        expect(veiled).toEqual(strips);
+        expect(chosen).toHaveLength(3);
+        for (const [left, top, right, bottom] of chosen) {
+            for (const [stripLeft, stripTop, stripRight, stripBottom] of veiled) {
+                const apart =
+                    stripBottom! <= top! || stripTop! >= bottom! || stripRight! <= left! || stripLeft! >= right!;
+                expect(apart).toBe(true);
+            }
+        }
+    });
+
+    it('draws no strip under a single take', () => {
+        takeLaneMock.takeLanes = { lanes: [{ trackId: 't1', takes: takes_of(1, true), activeCompRegions: [] }] };
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(400, 200);
+        const { veiled, chosen } = recordInkedTakes(1);
+
+        renderer.render(createTestModel({ tracks: [createTestTrack({ id: 't1', index: 0, height: 64 })] }));
+
+        expect(chosen).toHaveLength(1);
+        expect(veiled).toEqual([]);
+    });
+
     it('gives the hint to the next empty row when the first one holds takes', () => {
         takeLaneMock.takeLanes = { lanes: [{ trackId: 't0', takes: takes_of(1), activeCompRegions: [] }] };
         const renderer = createCanvasRenderer(canvas);

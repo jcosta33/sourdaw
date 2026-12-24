@@ -64,23 +64,34 @@ export function takeBoxHeight(rowHeight: number): number {
     return Math.max(rowHeight - 1, rowHeight / 2);
 }
 
+/** `laneBottom` is in device px, `rowHeight` in CSS px. */
+type TakeRowBounds = { laneBottom: number; rowHeight: number };
+
+function takeTop({ laneBottom, rowHeight }: TakeRowBounds, dpr: number, index: number): number {
+    return Math.round(laneBottom - (rowHeight * (index + 1) + TAKE_FOOT_GAP) * dpr);
+}
+
+/** A take's box in device px, and where the strip under it ends. */
+export type TakeBox = { left: number; right: number; top: number; bottom: number; stripBottom: number };
+
 /**
  * The box of take `index`, counted up from the foot of its lane, on whole device pixels so that a
  * hairline outline stays sharp. Across, it lies where a clip over the same beats does, so it too is
- * never under 1 CSS px wide. `laneBottom` is in device px, `rowHeight` in CSS px.
+ * never under 1 CSS px wide.
+ *
+ * The strip under it runs from `bottom` to `stripBottom`, the top of the next take row down, so that
+ * no clip content shows unveiled between two takes. It is empty under take 0, and where the rows
+ * leave no whole pixel between them.
  */
-export function takeBox(
-    take: BeatSpan,
-    view: DeviceView,
-    { laneBottom, rowHeight }: { laneBottom: number; rowHeight: number },
-    index: number
-): { left: number; right: number; top: number; bottom: number } {
-    const top = Math.round(laneBottom - (rowHeight * (index + 1) + TAKE_FOOT_GAP) * view.dpr);
+export function takeBox(take: BeatSpan, view: DeviceView, bounds: TakeRowBounds, index: number): TakeBox {
+    const top = takeTop(bounds, view.dpr, index);
+    const bottom = top + Math.max(1, Math.round(takeBoxHeight(bounds.rowHeight) * view.dpr));
     return {
         left: drawnClipLeft(take.startBeat, view),
         right: drawnClipRight(take, view, false),
         top,
-        bottom: top + Math.max(1, Math.round(takeBoxHeight(rowHeight) * view.dpr)),
+        bottom,
+        stripBottom: index === 0 ? bottom : Math.max(bottom, takeTop(bounds, view.dpr, index - 1)),
     };
 }
 

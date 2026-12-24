@@ -25,6 +25,7 @@ import {
     type RowGround,
     trackRowGround,
     VARIATION_ROW_GROUND,
+    type TakeBox,
     takeBox,
     takeLinePixels,
     type TakeNameBox,
@@ -137,7 +138,8 @@ const INITIAL_QUADS = 32768;
 const MAX_QUADS = 131072;
 /** Waveforms are merged before they would take more of the ceiling than this. */
 const WAVEFORM_SHARE = 0.75;
-const TAKE_QUADS = 5;
+/** A take's fill, the strip under it and its four lines. */
+const TAKE_QUADS = 6;
 
 // Floats per text vertex: xy (2) + uv (2) = 4
 const FLOATS_PER_TEXT_VERTEX = 4;
@@ -231,7 +233,7 @@ type TakeName = { label: TimelineLabel; texture: ClipLabelTexture };
 
 type LaidTake = {
     take: TakeLane['takes'][number];
-    box: TakeNameBox;
+    box: TakeBox;
     /** Null when the take is not named. */
     name: TakeName | null;
 };
@@ -337,7 +339,7 @@ function drawTakeLanes(
 
     for (const { lane, trackColor, trackTop, trackBottom, takes } of takeLanes) {
         for (const { take, box, name } of takes) {
-            const { left, right, top, bottom } = box;
+            const { left, right, top, bottom, stripBottom } = box;
             const ink = palette.takeInk(trackColor, take.selected);
             const width = takeLinePixels(take.selected, dpr);
             // Border lines no thicker than the box, which keeps them inside it.
@@ -345,6 +347,12 @@ function drawTakeLanes(
 
             batch.ink(ink.fill.rgba, ink.fillAlpha);
             batch.rect(left, top, right, bottom);
+            if (stripBottom > bottom) {
+                // Veiled as a take that is not chosen, whichever take stands over it.
+                const veil = palette.takeInk(trackColor, false);
+                batch.ink(veil.fill.rgba, veil.fillAlpha);
+                batch.rect(left, bottom, right, stripBottom);
+            }
             batch.ink(ink.line.rgba);
             // A take no wider than its line, as one being recorded is, is one line from its start.
             const wide = right - left > width;

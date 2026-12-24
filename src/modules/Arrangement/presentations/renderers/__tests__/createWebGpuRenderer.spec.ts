@@ -3150,7 +3150,9 @@ describe('createWebGpuRenderer frame composition', () => {
             // Takes are 15 px tall in 16 px slots, the first 2 px above the foot of the row.
             // A take stops the shared gap short of its end, as a clip does.
             expect(take_quads(rects, true).map(box_of)).toEqual(slot(50, 149, 94, 15, true, 1));
-            expect(take_quads(rects).map(box_of)).toEqual(slot(150, 249, 78, 15, false, 1));
+            const [fill, ...lines] = slot(150, 249, 78, 15, false, 1);
+            const strip = [150, 93, 249, 94, take_ink(false).fillAlpha];
+            expect(take_quads(rects).map(box_of)).toEqual([fill, strip, ...lines]);
             const names = handles.labelFillText.mock.calls.map(([text]) => text);
             expect(names).toEqual(expect.arrayContaining(['Take A', 'Take B']));
         });
@@ -3162,7 +3164,9 @@ describe('createWebGpuRenderer frame composition', () => {
             const { rects } = await render(tracks(), 320);
 
             expect(take_quads(rects, true).map(box_of)).toEqual(slot(100, 298, 188, 30, true, 2));
-            expect(take_quads(rects).map(box_of)).toEqual(slot(300, 498, 156, 30, false, 1));
+            const [fill, ...lines] = slot(300, 498, 156, 30, false, 1);
+            const strip = [300, 186, 498, 188, take_ink(false).fillAlpha];
+            expect(take_quads(rects).map(box_of)).toEqual([fill, strip, ...lines]);
         });
 
         it('draws the chosen take of a dark lane in the track colour and veils the others', async () => {
@@ -3175,9 +3179,80 @@ describe('createWebGpuRenderer frame composition', () => {
             const chosen = palette.takeInk('#336699', true);
             const other = palette.takeInk('#336699', false);
             expect(rects_in(rects, chosen.fill.rgba, 0.65).map(box_of)).toEqual([[50, 94, 149, 109, 0.65]]);
-            expect(rects_in(rects, palette.lane.rgba, 0.6).map(box_of)).toEqual([[150, 78, 249, 93, 0.6]]);
+            // The other take's veil, and the same veil on the strip under it.
+            expect(rects_in(rects, palette.lane.rgba, 0.6).map(box_of)).toEqual([
+                [150, 78, 249, 93, 0.6],
+                [150, 93, 249, 94, 0.6],
+            ]);
             expect(rects_in(rects, chosen.line.rgba, 1).map(box_of)).toEqual(slot(50, 149, 94, 15, true, 1).slice(1));
             expect(rects_in(rects, other.line.rgba, 1).map(box_of)).toEqual(slot(150, 249, 78, 15, false, 1).slice(1));
+        });
+
+        // Takes 1 and 2 of three each veil the strip down to the take below, as wide as their own box,
+        // wherever the rows leave a whole pixel there. Take 0 has none.
+        it.each([
+            { height: 40, dpr: 1, strips: [[75, 72, 124, 73]] },
+            {
+                height: 40,
+                dpr: 1.5,
+                strips: [
+                    [225, 118, 373, 119],
+                    [113, 108, 186, 109],
+                ],
+            },
+            {
+                height: 40,
+                dpr: 2,
+                strips: [
+                    [300, 156, 498, 159],
+                    [150, 143, 248, 145],
+                ],
+            },
+            { height: 64, dpr: 1, strips: [[75, 80, 124, 81]] },
+            {
+                height: 64,
+                dpr: 1.5,
+                strips: [
+                    [225, 142, 373, 143],
+                    [113, 120, 186, 121],
+                ],
+            },
+            {
+                height: 64,
+                dpr: 2,
+                strips: [
+                    [300, 188, 498, 191],
+                    [150, 159, 248, 161],
+                ],
+            },
+        ])('veils the strips between takes on a $height px row at ratio $dpr', async ({ height, dpr, strips }) => {
+            Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: dpr });
+            // All chosen, so that only a strip is drawn in the veil of a take that is not.
+            const takes = [take('Take A', 2, 6, true), take('Take B', 6, 10, true), take('Take C', 3, 5, true)];
+            mocks.takeLanes = { lanes: [{ id: 'lane-t', trackId: 't', takes, activeCompRegions: [] }] };
+
+            const { rects } = await render([track_of('above', 0, []), { ...track_of('t', 1, []), height }], 400);
+
+            const veil = take_ink(false);
+            expect(veil.fill.rgba).not.toEqual(take_ink(true).fill.rgba);
+            const veiled = rects_in(rects, veil.fill.rgba, veil.fillAlpha);
+            expect(veiled.map(({ x1, y1, x2, y2 }) => [x1, y1, x2, y2])).toEqual(strips);
+            for (const box of rects_in(rects, take_ink(true).fill.rgba, take_ink(true).fillAlpha)) {
+                for (const strip of veiled) {
+                    const apart = strip.y2 <= box.y1 || strip.y1 >= box.y2 || strip.x2 <= box.x1 || strip.x1 >= box.x2;
+                    expect(apart).toBe(true);
+                }
+            }
+        });
+
+        it('draws no strip under a single take', async () => {
+            mocks.takeLanes = {
+                lanes: [{ id: 'lane-t', trackId: 't', takes: [take('Take A', 2, 6, true)], activeCompRegions: [] }],
+            };
+
+            const { rects } = await render([track_of('above', 0, []), { ...track_of('t', 1, []), height: 64 }], 160);
+
+            expect(rects_in(rects, take_ink(false).fill.rgba, take_ink(false).fillAlpha)).toEqual([]);
         });
 
         it.each([1, 1.5, 2])('ends a take where its clip ends at ratio %d', async (dpr) => {
@@ -3249,27 +3324,36 @@ describe('createWebGpuRenderer frame composition', () => {
             expect(Math.round(((1 - top) / 2) * 96)).toBe(48 + 48 / 2 + 4 - CLIP_LABEL_ASCENT_CSS_PX);
         });
 
-        describe.each([25, 40, 80])('on a %d px lane', (height) => {
-            it.each([1, 3, 12])('keeps all %d takes inside it, and names them only where one fits', async (count) => {
-                const takes = Array.from({ length: count }, (_unused, index) => take(`Take ${index}`, 2, 6, false));
-                mocks.takeLanes = { lanes: [{ id: 'lane-t', trackId: 't', takes, activeCompRegions: [] }] };
+        // The strips each row leaves room for, by take count.
+        describe.each([
+            { height: 25, strips: { 1: 0, 3: 2, 12: 0 } },
+            { height: 40, strips: { 1: 0, 3: 1, 12: 7 } },
+            { height: 80, strips: { 1: 0, 3: 2, 12: 11 } },
+        ])('on a $height px lane', ({ height, strips }) => {
+            it.each([1, 3, 12] as const)(
+                'keeps all %d takes inside it, and names them only where one fits',
+                async (count) => {
+                    const takes = Array.from({ length: count }, (_unused, index) => take(`Take ${index}`, 2, 6, false));
+                    mocks.takeLanes = { lanes: [{ id: 'lane-t', trackId: 't', takes, activeCompRegions: [] }] };
 
-                const { handles, rects } = await render(
-                    [track_of('above', 0, []), { ...track_of('t', 1, []), height }],
-                    160
-                );
+                    const { handles, rects } = await render(
+                        [track_of('above', 0, []), { ...track_of('t', 1, []), height }],
+                        160
+                    );
 
-                // A fill and four border lines a take, on a lane that starts below a 48 px track.
-                const drawn = take_quads(rects);
-                expect(drawn).toHaveLength(count * 5);
-                expect(Math.min(...drawn.map((rect) => rect.y1))).toBeGreaterThanOrEqual(48);
-                expect(Math.max(...drawn.map((rect) => rect.y2))).toBeLessThanOrEqual(48 + height);
-                expect(drawn.every((rect) => rect.y2 > rect.y1)).toBe(true);
-                const named = handles.labelFillText.mock.calls.filter(([text]) => String(text).startsWith('Take '));
-                // Takes share the lane under the 18 px of the clip's name; a name needs 14 px.
-                const rowHeight = Math.min(16, Math.max(6, height - 20) / count);
-                expect(named).toHaveLength(rowHeight >= 14 ? count : 0);
-            });
+                    // A fill and four border lines a take, and the strips, on a lane that starts below a
+                    // 48 px track.
+                    const drawn = take_quads(rects);
+                    expect(drawn).toHaveLength(count * 5 + strips[count]);
+                    expect(Math.min(...drawn.map((rect) => rect.y1))).toBeGreaterThanOrEqual(48);
+                    expect(Math.max(...drawn.map((rect) => rect.y2))).toBeLessThanOrEqual(48 + height);
+                    expect(drawn.every((rect) => rect.y2 > rect.y1)).toBe(true);
+                    const named = handles.labelFillText.mock.calls.filter(([text]) => String(text).startsWith('Take '));
+                    // Takes share the lane under the 18 px of the clip's name; a name needs 14 px.
+                    const rowHeight = Math.min(16, Math.max(6, height - 20) / count);
+                    expect(named).toHaveLength(rowHeight >= 14 ? count : 0);
+                }
+            );
         });
 
         describe.each([1, 1.5, 2])('with 100 takes at DPR %s', (dpr) => {
@@ -3579,7 +3663,7 @@ describe('createWebGpuRenderer vertex budget', () => {
     });
 
     it('keeps the takes of a visible row and the playhead past the ceiling', async () => {
-        const takes = [0, 1].map((index) => ({
+        const takes = [0, 1, 2].map((index) => ({
             id: `take-${index}`,
             clipId: 'c',
             name: `take-${index}`,
@@ -3593,7 +3677,8 @@ describe('createWebGpuRenderer vertex budget', () => {
         const rects = draw(mixed_rows());
 
         const { fill, fillAlpha } = readTimelinePalette().takeInk('#336699', false);
-        expect(rects_in(rects, fill.rgba, fillAlpha)).toHaveLength(2);
+        // Three fills and the one strip this row has room for.
+        expect(rects_in(rects, fill.rgba, fillAlpha)).toHaveLength(4);
         // The playhead line.
         expect(rects_in(rects, readTimelinePalette().playhead.rgba, 1)).toHaveLength(1);
     });
