@@ -74,9 +74,9 @@ vi.mock('#/components/ui/button', () => ({
     ),
 }));
 
-vi.mock('../../../components/Inspector/InsetPanel', () => ({
-    InsetPanel: ({ children, className }: { children: React.ReactNode; className?: string }) => (
-        <div data-testid="inset-panel" className={className}>
+vi.mock('../../../components/Inspector/SurfaceCard', () => ({
+    SurfaceCard: ({ children, className }: { children: React.ReactNode; className?: string }) => (
+        <div data-testid="surface-card" className={className}>
             {children}
         </div>
     ),
@@ -138,7 +138,7 @@ describe('TrackHeaderSection', () => {
 
     it('should render without crashing', () => {
         render(<TrackHeaderSection track={mockTrack} />);
-        expect(screen.getByTestId('inset-panel')).toBeInTheDocument();
+        expect(screen.getByTestId('surface-card')).toBeInTheDocument();
     });
 
     it('should display track name', () => {

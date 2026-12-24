@@ -14,8 +14,8 @@ import { cn } from '#/utils/Styles/cn';
 import { TRACK_COLOR_PRESETS } from '#/utils/UI/colorPresets';
 
 import { type Track } from '../../../models/TrackViewTypes';
-import { InsetPanel } from '../../components/Inspector/InsetPanel';
 import { MetaText } from '../../components/Inspector/MetaText';
+import { SurfaceCard } from '../../components/Inspector/SurfaceCard';
 
 type TrackHeaderSectionProps = {
     track: Track;
@@ -142,7 +142,7 @@ export const TrackHeaderSection = ({ track }: TrackHeaderSectionProps): ReactEle
 
     return (
         <Stack>
-            <InsetPanel tone="framed" className="space-y-3">
+            <SurfaceCard className="space-y-3">
                 <div>
                     <MetaText className="mb-1 block">Name</MetaText>
                     {editingName ? (
@@ -215,7 +215,7 @@ export const TrackHeaderSection = ({ track }: TrackHeaderSectionProps): ReactEle
                         ))}
                     </Row>
                 </Stack>
-            </InsetPanel>
+            </SurfaceCard>
         </Stack>
     );
 };
