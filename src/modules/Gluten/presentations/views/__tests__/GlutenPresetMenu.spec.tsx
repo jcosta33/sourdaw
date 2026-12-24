@@ -115,13 +115,23 @@ describe('the Gluten preset list', () => {
         expect(kind).toHaveClass('text-text-tertiary');
     });
 
-    it('presses the current row in under a bright name', () => {
+    it('packs the category keys at their own widths, so their text starts where a preset name does', () => {
+        const list = renderOpenList();
+        const categories = within(list).getByRole('group', { name: 'Preset categories' });
+
+        expect(categories).toHaveClass('*:px-2');
+        expect(categories).not.toHaveClass('*:flex-auto');
+    });
+
+    it('fills the current row flat under a bright name', () => {
         const list = renderOpenList('Gentle Glue');
         const current = row(list, /Gentle Glue/);
         const [name, settings, kind] = Array.from(current.children);
 
-        expect(current).toHaveClass('daw-recess', 'focus-visible:outline-2');
-        expect(row(list, /Bus Glue/)).not.toHaveClass('daw-recess');
+        expect(current).toHaveClass('bg-choice-fill', 'focus-visible:outline-2');
+        expect(current).not.toHaveClass('daw-recess');
+        expect(current).not.toHaveClass('hover:bg-choice-fill-hover');
+        expect(row(list, /Bus Glue/)).not.toHaveClass('bg-choice-fill');
         expect(name).toHaveClass('text-text-primary');
         expect(name).not.toHaveClass('text-text-secondary');
         expect(settings).toHaveClass('text-text-tertiary');
@@ -145,14 +155,15 @@ describe('the Gluten preset list', () => {
         expect(within(list).getByRole('group', { name: 'Factory presets' })).toHaveClass('-mr-2');
     });
 
-    it('brightens the name of a row that is not chosen while the pointer is over the row', () => {
+    it('fills a row that is not chosen by half and brightens its name while the pointer is over it', () => {
         const list = renderOpenList('Gentle Glue');
         const idle = row(list, /Bus Glue/);
         const chosen = row(list, /Gentle Glue/);
 
-        expect(idle).toHaveClass('group/preset-row');
-        expect(idle.firstElementChild).toHaveClass('group-hover/preset-row:text-text-primary');
-        expect(chosen.firstElementChild).not.toHaveClass('group-hover/preset-row:text-text-primary');
+        expect(idle).toHaveClass('group/preset-row', 'hover:bg-choice-fill-hover');
+        expect(idle).not.toHaveClass('hover:bg-surface-raised/60');
+        expect(idle.firstElementChild).toHaveClass('group-hover/preset-row:text-choice');
+        expect(chosen.firstElementChild).not.toHaveClass('group-hover/preset-row:text-choice');
     });
 
     it('gives a name its full text to show where it is cut off', () => {
