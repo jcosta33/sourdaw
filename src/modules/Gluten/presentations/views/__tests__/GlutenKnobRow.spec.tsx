@@ -367,4 +367,95 @@ describe('the Gluten tab panel', () => {
         expect(workspace.scrollTop).toBe(0);
         rects.mockRestore();
     });
+
+    /** Chooses Routing and stands its section at `sectionTop` in a workspace from 100 to 300. */
+    function placeRoutingSection(sectionTop: number): HTMLElement {
+        renderPanel();
+        const workspace = screen.getByRole('region', { name: 'Gluten workspace' });
+        chooseTab('Routing');
+        const section = screen.getByRole('tabpanel', { name: 'Routing' }).lastElementChild;
+        if (!section) {
+            throw new Error('Expected the Routing section');
+        }
+        vi.spyOn(workspace, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 100, 300, 200));
+        vi.spyOn(section, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, sectionTop, 300, 400));
+        workspace.scrollTop = 30;
+        return workspace;
+    }
+
+    it('scrolls back to its section when the chosen tab is chosen again', () => {
+        const workspace = placeRoutingSection(350);
+
+        chooseTab('Routing');
+
+        expect(workspace.scrollTop).toBe(280);
+    });
+
+    // The readings stick over the foot of the workspace only while it sets a scroll padding for them.
+    it.each([
+        ['66px', 250, 180],
+        ['66px', 187, 117],
+        ['66px', 186, 30],
+        ['', 250, 30],
+        ['auto', 252, 30],
+        ['auto', 253, 183],
+    ])('with a scroll padding of "%s", a section at %s leaves the scroll at %s', (padding, sectionTop, scrollTop) => {
+        const workspace = placeRoutingSection(sectionTop);
+        // jsdom does not resolve the stylesheet, so the padding stands on the element.
+        workspace.style.setProperty('scroll-padding-bottom', padding);
+
+        chooseTab('Routing');
+
+        expect(workspace.scrollTop).toBe(scrollTop);
+    });
+});
+
+describe('the travel of a knob of the row', () => {
+    // Away from every default, so that a reset has something to change.
+    const MOVED = { attack: 1, release: 900, amount: 20, range: 40, makeup: 6, mix: 0.5 };
+
+    it.each([
+        ['vca', 'Attack', 0.02, 250, 10],
+        ['vca', 'Release', 25, 5000, 300],
+        ['vca', 'Amount', 0, 100, 50],
+        ['vca', 'Range', 0, 60, 15],
+        ['vca', 'Makeup', -12, 24, 0],
+        ['vca', 'Mix', 0, 1, 1],
+        ['fet', 'Attack', 0.02, 2, 2],
+        ['diode', 'Attack', 0.5, 30, 10],
+    ] as const)('on %s runs %s from %s to %s and resets it to %s', (topology, name, min, max, reset) => {
+        renderPanel({ ...MOVED, topology: TOPOLOGY_VALUES[topology] });
+        const control = knob(name);
+
+        expect(control).toHaveAttribute('aria-valuemin', String(min));
+        expect(control).toHaveAttribute('aria-valuemax', String(max));
+        expect(reading(control)).not.toBe(reset);
+
+        fireEvent.doubleClick(control);
+
+        expect(reading(control)).toBe(reset);
+    });
+
+    it.each([
+        ['opto', 'Attack'],
+        ['opto', 'Release'],
+        ['opto', 'Range'],
+        ['fet', 'Range'],
+        ['diode', 'Release'],
+        ['diode', 'Range'],
+    ] as const)('on %s writes nothing for a dimmed %s by double-click, Home or End', (topology, name) => {
+        renderPanel({ ...MOVED, topology: TOPOLOGY_VALUES[topology] });
+        const control = knob(name);
+        const before = structuredClone(glutenStore.value?.a?.patch);
+        updateDeviceParam.mockClear();
+        expect(control).toHaveAttribute('aria-disabled', 'true');
+
+        fireEvent.doubleClick(control);
+        fireEvent.keyDown(control, { key: 'Home' });
+        fireEvent.keyDown(control, { key: 'End' });
+
+        expect(glutenStore.value?.a?.patch).toEqual(before);
+        expect(updateDeviceParam).not.toHaveBeenCalled();
+        expect(undoHistoryStore.value?.past ?? []).toHaveLength(0);
+    });
 });

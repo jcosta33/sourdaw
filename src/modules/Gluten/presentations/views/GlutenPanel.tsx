@@ -197,7 +197,10 @@ function revealSection(workspace: HTMLElement | null, task: HTMLElement | null, 
     }
     const viewport = workspace.getBoundingClientRect();
     const sectionTop = task.getBoundingClientRect().top;
-    if (sectionTop < viewport.top || sectionTop > viewport.bottom - 48) {
+    // The workspace sets this scroll padding only while the readings stick over its foot, as far as they reach.
+    const padding = Number.parseFloat(getComputedStyle(workspace).getPropertyValue('scroll-padding-bottom'));
+    const covered = Number.isNaN(padding) ? 0 : padding;
+    if (sectionTop < viewport.top || sectionTop > viewport.bottom - covered - 48) {
         workspace.scrollTop += sectionTop - viewport.top;
     }
 }
