@@ -7,7 +7,7 @@ import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { getKitCategoryLabel } from './kitCategory';
-import { closeKitsOnEscape } from './kitsKey';
+import { getKitSearchId } from './kitsKey';
 import { type ToasterPanelModel } from './useToasterPanel';
 
 type PanelSectionProps = { panel: ToasterPanelModel };
@@ -107,9 +107,10 @@ function KitColumns({ panel }: PanelSectionProps): ReactElement {
 export const KitShelf = ({ panel }: PanelSectionProps): ReactElement => {
     const found = panel.visiblePresets.length;
     return (
-        <div className="flex h-full flex-col gap-2.5" onKeyDown={(event) => closeKitsOnEscape(event, panel)}>
+        <div className="flex h-full flex-col gap-2.5">
             <Row align="center" gap={2.5}>
                 <DawSearchInput
+                    id={getKitSearchId(panel.deviceId)}
                     type="text"
                     size="sm"
                     value={panel.presetQuery}

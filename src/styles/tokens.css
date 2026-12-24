@@ -279,6 +279,8 @@
     --pad-rest-glow-share: 4%;
     --pad-shadow-chosen: 0 0.5px 0 rgb(255 238 214 / 0.055);
     --pad-shadow-struck: inset 0 3px 7px #000000, inset 0 1.5px 0.5px #020202, 0 0.5px 0 rgb(255 238 214 / 0.016);
+    /* The face colour furthest from a chosen edge, kept beside it while the struck shadow darkens the pad. */
+    --pad-struck-ring: var(--pad-face-top);
     /* An empty step is a hole in the pattern grid. The chosen pad's row is only as far from the others as
      * leaves the weakest hit at 3:1 on it. */
     --color-pad-step-empty: #100e0d;
@@ -643,6 +645,7 @@
     --pad-shadow-struck:
         inset 0 3px 7px rgba(58, 44, 30, 0.35), inset 0 1.55px 0.5px rgba(58, 44, 30, 0.35),
         0 0.5px 0 rgba(255, 253, 249, 0.48);
+    --pad-struck-ring: var(--pad-face-bottom);
     --color-pad-step-empty: #d3c9bd;
     --color-pad-step-empty-chosen: #ccc1b4;
     --color-pad-step-empty-hover: #cabfb2;
