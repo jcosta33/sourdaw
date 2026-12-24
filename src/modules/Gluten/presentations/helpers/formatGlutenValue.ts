@@ -30,6 +30,20 @@ export function formatSpokenHertz(value: number): string {
     return `${hertz} Hz`;
 }
 
+/**
+ * A level or a share as a screen reader says it, for the same reason. It keeps as many decimals as the knob's
+ * finest step needs and drops needless zeros.
+ */
+export function formatSpokenStep(value: number, finestStep: number, unit: 'dB' | '%'): string {
+    const decimals = Math.ceil(-Math.log10(finestStep));
+    const rounded = Number(value.toFixed(decimals));
+    if (unit === '%') {
+        return `${rounded}%`;
+    }
+    const sign = rounded > 0 ? '+' : '';
+    return `${sign}${String(rounded).replace('-', '−')} dB`;
+}
+
 function formatMilliseconds(value: number): string {
     if (value < 1) {
         return `${(value * 1000).toFixed(0)} µs`;
