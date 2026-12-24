@@ -13,17 +13,18 @@ export function resolveCompletedTrackClauseRange(input: {
     reading: SlotReading;
     found: Accumulator;
     carvesOutTrack: boolean;
-    vcaMemberTrackIds: readonly string[];
     requireUniqueTrackOwners: boolean | undefined;
 }): Range | null {
-    const { slot, reading, found, carvesOutTrack, vcaMemberTrackIds, requireUniqueTrackOwners } = input;
+    const { slot, reading, found, carvesOutTrack, requireUniqueTrackOwners } = input;
     if (slot.completeRange === null) {
         return null;
     }
     const resolvesOwner = found.wholeTrackIds.size > 0 || found.controls.size > 0 || carvesOutTrack;
-    const resolvesVcaGroup = vcaMemberTrackIds.length > 0 && reading.unresolved.length === 0;
-    const hasOwners = hasResolvedTrackOwners(reading, requireUniqueTrackOwners) || resolvesVcaGroup;
-    if (hasOwners && resolvesOwner && (reading.controls.length === 0 || carvesOutTrack)) {
+    if (
+        hasResolvedTrackOwners(reading, requireUniqueTrackOwners) &&
+        resolvesOwner &&
+        (reading.controls.length === 0 || carvesOutTrack)
+    ) {
         return slot.completeRange;
     }
     return null;

@@ -55,4 +55,15 @@ function buildVcaGroupMemberMap(context: ProjectContext): Map<string, string[]> 
     );
 }
 
-export const slotReferences = { buildVcaGroupMemberMap, readNonTrackReferences, readVcaMemberTracks } as const;
+/** Whether a reference unambiguously denotes one VCA track and nothing else. */
+function isUniqueVcaReference(reference: NamedRange, vcaTrackIds: ReadonlySet<string>): boolean {
+    const [onlyId] = reference.denotes;
+    return reference.denotes.size === 1 && onlyId !== undefined && vcaTrackIds.has(onlyId);
+}
+
+export const slotReferences = {
+    buildVcaGroupMemberMap,
+    isUniqueVcaReference,
+    readNonTrackReferences,
+    readVcaMemberTracks,
+} as const;

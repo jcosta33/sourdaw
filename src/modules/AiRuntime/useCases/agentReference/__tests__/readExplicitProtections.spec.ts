@@ -3048,18 +3048,76 @@ describe('protected name ranges', () => {
 
 describe('VCA track explicit protections', () => {
     it('includes the VCA track itself alongside its member tracks when protected', () => {
-        const result = readExplicitProtections('leave Strings alone', context);
+        const prompt = 'leave Strings alone';
+        const result = readExplicitProtections(prompt, context);
+        const strict = readExplicitProtections(prompt, context, { requireUniqueTrackOwners: true });
+
         expect(result.protectedTrackIds).toEqual(expect.arrayContaining(['vca-strings', keys.id, bass.id]));
         expect(result.resolvedTrackClauses).toHaveLength(1);
+        expect(strict).toEqual(result);
     });
 
     it('protects a memberless VCA track by its own track id', () => {
         const emptyVca = createTrack('vca-empty', 'Empty VCA', { kind: 'vca' });
         const project: ProjectContext = { ...context, tracks: [...context.tracks, emptyVca] };
-        const result = readExplicitProtections('leave Empty VCA alone', project);
+        const prompt = 'leave Empty VCA alone';
+        const result = readExplicitProtections(prompt, project);
+        const strict = readExplicitProtections(prompt, project, { requireUniqueTrackOwners: true });
 
         expect(result.protectedTrackIds).toEqual(['vca-empty']);
         expect(result.unresolved).toEqual([]);
         expect(result.resolvedTrackClauses).toHaveLength(1);
+        expect(strict).toEqual(result);
     });
+
+    it.each(['leave Drum VCA and Bass alone', 'leave Bass and Drum VCA alone'])(
+        'withholds a mixed VCA and ambiguous non-VCA clause under requireUniqueTrackOwners in "%s"',
+        (prompt) => {
+            const drumVca = createTrack('vca-drums', 'Drum VCA', { kind: 'vca' });
+            const otherBass = createTrack('track-other-bass', 'Bass');
+            const project: ProjectContext = { ...context, tracks: [...context.tracks, drumVca, otherBass] };
+            const original = readExplicitProtections(prompt, project);
+            const strict = readExplicitProtections(prompt, project, { requireUniqueTrackOwners: true });
+
+            expect(original.resolvedTrackClauses).toHaveLength(1);
+            expect(strict.unresolved).toEqual([]);
+            expect(strict.protectedTrackIds).toEqual(expect.arrayContaining(['vca-drums', bass.id, otherBass.id]));
+            expect(strict.resolvedTrackClauses).toEqual([]);
+        }
+    );
+
+    it('withholds a same-name VCA and audio track collision under requireUniqueTrackOwners', () => {
+        const audioStrings = createTrack('track-strings-audio', 'Strings');
+        const project: ProjectContext = { ...context, tracks: [...context.tracks, audioStrings] };
+        const strict = readExplicitProtections('leave Strings alone', project, { requireUniqueTrackOwners: true });
+
+        expect(strict.unresolved).toEqual([]);
+        expect(strict.protectedTrackIds).toEqual(
+            expect.arrayContaining([audioStrings.id, 'vca-strings', keys.id, bass.id])
+        );
+        expect(strict.resolvedTrackClauses).toEqual([]);
+    });
+
+    it('withholds colliding same-name VCA tracks under requireUniqueTrackOwners', () => {
+        const otherStringsVca = createTrack('vca-strings-2', 'Strings', { kind: 'vca' });
+        const project: ProjectContext = { ...context, tracks: [...context.tracks, otherStringsVca] };
+        const strict = readExplicitProtections('leave Strings alone', project, { requireUniqueTrackOwners: true });
+
+        expect(strict.unresolved).toEqual([]);
+        expect(strict.protectedTrackIds).toEqual(
+            expect.arrayContaining(['vca-strings', 'vca-strings-2', keys.id, bass.id])
+        );
+        expect(strict.resolvedTrackClauses).toEqual([]);
+    });
+
+    it.each(['leave Strings and the Bass clip alone', 'leave Strings and Ghost alone'])(
+        'withholds a VCA mixed with an incomplete non-VCA member under requireUniqueTrackOwners in "%s"',
+        (prompt) => {
+            const strict = readExplicitProtections(prompt, context, { requireUniqueTrackOwners: true });
+
+            expect(strict.unresolved).toEqual([]);
+            expect(strict.protectedTrackIds).toEqual(expect.arrayContaining(['vca-strings', keys.id, bass.id]));
+            expect(strict.resolvedTrackClauses).toEqual([]);
+        }
+    );
 });

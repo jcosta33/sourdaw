@@ -215,13 +215,15 @@ function fullyStatesTrackMember(tokens: readonly Token[]): boolean {
     return words.length > 0 && (words.every(isControl) || owner(words.slice(0, trailingControl + 1)));
 }
 
+type TrackOwnerSets = { trackIds: ReadonlySet<string>; vcaTrackIds: ReadonlySet<string> };
+
 /** Track candidates named in full, with mixed object candidates kept outside consumed track-only spans. */
 function readBoundTrackMember(
     member: MemberReading,
     references: readonly NamedRange[],
     range: Range,
-    trackIds: ReadonlySet<string>
-): { member: BoundMember; complete: boolean; uniqueOwner: boolean } | null {
+    ownerSets: TrackOwnerSets
+): { member: BoundMember | null; complete: boolean; uniqueOwner: boolean } | null {
     if (member.kind !== 'bound' || !member.onlyNames) {
         return null;
     }
@@ -234,9 +236,11 @@ function readBoundTrackMember(
     if (memberReferences.length !== 1 || only === undefined) {
         return null;
     }
-    const owners = Array.from(only.denotes).filter((id) => trackIds.has(id));
+    const owners = Array.from(only.denotes).filter((id) => ownerSets.trackIds.has(id));
     if (owners.length === 0) {
-        return null;
+        return slotReferences.isUniqueVcaReference(only, ownerSets.vcaTrackIds)
+            ? { member: null, complete: true, uniqueOwner: true }
+            : null;
     }
     const complete = owners.length === only.denotes.size;
     const uniqueOwner = only.denotes.size === 1;
@@ -290,7 +294,7 @@ function applySlotMember(
     range: MemberRange,
     parsed: ReturnType<typeof parseSlotMember>,
     references: readonly NamedRange[],
-    trackIds: ReadonlySet<string>
+    ownerSets: TrackOwnerSets
 ): void {
     const { member, tokens, complete } = parsed;
     state.reading.complete &&= complete;
@@ -316,7 +320,7 @@ function applySlotMember(
         state.lastOwner = adoptControls(selection, state.pendingControls);
         state.pendingControls = [];
     } else {
-        applyOwnerMember(state, member, (bound) => readBoundTrackMember(bound, references, range, trackIds));
+        applyOwnerMember(state, member, (bound) => readBoundTrackMember(bound, references, range, ownerSets));
     }
     state.namedBefore ||= tokens.some(isBoundToken);
 }
@@ -343,8 +347,10 @@ function applyOwnerMember(
         state.reading.complete &&= owner !== null && owner.complete;
         if (owner !== null) {
             state.reading.uniqueTrackOwners &&= owner.uniqueOwner;
-            state.reading.bound.push(owner.member);
-            state.lastOwner = adoptControls(owner.member, pending);
+            if (owner.member !== null) {
+                state.reading.bound.push(owner.member);
+                state.lastOwner = adoptControls(owner.member, pending);
+            }
         }
     }
 }
@@ -407,11 +413,14 @@ function readSlotMembers(input: {
     familyTrackIds: RoleTrackIds;
 }): SlotReading {
     const { prompt, blanked, masked, slot, references, context, objects, familyTrackIds } = input;
-    const trackIds = new Set(context.tracks.filter((track) => track.kind !== 'vca').map((track) => track.id));
+    const ownerSets: TrackOwnerSets = {
+        trackIds: new Set(context.tracks.filter((track) => track.kind !== 'vca').map((track) => track.id)),
+        vcaTrackIds: new Set(context.tracks.filter((track) => track.kind === 'vca').map((track) => track.id)),
+    };
     const reading: SlotReading = {
         complete: true,
         uniqueTrackOwners: true,
-        nonTrackReferences: slotReferences.readNonTrackReferences(slot, references, trackIds, context),
+        nonTrackReferences: slotReferences.readNonTrackReferences(slot, references, ownerSets.trackIds, context),
         unreadContinuations: [],
         strippedClosers: [],
         lastMemberRead: true,
@@ -440,7 +449,7 @@ function readSlotMembers(input: {
         const parsed = parseSlotMember({ prompt, blanked, masked, slot, range, objects, familyTrackIds });
         const before = readingSignature(state);
         const parkedBefore = reading.unreadContinuations.length;
-        applySlotMember(state, range, parsed, references, trackIds);
+        applySlotMember(state, range, parsed, references, ownerSets);
         // A member parked as an unread continuation after `then` changes the signature but protects nothing.
         const parked = reading.unreadContinuations.length > parkedBefore;
         recordMemberClosers({
@@ -621,18 +630,16 @@ function readProtectionClauses(
             exemptControls(found, wholeBeforeCarveOut, reading.controls);
         }
         wholeBeforeCarveOut = [];
-        let vcaMemberTrackIds: string[] = [];
         if (!slot.exempts) {
             if (slot.strict) {
                 // "Leave the Drums alone otherwise" keeps everything but the request's own targets.
                 protectBoundMembers(reading.bound, found, targetTrackIds, slot.otherwise);
-                vcaMemberTrackIds = slotReferences.readVcaMemberTracks(
+                for (const trackId of slotReferences.readVcaMemberTracks(
                     references,
                     slot,
                     vcaGroups,
                     reading.unreadContinuations
-                );
-                for (const trackId of vcaMemberTrackIds) {
+                )) {
                     found.wholeTrackIds.add(trackId);
                 }
                 wholeBeforeCarveOut = [...found.wholeTrackIds];
@@ -643,7 +650,6 @@ function readProtectionClauses(
             reading,
             found,
             carvesOutTrack,
-            vcaMemberTrackIds,
             requireUniqueTrackOwners: options.requireUniqueTrackOwners,
         });
         if (completedClauseRange !== null) {
