@@ -28,11 +28,11 @@ type MacroMoveRowProps = {
 const CURVE_NAMES: Record<FermenterMacroCurve, string> = { linear: 'Linear', exponential: 'Exponential' };
 
 const SELECT_CLASS_NAME =
-    'pointer-events-auto w-full min-w-0 cursor-pointer appearance-none truncate rounded-micro border-0 bg-transparent p-0 focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden [&>option]:bg-popover [&>option]:text-popover-foreground';
+    'pointer-events-auto h-full w-full min-w-0 cursor-pointer appearance-none truncate rounded-micro border-0 bg-transparent p-0 focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-hidden [&>option]:bg-popover [&>option]:text-popover-foreground';
 
 /** A select with no box: its arrow shows only under the pointer and on focus. */
 const FlatSelect = ({ arrow, children }: { arrow: string; children: ReactNode }): ReactElement => (
-    <span className="group/select relative flex min-w-0 flex-1 items-center">
+    <span className="group/select relative flex h-full min-w-0 flex-1 items-center">
         {children}
         <ChevronDown
             aria-hidden="true"
@@ -85,7 +85,7 @@ export const MacroMoveRow = ({
                 className="absolute inset-0 focus-visible:ring-inset"
             />
             <div className="pointer-events-none relative grid h-full grid-cols-[minmax(0,1fr)_minmax(0,72px)_80px] items-center px-2.5 text-xs @min-[20rem]/moves:grid-cols-[minmax(0,1fr)_96px_92px]">
-                <span className="flex min-w-0 items-center gap-2 text-text-primary">
+                <span className="flex h-full min-w-0 items-center gap-2 text-text-primary">
                     <span aria-hidden="true" className="h-0.5 w-3 shrink-0 rounded-[1px] bg-accent-lavender" />
                     {chosen ? (
                         <FlatSelect arrow="right-0">
@@ -116,7 +116,7 @@ export const MacroMoveRow = ({
                     {amount}
                 </span>
                 {chosen ? (
-                    <span className="flex min-w-0 text-[11px] text-screen-label">
+                    <span className="flex h-full min-w-0 text-[11px] text-screen-label">
                         <FlatSelect arrow="left-0">
                             <select
                                 aria-label="Curve"

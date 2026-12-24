@@ -122,6 +122,44 @@ test.describe('Fermenter macros and their moves', () => {
         expect(await heading.boundingBox()).toEqual(before);
     });
 
+    test('brings a macro’s name back once a dragged knob is let go and left', async ({ page }) => {
+        const column = rig(page);
+        const knob = column.getByRole('slider', { name: 'Motion' });
+        const name = column.getByRole('button', { name: 'Motion', exact: true });
+        const knobBox = await knob.boundingBox();
+        if (!knobBox) {
+            throw new Error('Expected the Motion knob');
+        }
+        const x = knobBox.x + knobBox.width / 2;
+        const y = knobBox.y + knobBox.height / 2;
+
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x, y - 20, { steps: 4 });
+        await expect(name).toHaveCSS('opacity', '0');
+        await page.mouse.up();
+        await column.getByRole('heading', { name: 'Brightness moves' }).hover();
+
+        await expect(name).toHaveCSS('opacity', '1');
+    });
+
+    test('takes a click at the foot of a macro’s tile and over the chosen row’s full height', async ({ page }) => {
+        const column = rig(page);
+        const name = column.getByRole('button', { name: 'Space', exact: true });
+        const tile = await column.locator('[data-macro-unit="Space"]').boundingBox();
+        if (!tile) {
+            throw new Error('Expected the Space tile');
+        }
+
+        await page.mouse.click(tile.x + 3, tile.y + tile.height - 2);
+
+        await expect(name).toHaveAttribute('aria-pressed', 'true');
+        for (const select of ['Target 1', 'Curve']) {
+            const box = await column.getByRole('combobox', { name: select }).boundingBox();
+            expect(Math.round(box?.height ?? 0)).toBe(29);
+        }
+    });
+
     test('keeps the fields four across at full width and every name and value whole when narrow', async ({ page }) => {
         const tops = async (): Promise<number[]> => {
             const boxes = await Promise.all(

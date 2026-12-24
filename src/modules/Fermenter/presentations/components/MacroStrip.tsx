@@ -17,12 +17,13 @@ type MacroStripProps = {
     revealKey?: boolean;
 };
 
-// While the knob is pointed at, focused or dragged, the value takes the name's place; pointing at the name
-// brings the name back.
+// While the knob is pointed at, focused from the keyboard or dragged, the value takes the name's place; pointing
+// at the name brings the name back. The name's `after` box is its hit area: the tile's width, from the knob's
+// foot to the tile's, placed against the tile.
 const NAME_CLASS_NAME =
-    'peer col-start-1 row-start-1 rounded-micro px-0.5 text-[11px] leading-[15px] group-has-[[role=slider]:is(:hover,:focus,[data-dragging])]/macro:opacity-0 hover:opacity-100! focus-visible:opacity-100!';
+    'peer col-start-1 row-start-1 rounded-micro px-0.5 text-[11px] leading-[15px] after:absolute after:inset-x-0 after:bottom-0 after:h-6 group-has-[[role=slider]:is(:hover,:focus-visible,[data-dragging])]/macro:opacity-0 hover:opacity-100! focus-visible:opacity-100!';
 const VALUE_CLASS_NAME =
-    'pointer-events-none col-start-1 row-start-1 font-mono text-[11px] leading-[15px] tabular-nums text-text-primary opacity-0 group-has-[[role=slider]:is(:hover,:focus,[data-dragging])]/macro:opacity-100 peer-hover:opacity-0! peer-focus-visible:opacity-0!';
+    'pointer-events-none col-start-1 row-start-1 font-mono text-[11px] leading-[15px] tabular-nums text-text-primary opacity-0 group-has-[[role=slider]:is(:hover,:focus-visible,[data-dragging])]/macro:opacity-100 peer-hover:opacity-0! peer-focus-visible:opacity-0!';
 const CHOSEN_CLASS_NAME =
     'daw-forced-on bg-choice-fill shadow-[inset_0_1px_var(--color-light-edge),inset_0_-2px_var(--color-accent-lavender)]';
 
@@ -55,7 +56,7 @@ export const MacroStrip = ({ values, chosen, onChoose, onChange, revealKey }: Ma
                         data-macro-unit={label}
                         onFocus={(event) => revealMacroUnit(event.currentTarget)}
                         className={cn(
-                            'group/macro flex min-w-0 scroll-my-2 flex-col items-center gap-1 rounded-[3px] pt-[7px] pb-[5px]',
+                            'group/macro relative flex min-w-0 scroll-my-2 flex-col items-center gap-1 rounded-[3px] pt-[7px] pb-[5px]',
                             isChosen && CHOSEN_CLASS_NAME
                         )}
                     >
