@@ -31,8 +31,10 @@ const GRID_PATH = [1, 2, 3, 4]
 const LEVEL_TICKS = [-48, -36, -24];
 const LABEL_CLASS_NAME =
     'fill-screen-label stroke-screen font-display text-[11px] [paint-order:stroke] [stroke-width:5px] forced-colors:fill-[CanvasText] forced-colors:stroke-[Canvas]';
-// SVG paint is not replaced under forced colours, so each mark names the system colour it takes.
-const GUIDE_FORCED_CLASS_NAME = 'forced-colors:stroke-[GrayText]';
+// SVG paint is not replaced under forced colours, so each mark names the system colour it takes. The guides
+// are the text colour thinned, the grid more than the lines that are read against the curve.
+const GRID_FORCED_CLASS_NAME = 'forced-colors:stroke-[CanvasText] forced-colors:[stroke-opacity:0.2]';
+const GUIDE_FORCED_CLASS_NAME = 'forced-colors:stroke-[CanvasText] forced-colors:[stroke-opacity:0.6]';
 
 function curvePath(settings: GlutenCurveSettings): string {
     const makeupDb = glutenMakeupDb(settings);
@@ -53,7 +55,7 @@ const CurveMarks = ({ settings }: { settings: GlutenCurveSettings }): ReactEleme
                 data-slot="curve-grid"
                 d={GRID_PATH}
                 fill="none"
-                className={cn('stroke-screen-grid', GUIDE_FORCED_CLASS_NAME)}
+                className={cn('stroke-screen-grid', GRID_FORCED_CLASS_NAME)}
             />
             <path
                 data-slot="curve-reference"
@@ -74,7 +76,7 @@ const CurveMarks = ({ settings }: { settings: GlutenCurveSettings }): ReactEleme
                 fill="none"
                 strokeDasharray="3 4"
                 strokeOpacity={0.45}
-                className={cn('stroke-device-gluten forced-colors:[stroke-opacity:1]', GUIDE_FORCED_CLASS_NAME)}
+                className={cn('stroke-device-gluten', GUIDE_FORCED_CLASS_NAME)}
             />
             <path
                 data-slot="curve-line"

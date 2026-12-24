@@ -58,13 +58,14 @@ describe('GlutenCurve', () => {
         }
         expect(mark('curve-line')).toHaveClass('forced-colors:stroke-[CanvasText]');
         expect(mark('curve-fill')).toHaveClass('forced-colors:fill-none');
-        expect(mark('curve-grid')).toHaveClass('forced-colors:stroke-[GrayText]');
-        expect(mark('curve-reference')).toHaveClass('forced-colors:stroke-[GrayText]');
-        expect(mark('curve-reference')).toHaveAttribute('stroke-dasharray', '2 5');
-        expect(mark('curve-threshold')).toHaveClass(
-            'forced-colors:stroke-[GrayText]',
-            'forced-colors:[stroke-opacity:1]'
+        expect(mark('curve-grid')).toHaveClass(
+            'forced-colors:stroke-[CanvasText]',
+            'forced-colors:[stroke-opacity:0.2]'
         );
+        for (const guide of [mark('curve-reference'), mark('curve-threshold')]) {
+            expect(guide).toHaveClass('forced-colors:stroke-[CanvasText]', 'forced-colors:[stroke-opacity:0.6]');
+        }
+        expect(mark('curve-reference')).toHaveAttribute('stroke-dasharray', '2 5');
         expect(mark('curve-threshold')).toHaveAttribute('stroke-dasharray', '3 4');
     });
 
