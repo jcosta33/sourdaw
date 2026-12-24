@@ -164,16 +164,32 @@ function stripState(input: {
     const { track, projectTracks, soloGatedTrackIds, vcaMultiplierByTrackId } = input;
     const activeVca = findActiveVcaTrack(track.vcaGroupId, projectTracks);
     const vcaMultiplier = activeVca ? 1 : (vcaMultiplierByTrackId.get(track.id) ?? 1);
-    return {
+    const state: {
+        gain: number;
+        pan: number;
+        muted: boolean;
+        soloGated: boolean;
+        vcaMultiplier: number;
+        soloed?: boolean;
+        soloSafe?: boolean;
+        vcaId?: string | null;
+    } = {
         gain: track.gain,
         pan: track.pan,
         muted: track.muted,
         soloGated: soloGatedTrackIds.has(track.id),
         vcaMultiplier,
-        ...(track.soloed ? { soloed: true } : {}),
-        ...(track.soloSafe ? { soloSafe: true } : {}),
-        ...(activeVca ? { vcaId: activeVca.id } : {}),
     };
+    if (track.soloed) {
+        state.soloed = true;
+    }
+    if (track.soloSafe) {
+        state.soloSafe = true;
+    }
+    if (activeVca) {
+        state.vcaId = activeVca.id;
+    }
+    return state;
 }
 
 function createStripCommand(input: {

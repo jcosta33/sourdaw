@@ -63,65 +63,66 @@ function syncVcaMembers(store: VcaStateStore, vcaId: string, clearAssignment = f
     }
 }
 
-function applyVcaCommand(store: VcaStateStore, command: WebAudioOfflineVcaCommand): void {
-    switch (command.kind) {
-        case 'create-vca-track':
-            store.vcas.set(command.vcaId, {
-                gain: clampVcaGain(command.gain ?? 1),
-                muted: command.muted ?? false,
-                soloed: command.soloed ?? false,
-            });
-            return;
-        case 'remove-vca-track':
-            store.vcas.delete(command.vcaId);
-            syncVcaMembers(store, command.vcaId, true);
-            return;
-        case 'set-vca-multiplier': {
-            const vca = store.vcas.get(command.vcaId);
-            if (vca) {
-                vca.gain = clampVcaGain(command.multiplier);
-                syncVcaMembers(store, command.vcaId);
-            }
-            return;
-        }
-        case 'set-vca-mute': {
-            const vca = store.vcas.get(command.vcaId);
-            if (vca) {
-                vca.muted = command.muted;
-                syncVcaMembers(store, command.vcaId);
-            }
-            return;
-        }
-        case 'set-vca-solo': {
-            const vca = store.vcas.get(command.vcaId);
-            if (vca) {
-                vca.soloed = command.soloed;
-            }
-            return;
-        }
-        case 'set-strip-vca-assignment': {
-            const meta = store.stripMeta.get(command.trackId);
-            if (meta) {
-                meta.vcaId = command.vcaId;
-                syncStrip(store, command.trackId);
-            }
-            return;
-        }
-        case 'set-strip-solo': {
-            const meta = store.stripMeta.get(command.trackId);
-            if (meta) {
-                meta.soloed = command.soloed;
-            }
-            return;
-        }
-        case 'set-strip-solo-safe': {
-            const meta = store.stripMeta.get(command.trackId);
-            if (meta) {
-                meta.soloSafe = command.soloSafe;
-            }
-            return;
-        }
+function applyStripVcaCommand(
+    store: VcaStateStore,
+    command: Extract<
+        WebAudioOfflineVcaCommand,
+        { kind: 'set-strip-vca-assignment' | 'set-strip-solo' | 'set-strip-solo-safe' }
+    >
+): void {
+    const meta = store.stripMeta.get(command.trackId);
+    if (!meta) {
+        return;
     }
+    if (command.kind === 'set-strip-vca-assignment') {
+        meta.vcaId = command.vcaId;
+        syncStrip(store, command.trackId);
+        return;
+    }
+    if (command.kind === 'set-strip-solo') {
+        meta.soloed = command.soloed;
+        return;
+    }
+    meta.soloSafe = command.soloSafe;
+}
+
+function applyVcaCommand(store: VcaStateStore, command: WebAudioOfflineVcaCommand): void {
+    if (
+        command.kind === 'set-strip-vca-assignment' ||
+        command.kind === 'set-strip-solo' ||
+        command.kind === 'set-strip-solo-safe'
+    ) {
+        applyStripVcaCommand(store, command);
+        return;
+    }
+    if (command.kind === 'create-vca-track') {
+        store.vcas.set(command.vcaId, {
+            gain: clampVcaGain(command.gain ?? 1),
+            muted: command.muted ?? false,
+            soloed: command.soloed ?? false,
+        });
+        return;
+    }
+    if (command.kind === 'remove-vca-track') {
+        store.vcas.delete(command.vcaId);
+        syncVcaMembers(store, command.vcaId, true);
+        return;
+    }
+    const vca = store.vcas.get(command.vcaId);
+    if (!vca) {
+        return;
+    }
+    if (command.kind === 'set-vca-multiplier') {
+        vca.gain = clampVcaGain(command.multiplier);
+        syncVcaMembers(store, command.vcaId);
+        return;
+    }
+    if (command.kind === 'set-vca-mute') {
+        vca.muted = command.muted;
+        syncVcaMembers(store, command.vcaId);
+        return;
+    }
+    vca.soloed = command.soloed;
 }
 
 export function createWebAudioOfflineVcaState(trackStrips: ReadonlyMap<string, OfflineTrackStrip>) {

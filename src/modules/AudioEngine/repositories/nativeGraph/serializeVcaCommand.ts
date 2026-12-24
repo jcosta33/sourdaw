@@ -18,17 +18,39 @@ export type NativeVcaWireCommand =
     | Readonly<{ kind: 'set-strip-solo-safe'; trackId: string; soloSafe: boolean }>
     | Readonly<{ kind: 'set-strip-vca-multiplier'; trackId: string; multiplier: number }>;
 
+function serializeCreateVcaTrack(
+    command: Extract<AudioGraphCommand, { kind: 'create-vca-track' }>
+): Extract<NativeVcaWireCommand, { kind: 'create-vca-track' }> {
+    const wire: {
+        kind: 'create-vca-track';
+        vcaId: string;
+        name?: string;
+        gain?: number;
+        muted?: boolean;
+        soloed?: boolean;
+    } = {
+        kind: 'create-vca-track',
+        vcaId: command.vcaId,
+    };
+    if (command.name !== undefined) {
+        wire.name = command.name;
+    }
+    if (command.gain !== undefined) {
+        wire.gain = command.gain;
+    }
+    if (command.muted !== undefined) {
+        wire.muted = command.muted;
+    }
+    if (command.soloed !== undefined) {
+        wire.soloed = command.soloed;
+    }
+    return wire;
+}
+
 export function serializeVcaCommand(command: AudioGraphCommand): NativeVcaWireCommand | null {
     switch (command.kind) {
         case 'create-vca-track':
-            return {
-                kind: 'create-vca-track',
-                vcaId: command.vcaId,
-                ...(command.name !== undefined ? { name: command.name } : {}),
-                ...(command.gain !== undefined ? { gain: command.gain } : {}),
-                ...(command.muted !== undefined ? { muted: command.muted } : {}),
-                ...(command.soloed !== undefined ? { soloed: command.soloed } : {}),
-            };
+            return serializeCreateVcaTrack(command);
         case 'remove-vca-track':
             return { kind: 'remove-vca-track', vcaId: command.vcaId };
         case 'set-vca-multiplier':

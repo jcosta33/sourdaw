@@ -212,6 +212,62 @@ function collectExcludedDeviceLanes(options: CollectExcludedDeviceLanesOptions):
     return exclusions;
 }
 
+function appendVcaAutomationWrites(input: {
+    vcaTracks: readonly Track[];
+    lanes: readonly AutomationLane[];
+    regionStartSeconds: number;
+    durationSeconds: number;
+    changes: readonly TempoChange[];
+    projectBeatToSeconds: (beat: number) => number;
+    sampleRate: number;
+    slewTickSeconds: number;
+    resolveLaneCeiling: (laneId: string) => number | undefined;
+    entries: LiveAutomationWritesEntry[];
+    exclusions: LiveAutomationWritesExclusion[];
+}): void {
+    const {
+        vcaTracks,
+        lanes,
+        regionStartSeconds,
+        durationSeconds,
+        changes,
+        projectBeatToSeconds,
+        sampleRate,
+        slewTickSeconds,
+        resolveLaneCeiling,
+        entries,
+        exclusions,
+    } = input;
+    if (vcaTracks.length === 0) {
+        return;
+    }
+    const vcaProjected = projectVcaAutomationWrites({
+        vcaTracks,
+        lanes,
+        regionStartSeconds,
+        durationSeconds,
+        changes,
+        projectBeatToSeconds,
+        sampleRate,
+        slewTickSeconds,
+        resolveLaneCeiling,
+    });
+    if (vcaProjected.outcome === 'declined') {
+        exclusions.push({
+            stripId: vcaProjected.trackId,
+            subjectId: vcaProjected.trackId,
+            reason: vcaProjected.reason,
+        });
+        return;
+    }
+    for (const entry of vcaProjected.entries) {
+        entries.push({
+            target: entry.target,
+            writes: entry.writes.map((write) => offsetWrite(write, regionStartSeconds)),
+        });
+    }
+}
+
 export function projectLiveAutomationWrites(input: LiveAutomationWritesInput): LiveAutomationWrites {
     const {
         stripTracks,
@@ -294,33 +350,19 @@ export function projectLiveAutomationWrites(input: LiveAutomationWritesInput): L
         }
     }
 
-    if (vcaTracks.length > 0) {
-        const vcaProjected = projectVcaAutomationWrites({
-            vcaTracks,
-            lanes,
-            regionStartSeconds,
-            durationSeconds,
-            changes,
-            projectBeatToSeconds,
-            sampleRate,
-            slewTickSeconds,
-            resolveLaneCeiling,
-        });
-        if (vcaProjected.outcome === 'declined') {
-            exclusions.push({
-                stripId: vcaProjected.trackId,
-                subjectId: vcaProjected.trackId,
-                reason: vcaProjected.reason,
-            });
-        } else {
-            for (const entry of vcaProjected.entries) {
-                entries.push({
-                    target: entry.target,
-                    writes: entry.writes.map((write) => offsetWrite(write, regionStartSeconds)),
-                });
-            }
-        }
-    }
+    appendVcaAutomationWrites({
+        vcaTracks,
+        lanes,
+        regionStartSeconds,
+        durationSeconds,
+        changes,
+        projectBeatToSeconds,
+        sampleRate,
+        slewTickSeconds,
+        resolveLaneCeiling,
+        entries,
+        exclusions,
+    });
 
     return { entries, exclusions };
 }

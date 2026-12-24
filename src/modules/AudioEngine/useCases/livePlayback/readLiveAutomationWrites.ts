@@ -83,20 +83,28 @@ const NO_AUTOMATION: LiveAutomationWrites = { entries: [], exclusions: [] };
 
 /** The hosted devices the engine is sounding on one strip, in that strip's chain order. */
 function carriedHostedDevices(track: Track): readonly StripAutomationDeviceEntry[] {
-    return track.devices.flatMap((device) =>
-        device.externalInstanceId !== undefined && isDeviceCarriedByNativeSession(track.id, device.id, 'signal-path')
-            ? [{ deviceId: device.id, deviceType: device.type, externalInstanceId: device.externalInstanceId }]
-            : []
-    );
+    return track.devices.flatMap((device) => {
+        if (
+            device.externalInstanceId !== undefined &&
+            isDeviceCarriedByNativeSession(track.id, device.id, 'signal-path')
+        ) {
+            return [{ deviceId: device.id, deviceType: device.type, externalInstanceId: device.externalInstanceId }];
+        }
+        return [];
+    });
 }
 
 /** The built-ins the engine is sounding on one strip, in that strip's chain order. */
 function carriedBuiltinDevices(track: Track): readonly StripAutomationDeviceEntry[] {
-    return track.devices.flatMap((device) =>
-        nativeBuiltinBody(device.type) !== null && isDeviceCarriedByNativeSession(track.id, device.id, 'signal-path')
-            ? [{ deviceId: device.id, deviceType: device.type }]
-            : []
-    );
+    return track.devices.flatMap((device) => {
+        if (
+            nativeBuiltinBody(device.type) !== null &&
+            isDeviceCarriedByNativeSession(track.id, device.id, 'signal-path')
+        ) {
+            return [{ deviceId: device.id, deviceType: device.type }];
+        }
+        return [];
+    });
 }
 
 export type ReadLiveAutomationWritesInput = Readonly<{
@@ -127,12 +135,15 @@ export function readLiveAutomationWrites(input: ReadLiveAutomationWritesInput): 
     const vcaMultiplierByTrackId = new Map(
         stripTracks.map((track): [string, number] => {
             const activeVca = findActiveVcaTrack(track.vcaGroupId, projectTracks);
-            return [
-                track.id,
-                activeVca
-                    ? 1
-                    : deriveVcaMultiplier({ vcaGroupId: track.vcaGroupId, groups: vcaGroups, tracks: projectTracks }),
-            ];
+            let multiplier = 1;
+            if (!activeVca) {
+                multiplier = deriveVcaMultiplier({
+                    vcaGroupId: track.vcaGroupId,
+                    groups: vcaGroups,
+                    tracks: projectTracks,
+                });
+            }
+            return [track.id, multiplier];
         })
     );
     const vcaTracks = projectTracks.filter((track) => track.kind === 'vca' && !track.disabled);

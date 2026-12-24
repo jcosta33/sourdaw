@@ -53,29 +53,29 @@ function renderScheduledMix({ plan, graph, offlineCtx, callbacks }: ScheduleInpu
     });
 }
 
+function buildScheduleProjections(renderContext: ReturnType<typeof resolveOfflineMixPlan>['renderContext']) {
+    return {
+        projectMidiEvents: renderContext.projectMidiEvents,
+        projectPpqEndpoints: renderContext.projectPpqEndpoints,
+        beatAtSecondsFromAnchor: renderContext.beatAtSecondsFromAnchor,
+        resolveTempoAtBeat: renderContext.resolveTempoAtBeat,
+        processYeastMidi: renderContext.processYeastMidi,
+        selectMidiEventProbability: renderContext.selectMidiEventProbability,
+        projectChordPitch: renderContext.projectChordPitch,
+        evaluateAutomationValue: renderContext.evaluateAutomationValue,
+        resolveArticulationId: renderContext.resolveArticulationId,
+        projectClipControllers: renderContext.projectClipControllers,
+        projectChannelBend: renderContext.projectChannelBend,
+    };
+}
+
 export async function scheduleOfflineMix(args: ScheduleInput): Promise<AudioBuffer> {
     const { input, plan, graph, offlineCtx, masterGain, scheduleFrame, callbacks } = args;
     const { onWarning, onProgress, abortSignal } = callbacks;
     const { scheduledTracks, sourceTracks, renderContext } = plan;
-    const {
-        tracks,
-        midi,
-        durationSeconds,
-        regionEndSeconds,
-        defaultTempo,
-        changes,
-        projectMidiEvents,
-        projectPpqEndpoints,
-        beatAtSecondsFromAnchor,
-        resolveTempoAtBeat,
-        processYeastMidi,
-        selectMidiEventProbability,
-        projectChordPitch,
-        evaluateAutomationValue,
-        resolveArticulationId,
-        projectClipControllers,
-        projectChannelBend,
-    } = renderContext;
+    const { tracks, midi, durationSeconds, regionEndSeconds, defaultTempo, changes, projectPpqEndpoints } =
+        renderContext;
+    const projections = buildScheduleProjections(renderContext);
     const { trackStripsById, sendAutomationParamsByTrack, deviceEntriesByTrack } = graph;
     const pendingWorkletEvents: PendingWorkletEvent[] = [];
     let scheduled = 0;
@@ -105,19 +105,7 @@ export async function scheduleOfflineMix(args: ScheduleInput): Promise<AudioBuff
             regionEndSeconds,
             defaultTempo,
             changes,
-            projections: {
-                projectMidiEvents,
-                projectPpqEndpoints,
-                beatAtSecondsFromAnchor,
-                resolveTempoAtBeat,
-                processYeastMidi,
-                selectMidiEventProbability,
-                projectChordPitch,
-                evaluateAutomationValue,
-                resolveArticulationId,
-                projectClipControllers,
-                projectChannelBend,
-            },
+            projections,
             onWarning,
             pendingWorkletEvents,
             // Keep canonical project order for Toaster pad indexes. The

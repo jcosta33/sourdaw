@@ -92,16 +92,31 @@ function buildNativeStripCommands({
     const vcaCommands = buildActiveVcaTrackCommands(projectTracks, renderableTracks);
     const renderableCommands = renderableTracks.map((track): AudioGraphCommand => {
         const activeVca = findActiveVcaTrack(track.vcaGroupId, projectTracks);
-        const state = {
+        const state: {
+            gain: number;
+            pan: number;
+            muted: boolean;
+            soloGated: boolean;
+            vcaMultiplier: number;
+            soloed?: boolean;
+            soloSafe?: boolean;
+            vcaId?: string | null;
+        } = {
             gain: track.gain,
             pan: track.pan,
             muted: track.muted,
             soloGated: soloGatedByTrackId.get(track.id) ?? false,
             vcaMultiplier: activeVca ? 1 : (vcaMultiplierByTrackId.get(track.id) ?? 1),
-            ...(track.soloed ? { soloed: true } : {}),
-            ...(track.soloSafe ? { soloSafe: true } : {}),
-            ...(activeVca ? { vcaId: activeVca.id } : {}),
         };
+        if (track.soloed) {
+            state.soloed = true;
+        }
+        if (track.soloSafe) {
+            state.soloSafe = true;
+        }
+        if (activeVca) {
+            state.vcaId = activeVca.id;
+        }
         const devices = resolveStripDevices(track, captured);
         const shared = {
             name: track.name,

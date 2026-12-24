@@ -47,6 +47,29 @@ function collectVcaRemovals(beforeVcas: VcaMap, afterVcas: VcaMap, controls: Aud
     }
 }
 
+function collectStripSoloControls(input: {
+    trackId: string;
+    old: StripValue;
+    next: StripValue;
+    mayStillApply: (control: StripControl['control']) => boolean;
+    controls: AudioGraphCommand[];
+    submitted: StripControl[];
+}): void {
+    const { trackId, old, next, mayStillApply, controls, submitted } = input;
+    const oldSoloed = Boolean(old.soloed);
+    const nextSoloed = Boolean(next.soloed);
+    if (oldSoloed !== nextSoloed || mayStillApply('soloed')) {
+        controls.push({ kind: 'set-strip-solo', trackId, soloed: nextSoloed });
+        submitted.push({ trackId, control: 'soloed' });
+    }
+    const oldSoloSafe = Boolean(old.soloSafe);
+    const nextSoloSafe = Boolean(next.soloSafe);
+    if (oldSoloSafe !== nextSoloSafe || mayStillApply('soloSafe')) {
+        controls.push({ kind: 'set-strip-solo-safe', trackId, soloSafe: nextSoloSafe });
+        submitted.push({ trackId, control: 'soloSafe' });
+    }
+}
+
 function collectStripVcaAndSoloControls(input: {
     trackId: string;
     old: StripValue;
@@ -62,14 +85,7 @@ function collectStripVcaAndSoloControls(input: {
         controls.push({ kind: 'set-strip-vca-assignment', trackId, vcaId: nextVcaId });
         submitted.push({ trackId, control: 'vcaId' });
     }
-    if ((old.soloed ?? false) !== (next.soloed ?? false) || mayStillApply('soloed')) {
-        controls.push({ kind: 'set-strip-solo', trackId, soloed: next.soloed ?? false });
-        submitted.push({ trackId, control: 'soloed' });
-    }
-    if ((old.soloSafe ?? false) !== (next.soloSafe ?? false) || mayStillApply('soloSafe')) {
-        controls.push({ kind: 'set-strip-solo-safe', trackId, soloSafe: next.soloSafe ?? false });
-        submitted.push({ trackId, control: 'soloSafe' });
-    }
+    collectStripSoloControls(input);
 }
 
 function collectSingleStripControls(input: {

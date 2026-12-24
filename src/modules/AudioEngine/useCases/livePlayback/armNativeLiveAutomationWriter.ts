@@ -242,12 +242,14 @@ function readStripValues(stripTracks: readonly Track[]): LiveAutomationWriterPas
     return new Map(
         currentStripTracks(stripTracks).map((track) => {
             const activeVca = findActiveVcaTrack(track.vcaGroupId, project);
+            let multiplier = 1;
+            if (!activeVca) {
+                multiplier = deriveVcaMultiplier({ vcaGroupId: track.vcaGroupId, groups, tracks: project });
+            }
             return [
                 track.id,
                 {
-                    multiplier: activeVca
-                        ? 1
-                        : deriveVcaMultiplier({ vcaGroupId: track.vcaGroupId, groups, tracks: project }),
+                    multiplier,
                     gain: track.gain,
                     muted: track.disabled || track.muted,
                     soloGated: soloGatedByTrackId.get(track.id) ?? false,

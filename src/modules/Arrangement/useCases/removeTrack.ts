@@ -75,6 +75,38 @@ function removeTakeLanesOfTrack(trackId: string): void {
     }
 }
 
+function detachRemovedVcaMembers(
+    removedTrack: Track,
+    routedTracks: Track[]
+): { tracks: Track[]; formerMemberIds: string[] } {
+    if (removedTrack.kind !== 'vca') {
+        return { tracks: routedTracks, formerMemberIds: [] };
+    }
+    const formerMemberIds: string[] = [];
+    const tracks = routedTracks.map((candidate) => {
+        if (candidate.vcaGroupId !== removedTrack.id) {
+            return candidate;
+        }
+        formerMemberIds.push(candidate.id);
+        return { ...candidate, vcaGroupId: null };
+    });
+    return { tracks, formerMemberIds };
+}
+
+function collectDeferredSidechainRemovals(trackId: string): Array<() => void> {
+    const deferred: Array<() => void> = [];
+    for (const route of getAllSidechainRoutes()) {
+        if (route.sourceTrackId !== trackId && route.targetTrackId !== trackId) {
+            continue;
+        }
+        const deferredRuntimeEffect = removeSidechainRoute(route.id, { deferRuntimeEffect: true });
+        if (deferredRuntimeEffect) {
+            deferred.push(deferredRuntimeEffect);
+        }
+    }
+    return deferred;
+}
+
 export const removeTrack = inject({ eventBus: ArrangementEventBus })(
     ({ eventBus }) =>
         function removeTrack(trackId: string, options: RemoveTrackOptions = {}): RemoveTrackResult {
@@ -108,18 +140,7 @@ export const removeTrack = inject({ eventBus: ArrangementEventBus })(
                 removedOutputId: track.outputId,
                 remainingTracks: survivors,
             });
-            let tracks = routedTracks;
-            const formerMemberIds: string[] = [];
-            if (removedTrack.kind === 'vca') {
-                for (const candidate of routedTracks) {
-                    if (candidate.vcaGroupId === trackId) {
-                        formerMemberIds.push(candidate.id);
-                    }
-                }
-                tracks = routedTracks.map((candidate) =>
-                    candidate.vcaGroupId === trackId ? { ...candidate, vcaGroupId: null } : candidate
-                );
-            }
+            const { tracks, formerMemberIds } = detachRemovedVcaMembers(removedTrack, routedTracks);
             setTrackState({
                 ...state,
                 tracks,
@@ -141,16 +162,7 @@ export const removeTrack = inject({ eventBus: ArrangementEventBus })(
             removeTakeLanesOfTrack(trackId);
 
             // Clean up sidechain routes referencing this track
-            const routes = getAllSidechainRoutes();
-            const deferredSidechainRuntimeEffects: Array<() => void> = [];
-            for (const route of routes) {
-                if (route.sourceTrackId === trackId || route.targetTrackId === trackId) {
-                    const deferredRuntimeEffect = removeSidechainRoute(route.id, { deferRuntimeEffect: true });
-                    if (deferredRuntimeEffect) {
-                        deferredSidechainRuntimeEffects.push(deferredRuntimeEffect);
-                    }
-                }
-            }
+            const deferredSidechainRuntimeEffects = collectDeferredSidechainRemovals(trackId);
 
             // Tear down the engine strips for this track. Without this the
             // BusNode/TrackNode survives in the live graph, still summing and

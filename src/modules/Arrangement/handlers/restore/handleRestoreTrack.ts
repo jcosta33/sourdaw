@@ -31,6 +31,66 @@ import { forgetDiscardedPluginStates, overlayDiscardedPluginStates } from '../tr
 
 import { isRestoreTrackSessionPayload } from './isRestoreTrackSessionPayload';
 
+function restoreTrackSatellitesAndMidi(
+    payload: AppAction<'restoreTrack'>['payload'],
+    restoredTakeLanes: ReturnType<typeof decodeRestoredTrackRows> extends infer R
+        ? R extends { takeLanes: infer L }
+            ? L
+            : never
+        : never
+): void {
+    const {
+        automationLaneSnapshots,
+        clipSatellites,
+        midiNotesByClipId,
+        midiCcByClipId,
+        midiPitchBendByClipId,
+        listOrder,
+    } = payload;
+    if (automationLaneSnapshots.length > 0) {
+        restoreAutomationLanes(automationLaneSnapshots, listOrder?.automationLaneIds);
+    }
+    for (const entry of clipSatellites) {
+        writeClipSatelliteEntry(entry);
+    }
+    const midiClipIds = new Set([
+        ...Object.keys(midiNotesByClipId),
+        ...Object.keys(midiCcByClipId),
+        ...Object.keys(midiPitchBendByClipId),
+    ]);
+    for (const clipId of midiClipIds) {
+        restoreMidiClipData({
+            clipId,
+            notesSnapshot: midiNotesByClipId[clipId] ?? null,
+            controlChangeSnapshot: midiCcByClipId[clipId] ?? null,
+            pitchBendSnapshot: midiPitchBendByClipId[clipId] ?? null,
+        });
+    }
+    for (const lane of restoredTakeLanes) {
+        const laneIds = takeLaneStore.value?.lanes.map(({ id }) => id) ?? [];
+        insertTakeLane(lane, resolveCapturedInsertionIndex(laneIds, lane.id, listOrder?.takeLaneIds), {
+            preserveCliplessTakes: true,
+        });
+    }
+}
+
+function appendRestoredVcaEffects(
+    effects: Array<() => void | Promise<void>>,
+    restoredTrack: Track,
+    allTracks: readonly Track[]
+): void {
+    if (restoredTrack.kind !== 'vca') {
+        return;
+    }
+    const multiplier = restoredTrack.disabled ? 1 : restoredTrack.gain;
+    for (const member of allTracks) {
+        if (member.kind !== 'vca' && member.vcaGroupId === restoredTrack.id) {
+            effects.push(() => engineSetTrackVcaMultiplier(member.id, multiplier));
+        }
+    }
+    effects.push(() => applySoloLogic());
+}
+
 /**
  * Inverse-action handler for `removeTrack`. Replays snapshot data carried in the
  * action payload — does not compute state itself.
@@ -53,11 +113,6 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
             trackParentId,
             wasSelected,
             routingPatches,
-            automationLaneSnapshots,
-            clipSatellites,
-            midiNotesByClipId,
-            midiCcByClipId,
-            midiPitchBendByClipId,
             sidechainRouteSnapshots,
             ownedModulatorSnapshots,
             incomingModulationMappingSnapshots,
@@ -81,40 +136,7 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
             selectedTrackId,
         });
 
-        if (automationLaneSnapshots.length > 0) {
-            restoreAutomationLanes(automationLaneSnapshots, listOrder?.automationLaneIds);
-        }
-
-        for (const entry of clipSatellites) {
-            writeClipSatelliteEntry(entry);
-        }
-
-        const midiClipIds = new Set([
-            ...Object.keys(midiNotesByClipId),
-            ...Object.keys(midiCcByClipId),
-            ...Object.keys(midiPitchBendByClipId),
-        ]);
-        for (const clipId of midiClipIds) {
-            restoreMidiClipData({
-                clipId,
-                notesSnapshot: midiNotesByClipId[clipId] ?? null,
-                controlChangeSnapshot: midiCcByClipId[clipId] ?? null,
-                pitchBendSnapshot: midiPitchBendByClipId[clipId] ?? null,
-            });
-        }
-
-        if (restored.takeLanes.length > 0) {
-            // Merge each captured lane through the shared insert instead of
-            // appending: a projection may have given the track a lane while it
-            // was absent, and a second lane for one track is dead state that
-            // `getTakeLaneForTrack` and the comp resolver never read (#4527).
-            for (const lane of restored.takeLanes) {
-                const laneIds = takeLaneStore.value?.lanes.map(({ id }) => id) ?? [];
-                insertTakeLane(lane, resolveCapturedInsertionIndex(laneIds, lane.id, listOrder?.takeLaneIds), {
-                    preserveCliplessTakes: true,
-                });
-            }
-        }
+        restoreTrackSatellitesAndMidi(alpha.payload, restored.takeLanes);
 
         restoreTrackModulationReferences({
             ownedModulators: ownedModulatorSnapshots,
@@ -148,15 +170,7 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
                         }
                     });
                 }
-                if (restored.track.kind === 'vca') {
-                    const multiplier = restored.track.disabled ? 1 : restored.track.gain;
-                    for (const member of tracks) {
-                        if (member.kind !== 'vca' && member.vcaGroupId === restored.track.id) {
-                            effects.push(() => engineSetTrackVcaMultiplier(member.id, multiplier));
-                        }
-                    }
-                    effects.push(() => applySoloLogic());
-                }
+                appendRestoredVcaEffects(effects, restored.track, tracks);
                 effects.push(
                     ...routingPatches.map((patch) => () => {
                         projectTrackToLiveStrip({ trackId: patch.trackId, deferSidechainWiring: true });
@@ -193,15 +207,7 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
                         }
                     });
                 }
-                if (committedTrack.kind === 'vca') {
-                    const multiplier = committedTrack.disabled ? 1 : committedTrack.gain;
-                    for (const member of committedState.tracks) {
-                        if (member.kind !== 'vca' && member.vcaGroupId === committedTrack.id) {
-                            effects.push(() => engineSetTrackVcaMultiplier(member.id, multiplier));
-                        }
-                    }
-                    effects.push(() => applySoloLogic());
-                }
+                appendRestoredVcaEffects(effects, committedTrack, committedState.tracks);
                 for (const patch of routingPatches) {
                     if (committedState.tracks.some((track) => track.id === patch.trackId)) {
                         effects.push(() => {
