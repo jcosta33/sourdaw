@@ -111,7 +111,10 @@ describe('FloatingDevicePanel device window tab row', () => {
 
         expect(tabRow()).toContainElement(list);
         expect(body()).not.toContainElement(list);
-        expect(tabRow().previousElementSibling).toContainElement(screen.getByRole('button', { name: 'Close Gluten' }));
+        // The area they share follows the title row, and is no box of its own in a window like this one.
+        expect(tabRow().parentElement?.previousElementSibling).toContainElement(
+            screen.getByRole('button', { name: 'Close Gluten' })
+        );
         expect(tabRow().nextElementSibling).toBe(body());
     });
 
@@ -133,6 +136,19 @@ describe('FloatingDevicePanel device window tab row', () => {
             'class',
             'relative z-10 shrink-0 [--daw-tab-strip-end-inset:5px] [--daw-tab-strip-side-padding:var(--device-window-inset)] [&_button]:focus-visible:ring-inset'
         );
+    });
+
+    it('puts the tab row and the body, and not the title row, in what scrolls in a low window', () => {
+        const dialog = renderEditor();
+        const below = screen.getByTestId('floating-device-panel-below-title');
+
+        expect(below).toHaveClass('device-window-below-title');
+        expect(below.parentElement).toBe(dialog);
+        // The stylesheet reads the tab row as the first child and the body as the last.
+        expect(below.firstElementChild).toBe(tabRow());
+        expect(below.lastElementChild).toBe(body());
+        expect(below.children).toHaveLength(2);
+        expect(below).not.toContainElement(screen.getByRole('button', { name: 'Close Gluten' }));
     });
 
     it('draws the tabs in the panel body of a window without a device colour', () => {
