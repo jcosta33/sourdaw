@@ -113,6 +113,149 @@ const pressEscape = (): void => {
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape', code: 'Escape' });
 };
 
+const scroller = (slot: 'preset' | 'actions'): HTMLElement =>
+    screen.getByTestId(`floating-device-panel-${slot}-scroller`);
+
+/** Stands in for layout: returns a way to report that the elements matching a selector changed size. */
+function stubResizeObserver(): (selector: string) => void {
+    const observed = new Map<() => void, Element[]>();
+    vi.stubGlobal(
+        'ResizeObserver',
+        class {
+            measure: () => void;
+            constructor(measure: () => void) {
+                this.measure = measure;
+            }
+            observe(element: Element) {
+                observed.set(this.measure, [...(observed.get(this.measure) ?? []), element]);
+            }
+            disconnect() {
+                observed.delete(this.measure);
+            }
+        }
+    );
+    return (selector) => {
+        act(() => {
+            for (const [measure, elements] of observed) {
+                if (elements.some((element) => element.matches(selector))) {
+                    measure();
+                }
+            }
+        });
+    };
+}
+
+/** Gives every element one width, the window row's among them, and lets it be changed while open. */
+function mockWidth(initial: number): { resizeTo: (width: number) => void } {
+    const resize = stubResizeObserver();
+    let width = initial;
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(() => width);
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(868);
+    return {
+        resizeTo: (next) => {
+            width = next;
+            resize('*');
+        },
+    };
+}
+
+const tabStopNames = (dialog: HTMLElement): string[] =>
+    tabStops(dialog).map((stop) => stop.getAttribute('aria-label') ?? stop.textContent ?? '');
+
+const WIDE_ROW = ['Move Gluten panel', 'Previous preset', 'Next preset', 'Delta', 'Routing', 'Close Gluten'];
+const NARROW_ROW = ['Move Gluten panel', 'Delta', 'Routing', 'Close Gluten', 'Previous preset', 'Next preset'];
+const rowOf = (dialog: HTMLElement): string[] => tabStopNames(dialog).slice(0, WIDE_ROW.length);
+
+describe('FloatingDevicePanel device window row in two lines', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+        vi.unstubAllGlobals();
+    });
+
+    it.each([
+        { width: 318, order: NARROW_ROW },
+        { width: 639, order: NARROW_ROW },
+        { width: 640, order: WIDE_ROW },
+        { width: 1198, order: WIDE_ROW },
+    ])('orders the row by its own width of $width when it opens', ({ width, order }) => {
+        mockWidth(width);
+
+        expect(rowOf(openEditor())).toEqual(order);
+    });
+
+    it('places the name, actions and close on the first line and the preset across the second', () => {
+        mockWidth(318);
+        openEditor();
+        const close = screen.getByRole('button', { name: 'Close Gluten' });
+
+        expect(close.parentElement).toHaveClass(
+            'grid',
+            'grid-cols-[auto_minmax(0,1fr)_auto]',
+            'grid-rows-[auto]',
+            'auto-rows-[minmax(0,1fr)]',
+            'gap-y-1.5'
+        );
+        expect(screen.getByText('Gluten').parentElement).toHaveClass('col-start-1', 'row-start-1', 'min-w-0');
+        expect(scroller('actions')).toHaveClass('col-start-2', 'row-start-1', 'max-h-[max(25cqh,32px)]');
+        expect(close).toHaveClass('col-start-3', 'row-start-1', 'mb-px');
+        expect(close).not.toHaveClass('ml-auto');
+        expect(scroller('preset')).toHaveClass('col-span-3', 'col-start-1', 'row-start-2', 'min-h-0');
+    });
+
+    it('moves the same hosts and content when the width changes, keeping what the panel had drawn', () => {
+        const row = mockWidth(1198);
+        const dialog = openEditor();
+        fireEvent.click(screen.getByRole('button', { name: 'Next preset' }));
+        const routing = screen.getByRole('button', { name: 'Routing' });
+        fireEvent.click(routing);
+        const hosts = Array.from(dialog.querySelectorAll('[data-header-host]'));
+        const delta = screen.getByRole('button', { name: 'Delta' });
+        const [presetHost, actionsHost] = hosts;
+
+        for (const [width, order] of [
+            [318, NARROW_ROW],
+            [1198, WIDE_ROW],
+        ] as const) {
+            row.resizeTo(width);
+
+            expect(rowOf(dialog)).toEqual(order);
+            expect(new Set(dialog.querySelectorAll('[data-header-host]'))).toEqual(new Set(hosts));
+            expect(presetHost).toContainElement(screen.getByText('Factory: Vocal Glue'));
+            expect(actionsHost).toContainElement(delta);
+            expect(screen.getByRole('button', { name: 'Routing' })).toBe(routing);
+            expect(routing).toHaveAttribute('aria-expanded', 'true');
+        }
+    });
+
+    it.each(['Previous preset', 'Delta', 'Close Gluten', 'Move Gluten panel'])(
+        'keeps focus on %s when the row changes between one line and two',
+        (name) => {
+            const row = mockWidth(1198);
+            openEditor();
+            const control = screen.getByRole('button', { name });
+            control.focus();
+
+            row.resizeTo(318);
+            expect(control).toHaveFocus();
+            row.resizeTo(1198);
+            expect(control).toHaveFocus();
+        }
+    );
+
+    it.each([318, 1198])('draws no second line for a row with no slot content at %i wide', (width) => {
+        mockWidth(width);
+        const dialog = renderWindow(<p>Body</p>, 'var(--color-device-gluten)');
+
+        for (const slot of ['preset', 'actions'] as const) {
+            const host = scroller(slot).querySelector('[data-header-host]');
+            expect(scroller(slot)).toHaveClass('has-[>:empty]:hidden');
+            expect(host?.childNodes).toHaveLength(0);
+        }
+        // Only the preset is ever placed on the second line, and an empty one is hidden.
+        expect(Array.from(dialog.querySelectorAll('.row-start-2'))).toEqual(width < 640 ? [scroller('preset')] : []);
+    });
+});
+
 function mockWorkspaceSize(): void {
     vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1568);
     vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(868);
@@ -177,7 +320,7 @@ describe('FloatingDevicePanel device window row', () => {
         const close = screen.getByRole('button', { name: 'Close Gluten' });
 
         expect(close).toHaveAttribute('data-size', 'icon-panel');
-        expect(close).toHaveClass('size-7', 'mb-px', 'ml-2', 'self-center');
+        expect(close).toHaveClass('size-7', 'mb-px', 'self-center', 'ml-auto', 'peer-has-[>:not(:empty)]/actions:ml-2');
         expect(close).toHaveClass("[&_svg:not([class*='size-'])]:size-[15px]");
         expect(close.querySelector('svg')?.getAttribute('class')).not.toMatch(/(^|\s)size-/u);
     });
@@ -191,63 +334,51 @@ describe('FloatingDevicePanel device window row', () => {
         }
         expect(screen.getByRole('button', { name: 'Close Gluten' })).toHaveClass('pointer-events-auto');
 
-        const slots = screen.getByTestId('floating-device-panel-slots');
-        expect(slots.parentElement).toHaveClass('pointer-events-none');
-        for (const area of [slots, ...slots.querySelectorAll('[data-header-host]')]) {
-            expect(area).not.toHaveClass('pointer-events-auto');
+        for (const area of [scroller('preset'), scroller('actions')]) {
+            for (const part of [area, ...area.querySelectorAll('[data-header-host]')]) {
+                expect(part).not.toHaveClass('pointer-events-auto');
+            }
+            expect(area).toHaveClass('pointer-events-none');
         }
-        expect(slots).toHaveClass('@max-[640px]/device-window:has-[[data-header-host]>*]:pointer-events-auto');
     });
 
-    it('takes the pointer on the slot area only while it has something to scroll', () => {
-        const observed = new Map<() => void, Element[]>();
-        vi.stubGlobal(
-            'ResizeObserver',
-            class {
-                measure: () => void;
-                constructor(measure: () => void) {
-                    this.measure = measure;
-                }
-                observe(element: Element) {
-                    observed.set(this.measure, [...(observed.get(this.measure) ?? []), element]);
-                }
-                disconnect() {
-                    observed.delete(this.measure);
-                }
-            }
-        );
+    it.each([
+        { slot: 'preset' as const, side: 'height' as const },
+        { slot: 'preset' as const, side: 'width' as const },
+        { slot: 'actions' as const, side: 'height' as const },
+        { slot: 'actions' as const, side: 'width' as const },
+    ])('takes the pointer on the $slot scroller only while its $side overflows', ({ slot, side }) => {
+        const resize = stubResizeObserver();
         openEditor();
-        const slots = screen.getByTestId('floating-device-panel-slots');
-        let contentHeight = 34;
-        Object.defineProperty(slots, 'clientHeight', { get: () => 34 });
-        Object.defineProperty(slots, 'scrollHeight', { get: () => contentHeight });
+        const area = scroller(slot);
+        const other = scroller(slot === 'preset' ? 'actions' : 'preset');
+        const axis = side === 'height' ? 'Height' : 'Width';
+        let content = 34;
+        Object.defineProperty(area, `client${axis}`, { get: () => 34 });
+        Object.defineProperty(area, `scroll${axis}`, { get: () => content });
         // Slot content that grows or shrinks resizes its host while the scroller keeps its size.
-        const resizeTo = (height: number): void => {
-            contentHeight = height;
-            act(() => {
-                for (const [measure, elements] of observed) {
-                    if (elements.some((element) => element.matches('[data-header-host]'))) {
-                        measure();
-                    }
-                }
-            });
+        const resizeTo = (size: number): void => {
+            content = size;
+            resize('[data-header-host]');
         };
 
         resizeTo(34);
-        expect(slots).not.toHaveClass('pointer-events-auto');
+        expect(area).not.toHaveClass('pointer-events-auto');
         resizeTo(96);
-        expect(slots).toHaveClass('pointer-events-auto');
+        expect(area).toHaveClass('pointer-events-auto');
+        expect(other).not.toHaveClass('pointer-events-auto');
         resizeTo(34);
-        expect(slots).not.toHaveClass('pointer-events-auto');
+        expect(area).not.toHaveClass('pointer-events-auto');
     });
 
-    it('keeps close outside the element that scrolls the slot controls', () => {
+    it('keeps close outside the elements that scroll the slot controls', () => {
         openEditor();
-        const slots = screen.getByTestId('floating-device-panel-slots');
+        const close = screen.getByRole('button', { name: 'Close Gluten' });
 
-        expect(slots).toContainElement(screen.getByRole('button', { name: 'Next preset' }));
-        expect(slots).toContainElement(screen.getByRole('button', { name: 'Delta' }));
-        expect(slots).not.toContainElement(screen.getByRole('button', { name: 'Close Gluten' }));
+        expect(scroller('preset')).toContainElement(screen.getByRole('button', { name: 'Next preset' }));
+        expect(scroller('actions')).toContainElement(screen.getByRole('button', { name: 'Delta' }));
+        expect(scroller('preset')).not.toContainElement(close);
+        expect(scroller('actions')).not.toContainElement(close);
     });
 
     it('moves the window from the move control behind the row and not from a slot control', () => {
