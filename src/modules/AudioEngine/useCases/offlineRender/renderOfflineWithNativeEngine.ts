@@ -104,6 +104,7 @@ import { secondsToFrames } from '../livePlayback/secondsToFrames';
 
 import { admitNativeClipExpansion, MAX_NATIVE_TRACK_CLIPS } from './admitNativeClipExpansion';
 import { answerNativeRenderFailure } from './answerNativeRenderFailure';
+import { applyNativeOfflineBatches } from './applyNativeOfflineBatches';
 import { automationWriteCommand } from './automationWriteCommand';
 import { buildNativeOfflineGraphCommands } from './buildNativeOfflineGraphCommands';
 import { type captureOfflineRenderInput } from './captureOfflineRenderInput';
@@ -118,8 +119,8 @@ import { printedStereoBuffer } from './printedStereoBuffer';
 import { projectNativeClipFade } from './projectNativeClipFade';
 import { projectNativeOfflineMidiCommands } from './projectNativeOfflineMidiCommands';
 import { projectOfflineAudioClipPlaybacks } from './projectOfflineAudioClipPlaybacks';
+import { projectOfflineVcaAutomationCommands } from './projectOfflineVcaAutomationCommands';
 import { projectStripAutomationWrites } from './projectStripAutomationWrites';
-import { projectVcaAutomationWrites } from './projectVcaAutomationWrites';
 import { readNativeOfflineHostedRuntime } from './readNativeOfflineHostedRuntime';
 import { readNativeOfflineMidiSource } from './readNativeOfflineMidiSource';
 import { renderTempoTimeline } from './renderTempoTimeline';
@@ -264,60 +265,8 @@ function resolveOfflineSlewTickSeconds(input: NativeOfflineRenderInput): number 
     );
 }
 
-function projectOfflineVcaAutomationCommands(input: {
-    allProjectTracks: readonly Track[];
-    lanes: Parameters<typeof projectVcaAutomationWrites>[0]['lanes'];
-    regionStartSeconds: number;
-    durationSeconds: number;
-    changes: TempoMapStoreState['changes'];
-    projectBeatToSeconds: (beat: number) => number;
-    sampleRate: number;
-    slewTickSeconds: number;
-}):
-    | Readonly<{ outcome: 'converted'; commands: AudioGraphCommand[] }>
-    | Readonly<{ outcome: 'declined'; reason: string }> {
-    const vcaAutomation = projectVcaAutomationWrites({
-        vcaTracks: input.allProjectTracks.filter((track) => track.kind === 'vca' && !track.disabled),
-        lanes: input.lanes,
-        regionStartSeconds: input.regionStartSeconds,
-        durationSeconds: input.durationSeconds,
-        changes: input.changes,
-        projectBeatToSeconds: input.projectBeatToSeconds,
-        sampleRate: input.sampleRate,
-        slewTickSeconds: input.slewTickSeconds,
-        resolveLaneCeiling: getAutomationLaneCeiling,
-    });
-    if (vcaAutomation.outcome === 'declined') {
-        return { outcome: 'declined', reason: vcaAutomation.reason };
-    }
-    const commands: AudioGraphCommand[] = [];
-    for (const { target, writes } of vcaAutomation.entries) {
-        commands.push(...writeCommands(target, writes));
-    }
-    return { outcome: 'converted', commands };
-}
-
 function resolveAllProjectTracks(input: NativeOfflineRenderInput): readonly Track[] {
     return input.projectTracks ?? input.captured?.renderContext.tracks?.tracks ?? input.renderableTracks;
-}
-
-async function applyOfflineBatches(
-    backend: ReturnType<typeof createNativeOfflineGraphBackend>,
-    batches: readonly { commands: readonly AudioGraphCommand[]; attempt: string }[],
-    abortSignal?: AbortSignal
-): Promise<Readonly<{ outcome: 'declined'; reason: string }> | null> {
-    for (const { commands, attempt } of batches) {
-        checkCancel(abortSignal);
-        if (commands.length === 0) {
-            continue;
-        }
-        const result = await backend.apply({ schemaVersion: 1, commands });
-        if (result.application !== 'applied') {
-            const reason = result.acceptance === 'rejected' ? result.reason : result.application;
-            return { outcome: 'declined', reason: `the native engine refused to ${attempt}: ${reason}` };
-        }
-    }
-    return null;
 }
 
 export async function renderOfflineWithNativeEngine(
@@ -614,7 +563,7 @@ export async function renderOfflineWithNativeEngine(
             { commands: routingCommands, attempt: 'route the outputs and sends' },
             { commands: programmeCommands, attempt: 'schedule the programme' },
         ];
-        const batchFailure = await applyOfflineBatches(backend, batches, abortSignal);
+        const batchFailure = await applyNativeOfflineBatches(backend, batches, abortSignal);
         if (batchFailure) {
             return batchFailure;
         }

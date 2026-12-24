@@ -14,6 +14,11 @@ export type ScheduleOfflineTracksVcaAutomationInput = Readonly<{
     tracks: readonly Track[];
     trackStripsById: ReadonlyMap<string, OfflineTrackStrip>;
     excludeTrackId?: string;
+    excludeTarget?: Readonly<{ trackId: string; includeVca: boolean; includeAutomation: boolean }>;
+    captured?: Readonly<{
+        automationLanes?: readonly AutomationLane[];
+        latency?: LatencyCompensationInput;
+    }>;
     lanes?: readonly AutomationLane[];
     latency?: LatencyCompensationInput;
     durationSeconds: number;
@@ -30,8 +35,9 @@ export function scheduleOfflineTracksVcaAutomation(input: ScheduleOfflineTracksV
         tracks,
         trackStripsById,
         excludeTrackId,
-        lanes = automationStore.value?.lanes ?? [],
-        latency,
+        captured,
+        lanes = captured?.automationLanes ?? automationStore.value?.lanes ?? [],
+        latency = captured?.latency,
         durationSeconds,
         defaultTempo,
         changes,
@@ -43,8 +49,13 @@ export function scheduleOfflineTracksVcaAutomation(input: ScheduleOfflineTracksV
         return;
     }
 
+    const effectiveExcludeTrackId =
+        excludeTrackId ??
+        (input.excludeTarget && !(input.excludeTarget.includeVca && input.excludeTarget.includeAutomation)
+            ? input.excludeTarget.trackId
+            : undefined);
     const targetStrips = tracks.flatMap((track) => {
-        if (excludeTrackId !== undefined && track.id === excludeTrackId) {
+        if (effectiveExcludeTrackId !== undefined && track.id === effectiveExcludeTrackId) {
             return [];
         }
         const strip = trackStripsById.get(track.id);

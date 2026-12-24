@@ -1,4 +1,4 @@
-import { findActiveVcaTrack, getVcaGroupsState, trackStore, type Track } from '#/modules/Arrangement/stores';
+import { getVcaGroupsState, trackStore, type Track } from '#/modules/Arrangement/stores';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { automationSlewTickSecondsForGrain } from '#/utils/automationSlew';
 import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
@@ -24,6 +24,7 @@ import { createOfflineTrackStrip } from './createOfflineTrackStrip';
 import { createScheduleTally } from './createScheduleTally';
 import { cropAndReportRenderedBuffer } from './cropAndReportRenderedBuffer';
 import { destroyOfflineDeviceStrategies } from './destroyOfflineDeviceStrategies';
+import { isTrackMutedWithVca } from './isTrackMutedWithVca';
 import { EMPTY_MIDI_STATE } from './emptyOfflineMidiState';
 import { type RenderedEdgeInfo } from './hasPreEdgeSoundInBuffer';
 import { resolveTrackAdjustmentComposition } from './offlineAdjustmentLayers';
@@ -142,18 +143,6 @@ type RenderTrackSubgraphOfflineInput = {
  * deliverable audio, not previews — carried a caricature of the track instead
  * of its instrument.
  */
-function isTrackMutedWithVca(track: Track, projectTracks: readonly Track[]): boolean {
-    return track.muted || Boolean(findActiveVcaTrack(track.vcaGroupId, projectTracks)?.muted);
-}
-
-function resolveVcaExcludeTrackId(input: {
-    targetTrackId: string;
-    includeTargetVca: boolean;
-    includeAutomation: boolean;
-}): string | undefined {
-    return input.includeTargetVca && input.includeAutomation ? undefined : input.targetTrackId;
-}
-
 export async function renderTrackSubgraphOffline({
     targetTrackId,
     renderTracks,
@@ -557,7 +546,7 @@ export async function renderTrackSubgraphOffline({
             projectTracks,
             tracks: renderTracks,
             trackStripsById,
-            excludeTrackId: resolveVcaExcludeTrackId({ targetTrackId, includeTargetVca, includeAutomation }),
+            excludeTarget: { trackId: targetTrackId, includeVca: includeTargetVca, includeAutomation },
             lanes: captured?.scheduling.automationLanes,
             latency,
             durationSeconds,
