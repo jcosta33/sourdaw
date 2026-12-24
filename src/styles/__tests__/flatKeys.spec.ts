@@ -40,8 +40,8 @@ function positionOf(className: string): number {
     return position;
 }
 
-/** The rule's declarations outside forced colours, and those inside. */
-function ruleOf(className: string): { normal: string; forced: string } {
+/** The rule's declarations outside forced colours, and those inside when it has a forced-colours block. */
+function ruleOf(className: string): { normal: string; forced: string | undefined } {
     const start = positionOf(className);
     const forcedBlock = /@media \(forced-colors: active\) \{([^{}]*)\}/u;
     let depth = 0;
@@ -49,10 +49,19 @@ function ruleOf(className: string): { normal: string; forced: string } {
         depth += css[index] === '{' ? 1 : css[index] === '}' ? -1 : 0;
         if (depth === 0) {
             const rule = css.slice(start, index + 1);
-            return { normal: rule.replace(forcedBlock, ''), forced: forcedBlock.exec(rule)?.[1] ?? '' };
+            return { normal: rule.replace(forcedBlock, ''), forced: forcedBlock.exec(rule)?.[1] };
         }
     }
     throw new Error(`The rule for ${className} does not close`);
+}
+
+/** The forced-colours declarations of a key that must have them: a missing block is a failure, not an empty one. */
+function forcedBlockOf(className: string): string {
+    const { forced } = ruleOf(className);
+    if (forced === undefined) {
+        throw new Error(`The rule for ${className} has no forced-colors block`);
+    }
+    return forced;
 }
 
 describe('flat keys', () => {
@@ -68,7 +77,7 @@ describe('flat keys', () => {
     });
 
     it('gives an idle key a real border under forced colours', () => {
-        expect(ruleOf('daw-key').forced).toContain('border: 1px solid ButtonBorder;');
+        expect(forcedBlockOf('daw-key')).toContain('border: 1px solid ButtonBorder;');
     });
 
     it.each(['daw-key-on', 'daw-key-on-line'])('presses %s into the shared recess, with no border', (utility) => {
@@ -82,13 +91,16 @@ describe('flat keys', () => {
     // A radio, one of several, is matched by none of the lamp's selectors.
     it('draws the lamp only on a key that says by itself whether it is on', () => {
         const selectors = stylesheetRules()
-            .map(({ selector }) => selector)
+            .map(({ selector }) => selector.replaceAll(/\s+/gu, ''))
             .filter((selector) => selector.includes('.daw-lamp'));
 
-        expect(selectors.length).toBeGreaterThan(0);
-        for (const selector of selectors) {
-            expect(selector).toMatch(/aria-pressed|aria-checked/u);
-            expect(selector).not.toContain('radio');
-        }
+        expect(selectors).toEqual([
+            ":is(.daw-lamp,.daw-lamp-over):is([aria-pressed],[role='switch'],[role='checkbox'])",
+            ".daw-lamp-over:is([aria-pressed],[role='switch'],[role='checkbox'])",
+            ":is(.daw-lamp,.daw-lamp-over):is([aria-pressed],[role='switch'],[role='checkbox'])::before",
+            ":is(.daw-lamp,.daw-lamp-over):is([aria-pressed='true'],[role='switch'][aria-checked='true'],[role='checkbox'][aria-checked='true'])::before",
+            ":is(.daw-lamp,.daw-lamp-over):is([aria-pressed],[role='switch'],[role='checkbox'])::before",
+            ":is(.daw-lamp,.daw-lamp-over):is([aria-pressed='true'],[role='switch'][aria-checked='true'],[role='checkbox'][aria-checked='true'])::before",
+        ]);
     });
 });

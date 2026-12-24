@@ -106,6 +106,11 @@ describe('control states', () => {
         expect(declared('background-color')).toBe('Highlight');
     });
 
+    // The foot is absolutely positioned, so the chosen row must be its containing block under forced colours.
+    it('makes the chosen row the containing block of its foot under forced colours', () => {
+        expect(ruleOf('daw-forced-on')).toMatch(/@media \(forced-colors: active\) \{[^{}]*position: relative;/u);
+    });
+
     it.each(focusOutlines)('lets %s outline a control under forced colours', (className) => {
         expect(ruleOf(className)).toMatch(/@media \(forced-colors: active\) \{[^{}]*outline: 2px solid transparent;/u);
     });

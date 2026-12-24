@@ -16,7 +16,14 @@ import { DawSearchInput } from '#/components/daw/DawSearchInput';
 import { Button } from '#/components/ui/button';
 import { Input } from '#/components/ui/input';
 
-import { gradientSurfaces, litKeySurface, textColor, tokenColor, type LitKeyUtility } from '../testing/controlSurfaces';
+import {
+    flatSurface,
+    gradientSurfaces,
+    litKeySurface,
+    textColor,
+    tokenColor,
+    type LitKeyUtility,
+} from '../testing/controlSurfaces';
 import { backgroundPaint } from '../testing/backgroundPaint';
 import { surfaceBackdrops } from '../testing/surfaceBackdrops';
 import { THEMES } from '../testing/themeTokens';
@@ -935,16 +942,15 @@ describe('semantic light theme', () => {
                 // A flat face is its one token, which the grounds below require to be opaque.
                 expect(body, utility).not.toMatch(/(?<![\w-])background-color\s*:(?!\s*var\(--)/u);
             }
-            const groundToken = '--color-recess-floor';
             for (const theme of THEMES) {
-                const grounds = [tokenColor(theme, groundToken), ...gradientSurfaces(theme, 'daw-key')];
+                const grounds = [flatSurface(theme, 'daw-recess'), ...gradientSurfaces(theme, 'daw-key')];
                 for (const ground of grounds) {
                     expect(ground.color, `${theme} ${ground.name}`).toMatch(/^#[0-9a-f]{6}$/iu);
                 }
             }
 
             const surfaces = [
-                tokenColor('light', groundToken),
+                flatSurface('light', 'daw-recess'),
                 ...gradientSurfaces('light', 'daw-key'),
                 litKeySurface('light', chip),
             ];
