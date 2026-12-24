@@ -240,6 +240,16 @@ describe('the two automatic keys', () => {
     });
 });
 
+// jsdom lays nothing out, so this holds the display classes: an inline key adds line spacing under itself.
+describe('the box of an automatic key', () => {
+    it.each(['Auto release', 'Auto gain'])('lays %s out as a block', (name) => {
+        renderPanel();
+
+        expect(key(name)).toHaveClass('flex');
+        expect(key(name)).not.toHaveClass('inline-flex');
+    });
+});
+
 const ROW_CONTROLS = [
     { param: 'attack', locate: () => knob('Attack'), isKey: false },
     { param: 'release', locate: () => knob('Release'), isKey: false },
@@ -310,5 +320,51 @@ describe('the Dynamics tab panel', () => {
         expect(routing).not.toHaveAttribute('aria-owns');
         expect(routing).not.toHaveClass('absolute');
         expect(within(routing).getByRole('slider', { name: 'Link' })).toBeVisible();
+    });
+});
+
+describe('the Gluten tab panel', () => {
+    function chooseTab(name: string): void {
+        fireEvent.click(within(screen.getByRole('tablist')).getByRole('tab', { name }));
+    }
+
+    it('holds the overview and its knobs on Dynamics, and the chosen section on another tab', () => {
+        renderPanel();
+        const panel = screen.getByRole('tabpanel', { name: 'Dynamics' });
+        const overview = within(panel).getByRole('region', { name: 'Gluten dynamics overview' });
+
+        for (const name of ['Threshold', 'Attack', 'Mix']) {
+            expect(within(overview).getByRole('slider', { name })).toBeVisible();
+        }
+
+        chooseTab('Routing');
+
+        expect(screen.getByRole('tabpanel', { name: 'Routing' })).toBe(panel);
+        expect(panel).toContainElement(overview);
+        expect(within(panel).getByRole('slider', { name: 'Link' })).toBeVisible();
+    });
+
+    it('scrolls to the chosen section itself, and back to the top for Dynamics', () => {
+        renderPanel();
+        const workspace = screen.getByRole('region', { name: 'Gluten workspace' });
+        const panel = screen.getByRole('tabpanel', { name: 'Dynamics' });
+        // The section stands below the view; the panel around it starts above it.
+        const rects = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+            if (this === workspace) {
+                return new DOMRect(0, 100, 300, 200);
+            }
+            const isSection = this.parentElement === panel && this.textContent?.includes('Stereo routing');
+            return new DOMRect(0, isSection ? 350 : 0, 300, 400);
+        });
+        workspace.scrollTop = 30;
+
+        chooseTab('Routing');
+
+        expect(workspace.scrollTop).toBe(280);
+
+        chooseTab('Dynamics');
+
+        expect(workspace.scrollTop).toBe(0);
+        rects.mockRestore();
     });
 });

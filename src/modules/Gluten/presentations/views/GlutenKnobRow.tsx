@@ -31,7 +31,8 @@ const AutoKey = ({
             <Button
                 type="button"
                 size="panel"
-                className="w-[118px] aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
+                // As a block: inline, the key would sit on a text line and stand its wrapper 2px taller than itself.
+                className="flex w-[118px] aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
                 aria-pressed={isOn}
                 aria-disabled={gate.isInert || undefined}
                 aria-describedby={reasonId}
@@ -61,7 +62,10 @@ export const GlutenKnobRow = ({ deviceId, patch }: { deviceId: string; patch: Gl
     const attack = clampToRange(patch.attack, attackRange);
 
     return (
-        <div className="flex flex-col gap-3.5 @[40rem]:h-[132px] @[40rem]:flex-row @[40rem]:gap-[18px]">
+        <section
+            aria-label="Compressor controls"
+            className="flex flex-col gap-3.5 @[40rem]:h-[132px] @[40rem]:flex-row @[40rem]:gap-[18px]"
+        >
             <div className="flex min-w-0 flex-col gap-3.5 @[31rem]:flex-row @[31rem]:gap-[18px] @[40rem]:flex-1">
                 <div className="grid shrink-0 grid-cols-[96px_96px] items-end justify-center gap-x-3">
                     <GlutenKnob
@@ -165,6 +169,6 @@ export const GlutenKnobRow = ({ deviceId, patch }: { deviceId: string; patch: Gl
                     onToggle={() => setGlutenParamWithAudio(deviceId, GLUTEN_PARAM_IDS.autoMakeup, !patch.autoMakeup)}
                 />
             </div>
-        </div>
+        </section>
     );
 };

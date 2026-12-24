@@ -185,11 +185,14 @@ const Knob = ({
 
 /** Brings the chosen section back into the workspace's view. Dynamics keeps the overview above it in view too. */
 function revealSection(workspace: HTMLElement | null, task: HTMLElement | null, section: GlutenSection): void {
-    if (!workspace || !task) {
+    if (!workspace) {
         return;
     }
     if (section === 'Dynamics') {
         workspace.scrollTop = 0;
+        return;
+    }
+    if (!task) {
         return;
     }
     const viewport = workspace.getBoundingClientRect();
@@ -210,7 +213,6 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
     const [section, setSection] = useState<GlutenSection>('Dynamics');
     const tabIdPrefix = useId();
     const panelId = useId();
-    const overviewId = useId();
     const workspaceRef = useRef<HTMLElement>(null);
     const sectionRef = useRef<HTMLDivElement>(null);
 
@@ -849,9 +851,16 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                 className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain [--readout-strip-height:94px] @[24rem]:[--readout-strip-height:66px] @[43rem]:[--readout-strip-height:42px] [@container_device-window_(height>=400px)]:scroll-pb-(--readout-strip-height)"
             >
                 {/* Directly inside the scroller, where the shared class can measure the room left of its edge. */}
-                <Stack gap={3} shrink={false} className="device-window-content pt-3.5 pb-3">
+                {/* It is also the panel of every tab: the overview is Dynamics, and stays above the other sections. */}
+                <Stack
+                    gap={3}
+                    shrink={false}
+                    id={panelId}
+                    role="tabpanel"
+                    aria-labelledby={getDawTabId(tabIdPrefix, section)}
+                    className="device-window-content pt-3.5 pb-3"
+                >
                     <section
-                        id={overviewId}
                         aria-label="Gluten dynamics overview"
                         className="flex shrink-0 flex-col gap-[18px] @[46rem]:flex-row @[46rem]:items-start"
                     >
@@ -877,18 +886,11 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                             <GlutenKnobRow deviceId={deviceId} patch={patch} />
                         </div>
                     </section>
-                    <div
-                        ref={sectionRef}
-                        id={panelId}
-                        role="tabpanel"
-                        aria-labelledby={getDawTabId(tabIdPrefix, section)}
-                        // Dynamics is the overview above, so its panel is empty and owns that. Empty, it is taken
-                        // out of the column, where it would still cost a gap.
-                        aria-owns={section === 'Dynamics' ? overviewId : undefined}
-                        className={section === 'Dynamics' ? 'absolute' : 'shrink-0'}
-                    >
-                        {sectionContent}
-                    </div>
+                    {sectionContent === null ? null : (
+                        <div ref={sectionRef} className="shrink-0">
+                            {sectionContent}
+                        </div>
+                    )}
                 </Stack>
                 <GlutenReadoutStrip deviceId={deviceId} />
             </Stack>
