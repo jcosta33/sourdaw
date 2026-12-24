@@ -706,10 +706,15 @@ const AdjustmentLayerRow = ({
     // A focused band stays mounted wherever it sits: unmounting it would drop the focus.
     const rightBound = laneWidth > 0 ? laneWidth : Infinity;
     const bands = regions.map((region) => {
-        const liveRegion =
-            dragPreview && dragPreview.regionId === region.id && region !== EMPTY_RANGE_SENTINEL
-                ? { startBeat: dragPreview.startBeat, endBeat: dragPreview.endBeat }
-                : { startBeat: region.startBeat, endBeat: region.endBeat };
+        let liveRegion = { startBeat: region.startBeat, endBeat: region.endBeat };
+        if (region === EMPTY_RANGE_SENTINEL) {
+            // No regions means the whole song, so the band runs to the lane's right end once that is measured.
+            if (laneWidth > 0) {
+                liveRegion.endBeat = (laneWidth + scrollX) / pixelsPerBeat;
+            }
+        } else if (dragPreview && dragPreview.regionId === region.id) {
+            liveRegion = { startBeat: dragPreview.startBeat, endBeat: dragPreview.endBeat };
+        }
         const left = liveRegion.startBeat * pixelsPerBeat - scrollX;
         const width = Math.max(4, (liveRegion.endBeat - liveRegion.startBeat) * pixelsPerBeat);
         const isInView = left + width > 0 && left < rightBound;
@@ -772,6 +777,9 @@ const AdjustmentLayerRow = ({
                 }
             }}
         >
+            {/* Names the lane on hover. It stands under the bands and keys, and is not an ancestor of the keys,
+                so they show only their own tooltips. */}
+            <div className="absolute inset-0" title={layer.name} aria-hidden="true" />
             <AdjustmentLayerControls
                 enabled={layer.enabled}
                 onToggleEnabled={onToggleEnabled}
@@ -793,6 +801,7 @@ const AdjustmentLayerRow = ({
                     return (
                         <div
                             key={`${layer.id}-full`}
+                            data-full-range=""
                             className={cn(
                                 'pointer-events-none absolute top-px bottom-px rounded-sm',
                                 SIGNAL_TINT_CLASS,
@@ -806,6 +815,7 @@ const AdjustmentLayerRow = ({
                     <AdjustmentRegionBand
                         key={region.id}
                         region={region}
+                        layerName={layer.name}
                         liveRegion={liveRegion}
                         style={bandStyle}
                         pixelsPerBeat={pixelsPerBeat}

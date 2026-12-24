@@ -3,6 +3,6 @@ export const TIMELINE_OVERVIEW_PAINT = {
     ground: '--color-bg-well',
     /** Close in tone to the ground: the shape is context, not a control. */
     shape: { token: '--color-text-tertiary', alpha: 0.2 },
-    /** The view frame: a full-strength 1px edge around a very light fill. */
-    frame: { token: '--color-text-secondary', fillAlpha: 0.06 },
+    /** The view frame: a 1px line, quiet until pointed at or dragged, round a ground lighter than the strip. */
+    frame: { rest: '--color-choice-idle', bright: '--color-text-secondary', ground: '--color-surface-raised' },
 } as const;

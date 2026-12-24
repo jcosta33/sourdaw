@@ -17,6 +17,8 @@ export type FadePreview = { regionId: string; fadeInBeats: number; fadeOutBeats:
 
 type AdjustmentRegionBandProps = {
     region: AdjustmentRegion;
+    /** Shown on hover over the band, since the name drawn over it may be cut. */
+    layerName: string;
     /** The region's beats as drawn, a drag preview's while one is live. */
     liveRegion: { startBeat: number; endBeat: number };
     style: CSSProperties;
@@ -33,6 +35,7 @@ type AdjustmentRegionBandProps = {
 
 export const AdjustmentRegionBand = ({
     region,
+    layerName,
     liveRegion,
     style,
     pixelsPerBeat,
@@ -66,7 +69,10 @@ export const AdjustmentRegionBand = ({
                 onDoubleClick={onDoubleClick}
                 onMouseDown={(e) => onDragStart(e, 'move')}
                 onKeyDown={onKeyDown}
-            />
+            >
+                {/* Inside the button, so a press on it is the button's; hidden, so the name is not read twice. */}
+                <span className="absolute inset-0" title={layerName} aria-hidden="true" />
+            </Button>
             <div
                 role="separator"
                 tabIndex={0}

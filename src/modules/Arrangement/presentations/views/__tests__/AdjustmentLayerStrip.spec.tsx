@@ -429,6 +429,85 @@ describe('AdjustmentLayerStrip', () => {
         });
     });
 
+    describe('the band of a layer with no regions', () => {
+        const fullBand = () => {
+            const band = screen.getByRole('row').querySelector('[data-full-range]');
+            if (!(band instanceof HTMLElement)) {
+                throw new Error('Missing full-range band');
+            }
+            return band;
+        };
+
+        beforeEach(() => {
+            vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 500, 20));
+            mocks.layers = oneLayer();
+        });
+
+        it.each([
+            { reach: 'scrolled to 0', pixelsPerBeat: 20, scrollX: 0, left: '0px', width: '500px' },
+            { reach: 'scrolled past beat 200', pixelsPerBeat: 20, scrollX: 5000, left: '-5000px', width: '5500px' },
+            {
+                reach: 'at a zoom where 200 beats end inside',
+                pixelsPerBeat: 2,
+                scrollX: 0,
+                left: '0px',
+                width: '500px',
+            },
+        ])('runs from beat 0 to the lane’s right end, $reach', ({ pixelsPerBeat, scrollX, left, width }) => {
+            render(<AdjustmentLayerStrip pixelsPerBeat={pixelsPerBeat} scrollX={scrollX} />);
+
+            expect(fullBand()).toHaveStyle({ left, width });
+            expect(screen.getByText('EQ Layer')).toHaveStyle({ left: '0px', width: '500px' });
+        });
+    });
+
+    describe('the full layer name on hover', () => {
+        const hoverTargets = () => screen.getAllByTitle('EQ Layer');
+
+        it('covers the lane without being read out, and a press on it is a press on the lane', () => {
+            mocks.layers = oneLayer();
+            renderStrip();
+            const [lane] = hoverTargets();
+            if (!lane) {
+                throw new Error('Missing lane hover target');
+            }
+
+            expect(lane).toHaveAttribute('aria-hidden', 'true');
+            expect(lane).toHaveClass('absolute', 'inset-0');
+            expect(screen.getByRole('row')).not.toHaveAttribute('title');
+
+            fireEvent.click(lane, { altKey: true, button: 0, clientX: 200 });
+            expect(mocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+                type: 'addAdjustmentRegion',
+                payload: { layerId: 'L1', startBeat: 10, endBeat: 14, blend: 1 },
+            });
+        });
+
+        it('covers a region band from inside its button, so that a press on it is a press on the band', () => {
+            mocks.layers = [layerWithRegion()];
+            renderStrip();
+            const button = screen.getByRole('button', { name: /^Adjustment region/ });
+            const band = within(button).getByTitle('EQ Layer');
+
+            expect(band).toHaveAttribute('aria-hidden', 'true');
+            expect(button).not.toHaveAttribute('title');
+
+            fireEvent.contextMenu(band, { clientX: 60, clientY: 10 });
+            expect(
+                within(screen.getByTestId('adjustment-layer-context-menu')).getByText('Remove Region')
+            ).toBeVisible();
+        });
+
+        it('gives the row’s controls no second tip', () => {
+            mocks.layers = [layerWithRegion()];
+            renderStrip();
+
+            for (const label of ['Disable layer', 'Affected tracks', 'Remove layer']) {
+                expect(screen.getByRole('button', { name: label }).closest('[title]')).toBeNull();
+            }
+        });
+    });
+
     describe('row controls', () => {
         const control = (label: string) => screen.getByRole('button', { name: label });
 

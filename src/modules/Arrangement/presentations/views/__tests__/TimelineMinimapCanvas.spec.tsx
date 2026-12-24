@@ -1,4 +1,4 @@
-import { act, cleanup, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { applyDocumentTheme } from '#/utils/UI/applyDocumentTheme';
@@ -277,28 +277,89 @@ describe('TimelineMinimap canvas sizing and drawing', () => {
         );
     });
 
-    it('marks the visible range with a full-strength secondary-text edge and a very light fill', () => {
-        document.documentElement.style.setProperty('--color-text-secondary', '#123456');
-        const paints: { style: string; alpha: number }[] = [];
-        context.fillRect.mockImplementation(() => {
-            paints.push({ style: context.fillStyle, alpha: context.globalAlpha });
-        });
-        context.strokeRect.mockImplementation(() => {
-            paints.push({ style: context.strokeStyle, alpha: context.globalAlpha });
+    describe('the frame round the visible range', () => {
+        const { rest, bright, ground } = TIMELINE_OVERVIEW_PAINT.frame;
+        const COLORS = { [rest]: '#111111', [bright]: '#eeeeee', [ground]: '#222222' };
+        const lines: string[] = [];
+        const lastLine = () => lines.at(-1);
+        const strip = () => screen.getByTestId('timeline-minimap');
+
+        beforeEach(() => {
+            lines.length = 0;
+            for (const [token, color] of Object.entries(COLORS)) {
+                document.documentElement.style.setProperty(token, color);
+            }
+            context.strokeRect.mockImplementation(() => {
+                lines.push(context.strokeStyle);
+            });
         });
 
-        try {
-            render(<TimelineMinimap height={28} />);
-
-            expect(paints.slice(-2)).toEqual([
-                { style: '#123456', alpha: TIMELINE_OVERVIEW_PAINT.frame.fillAlpha },
-                { style: '#123456', alpha: 1 },
-            ]);
-        } finally {
-            context.fillRect.mockReset();
+        afterEach(() => {
             context.strokeRect.mockReset();
-            document.documentElement.style.removeProperty('--color-text-secondary');
-        }
+            for (const token of Object.keys(COLORS)) {
+                document.documentElement.style.removeProperty(token);
+            }
+        });
+
+        it.each([18, 64])('paints its ground under the song and its line over it, %spx high', (height) => {
+            const paints: string[] = [];
+            context.fillRect.mockImplementation(() => paints.push(context.fillStyle));
+            context.fill.mockImplementation(() => paints.push('song'));
+            context.strokeRect.mockImplementation(() => paints.push(context.strokeStyle));
+
+            try {
+                render(<TimelineMinimap height={height} />);
+
+                expect(paints[1]).toBe('#222222');
+                expect(paints.indexOf('song')).toBeGreaterThan(1);
+                expect(paints.at(-1)).toBe('#111111');
+            } finally {
+                context.fillRect.mockReset();
+                context.fill.mockReset();
+            }
+        });
+
+        it.each([18, 64])('is bright while the pointer is over the strip, %spx high', (height) => {
+            render(<TimelineMinimap height={height} />);
+            expect(lastLine()).toBe('#111111');
+
+            fireEvent.pointerEnter(strip());
+            expect(lastLine()).toBe('#eeeeee');
+
+            fireEvent.pointerLeave(strip());
+            expect(lastLine()).toBe('#111111');
+        });
+
+        it('stays bright while dragged off the strip, until the button is released there', () => {
+            render(<TimelineMinimap height={18} />);
+            fireEvent.pointerEnter(strip());
+            fireEvent.mouseDown(strip(), { button: 0, clientX: 10 });
+
+            fireEvent.pointerLeave(strip());
+            expect(lastLine()).toBe('#eeeeee');
+
+            fireEvent.mouseUp(document.body);
+            expect(lastLine()).toBe('#111111');
+        });
+
+        it('is bright for a press that arrives without the pointer having entered', () => {
+            render(<TimelineMinimap height={18} />);
+            fireEvent.mouseDown(strip(), { button: 0, clientX: 10 });
+            expect(lastLine()).toBe('#eeeeee');
+
+            fireEvent.mouseUp(document.body);
+            expect(lastLine()).toBe('#111111');
+        });
+
+        it('detaches a live drag when it unmounts, so a later release paints nothing', () => {
+            const { unmount } = render(<TimelineMinimap height={18} />);
+            fireEvent.mouseDown(strip(), { button: 0, clientX: 10 });
+            const removed = vi.spyOn(document, 'removeEventListener');
+
+            unmount();
+
+            expect(removed.mock.calls.map(([type]) => type)).toEqual(expect.arrayContaining(['mousemove', 'mouseup']));
+        });
     });
 
     it('draws the viewport highlight over the timeline span, not the minimap width', () => {

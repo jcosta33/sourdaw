@@ -877,4 +877,76 @@ describe('ChordTrackLane', () => {
 
         expect(screen.getByRole('button', { name: 'C' }).closest('[role="menu"]')).not.toBeNull();
     });
+
+    describe('a chord name at the lane’s edges', () => {
+        // A#maj7 is 36px and its short symbol A#M7 24px; at 16px a beat a 4-beat chip is 63px wide.
+        const renderAt = (beat: number, { scrollX = 0, viewportWidth = 1000, duration = 4 } = {}) => {
+            mockChordState = { enabled: false, events: [{ ...oneEvent, beat, duration, root: 10, quality: 'maj7' }] };
+            render(<ChordTrackLane pixelsPerBeat={16} scrollX={scrollX} viewportWidth={viewportWidth} />);
+            return screen.getByRole('button', { name: `A#maj7 chord at beat ${String(beat)}` });
+        };
+
+        const nameOf = (chip: HTMLElement): HTMLElement => {
+            const name = chip.querySelector('span');
+            if (!name) {
+                throw new Error('Missing chord name');
+            }
+            return name;
+        };
+
+        beforeEach(() => {
+            const context = document.createElement('canvas').getContext('2d')!;
+            vi.spyOn(context, 'measureText').mockImplementation(
+                (text: string) => ({ width: text.length * 6 }) as TextMetrics
+            );
+        });
+
+        afterEach(() => {
+            vi.restoreAllMocks();
+        });
+
+        it('leaves a name that is clear of the options key in the middle of its chip', () => {
+            const chip = renderAt(4);
+
+            expect(nameOf(chip)).toHaveTextContent('A#maj7');
+            expect(nameOf(chip).style.left).toBe('');
+        });
+
+        it('moves a name out from under the options key', () => {
+            // The chip runs from 928px; its centred name would end at 977.5px, past the 976px limit.
+            const chip = renderAt(58);
+
+            expect(nameOf(chip)).toHaveTextContent('A#maj7');
+            expect(nameOf(chip).style.left).toBe('-3.5px');
+            expect(chip).toHaveStyle({ left: '928px', width: '63px' });
+        });
+
+        it('shortens a name where only the short symbol is clear of the key', () => {
+            const chip = renderAt(59);
+
+            expect(nameOf(chip)).toHaveTextContent('A#M7');
+            expect(nameOf(chip).style.left).toBe('-13.5px');
+        });
+
+        it('draws no name where no form has room', () => {
+            const chip = renderAt(60);
+
+            expect(nameOf(chip)).toHaveTextContent(/^$/);
+        });
+
+        it('moves a name into view on a chip scrolled past the left end', () => {
+            // The chip runs from -60px to 67px; its centred name would start at -14.5px.
+            const chip = renderAt(0, { scrollX: 60, duration: 8 });
+
+            expect(nameOf(chip)).toHaveTextContent('A#maj7');
+            expect(nameOf(chip).style.left).toBe('16.5px');
+        });
+
+        it('leaves the name centred while the lane is not measured', () => {
+            const chip = renderAt(0, { scrollX: 60, duration: 8, viewportWidth: 0 });
+
+            expect(nameOf(chip)).toHaveTextContent('A#maj7');
+            expect(nameOf(chip).style.left).toBe('');
+        });
+    });
 });

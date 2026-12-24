@@ -123,27 +123,40 @@ function drawShape(
 }
 
 /** The visible range, on whole pixels so that its edge keeps its full contrast. */
-function drawViewFrame(
+function getViewFrameSpan(scale: TimelineOverviewScale, scrollX: number): { left: number; width: number } {
+    const frame = getTimelineOverviewFrame(scale, scrollX);
+    const left = Math.round(frame.left);
+    return { left, width: Math.round(frame.left + frame.width) - left };
+}
+
+/** Painted before the song, so that the song stays visible inside the frame. */
+function drawViewGround(
     ctx: CanvasRenderingContext2D,
     scale: TimelineOverviewScale,
     scrollX: number,
     stripHeight: number
 ): void {
-    const frame = getTimelineOverviewFrame(scale, scrollX);
-    const left = Math.round(frame.left);
-    const width = Math.round(frame.left + frame.width) - left;
-    const color = resolveToken(TIMELINE_OVERVIEW_PAINT.frame.token, UNSTYLED_TOKEN_COLOR);
-
-    ctx.fillStyle = color;
-    ctx.globalAlpha = TIMELINE_OVERVIEW_PAINT.frame.fillAlpha;
+    const { left, width } = getViewFrameSpan(scale, scrollX);
+    ctx.fillStyle = resolveToken(TIMELINE_OVERVIEW_PAINT.frame.ground, UNSTYLED_TOKEN_COLOR);
     ctx.fillRect(left, 0, width, stripHeight);
-    ctx.globalAlpha = 1;
+}
 
-    if (width > 1) {
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 1;
-        ctx.strokeRect(left + 0.5, 0.5, width - 1, stripHeight - 1);
+function drawViewLine(
+    ctx: CanvasRenderingContext2D,
+    scale: TimelineOverviewScale,
+    scrollX: number,
+    stripHeight: number,
+    isBright: boolean
+): void {
+    const { left, width } = getViewFrameSpan(scale, scrollX);
+    if (width <= 1) {
+        return;
     }
+
+    const { rest, bright } = TIMELINE_OVERVIEW_PAINT.frame;
+    ctx.strokeStyle = resolveToken(isBright ? bright : rest, UNSTYLED_TOKEN_COLOR);
+    ctx.lineWidth = 1;
+    ctx.strokeRect(left + 0.5, 0.5, width - 1, stripHeight - 1);
 }
 
 /** Lifts each distinct colour once, however many clips carry it. */
@@ -196,6 +209,10 @@ export const TimelineMinimap = ({
     const shapeRef = useRef<{ tracks: TrackStoreState['tracks']; steps: BusyTrackStep[] } | null>(null);
     const [canvasMetrics, setCanvasMetrics] = useState<CanvasMetrics>({ width: 0, dpr: 1 });
     const themeRevision = useThemeRevision();
+    const [isPointerOver, setIsPointerOver] = useState(false);
+    /** A drag holds the frame bright after the pointer has left the strip. */
+    const [isDragging, setIsDragging] = useState(false);
+    const isFrameBright = isPointerOver || isDragging;
 
     const trackState = useStore(trackStore, defaultTrackState);
     const markerState = useStore(markerStore, defaultMarkerStoreState);
@@ -261,6 +278,7 @@ export const TimelineMinimap = ({
 
         ctx.fillStyle = resolveToken(TIMELINE_OVERVIEW_PAINT.ground, UNSTYLED_TOKEN_COLOR);
         ctx.fillRect(0, 0, canvasWidth, activeHeight);
+        drawViewGround(ctx, scale, scrollX, activeHeight);
 
         if (isCompact) {
             let shape = shapeRef.current;
@@ -269,7 +287,7 @@ export const TimelineMinimap = ({
                 shapeRef.current = shape;
             }
             drawShape(ctx, scale, shape.steps, activeHeight);
-            drawViewFrame(ctx, scale, scrollX, activeHeight);
+            drawViewLine(ctx, scale, scrollX, activeHeight, isFrameBright);
             return;
         }
 
@@ -350,7 +368,7 @@ export const TimelineMinimap = ({
         }
         ctx.globalAlpha = 1;
 
-        drawViewFrame(ctx, scale, scrollX, activeHeight);
+        drawViewLine(ctx, scale, scrollX, activeHeight, isFrameBright);
     }, [
         tracks,
         sections,
@@ -361,6 +379,7 @@ export const TimelineMinimap = ({
         activeHeight,
         isCompact,
         themeRevision,
+        isFrameBright,
     ]);
 
     useLayoutEffect(() => {
@@ -462,6 +481,7 @@ export const TimelineMinimap = ({
         }
 
         isDraggingRef.current = true;
+        setIsDragging(true);
         dragOffsetRef.current = clickX - frameLeft;
 
         const handleMouseMove = (moveEvent: globalThis.MouseEvent) => {
@@ -484,6 +504,7 @@ export const TimelineMinimap = ({
 
         const handleMouseUp = () => {
             isDraggingRef.current = false;
+            setIsDragging(false);
             detachListeners();
             dragCleanupRef.current = null;
         };
@@ -552,6 +573,8 @@ export const TimelineMinimap = ({
                 style={{ height: activeHeight }}
                 onMouseDown={handleMouseDown}
                 onKeyDown={handleKeyDown}
+                onPointerEnter={() => setIsPointerOver(true)}
+                onPointerLeave={() => setIsPointerOver(false)}
                 tabIndex={0}
                 aria-label="Timeline minimap — drag the viewport to scroll, click to jump, or use arrow keys"
                 aria-describedby={sectionDescriptionId}

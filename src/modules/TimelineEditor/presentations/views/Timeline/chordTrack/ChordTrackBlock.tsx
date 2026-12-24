@@ -7,7 +7,7 @@ import { formatChordName } from '#/modules/MIDI/useCases';
 import { useFontRevision } from '#/utils/UI/useFontRevision';
 
 import { fitChordLabel, getChordDisplayName, measureChordLabel } from './chordLabel';
-import { type ChordTrackEvent, type DragState, beatToX, isChordBlockCulled } from './chordTrackModel';
+import { type ChordTrackEvent, type DragState, beatToX, isChordBlockCulled, placeChordName } from './chordTrackModel';
 
 type ChordTrackDragHandlers = Pick<
     ComponentPropsWithoutRef<'div'>,
@@ -31,6 +31,7 @@ type ChordTrackBlockProps = {
     event: ChordTrackEvent;
     x: number;
     width: number;
+    viewportWidth: number;
     pending: boolean;
     expanded: boolean;
     onKeyDown: (keyboardEvent: KeyboardEvent<HTMLButtonElement>, event: ChordTrackEvent) => void;
@@ -41,6 +42,7 @@ const ChordTrackBlock = ({
     event,
     x,
     width,
+    viewportWidth,
     pending,
     expanded,
     onKeyDown,
@@ -50,6 +52,14 @@ const ChordTrackBlock = ({
     const chipWidth = Math.max(width - 1, 0);
     const rootName = formatChordName({ ...event, quality: 'major' });
     const fontRevision = useFontRevision();
+    const measure = (text: string): number => measureChordLabel(text, fontRevision);
+    const name = placeChordName({
+        chipLeft: x,
+        chipWidth,
+        viewportWidth,
+        fit: (innerWidth) => fitChordLabel({ rootName, quality: event.quality }, innerWidth, measure),
+        measure,
+    });
 
     return (
         <Button
@@ -68,13 +78,11 @@ const ChordTrackBlock = ({
             onPointerDown={(pointerEvent) => onPointerDown(pointerEvent, event)}
             title={`${getChordDisplayName(rootName, event.quality)} — ${event.duration} beats`}
         >
-            <span className="text-[11px] leading-[17px] font-normal whitespace-nowrap">
-                {fitChordLabel(
-                    { rootName, quality: event.quality },
-                    // The chip's width less 2px of free room on each side.
-                    chipWidth - 4,
-                    (text) => measureChordLabel(text, fontRevision)
-                )}
+            <span
+                className="relative text-[11px] leading-[17px] font-normal whitespace-nowrap"
+                style={name.offset === 0 ? undefined : { left: name.offset }}
+            >
+                {name.label}
             </span>
         </Button>
     );
@@ -113,6 +121,7 @@ export const ChordTrackBlocks = ({
                     event={event}
                     x={x}
                     width={width}
+                    viewportWidth={viewportWidth}
                     pending={pending}
                     expanded={expandedChordId === event.id}
                     onKeyDown={onChordKeyDown}

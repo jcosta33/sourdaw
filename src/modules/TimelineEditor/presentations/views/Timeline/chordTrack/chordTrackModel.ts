@@ -79,6 +79,58 @@ export const beatToX = (beat: number, pixelsPerBeat: number, scrollX: number): n
 export const isChordBlockCulled = (x: number, width: number, viewportWidth: number): boolean =>
     x + width < -20 || x > viewportWidth + 20;
 
+/** The options key's width, which it takes from the lane's right end while it shows. */
+const OPTIONS_KEY_WIDTH = 24;
+const NAME_EDGE_ROOM = 2;
+
+type ChordNamePlacement = {
+    label: string;
+    /** How far the name stands from the middle of its chip. */
+    offset: number;
+};
+
+type ChordNameInput = {
+    chipLeft: number;
+    chipWidth: number;
+    /** Zero until the lane has been measured. */
+    viewportWidth: number;
+    fit: (innerWidth: number) => string;
+    measure: (text: string) => number;
+};
+
+/** A name stays in the middle of its chip unless that puts it past the lane's left end or under the options key. */
+export function placeChordName({
+    chipLeft,
+    chipWidth,
+    viewportWidth,
+    fit,
+    measure,
+}: ChordNameInput): ChordNamePlacement {
+    const centredLabel = fit(chipWidth - NAME_EDGE_ROOM * 2);
+    if (centredLabel === '' || viewportWidth <= 0) {
+        return { label: centredLabel, offset: 0 };
+    }
+
+    const middle = chipLeft + chipWidth / 2;
+    const clearRight = viewportWidth - OPTIONS_KEY_WIDTH;
+    const halfWidth = measure(centredLabel) / 2;
+    if (middle - halfWidth >= 0 && middle + halfWidth <= clearRight) {
+        return { label: centredLabel, offset: 0 };
+    }
+
+    const roomLeft = Math.max(chipLeft, 0) + NAME_EDGE_ROOM;
+    const roomRight = Math.min(chipLeft + chipWidth, clearRight) - NAME_EDGE_ROOM;
+    const label = fit(roomRight - roomLeft);
+    if (label === '') {
+        return { label, offset: 0 };
+    }
+
+    const labelWidth = measure(label);
+    const centredStart = middle - labelWidth / 2;
+    const start = Math.min(Math.max(centredStart, roomLeft), roomRight - labelWidth);
+    return { label, offset: start - centredStart };
+}
+
 export const findChordEventAtLocalX = (
     events: readonly ChordTrackEvent[],
     localX: number,
