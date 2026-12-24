@@ -21,8 +21,6 @@ import {
     findEmptyHintTrackId,
     drawOrderClips,
     getRowStacking,
-    TAKE_FILL_ALPHA,
-    TAKE_LINE,
     TAKE_NAME_INK,
     type RowGround,
     trackRowGround,
@@ -235,7 +233,7 @@ type LaidTake = {
     label: TimelineLabel | null;
 };
 
-type LaidTakeLane = { lane: TakeLane; trackTop: number; trackBottom: number; takes: LaidTake[] };
+type LaidTakeLane = { lane: TakeLane; trackColor: string; trackTop: number; trackBottom: number; takes: LaidTake[] };
 
 function takeLabel(text: string, box: TakeNameBox, palette: TimelinePalette, dpr: number): TimelineLabel | null {
     const { visible, xCssPx, baselineYCssPx, maxWidthCssPx } = takeNameLayout(box, dpr);
@@ -275,7 +273,7 @@ function layOutTakeLanes(model: TimelineRenderModel, palette: TimelinePalette, s
             const label = takeNameShows(rowHeight) ? takeLabel(take.name, box, palette, dpr) : null;
             return { take, box, label };
         });
-        return [{ lane, trackTop, trackBottom, takes }];
+        return [{ lane, trackColor: track.color, trackTop, trackBottom, takes }];
     });
 }
 
@@ -325,18 +323,17 @@ function drawTakeLanes(
 ): void {
     const perBeat = model.pixelsPerBeat * dpr;
 
-    for (const { lane, trackTop, trackBottom, takes } of takeLanes) {
+    for (const { lane, trackColor, trackTop, trackBottom, takes } of takeLanes) {
         for (const { take, box, label } of takes) {
             const { left, right, top, bottom } = box;
-            const state = take.selected ? 'selected' : 'unselected';
-            const lineInk = palette[TAKE_LINE[state].ink].rgba;
+            const ink = palette.takeInk(trackColor, take.selected);
             const width = takeLinePixels(take.selected, dpr);
             // Border lines no thicker than the box, which keeps them inside it.
             const line = Math.min(width, bottom - top);
 
-            batch.ink(palette.textPrimary.rgba, TAKE_FILL_ALPHA[state]);
+            batch.ink(ink.fill.rgba, ink.fillAlpha);
             batch.rect(left, top, right, bottom);
-            batch.ink(lineInk);
+            batch.ink(ink.line.rgba);
             batch.rect(left, top, right, top + line);
             batch.rect(left, bottom - line, right, bottom);
             batch.rect(left, top, left + width, bottom);

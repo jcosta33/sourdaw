@@ -1,6 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-import { applyTimelineTestTokens, removeTimelineTestTokens } from '../../../__tests__/timelineThemeTokens';
+import {
+    applyShippedTheme,
+    applyTimelineTestTokens,
+    removeShippedTheme,
+    removeTimelineTestTokens,
+} from '../../../__tests__/timelineThemeTokens';
 import { resolveMidiClipFrame } from '../../../models/InlineMidiGeometry';
 import { type ClipRenderModel, type TimelineRenderModel } from '../../../models/TimelineRenderModel';
 import { drawClip as drawClipInRow } from '../clipDrawing';
@@ -984,7 +989,10 @@ describe('drawClip outlines and names', () => {
     const selected = create_test_model({ selectedClipIds: ['audio-clip-1'] });
 
     beforeEach(applyTimelineTestTokens);
-    afterEach(removeTimelineTestTokens);
+    afterEach(() => {
+        removeShippedTheme();
+        removeTimelineTestTokens();
+    });
 
     it.each([{ isGhost: true }, { isLinkedInstance: true }, { generating: true }])(
         'strokes the ring and the dashes of %o wholly inside the clip, the dashes inside the ring',
@@ -1012,6 +1020,17 @@ describe('drawClip outlines and names', () => {
             expect(strokes.map((stroke) => stroke.color)).toContain(readTimelinePalette().lit.css);
         }
     );
+
+    it('keeps the dashes of a generating clip in their own ink in the dark theme', () => {
+        applyShippedTheme('dark');
+        const { ctx, strokes } = recording_ctx();
+
+        drawClip(ctx, clip_of({ generating: true }), create_test_model(), 0, 40);
+
+        const { mark, edge } = readTimelinePalette().clipInk('#000', 'rest');
+        expect(mark.css).not.toBe(edge.css);
+        expect(strokes.filter((stroke) => stroke.dash.length > 0).map((stroke) => stroke.color)).toEqual([mark.css]);
+    });
 
     it('keeps the dashes on the edge of a clip that is not selected', () => {
         const { ctx, strokes } = recording_ctx();

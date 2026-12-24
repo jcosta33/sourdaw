@@ -5,7 +5,12 @@ import { defaultTransportState } from '#/modules/Transport/useCases';
 import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 import { type Rgba } from '#/utils/UI/signalInk';
 
-import { applyTimelineTestTokens, removeTimelineTestTokens } from '../../../__tests__/timelineThemeTokens';
+import {
+    applyShippedTheme,
+    applyTimelineTestTokens,
+    removeShippedTheme,
+    removeTimelineTestTokens,
+} from '../../../__tests__/timelineThemeTokens';
 import {
     forEachMidiNoteRect,
     resolveMidiClipFrame,
@@ -3076,6 +3081,7 @@ describe('createWebGpuRenderer frame composition', () => {
         const tracks = () => [track_of('above', 0, []), { ...track_of('t', 1, [clip_at('c', 0, 12)]), height: 64 }];
 
         afterEach(() => {
+            removeShippedTheme();
             mocks.takeLanes = { lanes: [] };
         });
 
@@ -3123,6 +3129,21 @@ describe('createWebGpuRenderer frame composition', () => {
                 slot(300, 500, 156, 30, false, 1)[0],
             ]);
             expect(rects_in(rects, textSecondary.rgba).map(box_of)).toEqual(slot(300, 500, 156, 30, false, 1).slice(1));
+        });
+
+        it('draws the chosen take of a dark lane in the track colour and veils the others', async () => {
+            applyShippedTheme('dark');
+            mocks.takeLanes = { lanes: [lane_on('t')] };
+
+            const { rects } = await render(tracks(), 160);
+
+            const palette = readTimelinePalette();
+            const chosen = palette.takeInk('#336699', true);
+            const other = palette.takeInk('#336699', false);
+            expect(rects_in(rects, chosen.fill.rgba, 0.65).map(box_of)).toEqual([[50, 94, 150, 109, 0.65]]);
+            expect(rects_in(rects, palette.lane.rgba, 0.6).map(box_of)).toEqual([[150, 78, 250, 93, 0.6]]);
+            expect(rects_in(rects, chosen.line.rgba, 1).map(box_of)).toEqual(slot(50, 150, 94, 15, true, 1).slice(1));
+            expect(rects_in(rects, other.line.rgba, 1).map(box_of)).toEqual(slot(150, 250, 78, 15, false, 1).slice(1));
         });
 
         it('gives the hint to the next empty row when the first one holds takes', async () => {
@@ -3537,6 +3558,8 @@ describe('createWebGpuRenderer vertex budget', () => {
 });
 
 describe('createWebGpuRenderer rows, outlines and playhead', () => {
+    afterEach(removeShippedTheme);
+
     const frame = async (tracks: TrackRenderModel[], view: Partial<TimelineRenderModel> = {}) => {
         const canvas = document.createElement('canvas');
         canvas.width = 400;
@@ -3727,6 +3750,18 @@ describe('createWebGpuRenderer rows, outlines and playhead', () => {
             [51, 12.1, 55, 26.9],
             [144, 12.1, 148, 26.9],
         ]);
+    });
+
+    it('keeps the pulse and dashes of a generating clip in their own ink in the dark theme', async () => {
+        applyShippedTheme('dark');
+        const clip = full_width_clip('c', { startBeat: 2, endBeat: 6, audioBufferId: undefined, generating: true });
+
+        const { rects } = await frame([one_clip_track(0, 40, clip)], {});
+
+        const { mark, edge } = readTimelinePalette().clipInk('#336699', 'rest');
+        expect(mark.rgba).not.toEqual(edge.rgba);
+        expect(rects_in(rects, mark.rgba).length).toBeGreaterThan(4);
+        expect(rects_in(rects, edge.rgba)).toEqual([]);
     });
 
     it('marches the dashes of a generating clip around it, as the dashed path of Canvas runs', async () => {

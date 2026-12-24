@@ -245,7 +245,7 @@ function layOutClip(
 function drawGeneratingClip(drawn: DrawnCanvasClip, now: number): void {
     const { ctx, palette, ink, covers, top, muted, selected } = drawn;
     ctx.globalAlpha = generatingBodyAlpha(now);
-    ctx.fillStyle = ink.edge.css;
+    ctx.fillStyle = ink.mark.css;
     traceClipBody(drawn, top);
     if (covers) {
         fillCoveringBody(drawn, covers, top);
@@ -256,7 +256,7 @@ function drawGeneratingClip(drawn: DrawnCanvasClip, now: number): void {
 
     ctx.globalAlpha = 1;
     ctx.lineDashOffset = -generatingDashShift(now);
-    drawDashes(drawn, ink.edge.css, [GENERATING_DASH_CSS_PX, GENERATING_DASH_CSS_PX]);
+    drawDashes(drawn, ink.mark.css, [GENERATING_DASH_CSS_PX, GENERATING_DASH_CSS_PX]);
     ctx.lineDashOffset = 0;
 
     // The name ink carries the muted fade itself.

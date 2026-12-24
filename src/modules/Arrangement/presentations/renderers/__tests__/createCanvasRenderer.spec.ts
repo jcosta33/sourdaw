@@ -209,6 +209,7 @@ describe('createCanvasRenderer', () => {
     });
 
     afterEach(() => {
+        removeShippedTheme();
         removeTimelineTestTokens();
         vi.restoreAllMocks();
     });
@@ -701,6 +702,26 @@ describe('createCanvasRenderer', () => {
         expect(borders.map((box) => box.width * 2)).toEqual([2, 1]);
     });
 
+    it('draws the chosen take of a dark lane in the track colour and veils the others', () => {
+        applyShippedTheme('dark');
+        const takes = [...takes_of(1, true), { ...takes_of(1)[0]!, id: 'other' }];
+        takeLaneMock.takeLanes = { lanes: [{ trackId: 't1', takes, activeCompRegions: [] }] };
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(400, 200);
+        const { borders, fills } = recordTakes();
+
+        renderer.render(createTestModel({ tracks: [createTestTrack({ id: 't1', index: 0, height: 64 })] }));
+
+        const palette = readTimelinePalette();
+        const chosen = palette.takeInk('#336699', true);
+        const other = palette.takeInk('#336699', false);
+        expect(borders.map((box) => box.ink)).toEqual([chosen.line.css, other.line.css]);
+        expect(fills.filter((fill) => fill.h === 15).map(({ ink, alpha }) => ({ ink, alpha }))).toEqual([
+            { ink: 'rgb(51, 102, 153)', alpha: 0.65 },
+            { ink: palette.lane.css, alpha: 0.6 },
+        ]);
+    });
+
     it('gives the hint to the next empty row when the first one holds takes', () => {
         takeLaneMock.takeLanes = { lanes: [{ trackId: 't0', takes: takes_of(1), activeCompRegions: [] }] };
         const renderer = createCanvasRenderer(canvas);
@@ -773,9 +794,13 @@ describe('createCanvasRenderer', () => {
 
             const palette = readTimelinePalette();
             const line = borders[0]!;
-            const fill = fills.find((entry) => entry.h === 15 && entry.ink === palette.textPrimary.css)!;
+            const fill = fills.find(
+                (entry) => entry.h === 15 && entry.ink === palette.takeInk('#336699', selected).fill.css
+            )!;
             const name = fillTextLog.find((entry) => entry.text === 'Take 0')!;
-            expect(fill.alpha).toBe(selected ? 0.2 : 0.03);
+            const lightAlpha = selected ? 0.2 : 0.03;
+            const darkAlpha = selected ? 0.65 : 0.6;
+            expect(fill.alpha).toBe(theme === 'dark' ? darkAlpha : lightAlpha);
 
             // A comp region is tinted over the take's box and line, and under its name.
             const tints = [

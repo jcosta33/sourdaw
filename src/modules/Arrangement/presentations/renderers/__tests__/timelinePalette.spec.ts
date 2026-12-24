@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { TRACK_COLOR_PRESETS } from '#/utils/UI/colorPresets';
+import { CLIP_COLOR_PRESETS, TRACK_COLOR_PRESETS } from '#/utils/UI/colorPresets';
 
 import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 import { clampRgba, liftSignalColor, mixOklab, parseCssColor, scaleChroma, type Rgba } from '#/utils/UI/signalInk';
@@ -12,8 +12,10 @@ import {
     removeTimelineTestTokens,
 } from '../../../__tests__/timelineThemeTokens';
 import { SECTION_COLORS, TRACK_COLOR_PALETTE } from '../../../models/ColorPalette';
+import { clipFade, clipInkVariant } from '../clipAppearance';
 import { getPlayheadShape } from '../playheadShape';
-import { readTimelinePalette } from '../timelinePalette';
+import { readTimelinePalette, type TimelineInk, type TimelinePalette } from '../timelinePalette';
+import { COMP_REGION_ALPHA } from '../timelineRows';
 
 function luminance([red, green, blue]: Rgba): number {
     const linear = (value: number) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
@@ -108,14 +110,14 @@ const channels = (color: Rgba) => color.slice(0, 3).map((channel) => Math.round(
 describe('clip ink in the dark theme', () => {
     beforeEach(() => applyTheme('dark'));
 
-    // The mockup's color-mix of the stored colour, at 40% and 27% on the body, 70% on the top edge
+    // The mockup's color-mix of the stored colour, at 40% and 27% on the body, 58% on the top edge
     // and 52% on the notes, each over its own ground.
     it('mixes a colour as the mockup does, also one outside sRGB', () => {
         const ink = readTimelinePalette().clipInk('oklch(0.62 0.16 185)', 'rest');
 
         expect(channels(ink.bodyTop.rgba)).toEqual([8, 73, 65]);
         expect(channels(ink.bodyBottom.rgba)).toEqual([16, 50, 45]);
-        expect(channels(ink.edge.rgba)).toEqual([55, 176, 156]);
+        expect(channels(ink.edge.rgba)).toEqual([0, 99, 88]);
         expect(channels(ink.content.rgba)).toEqual([123, 195, 172]);
     });
 
@@ -142,7 +144,7 @@ describe('clip ink in the dark theme', () => {
         expect(onBody).toBeGreaterThanOrEqual(4.5);
         expect(onBody).toBeLessThan(4.6);
         expect(channels(ink.edge.rgba)).toEqual(
-            channels(clampRgba(mixOklab([1, 1, 1, 1], 0.7, parseCssColor('#d8c8b0')!)))
+            channels(clampRgba(mixOklab([1, 1, 1, 1], 0.58, parseCssColor('#171412')!)))
         );
     });
 });
@@ -170,7 +172,7 @@ describe('clip notes on near-black clips in the dark theme', () => {
             );
             expect(onBody, variant).toBeGreaterThanOrEqual(3);
             expect(onBody, variant).toBeLessThan(3.05);
-            expect(channels(ink.edge.rgba)).toEqual(plainMix(color, chroma, 0.7, '#d8c8b0'));
+            expect(channels(ink.edge.rgba)).toEqual(plainMix(color, chroma, 0.58, '#171412'));
         }
     });
 
@@ -182,7 +184,7 @@ describe('clip notes on near-black clips in the dark theme', () => {
             for (const [variant, chroma] of VARIANTS) {
                 const ink = palette.clipInk(color, variant);
                 expect(channels(ink.content.rgba), variant).toEqual(plainMix(color, chroma, 0.52, '#f3e2c8'));
-                expect(channels(ink.edge.rgba), variant).toEqual(plainMix(color, chroma, 0.7, '#d8c8b0'));
+                expect(channels(ink.edge.rgba), variant).toEqual(plainMix(color, chroma, 0.58, '#171412'));
             }
         }
     );
@@ -264,3 +266,215 @@ describe.each(['dark', 'light'] as const)('timeline contrast in the %s theme', (
         }
     });
 });
+
+/** The colours a musician can give a track or a clip from the app. */
+const OFFERED_COLOURS = [
+    ...new Set([...TRACK_COLOR_PALETTE, ...SECTION_COLORS, ...TRACK_COLOR_PRESETS, ...CLIP_COLOR_PRESETS]),
+];
+
+const over = (ink: Rgba, alpha: number, ground: Rgba): Rgba => [
+    ink[0] * alpha + ground[0] * (1 - alpha),
+    ink[1] * alpha + ground[1] * (1 - alpha),
+    ink[2] * alpha + ground[2] * (1 - alpha),
+    1,
+];
+
+const CLIP_LOOKS = [false, true].flatMap((muted) =>
+    [false, true].flatMap((selected) => [false, true].map((ghost) => ({ muted, selected, ghost })))
+);
+
+/** Every body a clip of `color` can show, over the lane, with the content thinned behind a name on it. */
+function clipGrounds(palette: TimelinePalette, color: string): { body: Rgba; edge: Rgba; underName: Rgba }[] {
+    const lane = palette.lane.rgba;
+    return CLIP_LOOKS.flatMap(({ muted, selected, ghost }) => {
+        const ink = palette.clipInk(color, clipInkVariant(muted, selected));
+        const fade = clipFade(muted, ghost);
+        return [ink.bodyTop, ink.bodyBottom].map((paint) => {
+            const body = over(paint.rgba, fade.body, lane);
+            return {
+                body,
+                edge: over(ink.edge.rgba, fade.body, lane),
+                underName: over(ink.content.rgba, fade.content * fade.underName, body),
+            };
+        });
+    });
+}
+
+describe('the selected clip ring in the dark theme', () => {
+    beforeEach(() => applyTheme('dark'));
+
+    it('stands at 3:1 or better against the lane and every clip body and edge', () => {
+        const palette = readTimelinePalette();
+        const ratios = OFFERED_COLOURS.flatMap((color) =>
+            clipGrounds(palette, color).flatMap(({ body, edge }) => [
+                contrast(palette.lit.rgba, body),
+                contrast(palette.lit.rgba, edge),
+            ])
+        );
+
+        expect(contrast(palette.lit.rgba, palette.lane.rgba)).toBeGreaterThanOrEqual(3);
+        expect(Math.min(...ratios)).toBeGreaterThanOrEqual(3);
+        // Brought down as far as that allows.
+        expect(Math.min(...ratios)).toBeLessThan(3.6);
+    });
+
+    it('keeps the generating outline and pulse on the ink they had, clear of the lane', () => {
+        const palette = readTimelinePalette();
+
+        const ink = palette.clipInk('#336699', 'rest');
+
+        expect(channels(ink.mark.rgba)).toEqual(
+            channels(clampRgba(mixOklab(parseCssColor('#336699')!, 0.7, parseCssColor('#d8c8b0')!)))
+        );
+        for (const color of TRACK_COLOR_PALETTE) {
+            expect(contrast(palette.clipInk(color, 'rest').mark.rgba, palette.lane.rgba)).toBeGreaterThanOrEqual(3);
+        }
+    });
+});
+
+describe('takes in the dark theme', () => {
+    beforeEach(() => applyTheme('dark'));
+
+    it.each(OFFERED_COLOURS)('draws the chosen take of a %s track in its own colour and veils the others', (color) => {
+        const palette = readTimelinePalette();
+
+        const chosen = palette.takeInk(color, true);
+        const other = palette.takeInk(color, false);
+
+        expect(channels(chosen.fill.rgba)).toEqual(channels(clampRgba(parseCssColor(color)!)));
+        expect(channels(other.fill.rgba)).toEqual(channels(palette.lane.rgba));
+        // Neither outline is near white, and the other takes' is grey where the chosen one's is coloured.
+        expect(luminance(chosen.line.rgba)).toBeLessThan(luminance(palette.textSecondary.rgba));
+        expect(luminance(other.line.rgba)).toBeLessThan(luminance(palette.textSecondary.rgba));
+        expect(channels(other.line.rgba)).not.toEqual(channels(chosen.line.rgba));
+    });
+
+    it.each(OFFERED_COLOURS)('keeps the outlines at about 3:1 and the names at 4.5:1 on a %s clip', (color) => {
+        const palette = readTimelinePalette();
+
+        for (const selected of [true, false]) {
+            const take = palette.takeInk(color, selected);
+            const grounds = clipGrounds(palette, color);
+            const under = [
+                ...grounds.map(({ body }) => body),
+                ...grounds.map(({ body }) => over(take.fill.rgba, take.fillAlpha, body)),
+                palette.lane.rgba,
+            ];
+            const comp = (colour: Rgba) => over(palette.comp.rgba, COMP_REGION_ALPHA, colour);
+            const lines = under.flatMap((ground) => [
+                contrast(take.line.rgba, ground),
+                contrast(comp(take.line.rgba), comp(ground)),
+            ]);
+            expect(Math.min(...lines)).toBeGreaterThanOrEqual(3);
+            expect(Math.min(...lines)).toBeLessThan(3.6);
+            for (const { underName } of grounds) {
+                const behind = comp(over(take.fill.rgba, take.fillAlpha, underName));
+                expect(contrast(palette.textPrimary.rgba, behind)).toBeGreaterThanOrEqual(4.5);
+            }
+        }
+    });
+
+    it('sets the chosen take apart from another of the same clip', () => {
+        const palette = readTimelinePalette();
+        const ratios = TRACK_COLOR_PALETTE.map((color) => {
+            const body = palette.clipInk(color, 'rest').bodyBottom.rgba;
+            const [chosen, other] = [true, false].map((selected) => {
+                const take = palette.takeInk(color, selected);
+                return over(take.fill.rgba, take.fillAlpha, body);
+            });
+            return separation(chosen!, other!);
+        });
+
+        expect(Math.min(...ratios)).toBeGreaterThanOrEqual(15);
+    });
+});
+
+describe('the light theme', () => {
+    beforeEach(() => applyTheme('light'));
+
+    // Recorded before the dark theme's lines were faded.
+    it('draws every colour as it did', () => {
+        const palette = readTimelinePalette();
+
+        const tokens = Object.fromEntries(
+            LIGHT_TOKEN_NAMES.map((name) => [name, palette[name].css] satisfies [string, string])
+        );
+        expect(tokens).toEqual(LIGHT_TOKENS);
+        expect(palette.clipMark.css).toBe(LIGHT_TOKENS.clipEdge);
+    });
+
+    it('mixes every clip as it did, and marks a generating clip with its edge', () => {
+        const palette = readTimelinePalette();
+        const hex = (part: TimelineInk) =>
+            channels(part.rgba)
+                .map((channel) => channel.toString(16).padStart(2, '0'))
+                .join('');
+
+        const drawn = TRACK_COLOR_PALETTE.map((color) =>
+            (['rest', 'selected', 'muted', 'mutedSelected'] as const)
+                .map((variant) => {
+                    const ink = palette.clipInk(color, variant);
+                    expect(ink.mark.css).toBe(ink.edge.css);
+                    return [ink.bodyTop, ink.bodyBottom, ink.edge, ink.content].map(hex).join(' ');
+                })
+                .join(' | ')
+        );
+
+        expect(drawn).toEqual(LIGHT_CLIPS);
+    });
+
+    it('draws takes in the text inks', () => {
+        const palette = readTimelinePalette();
+
+        expect(palette.takeInk('#336699', true)).toEqual({
+            fill: palette.textPrimary,
+            fillAlpha: 0.2,
+            line: palette.textPrimary,
+        });
+        expect(palette.takeInk('#336699', false)).toEqual({
+            fill: palette.textPrimary,
+            fillAlpha: 0.03,
+            line: palette.textSecondary,
+        });
+    });
+});
+
+const LIGHT_TOKENS = {
+    lane: '#ded8cf',
+    folderRow: '#e3ddd4',
+    folderLane: '#e3ddd4',
+    gridBar: 'rgba(61, 50, 42, 0.16)',
+    gridBeat: 'rgba(61, 50, 42, 0.07)',
+    rowLine: 'rgba(61, 50, 42, 0.12)',
+    lit: '#5a2c12',
+    bodyTopGround: '#f5f1eb',
+    bodyBottomGround: '#e9e4dc',
+    noteGround: '#292521',
+    clipEdge: '#3d322a',
+    clipName: '#292521',
+    playhead: '#5a2c12',
+    playheadGlow: 'rgba(226, 164, 90, 0.45)',
+    textPrimary: '#292521',
+    textSecondary: '#4c4540',
+    textTertiary: '#5f5750',
+    selection: '#305f88',
+    ghost: '#53406b',
+    linked: '#0f343a',
+    comp: '#1b6339',
+};
+const LIGHT_TOKEN_NAMES = Object.keys(LIGHT_TOKENS) as (keyof typeof LIGHT_TOKENS)[];
+
+const LIGHT_CLIPS = [
+    'aec6de bdcbd8 456b94 3a5572 | 99b9d9 abc0d5 456b94 3a5572 | bcc4cb c6c9cb 5d6a78 4a545e | abb7c2 b8bec4 5d6a78 4a545e',
+    'e7b4b0 e4bfb8 9c4d4c 78403f | e2a29e e1b0aa 9c4d4c 78403f | d3bdb9 d6c4be 805f5b 644c49 | c9aeaa ceb8b2 805f5b 644c49',
+    'b0ccaf becfb7 47754a 3b5c3d | 9bc19d acc6a9 47754a 3b5c3d | bdc6b8 c6cbbe 5f6d5b 4b5649 | acbaaa b8c0b2 5f6d5b 4b5649',
+    'd9be9e dac5ac 8a5e28 6a4c27 | d1ae87 d3b899 8a5e28 6a4c27 | cdc1b2 d1c7ba 786450 5d5041 | c1b2a1 c8bbac 786450 5d5041',
+    'c9bcdc cfc4d6 735c91 5a4a6f | bdacd7 c4b7d3 735c91 5a4a6f | c6c0cb cdc6ca 6e6377 564f5d | b9b1c1 c1bac3 6e6377 564f5d',
+    'dcb6c9 dcc0ca 8c5275 6c445c | d4a5bf d6b1c2 8c5275 6c445c | cebec3 d2c5c5 7a606b 5f4d55 | c3afb7 c9b8bc 7a606b 5f4d55',
+    'a7cbca b8ceca 327475 2e5b5c | 8fc0c0 a4c5c2 327475 2e5b5c | b9c6c3 c4cac5 596d6c 475655 | a8b9b7 b5c0bc 596d6c 475655',
+    'e1b9a5 dfc2b1 945638 724631 | daa890 dbb4a0 945638 724631 | d0bfb5 d4c6bb 7d6255 614e44 | c5b0a5 cbb9ae 7d6255 614e44',
+    'abccbb bbcfc0 3c755e 345c4b | 95c1ad a8c6b4 3c755e 345c4b | bbc6bd c5cbc1 5c6d62 49564e | aabab0 b7c0b6 5c6d62 49564e',
+    'b8c2e1 c3c8da 586598 465175 | a6b4dd b4bcd8 586598 465175 | bfc2cd c8c8cc 63677a 4f525f | b0b5c4 bbbdc5 63677a 4f525f',
+    'c6c5a2 cccaaf 6e6b31 56552d | b8b88c c1c09d 6e6b31 56552d | c5c4b4 ccc9bb 6c6953 555343 | b7b6a3 c0bead 6c6953 555343',
+    'e5b4bd e2bec1 984d63 75404e | dfa1b0 deafb7 984d63 75404e | d2bdbe d5c4c2 7f5e64 634c4f | c8adb1 cdb7b7 7f5e64 634c4f',
+];

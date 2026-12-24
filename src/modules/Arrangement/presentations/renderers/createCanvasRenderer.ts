@@ -27,8 +27,6 @@ import {
     findEmptyHintTrackId,
     drawOrderClips,
     getRowStacking,
-    TAKE_FILL_ALPHA,
-    TAKE_LINE,
     TAKE_NAME_INK,
     trackRowGround,
     VARIATION_ROW_GROUND,
@@ -317,7 +315,7 @@ type LaidTake = {
     h: number;
     name: LaidTakeName | null;
 };
-type LaidTakeLane = { lane: TakeLane; trackY: number; trackHeight: number; takes: LaidTake[] };
+type LaidTakeLane = { lane: TakeLane; trackColor: string; trackY: number; trackHeight: number; takes: LaidTake[] };
 
 function layOutTakeName({ ctx, dpr }: CanvasFrame, text: string, box: TakeNameBox): LaidTakeName | null {
     const { visible, xCssPx, baselineYCssPx, maxWidthCssPx } = takeNameLayout(box, dpr);
@@ -333,8 +331,11 @@ function layOutTakeName({ ctx, dpr }: CanvasFrame, text: string, box: TakeNameBo
     return { text: fitted, x: xCssPx, y: baselineYCssPx, box: takeNameBox(box, dpr, nameEnd, 1) };
 }
 
-function layOutTakeLane(frame: CanvasFrame, lane: TakeLane, trackY: number, trackHeight: number): LaidTakeLane {
+type TakeRow = Pick<LaidTakeLane, 'trackColor' | 'trackY' | 'trackHeight'>;
+
+function layOutTakeLane(frame: CanvasFrame, lane: TakeLane, row: TakeRow): LaidTakeLane {
     const { model, dpr } = frame;
+    const { trackY, trackHeight } = row;
     const rowHeight = takeRowHeight(trackHeight, lane.takes.length);
     const view = { viewportStartBeat: model.viewportStartBeat, pixelsPerBeat: model.pixelsPerBeat, dpr };
     const bounds = { laneBottom: (trackY + trackHeight) * dpr, rowHeight };
@@ -346,7 +347,7 @@ function layOutTakeLane(frame: CanvasFrame, lane: TakeLane, trackY: number, trac
         const name = named ? layOutTakeName(frame, take.name, box) : null;
         return { take, x, y, w: box.right / dpr - x, h: box.bottom / dpr - y, name };
     });
-    return { lane, trackY, trackHeight, takes };
+    return { lane, ...row, takes };
 }
 
 /** The take lanes whose track row is in view, their takes and names placed. */
@@ -366,23 +367,23 @@ function layOutTakeLanes(frame: CanvasFrame): LaidTakeLane[] {
         if (!track || trackY === undefined || !isSpanVisible(frame, trackY, track.height)) {
             return [];
         }
-        return [layOutTakeLane(frame, lane, trackY, track.height)];
+        return [layOutTakeLane(frame, lane, { trackColor: track.color, trackY, trackHeight: track.height })];
     });
 }
 
 /** One track's takes, the comp regions tinted over them, and then their names. */
-function drawTakeLane(frame: CanvasFrame, { lane, trackY, trackHeight, takes }: LaidTakeLane): void {
+function drawTakeLane(frame: CanvasFrame, { lane, trackColor, trackY, trackHeight, takes }: LaidTakeLane): void {
     const { ctx, model, palette, dpr } = frame;
     const { pixelsPerBeat, viewportStartBeat } = model;
 
     for (const { take, x, y, w, h } of takes) {
-        const state = take.selected ? 'selected' : 'unselected';
+        const ink = palette.takeInk(trackColor, take.selected);
 
-        ctx.globalAlpha = TAKE_FILL_ALPHA[state];
-        ctx.fillStyle = palette.textPrimary.css;
+        ctx.globalAlpha = ink.fillAlpha;
+        ctx.fillStyle = ink.fill.css;
         ctx.fillRect(x, y, w, h);
         ctx.globalAlpha = 1;
-        ctx.strokeStyle = palette[TAKE_LINE[state].ink].css;
+        ctx.strokeStyle = ink.line.css;
         // A stroke centres on its path, so this one is inset to lie inside the box, as WebGPU draws it.
         // A take being recorded has no width yet, and Canvas ignores a line width of zero.
         const line = Math.min(takeLinePixels(take.selected, dpr) / dpr, w || 1, h);

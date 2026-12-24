@@ -115,13 +115,13 @@ function drawGeneratingClip(pass: ClipPass, drawn: DrawnClip): void {
     const { batch, palette, now } = pass;
     const { ink, selected, muted } = drawn;
     const pulse = generatingBodyAlpha(now);
-    batch.gradient(ink.edge.rgba, ink.edge.rgba, pulse);
+    batch.gradient(ink.mark.rgba, ink.mark.rgba, pulse);
     bodyBand(pass, drawn, 0, pulse);
     drawSideCuts(pass, drawn);
 
     const marching = outlineBox(pass, drawn);
     if (marching) {
-        batch.ink(ink.edge.rgba);
+        batch.ink(ink.mark.rgba);
         marchingOutline(pass, marching);
     }
     if (selected) {
