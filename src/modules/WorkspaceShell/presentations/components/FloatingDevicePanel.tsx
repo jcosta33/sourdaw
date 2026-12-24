@@ -367,9 +367,10 @@ function useTitleMovement(
 }
 
 // A device window is one flat sheet, so its handles draw only while they are pointed at, held or focused. They
-// lie over the body and the title row.
+// lie over the body and the title row, on the window's edge, which clips, so their focus ring is inside. Forced
+// colours paint a transparent border, so there it takes the background's colour until pointed at or dragged.
 const FLAT_SHEET_HANDLE =
-    'z-20 border-transparent bg-transparent after:opacity-0 hover:border-border-hairline hover:after:opacity-100 active:border-border-hairline active:after:opacity-100 focus-visible:border-border-hairline focus-visible:bg-surface-raised focus-visible:after:opacity-100';
+    'z-20 border-transparent bg-transparent after:opacity-0 hover:border-border-hairline hover:after:opacity-100 active:border-border-hairline active:after:opacity-100 focus-visible:border-border-hairline focus-visible:bg-surface-raised focus-visible:ring-inset focus-visible:after:opacity-100 forced-colors:border-[Canvas] forced-colors:hover:border-[CanvasText] forced-colors:active:border-[CanvasText]';
 
 // Below 1200 by 656 a device body scrolls, and its scrollbars need to clear the 5px handles that lie over its
 // edges. At the bottom they clear it whole. At the right a scrollbar's outer 2px lie under it, so that content can
@@ -547,26 +548,28 @@ export function FloatingDevicePanel({
                         onDismiss={dismiss}
                     />
                 )}
-                {deviceColor === undefined ? null : (
-                    // Outside the body, so it stays put and its line runs the full width. The width handle lies
-                    // over its right end, which a tab strip's scroll key has to stay clear of. The window clips at
-                    // its border, so the keys' focus outlines are drawn inside them.
-                    <div
-                        ref={setTabsHost}
-                        data-testid="floating-device-panel-tabs"
-                        className="relative z-10 shrink-0 [--daw-tab-strip-end-inset:5px] [--daw-tab-strip-side-padding:var(--device-window-inset)] [&_button]:focus-visible:ring-inset"
-                    />
-                )}
-                <div
-                    data-testid="floating-device-panel-body"
-                    className={cn(
-                        'relative isolate min-h-0 flex-1 overflow-auto overscroll-contain',
-                        deviceColor === undefined
-                            ? 'mr-[5px]'
-                            : ['[--device-window-width:100cqw]', DEVICE_BODY_SCROLLBAR_ROOM]
+                <div data-testid="floating-device-panel-below-title" className="device-window-below-title">
+                    {deviceColor === undefined ? null : (
+                        // Outside the body, so it stays put and its line runs the full width. The width handle
+                        // lies over its right end, which a tab strip's scroll key has to stay clear of. The window
+                        // clips at its border, so the keys' focus outlines are drawn inside them.
+                        <div
+                            ref={setTabsHost}
+                            data-testid="floating-device-panel-tabs"
+                            className="relative z-10 shrink-0 [--daw-tab-strip-end-inset:5px] [--daw-tab-strip-side-padding:var(--device-window-inset)] [&_button]:focus-visible:ring-inset"
+                        />
                     )}
-                >
-                    <DevicePanelHeaderProvider hosts={headerHosts}>{children}</DevicePanelHeaderProvider>
+                    <div
+                        data-testid="floating-device-panel-body"
+                        className={cn(
+                            'relative isolate min-h-0 flex-1 overflow-auto overscroll-contain',
+                            deviceColor === undefined
+                                ? 'mr-[5px]'
+                                : ['[--device-window-width:100cqw]', DEVICE_BODY_SCROLLBAR_ROOM]
+                        )}
+                    >
+                        <DevicePanelHeaderProvider hosts={headerHosts}>{children}</DevicePanelHeaderProvider>
+                    </div>
                 </div>
                 <DevicePanelResizeHandles
                     label={label}
