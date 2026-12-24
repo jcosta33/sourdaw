@@ -57,8 +57,8 @@ describe('Switch', () => {
         const off = drawn(false);
 
         expect(off.track).not.toHaveClass('before:daw-bulb');
-        expect(off.cap).toHaveClass('left-0.5');
-        expect(off.cap).not.toHaveClass('translate-x-4');
+        expect(off.cap).toHaveClass('absolute', 'top-0.5', 'left-0.5');
+        expect(off.cap?.getAttribute('class')).not.toMatch(/(?:^|\s)-?translate-/u);
     });
 
     it('jumps the cap to its place under reduced motion', () => {

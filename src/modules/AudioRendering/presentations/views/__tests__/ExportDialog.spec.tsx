@@ -2979,11 +2979,12 @@ describe('ExportDialog', () => {
     it('leaves the Export key its own shadow, so a press shows', () => {
         render(<ExportDialog open={true} onClose={vi.fn()} />);
 
-        const shadows = screen
-            .getByTestId('export-start')
-            .className.split(' ')
-            .filter((name) => /(^|:)shadow-/u.test(name));
+        const key = screen.getByTestId('export-start');
+        const shadows = key.className.split(' ').filter((name) => /(^|:)shadow-/u.test(name));
 
+        expect(key).toBeEnabled();
+        // The pressed rule carries the deeper shadow (controlContrast.spec), and no caller class replaces it.
+        expect(key).toHaveClass('daw-brass', 'active:daw-brass-pressed');
         expect(shadows).toEqual([]);
     });
 

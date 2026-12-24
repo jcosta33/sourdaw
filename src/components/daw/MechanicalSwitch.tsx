@@ -10,27 +10,24 @@ type MechanicalSwitchProps = {
     size?: 'sm' | 'md' | 'lg';
 };
 
-/** Each size's track, cap, the cap's two places, and the bulb the cap uncovers below it. */
+/** Each size's track, the cap where it is on, how far it slides down off, and the bulb it uncovers below. */
 const SIZES = {
     sm: {
         track: 'w-4 h-7',
-        cap: 'h-4',
-        off: 'top-[9px]',
-        on: 'top-1',
+        cap: 'h-4 top-1',
+        off: 'translate-y-[5px]',
         bulb: 'before:left-1.5 before:top-[22px]',
     },
     md: {
         track: 'w-6 h-10',
-        cap: 'h-6',
-        off: 'top-3.5',
-        on: 'top-1.5',
+        cap: 'h-6 top-1.5',
+        off: 'translate-y-2',
         bulb: 'before:left-2.5 before:top-[33px]',
     },
     lg: {
         track: 'w-8 h-12',
-        cap: 'h-[29px]',
-        off: 'top-[17px]',
-        on: 'top-1.5',
+        cap: 'h-[29px] top-1.5',
+        off: 'translate-y-[11px]',
         bulb: 'before:left-3.5 before:top-[39px]',
     },
 } as const;
@@ -47,7 +44,7 @@ export function MechanicalSwitch({
     label,
     size = 'md',
 }: MechanicalSwitchProps): ReactElement {
-    const { track, cap, off, on, bulb } = SIZES[size];
+    const { track, cap, off, bulb } = SIZES[size];
 
     return (
         <div className={cn('flex flex-col items-center gap-1.5', className)}>
@@ -70,10 +67,11 @@ export function MechanicalSwitch({
                     className={cn(
                         // The cap's line lies across the way it slides.
                         'daw-cap absolute inset-x-0.5 rounded-micro [--cap-line-turn:180deg]',
+                        'transition-transform duration-100 motion-reduce:transition-none',
                         // Forced colours drop the gradients, so the line is drawn again as a fill.
                         'forced-colors:bg-[Canvas] forced-colors:after:absolute forced-colors:after:inset-x-0 forced-colors:after:top-1/2 forced-colors:after:h-px forced-colors:after:bg-[CanvasText]',
                         cap,
-                        checked ? on : off
+                        !checked && off
                     )}
                 />
             </button>

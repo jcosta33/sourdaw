@@ -50,7 +50,15 @@ const sizes: [string, ReactElement, string[]][] = [
     [
         'LatchButton icon-sm',
         <LatchButton size="icon-sm">Key</LatchButton>,
-        ['w-5', 'h-[18px]', 'after:-inset-y-px', 'overflow-visible'],
+        [
+            'w-5',
+            'h-[18px]',
+            'overflow-visible',
+            'after:absolute',
+            'after:inset-x-0',
+            'after:-inset-y-px',
+            "after:content-['']",
+        ],
     ],
     ['transport latch', <LatchButton size="transport">Key</LatchButton>, ['size-9']],
     ['transport Play latch', <LatchButton size="transport-play">Key</LatchButton>, ['h-9', 'w-14']],
