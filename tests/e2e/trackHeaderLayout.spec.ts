@@ -469,6 +469,9 @@ for (const scale of [100, 125]) {
         for (const kind of oneLine) {
             expect((await hitArea(trackControl(audio, kind))).centreHit, `${kind} is away at rest`).toBe(false);
         }
+        for (const kind of ['mute', 'solo'] as const) {
+            expect((await hitArea(trackControl(audio, kind))).width, `${kind} takes no width at rest`).toBe(0);
+        }
         await expectControlsInside(audio);
         await expectBesideOnHoverAndSelection(['mute', 'solo']);
 

@@ -557,6 +557,7 @@
     --track-meter: none;
     --track-unlit-width: 1.25rem;
     --track-unlit-opacity: 1;
+    --track-unlit-border: 1px;
     --track-unlit-overflow: visible;
     --track-unlit-slot-gap: 2px;
     --track-mute-gap: -6px;
@@ -649,7 +650,8 @@
     }
 
     /* The negative margins take the row's 8px gap down to 2px, or to nothing beside a key that is
-     * not drawn. */
+     * not drawn. A key that is not drawn gives up its side borders too, which would keep 2px under the
+     * pointer; `daw-key` draws them at 1px. */
     .track-row-ground[data-low] > [data-track-key='mute'] {
         margin-right: -6px;
     }
@@ -661,12 +663,14 @@
     .track-row-ground[data-low] > [data-track-key='mute'][data-lit='false'] {
         width: var(--track-unlit-width, 0px);
         margin-right: var(--track-mute-gap, -8px);
+        border-inline-width: var(--track-unlit-border, 0px);
         opacity: var(--track-unlit-opacity, 0);
     }
 
     .track-row-ground[data-low] > [data-track-key='solo'][data-lit='false'] {
         width: var(--track-unlit-width, 0px);
         margin-right: var(--track-solo-gap, -8px);
+        border-inline-width: var(--track-unlit-border, 0px);
         opacity: var(--track-unlit-opacity, 0);
     }
 
@@ -676,6 +680,7 @@
         > [data-track-key][data-lit='false'] {
         width: 1.25rem;
         margin-right: -6px;
+        border-inline-width: 1px;
         opacity: 1;
     }
 
@@ -683,6 +688,7 @@
         .track-row-ground[data-low]:hover:not(:has(input, button:focus-visible)) > [data-track-key][data-lit='false'] {
             width: 1.25rem;
             margin-right: -6px;
+            border-inline-width: 1px;
             opacity: 1;
         }
     }
