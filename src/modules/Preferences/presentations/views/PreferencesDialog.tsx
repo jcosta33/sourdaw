@@ -2,7 +2,6 @@ import { type ReactElement, useState } from 'react';
 
 import { KeyboardMusic, AudioLines, Keyboard, Palette, Cpu, Sparkles, Settings, LayoutTemplate } from 'lucide-react';
 
-import { DawDialogBody } from '#/components/daw/DawDialogBody';
 import { DawDialogFooter } from '#/components/daw/DawDialogFooter';
 import { DawSideRail } from '#/components/daw/DawSideRail';
 import { FOCUS_ROW_CLASS_NAME, HOVER_ROW_CLASS_NAME, PICK_ONE_ROW_CLASS_NAMES } from '#/components/daw/rowState';
@@ -26,7 +25,8 @@ import { GeneralSection } from './preferences/GeneralSection';
 import { LayoutSection } from './preferences/LayoutSection';
 import { MidiSection } from './preferences/MidiSection';
 import { PerformanceSection } from './preferences/PerformanceSection';
-import { SectionTitle, FieldGroup } from './preferencesShared';
+import { PreferencesPage } from './PreferencesPage';
+import { FieldGroup } from './preferencesShared';
 import { ShortcutsSection } from './ShortcutsSection';
 
 // ── Types ─────────────────────────────────────────────────────────────
@@ -137,16 +137,14 @@ export const PreferencesDialog = ({ open, onClose, requestedSection }: Preferenc
                     </DawSideRail>
 
                     {/* ── Content area ── */}
-                    <DawDialogBody scrollable className="flex-1 gap-5 p-5 [&>*]:shrink-0">
-                        {section === 'general' ? <GeneralSection prefs={prefs} update={update} /> : null}
-                        {section === 'appearance' ? <AppearanceSection prefs={prefs} update={update} /> : null}
-                        {section === 'layout' ? <LayoutSection prefs={prefs} update={update} /> : null}
-                        {section === 'audio' ? <AudioSection prefs={prefs} update={update} /> : null}
-                        {section === 'midi' ? <MidiSection prefs={prefs} update={update} /> : null}
-                        {section === 'performance' ? <PerformanceSection prefs={prefs} update={update} /> : null}
-                        {section === 'ai' ? <AiSection /> : null}
-                        {section === 'shortcuts' ? <ShortcutsSection /> : null}
-                    </DawDialogBody>
+                    {section === 'general' ? <GeneralSection prefs={prefs} update={update} /> : null}
+                    {section === 'appearance' ? <AppearanceSection prefs={prefs} update={update} /> : null}
+                    {section === 'layout' ? <LayoutSection prefs={prefs} update={update} /> : null}
+                    {section === 'audio' ? <AudioSection prefs={prefs} update={update} /> : null}
+                    {section === 'midi' ? <MidiSection prefs={prefs} update={update} /> : null}
+                    {section === 'performance' ? <PerformanceSection prefs={prefs} update={update} /> : null}
+                    {section === 'ai' ? <AiSection /> : null}
+                    {section === 'shortcuts' ? <ShortcutsSection /> : null}
                 </Row>
             </DialogContent>
         </Dialog>
@@ -156,9 +154,7 @@ export const PreferencesDialog = ({ open, onClose, requestedSection }: Preferenc
 // ── Audio (kept inline — only 13 lines) ──────────────────────────────
 
 const AudioSection = (_props: SectionProps): ReactElement => (
-    <>
-        <SectionTitle icon={<AudioLines className="size-4" />} title="Audio" />
-
+    <PreferencesPage icon={<AudioLines className="size-4" />} title="Audio">
         <FieldGroup label="Audio Devices">
             <AudioDevicePicker />
         </FieldGroup>
@@ -166,5 +162,5 @@ const AudioSection = (_props: SectionProps): ReactElement => (
         <Separator />
 
         <PluginScanSettings />
-    </>
+    </PreferencesPage>
 );

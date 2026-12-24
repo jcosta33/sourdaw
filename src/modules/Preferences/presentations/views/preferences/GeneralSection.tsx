@@ -16,7 +16,8 @@ import {
     type Preferences,
     type SoloModePreference,
 } from '../../../models/Preferences';
-import { SectionTitle, FieldGroup, ToggleRow, VoiceKeyEditor, GridSubdivisionSection } from '../preferencesShared';
+import { PreferencesPage } from '../PreferencesPage';
+import { FieldGroup, ToggleRow, VoiceKeyEditor, GridSubdivisionSection } from '../preferencesShared';
 
 type SectionProps = {
     prefs: Preferences;
@@ -37,8 +38,7 @@ export const GeneralSection = ({ prefs, update }: SectionProps): ReactElement =>
     };
 
     return (
-        <>
-            <SectionTitle icon={<Settings className="size-4" />} title="General" />
+        <PreferencesPage icon={<Settings className="size-4" />} title="General">
             <FieldGroup label="Track Height">
                 <DawKeySlot>
                     {trackHeights.map((h) => (
@@ -224,6 +224,6 @@ export const GeneralSection = ({ prefs, update }: SectionProps): ReactElement =>
                 </Stack>
             </FieldGroup>
             <VoiceKeyEditor currentKey={prefs.voiceCommandKey} onChange={(key) => update({ voiceCommandKey: key })} />
-        </>
+        </PreferencesPage>
     );
 };

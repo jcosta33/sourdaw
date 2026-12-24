@@ -28,7 +28,8 @@ import { cn } from '#/utils/Styles/cn';
 import { hostedBackendQuestionIdentity } from '../../../models/Preferences';
 import { admitHostedBackendQuestion } from '../../../useCases/admitHostedBackendQuestion';
 import { forgetHostedBackendQuestion } from '../../../useCases/forgetHostedBackendQuestion';
-import { SectionTitle, FieldGroup } from '../preferencesShared';
+import { PreferencesPage } from '../PreferencesPage';
+import { FieldGroup } from '../preferencesShared';
 
 import { type HostedBackendQuestion, HostedBackendQuestionPrompt } from './HostedBackendQuestionPrompt';
 
@@ -237,8 +238,7 @@ export const AiSection = (): ReactElement => {
     };
 
     return (
-        <>
-            <SectionTitle icon={<Sparkles className="size-4" />} title="AI" />
+        <PreferencesPage icon={<Sparkles className="size-4" />} title="AI">
             <FieldGroup label="AI execution backend">
                 <DawCompactSelect
                     value={selectedBackend}
@@ -591,6 +591,6 @@ export const AiSection = (): ReactElement => {
                     <span className="text-right text-foreground">meyda</span>
                 </Grid>
             </FieldGroup>
-        </>
+        </PreferencesPage>
     );
 };

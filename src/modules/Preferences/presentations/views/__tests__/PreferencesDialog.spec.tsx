@@ -100,7 +100,14 @@ describe('PreferencesDialog', () => {
         );
         expect(shell?.children).toHaveLength(2);
         expect(shell?.children[0]).toBe(sideRail);
-        expect(shell?.children[1]).toHaveClass('flex-1', 'gap-5', 'p-5', '[&>*]:shrink-0', 'overflow-y-auto');
+        // General is stubbed in this file, so another page stands for the header and body every page has.
+        fireEvent.click(screen.getByRole('button', { name: 'Appearance' }));
+        const header = screen.getByRole('heading', { level: 2, name: 'Appearance' });
+        const body = screen.getByRole('switch', { name: 'Colorblind Mode' }).closest('.overflow-y-auto');
+        expect(body).toHaveClass('flex-1', 'gap-5', 'p-5', '[&>*]:shrink-0', 'overflow-y-auto');
+        expect(body?.parentElement).toBe(shell?.children[1]);
+        expect(shell?.children[1]).toContainElement(header);
+        expect(body).not.toContainElement(header);
         expect(sideRail).toHaveClass('overflow-y-auto');
 
         expect(navigation.tagName).toBe('NAV');

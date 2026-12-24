@@ -15,9 +15,9 @@ import { CaptureKeyButton } from '../components/CaptureKeyButton';
 // ── SectionTitle ──────────────────────────────────────────────────────
 
 export const SectionTitle = ({ icon, title }: { icon: ReactElement; title: string }): ReactElement => (
-    <Row gap={2} className="pb-2 mb-1 pr-8">
-        <span className="text-muted-foreground">{icon}</span>
-        <h2 className="text-sm font-semibold text-foreground">{title}</h2>
+    <Row gap={2}>
+        <span className="shrink-0 text-muted-foreground">{icon}</span>
+        <h2 className="truncate text-sm font-semibold text-foreground">{title}</h2>
     </Row>
 );
 

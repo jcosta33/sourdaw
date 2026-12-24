@@ -23,7 +23,7 @@ import { cn } from '#/utils/Styles/cn';
 
 import { CaptureKeyButton } from '../components/CaptureKeyButton';
 
-import { SectionTitle } from './preferencesShared';
+import { PreferencesPage } from './PreferencesPage';
 
 // §10.2 item 1 — This section used to read from a second, parallel
 // `Workspace/models/Shortcuts.ts` store, which duplicated every binding
@@ -150,14 +150,15 @@ export const ShortcutsSection = (): ReactElement => {
         : null;
 
     return (
-        <>
-            <Row justify="between" align="center" className="mb-4 pr-6">
-                <SectionTitle icon={<Keyboard className="size-4" />} title="Keyboard Shortcuts" />
-                <Button variant="ghost" size="xs" className="self-start" onClick={resetMappings}>
+        <PreferencesPage
+            icon={<Keyboard className="size-4" />}
+            title="Keyboard Shortcuts"
+            actions={
+                <Button variant="ghost" size="xs" onClick={resetMappings}>
                     Reset to Defaults
                 </Button>
-            </Row>
-
+            }
+        >
             <Stack gap={4}>
                 {categories.map((category) => (
                     <div key={category}>
@@ -226,6 +227,6 @@ export const ShortcutsSection = (): ReactElement => {
                     </DialogContent>
                 ) : null}
             </Dialog>
-        </>
+        </PreferencesPage>
     );
 };

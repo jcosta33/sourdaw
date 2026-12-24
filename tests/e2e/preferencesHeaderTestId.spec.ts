@@ -1,0 +1,117 @@
+import { type Locator, type Page } from '@playwright/test';
+
+import { test, expect } from './e2eTest';
+import { launch_new_project, setupWorkspace } from './e2eUtils';
+
+// The smallest window the desktop shell allows: `minWidth` and `minHeight` in `electron/main.ts`.
+const SMALLEST_WINDOW = { width: 1024, height: 600 };
+const USUAL_WINDOW = { width: 1440, height: 900 };
+
+const PAGES = [
+    { nav: 'General', title: 'General' },
+    { nav: 'Appearance', title: 'Appearance' },
+    { nav: 'Layout', title: 'Layout' },
+    { nav: 'Audio', title: 'Audio' },
+    { nav: 'MIDI', title: 'MIDI' },
+    { nav: 'Performance', title: 'Performance' },
+    { nav: 'AI', title: 'AI' },
+    { nav: 'Shortcuts', title: 'Keyboard Shortcuts' },
+] as const;
+
+/**
+ * Scrolls the page from top to end and names every control that is ever painted under the close button. A
+ * control counts only as far as the boxes clipping it let it show.
+ */
+async function controlsUnderCloseButton(dialog: Locator): Promise<string[]> {
+    return dialog.evaluate((element) => {
+        const close = element.querySelector('[data-slot="dialog-close"]');
+        const column = element.firstElementChild?.children[1];
+        if (!close || !column) {
+            throw new Error('the dialog has no close button or no page column');
+        }
+        const scroller = column.matches('.overflow-y-auto')
+            ? column
+            : column.querySelector(':scope > .overflow-y-auto');
+        if (!scroller) {
+            throw new Error('the page column has no scrolling body');
+        }
+        const closeBox = close.getBoundingClientRect();
+        const found = new Set<string>();
+
+        const paintedUnderClose = (control: Element): boolean => {
+            let { top, right, bottom, left } = control.getBoundingClientRect();
+            for (let parent = control.parentElement; parent && parent !== element; parent = parent.parentElement) {
+                if (getComputedStyle(parent).overflowY !== 'visible') {
+                    const box = parent.getBoundingClientRect();
+                    top = Math.max(top, box.top);
+                    right = Math.min(right, box.right);
+                    bottom = Math.min(bottom, box.bottom);
+                    left = Math.max(left, box.left);
+                }
+            }
+            return (
+                Math.min(right, closeBox.right) > Math.max(left, closeBox.left) &&
+                Math.min(bottom, closeBox.bottom) > Math.max(top, closeBox.top)
+            );
+        };
+
+        const end = scroller.scrollHeight - scroller.clientHeight;
+        for (let offset = 0; offset < end + 8; offset += 8) {
+            scroller.scrollTop = Math.min(offset, end);
+            for (const control of column.querySelectorAll('button, a[href], input, select, textarea')) {
+                if (paintedUnderClose(control)) {
+                    found.add(control.getAttribute('aria-label') ?? control.textContent ?? control.tagName);
+                }
+            }
+        }
+        scroller.scrollTop = end;
+        return [...found];
+    });
+}
+
+async function openPreferences(page: Page): Promise<Locator> {
+    await page.getByTestId('toggle-preferences').click();
+    const dialog = page.getByRole('dialog');
+    await dialog.waitFor({ state: 'visible' });
+    await dialog.evaluate((element) => Promise.all(element.getAnimations().map((animation) => animation.finished)));
+    return dialog;
+}
+
+test.describe('Preferences page header', () => {
+    for (const viewport of [USUAL_WINDOW, SMALLEST_WINDOW]) {
+        test(`keeps the close button clear of every page at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+            test.setTimeout(150_000);
+            await setupWorkspace(page);
+            await launch_new_project(page);
+            await page.setViewportSize(viewport);
+            const dialog = await openPreferences(page);
+            const close = dialog.getByRole('button', { name: 'Close' });
+
+            for (const { nav, title } of PAGES) {
+                await dialog.getByRole('navigation').getByRole('button', { name: nav, exact: true }).click();
+                const heading = dialog.getByRole('heading', { level: 2, name: title, exact: true });
+                await expect(heading).toBeVisible();
+
+                expect(await controlsUnderCloseButton(dialog), `${title}: controls under the close button`).toEqual([]);
+                await expect(close).toBeVisible();
+                await expect(heading).toBeInViewport();
+                const closeIsOnTop = await close.evaluate((element) => {
+                    const box = element.getBoundingClientRect();
+                    const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+                    return element.contains(hit);
+                });
+                expect(closeIsOnTop, `${title}: the close button is what its centre hits`).toBe(true);
+
+                const closeBox = await close.boundingBox();
+                const headingBox = await heading.boundingBox();
+                if (!closeBox || !headingBox) {
+                    throw new Error('the header has no box');
+                }
+                const closeCentre = closeBox.y + closeBox.height / 2;
+                const headingCentre = headingBox.y + headingBox.height / 2;
+                expect(Math.abs(closeCentre - headingCentre), `${title}: header line`).toBeLessThanOrEqual(1);
+                expect(headingBox.x + headingBox.width).toBeLessThan(closeBox.x);
+            }
+        });
+    }
+});

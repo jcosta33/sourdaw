@@ -8,7 +8,8 @@ import { Button } from '#/components/ui/button';
 import { Separator } from '#/components/ui/separator';
 import { Slider } from '#/components/ui/slider';
 
-import { SectionTitle, FieldGroup, ToggleRow } from '../preferencesShared';
+import { PreferencesPage } from '../PreferencesPage';
+import { FieldGroup, ToggleRow } from '../preferencesShared';
 
 import type { Preferences } from '../../../models/Preferences';
 
@@ -34,9 +35,7 @@ export const AppearanceSection = ({ prefs, update }: SectionProps): ReactElement
     }
 
     return (
-        <>
-            <SectionTitle icon={<Palette className="size-4" />} title="Appearance" />
-
+        <PreferencesPage icon={<Palette className="size-4" />} title="Appearance">
             <FieldGroup label="Theme">
                 <DawKeySlot>
                     {(['system', 'light', 'dark'] as const).map((theme) => (
@@ -93,6 +92,6 @@ export const AppearanceSection = ({ prefs, update }: SectionProps): ReactElement
                     Adjust the global interface size. Useful for high-DPI displays or custom window scaling.
                 </p>
             </FieldGroup>
-        </>
+        </PreferencesPage>
     );
 };
