@@ -34,7 +34,7 @@ export const DawCompactSelect = ({
 }: DawCompactSelectProps): ReactElement => (
     <select
         className={cn(
-            'cursor-pointer text-foreground outline-none transition-[background-color,border-color,box-shadow,color]',
+            'cursor-pointer border border-transparent text-foreground outline-none transition-[background-color,border-color,box-shadow,color]',
             'focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50',
             SIZE_CLASS_NAMES[size],
             TONE_CLASS_NAMES[tone],

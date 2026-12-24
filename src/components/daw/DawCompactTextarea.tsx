@@ -13,7 +13,7 @@ export const DawCompactTextarea = ({
 }: DawCompactTextareaProps): ReactElement => (
     <textarea
         className={cn(
-            'w-full rounded-sm daw-recess px-2 py-1 text-xs text-foreground placeholder:text-text-tertiary resize-none outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:border-ring',
+            'w-full rounded-sm daw-recess border border-transparent px-2 py-1 text-xs text-foreground placeholder:text-text-tertiary resize-none outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:border-ring',
             monospace ? 'font-mono' : '',
             className
         )}

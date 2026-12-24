@@ -38,7 +38,7 @@ export const DawChooserCard = ({
     <button
         type={type}
         className={cn(
-            'my-px w-full rounded-sm text-left transition-all',
+            'my-px w-full rounded-sm border border-transparent text-left transition-all disabled:pointer-events-none disabled:opacity-50',
             compact ? 'px-2 py-2' : 'px-3 py-3',
             selection === 'multi-select' ? MULTI_SELECT_LAMP_CLASS_NAME : '',
             active

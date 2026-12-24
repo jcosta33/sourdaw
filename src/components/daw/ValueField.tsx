@@ -425,7 +425,7 @@ export const ValueField = ({
                     // pointercancel, zero `onChange`. `RotaryKnob` already carries
                     // it. `select-none` only stops text selection; it does not
                     // surrender the gesture.
-                    'daw-recess flex items-center justify-center rounded-sm px-1.5 py-0.5 font-mono tabular-nums select-none touch-none outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+                    'daw-recess border border-transparent flex items-center justify-center rounded-sm px-1.5 py-0.5 font-mono tabular-nums select-none touch-none outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
                     'transition-[color,box-shadow,border-color] duration-fast',
                     'cursor-ns-resize',
                     isDragging ? 'text-lit ring-1 ring-ring' : 'text-text-primary hover:text-lit',

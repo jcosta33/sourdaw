@@ -1039,7 +1039,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                         <span className="font-mono text-[10px] text-text-tertiary">{progress.toFixed(0)}%</span>
                     </Row>
                     <div
-                        className="h-2 w-full overflow-hidden rounded-full daw-recess"
+                        className="h-2 w-full overflow-hidden rounded-full daw-recess border border-transparent"
                         role="progressbar"
                         aria-valuenow={Math.round(progress)}
                         aria-valuemin={0}
@@ -1645,11 +1645,14 @@ type RangeRadioProps = {
 
 const RangeRadio = ({ label, value, activeValue, disabled, onChange }: RangeRadioProps): ReactElement => {
     const active = activeValue === value;
+    const rowClassName = active
+        ? PICK_ONE_ROW_CLASS_NAMES.selected
+        : `daw-flush ${PICK_ONE_ROW_CLASS_NAMES.idle} hover:text-foreground`;
     return (
         <label
-            className={`flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-compact transition-all ${
-                active ? 'daw-recess text-choice' : 'daw-flush text-choice-idle hover:text-foreground'
-            } ${disabled ? 'cursor-not-allowed opacity-40' : ''}`}
+            className={`flex cursor-pointer items-center gap-2 rounded-md border border-transparent px-2 py-1.5 text-compact transition-all ${rowClassName} ${
+                disabled ? 'cursor-not-allowed opacity-40' : ''
+            }`}
         >
             <input
                 type="radio"

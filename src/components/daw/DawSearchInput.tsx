@@ -30,7 +30,7 @@ const SIZE_ICON_CLASS: Record<NonNullable<DawSearchInputProps['size']>, string> 
 };
 
 const VARIANT_CLASS: Record<NonNullable<DawSearchInputProps['variant']>, string> = {
-    default: 'rounded-sm daw-recess',
+    default: 'rounded-sm daw-recess border border-transparent',
     ghost: 'bg-transparent border-transparent',
 };
 

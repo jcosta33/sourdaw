@@ -138,8 +138,6 @@ function useFocusReturn({
 
 const DIALOG_SIZE_CLASS_NAMES = {
     default: '',
-    sm: 'sm:max-w-sm',
-    md: 'sm:max-w-md',
     lg: 'sm:max-w-[640px]',
     workspace:
         'h-[680px] max-h-[calc(100dvh-4rem)] w-[920px] max-w-[calc(100vw-4rem)] gap-0 overflow-hidden p-0 sm:max-w-[calc(100vw-4rem)]',
