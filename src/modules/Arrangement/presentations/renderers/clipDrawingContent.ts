@@ -153,6 +153,37 @@ export function drawMidiNotePreview(drawn: DrawnCanvasClip): void {
     }
 }
 
+/** The outline of one occurrence: out along the top of its peaks and back along the bottom. */
+function traceWaveformOutline(
+    ctx: CanvasRenderingContext2D,
+    positions: ArrayLike<number>,
+    peaks: ArrayLike<number>,
+    { origin, midY, amplitude }: { origin: number; midY: number; amplitude: number }
+): void {
+    ctx.beginPath();
+    // There is a position for every peak and one more, so the guards only narrow the types.
+    for (let index = 0; index < peaks.length; index++) {
+        const position = positions[index];
+        const peak = peaks[index];
+        if (position === undefined || peak === undefined) {
+            continue;
+        }
+        if (index === 0) {
+            ctx.moveTo(position - origin, midY);
+        }
+        ctx.lineTo(position - origin, midY - peak * amplitude);
+    }
+    for (let index = peaks.length - 1; index >= 0; index--) {
+        const position = positions[index];
+        const peak = peaks[index];
+        if (position === undefined || peak === undefined) {
+            continue;
+        }
+        ctx.lineTo(position - origin, midY + peak * amplitude);
+    }
+    ctx.closePath();
+}
+
 export function drawWaveformPeaks(drawn: DrawnCanvasClip, buffer: AudioBuffer): void {
     const { ctx, clip, model, ink, fade, veilRight, x, w, trackY, trackHeight } = drawn;
     const bufferId = clip.audioBufferId;
@@ -201,23 +232,7 @@ export function drawWaveformPeaks(drawn: DrawnCanvasClip, buffer: AudioBuffer): 
             continue;
         }
         const positions = getAudioWaveformPeakPositions({ clip, model, occurrence, binCount: peaks.length });
-        ctx.beginPath();
-        // One position more than there are peaks closes the last bin; no point stands on it.
-        positions.forEach((position, index) => {
-            if (index === 0) {
-                ctx.moveTo(position - origin, midY);
-            }
-            if (index < peaks.length) {
-                ctx.lineTo(position - origin, midY - (peaks[index] ?? 0) * amplitude);
-            }
-        });
-        positions.reduceRight<null>((none, position, index) => {
-            if (index < peaks.length) {
-                ctx.lineTo(position - origin, midY + (peaks[index] ?? 0) * amplitude);
-            }
-            return none;
-        }, null);
-        ctx.closePath();
+        traceWaveformOutline(ctx, positions, peaks, { origin, midY, amplitude });
         ctx.fill();
     }
     ctx.restore();
