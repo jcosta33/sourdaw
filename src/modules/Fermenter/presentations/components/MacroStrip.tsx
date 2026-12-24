@@ -28,6 +28,11 @@ const VALUE_CLASS_NAME =
 const CHOSEN_CLASS_NAME =
     'daw-forced-on bg-choice-fill shadow-[inset_0_1px_var(--color-light-edge),inset_0_-2px_var(--color-accent-lavender)]';
 
+/** Spoken to a decimal, so that a Shift step, a thousandth of the range, is heard; the printed value stays whole. */
+function speakPercent(value: number): string {
+    return `${Number((value * 100).toFixed(1))}%`;
+}
+
 function revealMacroUnit(unit: HTMLElement | null): void {
     unit?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
@@ -79,7 +84,7 @@ export const MacroStrip = ({
                             size="panel-xs"
                             tone="lavender"
                             aria-label={label}
-                            aria-valuetext={percent}
+                            aria-valuetext={speakPercent(value)}
                         />
                         <div className="grid justify-items-center">
                             <Button

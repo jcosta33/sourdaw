@@ -84,12 +84,12 @@ describe('MacroRig macros', () => {
         ]);
     });
 
-    it('prints and speaks a value at nothing as 0% and a value between whole percents rounded', () => {
+    it('prints and speaks nothing as 0%, and prints a value between whole percents rounded', () => {
         render(<Rig macros={[0, 0.666]} />);
 
         expect(knob('Brightness')).toHaveAttribute('aria-valuetext', '0%');
         expect(screen.getByText('0%')).toBeInTheDocument();
-        expect(knob('Motion')).toHaveAttribute('aria-valuetext', '67%');
+        expect(knob('Motion')).toHaveAttribute('aria-valuetext', '66.6%');
         expect(screen.getByText('67%')).toBeInTheDocument();
     });
 
@@ -626,6 +626,40 @@ describe('MacroRig fields', () => {
         expect(field('Center')).toHaveValue('6090');
         expect(onMappingsChange).not.toHaveBeenCalled();
         expect(fireEvent.keyDown(field('Center'), { key: 'Escape' })).toBe(true);
+    });
+});
+
+describe('what a macro knob says as it turns', () => {
+    const Turning = ({ start }: { start: number }): ReactElement => {
+        const [value, setValue] = useState(start);
+        return <Rig macros={[value]} onMacroChange={(_, next) => setValue(next)} />;
+    };
+    const spoken = () => knob('Brightness').getAttribute('aria-valuetext');
+
+    it.each([
+        [0, 'ArrowUp', false, '0%', '1%'],
+        [0, 'ArrowUp', true, '0%', '0.1%'],
+        [0.07, 'ArrowUp', false, '7%', '8%'],
+        [0.07, 'ArrowUp', true, '7%', '7.1%'],
+        [0.643, 'ArrowUp', false, '64.3%', '65%'],
+        [0.643, 'ArrowUp', true, '64.3%', '64.4%'],
+        [0.643, 'ArrowDown', true, '64.3%', '64.2%'],
+        [1, 'ArrowDown', false, '100%', '99%'],
+        [1, 'ArrowDown', true, '100%', '99.9%'],
+    ])('from %d with %s, Shift %s, goes from %s to %s', (start, key, shiftKey, before, after) => {
+        render(<Turning start={start} />);
+        expect(spoken()).toBe(before);
+
+        fireEvent.keyDown(knob('Brightness'), { key, shiftKey });
+
+        expect(spoken()).toBe(after);
+    });
+
+    it('prints a whole percent under the knob for a value between two', () => {
+        render(<Rig macros={[0.643]} />);
+
+        expect(screen.getByText('64%')).toBeInTheDocument();
+        expect(screen.queryByText('64.3%')).not.toBeInTheDocument();
     });
 });
 
