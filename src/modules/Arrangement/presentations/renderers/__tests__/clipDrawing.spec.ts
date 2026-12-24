@@ -219,9 +219,10 @@ describe('drawClip (Coordinate Conventions)', () => {
 
             // Preview area starts 18px under the clip's top at 1 and stops 3px above its bottom at 78: height 56,
             // split in two rows for a single pitch, and the note takes the lower one: y = 19 + 56 - 56 / 2 = 47.
-            // On whole pixels its left edge 212.5 and right edge 237.5 are 212 and 237.
-            const noteCall = mockCtx.fillRect.mock.calls.find((args: number[]) => args[0] === 212);
-            expect(noteCall).toEqual([212, 47, 25, 28]);
+            // The clip's edge at 200 stays put and the offset of 12.5 rounds to 13; the right edge
+            // 237.5 ends the bar at 237.
+            const noteCall = mockCtx.fillRect.mock.calls.find((args: number[]) => args[0] === 213);
+            expect(noteCall).toEqual([213, 47, 24, 28]);
         });
     });
 
@@ -356,7 +357,10 @@ describe('drawClip (Coordinate Conventions)', () => {
             const shapes = drawn(hats({ endBeat: 16, midiNotes: graced(8) }), 0, 20);
 
             expect(full(shapes)).toEqual([bar(1, 160)]);
-            expect(shapes.filter((shape) => shape.alpha === 0.2)).toHaveLength(1);
+            // The grace note, a pixel before it, is the merged shape.
+            expect(shapes.filter((shape) => shape.alpha === 0.5)).toEqual([
+                expect.objectContaining({ x: 0, width: 1 }),
+            ]);
         });
 
         it('keeps a held note in each pass of a loop', () => {
@@ -393,12 +397,18 @@ describe('drawClip (Coordinate Conventions)', () => {
             const clip = hats({ endBeat: 64, loopEnabled: true, loopLength: 0.002, midiNotes: graced(8) });
 
             // The view alone spans 8000 cycles.
-            const bars = full(drawn(clip, 40, 20));
+            const shapes = drawn(clip, 40, 20);
 
-            expect(bars.length).toBeGreaterThan(4000);
-            expect(bars.length).toBeLessThanOrEqual(4096);
-            // The capped walk reaches into the view rather than stopping at its left edge.
-            expect(Math.max(...bars.map((shape) => shape.x))).toBeGreaterThan(160);
+            // None outlasts the next, so they merge. The walk ends 4096 cycles of 0.04 px after the
+            // view's left edge, and the last note it reaches keeps its length.
+            expect(shapes).toHaveLength(2);
+            const [last, merged] = shapes;
+            expect(merged!.alpha).toBe(0.5);
+            const mergedEnd = merged!.x + merged!.width;
+            expect(mergedEnd).toBeGreaterThan(160);
+            expect(mergedEnd).toBeLessThan(168);
+            // It starts on the column the merged shape ends with.
+            expect(last).toEqual(bar(mergedEnd - 1, 160));
         });
 
         it('draws the longer of two notes whose loop onsets differ only by rounding', () => {
@@ -411,26 +421,17 @@ describe('drawClip (Coordinate Conventions)', () => {
             const clip = hats({ endBeat: 16, loopEnabled: true, loopLength: 0.96, midiNotes });
 
             // It starts 21.2 px in, so on the pixel at 21.
-            expect(full(drawn(clip, 0, 20))[0]).toEqual(bar(21, 80));
+            expect(full(drawn(clip, 0, 20)).filter((shape) => shape.width > 2)[0]).toEqual(bar(21, 80));
         });
 
-        it('blends a note in over the pixel above the crowded gap', () => {
-            // 0.15 beats are 3 px.
-            const shapes = drawn(hats({ endBeat: 16, midiNotes: graced(0.15) }), 0, 20);
-
-            expect(shapes.filter((shape) => shape.alpha === 0.5)).toEqual([expect.objectContaining({ x: 1 })]);
+        it('merges notes 0.5 px apart into one shape at half strength', () => {
+            expect(drawn(hats({ midiNotes: packed(0.02) }))).toEqual([{ x: 0, width: 200, alpha: 0.5 }]);
         });
 
-        it('draws notes 0.5 px apart as one band and no single notes', () => {
-            expect(drawn(hats({ midiNotes: packed(0.02) }))).toEqual([{ x: 0, width: 200, alpha: 0.2 }]);
-        });
-
-        it('draws notes 2 px apart at half strength over a band at 0.1', () => {
+        it('keeps notes exactly 2 px apart as bars with a pixel between them', () => {
             const shapes = drawn(hats({ midiNotes: packed(0.08) }));
 
-            expect(shapes.filter((shape) => shape.alpha === 0.5)).toHaveLength(100);
-            expect(shapes.filter((shape) => shape.alpha === 0.1)).toEqual([{ x: 0, width: 200, alpha: 0.1 }]);
-            expect(shapes).toHaveLength(101);
+            expect(shapes).toEqual(Array.from({ length: 100 }, (_unused, index) => bar(2 * index, 1)));
         });
 
         it('leaves notes 3 px apart as they are', () => {
@@ -451,17 +452,17 @@ describe('drawClip (Coordinate Conventions)', () => {
 
             const shapes = drawn(hats({ midiNotes: [...packed(0.02), ...sparse] }));
 
-            expect(shapes.filter((shape) => shape.alpha === 1).map((shape) => shape.x)).toEqual([25, 125]);
-            expect(shapes.filter((shape) => shape.alpha === 0.2)).toHaveLength(1);
+            expect(shapes.filter((shape) => shape.width === 25).map((shape) => shape.x)).toEqual([25, 125]);
+            expect(shapes.filter((shape) => shape.alpha === 0.5)).toHaveLength(1);
         });
 
         it.each([
-            { loopLength: 1, spacing: 0.02, alpha: 0.2 },
-            { loopLength: 0.96, spacing: 0.08, alpha: 0.1 },
-        ])('draws one band across the passes of a loop of $loopLength beats', ({ loopLength, spacing, alpha }) => {
+            { loopLength: 1, spacing: 0.02 },
+            { loopLength: 0.96, spacing: 0.04 },
+        ])('merges one shape across the passes of a loop of $loopLength beats', ({ loopLength, spacing }) => {
             const shapes = drawn(hats({ loopEnabled: true, loopLength, midiNotes: packed(spacing, loopLength) }));
 
-            expect(shapes.filter((shape) => shape.alpha === alpha)).toEqual([{ x: 0, width: 200, alpha }]);
+            expect(shapes).toEqual([{ x: 0, width: 200, alpha: 0.5 }]);
         });
 
         it('draws the same runs at two scroll positions', () => {
@@ -542,38 +543,18 @@ describe('drawClip (Coordinate Conventions)', () => {
             ]);
         });
 
-        it('draws a crowded band at the mean height of its pitch, wherever the view starts', () => {
-            // Notes 0.5 px apart, loud and soft by turns.
+        it.each([0, 4])('gives each column of a merged run its loudest hit, from beat %d', (viewportStartBeat) => {
+            // Notes 0.5 px apart, loud and soft by turns, so every column holds a loud one.
             const midiNotes = Array.from({ length: 400 }, (_unused, index) => ({
                 ...note(`hat-${index}`, 42, index * 0.02, index % 2 === 0 ? 127 : 63),
                 duration: 0.01,
             }));
-            const mean = (95 / 127) * noteArea.contentHeight;
-            // A band's edges sit on whole pixels.
-            const band = {
-                top: expect.closeTo(foot - mean, 0),
-                height: expect.closeTo(mean, 0),
-                alpha: 0.76,
-            };
 
-            const near = drawn(clip({ midiNotes }));
+            const shapes = drawn(clip({ midiNotes }), viewportStartBeat);
 
-            expect(near).toEqual([expect.objectContaining(band)]);
-            expect(drawn(clip({ midiNotes }), 4).map(({ top, height }) => [top, height])).toEqual(
-                near.map(({ top, height }) => [top, height])
-            );
-        });
-
-        // Starts 2 px apart, notes blending in at half strength over a band of 1.5 px bars.
-        it.each([0, 4])('gives a drum band the share its bars cover, from beat %d', (viewportStartBeat) => {
-            const midiNotes = Array.from({ length: 100 }, (_unused, index) => ({
-                ...note(`hat-${index}`, 42, index * 0.08, 127),
-                duration: 0.04,
-            }));
-
-            const alphas = new Set(drawn(clip({ midiNotes }), viewportStartBeat).map((shape) => shape.alpha));
-
-            expect([...alphas].sort()).toEqual([0.375, 0.5]);
+            expect(shapes.filter((shape) => shape.alpha === 0.5)).toEqual([
+                expect.objectContaining(standing(noteArea.contentHeight)),
+            ]);
         });
 
         it('leaves a melodic clip on its pitch rows, whatever the velocities', () => {

@@ -1,0 +1,196 @@
+import { describe, expect, it } from 'vitest';
+
+import { resolveMidiPitchWindow } from '../InlineMidiGeometry';
+import { forEachMidiPreviewShape } from '../MidiPreviewGeometry';
+import { type ClipRenderModel, type MiniNoteRenderModel } from '../TimelineRenderModel';
+
+/** 25 device px a beat, and a note area from 19 to 75. */
+const PIXELS_PER_BEAT = 25;
+const AREA_TOP = 19;
+const AREA_HEIGHT = 56;
+const AREA_FOOT = AREA_TOP + AREA_HEIGHT;
+
+type Shape = { x: number; y: number; width: number; height: number; strength: number };
+
+const note = (index: number, startBeat: number, extra: Partial<MiniNoteRenderModel> = {}): MiniNoteRenderModel => ({
+    id: `n${index}`,
+    pitch: 42,
+    velocity: 127,
+    startBeat,
+    duration: 0.01,
+    ...extra,
+});
+
+const every = (spacingPx: number, count: number, velocities: readonly number[] = [127]): MiniNoteRenderModel[] =>
+    Array.from({ length: count }, (_unused, index) =>
+        note(index, (index * spacingPx) / PIXELS_PER_BEAT, { velocity: velocities[index % velocities.length]! })
+    );
+
+function draw(
+    midiNotes: MiniNoteRenderModel[],
+    options: {
+        drum?: boolean;
+        x?: number;
+        beats?: number;
+        loopLength?: number;
+        visibleBeats?: { from: number; to: number };
+    } = {}
+): Shape[] {
+    const { drum = true, x = 0, beats = 8, loopLength, visibleBeats } = options;
+    const clip: ClipRenderModel = {
+        id: 'clip',
+        startBeat: 0,
+        endBeat: beats,
+        name: '',
+        type: 'midi',
+        color: '#000',
+        muted: false,
+        midiNotes,
+        fadeInBeats: 0,
+        fadeOutBeats: 0,
+        drumNotes: drum,
+        loopEnabled: loopLength !== undefined,
+        loopLength,
+    };
+    const frame = { x, width: beats * PIXELS_PER_BEAT, contentTop: AREA_TOP, contentHeight: AREA_HEIGHT };
+    const window = resolveMidiPitchWindow(midiNotes, false, AREA_HEIGHT);
+    const shapes: Shape[] = [];
+    forEachMidiPreviewShape(clip, frame, window, { visibleBeats }, (left, y, width, height, strength) => {
+        shapes.push({ x: left, y, width, height, strength });
+    });
+    return shapes.sort((first, second) => first.x - second.x || first.y - second.y);
+}
+
+/** Device px between each bar and the next. */
+const gaps = (shapes: Shape[]) =>
+    shapes.slice(1).map((shape, index) => shape.x - shapes[index]!.x - shapes[index]!.width);
+
+/** The height and strength of every filled column, by column. */
+function columnsOf(shapes: Shape[]): Map<number, [height: number, strength: number]> {
+    const columns = new Map<number, [number, number]>();
+    for (const { x, width, height, strength } of shapes) {
+        for (let column = x; column < x + width; column++) {
+            columns.set(column, [height, strength]);
+        }
+    }
+    return columns;
+}
+
+describe('closed-clip note preview', () => {
+    it('draws hits 3.57 px apart as bars of their own heights, a pixel or more between them', () => {
+        const shapes = draw(every(3.57, 50, [127, 64, 90]));
+
+        expect(shapes).toHaveLength(50);
+        expect(shapes.slice(0, 3).map((shape) => [shape.height, shape.y])).toEqual([
+            [56, 19],
+            [28, 47],
+            [40, 35],
+        ]);
+        expect(shapes.every((shape) => shape.strength === 1)).toBe(true);
+        expect(Math.min(...gaps(shapes))).toBeGreaterThanOrEqual(1);
+    });
+
+    it.each([-0.3, -12.7, -100.49, 33.25])('keeps one pattern with the clip at %d px', (x) => {
+        const notes = every(3.57, 50, [127, 64, 90]);
+        const fromClipLeft = (shapes: Shape[]) =>
+            shapes.map((shape) => ({ ...shape, x: shape.x - Math.ceil(x - 0.5) }));
+
+        expect(fromClipLeft(draw(notes, { x }))).toEqual(draw(notes));
+    });
+
+    it('merges hits 1.78 px apart into columns as tall as the loudest hit in each', () => {
+        const shapes = draw(every(1.78, 40, [127, 64]));
+
+        const merged = shapes.filter((shape) => shape.strength === 0.5);
+        const columns = columnsOf(merged);
+        const starts = Array.from({ length: 40 }, (_unused, index) => Math.round(index * 1.78));
+        // Each hit holds the columns up to the next one's.
+        for (let column = 0; column <= starts[39]!; column++) {
+            const hit = starts.findLastIndex((start) => start <= column);
+            expect(columns.get(column), `column ${column}`).toEqual([hit % 2 === 0 ? 56 : 28, 0.5]);
+        }
+        // No rectangle overlaps another, and the run is all one strength, its last hit included.
+        expect(merged.reduce((sum, shape) => sum + shape.width, 0)).toBe(columns.size);
+        expect(merged).toHaveLength(shapes.length);
+    });
+
+    it('keeps hits exactly 2 px apart as separate bars', () => {
+        const shapes = draw(every(2, 20));
+
+        expect(shapes.map((shape) => [shape.x, shape.width, shape.strength])).toEqual(
+            Array.from({ length: 20 }, (_unused, index) => [2 * index, 1, 1])
+        );
+    });
+
+    /** Two pitches 4 px apart each, the second 1 px after the first. */
+    const interleaved = Array.from({ length: 20 }, (_unused, index) =>
+        note(index, (Math.floor(index / 2) * 4 + (index % 2)) / PIXELS_PER_BEAT, { pitch: index % 2 === 0 ? 36 : 42 })
+    );
+
+    it('lets two drum pitches compete for the one row every drum hit stands on', () => {
+        const shapes = draw(interleaved);
+
+        expect(shapes.map((shape) => [shape.x, shape.width, shape.strength])).toEqual(
+            Array.from({ length: 10 }, (_unused, index) => [4 * index, 2, 0.5])
+        );
+    });
+
+    it('lets two melodic pitches keep their own rows', () => {
+        const shapes = draw(interleaved, { drum: false });
+
+        expect(shapes).toHaveLength(20);
+        expect(shapes.every((shape) => shape.strength === 1)).toBe(true);
+    });
+
+    it.each([true, false])('keeps a note held over shorter ones at its length, drum %s', (drum) => {
+        const held = note(99, 0, { velocity: 64, duration: 2 });
+
+        const shapes = draw([held, ...every(5, 8).slice(1)], { drum });
+
+        expect(shapes[0]).toMatchObject({ x: 0, width: 50, strength: 1 });
+        expect(shapes.filter((shape) => shape.width < 50)).toHaveLength(7);
+    });
+
+    describe('across a loop seam', () => {
+        // One beat of 25 px: the second hit is a pixel before the next pass's first.
+        const notes = [note(0, 0), note(1, 24 / PIXELS_PER_BEAT)];
+
+        it('merges the last hit of a pass with the first of the next', () => {
+            const shapes = draw(notes, { loopLength: 1 });
+
+            expect(shapes.filter((shape) => shape.strength === 0.5).map((shape) => [shape.x, shape.width])).toEqual(
+                Array.from({ length: 7 }, (_unused, pass) => [25 * pass + 24, 2])
+            );
+        });
+
+        it('draws the passes in view as it draws them among all the passes', () => {
+            const inView = (shapes: Shape[]) => shapes.filter((shape) => shape.x >= 75 && shape.x < 125);
+
+            expect(inView(draw(notes, { loopLength: 1, visibleBeats: { from: 3, to: 5 } }))).toEqual(
+                inView(draw(notes, { loopLength: 1 }))
+            );
+        });
+    });
+
+    it('draws a loop with more than two hits to the pixel as one flat shape', () => {
+        const notes = Array.from({ length: 4 }, (_unused, index) =>
+            note(index, index * 0.01, { velocity: index === 2 ? 127 : 32 })
+        );
+
+        const shapes = draw(notes, { loopLength: 0.04 });
+
+        expect(shapes).toEqual([{ x: 0, y: 19, width: 200, height: 56, strength: 0.5 }]);
+    });
+
+    it('draws no more for a long looped clip than the view holds', () => {
+        const shapes = draw(every(3, 8, [127, 64]), {
+            beats: 4096,
+            loopLength: 1,
+            visibleBeats: { from: 2000, to: 2016 },
+        });
+
+        // Twenty-two of the 4096 passes are walked for the sixteen beats in view, eight hits each.
+        expect(shapes.length).toBeLessThanOrEqual(22 * 8);
+        expect(shapes.every((shape) => shape.y + shape.height === AREA_FOOT)).toBe(true);
+    });
+});

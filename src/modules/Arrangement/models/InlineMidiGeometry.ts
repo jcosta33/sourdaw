@@ -249,7 +249,7 @@ type MidiNoteVisitor<Note extends GeometryNote> = (
 ) => void;
 
 /** Visits the rectangle of a note starting `relStart` beats into the clip, clipped to the clip, if any shows. */
-export const visitMidiNoteRect = <Note extends GeometryNote>(
+const visitMidiNoteRect = <Note extends GeometryNote>(
     layout: MidiNoteLayout,
     note: Note,
     relStart: number,

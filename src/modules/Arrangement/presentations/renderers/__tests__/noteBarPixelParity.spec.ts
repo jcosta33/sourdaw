@@ -24,8 +24,19 @@ const note = (id: string, pitch: number, startBeat: number, duration: number) =>
     velocity: 37 + pitch,
 });
 
-/** Notes of fractional length and place, one shorter than a bar's narrowest width, and a crowded run. */
+/** `count` notes `spacingPx` apart at this zoom, on two pitches so their velocities alternate. */
+const run = (from: number, spacingPx: number, count: number) =>
+    Array.from({ length: count }, (_unused, index) =>
+        note(`run-${from}-${index}`, index % 2 === 0 ? 45 : 50, from + (index * spacingPx) / 27.3, 0.01)
+    );
+
+/**
+ * Notes of fractional length and place, one shorter than a bar's narrowest width, a crowded run,
+ * and runs with and without room for a bar each.
+ */
 const midiNotes = [
+    ...run(5, 3.57, 8),
+    ...run(6.3, 1.78, 12),
     note('long', 40, 0.3, 1.37),
     note('short', 47, 2.21, 0.003),
     note('cut', 52, 7.99, 1),

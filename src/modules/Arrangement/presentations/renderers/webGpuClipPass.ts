@@ -42,7 +42,6 @@ import {
     waveformGeometry,
 } from './clipAppearance';
 import { computeClipLabelLayout, WEBGPU_GENERATING_LABEL_FONT, WEBGPU_LABEL_FONT } from './clipLabel';
-import { endDevicePixel, firstDevicePixel } from './devicePixels';
 import { type ClipInk, type TimelinePalette } from './timelinePalette';
 import { type QuadBatch } from './webGpuQuadBatch';
 
@@ -257,19 +256,7 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
             batch.rect(x, y, x + shapeWidth, y + shapeHeight, ink.content.rgba, alpha * strength);
         };
         if (!isInline) {
-            forEachMidiPreviewShape(
-                clip,
-                frame,
-                pitchWindow,
-                { pixelScale: dpr, visibleBeats },
-                (x, y, shapeWidth, shapeHeight, strength) => {
-                    const left = firstDevicePixel(x);
-                    const top = firstDevicePixel(y);
-                    const right = endDevicePixel(left, x + shapeWidth);
-                    const bottom = endDevicePixel(top, y + shapeHeight);
-                    fill(left, top, right - left, bottom - top, strength);
-                }
-            );
+            forEachMidiPreviewShape(clip, frame, pitchWindow, { pixelScale: dpr, visibleBeats }, fill);
             return;
         }
         forEachMidiNoteRect(

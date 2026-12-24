@@ -46,7 +46,6 @@ import {
     waveformGeometry,
 } from './clipAppearance';
 import { CLIP_LABEL_FONT, computeClipLabelLayout, fitClipLabel, GENERATING_LABEL_FONT } from './clipLabel';
-import { endDevicePixel, firstDevicePixel } from './devicePixels';
 import { type ClipInk, readTimelinePalette, type TimelinePalette } from './timelinePalette';
 
 type BodyGradients = WeakMap<ClipInk, Map<number, CanvasGradient>>;
@@ -446,14 +445,17 @@ const drawMidiNotePreview = (
 
     if (!isInline) {
         const dpr = window.devicePixelRatio || 1;
-        forEachMidiPreviewShape(clip, frame, pitches, { visibleBeats }, (x, y, width, height, strength) => {
-            const left = firstDevicePixel(x * dpr);
-            const right = endDevicePixel(left, (x + width) * dpr);
-            // The canvas is translated by the scroll, so pixels are counted from there.
-            const top = firstDevicePixel((y - model.scrollY) * dpr);
-            const bottom = endDevicePixel(top, (y + height - model.scrollY) * dpr);
+        // The canvas is translated by the scroll, so its device pixels are counted from there.
+        const deviceFrame = {
+            x: frame.x * dpr,
+            width: frame.width * dpr,
+            contentTop: (frame.contentTop - model.scrollY) * dpr,
+            contentHeight: frame.contentHeight * dpr,
+        };
+        const style = { pixelScale: dpr, visibleBeats };
+        forEachMidiPreviewShape(clip, deviceFrame, pitches, style, (x, y, width, height, strength) => {
             ctx.globalAlpha = alpha * strength;
-            ctx.fillRect(left / dpr, top / dpr + model.scrollY, (right - left) / dpr, (bottom - top) / dpr);
+            ctx.fillRect(x / dpr, y / dpr + model.scrollY, width / dpr, height / dpr);
         });
         ctx.globalAlpha = alpha;
         return;
