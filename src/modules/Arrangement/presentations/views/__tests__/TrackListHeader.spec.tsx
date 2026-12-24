@@ -150,6 +150,15 @@ describe('TrackListHeader', () => {
         expect(await screen.findByRole('tooltip')).toHaveTextContent('Track options: showing hidden tracks');
     });
 
+    it.each([true, false])('draws the Track options key as on only while hidden tracks show: %s', (showing) => {
+        timelineEditingStore.set({ ...defaultTimelineEditingState, showHiddenTracks: showing });
+        renderHeader();
+        const key = screen.getByRole('button', { name: 'Track options' });
+
+        expect(key.classList.contains('daw-key-on')).toBe(showing);
+        expect(key.classList.contains('daw-lamp-line')).toBe(showing);
+    });
+
     it.each(['Track options', 'Inline automation', 'Add track'])(
         'gives the %s key a tooltip and no browser title',
         async (name) => {

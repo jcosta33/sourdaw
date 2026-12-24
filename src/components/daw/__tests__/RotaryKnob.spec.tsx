@@ -837,3 +837,12 @@ describe('RotaryKnob', () => {
         expect(root).toHaveClass('focus-visible:ring-1', 'focus-visible:ring-border-focus');
     });
 });
+
+describe('RotaryKnob under forced colours', () => {
+    // Its own fill is replaced there, and without the pointer the value cannot be read.
+    it('paints the pointer in a system colour', () => {
+        const { container } = render(<RotaryKnob value={0.5} onChange={() => {}} />);
+
+        expect(container.querySelector('.bg-cap-pointer')).toHaveClass('forced-colors:bg-[CanvasText]');
+    });
+});

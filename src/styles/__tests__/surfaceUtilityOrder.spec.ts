@@ -45,6 +45,8 @@ const surfaces = [
     ['daw-brass-hover', 'shadowOnly'],
     ['daw-brass-pressed', 'shadowOnly'],
     ['daw-knob-cap', 'shadowOnly'],
+    // The lamp line is an image over whatever fill the key has, which a fill class therefore keeps.
+    ['daw-lamp-line', 'shadowOnly'],
 ] as const;
 
 type Winner = 'class' | 'surface';
@@ -65,8 +67,8 @@ const rules: Record<(typeof surfaces)[number][1], Expected> = {
     shadowOnly: { background: 'surface', shadow: 'class', border: 'surface', borderTop: 'surface' },
 };
 
-// These only name layers for another rule to list, so they win or lose against no colour class.
-const layerDefinitions = ['daw-key-light'];
+// These only name a colour for another rule to paint, so they win or lose against no colour class.
+const layerDefinitions = ['daw-lamp-tone'];
 
 const drawnOverAnalysisCard = [
     'daw-header-band',

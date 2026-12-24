@@ -52,12 +52,12 @@ async function compileClass(className: string): Promise<string> {
 
 describe('themed shadow classes', () => {
     it('finds a plain themed shadow class, with variants and modifiers', () => {
-        const bad = 'flex shadow-recess hover:shadow-timeline-header [&>span]:shadow-recess-lamp/50 !shadow-seam';
+        const bad = 'flex shadow-recess hover:shadow-timeline-header [&>span]:shadow-recess/50 !shadow-seam';
 
         expect(bakedShadowClasses(bad, themedShadows)).toEqual([
             'shadow-recess',
             'shadow-timeline-header',
-            'shadow-recess-lamp',
+            'shadow-recess',
             'shadow-seam',
         ]);
     });

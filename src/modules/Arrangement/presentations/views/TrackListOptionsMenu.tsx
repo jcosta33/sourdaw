@@ -78,7 +78,7 @@ export const TrackListOptionsMenu = ({
                     ref={triggerRef}
                     className={cn(
                         'opacity-0 group-hover/band:opacity-100 group-focus-within/band:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100',
-                        showHiddenTracks && 'daw-key-on opacity-100'
+                        showHiddenTracks && 'daw-key-on daw-lamp-line opacity-100'
                     )}
                     aria-label="Track options"
                     tooltip={showHiddenTracks ? 'Track options: showing hidden tracks' : 'Track options'}

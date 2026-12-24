@@ -58,7 +58,7 @@ export const ChordTrackControls = ({
                                     'flex h-[18px] w-6 items-center justify-center rounded-[2px] text-text-secondary hover:text-text-primary',
                                     'opacity-0 group-hover/chords:opacity-100 group-focus-within/chords:opacity-100 aria-expanded:opacity-100 [@media(hover:none)]:opacity-100',
                                     // Without hover there is no dot, so the key's lamp is what says following is on.
-                                    enabled ? 'daw-key-on' : 'bg-timeline-chord-chip',
+                                    enabled ? 'daw-key-on daw-lamp-line' : 'bg-timeline-chord-chip',
                                     showAddMenu && 'opacity-100'
                                 )}
                                 aria-label={optionsName}

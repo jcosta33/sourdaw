@@ -11,12 +11,14 @@ import { dirname, resolve } from 'node:path';
 import { compile } from 'tailwindcss';
 import { describe, expect, it } from 'vitest';
 
+import { stylesheetRules } from '../testing/mainStylesheetRules';
+
 // Every class that draws a control as on or held.
 const onClasses = [
     'daw-key-on',
     'aria-pressed:daw-key-on',
     'daw-key-on-line',
-    'aria-selected:daw-key-on-line',
+    'aria-selected:daw-key-on',
     'daw-brass-pressed',
     'active:daw-brass-pressed',
     'data-[active=true]:daw-brass-pressed',
@@ -48,6 +50,7 @@ const css = compiler.build([
     ...thumbRings,
     ...outlineDroppers,
     ...focusOutlines,
+    'daw-knob-cap',
 ]);
 
 function positionOf(className: string): number {
@@ -106,4 +109,30 @@ describe('control states', () => {
             expect(positionOf(className)).toBeGreaterThan(positionOf('hover:daw-brass-hover'));
         }
     );
+});
+
+// Forced colours drop the lamp's colour, socket and glow, so off and on differ by shape.
+describe('lamp under forced colours', () => {
+    it('draws a hollow ring while off and a filled dot while on', () => {
+        const forced = stylesheetRules()
+            .filter(({ selector, conditional }) => selector.includes('.daw-lamp') && conditional.length > 0)
+            .map(({ selector, declarations }) => ({
+                lit: selector.includes("aria-pressed='true'"),
+                paints: declarations.map(({ property, value }) => `${property}: ${value}`),
+            }));
+
+        expect(forced).toEqual([
+            { lit: false, paints: ['border: 1px solid CanvasText', 'background-color: Canvas'] },
+            { lit: true, paints: ['border-color: Highlight', 'background-color: Highlight'] },
+        ]);
+    });
+});
+
+// Forced colours drop the gradients and shadows that are all there is of a knob.
+describe('knob under forced colours', () => {
+    it('draws the cap with a border', () => {
+        const forced = /@media \(forced-colors: active\) \{([^{}]*)\}/u.exec(ruleOf('daw-knob-cap'))?.[1];
+
+        expect(forced).toContain('border: 1px solid CanvasText;');
+    });
 });

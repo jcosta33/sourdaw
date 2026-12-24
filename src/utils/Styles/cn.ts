@@ -19,7 +19,6 @@ const mergeClasses = extendTailwindMerge<'token-font-size'>({
                 'elevation-modal',
                 'timeline-header',
                 'recess',
-                'recess-lamp',
                 'seam',
             ],
             spacing: ['track-height', 'transport-height', 'sidebar-width', 'inspector-width'],

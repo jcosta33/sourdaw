@@ -35,6 +35,7 @@ const prefixesWithoutMerging = [
     'timeline',
     // Plain custom properties that no utility reads: the arrangement track row's light and shares.
     'track',
+    'lamp',
 ];
 
 const tokenClasses = namespaces.flatMap(({ namespace, utility, stockPeer, beside }) => {

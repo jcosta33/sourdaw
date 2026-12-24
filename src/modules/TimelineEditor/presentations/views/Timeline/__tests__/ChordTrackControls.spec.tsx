@@ -58,16 +58,17 @@ describe('ChordTrackControls', () => {
         }
     });
 
-    it('draws the key as on while harmonic following is on', () => {
+    it('draws the key as on, with the lamp line, while harmonic following is on', () => {
         render(controls(0, true));
 
-        expect(getOptionsKey(true)).toHaveClass('daw-key-on');
+        expect(getOptionsKey(true)).toHaveClass('daw-key-on', 'daw-lamp-line');
     });
 
-    it('draws the key as idle while harmonic following is off', () => {
+    it('draws the key as idle, with no lamp line, while harmonic following is off', () => {
         render(controls(0, false));
 
         expect(getOptionsKey(false)).not.toHaveClass('daw-key-on');
+        expect(getOptionsKey(false)).not.toHaveClass('daw-lamp-line');
     });
 
     it('runs the toggle from the harmonic following check item', () => {

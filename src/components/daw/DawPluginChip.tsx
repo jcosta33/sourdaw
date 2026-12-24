@@ -28,21 +28,20 @@ type DawPluginChipProps = ButtonHTMLAttributes<HTMLButtonElement> & {
     caps?: boolean;
 };
 
-/** A key that is on: the light colour under it, and the label mixed from that light. */
+/** The colour of a lit chip's lamp. The label keeps the normal text colour. */
 const ACTIVE_TONE_CLASS_NAMES: Record<NonNullable<DawPluginChipProps['tone']>, string> = {
-    neutral: '[--key-light:var(--color-lit)] text-text-primary',
-    amber: '[--key-light:var(--color-accent-amber)] text-key-label',
-    cyan: '[--key-light:var(--color-accent-cyan)] text-key-label',
-    peach: '[--key-light:var(--color-accent-peach)] text-key-label',
-    lavender: '[--key-light:var(--color-accent-lavender)] text-key-label',
-    mint: '[--key-light:var(--color-accent-mint)] text-key-label',
-    steel: '[--key-light:var(--color-accent-steel)] text-key-label',
-    danger: '[--key-light:var(--color-state-danger)] text-key-label',
-    rose: '[--key-light:var(--color-accent-rose)] text-key-label',
-    // Indigo is too dark to stay readable at the theme's share of the light.
-    indigo: '[--key-light:var(--color-accent-indigo)] [--key-label-tone:70%] text-key-label',
-    sage: '[--key-light:var(--color-accent-sage)] text-key-label',
-    copper: '[--key-light:var(--color-accent-copper)] text-key-label',
+    neutral: '',
+    amber: 'daw-lamp-tone [--key-light:var(--color-accent-amber)]',
+    cyan: 'daw-lamp-tone [--key-light:var(--color-accent-cyan)]',
+    peach: 'daw-lamp-tone [--key-light:var(--color-accent-peach)]',
+    lavender: 'daw-lamp-tone [--key-light:var(--color-accent-lavender)]',
+    mint: 'daw-lamp-tone [--key-light:var(--color-accent-mint)]',
+    steel: 'daw-lamp-tone [--key-light:var(--color-accent-steel)]',
+    danger: 'daw-lamp-tone [--key-light:var(--color-state-danger)]',
+    rose: 'daw-lamp-tone [--key-light:var(--color-accent-rose)]',
+    indigo: 'daw-lamp-tone [--key-light:var(--color-accent-indigo)]',
+    sage: 'daw-lamp-tone [--key-light:var(--color-accent-sage)]',
+    copper: 'daw-lamp-tone [--key-light:var(--color-accent-copper)]',
 };
 
 const SIZE_CLASS_NAMES: Record<NonNullable<DawPluginChipProps['size']>, string> = {
@@ -98,11 +97,11 @@ export const DawPluginChip = ({
 
     let keyClassName: string;
     if (radio && active) {
-        keyClassName = 'daw-key-on [&[role=radio]]:bg-none text-choice';
+        keyClassName = 'daw-key-on text-choice';
     } else if (radio) {
         keyClassName = 'daw-key text-choice-idle';
     } else if (active) {
-        keyClassName = cn('daw-key-on', ACTIVE_TONE_CLASS_NAMES[tone]);
+        keyClassName = cn('daw-key-on text-text-primary', ACTIVE_TONE_CLASS_NAMES[tone]);
     } else {
         keyClassName = 'daw-key text-text-secondary';
     }
@@ -113,7 +112,7 @@ export const DawPluginChip = ({
             aria-pressed={props.role === 'radio' ? undefined : active}
             style={{ fontSize: SIZE_FONT_SIZES[size], ...style }}
             className={cn(
-                'inline-flex items-center justify-center font-medium transition-[background-color,border-color,color,box-shadow]',
+                'daw-lamp inline-flex items-center justify-center font-medium transition-[background-color,border-color,color,box-shadow]',
                 'disabled:pointer-events-none disabled:opacity-45',
                 // Forced colours drop the ring, so the hidden outline is what shows focus there.
                 'focus:outline-none focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring',

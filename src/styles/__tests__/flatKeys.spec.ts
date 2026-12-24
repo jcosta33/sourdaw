@@ -1,5 +1,6 @@
 /**
- * An idle key is a flat face with a seam, a pressed one is the shared recess, and one of several has no lamp.
+ * An idle key is a flat face with a seam, a pressed one is the shared recess, and the lamp is drawn only
+ * on a key that is on or off by itself.
  */
 
 import { readFileSync } from 'node:fs';
@@ -8,7 +9,7 @@ import { dirname, resolve } from 'node:path';
 import { compile } from 'tailwindcss';
 import { describe, expect, it } from 'vitest';
 
-const radioDropsLamp = '[&[role=radio]]:bg-none';
+import { stylesheetRules } from '../testing/mainStylesheetRules';
 
 const stylesDirectory = resolve(process.cwd(), 'src/styles');
 const tailwindStylesheet = resolve(process.cwd(), 'node_modules/tailwindcss/index.css');
@@ -27,7 +28,6 @@ const css = compiler.build([
     'daw-key-on-line',
     'aria-checked:daw-key-on',
     'active:daw-key-on',
-    radioDropsLamp,
 ]);
 
 function positionOf(className: string): number {
@@ -71,20 +71,24 @@ describe('flat keys', () => {
         expect(ruleOf('daw-key').forced).toContain('border: 1px solid ButtonBorder;');
     });
 
-    // A key with a lamp at its foot takes the recess without the haze that would lie over the lamp.
-    it.each([
-        ['daw-key-on', '--shadow-recess-lamp'],
-        ['daw-key-on-line', '--shadow-recess'],
-    ])('presses %s into the recess, with no border', (utility, shadow) => {
+    it.each(['daw-key-on', 'daw-key-on-line'])('presses %s into the shared recess, with no border', (utility) => {
         const { normal } = ruleOf(utility);
 
         expect(normal).toContain('var(--color-recess-floor)');
-        expect(normal).toContain(`var(${shadow})`);
+        expect(normal).toContain('var(--shadow-recess)');
         expect(normal).not.toMatch(/border|light-edge|recess-cut/u);
     });
 
-    // It takes the images away, so it has to come after every rule that lists the lamp as one.
-    it.each(['aria-checked:daw-key-on', 'active:daw-key-on'])('takes the lamp of %s off a radio', (lit) => {
-        expect(positionOf(radioDropsLamp)).toBeGreaterThan(positionOf(lit));
+    // A radio, one of several, is matched by none of the lamp's selectors.
+    it('draws the lamp only on a key that says by itself whether it is on', () => {
+        const selectors = stylesheetRules()
+            .map(({ selector }) => selector)
+            .filter((selector) => selector.includes('.daw-lamp'));
+
+        expect(selectors.length).toBeGreaterThan(0);
+        for (const selector of selectors) {
+            expect(selector).toMatch(/aria-pressed|aria-checked/u);
+            expect(selector).not.toContain('radio');
+        }
     });
 });

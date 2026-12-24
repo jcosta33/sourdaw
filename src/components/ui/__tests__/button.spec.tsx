@@ -49,7 +49,7 @@ describe('Button', () => {
     });
 
     it.each(['danger', 'destructive'] as const)(
-        'takes the mixed key label on a lit %s button and stays in the danger colour at rest',
+        'keeps a %s button in the danger colour on and off, and puts that colour in its lamp',
         (variant) => {
             render(
                 <Button type="button" variant={variant}>
@@ -60,14 +60,34 @@ describe('Button', () => {
             const button = screen.getByRole('button', { name: 'Remove' });
             expect(button).toHaveClass(
                 'text-state-danger',
-                'active:text-key-label',
-                'aria-pressed:text-key-label',
-                'aria-checked:text-key-label',
-                'aria-selected:text-key-label'
+                '[--key-light:var(--color-state-danger)]',
+                'daw-lamp-tone',
+                'daw-lamp'
             );
-            expect(button).not.toHaveClass('text-key-label');
+            expect(button.className).not.toMatch(/:text-(?:key-label|text-primary)/u);
         }
     );
+
+    // A dot would push the icon of a small key off centre, so these take the line, and only while on.
+    it.each(
+        (['icon-xs', 'icon-sm', 'icon-wide'] as const).flatMap((size) =>
+            (['default', 'ghost'] as const).flatMap((variant) =>
+                [false, true].map((pressed) => ({ size, variant, pressed }))
+            )
+        )
+    )('gives a $variant $size key no dot and a line only while on (on: $pressed)', ({ size, variant, pressed }) => {
+        render(
+            <Button type="button" variant={variant} size={size} aria-pressed={pressed} aria-label="Loop">
+                <svg />
+            </Button>
+        );
+        const button = screen.getByRole('button', { name: 'Loop', pressed });
+
+        expect(button).not.toHaveClass('daw-lamp', 'daw-lamp-over', 'daw-lamp-line');
+        expect(button.className).not.toMatch(/(?:^|\s)daw-lamp/u);
+        // The one rule that draws the line waits for the pressed state.
+        expect(button).toHaveClass('aria-pressed:daw-lamp-line');
+    });
 
     it('should forward an explicit menuitem role', () => {
         render(
