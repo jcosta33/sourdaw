@@ -89,6 +89,7 @@ import { commitFermenterPatch } from '../../../useCases/commitFermenterPatch';
 import { commitFermenterPatchFrame } from '../../../useCases/commitFermenterPatchFrame';
 import { setFermenterDependencies } from '../../../useCases/fermenterDependencies';
 import { loadFermenterPatchWithAudio } from '../../../useCases/fermenterParamBridge/loadFermenterPatchWithAudio';
+import { mapFermenterPatchToDspPatch } from '../../../useCases/fermenterParamBridge/mapFermenterPatchToDspPatch';
 import { setFermenterParamWithAudio } from '../../../useCases/fermenterParamBridge/setFermenterParamWithAudio';
 import { resolveFermenterPresetPatch } from '../../../useCases/fermenterPatchOperations';
 import { FERMENTER_PRESETS } from '../../../useCases/fermenterQueries/helpers';
@@ -426,6 +427,42 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         });
         await waitFor(() => expect(committedPatch().macros.slice(0, 2)).toEqual([0.8, 0.9]));
         expect(notices).toHaveLength(1);
+    });
+
+    it('cancels a pad drag on Escape without an undo step, restoring knobs and engine', async () => {
+        renderPanel();
+        await waitFor(() => expect(getFermenterState(DEVICE_ID).patch).toEqual(initialPatch));
+        const pad = macroPad();
+        const knob = (name: RegExp) => screen.getByRole('slider', { name });
+        const callbacks: FrameRequestCallback[] = [];
+        const raf = vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((callback) => {
+            callbacks.push(callback);
+            return callbacks.length;
+        });
+        fireEvent.pointerDown(pad, { clientX: 20, clientY: 30, pointerId: 1 });
+        fireEvent.pointerMove(pad, { clientX: 80, clientY: 10, pointerId: 1 });
+        act(() => callbacks.forEach((callback) => callback(0)));
+        raf.mockRestore();
+        expect(audio.updateDevicePatch).toHaveBeenCalled();
+
+        fireEvent.keyDown(pad, { key: 'Escape' });
+
+        const original = mapFermenterPatchToDspPatch({ patch: initialPatch });
+        expect(audio.updateDevicePatch.mock.lastCall?.[2]).toEqual(original);
+        expect(knob(/^Brightness$/)).toHaveAttribute('aria-valuenow', '0.11');
+        expect(knob(/^Motion$/)).toHaveAttribute('aria-valuenow', '0.22');
+        await act(async () => {
+            fireEvent.pointerUp(pad, { clientX: 80, clientY: 10, pointerId: 1 });
+        });
+        expect(committedPatch()).toEqual(initialPatch);
+        expect(depth()).toBe(0);
+
+        fireEvent.pointerDown(pad, { clientX: 80, clientY: 10, pointerId: 2 });
+        await act(async () => {
+            fireEvent.pointerUp(pad, { clientX: 80, clientY: 10, pointerId: 2 });
+        });
+        await waitFor(() => expect(committedPatch().macros.slice(0, 2)).toEqual([0.8, 0.9]));
+        expect(depth()).toBe(1);
     });
 
     it('replays a mounted waveform choice as one owning edit', async () => {

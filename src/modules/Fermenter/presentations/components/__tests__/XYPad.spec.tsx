@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
+import { isDragGestureActive } from '#/utils/UI/activeDragGesture';
 
 import { XYPad } from '../XYPad';
 
@@ -211,6 +212,102 @@ describe('XYPad', () => {
             fireEvent.pointerMove(pad, { clientX: 90, clientY: 90, pointerId: 1 });
             // only the pointerDown emitted; the post-cancel move is suppressed
             expect(onXChange).toHaveBeenCalledTimes(1);
+        });
+    });
+
+    describe('Escape during a drag', () => {
+        function startDrag(overrides: Partial<PadProps> = {}) {
+            patchRect(100, 100);
+            const props = gestureProps(overrides);
+            const view = render(<XYPad xValue={0.5} yValue={0.5} {...props} />);
+            fireEvent.pointerDown(padOf(), { clientX: 20, clientY: 30, pointerId: 1 });
+            return view;
+        }
+
+        /** Presses Escape on the pad; `false` means something claimed the press. */
+        function pressEscape(init: KeyboardEventInit = {}): boolean {
+            return fireEvent.keyDown(padOf(), { key: 'Escape', ...init });
+        }
+
+        it('cancels the drag, frees the pointer and keeps the press from anything else', () => {
+            const onPointerChange = vi.fn().mockReturnValue(true);
+            const onGestureEnd = vi.fn().mockResolvedValue(undefined);
+            const onGestureCancel = vi.fn();
+            const release = vi.spyOn(HTMLElement.prototype, 'releasePointerCapture');
+            const { unmount } = startDrag({ onPointerChange, onGestureEnd, onGestureCancel });
+            const later = vi.fn();
+            window.addEventListener('keydown', later, true);
+
+            const unclaimed = pressEscape();
+            window.removeEventListener('keydown', later, true);
+
+            expect(unclaimed).toBe(false);
+            expect(later).not.toHaveBeenCalled();
+            expect(onGestureCancel).toHaveBeenCalledOnce();
+            expect(release).toHaveBeenCalledWith(1);
+            fireEvent.pointerMove(padOf(), { clientX: 80, clientY: 10, pointerId: 1 });
+            fireEvent.pointerUp(padOf(), { clientX: 80, clientY: 10, pointerId: 1 });
+            expect(onPointerChange).toHaveBeenCalledOnce();
+            expect(onGestureEnd).not.toHaveBeenCalled();
+            unmount();
+            expect(onGestureCancel).toHaveBeenCalledOnce();
+        });
+
+        it('leaves an Escape alone while nothing is dragged, and a modified or repeated one during a drag', () => {
+            const onGestureCancel = vi.fn();
+            render(<XYPad xValue={0.5} yValue={0.5} {...gestureProps({ onGestureCancel })} />);
+            expect(pressEscape()).toBe(true);
+            patchRect(100, 100);
+            fireEvent.pointerDown(padOf(), { clientX: 20, clientY: 30, pointerId: 1 });
+
+            expect(pressEscape({ shiftKey: true })).toBe(true);
+            expect(pressEscape({ repeat: true })).toBe(true);
+            expect(onGestureCancel).not.toHaveBeenCalled();
+        });
+
+        it.each(['release', 'pointer cancel', 'lost capture', 'a refused sample', 'unmount', 'Escape'])(
+            'marks the drag as live until %s ends it',
+            async (way) => {
+                const onPointerChange = vi.fn().mockReturnValue(true);
+                const onGestureCancel = vi.fn();
+                const { unmount } = startDrag({ onPointerChange, onGestureCancel });
+                expect(isDragGestureActive()).toBe(true);
+
+                await act(async () => {
+                    if (way === 'release') {
+                        fireEvent.pointerUp(padOf(), { clientX: 20, clientY: 30, pointerId: 1 });
+                    } else if (way === 'pointer cancel') {
+                        fireEvent.pointerCancel(padOf(), { pointerId: 1 });
+                    } else if (way === 'lost capture') {
+                        fireEvent.lostPointerCapture(padOf(), { pointerId: 1 });
+                    } else if (way === 'a refused sample') {
+                        onPointerChange.mockReturnValue(false);
+                        fireEvent.pointerMove(padOf(), { clientX: 80, clientY: 10, pointerId: 1 });
+                    } else if (way === 'unmount') {
+                        unmount();
+                    } else {
+                        pressEscape();
+                    }
+                });
+
+                expect(isDragGestureActive()).toBe(false);
+                const cancels = onGestureCancel.mock.calls.length;
+                expect(fireEvent.keyDown(document.body, { key: 'Escape' })).toBe(true);
+                expect(onGestureCancel).toHaveBeenCalledTimes(cancels);
+            }
+        );
+
+        it('takes the next drag', async () => {
+            const onGestureEnd = vi.fn().mockResolvedValue(undefined);
+            startDrag({ onGestureEnd });
+            pressEscape();
+
+            fireEvent.pointerDown(padOf(), { clientX: 40, clientY: 30, pointerId: 2 });
+            await act(async () => {
+                fireEvent.pointerUp(padOf(), { clientX: 40, clientY: 30, pointerId: 2 });
+            });
+
+            expect(onGestureEnd).toHaveBeenCalledOnce();
         });
     });
 

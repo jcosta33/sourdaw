@@ -2,6 +2,7 @@ import { type ReactElement, useEffect, useId, useRef } from 'react';
 
 import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
+import { beginDragGesture, isPlainEscapePress } from '#/utils/UI/activeDragGesture';
 
 type XYPadProps = {
     /** Accessible name of the pad. */
@@ -39,6 +40,29 @@ function pointerPair(event: React.PointerEvent<HTMLDivElement>): { x: number; y:
     };
 }
 
+/**
+ * Marks a drag as live, so no other surface takes its Escape, and takes that press for the drag.
+ * Returns the end of both.
+ */
+function watchDragEscape(cancel: () => void): () => void {
+    const releaseMarker = beginDragGesture();
+
+    function cancelOnEscape(event: KeyboardEvent): void {
+        if (!isPlainEscapePress(event)) {
+            return;
+        }
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        cancel();
+    }
+
+    window.addEventListener('keydown', cancelOnEscape, true);
+    return () => {
+        window.removeEventListener('keydown', cancelOnEscape, true);
+        releaseMarker();
+    };
+}
+
 export const XYPad = ({
     name,
     description,
@@ -55,6 +79,7 @@ export const XYPad = ({
     const draggingRef = useRef<number | null>(null);
     const settlingRef = useRef(false);
     const lastPairRef = useRef<{ x: number; y: number } | null>(null);
+    const stopEscapeWatchRef = useRef<(() => void) | null>(null);
     const cancelRef = useRef(onGestureCancel);
 
     useEffect(() => {
@@ -65,15 +90,21 @@ export const XYPad = ({
         () => () => {
             if (draggingRef.current !== null) {
                 draggingRef.current = null;
+                stopEscapeWatchRef.current?.();
                 cancelRef.current();
             }
         },
         []
     );
 
-    function cancelGesture(): void {
+    function endDrag(): void {
         draggingRef.current = null;
-        onGestureCancel();
+        stopEscapeWatchRef.current?.();
+    }
+
+    function cancelGesture(): void {
+        endDrag();
+        cancelRef.current();
     }
 
     function updateFromPointer(event: React.PointerEvent<HTMLDivElement>): void {
@@ -97,7 +128,13 @@ export const XYPad = ({
         }
         lastPairRef.current = null;
         draggingRef.current = event.pointerId;
-        event.currentTarget.setPointerCapture(event.pointerId);
+        const pad = event.currentTarget;
+        const pointerId = event.pointerId;
+        pad.setPointerCapture(pointerId);
+        stopEscapeWatchRef.current = watchDragEscape(() => {
+            cancelGesture();
+            pad.releasePointerCapture(pointerId);
+        });
         updateFromPointer(event);
     }
 
@@ -119,7 +156,7 @@ export const XYPad = ({
         if (draggingRef.current === null) {
             return;
         }
-        draggingRef.current = null;
+        endDrag();
         settlingRef.current = true;
         // The owner of the commit reports a failure; the pad only has to accept the next drag.
         void onGestureEnd().then(releaseSettling, releaseSettling);

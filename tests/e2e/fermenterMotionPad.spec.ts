@@ -156,6 +156,23 @@ test.describe('Fermenter motion pad', () => {
         expect(await readProject(page)).toEqual(before);
     });
 
+    test('Escape during a drag cancels it and leaves the window open', async ({ page }) => {
+        const { dialog, pad, knobs } = fermenter(page);
+        const before = await readProject(page);
+        const knobsBefore = await knobs();
+
+        await holdDrag(page, pad, 0.9, 0.8);
+        await expectPair(knobs, 0.9, 0.8);
+        await page.keyboard.press('Escape');
+
+        await expect.poll(knobs).toEqual(knobsBefore);
+        await expect(dialog).toBeVisible();
+        await page.mouse.up();
+        expect(await readProject(page)).toEqual(before);
+        await page.keyboard.press('Escape');
+        await expect(dialog).toBeHidden();
+    });
+
     test('a cancelled touch writes nothing', async ({ page }) => {
         const { pad, knobs } = fermenter(page);
         const before = await readProject(page);
