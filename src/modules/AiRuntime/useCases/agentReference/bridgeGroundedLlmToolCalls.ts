@@ -170,7 +170,7 @@ import { maskActionPrompt } from './groundingStrategies/maskActionPrompt';
 import { maskGlueClipPairConjunction } from './groundingStrategies/maskGlueClipPairConjunction';
 import { maskGlueQuotedLabels } from './groundingStrategies/maskGlueQuotedLabels';
 import { maskObjectNames } from './groundingStrategies/maskObjectNames';
-import { maskProjectReferences, PROJECT_REFERENCE_MASK_GLYPH } from './groundingStrategies/maskProjectReferences';
+import { maskProjectReferences } from './groundingStrategies/maskProjectReferences';
 import { maskQuotedLabels } from './groundingStrategies/maskQuotedLabels';
 import { NAME_END_WORDS } from './groundingStrategies/nameEndWords';
 import { namesLevelOutsideActionFader } from './groundingStrategies/namesLevelOutsideActionFader';
