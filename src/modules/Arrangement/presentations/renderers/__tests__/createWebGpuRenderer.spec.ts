@@ -46,8 +46,11 @@ const mocks = vi.hoisted(
         getCachedAudioBuffer: ReturnType<typeof vi.fn<GetCachedAudioBufferMock>>;
         getCachedAudioBufferWaveformPeaks: ReturnType<typeof vi.fn<GetCachedAudioBufferWaveformPeaksMock>>;
         takeLanes: { lanes: TakeLane[] };
+        /** The text of every label asked of the texture cache. */
+        acquired: string[];
     } => ({
         takeLanes: { lanes: [] },
+        acquired: [],
         getCachedAudioBuffer: vi.fn<GetCachedAudioBufferMock>(),
         getCachedAudioBufferWaveformPeaks: vi.fn<GetCachedAudioBufferWaveformPeaksMock>(),
     })
@@ -59,6 +62,24 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     getCachedAudioBuffer: mocks.getCachedAudioBuffer,
     getCachedAudioBufferWaveformPeaks: mocks.getCachedAudioBufferWaveformPeaks,
 }));
+
+// The real cache, noting what it is asked for.
+vi.mock('../createClipLabelTextureCache', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../createClipLabelTextureCache')>();
+    return {
+        ...actual,
+        createClipLabelTextureCache: (options: Parameters<typeof actual.createClipLabelTextureCache>[0]) => {
+            const cache = actual.createClipLabelTextureCache(options);
+            return {
+                ...cache,
+                acquire: (input: Parameters<typeof cache.acquire>[0]) => {
+                    mocks.acquired.push(input.text);
+                    return cache.acquire(input);
+                },
+            };
+        },
+    };
+});
 
 vi.mock('../../../stores/takeLaneStore', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../../../stores/takeLaneStore')>()),
@@ -3144,6 +3165,46 @@ describe('createWebGpuRenderer frame composition', () => {
             expect(rects_in(rects, palette.lane.rgba, 0.6).map(box_of)).toEqual([[150, 78, 250, 93, 0.6]]);
             expect(rects_in(rects, chosen.line.rgba, 1).map(box_of)).toEqual(slot(50, 150, 94, 15, true, 1).slice(1));
             expect(rects_in(rects, other.line.rgba, 1).map(box_of)).toEqual(slot(150, 250, 78, 15, false, 1).slice(1));
+        });
+
+        it('lays a take on whole device pixels after the scroll', async () => {
+            Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 1.5 });
+            mocks.takeLanes = {
+                lanes: [{ id: 'lane-t', trackId: 't', takes: [take('Take A', 0, 4, false)], activeCompRegions: [] }],
+            };
+            const track = { ...track_of('t', 0, []), height: 40 };
+
+            const { rects } = await render([track], 180, { scrollY: 1 });
+
+            const [fill] = rects_in(rects, readTimelinePalette().textPrimary.rgba);
+            // createCanvasRenderer.spec pins the same box for this row, ratio and scroll.
+            expect([fill!.y1, fill!.y2]).toEqual([32, 55]);
+        });
+
+        it.each([1, 2])('draws a take with no width yet as one line from its start at ratio %d', async (dpr) => {
+            Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: dpr });
+            mocks.takeLanes = {
+                lanes: [{ id: 'lane-t', trackId: 't', takes: [take('Take A', 2, 2, true)], activeCompRegions: [] }],
+            };
+
+            const { rects } = await render(tracks(), 160 * dpr);
+
+            const marks = rects_in(rects, readTimelinePalette().textPrimary.rgba, 1);
+            expect(marks.map((rect) => [rect.x1, rect.x2])).toEqual([[50 * dpr, 50 * dpr + dpr]]);
+        });
+
+        it('asks for each take name once a frame and draws what it was given', async () => {
+            mocks.takeLanes = { lanes: [lane_on('t')] };
+            mocks.acquired.length = 0;
+
+            const { handles } = await render(tracks(), 160);
+
+            expect(mocks.acquired.filter((text) => text.startsWith('Take '))).toEqual(['Take A', 'Take B']);
+            expect(handles.labelFillText.mock.calls.map(([text]) => text)).toEqual(
+                expect.arrayContaining(['Take A', 'Take B'])
+            );
+            // The empty row's hint, the clip's name and the two takes', each drawn.
+            expect(new Set(handles.boundTextureIds).size).toBe(4);
         });
 
         it('gives the hint to the next empty row when the first one holds takes', async () => {

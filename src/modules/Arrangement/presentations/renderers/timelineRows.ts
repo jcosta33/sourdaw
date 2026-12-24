@@ -168,18 +168,43 @@ export type RowStacking = readonly (ClipStacking | undefined)[];
 
 const stackings = new WeakMap<readonly ClipRenderModel[], RowStacking | null>();
 
-/** Whether no two clips overlap, told without allocating for a row stored in time order. */
+function meet(one: BeatSpan, other: BeatSpan): boolean {
+    return Math.min(one.endBeat, other.endBeat) - Math.max(one.startBeat, other.startBeat) > SAME_BEAT;
+}
+
+/**
+ * Whether no two clips overlap, told without allocating for a row stored in time order, or in that
+ * order but for its last clip, where a dragged or recording one stands.
+ */
 function isFlatInOrder(clips: readonly ClipRenderModel[]): boolean {
+    const last = clips.at(-1);
     let lastStart = Number.NEGATIVE_INFINITY;
     let reached = Number.NEGATIVE_INFINITY;
     for (const clip of clips) {
-        if (clip.startBeat < lastStart || clip.startBeat < reached - SAME_BEAT) {
+        if (clip === last) {
+            break;
+        }
+        if (clip.startBeat < lastStart || clip.startBeat < reached - SAME_BEAT || (last && meet(clip, last))) {
             return false;
         }
         lastStart = clip.startBeat;
         reached = Math.max(reached, clip.endBeat);
     }
     return true;
+}
+
+type PlacedClip = { clip: ClipRenderModel; index: number };
+
+/** Drop from `reaching`, in place, the clips that end by `beat`. */
+function keepReaching(reaching: PlacedClip[], beat: number): void {
+    let kept = 0;
+    for (const placed of reaching) {
+        if (placed.clip.endBeat > beat + SAME_BEAT) {
+            reaching[kept] = placed;
+            kept++;
+        }
+    }
+    reaching.length = kept;
 }
 
 /** Add a span that starts no earlier than any before it, joining one it overlaps or touches. */
@@ -200,12 +225,12 @@ function stackRow(clips: readonly ClipRenderModel[]): RowStacking | null {
     const piles = new Array<ClipPile | undefined>(clips.length);
     const pileOf = (index: number): ClipPile =>
         (piles[index] ??= { covers: [], coveredBy: [], endCovered: false, endOverEarlier: false });
-    let reaching: typeof inTimeOrder = [];
+    const reaching: PlacedClip[] = [];
     let stacked = false;
 
     for (const placed of inTimeOrder) {
         const { clip, index } = placed;
-        reaching = reaching.filter((other) => other.clip.endBeat > clip.startBeat + SAME_BEAT);
+        keepReaching(reaching, clip.startBeat);
         for (const { clip: earlier, index: other } of reaching) {
             const end = Math.min(clip.endBeat, earlier.endBeat);
             if (end - clip.startBeat <= SAME_BEAT) {

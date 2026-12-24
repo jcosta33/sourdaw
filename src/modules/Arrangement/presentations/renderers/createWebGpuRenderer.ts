@@ -226,12 +226,22 @@ function drawGrid(
     }
 }
 
+/** A take's name with the raster it was given, which is both measured and drawn. */
+type TakeName = { label: TimelineLabel; texture: ClipLabelTexture };
+
 type LaidTake = {
     take: TakeLane['takes'][number];
     box: TakeNameBox;
     /** Null when the take is not named. */
-    label: TimelineLabel | null;
+    name: TakeName | null;
 };
+
+type AcquireLabel = (label: TimelineLabel) => ClipLabelTexture | null;
+
+/** How far a label's ink reaches right of its pen, in CSS px: the raster starts left of it. */
+function inkWidth(texture: ClipLabelTexture, dpr: number): number {
+    return (texture.widthDevicePx + texture.offsetXDevicePx) / dpr;
+}
 
 type LaidTakeLane = { lane: TakeLane; trackColor: string; trackTop: number; trackBottom: number; takes: LaidTake[] };
 
@@ -245,7 +255,12 @@ function takeLabel(text: string, box: TakeNameBox, palette: TimelinePalette, dpr
 }
 
 /** The take lanes whose track row is on the canvas, their takes and names placed. */
-function layOutTakeLanes(model: TimelineRenderModel, palette: TimelinePalette, size: FrameSize): LaidTakeLane[] {
+function layOutTakeLanes(
+    model: TimelineRenderModel,
+    palette: TimelinePalette,
+    size: FrameSize,
+    acquire: AcquireLabel
+): LaidTakeLane[] {
     const takeState = takeLaneStore.value;
     if (!takeState || takeState.lanes.length === 0) {
         return [];
@@ -271,25 +286,22 @@ function layOutTakeLanes(model: TimelineRenderModel, palette: TimelinePalette, s
         const takes = lane.takes.map((take, index) => {
             const box = takeBox(take, view, row, index);
             const label = takeNameShows(rowHeight) ? takeLabel(take.name, box, palette, dpr) : null;
-            return { take, box, label };
+            const texture = label ? acquire(label) : null;
+            return { take, box, name: label && texture ? { label, texture } : null };
         });
         return [{ lane, trackColor: track.color, trackTop, trackBottom, takes }];
     });
 }
 
-/** The box behind every name that will be written, each name measured once for the frame. */
-function measureTakeNames(
-    takeLanes: readonly LaidTakeLane[],
-    dpr: number,
-    measure: AddTimelineLabel
-): TakeNamesByTrack {
+/** The box behind every name that will be written. */
+function takeNameBoxes(takeLanes: readonly LaidTakeLane[], dpr: number): TakeNamesByTrack {
     const byTrack = new Map<string, TakeNameBox[]>();
     for (const { lane, takes } of takeLanes) {
-        for (const { box, label } of takes) {
-            const textWidth = label ? measure(label) : 0;
-            if (label && textWidth > 0) {
+        for (const { box, name } of takes) {
+            const textWidth = name ? inkWidth(name.texture, dpr) : 0;
+            if (name && textWidth > 0) {
                 const boxes = byTrack.get(lane.trackId) ?? [];
-                boxes.push(takeNameBox(box, dpr, label.xCssPx + textWidth, dpr));
+                boxes.push(takeNameBox(box, dpr, name.label.xCssPx + textWidth, dpr));
                 byTrack.set(lane.trackId, boxes);
             }
         }
@@ -313,10 +325,10 @@ function countReservedQuads(model: TimelineRenderModel, size: FrameSize, takeLan
 }
 
 /** What the take lanes are drawn with. */
-type TakePen = { batch: QuadBatch; palette: TimelinePalette; addLabel: AddTimelineLabel };
+type TakePen = { batch: QuadBatch; palette: TimelinePalette; queueName: (name: TakeName) => void };
 
 function drawTakeLanes(
-    { batch, palette, addLabel }: TakePen,
+    { batch, palette, queueName }: TakePen,
     model: TimelineRenderModel,
     dpr: number,
     takeLanes: readonly LaidTakeLane[]
@@ -324,7 +336,7 @@ function drawTakeLanes(
     const perBeat = model.pixelsPerBeat * dpr;
 
     for (const { lane, trackColor, trackTop, trackBottom, takes } of takeLanes) {
-        for (const { take, box, label } of takes) {
+        for (const { take, box, name } of takes) {
             const { left, right, top, bottom } = box;
             const ink = palette.takeInk(trackColor, take.selected);
             const width = takeLinePixels(take.selected, dpr);
@@ -334,12 +346,18 @@ function drawTakeLanes(
             batch.ink(ink.fill.rgba, ink.fillAlpha);
             batch.rect(left, top, right, bottom);
             batch.ink(ink.line.rgba);
-            batch.rect(left, top, right, top + line);
-            batch.rect(left, bottom - line, right, bottom);
+            // A take being recorded has no width yet: it is one line from its start.
+            const wide = right > left;
+            if (wide) {
+                batch.rect(left, top, right, top + line);
+                batch.rect(left, bottom - line, right, bottom);
+            }
             batch.rect(left, top, left + width, bottom);
-            batch.rect(right - width, top, right, bottom);
-            if (label) {
-                addLabel(label);
+            if (wide) {
+                batch.rect(right - width, top, right, bottom);
+            }
+            if (name) {
+                queueName(name);
             }
         }
 
@@ -566,14 +584,12 @@ export async function createWebGpuRenderer(canvas: HTMLCanvasElement): Promise<T
             const labelBindGroups: GPUBindGroup[] = [];
             let labelLimit = MAX_LANE_LABELS;
 
-            const addLabel: AddTimelineLabel = ({ text, font, fill, xCssPx, baselineYCssPx, maxWidthCssPx }) => {
+            /** Write the quad of a raster already acquired, its pen at `at` in CSS px. */
+            const queueLabel = (label: ClipLabelTexture, at: TimelineLabel): void => {
                 if (labelBindGroups.length >= labelLimit) {
-                    return 0;
+                    return;
                 }
-                const label = labelCache.acquire({ text, font, fill, maxWidthCssPx, dpr });
-                if (!label) {
-                    return 0;
-                }
+                const { xCssPx, baselineYCssPx } = at;
 
                 // Snap to whole device pixels and take the quad's size straight
                 // from the raster. The sampler filters linearly, so a quad that
@@ -597,17 +613,25 @@ export async function createWebGpuRenderer(canvas: HTMLCanvasElement): Promise<T
                     h
                 );
                 labelBindGroups.push(label.bindGroup);
-                return inkWidth(label);
             };
 
-            // The raster starts left of the pen by the ink that overhangs it.
-            const inkWidth = (label: ClipLabelTexture): number => (label.widthDevicePx + label.offsetXDevicePx) / dpr;
-            const takeLanes = layOutTakeLanes(model, palette, size);
-            // Measured before the clips, whose content thins behind the take names.
-            const takeNames = measureTakeNames(takeLanes, dpr, (input) => {
-                const label = labelCache.acquire({ ...input, dpr });
-                return label ? inkWidth(label) : 0;
-            });
+            const acquireLabel: AcquireLabel = (input) => labelCache.acquire({ ...input, dpr });
+
+            const addLabel: AddTimelineLabel = (input) => {
+                if (labelBindGroups.length >= labelLimit) {
+                    return 0;
+                }
+                const label = acquireLabel(input);
+                if (!label) {
+                    return 0;
+                }
+                queueLabel(label, input);
+                return inkWidth(label, dpr);
+            };
+
+            // Acquired before the clips, whose content thins behind the take names.
+            const takeLanes = layOutTakeLanes(model, palette, size, acquireLabel);
+            const takeNames = takeNameBoxes(takeLanes, dpr);
 
             const automation = createWebGpuInlineAutomationPass(model, size, batch, palette);
             drawRows(batch, model, palette, size, addLabel);
@@ -682,7 +706,8 @@ export async function createWebGpuRenderer(canvas: HTMLCanvasElement): Promise<T
             automation.drawEnvelopes(ceiling - reservedQuads - clipQuads);
             batch.limitTo(ceiling);
             labelLimit = MAX_LABELS;
-            drawTakeLanes({ batch, palette, addLabel }, model, dpr, takeLanes);
+            const queueName = ({ texture, label }: TakeName): void => queueLabel(texture, label);
+            drawTakeLanes({ batch, palette, queueName }, model, dpr, takeLanes);
             const overlayQuads = batch.count;
             drawPlayhead(batch, model, palette, size);
 

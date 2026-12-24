@@ -338,10 +338,15 @@ function layOutTakeLane(frame: CanvasFrame, lane: TakeLane, row: TakeRow): LaidT
     const { trackY, trackHeight } = row;
     const rowHeight = takeRowHeight(trackHeight, lane.takes.length);
     const view = { viewportStartBeat: model.viewportStartBeat, pixelsPerBeat: model.pixelsPerBeat, dpr };
-    const bounds = { laneBottom: (trackY + trackHeight) * dpr, rowHeight };
+    // Placed on the device pixels of the scrolled screen, as WebGPU places it, then put back into
+    // the content space the context is translated from.
+    const scrolled = model.scrollY * dpr;
+    const bounds = { laneBottom: (trackY + trackHeight) * dpr - scrolled, rowHeight };
     const named = takeNameShows(rowHeight);
     const takes = lane.takes.map((take, index) => {
         const box = takeBox(take, view, bounds, index);
+        box.top += scrolled;
+        box.bottom += scrolled;
         const x = box.left / dpr;
         const y = box.top / dpr;
         const name = named ? layOutTakeName(frame, take.name, box) : null;
@@ -385,11 +390,11 @@ function drawTakeLane(frame: CanvasFrame, { lane, trackColor, trackY, trackHeigh
         ctx.globalAlpha = 1;
         ctx.strokeStyle = ink.line.css;
         // A stroke centres on its path, so this one is inset to lie inside the box, as WebGPU draws it.
-        // A take being recorded has no width yet, and Canvas ignores a line width of zero.
+        // A take being recorded has no width yet: it is one line from its start. Canvas ignores a
+        // line width of zero.
         const line = Math.min(takeLinePixels(take.selected, dpr) / dpr, w || 1, h);
-        const side = Math.min(line, w) / 2;
         ctx.lineWidth = line;
-        ctx.strokeRect(x + side, y + line / 2, w - side * 2, h - line);
+        ctx.strokeRect(x + line / 2, y + line / 2, Math.max(0, w - line), h - line);
     }
 
     for (const region of lane.activeCompRegions) {

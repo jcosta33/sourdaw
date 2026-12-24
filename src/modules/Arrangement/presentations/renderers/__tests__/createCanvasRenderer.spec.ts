@@ -723,6 +723,45 @@ describe('createCanvasRenderer', () => {
         ]);
     });
 
+    it('lays a take on whole device pixels after the scroll, where WebGPU lays it', () => {
+        Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 1.5 });
+        takeLaneMock.takeLanes = { lanes: [{ trackId: 't1', takes: takes_of(1), activeCompRegions: [] }] };
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(400, 200);
+        const boxes: number[][] = [];
+        vi.mocked(ctx.fillRect).mockImplementation((_x, y, _w, h) => {
+            // The canvas is translated by the scroll of 1 and scaled by the ratio.
+            if (Math.abs(h * 1.5 - 23) < 1e-6) {
+                boxes.push([(y - 1) * 1.5, (y + h - 1) * 1.5]);
+            }
+        });
+
+        renderer.render(createTestModel({ tracks: [createTestTrack({ id: 't1', index: 0, height: 40 })], scrollY: 1 }));
+
+        // The box createWebGpuRenderer.spec pins for this row, ratio and scroll.
+        expect(boxes).toHaveLength(1);
+        expect(boxes[0]![0]).toBeCloseTo(32, 6);
+        expect(boxes[0]![1]).toBeCloseTo(55, 6);
+    });
+
+    it.each([1, 2])('draws a take with no width yet as one line from its start at ratio %d', (dpr) => {
+        Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: dpr });
+        const take = { id: 'take-0', name: 'Take 0', startBeat: 2, endBeat: 2, selected: true };
+        takeLaneMock.takeLanes = { lanes: [{ trackId: 't1', takes: [take], activeCompRegions: [] }] };
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(400, 200);
+        const sides: number[][] = [];
+        vi.mocked(ctx.strokeRect).mockImplementation((x, _y, w) => {
+            sides.push([x - ctx.lineWidth / 2, x + w + ctx.lineWidth / 2]);
+        });
+
+        renderer.render(createTestModel({ tracks: [createTestTrack({ id: 't1', index: 0, height: 40 })] }));
+
+        // Beat 2 at 50 px a beat in this model.
+        const start = 2 * createTestModel({}).pixelsPerBeat;
+        expect(sides).toEqual([[start, start + 1]]);
+    });
+
     it('gives the hint to the next empty row when the first one holds takes', () => {
         takeLaneMock.takeLanes = { lanes: [{ trackId: 't0', takes: takes_of(1), activeCompRegions: [] }] };
         const renderer = createCanvasRenderer(canvas);

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { type ClipRenderModel } from '../../../models/TimelineRenderModel';
 import {
@@ -101,6 +101,32 @@ describe('getRowStacking', () => {
         expect(spansOf(rows[2]?.covers)).toEqual([[2, 6]]);
         expect(spansOf(rows[0]?.coveredBy)).toEqual([[4, 6]]);
         expect(spansOf(rows[1]?.coveredBy)).toEqual([[2, 4]]);
+    });
+
+    it('sorts nothing for a row whose only clip out of time order is its last and meets none', () => {
+        const sort = vi.spyOn(Array.prototype, 'sort');
+
+        const stacking = getRowStacking([clipOf('a', 4, 8), clipOf('b', 8, 12), clipOf('dragged', 0, 4)]);
+
+        expect(stacking).toBeNull();
+        expect(sort).not.toHaveBeenCalled();
+        sort.mockRestore();
+    });
+
+    it('still stacks a row whose last clip is dropped onto an earlier one', () => {
+        const rows = getRowStacking([clipOf('a', 4, 8), clipOf('b', 8, 12), clipOf('dragged', 0, 5)])!;
+
+        expect(spansOf(rows[2]?.covers)).toEqual([[4, 5]]);
+    });
+
+    it('makes no new list for each clip while it stacks a row', () => {
+        const clips = [clipOf('a', 0, 5), clipOf('b', 4, 8), clipOf('c', 7, 9)];
+        const filter = vi.spyOn(Array.prototype, 'filter');
+
+        getRowStacking(clips);
+
+        expect(filter).not.toHaveBeenCalled();
+        filter.mockRestore();
     });
 
     it('answers a repeat of the same array from its cache', () => {
