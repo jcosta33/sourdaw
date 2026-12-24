@@ -94,7 +94,9 @@ describe('DeviceKnob', () => {
     it('fades only the dial of a dimmed knob, and quietens its text without fading it', () => {
         render(<DeviceKnob size="panel" name="Ratio" valueText="4.0:1" value={40} onChange={vi.fn()} dimmed />);
 
-        expect(knob()).toHaveClass('opacity-45', 'cursor-ns-resize');
+        expect(knob().querySelector('[style*="conic-gradient"]')).toHaveClass('opacity-45');
+        expect(knob()).not.toHaveClass('opacity-45');
+        expect(knob()).toHaveClass('cursor-ns-resize');
         expect(knob()).not.toHaveAttribute('aria-disabled');
         for (const text of ['Ratio', '4.0:1']) {
             expect(screen.getByText(text)).toHaveClass('text-text-tertiary');

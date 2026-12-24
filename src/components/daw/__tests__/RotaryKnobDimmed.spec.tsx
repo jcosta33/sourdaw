@@ -5,6 +5,15 @@ import { RotaryKnob } from '../RotaryKnob';
 
 const knob = (): HTMLElement => screen.getByRole('slider', { name: 'Drive' });
 
+/** The dial: the element whose background is the value arc. */
+const well = (): HTMLElement => {
+    const dial = knob().querySelector<HTMLElement>('[style*="conic-gradient"]');
+    if (dial === null) {
+        throw new Error('The knob has no dial');
+    }
+    return dial;
+};
+
 function renderKnob(state: { dimmed?: boolean; disabled?: boolean }) {
     const onChange = vi.fn();
     render(<RotaryKnob aria-label="Drive" value={50} step={1} defaultValue={20} onChange={onChange} {...state} />);
@@ -21,13 +30,21 @@ function drag(): void {
 }
 
 describe('RotaryKnob dimmed', () => {
-    it('fades like a disabled knob, but keeps the resize cursor and is not announced as disabled', () => {
+    it('fades only its dial, keeps the resize cursor and is not announced as disabled', () => {
         renderKnob({ dimmed: true });
 
-        expect(knob()).toHaveClass('opacity-45', 'cursor-ns-resize');
+        expect(well()).toHaveClass('opacity-45');
+        expect(knob()).not.toHaveClass('opacity-45');
+        expect(knob()).toHaveClass('cursor-ns-resize');
         expect(knob()).not.toHaveClass('cursor-not-allowed');
         expect(knob()).not.toHaveAttribute('aria-disabled');
         expect(knob()).toHaveAttribute('tabindex', '0');
+    });
+
+    it('leaves its own label outside everything it fades', () => {
+        render(<RotaryKnob label="Gain" value={50} onChange={vi.fn()} dimmed />);
+
+        expect(screen.getByText('Gain').closest('.opacity-45')).toBeNull();
     });
 
     it('follows a drag and commits the value it was dragged to', () => {
@@ -66,6 +83,8 @@ describe('RotaryKnob dimmed', () => {
         fireEvent.doubleClick(knob());
 
         expect(knob()).toHaveClass('opacity-45', 'cursor-not-allowed');
+        // Faded once: a faded dial inside a faded root would be fainter than a disabled knob.
+        expect(well()).not.toHaveClass('opacity-45');
         expect(knob()).not.toHaveClass('cursor-ns-resize');
         expect(knob()).toHaveAttribute('aria-disabled', 'true');
         expect(onChange).not.toHaveBeenCalled();
@@ -75,5 +94,6 @@ describe('RotaryKnob dimmed', () => {
         renderKnob({});
 
         expect(knob()).not.toHaveClass('opacity-45');
+        expect(well()).not.toHaveClass('opacity-45');
     });
 });
