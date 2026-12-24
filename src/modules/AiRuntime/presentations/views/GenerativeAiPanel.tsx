@@ -130,7 +130,7 @@ export const GenerativeAiPanel = (): ReactElement | null => {
             />
             {/* MIDI Sub-tabs */}
             <div className="shrink-0 px-3 pt-2 pb-1">
-                <DawKeySlot>
+                <DawKeySlot outlined={false}>
                     <Button
                         variant="segment"
                         size="sm"

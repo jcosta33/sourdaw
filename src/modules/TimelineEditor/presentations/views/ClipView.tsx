@@ -156,7 +156,7 @@ export const ClipView = (): ReactElement => {
         }
         return (
             <div className="ml-4 shrink-0">
-                <DawKeySlot>
+                <DawKeySlot outlined={false}>
                     <Button
                         variant="segment"
                         size="sm"
@@ -253,7 +253,7 @@ export const ClipView = (): ReactElement => {
                             onFocus={revealFocusedClipKey}
                         >
                             <div className="flex w-max">
-                                <DawKeySlot>
+                                <DawKeySlot outlined={false}>
                                     {selectedTrack.clips.map((clip) => (
                                         <Button
                                             key={clip.id}

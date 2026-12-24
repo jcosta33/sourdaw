@@ -1,6 +1,8 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
+import { KEY_GROUP_LINE_CLASS_NAME } from '#/utils/Styles/keyGroupLine';
+
 import { DawKeySlot } from '../DawKeySlot';
 
 describe('DawKeySlot', () => {
@@ -16,17 +18,32 @@ describe('DawKeySlot', () => {
         expect(screen.getByRole('group', { name: 'Theme' })).toBeInTheDocument();
     });
 
-    it('draws no tray round its keys: no surface, padding, border or corner of its own', () => {
+    it('draws one line round its keys and holds them at 24px inside it, with no tray', () => {
         render(
             <DawKeySlot role="group" aria-label="Theme">
                 Keys
             </DawKeySlot>
         );
 
-        const painting = Array.from(screen.getByRole('group', { name: 'Theme' }).classList).filter((name) =>
-            /^(?:daw-|bg-|p[xytrbl]?-|border|rounded|shadow)/u.test(name)
+        const slot = screen.getByRole('group', { name: 'Theme' });
+        expect(slot).toHaveClass(...KEY_GROUP_LINE_CLASS_NAME.split(' '), '*:h-6', '*:data-[size=icon-sm]:w-6');
+        const tray = Array.from(slot.classList).filter((name) => /^(?:daw-|bg-|shadow)/u.test(name));
+        expect(tray).toEqual([]);
+    });
+
+    it('draws nothing of its own round tabs or a list, and leaves their keys their own size', () => {
+        render(
+            <DawKeySlot role="group" aria-label="Tabs" outlined={false}>
+                Keys
+            </DawKeySlot>
+        );
+
+        const slot = screen.getByRole('group', { name: 'Tabs' });
+        const painting = Array.from(slot.classList).filter((name) =>
+            /^(?:daw-|bg-|p[xytrbl]?-|border|rounded|shadow|\*:)/u.test(name)
         );
         expect(painting).toEqual([]);
+        expect(slot).not.toHaveAttribute('outlined');
     });
 
     it('lets a fitted slot wrap its keys with the same gap between lines, and no other', () => {

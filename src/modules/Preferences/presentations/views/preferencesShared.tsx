@@ -132,7 +132,7 @@ export const GridSubdivisionSection = ({
             {GRID_GROUPS.map((group) => (
                 <Row gap={1} key={group.label}>
                     <span className="text-[11px] text-muted-foreground w-12 shrink-0">{group.label}</span>
-                    <DawKeySlot>
+                    <DawKeySlot outlined={false}>
                         {group.options.map((opt) => (
                             <Button
                                 key={opt}
