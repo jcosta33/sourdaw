@@ -76,6 +76,8 @@ const SETTING_PROPERTIES = {
     /** `lifted` mixes clips from the signal colour; anything else mixes them from the stored colour. */
     clipSource: '--timeline-clip-source',
     edgeWeight: '--timeline-clip-edge-weight',
+    bodyTopWeight: '--timeline-clip-body-top-weight',
+    bodyBottomWeight: '--timeline-clip-body-bottom-weight',
     handleAlpha: '--timeline-clip-handle-alpha',
     /** `track` fills a chosen take with its track's colour; anything else draws takes in the text inks. */
     takeSource: '--timeline-take-source',
@@ -95,12 +97,11 @@ export type TimelinePalette = Record<TokenName, TimelineInk> & {
     takeInk: (color: string, chosen: boolean) => TakeInk;
 };
 
-const BODY_WEIGHTS: Record<ClipInkVariant, { top: number; bottom: number; chroma: number }> = {
-    rest: { top: 0.4, bottom: 0.27, chroma: 1 },
-    selected: { top: 0.52, bottom: 0.38, chroma: 1 },
-    muted: { top: 0.4, bottom: 0.27, chroma: 0.4 },
-    mutedSelected: { top: 0.52, bottom: 0.38, chroma: 0.4 },
-};
+/** How much of its colour a clip body keeps at its top and bottom. */
+type BodyShares = { top: number; bottom: number };
+/** What selecting a clip adds to the theme's resting shares. */
+const SELECTED_BODY_STEP: BodyShares = { top: 0.12, bottom: 0.11 };
+const MUTED_CHROMA = 0.4;
 const CLIP_VARIANTS: readonly ClipInkVariant[] = ['rest', 'selected', 'muted', 'mutedSelected'];
 /** The fades a clip of each variant is drawn at: playing or ghost, or muted. */
 const VARIANT_FADES: Record<ClipInkVariant, readonly ClipFade[]> = {
@@ -176,11 +177,7 @@ function largestThatHolds(holds: (amount: number) => boolean): number {
  * body or the body would be lost in the lane. Then it is darkened or lightened only as far as that
  * takes.
  */
-function bodySource(
-    color: Rgba,
-    weights: { top: number; bottom: number },
-    tokens: Record<TokenName, TimelineInk>
-): Rgba {
+function bodySource(color: Rgba, weights: BodyShares, tokens: Record<TokenName, TimelineInk>): Rgba {
     const bodies = (source: Rgba): [Rgba, Rgba] => [
         clampRgba(mixOklab(source, weights.top, tokens.bodyTopGround.rgba)),
         clampRgba(mixOklab(source, weights.bottom, tokens.bodyBottomGround.rgba)),
@@ -237,7 +234,13 @@ function ringInk(
     return reads(tokens.lit.rgba) ? tokens.lit : inkOf(fadedTo(tokens.brightLit.rgba, tokens.lit.rgba, reads));
 }
 
-type ThemeSettings = { liftsColour: boolean; edgeWeight: number; handleAlpha: number; tintsTakes: boolean };
+type ThemeSettings = {
+    liftsColour: boolean;
+    edgeWeight: number;
+    bodyShares: BodyShares;
+    handleAlpha: number;
+    tintsTakes: boolean;
+};
 
 /**
  * The colour a clip's inks are mixed from. A lifted one is clamped before it is mixed; a stored one is
@@ -252,8 +255,18 @@ function mixedColour(color: string, lifts: boolean): Rgba {
 
 function createClipInkCache(
     tokens: Record<TokenName, TimelineInk>,
-    { liftsColour, edgeWeight }: ThemeSettings
+    { liftsColour, edgeWeight, bodyShares }: ThemeSettings
 ): TimelinePalette['clipInk'] {
+    const selectedShares: BodyShares = {
+        top: Math.min(1, bodyShares.top + SELECTED_BODY_STEP.top),
+        bottom: Math.min(1, bodyShares.bottom + SELECTED_BODY_STEP.bottom),
+    };
+    const bodyWeights: Record<ClipInkVariant, BodyShares & { chroma: number }> = {
+        rest: { ...bodyShares, chroma: 1 },
+        selected: { ...selectedShares, chroma: 1 },
+        muted: { ...bodyShares, chroma: MUTED_CHROMA },
+        mutedSelected: { ...selectedShares, chroma: MUTED_CHROMA },
+    };
     const caches: Record<ClipInkVariant, Map<string, ClipInk>> = {
         rest: new Map(),
         selected: new Map(),
@@ -266,7 +279,7 @@ function createClipInkCache(
         if (cached) {
             return cached;
         }
-        const weights = BODY_WEIGHTS[variant];
+        const weights = bodyWeights[variant];
         const source = scaleChroma(mixedColour(color, liftsColour), weights.chroma);
         const body = bodySource(source, weights, tokens);
         const bodyTop = inkOf(mixOklab(body, weights.top, tokens.bodyTopGround.rgba));
@@ -431,7 +444,7 @@ type SettingValue = { name: SettingName; value: string };
 
 function themeSettings(values: readonly SettingValue[]): ThemeSettings {
     const setting = (name: SettingName): string => values.find((entry) => entry.name === name)?.value ?? '';
-    // Without a stylesheet the edge is the clip's colour itself and the handles are opaque.
+    // Without a stylesheet the body and edge are the clip's colour itself and the handles are opaque.
     const share = (name: SettingName): number => {
         const value = Number.parseFloat(setting(name)) / 100;
         return Number.isFinite(value) ? value : 1;
@@ -439,6 +452,7 @@ function themeSettings(values: readonly SettingValue[]): ThemeSettings {
     return {
         liftsColour: setting('clipSource') === 'lifted',
         edgeWeight: share('edgeWeight'),
+        bodyShares: { top: share('bodyTopWeight'), bottom: share('bodyBottomWeight') },
         handleAlpha: share('handleAlpha'),
         tintsTakes: setting('takeSource') === 'track',
     };

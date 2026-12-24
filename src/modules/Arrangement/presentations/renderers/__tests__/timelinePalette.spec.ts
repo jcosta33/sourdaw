@@ -76,6 +76,8 @@ describe('readTimelinePalette', () => {
 
     it.each([
         ['--timeline-clip-edge-weight', '50%'],
+        ['--timeline-clip-body-top-weight', '50%'],
+        ['--timeline-clip-body-bottom-weight', '50%'],
         ['--timeline-clip-handle-alpha', '50%'],
     ])('drops the palette when the setting %s alone changes', (property, value) => {
         applyTimelineTestTokens();
@@ -207,14 +209,67 @@ describe('clip notes on near-black clips in the dark theme', () => {
 describe('clip ink in the light theme', () => {
     beforeEach(() => applyTheme('light'));
 
-    it.each(TRACK_COLOR_PALETTE)('still lifts %s before mixing it with the plate', (color) => {
-        const lifted = parseCssColor(liftSignalColor(color))!;
+    // At 25% this olive's plain mix would be lost in the lane, so its source is moved first.
+    const NEAR_LANE = 'oklch(0.39 0.07 110)';
+    const liftedOf = (color: string) => clampRgba(parseCssColor(liftSignalColor(color))!);
 
-        const ink = readTimelinePalette().clipInk(color, 'rest');
+    it.each(TRACK_COLOR_PALETTE.filter((color) => color !== NEAR_LANE))(
+        'still lifts %s before mixing it with the plate',
+        (color) => {
+            const ink = readTimelinePalette().clipInk(color, 'rest');
 
-        expect(channels(ink.bodyTop.rgba)).toEqual(
-            channels(clampRgba(mixOklab(lifted, 0.4, parseCssColor('#f5f1eb')!)))
-        );
+            expect(channels(ink.bodyTop.rgba)).toEqual(
+                channels(clampRgba(mixOklab(liftedOf(color), 0.36, parseCssColor('#f5f1eb')!)))
+            );
+        }
+    );
+
+    it(`moves ${NEAR_LANE} off the lane only as far as its body needs`, () => {
+        const palette = readTimelinePalette();
+        const plain = mixOklab(liftedOf(NEAR_LANE), 0.25, parseCssColor('#e9e4dc')!);
+
+        const ink = palette.clipInk(NEAR_LANE, 'rest');
+
+        expect(separation(plain, palette.lane.rgba)).toBeLessThan(5);
+        expect(separation(ink.bodyBottom.rgba, palette.lane.rgba)).toBeGreaterThanOrEqual(5);
+        expect(separation(ink.bodyBottom.rgba, palette.lane.rgba)).toBeLessThan(5.05);
+        expect(channels(ink.bodyTop.rgba)).toEqual([202, 201, 169]);
+    });
+});
+
+describe('the body shares of each theme', () => {
+    const COLOUR = 'oklch(0.62 0.14 28)';
+    const LOOKS = {
+        light: {
+            grounds: ['#f5f1eb', '#e9e4dc'],
+            source: () => clampRgba(parseCssColor(liftSignalColor(COLOUR))!),
+            shares: { rest: [0.36, 0.25], selected: [0.48, 0.36] },
+        },
+        dark: {
+            grounds: ['#171412', '#110f0e'],
+            source: () => parseCssColor(COLOUR)!,
+            shares: { rest: [0.4, 0.27], selected: [0.52, 0.38] },
+        },
+    } as const;
+
+    function expectBodies(theme: 'dark' | 'light'): void {
+        const { grounds, source, shares } = LOOKS[theme];
+        const palette = readTimelinePalette();
+
+        for (const variant of ['rest', 'selected'] as const) {
+            const ink = palette.clipInk(COLOUR, variant);
+            const mixed = shares[variant].map((share, index) =>
+                channels(clampRgba(mixOklab(source(), share, parseCssColor(grounds[index]!)!)))
+            );
+            expect([channels(ink.bodyTop.rgba), channels(ink.bodyBottom.rgba)], `${theme} ${variant}`).toEqual(mixed);
+        }
+    }
+
+    it('mixes a body at its theme’s shares, and at the other’s once the theme is swapped', () => {
+        for (const theme of ['light', 'dark', 'light'] as const) {
+            applyTheme(theme);
+            expectBodies(theme);
+        }
     });
 });
 
@@ -635,16 +690,16 @@ const LIGHT_TOKENS = {
 const LIGHT_TOKEN_NAMES = Object.keys(LIGHT_TOKENS) as (keyof typeof LIGHT_TOKENS)[];
 
 const LIGHT_CLIPS = [
-    'aec6de bdcbd8 456b94 3a5572 | 99b9d9 abc0d5 456b94 3a5572 | bcc4cb c6c9cb 5d6a78 4a545e | abb7c2 b8bec4 5d6a78 4a545e',
-    'e7b4b0 e4bfb8 9c4d4c 78403f | e2a29e e1b0aa 9c4d4c 78403f | d3bdb9 d6c4be 805f5b 644c49 | c9aeaa ceb8b2 805f5b 644c49',
-    'b0ccaf becfb7 47754a 3b5c3d | 9bc19d acc6a9 47754a 3b5c3d | bdc6b8 c6cbbe 5f6d5b 4b5649 | acbaaa b8c0b2 5f6d5b 4b5649',
-    'd9be9e dac5ac 8a5e28 6a4c27 | d1ae87 d3b899 8a5e28 6a4c27 | cdc1b2 d1c7ba 786450 5d5041 | c1b2a1 c8bbac 786450 5d5041',
-    'c9bcdc cfc4d6 735c91 5a4a6f | bdacd7 c4b7d3 735c91 5a4a6f | c6c0cb cdc6ca 6e6377 564f5d | b9b1c1 c1bac3 6e6377 564f5d',
-    'dcb6c9 dcc0ca 8c5275 6c445c | d4a5bf d6b1c2 8c5275 6c445c | cebec3 d2c5c5 7a606b 5f4d55 | c3afb7 c9b8bc 7a606b 5f4d55',
-    'a7cbca b8ceca 327475 2e5b5c | 8fc0c0 a4c5c2 327475 2e5b5c | b9c6c3 c4cac5 596d6c 475655 | a8b9b7 b5c0bc 596d6c 475655',
-    'e1b9a5 dfc2b1 945638 724631 | daa890 dbb4a0 945638 724631 | d0bfb5 d4c6bb 7d6255 614e44 | c5b0a5 cbb9ae 7d6255 614e44',
-    'abccbb bbcfc0 3c755e 345c4b | 95c1ad a8c6b4 3c755e 345c4b | bbc6bd c5cbc1 5c6d62 49564e | aabab0 b7c0b6 5c6d62 49564e',
-    'b8c2e1 c3c8da 586598 465175 | a6b4dd b4bcd8 586598 465175 | bfc2cd c8c8cc 63677a 4f525f | b0b5c4 bbbdc5 63677a 4f525f',
-    'c6c5a2 cccaaf 6e6b31 56552d | b8b88c c1c09d 6e6b31 56552d | c5c4b4 ccc9bb 6c6953 555343 | b7b6a3 c0bead 6c6953 555343',
-    'e5b4bd e2bec1 984d63 75404e | dfa1b0 deafb7 984d63 75404e | d2bdbe d5c4c2 7f5e64 634c4f | c8adb1 cdb7b7 7f5e64 634c4f',
+    'b5cadf c0ccd8 456b94 3a5572 | a0bddb aec2d6 456b94 3a5572 | c0c7cd c7cacb 5d6a78 4a545e | b1bbc5 bac0c5 5d6a78 4a545e',
+    'e9bab6 e4c2bb 9c4d4c 78403f | e4a8a4 e1b2ac 9c4d4c 78403f | d4c0bc d5c5bf 805f5b 644c49 | ccb3af cfbab4 805f5b 644c49',
+    'b7cfb5 c1d0ba 47754a 3b5c3d | a2c4a3 b0c7ab 47754a 3b5c3d | c0c8bb c8cbbf 5f6d5b 4b5649 | b2beaf bbc2b4 5f6d5b 4b5649',
+    'dcc3a5 dbc7b0 8a5e28 6a4c27 | d4b38e d5bb9c 8a5e28 6a4c27 | cec3b6 d1c7bb 786450 5d5041 | c5b7a7 cabdae 786450 5d5041',
+    'cec1dd d1c6d7 735c91 5a4a6f | c1b1d8 c6b9d4 735c91 5a4a6f | c9c3cc cec8ca 6e6377 564f5d | bdb6c4 c4bdc4 6e6377 564f5d',
+    'dfbccd ddc3cb 8c5275 6c445c | d7abc3 d7b4c3 8c5275 6c445c | d0c1c5 d2c6c5 7a606b 5f4d55 | c7b4bb cbbbbe 7a606b 5f4d55',
+    'afcfcd bcd0cb 327475 2e5b5c | 97c3c3 a8c7c4 327475 2e5b5c | bec8c5 c6cbc5 596d6c 475655 | aebdbb b8c2be 596d6c 475655',
+    'e3bfac e0c4b4 945638 724631 | dcae97 dbb7a3 945638 724631 | d1c1b8 d3c6bc 7d6255 614e44 | c9b5aa ccbcb1 7d6255 614e44',
+    'b3cfbf bed0c2 3c755e 345c4b | 9cc4b1 abc7b6 3c755e 345c4b | bfc8c0 c7cbc2 5c6d62 49564e | b0beb4 b9c2b8 5c6d62 49564e',
+    'bec6e2 c6cada 586598 465175 | acb8de b6bed9 586598 465175 | c4c5ce cac9cc 63677a 4f525f | b5b9c7 bdbfc6 63677a 4f525f',
+    'cac9a9 ceccb2 6e6b31 56552d | bdbd93 c3c2a0 6e6b31 56552d | c7c5b7 ccc9bc 6c6953 555343 | bcbba9 c2c0b0 6c6953 555343',
+    'e7bac2 e2c1c3 984d63 75404e | e1a8b4 dfb2b9 984d63 75404e | d3c0c1 d5c5c2 7f5e64 634c4f | cbb2b5 cebab9 7f5e64 634c4f',
 ];

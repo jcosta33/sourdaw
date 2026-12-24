@@ -15,6 +15,8 @@ export const TIMELINE_TEST_TOKENS = {
     '--color-clip-ring': '#f0c080',
     '--color-clip-mark': '#d0c0b0',
     '--timeline-clip-edge-weight': '70%',
+    '--timeline-clip-body-top-weight': '40%',
+    '--timeline-clip-body-bottom-weight': '27%',
     '--timeline-clip-handle-alpha': '80%',
     '--color-clip-body-top-ground': '#181614',
     '--color-clip-body-bottom-ground': '#121110',

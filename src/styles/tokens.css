@@ -80,6 +80,9 @@
     /* The line along a clip's top, and how much of the clip's colour it keeps. */
     --color-clip-edge: #171412;
     --timeline-clip-edge-weight: 58%;
+    /* How much of the clip's colour a resting body keeps at its top and bottom; a selected one keeps more. */
+    --timeline-clip-body-top-weight: 40%;
+    --timeline-clip-body-bottom-weight: 27%;
     /* What a generating clip's pulse and outline are mixed with: they carry their meaning themselves. */
     --color-clip-mark: #d8c8b0;
     /* The ring and handles of a selected clip, and how strong the handles are. */
@@ -545,6 +548,8 @@
     --timeline-clip-source: lifted;
     --color-clip-edge: #3d322a;
     --timeline-clip-edge-weight: 70%;
+    --timeline-clip-body-top-weight: 36%;
+    --timeline-clip-body-bottom-weight: 25%;
     --color-clip-mark: #3d322a;
     --color-clip-ring: #5a2c12;
     --timeline-clip-handle-alpha: 80%;
