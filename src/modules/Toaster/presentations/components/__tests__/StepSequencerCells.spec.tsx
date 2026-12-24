@@ -42,7 +42,7 @@ const offStep: Step = {
 function makePattern(): Pattern {
     const tracks = [0, 1].map((padIndex) => ({
         padIndex,
-        steps: Array.from({ length: 8 }, (): Step => ({ ...offStep })),
+        steps: Array.from({ length: 8 }, (): Step => structuredClone(offStep)),
     }));
     tracks[0]!.steps[0] = {
         ...offStep,

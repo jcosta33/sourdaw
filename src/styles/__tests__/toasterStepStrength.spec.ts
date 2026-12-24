@@ -27,9 +27,10 @@ describe('dark Toaster pattern step strength', () => {
             const spread = Math.max(...chromas) - Math.min(...chromas);
             const loudest = Math.max(...chromas);
 
-            return spread > MOST_SPREAD || loudest > MOST_CHROMA
-                ? [`velocity ${strength}: spread ${spread.toFixed(4)}, loudest ${loudest.toFixed(4)}`]
-                : [];
+            if (spread > MOST_SPREAD || loudest > MOST_CHROMA) {
+                return [`velocity ${strength}: spread ${spread.toFixed(4)}, loudest ${loudest.toFixed(4)}`];
+            }
+            return [];
         });
 
         expect(uneven).toEqual([]);
