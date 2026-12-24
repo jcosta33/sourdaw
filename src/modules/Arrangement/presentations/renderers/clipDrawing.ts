@@ -38,15 +38,31 @@ import {
     hintBarHalfHeight,
     hintBarX,
     INLINE_BACKDROP_ALPHA,
+    lineYAt,
     MIN_SEAM_SPACING_CSS_PX,
     outlineInset,
+    OVERLAP_BODY_ALPHA,
     RESIZE_HANDLE_ALPHA,
     SEAM_DASH_CSS_PX,
     seamStroke,
     SELECTION_RING_CSS_PX,
     waveformGeometry,
 } from './clipAppearance';
-import { CLIP_LABEL_FONT, computeClipLabelLayout, fitClipLabel, GENERATING_LABEL_FONT } from './clipLabel';
+import {
+    CLIP_LABEL_FONT,
+    CLIP_LABEL_INSET_CSS_PX,
+    computeClipLabelLayout,
+    fitClipLabel,
+    GENERATING_LABEL_FONT,
+} from './clipLabel';
+import {
+    type BeatSpan,
+    type ClipStacking,
+    clipNameRoom,
+    drawnClipLeft,
+    drawnClipRight,
+    forEachBodySegment,
+} from './timelineRows';
 import { type ClipInk, readTimelinePalette, type TimelinePalette } from './timelinePalette';
 
 type BodyGradients = WeakMap<ClipInk, Map<number, CanvasGradient>>;
@@ -133,6 +149,28 @@ const drawClipName = (
     }
 };
 
+/** The sides a clip is drawn between, in device px, with what one CSS px is. */
+type DrawnSides = { left: number; right: number; dpr: number };
+
+/** Fill the current path in pieces, see-through where the clip covers an earlier one. */
+const fillCoveringBody = (
+    ctx: CanvasRenderingContext2D,
+    covers: readonly BeatSpan[],
+    model: TimelineRenderModel,
+    { left, right, dpr }: DrawnSides,
+    top: number,
+    height: number
+): void => {
+    const alpha = ctx.globalAlpha;
+    ctx.save();
+    ctx.clip();
+    forEachBodySegment(covers, model, dpr, left, right, (from, to, covering) => {
+        ctx.globalAlpha = covering ? alpha * OVERLAP_BODY_ALPHA : alpha;
+        ctx.fillRect(from / dpr, top, (to - from) / dpr, height);
+    });
+    ctx.restore();
+};
+
 export const drawClip = (
     ctx: CanvasRenderingContext2D,
     clip: ClipRenderModel,
@@ -141,11 +179,23 @@ export const drawClip = (
     trackHeight: number,
     trackMuted: boolean = false,
     // Monotonic frame clock (ms) used only for the "generating" animation.
-    now: number = performance.now()
+    now: number = performance.now(),
+    stacking?: ClipStacking
 ): void => {
     const { pixelsPerBeat, viewportStartBeat, selectedClipId, selectedClipIds } = model;
-    const x = (clip.startBeat - viewportStartBeat) * pixelsPerBeat;
-    const w = (clip.endBeat - clip.startBeat) * pixelsPerBeat;
+    const dpr = window.devicePixelRatio || 1;
+    const sides: DrawnSides = {
+        left: drawnClipLeft(clip.startBeat, model, dpr),
+        right: drawnClipRight(clip.startBeat, clip.endBeat, model, dpr, stacking?.endCovered ?? false),
+        dpr,
+    };
+    const covers = stacking && stacking.covers.length > 0 ? stacking.covers : null;
+    // The box is drawn between whole device pixels; what is in it keeps its musical place.
+    const x = sides.left / dpr;
+    const w = (sides.right - sides.left) / dpr;
+    const musicalX = (clip.startBeat - viewportStartBeat) * pixelsPerBeat;
+    const musicalW = (clip.endBeat - clip.startBeat) * pixelsPerBeat;
+    const nameRoom = clipNameRoom(clip, stacking, model, dpr, CLIP_LABEL_INSET_CSS_PX);
     const { top: clipY, height: clipH } = clipBodySpan(trackY, trackHeight, 1);
     const isSelected = clip.id === selectedClipId || selectedClipIds.includes(clip.id);
     const palette = readTimelinePalette();
@@ -169,7 +219,11 @@ export const drawClip = (
         ctx.globalAlpha = generatingBodyAlpha(now) * alpha;
         ctx.fillStyle = ink.edge.css;
         traceClipBody(ctx, x, clipY, w, clipH);
-        ctx.fill();
+        if (covers) {
+            fillCoveringBody(ctx, covers, model, sides, clipY, clipH);
+        } else {
+            ctx.fill();
+        }
 
         ctx.globalAlpha = alpha;
         ctx.lineDashOffset = -(now / 1000) * 20;
@@ -179,7 +233,7 @@ export const drawClip = (
         // The name ink carries the muted fade itself.
         ctx.globalAlpha = 1;
         const nameInk = palette.clipNameInk(false, trackMuted).css;
-        drawClipName(ctx, 'Generating...', nameInk, x, w, trackY, GENERATING_LABEL_FONT);
+        drawClipName(ctx, 'Generating...', nameInk, x, nameRoom, trackY, GENERATING_LABEL_FONT);
         if (isSelected) {
             ctx.globalAlpha = alpha;
             drawSelectionMark();
@@ -194,7 +248,9 @@ export const drawClip = (
     ctx.translate(0, clipY);
     traceClipBody(ctx, x, 0, w, clipH);
     // A see-through body stops under its top line, so the two lie side by side as WebGPU draws them.
-    if (bodyAlpha < 1) {
+    if (covers) {
+        fillCoveringBody(ctx, covers, model, sides, 1, clipH);
+    } else if (bodyAlpha < 1) {
         ctx.save();
         ctx.clip();
         // Past the sides and foot, so the clip alone shapes those antialiased edges.
@@ -219,24 +275,25 @@ export const drawClip = (
 
     const content = clipContent(clip, cachedAudioBuffer !== null);
     if (content === 'notes') {
-        drawMidiNotePreview(ctx, clip, model, ink, palette, x, trackY, w, trackHeight);
+        drawMidiNotePreview(ctx, clip, model, ink, palette, sides, musicalX, trackY, musicalW, trackHeight);
     } else if (content === 'waveform' && cachedAudioBuffer) {
         drawWaveformPeaks(ctx, clip, cachedAudioBuffer, model, ink, x, trackY, w, trackHeight);
     } else if (content === 'bars') {
-        drawWaveformHint(ctx, ink, x, trackY, w, trackHeight);
+        drawWaveformHint(ctx, ink, musicalX, trackY, musicalW, trackHeight);
     }
 
     if (clip.loopEnabled) {
-        drawClipLoopMarkers(ctx, clip, model, ink.content.css, x, clipY, w, clipH);
+        drawClipLoopMarkers(ctx, clip, model, ink.content.css, sides, clipY, clipH);
     }
 
     if (clip.type === 'audio') {
-        drawFadeCurves(ctx, clip, model, ink, palette, x, clipY, w, clipH);
+        drawFadeCurves(ctx, clip, model, ink, palette, sides, clipY, clipH);
     }
 
     // The name ink carries the muted fade itself.
     ctx.globalAlpha = 1;
-    drawClipName(ctx, clipDisplayName(clip), palette.clipNameInk(clip.muted, trackMuted).css, x, w, trackY);
+    const nameInk = palette.clipNameInk(clip.muted, trackMuted).css;
+    drawClipName(ctx, clipDisplayName(clip), nameInk, x, nameRoom, trackY);
 
     ctx.globalAlpha = alpha;
     if (clip.isGhost) {
@@ -255,22 +312,24 @@ const drawClipLoopMarkers = (
     clip: ClipRenderModel,
     model: TimelineRenderModel,
     color: string,
-    clipX: number,
+    { right, dpr }: DrawnSides,
     clipY: number,
-    clipW: number,
     clipH: number
 ): void => {
+    const clipX = (clip.startBeat - model.viewportStartBeat) * model.pixelsPerBeat;
+    const clipW = (clip.endBeat - clip.startBeat) * model.pixelsPerBeat;
+    const drawnRight = right / dpr;
     const clipLength = clip.endBeat - clip.startBeat;
     const loopLen = clip.loopLength ?? clipLength;
     if (loopLen <= 0 || loopLen >= clipLength) {
-        drawLoopIcon(ctx, color, clipX, clipY, clipW);
+        drawLoopIcon(ctx, color, drawnRight, clipY, clipW);
         return;
     }
 
     const { pixelsPerBeat } = model;
     const loopPixels = loopLen * pixelsPerBeat;
     if (loopPixels < MIN_SEAM_SPACING_CSS_PX) {
-        drawLoopIcon(ctx, color, clipX, clipY, clipW);
+        drawLoopIcon(ctx, color, drawnRight, clipY, clipW);
         return;
     }
     const visibleRight = (model.viewportEndBeat - model.viewportStartBeat) * pixelsPerBeat;
@@ -283,7 +342,7 @@ const drawClipLoopMarkers = (
     ctx.setLineDash(stroke.solid ? [] : [SEAM_DASH_CSS_PX, SEAM_DASH_CSS_PX]);
 
     let markerX = clipX + loopPixels;
-    while (markerX < Math.min(clipX + clipW, visibleRight)) {
+    while (markerX < Math.min(drawnRight, visibleRight)) {
         if (markerX >= 0) {
             ctx.beginPath();
             ctx.moveTo(markerX, clipY);
@@ -296,13 +355,13 @@ const drawClipLoopMarkers = (
     ctx.setLineDash([]);
     ctx.globalAlpha = alpha;
 
-    drawLoopIcon(ctx, color, clipX, clipY, clipW);
+    drawLoopIcon(ctx, color, drawnRight, clipY, clipW);
 };
 
 const drawLoopIcon = (
     ctx: CanvasRenderingContext2D,
     color: string,
-    clipX: number,
+    drawnRight: number,
     clipY: number,
     clipW: number
 ): void => {
@@ -310,7 +369,7 @@ const drawLoopIcon = (
         return;
     }
 
-    const iconX = clipX + clipW - 16;
+    const iconX = drawnRight - 16;
     const iconY = clipY + 3;
     const size = 8;
 
@@ -358,16 +417,25 @@ const drawFadeCurves = (
     model: TimelineRenderModel,
     ink: ClipInk,
     palette: TimelinePalette,
-    clipX: number,
+    { left, right, dpr }: DrawnSides,
     y: number,
-    clipW: number,
     h: number
 ): void => {
     const { pixelsPerBeat } = model;
+    const clipX = (clip.startBeat - model.viewportStartBeat) * pixelsPerBeat;
+    const clipW = (clip.endBeat - clip.startBeat) * pixelsPerBeat;
     const alpha = ctx.globalAlpha;
 
     /** The wedge above a fade line and the line itself, from its height at the left end to the right. */
-    const drawFade = (leftX: number, rightX: number, leftY: number, rightY: number): void => {
+    const drawFade = (fromX: number, toX: number, fromY: number, toY: number): void => {
+        const leftX = Math.max(fromX, left / dpr);
+        const rightX = Math.min(toX, right / dpr);
+        if (rightX < leftX) {
+            return;
+        }
+        const leftY = lineYAt(leftX, fromX, fromY, toX, toY);
+        const rightY = lineYAt(rightX, fromX, fromY, toX, toY);
+
         ctx.globalAlpha = alpha * FADE_WEDGE_ALPHA;
         ctx.fillStyle = palette.lane.css;
         ctx.beginPath();
@@ -409,6 +477,7 @@ const drawMidiNotePreview = (
     model: TimelineRenderModel,
     ink: ClipInk,
     palette: TimelinePalette,
+    { left, right, dpr }: DrawnSides,
     clipX: number,
     trackY: number,
     clipW: number,
@@ -455,8 +524,8 @@ const drawMidiNotePreview = (
     ctx.fillStyle = ink.content.css;
     const visibleBeats = { from: model.viewportStartBeat, to: model.viewportEndBeat };
 
+    // The inline editor keeps the clip's whole time span: a note in the last pixel stays in reach.
     if (!isInline) {
-        const dpr = window.devicePixelRatio || 1;
         // The canvas is translated by the scroll, so its device pixels are counted from there.
         const deviceFrame = {
             x: frame.x * dpr,
@@ -466,8 +535,13 @@ const drawMidiNotePreview = (
         };
         const style = { pixelScale: dpr, visibleBeats };
         forEachMidiPreviewShape(clip, deviceFrame, pitches, style, (x, y, width, height, strength) => {
+            const from = Math.max(x, left);
+            const to = Math.min(x + width, right);
+            if (to <= from) {
+                return;
+            }
             ctx.globalAlpha = alpha * strength;
-            ctx.fillRect(x / dpr, y / dpr + model.scrollY, width / dpr, height / dpr);
+            ctx.fillRect(from / dpr, y / dpr + model.scrollY, (to - from) / dpr, height / dpr);
         });
         ctx.globalAlpha = alpha;
         return;
@@ -495,7 +569,7 @@ const drawWaveformPeaks = (
     w: number,
     trackHeight: number
 ): void => {
-    if (w < 4 || !clip.audioBufferId) {
+    if ((clip.endBeat - clip.startBeat) * model.pixelsPerBeat < 4 || !clip.audioBufferId) {
         return;
     }
 

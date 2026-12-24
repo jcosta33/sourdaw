@@ -554,7 +554,7 @@ describe('createWebGpuRenderer clip name labels', () => {
         const rects = decode_rects(handles, canvas);
         // The variation lane spans 40..64 and the clip starts 1 px under its top; its 1 px top edge follows the corner.
         const edge = readTimelinePalette().clipInk('#336699', 'rest').edge.rgba;
-        expect(rects_in(rects, edge)).toContainEqual(expect.objectContaining({ x1: 51, y1: 41, x2: 149, y2: 42 }));
+        expect(rects_in(rects, edge)).toContainEqual(expect.objectContaining({ x1: 51, y1: 41, x2: 148, y2: 42 }));
         const backing = rects.findIndex(
             (rect) => rect.x1 === 0 && rect.x2 === 400 && rect.y1 === 64 && rect.y2 === 104
         );
@@ -566,7 +566,7 @@ describe('createWebGpuRenderer clip name labels', () => {
         expect(stroke).toBeGreaterThan(grid);
         expect(rects[stroke]).toMatchObject({ rgb: [66, 131, 145], alpha: 1 });
         expect(rects[stroke]?.x2).toBeCloseTo(4);
-        expect(rects_in(rects, edge)).toContainEqual(expect.objectContaining({ x1: 51, y1: 105, x2: 149, y2: 106 }));
+        expect(rects_in(rects, edge)).toContainEqual(expect.objectContaining({ x1: 51, y1: 105, x2: 148, y2: 106 }));
     });
 
     it('skips the label when the clip is too narrow to hold any text', async () => {
@@ -1554,11 +1554,11 @@ describe('createWebGpuRenderer render-path branches', () => {
         const rects = decode_rects(handles, canvas);
         // The muted clip's edge carries the muted body alpha; the other one wears the lit ring.
         const mutedEdge = palette.clipInk('#336699', 'muted').edge.rgba;
-        expect(rects_in(rects, mutedEdge)).toEqual([expect.objectContaining({ x1: 1, x2: 99 })]);
+        expect(rects_in(rects, mutedEdge)).toEqual([expect.objectContaining({ x1: 1, x2: 98 })]);
         expect(rects_in(rects, mutedEdge)[0]!.alpha).toBeCloseTo(0.38);
         const lit = rects_in(rects, palette.lit.rgba, 1);
-        expect(lit).toContainEqual(expect.objectContaining({ x1: 100, y1: 1, x2: 200, y2: 2.5 }));
-        expect(lit).toContainEqual(expect.objectContaining({ x1: 100, y1: 44.5, x2: 200, y2: 46 }));
+        expect(lit).toContainEqual(expect.objectContaining({ x1: 100, y1: 1, x2: 199, y2: 2.5 }));
+        expect(lit).toContainEqual(expect.objectContaining({ x1: 100, y1: 44.5, x2: 199, y2: 46 }));
     });
 
     it('lays the top line of a muted clip once, beside its body', async () => {
@@ -2162,12 +2162,12 @@ describe('audio waveform span parity across renderers (#2519)', () => {
         // Peaks sit on their true beats; the box they are cut to is padded 2 px.
         expect(xs).toEqual([50, 75, 100, 125, 125, 100, 75, 50]);
         expect(content.map((rect) => rect.x1)).toEqual([52, 75, 100, 125]);
-        expect(ctx.rect).toHaveBeenCalledWith(52, 1, 96, 45);
+        expect(ctx.rect).toHaveBeenCalledWith(52, 1, 95, 45);
         // A 48 px row: the clip spans y 1 to 46 and the area y 19 to 43, so peaks of 0.6 reach 7.2 px from y 31.
         expect(Math.min(...ys)).toBeCloseTo(23.8, 3);
         expect(Math.max(...ys)).toBeCloseTo(38.2, 3);
         expect(Math.min(...content.map((rect) => rect.x1))).toBeCloseTo(52, 3);
-        expect(Math.max(...content.map((rect) => rect.x2))).toBeCloseTo(148, 3);
+        expect(Math.max(...content.map((rect) => rect.x2))).toBeCloseTo(147, 3);
         expect(Math.min(...content.map((rect) => rect.y1))).toBeCloseTo(Math.min(...ys), 3);
         expect(Math.max(...content.map((rect) => rect.y2))).toBeCloseTo(Math.max(...ys), 3);
     });
@@ -2370,7 +2370,7 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
         const rects = decode_rects(handles, canvas);
 
         const edge = readTimelinePalette().clipInk('#446688', 'rest').edge.rgba;
-        expect(rects.filter((rect) => rect.x1 === 2 * 25 && rect.x2 === 10 * 25)).not.toHaveLength(0);
+        expect(rects.filter((rect) => rect.x1 === 2 * 25 && rect.x2 === 10 * 25 - 1)).not.toHaveLength(0);
         expect(rects_in(rects, edge)).toContainEqual(expect.objectContaining({ y1: 1, y2: 2 }));
         expect(handles.labelFillText).toHaveBeenCalledWith('MIDI Clip', 0, CLIP_LABEL_ASCENT_CSS_PX, 10);
         expect(rects_in(rects, content_ink('#446688'))).toHaveLength(0);
@@ -2431,7 +2431,7 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
         const rects = await render_midi(midi_model({ notes: packed(0.02) }));
 
         expect(shapes(rects)).toHaveLength(1);
-        expect(at_alpha(rects, 0.74)).toEqual([expect.objectContaining({ x1: 50, x2: 250 })]);
+        expect(at_alpha(rects, 0.74)).toEqual([expect.objectContaining({ x1: 50, x2: 249 })]);
     });
 
     it('keeps a held note at full strength beside a grace note', async () => {
@@ -2486,7 +2486,7 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
 
         const rects = await render_midi(midi_model(clip));
 
-        expect(at_alpha(rects, 0.74)).toEqual([expect.objectContaining({ x1: 50, x2: 250 })]);
+        expect(at_alpha(rects, 0.74)).toEqual([expect.objectContaining({ x1: 50, x2: 249 })]);
     });
 
     it('draws the same runs at two scroll positions', async () => {
@@ -2680,8 +2680,9 @@ describe('createWebGpuRenderer frame composition', () => {
 
         const sloped = rects_in(rects, content_ink('#336699'), 1).filter((rect) => !rect.upright);
         expect(sloped).toHaveLength(1);
-        expect(sloped[0]!.x1).toBeCloseTo(100, 0);
-        expect(sloped[0]!.y1).toBeCloseTo(46, 0);
+        // The line is cut at the drawn edge, 1 px short of the clip's end, just above its foot.
+        expect(sloped[0]!.x1).toBeCloseTo(99, 0);
+        expect(sloped[0]!.y1).toBeCloseTo(45.1, 0);
         expect(sloped[0]!.x2).toBeCloseTo(50, 0);
     });
 
@@ -2714,10 +2715,10 @@ describe('createWebGpuRenderer frame composition', () => {
                 [0, 46],
             ],
             [
-                [100, 1],
+                [99, 1],
                 [75, 1],
-                [100, 46],
-                [100, 46],
+                [99, 44.2],
+                [99, 44.2],
             ],
         ]);
         expect(rects).toHaveLength(unfaded.rects.length + 4);
@@ -2747,20 +2748,20 @@ describe('createWebGpuRenderer frame composition', () => {
                     [0, 23.5],
                 ],
                 [
-                    [100, 1],
+                    [99, 1],
                     [75, 1],
-                    [100, 34.75],
+                    [99, 34.3],
                     [75, 23.5],
                 ],
             ],
             lines: [
-                // A line's ends are read to the whole px: 23.5 as 24, 34.75 as 35.
+                // A line's ends are read to the whole px: 23.5 as 24, 34.3 as 34.
                 [
                     [0, 24],
                     [25, 1],
                 ],
                 [
-                    [100, 35],
+                    [99, 34],
                     [75, 24],
                 ],
             ],
@@ -2775,9 +2776,9 @@ describe('createWebGpuRenderer frame composition', () => {
 
         expect(fades_of(rects).wedges).toEqual([
             [
-                [100, 1],
+                [99, 1],
                 [75, 1],
-                [100, 46],
+                [99, 46],
                 [75, 46],
             ],
         ]);
@@ -3066,7 +3067,8 @@ describe('createWebGpuRenderer frames that outgrow the first vertex buffer', () 
                     (rect) => rect.y1 >= row * height * dpr && rect.y2 <= (row + 1) * height * dpr
                 );
             // One waveform quad per peak bin, at most 2000 bins to a clip.
-            const waveform_quads = Math.min(width, 2000) - 4;
+            // A clip is drawn 1 px short of its end.
+            const waveform_quads = Math.min(width - 1, 2000) - 4;
             const short_rows = tracks
                 .map((_, row) => row)
                 .filter((row) => row !== inline_row && in_row(row, '#336699').length < waveform_quads);
@@ -3273,7 +3275,7 @@ describe('createWebGpuRenderer vertex budget', () => {
         const rects = draw(mixed_rows(), { selectedClipIds: ['first'] });
 
         const ring = rects_in(rects, readTimelinePalette().lit.rgba, 1);
-        expect(ring).toContainEqual(expect.objectContaining({ x1: 0, y1: 1, x2: 400, y2: 2.5 }));
+        expect(ring).toContainEqual(expect.objectContaining({ x1: 0, y1: 1, x2: 399, y2: 2.5 }));
     });
 
     it('gives lane text slots of its own, so clip names keep all 512', async () => {
@@ -3322,26 +3324,26 @@ describe('createWebGpuRenderer rows, outlines and playhead', () => {
             )
             .map((rect) => [rect.x1, rect.y1, rect.x2, rect.y2]);
 
-    // Beats 2 to 6 at 25 px a beat on a 40 px row: the body is x 50 to 150, y 1 to 38.
+    // Beats 2 to 6 at 25 px a beat on a 40 px row: the body is x 50 to 149, its end less the gap, y 1 to 38.
     const rounded_rows = [
         {
             dpr: 1,
-            box: { left: 50, right: 150 },
-            top: [[51, 1, 149, 2]],
-            middle: [50, 2, 150, 37],
-            bottom: [[51, 37, 149, 38]],
+            box: { left: 50, right: 149 },
+            top: [[51, 1, 148, 2]],
+            middle: [50, 2, 149, 37],
+            bottom: [[51, 37, 148, 38]],
         },
         {
             dpr: 2,
-            box: { left: 100, right: 300 },
+            box: { left: 100, right: 298 },
             top: [
-                [102, 2, 298, 3],
-                [101, 3, 299, 4],
+                [102, 2, 296, 3],
+                [101, 3, 297, 4],
             ],
-            middle: [100, 4, 300, 74],
+            middle: [100, 4, 298, 74],
             bottom: [
-                [101, 74, 299, 75],
-                [102, 75, 298, 76],
+                [101, 74, 297, 75],
+                [102, 75, 296, 76],
             ],
         },
     ];
@@ -3405,8 +3407,8 @@ describe('createWebGpuRenderer rows, outlines and playhead', () => {
     });
 
     it('leaves a clip no wider than two corner radii square', async () => {
-        // 0.16 beats at 25 px a beat: the clip spans x 50 to 54.
-        const clip = full_width_clip('c', { startBeat: 2, endBeat: 2.16, audioBufferId: undefined });
+        // 0.2 beats at 25 px a beat, less the 1 px gap: the clip spans x 50 to 54.
+        const clip = full_width_clip('c', { startBeat: 2, endBeat: 2.2, audioBufferId: undefined });
 
         const { rects } = await frame([one_clip_track(0, 40, clip)]);
 
@@ -3441,19 +3443,19 @@ describe('createWebGpuRenderer rows, outlines and playhead', () => {
 
             const { rects } = await frame([one_clip_track(0, 40, clip)], { selectedClipIds: ['c'] });
 
-            // The body is x 50 to 150, y 1 to 38; the ring is 1.5 px of it.
+            // The body is x 50 to 149, y 1 to 38; the ring is 1.5 px of it.
             const palette = readTimelinePalette();
             let dash = 'isGhost' in kind ? palette.ghost.rgba : palette.linked.rgba;
             if ('generating' in kind) {
                 dash = palette.clipInk('#336699', 'selected').edge.rgba;
             }
             const ring = rects_in(rects, lit(), 1);
-            expect(ring).toContainEqual(expect.objectContaining({ x1: 50, y1: 1, x2: 150, y2: 2.5 }));
+            expect(ring).toContainEqual(expect.objectContaining({ x1: 50, y1: 1, x2: 149, y2: 2.5 }));
             const dashes = rects_in(rects, dash, 1).filter((rect) => rect.y2 - rect.y1 <= 4 || rect.x2 - rect.x1 <= 4);
             expect(dashes.length).toBeGreaterThan(0);
             for (const rect of dashes) {
                 expect(rect.x1).toBeGreaterThanOrEqual(51.5);
-                expect(rect.x2).toBeLessThanOrEqual(148.5);
+                expect(rect.x2).toBeLessThanOrEqual(147.5);
                 expect(rect.y1).toBeGreaterThanOrEqual(2.5);
                 expect(rect.y2).toBeLessThanOrEqual(36.5);
             }
@@ -3484,8 +3486,8 @@ describe('createWebGpuRenderer rows, outlines and playhead', () => {
     it.each([{ isGhost: true }, { isLinkedInstance: true }, { generating: true }])(
         'draws only the ring on a selected 2 px clip with %o',
         async (kind) => {
-            // 0.08 beats at 25 px a beat: the clip spans x 50 to 52.
-            const clip = full_width_clip('c', { startBeat: 2, endBeat: 2.08, audioBufferId: undefined, ...kind });
+            // 0.12 beats at 25 px a beat, less the 1 px gap: the clip spans x 50 to 52.
+            const clip = full_width_clip('c', { startBeat: 2, endBeat: 2.12, audioBufferId: undefined, ...kind });
 
             const { rects } = await frame([one_clip_track(0, 40, clip)], { selectedClipIds: ['c'] });
 
@@ -3541,5 +3543,94 @@ describe('createWebGpuRenderer rows, outlines and playhead', () => {
         });
         expect(rects.at(-1)).toEqual(rects_in(rects, playhead.rgba, 1)[0]);
         set_device_pixel_ratio(original_device_pixel_ratio);
+    });
+});
+
+describe('createWebGpuRenderer clips overlapping in a row', () => {
+    const clip_at = (name: string, startBeat: number, endBeat: number, changes: Partial<ClipRenderModel> = {}) =>
+        full_width_clip(name, { startBeat, endBeat, audioBufferId: undefined, ...changes });
+
+    /** Draw one 40 px row of clips at 25 px a beat on a 400 px canvas. */
+    const draw_row = async (clips: ClipRenderModel[]) => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 400;
+        canvas.height = 80;
+        const handles = install_webgpu_mocks(canvas);
+        const renderer = await createWebGpuRenderer(canvas);
+        if (!renderer) {
+            throw new Error('expected WebGPU renderer');
+        }
+        renderer.render({
+            ...create_test_model(),
+            tracks: [one_clip_track(0, 40, clips[0]!)].map((track) => ({ ...track, clips })),
+        });
+        return { handles, rects: decode_rects(handles, canvas) };
+    };
+
+    /** The body quads between the top line and the foot, as x range and alpha. */
+    const bodies_of = (rects: DecodedRect[], clip = '#336699') => {
+        const top = readTimelinePalette().clipInk(clip, 'rest').bodyTop.rgba;
+        return rects_in(rects, top)
+            .filter((rect) => rect.y1 === 2 && rect.y2 === 37)
+            .map(({ x1, x2, alpha }) => [x1, x2, Math.round(alpha * 100) / 100]);
+    };
+
+    const slopes = (rects: DecodedRect[]) => rects_in(rects, content_ink('#336699'), 1).filter((rect) => !rect.upright);
+
+    it('draws both fade lines of a crossfade, the later body see-through over the earlier fade-out', async () => {
+        const { rects } = await draw_row([
+            clip_at('a', 0, 5, { fadeOutBeats: 1 }),
+            clip_at('b', 4, 8, { fadeInBeats: 1 }),
+        ]);
+
+        expect(slopes(rects)).toHaveLength(2);
+        expect(bodies_of(rects).filter(([x1]) => x1! >= 100)).toEqual([
+            [100, 125, 0.55],
+            [125, 199, 1],
+        ]);
+    });
+
+    it('takes a clip inside another down to 55% over its whole length, with no gap at its end', async () => {
+        const { rects } = await draw_row([clip_at('outer', 0, 8), clip_at('inner', 2, 4)]);
+
+        expect(bodies_of(rects)).toEqual([
+            [0, 199, 1],
+            [50, 100, 0.55],
+        ]);
+    });
+
+    it('covers each of three clips on one spot once', async () => {
+        const { rects } = await draw_row([clip_at('a', 0, 4), clip_at('b', 0, 4), clip_at('c', 0, 4)]);
+
+        expect(bodies_of(rects)).toEqual([
+            [0, 99, 1],
+            [0, 99, 0.55],
+            [0, 99, 0.55],
+        ]);
+    });
+
+    it('splits the body on one whole device pixel and lays the top line solid across it', async () => {
+        set_device_pixel_ratio(1.25);
+        const { rects } = await draw_row([clip_at('a', 0, 4.2), clip_at('b', 1.1, 8)]);
+        const palette = readTimelinePalette().clipInk('#336699', 'rest');
+
+        const later = rects_in(rects, palette.bodyTop.rgba).filter((rect) => rect.x1 >= 34);
+        const seam = later.filter((rect) => Math.abs(rect.alpha - 0.55) < 1e-6).map((rect) => rect.x2);
+        expect(Math.max(...seam)).toBe(131);
+        expect(later.some((rect) => rect.x1 === 131 && rect.alpha === 1)).toBe(true);
+        const line = rects_in(rects, palette.edge.rgba).filter((rect) => rect.x2 > 200);
+        expect(line.every((rect) => rect.alpha === 1)).toBe(true);
+        set_device_pixel_ratio(1);
+    });
+
+    it('fits a covered name before the clip above, and drops one whose start is covered', async () => {
+        const { handles } = await draw_row([clip_at('long name', 0, 8), clip_at('above', 2, 4)]);
+        const rasterised = () => handles.labelFillText.mock.calls.map((call) => call[0] as string);
+
+        expect(rasterised()).toEqual(['long name', 'above']);
+        expect(handles.labelFillText.mock.calls[0]![3]).toBeLessThanOrEqual(38);
+
+        const hidden = await draw_row([clip_at('hidden', 2, 8), clip_at('cover', 1, 4)]);
+        expect(hidden.handles.labelFillText.mock.calls.map((call) => call[0])).toEqual(['cover']);
     });
 });

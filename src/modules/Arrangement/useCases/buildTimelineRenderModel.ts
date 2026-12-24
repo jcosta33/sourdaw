@@ -53,6 +53,8 @@ function defaultViewportWidth(): number {
 // model).
 type OverlayClipHandle = {
     clip: { endBeat: number; startBeat: number };
+    /** The cloned track whose array holds the clip. */
+    track: TrackRenderModel;
     minEnd: number;
 };
 const recordingOverlayCache: {
@@ -93,15 +95,16 @@ function applyRecordingOverlay(cachedModel: TimelineRenderModel, recClips: reado
             if (!hasRecClip) {
                 return track;
             }
-            const clonedClips = track.clips.map((clip) => {
+            const clonedTrack = { ...track };
+            clonedTrack.clips = track.clips.map((clip) => {
                 if (!recIds.has(clip.id)) {
                     return clip;
                 }
                 const cloned = { ...clip, endBeat: Math.max(clip.startBeat, liveEnd), audioProgramme: undefined };
-                handles.push({ clip: cloned, minEnd: clip.startBeat });
+                handles.push({ clip: cloned, track: clonedTrack, minEnd: clip.startBeat });
                 return cloned;
             });
-            return { ...track, clips: clonedClips };
+            return clonedTrack;
         });
 
         recordingOverlayCache.sourceModel = cachedModel;
@@ -114,7 +117,12 @@ function applyRecordingOverlay(cachedModel: TimelineRenderModel, recClips: reado
         // those clip objects are owned by this cache — they were never
         // returned to the shared cachedModel.
         for (const handle of recordingOverlayCache.handles) {
-            handle.clip.endBeat = Math.max(handle.minEnd, liveEnd);
+            const endBeat = Math.max(handle.minEnd, liveEnd);
+            if (endBeat !== handle.clip.endBeat) {
+                handle.clip.endBeat = endBeat;
+                // The renderers keep what they derive from a clip array for as long as it is the same one.
+                handle.track.clips = handle.track.clips.slice();
+            }
         }
     }
 
@@ -578,10 +586,15 @@ export function buildTimelineRenderModel(
                 }
             }
         }
+        const movesNone = clips.length === 0;
         for (const clip of track.clips) {
             if (!preview.positions.has(clip.id)) {
                 clips.push(clip);
             }
+        }
+        // A track the drag does not touch keeps its array, and what the renderers derived from it.
+        if (movesNone && clips.length === track.clips.length) {
+            return track;
         }
         return { ...track, clips };
     });

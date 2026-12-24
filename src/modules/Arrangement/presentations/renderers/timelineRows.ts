@@ -1,7 +1,13 @@
 /** Row facts both timeline renderers draw from. */
 
-import { type TrackRenderModel } from '../../models/TimelineRenderModel';
+import {
+    type ClipRenderModel,
+    type TimelineRenderModel,
+    type TrackRenderModel,
+} from '../../models/TimelineRenderModel';
 import { getTrackEligibility } from '../../stores/trackEligibility';
+
+import { CLIP_GAP_CSS_PX } from './clipAppearance';
 
 export const EMPTY_TRACK_HINT = 'Drop audio/MIDI here or use Draw tool';
 
@@ -35,3 +41,184 @@ export function takeBoxHeight(rowHeight: number): number {
 export const TAKE_FILL_ALPHA = { selected: 0.08, unselected: 0.03 };
 export const TAKE_BORDER_ALPHA = { selected: 0.2, unselected: 0.08 };
 export const COMP_REGION_ALPHA = 0.12;
+
+/** Beats that differ by less than this are one beat. */
+const SAME_BEAT = 1e-9;
+/** Keeps a position that is meant to lie on a half pixel from rounding either way with float noise. */
+const PIXEL_NOISE = 1e-6;
+
+export type BeatSpan = { startBeat: number; endBeat: number };
+
+/** How a clip lies among the others of its row, which are drawn in the order of the row's array. */
+export type ClipStacking = {
+    /** Where it covers an earlier-drawn clip, in order and apart. */
+    covers: readonly BeatSpan[];
+    /** Where a later-drawn clip covers it, in order and apart. */
+    coveredBy: readonly BeatSpan[];
+    /** Another clip of the row reaches past its end, so no gap belongs there. */
+    endCovered: boolean;
+};
+
+type ClipPile = { covers: BeatSpan[]; coveredBy: BeatSpan[]; endCovered: boolean };
+
+/** By a row's clips in drawing order; a clip that meets no other has none. */
+export type RowStacking = readonly (ClipStacking | undefined)[];
+
+const stackings = new WeakMap<readonly ClipRenderModel[], RowStacking | null>();
+
+/** Whether no two clips overlap, told without allocating for a row stored in time order. */
+function isFlatInOrder(clips: readonly ClipRenderModel[]): boolean {
+    let lastStart = Number.NEGATIVE_INFINITY;
+    let reached = Number.NEGATIVE_INFINITY;
+    for (const clip of clips) {
+        if (clip.startBeat < lastStart || clip.startBeat < reached - SAME_BEAT) {
+            return false;
+        }
+        lastStart = clip.startBeat;
+        reached = Math.max(reached, clip.endBeat);
+    }
+    return true;
+}
+
+/** Add a span that starts no earlier than any before it, joining one it overlaps or touches. */
+function addSpan(spans: BeatSpan[], startBeat: number, endBeat: number): void {
+    const last = spans.at(-1);
+    if (last && startBeat <= last.endBeat + SAME_BEAT) {
+        last.endBeat = Math.max(last.endBeat, endBeat);
+        return;
+    }
+    spans.push({ startBeat, endBeat });
+}
+
+/** One sweep in time order, keeping the clips that still reach the one at hand. */
+function stackRow(clips: readonly ClipRenderModel[]): RowStacking | null {
+    const inTimeOrder = clips.map((_clip, index) => index);
+    inTimeOrder.sort((one, other) => clips[one]!.startBeat - clips[other]!.startBeat);
+
+    const piles = new Array<ClipPile | undefined>(clips.length);
+    const pileOf = (index: number): ClipPile => (piles[index] ??= { covers: [], coveredBy: [], endCovered: false });
+    let reaching: number[] = [];
+    let stacked = false;
+
+    for (const index of inTimeOrder) {
+        const clip = clips[index]!;
+        reaching = reaching.filter((other) => clips[other]!.endBeat > clip.startBeat + SAME_BEAT);
+        for (const other of reaching) {
+            const earlier = clips[other]!;
+            const end = Math.min(clip.endBeat, earlier.endBeat);
+            if (end - clip.startBeat <= SAME_BEAT) {
+                continue;
+            }
+            stacked = true;
+            addSpan(pileOf(Math.max(index, other)).covers, clip.startBeat, end);
+            addSpan(pileOf(Math.min(index, other)).coveredBy, clip.startBeat, end);
+            if (earlier.endBeat > clip.endBeat + SAME_BEAT) {
+                pileOf(index).endCovered = true;
+            }
+            if (clip.endBeat > earlier.endBeat + SAME_BEAT) {
+                pileOf(other).endCovered = true;
+            }
+        }
+        reaching.push(index);
+    }
+    return stacked ? piles : null;
+}
+
+/**
+ * How a row's clips lie over each other, or null when none does. Kept per array, so an array of
+ * clips must never have its clips moved in place.
+ */
+export function getRowStacking(clips: readonly ClipRenderModel[]): RowStacking | null {
+    let stacking = stackings.get(clips);
+    if (stacking === undefined) {
+        stacking = isFlatInOrder(clips) ? null : stackRow(clips);
+        stackings.set(clips, stacking);
+    }
+    return stacking;
+}
+
+type BeatView = Pick<TimelineRenderModel, 'viewportStartBeat' | 'pixelsPerBeat'>;
+
+/** The whole device pixel a beat falls on. */
+function beatPixel(beat: number, view: BeatView, dpr: number): number {
+    return Math.round((beat - view.viewportStartBeat) * view.pixelsPerBeat * dpr + PIXEL_NOISE);
+}
+
+/** The space left at a clip's end, in device px. */
+function clipGapPixels(dpr: number): number {
+    return Math.max(1, Math.round(CLIP_GAP_CSS_PX * dpr));
+}
+
+/** Where a clip is drawn from, in device px. */
+export function drawnClipLeft(startBeat: number, view: BeatView, dpr: number): number {
+    return beatPixel(startBeat, view, dpr);
+}
+
+/**
+ * Where a clip is drawn to, in device px: the gap short of its end unless another clip covers that
+ * end, and never under 1 CSS px or 1 device px from its start.
+ */
+export function drawnClipRight(
+    startBeat: number,
+    endBeat: number,
+    view: BeatView,
+    dpr: number,
+    endCovered: boolean
+): number {
+    const end = beatPixel(endBeat, view, dpr) - (endCovered ? 0 : clipGapPixels(dpr));
+    return Math.max(beatPixel(startBeat, view, dpr) + Math.ceil(dpr), end);
+}
+
+/**
+ * The body from `left` to `right`, in device px, split where it starts and stops covering an
+ * earlier clip. Each split lies on one whole pixel.
+ */
+export function forEachBodySegment(
+    covers: readonly BeatSpan[],
+    view: BeatView,
+    dpr: number,
+    left: number,
+    right: number,
+    visit: (from: number, to: number, covering: boolean) => void
+): void {
+    let at = left;
+    for (const span of covers) {
+        const from = Math.min(right, Math.max(at, beatPixel(span.startBeat, view, dpr)));
+        const to = Math.min(right, Math.max(from, beatPixel(span.endBeat, view, dpr)));
+        if (from > at) {
+            visit(at, from, false);
+        }
+        if (to > from) {
+            visit(from, to, true);
+        }
+        at = to;
+    }
+    if (right > at) {
+        visit(at, right, false);
+    }
+}
+
+/**
+ * The width a clip's name is fitted into, in CSS px from the clip's start: up to the first later
+ * clip over the name line, and none when that clip covers where the name starts. Measured in beats,
+ * so scrolling never changes it.
+ */
+export function clipNameRoom(
+    clip: ClipRenderModel,
+    stacking: ClipStacking | undefined,
+    view: BeatView,
+    dpr: number,
+    nameInset: number
+): number {
+    const gap = stacking?.endCovered ? 0 : clipGapPixels(dpr) / dpr;
+    const width = (clip.endBeat - clip.startBeat) * view.pixelsPerBeat - gap;
+    const nameStartBeat = clip.startBeat + nameInset / view.pixelsPerBeat;
+    const cover = stacking?.coveredBy.find((span) => span.endBeat > nameStartBeat);
+    if (!cover) {
+        return width;
+    }
+    if (cover.startBeat <= nameStartBeat) {
+        return 0;
+    }
+    return Math.min(width, (cover.startBeat - clip.startBeat) * view.pixelsPerBeat);
+}

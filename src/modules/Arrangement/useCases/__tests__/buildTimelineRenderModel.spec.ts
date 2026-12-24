@@ -858,6 +858,38 @@ describe('buildTimelineRenderModel — audible audio programme', () => {
     });
 });
 
+describe('buildTimelineRenderModel — clip arrays the renderers cache by', () => {
+    const tracksWith = (clips: TestClip[]) => [{ ...createTrack({ id: 't', name: 'T', kind: 'midi' }), clips }];
+
+    it('hands out a new clip array each time a recording clip grows', () => {
+        seedStores({ tracks: tracksWith([clip({ id: 'rec', endBeat: 0 })]), transport: { isRecording: true } });
+        activeRecordingRef.current = ['rec'];
+        playheadPositionRef.current = 2;
+        const first = buildTimelineRenderModel().tracks[0]!.clips;
+
+        playheadPositionRef.current = 3;
+        const second = buildTimelineRenderModel().tracks[0]!.clips;
+
+        expect(second).not.toBe(first);
+        expect(second[0]!.endBeat).toBe(3);
+        expect(buildTimelineRenderModel().tracks[0]!.clips).toBe(second);
+        activeRecordingRef.current = [];
+    });
+
+    it('keeps the array of a track the drag preview does not touch', () => {
+        const other = { ...createTrack({ id: 'o', name: 'O', kind: 'midi' }), clips: [clip({ id: 'still' })] };
+        seedStores({ tracks: [...tracksWith([clip({ id: 'dragged' })]), other] });
+        const committed = buildTimelineRenderModel().tracks[1]!.clips;
+        clipDragPreviewRef.current = {
+            positions: new Map([['dragged', { trackId: 't', startBeat: 2, endBeat: 6 }]]),
+            originals: new Map(),
+        };
+
+        expect(buildTimelineRenderModel().tracks[1]!.clips).toBe(committed);
+        clipDragPreviewRef.current = null;
+    });
+});
+
 describe('buildTimelineRenderModel — clip-start tempo', () => {
     it('projects normal, ghost, and variation clips and invalidates a cached model on a map-only edit', () => {
         const audioClip = clip({ id: 'audio', type: 'audio', startBeat: 4, audioOffsetBeats: 1 });

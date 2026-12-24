@@ -9,6 +9,10 @@ import { type ClipInkVariant } from './timelinePalette';
 /** How far waveforms and placeholder bars stay from the clip's sides. */
 export const CLIP_CONTENT_SIDE_INSET_CSS_PX = 2;
 export const CLIP_CORNER_RADIUS_CSS_PX = 2;
+/** The space between a clip and a neighbour that starts where it ends. */
+export const CLIP_GAP_CSS_PX = 1;
+/** The share of its own alpha a body keeps where it covers an earlier clip. */
+export const OVERLAP_BODY_ALPHA = 0.55;
 export const SELECTION_RING_CSS_PX = 1.5;
 export const HINT_BAR_ALPHA = 0.35;
 export const FADE_WEDGE_ALPHA = 0.45;
@@ -36,6 +40,11 @@ export function clipCornerInset(distance: number, radius: number, clipWidth: num
         return 0;
     }
     return radius - Math.sqrt(radius ** 2 - (radius - distance) ** 2);
+}
+
+/** The height a straight line from one point to another has at `x`, for cutting a fade line at a clip's side. */
+export function lineYAt(x: number, fromX: number, fromY: number, toX: number, toY: number): number {
+    return toX === fromX ? toY : fromY + ((x - fromX) / (toX - fromX)) * (toY - fromY);
 }
 
 export function clipColor(clip: ClipRenderModel, trackColor: string): string {

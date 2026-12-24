@@ -34,15 +34,30 @@ import {
     hintBarHalfHeight,
     hintBarX,
     INLINE_BACKDROP_ALPHA,
+    lineYAt,
     MIN_SEAM_SPACING_CSS_PX,
     outlineInset,
+    OVERLAP_BODY_ALPHA,
     RESIZE_HANDLE_ALPHA,
     SEAM_DASH_CSS_PX,
     seamStroke,
     SELECTION_RING_CSS_PX,
     waveformGeometry,
 } from './clipAppearance';
-import { computeClipLabelLayout, WEBGPU_GENERATING_LABEL_FONT, WEBGPU_LABEL_FONT } from './clipLabel';
+import {
+    CLIP_LABEL_INSET_CSS_PX,
+    computeClipLabelLayout,
+    WEBGPU_GENERATING_LABEL_FONT,
+    WEBGPU_LABEL_FONT,
+} from './clipLabel';
+import {
+    type BeatSpan,
+    type ClipStacking,
+    clipNameRoom,
+    drawnClipLeft,
+    drawnClipRight,
+    forEachBodySegment,
+} from './timelineRows';
 import { type ClipInk, type TimelinePalette } from './timelinePalette';
 import { type QuadBatch } from './webGpuQuadBatch';
 
@@ -102,7 +117,8 @@ type ClipPassInput = {
     binStep: number;
 };
 
-type ClipBox = { left: number; right: number; top: number; bottom: number };
+/** A clip's drawn box, and `from` and `to`: its start and end in time, which its content is placed by. */
+type ClipBox = { left: number; right: number; top: number; bottom: number; from: number; to: number };
 
 const LOOP_ARC_SEGMENTS = 8;
 
@@ -112,7 +128,7 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
      * sides, only where the canvas shows them.
      */
     function dashedRow(
-        { left, right }: ClipBox,
+        { left, right }: Pick<ClipBox, 'left' | 'right'>,
         phase: number,
         y: number,
         thickness: number,
@@ -150,7 +166,7 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
     }
 
     function dashedOutline(
-        box: ClipBox,
+        box: Pick<ClipBox, 'left' | 'right' | 'top' | 'bottom'>,
         color: ClipInk['edge'],
         dashCss: number,
         gapCss: number,
@@ -176,7 +192,7 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
     /**
      * The part of the rounded clip from `start` to `end`, both counted down from its top edge,
      * shaded from `from` at the top edge to `to` at the bottom one. Only the rows a corner narrows
-     * take a quad each; all between them is one quad.
+     * take a quad each; all between them is one quad. Only what lies from `xFrom` to `xTo` is drawn.
      */
     function roundedBand(
         { left, right, top, bottom }: ClipBox,
@@ -184,18 +200,20 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
         end: number,
         from: ClipInk['edge']['rgba'],
         to: ClipInk['edge']['rgba'],
-        alpha: number
+        alpha: number,
+        xFrom = left,
+        xTo = right
     ): void {
         const height = bottom - top;
         const clipWidth = right - left;
         const slice = (sliceStart: number, sliceEnd: number, inset: number): void => {
             const y0 = Math.max(sliceStart, start);
             const y1 = Math.min(sliceEnd, end);
-            if (y1 <= y0) {
+            const x0 = Math.max(left + inset, xFrom);
+            const x1 = Math.min(right - inset, xTo);
+            if (y1 <= y0 || x1 <= x0) {
                 return;
             }
-            const x0 = left + inset;
-            const x1 = right - inset;
             const blend0 = y0 / height;
             const blend1 = y1 / height;
             batch.quad(x0, top + y0, x1, top + y0, x0, top + y1, x1, top + y1, from, to, blend0, blend1, alpha);
@@ -213,10 +231,31 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
         }
     }
 
-    function drawBody(box: ClipBox, ink: ClipInk, alpha: number): void {
+    /** A band of the body, see-through where the clip covers an earlier one. */
+    function bodyBand(
+        box: ClipBox,
+        covers: readonly BeatSpan[] | null,
+        start: number,
+        end: number,
+        from: ClipInk['edge']['rgba'],
+        to: ClipInk['edge']['rgba'],
+        alpha: number
+    ): void {
+        if (!covers) {
+            roundedBand(box, start, end, from, to, alpha);
+            return;
+        }
+        forEachBodySegment(covers, model, dpr, box.left, box.right, (xFrom, xTo, covering) => {
+            const share = covering ? alpha * OVERLAP_BODY_ALPHA : alpha;
+            roundedBand(box, start, end, from, to, share, xFrom, xTo);
+        });
+    }
+
+    /** The top line stays solid over the whole clip; only the body under it lets an earlier clip through. */
+    function drawBody(box: ClipBox, covers: readonly BeatSpan[] | null, ink: ClipInk, alpha: number): void {
         const line = dpr;
         roundedBand(box, 0, line, ink.edge.rgba, ink.edge.rgba, alpha);
-        roundedBand(box, line, box.bottom - box.top, ink.bodyTop.rgba, ink.bodyBottom.rgba, alpha);
+        bodyBand(box, covers, line, box.bottom - box.top, ink.bodyTop.rgba, ink.bodyBottom.rgba, alpha);
     }
 
     function drawMidiNotes(
@@ -228,33 +267,38 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
         alpha: number
     ): void {
         const isInline = clip.isInlineEditing ?? false;
-        const frame = resolveMidiClipFrame(isInline, box.left, box.right - box.left, trackTop, trackHeight, dpr);
+        const frame = resolveMidiClipFrame(isInline, box.from, box.to - box.from, trackTop, trackHeight, dpr);
         if (!isMidiFrameDrawable(frame, dpr)) {
             return;
         }
         const pitchWindow = resolveMidiPitchWindow(clip.midiNotes, isInline, frame.contentHeight);
         if (isInline) {
             batch.rect(
-                box.left,
+                box.from,
                 frame.contentTop,
-                box.right,
+                box.to,
                 frame.contentTop + frame.contentHeight,
                 palette.lane.rgba,
                 alpha * INLINE_BACKDROP_ALPHA
             );
             for (let row = 0; row <= pitchWindow.pitchRange + 1; row++) {
                 const lineY = frame.contentTop + row * pitchWindow.rowHeight;
-                batch.rect(box.left, lineY - dpr * 0.25, box.right, lineY + dpr * 0.25, palette.gridBar.rgba, alpha);
+                batch.rect(box.from, lineY - dpr * 0.25, box.to, lineY + dpr * 0.25, palette.gridBar.rgba, alpha);
             }
         }
         // The note area, pitch window, repeats and bar sizes come from the shared law, so this
         // pass draws what the Canvas renderer draws and what a click acts on.
         const visibleBeats = { from: model.viewportStartBeat, to: model.viewportEndBeat };
+        // The inline editor keeps the clip's whole time span: a note in the last pixel stays in reach.
+        const cutFrom = isInline ? box.from : box.left;
+        const cutTo = isInline ? box.to : box.right;
         const fill = (x: number, y: number, shapeWidth: number, shapeHeight: number, strength: number): void => {
-            if (x + shapeWidth < 0 || x > width) {
+            const from = Math.max(x, cutFrom);
+            const to = Math.min(x + shapeWidth, cutTo);
+            if (to <= from || to < 0 || from > width) {
                 return;
             }
-            batch.rect(x, y, x + shapeWidth, y + shapeHeight, ink.content.rgba, alpha * strength);
+            batch.rect(from, y, to, y + shapeHeight, ink.content.rgba, alpha * strength);
         };
         if (!isInline) {
             forEachMidiPreviewShape(clip, frame, pitchWindow, { pixelScale: dpr, visibleBeats }, fill);
@@ -289,7 +333,7 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
         trackHeight: number,
         alpha: number
     ): void {
-        if (box.right - box.left < 4 * dpr) {
+        if (box.to - box.from < 4 * dpr) {
             return;
         }
         const { midY, amplitude } = waveformGeometry(trackTop, trackHeight, dpr);
@@ -332,8 +376,8 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
     }
 
     function drawHintBars(box: ClipBox, ink: ClipInk, trackTop: number, trackHeight: number, alpha: number): void {
-        const clipX = box.left / dpr;
-        const clipWidth = (box.right - box.left) / dpr;
+        const clipX = box.from / dpr;
+        const clipWidth = (box.to - box.from) / dpr;
         const count = hintBarCount(clipWidth);
         const { midY, amplitude } = waveformGeometry(trackTop, trackHeight, dpr);
         for (let index = 0; index < count; index++) {
@@ -355,14 +399,14 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
             const dash = SEAM_DASH_CSS_PX * dpr;
             // A solid seam is a single dash the height of the clip.
             const length = stroke.solid ? box.bottom - box.top : dash;
-            const first = Math.max(1, Math.floor(-box.left / spacing));
-            for (let seam = first; box.left + seam * spacing < Math.min(box.right, width); seam++) {
-                const x = box.left + seam * spacing;
+            const first = Math.max(1, Math.floor(-box.from / spacing));
+            for (let seam = first; box.from + seam * spacing < Math.min(box.right, width); seam++) {
+                const x = box.from + seam * spacing;
                 dashedColumn(
                     x,
                     box.top,
                     box.bottom,
-                    dpr,
+                    Math.min(dpr, box.right - x),
                     length,
                     length + dash,
                     ink.content,
@@ -371,7 +415,7 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
             }
         }
 
-        if (box.right - box.left < 30 * dpr || box.right - 16 * dpr > width) {
+        if (box.to - box.from < 30 * dpr || box.right - 16 * dpr > width) {
             return;
         }
         const radius = 4 * dpr;
@@ -401,14 +445,18 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
      * inner end. An inner end at full gain folds the wedge's fourth corner onto the edge's.
      */
     function drawFade(
-        edgeX: number,
-        edgeY: number,
-        innerX: number,
-        innerY: number,
+        fromX: number,
+        fromY: number,
+        toX: number,
+        toY: number,
         box: ClipBox,
         ink: ClipInk,
         alpha: number
     ): void {
+        const edgeX = Math.min(box.right, Math.max(box.left, fromX));
+        const innerX = Math.min(box.right, Math.max(box.left, toX));
+        const edgeY = lineYAt(edgeX, fromX, fromY, toX, toY);
+        const innerY = lineYAt(innerX, fromX, fromY, toX, toY);
         const lane = palette.lane.rgba;
         const cutInside = innerY > box.top;
         batch.quad(
@@ -489,29 +537,29 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
         }
 
         if (clip.type === 'audio') {
-            const length = box.right - box.left;
+            const length = box.to - box.from;
             const perBeat = model.pixelsPerBeat * dpr;
             const height = box.bottom - box.top;
             if (clip.fadeInBeats > 0) {
-                const innerX = box.left + Math.min(clip.fadeInBeats * perBeat, length);
+                const innerX = box.from + Math.min(clip.fadeInBeats * perBeat, length);
                 const edgeY = fadeInStartY(clip, box.top, height);
                 const innerY = fadeInEndY(clip, box.top, height);
-                drawFade(box.left, edgeY, innerX, innerY, box, ink, alpha);
+                drawFade(box.from, edgeY, innerX, innerY, box, ink, alpha);
             }
             if (clip.fadeOutBeats > 0) {
-                const innerX = box.right - Math.min(clip.fadeOutBeats * perBeat, length);
+                const innerX = box.to - Math.min(clip.fadeOutBeats * perBeat, length);
                 const edgeY = fadeOutEndY(clip, box.top, height);
                 const innerY = fadeOutStartY(clip, box.top, height);
-                drawFade(box.right, edgeY, innerX, innerY, box, ink, alpha);
+                drawFade(box.to, edgeY, innerX, innerY, box, ink, alpha);
             }
         }
     }
 
-    function addName(text: string, font: string, fill: string, box: ClipBox, trackTop: number): void {
+    function addName(text: string, font: string, fill: string, box: ClipBox, room: number, trackTop: number): void {
         // The shared layout works in CSS px; this pass works in device px.
         const layout = computeClipLabelLayout({
             clipXCssPx: box.left / dpr,
-            clipWidthCssPx: (box.right - box.left) / dpr,
+            clipWidthCssPx: room,
             trackYCssPx: trackTop / dpr,
         });
         if (layout.visible) {
@@ -545,16 +593,21 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
         trackMuted: boolean,
         trackTop: number,
         trackHeight: number,
-        content: ContentPlan
+        content: ContentPlan,
+        stacking?: ClipStacking
     ): void {
         const perBeat = model.pixelsPerBeat * dpr;
-        const left = (clip.startBeat - model.viewportStartBeat) * perBeat;
-        const right = (clip.endBeat - model.viewportStartBeat) * perBeat;
+        const left = drawnClipLeft(clip.startBeat, model, dpr);
+        const right = drawnClipRight(clip.startBeat, clip.endBeat, model, dpr, stacking?.endCovered ?? false);
         if (right < 0 || left > width) {
             return;
         }
         const body = clipBodySpan(trackTop, trackHeight, dpr);
-        const box = { left, right, top: body.top, bottom: body.top + body.height };
+        const from = (clip.startBeat - model.viewportStartBeat) * perBeat;
+        const to = (clip.endBeat - model.viewportStartBeat) * perBeat;
+        const box = { left, right, top: body.top, bottom: body.top + body.height, from, to };
+        const covers = stacking && stacking.covers.length > 0 ? stacking.covers : null;
+        const nameRoom = clipNameRoom(clip, stacking, model, dpr, CLIP_LABEL_INSET_CSS_PX);
         const isSelected = clip.id === model.selectedClipId || model.selectedClipIds.includes(clip.id);
         const ink = palette.clipInk(clipColor(clip, trackColor), clipInkVariant(clip.muted, isSelected));
         const alpha = clipAlpha(trackMuted);
@@ -570,17 +623,17 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
 
         if (clip.generating) {
             const pulse = generatingBodyAlpha(now) * alpha;
-            roundedBand(box, 0, box.bottom - box.top, ink.edge.rgba, ink.edge.rgba, pulse);
+            bodyBand(box, covers, 0, box.bottom - box.top, ink.edge.rgba, ink.edge.rgba, pulse);
             outline(ink.edge, 4, 4, (now / 1000) * 20 * dpr);
             if (isSelected) {
                 drawSelection(box, alpha);
             }
             const nameInk = palette.clipNameInk(false, trackMuted).css;
-            addName('Generating...', WEBGPU_GENERATING_LABEL_FONT, nameInk, box, trackTop);
+            addName('Generating...', WEBGPU_GENERATING_LABEL_FONT, nameInk, box, nameRoom, trackTop);
             return;
         }
 
-        drawBody(box, ink, alpha * clipBodyAlpha(clip));
+        drawBody(box, covers, ink, alpha * clipBodyAlpha(clip));
         const contentAlpha = alpha * (clip.isGhost ? 0.6 : 1);
         drawContent(clip, box, ink, trackTop, trackHeight, contentAlpha, content);
         if (clip.isGhost) {
@@ -596,6 +649,7 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
             WEBGPU_LABEL_FONT,
             palette.clipNameInk(clip.muted, trackMuted).css,
             box,
+            nameRoom,
             trackTop
         );
     }

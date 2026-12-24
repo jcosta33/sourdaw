@@ -13,6 +13,7 @@ import {
     COMP_REGION_ALPHA,
     EMPTY_TRACK_HINT,
     findEmptyHintTrackId,
+    getRowStacking,
     MIN_NAMED_TAKE_ROW_HEIGHT,
     TAKE_BORDER_ALPHA,
     TAKE_FILL_ALPHA,
@@ -556,8 +557,10 @@ export async function createWebGpuRenderer(canvas: HTMLCanvasElement): Promise<T
                 textOffset = laneLabels * FLOATS_PER_TEXT_QUAD;
                 const content = { used: { notes: 0, waveform: 0, hints: 0 }, allowed };
                 for (const row of getClipRows(model, dpr, h)) {
-                    for (const clip of row.clips) {
-                        clips.drawClip(clip, row.color, row.muted, row.top, row.height, content);
+                    const stacking = getRowStacking(row.clips);
+                    for (let index = 0; index < row.clips.length; index++) {
+                        const clip = row.clips[index]!;
+                        clips.drawClip(clip, row.color, row.muted, row.top, row.height, content, stacking?.[index]);
                     }
                 }
                 return content.used;

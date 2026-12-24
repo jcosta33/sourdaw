@@ -9,13 +9,17 @@ import {
 import { createCanvasRenderer } from '../createCanvasRenderer';
 import { getPlayheadShape } from '../playheadShape';
 import { readTimelinePalette } from '../timelinePalette';
+import { type ClipStacking } from '../timelineRows';
 
 type DrawClipMock = (
     ctx: CanvasRenderingContext2D,
     clip: ClipRenderModel,
     model: TimelineRenderModel,
     trackY: number,
-    trackHeight: number
+    trackHeight: number,
+    trackMuted?: boolean,
+    now?: number,
+    stacking?: ClipStacking
 ) => void;
 
 type TransportSnapshot = { isLooping: boolean; loopStart: number; loopEnd: number };
@@ -337,6 +341,23 @@ describe('createCanvasRenderer', () => {
         expect(fillTextLog.filter((entry) => /drums bus/iu.test(entry.text))).toEqual([]);
     });
 
+    it('hands each clip its place among the overlapping clips of its row', () => {
+        const clips = [
+            createTestClip({ id: 'under', startBeat: 0, endBeat: 5 }),
+            createTestClip({ id: 'over', startBeat: 4, endBeat: 8 }),
+        ];
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(400, 200);
+
+        renderer.render(createTestModel({ tracks: [createTestTrack({ id: 't0', index: 0, clips })] }));
+
+        const places = mocks.drawClip.mock.calls.map((call) => call[7]);
+        expect(places).toMatchObject([
+            { covers: [], endCovered: true },
+            { covers: [{ startBeat: 4, endBeat: 5 }], endCovered: false },
+        ]);
+    });
+
     it('culls off-screen clips from drawClip, and draws/highlights take rows only for a matching lane', () => {
         const offscreenClip = createTestClip({ id: 'off', startBeat: -20, endBeat: -16 });
         const onscreenClip = createTestClip({ id: 'on', startBeat: 2, endBeat: 6 });
@@ -347,7 +368,7 @@ describe('createCanvasRenderer', () => {
         renderer.render(model);
 
         expect(mocks.drawClip).toHaveBeenCalledTimes(1);
-        expect(mocks.drawClip).toHaveBeenCalledWith(ctx, onscreenClip, model, 0, 40, false);
+        expect(mocks.drawClip).toHaveBeenCalledWith(ctx, onscreenClip, model, 0, 40, false, undefined, undefined);
         const { comp } = readTimelinePalette();
         expect(fillRectLog.some((entry) => entry.fillStyle === comp.css)).toBe(false);
 

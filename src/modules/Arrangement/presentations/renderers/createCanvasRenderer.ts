@@ -18,6 +18,7 @@ import {
     COMP_REGION_ALPHA,
     EMPTY_TRACK_HINT,
     findEmptyHintTrackId,
+    getRowStacking,
     MIN_NAMED_TAKE_ROW_HEIGHT,
     TAKE_BORDER_ALPHA,
     TAKE_FILL_ALPHA,
@@ -202,9 +203,11 @@ function drawClips(
             if (track.id === hintTrackId) {
                 fillLaneText(ctx, EMPTY_TRACK_HINT, palette.textTertiary.css, 8, y + h / 2 + 4, width - 16);
             }
-            for (const clip of track.clips) {
+            const stacking = getRowStacking(track.clips);
+            for (let index = 0; index < track.clips.length; index++) {
+                const clip = track.clips[index]!;
                 if (isClipVisible(clip)) {
-                    drawClip(ctx, clip, model, y, h, track.muted);
+                    drawClip(ctx, clip, model, y, h, track.muted, undefined, stacking?.[index]);
                 }
             }
         }
@@ -214,9 +217,20 @@ function drawClips(
             if (!isSpanVisible(model, viewportHeight, laneTop, VARIATION_LANE_HEIGHT)) {
                 continue;
             }
-            for (const clip of lane.clips) {
+            const stacking = getRowStacking(lane.clips);
+            for (let index = 0; index < lane.clips.length; index++) {
+                const clip = lane.clips[index]!;
                 if (isClipVisible(clip)) {
-                    drawClip(ctx, clip, model, laneTop, VARIATION_LANE_HEIGHT, track.muted);
+                    drawClip(
+                        ctx,
+                        clip,
+                        model,
+                        laneTop,
+                        VARIATION_LANE_HEIGHT,
+                        track.muted,
+                        undefined,
+                        stacking?.[index]
+                    );
                 }
             }
         }

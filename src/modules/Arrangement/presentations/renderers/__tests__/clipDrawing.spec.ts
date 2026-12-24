@@ -6,6 +6,7 @@ import { type ClipRenderModel, type TimelineRenderModel } from '../../../models/
 import { drawClip } from '../clipDrawing';
 import { computeClipLabelLayout } from '../clipLabel';
 import { readTimelinePalette } from '../timelinePalette';
+import { getRowStacking } from '../timelineRows';
 
 type GetCachedAudioBufferMock = (input: { bufferId: string }) => AudioBuffer | null;
 
@@ -245,7 +246,7 @@ describe('drawClip (Coordinate Conventions)', () => {
             drawClip(mockCtx, unloadedClip({}), create_test_model(), 0, 80);
 
             expect(mockCtx.fill).toHaveBeenCalled();
-            expect(mockCtx.fillRect).toHaveBeenCalledWith(200, 1, 100, 1);
+            expect(mockCtx.fillRect).toHaveBeenCalledWith(200, 1, 99, 1);
             expect(mockCtx.fillText).toHaveBeenCalledWith('Take', expect.any(Number), expect.any(Number));
             // Bars are the only strokes an unselected, unlooped clip could make.
             expect(mockCtx.stroke).not.toHaveBeenCalled();
@@ -398,7 +399,8 @@ describe('drawClip (Coordinate Conventions)', () => {
         it('keeps a held note in each pass of a loop', () => {
             const clip = hats({ endBeat: 16, loopEnabled: true, loopLength: 8, midiNotes: graced(8) });
 
-            expect(full(drawn(clip, 0, 20))).toEqual([bar(1, 160), bar(161, 159)]);
+            // The clip is drawn 1 px short of its end, which cuts the second pass there.
+            expect(full(drawn(clip, 0, 20))).toEqual([bar(1, 160), bar(161, 158)]);
         });
 
         it('keeps a held note in each pass of a loop whose every gap is crowded', () => {
@@ -406,7 +408,8 @@ describe('drawClip (Coordinate Conventions)', () => {
 
             const bars = full(drawn(clip, 0, 20));
 
-            expect(bars).toHaveLength(160);
+            // The 160th pass starts in the gap the clip leaves at its end.
+            expect(bars).toHaveLength(159);
             expect(bars.slice(0, 2)).toEqual([bar(1, 160), bar(3, 160)]);
         });
 
@@ -440,7 +443,7 @@ describe('drawClip (Coordinate Conventions)', () => {
             const shapes = drawn(clip, 40, 20);
 
             // The clip's 64 beats from the view's left edge: past the view's 320 px on both sides.
-            expect(shapes).toEqual([{ x: -800, width: 1280, alpha: 0.74 }]);
+            expect(shapes).toEqual([{ x: -800, width: 1279, alpha: 0.74 }]);
             expect(lengthReads).toBeLessThan(20);
         });
 
@@ -458,7 +461,7 @@ describe('drawClip (Coordinate Conventions)', () => {
         });
 
         it('merges notes 0.5 px apart into one shape at the merged strength', () => {
-            expect(drawn(hats({ midiNotes: packed(0.02) }))).toEqual([{ x: 0, width: 200, alpha: 0.74 }]);
+            expect(drawn(hats({ midiNotes: packed(0.02) }))).toEqual([{ x: 0, width: 199, alpha: 0.74 }]);
         });
 
         it('keeps notes exactly 2 px apart as bars with a pixel between them', () => {
@@ -495,7 +498,7 @@ describe('drawClip (Coordinate Conventions)', () => {
         ])('merges one shape across the passes of a loop of $loopLength beats', ({ loopLength, spacing }) => {
             const shapes = drawn(hats({ loopEnabled: true, loopLength, midiNotes: packed(spacing, loopLength) }));
 
-            expect(shapes).toEqual([{ x: 0, width: 200, alpha: 0.74 }]);
+            expect(shapes).toEqual([{ x: 0, width: 199, alpha: 0.74 }]);
         });
 
         it('draws the same runs at two scroll positions', () => {
@@ -708,13 +711,13 @@ describe('drawClip (Coordinate Conventions)', () => {
             const fadeOutMoveIdx = ops.indexOf('M 125,1');
             expect(ops.slice(fadeOutMoveIdx, fadeOutMoveIdx + 9)).toEqual([
                 'M 125,1',
-                'L 150,1',
-                'L 150,28.75',
+                'L 149,1',
+                'L 149,28.38',
                 'L 125,19.5',
                 'Z',
                 'FILL',
                 'M 125,19.5',
-                'L 150,28.75',
+                'L 149,28.38',
                 'STROKE',
             ]);
         });
@@ -932,8 +935,8 @@ describe('drawClip outlines and names', () => {
             drawClip(ctx, clip_of(kind), selected, 0, 40);
 
             const lit = readTimelinePalette().lit.css;
-            expect(strokes.find((stroke) => stroke.dash.length > 0)?.box).toEqual([51.5, 2.5, 97, 34]);
-            expect(strokes.find((stroke) => stroke.color === lit)?.box).toEqual([50, 1, 100, 37]);
+            expect(strokes.find((stroke) => stroke.dash.length > 0)?.box).toEqual([51.5, 2.5, 96, 34]);
+            expect(strokes.find((stroke) => stroke.color === lit)?.box).toEqual([50, 1, 99, 37]);
         }
     );
 
@@ -942,8 +945,8 @@ describe('drawClip outlines and names', () => {
         (kind) => {
             const { ctx, strokes } = recording_ctx();
 
-            // 0.08 beats at 25 px a beat.
-            drawClip(ctx, clip_of({ ...kind, endBeat: 2.08 }), selected, 0, 40);
+            // 0.12 beats at 25 px a beat, less the 1 px gap.
+            drawClip(ctx, clip_of({ ...kind, endBeat: 2.12 }), selected, 0, 40);
 
             expect(strokes.filter((stroke) => stroke.dash.length > 0)).toEqual([]);
             expect(strokes.map((stroke) => stroke.color)).toContain(readTimelinePalette().lit.css);
@@ -956,7 +959,7 @@ describe('drawClip outlines and names', () => {
         drawClip(ctx, clip_of({ isGhost: true }), create_test_model(), 0, 40);
 
         const dashed = strokes.filter((stroke) => stroke.dash.length > 0);
-        expect(dashed.map((stroke) => stroke.box)).toEqual([[50, 1, 100, 37]]);
+        expect(dashed.map((stroke) => stroke.box)).toEqual([[50, 1, 99, 37]]);
     });
 
     it.each([{ isLinkedInstance: true }, { generating: true }])(
@@ -975,8 +978,8 @@ describe('drawClip outlines and names', () => {
 
         drawClip(ctx, clip_of({}), create_test_model(), 0, 40);
 
-        expect(ctx.roundRect).toHaveBeenCalledWith(50, 0, 100, 37, 2);
-        expect(ctx.fillRect).toHaveBeenCalledWith(50, 1, 100, 1);
+        expect(ctx.roundRect).toHaveBeenCalledWith(50, 0, 99, 37, 2);
+        expect(ctx.fillRect).toHaveBeenCalledWith(50, 1, 99, 1);
         const order = (call: unknown) => vi.mocked(call as () => void).mock.invocationCallOrder[0]!;
         const line = vi.mocked(ctx.fillRect).mock.calls.findIndex((args) => args[0] === 50 && args[3] === 1);
         const lineOrder = vi.mocked(ctx.fillRect).mock.invocationCallOrder[line]!;
@@ -1031,8 +1034,8 @@ describe('drawClip outlines and names', () => {
 
         drawClip(ctx, clip_of({ muted: true }), create_test_model(), 0, 40);
 
-        expect(ctx.roundRect).toHaveBeenCalledWith(50, 0, 100, 37, 2);
-        expect(ctx.fillRect).toHaveBeenCalledWith(49, 1, 102, 37);
+        expect(ctx.roundRect).toHaveBeenCalledWith(50, 0, 99, 37, 2);
+        expect(ctx.fillRect).toHaveBeenCalledWith(49, 1, 101, 37);
     });
 
     it.each([{ muted: true }, {}])('paints the body under the top line, %o', (kind) => {
@@ -1043,10 +1046,10 @@ describe('drawClip outlines and names', () => {
         expect(under).toHaveLength(1);
     });
 
-    // 25 px a beat: clips 3 and 4 px wide, no wider than two corner radii.
+    // 25 px a beat, less the 1 px gap: clips 3 and 4 px wide, no wider than two corner radii.
     it.each([
-        { endBeat: 0.12, width: 3 },
-        { endBeat: 0.16, width: 4 },
+        { endBeat: 0.16, width: 3 },
+        { endBeat: 0.2, width: 4 },
     ])('keeps a $width px clip square, its top line across the whole width', ({ endBeat, width }) => {
         const { ctx } = recording_ctx();
 
@@ -1090,5 +1093,145 @@ describe('drawClip outlines and names', () => {
 
         const ink = readTimelinePalette().clipNameInk(false, true).css;
         expect(texts).toEqual([{ text: 'Generating...', color: ink, alpha: 1 }]);
+    });
+});
+
+describe('drawClip in a row of overlapping clips', () => {
+    type Paint = { from: number; to: number; alpha: number; y: number };
+    type Line = { from: [number, number]; to: [number, number] };
+    type Label = { text: string; x: number };
+
+    /** Records every body fill by its x range and alpha, every stroked segment and every text. */
+    const recording_ctx = () => {
+        const bodies: Paint[] = [];
+        const lines: Line[] = [];
+        const labels: Label[] = [];
+        const saved: number[] = [];
+        let pen: [number, number] = [0, 0];
+        const ctx = {
+            globalAlpha: 1,
+            fillStyle: '' as unknown,
+            strokeStyle: '',
+            lineWidth: 1,
+            lineDashOffset: 0,
+            font: '',
+            beginPath: vi.fn(),
+            closePath: vi.fn(),
+            roundRect: vi.fn(),
+            rect: vi.fn(),
+            clip: vi.fn(),
+            fill: vi.fn(),
+            translate: vi.fn(),
+            setLineDash: vi.fn(),
+            arc: vi.fn(),
+            stroke: vi.fn(),
+            save: vi.fn(() => {
+                saved.push(ctx.globalAlpha);
+            }),
+            restore: vi.fn(() => {
+                ctx.globalAlpha = saved.pop() ?? ctx.globalAlpha;
+            }),
+            fillRect: vi.fn((x: number, y: number, w: number, h: number) => {
+                if (h > 1) {
+                    bodies.push({ from: x, to: x + w, alpha: ctx.globalAlpha, y });
+                }
+            }),
+            moveTo: vi.fn((x: number, y: number) => {
+                pen = [x, y];
+            }),
+            lineTo: vi.fn((x: number, y: number) => {
+                lines.push({ from: pen, to: [x, y] });
+                pen = [x, y];
+            }),
+            createLinearGradient: vi.fn(() => ({ addColorStop: vi.fn() })),
+            // 6 px a character, so a name has a length of its own.
+            measureText: vi.fn((text: string) => ({ width: text.length * 6 })),
+            fillText: vi.fn((text: string, x: number) => {
+                labels.push({ text, x });
+            }),
+        };
+        return { ctx: ctx as unknown as CanvasRenderingContext2D, bodies, lines, labels };
+    };
+
+    const clip_at = (name: string, startBeat: number, endBeat: number, changes: Partial<ClipRenderModel> = {}) =>
+        create_audio_clip({ id: name, name, startBeat, endBeat, audioBufferId: undefined, ...changes });
+
+    /** Draw a row at 25 px a beat and 40 px tall, as the renderer does. */
+    const draw_row = (clips: ClipRenderModel[], model = create_test_model()) => {
+        const stacking = getRowStacking(clips);
+        return clips.map((clip, index) => {
+            const recorded = recording_ctx();
+            drawClip(recorded.ctx, clip, model, 0, 40, false, 0, stacking?.[index]);
+            return recorded;
+        });
+    };
+
+    beforeEach(() => {
+        mocks.getCachedAudioBuffer.mockReturnValue(null);
+        applyTimelineTestTokens();
+    });
+    afterEach(removeTimelineTestTokens);
+
+    it('draws both fade lines of a crossfade, the later body see-through over the earlier fade-out', () => {
+        const [under, over] = draw_row([
+            clip_at('a', 0, 5, { fadeOutBeats: 1 }),
+            clip_at('b', 4, 8, { fadeInBeats: 1 }),
+        ]);
+
+        // Full gain at the top of the body (y 1) to silence at its foot (y 38).
+        expect(under!.lines).toContainEqual({ from: [100, 1], to: [125, 38] });
+        expect(over!.lines).toContainEqual({ from: [100, 38], to: [125, 1] });
+        expect(over!.bodies.map(({ from, to, alpha }) => [from, to, alpha])).toEqual([
+            [100, 125, 0.55],
+            [125, 199, 1],
+        ]);
+    });
+
+    it('lays the top line of an overlapping clip solid over its whole width', () => {
+        const [, over] = draw_row([clip_at('a', 0, 5), clip_at('b', 4, 8)]);
+
+        expect(over!.ctx.fillRect).toHaveBeenCalledWith(100, 1, 99, 1);
+    });
+
+    it('takes a clip inside another down to 55% over its whole length', () => {
+        const [outer, inner] = draw_row([clip_at('outer', 0, 8), clip_at('inner', 2, 4)]);
+
+        // The outer body is whole, the inner one see-through, with no gap inside the outer clip.
+        expect(outer!.bodies).toEqual([]);
+        expect(inner!.bodies.map(({ from, to, alpha }) => [from, to, alpha])).toEqual([[50, 100, 0.55]]);
+    });
+
+    it('covers each of three clips on one spot once', () => {
+        const [first, second, third] = draw_row([clip_at('a', 0, 4), clip_at('b', 0, 4), clip_at('c', 0, 4)]);
+
+        expect(first!.bodies).toEqual([]);
+        for (const later of [second!, third!]) {
+            expect(later.bodies.map(({ from, to, alpha }) => [from, to, alpha])).toEqual([[0, 99, 0.55]]);
+        }
+    });
+
+    it('splits the body on one whole device pixel', () => {
+        Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 1.25 });
+        const [, over] = draw_row([clip_at('a', 0, 4.2), clip_at('b', 1.1, 8)]);
+
+        const [see_through, solid] = over!.bodies;
+        expect(see_through!.to).toBeCloseTo(solid!.from, 10);
+        expect(see_through!.to * 1.25).toBeCloseTo(131, 10);
+        Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 1 });
+    });
+
+    it('fits a covered name before the clip above, and drops one whose start is covered', () => {
+        const [under] = draw_row([clip_at('long name', 0, 8), clip_at('over', 2, 4)]);
+        expect(under!.labels).toEqual([{ text: 'long\u2026', x: 6 }]);
+
+        const [hidden] = draw_row([clip_at('hidden', 2, 8), clip_at('above', 1, 4)]);
+        expect(hidden!.labels).toEqual([]);
+    });
+
+    it('draws no name into less room than the ellipsis needs', () => {
+        const [under] = draw_row([clip_at('under', 0, 8), clip_at('over', 0.5, 4)]);
+
+        // 12.5 px of room less the 6 px insets holds no 10 px glyph run.
+        expect(under!.labels).toEqual([]);
     });
 });
