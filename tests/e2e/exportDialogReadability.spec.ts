@@ -160,8 +160,8 @@ async function readFormatGeometry(dialog: Locator): Promise<TileGeometry[]> {
             (tile) => ({
                 id: tile.dataset.testid ?? '',
                 rectangle: toRectangle(tile.getBoundingClientRect()),
-                texts: Array.from(tile.children)
-                    .filter((child): child is HTMLDivElement => child instanceof HTMLDivElement)
+                texts: Array.from(tile.querySelectorAll<HTMLElement>('*'))
+                    .filter((child) => child.children.length === 0)
                     .map((child) => ({
                         text: child.textContent,
                         rectangle: toRectangle(child.getBoundingClientRect()),
@@ -219,7 +219,7 @@ for (const theme of THEMES) {
             const readFormatContrast = async (format: Format, selected: boolean): Promise<void> => {
                 const tile = dialog.getByTestId(`export-format-${format.id}`);
                 await expect(tile).toHaveAttribute('aria-checked', String(selected));
-                const texts = tile.locator(':scope > div');
+                const texts = tile.locator('*:not(:has(*))');
                 await expect(texts).toHaveCount(2);
                 const label = texts.nth(0);
                 const description = texts.nth(1);
