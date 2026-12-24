@@ -458,10 +458,10 @@
     --color-screen-grid-strong: rgba(70, 55, 40, 0.28);
     --color-screen-label: #5f5750;
     --color-screen-trace: #2f6390;
-    --color-screen-trace-wave: #337447;
-    --color-screen-trace-stereo: #6a5490;
-    --color-screen-meter-safe: #337447;
-    --color-screen-meter-hot: #806018;
+    --color-screen-trace-wave: #2d673f;
+    --color-screen-trace-stereo: #5c497d;
+    --color-screen-meter-safe: #2d673f;
+    --color-screen-meter-hot: #745716;
     --color-screen-meter-clip: #983c32;
     --color-screen-heat: #654509;
     --color-screen-lit: #5a2c12;

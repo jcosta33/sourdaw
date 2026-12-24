@@ -179,7 +179,7 @@ export const LevelMeter = ({ trackId, height = 'h-full', width = 'w-2' }: LevelM
             const rawPeak = trackId ? getTrackPeakLevel(trackId, currentTime) : getMasterPeakLevel(currentTime);
             if (rawPeak === null) {
                 // Master bus with no meter tap wired: there is no level to paint.
-                // The -∞ frame (black bed, LED gaps, no fill) is the picture a
+                // The -∞ frame (bed, LED gaps, no fill) is the picture a
                 // genuinely silent mix draws, so painting it here would tell a
                 // user whose audio is playing that the master bus is dead. Leave
                 // the canvas clear, and drop the carried state — the held peak and
@@ -219,7 +219,7 @@ export const LevelMeter = ({ trackId, height = 'h-full', width = 'w-2' }: LevelM
             ctx.clearRect(0, 0, w, h);
 
             if (h > 0 && w > 0) {
-                // Deep black background
+                // Bed background
                 ctx.fillStyle = screenColor.bed();
                 ctx.fillRect(0, 0, w, h);
 
@@ -240,7 +240,7 @@ export const LevelMeter = ({ trackId, height = 'h-full', width = 'w-2' }: LevelM
                 ctx.globalAlpha = 1.0;
                 ctx.fillRect(0, peakY, w, h - peakY);
 
-                // Segmented LED look — dark gaps every 2px
+                // Segmented LED look — bed-coloured gaps every 4px
                 ctx.globalAlpha = 1.0;
                 ctx.fillStyle = screenColor.bed();
                 for (let sy = 0; sy < h; sy += 4) {

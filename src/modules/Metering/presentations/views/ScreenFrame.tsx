@@ -1,5 +1,5 @@
 /**
- * Frame for the dark instrument screens: a black inlay whose edge is the inset shadow. The shadow
+ * Frame for the instrument screens: an inlay whose edge is the inset shadow. The shadow
  * lies under the content, so it does not cover labels or meters. Inside a `daw-display-surface`,
  * which is already a recess, the frame draws no shadow, so its lower light line does not show as a
  * stray edge.

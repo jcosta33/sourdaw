@@ -1,6 +1,6 @@
 /**
  * Stereo Goniometer (Lissajous) component.
- * X-Y oscilloscope showing L+R vs L-R on a dark screen, with a phosphor trail.
+ * X-Y oscilloscope showing L+R vs L-R on the screen, with a phosphor trail.
  */
 import { type ReactElement, useRef, useEffect } from 'react';
 
@@ -8,7 +8,7 @@ import { getMasterStereoAnalysers } from '#/modules/AudioEngine/useCases';
 import { useThemeRevision } from '#/utils/UI/useThemeRevision';
 
 import { sizeScreenCanvas } from '../renderers/screenCanvas';
-import { SCREEN_INSET_PX, SCREEN_LABEL_FONT, screenColor } from '../renderers/screenPalette';
+import { SCREEN_INSET_PX, SCREEN_LABEL_FONT, SCREEN_POINT_ALPHA, screenColor } from '../renderers/screenPalette';
 import { ScreenFrame } from './ScreenFrame';
 
 type GoniometerProps = {
@@ -18,10 +18,9 @@ type GoniometerProps = {
 
 type Canvas2D = CanvasRenderingContext2D;
 
-/** Opacity of the black wash that erases part of the trail each frame. */
+/** Alpha of the wash that erases part of the trail each frame; destination-out uses only its alpha. */
 const TRAIL_FADE_ALPHA = 0.1;
 const POINT_SIZE = 1.5;
-const POINT_ALPHA = 0.7;
 const TRAIL_FADE_COLOR = `rgba(0, 0, 0, ${TRAIL_FADE_ALPHA})`;
 
 /**
@@ -91,7 +90,7 @@ const drawPoints = (
     scale: number,
     pointColor: string
 ): void => {
-    ctx.globalAlpha = POINT_ALPHA;
+    ctx.globalAlpha = SCREEN_POINT_ALPHA;
     ctx.fillStyle = pointColor;
     for (let index = 0; index < leftData.length; index++) {
         const { message, state } = computeLissajousPoint(leftData[index] ?? 0, rightData[index] ?? 0);

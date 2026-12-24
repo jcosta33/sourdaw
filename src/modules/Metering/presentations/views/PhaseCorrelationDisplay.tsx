@@ -8,7 +8,7 @@ import { type ReactElement, useRef, useEffect } from 'react';
 import { getMasterStereoAnalysers, PhaseCorrelationMeter as PhaseMeter } from '#/modules/AudioEngine/useCases';
 
 import { sizeScreenCanvas } from '../renderers/screenCanvas';
-import { SCREEN_INSET_PX, SCREEN_LABEL_FONT, screenColor } from '../renderers/screenPalette';
+import { SCREEN_INSET_PX, SCREEN_LABEL_FONT, SCREEN_SEGMENT_ALPHA, screenColor } from '../renderers/screenPalette';
 import { ScreenFrame } from './ScreenFrame';
 
 type PhaseCorrelationDisplayProps = {
@@ -25,7 +25,6 @@ const BAR_GAP_PX = 3;
 const SEGMENT_PX = 3;
 const SEGMENT_GAP_PX = 1;
 const MARKER_PX = 2;
-const SEGMENT_ALPHA = 0.75;
 const INDICATOR_INSET_PX = 4;
 
 /** Safe above +0.5, hot above 0, clip at or below 0. */
@@ -120,7 +119,14 @@ export const PhaseCorrelationDisplay = ({ width = 160, height = 24 }: PhaseCorre
 
             const indicatorX = midX + correlation * (midX - INDICATOR_INSET_PX);
             const color = correlationColor(correlation);
-            drawSegments(ctx, Math.min(midX, indicatorX), Math.max(midX, indicatorX), barH, color, SEGMENT_ALPHA);
+            drawSegments(
+                ctx,
+                Math.min(midX, indicatorX),
+                Math.max(midX, indicatorX),
+                barH,
+                color,
+                SCREEN_SEGMENT_ALPHA
+            );
 
             const markerX = Math.min(Math.max(indicatorX - MARKER_PX / 2, 0), width - MARKER_PX);
             ctx.globalAlpha = 1;

@@ -1,5 +1,5 @@
 /**
- * One line inside a dark instrument screen: the value in the mono face, with an optional label to its left.
+ * One line inside an instrument screen: the value in the mono face, with an optional label to its left.
  * Without a label the value is centred. It takes no styling props, so the screen colour and caption size stay
  * the same wherever it is used.
  */

@@ -12,6 +12,12 @@ export const SCREEN_LABEL_FONT = "11px 'JetBrains Mono', ui-monospace, Menlo, mo
 /** The one margin, in CSS pixels, between a screen edge and text drawn inside it. */
 export const SCREEN_INSET_PX = 3;
 
+/** Opacity of phase-correlation segments over the bed. Each theme's inks must hold 3:1 at this alpha. */
+export const SCREEN_SEGMENT_ALPHA = 0.75;
+
+/** Opacity of goniometer points over the bed. The stereo ink must hold 3:1 at this alpha. */
+export const SCREEN_POINT_ALPHA = 0.7;
+
 export const screenColor = {
     bed: (): string => resolveToken('--color-screen', '#040303'),
     grid: (): string => resolveToken('--color-screen-grid', 'rgba(255, 255, 255, 0.06)'),
