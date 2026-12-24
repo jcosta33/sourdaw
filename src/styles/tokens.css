@@ -123,6 +123,9 @@
     --color-shadow-edge: rgba(0, 0, 0, 0.75);
     --color-edge-sheet: rgba(255, 238, 214, 0.055);
     --color-recess-cut: #000000;
+    /* A groove cut into a sheet: the dark line, and the faint light it catches beside it. */
+    --color-groove-cut: #000000;
+    --color-groove-light: rgba(255, 238, 214, 0.06);
     --color-cast-shadow: rgba(0, 0, 0, 0.8);
     /* Sheet edge and drop shadows of menus, dialogs and tooltips (fitted to the sheet simulation). */
     --shadow-plate-edge: inset 0 0 0 1px var(--color-edge-sheet);
@@ -433,6 +436,9 @@
     --color-shadow-edge: rgba(70, 55, 40, 0.24);
     --color-edge-sheet: rgba(61, 50, 42, 0.14);
     --color-recess-cut: rgba(70, 55, 40, 0.34);
+    /* One line in light: a light side would read as a second line. */
+    --color-groove-cut: var(--color-border-soft);
+    --color-groove-light: transparent;
     --color-cast-shadow: rgba(70, 55, 40, 0.28);
     --shadow-sheet-menu:
         0 4.63px 3.61px 0.78px rgba(58, 44, 30, 0.104), 0 5.2px 2.34px 0.26px rgba(58, 44, 30, 0.029),
