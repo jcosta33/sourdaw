@@ -3003,7 +3003,7 @@ describe('ExportDialog', () => {
         });
 
         fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
-        const track = (await screen.findByRole('progressbar')) as HTMLElement;
+        const track = await screen.findByRole('progressbar');
         expect(track.firstElementChild).toHaveClass('forced-colors:bg-[Highlight]');
     });
 
