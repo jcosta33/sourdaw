@@ -597,3 +597,52 @@ describe('handleSetDeviceParameter.validateSessionEntry', () => {
         });
     });
 });
+
+describe('validateSessionEntry with values set along', () => {
+    const forward = action({ deviceId: DEVICE_ID, paramId: 'amount', value: 90 });
+    const target = { paramId: 'amount', expectedDeviceType: 'gluten' };
+    const restore = {
+        threshold: { value: -18, expectedValue: -36.5 },
+        ratio: { value: 4, expectedValue: 2 + 6 * 0.9 },
+    };
+    const replay = {
+        threshold: { value: -36.5, expectedValue: -18 },
+        ratio: { value: 2 + 6 * 0.9, expectedValue: 4 },
+    };
+    const inverse = (linkedValues?: SetParamPayload['linkedValues']) =>
+        guardedInverse({ ...target, value: 50, expectedValue: 90, ...(linkedValues ? { linkedValues } : {}) });
+    const redo = (linkedValues?: SetParamPayload['linkedValues']) =>
+        guardedRedo({ ...target, value: 90, expectedValue: 50, ...(linkedValues ? { linkedValues } : {}) });
+
+    it('accepts a pair that restores what the write derived', () => {
+        expect(validate({ action: forward, inverseAction: inverse(restore), redoAction: redo(replay) })).toBe(true);
+    });
+
+    it('accepts a pair recorded before values were set along', () => {
+        expect(validate({ action: forward, inverseAction: inverse(), redoAction: redo() })).toBe(true);
+    });
+
+    it.each([
+        [
+            'an inverse expecting a value the write did not derive',
+            { ...restore, ratio: { value: 4, expectedValue: 8 } },
+        ],
+        ['an inverse missing one value', { threshold: restore.threshold }],
+    ])('refuses %s', (_name, linkedValues) => {
+        expect(validate({ action: forward, inverseAction: inverse(linkedValues), redoAction: redo(replay) })).toBe(
+            false
+        );
+    });
+
+    it('refuses a redo that does not mirror the inverse', () => {
+        const other = { ...replay, threshold: { value: -36.5, expectedValue: -20 } };
+
+        expect(validate({ action: forward, inverseAction: inverse(restore), redoAction: redo(other) })).toBe(false);
+    });
+
+    it('refuses a forward write that already carries replay values', () => {
+        const carrying = action({ paramId: 'amount', value: 90, linkedValues: replay });
+
+        expect(validate({ action: carrying, inverseAction: inverse(restore), redoAction: redo(replay) })).toBe(false);
+    });
+});

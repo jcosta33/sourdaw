@@ -34,7 +34,10 @@ function deviceMatchesExpectation(device: Device, p: ParameterExpectation): bool
     return (
         (p.expectedDeviceType === undefined || device.type === p.expectedDeviceType) &&
         (p.expectedValuePresent === undefined || present === p.expectedValuePresent) &&
-        (p.expectedValue === undefined || (present && device.parameterValues[p.paramId] === p.expectedValue))
+        (p.expectedValue === undefined || (present && device.parameterValues[p.paramId] === p.expectedValue)) &&
+        Object.entries(p.linkedValues ?? {}).every(
+            ([linkedId, entry]) => (device.parameterValues[linkedId] ?? null) === entry.expectedValue
+        )
     );
 }
 

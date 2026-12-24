@@ -4,6 +4,11 @@ import { recordAutomationValue } from '#/modules/Automation/useCases';
 import { captureGestureBeat, transportStore } from '#/modules/Transport/stores';
 
 import { clampDeviceParameterValue, isInternalDeviceParameter } from '../../../models/DeviceParameterLaw';
+import {
+    applyLinkedParameterWrites,
+    type LinkedParameterReplay,
+    planLinkedParameterWrites,
+} from '../../../models/LinkedParameterWrites';
 import { getTrackState } from '../../../repositories/track/getTrackState';
 import { updateTrack } from '../../../repositories/track/updateTrack';
 import { resolveEligibleDeviceWriteTarget } from '../../../stores/resolveEligibleDeviceWriteTarget';
@@ -16,6 +21,8 @@ type SetDeviceParameterOptions = {
     /** Runtime gesture sample; canonical parameter values change only on commit. */
     transient?: boolean;
     deleteParameter?: boolean;
+    /** A recorded undo or redo's values for the parameters set along with this one. */
+    linkedValues?: LinkedParameterReplay;
     projectOnly?: boolean;
     /**
      * Independent of `projectOnly`: a suppressed write still reaches the audio
@@ -96,10 +103,22 @@ export function setDeviceParameter(
     // what that meant.
     const clamped = clampDeviceParameterValue({ deviceType: targetDevice.type, paramId, value });
 
+    const linked = planLinkedParameterWrites({
+        device: targetDevice,
+        paramId,
+        value: clamped,
+        deleteParameter: options.deleteParameter,
+        replay: options.linkedValues,
+    });
+
     if (!options.projectOnly) {
         // Update audio engine (non-blocking)
         const runtimeOwner: [] | [symbol] = options.runtimeOwner === undefined ? [] : [options.runtimeOwner];
         updateDeviceParam(target.trackId, target.deviceId, paramId, clamped, ...runtimeOwner);
+        // After the parameter, which makes the engine derive its own.
+        for (const write of linked.writes) {
+            updateDeviceParam(target.trackId, target.deviceId, write.paramId, write.engine, ...runtimeOwner);
+        }
     }
 
     if (!options.transient) {
@@ -117,6 +136,7 @@ export function setDeviceParameter(
                 } else {
                     parameterValues[paramId] = clamped;
                 }
+                applyLinkedParameterWrites(parameterValues, linked);
 
                 return {
                     ...device,

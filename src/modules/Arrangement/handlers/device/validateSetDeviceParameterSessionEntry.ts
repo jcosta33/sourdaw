@@ -1,4 +1,5 @@
 import { type AppAction, type HandlerSessionActionEntry } from '#/utils/handlerContract';
+import { linkedDeviceParameterValues } from '#/utils/linkedDeviceParameters';
 
 import { clampDeviceParameterValue } from '../../models/DeviceParameterLaw';
 import { sessionEntryAgreesOnAutomationRecordingPolicy } from '../automationRecordingPolicy';
@@ -17,7 +18,8 @@ function hasExecutionGuards(payload: SetDeviceParameterPayload): boolean {
         payload.expectedDeviceIds !== undefined ||
         payload.expectedValue !== undefined ||
         payload.expectedValuePresent !== undefined ||
-        payload.expectedTrackFrozen !== undefined
+        payload.expectedTrackFrozen !== undefined ||
+        payload.linkedValues !== undefined
     );
 }
 
@@ -156,6 +158,43 @@ function redoAgreesWithGuardedInverse(
     return redo.expectedValuePresent === true && redo.expectedValue === inverse.value;
 }
 
+/**
+ * The values set along, when the pair records them: the inverse restores what
+ * was there and expects what the forward write derived, and the redo mirrors it.
+ * A pair recorded before these values existed carries none on either leg.
+ */
+function linkedReplaysAgree(
+    forward: SetDeviceParameterPayload,
+    inverse: SetDeviceParameterPayload,
+    redo: SetDeviceParameterPayload | undefined,
+    deviceType: string,
+    committedValue: number
+): boolean {
+    if (inverse.linkedValues === undefined) {
+        return redo?.linkedValues === undefined;
+    }
+    const derived = Object.entries(linkedDeviceParameterValues(deviceType, forward.paramId, committedValue));
+    const inverseEntries = Object.entries(inverse.linkedValues);
+    if (derived.length === 0 || inverseEntries.length !== derived.length) {
+        return false;
+    }
+    if (redo !== undefined && Object.keys(redo.linkedValues ?? {}).length !== derived.length) {
+        return false;
+    }
+    return derived.every(([linkedId, value]) => {
+        const restore = inverse.linkedValues?.[linkedId];
+        const written = clampDeviceParameterValue({ deviceType, paramId: linkedId, value });
+        if (!restore || restore.expectedValue !== written) {
+            return false;
+        }
+        if (redo === undefined) {
+            return true;
+        }
+        const replay = redo.linkedValues?.[linkedId];
+        return replay?.value === written && replay.expectedValue === restore.value;
+    });
+}
+
 function validateLegacyEntry(forward: SetDeviceParameterPayload, redo: SetDeviceParameterPayload | undefined): boolean {
     if (hasExecutionGuards(forward)) {
         return false;
@@ -187,6 +226,9 @@ function validateGuardedEntry(
         value: forward.value,
     });
     if (inverse.expectedValue !== committedValue) {
+        return false;
+    }
+    if (!linkedReplaysAgree(forward, inverse, redo, deviceType, committedValue)) {
         return false;
     }
     if (redo === undefined) {
@@ -229,7 +271,11 @@ export function validateSetDeviceParameterSessionEntry(entry: HandlerSessionActi
         return false;
     }
     const forward = entry.action.payload;
-    if (forward.deleteParameter !== undefined || !isSelfConsistentPayload(forward)) {
+    if (
+        forward.deleteParameter !== undefined ||
+        forward.linkedValues !== undefined ||
+        !isSelfConsistentPayload(forward)
+    ) {
         return false;
     }
     if (entry.inverseAction === null) {

@@ -4,10 +4,16 @@ import { captureAutomationRecordingRollback } from '#/modules/Automation/useCase
 import { createHandler } from '#/utils/createHandler';
 import { normalizeDeviceParameterValueUnit, type DeviceParameterValueUnit } from '#/utils/deviceParameterValueUnit';
 import { type HandlerValidationContext } from '#/utils/handlerContract';
+import { linkedDeviceParameterValues } from '#/utils/linkedDeviceParameters';
 import { runAllEffects } from '#/utils/runEffects';
 
 import { getPluginById } from '../../models/DeviceParameter';
 import { clampDeviceParameterValue, findDeviceParameterDefault } from '../../models/DeviceParameterLaw';
+import {
+    type LinkedParameterPlan,
+    type LinkedParameterReplay,
+    planLinkedParameterWrites,
+} from '../../models/LinkedParameterWrites';
 import { type Device } from '../../models/Track';
 import { getPlannedDevicePatchState } from '../../useCases/device/getPlannedDevicePatchState';
 import { setDeviceParameter } from '../../useCases/device/setDeviceParameter/setDeviceParameter';
@@ -24,9 +30,11 @@ function hasExecutionGuards(action: {
         expectedValue?: number;
         expectedValuePresent?: boolean;
         expectedTrackFrozen?: boolean;
+        linkedValues?: LinkedParameterReplay;
     };
 }): boolean {
     return (
+        action.payload.linkedValues !== undefined ||
         action.payload.expectedTrackId !== undefined ||
         action.payload.expectedDeviceType !== undefined ||
         action.payload.expectedDeviceIds !== undefined ||
@@ -46,12 +54,19 @@ function resolveDeviceTarget(
         if (paramId === 'masterGain') {
             parameterIds.push('master_gain');
         }
-        const planned = getPlannedDevicePatchState({
-            deviceId: action.payload.deviceId,
-            trackId: action.payload.expectedTrackId,
-            parameterIds,
-            context,
-        });
+        const readPlanned = (ids: readonly string[]) =>
+            getPlannedDevicePatchState({
+                deviceId: action.payload.deviceId,
+                trackId: action.payload.expectedTrackId,
+                parameterIds: ids,
+                context,
+            });
+        let planned = readPlanned(parameterIds);
+        // A planned device's type is known only from the plan, and its type says what else to read.
+        const linkedIds = Object.keys(linkedDeviceParameterValues(planned?.deviceType ?? '', paramId ?? '', 0));
+        if (linkedIds.length > 0) {
+            planned = readPlanned([...parameterIds, ...linkedIds]);
+        }
         if (!planned) {
             return { owner: undefined, device: undefined };
         }
@@ -123,6 +138,7 @@ function executionGuardsMatch(
             expectedValue?: number;
             expectedValuePresent?: boolean;
             expectedTrackFrozen?: boolean;
+            linkedValues?: LinkedParameterReplay;
         };
     },
     context?: HandlerValidationContext
@@ -144,7 +160,10 @@ function executionGuardsMatch(
         (action.payload.expectedValuePresent === undefined || action.payload.expectedValuePresent === valuePresent) &&
         (action.payload.expectedValue === undefined ||
             (valuePresent && device.parameterValues[action.payload.paramId] === action.payload.expectedValue)) &&
-        (action.payload.expectedTrackFrozen === undefined || owner.frozen === action.payload.expectedTrackFrozen)
+        (action.payload.expectedTrackFrozen === undefined || owner.frozen === action.payload.expectedTrackFrozen) &&
+        Object.entries(action.payload.linkedValues ?? {}).every(
+            ([linkedId, entry]) => (device.parameterValues[linkedId] ?? null) === entry.expectedValue
+        )
     );
 }
 
@@ -184,6 +203,7 @@ function handleGuardedSetDeviceParameter(
             value: number;
             valueUnit?: DeviceParameterValueUnit;
             deleteParameter?: boolean;
+            linkedValues?: LinkedParameterReplay;
             automationRecordingPolicy?: AutomationRecordingPolicy;
         };
     },
@@ -199,6 +219,7 @@ function handleGuardedSetDeviceParameter(
         valueForParameterWrite(action),
         {
             ...(action.payload.deleteParameter ? { deleteParameter: true } : {}),
+            ...(action.payload.linkedValues ? { linkedValues: action.payload.linkedValues } : {}),
             ...(context?.executionMode === 'isolated-preview' || (runtimeAuthority && !runtimeAuthority.isCurrent())
                 ? { projectOnly: true }
                 : {}),
@@ -275,6 +296,15 @@ export const handleSetDeviceParameter = createHandler<'setDeviceParameter'>({
         const device = owner?.devices.find((candidate) => candidate.id === action.payload.deviceId);
         const previousValue = device?.parameterValues[action.payload.paramId];
         const defaultValue = device ? valueWhenParameterIsAbsent(device, action.payload.paramId) : undefined;
+        // The saved values, which after an abort must win over what the engine derives again.
+        const previousLinked = device
+            ? planLinkedParameterWrites({
+                  device,
+                  paramId: action.payload.paramId,
+                  value: action.payload.value,
+                  deleteParameter: true,
+              }).writes
+            : [];
         return () => {
             const effects: Array<() => void> = rollbackAutomationRecording ? [rollbackAutomationRecording] : [];
             const runtimeRollbackValue = previousValue ?? defaultValue;
@@ -287,6 +317,9 @@ export const handleSetDeviceParameter = createHandler<'setDeviceParameter'>({
                             action.payload.paramId,
                             runtimeRollbackValue
                         );
+                        for (const write of previousLinked) {
+                            updateDeviceParam(owner.id, action.payload.deviceId, write.paramId, write.engine);
+                        }
                     } catch (error) {
                         throw createRuntimeParameterRollbackFailure({
                             deviceId: action.payload.deviceId,
@@ -335,6 +368,34 @@ export const handleSetDeviceParameter = createHandler<'setDeviceParameter'>({
                   value: alpha.payload.value,
               })
             : undefined;
+        const linked: LinkedParameterPlan | undefined =
+            prev && committedValue !== undefined
+                ? planLinkedParameterWrites({
+                      device: prev,
+                      paramId: alpha.payload.paramId,
+                      value: committedValue,
+                      deleteParameter: alpha.payload.deleteParameter,
+                      replay: alpha.payload.linkedValues,
+                  })
+                : undefined;
+        // Undo and redo restore these rather than deriving them from the parameter they replay.
+        const replayLinked = linked?.changesProject
+            ? linked.writes.map(({ paramId, saved }) => ({
+                  paramId,
+                  before: prev?.parameterValues[paramId] ?? null,
+                  after: saved,
+              }))
+            : undefined;
+        const inverseLinked = replayLinked && {
+            linkedValues: Object.fromEntries(
+                replayLinked.map(({ paramId, before, after }) => [paramId, { value: before, expectedValue: after }])
+            ),
+        };
+        const redoLinked = replayLinked && {
+            linkedValues: Object.fromEntries(
+                replayLinked.map(({ paramId, before, after }) => [paramId, { value: after, expectedValue: before }])
+            ),
+        };
         // Both replay legs inherit the forward policy: undoing or redoing a
         // static edit is still not a knob gesture.
         const automationRecordingPolicy = alpha.payload.automationRecordingPolicy;
@@ -361,6 +422,7 @@ export const handleSetDeviceParameter = createHandler<'setDeviceParameter'>({
                               expectedValuePresent: true,
                               ...(expectedTrackFrozen === undefined ? {} : { expectedTrackFrozen }),
                               ...(expectedPreviousValuePresent ? {} : { deleteParameter: true }),
+                              ...inverseLinked,
                               ...carriedPolicy,
                               ...carriedValueUnit,
                           },
@@ -384,6 +446,7 @@ export const handleSetDeviceParameter = createHandler<'setDeviceParameter'>({
                               expectedValue: expectedPreviousValuePresent ? expectedPreviousValue : undefined,
                               expectedValuePresent: expectedPreviousValuePresent,
                               ...(expectedTrackFrozen === undefined ? {} : { expectedTrackFrozen }),
+                              ...redoLinked,
                               ...carriedPolicy,
                               ...carriedValueUnit,
                           },
