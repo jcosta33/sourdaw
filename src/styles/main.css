@@ -804,14 +804,15 @@
     }
 }
 
-@container track-header (max-width: 196px) {
-    /* A key has side borders only in forced colours, where one that is not drawn must give them up. */
-    @media (forced-colors: active) {
-        .track-row-channel {
-            --track-key-edge: 1px;
-        }
+/* A key has side borders only in forced colours, where one that is not drawn must give them up. The row is
+ * the container of the narrow rules, which therefore cannot set this on it. */
+@media (forced-colors: active) {
+    .track-row-channel {
+        --track-key-edge: 1px;
     }
+}
 
+@container track-header (max-width: 196px) {
     .track-row-channel .track-row-strip {
         margin-right: 0;
     }

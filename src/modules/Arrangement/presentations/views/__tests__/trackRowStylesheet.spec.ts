@@ -41,7 +41,7 @@ describe('track row rules in main.css', () => {
         for (const width of widths) {
             expect(width).toContain('var(--track-key-edge, 0px)');
         }
-        expect(edges).toEqual([{ value: '1px', conditional: [expect.any(String), '@media (forced-colors: active)'] }]);
+        expect(edges).toEqual([{ value: '1px', conditional: ['@media (forced-colors: active)'] }]);
     });
 
     it('draws nothing of a channel row’s keys, badges or rename field past its resize edge, at any width', () => {
@@ -169,6 +169,28 @@ describe('track row rules in main.css', () => {
                 rule.declarations.filter(({ property }) => property === 'overflow-clip-margin')
             )
         ).toEqual([]);
+    });
+
+    it('styles no channel row from inside its own size query, which an element cannot ask', () => {
+        // With every bracketed part gone, what follows the last combinator of each selector is what it styles.
+        const subjects = (selector: string): string[] => {
+            let bare = selector;
+            while (/\([^()]*\)/u.test(bare)) {
+                bare = bare.replace(/\([^()]*\)/gu, '');
+            }
+            return bare.split(',').map(
+                (part) =>
+                    part
+                        .trim()
+                        .split(/[\s>~+]+/u)
+                        .at(-1) ?? ''
+            );
+        };
+        const ownQuery = stylesheetRules()
+            .filter((rule) => rule.conditional.some((query) => query.startsWith('@container track-header')))
+            .filter((rule) => subjects(rule.selector).some((subject) => subject.includes('.track-row-channel')));
+
+        expect(ownQuery.map((rule) => rule.selector).join(' | ')).toBe('');
     });
 
     it('draws the controls for keyboard focus anywhere in a row, whatever the pointer', () => {
