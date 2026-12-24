@@ -114,21 +114,28 @@ function trackControl(row: Locator, kind: ControlKind): Locator {
     return row.getByRole('button', { name: labels[kind] });
 }
 
-/** Whether a control takes the pointer across its whole drawn box. */
+/**
+ * A control's drawn box, whether its centre takes the pointer, and whether its 20px press area does.
+ * A key may be drawn shorter than it is to press.
+ */
 async function hitArea(control: Locator) {
     return control.evaluate((element) => {
-        const { left, right, top, bottom, width, height } = element.getBoundingClientRect();
-        const pointInset = 2;
+        const { left, right, top, bottom, width } = element.getBoundingClientRect();
+        const pressReach = 9;
         const x = (left + right) / 2;
         const y = (top + bottom) / 2;
-        const hitTest = [
-            [x, y],
-            [left + pointInset, y],
-            [right - pointInset, y],
-            [x, top + pointInset],
-            [x, bottom - pointInset],
-        ].every(([pointX, pointY]) => element.contains(document.elementFromPoint(pointX, pointY)));
-        return { left, right, top, bottom, width, height, hitTest };
+        const takesPointer = ([pointX, pointY]: number[]) =>
+            element.contains(document.elementFromPoint(pointX, pointY));
+        const centreHit = takesPointer([x, y]);
+        const pressAreaHit =
+            centreHit &&
+            [
+                [x - pressReach, y],
+                [x + pressReach, y],
+                [x, y - pressReach],
+                [x, y + pressReach],
+            ].every(takesPointer);
+        return { left, right, top, bottom, width, centreHit, pressAreaHit };
     });
 }
 
@@ -147,8 +154,8 @@ async function expectMuteAndSolo(row: Locator): Promise<void> {
     const solo = await hitArea(trackControl(row, 'solo'));
     const rowBounds = await bounds(row);
 
-    expect([mute.width, mute.height, mute.hitTest]).toEqual([20, 20, true]);
-    expect([solo.width, solo.height, solo.hitTest]).toEqual([20, 20, true]);
+    expect([mute.width, mute.pressAreaHit]).toEqual([20, true]);
+    expect([solo.width, solo.pressAreaHit]).toEqual([20, true]);
     expect(mute.right).toBeLessThanOrEqual(solo.left);
     expect(mute.left).toBeGreaterThanOrEqual(rowBounds.left);
     expect(solo.right).toBeLessThanOrEqual(rowBounds.right);
@@ -172,13 +179,13 @@ async function expectSecondaryControlsOnHover(app: FrameLocator, row: Locator, t
     const name = row.getByText(trackName, { exact: true });
     const restingName = await bounds(name);
     for (const kind of SECONDARY) {
-        expect((await hitArea(trackControl(row, kind))).hitTest, `${kind} is not clickable at rest`).toBe(false);
+        expect((await hitArea(trackControl(row, kind))).centreHit, `${kind} is not clickable at rest`).toBe(false);
     }
 
     await row.hover({ position: { x: 4, y: 8 } });
     for (const kind of SECONDARY) {
         const target = await hitArea(trackControl(row, kind));
-        expect([target.width, target.height, target.hitTest], `${kind} is clickable`).toEqual([20, 20, true]);
+        expect([target.width, target.pressAreaHit], `${kind} is clickable`).toEqual([20, true]);
     }
     const hoveredName = await bounds(name);
     expect(hoveredName.x).toBe(restingName.x);
@@ -256,11 +263,7 @@ async function checkControlInteractions(page: Page, app: FrameLocator, audio: Lo
     await expect(tooltip).toBeVisible();
     for (const kind of SECONDARY) {
         const target = await hitArea(trackControl(audio, kind));
-        expect([target.width, target.height, target.hitTest], `${kind} is drawn for the focused row`).toEqual([
-            20,
-            20,
-            true,
-        ]);
+        expect([target.width, target.pressAreaHit], `${kind} is drawn for the focused row`).toEqual([20, true]);
     }
 
     await page.keyboard.press('Tab');
@@ -281,7 +284,7 @@ async function checkControlInteractions(page: Page, app: FrameLocator, audio: Lo
     await show_variation_lanes(app, audio);
     await pointAway(app);
     await expect(variation).toHaveAttribute('aria-pressed', 'true');
-    expect((await hitArea(variation)).hitTest).toBe(true);
+    expect((await hitArea(variation)).pressAreaHit).toBe(true);
     await variation.click();
     await expect(variation).toHaveCount(0);
 
@@ -294,9 +297,9 @@ async function checkControlInteractions(page: Page, app: FrameLocator, audio: Lo
 
     // What is switched on stays drawn and clickable once the pointer leaves; the rest does not.
     await pointAway(app);
-    expect((await hitArea(monitor)).hitTest).toBe(true);
-    expect((await hitArea(arm)).hitTest).toBe(true);
-    expect((await hitArea(more)).hitTest).toBe(false);
+    expect((await hitArea(monitor)).pressAreaHit).toBe(true);
+    expect((await hitArea(arm)).pressAreaHit).toBe(true);
+    expect((await hitArea(more)).centreHit).toBe(false);
     await arm.click();
     await expect(arm).toHaveAccessibleName(`Arm ${AUDIO_NAME}`);
 
@@ -305,8 +308,8 @@ async function checkControlInteractions(page: Page, app: FrameLocator, audio: Lo
     await monitor.click();
     await expect(monitor).toHaveAccessibleName(`Input monitoring for ${AUDIO_NAME}: Auto`);
     await pointAway(app);
-    expect((await hitArea(monitor)).hitTest).toBe(false);
-    expect((await hitArea(arm)).hitTest).toBe(false);
+    expect((await hitArea(monitor)).centreHit).toBe(false);
+    expect((await hitArea(arm)).centreHit).toBe(false);
 
     await mute.focus();
     await page.keyboard.press('Space');
@@ -397,7 +400,7 @@ for (const scale of [100, 125]) {
             await expectMuteAndSolo(row);
             await row.hover({ position: { x: 4, y: 8 } });
             for (const kind of SECONDARY) {
-                expect((await hitArea(trackControl(row, kind))).hitTest, `${kind} is clickable`).toBe(true);
+                expect((await hitArea(trackControl(row, kind))).pressAreaHit, `${kind} is clickable`).toBe(true);
             }
         }
         await audio.hover({ position: { x: 4, y: 8 } });
