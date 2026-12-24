@@ -247,6 +247,7 @@ export const BeatRulerBar = ({ height = BEAT_RULER_HEIGHT }: BeatRulerBarProps):
             return;
         }
         longPress.settle();
+        cancelActiveGesture();
         markerFlags.setMenu({ kind: 'add', x: event.clientX, y: event.clientY, beat: getBeat(event.clientX) });
     };
 
@@ -331,6 +332,8 @@ export const BeatRulerBar = ({ height = BEAT_RULER_HEIGHT }: BeatRulerBarProps):
     // mouse-up, so cancelling discards the preview — the store was never
     // written, there is nothing to restore, and no history entry exists.
     const cancelActiveGesture = (): boolean => {
+        // A seek still waiting on its press goes too, but alone it is no drag for Escape to claim.
+        heldSeekRef.current = null;
         const hadGesture = loopDragRef.current !== null || loopPreviewRef.current !== null || scrubDragRef.current;
         if (!hadGesture) {
             return false;
@@ -338,7 +341,6 @@ export const BeatRulerBar = ({ height = BEAT_RULER_HEIGHT }: BeatRulerBarProps):
         loopDragRef.current = null;
         loopPreviewRef.current = null;
         scrubDragRef.current = false;
-        heldSeekRef.current = null;
         if (canvasRef.current) {
             drawRuler(canvasRef.current);
         }
@@ -399,7 +401,7 @@ export const BeatRulerBar = ({ height = BEAT_RULER_HEIGHT }: BeatRulerBarProps):
                 scrollX={scrollX}
                 transport={transport}
                 meterMap={meterMap}
-                onLongPress={cancelActiveGesture}
+                onPressTakenByMenu={cancelActiveGesture}
             />
         </TimelineChromeSurface>
     );

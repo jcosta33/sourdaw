@@ -38,8 +38,8 @@ type RulerMarkerFlagsProps = {
     scrollX: number;
     transport: typeof transportStore.value;
     meterMap: typeof timeSignatureMapStore.value;
-    /** A flag was held into its menu, so whatever the ruler armed from the same press is off. */
-    onLongPress: () => void;
+    /** A press on a flag turned into its menu, so whatever the ruler armed from the same press is off. */
+    onPressTakenByMenu: () => void;
 };
 
 export const RulerMarkerFlags = ({
@@ -50,7 +50,7 @@ export const RulerMarkerFlags = ({
     scrollX,
     transport,
     meterMap,
-    onLongPress,
+    onPressTakenByMenu,
 }: RulerMarkerFlagsProps): ReactElement => {
     const { markers, flags, tabStopId, viewWidth, drag, longPress, editingId, menu } = model;
     const [announcement, setAnnouncement] = useState('');
@@ -247,7 +247,7 @@ export const RulerMarkerFlags = ({
                                         event.stopPropagation();
                                         longPress.start(event, ({ clientX, clientY }) => {
                                             drag.cancel();
-                                            onLongPress();
+                                            onPressTakenByMenu();
                                             openFlagMenu(marker.id, clientX, clientY, false);
                                         });
                                     }}
@@ -276,10 +276,13 @@ export const RulerMarkerFlags = ({
                                     onContextMenu={(event) => {
                                         event.preventDefault();
                                         event.stopPropagation();
-                                        if (drag.isDragging()) {
+                                        // A pen or finger still being held arms a drag too; its menu wins over it.
+                                        if (drag.isDragging() && !longPress.isWaiting()) {
                                             return;
                                         }
                                         longPress.settle();
+                                        drag.cancel();
+                                        onPressTakenByMenu();
                                         openFlagMenu(marker.id, event.clientX, event.clientY, false);
                                     }}
                                     onKeyDown={(event) => handleKeyDown(event, marker)}

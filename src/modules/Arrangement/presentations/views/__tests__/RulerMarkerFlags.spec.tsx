@@ -883,6 +883,27 @@ describe('long press for touch and pen', () => {
         expect(screen.getByRole('button', { name: 'Rename Marker' })).toBeInTheDocument();
     });
 
+    it.each([
+        { keys: 'with Shift', shiftKey: true },
+        { keys: 'without Shift', shiftKey: false },
+    ])('never seeks, loops or moves the marker when the device opens the flag menu first $keys', ({ shiftKey }) => {
+        render(<BeatRulerBar />);
+
+        press(flag('Intro'), 100, 'pen');
+        fireEvent.mouseDown(flag('Intro'), { button: 0, clientX: 100, shiftKey });
+        wait(200);
+        fireEvent.contextMenu(flag('Intro'), { clientX: 100, clientY: 10 });
+        fireEvent.pointerMove(window, { pointerId: 1, clientX: 180, clientY: 10 });
+        fireEvent.mouseMove(ruler(), { clientX: 180, buttons: 1, shiftKey });
+        fireEvent.pointerUp(window, { pointerId: 1 });
+        fireEvent.mouseUp(ruler(), { clientX: 180, shiftKey });
+
+        expect(screen.getByRole('button', { name: 'Rename Marker' })).toBeInTheDocument();
+        expect(seekPlayhead).not.toHaveBeenCalled();
+        expect(setLoopRegion).not.toHaveBeenCalled();
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+    });
+
     it('drops the drag a pen press armed on a flag', () => {
         render(<BeatRulerBar />);
 

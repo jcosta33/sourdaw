@@ -1,5 +1,5 @@
-import { render, fireEvent, act, waitFor } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { playheadPositionRef } from '#/modules/Transport/stores';
 import { disableLooping, seekPlayhead, setLoopRegion } from '#/modules/Transport/useCases';
@@ -216,6 +216,85 @@ describe('BeatRulerBar', () => {
 
         fireEvent.mouseUp(surface, { clientX: 300 });
         expect(setLoopRegion).not.toHaveBeenCalled();
+    });
+
+    describe('a context menu the device sends for a held pen or finger', () => {
+        beforeEach(() => {
+            vi.useFakeTimers();
+        });
+
+        afterEach(() => {
+            vi.useRealTimers();
+        });
+
+        const renderRuler = (): HTMLElement => {
+            const { container } = render(<BeatRulerBar />);
+            const surface = container.firstChild as HTMLElement;
+            surface.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 22 }) as DOMRect;
+            return surface;
+        };
+        const press = (surface: HTMLElement, pointerType: string, shiftKey = false): void => {
+            fireEvent.pointerDown(surface, { pointerType, pointerId: 1, clientX: 120, clientY: 10 });
+            fireEvent.mouseDown(surface, { button: 0, clientX: 120, shiftKey });
+        };
+        const lift = (surface: HTMLElement, clientX: number): void => {
+            fireEvent.pointerUp(window, { pointerId: 1 });
+            fireEvent.mouseUp(surface, { clientX });
+        };
+
+        it.each([
+            { keys: 'with Shift', shiftKey: true },
+            { keys: 'without Shift', shiftKey: false },
+        ])('opens the menu and never seeks or loops $keys', ({ shiftKey }) => {
+            const surface = renderRuler();
+
+            press(surface, 'pen', shiftKey);
+            act(() => vi.advanceTimersByTime(200));
+            fireEvent.contextMenu(surface, { clientX: 120, clientY: 10 });
+            fireEvent.pointerMove(window, { pointerId: 1, clientX: 240, clientY: 10 });
+            fireEvent.mouseMove(surface, { clientX: 240, buttons: 1, shiftKey });
+            lift(surface, 240);
+
+            expect(screen.getByRole('menu')).toBeInTheDocument();
+            expect(seekPlayhead).not.toHaveBeenCalled();
+            expect(setLoopRegion).not.toHaveBeenCalled();
+        });
+
+        it('drops a held seek that no scrub or loop drag is left beside', () => {
+            const surface = renderRuler();
+
+            press(surface, 'pen');
+            // A move with no button held ends the scrub but not the seek waiting on the press.
+            fireEvent.mouseMove(surface, { clientX: 120, buttons: 0 });
+            // Nothing is being dragged, so Escape is left for whoever else wants it.
+            expect(cancelActiveTimelineGesture()).toBe(false);
+            lift(surface, 120);
+
+            expect(seekPlayhead).not.toHaveBeenCalled();
+        });
+
+        it.each(['pen', 'touch'])('still seeks once for a short %s tap', (pointerType) => {
+            const surface = renderRuler();
+
+            press(surface, pointerType);
+            act(() => vi.advanceTimersByTime(100));
+            lift(surface, 120);
+
+            expect(seekPlayhead).toHaveBeenCalledExactlyOnceWith(10);
+            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+        });
+
+        it('opens the menu for a mouse right-click without seeking', () => {
+            const surface = renderRuler();
+
+            fireEvent.pointerDown(surface, { pointerType: 'mouse', pointerId: 1, clientX: 120, clientY: 10 });
+            fireEvent.mouseDown(surface, { button: 2, clientX: 120 });
+            fireEvent.contextMenu(surface, { clientX: 120, clientY: 10 });
+            fireEvent.mouseUp(surface, { button: 2, clientX: 120 });
+
+            expect(screen.getByRole('menu')).toBeInTheDocument();
+            expect(seekPlayhead).not.toHaveBeenCalled();
+        });
     });
 
     it('runs no redraw loop while playing, since it draws no playhead', () => {
