@@ -29,6 +29,9 @@ function readLiveHidden(trackId: string): boolean | undefined {
 }
 
 export const handleHideTrack = createHandler<'hideTrack'>({
+    // Conflicts when `expectedHidden` no longer matches the live track. Proven by
+    // the `canReportConflict` registry honesty spec; undo/redo step-over (#2881/#2878) relies on it.
+    canReportConflict: true,
     // Only a restore guarded by the state it expects can be replayed after divergence.
     canReapplyAfterDivergence: (action) => action.payload.expectedHidden !== undefined,
     validate: (action, context) => findRefusal(action, context) === null,
@@ -51,8 +54,10 @@ export const handleHideTrack = createHandler<'hideTrack'>({
         // negating the payload. Both legs name the state they expect, so a later edit conflicts.
         const { trackId, hidden } = alpha.payload;
         const prev = readPlannedDisplayTrack(trackId, context);
-        // A batch describes every action before executing any, so a missing track is refused here with its reason.
-        if (!prev && context) {
+        // A batch describes every action before executing any, so an unguarded action on a missing track is
+        // refused here with its reason. Guarded replay actions (expectedHidden !== undefined) return a null
+        // inverse so executeAppActionBatch reaches validate and reports a clean conflict when the track was removed.
+        if (!prev && context && alpha.payload.expectedHidden === undefined) {
             throw new Error(describeMissingTrack(trackId));
         }
         const label = hidden ? 'Hide track' : 'Show track';

@@ -34,6 +34,7 @@ const guardedPayloadContractCases = [
             { trackId: 'track-1' },
             { trackId: 'track-1', armed: true, extra: true },
             { trackId: 'track-1', armed: true, midiInputTrackId: null },
+            { trackId: 'track-1', armed: true, expectedArmed: false },
             { trackId: 'track-1', armed: true, expectedMidiInputTrackId: 'track-1' },
             { trackId: 'track-1', armed: true, midiInputOwnerId: 'owner-1' },
             { trackId: 'track-1', armed: true, expectedMidiInputOwnerId: 'owner-1' },

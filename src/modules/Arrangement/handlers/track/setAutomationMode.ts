@@ -5,6 +5,9 @@ import { setAutomationMode } from '../../useCases/toggleTrackState/setAutomation
 import { getPlannedTrackState } from '../getPlannedTrackState';
 
 export const handleSetAutomationMode = createHandler<'setAutomationMode'>({
+    // Conflicts when `expectedMode` no longer matches the live track. Proven by
+    // the `canReportConflict` registry honesty spec; undo/redo step-over (#2881/#2878) relies on it.
+    canReportConflict: true,
     canReapplyAfterDivergence: (action) => action.payload.expectedMode !== undefined,
     validate: (action, context) => {
         const currentMode = getPlannedTrackState(context, action.payload.trackId)?.automationMode;
@@ -47,6 +50,16 @@ export const handleSetAutomationMode = createHandler<'setAutomationMode'>({
                       },
                   }
                 : null,
+            redoAction: track
+                ? {
+                      type: 'setAutomationMode',
+                      payload: {
+                          trackId: action.payload.trackId,
+                          mode: action.payload.mode,
+                          expectedMode: track.automationMode,
+                      },
+                  }
+                : undefined,
         };
     },
     previewExecution: 'isolated-project',

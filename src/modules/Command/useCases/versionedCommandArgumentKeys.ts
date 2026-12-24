@@ -942,6 +942,7 @@ const schemaDefinitions = [
         type: 'object',
         properties: {
             armed: 13,
+            expectedArmed: 44,
             expectedMidiInputOwnerId: 139,
             expectedMidiInputTrackId: 139,
             midiInputOwnerId: 139,

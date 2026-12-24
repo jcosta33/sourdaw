@@ -59,8 +59,22 @@ describe('handleSetTrackHeight', () => {
         });
     });
 
-    it('is undoable', () => {
+    it('is undoable and declares canReportConflict', () => {
         expect(handleSetTrackHeight.undoable).toBe(true);
+        expect(handleSetTrackHeight.canReportConflict).toBe(true);
+    });
+
+    it('returns a null inverse instead of throwing when describing a guarded replay for a missing track in a batch', () => {
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [] });
+        const replay = {
+            type: 'setTrackHeight' as const,
+            payload: { trackId: 'missing', height: 80, expectedHeight: 120 },
+        };
+
+        expect(handleSetTrackHeight.describe(replay, { actions: [replay], actionIndex: 0 })).toEqual({
+            label: 'Set track height',
+            inverseAction: null,
+        });
     });
 
     describe('guarded replay', () => {

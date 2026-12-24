@@ -1,12 +1,27 @@
 import { getMidiInputTrack, getMidiInputTrackOwnerId } from '#/modules/MIDI/useCases';
 import { createHandler } from '#/utils/createHandler';
+import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
+import { getTrackEligibility } from '../../stores/trackEligibility';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { armTrack } from '../../useCases/recording/armTrack';
-
-import type { AppAction } from '#/utils/handlerContract';
+import { getPlannedTrackState } from '../getPlannedTrackState';
 
 type ArmTrackAction = Extract<AppAction, { type: 'armTrack' }>;
+
+function findArmTrackRefusal(action: ArmTrackAction, context: HandlerValidationContext): string | null {
+    const track = getPlannedTrackState(context, action.payload.trackId);
+    if (!track) {
+        return `Track "${action.payload.trackId}" does not exist`;
+    }
+    if (action.payload.armed && !getTrackEligibility(track.kind).acceptsArm) {
+        return `Track "${track.name}" cannot be record-armed`;
+    }
+    if (action.payload.expectedArmed !== undefined && track.armed !== action.payload.expectedArmed) {
+        return `Track "${action.payload.trackId}" arm state changed after the edit this restores`;
+    }
+    return null;
+}
 
 function ensureMidiInputOwnerId(action: ArmTrackAction): string | null {
     if (action.payload.midiInputOwnerId === undefined) {
@@ -16,7 +31,19 @@ function ensureMidiInputOwnerId(action: ArmTrackAction): string | null {
 }
 
 export const handleArmTrack = createHandler<'armTrack'>({
+    // Conflicts when `expectedArmed` no longer matches the live track. Proven by
+    // the `canReportConflict` registry honesty spec; undo/redo step-over (#2881/#2878) relies on it.
+    canReportConflict: true,
+    canReapplyAfterDivergence: (action) => action.payload.expectedArmed !== undefined,
+    validate: (action, context) => findArmTrackRefusal(action, context) === null,
+    validationRefusalReason: findArmTrackRefusal,
     execute: (action) => {
+        if (action.payload.expectedArmed !== undefined) {
+            const liveTrack = getTrackStoreState()?.tracks.find((candidate) => candidate.id === action.payload.trackId);
+            if (!liveTrack || liveTrack.armed !== action.payload.expectedArmed) {
+                return { status: 'conflict' };
+            }
+        }
         const midiInputOwnerId = ensureMidiInputOwnerId(action);
         const runtimeEffect = armTrack(action.payload.trackId, action.payload.armed, {
             deferRuntimeEffect: true,
@@ -36,6 +63,9 @@ export const handleArmTrack = createHandler<'armTrack'>({
     },
     isNoop: (action) => {
         const track = getTrackStoreState()?.tracks.find((candidate) => candidate.id === action.payload.trackId);
+        if (action.payload.expectedArmed !== undefined && (!track || track.armed !== action.payload.expectedArmed)) {
+            return false;
+        }
         if (!track || track.armed !== action.payload.armed) {
             return false;
         }
@@ -64,9 +94,11 @@ export const handleArmTrack = createHandler<'armTrack'>({
             currentMidiInputOwnerId === desiredMidiInputOwnerId
         );
     },
-    describe: (action) => {
+    describe: (action, context) => {
         const midiInputOwnerId = ensureMidiInputOwnerId(action);
-        const previousTrack = getTrackStoreState()?.tracks.find((candidate) => candidate.id === action.payload.trackId);
+        const previousTrack = context
+            ? getPlannedTrackState(context, action.payload.trackId)
+            : getTrackStoreState()?.tracks.find((candidate) => candidate.id === action.payload.trackId);
         const previousMidiInputTrackId = getMidiInputTrack();
         const previousMidiInputOwnerId = getMidiInputTrackOwnerId();
         let expectedMidiInputTrackId = previousMidiInputTrackId;
@@ -101,6 +133,7 @@ export const handleArmTrack = createHandler<'armTrack'>({
                       payload: {
                           trackId: previousTrack.id,
                           armed: previousTrack.armed,
+                          expectedArmed: action.payload.armed,
                           midiInputTrackId: previousMidiInputTrackId,
                           expectedMidiInputTrackId,
                           midiInputOwnerId: previousMidiInputOwnerId,
@@ -108,6 +141,26 @@ export const handleArmTrack = createHandler<'armTrack'>({
                       },
                   }
                 : null,
+            redoAction: previousTrack
+                ? {
+                      type: 'armTrack',
+                      payload: {
+                          trackId: previousTrack.id,
+                          armed: action.payload.armed,
+                          expectedArmed: previousTrack.armed,
+                          ...(action.payload.midiInputTrackId !== undefined
+                              ? { midiInputTrackId: action.payload.midiInputTrackId }
+                              : {}),
+                          ...(action.payload.expectedMidiInputTrackId !== undefined
+                              ? { expectedMidiInputTrackId: action.payload.expectedMidiInputTrackId }
+                              : {}),
+                          midiInputOwnerId,
+                          ...(action.payload.expectedMidiInputOwnerId !== undefined
+                              ? { expectedMidiInputOwnerId: action.payload.expectedMidiInputOwnerId }
+                              : {}),
+                      },
+                  }
+                : undefined,
         };
     },
     previewExecution: 'isolated-project',
