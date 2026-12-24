@@ -1070,19 +1070,13 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
         }
         if (browserExportUnavailable) {
             return (
-                <Stack
-                    justify="center"
-                    className="h-full text-center text-dense text-text-tertiary"
-                >
+                <Stack justify="center" className="h-full text-center text-dense text-text-tertiary">
                     Audio export unavailable
                 </Stack>
             );
         }
         return (
-            <Stack
-                justify="center"
-                className="h-full text-center text-dense text-text-tertiary"
-            >
+            <Stack justify="center" className="h-full text-center text-dense text-text-tertiary">
                 {isNativeProjectRuntimeAvailable() ? 'Ready to export on desktop' : 'Ready to export in browser'}
             </Stack>
         );
@@ -1616,9 +1610,7 @@ const RangeRadio = ({ label, value, activeValue, disabled, onChange }: RangeRadi
     const active = activeValue === value;
 
     const frame = active ? 'bg-choice-fill daw-forced-on' : '';
-    let state = active
-        ? 'cursor-pointer text-choice'
-        : 'cursor-pointer text-choice-idle hover:bg-choice-fill-hover hover:text-foreground';
+    let state = active ? 'cursor-pointer text-choice' : 'cursor-pointer text-text-primary hover:bg-choice-fill-hover';
     // Not now: the label goes quiet at full strength, and the chosen row keeps its flat fill.
     if (disabled) {
         state = active

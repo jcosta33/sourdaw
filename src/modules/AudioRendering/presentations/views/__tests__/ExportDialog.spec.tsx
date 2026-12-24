@@ -1711,6 +1711,52 @@ describe('ExportDialog', () => {
         expect(renderToClip).toHaveBeenCalledWith(expect.objectContaining({ tailSeconds: renderedTail }));
     });
 
+    it('draws an available unchosen render range bright and an unavailable one quiet', () => {
+        const noLoop = mocks.transportStore.value;
+        mocks.transportStore.value = { loopStart: 0, loopEnd: 8 };
+
+        try {
+            render(<ExportDialog open onClose={vi.fn()} />);
+            const range = screen.getByRole('radiogroup', { name: 'Render range' });
+            const available = within(range).getByRole('radio', { name: /^Loop region \(beat/ });
+            const unavailable = within(range).getByRole('radio', { name: 'Marquee selection (none)' });
+
+            expect(available).not.toBeChecked();
+            expect(available.closest('label')).toHaveClass('text-text-primary', 'hover:bg-choice-fill-hover');
+            expect(available.closest('label')).not.toHaveClass('text-choice-idle');
+            expect(unavailable.closest('label')).toHaveClass('text-choice-idle');
+            expect(unavailable.closest('label')).not.toHaveClass('text-text-primary');
+        } finally {
+            mocks.transportStore.value = noLoop;
+        }
+    });
+
+    it('takes every format card out of use, with the quiet look, while an export runs', async () => {
+        let finishRestore: (() => void) | undefined;
+        mocks.restoreCachedAudioBuffersFromIdb.mockImplementation(
+            () =>
+                new Promise<number>((resolve) => {
+                    finishRestore = () => resolve(0);
+                })
+        );
+        render(<ExportDialog open onClose={vi.fn()} />);
+        const cards = () => ['wav', 'mp3', 'flac'].map((format) => screen.getByTestId(`export-format-${format}`));
+        for (const card of cards()) {
+            expect(card).toBeEnabled();
+        }
+
+        fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
+        await waitFor(() => expect(mocks.restoreCachedAudioBuffersFromIdb).toHaveBeenCalledTimes(1));
+
+        for (const card of cards()) {
+            expect(card).toBeDisabled();
+            expect(card).toHaveClass('daw-key-quiet', 'disabled:pointer-events-none');
+        }
+        expect(screen.getByTestId('export-format-wav')).toHaveAttribute('aria-checked', 'true');
+        finishRestore?.();
+        await waitFor(() => expect(mocks.renderOffline).toHaveBeenCalledTimes(1));
+    });
+
     describe('the Whole project range', () => {
         const exportWithoutTail = async (mode: RegExp, action: string): Promise<void> => {
             render(<ExportDialog open={true} onClose={vi.fn()} />);

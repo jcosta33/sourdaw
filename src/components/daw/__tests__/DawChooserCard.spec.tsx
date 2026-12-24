@@ -23,6 +23,16 @@ describe('DawChooserCard', () => {
         expect(onClick).toHaveBeenCalled();
     });
 
+    // main.css quiets a disabled `daw-key-quiet` button and everything in it; its own spec checks those rules.
+    it('takes a pointer while it can be used and the quiet look, keeping its choice, while it cannot', () => {
+        render(<DawChooserCard title="WAV" selection="multi-select" active disabled />);
+
+        const card = screen.getByRole('button', { name: 'WAV' });
+        expect(card).toHaveClass('cursor-pointer', 'daw-key-quiet', 'disabled:pointer-events-none');
+        expect(card).toHaveClass('daw-recess', 'daw-lamp');
+        expect(card).toBeDisabled();
+    });
+
     it('presses the chosen card of a pick-one group and dims the rest', () => {
         render(
             <>
