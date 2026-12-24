@@ -931,8 +931,8 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
             <DevicePanelHeaderSlots
                 preset={
                     <>
-                        {/* The slot draws the name; the group gives it one to be read by. */}
-                        <div role="group" aria-label="Current preset" className="flex">
+                        {/* The slot takes no label of its own, so the group around its name and step keys does. */}
+                        <div role="group" aria-label="Preset" className="flex">
                             <DevicePresetSlot
                                 name={patch.name}
                                 previousLabel="Previous preset"

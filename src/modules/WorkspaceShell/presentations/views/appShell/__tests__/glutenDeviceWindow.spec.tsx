@@ -24,7 +24,9 @@ describe('the Gluten device window', () => {
 
         const presetSlot = within(window.getByTestId('floating-device-panel-preset-scroller'));
         expect(presetSlot.getByRole('button', { name: 'Previous preset' })).toBeVisible();
-        expect(presetSlot.getByRole('group', { name: 'Current preset' })).toHaveTextContent('Init');
+        const announced = presetSlot.getByRole('group', { name: 'Preset' }).querySelectorAll('[aria-live]');
+        expect(announced).toHaveLength(1);
+        expect(announced[0]).toHaveTextContent('Init');
         expect(presetSlot.getByRole('button', { name: 'Next preset' })).toBeVisible();
         expect(presetSlot.getByRole('button', { name: 'Presets' })).toBeVisible();
     });
@@ -84,5 +86,24 @@ describe('the Gluten device window', () => {
         pressEscape();
 
         expect(onClose).toHaveBeenCalledOnce();
+    });
+
+    it('keeps the list open through the repeats of a held Escape', async () => {
+        const { onClose, window } = openWindow();
+        fireEvent.click(window.getByRole('button', { name: 'Presets' }));
+        const search = screen.getByRole('searchbox', { name: 'Search Gluten presets' });
+        await waitFor(() => expect(search).toHaveFocus());
+        fireEvent.change(search, { target: { value: 'opto' } });
+
+        pressEscape();
+        fireEvent.keyDown(search, { key: 'Escape', code: 'Escape', repeat: true });
+
+        expect(search).toHaveValue('');
+        expect(screen.getByRole('dialog', { name: 'Gluten presets' })).toBeVisible();
+
+        pressEscape();
+
+        await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Gluten presets' })).toBeNull());
+        expect(onClose).not.toHaveBeenCalled();
     });
 });

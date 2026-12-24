@@ -143,7 +143,8 @@ function openPresets(): void {
 }
 
 function expectPatchName(name: string): void {
-    expect(screen.getByLabelText('Current preset')).toHaveTextContent(name);
+    const slot = screen.getByRole('group', { name: 'Preset' });
+    expect(slot.querySelector('[aria-live]')).toHaveTextContent(name);
 }
 
 function openSection(name: string): void {
