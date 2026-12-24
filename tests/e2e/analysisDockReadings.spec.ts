@@ -82,7 +82,7 @@ async function readDockGeometry(page: Page): Promise<DockGeometry> {
             const heading = Array.from(tabpanel.querySelectorAll('h3')).find(
                 (candidate) => candidate.textContent.trim() === name
             );
-            return required(heading?.closest<HTMLElement>('.daw-analysis-card') ?? null, `${name} card`);
+            return required(heading?.closest<HTMLElement>('[data-slot="analysis-card"]') ?? null, `${name} card`);
         };
         const bodyOf = (card: HTMLElement): HTMLElement => {
             const body = card.children[1];

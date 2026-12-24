@@ -38,6 +38,7 @@ export const DawAnalysisCard = ({
 }: DawAnalysisCardProps): ReactElement => (
     <Stack
         className={cn('min-w-0', SIZE_CLASS[size], fixedDisplay ? FIXED_MAX_WIDTH_CLASS[size] : undefined)}
+        data-slot="analysis-card"
         {...props}
     >
         <div className="h-7.5 shrink-0 px-1">

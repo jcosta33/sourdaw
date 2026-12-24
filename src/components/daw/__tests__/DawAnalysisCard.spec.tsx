@@ -102,6 +102,16 @@ describe('DawAnalysisCard', () => {
         expect(screen.getByText('Level by frequency')).toHaveClass('mt-0.5', 'truncate');
     });
 
+    it('marks the whole card, heading and body together, as the analysis card slot', () => {
+        render(
+            <DawAnalysisCard title="Spectrum" size="square">
+                <span>body</span>
+            </DawAnalysisCard>
+        );
+        const card = screen.getByRole('heading', { name: 'Spectrum' }).closest('[data-slot="analysis-card"]');
+        expect(card).toContainElement(screen.getByText('body'));
+    });
+
     it('keeps the body as the black inlay', () => {
         render(
             <DawAnalysisCard title="Spectrum" size="square">
