@@ -146,6 +146,38 @@ describe('layer region gestures against the real action path', () => {
         expect(undoSteps()).toBe(1);
     });
 
+    it('brings a removed layer back on undo in its place, with its regions and settings', async () => {
+        adjustmentLayerStore.set({
+            layers: ['First', 'Middle', 'Last'].map((name, index) => ({
+                id: name.toLowerCase(),
+                name,
+                effectType: 'eq',
+                parameters: [{ name: 'Low Gain', value: index + 1, min: -12, max: 12, unit: 'dB' }],
+                affectedTrackIds: [`track-${String(index)}`],
+                insertionIndex: index,
+                enabled: index !== 1,
+                mix: 0.25 * (index + 1),
+                color: '#ff0000',
+                regions: [
+                    { id: `r-${name}`, startBeat: index, endBeat: 8, blend: 0.5, fadeInBeats: 1, fadeOutBeats: 2 },
+                ],
+            })),
+        });
+        flushAutomergeStorageWrites();
+        const before = structuredClone(adjustmentLayerStore.value?.layers);
+        render(<Host />);
+
+        await act(async () => {
+            fireEvent.click(screen.getAllByRole('button', { name: 'Remove layer' })[1]!);
+        });
+        await expect.poll(() => adjustmentLayerStore.value?.layers.map(({ id }) => id)).toEqual(['first', 'last']);
+        await act(async () => {
+            await undo();
+        });
+
+        await expect.poll(() => adjustmentLayerStore.value?.layers).toEqual(before);
+    });
+
     it.each(HANDLE_NAMES)('drops the drag a pen press armed on the %s once the hold opens the menu', async (name) => {
         render(<Host />);
         const target = handles[name]();

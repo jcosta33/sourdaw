@@ -59,13 +59,19 @@ const menuPositionBelow = (element: HTMLElement): MenuPosition => {
     return { x: rect.left, y: rect.bottom };
 };
 
+/** The row's own key, or one of its layer keys; the bands and edges answer for themselves. */
+const isRowOrLayerKey = (event: ReactKeyboardEvent): boolean =>
+    event.target === event.currentTarget ||
+    (event.target instanceof Element && event.target.closest('[data-layer-controls]') !== null);
+
 export const handleLayerRowKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>, actions: LayerRowKeyActions) => {
-    if (event.target !== event.currentTarget) {
+    // Claimed on a layer key too: the browser's own context menu carries no pointer position to add at.
+    if (opensContextMenu(event) && isRowOrLayerKey(event) && event.target instanceof HTMLElement) {
+        claimKey(event);
+        actions.openMenu(menuPositionBelow(event.target));
         return;
     }
-    if (opensContextMenu(event)) {
-        claimKey(event);
-        actions.openMenu(menuPositionBelow(event.currentTarget));
+    if (event.target !== event.currentTarget) {
         return;
     }
     // Space stays the transport's; only Enter adds a region.

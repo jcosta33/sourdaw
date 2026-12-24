@@ -7,6 +7,7 @@ import type {
 
 import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
 import { HEADER_ITEM_PROPS } from '#/utils/UI/keepFocusOnPress';
 import { SIGNAL_SHEER_TINT_CLASS, SIGNAL_TOP_LINE_CLASS } from '#/utils/UI/signalTintStyle';
 
@@ -76,7 +77,13 @@ export const AdjustmentRegionBand = ({
                 type="button"
                 aria-label={`Adjustment region, beats ${rangeLabel}`}
                 aria-keyshortcuts="Enter ArrowLeft ArrowRight Delete ContextMenu Shift+F10"
-                className={cn('absolute inset-0 cursor-grab rounded-sm active:cursor-grabbing', SIGNAL_TOP_LINE_CLASS)}
+                // The row clips at its ends, so the ring and the forced-colours outline are drawn inside.
+                className={cn(
+                    'absolute inset-0 cursor-grab rounded-sm active:cursor-grabbing focus-visible:ring-inset',
+                    FORCED_EDGE_CLASS_NAME,
+                    'forced-colors:-outline-offset-1 focus-visible:-outline-offset-2 forced-colors:focus-visible:outline-2',
+                    SIGNAL_TOP_LINE_CLASS
+                )}
                 onContextMenu={onContextMenu}
                 onDoubleClick={onDoubleClick}
                 onMouseDown={(e) => onDragStart(e, 'move')}
@@ -86,42 +93,13 @@ export const AdjustmentRegionBand = ({
                 {/* Inside the button, so a press on it is the button's; hidden, so the name is not read twice. */}
                 <span className="absolute inset-0" title={layerName} aria-hidden="true" />
             </Button>
-            <div
-                role="separator"
-                tabIndex={0}
-                aria-orientation="vertical"
-                aria-label="Region start"
-                aria-valuenow={liveRegion.startBeat}
-                aria-valuemin={0}
-                aria-valuemax={liveRegion.endBeat - MIN_REGION_BEATS}
-                aria-valuetext={`Beat ${liveRegion.startBeat.toFixed(2)}`}
-                className={cn(
-                    'absolute left-0 top-0 bottom-0 w-1 cursor-ew-resize bg-text-primary/40 outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70',
-                    gripClass
-                )}
+            <RegionEdges
+                liveRegion={liveRegion}
+                gripClass={gripClass}
                 onContextMenu={onContextMenu}
                 onDoubleClick={onDoubleClick}
-                onMouseDown={(e) => onDragStart(e, 'resizeStart')}
-                onKeyDown={(e) => onEdgeKeyDown(e, 'start')}
-                {...HEADER_ITEM_PROPS}
-            />
-            <div
-                role="separator"
-                tabIndex={0}
-                aria-orientation="vertical"
-                aria-label="Region end"
-                aria-valuenow={liveRegion.endBeat}
-                aria-valuemin={liveRegion.startBeat + MIN_REGION_BEATS}
-                aria-valuetext={`Beat ${liveRegion.endBeat.toFixed(2)}`}
-                className={cn(
-                    'absolute right-0 top-0 bottom-0 w-1 cursor-ew-resize bg-text-primary/40 outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70',
-                    gripClass
-                )}
-                onContextMenu={onContextMenu}
-                onDoubleClick={onDoubleClick}
-                onMouseDown={(e) => onDragStart(e, 'resizeEnd')}
-                onKeyDown={(e) => onEdgeKeyDown(e, 'end')}
-                {...HEADER_ITEM_PROPS}
+                onDragStart={onDragStart}
+                onEdgeKeyDown={onEdgeKeyDown}
             />
             <FadeTriangles
                 region={region}
@@ -136,6 +114,60 @@ export const AdjustmentRegionBand = ({
         </div>
     );
 };
+
+const EDGE_CLASS = cn(
+    'absolute top-0 bottom-0 w-1 cursor-ew-resize bg-text-primary/40',
+    'focus-visible:outline-hidden focus-visible:-outline-offset-2',
+    'focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring'
+);
+
+type RegionEdgesProps = Pick<
+    AdjustmentRegionBandProps,
+    'liveRegion' | 'onContextMenu' | 'onDoubleClick' | 'onDragStart' | 'onEdgeKeyDown'
+> & { gripClass: string };
+
+const RegionEdges = ({
+    liveRegion,
+    gripClass,
+    onContextMenu,
+    onDoubleClick,
+    onDragStart,
+    onEdgeKeyDown,
+}: RegionEdgesProps): ReactElement => (
+    <>
+        <div
+            role="separator"
+            tabIndex={0}
+            aria-orientation="vertical"
+            aria-label="Region start"
+            aria-valuenow={liveRegion.startBeat}
+            aria-valuemin={0}
+            aria-valuemax={liveRegion.endBeat - MIN_REGION_BEATS}
+            aria-valuetext={`Beat ${liveRegion.startBeat.toFixed(2)}`}
+            className={cn(EDGE_CLASS, 'left-0', gripClass)}
+            onContextMenu={onContextMenu}
+            onDoubleClick={onDoubleClick}
+            onMouseDown={(e) => onDragStart(e, 'resizeStart')}
+            onKeyDown={(e) => onEdgeKeyDown(e, 'start')}
+            {...HEADER_ITEM_PROPS}
+        />
+        <div
+            role="separator"
+            tabIndex={0}
+            aria-orientation="vertical"
+            aria-label="Region end"
+            aria-valuenow={liveRegion.endBeat}
+            aria-valuemin={liveRegion.startBeat + MIN_REGION_BEATS}
+            aria-valuetext={`Beat ${liveRegion.endBeat.toFixed(2)}`}
+            className={cn(EDGE_CLASS, 'right-0', gripClass)}
+            onContextMenu={onContextMenu}
+            onDoubleClick={onDoubleClick}
+            onMouseDown={(e) => onDragStart(e, 'resizeEnd')}
+            onKeyDown={(e) => onEdgeKeyDown(e, 'end')}
+            {...HEADER_ITEM_PROPS}
+        />
+    </>
+);
 
 type FadeTrianglesProps = {
     region: AdjustmentRegion;

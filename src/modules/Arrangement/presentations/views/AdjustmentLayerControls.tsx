@@ -8,25 +8,36 @@ import { cn } from '#/utils/Styles/cn';
 
 /**
  * A hidden key takes no press, so the band under it can be used; it stays in the tab order.
- * The row is the group, and `group-has` does not include the row itself.
+ * The row is the group, and `group-has` does not include the row itself. Only a focused key counts
+ * inside it: a focused region keeps the space the keys would take.
  */
-const REVEALED_BY_ROW_CLASS = cn(
-    'pointer-events-none opacity-0',
-    'group-hover/layer:pointer-events-auto group-hover/layer:opacity-100',
+const REVEALED_BY_KEYBOARD_CLASS = cn(
     'group-focus-visible/layer:pointer-events-auto group-focus-visible/layer:opacity-100',
-    'group-has-[:focus-visible]/layer:pointer-events-auto group-has-[:focus-visible]/layer:opacity-100',
-    '[@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100'
+    'group-has-[[data-layer-controls]_:focus-visible]/layer:pointer-events-auto',
+    'group-has-[[data-layer-controls]_:focus-visible]/layer:opacity-100'
 );
+
+/** The pointer reveals the keys only where no region stands under them: a region wins. */
+const REVEALED_BY_HOVER_CLASS = 'group-hover/layer:pointer-events-auto group-hover/layer:opacity-100';
 
 type LayerKeyProps = {
     label: string;
+    /** Drawn at rest as a sign, which takes no press until the keys are revealed. */
     alwaysShown?: boolean;
+    isCovered: boolean;
     className?: string;
     onPress: () => void;
     children: ReactNode;
 };
 
-const LayerKey = ({ label, alwaysShown = false, className, onPress, children }: LayerKeyProps): ReactElement => (
+const LayerKey = ({
+    label,
+    alwaysShown = false,
+    isCovered,
+    className,
+    onPress,
+    children,
+}: LayerKeyProps): ReactElement => (
     <Tooltip>
         <TooltipTrigger asChild>
             <Button
@@ -36,7 +47,10 @@ const LayerKey = ({ label, alwaysShown = false, className, onPress, children }: 
                 className={cn(
                     // The ring is drawn inside: the row clips at its edge and the next key would cover it.
                     'flex h-[18px] w-6 items-center justify-center bg-timeline-chord-chip text-text-secondary hover:text-text-primary focus-visible:ring-inset',
-                    alwaysShown ? 'pointer-events-auto' : REVEALED_BY_ROW_CLASS,
+                    'pointer-events-none',
+                    alwaysShown ? 'opacity-100' : 'opacity-0',
+                    REVEALED_BY_KEYBOARD_CLASS,
+                    isCovered ? null : REVEALED_BY_HOVER_CLASS,
                     className
                 )}
                 aria-label={label}
@@ -54,6 +68,8 @@ const LayerKey = ({ label, alwaysShown = false, className, onPress, children }: 
 
 type AdjustmentLayerControlsProps = {
     enabled: boolean;
+    /** A region reaches into the space the keys lie over. */
+    isCovered: boolean;
     onToggleEnabled: () => void;
     onOpenAffectedTracks: () => void;
     onRemoveLayer: () => void;
@@ -62,6 +78,7 @@ type AdjustmentLayerControlsProps = {
 /** Laid over the row's right end, so that they take no width from the bands. */
 export const AdjustmentLayerControls = ({
     enabled,
+    isCovered,
     onToggleEnabled,
     onOpenAffectedTracks,
     onRemoveLayer,
@@ -69,6 +86,7 @@ export const AdjustmentLayerControls = ({
     <div role="gridcell" data-layer-controls="" className="pointer-events-none absolute right-0 top-px z-10 flex">
         <LayerKey
             label={enabled ? 'Disable layer' : 'Enable layer'}
+            isCovered={isCovered}
             // A layer that is off says so at rest.
             alwaysShown={!enabled}
             className={enabled ? 'text-lit' : 'text-text-tertiary'}
@@ -80,10 +98,10 @@ export const AdjustmentLayerControls = ({
                 <PowerOff className="size-3" aria-hidden="true" />
             )}
         </LayerKey>
-        <LayerKey label="Affected tracks" onPress={onOpenAffectedTracks}>
+        <LayerKey label="Affected tracks" isCovered={isCovered} onPress={onOpenAffectedTracks}>
             <Settings2 className="size-3" aria-hidden="true" />
         </LayerKey>
-        <LayerKey label="Remove layer" onPress={onRemoveLayer}>
+        <LayerKey label="Remove layer" isCovered={isCovered} onPress={onRemoveLayer}>
             <X className="size-3" aria-hidden="true" />
         </LayerKey>
     </div>

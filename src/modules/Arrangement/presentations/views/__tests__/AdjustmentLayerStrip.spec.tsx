@@ -189,7 +189,10 @@ describe('AdjustmentLayerStrip', () => {
         expect(addRegionCall).toBeDefined();
     });
 
-    it('should open a context menu on right-click of a region', () => {
+    it.each([
+        { enabled: true, label: 'Disable Layer' },
+        { enabled: false, label: 'Enable Layer' },
+    ])('should open a context menu on right-click of a region, offering $label', ({ enabled, label }) => {
         mocks.layers = [
             {
                 id: 'L1',
@@ -199,17 +202,18 @@ describe('AdjustmentLayerStrip', () => {
                 affectedTrackIds: [],
                 insertionIndex: 0,
                 regions: [{ id: 'r1', startBeat: 2, endBeat: 8, blend: 1, fadeInBeats: 0, fadeOutBeats: 0 }],
-                enabled: true,
+                enabled,
                 mix: 1,
                 color: '#ff0000',
             },
         ];
         renderStrip();
-        const layerRow = screen.getByRole('row', { name: 'EQ Layer adjustment layer' });
-        fireEvent.contextMenu(layerRow, { clientX: 100, clientY: 100 });
-        expect(
-            within(screen.getByTestId('adjustment-layer-context-menu')).getByText(/disable layer|enable layer/i)
-        ).toBeInTheDocument();
+
+        fireEvent.contextMenu(screen.getByRole('button', { name: /^Adjustment region/ }), { clientX: 100 });
+
+        const menu = within(screen.getByTestId('adjustment-layer-context-menu'));
+        expect(menu.getByText('Remove Region')).toBeInTheDocument();
+        expect(menu.getByRole('button', { name: label })).toBeInTheDocument();
     });
 
     // The global shortcut layer gates Delete / Backspace on
@@ -448,8 +452,15 @@ describe('AdjustmentLayerStrip', () => {
         it('leave the name clear of the left one and cut it short of the right one', () => {
             mocks.layers = [layerWithRegion()];
             renderStrip();
+            const name = screen.getByText(layerWithRegion().name);
+            const inset = Number(/(?:^|\s)px-(\d+)/.exec(name.className)?.[1]) * 4;
 
-            expect(screen.getByText(layerWithRegion().name)).toHaveClass('px-2', 'truncate');
+            // The name spans its band, 40px to 160px, and stands in from both ends by the widest grip.
+            expect(name).toHaveStyle({ left: '40px', width: '120px' });
+            expect(name).toHaveClass('truncate');
+            for (const fade of [grips()[2]!, grips()[3]!]) {
+                expect(inset).toBeGreaterThanOrEqual(Number.parseFloat(fade.style.width));
+            }
         });
     });
 
@@ -487,6 +498,23 @@ describe('AdjustmentLayerStrip', () => {
             renderStrip();
 
             expect(name()).toHaveStyle({ left: '0px', width: '4000px' });
+        });
+
+        it('passes over a sliver with no room for a letter to the next band in view', () => {
+            // Scrolled 70: the first band shows 10px, the second stands at 130px to 210px.
+            mocks.layers = [layerSpanning(regionFrom(0, 4), regionFrom(10, 14, 'r2'))];
+            render(<AdjustmentLayerStrip pixelsPerBeat={20} scrollX={70} />);
+
+            expect(name()).toHaveStyle({ left: '130px', width: '80px' });
+        });
+
+        it('takes a band with 24px for text inside its padding, and no less', () => {
+            mocks.layers = [layerSpanning(regionFrom(0, 4))];
+            const { rerender } = render(<AdjustmentLayerStrip pixelsPerBeat={20} scrollX={40} />);
+            expect(name()).toHaveStyle({ left: '0px', width: '40px' });
+
+            rerender(<AdjustmentLayerStrip pixelsPerBeat={20} scrollX={41} />);
+            expect(name()).toHaveClass('left-0', 'text-text-tertiary');
         });
     });
 
@@ -535,6 +563,9 @@ describe('AdjustmentLayerStrip', () => {
 
             expect(lane).toHaveAttribute('aria-hidden', 'true');
             expect(lane).toHaveClass('absolute', 'inset-0');
+            // A target that took no pointer would show no name, and one drawn after the bands would cover them.
+            expect(lane).not.toHaveClass('pointer-events-none');
+            expect(screen.getByRole('row').firstElementChild).toBe(lane);
             expect(screen.getByRole('row')).not.toHaveAttribute('title');
 
             fireEvent.click(lane, { altKey: true, button: 0, clientX: 200 });
@@ -572,7 +603,7 @@ describe('AdjustmentLayerStrip', () => {
     describe('row controls', () => {
         const control = (label: string) => screen.getByRole('button', { name: label });
 
-        it('hides them without taking a press until hover, keyboard focus or no hover', () => {
+        it('hides them without taking a press until hover or keyboard focus', () => {
             mocks.layers = [layerWithRegion()];
             renderStrip();
 
@@ -583,9 +614,7 @@ describe('AdjustmentLayerStrip', () => {
                     'group-hover/layer:opacity-100',
                     'group-hover/layer:pointer-events-auto',
                     'group-focus-visible/layer:opacity-100',
-                    'group-has-[:focus-visible]/layer:opacity-100',
-                    '[@media(hover:none)]:opacity-100',
-                    '[@media(hover:none)]:pointer-events-auto'
+                    'group-has-[[data-layer-controls]_:focus-visible]/layer:opacity-100'
                 );
                 expect(control(label)).not.toHaveAttribute('tabindex', '-1');
             }
@@ -611,14 +640,239 @@ describe('AdjustmentLayerStrip', () => {
             }
         });
 
-        it('always shows the off control of a layer that is off, and only that one', () => {
+        it('always shows the off sign of a layer that is off, and only that one', () => {
             mocks.layers = [{ ...layerWithRegion(), enabled: false }];
             renderStrip();
 
             expect(control('Enable layer')).not.toHaveClass('opacity-0');
-            expect(control('Enable layer')).not.toHaveClass('pointer-events-none');
             expect(control('Affected tracks')).toHaveClass('opacity-0', 'pointer-events-none');
             expect(control('Remove layer')).toHaveClass('opacity-0', 'pointer-events-none');
+        });
+    });
+
+    describe('layer keys and the regions under them', () => {
+        const KEYS = ['Disable layer', 'Affected tracks', 'Remove layer'];
+        const key = (label: string) => screen.getByRole('button', { name: label });
+        const HOVER_REVEAL = ['group-hover/layer:opacity-100', 'group-hover/layer:pointer-events-auto'];
+        const KEYBOARD_REVEAL = [
+            'group-focus-visible/layer:opacity-100',
+            'group-focus-visible/layer:pointer-events-auto',
+            'group-has-[[data-layer-controls]_:focus-visible]/layer:opacity-100',
+            'group-has-[[data-layer-controls]_:focus-visible]/layer:pointer-events-auto',
+        ];
+
+        // A lane 500px wide at 20px a beat: the keys' space starts at 428px, past beat 21.4.
+        beforeEach(() => {
+            vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 500, 20));
+        });
+
+        const expectHoverToReveal = (label: string) => {
+            expect(key(label)).toHaveClass(...HOVER_REVEAL, ...KEYBOARD_REVEAL);
+        };
+        const expectKeyboardToRevealAlone = (label: string) => {
+            expect(key(label)).toHaveClass('pointer-events-none', ...KEYBOARD_REVEAL);
+            for (const reveal of HOVER_REVEAL) {
+                expect(key(label)).not.toHaveClass(reveal);
+            }
+        };
+
+        it.each([
+            { where: 'ending short of the keys’ space', regions: [regionFrom(2, 21)] },
+            { where: 'starting past the lane’s right end', regions: [regionFrom(26, 30)] },
+            { where: 'none, so the whole-song band', regions: [] },
+        ])('are revealed by hover with a region $where', ({ regions }) => {
+            mocks.layers = [layerSpanning(...regions)];
+            renderStrip();
+
+            KEYS.forEach(expectHoverToReveal);
+        });
+
+        it.each([
+            { where: 'reaching into the keys’ space', regions: [regionFrom(2, 22)] },
+            { where: 'running past the lane’s right end', regions: [regionFrom(2, 40)] },
+            { where: 'inside the keys’ space', regions: [regionFrom(2, 4), regionFrom(22, 24, 'r2')] },
+        ])('take no press on hover with a region $where, and still show by keyboard', ({ regions }) => {
+            mocks.layers = [layerSpanning(...regions)];
+            renderStrip();
+
+            for (const label of KEYS) {
+                expectKeyboardToRevealAlone(label);
+                expect(key(label)).toHaveClass('opacity-0');
+                expect(key(label)).not.toHaveAttribute('tabindex', '-1');
+            }
+        });
+
+        it('give way to a region that a live drag brings under them, and return when it leaves', () => {
+            mocks.layers = [layerSpanning(regionFrom(2, 8))];
+            renderStrip();
+
+            fireEvent.mouseDown(screen.getByRole('separator', { name: 'Region end' }), { button: 0, clientX: 160 });
+            fireEvent.mouseMove(window, { clientX: 460 });
+            KEYS.forEach(expectKeyboardToRevealAlone);
+
+            fireEvent.mouseMove(window, { clientX: 200 });
+            KEYS.forEach(expectHoverToReveal);
+            fireEvent.mouseUp(window);
+        });
+
+        it('are not shown merely because the device has no hover', () => {
+            mocks.layers = oneLayer();
+            renderStrip();
+
+            for (const label of KEYS) {
+                expect(key(label).className).not.toContain('hover:none');
+            }
+        });
+
+        it.each([
+            { space: 'free', end: 8 },
+            { space: 'covered', end: 24 },
+        ])('show the off sign of a layer that is off, taking no press at rest, with the space $space', ({ end }) => {
+            mocks.layers = [{ ...layerSpanning(regionFrom(2, end)), enabled: false }];
+            renderStrip();
+
+            expect(key('Enable layer')).not.toHaveClass('opacity-0');
+            expect(key('Enable layer')).toHaveClass('pointer-events-none', ...KEYBOARD_REVEAL);
+        });
+    });
+
+    describe('the region menu’s layer actions', () => {
+        const menu = () => within(screen.getByTestId('adjustment-layer-context-menu'));
+        const openRegionMenu = (enabled = true) => {
+            mocks.layers = [{ ...layerWithRegion(), enabled }];
+            renderStrip();
+            fireEvent.contextMenu(findRegionElement(), { clientX: 60, clientY: 10 });
+        };
+
+        it('follow the region’s own items', () => {
+            openRegionMenu();
+            const surface = screen.getByTestId('adjustment-layer-context-menu');
+            const items = Array.from(surface.querySelectorAll('button'), (item) => item.textContent);
+
+            expect(items).toEqual([
+                'Edit Layer Parameters…',
+                'Remove Region',
+                'Disable Layer',
+                'Affected Tracks…',
+                'Remove Layer',
+            ]);
+        });
+
+        it.each([
+            { enabled: true, label: 'Disable Layer' },
+            { enabled: false, label: 'Enable Layer' },
+        ])('switch the layer with $label and close the menu', ({ enabled, label }) => {
+            openRegionMenu(enabled);
+
+            fireEvent.click(menu().getByText(label));
+
+            expect(mocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+                type: 'toggleAdjustmentLayer',
+                payload: { layerId: 'L1' },
+            });
+            expect(screen.queryByTestId('adjustment-layer-context-menu')).not.toBeInTheDocument();
+        });
+
+        it('open the affected tracks of the layer', () => {
+            openRegionMenu();
+
+            fireEvent.click(menu().getByText('Affected Tracks…'));
+
+            expect(screen.getByRole('dialog', { name: /affected tracks for eq layer/i })).toBeInTheDocument();
+        });
+
+        it('remove the layer', () => {
+            openRegionMenu();
+
+            fireEvent.click(menu().getByText('Remove Layer'));
+
+            expect(mocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+                type: 'removeAdjustmentLayer',
+                payload: { layerId: 'L1' },
+            });
+        });
+    });
+
+    describe('the menu key on a layer key', () => {
+        it.each(
+            ['Disable layer', 'Affected tracks', 'Remove layer'].flatMap((label) => [
+                { label, chord: 'Shift+F10', init: { key: 'F10', shiftKey: true } },
+                { label, chord: 'ContextMenu', init: { key: 'ContextMenu' } },
+            ])
+        )('adds at the playhead from $label by $chord', ({ label, init }) => {
+            mocks.layers = [layerWithRegion()];
+            renderStrip();
+            const layerKey = screen.getByRole('button', { name: label });
+            layerKey.focus();
+
+            // A browser follows a menu key that nothing claimed with a context menu at no pointer position.
+            if (fireEvent.keyDown(layerKey, init)) {
+                fireEvent.contextMenu(layerKey, { clientX: 0, clientY: 0 });
+            }
+
+            const menu = within(screen.getByTestId('adjustment-layer-context-menu'));
+            expect(menu.getByText('Add Region at Playhead')).toBeInTheDocument();
+            expect(menu.queryByText('Add Region Here')).not.toBeInTheDocument();
+        });
+    });
+
+    describe('focus rings and forced-colour edges', () => {
+        const FORCED_EDGE = [
+            'forced-colors:outline-1',
+            'forced-colors:outline-solid',
+            'forced-colors:outline-[CanvasText]',
+            'forced-colors:-outline-offset-1',
+        ];
+
+        beforeEach(() => {
+            mocks.layers = [layerWithRegion()];
+        });
+
+        it('draw the row’s ring at full strength, with an inward outline for forced colours', () => {
+            renderStrip();
+            const row = screen.getByRole('row');
+
+            expect(row).toHaveClass(
+                'after:ring-ring',
+                'after:ring-inset',
+                'focus-visible:after:ring-1',
+                'focus-visible:outline-hidden',
+                'focus-visible:-outline-offset-2'
+            );
+            expect(row).not.toHaveClass('outline-none');
+        });
+
+        it.each(['Region start', 'Region end'])('draw the ring of %s inside, with an outline', (name) => {
+            renderStrip();
+            const edge = screen.getByRole('separator', { name });
+
+            expect(edge).toHaveClass(
+                'focus-visible:ring-1',
+                'focus-visible:ring-inset',
+                'focus-visible:ring-ring',
+                'focus-visible:outline-hidden',
+                'focus-visible:-outline-offset-2'
+            );
+            expect(edge).not.toHaveClass('outline-none');
+        });
+
+        it('give the region body an inset ring and an edge that forced colours keep', () => {
+            renderStrip();
+
+            expect(findRegionElement()).toHaveClass(
+                ...FORCED_EDGE,
+                'focus-visible:ring-inset',
+                'focus-visible:ring-ring',
+                'focus-visible:-outline-offset-2',
+                'forced-colors:focus-visible:outline-2'
+            );
+        });
+
+        it('give the whole-song band an edge that forced colours keep', () => {
+            mocks.layers = oneLayer();
+            renderStrip();
+
+            expect(screen.getByRole('row').querySelector('[data-full-range]')).toHaveClass(...FORCED_EDGE);
         });
     });
 
@@ -653,7 +907,7 @@ describe('AdjustmentLayerStrip', () => {
             holdLongEnough();
 
             expect(menu().getByText('Remove Region')).toBeInTheDocument();
-            expect(menu().queryByText('Remove Layer')).not.toBeInTheDocument();
+            expect(menu().queryByText('Add Region Here')).not.toBeInTheDocument();
         });
 
         it.each([
@@ -1271,12 +1525,9 @@ describe('AdjustmentLayerStrip', () => {
                 throw new TypeError('region cell not found');
             }
 
-            // A pointer-down focuses the nearest focusable ancestor, so a cell that can take focus
-            // would keep the row's onFocus from firing.
-            cell.focus();
-
-            expect(cell).not.toHaveAttribute('tabindex');
-            expect(cell).not.toHaveFocus();
+            // A pointer-down focuses the nearest focusable element at or above its target, so the row
+            // must be the first one over the cell for the click to land on the layer.
+            expect(cell.closest('[tabindex]')).toBe(screen.getByRole('row'));
         });
 
         it('draws the region’s top line on the handler-carrying band, never on the handler-free cell', () => {
@@ -1302,7 +1553,7 @@ describe('AdjustmentLayerStrip', () => {
 
             const menu = screen.getByTestId('adjustment-layer-context-menu');
             expect(within(menu).getByText('Remove Region')).toBeInTheDocument();
-            expect(within(menu).queryByText('Remove Layer')).not.toBeInTheDocument();
+            expect(within(menu).queryByText(/^Add Region/)).not.toBeInTheDocument();
         });
 
         it('opens the inspector on a double-click of a fade handle', () => {

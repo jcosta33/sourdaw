@@ -9,11 +9,9 @@ import {
     useState,
 } from 'react';
 
-import { Plus, Power, Settings2, Trash2, X } from 'lucide-react';
+import { X } from 'lucide-react';
 
 import { DawCompactCheckbox } from '#/components/daw/DawCompactCheckbox';
-import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
-import { DawMenuButton, DawMenuMutedRow, DawMenuSeparator } from '#/components/daw/DawMenuParts';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Dialog, DialogContent } from '#/components/ui/dialog';
@@ -22,6 +20,7 @@ import { useStore } from '#/infra/store/useStore';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { captureGestureBeat } from '#/modules/Transport/stores';
 import { cn } from '#/utils/Styles/cn';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
 import { keepFocusOnPress, releaseHeaderFocus } from '#/utils/UI/keepFocusOnPress';
 import {
     SIGNAL_TEXT_CLASS,
@@ -40,6 +39,13 @@ import {
 } from '../../stores/adjustmentLayer';
 import { trackStore, defaultTrackState } from '../../stores/trackStore';
 
+import {
+    computeLayerBands,
+    EMPTY_RANGE_SENTINEL,
+    findNameSpan,
+    isKeySpaceCovered,
+    type RegionDragPreview,
+} from './adjustmentLayerBands';
 import { AdjustmentLayerControls } from './AdjustmentLayerControls';
 import {
     handleLayerRowKeyDown,
@@ -48,22 +54,25 @@ import {
     MIN_REGION_BEATS,
     type RegionEdge,
 } from './adjustmentLayerKeyboard';
+import {
+    AdjustmentLayerMenu,
+    type AddRegionTarget,
+    type LayerMenuActions,
+    type OpenLayerMenu,
+} from './AdjustmentLayerMenu';
+import { AdjustmentLayerName } from './AdjustmentLayerName';
 import { AdjustmentRegionBand, type FadePreview } from './AdjustmentRegionBand';
 import { TimelineChromeSurface } from './TimelineChromeSurface';
 import { useWindowDrag } from './useWindowDrag';
+
+export { DEFAULT_FULL_RANGE_REGION, EMPTY_RANGE_SENTINEL } from './adjustmentLayerBands';
 
 type AdjustmentLayerStripProps = {
     pixelsPerBeat: number;
     scrollX: number;
 };
 
-/** Where the layer menu adds a region: under the pointer that opened it, or at the playhead. */
-type AddRegionTarget = { at: 'pointer'; beat: number } | { at: 'playhead' };
-
-type LayerContextMenu =
-    | { kind: 'none' }
-    | { kind: 'layer'; x: number; y: number; layer: AdjustmentLayer; addRegion: AddRegionTarget }
-    | { kind: 'region'; x: number; y: number; layer: AdjustmentLayer; region: AdjustmentRegion };
+type LayerContextMenu = { kind: 'none' } | OpenLayerMenu;
 
 type InspectorState = { layerId: string } | null;
 
@@ -108,9 +117,7 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX }: AdjustmentLayerStripPro
     const [contextMenu, setContextMenu] = useState<LayerContextMenu>({ kind: 'none' });
     const [inspector, setInspector] = useState<InspectorState>(null);
     const [tracksPicker, setTracksPicker] = useState<{ layerId: string } | null>(null);
-    const [dragPreview, setDragPreview] = useState<{ regionId: string; startBeat: number; endBeat: number } | null>(
-        null
-    );
+    const [dragPreview, setDragPreview] = useState<RegionDragPreview | null>(null);
     const [fadePreview, setFadePreview] = useState<FadePreview | null>(null);
     /** The region under a live drag, whose grips stay shown wherever the pointer goes. */
     const [draggedRegionId, setDraggedRegionId] = useState<string | null>(null);
@@ -185,7 +192,7 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX }: AdjustmentLayerStripPro
         // Using a plain closure variable (rather than reading dragPreview state
         // synced through an effect) avoids a one-commit lag when the final
         // mousemove and mouseup coalesce before React flushes the effect.
-        let lastPreview: { regionId: string; startBeat: number; endBeat: number } | null = null;
+        let lastPreview: RegionDragPreview | null = null;
 
         const handleMove = (deltaPx: number | null) => {
             if (deltaPx === null) {
@@ -389,6 +396,16 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX }: AdjustmentLayerStripPro
     ) =>
         handleRegionEdgeKeyDown(event, region, edge, (startBeat, endBeat) => moveRegion(region.id, startBeat, endBeat));
 
+    const menuActions: LayerMenuActions = {
+        toggleLayer,
+        editParameters: (layerId) => setInspector({ layerId }),
+        openAffectedTracks: (layerId) => setTracksPicker({ layerId }),
+        addRegionAtBeat,
+        setLayerMix,
+        removeLayer,
+        removeRegion,
+    };
+
     const inspectorLayer = inspector ? (layers.find((l) => l.id === inspector.layerId) ?? null) : null;
     const tabStopLayerId = layers.some((layer) => layer.id === focusedLayerId) ? focusedLayerId : layers[0]?.id;
 
@@ -439,111 +456,12 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX }: AdjustmentLayerStripPro
             </div>
 
             {contextMenu.kind !== 'none' ? (
-                <DawContextMenuSurface
-                    ref={menuRef}
-                    x={contextMenu.x}
-                    y={contextMenu.y}
+                <AdjustmentLayerMenu
+                    menu={contextMenu}
+                    menuRef={menuRef}
+                    actions={menuActions}
                     onClose={() => setContextMenu({ kind: 'none' })}
-                    data-testid="adjustment-layer-context-menu"
-                    className="min-w-[180px] p-1"
-                    role="menu"
-                >
-                    {contextMenu.kind === 'layer' ? (
-                        <>
-                            <DawMenuMutedRow className="px-2">{contextMenu.layer.name}</DawMenuMutedRow>
-                            <DawMenuButton
-                                leadingContent={<Power className="size-2.5" />}
-                                onClick={() => {
-                                    toggleLayer(contextMenu.layer.id);
-                                    setContextMenu({ kind: 'none' });
-                                }}
-                            >
-                                {contextMenu.layer.enabled ? 'Disable Layer' : 'Enable Layer'}
-                            </DawMenuButton>
-                            <DawMenuButton
-                                onClick={() => {
-                                    setInspector({ layerId: contextMenu.layer.id });
-                                    setContextMenu({ kind: 'none' });
-                                }}
-                            >
-                                Edit Parameters…
-                            </DawMenuButton>
-                            <DawMenuButton
-                                leadingContent={<Settings2 className="size-2.5" />}
-                                onClick={() => {
-                                    setTracksPicker({ layerId: contextMenu.layer.id });
-                                    setContextMenu({ kind: 'none' });
-                                }}
-                            >
-                                Affected Tracks…
-                            </DawMenuButton>
-                            <DawMenuButton
-                                leadingContent={<Plus className="size-2.5" />}
-                                onClick={() => {
-                                    const { addRegion, layer } = contextMenu;
-                                    // At the playhead the choice is the gesture, as Enter is on the row.
-                                    const beat = addRegion.at === 'pointer' ? addRegion.beat : captureGestureBeat();
-                                    addRegionAtBeat(layer.id, beat);
-                                    setContextMenu({ kind: 'none' });
-                                }}
-                            >
-                                {contextMenu.addRegion.at === 'pointer' ? 'Add Region Here' : 'Add Region at Playhead'}
-                            </DawMenuButton>
-                            <DawMenuSeparator />
-                            <DawMenuMutedRow className="px-2">Mix</DawMenuMutedRow>
-                            <div className="px-2 pb-1.5">
-                                <Slider
-                                    min={0}
-                                    max={1}
-                                    step={0.01}
-                                    value={[contextMenu.layer.mix]}
-                                    onValueChange={(values: number[]) => {
-                                        const next = values[0] ?? contextMenu.layer.mix;
-                                        setLayerMix(contextMenu.layer.id, next);
-                                    }}
-                                />
-                            </div>
-                            <DawMenuSeparator />
-                            <DawMenuButton
-                                tone="danger"
-                                leadingContent={<Trash2 className="size-2.5" />}
-                                onClick={() => {
-                                    removeLayer(contextMenu.layer.id);
-                                    setContextMenu({ kind: 'none' });
-                                }}
-                            >
-                                Remove Layer
-                            </DawMenuButton>
-                        </>
-                    ) : null}
-                    {contextMenu.kind === 'region' ? (
-                        <>
-                            <DawMenuMutedRow className="px-2">
-                                Region: {contextMenu.region.startBeat.toFixed(1)}–
-                                {contextMenu.region.endBeat.toFixed(1)}
-                            </DawMenuMutedRow>
-                            <DawMenuButton
-                                onClick={() => {
-                                    setInspector({ layerId: contextMenu.layer.id });
-                                    setContextMenu({ kind: 'none' });
-                                }}
-                            >
-                                Edit Layer Parameters…
-                            </DawMenuButton>
-                            <DawMenuSeparator />
-                            <DawMenuButton
-                                tone="danger"
-                                leadingContent={<Trash2 className="size-2.5" />}
-                                onClick={() => {
-                                    removeRegion(contextMenu.layer.id, contextMenu.region.id);
-                                    setContextMenu({ kind: 'none' });
-                                }}
-                            >
-                                Remove Region
-                            </DawMenuButton>
-                        </>
-                    ) : null}
-                </DawContextMenuSurface>
+                />
             ) : null}
 
             {inspectorLayer ? (
@@ -574,7 +492,7 @@ type AdjustmentLayerRowProps = {
     scrollX: number;
     /** Measured width of the strip, used to cull off-screen regions. */
     laneWidth: number;
-    dragPreview: { regionId: string; startBeat: number; endBeat: number } | null;
+    dragPreview: RegionDragPreview | null;
     fadePreview: FadePreview | null;
     draggedRegionId: string | null;
     isTabStop: boolean;
@@ -629,7 +547,6 @@ const AdjustmentLayerRow = ({
     onLayerLongPress,
     onRegionLongPress,
 }: AdjustmentLayerRowProps): ReactElement => {
-    const regions = layer.regions.length > 0 ? layer.regions : DEFAULT_FULL_RANGE_REGION;
     const [focusedRegionId, setFocusedRegionId] = useState<string | null>(null);
     const longPress = useLongPress();
 
@@ -652,50 +569,7 @@ const AdjustmentLayerRow = ({
         });
     };
 
-    // A focused band stays mounted wherever it sits: unmounting it would drop the focus.
-    const rightBound = laneWidth > 0 ? laneWidth : Infinity;
-    const bands = regions.map((region) => {
-        let liveRegion = { startBeat: region.startBeat, endBeat: region.endBeat };
-        if (region === EMPTY_RANGE_SENTINEL) {
-            // No regions means the whole song, so the band runs to the lane's right end once that is measured.
-            if (laneWidth > 0) {
-                liveRegion.endBeat = (laneWidth + scrollX) / pixelsPerBeat;
-            }
-        } else if (dragPreview && dragPreview.regionId === region.id) {
-            liveRegion = { startBeat: dragPreview.startBeat, endBeat: dragPreview.endBeat };
-        }
-        const left = liveRegion.startBeat * pixelsPerBeat - scrollX;
-        const width = Math.max(4, (liveRegion.endBeat - liveRegion.startBeat) * pixelsPerBeat);
-        const isInView = left + width > 0 && left < rightBound;
-        return { region, liveRegion, left, width, isInView };
-    });
-    const [nameBand] = bands.filter((band) => band.isInView).sort((first, second) => first.left - second.left);
-
-    let nameElement = (
-        <span
-            aria-hidden="true"
-            className="pointer-events-none absolute left-0 top-0 max-w-full truncate px-1 text-[11px] leading-5 text-text-tertiary"
-        >
-            {layer.name}
-        </span>
-    );
-    if (nameBand) {
-        const visibleLeft = Math.max(0, nameBand.left);
-        const visibleRight = Math.min(rightBound, nameBand.left + nameBand.width);
-        nameElement = (
-            <span
-                aria-hidden="true"
-                className={cn(
-                    // Inset by the width of the widest grip at the region's end, on both sides.
-                    'pointer-events-none absolute top-0 truncate px-2 text-[11px] font-medium leading-5',
-                    SIGNAL_TEXT_CLASS
-                )}
-                style={{ ...signalColorStyle(layer.color), left: visibleLeft, width: visibleRight - visibleLeft }}
-            >
-                {layer.name}
-            </span>
-        );
-    }
+    const bands = computeLayerBands(layer, { pixelsPerBeat, scrollX, laneWidth, dragPreview });
 
     return (
         <div
@@ -705,7 +579,8 @@ const AdjustmentLayerRow = ({
             aria-keyshortcuts="Enter ContextMenu Shift+F10"
             // Clip, not hidden, so that focusing a band out of view scrolls nothing. The focus ring is its own
             // layer, above the region bands.
-            className="group/layer absolute left-0 right-0 overflow-clip outline-none after:pointer-events-none after:absolute after:inset-0 after:z-20 after:ring-inset after:ring-border-focus/70 focus-visible:after:ring-1"
+            // Forced colours drop the ring, which is a shadow, so the row keeps an outline, drawn inwards.
+            className="group/layer absolute left-0 right-0 overflow-clip focus-visible:outline-hidden focus-visible:-outline-offset-2 after:pointer-events-none after:absolute after:inset-0 after:z-20 after:ring-inset after:ring-ring focus-visible:after:ring-1"
             style={{ top: yOffset, height: ROW_HEIGHT }}
             onClick={(e) => onLaneClick(e, layer)}
             onPointerDown={startLongPress}
@@ -741,7 +616,9 @@ const AdjustmentLayerRow = ({
                 onToggleEnabled={onToggleEnabled}
                 onOpenAffectedTracks={onOpenAffectedTracks}
                 onRemoveLayer={onRemoveLayer}
+                isCovered={isKeySpaceCovered(bands, laneWidth)}
             />
+            {/* A focused band stays mounted wherever it sits: unmounting it would drop the focus. */}
             {bands.map(({ region, liveRegion, left, width, isInView }) => {
                 if (!isInView && region.id !== focusedRegionId) {
                     return null;
@@ -759,7 +636,8 @@ const AdjustmentLayerRow = ({
                             key={`${layer.id}-full`}
                             data-full-range=""
                             className={cn(
-                                'pointer-events-none absolute top-px bottom-px rounded-sm',
+                                'pointer-events-none absolute top-px bottom-px rounded-sm forced-colors:-outline-offset-1',
+                                FORCED_EDGE_CLASS_NAME,
                                 SIGNAL_TINT_CLASS,
                                 SIGNAL_TOP_LINE_CLASS
                             )}
@@ -790,24 +668,10 @@ const AdjustmentLayerRow = ({
                     />
                 );
             })}
-            {nameElement}
+            <AdjustmentLayerName name={layer.name} color={layer.color} span={findNameSpan(bands, laneWidth)} />
         </div>
     );
 };
-
-// Sentinel used to render a full-range band for layers without explicit regions.
-// Frozen because it is a shared singleton: any path that writes to a region's
-// startBeat/endBeat would otherwise mutate this object for every layer.
-// Exported for the freeze regression test.
-export const EMPTY_RANGE_SENTINEL: AdjustmentRegion = Object.freeze({
-    id: '__sentinel__',
-    startBeat: 0,
-    endBeat: 200,
-    blend: 1,
-    fadeInBeats: 0,
-    fadeOutBeats: 0,
-});
-export const DEFAULT_FULL_RANGE_REGION: readonly AdjustmentRegion[] = Object.freeze([EMPTY_RANGE_SENTINEL]);
 
 type AdjustmentLayerParamEditorProps = {
     layer: AdjustmentLayer;
