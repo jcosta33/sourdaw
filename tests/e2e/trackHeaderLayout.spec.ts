@@ -710,15 +710,17 @@ async function expectOneLineRow(page: Page, app: FrameLocator, audio: Locator, m
     await pointAway(app);
 }
 
-/** Tests hide scrollbars; a shown one takes 11px of the list, which the padding stands in for. */
+/**
+ * A shown scrollbar takes 11px of the list. Padding stands in for whatever part of that the browser has not
+ * reserved: a second 11px beside a reserved one would leave a row no window draws, too narrow for five keys.
+ */
 async function expectOneLineRowBesideScrollbar(page: Page, app: FrameLocator, audio: Locator, midi: Locator) {
     await expectOneLineRow(page, app, audio, midi);
     const scroller = app.getByRole('grid', { name: 'Track list', exact: true }).locator('..');
-    const fullWidth = (await bounds(audio)).width;
     await scroller.evaluate((element) => {
-        element.style.paddingRight = '11px';
+        element.style.paddingRight = `${Math.max(0, 11 - (element.offsetWidth - element.clientWidth))}px`;
     });
-    await expect.poll(async () => fullWidth - (await bounds(audio)).width).toBeCloseTo(11, 1);
+    await expect.poll(async () => (await bounds(scroller)).width - (await bounds(audio)).width).toBeCloseTo(11, 1);
     await expectOneLineRow(page, app, audio, midi);
     await scroller.evaluate((element) => {
         element.style.paddingRight = '';
@@ -1177,7 +1179,8 @@ async function expectHoveredRow(row: Locator, trackName: string): Promise<number
 
 /**
  * With every key lit and the lanes shown, the row stays on one line and whole at a narrow width, either side of
- * the width where its layout changes (a 206px column) and at 200px; hovered at the first wide one, More fits too.
+ * the width where its layout changes and at 200px; hovered at a wide one, More fits too. The layout changes at a
+ * 206px column, and at that plus whatever the list reserves for its scrollbar.
  */
 async function expectWholeRowAcrossWidths(page: Page, app: FrameLocator, scale: number, row: Locator): Promise<void> {
     const lit = ['arm', 'monitor', 'mute', 'solo'] as const;
@@ -1192,16 +1195,20 @@ async function expectWholeRowAcrossWidths(page: Page, app: FrameLocator, scale: 
         await expectOneLine(row);
     };
     await dragColumn(page, app, scale, [136, 204, 209, 200], whole);
-    // The last narrow widths and the first wide one, each exactly.
+    // The last narrow widths and the first wide one, each exactly, without a scrollbar's room and with it.
     const handle = app.getByRole('separator', { name: 'Resize track list' });
-    for (const width of [205, 207, 206]) {
+    const reserved = await app
+        .getByRole('grid', { name: 'Track list', exact: true })
+        .locator('..')
+        .evaluate((element) => element.offsetWidth - element.clientWidth);
+    for (const width of [205, 207, 206, 205 + reserved, 207 + reserved, 206 + reserved]) {
         await dragColumn(page, app, scale, [width], async () => {
             await expect(handle).toHaveAttribute('aria-valuenow', String(width));
             await whole();
         });
     }
     await expectRestingKeysStay(app, row, lit);
-    await dragColumn(page, app, scale, [209], whole);
+    await dragColumn(page, app, scale, [209 + reserved], whole);
     await row.hover({ position: { x: 4, y: 8 } });
     await expectDrawnKey(trackControl(row, 'more'), true, 'More joins every other key');
     await whole();
