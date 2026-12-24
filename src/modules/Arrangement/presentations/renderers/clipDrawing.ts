@@ -222,7 +222,7 @@ function layOutClip(
         selected,
         covers: stacking && stacking.covers.length > 0 ? stacking.covers : null,
         ground: palette[ground],
-        cutLeft: cutsLeftSide(clip, stacking),
+        cutLeft: cutsLeftSide(clip, stacking, right - left, dpr),
         cutRight: cutsRightSide(stacking, right - left, dpr),
         dpr,
         left,

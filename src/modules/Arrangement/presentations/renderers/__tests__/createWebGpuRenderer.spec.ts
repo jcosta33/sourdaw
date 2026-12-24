@@ -4079,6 +4079,19 @@ describe('createWebGpuRenderer cuts down the sides of a covering clip', () => {
     });
 
     it.each([
+        { case: 'just under', dpr: 1, endBeat: 2.04, cuts: [] },
+        { case: 'exactly', dpr: 1, endBeat: 2.08, cuts: [[50, 1, 1]] },
+        { case: 'just under', dpr: 2, endBeat: 2.06, cuts: [] },
+        { case: 'exactly', dpr: 2, endBeat: 2.08, cuts: [[100, 2, 1]] },
+    ])('cuts the left side only from a clip 2 CSS px wide: $case at ratio $dpr', async ({ dpr, endBeat, cuts }) => {
+        set_device_pixel_ratio(dpr);
+
+        const rects = await draw(row_of([clip_at('under', 0, 8), clip_at('narrow', 2, endBeat)]));
+
+        expect(cuts_in(rects, dpr)).toEqual(cuts);
+    });
+
+    it.each([
         {
             dpr: 1,
             cuts: [

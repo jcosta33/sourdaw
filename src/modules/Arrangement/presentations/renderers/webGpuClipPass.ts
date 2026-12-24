@@ -89,7 +89,7 @@ function layOutClip(
         trackHeight: row.height,
         covers: stacking && stacking.covers.length > 0 ? stacking.covers : null,
         ground: palette[row.ground],
-        cutLeft: cutsLeftSide(clip, stacking),
+        cutLeft: cutsLeftSide(clip, stacking, box.right - box.left, dpr),
         cutRight: cutsRightSide(stacking, box.right - box.left, dpr),
         fade: clipFade(muted, clip.isGhost ?? false),
         muted,

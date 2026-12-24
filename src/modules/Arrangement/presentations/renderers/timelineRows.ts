@@ -137,6 +137,8 @@ export function trackRowGround(kind: TrackRenderModel['kind']): RowGround {
     return kind === 'folder' ? 'folderLane' : 'lane';
 }
 
+/** A clip narrower than this takes no cut down its left side, which would leave nothing of it. */
+const MIN_LEFT_CUT_CLIP_CSS_PX = 2;
 /** A clip narrower than this takes no cut down its right side. */
 const MIN_RIGHT_CUT_CLIP_CSS_PX = 4;
 
@@ -273,11 +275,13 @@ export function drawnClipRight({ startBeat, endBeat }: BeatSpan, view: DeviceVie
 
 /**
  * A cut is a line in the row's ground just inside a clip's side, where that side lies on an
- * earlier-drawn clip. Its left side does when the cover starts with the clip.
+ * earlier-drawn clip. Its left side does when the cover starts with the clip. `width` is the
+ * clip's drawn width in device px.
  */
-export function cutsLeftSide(clip: BeatSpan, stacking: ClipStacking | undefined): boolean {
+export function cutsLeftSide(clip: BeatSpan, stacking: ClipStacking | undefined, width: number, dpr: number): boolean {
     const cover = stacking?.covers[0];
-    return cover !== undefined && cover.startBeat <= clip.startBeat + SAME_BEAT;
+    const startsCovered = cover !== undefined && cover.startBeat <= clip.startBeat + SAME_BEAT;
+    return startsCovered && width >= MIN_LEFT_CUT_CLIP_CSS_PX * dpr;
 }
 
 /** Whether a clip drawn `width` device px wide takes a cut down its right side. */
