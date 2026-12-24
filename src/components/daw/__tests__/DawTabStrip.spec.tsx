@@ -538,6 +538,17 @@ describe('DawTabStrip reveal on selection', () => {
         expect(metrics.scrollLeft).toBe(44);
     });
 
+    it('clears only the arrow width on the browser strip, so a revealed tab stays clear of the fade', () => {
+        const metrics = mockScrollMetrics({ scrollWidth: 600, clientWidth: 300, scrollLeft: 0 });
+        mockTabPositions({ Gamma: [320, 420] });
+        const { rerender } = renderStrip({ activeId: 'a', size: 'browser' });
+
+        rerender({ activeId: 'c', size: 'browser' });
+
+        // Gamma ends at 420; it must clear the 24px arrow at 276, so 144px of scroll.
+        expect(metrics.scrollLeft).toBe(144);
+    });
+
     it('leaves the scroll position alone when the selected tab is already visible', () => {
         const metrics = mockScrollMetrics({ scrollWidth: 600, clientWidth: 300, scrollLeft: 40 });
         mockTabPositions({ Beta: [60, 160] });

@@ -63,6 +63,11 @@ const tabStateClassName = (selected: boolean): string =>
 const ARROW_WIDTH_PX = 24;
 /** Where the scroller's fade ends and it is fully opaque; a revealed tab is kept clear of it. */
 const EDGE_FADE_PX = 36;
+
+// The browser's tabs sit under narrower arrows, so their fade covers only the arrow itself.
+const edgeFadePx = (size: DawTabStripSize): number => (size === 'browser' ? ARROW_WIDTH_PX : EDGE_FADE_PX);
+const scrollPaddingClassName = (size: DawTabStripSize): string => (size === 'browser' ? 'scroll-px-6' : 'scroll-px-9');
+
 const SCROLL_STEP_PX = 80;
 const EDGE_EPSILON_PX = 1;
 
@@ -90,15 +95,15 @@ const targetIndexForKey = (key: string, currentIndex: number, count: number): nu
 
 // Scrolls only this strip. `scrollIntoView` would also scroll every ancestor that clips the tab.
 // The browser clamps the assignment, so the first and last tab never overshoot.
-const revealTab = (scroller: HTMLElement, tab: HTMLElement): void => {
+const revealTab = (scroller: HTMLElement, tab: HTMLElement, fadePx: number): void => {
     const scrollerBox = scroller.getBoundingClientRect();
     const tabBox = tab.getBoundingClientRect();
-    const hiddenLeft = scrollerBox.left + EDGE_FADE_PX - tabBox.left;
+    const hiddenLeft = scrollerBox.left + fadePx - tabBox.left;
     if (hiddenLeft > 0) {
         scroller.scrollLeft -= hiddenLeft;
         return;
     }
-    const hiddenRight = tabBox.right - (scrollerBox.right - EDGE_FADE_PX);
+    const hiddenRight = tabBox.right - (scrollerBox.right - fadePx);
     if (hiddenRight > 0) {
         scroller.scrollLeft += hiddenRight;
     }
@@ -106,16 +111,14 @@ const revealTab = (scroller: HTMLElement, tab: HTMLElement): void => {
 
 type ScrollEdges = { canScrollLeft: boolean; canScrollRight: boolean };
 
-// Fades only the sides that have hidden tabs. Each fade is transparent under its arrow and opaque by EDGE_FADE_PX.
-const edgeMaskStyle = ({ canScrollLeft, canScrollRight }: ScrollEdges): CSSProperties | undefined => {
+// Fades only the sides that have hidden tabs. Each fade is transparent under its arrow and opaque by fadePx.
+const edgeMaskStyle = ({ canScrollLeft, canScrollRight }: ScrollEdges, fadePx: number): CSSProperties | undefined => {
     if (!canScrollLeft && !canScrollRight) {
         return undefined;
     }
-    const leftStop = canScrollLeft
-        ? `transparent 0, transparent ${ARROW_WIDTH_PX}px, #000 ${EDGE_FADE_PX}px`
-        : '#000 0';
+    const leftStop = canScrollLeft ? `transparent 0, transparent ${ARROW_WIDTH_PX}px, #000 ${fadePx}px` : '#000 0';
     const rightStop = canScrollRight
-        ? `#000 calc(100% - ${EDGE_FADE_PX}px), transparent calc(100% - ${ARROW_WIDTH_PX}px), transparent 100%`
+        ? `#000 calc(100% - ${fadePx}px), transparent calc(100% - ${ARROW_WIDTH_PX}px), transparent 100%`
         : '#000 100%';
     const mask = `linear-gradient(to right, ${leftStop}, ${rightStop})`;
     return { maskImage: mask, WebkitMaskImage: mask };
@@ -160,14 +163,19 @@ const useScrollEdges = (scrollRef: RefObject<HTMLDivElement | null>, itemKey: st
     return edges;
 };
 
-const useRevealSelectedTab = (scrollRef: RefObject<HTMLDivElement | null>, activeId: string, itemKey: string): void => {
+const useRevealSelectedTab = (
+    scrollRef: RefObject<HTMLDivElement | null>,
+    activeId: string,
+    itemKey: string,
+    fadePx: number
+): void => {
     useEffect(() => {
         const scroller = scrollRef.current;
         const selected = scroller?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
         if (scroller && selected) {
-            revealTab(scroller, selected);
+            revealTab(scroller, selected, fadePx);
         }
-    }, [scrollRef, activeId, itemKey]);
+    }, [scrollRef, activeId, itemKey, fadePx]);
 };
 
 type TabFocusHandlers = {
@@ -281,7 +289,8 @@ export const DawTabStrip = <TId extends string>({
     const tabStopId = items.some((item) => item.id === activeId) ? activeId : items[0]?.id;
     const itemKey = items.map((item) => item.id).join('\n');
     const { canScrollLeft, canScrollRight } = useScrollEdges(scrollRef, itemKey);
-    useRevealSelectedTab(scrollRef, activeId, itemKey);
+    const fadePx = edgeFadePx(size);
+    useRevealSelectedTab(scrollRef, activeId, itemKey, fadePx);
     const { handleTabFocus, handleTabBlur } = useTabFocusRecovery(scrollRef, itemKey);
 
     const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>): void => {
@@ -311,8 +320,12 @@ export const DawTabStrip = <TId extends string>({
                     ref={scrollRef}
                     role="tablist"
                     aria-label={label}
-                    style={edgeMaskStyle({ canScrollLeft, canScrollRight })}
-                    className={cn('flex scroll-px-9 gap-0.5 overflow-x-auto scrollbar-none', scrollerClassName)}
+                    style={edgeMaskStyle({ canScrollLeft, canScrollRight }, fadePx)}
+                    className={cn(
+                        'flex gap-0.5 overflow-x-auto scrollbar-none',
+                        scrollPaddingClassName(size),
+                        scrollerClassName
+                    )}
                 >
                     {items.map((item) => {
                         const Icon = item.icon;
