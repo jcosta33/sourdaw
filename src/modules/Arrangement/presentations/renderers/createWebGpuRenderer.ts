@@ -486,11 +486,11 @@ export async function createWebGpuRenderer(canvas: HTMLCanvasElement): Promise<T
 
             const addLabel: AddTimelineLabel = (text, font, fill, xCssPx, baselineYCssPx, maxWidthCssPx) => {
                 if (labelBindGroups.length >= labelLimit) {
-                    return;
+                    return 0;
                 }
                 const label = labelCache.acquire({ text, font, fill, maxWidthCssPx, dpr });
                 if (!label) {
-                    return;
+                    return 0;
                 }
 
                 // Snap to whole device pixels and take the quad's size straight
@@ -515,6 +515,8 @@ export async function createWebGpuRenderer(canvas: HTMLCanvasElement): Promise<T
                     h
                 );
                 labelBindGroups.push(label.bindGroup);
+                // The raster starts left of the pen by the ink that overhangs it.
+                return (label.widthDevicePx + label.offsetXDevicePx) / dpr;
             };
 
             const automation = createWebGpuInlineAutomationPass(model, size, batch, palette);

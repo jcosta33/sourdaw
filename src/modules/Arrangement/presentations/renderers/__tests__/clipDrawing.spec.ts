@@ -1235,3 +1235,87 @@ describe('drawClip in a row of overlapping clips', () => {
         expect(under!.labels).toEqual([]);
     });
 });
+
+describe('drawClip under a name in a short row', () => {
+    /** The fill style of each waveform and bar paint, and where the context stood when it was made. */
+    const draw = (rowHeight: number, changes: Partial<ClipRenderModel> = {}) => {
+        const gradients: { from: number; to: number; stops: [number, string][] }[] = [];
+        const painted: { style: unknown; at: number }[] = [];
+        let origin = 0;
+        const ctx = {
+            globalAlpha: 1,
+            fillStyle: '' as unknown,
+            strokeStyle: '' as unknown,
+            lineWidth: 1,
+            font: '',
+            beginPath: vi.fn(),
+            closePath: vi.fn(),
+            moveTo: vi.fn(),
+            lineTo: vi.fn(),
+            arc: vi.fn(),
+            rect: vi.fn(),
+            roundRect: vi.fn(),
+            clip: vi.fn(),
+            setLineDash: vi.fn(),
+            save: vi.fn(),
+            restore: vi.fn(),
+            fillRect: vi.fn(),
+            fillText: vi.fn(),
+            translate: vi.fn((x: number) => {
+                origin += x;
+            }),
+            createLinearGradient: vi.fn((from: number, _y0: number, to: number) => {
+                const gradient = { from, to, stops: [] as [number, string][] };
+                gradients.push(gradient);
+                return { ...gradient, addColorStop: (at: number, css: string) => gradient.stops.push([at, css]) };
+            }),
+            fill: vi.fn(() => painted.push({ style: ctx.fillStyle, at: origin })),
+            stroke: vi.fn(() => painted.push({ style: ctx.strokeStyle, at: origin })),
+            measureText: vi.fn(() => ({ width: 30 })),
+        };
+        const clip = create_audio_clip({ name: 'Veiled', startBeat: 0, endBeat: 8, ...changes });
+        drawClip(ctx as unknown as CanvasRenderingContext2D, clip, create_test_model(), 0, rowHeight);
+        return { painted, gradients, ctx };
+    };
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        mocks.getCachedAudioBuffer.mockReturnValue(create_test_audio_buffer(48_000, 480_000));
+        mocks.getCachedAudioBufferWaveformPeaks.mockReturnValue(new Float32Array([0.6, 0.6, 0.6, 0.6]));
+        applyTimelineTestTokens();
+    });
+    afterEach(removeTimelineTestTokens);
+
+    it('thins the waveform behind the name and returns to full over its last 6 px', () => {
+        const { painted, gradients } = draw(24);
+
+        const veil = gradients.find((gradient) => gradient.from !== gradient.to)!;
+        expect([veil.from, veil.to]).toEqual([-6, 0]);
+        const content = readTimelinePalette().clipInk('#000', 'rest').content;
+        const [red, green, blue] = content.rgba.map((channel) => Math.round(channel * 255));
+        expect(veil.stops).toEqual([
+            [0, `rgba(${red}, ${green}, ${blue}, 0.38)`],
+            [1, content.css],
+        ]);
+        // The box ends 3 px after the 30 px name, which starts 6 px in.
+        expect(painted.some((paint) => typeof paint.style === 'object' && paint.at === 39)).toBe(true);
+    });
+
+    it('thins the placeholder bars of a loading clip the same way', () => {
+        mocks.getCachedAudioBuffer.mockReturnValue(null);
+
+        const { painted } = draw(24);
+
+        expect(painted.some((paint) => typeof paint.style === 'object' && paint.at === 39)).toBe(true);
+    });
+
+    it.each([
+        { case: 'a 30 px row', rowHeight: 30, changes: {} },
+        { case: 'a clip with no room for its name', rowHeight: 24, changes: { endBeat: 0.4 } },
+    ])('draws the waveform whole in $case', ({ rowHeight, changes }) => {
+        const { gradients, ctx } = draw(rowHeight, changes);
+
+        expect(gradients.filter((gradient) => gradient.from !== gradient.to)).toEqual([]);
+        expect(ctx.translate).not.toHaveBeenCalledWith(39, 0);
+    });
+});

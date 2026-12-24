@@ -11,7 +11,8 @@ import { drawClip } from '../clipDrawing';
 import { readTimelinePalette } from '../timelinePalette';
 
 vi.mock('#/modules/AudioEngine/useCases', () => ({
-    getCachedAudioBuffer: () => ({ sampleRate: 48_000, length: 480_000 }),
+    getCachedAudioBuffer: ({ bufferId }: { bufferId: string }) =>
+        bufferId === 'loading' ? null : { sampleRate: 48_000, length: 480_000 },
     getCachedAudioBufferWaveformPeaks: ({ numBins }: { numBins: number }) => new Float32Array(numBins).fill(0.6),
 }));
 
@@ -31,20 +32,19 @@ describe('waveformGeometry', () => {
     });
 });
 
-/** One paint of a clip: the CSS ink it used, or the two ends of a body gradient, and its alpha. */
+/** One paint of a clip: the CSS ink it used, or the two ends of a gradient, and its alpha. */
 type Paint = { kind: 'body' | 'waveform' | 'note' | 'name' | 'stroke'; inks: string[]; alpha: number };
 
-function paintsOf(clip: ClipRenderModel, model: TimelineRenderModel, trackMuted: boolean): Paint[] {
+/** A gradient as the draw made it: down the clip for a body, across it for a name's veil. */
+type Gradient = { down: boolean; stops: string[]; addColorStop: (at: number, css: string) => void };
+
+const isBodyGradient = (ink: unknown): boolean => typeof ink === 'object' && (ink as Gradient).down;
+
+function paintsOf(clip: ClipRenderModel, model: TimelineRenderModel, trackMuted: boolean, rowHeight = 80): Paint[] {
     const paints: Paint[] = [];
-    let gradientStops: string[] = [];
     const saved: number[] = [];
-    const gradient = {
-        addColorStop: (_at: number, css: string) => {
-            gradientStops.push(css);
-        },
-    };
     const paint = (kind: Paint['kind'], ink: unknown): void => {
-        const inks = ink === gradient ? gradientStops : [String(ink)];
+        const inks = typeof ink === 'object' ? (ink as Gradient).stops : [String(ink)];
         paints.push({ kind, inks, alpha: ctx.globalAlpha });
     };
     const ctx = {
@@ -68,14 +68,14 @@ function paintsOf(clip: ClipRenderModel, model: TimelineRenderModel, trackMuted:
         restore: () => {
             ctx.globalAlpha = saved.pop() ?? ctx.globalAlpha;
         },
-        createLinearGradient: () => {
-            gradientStops = [];
-            return gradient;
+        createLinearGradient: (fromX: number, _fromY: number, toX: number): Gradient => {
+            const stops: string[] = [];
+            return { down: fromX === toX, stops, addColorStop: (_at, css) => stops.push(css) };
         },
-        fill: () => paint(ctx.fillStyle === gradient ? 'body' : 'waveform', ctx.fillStyle),
+        fill: () => paint(isBodyGradient(ctx.fillStyle) ? 'body' : 'waveform', ctx.fillStyle),
         fillRect: (_x: number, _y: number, _w: number, height: number) => {
-            if (ctx.fillStyle === gradient) {
-                paint('body', gradient);
+            if (isBodyGradient(ctx.fillStyle)) {
+                paint('body', ctx.fillStyle);
             } else if (height > 1) {
                 paint('note', ctx.fillStyle);
             }
@@ -84,7 +84,7 @@ function paintsOf(clip: ClipRenderModel, model: TimelineRenderModel, trackMuted:
         fillText: () => paint('name', ctx.fillStyle),
         measureText: () => ({ width: 10 }),
     };
-    drawClip(ctx as unknown as CanvasRenderingContext2D, clip, model, 0, 80, trackMuted);
+    drawClip(ctx as unknown as CanvasRenderingContext2D, clip, model, 0, rowHeight, trackMuted);
     return paints;
 }
 
@@ -164,9 +164,9 @@ const LOOKS = {
 type Look = { muted?: boolean; trackMuted?: boolean; ghost?: boolean; selected?: boolean };
 
 /** Both kinds of clip, plain and as a linked instance, which has its own outline. */
-function drawnLook(color: string, look: Look, changes: Partial<ClipRenderModel> = {}): Paint[] {
+function drawnLook(color: string, look: Look, changes: Partial<ClipRenderModel> = {}, rowHeight?: number): Paint[] {
     const clip = clipOf(color, { muted: look.muted ?? false, isGhost: look.ghost, ...changes });
-    return paintsOf(clip, modelOf(look.selected ?? false), look.trackMuted ?? false);
+    return paintsOf(clip, modelOf(look.selected ?? false), look.trackMuted ?? false, rowHeight);
 }
 
 const COLOURS = [...new Set([...TRACK_COLOR_PALETTE, ...SECTION_COLORS, ...TRACK_COLOR_PRESETS])];
@@ -219,6 +219,23 @@ describe.each(['dark', 'light'] as const)('a clip as drawn over its lane in the 
             expect(outlines.length).toBeGreaterThan(0);
             for (const outline of outlines) {
                 expect(worst(outline, grounds(audio)), `outline, ${name}`).toBeGreaterThanOrEqual(3);
+            }
+        }
+    });
+
+    it.each(COLOURS)('keeps the name of a %s clip readable over its waveform in a short row', (color) => {
+        for (const [name, look] of Object.entries(LOOKS)) {
+            for (const audioBufferId of ['buffer', 'loading']) {
+                const paints = drawnLook(color, look, { audioBufferId }, 24);
+                const text = paints.find((paint) => paint.kind === 'name')!;
+                // The bars are the one stroke in the gradient; the waveform is the one fill.
+                const under = paints.find((paint) => paint.kind !== 'body' && paint.inks.length === 2)!;
+
+                for (const ground of grounds(paints)) {
+                    const behind = over(rgbaOf(under.inks[0]!), under.alpha, ground);
+                    const onIt = over(rgbaOf(text.inks[0]!), text.alpha, behind);
+                    expect(contrast(onIt, behind), `${name}, ${audioBufferId}`).toBeGreaterThanOrEqual(4.5);
+                }
             }
         }
     });

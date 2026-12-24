@@ -25,14 +25,29 @@ const SOLID_SEAM_SPACING_CSS_PX = 16;
 
 /**
  * How far a clip's body, and its waveform, bars, fades and loop marks, are faded over the lane.
- * Notes and outlines never are: a merged run of notes is already drawn see-through.
+ * Notes and outlines never are: a merged run of notes is already drawn see-through. `underName` is
+ * what is left of the waveform or bars behind a name in a short row.
  */
-export type ClipFade = { body: number; content: number };
+export type ClipFade = { body: number; content: number; underName: number };
 
-const PLAYING_FADE: ClipFade = { body: 1, content: 1 };
-// The content cannot go under 0.75 and keep a waveform at 3:1 on the light theme.
-const MUTED_FADE: ClipFade = { body: 0.38, content: 0.8 };
-const GHOST_FADE: ClipFade = { body: 0.4, content: 0.8 };
+// The content cannot go under 0.75 and keep a waveform at 3:1 on the light theme. Each `underName`
+// is the most that keeps the name at 4.5:1 on the stock colour it is hardest to read on.
+const PLAYING_FADE: ClipFade = { body: 1, content: 1, underName: 0.38 };
+const MUTED_FADE: ClipFade = { body: 0.38, content: 0.8, underName: 0.17 };
+const GHOST_FADE: ClipFade = { body: 0.4, content: 0.8, underName: 0.6 };
+
+/** Rows lower than this have their name over the waveform. */
+export const NAME_VEIL_ROW_HEIGHT_CSS_PX = 30;
+/** How far past each end of the name the waveform is thinned. */
+export const NAME_VEIL_PAD_CSS_PX = 3;
+/** The stretch at the right of that box over which the waveform returns. */
+export const NAME_VEIL_FADE_CSS_PX = 6;
+
+/** The share of the waveform or bars drawn at `x`, for a name's box ending at `boxRight`. */
+export function shareUnderName(x: number, boxRight: number, fadeWidth: number, underName: number): number {
+    const returned = Math.max(0, Math.min(1, (x - (boxRight - fadeWidth)) / fadeWidth));
+    return underName + (1 - underName) * returned;
+}
 const MAX_HINT_BARS = 80;
 /** The note area of the shortest track row; a shorter lane has none to speak of. */
 const MIN_WAVEFORM_AREA_CSS_PX = 6;

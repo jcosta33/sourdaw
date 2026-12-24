@@ -63,6 +63,22 @@ export function fitClipLabel(context: TextMeasurer, text: string, maxWidthCssPx:
     return fitted;
 }
 
+const fittedWidths = new Map<string, number>();
+
+/** The width of an already fitted label in the context's current font, measured once. */
+export function measureFittedLabel(context: TextMeasurer, text: string): number {
+    const key = `${context.font}\u0000${text}`;
+    let width = fittedWidths.get(key);
+    if (width === undefined) {
+        width = context.measureText(text).width;
+        if (fittedWidths.size >= MAX_FITTED_LABELS) {
+            fittedWidths.clear();
+        }
+        fittedWidths.set(key, width);
+    }
+    return width;
+}
+
 /** Horizontal gap between the clip's left edge and the first glyph, in CSS px. */
 export const CLIP_LABEL_INSET_CSS_PX = 6;
 

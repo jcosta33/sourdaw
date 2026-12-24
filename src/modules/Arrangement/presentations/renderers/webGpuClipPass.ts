@@ -36,12 +36,16 @@ import {
     INLINE_BACKDROP_ALPHA,
     lineYAt,
     MIN_SEAM_SPACING_CSS_PX,
+    NAME_VEIL_FADE_CSS_PX,
+    NAME_VEIL_PAD_CSS_PX,
+    NAME_VEIL_ROW_HEIGHT_CSS_PX,
     outlineInset,
     OVERLAP_BODY_ALPHA,
     RESIZE_HANDLE_ALPHA,
     SEAM_DASH_CSS_PX,
     seamStroke,
     SELECTION_RING_CSS_PX,
+    shareUnderName,
     waveformGeometry,
 } from './clipAppearance';
 import {
@@ -96,6 +100,7 @@ export function countVisibleWaveformBins(clip: ClipRenderModel, model: TimelineR
     return Math.max(0, Math.min(MAX_WAVEFORM_BINS, right - left));
 }
 
+/** Queue a label and give the width of its text in CSS px, or 0 when none was drawn. */
 export type AddTimelineLabel = (
     text: string,
     font: string,
@@ -103,7 +108,7 @@ export type AddTimelineLabel = (
     xCssPx: number,
     baselineYCssPx: number,
     maxWidthCssPx: number
-) => void;
+) => number;
 
 type ClipPassInput = {
     batch: QuadBatch;
@@ -119,6 +124,9 @@ type ClipPassInput = {
 
 /** A clip's drawn box, and `from` and `to`: its start and end in time, which its content is placed by. */
 type ClipBox = { left: number; right: number; top: number; bottom: number; from: number; to: number };
+
+/** Where the box behind a short row's name ends, in device px, and what is left of the content in it. */
+type NameVeil = { right: number; share: number };
 
 const LOOP_ARC_SEGMENTS = 8;
 
@@ -323,6 +331,14 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
         );
     }
 
+    /** The alpha of a waveform or bar mark from `from` to `to`, thinned where a name lies over it. */
+    function alphaUnderName(veil: NameVeil | null, from: number, to: number, alpha: number): number {
+        if (!veil) {
+            return alpha;
+        }
+        return alpha * shareUnderName((from + to) / 2, veil.right, NAME_VEIL_FADE_CSS_PX * dpr, veil.share);
+    }
+
     function drawWaveform(
         clip: ClipRenderModel,
         bufferId: string,
@@ -331,7 +347,8 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
         ink: ClipInk,
         trackTop: number,
         trackHeight: number,
-        alpha: number
+        alpha: number,
+        veil: NameVeil | null
     ): void {
         if (box.to - box.from < 4 * dpr) {
             return;
@@ -369,13 +386,20 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
                 if (peakHeight > 0.5 && to > from) {
                     const top = Math.max(midY - peakHeight, box.top);
                     const bottom = Math.min(midY + peakHeight, box.bottom);
-                    batch.rect(from, top, to, bottom, ink.content.rgba, alpha);
+                    batch.rect(from, top, to, bottom, ink.content.rgba, alphaUnderName(veil, from, to, alpha));
                 }
             }
         }
     }
 
-    function drawHintBars(box: ClipBox, ink: ClipInk, trackTop: number, trackHeight: number, alpha: number): void {
+    function drawHintBars(
+        box: ClipBox,
+        ink: ClipInk,
+        trackTop: number,
+        trackHeight: number,
+        alpha: number,
+        veil: NameVeil | null
+    ): void {
         const clipX = box.from / dpr;
         const clipWidth = (box.to - box.from) / dpr;
         const count = hintBarCount(clipWidth);
@@ -386,7 +410,8 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
                 continue;
             }
             const half = hintBarHalfHeight(x, (amplitude * 2) / dpr) * dpr;
-            batch.rect(x * dpr, midY - half, (x + 1) * dpr, midY + half, ink.content.rgba, alpha * HINT_BAR_ALPHA);
+            const barAlpha = alphaUnderName(veil, x * dpr, (x + 1) * dpr, alpha * HINT_BAR_ALPHA);
+            batch.rect(x * dpr, midY - half, (x + 1) * dpr, midY + half, ink.content.rgba, barAlpha);
         }
     }
 
@@ -488,6 +513,7 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
         trackTop: number,
         trackHeight: number,
         fade: ClipFade,
+        veil: NameVeil | null,
         { used, allowed }: ContentPlan
     ): void {
         const buffer =
@@ -511,9 +537,9 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
         if (content === 'notes') {
             drawMidiNotes(clip, box, ink, trackTop, trackHeight, 1);
         } else if (buffer && clip.audioBufferId) {
-            drawWaveform(clip, clip.audioBufferId, buffer, box, ink, trackTop, trackHeight, fade.content);
+            drawWaveform(clip, clip.audioBufferId, buffer, box, ink, trackTop, trackHeight, fade.content, veil);
         } else {
-            drawHintBars(box, ink, trackTop, trackHeight, fade.content);
+            drawHintBars(box, ink, trackTop, trackHeight, fade.content, veil);
         }
         used[kind] += batch.count - start;
         if (allowed) {
@@ -528,9 +554,10 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
         trackTop: number,
         trackHeight: number,
         fade: ClipFade,
+        veil: NameVeil | null,
         content: ContentPlan
     ): void {
-        drawGivableContent(clip, box, ink, trackTop, trackHeight, fade, content);
+        drawGivableContent(clip, box, ink, trackTop, trackHeight, fade, veil, content);
         const alpha = fade.content;
 
         if (clip.loopEnabled) {
@@ -556,16 +583,26 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
         }
     }
 
-    function addName(text: string, font: string, fill: string, box: ClipBox, room: number, trackTop: number): void {
+    /** Queue the clip's name and give where its text ends, in device px, or null when it is not drawn. */
+    function addName(
+        text: string,
+        font: string,
+        fill: string,
+        box: ClipBox,
+        room: number,
+        trackTop: number
+    ): number | null {
         // The shared layout works in CSS px; this pass works in device px.
         const layout = computeClipLabelLayout({
             clipXCssPx: box.left / dpr,
             clipWidthCssPx: room,
             trackYCssPx: trackTop / dpr,
         });
-        if (layout.visible) {
-            addLabel(text, font, fill, layout.xCssPx, layout.baselineYCssPx, layout.maxWidthCssPx);
+        if (!layout.visible) {
+            return null;
         }
+        const textWidth = addLabel(text, font, fill, layout.xCssPx, layout.baselineYCssPx, layout.maxWidthCssPx);
+        return textWidth > 0 ? (layout.xCssPx + textWidth) * dpr : null;
     }
 
     function drawSelection(box: ClipBox, alpha: number): void {
@@ -636,7 +673,20 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
         }
 
         drawBody(box, covers, ink, fade.body);
-        drawContent(clip, box, ink, trackTop, trackHeight, fade, content);
+        // Queued before the content, which thins behind the name in a short row. Labels are drawn later.
+        const nameEnd = addName(
+            clipDisplayName(clip),
+            WEBGPU_LABEL_FONT,
+            palette.clipNameInk(muted).css,
+            box,
+            nameRoom,
+            trackTop
+        );
+        let veil: NameVeil | null = null;
+        if (nameEnd !== null && trackHeight < NAME_VEIL_ROW_HEIGHT_CSS_PX * dpr) {
+            veil = { right: nameEnd + NAME_VEIL_PAD_CSS_PX * dpr, share: fade.underName };
+        }
+        drawContent(clip, box, ink, trackTop, trackHeight, fade, veil, content);
         if (clip.isGhost) {
             outline(palette.ghost, 4, 3);
         } else if (clip.isLinkedInstance) {
@@ -645,7 +695,6 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
         if (isSelected) {
             drawSelection(box, 1);
         }
-        addName(clipDisplayName(clip), WEBGPU_LABEL_FONT, palette.clipNameInk(muted).css, box, nameRoom, trackTop);
     }
 
     return { drawClip };

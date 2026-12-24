@@ -3632,3 +3632,38 @@ describe('createWebGpuRenderer clips overlapping in a row', () => {
         expect(hidden.handles.labelFillText.mock.calls.map((call) => call[0])).toEqual(['cover']);
     });
 });
+
+describe('createWebGpuRenderer waveform under a name in a short row', () => {
+    beforeEach(load_audible_audio);
+
+    /** The alpha of each waveform column by its left edge, on a 400 px wide row. */
+    const columns_of = async (rowHeight: number) => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 400;
+        canvas.height = 80;
+        const handles = install_webgpu_mocks(canvas);
+        const renderer = await createWebGpuRenderer(canvas);
+        if (!renderer) {
+            throw new Error('expected WebGPU renderer');
+        }
+        renderer.render({ ...create_test_model(), tracks: [one_clip_track(0, rowHeight, full_width_clip('c'))] });
+        const rects = rects_in(decode_rects(handles, canvas), content_ink('#336699'));
+        return (from: number, to: number) =>
+            rects.filter((rect) => rect.x1 >= from && rect.x2 <= to).map((rect) => Math.round(rect.alpha * 100) / 100);
+    };
+
+    it('thins the columns behind the name and leaves the others whole', async () => {
+        // A 10 px name from x 6: the box ends at 19, fading over its last 6 px.
+        const alphas = await columns_of(24);
+
+        expect(new Set(alphas(2, 13))).toEqual(new Set([0.38]));
+        expect(alphas(13, 19).every((alpha) => alpha > 0.38 && alpha < 1)).toBe(true);
+        expect(new Set(alphas(20, 400))).toEqual(new Set([1]));
+    });
+
+    it('draws every column whole in a 30 px row', async () => {
+        const alphas = await columns_of(30);
+
+        expect(new Set(alphas(0, 400))).toEqual(new Set([1]));
+    });
+});

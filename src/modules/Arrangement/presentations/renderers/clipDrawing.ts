@@ -39,6 +39,9 @@ import {
     INLINE_BACKDROP_ALPHA,
     lineYAt,
     MIN_SEAM_SPACING_CSS_PX,
+    NAME_VEIL_FADE_CSS_PX,
+    NAME_VEIL_PAD_CSS_PX,
+    NAME_VEIL_ROW_HEIGHT_CSS_PX,
     outlineInset,
     OVERLAP_BODY_ALPHA,
     RESIZE_HANDLE_ALPHA,
@@ -50,9 +53,11 @@ import {
 import {
     CLIP_LABEL_FONT,
     CLIP_LABEL_INSET_CSS_PX,
+    type ClipLabelLayout,
     computeClipLabelLayout,
     fitClipLabel,
     GENERATING_LABEL_FONT,
+    measureFittedLabel,
 } from './clipLabel';
 import {
     type BeatSpan,
@@ -125,28 +130,64 @@ const strokeClipOutline = (
     ctx.setLineDash([]);
 };
 
-const drawClipName = (
+// Geometry and typography come from the shared `clipLabel` module so the
+// WebGPU backend can rasterise the identical label.
+const nameLayout = (clipX: number, clipW: number, trackY: number): ClipLabelLayout =>
+    computeClipLabelLayout({ clipXCssPx: clipX, clipWidthCssPx: clipW, trackYCssPx: trackY });
+
+/** The name as it fits the layout, or null when there is no room. Leaves the context in its font. */
+const fitClipName = (
     ctx: CanvasRenderingContext2D,
     name: string,
-    color: string,
-    clipX: number,
-    clipW: number,
-    trackY: number,
+    layout: ClipLabelLayout,
     font: string = CLIP_LABEL_FONT
-): void => {
-    // Geometry and typography come from the shared `clipLabel` module so the
-    // WebGPU backend can rasterise the identical label.
-    const layout = computeClipLabelLayout({ clipXCssPx: clipX, clipWidthCssPx: clipW, trackYCssPx: trackY });
+): string | null => {
     if (!layout.visible) {
-        return;
+        return null;
     }
     ctx.font = font;
-    const fitted = fitClipLabel(ctx, name, layout.maxWidthCssPx);
-    if (fitted) {
+    return fitClipLabel(ctx, name, layout.maxWidthCssPx) || null;
+};
+
+const drawClipName = (
+    ctx: CanvasRenderingContext2D,
+    text: string | null,
+    layout: ClipLabelLayout,
+    color: string
+): void => {
+    if (text) {
         ctx.fillStyle = color;
-        ctx.fillText(fitted, layout.xCssPx, layout.baselineYCssPx);
+        ctx.fillText(text, layout.xCssPx, layout.baselineYCssPx);
     }
 };
+
+/** Where the box behind a short row's name ends, and what is left of the content inside it. */
+type NameVeil = { right: number; share: number };
+
+const veilGradients = new WeakMap<CanvasRenderingContext2D, WeakMap<ClipInk, Map<number, CanvasGradient>>>();
+
+/** The content ink, thinned to `share` up to where it returns, over the last stretch before x 0. */
+function veilGradient(ctx: CanvasRenderingContext2D, ink: ClipInk, share: number): CanvasGradient {
+    let byInk = veilGradients.get(ctx);
+    if (!byInk) {
+        byInk = new WeakMap();
+        veilGradients.set(ctx, byInk);
+    }
+    let byShare = byInk.get(ink);
+    if (!byShare) {
+        byShare = new Map();
+        byInk.set(ink, byShare);
+    }
+    let gradient = byShare.get(share);
+    if (!gradient) {
+        const [red, green, blue] = ink.content.rgba.map((channel) => Math.round(channel * 255));
+        gradient = ctx.createLinearGradient(-NAME_VEIL_FADE_CSS_PX, 0, 0, 0);
+        gradient.addColorStop(0, `rgba(${red}, ${green}, ${blue}, ${share})`);
+        gradient.addColorStop(1, ink.content.css);
+        byShare.set(share, gradient);
+    }
+    return gradient;
+}
 
 /** The sides a clip is drawn between, in device px, with what one CSS px is. */
 type DrawnSides = { left: number; right: number; dpr: number };
@@ -232,7 +273,9 @@ export const drawClip = (
 
         // The name ink carries the muted fade itself.
         const nameInk = palette.clipNameInk(muted).css;
-        drawClipName(ctx, 'Generating...', nameInk, x, nameRoom, trackY, GENERATING_LABEL_FONT);
+        const layout = nameLayout(x, nameRoom, trackY);
+        const label = fitClipName(ctx, 'Generating...', layout, GENERATING_LABEL_FONT);
+        drawClipName(ctx, label, layout, nameInk);
         if (isSelected) {
             drawSelectionMark();
             ctx.globalAlpha = 1;
@@ -270,13 +313,23 @@ export const drawClip = (
         clip.type === 'audio' && clip.audioBufferId ? getCachedAudioBuffer({ bufferId: clip.audioBufferId }) : null;
 
     const content = clipContent(clip, cachedAudioBuffer !== null);
+
+    // Fitted before the content, which thins behind the name in a short row.
+    const layout = nameLayout(x, nameRoom, trackY);
+    const name = fitClipName(ctx, clipDisplayName(clip), layout);
+    let veil: NameVeil | null = null;
+    if (name && trackHeight < NAME_VEIL_ROW_HEIGHT_CSS_PX && content !== 'notes') {
+        const right = layout.xCssPx + measureFittedLabel(ctx, name) + NAME_VEIL_PAD_CSS_PX;
+        veil = { right, share: fade.underName };
+    }
+
     ctx.globalAlpha = content === 'notes' ? 1 : fade.content;
     if (content === 'notes') {
         drawMidiNotePreview(ctx, clip, model, ink, palette, sides, musicalX, trackY, musicalW, trackHeight);
     } else if (content === 'waveform' && cachedAudioBuffer) {
-        drawWaveformPeaks(ctx, clip, cachedAudioBuffer, model, ink, x, trackY, w, trackHeight);
+        drawWaveformPeaks(ctx, clip, cachedAudioBuffer, model, ink, veil, x, trackY, w, trackHeight);
     } else if (content === 'bars') {
-        drawWaveformHint(ctx, ink, musicalX, trackY, musicalW, trackHeight);
+        drawWaveformHint(ctx, ink, veil, musicalX, trackY, musicalW, trackHeight);
     }
 
     ctx.globalAlpha = fade.content;
@@ -290,8 +343,7 @@ export const drawClip = (
 
     // The name ink carries the muted fade itself.
     ctx.globalAlpha = 1;
-    const nameInk = palette.clipNameInk(muted).css;
-    drawClipName(ctx, clipDisplayName(clip), nameInk, x, nameRoom, trackY);
+    drawClipName(ctx, name, layout, palette.clipNameInk(muted).css);
 
     if (clip.isGhost) {
         drawDashes(palette.ghost.css, [4, 3]);
@@ -561,6 +613,7 @@ const drawWaveformPeaks = (
     buffer: AudioBuffer,
     model: TimelineRenderModel,
     ink: ClipInk,
+    veil: NameVeil | null,
     x: number,
     trackY: number,
     w: number,
@@ -589,7 +642,16 @@ const drawWaveformPeaks = (
     const body = clipBodySpan(trackY, trackHeight, 1);
     ctx.rect(x + CLIP_CONTENT_SIDE_INSET_CSS_PX, body.top, w - CLIP_CONTENT_SIDE_INSET_CSS_PX * 2, body.height);
     ctx.clip();
-    ctx.fillStyle = ink.content.css;
+
+    // A veil's gradient ends at x 0, so the path is laid out from the box's right end.
+    let origin = 0;
+    if (veil) {
+        ctx.fillStyle = veilGradient(ctx, ink, veil.share);
+        ctx.translate(veil.right, 0);
+        origin = veil.right;
+    } else {
+        ctx.fillStyle = ink.content.css;
+    }
 
     for (const occurrence of occurrences) {
         const peaks = getCachedAudioBufferWaveformPeaks({
@@ -603,14 +665,14 @@ const drawWaveformPeaks = (
         }
         const positions = getAudioWaveformPeakPositions({ clip, model, occurrence, binCount: peaks.length });
         ctx.beginPath();
-        ctx.moveTo(positions[0]!, midY);
+        ctx.moveTo(positions[0]! - origin, midY);
         for (let index = 0; index < peaks.length; index++) {
             const peak = peaks[index] ?? 0;
-            ctx.lineTo(positions[index]!, midY - peak * amplitude);
+            ctx.lineTo(positions[index]! - origin, midY - peak * amplitude);
         }
         for (let index = peaks.length - 1; index >= 0; index--) {
             const peak = peaks[index] ?? 0;
-            ctx.lineTo(positions[index]!, midY + peak * amplitude);
+            ctx.lineTo(positions[index]! - origin, midY + peak * amplitude);
         }
         ctx.closePath();
         ctx.fill();
@@ -621,6 +683,7 @@ const drawWaveformPeaks = (
 const drawWaveformHint = (
     ctx: CanvasRenderingContext2D,
     ink: ClipInk,
+    veil: NameVeil | null,
     x: number,
     trackY: number,
     w: number,
@@ -634,15 +697,25 @@ const drawWaveformHint = (
     const alpha = ctx.globalAlpha;
 
     ctx.globalAlpha = alpha * HINT_BAR_ALPHA;
-    ctx.strokeStyle = ink.content.css;
+    let origin = 0;
+    if (veil) {
+        ctx.strokeStyle = veilGradient(ctx, ink, veil.share);
+        ctx.translate(veil.right, 0);
+        origin = veil.right;
+    } else {
+        ctx.strokeStyle = ink.content.css;
+    }
     ctx.lineWidth = 1;
     ctx.beginPath();
     for (let index = 0; index < count; index++) {
         const px = hintBarX(x, w, index, count);
         const half = hintBarHalfHeight(px, amplitude * 2);
-        ctx.moveTo(px, midY - half);
-        ctx.lineTo(px, midY + half);
+        ctx.moveTo(px - origin, midY - half);
+        ctx.lineTo(px - origin, midY + half);
     }
     ctx.stroke();
+    if (veil) {
+        ctx.translate(-origin, 0);
+    }
     ctx.globalAlpha = alpha;
 };
