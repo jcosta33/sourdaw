@@ -23,8 +23,9 @@ type XYPadProps = {
 
 const GRID_LINES = ['25%', '50%', '75%'];
 // The shadow is the ground's own colour, so the patch fades out over the dot's halo instead of cutting it square.
+// It stops short of the pad's recess, which it would otherwise paint out next to each label.
 const LABEL_CLASS =
-    'absolute bg-screen shadow-[0_0_6px_5px] shadow-screen text-[11px] leading-[14px] text-screen-label';
+    'absolute bg-screen shadow-[0_0_4px_3px] shadow-screen text-[11px] leading-[14px] text-screen-label';
 
 function pointerPair(event: React.PointerEvent<HTMLDivElement>): { x: number; y: number } | null {
     const rect = event.currentTarget.getBoundingClientRect();

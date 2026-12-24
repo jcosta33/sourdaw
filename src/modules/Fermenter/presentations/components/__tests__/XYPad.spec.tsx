@@ -105,6 +105,19 @@ describe('XYPad', () => {
             }
         });
 
+        it("ends each label's soft edge before the line round the pad", () => {
+            render(<XYPad xValue={0.5} yValue={0.5} {...gestureProps()} />);
+            // The labels stand 7px from the top and bottom, and the pad's recess draws its line 2px deep.
+            const room = 7 - 2;
+            for (const text of ['X', 'Y']) {
+                const label = screen.getByText(text);
+                const [, blur, spread] = /shadow-\[0_0_(\d+)px_(\d+)px\]/u.exec(label.className) ?? [];
+                expect(label.className).toMatch(/(?:top|bottom)-\[7px\]/u);
+                expect(Number(spread) + Number(blur) / 2).toBeLessThanOrEqual(room);
+                expect(Number(spread) - Number(blur) / 2).toBeGreaterThan(0);
+            }
+        });
+
         it('draws a 4 by 4 grid', () => {
             render(<XYPad xValue={0.5} yValue={0.5} {...gestureProps()} />);
             const columns = [...padOf().querySelectorAll<HTMLElement>('[data-pad-grid="column"]')];
