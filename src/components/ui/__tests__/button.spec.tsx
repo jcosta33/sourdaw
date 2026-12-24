@@ -411,6 +411,32 @@ describe('Button', () => {
         expect(button.className).not.toMatch(/hover:bg-/u);
     });
 
+    it.each([
+        { variant: 'default', size: 'panel', lampClass: 'daw-lamp' },
+        { variant: 'ghost', size: 'default', lampClass: 'daw-lamp' },
+        { variant: 'destructive', size: 'xs', lampClass: 'daw-lamp' },
+        { variant: 'default', size: 'icon', lampClass: 'daw-lamp-over' },
+    ] as const)('leaves out only the lamp of a $variant $size key asked for none', ({ variant, size, lampClass }) => {
+        const keyWith = (lamp?: boolean): Element => {
+            const { container, unmount } = render(
+                <Button type="button" variant={variant} size={size} lamp={lamp} aria-pressed>
+                    Stop
+                </Button>
+            );
+            const key = container.firstElementChild?.cloneNode(true) as Element;
+            unmount();
+            return key;
+        };
+        const plain = keyWith();
+        const lampless = keyWith(false);
+
+        expect(keyWith(true).outerHTML).toBe(plain.outerHTML);
+        expect([...plain.classList]).toContain(lampClass);
+        expect([...lampless.classList]).toEqual([...plain.classList].filter((name) => name !== lampClass));
+        expect(lampless).toHaveAttribute('aria-pressed', 'true');
+        expect([...lampless.attributes].map((a) => a.name)).toEqual([...plain.attributes].map((a) => a.name));
+    });
+
     it('should forward click handlers', () => {
         const onClick = vi.fn();
         render(

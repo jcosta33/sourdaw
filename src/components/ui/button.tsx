@@ -74,6 +74,8 @@ const buttonVariants = cva(
             fullWidth: { true: 'w-full' },
             /** Take an equal share of the free space in a flex parent. */
             grow: { true: 'min-w-0 flex-1' },
+            /** `false` leaves out the lamp dot, for a key whose own label already says its state. */
+            lamp: { true: '', false: '' },
         },
         compoundVariants: [
             // The ghost looks draw a border, which takes one of the 14 pixels at each side.
@@ -81,8 +83,8 @@ const buttonVariants = cva(
             { variant: [...FLAT_VARIANTS], size: 'xs', class: 'px-[7px]' },
             { variant: [...FLAT_VARIANTS], size: 'sm', class: 'px-[9px]' },
             { variant: ['ghost', 'ghost-danger'], size: 'panel', class: 'px-[10px]' },
-            { variant: [...LAMP_VARIANTS], size: ['default', 'xs', 'sm', 'panel'], class: 'daw-lamp' },
-            { variant: [...LAMP_VARIANTS], size: 'icon', class: 'daw-lamp-over' },
+            { variant: [...LAMP_VARIANTS], size: ['default', 'xs', 'sm', 'panel'], lamp: true, class: 'daw-lamp' },
+            { variant: [...LAMP_VARIANTS], size: 'icon', lamp: true, class: 'daw-lamp-over' },
             {
                 variant: [...LAMP_VARIANTS],
                 size: ['icon-xs', 'icon-sm', 'icon-transport', 'icon-wide', 'icon-panel'],
@@ -96,6 +98,7 @@ const buttonVariants = cva(
         defaultVariants: {
             variant: 'default',
             size: 'default',
+            lamp: true,
         },
     }
 );
@@ -156,10 +159,11 @@ function Button({
     asChild = false,
     fullWidth,
     grow,
+    lamp,
     ...props
 }: ComponentProps<'button'> &
     ButtonLook &
-    Pick<ButtonStyle, 'fullWidth' | 'grow'> & {
+    Pick<ButtonStyle, 'fullWidth' | 'grow' | 'lamp'> & {
         asChild?: boolean;
     }) {
     const Comp = asChild ? Slot.Root : 'button';
@@ -170,7 +174,7 @@ function Button({
             data-variant={variant}
             data-size={size}
             className={cn(
-                buttonVariants({ variant, size, fullWidth, grow }),
+                buttonVariants({ variant, size, fullWidth, grow, lamp }),
                 selectionClassName(variant, size, props),
                 // After the looks, whose text size would otherwise drop it from the merged classes.
                 size === 'panel-segment' && 'leading-[1.3]',
