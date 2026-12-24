@@ -12,6 +12,7 @@ import { useToasterPlayhead } from '../../hooks/useToasterPlayhead';
 import { KitShelf } from './kitShelf';
 import { PatternPicker } from './patternPicker';
 import { PatternWell } from './patternWell';
+import { RecessFrame } from './recessFrame';
 import { getSequenceBoxId, getViewTabPrefix } from './sequenceBoxId';
 import { type ToasterPanelModel } from './useToasterPanel';
 
@@ -91,9 +92,14 @@ function SequenceBox({ panel }: PanelSectionProps): ReactElement {
     }
     if (panel.view === 'Mixer') {
         return (
-            <div data-pad-mixer="" className="daw-recess h-full overflow-auto rounded-sm px-1.5 pt-3 pb-2.5">
-                <PadMixer pads={panel.state.kit.pads} onPadParam={panel.onPadParam} />
-            </div>
+            <RecessFrame>
+                <div
+                    data-pad-mixer=""
+                    className="h-full overflow-auto rounded-sm bg-(--color-recess-floor) px-1.5 pt-3 pb-2.5"
+                >
+                    <PadMixer pads={panel.state.kit.pads} onPadParam={panel.onPadParam} />
+                </div>
+            </RecessFrame>
         );
     }
     return <PatternWell panel={panel} />;

@@ -9,6 +9,7 @@ import { setStepRetrigger } from '../../../useCases/stepModifications/setStepRet
 import { StepSequencer } from '../../components/StepSequencer';
 import { useToasterPlayhead } from '../../hooks/useToasterPlayhead';
 
+import { RecessFrame } from './recessFrame';
 import { type ToasterPanelModel } from './useToasterPanel';
 
 type LiveStepSequencerProps = Omit<ComponentProps<typeof StepSequencer>, 'currentStep'> & { deviceId: string };
@@ -20,41 +21,43 @@ function LiveStepSequencer({ deviceId, ...sequencerProps }: LiveStepSequencerPro
 }
 
 export const PatternWell = ({ panel }: { panel: ToasterPanelModel }): ReactElement => (
-    <div
-        // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- allow keyboard users to focus and scroll the overflow region
-        tabIndex={0}
-        className="daw-recess h-full overflow-auto rounded-sm focus-visible:outline-1 focus-visible:outline-ring focus-visible:outline-solid"
-        role="region"
-        aria-label="Pattern steps"
-    >
-        {panel.activePattern ? (
-            <LiveStepSequencer
-                deviceId={panel.deviceId}
-                pattern={panel.activePattern}
-                pads={panel.state.kit.pads}
-                selectedPadIndex={panel.state.selectedPadIndex}
-                modalVoicing={panel.state.kit.modalVoicing}
-                isPlaying={panel.state.isPlaying}
-                onToggleStep={(trackId, stepIndex) => toggleStep(panel.deviceId, trackId, stepIndex)}
-                onSetVelocity={(trackId, stepIndex, velocity) =>
-                    setStepVelocity(panel.deviceId, trackId, stepIndex, velocity)
-                }
-                onSetSoundLock={(trackId, stepIndex, engine) =>
-                    setSoundLock(panel.deviceId, trackId, stepIndex, engine)
-                }
-                onSetRetrigger={(trackId, stepIndex, count) =>
-                    setStepRetrigger(panel.deviceId, trackId, stepIndex, count)
-                }
-                onSetCondition={(trackId, stepIndex, condition) =>
-                    setStepCondition(panel.deviceId, trackId, stepIndex, condition)
-                }
-                onSetProbability={(trackId, stepIndex, probability) =>
-                    setStepProbability(panel.deviceId, trackId, stepIndex, probability)
-                }
-                onSetMicroTiming={(trackId, stepIndex, microTiming) =>
-                    setStepMicroTiming(panel.deviceId, trackId, stepIndex, microTiming)
-                }
-            />
-        ) : null}
-    </div>
+    <RecessFrame>
+        <div
+            // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- allow keyboard users to focus and scroll the overflow region
+            tabIndex={0}
+            className="h-full overflow-auto rounded-sm bg-(--color-recess-floor) focus-visible:outline-1 focus-visible:outline-ring focus-visible:outline-solid"
+            role="region"
+            aria-label="Pattern steps"
+        >
+            {panel.activePattern ? (
+                <LiveStepSequencer
+                    deviceId={panel.deviceId}
+                    pattern={panel.activePattern}
+                    pads={panel.state.kit.pads}
+                    selectedPadIndex={panel.state.selectedPadIndex}
+                    modalVoicing={panel.state.kit.modalVoicing}
+                    isPlaying={panel.state.isPlaying}
+                    onToggleStep={(trackId, stepIndex) => toggleStep(panel.deviceId, trackId, stepIndex)}
+                    onSetVelocity={(trackId, stepIndex, velocity) =>
+                        setStepVelocity(panel.deviceId, trackId, stepIndex, velocity)
+                    }
+                    onSetSoundLock={(trackId, stepIndex, engine) =>
+                        setSoundLock(panel.deviceId, trackId, stepIndex, engine)
+                    }
+                    onSetRetrigger={(trackId, stepIndex, count) =>
+                        setStepRetrigger(panel.deviceId, trackId, stepIndex, count)
+                    }
+                    onSetCondition={(trackId, stepIndex, condition) =>
+                        setStepCondition(panel.deviceId, trackId, stepIndex, condition)
+                    }
+                    onSetProbability={(trackId, stepIndex, probability) =>
+                        setStepProbability(panel.deviceId, trackId, stepIndex, probability)
+                    }
+                    onSetMicroTiming={(trackId, stepIndex, microTiming) =>
+                        setStepMicroTiming(panel.deviceId, trackId, stepIndex, microTiming)
+                    }
+                />
+            ) : null}
+        </div>
+    </RecessFrame>
 );
