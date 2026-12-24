@@ -39,52 +39,63 @@ export const ChordTrackControls = ({
     onOpenAddMenu,
     onQuickAdd,
     onClear,
-}: ChordTrackControlsProps): ReactElement => (
-    <div className="absolute right-0 top-px z-30" ref={addRef}>
-        <Tooltip>
-            <DropdownMenu>
-                {/* The tooltip takes over `data-state`, so the open menu is read from `aria-expanded`. */}
-                <TooltipTrigger asChild>
-                    <DropdownMenuTrigger asChild>
-                        <Button
-                            variant="bare"
-                            size="bare"
-                            type="button"
-                            className={cn(
-                                'flex h-[18px] w-6 items-center justify-center rounded-[2px] bg-timeline-chord-chip text-text-secondary hover:text-text-primary',
-                                'opacity-0 group-hover/chords:opacity-100 group-focus-within/chords:opacity-100 aria-expanded:opacity-100 [@media(hover:none)]:opacity-100',
-                                showAddMenu && 'opacity-100'
-                            )}
-                            aria-label="Chord track options"
+}: ChordTrackControlsProps): ReactElement => {
+    // The dot gives way to the key on hover and focus, so the key is what can say what the dot means.
+    const optionsName = enabled ? 'Chord track options: harmonic following is on' : 'Chord track options';
+
+    return (
+        <div className="absolute right-0 top-px z-30" ref={addRef}>
+            <Tooltip>
+                <DropdownMenu>
+                    {/* The tooltip takes over `data-state`, so the open menu is read from `aria-expanded`. */}
+                    <TooltipTrigger asChild>
+                        <DropdownMenuTrigger asChild>
+                            <Button
+                                variant="bare"
+                                size="bare"
+                                type="button"
+                                className={cn(
+                                    'flex h-[18px] w-6 items-center justify-center rounded-[2px] text-text-secondary hover:text-text-primary',
+                                    'opacity-0 group-hover/chords:opacity-100 group-focus-within/chords:opacity-100 aria-expanded:opacity-100 [@media(hover:none)]:opacity-100',
+                                    // Without hover there is no dot, so the key's lamp is what says following is on.
+                                    enabled ? 'daw-key-on' : 'bg-timeline-chord-chip',
+                                    showAddMenu && 'opacity-100'
+                                )}
+                                aria-label={optionsName}
+                            >
+                                <Ellipsis className="size-3" aria-hidden="true" />
+                            </Button>
+                        </DropdownMenuTrigger>
+                    </TooltipTrigger>
+                    <DropdownMenuContent align="end" sideOffset={4} className="w-48">
+                        <DropdownMenuCheckboxItem
+                            checked={enabled}
+                            disabled={pending}
+                            onCheckedChange={onToggleEnabled}
                         >
-                            <Ellipsis className="size-3" aria-hidden="true" />
-                        </Button>
-                    </DropdownMenuTrigger>
-                </TooltipTrigger>
-                <DropdownMenuContent align="end" sideOffset={4} className="w-48">
-                    <DropdownMenuCheckboxItem checked={enabled} disabled={pending} onCheckedChange={onToggleEnabled}>
-                        Harmonic following
-                    </DropdownMenuCheckboxItem>
-                    <DropdownMenuItem disabled={pending} onClick={onOpenAddMenu}>
-                        Add chord
-                    </DropdownMenuItem>
-                    <DropdownMenuItem disabled={pending || eventCount === 0} onClick={onClear}>
-                        Clear all chords
-                    </DropdownMenuItem>
-                </DropdownMenuContent>
-            </DropdownMenu>
-            <TooltipContent side="top">Chord track options</TooltipContent>
-        </Tooltip>
-        {enabled ? (
-            // After the key in the DOM so that it shows over it, until the key itself is shown.
-            <span
-                aria-hidden="true"
-                className="pointer-events-none absolute right-[10px] top-[7px] size-1 rounded-full bg-lit group-hover/chords:hidden group-focus-within/chords:hidden group-has-[[aria-expanded=true]]/chords:hidden [@media(hover:none)]:hidden"
-            />
-        ) : null}
-        {showAddMenu ? <ChordPickerPopover className="left-auto right-0" onPick={onQuickAdd} /> : null}
-    </div>
-);
+                            Harmonic following
+                        </DropdownMenuCheckboxItem>
+                        <DropdownMenuItem inset disabled={pending} onClick={onOpenAddMenu}>
+                            Add chord
+                        </DropdownMenuItem>
+                        <DropdownMenuItem inset disabled={pending || eventCount === 0} onClick={onClear}>
+                            Clear all chords
+                        </DropdownMenuItem>
+                    </DropdownMenuContent>
+                </DropdownMenu>
+                <TooltipContent side="top">{optionsName}</TooltipContent>
+            </Tooltip>
+            {enabled ? (
+                // After the key in the DOM so that it shows over it, until the key itself is shown.
+                <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute right-[10px] top-[7px] size-1 rounded-full bg-lit group-hover/chords:hidden group-focus-within/chords:hidden group-has-[[aria-expanded=true]]/chords:hidden [@media(hover:none)]:hidden"
+                />
+            ) : null}
+            {showAddMenu ? <ChordPickerPopover className="left-auto right-0" onPick={onQuickAdd} /> : null}
+        </div>
+    );
+};
 
 type ChordTrackStatusProps = {
     pending: boolean;

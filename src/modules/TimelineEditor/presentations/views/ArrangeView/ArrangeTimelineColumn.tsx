@@ -59,7 +59,7 @@ export const ArrangeTimelineColumn = ({
                 </div>
             ) : null}
             {/* Raised, so that the header's shadow falls on the canvas. */}
-            <div className="relative z-20 shrink-0 bg-timeline-header-slot shadow-timeline-header">
+            <div className="relative z-20 shrink-0 bg-timeline-header-slot shadow-(--shadow-timeline-header)">
                 <ArrangementBar pixelsPerBeat={state.pixelsPerBeat} scrollX={state.scrollX} />
                 <AdjustmentLayerStrip pixelsPerBeat={state.pixelsPerBeat} scrollX={state.scrollX} />
                 <BeatRulerBar />

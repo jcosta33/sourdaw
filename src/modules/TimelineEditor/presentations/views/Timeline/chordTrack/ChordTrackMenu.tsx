@@ -33,7 +33,7 @@ const ChordQualityOptions = ({ event, pending, onPickQuality }: ChordQualityOpti
                 type="button"
                 key={query}
                 className={cn(
-                    'rounded px-1.5 py-0.5 text-[9px] transition-colors',
+                    'rounded px-1.5 py-0.5 text-[11px] transition-colors',
                     event.quality === query
                         ? 'bg-accent text-accent-foreground'
                         : 'text-popover-foreground hover:bg-accent/50'
@@ -65,7 +65,7 @@ const ChordRootOptions = ({ event, pending, onPickRoot }: ChordRootOptionsProps)
                 type="button"
                 key={name}
                 className={cn(
-                    'rounded px-1.5 py-0.5 text-[9px] transition-colors',
+                    'rounded px-1.5 py-0.5 text-[11px] transition-colors',
                     event.root === idx
                         ? 'bg-accent text-accent-foreground'
                         : 'text-popover-foreground hover:bg-accent/50'
@@ -274,7 +274,7 @@ export const ChordPickerPopover = ({
     >
         {ROOT_NAMES.map((name, rootIdx) => (
             <div key={name}>
-                <div className="px-1.5 pt-1 pb-0.5 text-[9px] font-bold text-muted-foreground/50 uppercase tracking-wider">
+                <div className="px-1.5 pt-1 pb-0.5 text-[11px] font-bold text-text-tertiary uppercase tracking-wider">
                     {name}
                 </div>
                 <Row align="stretch" wrap gap={0.5} className="px-1 pb-1">

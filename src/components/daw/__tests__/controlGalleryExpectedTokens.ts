@@ -101,13 +101,6 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
         darkValue: '0 3px 6px rgba(0, 0, 0, 0.6)',
         lightValue: '0 2px 4px rgba(48, 40, 32, 0.25)',
     },
-    {
-        name: '--shadow-timeline-well',
-        darkValue:
-            'inset 0 1.5px 0.5px #020202, inset 0 0 4px rgba(0, 0, 0, 0.3), 0 -0.5px 0 rgba(0, 0, 0, 0.25),\n        0 0.5px 0 rgba(255, 238, 214, 0.016)',
-        lightValue:
-            'inset 0 1.55px 0.5px rgba(58, 44, 30, 0.35), inset 0 1.2px 0 rgba(58, 44, 30, 0.3),\n        0 -0.5px 0 rgba(58, 44, 30, 0.16), 0 0.5px 0 rgba(255, 253, 249, 0.27)',
-    },
     { name: '--color-clip-name', darkValue: '#f4ebdf', lightValue: 'var(--color-text-primary)' },
     { name: '--color-playhead', darkValue: '#f6d3a0', lightValue: '#5a2c12' },
     {

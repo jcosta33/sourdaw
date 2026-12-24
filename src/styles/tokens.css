@@ -84,9 +84,6 @@
     --color-timeline-section-line: #f0dcc0;
     --timeline-section-line-mix: 82%;
     --shadow-timeline-header: 0 3px 6px rgba(0, 0, 0, 0.6);
-    --shadow-timeline-well:
-        inset 0 1.5px 0.5px #020202, inset 0 0 4px rgba(0, 0, 0, 0.3), 0 -0.5px 0 rgba(0, 0, 0, 0.25),
-        0 0.5px 0 rgba(255, 238, 214, 0.016);
     --color-clip-name: #f4ebdf;
     --color-playhead: #f6d3a0;
     /* The alpha is the glow's strength over a 1 px line. */
@@ -466,9 +463,6 @@
     --color-timeline-section-line: #2a1a0e;
     --timeline-section-line-mix: 72%;
     --shadow-timeline-header: 0 2px 4px rgba(48, 40, 32, 0.25);
-    --shadow-timeline-well:
-        inset 0 1.55px 0.5px rgba(58, 44, 30, 0.35), inset 0 1.2px 0 rgba(58, 44, 30, 0.3),
-        0 -0.5px 0 rgba(58, 44, 30, 0.16), 0 0.5px 0 rgba(255, 253, 249, 0.27);
     --color-clip-name: var(--color-text-primary);
     --color-playhead: #5a2c12;
     --color-playhead-glow: rgba(226, 164, 90, 0.45);

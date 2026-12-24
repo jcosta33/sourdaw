@@ -20,7 +20,7 @@ export const ArrangeFrame = ({ ref, className, children }: ArrangeFrameProps): R
     >
         <Row
             align="stretch"
-            className={cn('min-w-0 flex-1 overflow-hidden rounded-md bg-bg-recess shadow-timeline-well', className)}
+            className={cn('min-w-0 flex-1 overflow-hidden rounded-md bg-bg-recess shadow-(--shadow-recess)', className)}
             ref={ref}
         >
             {children}

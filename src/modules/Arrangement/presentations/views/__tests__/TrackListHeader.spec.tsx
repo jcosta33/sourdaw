@@ -68,6 +68,18 @@ describe('TrackListHeader', () => {
         }
     });
 
+    it('insets the plain options to the left edge of the check item', () => {
+        renderHeader();
+
+        openMenu('Track options');
+
+        const items = [screen.getByRole('menuitemcheckbox'), ...screen.getAllByRole('menuitem')];
+        expect(items).toHaveLength(5);
+        for (const item of items) {
+            expect(item).toHaveClass('pl-8');
+        }
+    });
+
     it('opens Track options on a right-click of the band', () => {
         renderHeader();
 

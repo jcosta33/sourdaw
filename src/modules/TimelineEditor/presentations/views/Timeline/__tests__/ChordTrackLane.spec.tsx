@@ -56,8 +56,11 @@ async function runAndSettle(interaction: () => void): Promise<void> {
     });
 }
 
+const FOLLOWING_KEY_NAME = 'Chord track options: harmonic following is on';
+
 function getOptionsKey(): HTMLElement {
-    return screen.getByRole('button', { name: 'Chord track options' });
+    const name = mockChordState.enabled ? FOLLOWING_KEY_NAME : 'Chord track options';
+    return screen.getByRole('button', { name });
 }
 
 function openOptions(): void {
@@ -133,6 +136,19 @@ describe('ChordTrackLane', () => {
 
         // The lane shows the key by this state while its menu is open.
         expect(key).toHaveAttribute('aria-expanded', 'true');
+    });
+
+    it.each([
+        [true, FOLLOWING_KEY_NAME],
+        [false, 'Chord track options'],
+    ])('names the key and its tooltip for following %s', async (enabled, name) => {
+        mockChordState = { enabled, events: [] };
+        render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
+        const key = screen.getByRole('button', { name });
+
+        fireEvent.focus(key);
+
+        expect((await screen.findByRole('tooltip')).textContent).toBe(name);
     });
 
     it('fits a chip again once a font has finished loading', async () => {

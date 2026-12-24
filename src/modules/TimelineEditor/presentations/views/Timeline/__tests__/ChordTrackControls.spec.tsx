@@ -18,8 +18,13 @@ const controls = (eventCount: number, enabled = false, onToggleEnabled: () => vo
     />
 );
 
-function openOptions(): void {
-    fireEvent.keyDown(screen.getByRole('button', { name: 'Chord track options' }), { key: 'Enter' });
+function getOptionsKey(enabled: boolean): HTMLElement {
+    const name = enabled ? 'Chord track options: harmonic following is on' : 'Chord track options';
+    return screen.getByRole('button', { name });
+}
+
+function openOptions(enabled = false): void {
+    fireEvent.keyDown(getOptionsKey(enabled), { key: 'Enter' });
 }
 
 describe('ChordTrackControls', () => {
@@ -34,12 +39,35 @@ describe('ChordTrackControls', () => {
 
     it.each([true, false])('shows the harmonic following check item as %s', (enabled) => {
         render(controls(0, enabled));
-        openOptions();
+        openOptions(enabled);
 
         expect(screen.getByRole('menuitemcheckbox', { name: 'Harmonic following' })).toHaveAttribute(
             'aria-checked',
             String(enabled)
         );
+    });
+
+    it('insets the plain options to the left edge of the check item', () => {
+        render(controls(1));
+        openOptions();
+
+        const items = [screen.getByRole('menuitemcheckbox'), ...screen.getAllByRole('menuitem')];
+        expect(items).toHaveLength(3);
+        for (const item of items) {
+            expect(item).toHaveClass('pl-8');
+        }
+    });
+
+    it('draws the key as on while harmonic following is on', () => {
+        render(controls(0, true));
+
+        expect(getOptionsKey(true)).toHaveClass('daw-key-on');
+    });
+
+    it('draws the key as idle while harmonic following is off', () => {
+        render(controls(0, false));
+
+        expect(getOptionsKey(false)).not.toHaveClass('daw-key-on');
     });
 
     it('runs the toggle from the harmonic following check item', () => {
