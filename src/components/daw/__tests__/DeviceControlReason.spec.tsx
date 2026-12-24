@@ -123,16 +123,162 @@ describe('DeviceControlReason', () => {
         expect(await screen.findByRole('tooltip')).toHaveTextContent(REASON);
     });
 
-    it('stays closed for a mouse click', async () => {
+    /** The events a browser sends for a mouse press, in its order. */
+    function press(target: Element): void {
+        const mouse = { pointerType: 'mouse', pointerId: 1 };
+        fireEvent.pointerDown(target, mouse);
+        fireEvent.mouseDown(target);
+        fireEvent.focus(target);
+        fireEvent.pointerUp(target, mouse);
+        fireEvent.mouseUp(target);
+        fireEvent.click(target);
+    }
+
+    /** The layer that closes it on a press or Escape starts listening a task after it opens. */
+    const nextTask = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+    it('opens on a mouse press of the refused knob', async () => {
+        renderKnob(REASON);
+
+        press(screen.getByRole('slider', { name: 'Knee' }));
+        await nextTask();
+
+        expect(screen.getByRole('tooltip')).toHaveTextContent(REASON);
+    });
+
+    it('stays open for a mouse press on the refused knob it is already showing for', async () => {
         renderKnob(REASON);
         const knee = screen.getByRole('slider', { name: 'Knee' });
-
-        fireEvent.pointerDown(knee, { pointerType: 'mouse' });
-        fireEvent.pointerUp(knee, { pointerType: 'mouse' });
         fireEvent.focus(knee);
-        fireEvent.click(knee);
+        await screen.findByRole('tooltip');
+        await nextTask();
+
+        press(knee);
+        await nextTask();
+
+        expect(screen.getByRole('tooltip')).toHaveTextContent(REASON);
+    });
+
+    // A browser turns Enter and the release of Space into a click on a native button. jsdom does not, so these
+    // cases send both the key events and that click.
+    const KEY_PRESSES = [
+        [
+            'Enter',
+            (target: Element) => {
+                fireEvent.keyDown(target, { key: 'Enter' });
+                fireEvent.click(target);
+            },
+        ],
+        [
+            'Space',
+            (target: Element) => {
+                fireEvent.keyDown(target, { key: ' ' });
+                fireEvent.keyUp(target, { key: ' ' });
+                fireEvent.click(target);
+            },
+        ],
+    ] as const;
+
+    it.each(KEY_PRESSES)('stays open for %s on a refused key', async (_name, pressKey) => {
+        render(
+            <DeviceControlReason reason={REASON}>
+                {(reasonId) => (
+                    <button type="button" aria-disabled="true" aria-describedby={reasonId}>
+                        Next
+                    </button>
+                )}
+            </DeviceControlReason>,
+            { wrapper: TooltipProvider }
+        );
+        const key = screen.getByRole('button', { name: 'Next' });
+        fireEvent.focus(key);
+        await screen.findByRole('tooltip');
+        await nextTask();
+
+        pressKey(key);
+        await nextTask();
+
+        expect(screen.getByRole('tooltip')).toHaveTextContent(REASON);
+    });
+
+    it.each(KEY_PRESSES)('opens again on %s after Escape on the refused knob', async (_name, pressKey) => {
+        renderKnob(REASON);
+        const knee = screen.getByRole('slider', { name: 'Knee' });
+        fireEvent.focus(knee);
+        await screen.findByRole('tooltip');
+        await nextTask();
+        fireEvent.keyDown(knee, { key: 'Escape' });
+        await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+
+        pressKey(knee);
+
+        expect(await screen.findByRole('tooltip')).toHaveTextContent(REASON);
+    });
+
+    it('stays open for a press on a natively disabled control, which gets no click', async () => {
+        render(
+            <DeviceControlReason reason={REASON}>
+                {(reasonId) => (
+                    <button type="button" disabled aria-describedby={reasonId}>
+                        Next
+                    </button>
+                )}
+            </DeviceControlReason>,
+            { wrapper: TooltipProvider }
+        );
+        const key = screen.getByRole('button', { name: 'Next' });
+        const mouse = { pointerType: 'mouse', pointerId: 1 };
+
+        fireEvent.pointerDown(key, mouse);
+        fireEvent.pointerUp(key, mouse);
+        await nextTask();
+
+        expect(screen.getByRole('tooltip')).toHaveTextContent(REASON);
+    });
+
+    it('closes for a mouse press on a knob that is dimmed but can still be set', async () => {
+        render(
+            <DeviceControlReason reason={REASON}>
+                {(reasonId) => (
+                    <DeviceKnob
+                        size="panel-lg"
+                        name="Knee"
+                        valueText="+6.0 dB"
+                        value={6}
+                        min={0}
+                        max={30}
+                        step={0.5}
+                        dimmed
+                        aria-describedby={reasonId}
+                        onChange={() => {}}
+                    />
+                )}
+            </DeviceControlReason>,
+            { wrapper: TooltipProvider }
+        );
+        const knee = screen.getByRole('slider', { name: 'Knee' });
+        fireEvent.focus(knee);
+        await screen.findByRole('tooltip');
+        await nextTask();
+
+        press(knee);
 
         await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+    });
+
+    it('lets a tap tick a dimmed checkbox that can still be set', async () => {
+        render(
+            <DeviceControlReason reason={REASON}>
+                {(reasonId) => <input type="checkbox" aria-label="Link" aria-describedby={reasonId} />}
+            </DeviceControlReason>,
+            { wrapper: TooltipProvider }
+        );
+        const link = screen.getByRole('checkbox', { name: 'Link' });
+
+        tap(link);
+
+        expect(link).toBeChecked();
+        expect(await screen.findByRole('tooltip')).toHaveTextContent(REASON);
     });
 
     it('keeps the dimmed knob focusable and ignores changes to it', () => {
