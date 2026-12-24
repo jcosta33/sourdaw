@@ -1,12 +1,12 @@
 import { type ReactElement } from 'react';
 
 import { DawKeySlot } from '#/components/daw/DawKeySlot';
+import { DeviceControlReason } from '#/components/daw/DeviceControlReason';
 import { Button } from '#/components/ui/button';
 
 import { GLUTEN_PARAM_IDS } from '../../models/GlutenParamIds';
 import { type GlutenPatch } from '../../models/GlutenPatch';
 import { setGlutenParamWithAudio } from '../../useCases/glutenParamBridge/setGlutenParamWithAudio';
-import { GlutenControlReason } from '../components/GlutenControlReason';
 import { GlutenDividedGroup, GlutenDividedRow } from '../components/GlutenDividedRow';
 import { gateFor } from '../helpers/glutenPanelGates';
 
@@ -41,7 +41,7 @@ export const GlutenDetectorStrip = ({ deviceId, patch }: { deviceId: string; pat
                 </DawKeySlot>
             </GlutenDividedGroup>
             <GlutenDividedGroup>
-                <GlutenControlReason reason={thrustGate.explanation}>
+                <DeviceControlReason reason={thrustGate.explanation}>
                     {(reasonId) => (
                         <DawKeySlot size="panel" role="group" aria-label="Thrust">
                             {THRUST_LABELS.map((label, thrust) => (
@@ -66,7 +66,7 @@ export const GlutenDetectorStrip = ({ deviceId, patch }: { deviceId: string; pat
                             ))}
                         </DawKeySlot>
                     )}
-                </GlutenControlReason>
+                </DeviceControlReason>
             </GlutenDividedGroup>
         </GlutenDividedRow>
     );

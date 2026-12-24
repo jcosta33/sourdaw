@@ -1,13 +1,12 @@
 import { type ReactElement, useId } from 'react';
 
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
+import { DeviceControlReason } from '#/components/daw/DeviceControlReason';
 import { ValueField } from '#/components/daw/ValueField';
 
 import { type GlutenPatch, type GlutenTopology } from '../../models/GlutenPatch';
 import { glutenBlendStage, glutenStageTwoOptionGate } from '../../models/GlutenTopologyGating';
 import { TOPOLOGIES, TOPOLOGY_META } from '../helpers/glutenTypeAndStyle';
-
-import { GlutenControlReason } from './GlutenControlReason';
 
 /**
  * The second compressor the first one feeds: which type, and how much of it. The menu shows what is running, so a
@@ -42,7 +41,7 @@ export const GlutenThenInto = ({
             <label htmlFor={selectId} className="text-[11px] whitespace-nowrap text-text-tertiary">
                 Then into
             </label>
-            <GlutenControlReason reason={firstStageReason}>
+            <DeviceControlReason reason={firstStageReason}>
                 {(reasonId) => (
                     <DawCompactSelect
                         id={selectId}
@@ -62,7 +61,7 @@ export const GlutenThenInto = ({
                         ))}
                     </DawCompactSelect>
                 )}
-            </GlutenControlReason>
+            </DeviceControlReason>
             {running === null ? null : (
                 <ValueField
                     ariaLabel="Second stage amount"
