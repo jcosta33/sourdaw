@@ -39,7 +39,6 @@ const surfaces = [
     ['daw-key-hover', 'fullyRecoloured'],
     ['daw-key-on', 'fullyRecoloured'],
     ['daw-key-on-line', 'fullyRecoloured'],
-    ['daw-segment-on', 'fullyRecoloured'],
     ['daw-cap', 'fullyRecoloured'],
     // Brass and the knob's cap are drawn as images, which a fill class does not cover.
     ['daw-brass', 'shadowOnly'],
@@ -68,6 +67,9 @@ const rules: Record<(typeof surfaces)[number][1], Expected> = {
 
 // These only name layers for another rule to list, so they win or lose against no colour class.
 const layerDefinitions = ['daw-key-light'];
+
+// These draw only under forced colours, where no colour class of a theme applies.
+const forcedColourMarks = ['daw-forced-on'];
 
 const drawnOverAnalysisCard = [
     'daw-header-band',
@@ -114,7 +116,14 @@ describe('surface utility order', () => {
     it('has a decision for every daw surface in main.css', () => {
         const declared = Array.from(mainStylesheet.matchAll(/^@utility (daw-[\w-]+)/gmu), (match) => match[1]);
 
-        expect([...surfaces.map(([name]) => name), ...layerDefinitions].toSorted()).toEqual(declared.toSorted());
+        const decided = [...surfaces.map(([name]) => name), ...layerDefinitions, ...forcedColourMarks];
+        expect(decided.toSorted()).toEqual(declared.toSorted());
+    });
+
+    it.each(forcedColourMarks)('has %s declare nothing outside its forced-colors query', (utility) => {
+        const body = new RegExp(`^@utility ${utility} \\{([\\s\\S]*?)\\n\\}`, 'mu').exec(mainStylesheet)?.[1] ?? '';
+
+        expect(body.trim()).toMatch(/^@media \(forced-colors: active\) \{[^{}]*\}$/u);
     });
 
     it.each(layerDefinitions)('has %s declare nothing but custom properties', (utility) => {

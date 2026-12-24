@@ -8,12 +8,13 @@ type DawKeySlotProps = ClosedProps<ComponentProps<'div'>> & {
     fullWidth?: boolean;
 };
 
-/** The inlay that holds the `segment` buttons of one choice. */
+/** The layout that groups the `segment` buttons of one choice. It draws nothing of its own. */
 export const DawKeySlot = ({ fullWidth = false, ...props }: DawKeySlotProps): ReactElement => (
     <div
         {...props}
+        data-slot="key-slot"
         className={cn(
-            'daw-inset-surface gap-0.5 rounded-sm p-0.5',
+            'gap-0.5',
             fullWidth ? 'grid w-full auto-cols-fr grid-flow-col' : 'inline-flex w-fit max-w-full flex-wrap'
         )}
     />

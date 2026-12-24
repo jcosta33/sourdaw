@@ -189,16 +189,7 @@ function themedShare(theme: Theme, element: Element, token: string): number {
 }
 
 /** The rules that paint a key that is on: with the short lamp, or with the line across its foot. */
-export type LitKeyUtility = 'daw-key-on' | 'daw-key-on-line' | 'daw-segment-on';
-
-/** The face of a selected segment: its own ground, bare and under the whole strength of its light. */
-export function segmentSurfaces(theme: Theme, key: Element): Surface[] {
-    const ground = /transparent 75%\s*\),\s*var\((--[\w-]+)\);/u.exec(litKeyRule('daw-segment-on'))?.[1];
-    if (ground === undefined) {
-        throw new Error('daw-segment-on does not end its background with a colour token');
-    }
-    return [tokenColor(theme, ground), litKeySurface(theme, key, 'daw-segment-on')];
-}
+export type LitKeyUtility = 'daw-key-on' | 'daw-key-on-line';
 
 /** The lamp on a pressed key, read from the top layer of the shipped `daw-key-on` rule. */
 export function keyLampColor(theme: Theme, key: Element): Painted {

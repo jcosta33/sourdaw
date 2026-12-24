@@ -373,6 +373,15 @@
     );
 }
 
+/* Forced colours drop fills and every shadow, so the edge is what still says on, and its thicker foot
+ * says it by shape, where the lamp or the recess was. */
+@utility daw-forced-on {
+    @media (forced-colors: active) {
+        border-color: Highlight;
+        border-bottom: 3px solid Highlight;
+    }
+}
+
 /* `--key-light` is the colour of the light under a key that is on. */
 @utility daw-key-on {
     @apply daw-key-light;
@@ -385,12 +394,7 @@
     box-shadow:
         var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000),
         var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
-    /* Forced colours drop the lamp and every shadow, so the edge is what still says on, and its thicker
-     * foot says it by shape, where the lamp was. */
-    @media (forced-colors: active) {
-        border-color: Highlight;
-        border-bottom: 3px solid Highlight;
-    }
+    @apply daw-forced-on;
 }
 
 /* A pressed key shows a short lamp (`daw-key-on`). A switch that is on and a selected tab are places
@@ -412,23 +416,7 @@
     box-shadow:
         var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000),
         var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
-    @media (forced-colors: active) {
-        border-color: Highlight;
-        border-bottom: 3px solid Highlight;
-    }
-}
-
-/* The chosen key of a slot: the sheet's own face set in the recess, lit from below like a pressed key. The
- * top edge is its only line; nothing outlines it or falls under it. */
-@utility daw-segment-on {
-    @apply daw-key-light;
-    background: var(--key-lamp), var(--key-glow), var(--surface-default);
-    /* Sorts this before the `bg-*` classes. No width: the glow repeats into a border and draws a second line. */
-    border-width: 0;
-    --tw-shadow: inset 0 1px 0 var(--color-light-edge);
-    box-shadow:
-        var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000),
-        var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+    @apply daw-forced-on;
 }
 
 /* The image only, so the button's primary fill class stays underneath it. */

@@ -151,7 +151,7 @@ describe('Button', () => {
         expect(restingAndOnColours).toEqual(['text-accent-mint']);
     });
 
-    it('leaves a segment flat at rest and lights it from each selection attribute', () => {
+    it('leaves a segment flat at rest and presses it in from each selection attribute', () => {
         render(
             <>
                 <Button type="button" variant="segment">
@@ -174,8 +174,14 @@ describe('Button', () => {
 
         for (const name of ['Rest', 'Expanded']) {
             const button = screen.getByRole('button', { name });
-            expect(button).toHaveClass('text-text-secondary', 'hover:text-text-primary', 'active:daw-segment-on');
-            expect(button).not.toHaveClass('daw-segment-on');
+            expect(button).toHaveClass(
+                'text-choice-idle',
+                'hover:bg-key-hover-bottom',
+                'active:daw-recess',
+                'active:text-choice'
+            );
+            expect(button).not.toHaveClass('daw-recess');
+            expect(button).not.toHaveClass('daw-forced-on');
             expect(button).not.toHaveClass('daw-key-on', 'active:daw-key-on');
             expect(button).not.toHaveClass('daw-key');
         }
@@ -184,13 +190,32 @@ describe('Button', () => {
             screen.getByRole('radio', { name: 'Checked' }),
             screen.getByRole('tab', { name: 'Selected' }),
         ]) {
-            expect(button).toHaveClass('daw-segment-on', 'text-text-primary');
+            expect(button).toHaveClass('daw-recess', 'daw-forced-on', 'text-choice');
+            expect(button).not.toHaveClass('hover:bg-key-hover-bottom');
             expect(button).not.toHaveClass('daw-key-on', 'active:daw-key-on');
         }
         // No border in either state, so the face reaches the key's edge and choosing a key moves nothing.
         for (const button of screen.getAllByText(/^(?:Rest|Pressed|Checked|Selected|Expanded)$/u)) {
             expect(button).not.toHaveClass('border');
             expect(button).not.toHaveClass('border-transparent');
+        }
+    });
+
+    it.each(['default', 'xs', 'sm'] as const)('gives a %s segment one label size, weight and corner', (size) => {
+        render(
+            <>
+                <Button type="button" variant="segment" size={size}>
+                    Rest
+                </Button>
+                <Button type="button" variant="segment" size={size} aria-pressed>
+                    Chosen
+                </Button>
+            </>
+        );
+
+        for (const button of screen.getAllByRole('button')) {
+            expect(button).toHaveClass('text-xs', 'font-[450]', 'rounded-md');
+            expect(button).not.toHaveClass('text-[11px]', 'font-medium', 'rounded-sm', 'rounded-micro');
         }
     });
 

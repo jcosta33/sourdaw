@@ -137,7 +137,7 @@ describe('GridSubdivisionSection', () => {
     it('sets each group of note values into one slot of its own, with Off outside them', () => {
         render(<GridSubdivisionSection value="beat" onChange={vi.fn()} />);
 
-        const slotOf = (name: string) => screen.getByRole('button', { name }).closest('.daw-inset-surface');
+        const slotOf = (name: string) => screen.getByRole('button', { name }).closest('[data-slot="key-slot"]');
         const slots = [
             ['1/1', '1/4', '1/128'],
             ['1/16T', '1/32T', '1/64T'],

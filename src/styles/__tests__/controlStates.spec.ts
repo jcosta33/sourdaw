@@ -44,6 +44,7 @@ const focusOutlines = [
 
 const css = compiler.build([
     ...onClasses,
+    'daw-forced-on',
     'hover:daw-brass-hover',
     ...thumbRings,
     ...outlineDroppers,
@@ -83,6 +84,14 @@ describe('control states', () => {
         expect(forced).toMatch(/(?:border-color:|border: 1px solid) Highlight;/u);
         // After the shorthand, which would put the foot back to 1px.
         expect(forced).toMatch(/Highlight;\s*border-bottom: 3px solid Highlight;/u);
+    });
+
+    // A chosen segment is a recess, which is all shadow and fill. Its mark is nothing but the query, which
+    // Tailwind then writes round the rule rather than inside it.
+    it('gives a chosen segment the same foot under forced colours', () => {
+        expect(css).toMatch(
+            /@media \(forced-colors: active\) \{\s*\.daw-forced-on \{\s*border-color: Highlight;\s*border-bottom: 3px solid Highlight;/u
+        );
     });
 
     it.each(focusOutlines)('lets %s outline a control under forced colours', (className) => {

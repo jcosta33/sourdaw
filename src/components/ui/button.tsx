@@ -70,13 +70,19 @@ const isOn = (state: AriaState): boolean => state === true || state === 'true';
 const isCurrent = (state: ComponentProps<'button'>['aria-current']): boolean =>
     state !== undefined && state !== false && state !== 'false';
 
+/** A segment's label and corner are the same at every size, which `size` alone would not leave them. */
+const SEGMENT_LABEL = 'text-xs font-[450] rounded-md';
+
 /** The looks of `segment` and `row` that depend on whether the button is the selected one. */
 function selectionClassName(variant: string | null, props: ComponentProps<'button'>): string | undefined {
     const selected = isOn(props['aria-pressed']) || isOn(props['aria-checked']) || isOn(props['aria-selected']);
     if (variant === 'segment') {
-        return selected
-            ? 'daw-segment-on text-text-primary'
-            : 'text-text-secondary hover:text-text-primary active:daw-segment-on active:text-text-primary';
+        return cn(
+            SEGMENT_LABEL,
+            selected
+                ? 'daw-recess daw-forced-on text-choice'
+                : 'text-choice-idle hover:bg-key-hover-bottom active:daw-recess active:text-choice'
+        );
     }
     if (variant === 'row') {
         return selected || isCurrent(props['aria-current'])

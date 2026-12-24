@@ -59,7 +59,7 @@ line.
 - Raised, a header, selected row, or lip pressed up out of the same sheet: the same metal, at most
   one step lighter, with a fine light top edge, and no outline all round, shadow beneath, or change
   of metal colour.
-- Inlay, a screen, field, tab list, device tile, meter, or key slot: true black to
+- Inlay, a screen, field, tab list, device tile, meter, or pressed key: true black to
   `--color-bg-well`, dark along the top inside edge, with one fine light line along the bottom edge.
 - Detached, knob caps and fader caps only: their own metal, lit from above, sitting in a black seat.
 

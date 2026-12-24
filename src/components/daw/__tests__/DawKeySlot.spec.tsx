@@ -13,7 +13,20 @@ describe('DawKeySlot', () => {
                 Keys
             </DawKeySlot>
         );
-        expect(screen.getByRole('group', { name: 'Theme' })).toHaveClass('daw-inset-surface');
+        expect(screen.getByRole('group', { name: 'Theme' })).toBeInTheDocument();
+    });
+
+    it('draws no tray round its keys: no surface, padding, border or corner of its own', () => {
+        render(
+            <DawKeySlot role="group" aria-label="Theme">
+                Keys
+            </DawKeySlot>
+        );
+
+        const painting = Array.from(screen.getByRole('group', { name: 'Theme' }).classList).filter((name) =>
+            /^(?:daw-|bg-|p[xytrbl]?-|border|rounded|shadow)/u.test(name)
+        );
+        expect(painting).toEqual([]);
     });
 
     it('lets a fitted slot wrap its keys with the same gap between lines, and no other', () => {
