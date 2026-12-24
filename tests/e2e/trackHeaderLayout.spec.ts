@@ -532,6 +532,93 @@ async function expectFolderInside(row: Locator): Promise<void> {
     expect((await bounds(row.locator('.track-row-title'))).width).toBeGreaterThanOrEqual(20);
 }
 
+/** Tests hide scrollbars; 11px of padding on the list stands in for a shown one. */
+async function padTrackList(app: FrameLocator, paddingRight: '' | '11px'): Promise<void> {
+    await app
+        .getByRole('grid', { name: 'Track list', exact: true })
+        .locator('..')
+        .evaluate((element, padding) => {
+            element.style.paddingRight = padding;
+        }, paddingRight);
+}
+
+async function pressWithKeyboard(page: Page, control: Locator): Promise<void> {
+    await control.focus();
+    await page.keyboard.press('Enter');
+}
+
+/** The keys drawn at rest keep their x while the pointer or the selection draws the others. */
+async function expectKeysStay(
+    app: FrameLocator,
+    row: Locator,
+    other: Locator,
+    atRest: readonly ControlKind[],
+    joining: readonly ControlKind[]
+): Promise<void> {
+    await other.click({ position: { x: 8, y: 8 } });
+    await leaveTrackList(app);
+    await row.scrollIntoViewIfNeeded();
+    await pointAway(app);
+    await expect(row).toHaveAttribute('aria-selected', 'false');
+
+    const restingEdges: number[] = [];
+    for (const kind of atRest) {
+        const key = await hitArea(trackControl(row, kind));
+        expect(key.centreHit, `${kind} is drawn at rest`).toBe(true);
+        restingEdges.push(key.left);
+    }
+    for (const kind of joining) {
+        expect((await hitArea(trackControl(row, kind))).centreHit, `${kind} is away at rest`).toBe(false);
+    }
+
+    const expectJoined = async () => {
+        const edges: number[] = [];
+        for (const kind of atRest) {
+            edges.push((await hitArea(trackControl(row, kind))).left);
+        }
+        expect(edges, 'the keys drawn at rest stay').toEqual(restingEdges);
+        for (const kind of joining) {
+            expect((await hitArea(trackControl(row, kind))).centreHit, `${kind} joins`).toBe(true);
+        }
+        await expectControlsInside(row);
+    };
+    await row.hover({ position: { x: 4, y: 8 } });
+    await expectJoined();
+    await row.click({ position: { x: 4, y: 8 } });
+    await pointAway(app);
+    await expect(row).toHaveAttribute('aria-selected', 'true');
+    await expectJoined();
+}
+
+for (const scale of [100, 125]) {
+    test(`a single lit key holds its place in a narrow row at ${scale}%`, async ({ page }) => {
+        const app = await boot(page, scale);
+        await addTrack(page, app, 'Audio', AUDIO_NAME);
+        await addNestedMidi(app);
+        await app.getByRole('separator', { name: 'Resize track list' }).press('Home');
+        const audio = trackRow(app, AUDIO_NAME);
+        const midi = trackRow(app, MIDI_NAME);
+
+        for (const paddingRight of ['', '11px'] as const) {
+            await padTrackList(app, paddingRight);
+            await pressWithKeyboard(page, trackControl(audio, 'arm'));
+
+            // S is drawn beside a lit M, so M does not move to make room for it.
+            await pressWithKeyboard(page, trackControl(audio, 'mute'));
+            await expectKeysStay(app, audio, midi, ['mute', 'solo', 'arm'], []);
+            await pressWithKeyboard(page, trackControl(audio, 'mute'));
+
+            // M joins on the name's side of a lit S.
+            await pressWithKeyboard(page, trackControl(audio, 'solo'));
+            await expectKeysStay(app, audio, midi, ['solo', 'arm'], ['mute']);
+            await pressWithKeyboard(page, trackControl(audio, 'solo'));
+
+            await pressWithKeyboard(page, trackControl(audio, 'arm'));
+            await expect(trackControl(audio, 'arm')).toHaveAccessibleName(`Arm ${AUDIO_NAME}`);
+        }
+    });
+}
+
 for (const scale of [100, 125]) {
     test(`a muted, hidden folder three deep stays inside the narrowest column at ${scale}%`, async ({ page }) => {
         const app = await boot(page, scale);

@@ -637,9 +637,13 @@
         opacity: 0;
     }
 
-    /* A lit monitor or arm key takes the room of an unlit M or S. A key that is not drawn gives up its
-     * side borders too, which would keep 2px under the pointer; `daw-key` draws them at 1px. */
-    .track-row-channel:has([data-rest='shown']:not([data-variation])) [data-track-key][data-lit='false'] {
+    /* A lit monitor or arm key takes the room of an unlit M or S, but not of an S after a lit M: S
+     * joining between M and that key would move M and take its place. A key that is not drawn gives up
+     * its side borders too, which would keep 2px under the pointer; `daw-key` draws them at 1px. */
+    .track-row-channel:has([data-rest='shown']:not([data-variation]))
+        [data-track-key][data-lit='false']:not(
+            :where([data-track-key='mute'][data-lit='true'] ~ [data-track-key='solo'])
+        ) {
         width: var(--track-unlit-width, 0px);
         margin-left: calc(var(--track-unlit-shown, 0) * var(--track-key-gap, 2px));
         border-inline-width: var(--track-unlit-border, 0px);
