@@ -447,6 +447,7 @@ export const YeastPanel = ({ deviceId = null }: { deviceId?: string | null }): R
                         {RACK_TASKS.map((entry) => (
                             <YeastChip
                                 key={entry}
+                                choice
                                 active={task === entry}
                                 className="min-h-6"
                                 onClick={() => selectTask(entry)}

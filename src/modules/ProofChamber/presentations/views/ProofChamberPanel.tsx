@@ -1012,6 +1012,7 @@ export const ProofChamberPanel = ({ deviceId }: { deviceId: string }): ReactElem
                                                 <ChamberChip
                                                     key={mode.id}
                                                     size="xs"
+                                                    choice
                                                     active={params.vintage === mode.id}
                                                     onClick={() => setParam('vintage', mode.id)}
                                                 >
@@ -1033,6 +1034,7 @@ export const ProofChamberPanel = ({ deviceId }: { deviceId: string }): ReactElem
                                                         <GatedChip
                                                             key={curve.id}
                                                             gate={gateFor('saturationType', 'The saturation curve')}
+                                                            choice
                                                             active={params.saturationType === curve.id}
                                                             onClick={() => setParam('saturationType', curve.id)}
                                                         >

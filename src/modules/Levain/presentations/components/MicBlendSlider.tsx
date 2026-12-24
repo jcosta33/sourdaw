@@ -93,6 +93,7 @@ const FullMicMixer = ({
                             />
                             {onSelectMic ? (
                                 <DawPluginChip
+                                    choice
                                     active={selectedMicIndex === i}
                                     aria-pressed={selectedMicIndex === i}
                                     aria-label={`Select ${mic.name} mic`}
