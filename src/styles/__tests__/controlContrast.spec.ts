@@ -283,6 +283,23 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
         expect(shortfalls(theme, tokenColor(theme, '--color-state-record'), [floor], 3)).toEqual([]);
     });
 
+    it("keeps the transport's Record circle readable at rest and recording", () => {
+        const floor = [tokenColor(theme, '--color-recess-floor')];
+        const raised = gradientSurfaces(theme, 'daw-key');
+        const outline = tokenColor(theme, '--color-record-outline');
+        // The outline draws the circle and holds 3:1. Two of the mockup's fills fall just short of it, light's
+        // recording red at 2.99:1 and dark's resting red at 2.89:1; they are held there.
+        const recordingFloor = theme === 'light' ? 2.95 : 3;
+        const restFloor = theme === 'dark' ? 2.85 : 3;
+
+        expect([
+            ...shortfalls(theme, tokenColor(theme, '--color-lamp-record'), floor, recordingFloor),
+            ...shortfalls(theme, tokenColor(theme, '--color-record-rest'), raised, restFloor),
+            ...shortfalls(theme, outline, floor, 3),
+            ...shortfalls(theme, outline, raised, 3),
+        ]).toEqual([]);
+    });
+
     it.each(CHIP_TONES)("keeps the %s fader's cap line at 3:1 or better on the shades it lies on", (tone) => {
         const { container } = render(createElement(Fader, { value: 0.5, onChange: () => undefined, tone }));
         const face = container.querySelector('[data-role="fader-cap"] > div');

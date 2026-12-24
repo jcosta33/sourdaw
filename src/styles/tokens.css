@@ -134,6 +134,9 @@
     --color-lamp-off: #3b332a;
     --color-lamp: #f0b36a;
     --color-lamp-record: #ff5b45;
+    /* The transport's Record circle: dull at rest and lit (`--color-lamp-record`) while recording. */
+    --color-record-rest: #9c4335;
+    --color-record-outline: #d98270;
     --color-lamp-mute: #f2a8a3;
     --color-lamp-solo: #ebdf66;
     --color-lamp-play: #7cc497;
@@ -418,6 +421,8 @@
     --color-lamp-off: #9a9187;
     --color-lamp: #f09a2c;
     --color-lamp-record: #e8352c;
+    --color-record-rest: #b0453c;
+    --color-record-outline: #9c1024;
     --color-lamp-mute: #e4607c;
     --color-lamp-solo: #f6e043;
     --color-lamp-play: #3fcf86;
