@@ -821,6 +821,27 @@ describe('FermenterPanel', () => {
             expect(presetsKey()).toHaveFocus();
         });
 
+        it('leaves an Escape that cancels a text composition to the field, and closes on the next one', () => {
+            renderPanel();
+            const search = within(openList()).getByRole('textbox');
+            search.focus();
+            // The floating device window listens on the document and closes on any Escape it receives unclaimed.
+            const windowListener = vi.fn();
+            document.addEventListener('keydown', windowListener);
+
+            const unclaimed = fireEvent.keyDown(search, { key: 'Escape', isComposing: true });
+            document.removeEventListener('keydown', windowListener);
+
+            expect(unclaimed).toBe(true);
+            expect(windowListener).not.toHaveBeenCalled();
+            expect(presetsKey()).toHaveAttribute('aria-expanded', 'true');
+            expect(search).toHaveFocus();
+
+            fireEvent.keyDown(search, { key: 'Escape' });
+
+            expectListClosed();
+        });
+
         it.each(['Filter', 'Oscillator'])('closes when the %s tab is chosen and leaves focus on the tab', (name) => {
             renderPanel();
             openList();
