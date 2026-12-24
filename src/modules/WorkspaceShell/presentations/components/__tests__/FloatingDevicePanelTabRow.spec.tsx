@@ -266,6 +266,18 @@ describe('FloatingDevicePanel device window inner edge', () => {
         );
     });
 
+    it("has the body measure the window's width, and keep 3px at the right for a scrollbar to clear the handle", () => {
+        renderEditor();
+
+        expect(body()).toHaveClass(
+            '[--device-window-width:100cqw]',
+            '@max-[1198px]/device-window:mr-[3px]',
+            '[@container_device-window_(height<654px)]:mr-[3px]',
+            '@max-[1198px]/device-window:mb-[5px]',
+            '[@container_device-window_(height<654px)]:mb-[5px]'
+        );
+    });
+
     it('gives a window without a device colour no edge', () => {
         render(
             <EditorWindow>
@@ -274,5 +286,7 @@ describe('FloatingDevicePanel device window inner edge', () => {
         );
 
         expect(edgeSetters(screen.getByRole('dialog', { name: 'Gluten' }))).toEqual([]);
+        expect(body()).toHaveClass('mr-[5px]');
+        expect(body()).not.toHaveClass('[--device-window-width:100cqw]');
     });
 });

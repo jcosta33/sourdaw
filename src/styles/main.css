@@ -231,13 +231,25 @@
     box-shadow: var(--shadow-plate-edge), var(--sheet-shadow, var(--shadow-sheet-menu));
 }
 
-/* A device panel's content, on the window's inner edge. It goes on the element that fills the window's body:
-   `100cqw - 100%` is then what the body keeps from its right end, for the resize handle and for a scrollbar that
-   takes room, and the padding makes up the rest of the edge. The 1px it never goes below keeps a focus outline
-   from being clipped. Outside a device window it adds nothing. */
+/* The width inside a device window's borders. The window's body sets it as `100cqw`, where the window is the
+   nearest container. Registered, it is a length from there on, so a panel's own containers do not change it. */
+@property --device-window-width {
+    syntax: '<length>';
+    inherits: true;
+    initial-value: 0px;
+}
+
+/* A device panel's content, on the window's inner edge. It goes on the element directly inside whatever scrolls,
+   filling its width, and the scroller has no side padding. The window's width less its own is then what stands
+   between its right end and the window's border: the room for the resize handle and a scrollbar that takes room.
+   The padding makes up the rest of the edge, and the 1px it does not go below keeps a focus outline from being
+   clipped. Outside a device window the edge is nothing, so it adds nothing. */
 @utility device-window-content {
     padding-left: var(--device-window-inset, 0px);
-    padding-right: max(min(1px, var(--device-window-inset, 0px)), var(--device-window-inset, 0px) - (100cqw - 100%));
+    padding-right: min(
+        var(--device-window-inset, 0px),
+        max(1px, var(--device-window-inset, 0px) - (var(--device-window-width) - 100%))
+    );
 }
 
 @utility daw-seam {
