@@ -1,5 +1,5 @@
 import { act, fireEvent, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { getChoice, openCardByKeyboard, renderStepGrid } from '../../../__tests__/renderStepGrid';
 import { type DrumEngineType } from '../../../models/ToasterKit';
@@ -32,6 +32,36 @@ describe('StepSettingsCard when its step goes', () => {
 
         expect(queryCard()).not.toBeNull();
     });
+
+    it('stays open while the pattern plays on, and a resize then still closes it', () => {
+        const { cell, change } = renderStepGrid();
+        openCardByKeyboard(cell);
+
+        change({ currentStep: 1 });
+        change({ currentStep: 2 });
+        expect(queryCard()).not.toBeNull();
+
+        act(() => {
+            window.dispatchEvent(new Event('resize'));
+        });
+        expect(queryCard()).toBeNull();
+    });
+});
+
+describe('StepSettingsCard when another pattern becomes active', () => {
+    it('closes for good and writes nothing', () => {
+        const { cell, change, writes } = renderStepGrid();
+        openCardByKeyboard(cell);
+
+        change({ patternId: 'A2' });
+        expect(queryCard()).toBeNull();
+
+        change({ patternId: 'A1' });
+        expect(queryCard()).toBeNull();
+        for (const write of Object.values(writes)) {
+            expect(write).not.toHaveBeenCalled();
+        }
+    });
 });
 
 describe('StepSettingsCard with a saved value beside a key', () => {
@@ -60,6 +90,8 @@ describe('StepSettingsCard with a saved value beside a key', () => {
         { setting: 'probability', saved: 0.996, heading: 'Chance 99.6%' },
         { setting: 'probability', saved: 0.2501, heading: 'Chance 25.01%' },
         { setting: 'probability', saved: 0.6, heading: 'Chance 60%' },
+        // Just outside the tolerance, so it is another value than 50%.
+        { setting: 'probability', saved: 0.500002, heading: 'Chance 50.0002%' },
         { setting: 'microTiming', saved: 0.004, heading: 'Timing +0.4%' },
         { setting: 'microTiming', saved: -0.252, heading: 'Timing -25.2%' },
         { setting: 'microTiming', saved: 0.05, heading: 'Timing +5%' },
@@ -74,6 +106,10 @@ describe('StepSettingsCard with a saved value beside a key', () => {
 });
 
 describe('StepSettingsCard when the window or the kit changes under it', () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
     it('closes when the window is resized', () => {
         const { cell } = renderStepGrid();
         openCardByKeyboard(cell);
@@ -98,7 +134,6 @@ describe('StepSettingsCard when the window or the kit changes under it', () => {
         change({ modalVoicing: 'named' });
 
         expect(Number.parseInt(card.style.top, 10)).toBe(before - 100);
-        vi.restoreAllMocks();
     });
 
     it('keeps the focus in the card when the focused sound goes', () => {

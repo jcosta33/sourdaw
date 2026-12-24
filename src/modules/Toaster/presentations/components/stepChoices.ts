@@ -37,7 +37,7 @@ export const TIMING_CHOICES: readonly StepChoice<number>[] = [
     { value: 0.25, label: '+25%' },
 ];
 
-// Morphing between patterns leaves a value a hair off the one it stands for, such as -0.10000000000000002.
+// Float arithmetic can leave a saved value a hair off the one it stands for, such as -0.10000000000000002.
 const VALUE_TOLERANCE = 1e-6;
 const MOST_PERCENT_DECIMALS = 4;
 
@@ -47,6 +47,15 @@ export function isSameStepValue<Value>(saved: Value, choice: Value): boolean {
         return Math.abs(saved - choice) < VALUE_TOLERANCE;
     }
     return saved === choice;
+}
+
+/** Whether a step with this chance plays only some of the time. */
+export function isBelowFullChance(probability: number): boolean {
+    return probability < 1 && !isSameStepValue(probability, 1);
+}
+
+export function isOffBeat(microTiming: number): boolean {
+    return !isSameStepValue(microTiming, 0);
 }
 
 export function describeRepeat(retriggerCount: number): string {

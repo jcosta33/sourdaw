@@ -97,7 +97,7 @@ describe('StepSequencer cells', () => {
 
         expect(cell(0, 2).children).toHaveLength(0);
         expect(cell(0, 0).children).toHaveLength(4);
-        expect(cell(0, 0)).toHaveTextContent('snarefill2×');
+        expect(cell(0, 0)).toHaveTextContent('snareF2×');
         expect(cell(0, 0).querySelector('[data-step-probability]')).not.toBeNull();
     });
 

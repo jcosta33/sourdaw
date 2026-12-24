@@ -167,6 +167,40 @@ describe('StepSequencer condition beside a repeat mark on a narrow step', () => 
     });
 });
 
+describe('StepSequencer values a hair off full chance or the beat', () => {
+    it('draws no chance dot and names no probability for a chance a hair under 100%', () => {
+        const { cell } = renderStepGrid({ step: { active: true, probability: 0.9999999999999999 } });
+
+        expect(cell.querySelector('[data-step-probability]')).toBeNull();
+        expect(cell.getAttribute('aria-label')).not.toContain('probability');
+    });
+
+    it('names no nudge for a timing a hair off the beat', () => {
+        const { cell } = renderStepGrid({ step: { active: true, microTiming: -1.3877787807814457e-17 } });
+
+        expect(cell.getAttribute('aria-label')).not.toContain('nudge');
+    });
+
+    it('draws the dot and names a chance just outside the tolerance', () => {
+        const { cell } = renderStepGrid({ step: { active: true, probability: 0.999998 } });
+
+        expect(cell.querySelector('[data-step-probability]')).not.toBeNull();
+        expect(cell.getAttribute('aria-label')).toContain('probability 100%');
+    });
+
+    it('keeps the lower condition and the chance dot together on a narrow step', () => {
+        const { cell } = renderStepGrid({
+            step: { active: true, retriggerCount: 1, condition: 'not-first', probability: 0.5 },
+            bars: 2,
+        });
+        const condition = screen.getByTestId('toaster-step-condition-0-4').classList;
+
+        expect(condition.contains('bottom-0.5')).toBe(true);
+        expect(condition.contains('mr-1')).toBe(false);
+        expect(cell.querySelectorAll('[data-step-probability]')).toHaveLength(1);
+    });
+});
+
 describe('StepSequencer marks', () => {
     const marksOf = (cell: HTMLElement) => Array.from(cell.children);
 

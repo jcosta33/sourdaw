@@ -16,6 +16,10 @@ type StepGridContent = {
     bars?: number;
     stepsPerBar?: number;
     pads?: number;
+    /** Which of the kit's patterns is shown. */
+    patternId?: string;
+    /** The playing step; nothing plays unless said. */
+    currentStep?: number;
 };
 
 type StepGridSetup = StepGridContent & {
@@ -24,7 +28,7 @@ type StepGridSetup = StepGridContent & {
     unwritable?: (keyof StepSettingWrites)[];
 };
 
-function buildPattern({ step, bars = 1, stepsPerBar = 16, pads = 1 }: StepGridContent): Pattern {
+function buildPattern({ step, bars = 1, stepsPerBar = 16, pads = 1, patternId = 'A1' }: StepGridContent): Pattern {
     const pattern = createDefaultPattern(pads);
     const blankSteps = () => createDefaultPattern(1).tracks[0]?.steps ?? [];
 
@@ -40,7 +44,7 @@ function buildPattern({ step, bars = 1, stepsPerBar = 16, pads = 1 }: StepGridCo
     }
     steps[4] = { ...seeded, ...step };
 
-    return { ...pattern, bars, stepsPerBar };
+    return { ...pattern, id: patternId, bars, stepsPerBar };
 }
 
 /** Rows of steps with every step setting wired to a spy. */
@@ -62,8 +66,8 @@ export function renderStepGrid({ onAncestorKeyDown, unwritable = [], ...content 
                 pattern={buildPattern(shown)}
                 pads={Array.from({ length: shown.pads ?? 1 }, (_, index) => createDefaultPad(index))}
                 modalVoicing={shown.modalVoicing}
-                currentStep={0}
-                isPlaying={false}
+                currentStep={shown.currentStep ?? 0}
+                isPlaying={shown.currentStep !== undefined}
                 {...writes}
                 {...withheld}
             />
