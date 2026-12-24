@@ -1,0 +1,107 @@
+/**
+ * The macro column's text and marks, measured from the classes the parts render and the shipped tokens.
+ */
+import { render, screen, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+
+import { contrastRatio, mix, readThemeToken, type Theme, THEMES } from '#/styles/testing/themeTokens';
+
+import { DEFAULT_PATCH } from '../../../models/FermenterPatch';
+import { MacroRig } from '../MacroRig';
+
+const PLATE_ENDS = ['--surface-plate-top', '--surface-base'];
+const COLOR_CLASS = /^text-(accent-lavender|screen-label|text-primary|text-tertiary)$/u;
+
+/** An `rgba` tint token over an opaque ground. */
+function over(theme: Theme, token: string, ground: string): string {
+    const [red = 0, green = 0, blue = 0, alpha = 1] = (readThemeToken(theme, token).match(/[\d.]+/gu) ?? []).map(
+        Number
+    );
+    const hex = [red, green, blue].map((channel) => channel.toString(16).padStart(2, '0')).join('');
+    return mix(`#${hex}`, ground, alpha);
+}
+
+/** The display, and the display under the chosen and pointed-at row fills. */
+function screenGrounds(theme: Theme): string[] {
+    const display = readThemeToken(theme, '--color-screen');
+    return [display, over(theme, '--color-choice-fill', display), over(theme, '--color-choice-fill-hover', display)];
+}
+
+/** The faceplate at both ends of its gradient, bare and under the chosen macro's fill. */
+function plateGrounds(theme: Theme): string[] {
+    return PLATE_ENDS.flatMap((end) => {
+        const plate = readThemeToken(theme, end);
+        return [plate, over(theme, '--color-choice-fill', plate)];
+    });
+}
+
+/** The text colour an element renders in: its own class, or the nearest ancestor's. */
+function textColor(element: Element, theme: Theme): string {
+    for (let node: Element | null = element; node; node = node.parentElement) {
+        for (const name of Array.from(node.classList)) {
+            const token = COLOR_CLASS.exec(name)?.[1];
+            if (token) {
+                return readThemeToken(theme, `--color-${token}`);
+            }
+        }
+    }
+    throw new Error(`No text colour on or above "${element.className}"`);
+}
+
+function renderRig(): void {
+    render(
+        <MacroRig
+            macros={DEFAULT_PATCH.macros}
+            mappings={[{ targets: [...(DEFAULT_PATCH.macroMappings?.[0]?.targets ?? [])] }]}
+            onMacroChange={vi.fn()}
+            onMappingsChange={vi.fn()}
+        />
+    );
+}
+
+function expectReadable(element: Element, theme: Theme, grounds: readonly string[]): void {
+    for (const ground of grounds) {
+        expect(contrastRatio(textColor(element, theme), ground), ground).toBeGreaterThanOrEqual(4.5);
+    }
+}
+
+describe.each(THEMES)('macro column contrast in the %s theme', (theme) => {
+    it('keeps the amount, the names, the curve and the field labels at 4.5:1 on the display', () => {
+        renderRig();
+        const display = screen.getByRole('list').parentElement;
+        if (!display) {
+            throw new Error('The list has no display around it');
+        }
+        expect(display).toHaveClass('daw-screen');
+
+        const texts = [
+            within(display).getByText('+5.9 kHz'),
+            screen.getByRole('combobox', { name: 'Target 1' }),
+            screen.getByRole('combobox', { name: 'Curve' }),
+            screen.getByText('Center'),
+            screen.getByRole('textbox', { name: 'Center' }),
+        ];
+        for (const text of texts) {
+            expectReadable(text, theme, screenGrounds(theme));
+        }
+    });
+
+    it('keeps every macro name and the heading at 4.5:1 on the faceplate', () => {
+        renderRig();
+
+        expectReadable(screen.getByRole('button', { name: 'Brightness' }), theme, plateGrounds(theme));
+        expectReadable(screen.getByRole('button', { name: 'Motion' }), theme, plateGrounds(theme));
+        expectReadable(screen.getByRole('heading', { name: 'Brightness moves' }), theme, plateGrounds(theme));
+    });
+
+    it('keeps the lavender dash, foot line and knob arcs at 3:1', () => {
+        renderRig();
+        const lavender = readThemeToken(theme, '--color-accent-lavender');
+        const dash = screen.getByRole('list').querySelector('.bg-accent-lavender');
+
+        expect(dash).not.toBeNull();
+        for (const ground of [...screenGrounds(theme), ...plateGrounds(theme)]) {
+            expect(contrastRatio(lavender, ground), ground).toBeGreaterThanOrEqual(3);
+        }
+    });
+});
