@@ -104,15 +104,21 @@ test.describe('Preferences page header', () => {
                 });
                 expect(closeIsOnTop, `${title}: the close button is what its centre hits`).toBe(true);
 
-                const closeBox = await close.boundingBox();
-                const headingBox = await heading.boundingBox();
-                if (!closeBox || !headingBox) {
-                    throw new Error('the header has no box');
-                }
-                const closeCentre = closeBox.y + closeBox.height / 2;
-                const headingCentre = headingBox.y + headingBox.height / 2;
-                expect(Math.abs(closeCentre - headingCentre), `${title}: header line`).toBeLessThanOrEqual(1);
-                expect(headingBox.x + headingBox.width).toBeLessThan(closeBox.x);
+                // Both boxes are read in one pass: the dialog is still easing to its new size after a resize.
+                const line = await heading.evaluate((element) => {
+                    const closeButton = element.closest('[role="dialog"]')?.querySelector('[data-slot="dialog-close"]');
+                    if (!closeButton) {
+                        throw new Error('the dialog has no close button');
+                    }
+                    const title = element.getBoundingClientRect();
+                    const button = closeButton.getBoundingClientRect();
+                    return {
+                        offset: Math.abs(button.y + button.height / 2 - (title.y + title.height / 2)),
+                        gap: button.x - title.right,
+                    };
+                });
+                expect(line.offset, `${title}: header line`).toBeLessThanOrEqual(1);
+                expect(line.gap, `${title}: room between title and close button`).toBeGreaterThan(0);
             }
         });
     }
