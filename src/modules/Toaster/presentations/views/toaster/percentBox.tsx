@@ -203,6 +203,8 @@ export const PercentBox = (props: PercentBoxProps): ReactElement => {
             monospace
             className={cn('w-[38px] shrink-0 cursor-ns-resize touch-none px-0 select-none', FORCED_EDGE_CLASS_NAME)}
             aria-label={label}
+            // With nothing being typed, Undo and Redo in this field are the project's.
+            data-value-field={draft === null ? '' : undefined}
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={percent}
