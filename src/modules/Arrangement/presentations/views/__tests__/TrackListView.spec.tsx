@@ -1071,30 +1071,64 @@ describe('TrackListView', () => {
     });
 
     it.each(['mouse', 'pen'])(
-        'marks the rows from a touch press until a %s moves over or enters them',
+        'marks the rows pressing, then used once the tap ends, until a %s moves over or enters them',
         (pointerType) => {
             renderWithTooltip(<TrackListView />);
             const grid = screen.getByRole('grid', { name: 'Track list' });
             const row = screen.getByTestId('track-t2');
             const touch = () => fireEvent.pointerDown(row, { pointerType: 'touch' });
-            expect(grid).not.toHaveAttribute('data-touch-pointer');
+            const mark = () => grid.getAttribute('data-touch-pointer');
+            expect(mark()).toBeNull();
 
             touch();
-            expect(grid).toHaveAttribute('data-touch-pointer');
+            expect(mark()).toBe('pressing');
 
             fireEvent.pointerMove(row, { pointerType: 'touch' });
             fireEvent.pointerEnter(grid, { pointerType: 'touch' });
             touch();
-            expect(grid).toHaveAttribute('data-touch-pointer');
+            expect(mark()).toBe('pressing');
+
+            fireEvent.click(row);
+            expect(mark()).toBe('used');
+
+            touch();
+            expect(mark()).toBe('used');
 
             fireEvent.pointerMove(row, { pointerType });
-            expect(grid).not.toHaveAttribute('data-touch-pointer');
+            expect(mark()).toBeNull();
 
             touch();
             fireEvent.pointerEnter(grid, { pointerType });
-            expect(grid).not.toHaveAttribute('data-touch-pointer');
+            expect(mark()).toBeNull();
+
+            touch();
+            fireEvent.click(row);
+            fireEvent.pointerEnter(grid, { pointerType });
+            expect(mark()).toBeNull();
         }
     );
+
+    it('marks the rows used when a touch press turns into a scroll', () => {
+        renderWithTooltip(<TrackListView />);
+        const grid = screen.getByRole('grid', { name: 'Track list' });
+        const row = screen.getByTestId('track-t2');
+
+        fireEvent.pointerDown(row, { pointerType: 'touch' });
+        fireEvent.pointerCancel(row, { pointerType: 'touch' });
+
+        expect(grid).toHaveAttribute('data-touch-pointer', 'used');
+    });
+
+    it('leaves the rows unmarked on a click or a cancel that no touch press led to', () => {
+        renderWithTooltip(<TrackListView />);
+        const grid = screen.getByRole('grid', { name: 'Track list' });
+        const row = screen.getByTestId('track-t2');
+
+        fireEvent.click(row);
+        fireEvent.pointerCancel(row, { pointerType: 'mouse' });
+
+        expect(grid).not.toHaveAttribute('data-touch-pointer');
+    });
 
     it('cycles track height on the height button click', async () => {
         const { setTrackHeight } = await import('#/modules/Preferences/useCases');

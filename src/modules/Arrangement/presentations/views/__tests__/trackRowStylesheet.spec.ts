@@ -64,7 +64,7 @@ describe('track row rules in main.css', () => {
     // A selector laid out over several lines reads the same as one on a single line.
     const flat = (selector: string): string => selector.replace(/\s+/gu, ' ').replace(/\( | \)/gu, (at) => at.trim());
 
-    it('keeps everything a hovered row draws or resizes off a list last used by touch', () => {
+    it('keeps everything a hovered row draws or resizes off a list marked by touch, pressing or used', () => {
         const hovering = stylesheetRules().filter(
             (rule) =>
                 rule.conditional.includes(HOVER_QUERY) &&
@@ -87,7 +87,7 @@ describe('track row rules in main.css', () => {
         }
     });
 
-    it('draws on a list last used by touch what it draws where the pointer cannot hover', () => {
+    it('draws what it draws without hover only on a list whose touch has ended', () => {
         const NO_HOVER_QUERY = '@media (hover: none)';
         const rules = stylesheetRules();
         const withoutHover = rules.filter(
@@ -100,13 +100,19 @@ describe('track row rules in main.css', () => {
             const marked = rules.filter(
                 (candidate) =>
                     candidate.conditional.join() === elsewhere.join() &&
-                    flat(candidate.selector).includes(`:where([data-touch-pointer]) ${flat(rule.selector)}`)
+                    flat(candidate.selector).includes(`:where([data-touch-pointer='used']) ${flat(rule.selector)}`)
             );
             expect(
                 marked.flatMap((candidate) => candidate.declarations),
                 rule.selector
             ).toEqual(expect.arrayContaining([...rule.declarations]));
         }
+
+        // Either value of the mark draws nothing new: the one rule under it puts the resting ground back.
+        const underEitherValue = rules.filter((rule) => flat(rule.selector).includes(':where([data-touch-pointer]) '));
+        expect(underEitherValue.map((rule) => rule.selector)).toEqual([
+            ':where([data-touch-pointer]) .track-row-ground:hover',
+        ]);
     });
 
     it('holds the colour strip within the two lightness tokens, keeping hue and chroma', () => {

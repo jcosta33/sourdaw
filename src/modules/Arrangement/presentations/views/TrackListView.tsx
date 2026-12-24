@@ -4,6 +4,7 @@ import {
     type KeyboardEvent,
     type MouseEvent,
     type PointerEvent,
+    type SyntheticEvent,
     useRef,
     useState,
     useLayoutEffect,
@@ -64,19 +65,29 @@ function getHeaderSpacerHeight(scrollerHeight: number, canvasViewportHeight: num
 }
 
 /**
- * A finger can hover nothing, yet Chrome hovers what it taps before it clicks, so a key that hover draws
- * would take the tap. The list is marked from a touch press until another pointer moves, and `main.css`
- * draws no hover on a marked list. The mark is written to the DOM to be in place before that click.
+ * A finger can hover nothing, yet Chrome hovers what it taps before it clicks, so a key drawn then would
+ * take the tap. The list is marked from a touch press until another pointer moves, and `main.css` draws no
+ * hover on a marked list. The mark reads `pressing` until the tap has its click or turns into a scroll, then
+ * `used`, and only then does the list draw what a row draws without hover. It is written to the DOM to be
+ * in place before that click.
  */
-function markTouchPointer(event: PointerEvent<HTMLDivElement>): void {
-    if (event.pointerType === 'touch') {
-        event.currentTarget.toggleAttribute('data-touch-pointer', true);
+function markTouchPress(event: PointerEvent<HTMLDivElement>): void {
+    // A list already `used` stays so: what it draws is on screen, and this press may be for it.
+    if (event.pointerType === 'touch' && !event.currentTarget.hasAttribute('data-touch-pointer')) {
+        event.currentTarget.setAttribute('data-touch-pointer', 'pressing');
+    }
+}
+
+/** A click has its target by now, and a cancelled press gets none, so nothing drawn here can take the tap. */
+function markTouchUsed(event: SyntheticEvent<HTMLDivElement>): void {
+    if (event.currentTarget.getAttribute('data-touch-pointer') === 'pressing') {
+        event.currentTarget.setAttribute('data-touch-pointer', 'used');
     }
 }
 
 function clearTouchPointer(event: PointerEvent<HTMLDivElement>): void {
     if (event.pointerType !== 'touch') {
-        event.currentTarget.toggleAttribute('data-touch-pointer', false);
+        event.currentTarget.removeAttribute('data-touch-pointer');
     }
 }
 
@@ -424,7 +435,9 @@ export const TrackListView = ({
                     tabIndex={visibleTracks.length === 0 ? -1 : undefined}
                     onFocus={handleRowFocus}
                     onBlur={handleRowBlur}
-                    onPointerDownCapture={markTouchPointer}
+                    onPointerDownCapture={markTouchPress}
+                    onClickCapture={markTouchUsed}
+                    onPointerCancelCapture={markTouchUsed}
                     onPointerMoveCapture={clearTouchPointer}
                     onPointerEnter={clearTouchPointer}
                 >

@@ -660,7 +660,8 @@
 
     /* A tap would leave a hover on the row, so only a pointer that can hover has one. Where that
      * pointer's device also takes a finger, `TrackListView` marks the list while touch is in use: no
-     * hover below draws on a marked list, and what a row draws without hover draws there too. */
+     * hover below draws on a marked list, and once a tap has ended (`used`) what a row draws without
+     * hover draws there too. */
     @media (hover: hover) {
         .track-row-ground:hover {
             background: var(--color-surface-raised);
@@ -719,7 +720,7 @@
      * by touch draws More the same way. */
     .track-row-ground:has(:focus-visible:not(input)) .track-row-slot[data-rest],
     [role='row']:focus-visible .track-row-ground .track-row-slot[data-rest],
-    :where([data-touch-pointer]) .track-row-ground[data-selected] .track-row-slot[data-more] {
+    :where([data-touch-pointer='used']) .track-row-ground[data-selected] .track-row-slot[data-more] {
         width: 1.25rem;
         margin-left: 0.25rem;
         overflow: visible;
@@ -822,7 +823,7 @@
     }
 }
 
-:where([data-touch-pointer])
+:where([data-touch-pointer='used'])
     .track-row-channel[data-selected]:not(:has(input, :is([data-rest] button, [data-track-key]):focus-visible)) {
     --track-name-min: 0px;
 }
@@ -961,7 +962,7 @@
             :has(input, :is([data-rest] button, [data-track-key]):focus-visible)
         )
         [data-track-key][data-lit='false'],
-    :where([data-touch-pointer])
+    :where([data-touch-pointer='used'])
         .track-row-channel[data-selected]:not(:has(input, :is([data-rest] button, [data-track-key]):focus-visible))
         [data-more] {
         width: 1.25rem;
@@ -1052,7 +1053,7 @@
 
     .track-row-folder:has(:focus-visible) .track-row-count,
     [role='row']:focus-visible .track-row-folder .track-row-count,
-    :where([data-touch-pointer]) .track-row-folder[data-selected] .track-row-count {
+    :where([data-touch-pointer='used']) .track-row-folder[data-selected] .track-row-count {
         display: none;
     }
 

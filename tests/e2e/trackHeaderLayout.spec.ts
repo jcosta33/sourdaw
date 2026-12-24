@@ -1028,19 +1028,25 @@ test('a finger tap presses no row key that the tap itself would draw', async ({ 
     const other = trackRow(app, ABOVE_NAME);
     const grid = app.getByRole('grid', { name: 'Track list', exact: true });
     const arm = trackControl(audio, 'arm');
+    const monitor = trackControl(audio, 'monitor');
+    const more = trackControl(audio, 'more');
+    const menu = app.getByRole('menu');
     const session = await page.context().newCDPSession(page);
 
-    for (const selected of [false, true]) {
-        await (selected ? audio : other).click({ position: { x: 8, y: 8 } });
+    /** Where the mouse draws a key of the row; the key is away again once the pointer has left. */
+    const placeOf = async (key: Locator) => {
         await leaveTrackList(app);
         await audio.hover({ position: { x: 4, y: 8 } });
-        const place = await arm.boundingBox();
+        const place = await key.boundingBox();
         if (!place) {
-            throw new Error('the pointed-at row draws no Arm key');
+            throw new Error('the pointed-at row draws no such key');
         }
         await pointAway(app);
-        await expect(audio).toHaveAttribute('aria-selected', String(selected));
-        await expectDrawnKey(arm, false, 'Arm is away before the tap');
+        await expectDrawnKey(key, false, 'the key is away before the tap');
+        return place;
+    };
+    /** A finger tap in the middle of a place, waited for until its click has reached the row. */
+    const tap = async (place: { x: number; y: number; width: number; height: number }) => {
         await audio.evaluate((row) => {
             row.removeAttribute('data-tapped');
             row.addEventListener('click', () => row.setAttribute('data-tapped', 'true'), {
@@ -1048,30 +1054,59 @@ test('a finger tap presses no row key that the tap itself would draw', async ({ 
                 once: true,
             });
         });
-
         await session.send('Input.synthesizeTapGesture', {
             x: place.x + place.width / 2,
             y: place.y + place.height / 2,
             gestureSourceType: 'touch',
         });
-
         await expect(audio).toHaveAttribute('data-tapped', 'true');
-        await expect(audio).toHaveAttribute('aria-selected', 'true');
-        await expectDrawnKey(arm, false, 'the tap draws no Arm key');
-        await expect(app.getByRole('menu')).toHaveCount(0);
-        await expectDrawnKey(trackControl(audio, 'more'), true, 'the selected row draws More after a tap');
-        // Chrome's mouse events after a tap bring no mouse pointer event, so the list stays marked.
-        await expect(grid).toHaveAttribute('data-touch-pointer');
+    };
+    const expectUntouched = async () => {
+        await expect(arm).toHaveAccessibleName(`Arm ${AUDIO_NAME}`);
+        await expect(monitor).toHaveAccessibleName(`Input monitoring for ${AUDIO_NAME}: Auto`);
+    };
 
-        await audio.hover({ position: { x: 4, y: 8 } });
-        await expect(grid).not.toHaveAttribute('data-touch-pointer');
-        await expect(arm).toHaveAccessibleName(`Arm ${AUDIO_NAME}`);
-        await expect(trackControl(audio, 'monitor')).toHaveAccessibleName(`Input monitoring for ${AUDIO_NAME}: Auto`);
-        await expectDrawnKey(arm, true, 'the mouse draws Arm again');
-        await arm.click();
-        await expect(arm).toHaveAccessibleName(`Disarm ${AUDIO_NAME}`);
-        await arm.click();
-        await expect(arm).toHaveAccessibleName(`Arm ${AUDIO_NAME}`);
+    // A row already selected with the mouse draws More only once the finger's tap has ended.
+    await audio.click({ position: { x: 8, y: 8 } });
+    await expect(audio).toHaveAttribute('aria-selected', 'true');
+    await tap(await placeOf(more));
+    await expect(menu).toHaveCount(0);
+    await expectUntouched();
+    await expectDrawnKey(more, true, 'the selected row draws More after a tap');
+    await expect(grid).toHaveAttribute('data-touch-pointer', 'used');
+    const drawnMore = await more.boundingBox();
+    if (!drawnMore) {
+        throw new Error('the tapped row draws no More key');
+    }
+    await tap(drawnMore);
+    await expect(menu).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+
+    for (const key of [arm, monitor]) {
+        for (const selected of [false, true]) {
+            await (selected ? audio : other).click({ position: { x: 8, y: 8 } });
+            const place = await placeOf(key);
+            await expect(audio).toHaveAttribute('aria-selected', String(selected));
+
+            await tap(place);
+
+            await expect(audio).toHaveAttribute('aria-selected', 'true');
+            await expectDrawnKey(key, false, 'the tap draws no hover key');
+            await expect(menu).toHaveCount(0);
+            await expectDrawnKey(more, true, 'the selected row draws More after a tap');
+            // Chrome's mouse events after a tap bring no mouse pointer event, so the list stays marked.
+            await expect(grid).toHaveAttribute('data-touch-pointer', 'used');
+
+            await audio.hover({ position: { x: 4, y: 8 } });
+            await expect(grid).not.toHaveAttribute('data-touch-pointer');
+            await expectUntouched();
+            await expectDrawnKey(arm, true, 'the mouse draws Arm again');
+            await arm.click();
+            await expect(arm).toHaveAccessibleName(`Disarm ${AUDIO_NAME}`);
+            await arm.click();
+            await expect(arm).toHaveAccessibleName(`Arm ${AUDIO_NAME}`);
+        }
     }
 });
 
