@@ -166,6 +166,22 @@ describe('DawTabStrip semantics', () => {
         expect(tab('Beta')).toHaveClass('focus-visible:ring-2', 'focus-visible:ring-ring');
     });
 
+    it('marks the selected tab with the forced-colours foot, and reserves the same foot on the others', () => {
+        renderStrip({ activeId: 'a' });
+
+        expect(tab('Alpha')).toHaveClass('daw-forced-on');
+        expect(tab('Alpha')).not.toHaveClass('daw-forced-reserve');
+        expect(tab('Beta')).toHaveClass('daw-forced-reserve');
+        expect(tab('Beta')).not.toHaveClass('daw-forced-on');
+    });
+
+    it('keeps a focus outline under forced colours, where the ring shadow is dropped', () => {
+        renderStrip({ activeId: 'a' });
+
+        expect(tab('Alpha')).toHaveClass('focus-visible:daw-forced-focus');
+        expect(tab('Beta')).toHaveClass('focus-visible:daw-forced-focus');
+    });
+
     it('keeps a keyboard-focused tab clear of the opaque scroll arrows', () => {
         renderStrip();
 

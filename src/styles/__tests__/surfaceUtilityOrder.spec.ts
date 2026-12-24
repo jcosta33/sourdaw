@@ -26,6 +26,11 @@ const surfaces = [
     // The floor and the seam that other parts are built from.
     ['daw-recess', 'recolouredBorderless'],
     ['daw-flush', 'shadowOnly'],
+    // Forced colours draw the foot of a selected item; a border colour class on the same element still wins.
+    ['daw-forced-on', 'fullyRecoloured'],
+    // The idle foot is transparent and keeps its height, and the focus outline is drawn inside the edge.
+    ['daw-forced-reserve', 'fixed'],
+    ['daw-forced-focus', 'fixed'],
     // Bands, strips and cards keep the look they draw.
     ['daw-seam', 'fixed'],
     ['daw-header-band', 'fixed'],

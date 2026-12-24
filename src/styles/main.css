@@ -328,6 +328,30 @@
         var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
 }
 
+/* Forced colours drop fills and every shadow, so the edge is what still says on, and its thicker foot
+ * says it by shape, where the lamp or the recess was. */
+@utility daw-forced-on {
+    @media (forced-colors: active) {
+        border-color: Highlight;
+        border-bottom: 3px solid Highlight;
+    }
+}
+
+/* The same 3px foot, transparent, so an item that is off keeps the height of the one that is on. */
+@utility daw-forced-reserve {
+    @media (forced-colors: active) {
+        border-bottom: 3px solid transparent;
+    }
+}
+
+/* Forced colours drop the focus ring, which is a shadow; a dashed box inside the edge stands for it. */
+@utility daw-forced-focus {
+    @media (forced-colors: active) {
+        outline: 2px dashed CanvasText;
+        outline-offset: -2px;
+    }
+}
+
 /* ── Control utilities ──────────────────────────────────────────────────── */
 /* Each shadow goes through `--tw-shadow` and Tailwind's own composition, so a focus ring utility adds to
  * the recess instead of replacing it, whichever of the two rules comes last. */

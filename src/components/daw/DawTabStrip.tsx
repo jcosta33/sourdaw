@@ -55,8 +55,9 @@ const tabWidthClassName = (equalWidth: boolean): string => (equalWidth ? 'flex-1
 
 // The mockup's `.dt`: the selected tab is pressed into the sheet and its label is bright. The others sit
 // flat on the sheet with a dimmer label. Neither state changes the tab's size, so the label stays put.
+// Forced colours keep the selected tab's Highlight foot; the idle foot is transparent, so the label stays put.
 const tabStateClassName = (selected: boolean): string =>
-    selected ? 'daw-recess text-choice' : 'text-choice-idle hover:text-choice';
+    selected ? 'daw-recess daw-forced-on text-choice' : 'text-choice-idle hover:text-choice daw-forced-reserve';
 
 /** Width of a scroll arrow (the `w-6` button); the scroller is transparent under it. */
 const ARROW_WIDTH_PX = 24;
@@ -329,7 +330,7 @@ export const DawTabStrip = <TId extends string>({
                                 size="bare"
                                 className={cn(
                                     // The tab is 25px or 26px tall, but its hit area still reaches 28px or 29px: the invisible `before` fills the 1.5px on each side.
-                                    'relative flex items-center gap-1 rounded-md mx-px my-1 px-[11px] before:absolute before:inset-x-0 before:-inset-y-[1.5px] text-[12px] font-normal focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+                                    'relative flex items-center gap-1 rounded-md mx-px my-1 px-[11px] before:absolute before:inset-x-0 before:-inset-y-[1.5px] text-[12px] font-normal focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:daw-forced-focus',
                                     tabHeightClassName(size),
                                     tabWidthClassName(equalWidth),
                                     tabClassName,
