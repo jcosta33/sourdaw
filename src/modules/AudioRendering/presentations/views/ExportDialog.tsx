@@ -1088,7 +1088,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
         if (exporting) {
             return (
                 <Button variant="default" size="sm" onClick={handleCancel}>
-                    <X className="mr-1 size-3.5" />
+                    <X className="size-3.5" />
                     Cancel export
                 </Button>
             );
@@ -1124,7 +1124,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                     }
                     aria-describedby={browserExportDescriptionId}
                 >
-                    <Flame className="mr-1.5 size-3.5" />
+                    <Flame className="size-3.5" />
                     {mode === 'render-to-clip' ? 'Render to clip' : `Export ${mode}`}
                 </Button>
             </>

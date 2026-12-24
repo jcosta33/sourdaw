@@ -2568,6 +2568,18 @@ describe('ExportDialog', () => {
             expect(cancelExportKey.className).not.toMatch(/red-\d/u);
         });
 
+        it('leaves the space between icon and label of the footer keys to the key', async () => {
+            const { unmount } = render(<ExportDialog open onClose={vi.fn()} />);
+            const iconClassOf = (name: RegExp) =>
+                screen.getByRole('button', { name }).querySelector('svg')?.getAttribute('class');
+
+            expect(iconClassOf(/export mixdown/i)).not.toMatch(/(?:^|\s)m[lr]-/u);
+            unmount();
+
+            await cancelStemExportWhileRendering();
+            expect(iconClassOf(/^Cancel export$/)).not.toMatch(/(?:^|\s)m[lr]-/u);
+        });
+
         it('keeps "Export cancelled." when Cancel export is pressed again during the unlock delay', async () => {
             await cancelStemExportWhileRendering();
 
