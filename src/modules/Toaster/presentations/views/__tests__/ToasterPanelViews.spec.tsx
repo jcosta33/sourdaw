@@ -150,6 +150,10 @@ describe('Toaster views', () => {
         press('Previous kit');
         expect(mocks.selectToasterFactoryKit).toHaveBeenLastCalledWith(DEVICE_ID, last?.id);
         expect(mocks.selectToasterFactoryKit).toHaveBeenCalledTimes(2);
+
+        act(() => updateKit(DEVICE_ID, { name: last?.name }));
+        press('Next kit');
+        expect(mocks.selectToasterFactoryKit).toHaveBeenLastCalledWith(DEVICE_ID, first?.id);
     });
 
     it('starts from an end when the kit is none of the factory ones', () => {
@@ -212,9 +216,7 @@ describe('Toaster views', () => {
 
         await act(async () => press('Next pattern'));
 
-        const alert = screen.getByRole('alert');
-        expect(alert).toHaveTextContent('Could not select the pattern.');
-        expect(alert).toHaveAttribute('title', 'Could not select the pattern.');
+        expect(screen.getByRole('alert')).toHaveTextContent('Could not select the pattern.');
     });
 
     it('keeps a row for each of the sixteen pads and marks the selected one', () => {
@@ -226,6 +228,8 @@ describe('Toaster views', () => {
 
         expect(names).toHaveLength(16);
         expect(names[0]).toHaveTextContent('Kick');
+        expect(names[0]).toHaveClass('bg-choice-fill', 'text-choice');
+        expect(names[1]).not.toHaveClass('text-choice');
     });
 
     it('follows the playhead in the step readout and the ruler', () => {

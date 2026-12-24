@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
+import { defaultGrooveTemplateState, grooveTemplateStore } from '#/modules/MIDI/stores';
+import { assignGrooveTemplate, createGrooveTemplate } from '#/modules/MIDI/useCases';
+
 import { createDefaultKit, type Step, type ToasterKit } from '../../models/ToasterKit';
 import { getToasterStepLights } from '../getToasterStepLights';
 
@@ -76,6 +79,65 @@ describe('getToasterStepLights', () => {
         );
 
         expect(lightsAt(kit, 0).map((light) => light.padIndex)).toEqual([1]);
+    });
+
+    it('lights the morphed pattern: the B step from the midpoint, at the velocity between the two', () => {
+        const kit = kitWith([]);
+        const [source] = kit.patterns;
+        if (!source) {
+            throw new Error('The default kit has a pattern');
+        }
+        const target = {
+            ...source,
+            id: 'morph-target',
+            tracks: source.tracks.map((track) => ({
+                ...track,
+                steps: track.steps.map((step) => ({ ...step, active: true, velocity: 0.4 })),
+            })),
+        };
+        const morphedTo = (position: number): ToasterKit => ({
+            ...kit,
+            activePatternId: source.id,
+            patterns: [
+                {
+                    ...source,
+                    tracks: source.tracks.map((track) => ({
+                        ...track,
+                        steps: track.steps.map((step) => ({ ...step, active: false, velocity: 0.8 })),
+                    })),
+                },
+                target,
+            ],
+            morph: { enabled: true, targetPatternId: target.id, position },
+        });
+
+        expect(lightsAt(morphedTo(0.25), 0)).toEqual([]);
+        expect(lightsAt(morphedTo(0.5), 0)[0]).toEqual({ padIndex: 0, strength: 76 / 127 });
+    });
+
+    it("lights a hit at the strength the pattern's groove gives it", () => {
+        const kit = kitWith([{ padIndex: 0, stepIndex: 0, step: { velocity: 1 } }]);
+        const grooved = {
+            ...kit,
+            patterns: kit.patterns.map((pattern) => ({ ...pattern, stepsPerBar: 16 })),
+        };
+        createGrooveTemplate({
+            id: 'step-light-pocket',
+            name: 'Step light pocket',
+            subdivision: '1/16',
+            slots: [{ index: 0, timingOffset: 0, dynamicsOffset: -0.1 }],
+            provenance: { type: 'user', sourceId: 'test' },
+        });
+        assignGrooveTemplate({
+            consumerType: 'toaster-pattern',
+            consumerId: `groove-consumer:${DEVICE_ID}:${grooved.activePatternId}`,
+            templateId: 'step-light-pocket',
+            amount: 1,
+        });
+
+        expect(lightsAt(grooved, 0)).toEqual([{ padIndex: 0, strength: 114 / 127 }]);
+
+        grooveTemplateStore.set(defaultGrooveTemplateState);
     });
 
     it('follows a track that loops inside the pattern', () => {

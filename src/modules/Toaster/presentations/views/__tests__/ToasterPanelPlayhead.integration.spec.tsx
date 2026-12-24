@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { trackStore, type Track } from '#/modules/Arrangement/stores';
 
@@ -10,6 +10,19 @@ import {
     type ToasterState,
 } from '../../../stores/toasterStore';
 import { ToasterPanel } from '../ToasterPanel';
+
+const patternPickerRendered = vi.hoisted(() => vi.fn());
+
+// The real picker, counted: it stands for the sequence column's tools.
+vi.mock('../toaster/patternPicker', async (importOriginal) => {
+    const original = await importOriginal<typeof import('../toaster/patternPicker')>();
+    return {
+        PatternPicker: (props: Parameters<typeof original.PatternPicker>[0]) => {
+            patternPickerRendered();
+            return <original.PatternPicker {...props} />;
+        },
+    };
+});
 
 const DEVICE_ID = 'toaster-playhead-1';
 
@@ -77,6 +90,19 @@ describe('Toaster panel while a pattern plays', () => {
         expect(screen.getByTestId('toaster-ruler-step-3')).toHaveAttribute('aria-current', 'step');
         expect(screen.getByTestId('toaster-ruler-step-0')).not.toHaveAttribute('aria-current');
         expect(screen.getByTestId('toaster-step-readout')).toHaveTextContent(/^Step4$/);
+    });
+
+    it('renders the readout and the grid again on a playing step, and not the tools beside them', () => {
+        registerToasterDevice(DEVICE_ID);
+        render(<ToasterPanel deviceId={DEVICE_ID} />);
+        act(() => writeRecord({ isPlaying: true, currentStep: 0 }));
+        patternPickerRendered.mockClear();
+
+        act(() => writeRecord({ currentStep: 3 }));
+
+        expect(screen.getByTestId('toaster-step-readout')).toHaveTextContent(/^Step4$/);
+        expect(screen.getByTestId('toaster-step-0-3')).toHaveAttribute('data-current', 'true');
+        expect(patternPickerRendered).not.toHaveBeenCalled();
     });
 
     it("snaps back to the selected child track's pad while playing", () => {

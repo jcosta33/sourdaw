@@ -8,6 +8,11 @@ const mocks = vi.hoisted(() => ({
     applyEuclideanToTrack: vi.fn(),
     assignToasterPatternGroove: vi.fn<(input: unknown) => Promise<void>>(),
     copyMorphTargetPattern: vi.fn<(deviceId: string) => Promise<boolean>>(),
+    exportPatternToTimeline: vi.fn<(deviceId: string) => Promise<{ ok: false; message: string }>>(),
+}));
+
+vi.mock('../../../useCases/exportPatternToTimeline', () => ({
+    exportPatternToTimeline: mocks.exportPatternToTimeline,
 }));
 
 vi.mock('../../../useCases/applyEuclidean', () => ({ applyEuclideanToTrack: mocks.applyEuclideanToTrack }));
@@ -177,7 +182,16 @@ describe('Toaster footer tools', () => {
         expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
 
-    it('raises one alert, with the full text as its title, when a groove cannot be assigned', async () => {
+    it('says straight timing in a status kept for screen readers', () => {
+        renderPanel();
+
+        const status = screen.getByRole('status');
+
+        expect(status).toHaveTextContent(STRAIGHT);
+        expect(status).toHaveClass('sr-only');
+    });
+
+    it('raises one alert, and empties the status, when a groove cannot be assigned', async () => {
         mocks.assignToasterPatternGroove.mockRejectedValueOnce(new Error('assignment failed'));
         renderPanel();
 
@@ -187,7 +201,36 @@ describe('Toaster footer tools', () => {
 
         const alert = await screen.findByRole('alert');
         expect(alert).toHaveTextContent('Could not assign the groove.');
-        expect(alert).toHaveAttribute('title', alert.textContent);
+        expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    });
+
+    it('wraps the messages, newest kind first, with the lasting morph one last', async () => {
+        mocks.copyMorphTargetPattern.mockResolvedValue(false);
+        mocks.assignToasterPatternGroove.mockRejectedValue(new Error('assignment failed'));
+        mocks.exportPatternToTimeline.mockResolvedValue({ ok: false, message: 'Nothing to write.' });
+        renderPanel();
+        const target = screen.getByRole('combobox', { name: 'Morph B target' });
+        const copy = within(target).getByRole('option', { name: 'Copy this pattern as B' });
+
+        await act(async () => {
+            fireEvent.change(target, { target: { value: copy.getAttribute('value') } });
+        });
+        await act(async () => {
+            fireEvent.change(screen.getByRole('combobox', { name: 'Pattern groove template' }), {
+                target: { value: 'groove-builtin-swing-8' },
+            });
+        });
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'To timeline' }));
+        });
+
+        const alert = screen.getByRole('alert');
+        expect(alert.textContent).toBe(
+            'Nothing to write. Could not assign the groove. The previous assignment is still active. ' +
+                'Could not create the B copy.'
+        );
+        expect(alert).not.toHaveClass('truncate');
+        expect(alert).not.toHaveAttribute('title');
     });
 
     it('offers the B copy from the morph target list with a single pattern', () => {

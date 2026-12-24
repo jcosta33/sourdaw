@@ -3,7 +3,7 @@ import { type ReactElement } from 'react';
 import { Play, Square } from 'lucide-react';
 
 import { getDawTabId } from '#/components/daw/DawTabStrip';
-import { Row } from '#/components/layout';
+import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
 
@@ -43,7 +43,8 @@ function StepReadout({ deviceId, stepCount }: { deviceId: string; stepCount: num
 
 /** Bake, groove and morph problems share one line in the tool row, so nothing below them moves. */
 function MessageLine({ panel }: PanelSectionProps): ReactElement {
-    const message = [panel.morphFailure, panel.grooveProblem, panel.bakeNotice].filter(Boolean).join(' ');
+    // A morph message stays until the next morph action, so it goes last, where it cannot push a newer one down.
+    const message = [panel.bakeNotice, panel.grooveProblem, panel.morphFailure].filter(Boolean).join(' ');
     // In a narrow window an empty line gives its gap up to the keys, and a message takes a row of its own.
     return (
         <div
@@ -53,7 +54,7 @@ function MessageLine({ panel }: PanelSectionProps): ReactElement {
             )}
         >
             {message === '' ? null : (
-                <p role="alert" className="truncate text-[11px] text-state-danger" title={message}>
+                <p role="alert" className="text-[11px] leading-[13px] break-words text-state-danger">
                     {message}
                 </p>
             )}
@@ -100,9 +101,23 @@ function SequenceTools({ panel }: PanelSectionProps): ReactElement {
     );
 }
 
+function NoPadsMessage(): ReactElement {
+    return (
+        <Row justify="center" className="h-full text-center">
+            <Stack gap={2}>
+                <div className="text-xs font-[450] text-text-primary">This kit has no pads</div>
+                <div className="text-[11px] text-text-tertiary">Choose one from Kits to get playing.</div>
+            </Stack>
+        </Row>
+    );
+}
+
 function SequenceBox({ panel }: PanelSectionProps): ReactElement {
     if (panel.isKitsOpen) {
         return <KitShelf panel={panel} />;
+    }
+    if (!panel.selectedPad) {
+        return <NoPadsMessage />;
     }
     if (panel.view === 'Mixer') {
         return (
@@ -124,19 +139,27 @@ function SequenceBox({ panel }: PanelSectionProps): ReactElement {
     return <PatternWell panel={panel} />;
 }
 
-export const SequenceColumn = ({ panel }: PanelSectionProps): ReactElement => (
-    <section aria-label="Sequence" className="flex min-w-0 flex-1 flex-col gap-2.5">
-        <SequenceTools panel={panel} />
-        {/* The box's content fills it and scrolls inside it, so a long pattern never grows the panel. */}
-        <div
-            id={getSequenceBoxId(panel.deviceId)}
-            role={panel.isKitsOpen ? undefined : 'tabpanel'}
-            aria-labelledby={panel.isKitsOpen ? undefined : getDawTabId(getViewTabPrefix(panel.deviceId), panel.view)}
-            className="relative min-h-[406px] flex-1"
+/** With no pads there is nothing to sequence: the column is only the box, without its tools and views. */
+export const SequenceColumn = ({ panel }: PanelSectionProps): ReactElement => {
+    const hasPads = panel.selectedPad !== undefined;
+    const isTabPanel = hasPads && !panel.isKitsOpen;
+    return (
+        <section
+            aria-label={hasPads ? 'Sequence' : undefined}
+            className={cn('flex min-w-0 flex-1 flex-col gap-2.5', !hasPads && 'min-h-0')}
         >
-            <div className="absolute inset-0">
-                <SequenceBox panel={panel} />
+            {hasPads ? <SequenceTools panel={panel} /> : null}
+            {/* The box's content fills it and scrolls inside it, so a long pattern never grows the panel. */}
+            <div
+                id={getSequenceBoxId(panel.deviceId)}
+                role={isTabPanel ? 'tabpanel' : undefined}
+                aria-labelledby={isTabPanel ? getDawTabId(getViewTabPrefix(panel.deviceId), panel.view) : undefined}
+                className={cn('relative flex-1', hasPads ? 'min-h-[406px]' : 'min-h-0')}
+            >
+                <div className="absolute inset-0">
+                    <SequenceBox panel={panel} />
+                </div>
             </div>
-        </div>
-    </section>
-);
+        </section>
+    );
+};
