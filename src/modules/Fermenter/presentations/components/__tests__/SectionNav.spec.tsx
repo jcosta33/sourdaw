@@ -49,6 +49,7 @@ describe('SectionNav', () => {
         for (const [section, label] of SECTION_LABELS) {
             const { unmount } = renderSectionNav(section);
             const selectedTab = screen.getByRole('tab', { name: label });
+            expect(selectedTab).toHaveAttribute('aria-selected', 'true');
             expect(selectedTab).toHaveClass('text-choice');
             expect(shapeOf(selectedTab)).toHaveClass('daw-recess', 'daw-forced-on');
             expect(selectedTab.outerHTML).not.toMatch(/key-light|key-label|accent-/u);
