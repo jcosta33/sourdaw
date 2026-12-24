@@ -31,7 +31,7 @@ const prefixesWithoutMerging = [
 ];
 
 // Exact custom-property names that no utility reads, so no class of theirs can compete.
-const tokensWithoutMerging = ['--inset-tint-top', '--inset-tint-bottom', '--floating-surround'];
+const tokensWithoutMerging = ['--inset-tint-top', '--inset-tint-bottom'];
 
 const tokenClasses = namespaces.flatMap(({ namespace, utility, stockPeer, beside }) => {
     const prefix = `--${namespace}-`;

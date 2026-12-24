@@ -22,9 +22,10 @@ describe('mainStylesheetRules', () => {
         const floatingSurface = utilityBody('daw-floating-surface');
 
         expect(floatingSurface).toContain('linear-gradient(180deg, var(--surface-plate-top), var(--surface-base))');
-        expect(floatingSurface).toContain('border: 1px solid var(--color-edge-sheet)');
-        expect(floatingSurface).toContain('border-top-color: var(--color-edge-sheet)');
-        expect(floatingSurface).toContain('box-shadow: var(--floating-surround)');
+        expect(floatingSurface).toContain('border: 1px solid transparent');
+        expect(floatingSurface).toContain(
+            'box-shadow: var(--shadow-plate-edge), var(--sheet-shadow, var(--shadow-sheet-menu))'
+        );
         expect(floatingSurface).not.toContain('rgba(255, 249, 242');
     });
 

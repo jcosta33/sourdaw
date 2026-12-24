@@ -108,10 +108,27 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
     { name: '--color-edge-sheet', darkValue: 'rgba(255, 238, 214, 0.055)', lightValue: 'rgba(61, 50, 42, 0.14)' },
     { name: '--color-recess-cut', darkValue: '#000000', lightValue: 'rgba(70, 55, 40, 0.34)' },
     { name: '--color-cast-shadow', darkValue: 'rgba(0, 0, 0, 0.8)', lightValue: 'rgba(70, 55, 40, 0.28)' },
+    { name: '--shadow-plate-edge', darkValue: 'inset 0 0 0 1px var(--color-edge-sheet)', lightValue: null },
     {
-        name: '--floating-surround',
-        darkValue: '0 0 0 1px #000, 0 0 0 5px rgba(0, 0, 0, 0.7)',
-        lightValue: '0 0 0 1px var(--color-shadow-edge), 0 8px 24px var(--color-cast-shadow)',
+        name: '--shadow-sheet-menu',
+        darkValue:
+            '0 4.63px 3.61px 0.78px rgba(0, 0, 0, 0.72), 0 5.2px 2.34px 0.26px rgba(0, 0, 0, 0.379),\n        0 0.67px 9.79px 0.52px rgba(0, 0, 0, 0.242)',
+        lightValue:
+            '0 4.63px 3.61px 0.78px rgba(58, 44, 30, 0.104), 0 5.2px 2.34px 0.26px rgba(58, 44, 30, 0.029),\n        0 0.67px 9.79px 0.52px rgba(58, 44, 30, 0.034)',
+    },
+    {
+        name: '--shadow-sheet-dialog',
+        darkValue:
+            '0 8.68px 11.22px 0.22px rgba(0, 0, 0, 0.51), 0 12.17px 3.99px 0.24px rgba(0, 0, 0, 0.571),\n        0 3.77px 11.34px -1px rgba(0, 0, 0, 0.447)',
+        lightValue:
+            '0 8.68px 11.22px 0.22px rgba(58, 44, 30, 0.007), 0 12.17px 3.99px 0.24px rgba(58, 44, 30, 0.078),\n        0 3.77px 11.34px -1px rgba(58, 44, 30, 0.1)',
+    },
+    {
+        name: '--shadow-sheet-tooltip',
+        darkValue:
+            '0 2.32px 1.81px 0.39px rgba(0, 0, 0, 0.72), 0 2.6px 1.17px 0.13px rgba(0, 0, 0, 0.379),\n        0 0.34px 4.9px 0.26px rgba(0, 0, 0, 0.242)',
+        lightValue:
+            '0 2.32px 1.81px 0.39px rgba(58, 44, 30, 0.104), 0 2.6px 1.17px 0.13px rgba(58, 44, 30, 0.029),\n        0 0.34px 4.9px 0.26px rgba(58, 44, 30, 0.034)',
     },
     { name: '--inset-tint-top', darkValue: 'transparent', lightValue: 'rgba(255, 249, 242, 0.02)' },
     { name: '--inset-tint-bottom', darkValue: 'transparent', lightValue: 'rgba(255, 249, 242, 0.008)' },
