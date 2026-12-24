@@ -66,7 +66,7 @@ type HeaderNameProps = { name: string; className: string; children: ReactNode };
 // clip keys give way first, down to their own floor.
 function HeaderName({ name, className, children }: HeaderNameProps): ReactElement {
     return (
-        <div className="w-14 max-w-48 shrink basis-[max-content]">
+        <div className="w-8 max-w-48 shrink basis-[max-content]">
             <span className={cn('block truncate text-xs', className)} title={name}>
                 {children}
             </span>
@@ -271,9 +271,9 @@ export const ClipView = (): ReactElement => {
                 ) : null}
                 {selectedTrack.clips.length > 1 ? (
                     // As a flex item with a width, this never shrinks below the smaller of that width and its
-                    // keys: room for nearly one of the longest keys stays (the scroller cuts the rest, and focus scrolls
-                    // it into view), and short key rows get no blank space. Its shrink factor is so much larger than the
-                    // names' that they lose less than a layout unit before it reaches that floor.
+                    // keys: room for one key stays, even the longest, and short key rows get no blank space. Its shrink
+                    // factor is so much larger than the names' that they lose less than a layout unit before it reaches
+                    // that floor.
                     <div className="-my-1 -mr-0.75 ml-1 w-36 shrink-[9999] basis-[max-content]">
                         {/* In forced colours a key's focus outline reaches 4px out. The padding keeps it inside the
                         clipping box; the margins take it back. Scroll offsets snap to whole pixels, so the sides that
@@ -293,7 +293,7 @@ export const ClipView = (): ReactElement => {
                                             onClick={() => handleSelectClip(clip.id)}
                                         >
                                             {/* A flex box draws no ellipsis on its own text. */}
-                                            <span className="max-w-36 truncate" title={clip.name}>
+                                            <span className="max-w-30 truncate" title={clip.name}>
                                                 {clip.name}
                                             </span>
                                         </Button>

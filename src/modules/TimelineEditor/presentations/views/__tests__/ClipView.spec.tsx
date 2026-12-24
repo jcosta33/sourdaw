@@ -646,12 +646,15 @@ describe('ClipView', () => {
         // The floor is the wrapper's width, which a wrapper that clipped its own overflow would not keep.
         const name = screen.getByTitle('Track track-1');
         expect(name).toHaveClass('truncate');
-        expect(name.parentElement).toHaveClass('w-14', 'shrink', 'basis-[max-content]', 'max-w-48');
+        expect(name.parentElement).toHaveClass('w-8', 'shrink', 'basis-[max-content]', 'max-w-48');
         expect(name.parentElement).not.toHaveClass('truncate');
         // The clip keys give way long before the names do.
         const switcher = screen.getByRole('button', { name: 'Clip A' }).closest('.w-36');
         expect(switcher).toHaveClass('shrink-[9999]', 'basis-[max-content]');
         expect(screen.getByRole('button', { name: 'Clip A' })).toHaveAttribute('data-size', 'xs');
+        // A label this wide and the key's padding stay inside the switcher at its floor.
+        const label = screen.getByRole('button', { name: 'Clip A' }).querySelector('[title="Clip A"]');
+        expect(label).toHaveClass('max-w-30', 'truncate');
     });
 
     it('lays every clip key out in one line inside a sideways scroller that holds nothing else', () => {
