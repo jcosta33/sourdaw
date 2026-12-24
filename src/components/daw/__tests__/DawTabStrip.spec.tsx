@@ -166,12 +166,10 @@ describe('DawTabStrip semantics', () => {
         expect(tab('Beta')).toHaveClass('focus-visible:ring-2', 'focus-visible:ring-ring');
     });
 
-    it('marks the selected tab with the forced-colours foot, and reserves the same foot on the others', () => {
+    it('marks only the selected tab with the forced-colours foot', () => {
         renderStrip({ activeId: 'a' });
 
         expect(tab('Alpha')).toHaveClass('daw-forced-on');
-        expect(tab('Alpha')).not.toHaveClass('daw-forced-reserve');
-        expect(tab('Beta')).toHaveClass('daw-forced-reserve');
         expect(tab('Beta')).not.toHaveClass('daw-forced-on');
     });
 

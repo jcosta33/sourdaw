@@ -28,8 +28,7 @@ const surfaces = [
     ['daw-flush', 'shadowOnly'],
     // Forced colours draw the foot of a selected item; a border colour class on the same element still wins.
     ['daw-forced-on', 'fullyRecoloured'],
-    // The idle foot is transparent and keeps its height, and the focus outline is drawn inside the edge.
-    ['daw-forced-reserve', 'fixed'],
+    // The focus outline is drawn inside the edge.
     ['daw-forced-focus', 'fixed'],
     // Bands, strips and cards keep the look they draw.
     ['daw-seam', 'fixed'],

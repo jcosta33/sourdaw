@@ -329,19 +329,24 @@
 }
 
 /* Forced colours drop fills and every shadow, so the edge is what still says on, and its thicker foot
- * says it by shape, where the lamp or the recess was. */
+ * says it by shape, where the lamp or the recess was. The foot is an absolutely positioned bar over the
+ * item's bottom, so the item's own border and box stay as they are. */
 @utility daw-forced-on {
     @media (forced-colors: active) {
+        position: relative;
         border-color: Highlight;
-        border-bottom: 3px solid Highlight;
     }
 }
 
-/* The same 3px foot, in the button's own face colour, so an item that is off keeps the height of the one
- * that is on and shows no foot: forced colours paint a transparent border in a visible colour. */
-@utility daw-forced-reserve {
-    @media (forced-colors: active) {
-        border-bottom: 3px solid ButtonFace;
+@media (forced-colors: active) {
+    .daw-forced-on::after {
+        content: '';
+        position: absolute;
+        inset-inline: 0;
+        bottom: 0;
+        height: 3px;
+        background-color: Highlight;
+        pointer-events: none;
     }
 }
 

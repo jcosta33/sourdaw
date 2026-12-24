@@ -55,9 +55,9 @@ const tabWidthClassName = (equalWidth: boolean): string => (equalWidth ? 'flex-1
 
 // The mockup's `.dt`: the selected tab is pressed into the sheet and its label is bright. The others sit
 // flat on the sheet with a dimmer label. Neither state changes the tab's size, so the label stays put.
-// Forced colours keep the selected tab's Highlight foot; the idle foot is transparent, so the label stays put.
+// Forced colours draw the selected tab's Highlight foot over it.
 const tabStateClassName = (selected: boolean): string =>
-    selected ? 'daw-recess daw-forced-on text-choice' : 'text-choice-idle hover:text-choice daw-forced-reserve';
+    selected ? 'daw-recess daw-forced-on text-choice' : 'text-choice-idle hover:text-choice';
 
 /** Width of a scroll arrow (the `w-6` button); the scroller is transparent under it. */
 const ARROW_WIDTH_PX = 24;

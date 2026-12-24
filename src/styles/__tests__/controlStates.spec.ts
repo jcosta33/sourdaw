@@ -51,7 +51,7 @@ const css = compiler.build([
     ...thumbRings,
     ...outlineDroppers,
     ...focusOutlines,
-    'daw-forced-reserve',
+    'daw-forced-on',
     'daw-knob-cap',
     'daw-brass',
 ]);
@@ -91,10 +91,19 @@ describe('control states', () => {
         expect(forced).toMatch(/Highlight;\s*border-bottom: 3px solid Highlight;/u);
     });
 
-    // An idle item keeps the foot's height in the button's face colour, so the foot does not show on it.
-    it('paints the idle foot in ButtonFace under forced colours, not transparent', () => {
-        expect(ruleOf('daw-forced-reserve')).toMatch(/border-bottom: 3px solid ButtonFace;/u);
-        expect(ruleOf('daw-forced-reserve')).not.toMatch(/transparent/u);
+    // The foot is drawn over the item's bottom, so the item's own border keeps its width and no other item changes.
+    it('draws the selected foot as an absolute bar over the item under forced colours', () => {
+        const foot = stylesheetRules().find(
+            ({ selector, conditional }) =>
+                selector === '.daw-forced-on::after' && conditional.some((prelude) => prelude.includes('forced-colors'))
+        );
+        const declared = (property: string): string | undefined =>
+            foot?.declarations.find((declaration) => declaration.property === property)?.value;
+
+        expect(declared('position')).toBe('absolute');
+        expect(declared('bottom')).toBe('0');
+        expect(declared('height')).toBe('3px');
+        expect(declared('background-color')).toBe('Highlight');
     });
 
     it.each(focusOutlines)('lets %s outline a control under forced colours', (className) => {
