@@ -578,9 +578,22 @@
     }
 
     .track-row-channel .track-row-name {
+        gap: 2px;
         flex: var(--track-name-flex, 1 1 0%);
         min-width: var(--track-name-min, 20px);
         opacity: var(--track-name-opacity, 1);
+    }
+
+    /* The name keeps its width and the badges after it clip; a focused badge stays whole. */
+    .track-row-channel .track-row-name > :is([data-track-name], input) {
+        order: -1;
+        min-width: var(--track-name-min, 20px);
+    }
+
+    .track-row-channel .track-row-name > :not([data-track-name], input, :focus-visible) {
+        flex-shrink: 1;
+        min-width: 0;
+        overflow: clip;
     }
 
     .track-row-channel [data-variation] {

@@ -355,6 +355,24 @@ describe('TrackHeader', () => {
         }
     });
 
+    it('keeps a freeze error badge between the name and the keys in the tab order', () => {
+        const failed = { ...mockTrack, freezeState: { status: 'error' as const, errorMessage: 'Disk full' } };
+        renderWithTooltip(<TrackHeader track={failed} isSelected={false} />);
+
+        const stops = within(getHeader('Test Track'))
+            .getAllByRole('button')
+            .map((button) => button.getAttribute('aria-label'));
+
+        expect(stops).toEqual([
+            'Freeze error: Disk full',
+            'Input monitoring for Test Track: Auto',
+            'Arm Test Track',
+            'More actions for Test Track',
+            'Mute Test Track',
+            'Solo Test Track',
+        ]);
+    });
+
     it('asks for the row menu at the More button', () => {
         const { container } = renderWithTooltip(<TrackHeader track={mockTrack} isSelected={false} />);
         const more = screen.getByRole('button', { name: 'More actions for Test Track' });
