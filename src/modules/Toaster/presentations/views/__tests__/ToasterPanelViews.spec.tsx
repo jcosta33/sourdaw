@@ -243,6 +243,42 @@ describe('Toaster views', () => {
     });
 
     it.each([
+        [0, 'C'],
+        [-0.25, 'L25'],
+        [1, 'R100'],
+    ])('reads a pan of %f as %s, the way the mixer writes it', (pan, text) => {
+        renderPanel();
+        const { pads } = createDefaultKit();
+
+        act(() => updateKit(DEVICE_ID, { pads: pads.map((pad) => ({ ...pad, pan })) }));
+
+        expect(screen.getByRole('slider', { name: 'Pan' })).toHaveAttribute('aria-valuetext', text);
+    });
+
+    it.each([
+        ['ArrowUp', 0.01],
+        ['ArrowDown', -0.01],
+    ])('leaves the centre of Pan by one step on %s', (key, pan) => {
+        renderPanel();
+
+        fireEvent.keyDown(screen.getByRole('slider', { name: 'Pan' }), { key });
+
+        expect(mocks.setToasterPadParam).toHaveBeenCalledWith(DEVICE_ID, 0, 'pan', pan);
+    });
+
+    it('lets a short drag leave the centre of Pan', () => {
+        renderPanel();
+        const knob = screen.getByRole('slider', { name: 'Pan' });
+
+        fireEvent.pointerDown(knob, { button: 0, pointerId: 1, clientY: 100 });
+        fireEvent.pointerMove(knob, { pointerId: 1, clientY: 98 });
+        fireEvent.pointerUp(knob, { pointerId: 1 });
+
+        const [, , , pan] = mocks.setToasterPadParam.mock.lastCall ?? [];
+        expect(pan).toBeGreaterThan(0);
+    });
+
+    it.each([
         ['Hit', 'decay'],
         ['Tone', 'tone'],
         ['Level', 'volume'],

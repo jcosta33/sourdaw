@@ -24,6 +24,15 @@ function formatBrightness(cutoff: number): string {
     return cutoff >= 1000 ? `${(cutoff / 1000).toFixed(1)}k` : cutoff.toFixed(0);
 }
 
+/** A pad stores its pan from -1 to 1; it reads as the main mixer writes one. */
+function formatPan(pan: number): string {
+    const percent = Math.round(pan * 100);
+    if (percent === 0) {
+        return 'C';
+    }
+    return percent > 0 ? `R${percent}` : `L${-percent}`;
+}
+
 function HitKnob({ deviceId, selectedPadIndex, selectedPad, capabilities }: PadKnobsProps): ReactElement {
     const hitMax = capabilities?.closedFmHit ? CLOSED_FM_HIT_MAX : 1;
     let hitValue = selectedPad.decay;
@@ -86,8 +95,9 @@ const PadKnobs = (props: PadKnobsProps): ReactElement => {
             <PanelKnob
                 name="Pan"
                 value={selectedPad.pan}
-                valueText={selectedPad.pan.toFixed(2)}
+                valueText={formatPan(selectedPad.pan)}
                 onChange={(value) => setToasterPadParam(deviceId, selectedPadIndex, 'pan', value)}
+                bipolar
                 min={-1}
                 max={1}
                 step={0.01}

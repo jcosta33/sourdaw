@@ -13,6 +13,8 @@ type PanelKnobProps = {
     onChange: (value: number) => void;
     gestureOwner?: string;
     unavailable?: boolean;
+    /** The ring fills from the middle, for a value with a centre. */
+    bipolar?: boolean;
 };
 
 /**
