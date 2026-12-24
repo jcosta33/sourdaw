@@ -1678,14 +1678,13 @@ const RangeRadio = ({ label, value, activeValue, disabled, onChange }: RangeRadi
                     : 'border-border-hairline bg-surface-raised text-muted-foreground hover:border-border hover:text-foreground'
             } ${disabled ? 'cursor-not-allowed opacity-40' : ''}`}
         >
-            <input
+            <DawCompactCheckbox
                 type="radio"
                 name="export-range"
                 value={value}
                 checked={active}
                 disabled={disabled}
                 onChange={() => onChange(value)}
-                className="accent-[var(--color-lit)]"
             />
             {label}
         </label>
