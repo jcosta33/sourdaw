@@ -498,7 +498,11 @@ describe('GlutenProcessor process paths', () => {
             proc.process([[]], [stereo(FRAMES, 0)]);
             expect(levels()).toEqual([0, -100, -100]);
 
-            render(6);
+            // The returning signal gets a whole reading to itself, so the silent one is not overwritten early.
+            render(7);
+            expect(levels()).toEqual([0, -100, -100]);
+
+            render(1);
             expect(levels()).toEqual([-3, -12, -10]);
         });
 

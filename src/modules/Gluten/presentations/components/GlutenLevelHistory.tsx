@@ -11,7 +11,8 @@ const DIVIDER_Y = 138;
 // The halo keeps a label readable where a loud passage runs behind it.
 const LABEL_CLASS_NAME =
     'absolute right-2.5 flex items-center font-display text-[11px] leading-[13px] text-screen-label [text-shadow:0_0_3px_var(--color-screen),0_0_3px_var(--color-screen)]';
-// The squares repeat how each level is drawn, which under forced colours is a thin fill against a line.
+// A square names its level in a colour that shows at its size; the area it names is drawn quieter. Under
+// forced colours the two squares are a thin fill and an outline, as the two levels are.
 const SQUARE_CLASS_NAME = 'mr-1 size-2';
 
 /** A device's level going in and coming out over the last few seconds, with its gain reduction below. */
@@ -72,7 +73,7 @@ export const GlutenLevelHistory = ({ deviceId }: { deviceId: string }): ReactEle
                 <span className="flex items-center">
                     <span
                         aria-hidden="true"
-                        className={cn(SQUARE_CLASS_NAME, 'bg-screen-reference forced-colors:bg-[CanvasText]/30')}
+                        className={cn(SQUARE_CLASS_NAME, 'bg-screen-before-key forced-colors:bg-[CanvasText]/30')}
                     />
                     Before
                 </span>

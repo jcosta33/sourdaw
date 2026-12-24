@@ -118,6 +118,7 @@
     /* A level history on a screen: the level going in, a fill behind the level coming out, then the gain
        reduction's line and the line at the present moment. */
     --color-screen-before: #3a3630;
+    --color-screen-before-key: #8d867d;
     --color-screen-reduction: #f0ae62;
     --color-screen-now: #f6d3a0;
 
@@ -529,6 +530,7 @@
     --color-screen-scale-high: #9a4318;
     --color-screen-glow: rgba(240, 160, 80, 0.12);
     --color-screen-before: #a8a299;
+    --color-screen-before-key: #66605a;
     --color-screen-reduction: #7c4a12;
     --color-screen-now: #6b4510;
 

@@ -60,7 +60,7 @@ describe('a device screen', () => {
             3
         );
         expect(contrastOnScreen(theme, '--color-screen-now')).toBeGreaterThanOrEqual(3);
-        expect(contrastOnScreen(theme, '--color-screen-reference')).toBeGreaterThanOrEqual(3);
+        expect(contrastOnScreen(theme, '--color-screen-before-key')).toBeGreaterThanOrEqual(3);
     });
 
     it.each(THEMES)('tells the level before from the level after in the %s theme', (theme) => {

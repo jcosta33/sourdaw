@@ -39,7 +39,10 @@ export const LATENCY_CHANGED_MESSAGE_TYPE = 'latency-changed';
 /** The level the engine meters silence at (`SILENCE_DB` in `proof/metering.rs`). */
 const SILENCE_DB = -100;
 
-/** The shortest stretch one meter reading covers: a screen that reads once a frame must not skip one. */
+/**
+ * The shortest stretch one meter reading covers. It assumes a screen that reads at least about 47 times a
+ * second; a slower one may miss a reading.
+ */
 const MIN_READING_SECONDS = 0.021;
 
 type UnknownRecord = Record<string, unknown>;
@@ -267,6 +270,8 @@ class GlutenProcessor extends AudioWorkletProcessor {
             return;
         }
         this._owesSilentReading = false;
+        // The next reading starts over, so a returning signal cannot overwrite this one after a block.
+        this._meterCounter = 0;
         this._resetHeldLevels();
         beginTelemetryPublish(this._sabSeqView);
         this._sabView[0] = 0;
