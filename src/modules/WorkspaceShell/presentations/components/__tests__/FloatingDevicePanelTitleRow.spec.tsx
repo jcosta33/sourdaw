@@ -451,6 +451,12 @@ describe('FloatingDevicePanel device window row', () => {
         expect(scroller('actions')).not.toContainElement(close);
     });
 
+    it.each(['preset', 'actions'] as const)('scrolls the %s slot without drawing a scrollbar', (slot) => {
+        openEditor();
+
+        expect(scroller(slot)).toHaveClass('overflow-y-auto', 'scrollbar-none!');
+    });
+
     it('moves the window from the move control behind the row and not from a slot control', () => {
         mockWorkspaceSize();
         const dialog = openEditor();
