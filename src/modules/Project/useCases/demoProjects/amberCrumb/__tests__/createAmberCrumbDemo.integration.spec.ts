@@ -762,14 +762,12 @@ it('loads Amber Crumb as a complete editable lo-fi boom-bap performance', async 
         ['Warm Fade', 224],
     ]);
     const vcaTracks = tracks.filter((track) => track.kind === 'vca');
-    expect(vcaTracks.map((track) => track.name)).toEqual([
-        'Drums VCA',
-        'Bass & Keys VCA',
-        'Textures VCA',
-    ]);
+    expect(vcaTracks.map((track) => track.name)).toEqual(['Drums VCA', 'Bass & Keys VCA', 'Textures VCA']);
     const playableTracks = tracks.filter((track) => track.kind === 'midi');
     const vcaIds = new Set(vcaTracks.map((track) => track.id));
-    const vcaMembership = tracks.filter((track) => track.vcaGroupId !== null && vcaIds.has(track.vcaGroupId)).map((track) => track.id);
+    const vcaMembership = tracks
+        .filter((track) => track.vcaGroupId !== null && vcaIds.has(track.vcaGroupId))
+        .map((track) => track.id);
     expect(new Set(vcaMembership).size).toBe(24);
     expect([...vcaMembership].sort()).toEqual(playableTracks.map((track) => track.id).sort());
 

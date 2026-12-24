@@ -121,7 +121,9 @@ const projectWithQuotedOverlap: ProjectContext = {
 const projectWithStringsGroup: ProjectContext = {
     ...projectContext,
     tracks: [
-        ...projectContext.tracks.map((track) => (track.id === keys.id ? { ...track, vcaGroupId: 'vca-strings' } : track)),
+        ...projectContext.tracks.map((track) =>
+            track.id === keys.id ? { ...track, vcaGroupId: 'vca-strings' } : track
+        ),
         createTrack({ id: 'vca-strings', name: 'Strings', kind: 'vca', gain: 1 }),
     ],
 };

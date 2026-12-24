@@ -33,19 +33,20 @@ export function commitVcaGroups(input: CommitVcaGroupsInput): Track[] {
         }
 
         const defaultAlternativeId = `${handle.id}-alt-default`;
-        vcaTracks.push(
-            normalizeTrack({
-                id: handle.id,
-                name: handle.name,
-                kind: 'vca',
-                gain: handle.gain,
-                muted: handle.muted,
-                soloed: handle.soloed,
-                ...(handle.color ? { color: handle.color } : {}),
-                activeAlternativeId: defaultAlternativeId,
-                alternatives: [{ id: defaultAlternativeId, name: 'Alternative 1', clips: [] }],
-            })
-        );
+        const trackInput: Parameters<typeof normalizeTrack>[0] = {
+            id: handle.id,
+            name: handle.name,
+            kind: 'vca',
+            gain: handle.gain,
+            muted: handle.muted,
+            soloed: handle.soloed,
+            activeAlternativeId: defaultAlternativeId,
+            alternatives: [{ id: defaultAlternativeId, name: 'Alternative 1', clips: [] }],
+        };
+        if (handle.color) {
+            trackInput.color = handle.color;
+        }
+        vcaTracks.push(normalizeTrack(trackInput));
     }
 
     const assignedTracks = input.tracks.map((track) => {

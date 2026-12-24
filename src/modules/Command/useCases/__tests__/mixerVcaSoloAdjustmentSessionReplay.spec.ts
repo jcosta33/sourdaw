@@ -46,7 +46,6 @@ import { getProjectHandlers } from '#/modules/Project/useCases';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { getTransportHandlers } from '#/modules/Transport/useCases';
 import { getYeastHandlers } from '#/modules/Yeast/useCases';
-import { dbToGain } from '#/utils/audioLevelLaw';
 import {
     type ConfirmPayload,
     type NotifyPayload,

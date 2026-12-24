@@ -15,8 +15,7 @@ function readNonTrackReferences(
     const groupIds = new Set(
         context.tracks
             .filter(
-                (track) =>
-                    track.kind === 'vca' && context.tracks.some((candidate) => candidate.vcaGroupId === track.id)
+                (track) => track.kind === 'vca' && context.tracks.some((candidate) => candidate.vcaGroupId === track.id)
             )
             .map(({ id }) => id)
     );
@@ -46,4 +45,17 @@ function readVcaMemberTracks(
         .flatMap((reference) => Array.from(reference.denotes).flatMap((id) => vcaGroups.get(id) ?? []));
 }
 
-export const slotReferences = { readNonTrackReferences, readVcaMemberTracks } as const;
+function buildVcaGroupMemberMap(context: ProjectContext): Map<string, string[]> {
+    return new Map(
+        context.tracks
+            .filter((track) => track.kind === 'vca')
+            .map((vcaTrack) => [
+                vcaTrack.id,
+                context.tracks
+                    .filter((candidate) => candidate.vcaGroupId === vcaTrack.id)
+                    .map((candidate) => candidate.id),
+            ])
+    );
+}
+
+export const slotReferences = { buildVcaGroupMemberMap, readNonTrackReferences, readVcaMemberTracks } as const;

@@ -1,11 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 
-import {
-    defaultVcaGroupState,
-    vcaGroupStore,
-    sanitizeVcaGroups,
-    type VcaGroup,
-} from '../vcaGroupStore';
+import { defaultVcaGroupState, vcaGroupStore, sanitizeVcaGroups, type VcaGroup } from '../vcaGroupStore';
 
 const make_group = (id: string): VcaGroup => ({
     id,

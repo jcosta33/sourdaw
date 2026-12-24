@@ -117,7 +117,10 @@ describe('executeUserAppActionBatch', () => {
             new AppActionConflictError('addTrack', 'Track id already exists')
         );
         await executeUserAppActionBatch(sampleBatch);
-        expect(notifyUser).toHaveBeenCalledExactlyOnceWith('Add track was refused: Track id already exists.', 'warning');
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
+            'Add track was refused: Track id already exists.',
+            'warning'
+        );
 
         vi.mocked(notifyUser).mockClear();
         vi.mocked(executeAppActionBatch).mockRejectedValueOnce(

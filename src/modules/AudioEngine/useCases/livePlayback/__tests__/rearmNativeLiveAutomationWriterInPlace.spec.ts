@@ -29,13 +29,7 @@ import {
     configureAutomergeStoragePort,
     resetAutomergeStorageProjections,
 } from '#/infra/store/storage/createAutomergeStorage';
-import {
-    defaultSoloModeState,
-    soloModeStore,
-    trackStore,
-    type Device,
-    type Track,
-} from '#/modules/Arrangement/stores';
+import { defaultSoloModeState, soloModeStore, trackStore, type Device, type Track } from '#/modules/Arrangement/stores';
 import {
     getArrangementHandlers,
     setSoloMode,

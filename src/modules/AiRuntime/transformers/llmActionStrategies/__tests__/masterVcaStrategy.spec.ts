@@ -185,9 +185,10 @@ describe('masterVcaStrategy', () => {
         expect(
             bridge({ name: 'setTrackVca', arguments: { trackId: 'track-vocals', vcaTrackId: 'vca-drums' } })
         ).toMatchObject({ index: 7, name: 'setTrackVca' });
-        expect(
-            bridge({ name: 'setTrackVca', arguments: { trackId: 'bus-reverb', vcaTrackId: null } })
-        ).toMatchObject({ index: 7, name: 'setTrackVca' });
+        expect(bridge({ name: 'setTrackVca', arguments: { trackId: 'bus-reverb', vcaTrackId: null } })).toMatchObject({
+            index: 7,
+            name: 'setTrackVca',
+        });
         expect(
             bridge({ name: 'setTrackVca', arguments: { trackId: 'master', vcaTrackId: 'vca-drums' } })
         ).toMatchObject({ index: 7, name: 'setTrackVca' });

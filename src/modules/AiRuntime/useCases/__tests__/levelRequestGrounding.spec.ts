@@ -240,7 +240,8 @@ describe('a level stated in decibels reaches the handler in decibels', () => {
             tracks: [...context.tracks, createTrack({ id: 'vca-other', name: 'Other VCA', kind: 'vca', gain: 1 })],
         };
         expect(
-            bridge([{ name: 'setTrackGain', arguments: { trackId: 'vca-other', gainDb: -6 } }], vcaPrompt, other).actions
+            bridge([{ name: 'setTrackGain', arguments: { trackId: 'vca-other', gainDb: -6 } }], vcaPrompt, other)
+                .actions
         ).toEqual([]);
         expect(
             bridge(

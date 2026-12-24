@@ -1074,7 +1074,7 @@ describe('renderOffline — graph construction and lifecycle', () => {
                 takeLanes: null,
                 gainEnvelopes: {},
                 sidechainRoutes: [],
-                    grooveTemplates: null,
+                grooveTemplates: null,
                 chordTrack: null,
                 yeastProcessorsByDevice: {},
             };

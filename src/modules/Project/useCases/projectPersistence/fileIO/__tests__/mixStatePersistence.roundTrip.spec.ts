@@ -9,7 +9,6 @@ import {
     defaultTrackState,
     gainEnvelopeStore,
     getWarpState,
-    trackStore,
     vcaGroupStore,
     warpStateStore,
 } from '#/modules/Arrangement/stores';

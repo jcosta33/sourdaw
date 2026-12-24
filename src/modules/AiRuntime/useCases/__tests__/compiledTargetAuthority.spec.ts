@@ -390,14 +390,7 @@ function audioTrackVcaAssignItem(): CompiledItem {
 describe('a compiled set selector cannot widen the tracks the request names', () => {
     const vcaContext: ProjectContext = {
         ...projectContext,
-        tracks: [
-            vocals,
-            keys,
-            drums,
-            bass,
-            createTrack({ id: 'vca-rhythm', name: 'Rhythm', kind: 'vca' }),
-            master,
-        ],
+        tracks: [vocals, keys, drums, bass, createTrack({ id: 'vca-rhythm', name: 'Rhythm', kind: 'vca' }), master],
     };
 
     it('refuses a set selector reaching by name a track the request does not name', () => {
@@ -5164,14 +5157,7 @@ function namedTrackVcaAssignItem(names: readonly string[]): CompiledItem {
 describe('a compiled set is stated only by the instruction that asks for it', () => {
     const vcaContext: ProjectContext = {
         ...projectContext,
-        tracks: [
-            vocals,
-            keys,
-            drums,
-            bass,
-            createTrack({ id: 'vca-rhythm', name: 'Rhythm', kind: 'vca' }),
-            master,
-        ],
+        tracks: [vocals, keys, drums, bass, createTrack({ id: 'vca-rhythm', name: 'Rhythm', kind: 'vca' }), master],
     };
 
     it('refuses Keys in the VCA assignment for "assign Vocals to Rhythm and mute Keys"', () => {

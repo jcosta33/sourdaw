@@ -16,7 +16,6 @@ import {
     METRONOME_LEVEL_LAW,
     SEND_LEVEL_LAW,
     TRACK_FADER_LAW,
-    VCA_LEVEL_LAW,
 } from '#/utils/audioLevelLaw';
 import {
     ADD_NOTES_MAX_NOTES_PER_COMMAND,

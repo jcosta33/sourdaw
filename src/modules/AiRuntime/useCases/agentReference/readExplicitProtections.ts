@@ -584,16 +584,7 @@ function readProtectionClauses(
         .split('')
         .map((character, index) => (scanned[index] === prompt[index] ? character : ' '))
         .join('');
-    const vcaGroups = new Map(
-        context.tracks
-            .filter((track) => track.kind === 'vca')
-            .map((vcaTrack) => [
-                vcaTrack.id,
-                context.tracks
-                    .filter((candidate) => candidate.vcaGroupId === vcaTrack.id)
-                    .map((candidate) => candidate.id),
-            ])
-    );
+    const vcaGroups = slotReferences.buildVcaGroupMemberMap(context);
     // Keep each protection separate until its own carve-out is read, so it cannot relax an earlier clause.
     const readings: Accumulator[] = [];
     const resolvedTrackClauses: Range[] = [];

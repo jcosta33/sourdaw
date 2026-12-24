@@ -6,12 +6,7 @@ import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandl
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
-import {
-    defaultTrackState,
-    gainEnvelopeStore,
-    markerStore,
-    trackStore,
-} from '#/modules/Arrangement/stores';
+import { defaultTrackState, gainEnvelopeStore, markerStore, trackStore } from '#/modules/Arrangement/stores';
 import {
     createTrack,
     setArrangementEventBus,
@@ -244,7 +239,10 @@ describe('direct timeline and mixer edits and Undo', () => {
         const baseTrack = currentTracks[0]!;
         trackStore.set({
             ...trackStore.value!,
-            tracks: [...currentTracks, { ...baseTrack, id: 'vca-1', name: 'Rhythm', kind: 'vca', clips: [], devices: [] }],
+            tracks: [
+                ...currentTracks,
+                { ...baseTrack, id: 'vca-1', name: 'Rhythm', kind: 'vca', clips: [], devices: [] },
+            ],
         });
         await colourTrackThenEdit(() =>
             executeAppAction({ type: 'setTrackVca', payload: { trackId: 't-bass', vcaTrackId: 'vca-1' } })

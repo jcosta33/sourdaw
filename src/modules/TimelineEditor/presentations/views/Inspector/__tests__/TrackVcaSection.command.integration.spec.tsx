@@ -311,7 +311,9 @@ describe('Inspector canonical VCA gestures through production Command and commit
             expect(after).toEqual(projectedState());
             let vcaTrackId: string | null | undefined = null;
             if (kind === 'create') {
-                const createdVca = after.tracks.find((candidate) => candidate.kind === 'vca' && candidate.name === 'VCA 4');
+                const createdVca = after.tracks.find(
+                    (candidate) => candidate.kind === 'vca' && candidate.name === 'VCA 4'
+                );
                 expect(createdVca).toBeDefined();
                 vcaTrackId = createdVca?.id;
             } else if (kind === 'assign') {

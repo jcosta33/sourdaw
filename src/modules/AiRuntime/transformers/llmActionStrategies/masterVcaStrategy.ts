@@ -113,7 +113,11 @@ const masterVcaStrategyDefinitions = [
             }
             if (args.vcaTrackId === null) {
                 if ((track.vcaGroupId ?? null) === null) {
-                    return rejection(index, call.name, 'Expected an eligible existing track with current VCA assignment');
+                    return rejection(
+                        index,
+                        call.name,
+                        'Expected an eligible existing track with current VCA assignment'
+                    );
                 }
                 return { type: 'setTrackVca', payload: { trackId: track.id, vcaTrackId: null } };
             }

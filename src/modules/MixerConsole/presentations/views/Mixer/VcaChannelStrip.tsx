@@ -30,6 +30,137 @@ export type VcaChannelStripProps = {
     widthClass: string;
 };
 
+const VcaMuteSoloRow = ({
+    track,
+    actions,
+}: {
+    track: Track;
+    actions: ReturnType<typeof useChannelStripActions>;
+}): ReactElement => (
+    <Row wrap align="stretch" justify="center" gap={1}>
+        <Tooltip>
+            <TooltipTrigger asChild>
+                <LatchButton
+                    active={track.muted}
+                    size="icon-sm"
+                    aria-label={track.muted ? 'Unmute' : 'Mute'}
+                    data-testid={`channel-mute-${track.id}`}
+                    className={cn(
+                        'font-bold text-[10px] focus-visible:[outline:2px_solid_var(--color-state-selection)] focus-visible:outline-offset-1',
+                        'data-[active=true]:bg-state-mute! data-[active=true]:bg-none! data-[active=true]:shadow-none! data-[active=true]:[&>span]:text-surface-dialog'
+                    )}
+                    onClick={(event) => {
+                        event.stopPropagation();
+                        actions.toggleMute();
+                    }}
+                >
+                    M
+                </LatchButton>
+            </TooltipTrigger>
+            <TooltipContent>{track.muted ? 'Unmute' : 'Mute'}</TooltipContent>
+        </Tooltip>
+
+        <Tooltip>
+            <TooltipTrigger asChild>
+                <LatchButton
+                    active={track.soloed}
+                    variant="cyan"
+                    size="icon-sm"
+                    aria-label={track.soloed ? 'Unsolo' : 'Solo'}
+                    data-testid={`channel-solo-${track.id}`}
+                    className="font-bold text-[10px]"
+                    onClick={(event) => {
+                        event.stopPropagation();
+                        actions.toggleSolo(event.metaKey || event.ctrlKey);
+                    }}
+                >
+                    S
+                </LatchButton>
+            </TooltipTrigger>
+            <TooltipContent>{track.soloed ? 'Unsolo' : 'Solo (⌘ click for additive)'}</TooltipContent>
+        </Tooltip>
+    </Row>
+);
+
+const VcaFaderSection = ({
+    track,
+    actions,
+    gainMenu,
+}: {
+    track: Track;
+    actions: ReturnType<typeof useChannelStripActions>;
+    gainMenu: ReturnType<typeof useChannelValueMenus>['gain'];
+}): ReactElement => (
+    <Stack align="center" gap={1} className="w-full py-1">
+        <div
+            ref={gainMenu.controlRef}
+            role="presentation"
+            className="shrink-0"
+            data-testid={`channel-gain-${track.id}`}
+            onPointerUp={actions.releaseGainAutomation}
+            onKeyUp={actions.releaseGainAutomation}
+            onContextMenu={gainMenu.onControlContextMenu}
+            onKeyDown={gainMenu.onControlKeyDown}
+        >
+            <Fader
+                value={actions.displayGain}
+                onChange={(value, isTransient) => {
+                    gainMenu.invalidate();
+                    actions.setGain(value, isTransient);
+                }}
+                min={0}
+                max={FADER_MAX_GAIN}
+                valueScale="gain"
+                unityValue={1}
+                step={0.01}
+                fineStep={0.001}
+                defaultValue={1}
+                height={100}
+                aria-label={`${track.name} gain`}
+            />
+        </div>
+        <MixerStripValue>{formatGainDb(actions.displayGain)} dB</MixerStripValue>
+    </Stack>
+);
+
+const VcaAssignedTracksList = ({
+    trackId,
+    assignedTracks,
+}: {
+    trackId: string;
+    assignedTracks: readonly Track[];
+}): ReactElement => (
+    <Stack gap={1} className="mt-auto w-full border-t border-border-soft/60 pt-1.5">
+        <span className="text-[9px] font-medium uppercase tracking-wider text-muted-foreground">Assigned</span>
+        <div
+            role="list"
+            aria-label="Assigned tracks"
+            data-testid={`vca-assigned-tracks-${trackId}`}
+            className="flex max-h-24 flex-col gap-0.5 overflow-y-auto"
+        >
+            {assignedTracks.length === 0 ? (
+                <span className="text-[9px] text-muted-foreground">None</span>
+            ) : (
+                assignedTracks.map((member) => (
+                    <div
+                        key={member.id}
+                        role="listitem"
+                        className="flex items-center gap-1 truncate text-[9px] text-card-foreground"
+                        title={member.name}
+                    >
+                        <span
+                            className="size-1.5 shrink-0 rounded-full"
+                            style={{ backgroundColor: member.color }}
+                            aria-hidden="true"
+                        />
+                        <span className="truncate">{member.name}</span>
+                    </div>
+                ))
+            )}
+        </div>
+    </Stack>
+);
+
 /**
  * Purpose-built reduced mixer strip for canonical VCA control tracks.
  *
@@ -86,112 +217,9 @@ export const VcaChannelStrip = ({
                 isRenaming={isRenaming}
                 setIsRenaming={setIsRenaming}
             />
-
-            <Row wrap align="stretch" justify="center" gap={1}>
-                <Tooltip>
-                    <TooltipTrigger asChild>
-                        <LatchButton
-                            active={track.muted}
-                            size="icon-sm"
-                            aria-label={track.muted ? 'Unmute' : 'Mute'}
-                            data-testid={`channel-mute-${track.id}`}
-                            className={cn(
-                                'font-bold text-[10px] focus-visible:[outline:2px_solid_var(--color-state-selection)] focus-visible:outline-offset-1',
-                                'data-[active=true]:bg-state-mute! data-[active=true]:bg-none! data-[active=true]:shadow-none! data-[active=true]:[&>span]:text-surface-dialog'
-                            )}
-                            onClick={(event) => {
-                                event.stopPropagation();
-                                actions.toggleMute();
-                            }}
-                        >
-                            M
-                        </LatchButton>
-                    </TooltipTrigger>
-                    <TooltipContent>{track.muted ? 'Unmute' : 'Mute'}</TooltipContent>
-                </Tooltip>
-
-                <Tooltip>
-                    <TooltipTrigger asChild>
-                        <LatchButton
-                            active={track.soloed}
-                            variant="cyan"
-                            size="icon-sm"
-                            aria-label={track.soloed ? 'Unsolo' : 'Solo'}
-                            data-testid={`channel-solo-${track.id}`}
-                            className="font-bold text-[10px]"
-                            onClick={(event) => {
-                                event.stopPropagation();
-                                actions.toggleSolo(event.metaKey || event.ctrlKey);
-                            }}
-                        >
-                            S
-                        </LatchButton>
-                    </TooltipTrigger>
-                    <TooltipContent>{track.soloed ? 'Unsolo' : 'Solo (⌘ click for additive)'}</TooltipContent>
-                </Tooltip>
-            </Row>
-
-            <Stack align="center" gap={1} className="w-full py-1">
-                <div
-                    ref={valueMenus.gain.controlRef}
-                    role="presentation"
-                    className="shrink-0"
-                    data-testid={`channel-gain-${track.id}`}
-                    onPointerUp={actions.releaseGainAutomation}
-                    onKeyUp={actions.releaseGainAutomation}
-                    onContextMenu={valueMenus.gain.onControlContextMenu}
-                    onKeyDown={valueMenus.gain.onControlKeyDown}
-                >
-                    <Fader
-                        value={actions.displayGain}
-                        onChange={(value, isTransient) => {
-                            valueMenus.gain.invalidate();
-                            actions.setGain(value, isTransient);
-                        }}
-                        min={0}
-                        max={FADER_MAX_GAIN}
-                        valueScale="gain"
-                        unityValue={1}
-                        step={0.01}
-                        fineStep={0.001}
-                        defaultValue={1}
-                        height={100}
-                        aria-label={`${track.name} gain`}
-                    />
-                </div>
-                <MixerStripValue>{formatGainDb(actions.displayGain)} dB</MixerStripValue>
-            </Stack>
-
-            <Stack gap={1} className="mt-auto w-full border-t border-border-soft/60 pt-1.5">
-                <span className="text-[9px] font-medium uppercase tracking-wider text-muted-foreground">Assigned</span>
-                <div
-                    role="list"
-                    aria-label="Assigned tracks"
-                    data-testid={`vca-assigned-tracks-${track.id}`}
-                    className="flex max-h-24 flex-col gap-0.5 overflow-y-auto"
-                >
-                    {assignedTracks.length === 0 ? (
-                        <span className="text-[9px] text-muted-foreground">None</span>
-                    ) : (
-                        assignedTracks.map((member) => (
-                            <div
-                                key={member.id}
-                                role="listitem"
-                                className="flex items-center gap-1 truncate text-[9px] text-card-foreground"
-                                title={member.name}
-                            >
-                                <span
-                                    className="size-1.5 shrink-0 rounded-full"
-                                    style={{ backgroundColor: member.color }}
-                                    aria-hidden="true"
-                                />
-                                <span className="truncate">{member.name}</span>
-                            </div>
-                        ))
-                    )}
-                </div>
-            </Stack>
-
+            <VcaMuteSoloRow track={track} actions={actions} />
+            <VcaFaderSection track={track} actions={actions} gainMenu={valueMenus.gain} />
+            <VcaAssignedTracksList trackId={track.id} assignedTracks={assignedTracks} />
             {ctxMenu ? (
                 <ChannelStripContextMenu
                     track={track}

@@ -13,7 +13,11 @@ import { generateGroupId } from './generateGroupId';
 
 type ExecuteUserAppActionBatchOptions = Parameters<typeof executeAppActionBatch>[1];
 
-function notifyBatchConflict(actionType: AppAction['type'] | undefined, reason: string | undefined, blocked: boolean): void {
+function notifyBatchConflict(
+    actionType: AppAction['type'] | undefined,
+    reason: string | undefined,
+    blocked: boolean
+): void {
     if (!actionType) {
         notifyUser(reason?.trim() || "Action was refused because the project can't be changed right now.", 'warning');
         return;
@@ -41,10 +45,10 @@ export async function executeUserAppActionBatch(
     options?: ExecuteUserAppActionBatchOptions
 ): Promise<void> {
     const primaryActionType = actions[0]?.type;
-    const batchOptions =
-        actions.length > 1 && options?.groupId === undefined
-            ? { ...options, groupId: generateGroupId(options?.groupLabel ?? 'User action batch').groupId }
-            : options;
+    let batchOptions = options;
+    if (actions.length > 1 && options?.groupId === undefined) {
+        batchOptions = { ...options, groupId: generateGroupId(options?.groupLabel ?? 'User action batch').groupId };
+    }
     try {
         const result = await executeAppActionBatch(actions, batchOptions);
         if (result.status === 'conflicted') {

@@ -177,7 +177,12 @@ export const TrackHeaderSection = ({ track }: TrackHeaderSectionProps): ReactEle
                 <Row justify="between" gap={2}>
                     <Row gap={2}>
                         <MetaText>Kind:</MetaText>
-                        <span className={cn('text-[10px] font-medium text-foreground', track.kind !== 'vca' && 'capitalize')}>
+                        <span
+                            className={cn(
+                                'text-[10px] font-medium text-foreground',
+                                track.kind !== 'vca' && 'capitalize'
+                            )}
+                        >
                             {track.kind === 'vca' ? 'VCA' : track.kind}
                         </span>
                     </Row>

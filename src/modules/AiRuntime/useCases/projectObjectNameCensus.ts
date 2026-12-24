@@ -97,10 +97,10 @@ function readTrackObjectNames(track: ProjectContextTrack, context: ProjectContex
 const PROJECT_OBJECT_NAMES: ObjectNameCensus<ProjectContext> = {
     tracks: {
         names: (tracks, context) =>
-            tracks.flatMap((track) => [
-                ...(track.kind === 'vca' ? readNamedObject(track) : [track.name, track.id]),
-                ...readTrackObjectNames(track, context),
-            ]),
+            tracks.flatMap((track) => {
+                const trackNames = track.kind === 'vca' ? readNamedObject(track) : [track.name, track.id];
+                return [...trackNames, ...readTrackObjectNames(track, context)];
+            }),
     },
     sections: { names: readNamedObjects },
     markers: { names: readNamedObjects },

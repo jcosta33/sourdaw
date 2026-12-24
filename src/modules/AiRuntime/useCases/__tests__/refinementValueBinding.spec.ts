@@ -1540,12 +1540,10 @@ describe('binding a terse refinement to the pending card it refines', () => {
         });
 
         it('refuses a canonical VCA assignment targeting a protected track', () => {
-            const vcaContext: ProjectContext = {
-                ...projectContext([
-                    ...BASE_TRACKS,
-                    { ...projectTrack('vca-kit', 'Kit'), kind: 'vca', gain: 1 },
-                ]),
-            };
+            const vcaContext: ProjectContext = projectContext([
+                ...BASE_TRACKS,
+                { ...projectTrack('vca-kit', 'Kit'), kind: 'vca', gain: 1 },
+            ]);
             const assign = {
                 name: 'setTrackVca',
                 arguments: { trackId: 'track-drum-bus', vcaTrackId: 'vca-kit' },
@@ -1635,13 +1633,11 @@ describe('binding a terse refinement to the pending card it refines', () => {
 
             it('protects the member tracks of a VCA track the refinement leaves unchanged', () => {
                 const kit = { ...projectTrack('vca-kit', 'Kit'), kind: 'vca' as const, gain: 1 };
-                const kitContext: ProjectContext = {
-                    ...projectContext([
-                        projectTrack('track-vocals', 'Vocals'),
-                        { ...projectTrack('track-snare', 'Snare'), vcaGroupId: 'vca-kit' },
-                        kit,
-                    ]),
-                };
+                const kitContext: ProjectContext = projectContext([
+                    projectTrack('track-vocals', 'Vocals'),
+                    { ...projectTrack('track-snare', 'Snare'), vcaGroupId: 'vca-kit' },
+                    kit,
+                ]);
                 const card = { prompt: P0, calls: [vocalsBy(-3)] };
 
                 const kept = refine(
@@ -1666,13 +1662,11 @@ describe('binding a terse refinement to the pending card it refines', () => {
 
             it('protects the member tracks of a VCA track the request excludes', () => {
                 const kit = { ...projectTrack('vca-kit', 'Kit'), kind: 'vca' as const, gain: 1 };
-                const kitContext: ProjectContext = {
-                    ...projectContext([
-                        projectTrack('track-vocals', 'Vocals'),
-                        { ...projectTrack('track-snare', 'Snare'), vcaGroupId: 'vca-kit' },
-                        kit,
-                    ]),
-                };
+                const kitContext: ProjectContext = projectContext([
+                    projectTrack('track-vocals', 'Vocals'),
+                    { ...projectTrack('track-snare', 'Snare'), vcaGroupId: 'vca-kit' },
+                    kit,
+                ]);
                 const card = { prompt: 'turn Vocals down 3 dB except Kit', calls: [vocalsBy(-3)] };
 
                 const member = refine(card, 'turn Snare down 2 dB', [vocalsBy(-3), snareBy(-2)], kitContext);
@@ -1684,13 +1678,11 @@ describe('binding a terse refinement to the pending card it refines', () => {
 
             it('keeps the member tracks of a VCA track a request kept intact', () => {
                 const kit = { ...projectTrack('vca-kit', 'Kit'), kind: 'vca' as const, gain: 1 };
-                const kitContext: ProjectContext = {
-                    ...projectContext([
-                        projectTrack('track-vocals', 'Vocals'),
-                        { ...projectTrack('track-snare', 'Snare'), vcaGroupId: 'vca-kit' },
-                        kit,
-                    ]),
-                };
+                const kitContext: ProjectContext = projectContext([
+                    projectTrack('track-vocals', 'Vocals'),
+                    { ...projectTrack('track-snare', 'Snare'), vcaGroupId: 'vca-kit' },
+                    kit,
+                ]);
                 const card = { prompt: 'turn Vocals down 3 dB and keep Kit intact', calls: [vocalsBy(-3)] };
 
                 expect(refine(card, 'turn Snare down 2 dB', [vocalsBy(-3), snareBy(-2)], kitContext)).toMatchObject({
@@ -2770,13 +2762,11 @@ describe('binding a terse refinement to the pending card it refines', () => {
                 ['Drums', 'turn trk-7 down 2 dB'],
             ];
             for (const [name, refinement] of rows) {
-                const context: ProjectContext = {
-                    ...projectContext([
-                        ...BASE_TRACKS,
-                        projectTrack('trk-7', 'Lead'),
-                        { ...projectTrack('vca-drums', name), kind: 'vca', gain: 1 },
-                    ]),
-                };
+                const context: ProjectContext = projectContext([
+                    ...BASE_TRACKS,
+                    projectTrack('trk-7', 'Lead'),
+                    { ...projectTrack('vca-drums', name), kind: 'vca', gain: 1 },
+                ]);
                 for (const calls of levelCalls(2)) {
                     expect({ refinement, calls, status: refine(P0_CARD, refinement, calls, context).status }).toEqual({
                         refinement,

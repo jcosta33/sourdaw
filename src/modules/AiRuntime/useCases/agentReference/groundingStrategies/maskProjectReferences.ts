@@ -20,12 +20,12 @@ export const reservedVcaGroupReferenceWords: ReadonlySet<string> = new Set(['gro
 
 function getProjectReferenceTexts(context: ProjectContext): string[] {
     const references = context.tracks.flatMap((track) => {
-        const trackReferences =
-            track.kind === 'vca'
-                ? [track.id, track.name].filter(
-                      (reference) => !reservedVcaGroupReferenceWords.has(normalizePromptText(reference))
-                  )
-                : [track.id, track.name];
+        let trackReferences = [track.id, track.name];
+        if (track.kind === 'vca') {
+            trackReferences = trackReferences.filter(
+                (reference) => !reservedVcaGroupReferenceWords.has(normalizePromptText(reference))
+            );
+        }
         return [
             ...trackReferences,
             ...track.devices.flatMap((device) => [

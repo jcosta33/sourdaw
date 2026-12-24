@@ -6757,10 +6757,6 @@ describe('bridgeGroundedLlmToolCalls', () => {
             [{ name: 'setTrackGain', arguments: { trackId: 'vca-drums', gain: 0.65 } }],
             'set vca gain for Drum VCA to .65'
         );
-        const noOp = bridge(
-            [{ name: 'setTrackGain', arguments: { trackId: 'vca-drums', gain: 0.75 } }],
-            'set vca gain for Drum VCA to 75%'
-        );
         const ambiguousValue = bridge(
             [{ name: 'setTrackGain', arguments: { trackId: 'vca-drums', gain: 0.65 } }],
             'set vca gain for Drum VCA to 65% or 70%'
@@ -6806,7 +6802,9 @@ describe('bridgeGroundedLlmToolCalls', () => {
             'unassign Vocals'
         );
 
-        expect(created.actions).toEqual([{ type: 'addTrack', payload: { name: 'Rhythm', kind: 'vca', select: false } }]);
+        expect(created.actions).toEqual([
+            { type: 'addTrack', payload: { name: 'Rhythm', kind: 'vca', select: false } },
+        ]);
         expect(assigned.actions).toEqual([
             { type: 'setTrackVca', payload: { trackId: guitar.id, vcaTrackId: 'vca-drums' } },
         ]);

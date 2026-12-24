@@ -3,7 +3,7 @@ import { assert, expect, it, vi } from 'vitest';
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
-import { markerStore, trackStore, vcaGroupStore } from '#/modules/Arrangement/stores';
+import { markerStore, trackStore } from '#/modules/Arrangement/stores';
 import {
     clampDeviceParameterValue,
     isDeviceParameterAutomatable,
@@ -334,14 +334,11 @@ it('loads Concrete Pulse as an editable techno arrangement with its intended gro
         { index: 15, timingOffset: 0.104, dynamicsOffset: 0 },
     ]);
     const vcaTracks = tracks.filter((track) => track.kind === 'vca');
-    expect(vcaTracks.map((track) => track.name)).toEqual([
-        'Drums VCA',
-        'Bass VCA',
-        'Music VCA',
-        'Texture VCA',
-    ]);
+    expect(vcaTracks.map((track) => track.name)).toEqual(['Drums VCA', 'Bass VCA', 'Music VCA', 'Texture VCA']);
     const vcaIds = new Set(vcaTracks.map((track) => track.id));
-    const vcaMembership = tracks.filter((track) => track.vcaGroupId !== null && vcaIds.has(track.vcaGroupId)).map((track) => track.id);
+    const vcaMembership = tracks
+        .filter((track) => track.vcaGroupId !== null && vcaIds.has(track.vcaGroupId))
+        .map((track) => track.id);
     expect(new Set(vcaMembership).size).toBe(33);
     expect([...vcaMembership].sort()).toEqual(playableTracks.map((track) => track.id).sort());
 
