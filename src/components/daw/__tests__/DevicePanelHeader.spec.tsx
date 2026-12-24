@@ -24,4 +24,24 @@ describe('DevicePanelHeaderSlots without a window', () => {
         expect(onPreset).toHaveBeenCalledOnce();
         expect(onAction).toHaveBeenCalledOnce();
     });
+
+    it('draws tabs in place on a full-width line below the preset and actions', () => {
+        render(
+            <DevicePanelHeaderSlots
+                preset={<button>Preset</button>}
+                actions={<button>Delta</button>}
+                tabs={<button>Tone</button>}
+            />
+        );
+
+        const buttons = screen.getAllByRole('button');
+        expect(buttons.map((button) => button.textContent)).toEqual(['Preset', 'Delta', 'Tone']);
+        expect(screen.getByRole('button', { name: 'Tone' }).parentElement).toHaveClass('min-w-0', 'basis-full');
+    });
+
+    it('adds no element in place when there are no tabs', () => {
+        const { container } = render(<DevicePanelHeaderSlots actions={<button>Delta</button>} />);
+
+        expect(container.firstElementChild?.children).toHaveLength(1);
+    });
 });

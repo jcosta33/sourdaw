@@ -453,7 +453,8 @@ export function FloatingDevicePanel({
     // update is applied before the first paint.
     const [presetHost, setPresetHost] = useState<HTMLDivElement | null>(null);
     const [actionsHost, setActionsHost] = useState<HTMLDivElement | null>(null);
-    const headerHosts = deviceColor === undefined ? null : { preset: presetHost, actions: actionsHost };
+    const [tabsHost, setTabsHost] = useState<HTMLDivElement | null>(null);
+    const headerHosts = deviceColor === undefined ? null : { preset: presetHost, actions: actionsHost, tabs: tabsHost };
     const bounds = fitGeometry(geometry, area);
 
     const { dialogRef, dismiss } = useDevicePanelFocus(onClose, otherSurfaceOwnsEscape);
@@ -535,6 +536,15 @@ export function FloatingDevicePanel({
                         onPresetHost={setPresetHost}
                         onActionsHost={setActionsHost}
                         onDismiss={dismiss}
+                    />
+                )}
+                {deviceColor === undefined ? null : (
+                    // Outside the body, so it stays put and its line runs the full width. The width handle lies
+                    // over its right end, which a tab strip's scroll key has to stay clear of.
+                    <div
+                        ref={setTabsHost}
+                        data-testid="floating-device-panel-tabs"
+                        className="relative z-10 shrink-0 [--daw-tab-strip-end-inset:5px]"
                     />
                 )}
                 <div
