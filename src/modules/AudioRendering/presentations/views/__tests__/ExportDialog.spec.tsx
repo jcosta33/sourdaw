@@ -2553,6 +2553,33 @@ describe('ExportDialog', () => {
         expect(mocks.notifyUser).toHaveBeenCalledWith('Export warning: plugin missing', 'warning');
     });
 
+    it('does not animate the fill width as it follows the number, since each update would restart it from 0', async () => {
+        const rendering = createDeferred<AudioBuffer>();
+        mocks.renderOffline.mockReturnValue(rendering.promise);
+        render(<ExportDialog open={true} onClose={vi.fn()} />);
+        fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
+        await waitFor(() => {
+            expect(mocks.renderOffline).toHaveBeenCalledTimes(1);
+        });
+        const renderedWith: Partial<RenderCallbacks> | undefined = mocks.renderOffline.mock.calls[0]?.[0];
+
+        act(() => {
+            renderedWith?.onProgress?.(0.5);
+        });
+
+        const fill = screen.getByRole('progressbar').firstElementChild;
+        expect(fill).toHaveStyle({ width: '30%' });
+        expect(fill).toHaveClass('transition-colors');
+        expect(fill).not.toHaveClass('transition-all');
+
+        await act(async () => {
+            rendering.resolve(MockAudioBuffer.create(2, 128, 44100));
+        });
+        await waitFor(() => {
+            expect(screen.getByText(/Export complete/)).toBeInTheDocument();
+        });
+    });
+
     describe('a Cancel pressed while the buffers are still being restored', () => {
         it('starts no mixdown render', async () => {
             const restoring = createDeferred<number>();
