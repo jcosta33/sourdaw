@@ -162,6 +162,9 @@ describe('ControlGallery', () => {
             const keys = within(region('Panel key slot').getByRole('group', { name })).getAllByRole('button');
             expect(keys.map((key) => key.getAttribute('data-size'))).toEqual(Array(3).fill('panel-segment'));
         }
+        for (const name of ['Pattern A1', 'Breakbeat with ghost notes']) {
+            expect(region('Preset slot').getByText(name).parentElement).toHaveClass('w-[128px]');
+        }
         const columns = region('Panel key slot').getByRole('group', { name: 'Column panel keys' });
         expect(within(columns).getAllByRole('button')).toHaveLength(8);
         expect(columns.style.gridTemplateColumns).toBe(

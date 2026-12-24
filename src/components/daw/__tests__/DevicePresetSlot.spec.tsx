@@ -31,6 +31,35 @@ describe('DevicePresetSlot', () => {
         expect(screen.getByText('Drum Bus')).toHaveAttribute('title', 'Drum Bus');
     });
 
+    const keys = { onPrevious: vi.fn(), onNext: vi.fn(), previousLabel: 'Previous', nextLabel: 'Next' };
+
+    it('is 214px wide unless a width is named', () => {
+        render(<DevicePresetSlot name="Drum Bus" {...keys} />);
+
+        expect(screen.getByText('Drum Bus').parentElement).toHaveAttribute(
+            'class',
+            'daw-recess flex h-7 w-[214px] shrink-0 items-center rounded-sm px-0.5'
+        );
+    });
+
+    it('is 128px wide when compact, with the same keys and height', () => {
+        render(<DevicePresetSlot name="Pattern A1" width="compact" {...keys} />);
+        const slot = screen.getByText('Pattern A1').parentElement;
+
+        expect(slot).toHaveAttribute('class', 'daw-recess flex h-7 w-[128px] shrink-0 items-center rounded-sm px-0.5');
+        expect(slot).not.toHaveAttribute('width');
+        expect(screen.getByRole('button', { name: 'Previous' })).toHaveClass('h-6', 'w-[26px]');
+        expect(screen.getByRole('button', { name: 'Next' })).toHaveClass('h-6', 'w-[26px]');
+    });
+
+    it('cuts a long name short when compact and keeps it whole in the title', () => {
+        render(<DevicePresetSlot name="Breakbeat with ghost notes" width="compact" {...keys} />);
+        const name = screen.getByText('Breakbeat with ghost notes');
+
+        expect(name).toHaveAttribute('title', 'Breakbeat with ghost notes');
+        expect(name).toHaveClass('truncate', 'min-w-0', 'flex-1', 'text-[12.5px]');
+    });
+
     it('announces a new preset name from the same polite live region', () => {
         const keys = { onPrevious: vi.fn(), onNext: vi.fn(), previousLabel: 'Previous', nextLabel: 'Next' };
         const { rerender } = render(<DevicePresetSlot name="Drum Bus" {...keys} />);
