@@ -1,8 +1,8 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
+import { type SixteenLevelsTarget } from '../../../models/SixteenLevelsTarget';
 import { createDefaultKit, type PadState } from '../../../models/ToasterKit';
-import { type SixteenLevelsTarget } from '../../../useCases/sixteenLevels';
 import { PadGrid } from '../PadGrid';
 
 function renderPads(changes: Record<number, Partial<PadState>>, sixteenLevelsTarget?: SixteenLevelsTarget): void {

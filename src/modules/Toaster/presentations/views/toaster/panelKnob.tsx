@@ -27,6 +27,7 @@ export const PanelKnob = ({ unavailable = false, ...knobProps }: PanelKnobProps)
 
     return (
         <div
+            role="presentation"
             className="relative flex min-w-0 justify-center"
             onFocus={() => setIsFocused(true)}
             onBlur={() => setIsFocused(false)}

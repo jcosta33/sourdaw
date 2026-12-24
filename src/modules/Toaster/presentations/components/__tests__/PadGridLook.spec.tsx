@@ -2,8 +2,8 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { type ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { type SixteenLevelsTarget } from '../../../models/SixteenLevelsTarget';
 import { createDefaultKit, type PadState } from '../../../models/ToasterKit';
-import { type SixteenLevelsTarget } from '../../../useCases/sixteenLevels';
 import { PadGrid } from '../PadGrid';
 
 type Light = {
