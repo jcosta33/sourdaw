@@ -8,6 +8,7 @@ import { getDrumEngineLabel } from '../../models/getDrumEngineLabel';
 
 import { type PadView } from './getPadView';
 import { PadElement } from './PadElement';
+import { PadName } from './PadName';
 import { type PadPress } from './usePadPress';
 
 /** The quietest text on a pad. It steps up while the pad is pressed in, whose face is darker. */
@@ -32,7 +33,7 @@ function PadNameLine({ view }: { view: PadView }): ReactElement {
     return (
         <span className="absolute top-[7px] right-1.5 left-2 flex items-baseline gap-[3px]">
             <span data-pad-name="" className="line-clamp-2 min-w-0 flex-1 text-xs/[15px] font-[450] wrap-anywhere">
-                {view.name}
+                <PadName name={view.name} />
             </span>
             {view.chokeGroup > 0 ? (
                 <span className={cn('shrink-0 text-[11px]/[13px] tabular-nums', QUIET_TEXT)}>C{view.chokeGroup}</span>
