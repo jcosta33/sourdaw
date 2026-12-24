@@ -861,7 +861,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                     id={panelId}
                     role="tabpanel"
                     aria-labelledby={getDawTabId(tabIdPrefix, section)}
-                    className="device-window-content pt-3.5 pb-3"
+                    className="device-window-content pt-3.5 pb-[11px]"
                 >
                     <section
                         aria-label="Gluten dynamics overview"
