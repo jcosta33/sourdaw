@@ -199,11 +199,14 @@ test.describe('Fermenter engine row and warp section', () => {
             [depth, 'No effect while Rate is 0 Hz.'],
         ] as const;
 
+        // A reason closes on the moves a pointer makes after it leaves, so it is moved away in steps, to a heading
+        // that has no tooltip of its own.
+        const heading = await box(dialog.getByRole('heading', { name: 'Warp', exact: true }));
         for (const [knob, reason] of reasons) {
             await expect(knob).toHaveAccessibleDescription(reason);
             await knob.hover();
             await expect(tooltip).toHaveText(reason);
-            await page.mouse.move(0, 0);
+            await page.mouse.move(heading.left + heading.width / 2, heading.top + heading.height / 2, { steps: 10 });
             await expect(tooltip).toHaveCount(0);
         }
 
