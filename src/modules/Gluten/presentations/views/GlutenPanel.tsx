@@ -11,6 +11,7 @@ import { DawReadoutRow } from '#/components/daw/DawReadoutRow';
 import { DawTabStrip, getDawTabId } from '#/components/daw/DawTabStrip';
 import { RotaryKnob } from '#/components/daw/RotaryKnob';
 import { Grid, Row, Stack } from '#/components/layout';
+import { Button } from '#/components/ui/button';
 import { useStore } from '#/infra/store/useStore';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { GAIN_TRIM_DB } from '#/utils/audioLevelLaw';
@@ -38,7 +39,6 @@ import { hydrateGlutenDisclosureFromProject } from '../../useCases/hydrateGluten
 import { stepGlutenFactoryPreset } from '../../useCases/stepGlutenFactoryPreset';
 import { ControlCard } from '../components/ControlCard';
 import { GlutenCurve } from '../components/GlutenCurve';
-import { GlutenMonitorKey } from '../components/GlutenMonitorKey';
 import { GrHistory } from '../components/GrHistory';
 import { GrMeter } from '../components/GrMeter';
 import { formatValue } from '../helpers/formatGlutenValue';
@@ -930,26 +930,30 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                 }
                 actions={
                     <>
-                        <GlutenMonitorKey
-                            label="Delta"
-                            pressed={patch.deltaListen}
-                            gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.deltaListen, 'Delta')}
-                            onToggle={() =>
-                                setGlutenParamWithAudio(deviceId, GLUTEN_PARAM_IDS.deltaListen, !patch.deltaListen)
-                            }
-                        />
-                        <GlutenMonitorKey
-                            label="Match"
-                            pressed={patch.gainMatchBypass}
-                            gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.gainMatchBypass, 'Match')}
-                            onToggle={() =>
+                        <Button
+                            type="button"
+                            size="panel"
+                            aria-pressed={patch.deltaListen}
+                            onClick={() => {
+                                setGlutenParamWithAudio(deviceId, GLUTEN_PARAM_IDS.deltaListen, !patch.deltaListen);
+                            }}
+                        >
+                            Delta
+                        </Button>
+                        <Button
+                            type="button"
+                            size="panel"
+                            aria-pressed={patch.gainMatchBypass}
+                            onClick={() => {
                                 setGlutenParamWithAudio(
                                     deviceId,
                                     GLUTEN_PARAM_IDS.gainMatchBypass,
                                     !patch.gainMatchBypass
-                                )
-                            }
-                        />
+                                );
+                            }}
+                        >
+                            Match
+                        </Button>
                     </>
                 }
             />

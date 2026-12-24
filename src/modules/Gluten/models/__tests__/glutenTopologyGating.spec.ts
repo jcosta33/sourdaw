@@ -627,6 +627,16 @@ describe('glutenControlGate', () => {
         }
     });
 
+    // The panel draws these two as plain keys, with no gate and no reason to show.
+    it('leaves Delta and Match live on every topology', () => {
+        for (const topology of ALL_TOPOLOGIES) {
+            for (const paramKey of ['deltaListen', 'gainMatchBypass'] as const) {
+                const gate = glutenControlGate({ patch: { ...DEFAULT_PATCH, topology }, paramKey, controlLabel: 'x' });
+                expect(gate.isInert, `${paramKey} on ${topology}`).toBe(false);
+            }
+        }
+    });
+
     it('refuses Link under Dual mono and names the move that brings it back', () => {
         const gate = glutenControlGate({
             patch: { ...DEFAULT_PATCH, stereoMode: 'dual-mono' },
