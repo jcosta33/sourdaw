@@ -2,6 +2,7 @@ import { type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
 
 import { type Step } from '../../models/ToasterKit';
 
+import { clampStepStrength } from './stepStrength';
 import { type StepCardAnchor } from './useStepCardPlacement';
 
 type StepCellInputTarget = {
@@ -26,7 +27,7 @@ function isStrengthKey(event: KeyboardEvent): boolean {
 function nudgeStrength(velocity: number, key: string): number {
     const change = key === 'ArrowUp' ? STRENGTH_KEY_STEP : -STRENGTH_KEY_STEP;
     const next = Math.round((velocity + change) * 10_000) / 10_000;
-    return Math.max(0.05, Math.min(1, next));
+    return clampStepStrength(next);
 }
 
 /** What the pointer and the keyboard do on one step cell. */
@@ -51,7 +52,10 @@ export function getStepCellInput(target: StepCellInputTarget) {
         onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => {
             if (event.key === 'Enter' || event.key === ' ') {
                 event.preventDefault();
-                onToggle(padIndex, stepIndex);
+                // A key still held after it chose something in the card would switch the step over and over.
+                if (!event.repeat) {
+                    onToggle(padIndex, stepIndex);
+                }
             } else if (isStrengthKey(event)) {
                 event.preventDefault();
                 setStrength(event.key);
