@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
@@ -121,6 +121,38 @@ describe('Fermenter macro rig writes', () => {
         const device = document?.tracks.tracks.flatMap((track) => track.devices).find(({ id }) => id === DEVICE);
         return fromFermenterDeviceState(device?.deviceState);
     }
+
+    it('keeps the editor scroll region, the macro controls and the preset jump available', () => {
+        renderPanel();
+
+        const controls = screen.getByRole('region', { name: 'Fermenter editor controls' });
+        const inspector = within(controls).getByRole('region', { name: 'Fermenter inspector' });
+        const performance = within(controls).getByRole('complementary', { name: 'Macro rig' });
+
+        expect(within(inspector).getByRole('tabpanel', { name: 'Oscillator' })).toBeInTheDocument();
+        expect(screen.getByText('Voices unavailable')).toBeInTheDocument();
+        expect(within(performance).getByRole('button', { name: 'Brightness' })).toHaveAttribute('aria-pressed', 'true');
+        expect(within(performance).getByRole('slider', { name: 'Brightness' })).toBeInTheDocument();
+        expect(within(performance).getByRole('list', { name: 'Brightness targets' })).toBeInTheDocument();
+        expect(within(performance).getByRole('button', { name: 'Add target' })).toBeInTheDocument();
+
+        expect(controls.tabIndex).toBe(0);
+        controls.focus();
+        expect(controls).toHaveFocus();
+
+        const presets = screen.getByRole('button', { name: 'Presets' });
+        const browser = document.getElementById(presets.getAttribute('aria-controls') ?? '');
+        if (!browser || !controls.contains(browser)) {
+            throw new Error('Presets must control a list inside the editor scroll region');
+        }
+        const revealBench = vi.fn();
+        Object.defineProperty(browser, 'scrollIntoView', { value: revealBench });
+        fireEvent.click(presets);
+        expect(browser).toHaveFocus();
+        expect(revealBench).toHaveBeenCalledOnce();
+        expect(browser).toHaveAccessibleName('Preset bench');
+        expect(within(browser).getByRole('textbox', { name: 'Search presets' })).toBeInTheDocument();
+    });
 
     it('saves a typed depth, a changed curve and a removed target with the macro applied', async () => {
         renderPanel();
