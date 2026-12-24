@@ -16142,10 +16142,10 @@
     },
     "src/modules/Toaster/presentations/components/StepSequencer.tsx": {
         "eslint/complexity": {
-            "count": 2
+            "count": 1
         },
         "eslint/max-lines-per-function": {
-            "count": 3
+            "count": 1
         },
         "sourdaw-craft/no-complex-ternary-branch": {
             "count": 1
