@@ -120,6 +120,31 @@ test.describe('Fermenter window row', () => {
         await expect(presetsKey).toBeFocused();
     });
 
+    test('opens the list at the host floor without scrolling the title row', async ({ page }) => {
+        const dialog = fermenter(page);
+        await dialog.getByLabel('Resize Fermenter width', { exact: true }).press('Home');
+        await dialog.getByLabel('Resize Fermenter height', { exact: true }).press('Home');
+        await expect
+            .poll(async () => {
+                const bounds = await box(dialog);
+                return [Math.round(bounds.right - bounds.left), Math.round(bounds.bottom - bounds.top)];
+            })
+            .toEqual([320, 160]);
+        const name = dialog.getByTitle('Init', { exact: true });
+        const presetsKey = dialog.getByRole('button', { name: 'Presets', exact: true });
+        const close = dialog.getByRole('button', { name: 'Close Fermenter', exact: true });
+        const titleRow = async (): Promise<unknown[]> => [await box(name), await box(presetsKey), await box(close)];
+        const before = await titleRow();
+
+        await presetsKey.click();
+        await expect(dialog.getByRole('complementary', { name: 'Preset bench', exact: true })).toBeVisible();
+
+        expect(await titleRow()).toEqual(before);
+        await expect(name).toBeInViewport({ ratio: 1 });
+        const body = dialog.getByTestId('floating-device-panel-body');
+        expect(await body.evaluate((element) => [element.scrollTop, element.scrollLeft])).toEqual([0, 0]);
+    });
+
     test('moves focus to the chosen tab in the tab row from the Signal Flow drawing', async ({ page }) => {
         const dialog = fermenter(page);
         await dialog.getByRole('tab', { name: 'Signal Flow', exact: true }).click();
