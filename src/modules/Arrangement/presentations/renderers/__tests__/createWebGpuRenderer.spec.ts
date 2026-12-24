@@ -4381,8 +4381,9 @@ describe('createWebGpuRenderer content behind the name of a take', () => {
     const note = { id: 'n', startBeat: 0, duration: 16, pitch: 60, velocity: 100 };
 
     it.each([
-        { kind: 'the waveform', changes: {}, whole: 1, thinned: 0.38 },
-        { kind: 'a muted waveform', changes: { muted: true }, whole: 0.8, thinned: 0.14 },
+        { kind: 'the waveform', changes: {}, whole: 1, thinned: 0.12 },
+        { kind: 'a muted waveform', changes: { muted: true }, whole: 0.8, thinned: 0.1 },
+        { kind: 'a ghost waveform', changes: { isGhost: true }, whole: 0.8, thinned: 0.1 },
     ])('thins $kind inside the box behind the name and nowhere else', async ({ changes, whole, thinned }) => {
         const { rects } = await draw(changes);
 
@@ -4407,15 +4408,15 @@ describe('createWebGpuRenderer content behind the name of a take', () => {
         expect(y).toBeGreaterThan(46);
         expect(y).toBeLessThan(61);
         expect(alphas_at(rects, 40.5, y)).toEqual([1]);
-        expect(alphas_at(rects, 55.5, y)).toEqual([0.38]);
+        expect(alphas_at(rects, 55.5, y)).toEqual([0.12]);
         expect(alphas_at(rects, 200.5, y)).toEqual([1]);
     });
 
     it('thins behind each of two stacked names and not between their boxes', async () => {
         const { rects } = await draw({}, 64, 1, 2);
 
-        expect(alphas_at(rects, 55.5, 50)).toEqual([0.38]);
-        expect(alphas_at(rects, 55.5, 40)).toEqual([0.38]);
+        expect(alphas_at(rects, 55.5, 50)).toEqual([0.12]);
+        expect(alphas_at(rects, 55.5, 40)).toEqual([0.12]);
         expect(alphas_at(rects, 55.5, 45.5)).toEqual([1]);
     });
 
@@ -4433,7 +4434,7 @@ describe('createWebGpuRenderer content behind the name of a take', () => {
         // Every bar that reaches the box is cut at its top edge.
         expect(bars).toEqual([]);
         expect(inBox.length).toBeGreaterThan(0);
-        expect(alphas(inBox)).toEqual(new Set([0.133]));
+        expect(alphas(inBox)).toEqual(new Set([0.042]));
         expect(alphas(above)).toEqual(new Set([0.35]));
     });
 

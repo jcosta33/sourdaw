@@ -21,6 +21,7 @@ import {
     hintBarHalfHeight,
     hintBarX,
     INLINE_BACKDROP_ALPHA,
+    CONTENT_SHARE_BEHIND_TAKE_NAME,
     NAME_VEIL_FADE_CSS_PX,
     noteEdgePixels,
     PITCH_LINE_CSS_PX,
@@ -61,9 +62,9 @@ function veilGradient(ctx: CanvasRenderingContext2D, ink: ClipInk, share: number
 type ContentPaint = (style: string | CanvasGradient, origin: number) => void;
 
 /** Paint content thinned up to `right`, the end of a name's box, returning over its last stretch. */
-function paintThinned({ ctx, ink, fade }: DrawnCanvasClip, right: number, paint: ContentPaint): void {
+function paintThinned({ ctx, ink }: DrawnCanvasClip, right: number, share: number, paint: ContentPaint): void {
     ctx.translate(right, 0);
-    paint(veilGradient(ctx, ink, fade.underName), right);
+    paint(veilGradient(ctx, ink, share), right);
     ctx.translate(-right, 0);
 }
 
@@ -74,7 +75,7 @@ function paintThinned({ ctx, ink, fade }: DrawnCanvasClip, right: number, paint:
 function paintContent(drawn: DrawnCanvasClip, paint: ContentPaint): void {
     const { ctx, ink, veilRight, x, w, top, height } = drawn;
     if (veilRight !== null) {
-        paintThinned(drawn, veilRight, paint);
+        paintThinned(drawn, veilRight, drawn.fade.underName, paint);
         return;
     }
     // Nearly every clip lies on a row with no take names, and nothing is built for it.
@@ -103,7 +104,7 @@ function paintContent(drawn: DrawnCanvasClip, paint: ContentPaint): void {
         ctx.beginPath();
         ctx.rect(name.left, name.top, name.right - name.left, name.bottom - name.top);
         ctx.clip();
-        paintThinned(drawn, name.right, paint);
+        paintThinned(drawn, name.right, CONTENT_SHARE_BEHIND_TAKE_NAME, paint);
         ctx.restore();
     }
 }

@@ -51,6 +51,12 @@ const PLAYING_FADE: ClipFade = { body: 1, content: 1, underName: 0.38 };
 const MUTED_FADE: ClipFade = { body: 0.38, content: 0.8, underName: 0.17 };
 const GHOST_FADE: ClipFade = { body: 0.4, content: 0.8, underName: 0.6 };
 
+/**
+ * What is left of a clip's content behind the name of a take lying on it, the same in both themes
+ * and every look: the most that keeps the name at 4.5:1 on every offered colour in the light theme.
+ */
+export const CONTENT_SHARE_BEHIND_TAKE_NAME = 0.12;
+
 /** Rows lower than this have their name over the waveform. */
 export const NAME_VEIL_ROW_HEIGHT_CSS_PX = 30;
 /** How far past each end of the name the waveform is thinned. */

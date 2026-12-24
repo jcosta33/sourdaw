@@ -1785,10 +1785,23 @@ describe('drawClip behind the name of a take', () => {
         const ink = readTimelinePalette().clipInk('#000', 'rest').content;
         const [red, green, blue] = ink.rgba.map((channel) => Math.round(channel * 255));
         expect(gradients.at(-1)!.stops).toEqual([
-            [0, `rgba(${red}, ${green}, ${blue}, 0.38)`],
+            [0, `rgba(${red}, ${green}, ${blue}, 0.12)`],
             [1, ink.css],
         ]);
         expect(origin()).toBe(0);
+    });
+
+    it.each([
+        { kind: 'a muted clip', changes: { muted: true }, variant: 'muted' as const },
+        { kind: 'a ghost clip', changes: { isGhost: true }, variant: 'rest' as const },
+    ])('leaves the same share of the waveform of $kind behind a take name', ({ changes, variant }) => {
+        mocks.getCachedAudioBuffer.mockReturnValue(create_test_audio_buffer(48_000, 480_000));
+
+        const { gradients } = draw(changes);
+
+        const ink = readTimelinePalette().clipInk('#000', variant).content;
+        const [red, green, blue] = ink.rgba.map((channel) => Math.round(channel * 255));
+        expect(gradients.at(-1)!.stops[0]).toEqual([0, `rgba(${red}, ${green}, ${blue}, 0.12)`]);
     });
 
     it.each(content)('draws $kind whole when no name lies on the row', ({ loaded, changes }) => {

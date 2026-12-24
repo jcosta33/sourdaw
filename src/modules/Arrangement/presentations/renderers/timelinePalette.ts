@@ -16,7 +16,7 @@ import { UNSTYLED_TOKEN_COLOR } from '#/utils/UI/unstyledTokenColor';
 
 import { SECTION_COLORS, TRACK_COLOR_PALETTE } from '../../models/ColorPalette';
 
-import { type ClipFade, clipFade } from './clipAppearance';
+import { type ClipFade, clipFade, CONTENT_SHARE_BEHIND_TAKE_NAME } from './clipAppearance';
 import { COMP_REGION_ALPHA, TAKE_FILL_ALPHA, TAKE_LINE, TAKE_NAME_INK } from './timelineRows';
 
 /** One colour in both forms: CSS for Canvas 2D and text, channels for the GPU. */
@@ -316,7 +316,7 @@ function takeNameGrounds(color: string, { tokens, clipInk }: DarkTakeSources): R
         const ink = clipInk(color, variant);
         return VARIANT_FADES[variant].flatMap((fade) =>
             [ink.bodyTop, ink.bodyBottom].map((paint) =>
-                over(ink.content.rgba, fade.underName, over(paint.rgba, fade.body, tokens.lane.rgba))
+                over(ink.content.rgba, CONTENT_SHARE_BEHIND_TAKE_NAME, over(paint.rgba, fade.body, tokens.lane.rgba))
             )
         );
     });

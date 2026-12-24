@@ -12,7 +12,7 @@ import {
     removeTimelineTestTokens,
 } from '../../../__tests__/timelineThemeTokens';
 import { SECTION_COLORS, TRACK_COLOR_PALETTE } from '../../../models/ColorPalette';
-import { clipFade, clipInkVariant } from '../clipAppearance';
+import { clipFade, clipInkVariant, CONTENT_SHARE_BEHIND_TAKE_NAME } from '../clipAppearance';
 import { getPlayheadShape } from '../playheadShape';
 import { readTimelinePalette, type TimelineInk, type TimelinePalette } from '../timelinePalette';
 import { COMP_REGION_ALPHA, TAKE_NAME_INK } from '../timelineRows';
@@ -297,12 +297,19 @@ const CLIP_LOOKS = [false, true].flatMap((muted) =>
     [false, true].flatMap((selected) => [false, true].map((ghost) => ({ muted, selected, ghost })))
 );
 
-type ClipGround = { body: Rgba; edge: Rgba; underName: Rgba; underNotes: Rgba };
+type ClipGround = {
+    body: Rgba;
+    edge: Rgba;
+    underName: Rgba;
+    underNotes: Rgba;
+    underTakeName: Rgba;
+    underTakeNotes: Rgba;
+};
 
 /** Every body a clip of `color` can show, over the lane, with the content thinned behind a name on it. */
-function clipGrounds(palette: TimelinePalette, color: string): ClipGround[] {
+function clipGrounds(palette: TimelinePalette, color: string, looks = CLIP_LOOKS): ClipGround[] {
     const lane = palette.lane.rgba;
-    return CLIP_LOOKS.flatMap(({ muted, selected, ghost }) => {
+    return looks.flatMap(({ muted, selected, ghost }) => {
         const ink = palette.clipInk(color, clipInkVariant({ muted, selected }));
         const fade = clipFade({ muted, ghost });
         return [ink.bodyTop, ink.bodyBottom].map((paint) => {
@@ -313,10 +320,39 @@ function clipGrounds(palette: TimelinePalette, color: string): ClipGround[] {
                 underName: over(ink.content.rgba, fade.content * fade.underName, body),
                 // Notes are drawn at their own strength, not faded with a waveform.
                 underNotes: over(ink.content.rgba, fade.underName, body),
+                underTakeName: over(ink.content.rgba, fade.content * CONTENT_SHARE_BEHIND_TAKE_NAME, body),
+                underTakeNotes: over(ink.content.rgba, CONTENT_SHARE_BEHIND_TAKE_NAME, body),
             };
         });
     });
 }
+
+describe('take names in the light theme', () => {
+    beforeEach(() => applyTheme('light'));
+
+    it.each(OFFERED_COLOURS)('reads at 4.5:1 on a %s clip, and at 4:1 under a comp region', (color) => {
+        const palette = readTimelinePalette();
+        const name = palette[TAKE_NAME_INK].rgba;
+        const heard = CLIP_LOOKS.filter(({ muted }) => !muted);
+        const grounds = clipGrounds(palette, color, heard).flatMap(({ body, underTakeName, underTakeNotes }) => [
+            body,
+            underTakeName,
+            underTakeNotes,
+        ]);
+        const behind = [true, false].flatMap((chosen) => {
+            const take = palette.takeInk(color, chosen);
+            return grounds.map((ground) => over(take.fill.rgba, take.fillAlpha, ground));
+        });
+
+        const plain = Math.min(...behind.map((ground) => contrast(name, ground)));
+        const underComp = Math.min(
+            ...behind.map((ground) => contrast(name, over(palette.comp.rgba, COMP_REGION_ALPHA, ground)))
+        );
+
+        expect(plain).toBeGreaterThanOrEqual(4.5);
+        expect(underComp).toBeGreaterThanOrEqual(4);
+    });
+});
 
 describe('the selected clip ring in the dark theme', () => {
     beforeEach(() => applyTheme('dark'));
@@ -385,9 +421,11 @@ describe('takes in the dark theme', () => {
             ]);
             expect(Math.min(...lines)).toBeGreaterThanOrEqual(3);
             expect(Math.min(...lines)).toBeLessThan(3.6);
-            for (const { underName } of grounds) {
-                const behind = comp(over(take.fill.rgba, take.fillAlpha, underName));
-                expect(contrast(palette[TAKE_NAME_INK].rgba, behind)).toBeGreaterThanOrEqual(4.5);
+            for (const { underTakeName, underTakeNotes } of grounds) {
+                for (const ground of [underTakeName, underTakeNotes]) {
+                    const behind = comp(over(take.fill.rgba, take.fillAlpha, ground));
+                    expect(contrast(palette[TAKE_NAME_INK].rgba, behind)).toBeGreaterThanOrEqual(4.5);
+                }
             }
         }
     });
@@ -481,8 +519,8 @@ describe('takes of any held colour in the dark theme', () => {
         const palette = readTimelinePalette();
         const take = palette.takeInk(color, true);
 
-        for (const { body, underName, underNotes } of clipGrounds(palette, color)) {
-            for (const ground of [body, underName, underNotes]) {
+        for (const { body, underTakeName, underTakeNotes } of clipGrounds(palette, color)) {
+            for (const ground of [body, underTakeName, underTakeNotes]) {
                 const behind = over(take.fill.rgba, take.fillAlpha, ground);
                 for (const drawn of [behind, comp(palette, behind)]) {
                     expect(contrast(palette[TAKE_NAME_INK].rgba, drawn)).toBeGreaterThanOrEqual(4.5);
@@ -511,8 +549,8 @@ describe('takes of any held colour in the dark theme', () => {
         const palette = readTimelinePalette();
         const take = palette.takeInk('#ffffff', true);
 
-        const ratios = clipGrounds(palette, '#ffffff').map(({ underNotes }) => {
-            const behind = over(take.fill.rgba, take.fillAlpha, underNotes);
+        const ratios = clipGrounds(palette, '#ffffff').map(({ underTakeNotes }) => {
+            const behind = over(take.fill.rgba, take.fillAlpha, underTakeNotes);
             return contrast(palette[TAKE_NAME_INK].rgba, comp(palette, behind));
         });
 

@@ -16,6 +16,7 @@ import { getAudioWaveformOccurrences, getAudioWaveformPeakPositions } from './au
 import {
     CLIP_CONTENT_SIDE_INSET_CSS_PX,
     clipContent,
+    CONTENT_SHARE_BEHIND_TAKE_NAME,
     HINT_BAR_ALPHA,
     hintBarCount,
     hintBarHalfHeight,
@@ -61,7 +62,8 @@ function writePiece({ batch }: ClipPass, from: number, to: number, alpha: number
 }
 
 /** The slice of the quad that lies in the box behind a name, thinned up to where the box returns it. */
-function writeBehindName(pass: ClipPass, name: TakeNameBox, alpha: number, share: number): void {
+function writeBehindName(pass: ClipPass, name: TakeNameBox, alpha: number): void {
+    const share = CONTENT_SHARE_BEHIND_TAKE_NAME;
     const fadeWidth = NAME_VEIL_FADE_CSS_PX * pass.dpr;
     const step = thinMarkPixels(pass.dpr);
     const left = Math.max(quad.left, name.left);
@@ -78,7 +80,7 @@ function writeBehindName(pass: ClipPass, name: TakeNameBox, alpha: number, share
 }
 
 /** Write the quad in the ink already set, thinned where it lies behind the name of a take. */
-function writeContent(pass: ClipPass, { takeNames, fade }: DrawnClip, alpha: number): void {
+function writeContent(pass: ClipPass, { takeNames }: DrawnClip, alpha: number): void {
     // Nearly every clip lies on a row with no take names: one rect, in the ink already set.
     if (takeNames.length === 0) {
         pass.batch.rect(quad.left, quad.top, quad.right, quad.bottom);
@@ -98,7 +100,7 @@ function writeContent(pass: ClipPass, { takeNames, fade }: DrawnClip, alpha: num
         }
         slice.top = from;
         slice.bottom = to;
-        writeBehindName(pass, name, alpha, fade.underName);
+        writeBehindName(pass, name, alpha);
         top = to;
     }
     slice.top = top;
