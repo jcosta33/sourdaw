@@ -1189,7 +1189,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                 data-testid="export-mode-mixdown"
                                 disabled={exporting}
                             >
-                                Mixdown <span className="ml-1 text-[10px] opacity-60">(Whole loaf)</span>
+                                Mixdown <span className="ml-1 text-[11px]">(Whole loaf)</span>
                             </Button>
                             <Button
                                 variant="segment"
@@ -1199,7 +1199,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                 data-testid="export-mode-stems"
                                 disabled={exporting}
                             >
-                                Stems <span className="ml-1 text-[10px] opacity-60">(Slices)</span>
+                                Stems <span className="ml-1 text-[11px]">(Slices)</span>
                             </Button>
                             <Button
                                 variant="segment"
@@ -1208,7 +1208,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                 onClick={() => setMode('render-to-clip')}
                                 disabled={exporting}
                             >
-                                Render to clip <span className="ml-1 text-[10px] opacity-60">(Inline)</span>
+                                Render to clip <span className="ml-1 text-[11px]">(Inline)</span>
                             </Button>
                         </DawKeySlot>
                     </DawDialogSection>

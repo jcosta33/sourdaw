@@ -48,6 +48,18 @@ describe('ExportDialog controls', () => {
         expect(screen.getByTestId('export-start')).toHaveTextContent('Render to clip');
     });
 
+    // An idle segment's label colour is dim already, so anything that fades part of it takes it under 4.5:1.
+    it('draws each mode name whole, with no part of it faded', () => {
+        render(<ExportDialog open onClose={() => {}} />);
+
+        for (const name of ['(Whole loaf)', '(Slices)', '(Inline)']) {
+            const faded = Array.from(screen.getByText(name).classList).filter((className) =>
+                /(?:^|:)(?:opacity-|text-\w+-?\w*\/)/u.test(className)
+            );
+            expect(faded).toEqual([]);
+        }
+    });
+
     it('shows the whole-project render range selected by default', () => {
         render(<ExportDialog open onClose={() => {}} />);
 
