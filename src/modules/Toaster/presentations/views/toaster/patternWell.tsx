@@ -1,5 +1,7 @@
 import { type ComponentProps, type ReactElement } from 'react';
 
+import { cn } from '#/utils/Styles/cn';
+
 import { setStepVelocity, toggleStep } from '../../../stores/toasterStore';
 import { setSoundLock } from '../../../useCases/soundLocks/setSoundLock';
 import { setStepCondition } from '../../../useCases/stepModifications/setStepCondition';
@@ -7,6 +9,7 @@ import { setStepMicroTiming } from '../../../useCases/stepModifications/setStepM
 import { setStepProbability } from '../../../useCases/stepModifications/setStepProbability';
 import { setStepRetrigger } from '../../../useCases/stepModifications/setStepRetrigger';
 import { StepSequencer } from '../../components/StepSequencer';
+import { STEP_SCROLL_PADDING_CLASS_NAME } from '../../components/stepRowGeometry';
 import { useToasterPlayhead } from '../../hooks/useToasterPlayhead';
 
 import { RecessFrame } from './recessFrame';
@@ -25,7 +28,10 @@ export const PatternWell = ({ panel }: { panel: ToasterPanelModel }): ReactEleme
         <div
             // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- allow keyboard users to focus and scroll the overflow region
             tabIndex={0}
-            className="h-full overflow-auto rounded-sm bg-(--color-recess-floor) focus-visible:outline-1 focus-visible:outline-ring focus-visible:outline-solid"
+            className={cn(
+                'h-full overflow-auto rounded-sm bg-(--color-recess-floor) focus-visible:outline-1 focus-visible:outline-ring focus-visible:outline-solid',
+                STEP_SCROLL_PADDING_CLASS_NAME
+            )}
             role="region"
             aria-label="Pattern steps"
         >

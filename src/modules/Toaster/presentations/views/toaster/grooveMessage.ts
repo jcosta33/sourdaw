@@ -43,7 +43,7 @@ export function getGrooveMessage(
     }
     const note =
         status.status === 'ready'
-            ? 'The assigned groove is compatible with this pattern.'
+            ? `${status.templateName} is compatible with this pattern.`
             : 'Straight timing is active; no groove is assigned.';
     return { grooveStatusMessage: note, grooveProblem: undefined, grooveNote: note };
 }
