@@ -16127,14 +16127,6 @@
             "count": 1
         }
     },
-    "src/modules/Toaster/presentations/components/PadGrid.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 2
-        }
-    },
     "src/modules/Toaster/presentations/components/PadMixer.tsx": {
         "eslint/max-lines-per-function": {
             "count": 2
