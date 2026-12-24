@@ -331,51 +331,51 @@ describe('handleSplitClip', () => {
             locked: false,
             muted: false,
         };
-        midiStore.set({
-            probabilitySeed: LEGACY_MIDI_PROBABILITY_SEED,
-            notesByClipId: { 'c-midi-notes': originalNotes },
-            ccByClipId: {},
-            pitchBendByClipId: {},
-        });
-        mocks.getTrackStoreState.mockReturnValue({
-            tracks: [TrackDummy.create({ id: 't1', clips: [leftClip] })],
-            selectedTrackId: null,
-        });
-        mocks.prepareClipSplit.mockReturnValue({
-            adjustedMediaSplit: 4,
-            previous: {
-                trackId: 't1',
-                leftClip,
-                rightClip: null,
-                rightClipIndex: 1,
-                sourceMidi,
-                rightMidi: emptyMidi,
-            },
-            next: {
-                trackId: 't1',
-                leftClip: { ...leftClip, name: 'Keys (L)', endBeat: 4 },
-                rightClip: { ...leftClip, id: 'right-clip', name: 'Keys (R)', startBeat: 4 },
-                rightClipIndex: 1,
-                sourceMidi,
-                rightMidi: emptyMidi,
-            },
-            rightClipId: 'right-clip',
-            targetNoteIds: [],
-        });
-
-        const action: Extract<AppAction, { type: 'splitClip' }> = {
-            type: 'splitClip',
-            payload: { clipId: 'c-midi-notes', beat: 4 },
-        };
-        handleSplitClip.describe(action);
-
-        midiStore.set({
-            probabilitySeed: LEGACY_MIDI_PROBABILITY_SEED,
-            notesByClipId: { 'c-midi-notes': [{ id: 'peer', pitch: 67, startBeat: 0, duration: 1, velocity: 90 }] },
-            ccByClipId: {},
-            pitchBendByClipId: {},
-        });
         try {
+            midiStore.set({
+                probabilitySeed: LEGACY_MIDI_PROBABILITY_SEED,
+                notesByClipId: { 'c-midi-notes': originalNotes },
+                ccByClipId: {},
+                pitchBendByClipId: {},
+            });
+            mocks.getTrackStoreState.mockReturnValue({
+                tracks: [TrackDummy.create({ id: 't1', clips: [leftClip] })],
+                selectedTrackId: null,
+            });
+            mocks.prepareClipSplit.mockReturnValue({
+                adjustedMediaSplit: 4,
+                previous: {
+                    trackId: 't1',
+                    leftClip,
+                    rightClip: null,
+                    rightClipIndex: 1,
+                    sourceMidi,
+                    rightMidi: emptyMidi,
+                },
+                next: {
+                    trackId: 't1',
+                    leftClip: { ...leftClip, name: 'Keys (L)', endBeat: 4 },
+                    rightClip: { ...leftClip, id: 'right-clip', name: 'Keys (R)', startBeat: 4 },
+                    rightClipIndex: 1,
+                    sourceMidi,
+                    rightMidi: emptyMidi,
+                },
+                rightClipId: 'right-clip',
+                targetNoteIds: [],
+            });
+
+            const action: Extract<AppAction, { type: 'splitClip' }> = {
+                type: 'splitClip',
+                payload: { clipId: 'c-midi-notes', beat: 4 },
+            };
+            handleSplitClip.describe(action);
+
+            midiStore.set({
+                probabilitySeed: LEGACY_MIDI_PROBABILITY_SEED,
+                notesByClipId: { 'c-midi-notes': [{ id: 'peer', pitch: 67, startBeat: 0, duration: 1, velocity: 90 }] },
+                ccByClipId: {},
+                pitchBendByClipId: {},
+            });
             expect(handleSplitClip.execute(action)).toEqual({ status: 'conflict' });
             expect(mocks.splitClip).not.toHaveBeenCalled();
         } finally {

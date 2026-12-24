@@ -102,4 +102,17 @@ describe('stripSilenceStateRestorable', () => {
         automationStore.set({ lanes: [{ ...BASE_LANE, enabled: false }] });
         expect(stripSilenceStateRestorable(makeSnapshots())).toBe(false);
     });
+
+    it('returns false when live gain envelope satellite diverges', () => {
+        gainEnvelopeStore.set({
+            envelopes: {
+                c1: {
+                    clipId: 'c1',
+                    enabled: true,
+                    points: [{ id: 'ge-1', beatOffset: 0.5, gainDb: -3 }],
+                },
+            },
+        });
+        expect(stripSilenceStateRestorable(makeSnapshots())).toBe(false);
+    });
 });

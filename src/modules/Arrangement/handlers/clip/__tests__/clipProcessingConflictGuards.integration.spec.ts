@@ -57,6 +57,7 @@ import { warpStateStore } from '../../../stores/warpStates';
 import { addClip } from '../../../useCases/clip/addClip';
 import { createTrack } from '../../../useCases/createTrack';
 import { setTrackStoreState } from '../../../useCases/setTrackStoreState';
+import { handleSplitClip } from '../handleSplitClip';
 
 type RootWithTracks = { tracks: { tracks: Track[] } };
 
@@ -265,6 +266,12 @@ describe('clip processing conflict guards and atomic batches', () => {
         automationStore.set({ lanes: [] });
         warpStateStore.set({ states: {} });
         __resetGainEnvelopesForTest();
+        midiStore.set({
+            probabilitySeed: LEGACY_MIDI_PROBABILITY_SEED,
+            notesByClipId: {},
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
         buffers.clear();
         transportStore.set(defaultTransportState);
         tempoMapStore.set({ changes: [] });
@@ -764,5 +771,53 @@ describe('clip processing conflict guards and atomic batches', () => {
         expect(refused).toMatchObject({
             reason: 'Action conflicts with current project state: quantizeTransients: The transient quantize this command recorded no longer matches the project',
         });
+    });
+
+    it('refuses MIDI splitClip execute with conflict when a source-clip automation lane diverges after describe', () => {
+        seedMidiTrack([ClipDummy.create({ id: 'sp-auto', name: 'Keys', type: 'midi', startBeat: 0, endBeat: 8 })], {
+            'sp-auto': SOURCE_CHORD,
+        });
+        const initialLane = {
+            id: 'lane-src',
+            trackId: 'track-1',
+            clipId: 'sp-auto',
+            parameterId: 'gain',
+            parameterName: 'Gain',
+            points: [
+                { id: 'pt-1', beat: 2, value: 0.25, curve: 'linear' as const, tension: 0 },
+                { id: 'pt-2', beat: 6, value: 0.75, curve: 'linear' as const, tension: 0 },
+            ],
+            objects: [],
+            visible: true,
+            enabled: true,
+            collapsed: false,
+            minValue: 0,
+            maxValue: 1,
+        };
+        automationStore.set({ lanes: [structuredClone(initialLane)] });
+        flushAutomergeStorageWrites();
+
+        const action: Extract<AppAction, { type: 'splitClip' }> = {
+            type: 'splitClip',
+            payload: { clipId: 'sp-auto', beat: 4 },
+        };
+        handleSplitClip.describe(action);
+
+        const divergedLane = {
+            ...structuredClone(initialLane),
+            points: [
+                { id: 'pt-1', beat: 2, value: 0.25, curve: 'linear' as const, tension: 0 },
+                { id: 'pt-2', beat: 6, value: 0.95, curve: 'linear' as const, tension: 0 },
+            ],
+        };
+        automationStore.set({ lanes: [structuredClone(divergedLane)] });
+        flushAutomergeStorageWrites();
+
+        const tracksBefore = structuredClone(trackStore.value?.tracks);
+        const result = handleSplitClip.execute(action);
+
+        expect(result).toEqual({ status: 'conflict' });
+        expect(trackStore.value?.tracks).toEqual(tracksBefore);
+        expect(automationStore.value?.lanes).toEqual([divergedLane]);
     });
 });

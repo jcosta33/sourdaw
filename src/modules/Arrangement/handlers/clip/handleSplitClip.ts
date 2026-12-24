@@ -151,10 +151,30 @@ function midiSplitPlanOwnersMatch(
     );
 }
 
-function midiSplitPlanMatchesLiveState(
-    plan: NonNullable<ReturnType<typeof preparedClipSplits.get>>,
-    clipId: string
+function midiReplannedMatches(
+    action: SplitClipAction,
+    plan: NonNullable<ReturnType<typeof preparedClipSplits.get>>
 ): boolean {
+    const livePlan = prepareClipSplit({
+        clipId: action.payload.clipId,
+        splitBeat: action.payload.beat,
+        rightClipId: plan.rightClipId,
+        resolvedSplitBeat: action.payload.resolvedBeat,
+        targetNoteIds: action.payload.targetNoteIds,
+    });
+    return (
+        livePlan !== null &&
+        valuesEqual(livePlan.previous, plan.previous) &&
+        valuesEqual(livePlan.next, plan.next) &&
+        valuesEqual(livePlan.takeReKeyTransitions, plan.takeReKeyTransitions)
+    );
+}
+
+function midiSplitPlanMatchesLiveState(
+    action: SplitClipAction,
+    plan: NonNullable<ReturnType<typeof preparedClipSplits.get>>
+): boolean {
+    const clipId = action.payload.clipId;
     const tracks = getTrackStoreState()?.tracks ?? [];
     const ownerTrack = tracks.find((track) => track.id === plan.previous.trackId);
     const ownerClip = ownerTrack?.clips.find((candidate) => candidate.id === clipId);
@@ -163,7 +183,8 @@ function midiSplitPlanMatchesLiveState(
         ownerClip !== undefined &&
         valuesEqual(ownerClip, plan.previous.leftClip) &&
         !rightClipExists &&
-        midiSplitPlanOwnersMatch(plan, clipId)
+        midiSplitPlanOwnersMatch(plan, clipId) &&
+        midiReplannedMatches(action, plan)
     );
 }
 
@@ -223,7 +244,7 @@ export const handleSplitClip = createHandler<'splitClip'>({
         if (audio && !source) {
             return { status: 'conflict' };
         }
-        if (plan && !audio && !midiSplitPlanMatchesLiveState(plan, action.payload.clipId)) {
+        if (plan && !audio && !midiSplitPlanMatchesLiveState(action, plan)) {
             return { status: 'conflict' };
         }
         try {
