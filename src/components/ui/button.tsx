@@ -34,6 +34,8 @@ const KEY_VARIANTS = ['default', 'destructive'] as const;
 const FLAT_VARIANTS = [...KEY_VARIANTS, 'ghost', 'ghost-danger', 'primary'] as const;
 /** The variants that can be on or off, so can carry a lamp. The brass main key never does. */
 const LAMP_VARIANTS = [...KEY_VARIANTS, 'ghost'] as const;
+/** The variants whose disabled look is the one in `main.css` (`daw-key-quiet`). The brass key has its own. */
+const QUIET_VARIANTS = ['default'] as const;
 
 const buttonVariants = cva(
     'inline-flex shrink-0 items-center justify-center gap-2 font-medium whitespace-nowrap transition-[color,background-color,border-color,box-shadow] duration-fast cursor-pointer outline-none disabled:pointer-events-none disabled:opacity-50 focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-offset-0 [&_svg]:pointer-events-none [&_svg]:shrink-0 select-none',
@@ -73,6 +75,7 @@ const buttonVariants = cva(
             grow: { true: 'min-w-0 flex-1' },
         },
         compoundVariants: [
+            { variant: [...QUIET_VARIANTS], class: 'daw-key-quiet disabled:opacity-100' },
             { variant: [...FLAT_VARIANTS], size: 'xs', class: 'px-[7px]' },
             { variant: [...FLAT_VARIANTS], size: 'sm', class: 'px-[9px]' },
             { variant: [...LAMP_VARIANTS], size: ['default', 'xs', 'sm'], class: 'daw-lamp' },

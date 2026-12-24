@@ -573,6 +573,86 @@
     }
 }
 
+/* A key that can't be used keeps its full strength and goes quiet: one colour for its label and icons, over
+ * any that the variant or a caller set, and no halo round a lamp that is still lit. These rules are in no
+ * layer, so they outrank every utility. */
+button.daw-key-quiet:disabled,
+button.daw-key-quiet:disabled * {
+    color: var(--quiet-label, var(--color-choice-idle));
+}
+
+button.daw-key-quiet:disabled {
+    --lamp-glow: 0%;
+}
+
+button.daw-key-quiet:disabled[data-variant='destructive'] {
+    --lamp: var(--color-lamp);
+}
+
+/* A key with a face lies flat on its sheet, and in light keeps half an outline. */
+button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='destructive']) {
+    --tw-shadow: var(--shadow-seam);
+    background-color: transparent;
+}
+
+:root.light button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='destructive']) {
+    --tw-shadow: inset 0 0 0 1px rgba(58, 46, 34, 0.17), 0 0.5px 0 rgba(255, 254, 250, 0.35);
+}
+
+/* A ghost key that is on lies flat too and gains no outline: its lamp says that it is on. */
+button.daw-key-quiet:disabled[data-variant='ghost']:is([aria-pressed], [role='switch'], [role='checkbox']) {
+    --tw-shadow: 0 0 #0000;
+    background-color: transparent;
+}
+
+/* The chosen key of a pick-one group has no lamp, so a flat fill says what is set. Segments and rows keep the
+ * chosen look they have. */
+button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='ghost']):is(
+        [role='radio'][aria-checked='true'],
+        [aria-selected='true']
+    ) {
+    --tw-shadow: 0 0 #0000;
+    background-color: var(--color-choice-fill);
+}
+
+/* The chosen fill takes the quiet label under 4.5:1 on some grounds, so on it the label steps a little toward
+ * the chosen colour. */
+button.daw-key-quiet:disabled[data-variant='segment']:is(
+        [aria-pressed='true'],
+        [aria-checked='true'],
+        [aria-selected='true']
+    ),
+button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='ghost']):is(
+        [role='radio'][aria-checked='true'],
+        [aria-selected='true']
+    ) {
+    --quiet-label: color-mix(in srgb, var(--color-choice-idle) 88%, var(--color-choice));
+}
+
+@media (forced-colors: active) {
+    button.daw-key-quiet:disabled,
+    button.daw-key-quiet:disabled * {
+        color: GrayText;
+    }
+
+    button.daw-key-quiet:disabled {
+        border-color: GrayText;
+    }
+
+    button.daw-key-quiet:disabled.daw-forced-on::after,
+    button.daw-key-quiet:disabled:is(
+            [aria-pressed='true'],
+            [role='switch'][aria-checked='true'],
+            [role='checkbox'][aria-checked='true']
+        )::before {
+        background-color: GrayText;
+    }
+
+    button.daw-key-quiet:disabled::before {
+        border-color: GrayText;
+    }
+}
+
 /* The image only, so the button's primary fill class stays underneath it. */
 @utility daw-brass {
     background-image:
