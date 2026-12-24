@@ -106,6 +106,7 @@ function MorphTargetSelect({ panel }: PanelSectionProps): ReactElement {
     const kit = panel.state.kit;
     return (
         <DawCompactSelect
+            id={`toaster-morph-target-${panel.deviceId}`}
             size="panel"
             className="min-w-0 flex-1"
             aria-label="Morph B target"
@@ -149,7 +150,7 @@ function MorphControls({ panel }: PanelSectionProps): ReactElement {
                 {morph.enabled ? 'On' : 'Off'}
             </Button>
             <PercentBox
-                label="Position"
+                label="Morph position"
                 value={morph.position}
                 disabled={isTargetUnavailable}
                 description={MORPH_EDIT_HINT}
