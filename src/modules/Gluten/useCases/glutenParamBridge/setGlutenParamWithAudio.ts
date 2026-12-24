@@ -2,7 +2,7 @@ import { type GlutenPatch } from '../../models/GlutenPatch';
 import { setGlutenParam } from '../../stores/glutenStore';
 
 import { createFlushHandlers } from './createFlushHandlers';
-import { bridgeDeps, encodeGlutenValue, paramBatcher } from './helpers';
+import { bridgeDeps, encodeGlutenValue, livePreviews, paramBatcher } from './helpers';
 
 const { previewParam } = createFlushHandlers(bridgeDeps);
 
@@ -58,10 +58,12 @@ export function setGlutenParamWithAudio<Key extends keyof GlutenPatch>(
 
     const compositeKey = `${deviceId}:${key}`;
     if (isTransient) {
+        livePreviews.add(compositeKey);
         paramBatcher.schedule(compositeKey, { deviceId, key, value: encodedValue }, previewParam);
         return;
     }
 
+    livePreviews.delete(compositeKey);
     paramBatcher.cancel(compositeKey);
     void bridgeDeps.executeUserAppAction({
         type: 'setDeviceParameter',
