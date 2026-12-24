@@ -128,7 +128,7 @@ const universalClearSolosIntentPhrases: ReadonlySet<string> = new Set([
     'unsolo everything',
 ]);
 
-function promptHasForeignControlIntent(text: string, excludedActionType: PostTargetScopeActionName): boolean {
+function promptHasForeignControlIntent(text: string, excludedActionType: PostTargetScopeActionName | null): boolean {
     const catalog = getExecutableAppActionGroundingCatalog();
     const normalized = ` ${normalizePromptText(text)} `;
     return catalog.some((entry) => {
@@ -158,7 +158,7 @@ function getPromptSegments(prompt: string): string[] {
 function getFollowingNoIntentText(
     prompt: string,
     actionScope: PostTargetActionScope,
-    excludedActionType: PostTargetScopeActionName,
+    excludedActionType: PostTargetScopeActionName | null,
     stopOnUnrelatedMuteContinuation: boolean
 ): string {
     const segments = getPromptSegments(prompt);
@@ -255,7 +255,7 @@ function getSetTrackVcaUnassignScanText(
     if (plannedActionNames.length === 1) {
         return prompt;
     }
-    const followingText = getFollowingNoIntentText(prompt, actionScope, 'setTrackVca', false);
+    const followingText = getFollowingNoIntentText(prompt, actionScope, null, false);
     if (followingText.length === 0) {
         return actionScope.text;
     }

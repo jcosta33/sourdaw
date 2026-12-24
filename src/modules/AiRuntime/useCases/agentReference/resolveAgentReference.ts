@@ -9,9 +9,10 @@ import {
     findAgentReferenceNameSpans,
     type AgentReferenceNameForms,
     type AgentReferenceNameSpan,
+    type AgentReferenceTextRange,
 } from './findAgentReferenceNameSpans';
 import { getAgentReferenceCandidates, type AgentReferenceCandidate } from './getAgentReferenceCandidates';
-import { getBestAgentReferenceNameRanges } from './getBestAgentReferenceNameRanges';
+import { getBestAgentReferenceNameRanges, type AgentReferenceNamedRange } from './getBestAgentReferenceNameRanges';
 import { LEVEL_DIRECTION_WORDS } from './groundingStrategies/classifyPromptDecibelFigures';
 import { escapeRegExp } from './groundingStrategies/escapeRegExp';
 import { kindNounFitsTrack } from './groundingStrategies/kindNounFitsTrack';
@@ -518,7 +519,7 @@ function readNameEvidence(
 const PRECEDING_KIND_NOUN_PATTERN = /(?<![\p{L}\p{M}\p{N}])([\p{L}\p{N}]+)[ \t]+$/u;
 const FOLLOWING_KIND_NOUN_PATTERN = /^[ \t]+([\p{L}\p{N}]+)(?![\p{L}\p{M}\p{N}])/u;
 
-function getAdjacentKindNouns(prompt: string, span: AgentReferenceNameSpan): string[] {
+function getAdjacentKindNouns(prompt: string, span: AgentReferenceTextRange): string[] {
     const nouns: string[] = [];
     const preceding = PRECEDING_KIND_NOUN_PATTERN.exec(prompt.slice(0, span.start))?.[1]?.toLocaleLowerCase();
     if (preceding !== undefined && Object.hasOwn(KIND_OBJECT, preceding)) {
@@ -538,41 +539,57 @@ function disambiguatingKindNounFitsTrack(kindNoun: string, track: ProjectContext
     return kindNounFitsTrack(kindNoun, track);
 }
 
-function collectKindNounFittedTrackIds(input: {
-    prompt: string;
-    matchingCandidates: readonly AgentReferenceCandidate[];
-    tracksById: ReadonlyMap<string, ProjectContext['tracks'][number]>;
-    candidateNames: readonly string[];
-    forms: AgentReferenceNameForms;
-}): { fittedIds: string[]; sawKindNoun: boolean } {
-    const { prompt, matchingCandidates, tracksById, candidateNames, forms } = input;
-    const fittedIds: string[] = [];
-    let sawKindNoun = false;
+type KindNounSpanGroup = {
+    range: AgentReferenceTextRange;
+    ids: Set<string>;
+};
 
-    for (const candidate of matchingCandidates) {
-        const track = tracksById.get(candidate.id);
-        if (!track) {
-            continue;
-        }
-        const adjacentKindNouns = findCandidateNameSpans(prompt, candidate, forms, candidateNames).flatMap((span) =>
-            getAdjacentKindNouns(prompt, span)
-        );
-        if (adjacentKindNouns.length === 0) {
-            continue;
-        }
-        sawKindNoun = true;
-        if (adjacentKindNouns.some((kindNoun) => disambiguatingKindNounFitsTrack(kindNoun, track))) {
-            fittedIds.push(candidate.id);
+function groupBestRangesBySpan(ranges: readonly AgentReferenceNamedRange[]): KindNounSpanGroup[] {
+    const groupsByKey = new Map<string, KindNounSpanGroup>();
+    for (const range of ranges) {
+        const key = `${range.start}:${range.end}`;
+        const existing = groupsByKey.get(key);
+        if (existing) {
+            existing.ids.add(range.id);
+        } else {
+            groupsByKey.set(key, {
+                range: { start: range.start, end: range.end },
+                ids: new Set([range.id]),
+            });
         }
     }
+    return [...groupsByKey.values()];
+}
 
-    return { fittedIds, sawKindNoun };
+function collectSurvivingIdsForKindNounSpan(
+    prompt: string,
+    group: KindNounSpanGroup,
+    tracksById: ReadonlyMap<string, ProjectContext['tracks'][number]>
+): Iterable<string> {
+    if (group.ids.size <= 1) {
+        return group.ids;
+    }
+    const adjacentKindNouns = getAdjacentKindNouns(prompt, group.range);
+    if (adjacentKindNouns.length === 0) {
+        return group.ids;
+    }
+    const fittedIds: string[] = [];
+    for (const candidateId of group.ids) {
+        const track = tracksById.get(candidateId);
+        if (track && adjacentKindNouns.some((kindNoun) => disambiguatingKindNounFitsTrack(kindNoun, track))) {
+            fittedIds.push(candidateId);
+        }
+    }
+    if (fittedIds.length === 0 || fittedIds.length >= group.ids.size) {
+        return group.ids;
+    }
+    return fittedIds;
 }
 
 /**
- * When multiple track candidates share an exact-name match, a kind noun directly adjacent to the
- * matched name span ("Strings VCA", "group Drums", "Strings track") narrows the collision to the
- * matching track kind. Kind nouns inside a candidate's own name never trigger disambiguation.
+ * When multiple track candidates share an exact-name match on the same surviving span, a kind noun
+ * directly adjacent to that span ("Strings VCA", "group Drums", "Strings track") narrows that span's
+ * collision to the matching track kind. Outread spans and non-colliding tracks are never narrowed.
  */
 function narrowAmbiguousTracksByKindNoun(input: {
     prompt: string;
@@ -591,21 +608,23 @@ function narrowAmbiguousTracksByKindNoun(input: {
         return;
     }
 
-    const tracksById = new Map(context.tracks.map((track) => [track.id, track]));
-    const { fittedIds, sawKindNoun } = collectKindNounFittedTrackIds({
+    const bestRanges = getBestAgentReferenceNameRanges(
         prompt,
-        matchingCandidates,
-        tracksById,
-        candidateNames: getCandidateNames(candidates),
-        forms,
-    });
-
-    if (!sawKindNoun || fittedIds.length === 0 || fittedIds.length >= evidenceById.size) {
+        listAgentReferenceCandidateNames(matchingCandidates),
+        forms
+    );
+    const tracksById = new Map(context.tracks.map((track) => [track.id, track]));
+    const survivingIds = new Set<string>();
+    for (const group of groupBestRangesBySpan(bestRanges)) {
+        for (const candidateId of collectSurvivingIdsForKindNounSpan(prompt, group, tracksById)) {
+            survivingIds.add(candidateId);
+        }
+    }
+    if (survivingIds.size === 0 || survivingIds.size >= evidenceById.size) {
         return;
     }
-    const fittedIdSet = new Set(fittedIds);
     for (const candidateId of [...evidenceById.keys()]) {
-        if (!fittedIdSet.has(candidateId)) {
+        if (!survivingIds.has(candidateId)) {
             evidenceById.delete(candidateId);
         }
     }
