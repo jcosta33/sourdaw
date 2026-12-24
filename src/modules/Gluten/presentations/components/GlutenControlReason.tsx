@@ -1,4 +1,4 @@
-import { type ComponentProps, type ReactElement, useId } from 'react';
+import { type ComponentProps, type ReactElement, useId, useRef, useState } from 'react';
 
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 
@@ -18,15 +18,31 @@ const ReasonArea = ({ 'aria-describedby': _tooltipDescription, ...areaProps }: C
 );
 
 /**
- * Keeps a dimmed control's reason with it: a tooltip on hover and on keyboard focus, and the control's
- * description for a screen reader. The same tree serves a live control, so dimming one never remounts it.
+ * Keeps a dimmed control's reason with it: a tooltip on hover, on keyboard focus and on a tap, and the
+ * control's description for a screen reader. The same tree serves a live control, so dimming one never
+ * remounts it.
  */
 export const GlutenControlReason = ({ reason, children }: GlutenControlReasonProps): ReactElement => {
     const reasonId = useId();
+    const [isOpen, setIsOpen] = useState(false);
+    const pressedWith = useRef('');
 
     return (
-        <Tooltip>
-            <TooltipTrigger asChild>
+        <Tooltip open={isOpen} onOpenChange={setIsOpen}>
+            <TooltipTrigger
+                asChild
+                onPointerDown={(event) => {
+                    pressedWith.current = event.pointerType;
+                }}
+                // A tooltip never opens for a finger, and closes itself on a click unless that is prevented.
+                // Radix already closes it on a press outside.
+                onClick={(event) => {
+                    if (reason !== null && pressedWith.current === 'touch') {
+                        event.preventDefault();
+                        setIsOpen(true);
+                    }
+                }}
+            >
                 <ReasonArea>{children(reason === null ? undefined : reasonId)}</ReasonArea>
             </TooltipTrigger>
             {reason === null ? null : (

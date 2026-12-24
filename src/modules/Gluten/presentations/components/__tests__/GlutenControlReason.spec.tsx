@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { DeviceKnob } from '#/components/daw/DeviceKnob';
@@ -62,6 +62,45 @@ describe('GlutenControlReason', () => {
         fireEvent.pointerMove(screen.getByRole('slider', { name: 'Knee' }), { pointerType: 'mouse' });
 
         expect(await screen.findByRole('tooltip', undefined, { timeout: 2000 })).toHaveTextContent(REASON);
+    });
+
+    /** The events a browser sends for a tap, in its order. */
+    function tap(target: Element): void {
+        const finger = { pointerType: 'touch', pointerId: 1 };
+        fireEvent.pointerDown(target, finger);
+        fireEvent.pointerUp(target, finger);
+        fireEvent.pointerLeave(target, finger);
+        fireEvent.mouseDown(target);
+        fireEvent.focus(target);
+        fireEvent.mouseUp(target);
+        fireEvent.click(target);
+    }
+
+    it('opens on a tap and closes on a tap elsewhere, leaving the description as it was', async () => {
+        renderKnob(REASON);
+        const knee = screen.getByRole('slider', { name: 'Knee' });
+
+        tap(knee);
+
+        expect(await screen.findByRole('tooltip')).toHaveTextContent(REASON);
+        expect(knee).toHaveAccessibleDescription(REASON);
+        // The layer that closes it starts listening a task after it opens.
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        tap(document.body);
+
+        await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+    });
+
+    it('stays closed for a mouse click', async () => {
+        renderKnob(REASON);
+        const knee = screen.getByRole('slider', { name: 'Knee' });
+
+        fireEvent.pointerDown(knee, { pointerType: 'mouse' });
+        fireEvent.pointerUp(knee, { pointerType: 'mouse' });
+        fireEvent.focus(knee);
+        fireEvent.click(knee);
+
+        await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
     });
 
     it('keeps the dimmed knob focusable and ignores changes to it', () => {

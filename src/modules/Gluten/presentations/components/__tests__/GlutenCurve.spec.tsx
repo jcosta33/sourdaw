@@ -284,6 +284,75 @@ describe('GlutenCurve threshold drag', () => {
         expect(change).not.toHaveBeenCalled();
     });
 
+    describe('by touch', () => {
+        const finger = (clientX: number, clientY = 100) => ({ pointerId: 1, pointerType: 'touch', clientX, clientY });
+
+        it('writes nothing for a vertical swipe, away from the line or on it', () => {
+            const { curve, change } = renderCurve();
+
+            for (const clientX of [100, LINE_X]) {
+                fireEvent.pointerDown(curve, finger(clientX, 100));
+                // A finger drifts a little sideways on its way down.
+                fireEvent.pointerMove(curve, finger(clientX + 6, 130));
+                fireEvent.pointerCancel(curve, finger(clientX + 6, 130));
+            }
+
+            expect(change).not.toHaveBeenCalled();
+        });
+
+        it('does not take a swipe the browser left to it as a tap', () => {
+            const { curve, change } = renderCurve();
+
+            fireEvent.pointerDown(curve, finger(100, 100));
+            fireEvent.pointerUp(curve, finger(102, 200));
+
+            expect(change).not.toHaveBeenCalled();
+        });
+
+        it('previews with the first sideways movement, not before', () => {
+            const { curve, change } = renderCurve();
+
+            fireEvent.pointerDown(curve, finger(181));
+            fireEvent.pointerMove(curve, finger(186));
+            expect(change).not.toHaveBeenCalled();
+            fireEvent.pointerMove(curve, finger(181 + SIX_DB));
+
+            expect(change).toHaveBeenCalledTimes(1);
+            expect(change.mock.calls[0]?.[0]).toBeCloseTo(-24, 6);
+            expect(change.mock.calls[0]?.[1]).toBe(true);
+        });
+
+        it('keeps the distance to a held line', () => {
+            const { curve, change } = renderCurve();
+
+            fireEvent.pointerDown(curve, finger(LINE_X - 11));
+            fireEvent.pointerMove(curve, finger(LINE_X - 11 + SIX_DB));
+
+            expect(change.mock.calls[0]?.[0]).toBeCloseTo(-12, 6);
+        });
+
+        it('brings the line to a tap away from it, on release', () => {
+            const { curve, change } = renderCurve();
+
+            fireEvent.pointerDown(curve, finger(181));
+            expect(change).not.toHaveBeenCalled();
+            fireEvent.pointerUp(curve, finger(183));
+
+            expect(change.mock.calls).toEqual([
+                [-30, true],
+                [-30, false],
+            ]);
+        });
+
+        it('previews on the press for a pen', () => {
+            const { curve, change } = renderCurve();
+
+            fireEvent.pointerDown(curve, { pointerId: 1, pointerType: 'pen', clientX: 181 });
+
+            expect(change.mock.calls).toEqual([[-30, true]]);
+        });
+    });
+
     it('ignores a second pointer while one holds the line', () => {
         const { curve, change } = renderCurve();
 
