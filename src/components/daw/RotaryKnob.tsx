@@ -119,6 +119,8 @@ export type RotaryKnobProps = {
 export type RotaryKnobComponent = (props: RotaryKnobProps) => ReactElement;
 
 const SIZES = { sm: 24, md: 32, lg: 40, xl: 72 } as const;
+/** The width of the ring each size's cap leaves uncovered, where the value arc shows. */
+const RING_WIDTHS = { sm: 2, md: 3, lg: 3, xl: 3 } as const;
 
 /**
  * RotaryKnob
@@ -469,8 +471,7 @@ export const RotaryKnob = ({
     const arcBg = bipolar
         ? buildBipolarArc(normalized, arcColor)
         : `conic-gradient(from 225deg, ${arcColor} 0deg, ${arcColor} ${arcAngleDeg}deg, ${UNLIT_ARC} ${arcAngleDeg}deg, ${UNLIT_ARC} 270deg, transparent 270deg)`;
-    // The arc shows in the ring the cap leaves uncovered.
-    const ringPx = size === 'sm' ? 2 : 3;
+    const ringPx = RING_WIDTHS[size];
     const accessibleName = ariaLabel ?? label ?? paramId ?? 'Parameter control';
     const ariaValue = Math.max(min, Math.min(max, value));
     const handleFocusLoss = (): void => {
