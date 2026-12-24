@@ -200,6 +200,25 @@ describe("a pad's words", () => {
         expect(engine).toHaveAttribute('title', 'hihat-fm-closed');
     });
 
+    // jsdom wraps nothing: the `<wbr>` is the place the browser is offered before it breaks where it must.
+    it('offers a line break between the two words of "Woodblock", and changes no text', () => {
+        render(grid({ 0: { name: 'Woodblock' }, 1: { name: 'Supercalifragilistic' } }));
+
+        const name = pad(0).querySelector('[data-pad-name]');
+        expect([...(name?.childNodes ?? [])].map((node) => node.textContent || node.nodeName)).toEqual([
+            'Wood',
+            'WBR',
+            'block',
+        ]);
+        expect(name?.textContent).toBe('Woodblock');
+        expect(pad(0).getAttribute('title')).toContain('Woodblock');
+
+        // A name typed by a musician has no such place, and still breaks where it runs out of room.
+        const typed = pad(1).querySelector('[data-pad-name]');
+        expect(typed?.querySelector('wbr')).toBeNull();
+        expect(typed).toHaveClass('wrap-anywhere');
+    });
+
     it('reports the chosen pad as pressed in its ARIA state, and no other', () => {
         render(grid({}, 2));
 
