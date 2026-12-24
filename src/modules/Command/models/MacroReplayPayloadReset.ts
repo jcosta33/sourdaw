@@ -75,6 +75,23 @@ function dropRecordedListSlot(action: ActionOf<'addSection'> | ActionOf<'addMark
     return action;
 }
 
+// Recorded note ids stay on the clip written during recording; replaying them duplicates ids
+// across clips (conflicting with uniqueness checks on later edits) or collides inside the same
+// clip. Clearing them lets materializeCommandArguments mint fresh ids for the replay.
+function dropAddNotesIds(action: ActionOf<'addNotes'>): AppAction {
+    return {
+        type: 'addNotes',
+        payload: {
+            ...action.payload,
+            notes: action.payload.notes.map((note) => {
+                const withoutId = { ...note };
+                delete withoutId.id;
+                return withoutId;
+            }),
+        },
+    };
+}
+
 /** Clears what a recorded gesture captured that a replay must recompute against today's project. */
 export const macroReplayPayloadResetByActionType: {
     readonly [Type in AppActionType]: (action: ActionOf<Type>) => AppAction;
@@ -373,7 +390,7 @@ export const macroReplayPayloadResetByActionType: {
     setTrackVca: keepRecordedPayload,
     clearMidiOutput: keepRecordedPayload,
     restoreMidiOutput: keepRecordedPayload,
-    addNotes: keepRecordedPayload,
+    addNotes: dropAddNotesIds,
     completeMidi: keepRecordedPayload,
     variationMidi: keepRecordedPayload,
     generateBassline: keepRecordedPayload,
