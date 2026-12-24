@@ -5,7 +5,6 @@ import { getArrangementChromeHeight, getArrangementMinimumHeight } from '../arra
 vi.mock('#/modules/Arrangement/presentations/views', () => ({
     ARRANGEMENT_BAR_HEIGHT: 22,
     BEAT_RULER_HEIGHT: 18,
-    MARKER_LANE_HEIGHT: 20,
     TIMELINE_HORIZONTAL_SCROLLBAR_HEIGHT: 10,
     getAdjustmentLayerStripHeight: (layerCount: number) => (layerCount > 0 ? 28 + layerCount * 18 : 0),
 }));
@@ -14,7 +13,7 @@ vi.mock('../Timeline/ChordTrackLane', () => ({
     CHORD_TRACK_LANE_HEIGHT: 26,
 }));
 
-const bareChrome = { adjustmentLayerCount: 0, hasMarkers: false, minimapHeight: 0, hasChords: false };
+const bareChrome = { adjustmentLayerCount: 0, minimapHeight: 0, hasChords: false };
 
 /** The frame around the arrangement, above and below it. */
 const FRAME = 2 * 5;
@@ -26,7 +25,6 @@ describe('getArrangementChromeHeight', () => {
 
     it.each([
         ['adjustment layers', { adjustmentLayerCount: 2 }, 28 + 2 * 18],
-        ['the marker lane', { hasMarkers: true }, 20],
         ['the minimap', { minimapHeight: 48 }, 48],
         ['the chord lane', { hasChords: true }, 26],
     ])('adds the height of %s', (_name, change, added) => {
@@ -51,12 +49,11 @@ describe('getArrangementMinimumHeight', () => {
         expect(
             getArrangementMinimumHeight({
                 adjustmentLayerCount: 1,
-                hasMarkers: true,
                 minimapHeight: 28,
                 hasChords: true,
                 surfaceMinimumHeight: 26,
                 scratchPadHeight: 100,
             })
-        ).toBe(22 + 46 + 20 + 28 + 18 + 26 + 26 + 10 + 100 + FRAME);
+        ).toBe(22 + 46 + 28 + 18 + 26 + 26 + 10 + 100 + FRAME);
     });
 });

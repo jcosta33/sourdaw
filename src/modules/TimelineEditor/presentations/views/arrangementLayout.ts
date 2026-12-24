@@ -1,7 +1,6 @@
 import {
     ARRANGEMENT_BAR_HEIGHT,
     BEAT_RULER_HEIGHT,
-    MARKER_LANE_HEIGHT,
     TIMELINE_HORIZONTAL_SCROLLBAR_HEIGHT,
     getAdjustmentLayerStripHeight,
 } from '#/modules/Arrangement/presentations/views';
@@ -10,7 +9,6 @@ import { CHORD_TRACK_LANE_HEIGHT } from './Timeline/ChordTrackLane';
 
 type ArrangementChrome = {
     adjustmentLayerCount: number;
-    hasMarkers: boolean;
     /** Height of the minimap strip, or 0 while it is hidden. */
     minimapHeight: number;
     hasChords: boolean;
@@ -21,7 +19,6 @@ export function getArrangementChromeHeight(chrome: ArrangementChrome): number {
     return (
         ARRANGEMENT_BAR_HEIGHT +
         getAdjustmentLayerStripHeight(chrome.adjustmentLayerCount) +
-        (chrome.hasMarkers ? MARKER_LANE_HEIGHT : 0) +
         chrome.minimapHeight +
         BEAT_RULER_HEIGHT +
         (chrome.hasChords ? CHORD_TRACK_LANE_HEIGHT : 0)

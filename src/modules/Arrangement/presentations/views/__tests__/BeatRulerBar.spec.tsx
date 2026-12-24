@@ -15,6 +15,7 @@ const RULER_TOKENS = [
     '--color-timeline-header-slot',
     '--color-timeline-ruler-bar',
     '--color-text-tertiary',
+    '--color-text-secondary',
     '--color-timeline-loop',
     '--color-timeline-loop-off',
 ];

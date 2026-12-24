@@ -5,7 +5,6 @@ import {
     AdjustmentLayerStrip,
     ArrangementBar,
     BeatRulerBar,
-    MarkerLane,
     TimelineMinimap,
     TimelineSurface,
 } from '#/modules/Arrangement/presentations/views';
@@ -45,7 +44,6 @@ export const ArrangeTimelineColumn = ({
             ref={timelineContainerRef}
             style={{ minWidth: MIN_TIMELINE_COLUMN_WIDTH }}
         >
-            {state.hasMarkers ? <MarkerLane pixelsPerBeat={state.pixelsPerBeat} scrollX={state.scrollX} /> : null}
             {state.showMinimap ? (
                 <div className="relative shrink-0" style={{ height: state.activeMinimapHeight }}>
                     <TimelineMinimap height={state.activeMinimapHeight} />

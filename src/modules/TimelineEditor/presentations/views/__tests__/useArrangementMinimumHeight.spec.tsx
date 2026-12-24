@@ -19,7 +19,6 @@ vi.mock('#/infra/store/useStore', () => ({
 vi.mock('#/modules/Arrangement/presentations/views', () => ({
     ARRANGEMENT_BAR_HEIGHT: 22,
     BEAT_RULER_HEIGHT: 18,
-    MARKER_LANE_HEIGHT: 20,
     TIMELINE_HORIZONTAL_SCROLLBAR_HEIGHT: 10,
     getAdjustmentLayerStripHeight: (layerCount: number) => (layerCount > 0 ? 28 + layerCount * 18 : 0),
 }));
@@ -103,14 +102,14 @@ describe('useArrangementMinimumHeight', () => {
         expect(result.current).toBe(FRAME + 22 + 18 + 40 + 64 + 10);
     });
 
-    it('adds the marker lane, chord lane and adjustment layers when present', () => {
+    it('adds the chord lane and adjustment layers when present, and no row for markers', () => {
         storeValues.set(markerStore, { markers: [{ id: 'm' }], sections: [] });
         storeValues.set(chordTrackStore, { enabled: true, events: [] });
         storeValues.set(adjustmentLayerStore, { layers: [{ id: 'l' }] });
 
         const { result } = renderHook(() => useArrangementMinimumHeight());
 
-        expect(result.current).toBe(FRAME + 22 + 18 + 20 + 26 + (28 + 18) + 64 + 10);
+        expect(result.current).toBe(FRAME + 22 + 18 + 26 + (28 + 18) + 64 + 10);
     });
 
     it('adds the scratch pad height only while the pad is open', () => {

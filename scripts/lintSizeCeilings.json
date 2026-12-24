@@ -144,7 +144,6 @@
     "src/modules/Arrangement/presentations/views/BeatRulerBar.tsx": 600,
     "src/modules/Arrangement/presentations/views/BounceOptionsDialog.tsx": 600,
     "src/modules/Arrangement/presentations/views/ClipContextMenu.tsx": 600,
-    "src/modules/Arrangement/presentations/views/MarkerLane.tsx": 600,
     "src/modules/Arrangement/presentations/views/TakeLanesView.tsx": 600,
     "src/modules/Arrangement/presentations/views/TimelineEmptyMenu.tsx": 600,
     "src/modules/Arrangement/presentations/views/TimelineMinimap.tsx": 600,

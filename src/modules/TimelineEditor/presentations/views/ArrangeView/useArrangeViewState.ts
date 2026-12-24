@@ -1,7 +1,7 @@
 import { useLayoutEffect, useState } from 'react';
 
 import { useStore } from '#/infra/store/useStore';
-import { adjustmentLayerStore, markerStore, timelineViewStore } from '#/modules/Arrangement/stores';
+import { adjustmentLayerStore, timelineViewStore } from '#/modules/Arrangement/stores';
 import { chordTrackStore } from '#/modules/MIDI/stores';
 import { preferencesStore } from '#/modules/Preferences/stores';
 import { setTimelineMinimapHeight } from '#/modules/Preferences/useCases';
@@ -16,7 +16,6 @@ type MinimapResizeState = {
 
 type PreferencesSnapshot = NonNullable<ReturnType<typeof preferencesStore.getSnapshot>>;
 type TimelineViewSnapshot = NonNullable<ReturnType<typeof timelineViewStore.getSnapshot>>;
-type MarkerSnapshot = NonNullable<ReturnType<typeof markerStore.getSnapshot>>;
 type ChordSnapshot = NonNullable<ReturnType<typeof chordTrackStore.getSnapshot>>;
 type AdjustmentSnapshot = NonNullable<ReturnType<typeof adjustmentLayerStore.getSnapshot>>;
 
@@ -29,8 +28,6 @@ const readActiveMinimapHeight = (state: MinimapResizeState, persistedHeight: num
     }
     return state.previewHeight ?? persistedHeight;
 };
-
-const readHasMarkers = (markerState: MarkerSnapshot): boolean => markerState.markers.length > 0;
 
 const readHasChords = (chordState: ChordSnapshot): boolean => chordState.events.length > 0 || chordState.enabled;
 
@@ -109,12 +106,10 @@ export const useArrangeViewState = () => {
         pixelsPerBeat: 12,
         autoScrollEnabled: true,
     });
-    const markerState = useStore(markerStore, { markers: [], sections: [] });
     const chordState = useStore(chordTrackStore, { enabled: false, events: [] });
     const adjustmentState = useStore(adjustmentLayerStore, { layers: [] });
     const preferences = useStore(preferencesStore);
     const minimap = useArrangeMinimapState(preferences);
-    const hasMarkers = readHasMarkers(markerState);
     const hasChords = readHasChords(chordState);
     const adjustmentLayerCount = readAdjustmentLayerCount(adjustmentState);
     const pixelsPerBeat = readPixelsPerBeat(viewState);
@@ -124,7 +119,6 @@ export const useArrangeViewState = () => {
         ...minimap,
         minimapHeight,
         chordState,
-        hasMarkers,
         hasChords,
         adjustmentLayerCount,
         pixelsPerBeat,

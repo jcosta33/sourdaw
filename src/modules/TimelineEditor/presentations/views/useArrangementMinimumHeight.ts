@@ -2,7 +2,6 @@ import { useStore } from '#/infra/store/useStore';
 import {
     adjustmentLayerStore,
     defaultTimelineEditingState,
-    markerStore,
     timelineEditingStore,
     trackStore,
 } from '#/modules/Arrangement/stores';
@@ -35,7 +34,6 @@ export const useArrangementMinimumHeight = (): number => {
     const { mode, scratchPadOpen, scratchPadHeight, scratchPadCollapsed, timelineMinimapPreviewHeight } =
         useWorkspaceState();
     const { tracks, selectedTrackId } = useStore(trackStore, { tracks: [], selectedTrackId: null });
-    const markerState = useStore(markerStore, { markers: [], sections: [] });
     const chordState = useStore(chordTrackStore, { enabled: false, events: [] });
     const adjustmentState = useStore(adjustmentLayerStore, { layers: [] });
     const preferences = useStore(preferencesStore);
@@ -48,7 +46,6 @@ export const useArrangementMinimumHeight = (): number => {
 
     return getArrangementMinimumHeight({
         adjustmentLayerCount: adjustmentState.layers.length,
-        hasMarkers: markerState.markers.length > 0,
         minimapHeight: getRenderedMinimapHeight(
             preferences.showMinimap,
             timelineMinimapPreviewHeight,

@@ -1,0 +1,123 @@
+import { describe, expect, it } from 'vitest';
+
+import { MARKER_COLOR_PRESETS } from '../../../models/ColorPalette';
+import { createMarker, type Marker } from '../../../models/Marker';
+import { getRulerFlags, type NumberedBar, type RulerTextKind } from '../rulerFlagLayout';
+
+/** Six px a letter of a name and seven a digit. */
+const measureText = (text: string, kind: RulerTextKind): number => text.length * (kind === 'name' ? 6 : 7);
+
+const marker = (name: string, beat: number, color: string = MARKER_COLOR_PRESETS[0]): Marker => ({
+    id: name,
+    name,
+    beat,
+    color,
+});
+
+/** Every bar of a 4/4 project, numbered. */
+const bars: NumberedBar[] = Array.from({ length: 8 }, (_, index) => ({ bar: index + 1, startBeat: index * 4 }));
+
+type Layout = Partial<Parameters<typeof getRulerFlags>[0]> & { markers: Marker[] };
+
+const layOut = (input: Layout) =>
+    getRulerFlags({
+        sections: [],
+        numberedBars: bars,
+        pixelsPerBeat: 20,
+        scrollX: 0,
+        viewWidth: 640,
+        activeId: null,
+        measureText,
+        ...input,
+    });
+
+const flagsOf = (input: Layout) => layOut(input).flags;
+
+describe('getRulerFlags', () => {
+    it('puts the number right of the cloth and the name after the number on a numbered bar', () => {
+        // Beat 8 at 20px: pole 160, cloth to 168, bar 3 at 171, a 7px number and 4px before the name.
+        expect(flagsOf({ markers: [marker('Verse', 8)] })).toMatchObject([
+            { poleX: 160, numberX: 171, nameSpan: { x: 182, width: 30 } },
+        ]);
+    });
+
+    it('stands the name right after the cloth on a bar without a number', () => {
+        expect(flagsOf({ markers: [marker('Verse', 9)] })).toMatchObject([
+            { poleX: 180, numberX: null, nameSpan: { x: 191, width: 30 } },
+        ]);
+    });
+
+    it.each([
+        // Verse ends at 61px: a pole at 64px leaves it 3px, one at 66px leaves it 5px.
+        { spot: 'a next pole 3px on', markers: [marker('Verse', 1), marker('Chorus', 3.2)], isNamed: false },
+        { spot: 'a next pole 5px on', markers: [marker('Verse', 1), marker('Chorus', 3.3)], isNamed: true },
+        // Bar 2 starts at 80px. The names end at 76px and 77px.
+        { spot: 'a bar line 4px on', markers: [marker('Aaaa', 2.05)], isNamed: true },
+        { spot: 'a bar line 3px on', markers: [marker('Aaaa', 2.1)], isNamed: false },
+    ])('shows the name whole or not at all beside $spot', ({ markers, isNamed }) => {
+        const [first] = flagsOf({ markers });
+
+        expect(first?.nameSpan !== null).toBe(isNamed);
+    });
+
+    it('drops a name the view edge would cut', () => {
+        expect(flagsOf({ markers: [marker('Verse', 9)], viewWidth: 220 })[0]?.nameSpan).toBeNull();
+        expect(flagsOf({ markers: [marker('Verse', 9)], viewWidth: 221 })[0]?.nameSpan).not.toBeNull();
+    });
+
+    it('stands the later of two flags on one beat a cloth to the right, and names it alone', () => {
+        const flags = flagsOf({ markers: [marker('One', 8), marker('Two', 8)] });
+
+        expect(flags).toMatchObject([
+            { id: 'One', poleX: 160, numberX: null, nameSpan: null },
+            { id: 'Two', poleX: 167, numberX: 178, nameSpan: { x: 189, width: 18 } },
+        ]);
+    });
+
+    it('lays flags out in beat order, whatever the array order', () => {
+        const flags = flagsOf({ markers: [marker('Outro', 24), marker('Intro', 0), marker('Verse', 8)] });
+
+        expect(flags.map((flag) => flag.id)).toEqual(['Intro', 'Verse', 'Outro']);
+    });
+
+    it('follows the scroll and leaves out what is scrolled past, keeping the flag that holds the keyboard', () => {
+        const markers = [marker('Intro', 0), marker('Verse', 10), marker('Outro', 100)];
+
+        const scrolled = flagsOf({ markers, scrollX: 100 });
+        const kept = flagsOf({ markers, scrollX: 100, activeId: 'Intro' });
+
+        expect(scrolled.map((flag) => [flag.id, flag.poleX])).toEqual([['Verse', 100]]);
+        expect(kept.map((flag) => [flag.id, flag.poleX])).toEqual([
+            ['Intro', -100],
+            ['Verse', 100],
+        ]);
+    });
+
+    it('gives Tab to the first flag in view until another one holds the keyboard', () => {
+        const markers = [marker('Intro', 0), marker('Verse', 10), marker('Outro', 20)];
+
+        expect(layOut({ markers, scrollX: 100 }).tabStopId).toBe('Verse');
+        expect(layOut({ markers, scrollX: 100, activeId: 'Outro' }).tabStopId).toBe('Outro');
+        expect(layOut({ markers, scrollX: 10_000 }).tabStopId).toBe('Intro');
+        expect(layOut({ markers: [] }).tabStopId).toBeNull();
+    });
+
+    it('leaves out a name the section band already shows at the same beat', () => {
+        const section = { id: 's', name: 'Verse', startBeat: 9, endBeat: 20, color: MARKER_COLOR_PRESETS[0] };
+
+        expect(flagsOf({ markers: [marker('Verse', 9)], sections: [section] })[0]?.nameSpan).toBeNull();
+        expect(flagsOf({ markers: [marker('Chorus', 9)], sections: [section] })[0]?.nameSpan).not.toBeNull();
+    });
+
+    it('stays neutral for the colours a marker gets unasked, and tints a chosen one', () => {
+        const flags = flagsOf({
+            markers: [
+                createMarker(0, 'New'),
+                marker('Template', 8, MARKER_COLOR_PRESETS[4]),
+                marker('Chosen', 16, MARKER_COLOR_PRESETS[5]),
+            ],
+        });
+
+        expect(flags.map((flag) => flag.tint)).toEqual([null, null, MARKER_COLOR_PRESETS[5]]);
+    });
+});

@@ -5847,11 +5847,6 @@
             "count": 1
         }
     },
-    "src/modules/Arrangement/presentations/views/MarkerLane.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/Arrangement/presentations/views/TakeLanesView.tsx": {
         "eslint/complexity": {
             "count": 1

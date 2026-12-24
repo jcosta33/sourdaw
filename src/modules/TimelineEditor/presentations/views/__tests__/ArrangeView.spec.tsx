@@ -67,7 +67,6 @@ vi.mock('#/modules/Arrangement/presentations/views', () => ({
         </div>
     ),
     ArrangementBar: () => <div data-testid="arrangement-bar">Arrangement Bar</div>,
-    MarkerLane: () => <div data-testid="marker-lane">Marker Lane</div>,
     BeatRulerBar: () => <div data-testid="beat-ruler">Beat Ruler</div>,
     TimelineChromeSurface: ({
         children,
@@ -105,7 +104,6 @@ vi.mock('#/modules/Arrangement/presentations/views', () => ({
     ),
     ARRANGEMENT_BAR_HEIGHT: 22,
     BEAT_RULER_HEIGHT: 18,
-    MARKER_LANE_HEIGHT: 20,
     TIMELINE_HORIZONTAL_SCROLLBAR_HEIGHT: 10,
 }));
 
@@ -754,7 +752,6 @@ describe('ArrangeView', () => {
             const rowHeights: [string, number][] = [
                 ['arrangement-bar', 22],
                 ['beat-ruler', 18],
-                ['marker-lane', 20],
                 ['chord-track-lane', 26],
                 ['timeline-minimap', 72],
                 ['adjustment-layer-strip', layers > 0 ? 28 + layers * 18 : 0],

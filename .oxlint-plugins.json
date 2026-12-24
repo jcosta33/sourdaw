@@ -453,7 +453,6 @@
                 "src/modules/Arrangement/presentations/views/BeatRulerBar.tsx",
                 "src/modules/Arrangement/presentations/views/BounceOptionsDialog.tsx",
                 "src/modules/Arrangement/presentations/views/ClipContextMenu.tsx",
-                "src/modules/Arrangement/presentations/views/MarkerLane.tsx",
                 "src/modules/Arrangement/presentations/views/TakeLanesView.tsx",
                 "src/modules/Arrangement/presentations/views/TimelineEmptyMenu.tsx",
                 "src/modules/Arrangement/presentations/views/TimelineMinimap.tsx",
