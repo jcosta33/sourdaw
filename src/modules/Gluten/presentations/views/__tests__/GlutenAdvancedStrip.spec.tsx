@@ -146,6 +146,13 @@ describe('the Advanced keys', () => {
 });
 
 describe('the Advanced knobs', () => {
+    it('print Color to the thousandth and VCA type as a whole number', () => {
+        renderAdvanced({ topology: VCA, vcaCharacter: 0.003, vcaType: 2 });
+
+        expect(within(knob('Color').parentElement ?? document.body).getByText('0.003')).toBeInTheDocument();
+        expect(within(knob('VCA type').parentElement ?? document.body).getByText('2')).toBeInTheDocument();
+    });
+
     it.each(KNOBS)('lets $name be heard while dragged and saves it once on release', async (row) => {
         renderAdvanced({ topology: row.type, [row.param]: row.from });
         const control = knob(row.name);

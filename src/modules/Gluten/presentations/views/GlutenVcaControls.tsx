@@ -5,7 +5,7 @@ import { type GlutenPatch } from '../../models/GlutenPatch';
 import { setGlutenParamWithAudio } from '../../useCases/glutenParamBridge/setGlutenParamWithAudio';
 import { GlutenKeyPlace, GlutenKnobCell } from '../components/GlutenKnobCell';
 import { GlutenPickOne } from '../components/GlutenPickOne';
-import { formatValue } from '../helpers/formatGlutenValue';
+import { formatSpokenStep } from '../helpers/formatGlutenValue';
 import { gateFor } from '../helpers/glutenPanelGates';
 
 import { GlutenKnob } from './GlutenKnob';
@@ -25,7 +25,9 @@ export const GlutenVcaControls = ({ deviceId, patch }: { deviceId: string; patch
                 size="panel-sm"
                 name="Color"
                 value={patch.vcaCharacter}
-                valueText={formatValue(patch.vcaCharacter)}
+                // Its whole travel is 0.02, which two decimals would print as next to nothing.
+                valueText={patch.vcaCharacter.toFixed(3)}
+                spokenText={formatSpokenStep(patch.vcaCharacter, 0.0001)}
                 min={0}
                 max={0.02}
                 step={0.001}
@@ -40,7 +42,7 @@ export const GlutenVcaControls = ({ deviceId, patch }: { deviceId: string; patch
                 size="panel-sm"
                 name="VCA type"
                 value={patch.vcaType}
-                valueText={formatValue(patch.vcaType)}
+                valueText={patch.vcaType.toFixed(0)}
                 min={0}
                 max={2}
                 step={1}

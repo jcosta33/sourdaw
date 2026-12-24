@@ -8,7 +8,7 @@ import { setGlutenParamWithAudio } from '../../useCases/glutenParamBridge/setGlu
 import { GlutenDividedGroup, GlutenDividedRow } from '../components/GlutenDividedRow';
 import { GlutenKeyPlace, GlutenKnobCell } from '../components/GlutenKnobCell';
 import { GlutenPickOne } from '../components/GlutenPickOne';
-import { formatValue } from '../helpers/formatGlutenValue';
+import { formatSpokenMilliseconds, formatValue } from '../helpers/formatGlutenValue';
 import { characterStagesFor, gateFor } from '../helpers/glutenPanelGates';
 import { TOPOLOGY_META } from '../helpers/glutenTypeAndStyle';
 
@@ -70,6 +70,7 @@ export const GlutenAdvancedStrip = ({ deviceId, patch }: { deviceId: string; pat
                         name="Look"
                         value={patch.lookahead}
                         valueText={formatValue(patch.lookahead, 'ms')}
+                        spokenText={formatSpokenMilliseconds(patch.lookahead)}
                         min={0}
                         max={20}
                         step={0.5}

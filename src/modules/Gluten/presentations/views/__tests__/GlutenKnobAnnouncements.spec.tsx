@@ -23,6 +23,9 @@ afterEach(() => {
     closeGlutenProject();
 });
 
+/** The engine's number for FET, whose knobs no other type has. */
+const FET = 2;
+
 describe('a fine key step', () => {
     it.each([
         ['Threshold', 'threshold', -18],
@@ -39,11 +42,19 @@ describe('a fine key step', () => {
         ['SC EQ', 'scEqFreq', 500],
         ['EQ Gain', 'scEqGain', 3],
         ['EQ Q', 'scEqQ', 2],
-    ])('is heard twice running on %s', async (name, param, from) => {
+        ['Link', 'stereoLink', 0.5, 'Routing'],
+        ['Look', 'lookahead', 5, 'Advanced'],
+        ['Color', 'vcaCharacter', 0.008, 'Advanced'],
+        ['Input', 'inputGain', 3, 'Advanced', FET],
+        ['Output', 'outputGain', 2, 'Advanced', FET],
+        ['Xfmr', 'xfmrDrive', 1, 'Advanced', FET],
+        ['Odd', 'jfetK3', 0.2, 'Advanced', FET],
+        ['Even', 'xfmrK2', 0.1, 'Advanced', FET],
+    ])('is heard twice running on %s', async (name, param, from, tab = 'Sidechain', topology = undefined) => {
         // The bell is raised, so that its frequency and width are live.
-        addGlutenDevice({ scEqGain: 3, [param]: from });
+        addGlutenDevice({ scEqGain: 3, [param]: from, ...(topology === undefined ? {} : { topology }) });
         render(<GlutenPanel deviceId="a" />);
-        fireEvent.click(within(screen.getByRole('tablist')).getByRole('tab', { name: 'Sidechain' }));
+        fireEvent.click(within(screen.getByRole('tablist')).getByRole('tab', { name: tab }));
         const knob = screen.getByRole('slider', { name });
         const read = () => ({
             value: Number(knob.getAttribute('aria-valuenow')),
