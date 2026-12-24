@@ -262,6 +262,62 @@ test.describe('Fermenter macros and their moves', () => {
         });
     }
 
+    // Decides whether a cancelled `pointerdown` keeps the focus: only a real press moves it.
+    for (const ending of ['release', 'Escape'] as const) {
+        test(`keeps typed text in its field through a pad drag ended by ${ending}`, async ({ page }) => {
+            const column = rig(page);
+            await expectChosenMacro(page);
+            const depth = column.getByRole('textbox', { name: 'Depth', exact: true });
+            const brightness = column.getByRole('slider', { name: 'Brightness' });
+            const before = await brightness.getAttribute('aria-valuetext');
+            await depth.click();
+            await page.keyboard.press('ControlOrMeta+a');
+            await page.keyboard.type('+1000 Hz');
+            const pad = await column.getByRole('group', { name: 'Motion and Bright pad' }).boundingBox();
+            if (!pad) {
+                throw new Error('Expected the motion pad');
+            }
+
+            await page.mouse.move(pad.x + pad.width / 2, pad.y + pad.height / 2);
+            await page.mouse.down();
+            await page.mouse.move(pad.x + pad.width * 0.85, pad.y + pad.height * 0.2, { steps: 6 });
+            await expect(depth).toBeFocused();
+            await expect(depth).toHaveValue('+1000 Hz');
+            await expect(brightness).not.toHaveAttribute('aria-valuetext', before ?? '');
+            const dragged = await brightness.getAttribute('aria-valuetext');
+            if (ending === 'Escape') {
+                await page.keyboard.press('Escape');
+            }
+            await page.mouse.up();
+
+            await expect(depth).toBeFocused();
+            await expect(depth).toHaveValue('+1000 Hz');
+            await page.keyboard.press('Tab');
+            // The row's name is read from the saved target, so it shows that the text was written.
+            await expect(column.getByRole('button', { name: /, \+1 kHz, / })).toBeVisible();
+            await expect(brightness).toHaveAttribute('aria-valuetext', (ending === 'Escape' ? before : dragged) ?? '');
+        });
+    }
+
+    test('presses the trash key once for a held Enter', async ({ page }) => {
+        const column = rig(page);
+        const rows = column.getByRole('list', { name: 'Brightness targets' }).getByRole('listitem');
+        for (const count of [2, 3]) {
+            await column.getByRole('button', { name: 'Add target' }).click();
+            await expect(rows).toHaveCount(count);
+        }
+        await column.getByRole('button', { name: /^Remove / }).focus();
+
+        await page.keyboard.down('Enter');
+        await page.keyboard.down('Enter');
+        await page.keyboard.down('Enter');
+        await page.keyboard.up('Enter');
+        await expect(rows).toHaveCount(2);
+        await column.getByRole('button', { name: /^Remove / }).click();
+
+        await expect(rows).toHaveCount(1);
+    });
+
     test('marks the chosen macro and row without its colours', async ({ page }) => {
         const column = rig(page);
         await expectChosenMacro(page);
