@@ -2355,11 +2355,11 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
     const at_alpha = (rects: DecodedRect[], alpha: number): DecodedRect[] =>
         shapes(rects).filter((rect) => Math.abs(rect.alpha - alpha) < 1e-4);
 
-    it('merges notes 0.5 px apart into one shape at half strength', async () => {
+    it('merges notes 0.5 px apart into one shape at the merged strength', async () => {
         const rects = await render_midi(midi_model({ notes: packed(0.02) }));
 
         expect(shapes(rects)).toHaveLength(1);
-        expect(at_alpha(rects, 0.5)).toEqual([expect.objectContaining({ x1: 50, x2: 250 })]);
+        expect(at_alpha(rects, 0.74)).toEqual([expect.objectContaining({ x1: 50, x2: 250 })]);
     });
 
     it('keeps a held note at full strength beside a grace note', async () => {
@@ -2371,7 +2371,7 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
         const rects = await render_midi(midi_model({ notes }));
 
         expect(at_alpha(rects, 1)).toEqual([expect.objectContaining({ x1: 51, x2: 151 })]);
-        expect(at_alpha(rects, 0.5)).toEqual([expect.objectContaining({ x1: 50, x2: 51 })]);
+        expect(at_alpha(rects, 0.74)).toEqual([expect.objectContaining({ x1: 50, x2: 51 })]);
     });
 
     it('keeps notes exactly 2 px apart as bars with a pixel between them', async () => {
@@ -2401,7 +2401,7 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
 
         const rects = await render_midi(midi_model({ notes: [...packed(0.02), ...sparse] }));
 
-        expect(at_alpha(rects, 0.5)).toHaveLength(1);
+        expect(at_alpha(rects, 0.74)).toHaveLength(1);
         const sparseBars = at_alpha(rects, 1).filter((rect) => rect.x2 - rect.x1 === 25);
         expect(sparseBars.map((rect) => rect.x1)).toEqual([75, 175]);
     });
@@ -2414,7 +2414,7 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
 
         const rects = await render_midi(midi_model(clip));
 
-        expect(at_alpha(rects, 0.5)).toEqual([expect.objectContaining({ x1: 50, x2: 250 })]);
+        expect(at_alpha(rects, 0.74)).toEqual([expect.objectContaining({ x1: 50, x2: 250 })]);
     });
 
     it('draws the same runs at two scroll positions', async () => {
@@ -2426,7 +2426,7 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
         const in_beats = async (viewportStartBeat: number) => {
             const view = { viewportStartBeat, viewportEndBeat: viewportStartBeat + 16 };
             const rects = await render_midi(midi_model(clip, view));
-            return [1, 0.5].flatMap((alpha) =>
+            return [1, 0.74].flatMap((alpha) =>
                 at_alpha(rects, alpha).flatMap((rect) => {
                     const from = Math.max(12.02, rect.x1 / 25 + viewportStartBeat);
                     const to = Math.min(17.98, rect.x2 / 25 + viewportStartBeat);

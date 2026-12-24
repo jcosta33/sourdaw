@@ -358,7 +358,7 @@ describe('drawClip (Coordinate Conventions)', () => {
 
             expect(full(shapes)).toEqual([bar(1, 160)]);
             // The grace note, a pixel before it, is the merged shape.
-            expect(shapes.filter((shape) => shape.alpha === 0.5)).toEqual([
+            expect(shapes.filter((shape) => shape.alpha === 0.74)).toEqual([
                 expect.objectContaining({ x: 0, width: 1 }),
             ]);
         });
@@ -403,7 +403,7 @@ describe('drawClip (Coordinate Conventions)', () => {
             // view's left edge, and the last note it reaches keeps its length.
             expect(shapes).toHaveLength(2);
             const [last, merged] = shapes;
-            expect(merged!.alpha).toBe(0.5);
+            expect(merged!.alpha).toBe(0.74);
             const mergedEnd = merged!.x + merged!.width;
             expect(mergedEnd).toBeGreaterThan(160);
             expect(mergedEnd).toBeLessThan(168);
@@ -424,8 +424,8 @@ describe('drawClip (Coordinate Conventions)', () => {
             expect(full(drawn(clip, 0, 20)).filter((shape) => shape.width > 2)[0]).toEqual(bar(21, 80));
         });
 
-        it('merges notes 0.5 px apart into one shape at half strength', () => {
-            expect(drawn(hats({ midiNotes: packed(0.02) }))).toEqual([{ x: 0, width: 200, alpha: 0.5 }]);
+        it('merges notes 0.5 px apart into one shape at the merged strength', () => {
+            expect(drawn(hats({ midiNotes: packed(0.02) }))).toEqual([{ x: 0, width: 200, alpha: 0.74 }]);
         });
 
         it('keeps notes exactly 2 px apart as bars with a pixel between them', () => {
@@ -453,7 +453,7 @@ describe('drawClip (Coordinate Conventions)', () => {
             const shapes = drawn(hats({ midiNotes: [...packed(0.02), ...sparse] }));
 
             expect(shapes.filter((shape) => shape.width === 25).map((shape) => shape.x)).toEqual([25, 125]);
-            expect(shapes.filter((shape) => shape.alpha === 0.5)).toHaveLength(1);
+            expect(shapes.filter((shape) => shape.alpha === 0.74)).toHaveLength(1);
         });
 
         it.each([
@@ -462,7 +462,7 @@ describe('drawClip (Coordinate Conventions)', () => {
         ])('merges one shape across the passes of a loop of $loopLength beats', ({ loopLength, spacing }) => {
             const shapes = drawn(hats({ loopEnabled: true, loopLength, midiNotes: packed(spacing, loopLength) }));
 
-            expect(shapes).toEqual([{ x: 0, width: 200, alpha: 0.5 }]);
+            expect(shapes).toEqual([{ x: 0, width: 200, alpha: 0.74 }]);
         });
 
         it('draws the same runs at two scroll positions', () => {
@@ -552,7 +552,7 @@ describe('drawClip (Coordinate Conventions)', () => {
 
             const shapes = drawn(clip({ midiNotes }), viewportStartBeat);
 
-            expect(shapes.filter((shape) => shape.alpha === 0.5)).toEqual([
+            expect(shapes.filter((shape) => shape.alpha === 0.74)).toEqual([
                 expect.objectContaining(standing(noteArea.contentHeight)),
             ]);
         });

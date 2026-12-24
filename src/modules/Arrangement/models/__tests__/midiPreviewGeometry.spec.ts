@@ -101,13 +101,13 @@ describe('closed-clip note preview', () => {
     it('merges hits 1.78 px apart into columns as tall as the loudest hit in each', () => {
         const shapes = draw(every(1.78, 40, [127, 64]));
 
-        const merged = shapes.filter((shape) => shape.strength === 0.5);
+        const merged = shapes.filter((shape) => shape.strength === 0.74);
         const columns = columnsOf(merged);
         const starts = Array.from({ length: 40 }, (_unused, index) => Math.round(index * 1.78));
         // Each hit holds the columns up to the next one's.
         for (let column = 0; column <= starts[39]!; column++) {
             const hit = starts.findLastIndex((start) => start <= column);
-            expect(columns.get(column), `column ${column}`).toEqual([hit % 2 === 0 ? 56 : 28, 0.5]);
+            expect(columns.get(column), `column ${column}`).toEqual([hit % 2 === 0 ? 56 : 28, 0.74]);
         }
         // No rectangle overlaps another, and the run is all one strength, its last hit included.
         expect(merged.reduce((sum, shape) => sum + shape.width, 0)).toBe(columns.size);
@@ -131,7 +131,7 @@ describe('closed-clip note preview', () => {
         const shapes = draw(interleaved);
 
         expect(shapes.map((shape) => [shape.x, shape.width, shape.strength])).toEqual(
-            Array.from({ length: 10 }, (_unused, index) => [4 * index, 2, 0.5])
+            Array.from({ length: 10 }, (_unused, index) => [4 * index, 2, 0.74])
         );
     });
 
@@ -158,7 +158,7 @@ describe('closed-clip note preview', () => {
         it('merges the last hit of a pass with the first of the next', () => {
             const shapes = draw(notes, { loopLength: 1 });
 
-            expect(shapes.filter((shape) => shape.strength === 0.5).map((shape) => [shape.x, shape.width])).toEqual(
+            expect(shapes.filter((shape) => shape.strength === 0.74).map((shape) => [shape.x, shape.width])).toEqual(
                 Array.from({ length: 7 }, (_unused, pass) => [25 * pass + 24, 2])
             );
         });
@@ -179,7 +179,7 @@ describe('closed-clip note preview', () => {
 
         const shapes = draw(notes, { loopLength: 0.04 });
 
-        expect(shapes).toEqual([{ x: 0, y: 19, width: 200, height: 56, strength: 0.5 }]);
+        expect(shapes).toEqual([{ x: 0, y: 19, width: 200, height: 56, strength: 0.74 }]);
     });
 
     it('draws no more for a long looped clip than the view holds', () => {

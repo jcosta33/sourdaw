@@ -34,8 +34,8 @@ const MIN_DRUM_NOTE_HEIGHT_CSS_PX = 3;
 
 /** Hits closer than this, in device pixels, have no room for a bar and a gap each. */
 const MERGE_SPACING_PX = 2;
-/** One pixel bars a pixel apart cover half, so the look does not jump as hits merge. */
-const MERGED_STRENGTH = 0.5;
+/** Roughly the share of the spacing that the mockup's bars cover at its zoom. */
+const MERGED_STRENGTH = 0.74;
 /** A merged loop denser than this in hits a pixel is drawn flat, not walked pass by pass. */
 const MAX_WALKED_HITS_PER_PX = 2;
 /** Starts closer than this are one hit. */
