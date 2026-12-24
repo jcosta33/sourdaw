@@ -4642,7 +4642,10 @@ function resolvePlanCreatedObjectAdmission({
     let targetClipSpanBeats: number | undefined;
     for (const targetRule of groundingRules.targetRules) {
         const assertedValue = call.arguments[targetRule.argument];
-        if (targetRule.optional && assertedValue === undefined) {
+        if (
+            (targetRule.optional && assertedValue === undefined) ||
+            (targetRule.nullable === true && assertedValue === null)
+        ) {
             continue;
         }
         const reference = resolveBatchLocalCreationReference(
@@ -4942,7 +4945,10 @@ function groundToolCall({
             groundedArguments.afterDeviceId = anchor.afterDeviceId;
             continue;
         }
-        if (targetRule.optional && assertedValue === undefined) {
+        if (
+            (targetRule.optional && assertedValue === undefined) ||
+            (targetRule.nullable === true && assertedValue === null)
+        ) {
             continue;
         }
         let targetPrompt = getTargetPromptScope(actionScope, targetRule.promptRole);
@@ -4950,6 +4956,13 @@ function groundToolCall({
             targetPrompt = getClipRenameTargetPrompt(clipRenameCarrier, targetPrompt);
         } else if (call.name === 'removeTrack' || targetRule.capability === 'removable-track') {
             targetPrompt = prompt;
+        } else if (
+            call.name === 'setTrackVca' &&
+            targetRule.argument === 'trackId' &&
+            groundedArguments.vcaTrackId === null
+        ) {
+            const fromSeparator = /\bfrom\b/iu.exec(actionScope.masked);
+            targetPrompt = fromSeparator ? actionScope.text.slice(0, fromSeparator.index).trim() : actionScope.text;
         } else if (call.name === 'muteTrack' || call.name === 'soloTrack') {
             targetPrompt = getTrackControlTargetPrompt(prompt, actionScope, catalog, context.tracks);
         } else if (call.name === 'setTrackGain' && targetRule.argument === 'trackId') {

@@ -2130,6 +2130,7 @@ export const executableAppActionDescriptors = [
                 argument: 'vcaTrackId',
                 capability: 'vca-group',
                 optional: true,
+                nullable: true,
                 allowBatchLocal: true,
                 promptRole: 'destination',
             },

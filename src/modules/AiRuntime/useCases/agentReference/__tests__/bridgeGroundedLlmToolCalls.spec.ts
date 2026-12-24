@@ -6846,16 +6846,27 @@ describe('bridgeGroundedLlmToolCalls', () => {
             [{ name: 'setTrackVca', arguments: { trackId: master.id, vcaTrackId: 'vca-drums' } }],
             'assign Master to Drum VCA'
         );
+        const wrongGroupRemoval = bridge(
+            [{ name: 'setTrackVca', arguments: { trackId: vocals.id, vcaTrackId: null } }],
+            'unassign Vocals from Other VCA',
+            {
+                ...projectContext,
+                tracks: [
+                    ...projectContext.tracks,
+                    createTrack({ id: 'vca-other', name: 'Other VCA', kind: 'vca', gain: 1 }),
+                ],
+            }
+        );
         const nonVcaTarget = bridge(
             [{ name: 'setTrackVca', arguments: { trackId: guitar.id, vcaTrackId: vocals.id } }],
             'assign Guitar to Vocals'
         );
 
         expect(
-            [wrongDirection, noOpAssignment, noOpRemoval, ineligibleMaster, nonVcaTarget].map(
+            [wrongDirection, noOpAssignment, noOpRemoval, ineligibleMaster, wrongGroupRemoval, nonVcaTarget].map(
                 (result) => result.actions
             )
-        ).toEqual([[], [], [], [], []]);
+        ).toEqual([[], [], [], [], [], []]);
     });
 
     it('grounds arm polarity to eligible named or selected tracks and respects cancellation', () => {
