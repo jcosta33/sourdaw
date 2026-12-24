@@ -241,7 +241,7 @@ export const ArrangementSelector = (): ReactElement | null => {
                                                 aria-checked={isActive}
                                                 tabIndex={arr.id === radioTabStopId ? 0 : -1}
                                                 className={cn(
-                                                    'flex-1 cursor-pointer rounded-sm px-2 py-1',
+                                                    'min-w-0 flex-1 cursor-pointer rounded-sm px-2 py-1',
                                                     isActive
                                                         ? 'bg-lit/10 text-lit font-medium'
                                                         : 'hover:bg-accent/50 text-foreground transition-colors'
