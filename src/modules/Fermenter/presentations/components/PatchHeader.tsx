@@ -42,6 +42,10 @@ type PatchHeaderProps = {
     onShowSlot: (slot: CompareSlot) => void;
 };
 
+// A star before the slot's name, where a long one cannot truncate it away. Its empty alternative text keeps it
+// out of what the slot's live region announces; the hidden "Modified" says it in words.
+const MODIFIED_MARK = "[&_[aria-live]]:before:content-['*_'/'']";
+
 /** The field takes the preset slot's place and its size. */
 function PresetNameField({
     value,
@@ -130,7 +134,10 @@ function PatchKeys({
             role="group"
             aria-label="Current patch"
             data-slot="patch-keys"
-            className="flex min-w-0 flex-wrap items-center gap-2.5 data-[slot=patch-keys]:pointer-events-none [&>*]:pointer-events-auto"
+            className={cn(
+                'flex min-w-0 flex-wrap items-center gap-2.5 data-[slot=patch-keys]:pointer-events-none [&>*]:pointer-events-auto',
+                modified && compactStatus && MODIFIED_MARK
+            )}
         >
             {draft.name !== null ? (
                 <PresetNameField
@@ -141,8 +148,7 @@ function PatchKeys({
                 />
             ) : (
                 <DevicePresetSlot
-                    // In front of the name, where a long one cannot truncate it away.
-                    name={modified && compactStatus ? `* ${patchName}` : patchName}
+                    name={patchName}
                     onPrevious={() => onStepPreset(-1)}
                     onNext={() => onStepPreset(1)}
                     previousLabel="Previous preset"

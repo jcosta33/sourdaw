@@ -168,8 +168,14 @@ test.describe('Fermenter window row', () => {
         expect((await box(modified)).left).toBeGreaterThan(randomizeBox.right);
 
         await setWindowWidth(page, 660);
-        await expect(dialog.getByTitle(/^\* /u)).toBeInViewport({ ratio: 1 });
+        const name = dialog.getByTitle('Init', { exact: true });
+        await expect(name).toBeInViewport({ ratio: 1 });
         await expect(modified).toHaveClass(/sr-only/u);
+        // Seen as "* Init", announced as "Init" and then "Modified".
+        expect(await name.evaluate((element) => getComputedStyle(element, '::before').content)).toBe('"* " / ""');
+        const spoken = await dialog.getByRole('group', { name: 'Current patch', exact: true }).ariaSnapshot();
+        expect(spoken).toContain('text: Init');
+        expect(spoken).not.toContain('*');
     });
 
     for (const width of [383, 384, 385, 639, 640, 641, 895, 896, 897]) {

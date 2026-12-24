@@ -207,7 +207,7 @@ describe('the Fermenter patch row', () => {
             expect(within(hosts.preset).getByTitle(DEFAULT_PATCH.name)).toHaveTextContent(DEFAULT_PATCH.name);
         });
 
-        it.each([899, 660, 480])('marks the preset slot and stays readable in a %ipx window', (width) => {
+        it.each([899, 660, 480])('says Modified once, and leaves the name itself alone, in a %ipx window', (width) => {
             setWindowWidth(width);
             const hosts = renderInWindow();
             expect(screen.queryByText('Modified')).not.toBeInTheDocument();
@@ -215,7 +215,10 @@ describe('the Fermenter patch row', () => {
             modifyPatch();
 
             expect(within(hosts.preset).getByText('Modified')).toHaveClass('sr-only');
-            expect(within(hosts.preset).getByTitle(`* ${DEFAULT_PATCH.name}`)).toBeInTheDocument();
+            // The slot's name is a live region, so a mark written into it would be read out beside "Modified".
+            const slotName = within(hosts.preset).getByTitle(DEFAULT_PATCH.name);
+            expect(slotName).toHaveAttribute('aria-live', 'polite');
+            expect(slotName.textContent).toBe(DEFAULT_PATCH.name);
         });
     });
 
