@@ -82,7 +82,8 @@ test.describe('Fermenter window row', () => {
         const dialog = fermenter(page);
         const saveKey = dialog.getByRole('button', { name: 'Open save preset dialog', exact: true });
         const field = dialog.getByRole('textbox', { name: 'Preset name', exact: true });
-        const slotBox = await box(dialog.getByRole('button', { name: 'Previous preset' }).locator('..'));
+        // The preset name is the slot's own child, so its parent is the slot.
+        const slotBox = await box(dialog.getByTitle('Init', { exact: true }).locator('..'));
 
         await saveKey.click();
         await expect(field).toBeFocused();
