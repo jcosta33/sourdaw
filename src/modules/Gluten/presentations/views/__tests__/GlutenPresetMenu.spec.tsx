@@ -1,6 +1,8 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
+import { GLUTEN_PRESETS } from '../../../useCases/glutenPresets';
+import { GlutenCurveColumn } from '../GlutenCurveColumn';
 import { GlutenPresetMenu } from '../GlutenPresetMenu';
 
 function openList(): HTMLElement {
@@ -94,6 +96,20 @@ describe('the Gluten preset list', () => {
         const presets = within(list).getByRole('group', { name: 'Factory presets' });
         expect(row(presets, /Bus Glue/)).toHaveTextContent('Bus GlueVCA · 4.0:1 · −18.0 dBbus');
     });
+
+    it.each(GLUTEN_PRESETS.map((preset) => [preset.name, preset] as const))(
+        'prints the ratio of %s as its knob reads it once loaded',
+        (name, preset) => {
+            const list = renderOpenList();
+            search(list, name);
+            const settings = row(list, new RegExp(name)).children[1]?.textContent ?? '';
+
+            render(<GlutenCurveColumn deviceId="gluten-list-device" patch={preset.patch} />);
+            const knob = screen.getByRole('slider', { name: 'Ratio', hidden: true });
+
+            expect(settings.split(' · ')[1]).toBe(knob.getAttribute('aria-valuetext'));
+        }
+    );
 
     it('marks only the current preset and scrolls the list down to it when it opens', async () => {
         const list = renderOpenList('Gentle Glue');

@@ -35,4 +35,11 @@ describe('describePreset', () => {
 
         expect(describePreset(patch)).toBe('FET · 8.0:1 · −20.0 dB');
     });
+
+    it('reads Auto for a ratio nothing hears, and the number when the second stage uses it', () => {
+        const opto = { ...DEFAULT_PATCH, topology: 'opto', blendTopology: 'vca', ratio: 8, threshold: -20 } as const;
+
+        expect(describePreset({ ...opto, blendAmount: 0 })).toBe('Opto · Auto · −20.0 dB');
+        expect(describePreset({ ...opto, blendAmount: 0.5 })).toBe('Opto · 8.0:1 · −20.0 dB');
+    });
 });

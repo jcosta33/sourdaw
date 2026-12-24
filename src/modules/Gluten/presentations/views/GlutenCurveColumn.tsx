@@ -9,7 +9,7 @@ import { setGlutenParamWithAudio } from '../../useCases/glutenParamBridge/setGlu
 import { GlutenControlReason } from '../components/GlutenControlReason';
 import { GlutenCurve } from '../components/GlutenCurve';
 import { GlutenLevelDot } from '../components/GlutenLevelDot';
-import { formatValue } from '../helpers/formatGlutenValue';
+import { formatRatio, formatValue } from '../helpers/formatGlutenValue';
 import { clampToRange, type GlutenControlRange, glutenRatioRange } from '../helpers/glutenControlRanges';
 import { gateFor } from '../helpers/glutenPanelGates';
 
@@ -61,8 +61,6 @@ export const GlutenCurveColumn = ({ deviceId, patch }: { deviceId: string; patch
     const ratioRange = glutenRatioRange(patch.topology);
     const ratio = clampToRange(patch.ratio, ratioRange);
     const ratioGate = gateFor(patch, GLUTEN_PARAM_IDS.ratio, 'Ratio');
-    // Opto sets its own ratio from the level, so there is no number of this setting to show.
-    const ratioText = ratioGate.isInert ? 'Auto' : formatValue(ratio, ':1');
 
     return (
         <section aria-label="Curve" className="flex w-full max-w-[362px] shrink-0 flex-col gap-8 @[46rem]:w-[362px]">
@@ -91,7 +89,7 @@ export const GlutenCurveColumn = ({ deviceId, patch }: { deviceId: string; patch
                     param={GLUTEN_PARAM_IDS.ratio}
                     name="Ratio"
                     value={ratio}
-                    valueText={ratioText}
+                    valueText={formatRatio(patch)}
                     range={ratioRange}
                     step={0.5}
                     defaultValue={clampToRange(4, ratioRange)}

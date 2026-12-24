@@ -1,5 +1,7 @@
 import { type GlutenPatch } from '../../models/GlutenPatch';
 
+import { clampToRange, glutenRatioRange } from './glutenControlRanges';
+import { gateFor } from './glutenPanelGates';
 import { TOPOLOGY_META } from './glutenTypeAndStyle';
 
 function formatMilliseconds(value: number): string {
@@ -55,7 +57,16 @@ export function formatValue(value: number, unit?: string): string {
     return `${value.toFixed(2)} ${unit}`;
 }
 
+/** What the Ratio knob and the preset list both read for a patch. */
+export function formatRatio(patch: GlutenPatch): string {
+    // Opto sets its own ratio from the level, so there is no number of this setting to show.
+    if (gateFor(patch, 'ratio', 'Ratio').isInert) {
+        return 'Auto';
+    }
+    return formatValue(clampToRange(patch.ratio, glutenRatioRange(patch.topology)), ':1');
+}
+
 export function describePreset(patch: GlutenPatch): string {
     const topologyLabel = TOPOLOGY_META[patch.topology].label;
-    return `${topologyLabel} · ${formatValue(patch.ratio, ':1')} · ${formatValue(patch.threshold, 'dB')}`;
+    return `${topologyLabel} · ${formatRatio(patch)} · ${formatValue(patch.threshold, 'dB')}`;
 }
