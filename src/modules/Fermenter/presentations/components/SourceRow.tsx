@@ -210,6 +210,8 @@ const NoiseGroup = ({ patch, onParam }: KnobGroupProps): ReactElement => (
                         type="button"
                         variant="segment"
                         size="panel-segment"
+                        // 22px keys, 2px apart, put their centres 24px apart and make the slot as high as it is wide.
+                        className="h-[22px]"
                         aria-pressed={patch.noiseColor === index}
                         onClick={() => onParam('noiseColor', index)}
                     >

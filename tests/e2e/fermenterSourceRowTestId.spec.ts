@@ -107,6 +107,17 @@ test.describe('Fermenter Source, Unison and Noise', () => {
         expect(Math.abs(noise.width - 158)).toBeLessThanOrEqual(1);
         expect(Math.abs(noise.left + noise.width - origin.left - 784)).toBeLessThanOrEqual(1);
         expect(Math.abs(colours.width - 74)).toBeLessThanOrEqual(1);
+        expect(Math.abs(colours.height - 74)).toBeLessThanOrEqual(1);
+        const keys = await group(page, 'Noise colour').getByRole('button').all();
+        const keyBoxes = await Promise.all(keys.map((key) => box(key)));
+        expect(keyBoxes).toHaveLength(3);
+        for (const key of keyBoxes) {
+            expect(Math.abs(key.height - 22)).toBeLessThanOrEqual(1);
+        }
+        const centres = keyBoxes.map((key) => key.top + key.height / 2);
+        for (const [index, centre] of centres.slice(1).entries()) {
+            expect(centre - (centres[index] ?? centre)).toBeGreaterThanOrEqual(23.9);
+        }
         expect(Math.abs(dial.width - 38)).toBeLessThanOrEqual(1);
         expect(Math.abs(unison.top - source.top)).toBeLessThanOrEqual(1);
         expect(Math.abs(noise.top - source.top)).toBeLessThanOrEqual(1);
