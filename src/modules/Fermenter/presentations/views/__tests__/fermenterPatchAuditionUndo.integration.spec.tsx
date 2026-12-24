@@ -627,6 +627,7 @@ describe('Fermenter whole-patch auditioning through Command', () => {
                     : { ...device }
             ),
         });
+        flushAutomergeStorageWrites();
         await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 50))));
 
         expect(committedPatch()).toEqual(replacement);
