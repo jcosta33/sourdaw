@@ -43,8 +43,8 @@ test.describe('Gluten panel — preset search filtering', () => {
 
     test('opens each task with primary controls and live readouts retained', async ({ page }) => {
         const dialog = page.getByRole('dialog', { name: 'Gluten', exact: true });
-        const sections = dialog.getByRole('group', { name: 'Gluten editor sections' });
-        await expect(sections.getByRole('button', { name: 'Dynamics' })).toHaveAttribute('aria-pressed', 'true');
+        const sections = dialog.getByRole('tablist', { name: 'Gluten editor sections' });
+        await expect(sections.getByRole('tab', { name: 'Dynamics' })).toHaveAttribute('aria-selected', 'true');
         const threshold = dialog.getByRole('slider', { name: 'Threshold', exact: true });
         const before = await threshold.getAttribute('aria-valuenow');
         if (before === null) {
@@ -57,22 +57,32 @@ test.describe('Gluten panel — preset search filtering', () => {
             { name: 'Sidechain', role: 'slider', control: 'SC HPF' },
             { name: 'Routing', role: 'button', control: 'Dual mono' },
             { name: 'Advanced', role: 'button', control: '4×' },
-            { name: 'Presets', role: 'searchbox', control: 'Search Gluten presets' },
         ] as const;
         for (const { name, role, control } of tasks) {
-            await sections.getByRole('button', { name, exact: true }).press('Enter');
+            await sections.getByRole('tab', { name, exact: true }).press('Enter');
             await expect(dialog.getByRole(role, { name: control, exact: true })).toBeVisible();
             await expect(threshold).toHaveAttribute('aria-valuenow', before);
             await expect(meter).toBeVisible();
         }
-        await sections.getByRole('button', { name: 'Dynamics' }).click();
+
+        const presets = dialog.getByRole('button', { name: 'Presets', exact: true });
+        await presets.press('Enter');
+        const list = page.getByRole('dialog', { name: 'Gluten presets', exact: true });
+        await expect(list.getByRole('searchbox', { name: 'Search Gluten presets', exact: true })).toBeVisible();
+        await expect(threshold).toHaveAttribute('aria-valuenow', before);
+        await expect(meter).toBeVisible();
+        await page.keyboard.press('Escape');
+        await expect(list).toBeHidden();
+        await expect(presets).toBeFocused();
+
+        await sections.getByRole('tab', { name: 'Dynamics' }).click();
         await expect(dialog.getByRole('slider', { name: 'Stage 2', exact: true })).toBeVisible();
     });
 
     test('narrow query drops the preset count and clearing restores it', async ({ page }) => {
         await page
-            .getByRole('group', { name: 'Gluten editor sections' })
-            .getByRole('button', { name: 'Presets' })
+            .getByRole('dialog', { name: 'Gluten', exact: true })
+            .getByRole('button', { name: 'Presets', exact: true })
             .click();
         const search = page.getByLabel('Search Gluten presets');
         await expect(search).toBeVisible();
@@ -113,8 +123,8 @@ test.describe('Gluten panel — preset search filtering', () => {
                 );
             })
             .toBe(true);
-        const sections = dialog.getByRole('group', { name: 'Gluten editor sections' });
-        await sections.getByRole('button', { name: 'Sidechain' }).click();
+        const sections = dialog.getByRole('tablist', { name: 'Gluten editor sections' });
+        await sections.getByRole('tab', { name: 'Sidechain' }).click();
 
         await dialog.getByLabel('Resize Gluten width', { exact: true }).press('Home');
         await dialog.getByLabel('Resize Gluten height', { exact: true }).press('Home');
@@ -125,7 +135,7 @@ test.describe('Gluten panel — preset search filtering', () => {
             .poll(() => dialog.evaluate((element) => Math.round(element.getBoundingClientRect().height)))
             .toBe(160);
 
-        await sections.getByRole('button', { name: 'Dynamics' }).press('Enter');
+        await sections.getByRole('tab', { name: 'Dynamics' }).press('Enter');
         await expect
             .poll(async () => {
                 const a = await primary.boundingBox();
@@ -139,17 +149,20 @@ test.describe('Gluten panel — preset search filtering', () => {
         }
         await expect.poll(() => panelBody.evaluate((element) => element.scrollHeight - element.clientHeight)).toBe(0);
         await expect.poll(() => workspace.evaluate((element) => element.scrollTop)).toBe(0);
-        const presets = sections.getByRole('button', { name: 'Presets', exact: true });
-        await expect(presets).toBeInViewport();
+        const presets = dialog.getByRole('button', { name: 'Presets', exact: true });
         await presets.focus();
+        await expect(presets).toBeInViewport();
+        // Five tabs overflow this width, so the strip's right arrow is the last stop before the workspace.
+        const lastStripStop = dialog.getByRole('button', { name: 'Scroll tabs right', exact: true });
+        await lastStripStop.focus();
         await page.keyboard.press('Tab');
         await expect(workspace).toBeFocused();
         await page.keyboard.press('PageDown');
         await expect.poll(() => workspace.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
 
-        const sidechain = sections.getByRole('button', { name: 'Sidechain' });
+        const sidechain = sections.getByRole('tab', { name: 'Sidechain' });
         await sidechain.press('Enter');
-        await expect(sidechain).toHaveAttribute('aria-pressed', 'true');
+        await expect(sidechain).toHaveAttribute('aria-selected', 'true');
         const filter = workspace.getByRole('slider', { name: 'SC HPF', exact: true });
         await filter.focus();
         await expect(filter).toBeFocused();
