@@ -49,6 +49,7 @@ import { loadUserPatches } from '../../useCases/user-patches/load-user-patches';
 import { saveUserPatch } from '../../useCases/user-patches/save-user-patch';
 import { EffectsSection } from '../components/EffectsSection';
 import { EngineControls } from '../components/EngineControls';
+import { EngineRow } from '../components/EngineRow';
 import { EnvelopeSection } from '../components/EnvelopeSection';
 import { FilterSection } from '../components/FilterSection';
 import { LayerStack } from '../components/LayerStack';
@@ -90,6 +91,61 @@ type AuditionSession = {
     b: AuditionSlot;
     active: 'a' | 'b';
 };
+
+/** The engine row, the oscillator's own controls, then warp and audio-rate modulation. */
+type OscillatorTabProps = {
+    patch: FermenterPatch;
+    onParam: (key: string, value: number) => void;
+};
+
+function OscillatorTab({ patch, onParam }: OscillatorTabProps): ReactElement {
+    return (
+        <div className="flex min-w-0 flex-col gap-3.5">
+            <EngineRow
+                activeLayer={patch.activeLayer}
+                numLayers={patch.numLayers}
+                engine={patch.oscEngine}
+                onLayerChange={(value) => onParam('activeLayer', value)}
+                onEngineChange={(value) => onParam('oscEngine', value)}
+            />
+            <div className="grid min-w-0 grid-cols-1 gap-3 @min-[32rem]/inspector:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+                <OscillatorSection
+                    rotaryKnob={MidiLearnRotaryKnob}
+                    engine={patch.oscEngine}
+                    waveform={patch.oscWaveform}
+                    level={patch.oscLevel}
+                    coarse={patch.oscCoarse}
+                    fine={patch.oscFine}
+                    pulseWidth={patch.pulseWidth}
+                    onWaveformChange={(value) => onParam('oscWaveform', value)}
+                    onLevelChange={(value) => onParam('oscLevel', value)}
+                    onCoarseChange={(value) => onParam('oscCoarse', value)}
+                    onFineChange={(value) => onParam('oscFine', value)}
+                    onPulseWidthChange={(value) => onParam('pulseWidth', value)}
+                />
+                <Stack gap={2} className="min-w-0 border-t border-border/15 pt-2">
+                    <EngineControls rotaryKnob={MidiLearnRotaryKnob} patch={patch} onParam={onParam} />
+                    <NoiseSection
+                        rotaryKnob={MidiLearnRotaryKnob}
+                        noiseLevel={patch.noiseLevel}
+                        noiseColor={patch.noiseColor}
+                        onNoiseLevelChange={(value) => onParam('noiseLevel', value)}
+                        onNoiseColorChange={(value) => onParam('noiseColor', value)}
+                    />
+                </Stack>
+            </div>
+            <div aria-hidden="true" className="daw-groove-x h-0.5" />
+            <WarpSection
+                warpMode={patch.warpMode}
+                warpAmount={patch.warpAmount}
+                audioModRate={patch.audioModRate}
+                audioModDepth={patch.audioModDepth}
+                audioModTarget={patch.audioModTarget}
+                onParam={onParam}
+            />
+        </div>
+    );
+}
 
 function SectionContent({
     section,
@@ -155,47 +211,7 @@ function SectionContent({
     }
 
     if (section === 'osc') {
-        return (
-            <div className="grid min-w-0 grid-cols-1 gap-3 @min-[32rem]/inspector:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
-                <OscillatorSection
-                    rotaryKnob={MidiLearnRotaryKnob}
-                    activeLayer={patch.activeLayer}
-                    numLayers={patch.numLayers}
-                    engine={patch.oscEngine}
-                    waveform={patch.oscWaveform}
-                    level={patch.oscLevel}
-                    coarse={patch.oscCoarse}
-                    fine={patch.oscFine}
-                    pulseWidth={patch.pulseWidth}
-                    onEngineChange={(value) => onParam('oscEngine', value)}
-                    onWaveformChange={(value) => onParam('oscWaveform', value)}
-                    onLevelChange={(value) => onParam('oscLevel', value)}
-                    onCoarseChange={(value) => onParam('oscCoarse', value)}
-                    onFineChange={(value) => onParam('oscFine', value)}
-                    onPulseWidthChange={(value) => onParam('pulseWidth', value)}
-                />
-                <Stack gap={2} className="min-w-0 border-t border-border/15 pt-2">
-                    <EngineControls rotaryKnob={MidiLearnRotaryKnob} patch={patch} onParam={onParam} />
-                    <NoiseSection
-                        rotaryKnob={MidiLearnRotaryKnob}
-                        noiseLevel={patch.noiseLevel}
-                        noiseColor={patch.noiseColor}
-                        onNoiseLevelChange={(value) => onParam('noiseLevel', value)}
-                        onNoiseColorChange={(value) => onParam('noiseColor', value)}
-                    />
-                </Stack>
-                <div className="min-w-0 border-t border-border/15 pt-2 @min-[32rem]/inspector:col-span-2">
-                    <WarpSection
-                        warpMode={patch.warpMode}
-                        warpAmount={patch.warpAmount}
-                        audioModRate={patch.audioModRate}
-                        audioModDepth={patch.audioModDepth}
-                        audioModTarget={patch.audioModTarget}
-                        onParam={onParam}
-                    />
-                </div>
-            </div>
-        );
+        return <OscillatorTab patch={patch} onParam={onParam} />;
     }
 
     if (section === 'filter') {

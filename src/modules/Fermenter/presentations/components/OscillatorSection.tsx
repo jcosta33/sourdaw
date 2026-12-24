@@ -1,5 +1,5 @@
 /**
- * Oscillator engine and waveform controls with a waveform preview.
+ * Oscillator waveform and tuning controls with a waveform preview.
  */
 import { type ReactElement } from 'react';
 
@@ -8,21 +8,18 @@ import { RotaryKnob, type RotaryKnobComponent } from '#/components/daw/RotaryKno
 import { OscillatorWaveform } from '#/components/daw/visualizers/OscillatorWaveform';
 import { Row, Stack } from '#/components/layout';
 
-import { ENGINE_NAMES, WAVEFORM_NAMES } from '../../models/FermenterPatch';
+import { WAVEFORM_NAMES } from '../../models/FermenterPatch';
 
 const WAVEFORM_KEYS = ['sine', 'sawtooth', 'square', 'triangle'] as const;
 
 type OscillatorSectionProps = {
     rotaryKnob?: RotaryKnobComponent;
-    activeLayer: number;
-    numLayers: number;
     engine: number;
     waveform: number;
     level: number;
     coarse: number;
     fine: number;
     pulseWidth: number;
-    onEngineChange: (v: number) => void;
     onWaveformChange: (wf: number) => void;
     onLevelChange: (v: number) => void;
     onCoarseChange: (v: number) => void;
@@ -32,15 +29,12 @@ type OscillatorSectionProps = {
 
 export const OscillatorSection = ({
     rotaryKnob: Knob = RotaryKnob,
-    activeLayer,
-    numLayers,
     engine,
     waveform,
     level,
     coarse,
     fine,
     pulseWidth,
-    onEngineChange,
     onWaveformChange,
     onLevelChange,
     onCoarseChange,
@@ -51,28 +45,7 @@ export const OscillatorSection = ({
     const showPW = engine === 1 && waveform === 2;
 
     return (
-        <Stack gap={2} role="group" aria-label="Oscillator edit context" className="w-full min-w-0 max-w-[300px]">
-            <div className="text-xs font-medium text-foreground">
-                Layer {activeLayer + 1} edit target
-                {activeLayer >= numLayers ? ' · inactive' : null}
-            </div>
-            {numLayers > 1 || activeLayer >= numLayers ? (
-                <div className="text-xs text-muted-foreground">Patch settings may differ from individual layers</div>
-            ) : null}
-            <Row role="group" aria-label="Oscillator engine" align="stretch" wrap gap={0.5}>
-                {ENGINE_NAMES.map((name, i) => (
-                    <DawPluginChip
-                        key={name}
-                        active={engine === i}
-                        tone="cyan"
-                        size="xs"
-                        onClick={() => onEngineChange(i)}
-                    >
-                        {name}
-                    </DawPluginChip>
-                ))}
-            </Row>
-
+        <Stack gap={2} className="w-full min-w-0 max-w-[300px]">
             {/* Waveform selector */}
             <Row role="group" aria-label="Oscillator waveform" align="stretch" wrap gap={0.5}>
                 {WAVEFORM_NAMES.map((name, i) => (
