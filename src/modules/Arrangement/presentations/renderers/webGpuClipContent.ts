@@ -79,6 +79,11 @@ function writeBehindName(pass: ClipPass, name: TakeNameBox, alpha: number, share
 
 /** Write the quad in the ink already set, thinned where it lies behind the name of a take. */
 function writeContent(pass: ClipPass, { takeNames, fade }: DrawnClip, alpha: number): void {
+    // Nearly every clip lies on a row with no take names: one rect, in the ink already set.
+    if (takeNames.length === 0) {
+        pass.batch.rect(quad.left, quad.top, quad.right, quad.bottom);
+        return;
+    }
     let top = quad.top;
     for (const name of takeNames) {
         const from = Math.max(top, name.top);

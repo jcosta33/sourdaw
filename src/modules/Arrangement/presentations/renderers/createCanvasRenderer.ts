@@ -215,6 +215,9 @@ function drawRowClips(frame: CanvasFrame, clips: readonly ClipRenderModel[], row
 
 /** The boxes behind the take names of a track's row, or nothing when it names no take. */
 function takeNamesOn(takeLanes: readonly LaidTakeLane[], trackId: string): TakeNameBox[] | undefined {
+    if (takeLanes.length === 0) {
+        return undefined;
+    }
     const boxes = takeLanes
         .filter(({ lane }) => lane.trackId === trackId)
         .flatMap(({ takes }) => takes.flatMap(({ name }) => (name ? [name.box] : [])));
