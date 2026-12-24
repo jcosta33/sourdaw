@@ -397,7 +397,8 @@ describe('FloatingDevicePanel device window row', () => {
 
     it('lets the pointer through a slot group and gives it to the controls and Close', () => {
         openEditor();
-        const presetRoot = screen.getByRole('button', { name: 'Previous preset' }).parentElement;
+        // The preset's name stands directly in the slot's box; each step key has a wrapper of its own.
+        const presetRoot = screen.getByText(/Drum Bus$/).parentElement;
 
         for (const control of [presetRoot, screen.getByRole('button', { name: 'Delta' })]) {
             expect(control?.parentElement).toHaveClass('pointer-events-none', '[&>*]:pointer-events-auto');

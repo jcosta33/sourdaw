@@ -56,6 +56,8 @@ const buttonVariants = cva(
                 sm: 'h-[26px] gap-1.5 rounded-sm px-2 text-[11px]',
                 /** A device panel's key. */
                 panel: 'h-7 min-w-7 gap-[7px] rounded-sm px-[11px] text-xs font-[450] leading-[1.3]',
+                /** A device panel's key where the row is tight. */
+                'panel-sm': 'h-6 min-w-7 gap-[7px] rounded-sm px-[11px] text-xs font-[450] leading-[1.3]',
                 /** One choice in a `panel` size `DawKeySlot`; the `segment` look sets its label and corner. */
                 'panel-segment': 'h-6 px-2.5',
                 icon: 'size-8 rounded-sm',
@@ -69,6 +71,9 @@ const buttonVariants = cva(
                 /** A device panel's square key. */
                 'icon-panel':
                     "size-7 flex items-center justify-center rounded-sm p-0 [&_svg:not([class*='size-'])]:size-[15px]",
+                /** The square key beside `panel-sm`. */
+                'icon-panel-sm':
+                    "size-6 flex items-center justify-center rounded-sm p-0 [&_svg:not([class*='size-'])]:size-[15px]",
                 bare: '',
             },
             fullWidth: { true: 'w-full' },
@@ -80,12 +85,12 @@ const buttonVariants = cva(
             { variant: ['ghost', 'ghost-danger'], size: 'default', class: 'px-[13px]' },
             { variant: [...FLAT_VARIANTS], size: 'xs', class: 'px-[7px]' },
             { variant: [...FLAT_VARIANTS], size: 'sm', class: 'px-[9px]' },
-            { variant: ['ghost', 'ghost-danger'], size: 'panel', class: 'px-[10px]' },
-            { variant: [...LAMP_VARIANTS], size: ['default', 'xs', 'sm', 'panel'], class: 'daw-lamp' },
+            { variant: ['ghost', 'ghost-danger'], size: ['panel', 'panel-sm'], class: 'px-[10px]' },
+            { variant: [...LAMP_VARIANTS], size: ['default', 'xs', 'sm', 'panel', 'panel-sm'], class: 'daw-lamp' },
             { variant: [...LAMP_VARIANTS], size: 'icon', class: 'daw-lamp-over' },
             {
                 variant: [...LAMP_VARIANTS],
-                size: ['icon-xs', 'icon-sm', 'icon-transport', 'icon-wide', 'icon-panel'],
+                size: ['icon-xs', 'icon-sm', 'icon-transport', 'icon-wide', 'icon-panel', 'icon-panel-sm'],
                 class: ON_LINE,
             },
             // A row's content can take two lines, so its sizes set a floor rather than a height.
