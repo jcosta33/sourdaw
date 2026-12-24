@@ -32,6 +32,7 @@ export const PatternWell = ({ panel }: { panel: ToasterPanelModel }): ReactEleme
                 deviceId={panel.deviceId}
                 pattern={panel.activePattern}
                 pads={panel.state.kit.pads}
+                selectedPadIndex={panel.state.selectedPadIndex}
                 modalVoicing={panel.state.kit.modalVoicing}
                 isPlaying={panel.state.isPlaying}
                 onToggleStep={(trackId, stepIndex) => toggleStep(panel.deviceId, trackId, stepIndex)}

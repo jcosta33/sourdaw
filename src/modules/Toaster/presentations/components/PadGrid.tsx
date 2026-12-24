@@ -129,7 +129,7 @@ export const PadGrid = ({
     }
 
     return (
-        <Grid cols={4} gap={1.5} className="@container flex-1">
+        <Grid cols={4} data-pad-grid="" className="min-h-0 flex-1 grid-rows-4 gap-[7px]">
             {pads.slice(0, TOASTER_PAD_COUNT).map((pad, index) => {
                 const targetPad = pads[selectedIndex] ?? pads[0];
                 const activeColor = sixteenLevelsTarget ? (targetPad?.color ?? pad.color) : pad.color;
@@ -139,6 +139,7 @@ export const PadGrid = ({
                     ? 'color-mix(in srgb, var(--pad-line) 33%, transparent)'
                     : 'color-mix(in srgb, var(--pad-line) 13%, transparent)';
                 const effectivePadName = targetPadName ?? pad.name;
+                const engineType = sixteenLevelsTarget ? (targetPad?.engineType ?? pad.engineType) : pad.engineType;
                 const levelText = sixteenLevelsTarget ? getLevelText(sixteenLevelsTarget, index) : null;
                 const ariaLabel = sixteenLevelsTarget
                     ? `Trigger level ${index + 1} (${levelText}) of ${effectivePadName}`
@@ -152,7 +153,7 @@ export const PadGrid = ({
                         type="button"
                         data-testid={`toaster-pad-${index}`}
                         className={cn(
-                            'pad-tint relative min-h-[clamp(64px,18cqw,96px)] min-w-0 items-stretch rounded-[16px] border whitespace-normal transition-[transform,box-shadow,border-color] select-none',
+                            'pad-tint relative min-h-0 min-w-0 items-stretch overflow-hidden rounded-[16px] border whitespace-normal transition-[transform,box-shadow,border-color] select-none',
                             isFlashing ? 'text-surface-overlay' : 'text-foreground'
                         )}
                         aria-label={ariaLabel}
@@ -237,7 +238,7 @@ export const PadGrid = ({
                         <Stack justify="between" className="relative z-10 min-w-0 flex-1 px-2 py-2 text-left">
                             <Row align="start" justify="between" gap={1}>
                                 {sixteenLevelsTarget && levelText ? (
-                                    <Stack gap={0.5} className="min-w-0 flex-1">
+                                    <Stack gap={0.5} data-pad-name="" className="min-w-0 flex-1">
                                         <span className="min-w-0 flex-1 wrap-anywhere text-[11px] font-semibold leading-tight">
                                             {levelText}
                                         </span>
@@ -246,7 +247,10 @@ export const PadGrid = ({
                                         </span>
                                     </Stack>
                                 ) : (
-                                    <span className="min-w-0 flex-1 wrap-anywhere text-[11px] font-semibold leading-tight">
+                                    <span
+                                        data-pad-name=""
+                                        className="min-w-0 flex-1 wrap-anywhere text-[11px] font-semibold leading-tight"
+                                    >
                                         {pad.name}
                                     </span>
                                 )}
@@ -266,40 +270,13 @@ export const PadGrid = ({
                                         Mute
                                     </span>
                                 ) : null}
-                                <Row justify="between" gap={1} className="text-[8px] uppercase tracking-wide">
-                                    <span
-                                        className="min-w-0 flex-1 truncate"
-                                        title={
-                                            sixteenLevelsTarget
-                                                ? (targetPad?.engineType ?? pad.engineType)
-                                                : pad.engineType
-                                        }
-                                    >
-                                        {(sixteenLevelsTarget
-                                            ? (targetPad?.engineType ?? pad.engineType)
-                                            : pad.engineType
-                                        )
-                                            .replace(/^(kick|snare|hihat|modal)-/, '')
-                                            .slice(0, 8)}
-                                    </span>
-                                    <span className="shrink-0">
-                                        {Math.round(
-                                            (sixteenLevelsTarget ? (targetPad?.volume ?? pad.volume) : pad.volume) * 100
-                                        )}
-                                        %
-                                    </span>
-                                </Row>
-                                <div className="h-1.5 rounded-full bg-surface-well">
-                                    <div
-                                        className="h-full rounded-full"
-                                        style={{
-                                            width: sixteenLevelsTarget
-                                                ? `${Math.round(((index + 1) / TOASTER_PAD_COUNT) * 100)}%`
-                                                : `${Math.round(pad.volume * 100)}%`,
-                                            backgroundColor: 'var(--pad-line)',
-                                        }}
-                                    />
-                                </div>
+                                <span
+                                    data-pad-engine=""
+                                    className="min-w-0 truncate text-[8px] tracking-wide uppercase"
+                                    title={engineType}
+                                >
+                                    {engineType.replace(/^(kick|snare|hihat|modal)-/, '').slice(0, 8)}
+                                </span>
                             </Stack>
                         </Stack>
                     </Button>

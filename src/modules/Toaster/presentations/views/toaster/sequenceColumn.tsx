@@ -22,7 +22,7 @@ const LIVE_ONLY_HINT =
 function StepReadout({ deviceId }: { deviceId: string }): ReactElement {
     const currentStep = useToasterPlayhead(deviceId);
     return (
-        <Row align="baseline" className="shrink-0 gap-1.5" data-testid="toaster-step-position">
+        <Row align="baseline" className="shrink-0 gap-1.5" data-testid="toaster-step-readout">
             <span className="text-[11px] text-text-tertiary">Step</span>
             <span className="w-[18px] text-right font-mono text-xs text-text-primary tabular-nums">
                 {currentStep + 1}

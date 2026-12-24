@@ -31,7 +31,7 @@ export const STEP_CELL_CLASSES: Record<StepCellLook, string> = {
     plain: 'border border-[var(--color-border-soft)] bg-surface-raised',
 };
 
-const RESTING_STYLE: CSSProperties = { height: 28 };
+const RESTING_STYLE: CSSProperties = { height: 19 };
 
 export const STEP_CELL_STYLES: Record<StepCellLook, CSSProperties> = {
     current: {

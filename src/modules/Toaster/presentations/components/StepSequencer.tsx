@@ -3,6 +3,7 @@ import { type ReactElement, useRef, useState } from 'react';
 import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
 import { DawMenuButton, DawMenuSectionLabel, DawMenuSeparator } from '#/components/daw/DawMenuParts';
 import { Row } from '#/components/layout';
+import { cn } from '#/utils/Styles/cn';
 import { padColorStyle } from '#/utils/UI/padColors';
 
 import {
@@ -15,10 +16,13 @@ import {
 
 import { StepSequencerCell } from './StepSequencerCell';
 import { StepSequencerRuler } from './StepSequencerRuler';
+import { STEP_NAME_COLUMN_CLASS_NAME } from './stepRowGeometry';
 
 type StepSequencerProps = {
     pattern: Pattern;
     pads: PadState[];
+    /** The row whose name is marked, as the pad being edited. */
+    selectedPadIndex?: number;
     modalVoicing?: ToasterKit['modalVoicing'];
     currentStep: number;
     isPlaying: boolean;
@@ -86,9 +90,29 @@ function getSoundLockEngines(modalVoicing: ToasterKit['modalVoicing']): readonly
     return modalVoicing === 'named' ? NAMED_SOUND_LOCK_ENGINES : BASE_SOUND_LOCK_ENGINES;
 }
 
+function StepRowName({ name, selected }: { name: string; selected: boolean }): ReactElement {
+    return (
+        <span className={cn(STEP_NAME_COLUMN_CLASS_NAME, 'flex')}>
+            <span
+                data-row-name=""
+                title={name}
+                className={cn(
+                    'h-[19px] w-full truncate rounded-micro px-2 text-xs leading-[19px]',
+                    selected
+                        ? 'bg-surface-raised font-[450] text-text-primary shadow-[inset_2px_0_var(--color-device-toaster)]'
+                        : 'text-text-tertiary'
+                )}
+            >
+                {name}
+            </span>
+        </span>
+    );
+}
+
 export const StepSequencer = ({
     pattern,
     pads,
+    selectedPadIndex,
     modalVoicing,
     currentStep,
     isPlaying,
@@ -155,53 +179,38 @@ export const StepSequencer = ({
     }
 
     return (
-        <div className="w-full min-w-fit select-none" onPointerMove={handlePointerMove} onPointerUp={handlePointerUp}>
-            <StepSequencerRuler
-                stepCount={stepCount}
-                stepsPerBar={pattern.stepsPerBar}
-                bars={pattern.bars}
-                currentStep={currentStep}
-                isPlaying={isPlaying}
-            />
-            <div className="px-3 pb-3">
-                {pattern.tracks.map((track) => {
-                    const pad = pads[track.padIndex];
-                    if (!pad) {
-                        return null;
-                    }
+        <div
+            className="flex min-h-full w-full min-w-fit flex-col justify-between gap-[3px] pr-2.5 pb-2.5 select-none"
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUp}
+        >
+            <StepSequencerRuler stepCount={stepCount} currentStep={currentStep} isPlaying={isPlaying} />
+            {pattern.tracks.map((track) => {
+                const pad = pads[track.padIndex];
+                if (!pad) {
+                    return null;
+                }
 
-                    return (
-                        <Row
-                            align="end"
-                            gap={2}
-                            className="pad-tint mb-1"
-                            key={track.padIndex}
-                            style={padColorStyle(pad.color)}
-                        >
-                            <Row gap={2} shrink={false} className="toaster-step-label h-8 w-[88px] rounded-[14px] px-2">
-                                <div className="size-2 rounded-full" style={{ backgroundColor: 'var(--pad-line)' }} />
-                                <span className="truncate text-[9px] font-medium text-foreground">{pad.name}</span>
-                            </Row>
+                return (
+                    <Row className="pad-tint gap-[3px]" key={track.padIndex} style={padColorStyle(pad.color)}>
+                        <StepRowName name={pad.name} selected={track.padIndex === selectedPadIndex} />
 
-                            <Row align="stretch" grow gap={1}>
-                                {track.steps.slice(0, stepCount).map((step, stepIndex) => (
-                                    <StepSequencerCell
-                                        key={stepIndex}
-                                        padIndex={track.padIndex}
-                                        stepIndex={stepIndex}
-                                        padName={pad.name}
-                                        step={step}
-                                        isCurrent={isPlaying && stepIndex === currentStep}
-                                        onPointerDown={handleStepPointerDown}
-                                        onToggle={onToggleStep}
-                                        onOpenMenu={openStepMenu}
-                                    />
-                                ))}
-                            </Row>
-                        </Row>
-                    );
-                })}
-            </div>
+                        {track.steps.slice(0, stepCount).map((step, stepIndex) => (
+                            <StepSequencerCell
+                                key={stepIndex}
+                                padIndex={track.padIndex}
+                                stepIndex={stepIndex}
+                                padName={pad.name}
+                                step={step}
+                                isCurrent={isPlaying && stepIndex === currentStep}
+                                onPointerDown={handleStepPointerDown}
+                                onToggle={onToggleStep}
+                                onOpenMenu={openStepMenu}
+                            />
+                        ))}
+                    </Row>
+                );
+            })}
 
             {menuState && hasContextMenu ? (
                 <DawContextMenuSurface

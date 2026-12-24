@@ -26,19 +26,20 @@ export const PadMixer = ({ pads, onPadParam }: PadMixerProps): ReactElement => {
     );
 
     return (
-        <Row align="stretch" gap={0.5} className="overflow-x-auto pb-1">
+        <Row align="stretch" gap={0.5} className="h-full overflow-x-auto pb-1">
             {pads.slice(0, TOASTER_PAD_COUNT).map((pad, index) => (
                 <Stack
                     align="center"
                     shrink={false}
                     className="pad-tint w-[52px]"
+                    data-mixer-strip=""
                     key={pad.id}
                     style={padColorStyle(pad.color)}
                 >
                     {/* Volume fader track */}
                     <div
-                        className="w-3 rounded-full relative cursor-ns-resize mb-0.5"
-                        style={{ height: 50, backgroundColor: 'rgba(255,255,255,0.04)' }}
+                        className="w-3 min-h-[50px] flex-1 rounded-full relative cursor-ns-resize mb-0.5"
+                        style={{ backgroundColor: 'rgba(255,255,255,0.04)' }}
                         role="slider"
                         tabIndex={0}
                         aria-label={`${pad.name} volume`}
@@ -164,7 +165,10 @@ export const PadMixer = ({ pads, onPadParam }: PadMixerProps): ReactElement => {
                     </Row>
 
                     {/* Name */}
-                    <span className="text-[5px] leading-tight truncate w-full text-center text-foreground">
+                    <span
+                        data-strip-name=""
+                        className="text-[5px] leading-tight truncate w-full text-center text-foreground"
+                    >
                         {pad.name.slice(0, 5)}
                     </span>
                 </Stack>
