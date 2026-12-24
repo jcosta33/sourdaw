@@ -154,6 +154,8 @@ export const PadGrid = ({
                         data-testid={`toaster-pad-${index}`}
                         className={cn(
                             'pad-tint relative min-h-0 min-w-0 items-stretch overflow-hidden rounded-[16px] border whitespace-normal transition-[transform,box-shadow,border-color] select-none',
+                            // The inline shadow would cover a ring drawn as a shadow, so focus is an outline.
+                            'focus-visible:outline-1 focus-visible:outline-ring focus-visible:outline-solid',
                             isFlashing ? 'text-surface-overlay' : 'text-foreground'
                         )}
                         aria-label={ariaLabel}
@@ -165,13 +167,11 @@ export const PadGrid = ({
                                 ? 'var(--pad-line)'
                                 : 'linear-gradient(180deg, var(--pad-body-top), var(--pad-body-bottom))',
                             borderColor:
-                                isSelected && !sixteenLevelsTarget
-                                    ? 'var(--pad-line)'
-                                    : 'color-mix(in srgb, var(--pad-line) 20%, transparent)',
+                                isSelected && !sixteenLevelsTarget ? 'var(--pad-edge)' : 'var(--color-edge-sheet)',
                             boxShadow:
                                 isSelected && !sixteenLevelsTarget
-                                    ? `inset 0 1px 0 rgba(255,255,255,0.12), 0 0 22px ${baseGlow}`
-                                    : 'inset 0 1px 0 rgba(255,255,255,0.08), 0 0 12px color-mix(in srgb, var(--pad-line) 7%, transparent)',
+                                    ? `inset 0 1px 0 var(--color-edge-sheet), 0 0 22px ${baseGlow}`
+                                    : 'inset 0 1px 0 var(--color-edge-sheet), 0 0 12px color-mix(in srgb, var(--pad-line) 7%, transparent)',
                             transform: isFlashing ? 'scale(0.97)' : 'scale(1)',
                         }}
                         onClick={(event) => {
@@ -255,10 +255,7 @@ export const PadGrid = ({
                                     </span>
                                 )}
                                 {!sixteenLevelsTarget && pad.chokeGroup > 0 ? (
-                                    <span
-                                        className="shrink-0 rounded-full border px-1 py-0.5 text-[8px] font-medium"
-                                        style={{ borderColor: 'color-mix(in srgb, var(--pad-line) 33%, transparent)' }}
-                                    >
+                                    <span className="shrink-0 px-[5px] py-[3px] text-[8px] font-medium">
                                         C{pad.chokeGroup}
                                     </span>
                                 ) : null}

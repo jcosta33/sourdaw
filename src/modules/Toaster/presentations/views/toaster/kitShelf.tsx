@@ -26,7 +26,7 @@ function KitPresetButton({
             type="button"
             aria-pressed={active}
             aria-label={`Load kit ${preset.name}`}
-            className="flex-col items-start gap-0.5 wrap-anywhere"
+            className="flex-col items-start gap-0.5 wrap-anywhere focus-visible:outline-1 focus-visible:-outline-offset-1"
             onClick={onSelect}
         >
             <Row justify="between" align="baseline" wrap gap={2} className="w-full">
@@ -47,7 +47,12 @@ export const KitShelf = ({ panel }: PanelSectionProps): ReactElement => (
             placeholder="Find a loaf"
             aria-label="Search Toaster kits"
         />
-        <Stack gap={1} className="min-h-0 flex-1 overflow-auto p-0.5" role="region" aria-label="Kit results">
+        <Stack
+            gap={1}
+            className="min-h-0 flex-1 overflow-auto p-0.5 focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring focus-visible:outline-solid"
+            role="region"
+            aria-label="Kit results"
+        >
             {panel.visiblePresets.map((preset) => (
                 <KitPresetButton
                     key={preset.id}

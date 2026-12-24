@@ -23,7 +23,7 @@ export const PatternWell = ({ panel }: { panel: ToasterPanelModel }): ReactEleme
     <div
         // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- allow keyboard users to focus and scroll the overflow region
         tabIndex={0}
-        className="daw-recess h-full overflow-auto rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-accent-peach)]"
+        className="daw-recess h-full overflow-auto rounded-sm focus-visible:outline-1 focus-visible:outline-ring focus-visible:outline-solid"
         role="region"
         aria-label="Pattern steps"
     >

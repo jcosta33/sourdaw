@@ -63,6 +63,45 @@ describe.each(THEMES)('%s signal colours', (theme) => {
     });
 });
 
+/** A chosen pad's edge: its line colour faded toward the pad's dark ground, as the shipped rule names it. */
+function chosenPadEdge(theme: Theme, pad: string): string {
+    const stylesheet = readFileSync(resolve(process.cwd(), 'src/styles/main.css'), 'utf8');
+    const block = /@utility pad-tint \{([^}]*)\}/u.exec(stylesheet)?.[1] ?? '';
+    const declared =
+        '--pad-edge: color-mix(in oklab, var(--pad-line) var(--pad-edge-share), var(--pad-body-bottom-ground));';
+    if (!block.includes(declared)) {
+        throw new Error('main.css has no readable --pad-edge mix');
+    }
+    const share = Number(readThemeToken(theme, '--pad-edge-share').replace('%', ''));
+    return mixInOklab(padStep(theme, 'line', pad), readThemeToken(theme, '--pad-body-bottom-ground'), share / 100);
+}
+
+describe('chosen pad edge', () => {
+    it.each(['body-top', 'body-bottom'] as const)(
+        "keeps the dark theme's chosen edge at 3:1 or better against the pad's %s",
+        (step) => {
+            for (const pad of PAD_COLORS) {
+                const ratio = contrastRatio(chosenPadEdge('dark', pad), padStep('dark', step, pad));
+                expect(ratio, `${pad} ${step}`).toBeGreaterThanOrEqual(3);
+            }
+        }
+    );
+
+    it("fades the dark theme's weakest chosen edge no further than it needs", () => {
+        const weakest = Math.min(
+            ...PAD_COLORS.map((pad) => contrastRatio(chosenPadEdge('dark', pad), padStep('dark', 'body-top', pad)))
+        );
+
+        expect(weakest).toBeLessThan(3.1);
+    });
+
+    it("leaves the light theme's chosen edge as the line colour", () => {
+        for (const pad of PAD_COLORS) {
+            expect(chosenPadEdge('light', pad)).toBe(padStep('light', 'line', pad));
+        }
+    });
+});
+
 /** One step of a pad colour, mixed as the shipped `pad-tint` rule names it. */
 function padStep(theme: Theme, step: 'line' | 'body-top' | 'body-bottom', pad: string): string {
     const stylesheet = readFileSync(resolve(process.cwd(), 'src/styles/main.css'), 'utf8');

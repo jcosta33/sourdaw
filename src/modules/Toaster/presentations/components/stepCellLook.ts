@@ -25,10 +25,9 @@ export function getStepCellLook({ isCurrent, beatStart, alternateBeat, stepIndex
 
 export const STEP_CELL_CLASSES: Record<StepCellLook, string> = {
     current: 'border border-transparent',
-    'beat-start':
-        'border border-[var(--color-border-soft)] border-l-2 border-l-[var(--color-border-active)] bg-surface-raised',
-    'alternate-beat': 'border border-[var(--color-border-hairline)] bg-surface-well',
-    plain: 'border border-[var(--color-border-soft)] bg-surface-raised',
+    'beat-start': 'border border-[var(--color-edge-sheet)] bg-surface-raised',
+    'alternate-beat': 'border border-[var(--color-edge-sheet)] bg-surface-well',
+    plain: 'border border-[var(--color-edge-sheet)] bg-surface-raised',
 };
 
 const RESTING_STYLE: CSSProperties = { height: 19 };

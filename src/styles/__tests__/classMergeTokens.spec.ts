@@ -37,6 +37,7 @@ const tokensWithoutMerging = [
     '--inset-tint-bottom',
     '--pad-line-share',
     '--pad-line-ink',
+    '--pad-edge-share',
     '--pad-body-top-share',
     '--pad-body-top-ground',
     '--pad-body-bottom-share',

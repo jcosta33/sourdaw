@@ -273,6 +273,7 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
     { name: '--key-label-tone', darkValue: '90%', lightValue: '80%' },
     { name: '--pad-line-share', darkValue: '62%', lightValue: null },
     { name: '--pad-line-ink', darkValue: '#fff0d6', lightValue: '#2a1a0e' },
+    { name: '--pad-edge-share', darkValue: '82%', lightValue: '100%' },
     { name: '--pad-body-top-share', darkValue: '40%', lightValue: '36%' },
     { name: '--pad-body-top-ground', darkValue: '#171412', lightValue: '#d3cec7' },
     { name: '--pad-body-bottom-share', darkValue: '27%', lightValue: '25%' },

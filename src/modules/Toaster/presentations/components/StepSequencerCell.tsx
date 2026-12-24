@@ -45,7 +45,8 @@ export const StepSequencerCell = ({
             data-current={isCurrent ? 'true' : undefined}
             aria-label={getStepCellName(padName, stepIndex, step)}
             title="Click to toggle · Alt-drag up/down to set velocity · Right-click or press L to sound-lock"
-            className={`relative min-w-[19px] flex-1 cursor-pointer rounded-[10px] ${groupMarginClass} ${STEP_CELL_CLASSES[look]}`}
+            // The outline is inset: the well's sticky names and ruler would cover one drawn outside.
+            className={`relative min-w-[19px] flex-1 cursor-pointer rounded-[10px] focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring focus-visible:outline-solid ${groupMarginClass} ${STEP_CELL_CLASSES[look]}`}
             style={STEP_CELL_STYLES[look]}
             {...input}
         >

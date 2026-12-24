@@ -26,7 +26,11 @@ export const PadMixer = ({ pads, onPadParam }: PadMixerProps): ReactElement => {
     );
 
     return (
-        <Row align="stretch" gap={0.5} className="h-full overflow-x-auto pb-1">
+        <Row
+            align="stretch"
+            gap={0.5}
+            className="h-full overflow-x-auto pb-1 focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring focus-visible:outline-solid"
+        >
             {pads.slice(0, TOASTER_PAD_COUNT).map((pad, index) => (
                 <Stack
                     align="center"
@@ -38,7 +42,7 @@ export const PadMixer = ({ pads, onPadParam }: PadMixerProps): ReactElement => {
                 >
                     {/* Volume fader track */}
                     <div
-                        className="w-3 min-h-[50px] flex-1 rounded-full relative cursor-ns-resize mb-0.5"
+                        className="w-3 min-h-[50px] flex-1 rounded-full relative cursor-ns-resize mb-0.5 focus-visible:outline-1 focus-visible:outline-ring focus-visible:outline-solid"
                         style={{ backgroundColor: 'rgba(255,255,255,0.04)' }}
                         role="slider"
                         tabIndex={0}

@@ -260,6 +260,8 @@
     /* A pad's colour is mixed before it is drawn: how much of it each step keeps, and toward what. */
     --pad-line-share: 62%;
     --pad-line-ink: #fff0d6;
+    /* How much of its line colour a chosen pad's edge keeps: the weakest of the pad colours lands at 3:1. */
+    --pad-edge-share: 82%;
     --pad-body-top-share: 40%;
     --pad-body-top-ground: #171412;
     --pad-body-bottom-share: 27%;
@@ -587,6 +589,7 @@
     --color-switch-floor: #c9c4bd;
     --key-label-tone: 80%;
     --pad-line-ink: #2a1a0e;
+    --pad-edge-share: 100%;
     --pad-body-top-share: 36%;
     --pad-body-top-ground: #d3cec7;
     --pad-body-bottom-share: 25%;
