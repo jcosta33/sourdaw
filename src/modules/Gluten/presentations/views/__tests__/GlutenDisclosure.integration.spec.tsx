@@ -169,7 +169,7 @@ const SECTION_CONTROLS = [
     {
         name: 'Advanced',
         sliders: ['Look', 'Color', 'VCA type'],
-        buttons: ['1×', '2×', '4×', 'Delta', 'Match', 'Feedback', 'Feed forward'],
+        buttons: ['1×', '2×', '4×', 'Feedback', 'Feed forward'],
     },
 ] as const;
 
@@ -535,6 +535,9 @@ describe('Gluten complete editor through the real project action', () => {
             }
             for (const button of buttons) {
                 expect(task.getByRole('button', { name: button })).toBeVisible();
+            }
+            for (const key of ['Delta', 'Match']) {
+                expect(screen.getByRole('button', { name: key })).toBeVisible();
             }
             for (const label of ['Ratio', 'Attack', 'Release', 'Knee', 'Makeup', 'Mix']) {
                 expect(primary.getByRole('slider', { name: label })).toBeVisible();

@@ -37,6 +37,7 @@ import { hydrateGlutenDisclosureFromProject } from '../../useCases/hydrateGluten
 import { stepGlutenFactoryPreset } from '../../useCases/stepGlutenFactoryPreset';
 import { ControlCard } from '../components/ControlCard';
 import { GlutenCurve } from '../components/GlutenCurve';
+import { GlutenMonitorKey } from '../components/GlutenMonitorKey';
 import { GrHistory } from '../components/GrHistory';
 import { GrMeter } from '../components/GrMeter';
 import { formatValue } from '../helpers/formatGlutenValue';
@@ -257,8 +258,6 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
     const monitorNotice = cardNotice(currentPatch, [
         [GLUTEN_PARAM_IDS.lookahead, 'Look'],
         [GLUTEN_PARAM_IDS.oversampling, 'Oversampling'],
-        [GLUTEN_PARAM_IDS.deltaListen, 'Delta'],
-        [GLUTEN_PARAM_IDS.gainMatchBypass, 'Match'],
     ]);
     const sidechainNotice = cardNotice(currentPatch, [
         [GLUTEN_PARAM_IDS.scHpfFreq, 'SC HPF'],
@@ -653,30 +652,6 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
             sectionContent = (
                 <Grid gap={3} className="@[43rem]:grid-cols-2">
                     <ControlCard title="Monitoring" detail={monitorNotice}>
-                        <Row wrap gap={1.5}>
-                            <ToggleChip
-                                label="Delta"
-                                active={patch.deltaListen}
-                                accentColor={accentColor}
-                                gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.deltaListen, 'Delta')}
-                                onClick={() =>
-                                    setGlutenParamWithAudio(deviceId, GLUTEN_PARAM_IDS.deltaListen, !patch.deltaListen)
-                                }
-                            />
-                            <ToggleChip
-                                label="Match"
-                                active={patch.gainMatchBypass}
-                                accentColor={accentColor}
-                                gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.gainMatchBypass, 'Match')}
-                                onClick={() =>
-                                    setGlutenParamWithAudio(
-                                        deviceId,
-                                        GLUTEN_PARAM_IDS.gainMatchBypass,
-                                        !patch.gainMatchBypass
-                                    )
-                                }
-                            />
-                        </Row>
                         <Row role="group" aria-label="Oversampling" wrap gap={1.5}>
                             <span className="text-micro uppercase tracking-[0.2em] text-muted-foreground">
                                 Oversampling
@@ -941,6 +916,30 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                             />
                         </div>
                         <GlutenPresetMenu deviceId={deviceId} presetName={patch.name} />
+                    </>
+                }
+                actions={
+                    <>
+                        <GlutenMonitorKey
+                            label="Delta"
+                            pressed={patch.deltaListen}
+                            gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.deltaListen, 'Delta')}
+                            onToggle={() =>
+                                setGlutenParamWithAudio(deviceId, GLUTEN_PARAM_IDS.deltaListen, !patch.deltaListen)
+                            }
+                        />
+                        <GlutenMonitorKey
+                            label="Match"
+                            pressed={patch.gainMatchBypass}
+                            gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.gainMatchBypass, 'Match')}
+                            onToggle={() =>
+                                setGlutenParamWithAudio(
+                                    deviceId,
+                                    GLUTEN_PARAM_IDS.gainMatchBypass,
+                                    !patch.gainMatchBypass
+                                )
+                            }
+                        />
                     </>
                 }
             />

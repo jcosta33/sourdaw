@@ -24,6 +24,17 @@ describe('the Gluten device window', () => {
         expect(presetSlot.getByRole('button', { name: 'Presets' })).toBeVisible();
     });
 
+    it('draws Delta and Match as switches in the title row, with no second copy below it', () => {
+        const { window } = openWindow();
+        const actions = within(window.getByTestId('floating-device-panel-actions-scroller'));
+        fireEvent.click(window.getByRole('button', { name: 'Advanced' }));
+
+        for (const name of ['Delta', 'Match']) {
+            expect(actions.getByRole('button', { name })).toHaveAttribute('aria-pressed', 'false');
+            expect(window.getAllByRole('button', { name })).toHaveLength(1);
+        }
+    });
+
     it('takes focus into the preset list and gives it back, closing the list before the window', async () => {
         const { onClose, window } = openWindow();
         const presets = window.getByRole('button', { name: 'Presets' });
