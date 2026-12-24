@@ -134,7 +134,11 @@ const create_test_model = (): TimelineRenderModel => ({
     timeSignatureDenominator: 4,
 });
 
+/** A call the render pass took: the pipeline set, the vertex buffer bound, or a draw of vertices from a first one. */
+type PassStep = ['pipeline', string] | ['buffer', number] | ['draw', number, number];
+
 type WebGpuMockHandles = {
+    passLog: PassStep[];
     draw: ReturnType<typeof vi.fn>;
     writeBuffer: ReturnType<typeof vi.fn>;
     /** Every `fillText` call made on a rasterised label's OffscreenCanvas 2D context. */
@@ -235,6 +239,7 @@ function install_webgpu_mocks(canvas: HTMLCanvasElement, maxBufferSize = 268_435
         textureId: descriptor?.entries?.[1]?.resource?.textureId,
     }));
 
+    const passLog: PassStep[] = [];
     const boundTextureIds: string[] = [];
     const setBindGroup = vi.fn((_index: number, group?: { textureId?: string }) => {
         if (group?.textureId !== undefined) {
@@ -250,16 +255,24 @@ function install_webgpu_mocks(canvas: HTMLCanvasElement, maxBufferSize = 268_435
     const textQuadWrites: Float32Array[] = [];
     const writeBuffer = vi.fn(
         (
-            buffer?: { bufferIndex?: number },
-            _offset?: number,
+            buffer?: { bufferIndex?: number; size?: number },
+            offset?: number,
             data?: Float32Array,
             dataOffset?: number,
             size?: number
         ) => {
-            if (buffer?.bufferIndex !== textBufferIndex || !data) {
+            if (!data) {
                 return;
             }
-            textQuadWrites.push(data.slice(dataOffset ?? 0, (dataOffset ?? 0) + (size ?? data.length)));
+            // A device rejects a write past the end of its buffer, so the double does.
+            const elements = size ?? data.length - (dataOffset ?? 0);
+            if ((offset ?? 0) + elements * data.BYTES_PER_ELEMENT > (buffer?.size ?? 0)) {
+                throw new Error('a write is larger than its buffer');
+            }
+            if (buffer?.bufferIndex !== textBufferIndex) {
+                return;
+            }
+            textQuadWrites.push(data.slice(dataOffset ?? 0, (dataOffset ?? 0) + elements));
         }
     );
 
@@ -268,9 +281,16 @@ function install_webgpu_mocks(canvas: HTMLCanvasElement, maxBufferSize = 268_435
         destroyedAtSubmit.push(...destroyedTextureIds);
     });
 
+    draw.mockImplementation((vertices: number, _instances: number, first: number) => {
+        passLog.push(['draw', vertices, first]);
+    });
     const render_pass = {
-        setPipeline: vi.fn(),
-        setVertexBuffer: vi.fn(),
+        setPipeline: vi.fn((pipeline: { name: string }) => {
+            passLog.push(['pipeline', pipeline.name]);
+        }),
+        setVertexBuffer: vi.fn((_slot: number, buffer: { bufferIndex: number }) => {
+            passLog.push(['buffer', buffer.bufferIndex]);
+        }),
         setBindGroup,
         draw,
         end: vi.fn(),
@@ -289,9 +309,12 @@ function install_webgpu_mocks(canvas: HTMLCanvasElement, maxBufferSize = 268_435
         }
         return { size, bufferIndex, destroy: vi.fn() };
     });
+    // The renderer makes its rect pipeline first and its text pipeline second.
+    let pipelineSeq = 0;
     const device = {
         createShaderModule: vi.fn(() => ({})),
         createRenderPipeline: vi.fn(() => ({
+            name: pipelineSeq++ === 0 ? 'rects' : 'text',
             getBindGroupLayout: vi.fn(() => ({})),
         })),
         createBuffer,
@@ -355,6 +378,7 @@ function install_webgpu_mocks(canvas: HTMLCanvasElement, maxBufferSize = 268_435
         destroyedTextureIds,
         destroyedAtSubmit,
         textQuadWrites,
+        passLog,
         startFrameRecording: () => {
             boundTextureIds.length = 0;
             destroyedAtSubmit.length = 0;
@@ -403,6 +427,9 @@ type DecodedRect = {
     y2: number;
     rgb: number[];
     alpha: number;
+    /** The colour and alpha of its bottom left vertex, which a gradient sets apart from the first. */
+    footRgb: number[];
+    footAlpha: number;
     /** Both sides vertical and the top level: a rectangle rather than a sloped stroke or triangle. */
     upright: boolean;
     /** Top left, top right, bottom left and bottom right, as the quad was written. */
@@ -443,6 +470,8 @@ function decode_rects(handles: WebGpuMockHandles, canvas: HTMLCanvasElement): De
             y2: device_px(((1 - data[base + 13]!) / 2) * canvas.height),
             rgb: [2, 3, 4].map((channel) => Math.round(data[base + channel]! * 255)),
             alpha: data[base + 5]!,
+            footRgb: [14, 15, 16].map((channel) => Math.round(data[base + channel]! * 255)),
+            footAlpha: data[base + 17]!,
             upright: data[base] === data[base + 12] && data[base + 1] === data[base + 7],
             corners: [0, 6, 12, 24].map((vertex) => [
                 device_px(((data[base + vertex]! + 1) / 2) * canvas.width),
@@ -555,18 +584,23 @@ describe('createWebGpuRenderer clip name labels', () => {
         // The variation lane spans 40..64 and the clip starts 1 px under its top; its 1 px top edge follows the corner.
         const edge = readTimelinePalette().clipInk('#336699', 'rest').edge.rgba;
         expect(rects_in(rects, edge)).toContainEqual(expect.objectContaining({ x1: 51, y1: 41, x2: 148, y2: 42 }));
+        // The body ends 2 px over the lane's foot, its last row in by the corner.
+        expect(rects).toContainEqual(expect.objectContaining({ x1: 50, y1: 42, x2: 149, y2: 61 }));
+        expect(rects).toContainEqual(expect.objectContaining({ x1: 51, y1: 61, x2: 148, y2: 62 }));
         const backing = rects.findIndex(
             (rect) => rect.x1 === 0 && rect.x2 === 400 && rect.y1 === 64 && rect.y2 === 104
         );
         expect(rects[backing]).toMatchObject({ rgb: [223, 217, 208], alpha: 1 });
         const gridBar = readTimelinePalette().gridBar.rgba;
         const grid = rects.indexOf(rects_in(rects, gridBar)[0]!);
+        expect(rects[grid]).toMatchObject({ x1: 0, y1: 0, x2: 1, y2: 128 });
         expect(grid).toBeGreaterThan(backing);
         const stroke = rects.findIndex((rect) => rect.x1 === 0 && rect.y1 === 83 && rect.y2 === 85);
         expect(stroke).toBeGreaterThan(grid);
         expect(rects[stroke]).toMatchObject({ rgb: [66, 131, 145], alpha: 1 });
         expect(rects[stroke]?.x2).toBeCloseTo(4);
         expect(rects_in(rects, edge)).toContainEqual(expect.objectContaining({ x1: 51, y1: 105, x2: 148, y2: 106 }));
+        expect(rects).toContainEqual(expect.objectContaining({ x1: 51, y1: 125, x2: 148, y2: 126 }));
     });
 
     it('skips the label when the clip is too narrow to hold any text', async () => {
@@ -2356,6 +2390,9 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
         expect(backdrop[0]!.y2).toBeCloseTo(frame.contentTop + frame.contentHeight, 3);
         // The octave from middle C is twelve rows, ruled by thirteen lines.
         expect(pitch_lines(rects)).toHaveLength(13);
+        // Half the lane ink over the clip body, and the lines in the grid ink as it is, which is opaque.
+        expect(backdrop[0]!.alpha).toBeCloseTo(0.5);
+        expect(pitch_lines(rects).every((line) => line.alpha === 1)).toBe(true);
     });
 
     it.each([0.8, 1, 1.25, 1.5, 2])('rules the pitch rows on whole device pixels at ratio %d', async (dpr) => {
@@ -2899,6 +2936,92 @@ describe('createWebGpuRenderer frame composition', () => {
         expect(ground).toHaveLength(1);
     });
 
+    it('draws a selected row with the same shapes and inks as an unselected one', async () => {
+        const tracks = () => [track_of('a', 0, [clip_at('a', 0, 4)]), track_of('b', 1, [clip_at('b', 0, 4)])];
+
+        const selected = await render(tracks(), 96, { selectedTrackId: 'a' });
+        const unselected = await render(tracks(), 96, { selectedTrackId: null });
+
+        expect(selected.rects).toEqual(unselected.rects);
+    });
+
+    it('binds, sets and draws the rows, their lane names, the clips, their names and the takes in that order', async () => {
+        const laned = {
+            ...track_of('t', 0, [clip_at('c', 2, 6)]),
+            variationLanes: [{ id: 'v', name: 'Alt', clips: [] }],
+        };
+        const take = { id: 'take', clipId: 'c', name: 'Take A', startBeat: 2, endBeat: 6, selected: true };
+        mocks.takeLanes = { lanes: [{ id: 'lane-t', trackId: 't', takes: [take], activeCompRegions: [] }] };
+
+        const { handles, rects } = await render([laned], 96);
+
+        const steps = handles.passLog.map(([kind, value]) => (kind === 'draw' ? kind : `${kind} ${value}`));
+        const quads = ['pipeline rects', 'buffer 0', 'draw'];
+        const label = ['pipeline text', 'buffer 1', 'draw'];
+        expect(steps).toEqual([...quads, ...label, ...quads, ...label, ...quads, ...label, ...quads]);
+        // Each label draw takes the next quad of the text buffer; the rect draws take the rest in turn.
+        const draws = handles.passLog.filter((step) => step[0] === 'draw');
+        const labelDraws = draws.filter((_step, index) => index % 2 === 1);
+        expect(labelDraws).toEqual([
+            ['draw', 6, 0],
+            ['draw', 6, 6],
+            ['draw', 6, 12],
+        ]);
+        const rectDraws = draws.filter((_step, index) => index % 2 === 0);
+        let next = 0;
+        for (const [, vertices, first] of rectDraws) {
+            expect(first).toBe(next);
+            next += vertices as number;
+        }
+        expect(next).toBe(rects.length * 6);
+        expect(handles.labelFillText.mock.calls.map(([text]) => text)).toEqual(['Alt', 'c', 'Take A']);
+        mocks.takeLanes = { lanes: [] };
+    });
+
+    it('places the empty-row hint and a clip name each at its own spot', async () => {
+        const { handles } = await render([track_of('empty', 0, []), track_of('t', 1, [clip_at('c', 2, 6)])], 96);
+
+        const quads = handles.textQuadWrites.at(-1)!;
+        const origin = (quad: number) => [
+            Math.round(((quads[quad * 24]! + 1) / 2) * 1600),
+            Math.round(((1 - quads[quad * 24 + 1]!) / 2) * 96),
+        ];
+        expect(handles.labelFillText.mock.calls.map(([text]) => text)).toEqual([
+            'Drop audio/MIDI here or use Draw tool',
+            'c',
+        ]);
+        expect(quads).toHaveLength(2 * 24);
+        // The hint starts 8 px in, its baseline 4 px under the row's middle. The name stands in the clip,
+        // which starts at x 50 in the second row.
+        expect(origin(0)).toEqual([8, 48 / 2 + 4 - CLIP_LABEL_ASCENT_CSS_PX]);
+        const [nameX, nameY] = origin(1);
+        expect(nameX).toBe(50 + CLIP_LABEL_INSET_CSS_PX);
+        expect(nameY).toBeGreaterThan(48);
+        expect(nameY).toBeLessThan(48 + 18);
+    });
+
+    it('shades a resting body from its top ink to its foot ink', async () => {
+        const { rects } = await render([track_of('t', 0, [clip_at('c', 2, 6)])], 48);
+
+        const { bodyTop, bodyBottom, edge } = readTimelinePalette().clipInk('#336699', 'rest');
+        // The body is y 1 to 47 less the gap, the top line its first px; the middle runs from there to the corner.
+        const middle = rects.find((rect) => rect.x1 === 50 && rect.x2 === 149 && rect.y1 === 2)!;
+        const foot = rects.find((rect) => rect.x1 === 51 && rect.x2 === 148 && rect.y2 === 46)!;
+        const height = 45;
+        const mixed = (share: number) =>
+            [0, 1, 2].map((channel) =>
+                Math.round(
+                    (bodyTop.rgba[channel]! + (bodyBottom.rgba[channel]! - bodyTop.rgba[channel]!) * share) * 255
+                )
+            );
+        expect(rects_in(rects, edge.rgba)).toContainEqual(expect.objectContaining({ y1: 1, y2: 2 }));
+        expect(middle.rgb).toEqual(mixed(1 / height));
+        expect(middle.footRgb).toEqual(mixed((height - 1) / height));
+        expect(foot.footRgb).toEqual(channels_of(bodyBottom.rgba));
+        expect(middle.alpha).toBeCloseTo(bodyTop.rgba[3]);
+        expect(foot.footAlpha).toBeCloseTo(bodyBottom.rgba[3]);
+    });
+
     describe('transport loop range', () => {
         const previous_transport = transportStore.value;
         const set_loop = (isLooping: boolean) => {
@@ -3373,6 +3496,21 @@ describe('createWebGpuRenderer vertex budget', () => {
         expect(ring).toContainEqual(expect.objectContaining({ x1: 0, y1: 2, x2: 399, y2: 2.5 }));
     });
 
+    it('draws from the buffer it last wrote once a frame outgrows the first', async () => {
+        const { handles, draw } = await renderer_on(1728, 960);
+
+        draw(audio_rows(24), { pixelsPerBeat: 108 });
+
+        const written = handles.writeBuffer.mock.calls
+            .map((call: unknown[]) => call[0] as { bufferIndex: number })
+            .filter((buffer) => buffer.bufferIndex !== 1)
+            .at(-1)!;
+        const rectBinds = handles.passLog.filter((step) => step[0] === 'buffer' && step[1] !== 1);
+        expect(written.bufferIndex).toBeGreaterThan(1);
+        expect(rectBinds.length).toBeGreaterThan(0);
+        expect(rectBinds.every((step) => step[1] === written.bufferIndex)).toBe(true);
+    });
+
     it('gives lane text slots of its own, so clip names keep all 512', async () => {
         const { handles, draw } = await renderer_on(1600, 640);
         const clips = Array.from({ length: 520 }, (_, index) => {
@@ -3560,6 +3698,30 @@ describe('createWebGpuRenderer rows, outlines and playhead', () => {
             }
         }
     );
+
+    it('rings all four sides of a selected clip and draws both resize handles', async () => {
+        const clip = full_width_clip('c', { startBeat: 2, endBeat: 6, audioBufferId: undefined });
+
+        const { rects } = await frame([one_clip_track(0, 40, clip)], { selectedClipIds: ['c'] });
+
+        // The body is x 50 to 149, y 1 to 38; the ring is 1.5 px of it, and follows the corner rows.
+        const shape = ({ x1, y1, x2, y2 }: DecodedRect) => [x1, y1, x2, y2];
+        expect(rects_in(rects, lit(), 1).map(shape)).toEqual(
+            expect.arrayContaining([
+                [51, 1, 148, 2],
+                [50, 2, 149, 2.5],
+                [50, 36.5, 149, 37],
+                [51, 37, 148, 38],
+                [50, 2.5, 51.5, 36.5],
+                [147.5, 2.5, 149, 36.5],
+            ])
+        );
+        // Each handle is 4 px wide, two fifths of the body tall, 1 px in from its end.
+        expect(rects_in(rects, lit(), 0.8).map(shape)).toEqual([
+            [51, 12.1, 55, 26.9],
+            [144, 12.1, 148, 26.9],
+        ]);
+    });
 
     it('marches the dashes of a generating clip around it, as the dashed path of Canvas runs', async () => {
         const clip = full_width_clip('c', { startBeat: 2, endBeat: 6, audioBufferId: undefined, generating: true });
