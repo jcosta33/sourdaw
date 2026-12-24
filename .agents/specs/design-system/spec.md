@@ -55,8 +55,7 @@ line.
 - Sheet, a panel, bar, strip, dialog, or menu: a quiet top-to-bottom tone from
   `--surface-plate-top` to `--surface-base` with one fine light edge, and no bezel or thick frame.
   Only floating sheets carry a drop shadow, through `--shadow-sheet-*`. Menus and dialogs are the
-  same metal, separated by the dark around them rather than
-  a lighter tone.
+  same metal, separated by the dark around them rather than a lighter tone.
 - Raised, a header or lip pressed up out of the same sheet: the same metal, at most
   one step lighter, with a fine light top edge, and no outline all round, shadow beneath, or change
   of metal colour.

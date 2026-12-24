@@ -42,7 +42,7 @@ These rules bind shared tokens and new work. Older shared styles do not all foll
 
 The slider slot keeps one contrasting line on purpose, so that its empty part stays visible. In light it runs along the upper edge, or the left one when the slider stands, and is read against the panel. In dark it runs along the middle and is read against the slot.
 
-Compose shadows from the colour tokens (`--color-recess-cut`, `--color-shadow-edge`, `--color-light-edge`, `--color-cast-shadow`), never from literal colours, so both themes follow. The sheet shadow values (`--shadow-sheet-*`) are the one literal-colour exception. The light theme uses the same construction.
+Compose shadows from the colour tokens (`--color-recess-cut`, `--color-shadow-edge`, `--color-light-edge`, `--color-cast-shadow`), never from literal colours, so both themes follow. Some existing shadows still write literal colours in `tokens.css`: the sheet shadows (`--shadow-sheet-*`), the recess and seam (`--shadow-recess`, `--shadow-seam`), and the knob, slider and fader caps (`--shadow-knob-cap`, `--shadow-slider-cap`, `--shadow-fader-cap`). The light theme uses the same construction.
 
 ## Colour meanings
 
