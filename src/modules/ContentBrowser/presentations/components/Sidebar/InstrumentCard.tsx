@@ -139,7 +139,7 @@ export const GRAND_BOULE_THEME: InstrumentCardTheme = {
 };
 
 export const CRUST_THEME: InstrumentCardTheme = {
-    button: 'border-[var(--color-accent-copper)]/30 bg-gradient-to-br from-[var(--color-accent-copper)]/10 via-surface-raised to-[var(--color-accent-copper)]/5 hover:border-[var(--color-accent-copper)]/50 hover:from-[var(--color-accent-copper)]/15',
+    button: 'bg-gradient-to-br from-[var(--color-accent-copper)]/10 via-surface-raised to-[var(--color-accent-copper)]/5 hover:from-[var(--color-accent-copper)]/15',
     iconBox:
         'bg-[var(--color-accent-copper)]/20 border-[var(--color-accent-copper)]/20 shadow-[0_0_12px_rgba(184,136,104,0.15)]',
     iconColor: 'text-[var(--color-accent-copper)]',
