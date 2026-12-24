@@ -42,7 +42,7 @@ export const StepSequencerRuler = ({ stepCount, currentStep, isPlaying }: StepSe
     const stepIndices = Array.from({ length: Math.max(0, stepCount) }, (_, index) => index);
 
     return (
-        <div data-testid="toaster-step-header" className="sticky top-0 z-10 bg-(--color-recess-floor) pt-2">
+        <div data-testid="toaster-step-header" className="sticky top-0 z-10 -mr-2.5 bg-(--color-recess-floor) pt-2 pr-2.5">
             <Row data-testid="toaster-step-ruler" className="h-[15px] gap-[3px]">
                 <span aria-hidden="true" className={STEP_NAME_COLUMN_CLASS_NAME} />
                 {stepIndices.map((stepIndex) => (
