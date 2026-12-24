@@ -1,15 +1,17 @@
 /**
  * Time-domain warp and audio-rate modulation.
  */
-import { type ComponentProps, type ReactElement } from 'react';
+import { type ReactElement } from 'react';
 
 import { DawKeySlot } from '#/components/daw/DawKeySlot';
-import { DeviceControlReason } from '#/components/daw/DeviceControlReason';
-import { DeviceKnob } from '#/components/daw/DeviceKnob';
 import { RotaryKnob, type RotaryKnobComponent } from '#/components/daw/RotaryKnob';
 import { Button } from '#/components/ui/button';
 
 import { AUDIO_MOD_TARGET_NAMES, WARP_MODE_NAMES } from '../../models/FermenterPatch';
+
+import { formatPercent, speakPercent } from './knobValueText';
+import { PartName } from './PartName';
+import { ReasonKnob } from './ReasonKnob';
 
 type WarpSectionProps = {
     warpMode: number;
@@ -41,36 +43,9 @@ const formatAudioModRate = (rate: number): string => {
     return `${(rate / 1000).toFixed(1)} kHz`;
 };
 
-const formatPercent = (value: number): string => `${Math.round(value * 100)}%`;
-
-// What a knob says where its print rounds a step away: a fine step, or any step of a rate printed in kHz.
+// What the knob says where a rate printed in kHz rounds a step away.
 const speakAudioModRate = (rate: number): string =>
     rate < 20 ? formatAudioModRate(rate) : `${Number(rate.toFixed(1))} Hz`;
-const speakPercent = (value: number): string => `${Number((value * 100).toFixed(1))}%`;
-
-type WarpKnobProps = Omit<ComponentProps<typeof DeviceKnob>, 'size' | 'tone' | 'dimmed' | 'aria-describedby'> & {
-    /** Why the knob has no effect now, or null while it has one. */
-    reason: string | null;
-};
-
-/** A knob that dims and says why while it has no effect, and can still be set. */
-const WarpKnob = ({ reason, ...knobProps }: WarpKnobProps): ReactElement => (
-    <DeviceControlReason reason={reason}>
-        {(reasonId) => (
-            <DeviceKnob
-                {...knobProps}
-                dimmed={reason !== null}
-                aria-describedby={reasonId}
-                size="panel-sm"
-                tone="fermenter"
-            />
-        )}
-    </DeviceControlReason>
-);
-
-const PartName = ({ children }: { children: string }): ReactElement => (
-    <h3 className="text-xs font-medium leading-4 text-text-primary">{children}</h3>
-);
 
 type WarpControlsProps = Pick<WarpSectionProps, 'warpMode' | 'warpAmount' | 'onParam'>;
 
@@ -82,7 +57,7 @@ const WarpControls = ({ warpMode, warpAmount, onParam }: WarpControlsProps): Rea
             <PartName>Warp</PartName>
             <div className="flex items-center gap-3.5">
                 <div className="flex w-[76px] shrink-0 justify-center">
-                    <WarpKnob
+                    <ReasonKnob
                         reason={reason}
                         rotaryKnob={WarpAmountKnob}
                         name="Amount"
@@ -156,7 +131,7 @@ const AudioModControls = ({
                 {/* One flex item, so that a narrow window never leaves one knob alone on a line. */}
                 <div className="flex gap-2">
                     <div className="flex w-[58px] justify-center">
-                        <WarpKnob
+                        <ReasonKnob
                             reason={reason}
                             rotaryKnob={RateKnob}
                             name="Rate"
@@ -171,7 +146,7 @@ const AudioModControls = ({
                         />
                     </div>
                     <div className="flex w-[58px] justify-center">
-                        <WarpKnob
+                        <ReasonKnob
                             reason={reason}
                             rotaryKnob={DepthKnob}
                             name="Depth"

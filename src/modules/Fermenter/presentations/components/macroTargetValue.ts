@@ -35,7 +35,8 @@ function withMinusSign(text: string): string {
     return text.replace('-', MINUS);
 }
 
-function signed(shown: number, digits: string): string {
+/** The digits of a shown number with its sign: "+" above zero, a true minus sign below. */
+export function signed(shown: number, digits: string): string {
     const sign = shown > 0 ? '+' : '';
     return withMinusSign(`${sign}${digits}`);
 }
