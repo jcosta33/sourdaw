@@ -115,12 +115,12 @@ describe('the Gluten preset list', () => {
         expect(kind).toHaveClass('text-text-tertiary');
     });
 
-    it('presses the current row in under a bright name, with the row hover still on it', () => {
+    it('presses the current row in under a bright name', () => {
         const list = renderOpenList('Gentle Glue');
         const current = row(list, /Gentle Glue/);
         const [name, settings, kind] = Array.from(current.children);
 
-        expect(current).toHaveClass('daw-recess', 'hover:bg-surface-raised/60', 'focus-visible:outline-2');
+        expect(current).toHaveClass('daw-recess', 'focus-visible:outline-2');
         expect(row(list, /Bus Glue/)).not.toHaveClass('daw-recess');
         expect(name).toHaveClass('text-text-primary');
         expect(name).not.toHaveClass('text-text-secondary');

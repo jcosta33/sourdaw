@@ -2,7 +2,6 @@ import { type ReactElement, useState } from 'react';
 
 import { DawKeySlot } from '#/components/daw/DawKeySlot';
 import { DawSearchInput } from '#/components/daw/DawSearchInput';
-import { HOVER_ROW_CLASS_NAME } from '#/components/daw/rowState';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '#/components/ui/popover';
@@ -53,8 +52,6 @@ type PresetRowProps = { deviceId: string; preset: GlutenPreset; current: boolean
 
 const PresetRow = ({ deviceId, preset, current }: PresetRowProps): ReactElement => {
     const nameTone = current ? 'text-text-primary' : 'text-text-secondary';
-    // The shared row look gives a chosen row no hover; this list's current row keeps it.
-    const currentHover = current ? HOVER_ROW_CLASS_NAME : undefined;
 
     return (
         <Button
@@ -63,7 +60,7 @@ const PresetRow = ({ deviceId, preset, current }: PresetRowProps): ReactElement 
             variant="row"
             size="sm"
             aria-pressed={current}
-            className={cn('col-span-3 grid grid-cols-subgrid gap-x-3', currentHover)}
+            className="col-span-3 grid grid-cols-subgrid gap-x-3"
             onClick={() => {
                 void selectGlutenFactoryPreset(deviceId, preset.id);
             }}
