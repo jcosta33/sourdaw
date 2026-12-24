@@ -1,7 +1,15 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { registerToasterDevice, resetToasterDeviceLifecycleState, toasterStore } from '../../../stores/toasterStore';
+import { defaultGrooveTemplateState, grooveTemplateStore } from '#/modules/MIDI/stores';
+
+import { createDefaultKit } from '../../../models/ToasterKit';
+import {
+    registerToasterDevice,
+    resetToasterDeviceLifecycleState,
+    toasterStore,
+    updateKit,
+} from '../../../stores/toasterStore';
 import { ToasterPanel } from '../ToasterPanel';
 
 const mocks = vi.hoisted(() => ({
@@ -9,7 +17,14 @@ const mocks = vi.hoisted(() => ({
     assignToasterPatternGroove: vi.fn<(input: unknown) => Promise<void>>(),
     copyMorphTargetPattern: vi.fn<(deviceId: string) => Promise<boolean>>(),
     exportPatternToTimeline: vi.fn<(deviceId: string) => Promise<{ ok: false; message: string }>>(),
+    setMorphTarget: vi.fn<(deviceId: string, targetPatternId: string | null) => Promise<boolean>>(),
+    toggleMorph: vi.fn<(deviceId: string) => Promise<boolean>>(),
+    setMorphPosition: vi.fn<(deviceId: string, position: number) => Promise<boolean>>(),
 }));
+
+vi.mock('../../../useCases/setMorphPosition/setMorphTarget', () => ({ setMorphTarget: mocks.setMorphTarget }));
+vi.mock('../../../useCases/setMorphPosition/toggleMorph', () => ({ toggleMorph: mocks.toggleMorph }));
+vi.mock('../../../useCases/setMorphPosition/setMorphPosition', () => ({ setMorphPosition: mocks.setMorphPosition }));
 
 vi.mock('../../../useCases/exportPatternToTimeline', () => ({
     exportPatternToTimeline: mocks.exportPatternToTimeline,
@@ -31,6 +46,40 @@ function renderPanel(): void {
     render(<ToasterPanel deviceId={DEVICE_ID} />);
 }
 
+/** A second pattern, B1, as the morph target of the first. */
+function addMorphTarget(): void {
+    const kit = createDefaultKit();
+    const [first] = kit.patterns;
+    if (!first) {
+        throw new Error('The default kit has a pattern');
+    }
+    act(() =>
+        updateKit(DEVICE_ID, {
+            patterns: [first, { ...first, id: 'B1', name: 'Pattern B1' }],
+            morph: { enabled: false, targetPatternId: 'B1', position: 0 },
+        })
+    );
+}
+
+function templateId(name: string): string {
+    const template = defaultGrooveTemplateState.templates.find((candidate) => candidate.name === name);
+    if (!template) {
+        throw new Error(`There is no groove template called ${name}`);
+    }
+    return template.id;
+}
+
+function assignStoredGroove(name: string): void {
+    act(() =>
+        grooveTemplateStore.set({
+            ...defaultGrooveTemplateState,
+            assignments: [
+                { consumerType: 'toaster-pattern', consumerId: 'A1', templateId: templateId(name), amount: 1 },
+            ],
+        })
+    );
+}
+
 function amountBox(): HTMLElement {
     return screen.getByRole('spinbutton', { name: 'Pattern groove amount' });
 }
@@ -46,12 +95,16 @@ describe('Toaster footer tools', () => {
         vi.clearAllMocks();
         mocks.assignToasterPatternGroove.mockResolvedValue();
         mocks.copyMorphTargetPattern.mockResolvedValue(true);
+        mocks.setMorphTarget.mockResolvedValue(true);
+        mocks.toggleMorph.mockResolvedValue(true);
+        mocks.setMorphPosition.mockResolvedValue(true);
         toasterStore.set({});
         resetToasterDeviceLifecycleState();
     });
 
     afterEach(() => {
         cleanup();
+        grooveTemplateStore.set(defaultGrooveTemplateState);
         toasterStore.set({});
         resetToasterDeviceLifecycleState();
     });
@@ -92,6 +145,15 @@ describe('Toaster footer tools', () => {
         expect(mocks.applyEuclideanToTrack).toHaveBeenCalledWith(DEVICE_ID, 0, 5, 12, 0);
     });
 
+    it('fills the pad that is selected, not the first', () => {
+        renderPanel();
+        fireEvent.click(screen.getByTestId('toaster-pad-2'));
+
+        fireEvent.click(screen.getByRole('button', { name: 'Toast it' }));
+
+        expect(mocks.applyEuclideanToTrack).toHaveBeenCalledWith(DEVICE_ID, 2, 4, 16, 0);
+    });
+
     it('holds Euclid hits to 0 through 32 and steps to 1 through 64', () => {
         renderPanel();
         const hits = screen.getByRole('spinbutton', { name: 'Hits' });
@@ -102,6 +164,126 @@ describe('Toaster footer tools', () => {
 
         expect(hits).toHaveValue(32);
         expect(steps).toHaveValue(1);
+
+        fireEvent.change(hits, { target: { value: '-3' } });
+        fireEvent.change(steps, { target: { value: '99' } });
+
+        expect(hits).toHaveValue(0);
+        expect(steps).toHaveValue(64);
+    });
+
+    it.each(['a drag', 'arrow keys'])('writes no groove when %s bring the amount back to where it began', (by) => {
+        renderPanel();
+        const amount = amountBox();
+
+        if (by === 'a drag') {
+            fireEvent.pointerDown(amount, { button: 0, pointerId: 1, clientY: 100 });
+            fireEvent.pointerMove(amount, { pointerId: 1, clientY: 220 });
+            fireEvent.pointerMove(amount, { pointerId: 1, clientY: 100 });
+            fireEvent.pointerUp(amount, { pointerId: 1 });
+        } else {
+            fireEvent.keyDown(amount, { key: 'ArrowDown' });
+            fireEvent.keyDown(amount, { key: 'ArrowUp' });
+            fireEvent.keyUp(amount, { key: 'ArrowUp' });
+        }
+
+        expect(amount).toHaveValue('100%');
+        expect(mocks.assignToasterPatternGroove).not.toHaveBeenCalled();
+    });
+
+    it('drops an Escaped drag for good and keeps the press from the kit list', () => {
+        renderPanel();
+        fireEvent.click(screen.getByRole('button', { name: 'Kits' }), { detail: 1 });
+        const amount = amountBox();
+        fireEvent.pointerDown(amount, { button: 0, pointerId: 1, clientY: 100 });
+        fireEvent.pointerMove(amount, { pointerId: 1, clientY: 220 });
+
+        const unhandled = fireEvent.keyDown(amount, { key: 'Escape' });
+        fireEvent.pointerMove(amount, { pointerId: 1, clientY: 260 });
+
+        expect(unhandled).toBe(false);
+        expect(amount).toHaveValue('100%');
+        expect(screen.getByRole('textbox', { name: 'Search Toaster kits' })).toBeInTheDocument();
+    });
+
+    it('assigns the groove that is chosen, at the amount it has', () => {
+        renderPanel();
+
+        fireEvent.change(screen.getByRole('combobox', { name: 'Pattern groove template' }), {
+            target: { value: templateId('Light Swing') },
+        });
+
+        expect(mocks.assignToasterPatternGroove.mock.calls).toEqual([
+            [{ deviceId: DEVICE_ID, patternId: 'A1', templateId: templateId('Light Swing'), amount: 1 }],
+        ]);
+    });
+
+    it('names the assigned groove, so a change from one to another is new text', () => {
+        renderPanel();
+        assignStoredGroove('Light Swing');
+        expect(screen.getByRole('status')).toHaveTextContent('Light Swing is compatible with this pattern.');
+
+        assignStoredGroove('Heavy Swing');
+
+        expect(screen.getByRole('status')).toHaveTextContent('Heavy Swing is compatible with this pattern.');
+    });
+
+    it('sends the morph target, on and off, and position that are chosen', () => {
+        renderPanel();
+        addMorphTarget();
+        const target = screen.getByRole('combobox', { name: 'Morph B target' });
+
+        fireEvent.change(target, { target: { value: '' } });
+        fireEvent.change(target, { target: { value: 'B1' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Morph off' }));
+        fireEvent.keyDown(screen.getByRole('spinbutton', { name: 'Morph position' }), { key: 'PageUp' });
+
+        expect(mocks.setMorphTarget.mock.calls).toEqual([
+            [DEVICE_ID, null],
+            [DEVICE_ID, 'B1'],
+        ]);
+        expect(mocks.toggleMorph.mock.calls).toEqual([[DEVICE_ID]]);
+        expect(mocks.setMorphPosition.mock.calls).toEqual([[DEVICE_ID, 0.1]]);
+    });
+
+    it('shows the written morph position again after the panel is mounted anew', () => {
+        mocks.setMorphPosition.mockImplementation(async (deviceId, position) => {
+            updateKit(deviceId, { morph: { enabled: false, targetPatternId: 'B1', position } });
+            return true;
+        });
+        renderPanel();
+        addMorphTarget();
+        const position = screen.getByRole('spinbutton', { name: 'Morph position' });
+        fireEvent.change(position, { target: { value: '40' } });
+        act(() => {
+            fireEvent.keyDown(position, { key: 'Enter' });
+        });
+
+        cleanup();
+        render(<ToasterPanel deviceId={DEVICE_ID} />);
+
+        expect(screen.getByRole('spinbutton', { name: 'Morph position' })).toHaveValue('40%');
+    });
+
+    it('gives a message its own row where the keys leave it little room, and moves nothing without one', async () => {
+        mocks.copyMorphTargetPattern.mockResolvedValue(false);
+        renderPanel();
+        const readout = screen.getByTestId('toaster-step-readout');
+        expect(readout).not.toHaveClass('@max-[600px]:ml-auto');
+        const target = screen.getByRole('combobox', { name: 'Morph B target' });
+        const copy = within(target).getByRole('option', { name: 'Copy this pattern as B' });
+
+        await act(async () => {
+            fireEvent.change(target, { target: { value: copy.getAttribute('value') } });
+        });
+
+        expect(screen.getByRole('alert').parentElement).toHaveClass(
+            '@max-[600px]:order-last',
+            '@max-[600px]:basis-full',
+            '@min-[936px]:@max-[1014px]:order-last',
+            '@min-[936px]:@max-[1014px]:basis-full'
+        );
+        expect(readout).toHaveClass('@max-[600px]:ml-auto', '@min-[936px]:@max-[1014px]:ml-auto');
     });
 
     it('commits one groove assignment when a drag on the amount ends', () => {
@@ -204,7 +386,7 @@ describe('Toaster footer tools', () => {
         expect(screen.getByRole('status')).toBeEmptyDOMElement();
     });
 
-    it('wraps the messages, newest kind first, with the lasting morph one last', async () => {
+    it('wraps the messages in a fixed order: To timeline, then groove, then morph', async () => {
         mocks.copyMorphTargetPattern.mockResolvedValue(false);
         mocks.assignToasterPatternGroove.mockRejectedValue(new Error('assignment failed'));
         mocks.exportPatternToTimeline.mockResolvedValue({ ok: false, message: 'Nothing to write.' });
@@ -237,7 +419,7 @@ describe('Toaster footer tools', () => {
         renderPanel();
         const target = screen.getByRole('combobox', { name: 'Morph B target' });
         const copy = within(target).getByRole('option', { name: 'Copy this pattern as B' });
-        expect(screen.queryByRole('spinbutton', { name: 'Position' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('spinbutton', { name: 'Morph position' })).not.toBeInTheDocument();
 
         fireEvent.change(target, { target: { value: copy.getAttribute('value') } });
 

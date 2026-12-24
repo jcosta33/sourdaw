@@ -402,6 +402,10 @@ async function commitGrooveAmount(context: ToasterActionContext): Promise<void> 
         return;
     }
     context.ui.setGrooveAmountPreview(null);
+    // An amount that came back to where it began leaves the assignment, and the undo history, alone.
+    if (Math.round(preview.value * 100) === Math.round(context.assignedGrooveAmount * 100)) {
+        return;
+    }
     await assignGroove(context, context.assignedGrooveTemplateId, preview.value);
 }
 

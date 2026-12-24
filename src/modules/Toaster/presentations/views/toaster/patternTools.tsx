@@ -149,7 +149,7 @@ function MorphControls({ panel }: PanelSectionProps): ReactElement {
                 {morph.enabled ? 'On' : 'Off'}
             </Button>
             <PercentBox
-                label="Position"
+                label="Morph position"
                 value={morph.position}
                 disabled={isTargetUnavailable}
                 description={MORPH_EDIT_HINT}
