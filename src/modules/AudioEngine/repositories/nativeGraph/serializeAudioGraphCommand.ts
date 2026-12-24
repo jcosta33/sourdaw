@@ -81,7 +81,7 @@ import {
 } from './serializeSessionCommand';
 import {
     serializeVcaCommand,
-    VCA_COMMAND_KINDS,
+    VCA_COMMAND_SET,
     type AudioGraphVcaCommand,
     type NativeVcaWireCommand,
 } from './serializeVcaCommand';
@@ -676,14 +676,13 @@ const SESSION_COMMANDS: ReadonlySet<AudioGraphCommand['kind']> = new Set<AudioGr
     'set-monitor-shadow',
     'set-master-gain',
 ]);
-const VCA_COMMANDS: ReadonlySet<AudioGraphCommand['kind']> = new Set(VCA_COMMAND_KINDS);
 
 function isSessionCommand(command: AudioGraphCommand): command is AudioGraphSessionCommand {
     return SESSION_COMMANDS.has(command.kind);
 }
 
 function isVcaCommand(command: AudioGraphCommand): command is AudioGraphVcaCommand {
-    return VCA_COMMANDS.has(command.kind);
+    return VCA_COMMAND_SET.has(command.kind);
 }
 
 export function serializeAudioGraphCommand(command: AudioGraphCommand): NativeGraphWireCommand {

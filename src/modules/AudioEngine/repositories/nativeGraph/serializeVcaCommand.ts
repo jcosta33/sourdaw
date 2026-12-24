@@ -13,6 +13,7 @@ export const VCA_COMMAND_KINDS = [
 ] as const;
 
 export type AudioGraphVcaCommand = Extract<AudioGraphCommand, { kind: (typeof VCA_COMMAND_KINDS)[number] }>;
+export const VCA_COMMAND_SET: ReadonlySet<AudioGraphCommand['kind']> = new Set(VCA_COMMAND_KINDS);
 
 export type NativeVcaWireCommand =
     | Readonly<{
