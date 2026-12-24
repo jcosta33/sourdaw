@@ -1,7 +1,16 @@
-import { type ReactElement, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
+import {
+    type KeyboardEvent,
+    type ReactElement,
+    useEffect,
+    useId,
+    useLayoutEffect,
+    useRef,
+    useState,
+    useSyncExternalStore,
+} from 'react';
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Cpu, RotateCcw, Save, Shuffle } from 'lucide-react';
+import { RotateCcw, Save, Shuffle, X } from 'lucide-react';
 
 import { getDawTabId } from '#/components/daw/DawTabStrip';
 import { Row, Stack } from '#/components/layout';
@@ -11,6 +20,7 @@ import { Slider } from '#/components/ui/slider';
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { MidiLearnRotaryKnob } from '#/modules/ControlSurface/presentations/views';
+import { isPlainEscapePress } from '#/utils/UI/activeDragGesture';
 
 import { DEFAULT_PATCH, type FermenterPatch } from '../../models/FermenterPatch';
 import {
@@ -227,11 +237,19 @@ function SectionContent({
 
     if (section === 'spectrum') {
         return (
-            <Stack gap={2} shrink={false} className="fermenter-window min-w-0 p-3">
-                <div className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">Spectrum</div>
-                <div className="[&>canvas]:max-w-full">
-                    <SpectrumAnalyzer deviceId={deviceId} width={210} height={62} />
-                </div>
+            <Stack gap={3} shrink={false} className="min-w-0">
+                <Stack gap={2} shrink={false} className="fermenter-window min-w-0 p-3">
+                    <div className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                        Spectrum
+                    </div>
+                    <div className="[&>canvas]:max-w-full">
+                        <SpectrumAnalyzer deviceId={deviceId} width={210} height={62} />
+                    </div>
+                </Stack>
+                <Stack gap={1} className="min-w-0">
+                    <h3 className="text-xs font-semibold text-foreground">Output waveform</h3>
+                    <ResponsiveOutputTrace deviceId={deviceId} />
+                </Stack>
             </Stack>
         );
     }
@@ -418,7 +436,11 @@ function SectionContent({
 
 function ActiveVoiceCount({ deviceId }: { deviceId: string }) {
     const count = useFermenterActiveVoiceCount(deviceId);
-    return <span>{count === undefined ? 'Voices unavailable' : `${count} ${count === 1 ? 'voice' : 'voices'}`}</span>;
+    return (
+        <span className="text-[11px] text-text-tertiary">
+            {count === undefined ? 'Voices unavailable' : `${count} ${count === 1 ? 'voice' : 'voices'}`}
+        </span>
+    );
 }
 
 export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement => {
@@ -456,6 +478,10 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
     const sectionPanelId = `fermenter-${sectionId}-panel`;
     const presetsId = useId();
     const presetsRef = useRef<HTMLElement>(null);
+    const editorRef = useRef<HTMLElement>(null);
+    const presetsKeyRef = useRef<HTMLButtonElement>(null);
+    const [leftView, setLeftView] = useState<'section' | 'presets'>('section');
+    const presetsOpen = leftView === 'presets';
     const [showSave, setShowSave] = useState(false);
     const [saveName, setSaveName] = useState('');
     const [referencePatch, setReferencePatch] = useState(() => cloneFermenterPatch(patch));
@@ -537,7 +563,40 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
         }
     }, [deviceId, userPatches]);
 
+    useLayoutEffect(() => {
+        const bench = presetsRef.current;
+        const editor = editorRef.current;
+        if (leftView !== 'presets' || !bench || !editor) {
+            return;
+        }
+        bench.focus({ preventScroll: true });
+        // From the top, `nearest` leaves the tab row and right part in place when the bench fits, and
+        // aligns the bench's start, with its search field, when it is taller than the editor.
+        editor.scrollTop = 0;
+        bench.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }, [leftView]);
+
     const modified = !fermenterPatchesEqual(patch, referencePatch);
+
+    function closePresets(): void {
+        setLeftView('section');
+        presetsKeyRef.current?.focus();
+    }
+
+    function handlePresetsKeyDown(event: KeyboardEvent<HTMLElement>): void {
+        if (!isPlainEscapePress(event.nativeEvent)) {
+            return;
+        }
+        // The floating device window closes on any Escape that nothing inside it has claimed.
+        event.preventDefault();
+        event.stopPropagation();
+        closePresets();
+    }
+
+    function showSection(next: FermenterSection): void {
+        setSection(next);
+        setLeftView('section');
+    }
 
     function onParam(key: string, value: number): void {
         if (key === 'oscEngine') {
@@ -790,18 +849,18 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                     ))}
                 </Row>
                 <Button
+                    ref={presetsKeyRef}
                     type="button"
                     variant="default"
                     size="xs"
                     aria-controls={presetsId}
+                    aria-expanded={presetsOpen}
                     onClick={() => {
-                        const bench = presetsRef.current;
-                        if (!bench) {
+                        if (presetsOpen) {
+                            closePresets();
                             return;
                         }
-                        // Align search at the top when the bench is taller than the editor.
-                        bench.focus({ preventScroll: true });
-                        bench.scrollIntoView({ block: 'start', inline: 'nearest' });
+                        setLeftView('presets');
                     }}
                 >
                     Presets
@@ -809,80 +868,103 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
             </Row>
 
             <Stack
+                ref={editorRef}
                 as="section"
                 aria-label="Fermenter editor controls"
                 tabIndex={0}
-                className="@container/editor block flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-2 pb-2 focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-border-focus"
+                className="@container/editor flex flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-border-focus"
             >
-                <Row align="center" wrap gap={1} className="py-1">
+                <Row
+                    align="center"
+                    wrap
+                    shrink={false}
+                    className="min-h-9 gap-x-4 px-2 @min-[56rem]/editor:min-h-[35px] @min-[56rem]/editor:pr-4"
+                >
                     <SectionNav
                         active={section}
-                        onChange={setSection}
+                        onChange={showSection}
                         idPrefix={sectionTabIdPrefix}
                         panelId={sectionPanelId}
                     />
+                    <Row align="center" gap={2} shrink={false} className="ml-auto min-h-6">
+                        <ActiveVoiceCount deviceId={deviceId} />
+                        <OutputMeter deviceId={deviceId} />
+                    </Row>
                 </Row>
+                {/* The groove's light line lies over the body's first pixel, so it takes no room. */}
+                <div aria-hidden="true" className="daw-groove-x -mb-px h-0.5 shrink-0" />
 
-                <div className="grid grid-cols-1 items-stretch gap-2 @min-[42rem]/editor:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] @min-[68rem]/editor:grid-cols-[minmax(0,1.7fr)_minmax(0,0.73fr)_minmax(0,1fr)]">
-                    <Stack
-                        as="section"
-                        aria-label="Fermenter inspector"
-                        gap={2}
-                        className="fermenter-window @container/inspector min-w-0 p-2 @min-[42rem]/editor:col-span-2 @min-[68rem]/editor:col-span-1"
-                    >
-                        <div
-                            role="tabpanel"
-                            id={sectionPanelId}
-                            aria-labelledby={getDawTabId(sectionTabIdPrefix, section)}
-                            tabIndex={0}
+                {/* The divider's track is empty: its 2px straddle it, leaving 18px to each column. */}
+                <div className="grid shrink-0 grow grid-cols-1 content-start gap-x-[18px] gap-y-3.5 px-4 pt-3.5 pb-4 @min-[56rem]/editor:grid-cols-[minmax(0,1fr)_0px_364px] @min-[56rem]/editor:content-stretch">
+                    <div className="min-w-0">
+                        <section
+                            aria-label="Fermenter inspector"
+                            hidden={presetsOpen}
+                            className="@container/inspector min-w-0"
                         >
-                            <SectionContent
-                                section={section}
-                                deviceId={deviceId}
-                                patch={patch}
-                                onParam={onParam}
-                                onSelectFlowSection={(nextSection) => {
-                                    setSection(nextSection);
-                                    document.getElementById(getDawTabId(sectionTabIdPrefix, nextSection))?.focus();
-                                }}
-                            />
-                            <div hidden={section !== 'scene'}>
-                                <TransformPad key={deviceId} deviceId={deviceId} />
+                            <div
+                                role="tabpanel"
+                                id={sectionPanelId}
+                                aria-labelledby={getDawTabId(sectionTabIdPrefix, section)}
+                                tabIndex={0}
+                            >
+                                <SectionContent
+                                    section={section}
+                                    deviceId={deviceId}
+                                    patch={patch}
+                                    onParam={onParam}
+                                    onSelectFlowSection={(nextSection) => {
+                                        setSection(nextSection);
+                                        document.getElementById(getDawTabId(sectionTabIdPrefix, nextSection))?.focus();
+                                    }}
+                                />
+                                <div hidden={section !== 'scene'}>
+                                    <TransformPad key={deviceId} deviceId={deviceId} />
+                                </div>
                             </div>
-                        </div>
+                        </section>
 
-                        <Stack gap={1} className="border-t border-border/20 pt-2">
-                            <Row align="center" justify="between" wrap gap={1}>
-                                <h3 className="text-xs font-semibold text-foreground">Output</h3>
-                                <Row align="center" gap={2} className="text-[10px] text-muted-foreground">
-                                    <Cpu aria-hidden="true" className="size-3" />
-                                    <ActiveVoiceCount deviceId={deviceId} />
-                                    <OutputMeter deviceId={deviceId} height={18} />
-                                </Row>
+                        {/* Stays mounted while closed, so search text, category and tag survive. */}
+                        <aside
+                            id={presetsId}
+                            ref={presetsRef}
+                            aria-label="Preset bench"
+                            tabIndex={-1}
+                            hidden={!presetsOpen}
+                            onKeyDown={handlePresetsKeyDown}
+                            className="relative min-w-0 scroll-my-2"
+                        >
+                            <Row align="center" className="h-6">
+                                <h3 className="text-xs font-semibold text-foreground">Preset bench</h3>
                             </Row>
-                            <ResponsiveOutputTrace deviceId={deviceId} />
-                        </Stack>
-                    </Stack>
+                            <PresetBrowser
+                                currentPresetId={currentPresetId}
+                                userPatches={userPatches}
+                                presets={FERMENTER_PRESETS}
+                                onLoadPreset={loadPreset}
+                                onStepPreset={loadPreset}
+                            />
+                            {/* Sits in the heading row, but follows the browser so the first Tab reaches search. */}
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-xs"
+                                aria-label="Close presets"
+                                className="absolute top-0.5 right-0"
+                                onClick={closePresets}
+                            >
+                                <X aria-hidden="true" className="size-3" />
+                            </Button>
+                        </aside>
+                    </div>
 
-                    <aside
-                        id={presetsId}
-                        ref={presetsRef}
-                        aria-label="Preset bench"
-                        tabIndex={-1}
-                        className="fermenter-window min-w-0 scroll-my-2 p-2"
-                    >
-                        <h3 className="px-1 text-xs font-semibold text-foreground">Preset bench</h3>
-                        <PresetBrowser
-                            currentPresetId={currentPresetId}
-                            userPatches={userPatches}
-                            presets={FERMENTER_PRESETS}
-                            onLoadPreset={loadPreset}
-                            onStepPreset={loadPreset}
-                        />
-                    </aside>
+                    <div
+                        aria-hidden="true"
+                        className="daw-groove-x h-0.5 @min-[56rem]/editor:daw-groove-y @min-[56rem]/editor:-mx-px @min-[56rem]/editor:h-auto"
+                    />
 
-                    <Stack as="aside" aria-label="Macro rig" gap={2} className="fermenter-window min-w-0 p-2">
-                        <h3 className="px-1 text-xs font-semibold text-foreground">Macro rig</h3>
+                    <Stack as="aside" aria-label="Macro rig" gap={2} className="min-w-0">
+                        <h3 className="sr-only">Macro rig</h3>
                         <Stack gap={2}>
                             <Row justify="center">
                                 <XYPad

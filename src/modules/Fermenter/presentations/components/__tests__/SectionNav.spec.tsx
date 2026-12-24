@@ -36,47 +36,12 @@ describe('SectionNav', () => {
         }
     });
 
-    it('keeps each selected section’s accent styling', () => {
-        const accents: Record<FermenterSection, string> = {
-            osc: 'lavender',
-            filter: 'cyan',
-            env: 'mint',
-            mod: 'peach',
-            fx: 'lavender',
-            layers: 'mint',
-            flow: 'cyan',
-            scene: 'lavender',
-            spectrum: 'peach',
-        };
-
-        for (const [section, label] of SECTION_LABELS) {
-            const { unmount } = renderSectionNav(section);
-            expect(screen.getByRole('tab', { name: label })).toHaveClass(
-                `[--key-light:var(--color-accent-${accents[section]})]`,
-                'text-key-label'
-            );
-            for (const [unselectedSection, unselectedLabel] of SECTION_LABELS) {
-                if (unselectedSection === section) {
-                    continue;
-                }
-                const unselectedTab = screen.getByRole('tab', { name: unselectedLabel });
-                expect(unselectedTab).not.toHaveClass(
-                    `[--key-light:var(--color-accent-${accents[unselectedSection]})]`
-                );
-                expect(unselectedTab).not.toHaveClass('text-key-label');
-                expect(unselectedTab).toHaveClass('text-choice-idle');
-            }
-            unmount();
-        }
-    });
-
-    it('keeps the selected label its lit colour on hover while unselected tabs use foreground hover text', () => {
+    it('gives every section the shared chosen and idle looks, with no colour of its own', () => {
         for (const [section, label] of SECTION_LABELS) {
             const { unmount } = renderSectionNav(section);
             const selectedTab = screen.getByRole('tab', { name: label });
-            expect(selectedTab).toHaveAttribute('aria-selected', 'true');
-            expect(selectedTab).toHaveClass('hover:text-key-label');
-            expect(selectedTab).not.toHaveClass('hover:text-choice');
+            expect(selectedTab).toHaveClass('daw-recess', 'daw-forced-on', 'text-choice');
+            expect(selectedTab.className).not.toMatch(/key-light|key-label|accent-/u);
 
             for (const [unselectedSection, unselectedLabel] of SECTION_LABELS) {
                 if (unselectedSection === section) {
@@ -84,8 +49,9 @@ describe('SectionNav', () => {
                 }
                 const unselectedTab = screen.getByRole('tab', { name: unselectedLabel });
                 expect(unselectedTab).toHaveAttribute('aria-selected', 'false');
-                expect(unselectedTab).toHaveClass('hover:text-choice');
-                expect(unselectedTab).not.toHaveClass('hover:text-key-label');
+                expect(unselectedTab).toHaveClass('text-choice-idle', 'hover:text-choice');
+                expect(unselectedTab).not.toHaveClass('daw-recess');
+                expect(unselectedTab.className).not.toMatch(/key-light|key-label|accent-/u);
             }
             unmount();
         }

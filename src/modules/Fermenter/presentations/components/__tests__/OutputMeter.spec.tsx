@@ -13,73 +13,100 @@ async function setPeaks(peakL: number, peakR: number): Promise<void> {
 
 /**
  * Independent re-derivation of the OutputMeter DSP math, from the audio spec:
- *  - dB        = v < 0.0001 ? -60 : 20·log10(v)
- *  - percent   = clamp((dB − (−60)) / (6 − (−60)), 0, 1) = clamp((dB + 60)/66, 0, 1)
- *  - bar height (px) = max(1, percent · meterHeight)
- *  - opacity   = percent < 0.01 ? 0.2 : 1
+ *  - dB         = v < 0.0001 ? -60 : 20·log10(v)
+ *  - percent    = clamp((dB − (−60)) / (6 − (−60)), 0, 1) = clamp((dB + 60)/66, 0, 1)
+ *  - bar width  = percent of the track
+ *  - colour     = clip above .9, hot above .7, otherwise the shared default
  */
-function expectedPercent(peak: number): number {
-    const db = peak < 0.0001 ? -60 : 20 * Math.log10(peak);
-    return Math.max(0, Math.min(1, (db + 60) / 66));
+function expectedDb(peak: number): number {
+    return peak < 0.0001 ? -60 : 20 * Math.log10(peak);
 }
 
-function barStyle(side: 'L' | 'R'): { height: string; opacity: number } {
-    const label = side === 'L' ? 'L' : 'R';
-    // The bar is the div preceding the L/R label.
-    const labelEl = screen.getByText(label);
-    const bar = labelEl.parentElement!.querySelector('div') as HTMLElement;
-    const style = bar.style;
-    return { height: style.height, opacity: Number(style.opacity) };
+function expectedPercent(peak: number): number {
+    return Math.max(0, Math.min(1, (expectedDb(peak) + 60) / 66));
+}
+
+function meter(side: 'Left' | 'Right'): HTMLElement {
+    return screen.getByRole('meter', { name: `${side} output level` });
+}
+
+function fill(side: 'Left' | 'Right'): HTMLElement {
+    const bar = meter(side).firstElementChild;
+    if (!(bar instanceof HTMLElement)) {
+        throw new Error(`Expected a fill in the ${side} meter`);
+    }
+    return bar;
+}
+
+function fillPercent(side: 'Left' | 'Right'): number {
+    return parseFloat(fill(side).style.width);
 }
 
 describe('OutputMeter', () => {
-    it('renders L and R channel labels', () => {
-        render(<OutputMeter deviceId={DEVICE} height={48} />);
-        expect(screen.getByText('L')).toBeInTheDocument();
-        expect(screen.getByText('R')).toBeInTheDocument();
+    it('renders a named Left and Right level meter over -60 to 6 dB without letters', () => {
+        render(<OutputMeter deviceId={DEVICE} />);
+
+        for (const side of ['Left', 'Right'] as const) {
+            expect(meter(side)).toHaveAttribute('aria-valuemin', '-60');
+            expect(meter(side)).toHaveAttribute('aria-valuemax', '6');
+        }
+        expect(screen.queryByText('L')).not.toBeInTheDocument();
+        expect(screen.queryByText('R')).not.toBeInTheDocument();
     });
 
-    it('renders a flat, dimmed bar for a silent channel (peak ≈ 0)', async () => {
-        const height = 48;
+    it('reads an empty bar at -60 dB for a silent channel (peak ≈ 0)', async () => {
         await setPeaks(0, 0);
-        render(<OutputMeter deviceId={DEVICE} height={height} />);
+        render(<OutputMeter deviceId={DEVICE} />);
 
-        const l = barStyle('L');
-        // Silent → percent 0 → height floored to 1px, opacity dimmed to 0.2.
-        expect(l.height).toBe('1px');
-        expect(l.opacity).toBe(0.2);
+        expect(meter('Left')).toHaveAttribute('aria-valuenow', '-60');
+        expect(fillPercent('Left')).toBe(0);
+        expect(fill('Left')).toHaveClass('bg-meter-safe');
     });
 
-    it('maps a mid-level peak to the proportional bar height and full opacity', async () => {
-        const height = 80;
-        const peak = 0.5; // dB ≈ −6.02 → peach zone, full opacity
+    it('maps a mid-level peak to the proportional width, decibel value and hot colour', async () => {
+        const peak = 0.5; // dB ≈ −6.02 → hot zone
         await setPeaks(peak, peak);
-        render(<OutputMeter deviceId={DEVICE} height={height} />);
+        render(<OutputMeter deviceId={DEVICE} />);
 
-        const pct = expectedPercent(peak);
-        const l = barStyle('L');
-        expect(parseFloat(l.height)).toBeCloseTo(Math.max(1, pct * height), 3);
-        expect(l.opacity).toBe(1);
+        expect(fillPercent('Left')).toBeCloseTo(expectedPercent(peak) * 100, 3);
+        expect(Number(meter('Left').getAttribute('aria-valuenow'))).toBeCloseTo(expectedDb(peak), 1);
+        expect(fill('Left')).toHaveClass('bg-meter-hot');
     });
 
-    it('reflects independent L and R peak levels in their respective bars', async () => {
-        const height = 100;
+    it('reflects independent L and R peak levels and colours in their respective bars', async () => {
         await setPeaks(1.0, 0.25);
-        render(<OutputMeter deviceId={DEVICE} height={height} />);
+        render(<OutputMeter deviceId={DEVICE} />);
 
-        const lPct = expectedPercent(1.0);
-        const rPct = expectedPercent(0.25);
-        expect(parseFloat(barStyle('L').height)).toBeCloseTo(Math.max(1, lPct * height), 3);
-        expect(parseFloat(barStyle('R').height)).toBeCloseTo(Math.max(1, rPct * height), 3);
+        expect(fillPercent('Left')).toBeCloseTo(expectedPercent(1.0) * 100, 3);
+        expect(fillPercent('Right')).toBeCloseTo(expectedPercent(0.25) * 100, 3);
+        expect(fill('Left')).toHaveClass('bg-meter-clip');
+        expect(fill('Right')).toHaveClass('bg-meter-hot');
     });
 
-    it('clamps an over-unity peak to 100% bar height', async () => {
-        const height = 50;
-        // peak > 1 → dB > 0 → percent clamps to 1 → full height.
-        await setPeaks(2.0, 2.0);
-        render(<OutputMeter deviceId={DEVICE} height={height} />);
+    it('speaks each level with one decimal and its unit', async () => {
+        await setPeaks(0.25, 1.0);
+        render(<OutputMeter deviceId={DEVICE} />);
 
-        expect(barStyle('L').height).toBe(`${height}px`);
-        expect(barStyle('R').height).toBe(`${height}px`);
+        expect(meter('Left')).toHaveAttribute('aria-valuetext', '-12.0 dB');
+        expect(meter('Right')).toHaveAttribute('aria-valuetext', '0.0 dB');
+    });
+
+    it('says Silent at and below the bottom of the range', async () => {
+        // 0.001 is exactly -60 dB; 0.00001 is below it.
+        await setPeaks(0.001, 0.00001);
+        render(<OutputMeter deviceId={DEVICE} />);
+
+        expect(meter('Left')).toHaveAttribute('aria-valuetext', 'Silent');
+        expect(meter('Right')).toHaveAttribute('aria-valuetext', 'Silent');
+    });
+
+    it('clamps an over-range peak to a full bar and the top of the range', async () => {
+        // peak 2 → dB ≈ 6.02 → percent clamps to 1 → full width.
+        await setPeaks(2.0, 2.0);
+        render(<OutputMeter deviceId={DEVICE} />);
+
+        expect(fillPercent('Left')).toBe(100);
+        expect(fillPercent('Right')).toBe(100);
+        expect(meter('Left')).toHaveAttribute('aria-valuenow', '6');
     });
 });

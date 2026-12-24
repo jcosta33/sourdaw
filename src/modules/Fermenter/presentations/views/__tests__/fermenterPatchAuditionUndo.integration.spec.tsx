@@ -101,6 +101,8 @@ import { FermenterPanel } from '../FermenterPanel';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
+    // jsdom has no scrolling; opening the preset list scrolls it into view.
+    Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() });
 });
 
 const audio = vi.hoisted(() => ({
@@ -159,6 +161,10 @@ function renderPanel(deviceId = DEVICE_ID): void {
             <FermenterPanel deviceId={deviceId} />
         </QueryClientProvider>
     );
+}
+
+function openPresets(): void {
+    fireEvent.click(screen.getByRole('button', { name: 'Presets' }));
 }
 
 function replaceTrack(track: Track): void {
@@ -310,6 +316,7 @@ describe('Fermenter whole-patch auditioning through Command', () => {
     async function modifiedAudition(): Promise<FermenterPatch> {
         renderPanel();
         await waitFor(() => expect(getFermenterState(DEVICE_ID).patch).toEqual(initialPatch));
+        openPresets();
         fireEvent.click(screen.getByRole('button', { name: /^Superloaf$/ }));
         await waitFor(() => expect(depth()).toBe(1));
         const previousMacro = getFermenterState(DEVICE_ID).patch.macros[0];
@@ -332,6 +339,7 @@ describe('Fermenter whole-patch auditioning through Command', () => {
     async function uneditedAudition(): Promise<FermenterPatch> {
         renderPanel();
         await waitFor(() => expect(getFermenterState(DEVICE_ID).patch).toEqual(initialPatch));
+        openPresets();
         fireEvent.click(screen.getByRole('button', { name: /^Superloaf$/ }));
         await waitFor(() => expect(depth()).toBe(1));
         const auditioned = cloneFermenterPatch(getFermenterState(DEVICE_ID).patch);
@@ -610,6 +618,7 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         await waitFor(() => expect(committedPatch()).toEqual(edited));
         raf.mockRestore();
         expect(screen.getByText('Modified')).toBeInTheDocument();
+        openPresets();
         fireEvent.click(screen.getByRole('button', { name: /^Superloaf$/ }));
         await waitFor(() => expect(getFermenterState(DEVICE_ID).patch.name).toContain('Superloaf'));
         fireEvent.click(screen.getByRole('button', { name: 'Show patch A' }));
@@ -716,6 +725,7 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         fermenterStore.set({});
         renderPanel();
         await waitFor(() => expect(getFermenterState(DEVICE_ID).patch).toEqual(firstPatch));
+        openPresets();
         fireEvent.click(screen.getByRole('button', { name: /^Synth$/ }));
         fireEvent.click(screen.getByRole('button', { name: 'Next preset' }));
         await waitFor(() => expect(committedPatch()).toEqual(secondPatch));
@@ -731,6 +741,7 @@ describe('Fermenter whole-patch auditioning through Command', () => {
             throw new Error('Expected a non-init Fermenter preset');
         }
 
+        openPresets();
         fireEvent.click(screen.getByRole('button', { name: preset.name.replace('Fermenter — ', '') }));
         await waitFor(() => expect(getFermenterState(DEVICE_ID).patch.name).toBe(preset.name));
         expect(depth()).toBe(1);
@@ -1034,6 +1045,7 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         if (!preset) {
             throw new Error('Expected a non-init Fermenter preset');
         }
+        openPresets();
         fireEvent.click(screen.getByRole('button', { name: preset.name.replace('Fermenter — ', '') }));
         await waitFor(() => expect(getFermenterState(DEVICE_ID).patch.name).toBe(preset.name));
 
