@@ -1,0 +1,36 @@
+import { describe, expect, it } from 'vitest';
+
+import { DEFAULT_PATCH } from '../../../models/GlutenPatch';
+import { describePreset, formatValue } from '../formatGlutenValue';
+
+describe('formatValue', () => {
+    it.each([
+        [0.5, undefined, '0.50'],
+        [3, 'dB', '+3.0 dB'],
+        [0, 'dB', '0.0 dB'],
+        [-18, 'dB', '-18.0 dB'],
+        [4, ':1', '4.0:1'],
+        [19.5, ':1', '19.5:1'],
+        [20, ':1', '∞:1'],
+        [0.254, 'mix', '25%'],
+        [0.756, 'link', '76%'],
+        [0.5, 'ms', '500 µs'],
+        [1, 'ms', '1 ms'],
+        [999, 'ms', '999 ms'],
+        [1000, 'ms', '1.00 s'],
+        [1500, 'ms', '1.50 s'],
+        [999, 'Hz', '999 Hz'],
+        [1000, 'Hz', '1.0 kHz'],
+        [2, 'st', '2.00 st'],
+    ])('prints %s with unit %s as %s', (value, unit, expected) => {
+        expect(formatValue(value, unit)).toBe(expected);
+    });
+});
+
+describe('describePreset', () => {
+    it('names the topology, then the ratio and the threshold', () => {
+        const patch = { ...DEFAULT_PATCH, topology: 'fet', ratio: 8, threshold: -20 } as const;
+
+        expect(describePreset(patch)).toBe('FET · 8.0:1 · -20.0 dB');
+    });
+});

@@ -1,7 +1,5 @@
 import { type ReactElement, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 
-import { Flame, Radio, Sun, Zap } from 'lucide-react';
-
 import { DawPluginChip } from '#/components/daw/DawPluginChip';
 import { DawPluginInsetCard } from '#/components/daw/DawPluginInsetCard';
 import { DawPluginLed } from '#/components/daw/DawPluginLed';
@@ -26,11 +24,8 @@ import {
     type GlutenTopology,
 } from '../../models/GlutenPatch';
 import {
-    GLUTEN_TOPOLOGIES,
-    GLUTEN_TOPOLOGY_LABELS,
     GLUTEN_TOPOLOGY_OWNED_CONTROLS,
     glutenCardNotice,
-    glutenControlGate,
     glutenStageTwoOptionGate,
     type GlutenControlGate,
 } from '../../models/GlutenTopologyGating';
@@ -44,241 +39,22 @@ import { selectGlutenFactoryPreset } from '../../useCases/selectGlutenFactoryPre
 import { GlutenCurve } from '../components/GlutenCurve';
 import { GrHistory } from '../components/GrHistory';
 import { GrMeter } from '../components/GrMeter';
+import { describePreset, formatValue } from '../helpers/formatGlutenValue';
+import {
+    clampToRange,
+    glutenAttackRange,
+    glutenRatioRange,
+    normalize,
+    type GlutenControlRange,
+} from '../helpers/glutenControlRanges';
+import { cardNotice, CHARACTER_CONTROL_LABELS, characterStagesFor, gateFor } from '../helpers/glutenPanelGates';
+import { buildStylePatch, STYLE_META, STYLES, TOPOLOGIES, TOPOLOGY_META } from '../helpers/glutenTypeAndStyle';
 import { useGlutenMeters } from '../hooks/useGlutenMeters';
 
-const TOPOLOGY_META: Record<
-    GlutenTopology,
-    {
-        label: string;
-        icon: typeof Zap;
-        color: string;
-        description: string;
-        detail: string;
-    }
-> = {
-    vca: {
-        label: GLUTEN_TOPOLOGY_LABELS.vca,
-        icon: Zap,
-        color: 'var(--color-accent-lavender)',
-        description: 'Clean glue and disciplined pull.',
-        detail: 'Bus duty',
-    },
-    opto: {
-        label: GLUTEN_TOPOLOGY_LABELS.opto,
-        icon: Sun,
-        color: 'var(--color-accent-mint)',
-        description: 'Slow glow and easy leveling.',
-        detail: 'Settle',
-    },
-    fet: {
-        label: GLUTEN_TOPOLOGY_LABELS.fet,
-        icon: Flame,
-        color: 'var(--color-state-danger)',
-        description: 'Fast grab with extra bark.',
-        detail: 'Snap',
-    },
-    diode: {
-        label: GLUTEN_TOPOLOGY_LABELS.diode,
-        icon: Radio,
-        color: 'var(--color-accent-lavender)',
-        description: 'Dense, thick, and a little stern.',
-        detail: 'Weight',
-    },
-};
-
-const STYLE_META: Record<
-    GlutenStyle,
-    {
-        label: string;
-        description: string;
-        detail: string;
-    }
-> = {
-    glue: {
-        label: 'Glue',
-        description: 'Even-handed bus squeeze.',
-        detail: 'Hold it together',
-    },
-    punch: {
-        label: 'Punch',
-        description: 'Faster grip and more poke.',
-        detail: 'Grab the front',
-    },
-    smooth: {
-        label: 'Smooth',
-        description: 'Gentle leveling without fuss.',
-        detail: 'Let it settle',
-    },
-    pump: {
-        label: 'Pump',
-        description: 'Longer release and audible motion.',
-        detail: 'Lean into it',
-    },
-};
-
-const STYLE_PATCHES: Record<GlutenStyle, Partial<GlutenPatch>> = {
-    glue: {
-        style: 'glue',
-        topology: 'vca',
-        threshold: -18,
-        ratio: 4,
-        attack: 10,
-        release: 300,
-        autoRelease: true,
-        knee: 6,
-        range: 15,
-        mix: 1,
-    },
-    punch: {
-        style: 'punch',
-        topology: 'fet',
-        threshold: -20,
-        ratio: 8,
-        attack: 0.2,
-        release: 250,
-        autoRelease: false,
-        mix: 1,
-    },
-    smooth: {
-        style: 'smooth',
-        topology: 'opto',
-        threshold: -25,
-        ratio: 3,
-        attack: 20,
-        release: 500,
-        autoRelease: true,
-        mix: 1,
-    },
-    pump: {
-        style: 'pump',
-        topology: 'vca',
-        threshold: -15,
-        ratio: 4,
-        attack: 0.5,
-        release: 800,
-        autoRelease: false,
-        knee: 3,
-        range: 20,
-        mix: 1,
-    },
-};
-
-const TOPOLOGIES: readonly GlutenTopology[] = GLUTEN_TOPOLOGIES;
-
-/**
- * The printed label of each Character-card control, so a card notice can name
- * the ones it is reporting on.
- *
- * Keyed by the same patch keys `GLUTEN_TOPOLOGY_OWNED_CONTROLS` lists, and
- * asserted total against it in `glutenTopologyControlGating.spec.tsx` — a
- * control added to a Character block without a label here would drop silently
- * out of the notice.
- */
-const CHARACTER_CONTROL_LABELS: Partial<Record<keyof GlutenPatch, string>> = {
-    vcaCharacter: 'Color',
-    vcaType: 'VCA type',
-    feedForward: 'Feedback / Feed forward',
-    limitMode: 'Compress / Limit',
-    inputGain: 'Input',
-    outputGain: 'Output',
-    xfmrDrive: 'Xfmr',
-    jfetK3: 'Odd',
-    xfmrK2: 'Even',
-    allButtons: 'All buttons',
-    recovery: 'Recovery',
-};
-const STYLES: GlutenStyle[] = ['glue', 'punch', 'smooth', 'pump'];
 const SECTIONS = ['Dynamics', 'Detector', 'Sidechain', 'Routing', 'Advanced', 'Presets'] as const;
 type GlutenSection = (typeof SECTIONS)[number];
 
 const CATEGORIES = ['all', ...new Set(GLUTEN_PRESETS.map((preset) => preset.category))];
-
-function formatValue(value: number, unit?: string): string {
-    if (!unit) {
-        return `${value.toFixed(2)}`;
-    }
-
-    if (unit === 'dB') {
-        return `${value > 0 ? '+' : ''}${value.toFixed(1)} dB`;
-    }
-
-    if (unit === ':1') {
-        if (value >= 20) {
-            return '∞:1';
-        }
-        return `${value.toFixed(1)}:1`;
-    }
-
-    if (unit === 'mix') {
-        return `${Math.round(value * 100)}%`;
-    }
-
-    if (unit === 'link') {
-        return `${Math.round(value * 100)}%`;
-    }
-
-    if (unit === 'ms') {
-        if (value < 1) {
-            return `${(value * 1000).toFixed(0)} µs`;
-        }
-        if (value >= 1000) {
-            return `${(value / 1000).toFixed(2)} s`;
-        }
-        return `${value.toFixed(0)} ms`;
-    }
-
-    if (unit === 'Hz') {
-        if (value >= 1000) {
-            return `${(value / 1000).toFixed(1)} kHz`;
-        }
-        return `${value.toFixed(0)} Hz`;
-    }
-
-    return `${value.toFixed(2)} ${unit}`;
-}
-
-function normalize(value: number, min: number, max: number): number {
-    return Math.max(0, Math.min(1, (value - min) / (max - min)));
-}
-
-type GlutenControlRange = {
-    min: number;
-    max: number;
-};
-
-function glutenRatioRange(topology: GlutenTopology): GlutenControlRange {
-    if (topology === 'diode') {
-        return { min: 1.5, max: 6 };
-    }
-    return { min: 1, max: 20 };
-}
-
-function glutenAttackRange(topology: GlutenTopology): GlutenControlRange {
-    if (topology === 'diode') {
-        return { min: 0.5, max: 30 };
-    }
-    if (topology === 'fet') {
-        return { min: 0.02, max: 2 };
-    }
-    return { min: 0.02, max: 250 };
-}
-
-function clampToRange(value: number, range: GlutenControlRange): number {
-    return Math.max(range.min, Math.min(range.max, value));
-}
-
-function describePreset(patch: GlutenPatch): string {
-    const topologyLabel = TOPOLOGY_META[patch.topology].label;
-    return `${topologyLabel} · ${formatValue(patch.ratio, ':1')} · ${formatValue(patch.threshold, 'dB')}`;
-}
-
-function buildStylePatch(style: GlutenStyle, patch: GlutenPatch): GlutenPatch {
-    return {
-        ...patch,
-        ...STYLE_PATCHES[style],
-        style,
-    };
-}
 
 const LensBar = ({
     label,
@@ -485,71 +261,15 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
         loadGlutenPatchWithAudio(deviceId, buildStylePatch(style, currentPatch));
     }
 
-    /**
-     * Whether anything now processing audio can hear this parameter.
-     *
-     * Every gated control on the panel asks, and the answer comes from
-     * `GLUTEN_TOPOLOGY_GAPS` — one table, measured against the crate by
-     * `crates/daw-dsp/tests/gluten_topology_param_reach.rs` and welded to the
-     * Rust `set_param` arms by `glutenTopologyGating.spec.ts`. Nothing here
-     * enumerates which controls are dead: the day a gap is closed in Rust its
-     * row is deleted (the weld reds until it is) and the control comes back
-     * with no edit to this file.
-     */
-    function gateFor(paramKey: keyof GlutenPatch, controlLabel: string): GlutenControlGate {
-        return glutenControlGate({ patch: currentPatch, paramKey, controlLabel });
-    }
-
     // The three OS chips are one control, so they share one gate rather than
     // resolving the same row three times and risking three different sentences.
-    const oversamplingGate = gateFor(GLUTEN_PARAM_IDS.oversampling, 'Oversampling');
+    const oversamplingGate = gateFor(currentPatch, GLUTEN_PARAM_IDS.oversampling, 'Oversampling');
     // Likewise the three Thrust chips.
-    const thrustGate = gateFor(GLUTEN_PARAM_IDS.thrust, 'Thrust');
+    const thrustGate = gateFor(currentPatch, GLUTEN_PARAM_IDS.thrust, 'Thrust');
 
-    /**
-     * Every topology whose Character controls are worth showing.
-     *
-     * The Character card used to render only `patch.topology`, which is a
-     * stricter rule than the DSP's: `GlutenEngine` owns all four topology
-     * structs and Stage two runs the second one on the first's output, so a
-     * diode in stage two reads `recovery` — its *only* release control — and a
-     * FET in stage two reads `input_gain`, measured at `4.18e-2` and `7.40e-1`
-     * in `a_stage_two_topology_hears_its_own_character_controls`. Both were off
-     * screen with no way to reach them, while the shared controls directly
-     * above resolved against both stages correctly.
-     *
-     * Keyed on the *named* Stage-two topology rather than on
-     * `glutenBlendStage`, which additionally requires `blendAmount > 0.001`.
-     * Keying it on engagement mounted and unmounted four controls and the
-     * card's scroll height as the user dragged the Stage 2 knob across the
-     * threshold — a layout shift caused by a gesture still in progress, which
-     * is the sharpest possible version of what disable-in-place exists to
-     * prevent. The block stays; its controls gate `overridden` while Stage 2 is
-     * at 0%.
-     */
-    const characterStages: GlutenTopology[] = [currentPatch.topology];
-    if (currentPatch.blendTopology !== currentPatch.topology) {
-        characterStages.push(currentPatch.blendTopology);
-    }
+    const characterStages = characterStagesFor(currentPatch);
 
-    /**
-     * One visible line per card, naming that card's refused controls and how to
-     * get them back.
-     *
-     * `title` is the only channel a disabled control had, and it has no
-     * keyboard trigger and no touch trigger — so a sighted keyboard user could
-     * not read an explanation a screen-reader user hears in full. The gates are
-     * resolved twice, here and at the control, which is free: resolution is a
-     * pure table lookup.
-     */
-    function cardNotice(entries: readonly (readonly [keyof GlutenPatch, string])[]): string | null {
-        return glutenCardNotice({
-            labels: entries.map(([, label]) => label),
-            gates: entries.map(([paramKey, label]) => gateFor(paramKey, label)),
-        });
-    }
-
-    const compressorNotice = cardNotice([
+    const compressorNotice = cardNotice(currentPatch, [
         [GLUTEN_PARAM_IDS.threshold, 'Threshold'],
         [GLUTEN_PARAM_IDS.ratio, 'Ratio'],
         [GLUTEN_PARAM_IDS.knee, 'Knee'],
@@ -558,19 +278,19 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
         [GLUTEN_PARAM_IDS.makeup, 'Makeup'],
         [GLUTEN_PARAM_IDS.mix, 'Mix'],
     ]);
-    const dynamicsNotice = cardNotice([
+    const dynamicsNotice = cardNotice(currentPatch, [
         [GLUTEN_PARAM_IDS.amount, 'Amount'],
         [GLUTEN_PARAM_IDS.range, 'Range'],
         [GLUTEN_PARAM_IDS.autoRelease, 'Auto rel'],
         [GLUTEN_PARAM_IDS.autoMakeup, 'Auto gain'],
     ]);
-    const monitorNotice = cardNotice([
+    const monitorNotice = cardNotice(currentPatch, [
         [GLUTEN_PARAM_IDS.lookahead, 'Look'],
         [GLUTEN_PARAM_IDS.oversampling, 'Oversampling'],
         [GLUTEN_PARAM_IDS.deltaListen, 'Delta'],
         [GLUTEN_PARAM_IDS.gainMatchBypass, 'Match'],
     ]);
-    const sidechainNotice = cardNotice([
+    const sidechainNotice = cardNotice(currentPatch, [
         [GLUTEN_PARAM_IDS.scHpfFreq, 'SC HPF'],
         [GLUTEN_PARAM_IDS.scLpfFreq, 'SC LPF'],
         [GLUTEN_PARAM_IDS.scEqFreq, 'SC EQ'],
@@ -580,10 +300,11 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
         [GLUTEN_PARAM_IDS.scLpfEnabled, 'LPF'],
         [GLUTEN_PARAM_IDS.scEqEnabled, 'SC EQ toggle'],
     ]);
-    const sourceNotice = cardNotice([[GLUTEN_PARAM_IDS.extSidechain, 'Ext SC']]);
-    const routingNotice = cardNotice([[GLUTEN_PARAM_IDS.stereoLink, 'Link']]);
-    const detectorNotice = cardNotice([[GLUTEN_PARAM_IDS.thrust, 'Thrust']]);
+    const sourceNotice = cardNotice(currentPatch, [[GLUTEN_PARAM_IDS.extSidechain, 'Ext SC']]);
+    const routingNotice = cardNotice(currentPatch, [[GLUTEN_PARAM_IDS.stereoLink, 'Link']]);
+    const detectorNotice = cardNotice(currentPatch, [[GLUTEN_PARAM_IDS.thrust, 'Thrust']]);
     const characterNotice = cardNotice(
+        currentPatch,
         characterStages.flatMap((topology) =>
             GLUTEN_TOPOLOGY_OWNED_CONTROLS[topology].map(
                 (paramKey) => [paramKey, CHARACTER_CONTROL_LABELS[paramKey] ?? String(paramKey)] as const
@@ -592,7 +313,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
     );
     // The Stage-two chooser's refusal is per *option*, not per parameter, so its
     // notice is built from the option gates rather than through `cardNotice`.
-    const stageAmountNotice = gateFor(GLUTEN_PARAM_IDS.blendAmount, 'Stage 2').explanation;
+    const stageAmountNotice = gateFor(currentPatch, GLUTEN_PARAM_IDS.blendAmount, 'Stage 2').explanation;
     const stageTwoNotice = glutenCardNotice({
         labels: TOPOLOGIES.map((topology) => TOPOLOGY_META[topology].label),
         gates: TOPOLOGIES.map((option) => glutenStageTwoOptionGate({ patch: currentPatch, option })),
@@ -653,7 +374,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                                 max={100}
                                 step={1}
                                 defaultValue={50}
-                                gate={gateFor(GLUTEN_PARAM_IDS.amount, 'Amount')}
+                                gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.amount, 'Amount')}
                             />
                             <Knob
                                 deviceId={deviceId}
@@ -665,7 +386,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                                 step={1}
                                 defaultValue={15}
                                 unit="dB"
-                                gate={gateFor(GLUTEN_PARAM_IDS.range, 'Range')}
+                                gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.range, 'Range')}
                             />
                         </Grid>
                         <Row wrap gap={1.5}>
@@ -673,7 +394,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                                 label="Auto rel"
                                 active={patch.autoRelease}
                                 accentColor={accentColor}
-                                gate={gateFor(GLUTEN_PARAM_IDS.autoRelease, 'Auto rel')}
+                                gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.autoRelease, 'Auto rel')}
                                 onClick={() =>
                                     setGlutenParamWithAudio(deviceId, GLUTEN_PARAM_IDS.autoRelease, !patch.autoRelease)
                                 }
@@ -682,7 +403,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                                 label="Auto gain"
                                 active={patch.autoMakeup}
                                 accentColor={accentColor}
-                                gate={gateFor(GLUTEN_PARAM_IDS.autoMakeup, 'Auto gain')}
+                                gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.autoMakeup, 'Auto gain')}
                                 onClick={() =>
                                     setGlutenParamWithAudio(deviceId, GLUTEN_PARAM_IDS.autoMakeup, !patch.autoMakeup)
                                 }
@@ -726,7 +447,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                                 step={0.01}
                                 defaultValue={0}
                                 unit="mix"
-                                gate={gateFor(GLUTEN_PARAM_IDS.blendAmount, 'Stage 2')}
+                                gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.blendAmount, 'Stage 2')}
                             />
                         </Row>
                     </ControlCard>
@@ -801,7 +522,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                                 label="HPF"
                                 active={patch.scHpfEnabled}
                                 accentColor={accentColor}
-                                gate={gateFor(GLUTEN_PARAM_IDS.scHpfEnabled, 'HPF')}
+                                gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.scHpfEnabled, 'HPF')}
                                 onClick={() =>
                                     setGlutenParamWithAudio(
                                         deviceId,
@@ -814,7 +535,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                                 label="LPF"
                                 active={patch.scLpfEnabled}
                                 accentColor={accentColor}
-                                gate={gateFor(GLUTEN_PARAM_IDS.scLpfEnabled, 'LPF')}
+                                gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.scLpfEnabled, 'LPF')}
                                 onClick={() =>
                                     setGlutenParamWithAudio(
                                         deviceId,
@@ -827,7 +548,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                                 label="SC EQ"
                                 active={patch.scEqEnabled}
                                 accentColor={accentColor}
-                                gate={gateFor(GLUTEN_PARAM_IDS.scEqEnabled, 'SC EQ')}
+                                gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.scEqEnabled, 'SC EQ')}
                                 onClick={() =>
                                     setGlutenParamWithAudio(deviceId, GLUTEN_PARAM_IDS.scEqEnabled, !patch.scEqEnabled)
                                 }
@@ -844,7 +565,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                                 step={1}
                                 defaultValue={80}
                                 unit="Hz"
-                                gate={gateFor(GLUTEN_PARAM_IDS.scHpfFreq, 'SC HPF')}
+                                gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.scHpfFreq, 'SC HPF')}
                             />
                             <Knob
                                 deviceId={deviceId}
@@ -856,7 +577,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                                 step={100}
                                 defaultValue={MAX_AUDIBLE_FREQ_HZ}
                                 unit="Hz"
-                                gate={gateFor(GLUTEN_PARAM_IDS.scLpfFreq, 'SC LPF')}
+                                gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.scLpfFreq, 'SC LPF')}
                             />
                             <Knob
                                 deviceId={deviceId}
@@ -868,7 +589,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                                 step={10}
                                 defaultValue={1000}
                                 unit="Hz"
-                                gate={gateFor(GLUTEN_PARAM_IDS.scEqFreq, 'SC EQ')}
+                                gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.scEqFreq, 'SC EQ')}
                             />
                             <Knob
                                 deviceId={deviceId}
@@ -880,7 +601,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                                 step={0.5}
                                 defaultValue={0}
                                 unit="dB"
-                                gate={gateFor(GLUTEN_PARAM_IDS.scEqGain, 'EQ Gain')}
+                                gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.scEqGain, 'EQ Gain')}
                             />
                             <Knob
                                 deviceId={deviceId}
@@ -891,7 +612,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                                 max={10}
                                 step={0.1}
                                 defaultValue={1}
-                                gate={gateFor(GLUTEN_PARAM_IDS.scEqQ, 'EQ Q')}
+                                gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.scEqQ, 'EQ Q')}
                             />
                         </Grid>
                     </ControlCard>
@@ -901,7 +622,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                                 label="Ext SC"
                                 active={patch.extSidechain}
                                 accentColor={accentColor}
-                                gate={gateFor(GLUTEN_PARAM_IDS.extSidechain, 'Ext SC')}
+                                gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.extSidechain, 'Ext SC')}
                                 onClick={() =>
                                     setGlutenParamWithAudio(
                                         deviceId,
@@ -952,7 +673,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                             step={0.01}
                             defaultValue={1}
                             unit="link"
-                            gate={gateFor(GLUTEN_PARAM_IDS.stereoLink, 'Link')}
+                            gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.stereoLink, 'Link')}
                         />
                     </Row>
                 </ControlCard>
@@ -967,7 +688,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                                 label="Delta"
                                 active={patch.deltaListen}
                                 accentColor={accentColor}
-                                gate={gateFor(GLUTEN_PARAM_IDS.deltaListen, 'Delta')}
+                                gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.deltaListen, 'Delta')}
                                 onClick={() =>
                                     setGlutenParamWithAudio(deviceId, GLUTEN_PARAM_IDS.deltaListen, !patch.deltaListen)
                                 }
@@ -976,7 +697,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                                 label="Match"
                                 active={patch.gainMatchBypass}
                                 accentColor={accentColor}
-                                gate={gateFor(GLUTEN_PARAM_IDS.gainMatchBypass, 'Match')}
+                                gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.gainMatchBypass, 'Match')}
                                 onClick={() =>
                                     setGlutenParamWithAudio(
                                         deviceId,
@@ -1023,7 +744,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                                 step={0.5}
                                 defaultValue={0}
                                 unit="ms"
-                                gate={gateFor(GLUTEN_PARAM_IDS.lookahead, 'Look')}
+                                gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.lookahead, 'Look')}
                             />
                         </Row>
                     </ControlCard>
@@ -1042,7 +763,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                                         step={0.5}
                                         defaultValue={0}
                                         unit="dB"
-                                        gate={gateFor(GLUTEN_PARAM_IDS.inputGain, 'Input')}
+                                        gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.inputGain, 'Input')}
                                     />
                                     <Knob
                                         deviceId={deviceId}
@@ -1054,7 +775,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                                         step={0.5}
                                         defaultValue={0}
                                         unit="dB"
-                                        gate={gateFor(GLUTEN_PARAM_IDS.outputGain, 'Output')}
+                                        gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.outputGain, 'Output')}
                                     />
                                     <Knob
                                         deviceId={deviceId}
@@ -1065,7 +786,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                                         max={3}
                                         step={0.01}
                                         defaultValue={1.2}
-                                        gate={gateFor(GLUTEN_PARAM_IDS.xfmrDrive, 'Xfmr')}
+                                        gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.xfmrDrive, 'Xfmr')}
                                     />
                                     <Knob
                                         deviceId={deviceId}
@@ -1076,7 +797,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                                         max={0.5}
                                         step={0.01}
                                         defaultValue={0.15}
-                                        gate={gateFor(GLUTEN_PARAM_IDS.jfetK3, 'Odd')}
+                                        gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.jfetK3, 'Odd')}
                                     />
                                     <Knob
                                         deviceId={deviceId}
@@ -1087,14 +808,14 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                                         max={0.3}
                                         step={0.01}
                                         defaultValue={0}
-                                        gate={gateFor(GLUTEN_PARAM_IDS.xfmrK2, 'Even')}
+                                        gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.xfmrK2, 'Even')}
                                     />
                                 </Grid>
                                 <ToggleChip
                                     label="All buttons"
                                     active={patch.allButtons}
                                     accentColor={accentColor}
-                                    gate={gateFor(GLUTEN_PARAM_IDS.allButtons, 'All buttons')}
+                                    gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.allButtons, 'All buttons')}
                                     onClick={() =>
                                         setGlutenParamWithAudio(
                                             deviceId,
@@ -1119,7 +840,11 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                                                 label={labels[index] ?? ''}
                                                 active={active}
                                                 accentColor={accentColor}
-                                                gate={gateFor(GLUTEN_PARAM_IDS.limitMode, labels[index] ?? '')}
+                                                gate={gateFor(
+                                                    currentPatch,
+                                                    GLUTEN_PARAM_IDS.limitMode,
+                                                    labels[index] ?? ''
+                                                )}
                                                 onClick={() =>
                                                     setGlutenParamWithAudio(deviceId, GLUTEN_PARAM_IDS.limitMode, mode)
                                                 }
@@ -1142,7 +867,11 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                                                 label={`Recovery ${value}`}
                                                 active={active}
                                                 accentColor={accentColor}
-                                                gate={gateFor(GLUTEN_PARAM_IDS.recovery, `Recovery ${value}`)}
+                                                gate={gateFor(
+                                                    currentPatch,
+                                                    GLUTEN_PARAM_IDS.recovery,
+                                                    `Recovery ${value}`
+                                                )}
                                                 onClick={() =>
                                                     setGlutenParamWithAudio(deviceId, GLUTEN_PARAM_IDS.recovery, value)
                                                 }
@@ -1170,7 +899,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                                         max={0.02}
                                         step={0.001}
                                         defaultValue={0.003}
-                                        gate={gateFor(GLUTEN_PARAM_IDS.vcaCharacter, 'Color')}
+                                        gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.vcaCharacter, 'Color')}
                                     />
                                     <Knob
                                         deviceId={deviceId}
@@ -1181,7 +910,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                                         max={2}
                                         step={1}
                                         defaultValue={1}
-                                        gate={gateFor(GLUTEN_PARAM_IDS.vcaType, 'VCA type')}
+                                        gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.vcaType, 'VCA type')}
                                     />
                                 </Grid>
                                 <Row wrap gap={1.5}>
@@ -1194,7 +923,11 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                                                 label={labels[index] ?? ''}
                                                 active={active}
                                                 accentColor={accentColor}
-                                                gate={gateFor(GLUTEN_PARAM_IDS.feedForward, labels[index] ?? '')}
+                                                gate={gateFor(
+                                                    currentPatch,
+                                                    GLUTEN_PARAM_IDS.feedForward,
+                                                    labels[index] ?? ''
+                                                )}
                                                 onClick={() =>
                                                     setGlutenParamWithAudio(
                                                         deviceId,
@@ -1381,7 +1114,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                                 step={0.5}
                                 defaultValue={-18}
                                 unit="dB"
-                                gate={gateFor(GLUTEN_PARAM_IDS.threshold, 'Threshold')}
+                                gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.threshold, 'Threshold')}
                             />
                             <Knob
                                 deviceId={deviceId}
@@ -1393,7 +1126,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                                 step={0.5}
                                 defaultValue={clampToRange(4, ratioRange)}
                                 unit=":1"
-                                gate={gateFor(GLUTEN_PARAM_IDS.ratio, 'Ratio')}
+                                gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.ratio, 'Ratio')}
                                 activeRange={ratioRange}
                             />
                             <Knob
@@ -1406,7 +1139,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                                 step={0.1}
                                 defaultValue={clampToRange(10, attackRange)}
                                 unit="ms"
-                                gate={gateFor(GLUTEN_PARAM_IDS.attack, 'Attack')}
+                                gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.attack, 'Attack')}
                                 activeRange={attackRange}
                             />
                             <Knob
@@ -1419,7 +1152,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                                 step={1}
                                 defaultValue={300}
                                 unit="ms"
-                                gate={gateFor(GLUTEN_PARAM_IDS.release, 'Release')}
+                                gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.release, 'Release')}
                             />
                             <Knob
                                 deviceId={deviceId}
@@ -1431,7 +1164,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                                 step={0.5}
                                 defaultValue={6}
                                 unit="dB"
-                                gate={gateFor(GLUTEN_PARAM_IDS.knee, 'Knee')}
+                                gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.knee, 'Knee')}
                             />
                             <Knob
                                 deviceId={deviceId}
@@ -1443,7 +1176,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                                 step={0.5}
                                 defaultValue={0}
                                 unit="dB"
-                                gate={gateFor(GLUTEN_PARAM_IDS.makeup, 'Makeup')}
+                                gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.makeup, 'Makeup')}
                             />
                             <Knob
                                 deviceId={deviceId}
@@ -1455,7 +1188,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                                 step={0.01}
                                 defaultValue={1}
                                 unit="mix"
-                                gate={gateFor(GLUTEN_PARAM_IDS.mix, 'Mix')}
+                                gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.mix, 'Mix')}
                             />
                         </Grid>
                     </ControlCard>
