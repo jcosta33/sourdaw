@@ -43,7 +43,6 @@ const rules = parseStylesheet(componentsLayer(compiler.build([]))).filter(({ sel
 
 const FORCED_COLOURS = '@media (forced-colors: active)';
 const LINE = 'inset 0 0 0 1px var(--color-choice-edge)';
-
 function specificity(selector: string): number {
     return selector.replaceAll(':not', '').match(/\.|\[|:(?!:)/gu)?.length ?? 0;
 }
@@ -138,18 +137,30 @@ describe('DawCompactCheckbox', () => {
         expect(styleOf(radio, '::after')).toEqual({});
     });
 
-    it('lays a disabled box flat at full strength, with a quiet mark', () => {
-        render(<DawCompactCheckbox disabled defaultChecked aria-label="Mute" />);
-        const box = screen.getByRole('checkbox', { name: 'Mute' });
+    it.each([false, true])(
+        'lays a disabled box flat, with a fainter line and a quiet mark (checked: %s)',
+        (checked) => {
+            render(
+                <>
+                    <DawCompactCheckbox defaultChecked={checked} aria-label="Solo" />
+                    <DawCompactCheckbox disabled defaultChecked={checked} aria-label="Mute" />
+                </>
+            );
+            const enabled = screen.getByRole('checkbox', { name: 'Solo' });
+            const box = screen.getByRole('checkbox', { name: 'Mute' });
 
-        expect(styleOf(box, '')).toMatchObject({
-            'background-color': 'transparent',
-            '--tw-shadow': '0 0 #0000',
-            '--tw-inset-ring-shadow': LINE,
-        });
-        expect(styleOf(box, '').opacity).toBeUndefined();
-        expect(styleOf(box, '::after')['background-color']).toBe('var(--color-choice-idle)');
-    });
+            expect(styleOf(box, '')).toMatchObject({ 'background-color': 'transparent', '--tw-shadow': '0 0 #0000' });
+            // Tailwind writes a one-theme fallback first, then the themed mix a current browser uses, nested.
+            const line = styleOf(box, '')['--tw-inset-ring-shadow'];
+            expect(line).toMatch(/^inset 0 0 0 1px color-mix\(in srgb, #[\da-f]{6} 50%, transparent\)$/u);
+            expect(line).not.toBe(styleOf(enabled, '')['--tw-inset-ring-shadow']);
+            expect(compiler.build([])).toContain(
+                '--tw-inset-ring-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-choice-idle) 50%, transparent);'
+            );
+            expect(styleOf(box, '').opacity).toBeUndefined();
+            expect(styleOf(box, '::after')['background-color']).toBe(checked ? 'var(--color-choice-idle)' : undefined);
+        }
+    );
 
     it('rings a box that has keyboard focus, clear of its line', () => {
         render(<DawCompactCheckbox aria-label="Mute" />);
