@@ -146,10 +146,10 @@ export const SpectrumAnalyzer = ({
 
         sizeScreenCanvas(canvas, ctx, width, height);
         const plot: ScreenPlot = { width, height, plotHeight: height - LABEL_STRIP_PX };
+        // Made once per effect; draw() refills it and reallocates bins only if frequencyBinCount changes.
         const spectrum: Spectrum = { bins: new Float32Array(0), sampleRate: 0, maxFreq: 0 };
 
         let rafId = 0;
-        // Reused across frames — spectrum.bins is reallocated only if frequencyBinCount changes.
 
         const draw = (): void => {
             const analyser = trackId ? (getTrackAnalyser(trackId) ?? getMasterAnalyser()) : getMasterAnalyser();
