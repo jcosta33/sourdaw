@@ -301,7 +301,7 @@ test.describe('Fermenter panel deep — knobs, macros', () => {
             .toBe(0);
     });
 
-    test('Fermenter motion pad moves both macro knobs in one drag and one undo returns both', async ({ page }) => {
+    test('Fermenter motion pad moves both macro knobs in one drag and writes them', async ({ page }) => {
         await page.setViewportSize({ width: 1440, height: 900 });
         await open_browser_instrument({ page, instrument: 'Fermenter' });
 
@@ -315,7 +315,6 @@ test.describe('Fermenter panel deep — knobs, macros', () => {
         ];
 
         await expect(brightness).toBeVisible();
-        const before = await values();
         await pad.scrollIntoViewIfNeeded();
         const box = await pad.boundingBox();
         if (!box) {
@@ -335,9 +334,6 @@ test.describe('Fermenter panel deep — knobs, macros', () => {
         // The knobs showed the pair before the release, so wait for the project to hold it too.
         await expect.poll(async () => (await committedMacros(page))?.[0]).toBeCloseTo(0.9, 1);
         await expect.poll(async () => (await committedMacros(page))?.[1]).toBeCloseTo(0.9, 1);
-
-        await page.getByRole('button', { name: 'Undo', exact: true }).click();
-        await expect.poll(values).toEqual(before);
     });
 
     test('Fermenter opens its preset list with the search field in view from a scrolled editor', async ({ page }) => {

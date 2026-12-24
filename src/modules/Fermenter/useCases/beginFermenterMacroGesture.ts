@@ -10,7 +10,7 @@ import {
 import { getFermenterState } from '../stores/fermenterStore';
 
 import { applyFermenterMacroMapping } from './applyFermenterMacroMapping';
-import { commitFermenterPatch } from './commitFermenterPatch';
+import { loadFermenterPatchWithAudio } from './fermenterParamBridge/loadFermenterPatchWithAudio';
 import { mapFermenterPatchToDspPatch } from './fermenterParamBridge/mapFermenterPatchToDspPatch';
 import { getFermenterDependencies } from './getFermenterDependencies';
 import { readFermenterPatchOwner } from './readFermenterPatchOwner';
@@ -59,7 +59,7 @@ function captureFermenterMacroGestureSource(deviceId: string) {
     return { base, durable, dependencies, target, ownsDevice, isCurrent };
 }
 
-/** A pointer gesture auditions only runtime values until its single history commit. */
+/** A pointer gesture auditions only runtime values until its single write on release. */
 export function beginFermenterMacroGesture(deviceId: string) {
     const source = captureFermenterMacroGestureSource(deviceId);
     if (!source) {
@@ -123,7 +123,8 @@ export function beginFermenterMacroGesture(deviceId: string) {
             return true;
         },
         cancel,
-        async commit(beforeCommit?: (patch: typeof base) => void): Promise<boolean> {
+        /** Hands the pair to the knobs' write route, which also restores store and sound if it is refused. */
+        commit(): boolean {
             if (closed || !isCurrent()) {
                 cancel();
                 return false;
@@ -139,18 +140,8 @@ export function beginFermenterMacroGesture(deviceId: string) {
             if (fermenterPatchesEqual(latest, durable) && delivered && !fermenterPatchesEqual(delivered, latest)) {
                 writeRuntime(latest);
             }
-            if (!fermenterPatchesEqual(latest, durable)) {
-                beforeCommit?.(cloneFermenterPatch(latest));
-            }
-            const committed = await commitFermenterPatch({
-                deviceId,
-                patch: latest,
-                label: 'Change Fermenter macro pad',
-            });
-            if (!committed && isCurrent()) {
-                writeRuntime(base);
-            }
-            return committed;
+            loadFermenterPatchWithAudio(deviceId, latest);
+            return true;
         },
     };
 }

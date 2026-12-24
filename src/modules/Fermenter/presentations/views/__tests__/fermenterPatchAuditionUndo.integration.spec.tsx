@@ -99,6 +99,7 @@ import { prepareFermenterPatchWrite } from '../../../useCases/prepareFermenterPa
 import { applyMorphedPatch } from '../../../useCases/presetMorph/applyMorphedPatch';
 import { readFermenterPatchOwner } from '../../../useCases/readFermenterPatchOwner';
 import { selectFermenterFilterChoice } from '../../../useCases/selectFermenterFilterChoice';
+import { selectFermenterOscillatorEngine } from '../../../useCases/selectFermenterOscillatorEngine';
 import { FermenterPanel } from '../FermenterPanel';
 
 beforeEach(() => {
@@ -357,7 +358,7 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         return pad;
     }
 
-    it('commits both pad axes from one diagonal drag and restores both with one undo', async () => {
+    it('writes both pad axes from one diagonal drag and adds no undo entry', async () => {
         renderPanel();
         await waitFor(() => expect(getFermenterState(DEVICE_ID).patch).toEqual(initialPatch));
         const pad = macroPad();
@@ -369,14 +370,10 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         });
         await waitFor(() => expect(committedPatch().macros[1]).toBe(0.9));
         expect(committedPatch().macros.slice(0, 2)).toEqual([0.8, 0.9]);
-        expect(depth()).toBe(1);
-        expect(undoStore.value?.past.at(-1)?.label).toBe('Change Fermenter macro pad');
-
-        await act(() => undo());
-        expect(committedPatch().macros.slice(0, 2)).toEqual([0.11, 0.22]);
+        expect(undoStore.value).toMatchObject({ past: [], future: [] });
     });
 
-    it('keeps A/B and Modified after a paired macro pad drag commits one whole patch', async () => {
+    it('keeps A/B and Modified after a paired macro pad drag writes one whole patch', async () => {
         const auditioned = await uneditedAudition();
         const expected = applyFermenterMacroMapping({
             patch: applyFermenterMacroMapping({ patch: auditioned, index: 0, value: 0.8 }),
@@ -397,13 +394,9 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         await waitFor(() => expect(committedPatch()).toEqual(expected));
         expect(screen.getByRole('slider', { name: /^Brightness$/ })).toHaveAttribute('aria-valuenow', '0.8');
         expect(screen.getByRole('slider', { name: /^Motion$/ })).toHaveAttribute('aria-valuenow', '0.9');
-        expect(depth()).toBe(2);
+        expect(depth()).toBe(1);
         expect(screen.getByText('Modified')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Show patch A' })).toBeEnabled();
-        await act(() => undo());
-        expect(committedPatch()).toEqual(auditioned);
-        await act(() => redo());
-        expect(committedPatch()).toEqual(expected);
     });
 
     it('reports a failed pad release once and accepts the next drag', async () => {
@@ -421,6 +414,11 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         expect(committedPatch()).toEqual(initialPatch);
         expect(depth()).toBe(0);
         expect(screen.getByRole('slider', { name: /^Brightness$/ })).toHaveAttribute('aria-valuenow', '0.11');
+        expect(screen.getByRole('slider', { name: /^Motion$/ })).toHaveAttribute('aria-valuenow', '0.22');
+        expect(pad.querySelector('[data-pad-puck]')).toHaveStyle({ left: '11%', top: '78%' });
+        expect(audio.updateDevicePatch.mock.lastCall?.[2]).toEqual(
+            mapFermenterPatchToDspPatch({ patch: initialPatch })
+        );
 
         fireEvent.pointerDown(pad, { clientX: 80, clientY: 10, pointerId: 2 });
         await act(async () => {
@@ -522,8 +520,132 @@ describe('Fermenter whole-patch auditioning through Command', () => {
             fireEvent.pointerUp(pad, { clientX: 80, clientY: 10, pointerId: 2 });
         });
         await waitFor(() => expect(committedPatch().macros.slice(0, 2)).toEqual([0.8, 0.9]));
-        expect(depth()).toBe(1);
+        expect(depth()).toBe(0);
     });
+
+    /** Drags the pad to Brightness 0 and Motion 1, which the two knobs reach with Home and End. */
+    async function dragPadToCorner(): Promise<void> {
+        const pad = macroPad();
+        fireEvent.pointerDown(pad, { clientX: 20, clientY: 30, pointerId: 1 });
+        fireEvent.pointerMove(pad, { clientX: 0, clientY: 0, pointerId: 1 });
+        await act(async () => {
+            fireEvent.pointerUp(pad, { clientX: 0, clientY: 0, pointerId: 1 });
+        });
+        await waitFor(() => expect(committedPatch().macros.slice(0, 2)).toEqual([0, 1]));
+    }
+
+    async function turnKnobsToCorner(): Promise<void> {
+        fireEvent.keyDown(screen.getByRole('slider', { name: /^Brightness$/ }), { key: 'Home' });
+        await waitFor(() => expect(committedPatch().macros[0]).toBe(0));
+        fireEvent.keyDown(screen.getByRole('slider', { name: /^Motion$/ }), { key: 'End' });
+        await waitFor(() => expect(committedPatch().macros[1]).toBe(1));
+    }
+
+    function historyLabels() {
+        return {
+            past: undoStore.value?.past.map((entry) => entry.label),
+            future: undoStore.value?.future.map((entry) => entry.label),
+        };
+    }
+
+    async function loadPresetEdit(): Promise<void> {
+        openPresets();
+        fireEvent.click(screen.getByRole('button', { name: /^Superloaf$/ }));
+        await waitFor(() => expect(depth()).toBe(1));
+    }
+
+    async function chooseEngineEdit(): Promise<void> {
+        await act(() => selectFermenterOscillatorEngine(DEVICE_ID, 2));
+        expect(depth()).toBe(1);
+    }
+
+    it.each([
+        ['a preset', loadPresetEdit],
+        ['an Engine choice', chooseEngineEdit],
+    ])('leaves Undo after %s the same whether the pad or the knobs moved the macros', async (_edit, edit) => {
+        const starting = trackStore.value!;
+
+        async function undoAfter(move: () => Promise<void>) {
+            renderPanel();
+            await waitFor(() => expect(getFermenterState(DEVICE_ID).patch).toEqual(initialPatch));
+            await edit();
+            await move();
+            await act(() => undo());
+            const outcome = {
+                committed: committedPatch(),
+                shown: getFermenterState(DEVICE_ID).patch,
+                engine: projectedTrack().devices[0]?.parameterValues.oscEngine,
+                notices: notices.map((notice) => notice.message),
+                history: historyLabels(),
+            };
+
+            // Back to the untouched project for the other way of moving the macros.
+            cleanup();
+            trackStore.set(starting);
+            flushAutomergeStorageWrites();
+            clearUndoHistory();
+            fermenterStore.set({});
+            notices.length = 0;
+            return outcome;
+        }
+
+        const afterKnobs = await undoAfter(turnKnobsToCorner);
+        const afterPad = await undoAfter(dragPadToCorner);
+
+        expect(afterPad).toEqual(afterKnobs);
+    });
+
+    it.each([
+        ['the pad', releasePadAtCorner],
+        ['a knob', pressBrightnessHome],
+    ])('keeps the write of %s when the panel closes right after it', async (_control, write) => {
+        renderPanel();
+        await waitFor(() => expect(getFermenterState(DEVICE_ID).patch).toEqual(initialPatch));
+
+        await write();
+        cleanup();
+
+        await waitFor(() => expect(committedPatch().macros[0]).toBe(0));
+        expect(committedPatch(OTHER_DEVICE_ID)).toEqual(otherPatch);
+    });
+
+    it.each([
+        ['the pad', releasePadAtCorner],
+        ['a knob', pressBrightnessHome],
+    ])('leaves a device replaced right after %s writes as it was put there', async (_control, write) => {
+        renderPanel();
+        await waitFor(() => expect(getFermenterState(DEVICE_ID).patch).toEqual(initialPatch));
+        const replacement = patchNamed('Replacement', 3000);
+
+        await write();
+        const track = projectedTrack();
+        replaceTrack({
+            ...track,
+            devices: track.devices.map((device) =>
+                device.id === DEVICE_ID
+                    ? { ...device, deviceState: toFermenterDeviceState(replacement) }
+                    : { ...device }
+            ),
+        });
+        flushAutomergeStorageWrites();
+        await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve, 50))));
+
+        expect(committedPatch()).toEqual(replacement);
+        expect(committedPatch(OTHER_DEVICE_ID)).toEqual(otherPatch);
+        expect(depth()).toBe(0);
+    });
+
+    async function releasePadAtCorner(): Promise<void> {
+        const pad = macroPad();
+        fireEvent.pointerDown(pad, { clientX: 0, clientY: 0, pointerId: 1 });
+        await act(async () => {
+            fireEvent.pointerUp(pad, { clientX: 0, clientY: 0, pointerId: 1 });
+        });
+    }
+
+    async function pressBrightnessHome(): Promise<void> {
+        fireEvent.keyDown(screen.getByRole('slider', { name: /^Brightness$/ }), { key: 'Home' });
+    }
 
     it('replays a mounted waveform choice as one owning edit', async () => {
         const original = toFermenterDeviceState(initialPatch);
