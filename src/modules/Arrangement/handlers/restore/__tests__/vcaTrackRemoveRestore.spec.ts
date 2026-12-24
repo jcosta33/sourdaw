@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
     setTrackMute: vi.fn(),
     setTrackSoloGate: vi.fn(),
     setTrackGain: vi.fn(),
+    setTrackVcaMultiplier: vi.fn(),
     setTrackOutput: vi.fn(),
     removeTrackStrip: vi.fn(),
     removeBusStrip: vi.fn(),
@@ -25,6 +26,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         setTrackMute: mocks.setTrackMute,
         setTrackSoloGate: mocks.setTrackSoloGate,
         setTrackGain: mocks.setTrackGain,
+        setTrackVcaMultiplier: mocks.setTrackVcaMultiplier,
         setTrackOutput: mocks.setTrackOutput,
         removeTrackStrip: mocks.removeTrackStrip,
         removeBusStrip: mocks.removeBusStrip,
@@ -61,7 +63,7 @@ describe('Canonical VCA track removeTrack -> restoreTrack (Undo)', () => {
         const kick = { ...createTrack({ id: 'kick', name: 'Kick', kind: 'audio' }), vcaGroupId: 'vca-1' };
         const snare = { ...createTrack({ id: 'snare', name: 'Snare', kind: 'audio' }), vcaGroupId: 'vca-1' };
         const bass = createTrack({ id: 'bass', name: 'Bass', kind: 'audio' });
-        const vca = { ...createTrack({ id: 'vca-1', name: 'Drums VCA', kind: 'vca' }), muted: true };
+        const vca = { ...createTrack({ id: 'vca-1', name: 'Drums VCA', kind: 'vca' }), gain: 0.6, muted: true };
         trackStore.set({ ...defaultTrackState, tracks: [kick, snare, bass, vca] });
 
         const removeAction = { type: 'removeTrack', payload: { trackId: 'vca-1' } } as const;
@@ -93,6 +95,8 @@ describe('Canonical VCA track removeTrack -> restoreTrack (Undo)', () => {
         if (restoreResult && !(restoreResult instanceof Promise)) {
             await restoreResult.afterCommit?.();
         }
+        expect(mocks.setTrackVcaMultiplier).toHaveBeenCalledWith('kick', 0.6);
+        expect(mocks.setTrackVcaMultiplier).toHaveBeenCalledWith('snare', 0.6);
         expect(mocks.applySoloLogic).toHaveBeenCalledTimes(1);
     });
 

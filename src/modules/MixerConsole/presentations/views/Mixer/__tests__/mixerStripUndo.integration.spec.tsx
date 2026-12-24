@@ -283,6 +283,8 @@ vi.mock('#/modules/Knead/useCases', async () => {
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        scheduleTrackVcaMultiplier: vi.fn(),
+        setTrackVcaMultiplier: vi.fn(),
         isNativeProgrammeOutputOwned: () => false,
         requestNativeLiveClipMove: vi.fn(),
         ensureAudioEngineInitialized: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),

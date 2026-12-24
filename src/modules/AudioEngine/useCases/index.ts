@@ -253,8 +253,10 @@ export { getCurrentTime } from './scheduling/getCurrentTime';
 export { createBufferSource } from './scheduling/createBufferSource';
 
 export { setTrackGain } from './trackAudioControls/setTrackGain';
+export { setTrackVcaMultiplier } from './trackAudioControls/setTrackVcaMultiplier';
 export { setTrackPan } from './trackAudioControls/setTrackPan';
 export { scheduleTrackGain } from './trackAudioControls/scheduleTrackGain';
+export { scheduleTrackVcaMultiplier } from './trackAudioControls/scheduleTrackVcaMultiplier';
 export { scheduleTrackPan } from './trackAudioControls/scheduleTrackPan';
 export { cancelTrackAutomationRamps } from './trackAudioControls/cancelTrackAutomationRamps';
 export { setTrackMute } from './trackAudioControls/setTrackMute';

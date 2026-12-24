@@ -291,10 +291,14 @@ function engineQueueBackend(): { apply: (batch: AudioGraphCommandBatch) => Promi
                     continue;
                 }
                 const { target, write } = command;
-                const key =
-                    target.kind === 'track-send-level'
-                        ? `${target.kind}:${target.trackId}:${target.busId}`
-                        : `${target.kind}:${target.trackId}`;
+                let key: string;
+                if (target.kind === 'track-send-level') {
+                    key = `${target.kind}:${target.trackId}:${target.busId}`;
+                } else if (target.kind === 'vca-fader') {
+                    key = `${target.kind}:${target.vcaId}`;
+                } else {
+                    key = `${target.kind}:${target.trackId}`;
+                }
                 const startFrame = Math.round((write.shape === 'ramp-to' ? write.startTime : write.time) * SAMPLE_RATE);
                 const landFrame = Math.round((write.shape === 'ramp-to' ? write.landTime : write.time) * SAMPLE_RATE);
                 const queued = charged.get(key) ?? [];

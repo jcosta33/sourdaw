@@ -227,6 +227,9 @@ export class TrackNode {
         const faderNode = context.createGain();
         faderNode.gain.value = 0.8;
 
+        const vcaGainNode = context.createGain();
+        vcaGainNode.gain.value = 1;
+
         const postFaderGain = context.createGain();
         postFaderGain.gain.value = 1;
         configureDualMonoPannerInput(postFaderGain);
@@ -264,7 +267,8 @@ export class TrackNode {
         gainNode.connect(preFaderTap);
         preFaderTap.connect(faderNode);
         preFaderTap.connect(preFaderSendGate);
-        faderNode.connect(postFaderGain);
+        faderNode.connect(vcaGainNode);
+        vcaGainNode.connect(postFaderGain);
         postFaderGain.connect(panNode);
         if (meterNode) {
             panNode.connect(meterNode);
@@ -279,6 +283,7 @@ export class TrackNode {
             preFaderTap,
             gainNode,
             faderNode,
+            vcaGainNode,
             postFaderGain,
             panNode,
             meterNode,
@@ -334,6 +339,11 @@ export class TrackNode {
         this.strip.faderNode.gain.setTargetAtTime(clampFaderGain(gain), this.deps.context.currentTime, 0.01);
     }
 
+    public setVcaMultiplier(multiplier: number): void {
+        const clamped = Number.isFinite(multiplier) && multiplier >= 0 ? multiplier : 1;
+        this.strip.vcaGainNode.gain.setTargetAtTime(clamped, this.deps.context.currentTime, 0.01);
+    }
+
     public setPan(pan: number): void {
         this.strip.panNode.pan.setTargetAtTime(toStereoPan(pan), this.deps.context.currentTime, 0.01);
     }
@@ -352,6 +362,11 @@ export class TrackNode {
      */
     public scheduleGainAutomation(gain: number, time: number): void {
         this.rampAutomationParam(this.strip.faderNode.gain, clampFaderGain(gain), time);
+    }
+
+    public scheduleVcaMultiplierAutomation(multiplier: number, time: number): void {
+        const clamped = Number.isFinite(multiplier) && multiplier >= 0 ? multiplier : 1;
+        this.rampAutomationParam(this.strip.vcaGainNode.gain, clamped, time);
     }
 
     /** RT-5 companion to {@link scheduleGainAutomation} for the panner. `pan` is
@@ -394,7 +409,8 @@ export class TrackNode {
     public cancelAutomationRamps(): void {
         const now = this.deps.context.currentTime;
         const sendParams = this.deps.getSendsForTrack(this.trackId).map((send) => send.gainNode.gain);
-        for (const param of [this.strip.faderNode.gain, this.strip.panNode.pan, ...sendParams]) {
+        const params = [this.strip.faderNode.gain, this.strip.vcaGainNode.gain, this.strip.panNode.pan, ...sendParams];
+        for (const param of params) {
             param.cancelScheduledValues(now);
             param.setValueAtTime(param.value, now);
         }
@@ -705,6 +721,7 @@ export class TrackNode {
         s.preFaderTap.disconnect();
         s.gainNode.disconnect();
         s.faderNode.disconnect();
+        s.vcaGainNode.disconnect();
         s.postFaderGain.disconnect();
         s.panNode.disconnect();
         s.meterNode?.disconnect();
@@ -742,7 +759,8 @@ export class TrackNode {
         // The teardown above cleared every preFaderTap edge, and the pre-fader
         // send gate hangs off it rather than off a node the rebuild rewires.
         s.preFaderTap.connect(s.preFaderSendGate);
-        s.faderNode.connect(s.postFaderGain);
+        s.faderNode.connect(s.vcaGainNode);
+        s.vcaGainNode.connect(s.postFaderGain);
         s.postFaderGain.connect(s.panNode);
         if (s.meterNode) {
             s.panNode.connect(s.meterNode);
@@ -1675,6 +1693,7 @@ export class TrackNode {
             () => this.strip.preFaderTap.disconnect(),
             () => this.strip.gainNode.disconnect(),
             () => this.strip.faderNode.disconnect(),
+            () => this.strip.vcaGainNode.disconnect(),
             () => this.strip.postFaderGain.disconnect(),
             () => this.strip.panNode.disconnect(),
             () => this.strip.analyserNode.disconnect(),

@@ -47,6 +47,7 @@ vi.mock('#/modules/Arrangement/stores', () => ({
     adjustmentLayerStore: { value: { layers: [] }, subscribe: vi.fn() },
     takeLaneStore: { value: { lanes: [] }, subscribe: vi.fn() },
     vcaGroupStore: { value: { groups: [] }, subscribe: vi.fn(() => () => {}) },
+    findActiveVcaTrack: vi.fn(),
     soloModeStore: { value: null, subscribe: vi.fn(() => () => {}) },
     deriveVcaMultiplier: vi.fn(() => 1),
     getVcaGroupsState: vi.fn(() => ({})),

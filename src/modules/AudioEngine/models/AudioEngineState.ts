@@ -436,6 +436,8 @@ export type TrackChannelStrip = {
     gainNode: GainNode;
     /** The actual track volume fader (post-inserts). */
     faderNode: GainNode;
+    /** Dedicated post-fader VCA gain stage; sits after `faderNode` and before `postFaderGain` so pre-fader sends stay invariant. */
+    vcaGainNode: GainNode;
     /** Post-device mute node — sits after all devices, before pan. The track's
      *  own mute targets this; solo-in-place targets `preFaderTap` instead. */
     postFaderGain: GainNode;
@@ -580,10 +582,13 @@ export type AudioEngine = {
      */
     findDeviceOutputNode(deviceId: string): AudioNode | null;
     setTrackGain(trackId: string, gain: number): void;
+    setTrackVcaMultiplier(trackId: string, multiplier: number): void;
     setTrackPan(trackId: string, pan: number): void;
     /** RT-5: PDC-aligned, a-rate automation write to the fader gain AudioParam.
      *  `time` is the absolute context time (compensation already folded in). */
     scheduleTrackGain(trackId: string, gain: number, time: number): void;
+    /** PDC-aligned, a-rate automation write to the post-fader VCA gain AudioParam. */
+    scheduleTrackVcaMultiplier(trackId: string, multiplier: number, time: number): void;
     /** RT-5 companion for the panner. `pan` is the canonical −50..50 range. */
     scheduleTrackPan(trackId: string, pan: number, time: number): void;
     /** RT-5: on transport stop, hold every track's fader gain/pan and drop any
