@@ -8,17 +8,23 @@ Start with the semantic custom properties in [`src/styles/tokens.css`](../src/st
 
 The interface is one sheet of deep black, slightly warm metal. Every element is exactly one of five kinds, chosen before it is styled. The light theme uses the same five kinds in warm paper-toned metal, where the fine edge of a sheet or raised element may be a soft dark line.
 
-| Kind     | What it is                                                     | How it is drawn                                                                                                                           | Shared utilities                                                                                                                                     |
-| -------- | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Gap      | The space behind and between sheets                            | Flat, pure `#000` in the dark theme, from `--surface-deep`. No glow, gradient or tint.                                                    | None. It is the app background.                                                                                                                      |
-| Sheet    | A panel, bar, strip, dialog or menu                            | A quiet top-to-bottom tone from `--surface-plate-top` to `--surface-base` with one fine light edge. No bezel, thick frame or drop shadow. | `daw-panel-surface`, `daw-floating-surface`                                                                                                          |
-| Raised   | A header, selected row or lip pressed up out of the same sheet | The same metal, at most one step lighter, with a fine light top edge. No outline all round, no shadow beneath, no change of metal colour. | `daw-header-band`                                                                                                                                    |
-| Inlay    | A screen, field, tab list, device tile, meter or key slot      | True black to `--color-bg-well`, dark along the top inside edge, with one fine light line along the bottom edge.                          | `daw-inset-surface`, `daw-readout-well`, `daw-control-strip`, `daw-display-surface`, `daw-empty-state-surface`, `daw-analysis-card`, `channel-inset` |
-| Detached | A knob cap or fader cap, and nothing else                      | Its own metal, lit from above, sitting in a black seat.                                                                                   | None.                                                                                                                                                |
+| Kind     | What it is                                                     | How it is drawn                                                                                                                           | Shared utilities                                                                                                                                                                               |
+| -------- | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Gap      | The space behind and between sheets                            | Flat, pure `#000` in the dark theme, from `--surface-deep`. No glow, gradient or tint.                                                    | None. It is the app background.                                                                                                                                                                |
+| Sheet    | A panel, bar, strip, dialog or menu                            | A quiet top-to-bottom tone from `--surface-plate-top` to `--surface-base` with one fine light edge. No bezel, thick frame or drop shadow. | `daw-panel-surface`, `daw-floating-surface`                                                                                                                                                    |
+| Raised   | A header, selected row or lip pressed up out of the same sheet | The same metal, at most one step lighter, with a fine light top edge. No outline all round, no shadow beneath, no change of metal colour. | `daw-header-band`                                                                                                                                                                              |
+| Inlay    | A screen, field, tab list, device tile, meter or key slot      | True black to `--color-bg-well`, dark along the top inside edge, with one fine light line along the bottom edge.                          | `daw-inset-surface`, `daw-readout-well`, `daw-control-strip`, `daw-display-surface`, `daw-empty-state-surface`, `daw-analysis-card`, `channel-inset`, `daw-key`, `daw-key-hover`, `daw-key-on` |
+| Detached | A knob, fader, slider or switch cap, and nothing else          | Its own metal, lit from above, casting a short dark shadow.                                                                               | `daw-cap` (slider thumbs and both switches), `daw-fader-cap`, `daw-knob-cap`                                                                                                                   |
 
 Menus and dialogs are the same metal as every other sheet. The dark around them separates them, not a lighter tone.
 
-A key is an inlay whose face sits level with the sheet: darkest at the top, meeting the sheet's tone at the bottom. A key lighter than its sheet at the top is wrong. The primary action is the one exception: a key filled with matte brass.
+An idle key is one flat tone level with its sheet, inside a seam, with no gradient, light line or border of its own; under forced colours it has a real border. A key that is pressed or on sits in the recess. The primary action is the one exception: a key filled with matte brass.
+
+`daw-recess` is the one recess: the floor and shadow of anything pressed into a sheet, with nothing of a key about it.
+
+`daw-flush` is the seam round a face that sits level with its sheet; it adds no fill.
+
+`daw-key` is the resting key and `daw-key-hover` its face under the pointer. A key that is on sits in the shared recess (`daw-key-on`), and its lamp is a part of its own. A key that is on or off by itself (`aria-pressed`, or `aria-checked` on a switch or checkbox) carries `daw-lamp`, a round lamp before the label that is dark while off so the label never moves, or `daw-lamp-over`, the same lamp above the icon. Where a dot cannot fit, and on the strip latches, `daw-lamp-line` draws a short line above the foot while the key is on. The lamp takes `--lamp`, and `daw-lamp-tone` derives it from a key's `--key-light`. In light a lit lamp sits in a dark socket. A radio or a tab, one of several, has no lamp: the recess and the label colour say which is chosen. A group that still announces its choice with `aria-pressed` keeps the lamp, except a `DawPluginChip` marked `choice`, which has none. The brass key and the transport Record key have none either; Record fills its circle. A switch has no line: its copper cap (`daw-cap`) slides in a recess and uncovers a lit bulb (`daw-bulb`). `daw-brass`, with `daw-brass-hover` under the pointer and `daw-brass-pressed`, is for the primary action only, which includes the transport Play latch. Under forced colours the keys that are on and the pressed brass take a `Highlight` edge.
 
 Warmth comes from brass, lamps, readouts, cap metal and text. No warmth is added to panels, gaps or empty working areas beyond the metal's own tone.
 
@@ -26,12 +32,10 @@ These rules bind shared tokens and new work. Older shared styles do not all foll
 
 - Menus, popovers and tooltips (`daw-floating-surface`): a step lighter than the sheet, with a cast shadow.
 - Dialogs: the same, through `--surface-dialog` and `--shadow-elevation-modal`; the workspace size uses `--surface-raised`.
-- Keys: lighter at the top when drawn with `daw-panel-surface` or as the `transport` button, which also casts a small shadow. The `destructive` button is a red gradient fill with a small shadow. The `outline` button has a flat face under a lit top edge.
-- Caps: the shared fader cap casts a drop shadow and sits in no black seat.
 - Inlays: `daw-inset-surface` and `daw-control-strip` lay a faint light tint over the well tone, and `daw-empty-state-surface` is filled a step lighter.
 - Device faceplates and windows in `main.css`: faceplates are filled a step lighter than a sheet with an outline all round, windows are lit along the top, and many carry coloured tints and glows.
 
-The slider rail keeps a full contrasting outline on purpose, so that it stays visible against the sheet.
+The slider slot keeps one contrasting line on purpose, so that its empty part stays visible. In light it runs along the upper edge, or the left one when the slider stands, and is read against the panel. In dark it runs along the middle and is read against the slot.
 
 Compose shadows from the colour tokens (`--color-recess-cut`, `--color-shadow-edge`, `--color-light-edge`, `--color-cast-shadow`), never from literal colours, so both themes follow. The light theme uses the same construction.
 
@@ -57,6 +61,7 @@ Use the existing control components and their real states:
 - `RotaryKnob` for rotary values and learn/mapping feedback.
 - `Fader` for vertical level controls.
 - `DawPluginToggle` for a pressed on/off action.
+- `Switch` for an on/off setting.
 - `LED` for discrete status such as idle, signal, or record.
 - `DawMeterBar` for a live level projection.
 - `DawDisplaySurface` for readouts and focused status.

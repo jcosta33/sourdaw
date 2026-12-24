@@ -29,6 +29,7 @@ export const LayoutSection = ({ prefs, update }: SectionProps): ReactElement => 
                         <Button
                             variant={prefs.panelPlacementSidebar === 'left' ? 'secondary' : 'outline'}
                             size="xs"
+                            aria-pressed={prefs.panelPlacementSidebar === 'left'}
                             onClick={() => update({ panelPlacementSidebar: 'left' })}
                         >
                             Left
@@ -36,6 +37,7 @@ export const LayoutSection = ({ prefs, update }: SectionProps): ReactElement => 
                         <Button
                             variant={prefs.panelPlacementSidebar === 'right' ? 'secondary' : 'outline'}
                             size="xs"
+                            aria-pressed={prefs.panelPlacementSidebar === 'right'}
                             onClick={() => update({ panelPlacementSidebar: 'right' })}
                         >
                             Right
@@ -49,6 +51,7 @@ export const LayoutSection = ({ prefs, update }: SectionProps): ReactElement => 
                         <Button
                             variant={prefs.panelPlacementInspector === 'left' ? 'secondary' : 'outline'}
                             size="xs"
+                            aria-pressed={prefs.panelPlacementInspector === 'left'}
                             onClick={() => update({ panelPlacementInspector: 'left' })}
                         >
                             Left
@@ -56,6 +59,7 @@ export const LayoutSection = ({ prefs, update }: SectionProps): ReactElement => 
                         <Button
                             variant={prefs.panelPlacementInspector === 'right' ? 'secondary' : 'outline'}
                             size="xs"
+                            aria-pressed={prefs.panelPlacementInspector === 'right'}
                             onClick={() => update({ panelPlacementInspector: 'right' })}
                         >
                             Right
@@ -69,6 +73,7 @@ export const LayoutSection = ({ prefs, update }: SectionProps): ReactElement => 
                         <Button
                             variant={prefs.panelPlacementChat === 'left' ? 'secondary' : 'outline'}
                             size="xs"
+                            aria-pressed={prefs.panelPlacementChat === 'left'}
                             onClick={() => update({ panelPlacementChat: 'left' })}
                         >
                             Left
@@ -76,6 +81,7 @@ export const LayoutSection = ({ prefs, update }: SectionProps): ReactElement => 
                         <Button
                             variant={prefs.panelPlacementChat === 'right' ? 'secondary' : 'outline'}
                             size="xs"
+                            aria-pressed={prefs.panelPlacementChat === 'right'}
                             onClick={() => update({ panelPlacementChat: 'right' })}
                         >
                             Right
@@ -89,6 +95,7 @@ export const LayoutSection = ({ prefs, update }: SectionProps): ReactElement => 
                         <Button
                             variant={prefs.panelPlacementAi === 'left' ? 'secondary' : 'outline'}
                             size="xs"
+                            aria-pressed={prefs.panelPlacementAi === 'left'}
                             onClick={() => update({ panelPlacementAi: 'left' })}
                         >
                             Left
@@ -96,6 +103,7 @@ export const LayoutSection = ({ prefs, update }: SectionProps): ReactElement => 
                         <Button
                             variant={prefs.panelPlacementAi === 'right' ? 'secondary' : 'outline'}
                             size="xs"
+                            aria-pressed={prefs.panelPlacementAi === 'right'}
                             onClick={() => update({ panelPlacementAi: 'right' })}
                         >
                             Right

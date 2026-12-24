@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
 import { ControlGallery } from '../ControlGallery';
@@ -9,6 +10,27 @@ import { ControlGallery } from '../ControlGallery';
 import { EXPECTED_GALLERY_TOKENS } from './controlGalleryExpectedTokens';
 
 const tokenSource = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8');
+
+/** The keys of the object a component names `name`, read from its source: the sizes it can be asked for. */
+function objectKeys(path: string, name: string): string[] {
+    const source = readFileSync(resolve(process.cwd(), path), 'utf8');
+    const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    const keys: string[] = [];
+    const visit = (node: ts.Node): void => {
+        ts.forEachChild(node, visit);
+        if (!ts.isPropertyAssignment(node) && !ts.isVariableDeclaration(node)) {
+            return;
+        }
+        if (node.name.getText() !== name || !node.initializer || !ts.isObjectLiteralExpression(node.initializer)) {
+            return;
+        }
+        for (const property of node.initializer.properties) {
+            keys.push(property.name?.getText().replaceAll("'", '') ?? '');
+        }
+    };
+    visit(file);
+    return keys;
+}
 
 describe('ControlGallery', () => {
     it('renders every unique CSS token declaration from the source', () => {
@@ -20,7 +42,7 @@ describe('ControlGallery', () => {
         expect(names).toEqual(
             expect.arrayContaining(['--text-metadata', '--text-label', '--text-value', '--text-body'])
         );
-        expect(rows).toHaveLength(220);
+        expect(rows).toHaveLength(283);
     });
 
     it('renders every exact Dark value and only source-declared Light overrides', () => {
@@ -101,6 +123,54 @@ describe('ControlGallery', () => {
         expect(screen.getByText('Clipping')).toBeInTheDocument();
         expect(screen.getByText('−12.4 dBFS')).toBeInTheDocument();
         expect(screen.getByText(/RECORDING/)).toBeInTheDocument();
+    });
+
+    it('shows solo, mute, record and monitor latches lit side by side', () => {
+        render(<ControlGallery tokenCss={tokenSource} />);
+        const latches = within(screen.getByRole('group', { name: 'Lit latches' })).getAllByRole('button');
+
+        expect(latches.map((latch) => latch.textContent)).toEqual(['S', 'M', 'R', 'O']);
+        for (const latch of latches) {
+            expect(latch).toHaveAttribute('data-active', 'true');
+            expect(latch).toHaveClass('daw-key-on');
+        }
+    });
+
+    it('shows each icon key and transport key size under its name', () => {
+        render(<ControlGallery tokenCss={tokenSource} />);
+
+        for (const size of ['icon-xs', 'icon-sm', 'icon-wide', 'icon', 'icon-lg']) {
+            expect(screen.getByRole('button', { name: `size ${size}` })).toBeInTheDocument();
+        }
+        const transport = within(screen.getByRole('group', { name: 'Transport latches' })).getAllByRole('button');
+        expect(transport.map((latch) => latch.title)).toEqual([
+            'size transport',
+            'size transport-play',
+            'size transport-toggle',
+        ]);
+    });
+
+    it('shows every Button size that exists', () => {
+        render(<ControlGallery tokenCss={tokenSource} />);
+        const buttons = within(screen.getByRole('region', { name: 'Button' })).getAllByRole('button');
+        const shown = new Set(buttons.map((button) => button.getAttribute('data-size')));
+        // `bare` leaves the size to the caller, so there is nothing to show.
+        const existing = objectKeys('src/components/ui/button.tsx', 'size').filter((size) => size !== 'bare');
+
+        expect(Array.from(shown).toSorted()).toEqual(existing.toSorted());
+    });
+
+    it('shows every LatchButton size that exists', () => {
+        render(<ControlGallery tokenCss={tokenSource} />);
+        const latches = ['Latch sizes', 'Transport latches'].flatMap((name) =>
+            within(screen.getByRole('group', { name })).getAllByRole('button')
+        );
+        const existing = objectKeys('src/components/daw/LatchButton.tsx', 'sizeStyles');
+
+        const titles = latches.map((latch) => latch.title);
+        const expected = existing.map((size) => `size ${size}`);
+
+        expect(titles.toSorted()).toEqual(expected.toSorted());
     });
 
     it('keeps interactions local and exposes visible state changes', () => {

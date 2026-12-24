@@ -11,7 +11,12 @@ describe('DawPluginChip', () => {
                 Edit
             </DawPluginChip>
         );
-        expect(screen.getByRole('button', { name: 'Edit' })).toHaveClass('text-[var(--color-accent-cyan)]');
+        expect(screen.getByRole('button', { name: 'Edit' })).toHaveClass(
+            '[--key-light:var(--color-accent-cyan)]',
+            'daw-lamp-tone',
+            'daw-lamp',
+            'text-text-primary'
+        );
         fireEvent.click(screen.getByRole('button'));
         expect(onClick).toHaveBeenCalled();
     });
@@ -25,15 +30,67 @@ describe('DawPluginChip', () => {
 
         const chip = screen.getByRole('button', { name: 'Overridden' });
         expect(chip).toHaveClass('text-surface-raised');
-        expect(chip).not.toHaveClass('text-[var(--color-accent-amber)]');
+        expect(chip).not.toHaveClass('text-text-primary');
     });
 
     it('uses theme-aware surface and foreground roles for an active neutral chip', () => {
         render(<DawPluginChip active>Enabled</DawPluginChip>);
 
         const chip = screen.getByRole('button', { name: 'Enabled' });
-        expect(chip).toHaveClass('bg-surface-raised/60', 'text-text-primary');
+        expect(chip).toHaveClass('daw-key-on', 'text-text-primary');
         expect(chip.className).not.toContain('text-white');
+    });
+
+    it.each([
+        { name: 'chip', props: {}, label: 'active:text-text-primary' },
+        { name: 'one of several', props: { role: 'radio', 'aria-checked': false }, label: 'active:text-choice' },
+        { name: 'choice', props: { choice: true }, label: 'active:text-choice' },
+    ])('presses a $name that is off into the recess while held, with the bright label', ({ props, label }) => {
+        const { container } = render(<DawPluginChip {...props}>Edit</DawPluginChip>);
+
+        expect(container.querySelector('button')).toHaveClass('active:daw-key-on', label);
+    });
+
+    it.each([true, false])('draws a choice chip with no lamp and no tone (active=%s)', (active) => {
+        const consoleError = vi.spyOn(console, 'error');
+        render(
+            <DawPluginChip choice active={active} tone="amber">
+                Plate
+            </DawPluginChip>
+        );
+
+        const chip = screen.getByRole('button', { name: 'Plate' });
+        expect(chip).toHaveClass(active ? 'text-choice' : 'text-choice-idle');
+        expect(chip).not.toHaveClass('daw-lamp');
+        expect(chip.className).not.toContain('daw-lamp-tone');
+        expect(chip.className).not.toContain('key-light');
+        expect(chip).toHaveAttribute('aria-pressed', String(active));
+        expect(chip).not.toHaveAttribute('choice');
+        // React reports a prop it cannot put on the element instead of setting it.
+        expect(consoleError).not.toHaveBeenCalled();
+        consoleError.mockRestore();
+    });
+
+    it('keeps the lamp on a chip that is not one of several', () => {
+        render(<DawPluginChip active={false}>Freeze</DawPluginChip>);
+
+        expect(screen.getByRole('button', { name: 'Freeze' })).toHaveClass('daw-lamp');
+    });
+
+    it('gives an inert chip no pressed look', () => {
+        render(<DawPluginChip aria-disabled>Edit</DawPluginChip>);
+
+        expect(screen.getByRole('button', { name: 'Edit' }).className).not.toContain('active:');
+    });
+
+    it.each([false, true])("draws the chip's keyboard focus ring (active=%s)", (active) => {
+        render(<DawPluginChip active={active}>Edit</DawPluginChip>);
+
+        expect(screen.getByRole('button', { name: 'Edit' })).toHaveClass(
+            'focus:outline-none',
+            'focus-visible:ring-1',
+            'focus-visible:ring-ring'
+        );
     });
 
     it('reports a pressed state only when the caller declares one', () => {

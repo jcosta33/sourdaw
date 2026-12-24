@@ -5,6 +5,7 @@ import { type ReactElement, useState, useEffect, useRef } from 'react';
 
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
+import { Switch } from '#/components/ui/switch';
 
 import { GRID_SNAP_OPTIONS, type GridSnapOption } from '../../models/Preferences';
 import { CaptureKeyButton } from '../components/CaptureKeyButton';
@@ -43,21 +44,7 @@ export const ToggleRow = ({
 }): ReactElement => (
     <Row justify="between">
         <span className="text-xs text-foreground">{label}</span>
-        <Button
-            variant="bare"
-            size="bare"
-            type="button"
-            role="switch"
-            aria-checked={value}
-            aria-label={label}
-            aria-describedby={descriptionId}
-            className={`relative h-5 w-9 rounded-full transition-colors ${value ? 'bg-lit/30' : 'bg-muted/50'}`}
-            onClick={() => onChange(!value)}
-        >
-            <span
-                className={`absolute top-0.5 left-0.5 size-4 rounded-full transition-transform ${value ? 'translate-x-4 bg-text-primary' : 'bg-white'}`}
-            />
-        </Button>
+        <Switch checked={value} onCheckedChange={onChange} aria-label={label} aria-describedby={descriptionId} />
     </Row>
 );
 
@@ -148,6 +135,7 @@ export const GridSubdivisionSection = ({
                                 key={opt}
                                 variant={value === opt ? 'secondary' : 'ghost'}
                                 size="xs"
+                                aria-pressed={value === opt}
                                 onClick={() => onChange(opt)}
                             >
                                 {entry?.label ?? opt}

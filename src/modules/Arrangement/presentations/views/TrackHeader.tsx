@@ -314,10 +314,10 @@ function MonitorButton({ track }: Pick<HeaderState, 'track'>): ReactElement {
             <TooltipTrigger asChild>
                 <LatchButton
                     active={track.inputMonitoring === 'on'}
-                    variant="mint"
+                    variant="play"
                     size="icon-sm"
                     aria-label={`Input monitoring for ${track.name}: ${INPUT_MONITORING_LABEL[track.inputMonitoring]}`}
-                    className="font-bold text-[10px]"
+                    className="font-bold"
                     onClick={(event) => {
                         event.stopPropagation();
                         setInputMonitoring(track.id, INPUT_MONITORING_CYCLE[track.inputMonitoring]);
@@ -339,7 +339,7 @@ function ArmButton({ track }: Pick<HeaderState, 'track'>): ReactElement {
             <TooltipTrigger asChild>
                 <LatchButton
                     active={track.armed}
-                    variant="red"
+                    variant="record"
                     size="icon-sm"
                     aria-label={track.armed ? `Disarm ${track.name}` : `Arm ${track.name}`}
                     data-testid={`track-arm-${track.id}`}
@@ -365,11 +365,11 @@ function MuteButton({ track, toggleMute }: Pick<ChannelHeaderState, 'track' | 't
             <TooltipTrigger asChild>
                 <LatchButton
                     active={track.muted}
-                    variant="amber"
+                    variant="mute"
                     size="icon-sm"
                     aria-label={track.muted ? `Unmute ${track.name}` : `Mute ${track.name}`}
                     data-testid={`track-mute-${track.id}`}
-                    className="font-bold text-[9px]"
+                    className="font-bold"
                     onClick={(event) => {
                         event.stopPropagation();
                         void toggleMute();
@@ -389,11 +389,11 @@ function SoloButton({ track }: Pick<HeaderState, 'track'>): ReactElement {
             <TooltipTrigger asChild>
                 <LatchButton
                     active={track.soloed}
-                    variant="cyan"
+                    variant="solo"
                     size="icon-sm"
                     aria-label={track.soloed ? `Unsolo ${track.name}` : `Solo ${track.name}`}
                     data-testid={`track-solo-${track.id}`}
-                    className="font-bold text-[9px]"
+                    className="font-bold"
                     onClick={(event) => {
                         event.stopPropagation();
                         if (event.metaKey || event.ctrlKey) {

@@ -27,6 +27,8 @@ const prefixesWithoutMerging = [
     'knob',
     'slider',
     'double',
+    'key',
+    'lamp',
 ];
 
 const tokenClasses = namespaces.flatMap(({ namespace, utility, stockPeer, beside }) => {

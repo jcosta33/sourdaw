@@ -2,6 +2,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
+import { expectedLatchKey, latchKeyPaint } from '#/helpers/__tests__/latchKeyPaint';
 import { trackStore, type Track as ProjectTrack } from '#/modules/Arrangement/stores';
 
 import { VcaChannelStrip } from '../VcaChannelStrip';
@@ -127,6 +128,20 @@ describe('VcaChannelStrip', () => {
         expect(screen.queryByText(/MIDI FX/i)).not.toBeInTheDocument();
         expect(screen.queryByText(/Sends/i)).not.toBeInTheDocument();
         expect(screen.queryByText(/I\/O/i)).not.toBeInTheDocument();
+    });
+
+    it.each([true, false])('draws mute and solo as latch keys lit by their meaning (on: %s)', (on) => {
+        const vca = makeTrack({ muted: on, soloed: on });
+        trackStore.set({ tracks: [vca], selectedTrackId: null, ghostClips: [] });
+
+        renderWithTooltip(<VcaChannelStrip track={vca} isSelected={false} widthClass="w-28" />);
+
+        expect(latchKeyPaint(screen.getByRole('button', { name: on ? 'Unmute' : 'Mute' }))).toEqual(
+            expectedLatchKey({ light: 'mute', on })
+        );
+        expect(latchKeyPaint(screen.getByRole('button', { name: on ? 'Unsolo' : 'Solo' }))).toEqual(
+            expectedLatchKey({ light: 'solo', on })
+        );
     });
 
     it('lists assigned member tracks by name', () => {

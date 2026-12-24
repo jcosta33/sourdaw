@@ -1,8 +1,18 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
-import { defaultPreferences } from '../../../../models/Preferences';
+import { useStore } from '#/infra/store/useStore';
+
+import { defaultPreferences, type Preferences } from '../../../../models/Preferences';
+import { preferencesStore } from '../../../../stores/preferencesStore';
+import { resetPreferences } from '../../../../useCases/resetPreferences';
+import { updatePreferences } from '../../../../useCases/updatePreferences';
 import { LayoutSection } from '../LayoutSection';
+
+const StoredLayoutSection = () => {
+    const prefs = useStore<Preferences>(preferencesStore, defaultPreferences);
+    return <LayoutSection prefs={prefs} update={(patch) => updatePreferences({ patch })} />;
+};
 
 function findButtonByRow(rowLabel: string, buttonText: 'Left' | 'Right'): HTMLElement | undefined {
     const row = screen.getByText(rowLabel).closest('div');
@@ -66,4 +76,29 @@ describe('LayoutSection', () => {
 
         expect(update).toHaveBeenCalledWith({ panelPlacementAi: 'left' });
     });
+
+    it.each(['Browser (Sidebar)', 'Inspector', 'Chat Panel', 'AI Generation'])(
+        'presses exactly the chosen side of the %s row',
+        (rowLabel) => {
+            resetPreferences();
+            render(<StoredLayoutSection />);
+            const pressed = () =>
+                (['Left', 'Right'] as const).map((side) =>
+                    findButtonByRow(rowLabel, side)?.getAttribute('aria-pressed')
+                );
+            const choose = (side: 'Left' | 'Right') => {
+                const button = findButtonByRow(rowLabel, side);
+                if (button === undefined) {
+                    throw new Error(`${rowLabel} has no ${side} button`);
+                }
+                fireEvent.click(button);
+            };
+
+            choose('Right');
+            expect(pressed()).toEqual(['false', 'true']);
+
+            choose('Left');
+            expect(pressed()).toEqual(['true', 'false']);
+        }
+    );
 });

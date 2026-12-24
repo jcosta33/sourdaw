@@ -1099,7 +1099,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                     variant="destructive"
                     size="sm"
                     onClick={handleCancel}
-                    className="border border-red-900/50 bg-red-950 text-red-400 hover:bg-red-900 hover:text-red-200"
+                    className="border border-red-900/50 bg-red-950 text-red-200 hover:bg-red-900 hover:text-red-200"
                 >
                     <X className="mr-1 size-3.5" />
                     Cancel export
@@ -1112,7 +1112,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                     variant="outline"
                     size="sm"
                     onClick={handleClose}
-                    className="border-green-900/50 text-green-400 hover:bg-green-950/30 hover:text-green-300"
+                    className="text-green-400 hover:bg-green-950/30 hover:text-green-300"
                 >
                     <CheckCircle2 className="mr-1 size-3.5" />
                     Close
@@ -1141,9 +1141,8 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                         isExportActive()
                     }
                     aria-describedby={browserExportDescriptionId}
-                    className="shadow-[0_0_15px_rgba(234,88,12,0.3)] transition-all hover:shadow-[0_0_20px_rgba(249,115,22,0.5)]"
                 >
-                    <Flame className="mr-1.5 size-3.5 opacity-80" />
+                    <Flame className="mr-1.5 size-3.5" />
                     {mode === 'render-to-clip' ? 'Render to clip' : `Export ${mode}`}
                 </Button>
             </>
@@ -1189,48 +1188,32 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                             <Button
                                 variant={mode === 'mixdown' ? 'default' : 'outline'}
                                 size="sm"
+                                aria-pressed={mode === 'mixdown'}
                                 onClick={() => setMode('mixdown')}
                                 data-testid="export-mode-mixdown"
-                                className={
-                                    mode === 'mixdown'
-                                        ? 'w-full border-orange-500/30 bg-orange-700/20 text-orange-300 hover:bg-orange-700/30'
-                                        : 'w-full border-orange-900/40 text-muted-foreground hover:border-orange-500/20 hover:bg-orange-950/20 hover:text-orange-200'
-                                }
+                                className="w-full"
                                 disabled={exporting}
-                                style={mode === 'mixdown' ? { boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.05)' } : {}}
                             >
                                 Mixdown <span className="ml-1 text-[10px] opacity-60">(Whole loaf)</span>
                             </Button>
                             <Button
                                 variant={mode === 'stems' ? 'default' : 'outline'}
                                 size="sm"
+                                aria-pressed={mode === 'stems'}
                                 onClick={() => setMode('stems')}
                                 data-testid="export-mode-stems"
-                                className={
-                                    mode === 'stems'
-                                        ? 'w-full border-amber-500/30 bg-amber-700/20 text-amber-300 hover:bg-amber-700/30'
-                                        : 'w-full border-orange-900/40 text-muted-foreground hover:border-amber-500/20 hover:bg-amber-950/20 hover:text-amber-200'
-                                }
+                                className="w-full"
                                 disabled={exporting}
-                                style={mode === 'stems' ? { boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.05)' } : {}}
                             >
                                 Stems <span className="ml-1 text-[10px] opacity-60">(Slices)</span>
                             </Button>
                             <Button
                                 variant={mode === 'render-to-clip' ? 'default' : 'outline'}
                                 size="sm"
+                                aria-pressed={mode === 'render-to-clip'}
                                 onClick={() => setMode('render-to-clip')}
-                                className={
-                                    mode === 'render-to-clip'
-                                        ? 'w-full border-amber-500/30 bg-amber-700/20 text-amber-300 hover:bg-amber-700/30'
-                                        : 'w-full border-orange-900/40 text-muted-foreground hover:border-amber-500/20 hover:bg-amber-950/20 hover:text-amber-200'
-                                }
+                                className="w-full"
                                 disabled={exporting}
-                                style={
-                                    mode === 'render-to-clip'
-                                        ? { boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.05)' }
-                                        : {}
-                                }
                             >
                                 Render to clip <span className="ml-1 text-[10px] opacity-60">(Inline)</span>
                             </Button>

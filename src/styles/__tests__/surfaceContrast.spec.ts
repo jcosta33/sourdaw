@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { CONTROL_FACES } from '../testing/controlSurfaces';
 import { stylesheetRules } from '../testing/mainStylesheetRules';
 import { gradientSurfaceNames, surfaceBackdrops } from '../testing/surfaceBackdrops';
 import { contrastRatio, darkDeclarations, lightDeclarations, readThemeToken, THEMES } from '../testing/themeTokens';
@@ -10,9 +11,24 @@ const surfaces = ['deep', 'base', 'default', 'plate-top', 'raised', 'overlay', '
 const wells = ['tray', 'well', 'recess', 'panelInset'].map((name) => `--color-bg-${name}`);
 const textLevels = ['primary', 'secondary', 'tertiary'].map((name) => `--color-text-${name}`);
 
-// A scrollbar thumb carries no text, and the card header's gradient is a one-pixel rule.
-const gradientsWithoutText = ['daw-scrollbar-thumb', 'daw-analysis-card-header'];
-const textBearingGradientSurfaces = gradientSurfaceNames.filter((name) => !gradientsWithoutText.includes(name));
+// A scrollbar thumb carries no text, the card header's gradient is a one-pixel rule, the lamp line is a
+// 10px mark under a label, and a switch's bulb is a 4px dot with no label on it.
+// controlContrast.spec measures the lamp and the bulb. The fader's cap carries only its line,
+// which the same spec measures, and its marks are 1px rules beside the slot.
+const gradientsWithoutText = [
+    'daw-scrollbar-thumb',
+    'daw-analysis-card-header',
+    'daw-lamp-line',
+    'daw-bulb',
+    'daw-fader-cap',
+    'daw-fader-tick',
+    'daw-fader-mark',
+];
+// Control faces carry one known label or pointer, or none: controlContrast.spec measures them with those.
+const controlFaces: readonly string[] = CONTROL_FACES.map(({ utility }) => utility);
+const textBearingGradientSurfaces = gradientSurfaceNames.filter(
+    (name) => !gradientsWithoutText.includes(name) && !controlFaces.includes(name)
+);
 
 describe('gradient surfaces', () => {
     it('reads the shared surfaces that draw a gradient', () => {

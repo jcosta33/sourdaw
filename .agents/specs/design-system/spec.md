@@ -61,27 +61,32 @@ line.
   of metal colour.
 - Inlay, a screen, field, tab list, device tile, meter, or key slot: true black to
   `--color-bg-well`, dark along the top inside edge, with one fine light line along the bottom edge.
-- Detached, knob caps and fader caps only: their own metal, lit from above, sitting in a black seat.
+- Detached, knob, fader, slider, and switch caps only: their own metal, lit from above, casting a
+  short dark shadow.
 
-A key is an inlay whose face sits level with the sheet, darkest at the top and meeting the sheet's
-tone at the bottom; it must not be lighter than its sheet at the top. The primary action is the one
-exception, a key filled with matte brass. Warmth must come from brass, lamps, readouts, cap metal,
-and text; no warmth is added to panels, gaps, or empty working areas beyond the metal's own tone.
+A key is an inlay whose face sits level with the sheet: one flat tone inside a seam, with no
+gradient or border of its own, no light line beyond the shared seam's, and no lighter than its sheet
+at the top; under forced colours it has a real border. The primary action is the one exception, a key filled with matte
+brass. Warmth must come from brass, lamps, readouts, cap metal, and text; no warmth is added to
+panels, gaps, or empty working areas beyond the metal's own tone.
 
 Older shared styles do not all meet this yet; `docs/design-system.md` lists the main groups.
 
-Verify with: `manual` — render the component gallery in both themes and confirm each element is one of the five kinds and meets that kind's requirements, keys other than the primary action are no lighter than their sheet at the top, and panels, gaps, and empty working areas carry no warmth beyond the metal's own tone
+Verify with: `manual` — render the component gallery in both themes and confirm each element is one of the five kinds and meets that kind's requirements, keys other than the primary action are one flat tone no lighter than their sheet at the top, and panels, gaps, and empty working areas carry no warmth beyond the metal's own tone
 
 ### AC-004 — Signal colors follow DAW conventions
 
 Solo, mute, record-arm, playback-active, and selection must each render from the defined
-signal tokens (solo amber to yellow, mute orange-red, record red, playback green, selection
-blue). Brass (`--color-primary`) must paint the primary action; the focused skip links and the
-error screen are the only other uses. Lit (`--color-lit`) must mean on, selected, active, in
+signal tokens (solo yellow from `--color-lamp-solo` and `--color-letter-solo`, mute pink from
+`--color-lamp-mute` and `--color-letter-mute`, record red, playback green, selection blue). Solo and
+mute must stay distinct and must not be told apart by colour alone: each key carries its own letter.
+Brass (`--color-primary`) must paint the primary action; the focused skip links and the error screen
+are the only other uses. Lit (`--color-lit`) must mean on, selected, active, in
 progress, drop target, or lit readout, and never fill a large area.
 
-The track header's Mute lights in the solo colour, and Solo lights in the cyan accent in both the
-header and the mixer strip.
+The mix-analysis track list marks Solo in the peach accent and Mute in a neutral badge, the Toaster
+pad grid's Mute tag is white on black, and the clip inspector's Muted checkbox takes the orange
+accent.
 
 Verify with: `manual` — toggle each transport/track state and confirm it matches its signal token
 
@@ -115,8 +120,8 @@ slot, a detached cap that rides over the slot and carries a colour line, a logar
 (+12 to -∞ with 0 dB at ~70% travel), an adjacent green/yellow/red level meter, and horizontal
 sliders at 80–120px × 6px.
 
-The shared fader does not meet this yet: it draws a 5px groove, its cap takes a colour only while
-dragging, and by default it is 150px tall with a +6 dB maximum.
+The shared fader does not meet this yet: by default it is 150px tall with a +6 dB maximum and a 4px
+slot (22px asked). Nor does the shared slider: its slot is 3px wide (6px asked).
 
 Verify with: `manual` — render a fader and confirm track height, slot width, detached cap riding over the slot, dB markings with unity at ~70%, meter thresholds, and horizontal-slider dimensions
 
@@ -248,8 +253,7 @@ values. Tests hold contrast and distance for the record, clip, solo, mute, play 
 colors, and distance also for the primary and lit colors. The border tiers have no contrast or
 distance test.
 
-Some components still write literal signal colours, such as the latch button's glows and the canvas
-fallbacks.
+Some components still write literal signal colours, such as the canvas fallbacks.
 
 Verify with: `manual` — confirm the border-tier and signal/state colors resolve from `tokens.css` and that the token tests pass
 

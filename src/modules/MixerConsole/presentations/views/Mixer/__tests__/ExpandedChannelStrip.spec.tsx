@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { TooltipProvider } from '#/components/ui/tooltip';
+import { expectedLatchKey, latchKeyPaint } from '#/helpers/__tests__/latchKeyPaint';
 import { trackStore, type Track as ProjectTrack } from '#/modules/Arrangement/stores';
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 
@@ -167,6 +168,41 @@ describe('ExpandedChannelStrip', () => {
     });
 
     afterEach(() => vi.restoreAllMocks());
+
+    it.each([true, false])('draws mute and solo as latch keys lit by their meaning (on: %s)', (on) => {
+        renderWithTooltip(
+            <ExpandedChannelStrip
+                track={{ ...mockTrack, muted: on, soloed: on }}
+                isSelected={false}
+                widthClass="w-40"
+            />
+        );
+
+        expect(latchKeyPaint(screen.getByRole('button', { name: on ? 'Unmute' : 'Mute' }))).toEqual(
+            expectedLatchKey({ light: 'mute', on })
+        );
+        expect(latchKeyPaint(screen.getByRole('button', { name: on ? 'Unsolo' : 'Solo' }))).toEqual(
+            expectedLatchKey({ light: 'solo', on })
+        );
+    });
+
+    it.each([true, false])('draws Arm and Monitor as latch keys lit by their meaning (on: %s)', (on) => {
+        renderWithTooltip(
+            <ExpandedChannelStrip
+                track={{ ...mockTrack, armed: on, inputMonitoring: on ? 'on' : 'off' }}
+                isSelected={false}
+                widthClass="w-40"
+            />
+        );
+
+        expect(latchKeyPaint(screen.getByRole('button', { name: on ? 'Disarm' : 'Arm' }))).toEqual(
+            expectedLatchKey({ light: 'record', on })
+        );
+        const monitor = on ? 'Disable monitoring' : 'Enable monitoring';
+        expect(latchKeyPaint(screen.getByRole('button', { name: monitor }))).toEqual(
+            expectedLatchKey({ light: 'play', on })
+        );
+    });
 
     it('renders identity, gain readout, and pan readout', () => {
         renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} widthClass="w-40" />);

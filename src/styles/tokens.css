@@ -119,6 +119,41 @@
     --color-recess-cut: #000000;
     --color-cast-shadow: rgba(0, 0, 0, 0.8);
 
+    /* The one recess, pressed into a sheet, and the seam of a face that sits level with it. */
+    --color-recess-floor: #0b0a09;
+    --shadow-recess:
+        inset 0 1.5px 0.5px #020202, inset 0 0 4px rgb(0 0 0 / 0.3), 0 -0.5px 0 rgb(0 0 0 / 0.25),
+        0 0.5px 0 rgb(255 238 214 / 0.016);
+    --shadow-seam: inset 0 0 0 1px #060505, 0 0.5px 0 rgb(255 238 214 / 0.016);
+
+    /* For picking one of several (tools, tabs, segments): the label of the chosen one and of the others. */
+    --color-choice: #f0ece7;
+    --color-choice-idle: #88837d;
+
+    /* The lamp of a key that is on or off by itself: unlit, lit, and lit by what the key means. */
+    --color-lamp-off: #3b332a;
+    --color-lamp: #f0b36a;
+    --color-lamp-record: #ff5b45;
+    /* The transport's Record circle: dull at rest and lit (`--color-lamp-record`) while recording. */
+    --color-record-rest: #9c4335;
+    --color-record-outline: #d98270;
+    --color-lamp-mute: #f2a8a3;
+    --color-lamp-solo: #ebdf66;
+    --color-lamp-play: #7cc497;
+    /* The letter of a mute or solo key that is on. */
+    --color-letter-mute: #f2a8a3;
+    --color-letter-solo: #ebdf66;
+    /* The mute and solo line: how far above the foot it stands. */
+    --lamp-line-foot: 1px;
+    /* What a lit lamp sits in: a dark socket and its lip in light, its own glow in dark. */
+    --color-lamp-seat: transparent;
+    --color-lamp-seat-lip: transparent;
+    --lamp-glow: 60%;
+    /* A chip or key tone as its lamp's colour: its own lightness and colour strength here, fixed ones in
+       light, where a dark accent has to read as lit. The hue is always the tone's. */
+    --lamp-lightness: l;
+    --lamp-chroma: c;
+
     /* == Layer 6: Component Visuals == */
     /* Meters */
     --color-meter-safe: #5f9c74;
@@ -136,15 +171,67 @@
     --color-piano-roll-grid-c-row: rgba(255, 255, 255, 0.12);
     --color-piano-roll-grid-bar: rgba(255, 255, 255, 0.15);
 
-    /* Control rail: the dark inset interior makes the fill read; the edge identifies the control (WCAG 1.4.11).
+    /* Control rail: the edge that identifies Crust's meters and the nodes of Fermenter's signal view (WCAG 1.4.11).
        controlRailContrast.spec.ts holds it at 3:1 on the base, default, raised, overlay and dialog surfaces and on the floating-surface composite. */
     --color-control-rail-edge: #857e78;
-    --color-control-fill-cyan-top: rgba(127, 184, 196, 0.92);
-    --color-control-fill-cyan-bottom: rgba(127, 184, 196, 0.62);
-    --color-control-fill-peach-top: rgba(201, 160, 122, 0.92);
-    --color-control-fill-peach-bottom: rgba(201, 160, 122, 0.6);
-    --color-control-fill-lavender-top: rgba(170, 135, 200, 0.95);
-    --color-control-fill-lavender-bottom: rgba(170, 135, 200, 0.62);
+    /* The slider: a flat slot, a line along it where it is empty, a flat fill and a small copper cap. The line
+       runs this far in from the slot's upper or left edge. */
+    --slider-line-edge: 1px;
+    --color-slider-slot: #030303;
+    /* Equals `--color-choice-edge`; one can point to the other once both are on main. */
+    --color-slider-line: #76716c;
+    --color-control-fill-patina: #6bb3b4;
+    --color-control-fill-peach: rgba(201, 160, 122, 0.92);
+    --color-control-fill-lavender: rgba(170, 135, 200, 0.95);
+    --color-slider-cap-line: #ffeed6;
+    --color-slider-cap-crown: #5c3721;
+    --color-slider-cap-bevel: #865234;
+    --color-slider-cap-shoulder: #6e432a;
+    --color-slider-cap-face: #7a4b30;
+    --color-slider-cap-foot: #3a2113;
+    --shadow-slider-cap: 0 1.5px 1.5px -0.5px #000000;
+
+    /* Controls: a key is cut into the panel, brass fills the primary action and a cap is brushed metal that
+       stays below the panel edge. controlContrast.spec.ts measures the text and pointer pairs in both themes. */
+    --color-key-bottom: #141312;
+    --color-key-hover-bottom: #1b1a18;
+    --color-brass-top: #b96f30;
+    --color-brass-bottom: #cf7f39;
+    --color-brass-hover-top: #c27838;
+    --color-brass-hover-bottom: #d88943;
+    --color-brass-pressed-top: #af692d;
+    --color-brass-pressed-bottom: #be7332;
+    /* The knob: a domed cap with a copper rim, inside the ring its value lights. */
+    --color-knob-track: #060505;
+    --color-knob-cap-shade: rgba(0, 0, 0, 0.72);
+    --color-cap-seam: #3a342e;
+    --color-cap-low: #2a2622;
+    --color-cap-dim: #332e29;
+    --color-cap-mid: #3b352f;
+    --color-cap-glint: #5c534a;
+    --color-cap-high: #6a6056;
+    --color-cap-pointer: #ffeed6;
+    --shadow-knob-cap: inset 0 0 0 1.5px #8a5536, inset 0 2px 1px 1px rgba(0, 0, 0, 0.55), 0 1.5px 1.5px #000000;
+    /* The fader: a slot, marks either side of it, and a copper cap with a line, lit from above. */
+    --color-fader-slot: #040303;
+    --color-fader-mark: #d9c7ac;
+    --color-fader-tick: rgba(255, 238, 214, 0.2);
+    --color-fader-cap-line: #6bb3b4;
+    --color-fader-cap-side: rgba(0, 0, 0, 0.65);
+    --color-fader-cap-crown: #5c3721;
+    --color-fader-cap-bevel: #865234;
+    --color-fader-cap-shoulder: #5e3822;
+    --color-fader-cap-mid: #6e432a;
+    --color-fader-cap-lower: #855234;
+    --color-fader-cap-chamfer: #6b4128;
+    --color-fader-cap-heel: #442717;
+    --color-fader-cap-foot: #341d10;
+    --shadow-fader-slot: var(--shadow-recess);
+    --shadow-fader-cap: 0 2px 2px -1px #000000;
+    /* The floor of the recess a switch's cap slides in. */
+    --color-switch-floor: #0b0a09;
+    /* A key that is on: how much of its light its label keeps before the text colour takes over. */
+    --key-label-tone: 90%;
 
     /* Radii */
     --radius-micro: 2px;
@@ -203,7 +290,7 @@
     --color-popover: var(--surface-overlay);
     --color-popover-foreground: var(--color-text-primary);
     --color-primary: #cf9d58;
-    --color-primary-foreground: #160a00;
+    --color-primary-foreground: #0f0600;
     --color-secondary: var(--surface-raised);
     --color-secondary-foreground: var(--color-text-primary);
     --color-muted: var(--surface-deep);
@@ -325,6 +412,33 @@
     --color-recess-cut: rgba(70, 55, 40, 0.34);
     --color-cast-shadow: rgba(70, 55, 40, 0.28);
 
+    --color-recess-floor: #e0d8cf;
+    --shadow-recess:
+        inset 0 1.55px 0.5px rgba(58, 44, 30, 0.38), inset 0 1.2px 0 rgba(58, 44, 30, 0.32),
+        0 -0.5px 0 rgba(58, 44, 30, 0.16), 0 0.5px 0 rgba(255, 253, 249, 0.48);
+    --shadow-seam: inset 0 0 0 1px rgba(58, 46, 34, 0.34), 0 0.5px 0 rgba(255, 254, 250, 0.35);
+
+    --color-choice: #14110f;
+    --color-choice-idle: #5f5750;
+
+    /* A light lamp is read through its dark socket, which the file draws round it. */
+    --color-lamp-off: #9a9187;
+    --color-lamp: #f09a2c;
+    --color-lamp-record: #e8352c;
+    --color-record-rest: #b0453c;
+    --color-record-outline: #9c1024;
+    --color-lamp-mute: #e4607c;
+    --color-lamp-solo: #f6e043;
+    --color-lamp-play: #3fcf86;
+    --color-letter-mute: #6b3a3c;
+    --color-letter-solo: #5a4c0c;
+    --lamp-line-foot: 1.5px;
+    --color-lamp-seat: #2a231e;
+    --color-lamp-seat-lip: rgba(255, 254, 250, 0.35);
+    --lamp-glow: 0%;
+    --lamp-lightness: 0.74;
+    --lamp-chroma: 0.15;
+
     --color-accent-cyan: #0f343a;
     --color-accent-mint: #1f523a;
     --color-accent-lavender: #53406b;
@@ -369,10 +483,55 @@
     --color-piano-roll-grid-bar: rgba(40, 31, 24, 0.7);
 
     --color-control-rail-edge: #6b625a;
-    --color-control-fill-cyan-top: rgba(47, 111, 123, 0.92);
-    --color-control-fill-cyan-bottom: rgba(47, 111, 123, 0.68);
-    --color-control-fill-peach-top: rgba(138, 85, 52, 0.92);
-    --color-control-fill-peach-bottom: rgba(138, 85, 52, 0.66);
-    --color-control-fill-lavender-top: rgba(108, 86, 140, 0.92);
-    --color-control-fill-lavender-bottom: rgba(108, 86, 140, 0.68);
+    --slider-line-edge: 0px;
+    --color-slider-slot: #8f877d;
+    --color-slider-line: #776e66;
+    --color-control-fill-patina: #085457;
+    --color-control-fill-peach: #642d08;
+    --color-control-fill-lavender: #472d78;
+    --color-slider-cap-line: #fff3e2;
+    --color-slider-cap-crown: #643c25;
+    --color-slider-cap-bevel: #b8734a;
+    --color-slider-cap-shoulder: #955c3b;
+    --color-slider-cap-face: #a5653f;
+    --color-slider-cap-foot: #5d3822;
+    --shadow-slider-cap: 0 1.5px 1.5px -0.5px rgba(48, 30, 16, 0.55);
+
+    --color-key-bottom: #e9e4dc;
+    --color-key-hover-bottom: #f2ede6;
+    --color-brass-top: #b5682a;
+    --color-brass-bottom: #c67630;
+    --color-brass-hover-top: #be7031;
+    --color-brass-hover-bottom: #cf8039;
+    --color-brass-pressed-top: #b5682a;
+    --color-brass-pressed-bottom: #c67630;
+    --color-knob-track: #a19b93;
+    --color-knob-cap-shade: rgba(48, 40, 32, 0.26);
+    --color-cap-seam: #b9b4ad;
+    --color-cap-low: #a8a39b;
+    --color-cap-dim: #b3aea6;
+    --color-cap-mid: #bbb6af;
+    --color-cap-glint: #d4d0ca;
+    --color-cap-high: #dcd8d2;
+    --color-cap-pointer: #26221f;
+    --shadow-knob-cap:
+        inset 0 0 0 1.5px #a86843, inset 0 2px 1px 1px rgba(48, 30, 16, 0.28), 0 1.5px 1.5px rgba(48, 40, 32, 0.5);
+    --color-fader-slot: #6d655c;
+    --color-fader-mark: #3a3029;
+    --color-fader-tick: rgba(48, 42, 36, 0.38);
+    --color-fader-cap-line: #a4dcdc;
+    --color-fader-cap-side: rgba(48, 24, 10, 0.5);
+    --color-fader-cap-crown: #643c25;
+    --color-fader-cap-bevel: #b8734a;
+    --color-fader-cap-shoulder: #7a4b2f;
+    --color-fader-cap-mid: #955c3b;
+    --color-fader-cap-lower: #b06d47;
+    --color-fader-cap-chamfer: #895436;
+    --color-fader-cap-heel: #5d3822;
+    --color-fader-cap-foot: #492a19;
+    --shadow-fader-slot:
+        inset 0 1.5px 0.5px rgba(38, 28, 20, 0.7), 0 -0.5px 0 rgba(58, 46, 34, 0.2), 0 0.5px 0 rgba(255, 254, 250, 0.4);
+    --shadow-fader-cap: 0 2px 2px -0.5px rgba(48, 30, 16, 0.55);
+    --color-switch-floor: #c9c4bd;
+    --key-label-tone: 80%;
 }
