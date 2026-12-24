@@ -63,7 +63,7 @@ describe('mainStylesheetRules', () => {
                 conditional: [],
                 declarations: expect.arrayContaining([
                     { property: 'scrollbar-width', value: 'thin' },
-                    { property: 'scrollbar-color', value: 'var(--color-muted-foreground) var(--color-background)' },
+                    { property: 'scrollbar-color', value: 'var(--color-scrollbar-thumb) transparent' },
                 ]),
             })
         );

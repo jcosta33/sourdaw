@@ -208,6 +208,7 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
         lightValue: 'rgba(40, 31, 24, 0.7)',
     },
     { name: '--color-control-rail-edge', darkValue: '#857e78', lightValue: '#6b625a' },
+    { name: '--color-scrollbar-thumb', darkValue: '#6f675e', lightValue: '#7b7368' },
     { name: '--slider-line-edge', darkValue: '1px', lightValue: '0px' },
     { name: '--color-slider-slot', darkValue: '#030303', lightValue: '#8f877d' },
     { name: '--color-slider-line', darkValue: '#76716c', lightValue: '#776e66' },

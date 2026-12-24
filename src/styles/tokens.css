@@ -192,6 +192,9 @@
     /* Control rail: the edge that identifies Crust's meters and the nodes of Fermenter's signal view (WCAG 1.4.11).
        controlRailContrast.spec.ts holds it at 3:1 on the base, default, raised, overlay and dialog surfaces and on the floating-surface composite. */
     --color-control-rail-edge: #857e78;
+    /* The thumb of the global scrollbar: a quiet warm grey at 3:1 against the darkest and lightest surfaces it sits on.
+       scrollbarThumbContrast.spec.ts holds it there in both themes. */
+    --color-scrollbar-thumb: #6f675e;
     /* The slider: a flat slot, a line along it where it is empty, a flat fill and a small copper cap. The line
        runs this far in from the slot's upper or left edge. */
     --slider-line-edge: 1px;
@@ -515,6 +518,8 @@
     --color-piano-roll-grid-bar: rgba(40, 31, 24, 0.7);
 
     --color-control-rail-edge: #6b625a;
+    /* The global scrollbar thumb: the light theme's grey at 3:1 on the darkest light surface. */
+    --color-scrollbar-thumb: #7b7368;
     --slider-line-edge: 0px;
     --color-slider-slot: #8f877d;
     --color-slider-line: #776e66;

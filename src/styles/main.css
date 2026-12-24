@@ -1197,7 +1197,7 @@
 /* ── Global scrollbar styling ───────────────────────────────────────────── */
 * {
     scrollbar-width: thin;
-    scrollbar-color: var(--color-muted-foreground) var(--color-background);
+    scrollbar-color: var(--color-scrollbar-thumb) transparent;
 }
 
 @media (prefers-contrast: more) {
