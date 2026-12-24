@@ -2,6 +2,7 @@ import { type ReactElement, useId } from 'react';
 
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { ValueField } from '#/components/daw/ValueField';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { type GlutenPatch, type GlutenTopology } from '../../models/GlutenPatch';
 import { glutenBlendStage, glutenStageTwoOptionGate } from '../../models/GlutenTopologyGating';
@@ -47,6 +48,7 @@ export const GlutenThenInto = ({
                     <DawCompactSelect
                         id={selectId}
                         size="panel"
+                        className={FORCED_EDGE_CLASS_NAME}
                         aria-describedby={reasonId}
                         value={running ?? ''}
                         onChange={(event) => {
