@@ -10,6 +10,7 @@ import { AUTOMATION_SUB_LANE_HEIGHT, getAutomationSubLaneTop } from '../../model
 import { thinMarkPixels } from './clipAppearance';
 import { forEachInlineAutomationSegment, inlineAutomationColor } from './inlineAutomationEnvelope';
 import { type TimelinePalette } from './timelinePalette';
+import { AUTOMATION_LINE_CSS_PX } from './timelineRows';
 import { type QuadBatch } from './webGpuQuadBatch';
 
 export function createWebGpuInlineAutomationPass(
@@ -48,24 +49,13 @@ export function createWebGpuInlineAutomationPass(
         for (const { lane, top } of rows) {
             const color: Rgba = colorToRgba(inlineAutomationColor(lane, palette));
             forEachInlineAutomationSegment(lane, model, { width: width / dpr, maxSegments }, (from, to) => {
-                const left = from.x * dpr;
-                const right = to.x * dpr;
-                const startY = top + from.y * dpr;
-                const endY = top + to.y * dpr;
-                batch.quad(
-                    left,
-                    startY - dpr,
-                    right,
-                    endY - dpr,
-                    left,
-                    startY + dpr,
-                    right,
-                    endY + dpr,
-                    color,
-                    color,
-                    0,
-                    0,
-                    1
+                batch.line(
+                    from.x * dpr,
+                    top + from.y * dpr,
+                    to.x * dpr,
+                    top + to.y * dpr,
+                    AUTOMATION_LINE_CSS_PX * dpr,
+                    color
                 );
             });
         }

@@ -3804,6 +3804,54 @@ describe('createWebGpuRenderer waveform under a name in a short row', () => {
     });
 });
 
+describe('createWebGpuRenderer automation line', () => {
+    afterEach(() => {
+        set_device_pixel_ratio(1);
+    });
+
+    it('keeps the envelope 2 CSS px thick however steep it is, as Canvas strokes it', async () => {
+        set_device_pixel_ratio(2);
+        const canvas = document.createElement('canvas');
+        canvas.width = 800;
+        canvas.height = 320;
+        const handles = install_webgpu_mocks(canvas);
+        const renderer = await createWebGpuRenderer(canvas);
+        if (!renderer) {
+            throw new Error('expected WebGPU renderer');
+        }
+        const track: TrackRenderModel = {
+            ...one_clip_track(0, 80, full_width_clip('c', { startBeat: 2, endBeat: 6 })),
+            automationLanes: [
+                {
+                    id: 'pan',
+                    trackId: 'row-0',
+                    parameterId: 'pan',
+                    parameterName: 'Pan',
+                    minValue: 0,
+                    maxValue: 1,
+                    color: '#428391',
+                    // A near-vertical step at beat 4, flat either side.
+                    valueAtBeat: (beat) => (beat < 4 ? 0 : 1),
+                },
+            ],
+        };
+
+        renderer.render({ ...create_test_model(), tracks: [track] });
+
+        const envelope = decode_rects(handles, canvas).filter((rect) => rect.rgb.join() === '66,131,145');
+        const rise = envelope.map(({ corners }) => Math.abs(corners[1]![1] - corners[0]![1]));
+        expect(Math.max(...rise)).toBeGreaterThan(20);
+        for (const { corners } of envelope) {
+            // The distance between the two long edges, across the line.
+            const [from, to, under] = corners;
+            const along = [to![0] - from![0], to![1] - from![1]];
+            const across = [under![0] - from![0], under![1] - from![1]];
+            const length = Math.hypot(along[0]!, along[1]!);
+            expect(Math.abs(along[0]! * across[1]! - along[1]! * across[0]!) / length).toBeCloseTo(4, 2);
+        }
+    });
+});
+
 describe('createWebGpuRenderer thin marks below 100% UI scale', () => {
     afterEach(() => {
         set_device_pixel_ratio(1);

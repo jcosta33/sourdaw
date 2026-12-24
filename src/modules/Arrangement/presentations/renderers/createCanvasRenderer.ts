@@ -15,6 +15,7 @@ import { forEachInlineAutomationSegment, inlineAutomationColor } from './inlineA
 import { getPlayheadShape } from './playheadShape';
 import { getTimelineGridLines, gridLineLeft, gridLinePixels } from './timelineGrid';
 import {
+    AUTOMATION_LINE_CSS_PX,
     COMP_REGION_ALPHA,
     EMPTY_TRACK_HINT,
     findEmptyHintTrackId,
@@ -274,7 +275,7 @@ function drawInlineAutomation(
                 continue;
             }
             ctx.strokeStyle = inlineAutomationColor(lane, palette);
-            ctx.lineWidth = 2;
+            ctx.lineWidth = AUTOMATION_LINE_CSS_PX;
             ctx.beginPath();
             forEachInlineAutomationSegment(lane, model, { width }, (from, to) => {
                 ctx.moveTo(from.x, top + from.y);

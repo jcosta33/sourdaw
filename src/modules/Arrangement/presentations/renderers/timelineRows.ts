@@ -51,6 +51,8 @@ export const TAKE_FILL_ALPHA = { selected: 0.08, unselected: 0.03 };
 export const TAKE_BORDER_ALPHA = { selected: 0.2, unselected: 0.08 };
 export const COMP_REGION_ALPHA = 0.12;
 
+export const AUTOMATION_LINE_CSS_PX = 2;
+
 /** Beats that differ by less than this are one beat. */
 const SAME_BEAT = 1e-9;
 /** Keeps a position that is meant to lie on a half pixel from rounding either way with float noise. */
