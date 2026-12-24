@@ -715,7 +715,8 @@ describe('FermenterPanel', () => {
             const performance = within(controls).getByRole('complementary', { name: 'Macro rig' });
 
             expect(within(inspector).getByRole('tabpanel', { name: 'Oscillator' })).toBeInTheDocument();
-            expect(within(controls).getByText('Voices unavailable')).toBeInTheDocument();
+            // In a wide window the readouts are in the tab row; a narrow one is covered with the patch row.
+            expect(screen.getByText('Voices unavailable')).toBeInTheDocument();
             expect(within(performance).getByRole('combobox', { name: 'Macro' })).toBeInTheDocument();
 
             expect(controls.tabIndex).toBe(0);

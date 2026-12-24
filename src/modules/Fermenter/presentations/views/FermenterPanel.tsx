@@ -58,16 +58,17 @@ import { MacroStrip } from '../components/MacroStrip';
 import { ModulationSection } from '../components/ModulationSection';
 import { NoiseSection } from '../components/NoiseSection';
 import { OscillatorSection } from '../components/OscillatorSection';
-import { OutputMeter } from '../components/OutputMeter';
+import { OutputReadouts } from '../components/OutputReadouts';
 import { PatchHeader } from '../components/PatchHeader';
 import { PresetBrowser } from '../components/PresetBrowser';
 import { ResponsiveOutputTrace } from '../components/ResponsiveOutputTrace';
-import { SectionNav, type FermenterSection } from '../components/SectionNav';
+import { type FermenterSection } from '../components/SectionNav';
+import { SectionRow } from '../components/SectionRow';
 import { SignalFlowView } from '../components/SignalFlowView';
 import { SpectrumAnalyzer } from '../components/SpectrumAnalyzer';
 import { WarpSection } from '../components/WarpSection';
 import { XYPad } from '../components/XYPad';
-import { useFermenterActiveVoiceCount } from '../hooks/useFermenterTelemetry';
+import { useDeviceWindowBands } from '../hooks/useDeviceWindowBands';
 import { usePresetFilter } from '../hooks/usePresetFilter';
 
 import { TransformPad } from './TransformPad';
@@ -328,15 +329,6 @@ function SectionContent({
     );
 }
 
-function ActiveVoiceCount({ deviceId }: { deviceId: string }) {
-    const count = useFermenterActiveVoiceCount(deviceId);
-    return (
-        <span className="text-[11px] text-text-tertiary">
-            {count === undefined ? 'Voices unavailable' : `${count} ${count === 1 ? 'voice' : 'voices'}`}
-        </span>
-    );
-}
-
 export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement => {
     const projectDevice = useStoreSelector(trackStore, (state) =>
         (state?.tracks ?? []).flatMap((track) => track.devices).find((device) => device.id === deviceId)
@@ -376,6 +368,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
     const presetsKeyRef = useRef<HTMLButtonElement>(null);
     const [leftView, setLeftView] = useState<'section' | 'presets'>('section');
     const presetsOpen = leftView === 'presets';
+    const bands = useDeviceWindowBands();
     const [referencePatch, setReferencePatch] = useState(() => cloneFermenterPatch(patch));
     const referencePatchRef = useRef(referencePatch);
     const [auditionSession, setAuditionSession] = useState<AuditionSession | null>(null);
@@ -664,6 +657,18 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
             <PatchHeader
                 patchName={patch.name}
                 modified={modified}
+                compactStatus={bands.compactStatus}
+                tabs={
+                    <SectionRow
+                        rowRef={bands.rowRef}
+                        deviceId={deviceId}
+                        showReadouts={!bands.readoutsInBody}
+                        active={section}
+                        onChange={showSection}
+                        idPrefix={sectionTabIdPrefix}
+                        panelId={sectionPanelId}
+                    />
+                }
                 canStepPreset={presetList.canStep}
                 onStepPreset={presetList.stepPreset}
                 presetList={{ keyRef: presetsKeyRef, id: presetsId, open: presetsOpen, onToggle: togglePresets }}
@@ -681,113 +686,104 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                 tabIndex={0}
                 className="@container/editor flex flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-border-focus"
             >
-                <Row
-                    align="center"
-                    wrap
-                    shrink={false}
-                    className="min-h-9 gap-x-4 px-2 @min-[56rem]/editor:min-h-[35px] @min-[56rem]/editor:pr-4"
-                >
-                    <SectionNav
-                        active={section}
-                        onChange={showSection}
-                        idPrefix={sectionTabIdPrefix}
-                        panelId={sectionPanelId}
-                    />
-                    <Row align="center" gap={2} shrink={false} className="ml-auto min-h-6">
-                        <ActiveVoiceCount deviceId={deviceId} />
-                        <OutputMeter deviceId={deviceId} />
-                    </Row>
-                </Row>
-                {/* The groove's light line lies over the body's first pixel, so it takes no room. */}
-                <div aria-hidden="true" className="daw-groove-x -mb-px h-0.5 shrink-0" />
+                <div className="flex min-w-0 shrink-0 grow flex-col px-4">
+                    {/* In a narrow window the readouts scroll away with the content rather than take a fixed row. */}
+                    {bands.readoutsInBody ? (
+                        <Row justify="end" shrink={false} className="pt-1">
+                            <OutputReadouts deviceId={deviceId} />
+                        </Row>
+                    ) : null}
 
-                {/* The divider's track is empty: its 2px straddle it, leaving 18px to each column. */}
-                <div className="grid shrink-0 grow grid-cols-1 content-start gap-x-[18px] gap-y-3.5 px-4 pt-3.5 pb-4 @min-[56rem]/editor:grid-cols-[minmax(0,1fr)_0px_364px] @min-[56rem]/editor:content-stretch">
-                    <div className="min-w-0">
-                        <section
-                            aria-label="Fermenter inspector"
-                            hidden={presetsOpen}
-                            className="@container/inspector min-w-0"
-                        >
-                            <div
-                                role="tabpanel"
-                                id={sectionPanelId}
-                                aria-labelledby={getDawTabId(sectionTabIdPrefix, section)}
-                                tabIndex={0}
+                    {/* The divider's track is empty: its 2px straddle it, leaving 18px to each column. */}
+                    <div className="grid shrink-0 grow grid-cols-1 content-start gap-x-[18px] gap-y-3.5 pt-3.5 pb-4 @min-[56rem]/editor:grid-cols-[minmax(0,1fr)_0px_364px] @min-[56rem]/editor:content-stretch">
+                        <div className="min-w-0">
+                            <section
+                                aria-label="Fermenter inspector"
+                                hidden={presetsOpen}
+                                className="@container/inspector min-w-0"
                             >
-                                <SectionContent
-                                    section={section}
-                                    deviceId={deviceId}
-                                    patch={patch}
-                                    onParam={onParam}
-                                    onSelectFlowSection={(nextSection) => {
-                                        setSection(nextSection);
-                                        document.getElementById(getDawTabId(sectionTabIdPrefix, nextSection))?.focus();
-                                    }}
-                                />
-                                <div hidden={section !== 'scene'}>
-                                    <TransformPad key={deviceId} deviceId={deviceId} />
+                                <div
+                                    role="tabpanel"
+                                    id={sectionPanelId}
+                                    aria-labelledby={getDawTabId(sectionTabIdPrefix, section)}
+                                    tabIndex={0}
+                                >
+                                    <SectionContent
+                                        section={section}
+                                        deviceId={deviceId}
+                                        patch={patch}
+                                        onParam={onParam}
+                                        onSelectFlowSection={(nextSection) => {
+                                            setSection(nextSection);
+                                            document
+                                                .getElementById(getDawTabId(sectionTabIdPrefix, nextSection))
+                                                ?.focus();
+                                        }}
+                                    />
+                                    <div hidden={section !== 'scene'}>
+                                        <TransformPad key={deviceId} deviceId={deviceId} />
+                                    </div>
                                 </div>
-                            </div>
-                        </section>
+                            </section>
 
-                        {/* Stays mounted while closed, so search text, category and tag survive. */}
-                        <aside
-                            id={presetsId}
-                            ref={presetsRef}
-                            aria-label="Preset bench"
-                            tabIndex={-1}
-                            hidden={!presetsOpen}
-                            onKeyDown={handlePresetsKeyDown}
-                            className="relative min-w-0 scroll-my-2"
-                        >
-                            <Row align="center" className="h-6">
-                                <h3 className="text-xs font-semibold text-foreground">Preset bench</h3>
-                            </Row>
-                            <PresetBrowser
-                                currentPresetId={currentPresetId}
-                                userPatches={userPatches}
-                                presets={FERMENTER_PRESETS}
-                                filter={presetList.filter}
-                                onLoadPreset={loadPreset}
-                            />
-                            {/* Sits in the heading row, but follows the browser so the first Tab reaches search. */}
-                            <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon-xs"
-                                aria-label="Close presets"
-                                className="absolute top-0.5 right-0"
-                                onClick={closePresets}
+                            {/* Stays mounted while closed, so search text, category and tag survive. */}
+                            <aside
+                                id={presetsId}
+                                ref={presetsRef}
+                                aria-label="Preset bench"
+                                tabIndex={-1}
+                                hidden={!presetsOpen}
+                                onKeyDown={handlePresetsKeyDown}
+                                className="relative min-w-0 scroll-my-2"
                             >
-                                <X aria-hidden="true" className="size-3" />
-                            </Button>
-                        </aside>
-                    </div>
-
-                    <div
-                        aria-hidden="true"
-                        className="daw-groove-x h-0.5 @min-[56rem]/editor:daw-groove-y @min-[56rem]/editor:-mx-px @min-[56rem]/editor:h-auto"
-                    />
-
-                    <Stack as="aside" aria-label="Macro rig" gap={2} className="min-w-0">
-                        <h3 className="sr-only">Macro rig</h3>
-                        <Stack gap={2}>
-                            <Row justify="center">
-                                <XYPad
-                                    xValue={patch.macros[0]}
-                                    yValue={patch.macros[1]}
-                                    xLabel="Bright"
-                                    yLabel="Motion"
-                                    onXChange={(value) => setMacro(0, value)}
-                                    onYChange={(value) => setMacro(1, value)}
-                                    size={152}
+                                <Row align="center" className="h-6">
+                                    <h3 className="text-xs font-semibold text-foreground">Preset bench</h3>
+                                </Row>
+                                <PresetBrowser
+                                    currentPresetId={currentPresetId}
+                                    userPatches={userPatches}
+                                    presets={FERMENTER_PRESETS}
+                                    filter={presetList.filter}
+                                    onLoadPreset={loadPreset}
                                 />
-                            </Row>
-                            <MacroStrip compact values={patch.macros} onChange={setMacro} revealKey={modified} />
-                            <MacroMatrixEditor mappings={patch.macroMappings} onChange={setMacroMappings} />
+                                {/* Sits in the heading row, but follows the browser so the first Tab reaches search. */}
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon-xs"
+                                    aria-label="Close presets"
+                                    className="absolute top-0.5 right-0"
+                                    onClick={closePresets}
+                                >
+                                    <X aria-hidden="true" className="size-3" />
+                                </Button>
+                            </aside>
+                        </div>
+
+                        <div
+                            aria-hidden="true"
+                            className="daw-groove-x h-0.5 @min-[56rem]/editor:daw-groove-y @min-[56rem]/editor:-mx-px @min-[56rem]/editor:h-auto"
+                        />
+
+                        <Stack as="aside" aria-label="Macro rig" gap={2} className="min-w-0">
+                            <h3 className="sr-only">Macro rig</h3>
+                            <Stack gap={2}>
+                                <Row justify="center">
+                                    <XYPad
+                                        xValue={patch.macros[0]}
+                                        yValue={patch.macros[1]}
+                                        xLabel="Bright"
+                                        yLabel="Motion"
+                                        onXChange={(value) => setMacro(0, value)}
+                                        onYChange={(value) => setMacro(1, value)}
+                                        size={152}
+                                    />
+                                </Row>
+                                <MacroStrip compact values={patch.macros} onChange={setMacro} revealKey={modified} />
+                                <MacroMatrixEditor mappings={patch.macroMappings} onChange={setMacroMappings} />
+                            </Stack>
                         </Stack>
-                    </Stack>
+                    </div>
                 </div>
             </Stack>
         </Stack>

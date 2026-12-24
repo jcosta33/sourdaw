@@ -1,7 +1,7 @@
 /**
  * Fermenter's share of its window's title row: the preset slot, the patch keys and the A and B compare keys.
  */
-import { type KeyboardEvent, type ReactElement, type RefObject, useRef, useState } from 'react';
+import { type KeyboardEvent, type ReactElement, type ReactNode, type RefObject, useRef, useState } from 'react';
 
 import { RotateCcw, Save, Shuffle } from 'lucide-react';
 
@@ -19,6 +19,10 @@ type CompareSlot = 'a' | 'b';
 type PatchHeaderProps = {
     patchName: string;
     modified: boolean;
+    /** The row has no room to spell out the state, so the preset slot carries it. */
+    compactStatus: boolean;
+    /** The window's tab row. */
+    tabs: ReactNode;
     canStepPreset: boolean;
     onStepPreset: (direction: -1 | 1) => void;
     presetList: {
@@ -105,6 +109,8 @@ function CompareKeys({ activeSlot, onShowSlot }: Pick<PatchHeaderProps, 'activeS
 export const PatchHeader = ({
     patchName,
     modified,
+    compactStatus,
+    tabs,
     canStepPreset,
     onStepPreset,
     presetList,
@@ -156,7 +162,8 @@ export const PatchHeader = ({
                 />
             ) : (
                 <DevicePresetSlot
-                    name={patchName}
+                    // In front of the name, where a long one cannot truncate it away.
+                    name={modified && compactStatus ? `* ${patchName}` : patchName}
                     onPrevious={() => onStepPreset(-1)}
                     onNext={() => onStepPreset(1)}
                     previousLabel="Previous preset"
@@ -189,7 +196,9 @@ export const PatchHeader = ({
             <Button type="button" size="icon-panel" onClick={onRandomize} aria-label="Randomize patch">
                 <Shuffle aria-hidden="true" strokeWidth={1.8} />
             </Button>
-            {modified ? <span className="text-[11px] text-text-tertiary">Modified</span> : null}
+            {modified ? (
+                <span className={compactStatus ? 'sr-only' : 'text-[11px] text-text-tertiary'}>Modified</span>
+            ) : null}
         </div>
     );
 
@@ -197,6 +206,7 @@ export const PatchHeader = ({
         <DevicePanelHeaderSlots
             preset={patchKeys}
             actions={<CompareKeys activeSlot={activeSlot} onShowSlot={onShowSlot} />}
+            tabs={tabs}
         />
     );
 };
