@@ -4669,7 +4669,7 @@ function resolveGroundTargetPrompt(input: {
     actionScope: ActionPromptScope;
     callName: string;
     catalog: GroundingCatalog;
-    clipRenameCarrier: ReturnType<typeof getClipRenameCarrier> | null;
+    clipRenameCarrier: ValidClipRenameCarrier | null;
     context: ProjectContext;
     groundedArguments: Readonly<Record<string, unknown>>;
     prompt: string;
