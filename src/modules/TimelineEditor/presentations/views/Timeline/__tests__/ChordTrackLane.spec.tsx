@@ -818,6 +818,41 @@ describe('ChordTrackLane', () => {
             expect(getOptionsKey()).toHaveFocus();
         });
 
+        /** A mouse press: unless the target refuses it, the focus leaves whatever held it. */
+        const pressOn = (target: Element): void => {
+            fireEvent.pointerDown(target, { pointerType: 'mouse', pointerId: 1, button: 0 });
+            const isAllowed = fireEvent.mouseDown(target, { button: 0 });
+            const focused = document.activeElement;
+            if (isAllowed && focused instanceof HTMLElement) {
+                act(() => focused.blur());
+            }
+            fireEvent.pointerUp(target, { pointerType: 'mouse', pointerId: 1, button: 0 });
+            fireEvent.mouseUp(target, { button: 0 });
+        };
+
+        it.each([
+            ['a chord', getChordBlock],
+            ['the empty lane', () => screen.getByRole('region', { name: 'Chord track' })],
+        ])('leaves the focus to an outside press on %s, so Space is the transport again', async (_name, target) => {
+            await openPicker();
+
+            pressOn(target());
+
+            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+            expect(document.body).toHaveFocus();
+        });
+
+        it('leaves the focus to an outside press after a choice the project refused', async () => {
+            executeAppAction.mockRejectedValue(new Error('refused'));
+            const firstChord = await openPicker();
+            await runAndSettle(() => fireEvent.click(firstChord));
+
+            pressOn(getChordBlock());
+
+            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+            expect(document.body).toHaveFocus();
+        });
+
         it.each(['Enter', ' '])('keeps "%s" on a chord from the shortcuts', async (key) => {
             const firstChord = await openPicker();
             const shortcut = vi.fn();

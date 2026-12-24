@@ -313,6 +313,58 @@ describe('marker flags against the real shortcut listener and action path', () =
         expect(markers()?.[1]).toEqual(['Verse', 25]);
     });
 
+    describe('Escape during a flag drag', () => {
+        const dragIntro = async (): Promise<void> => {
+            await act(async () => {
+                fireEvent.mouseDown(flag('Intro'), { button: 0, clientX: 40 });
+                fireEvent.mouseMove(window, { clientX: 90 });
+            });
+        };
+        const release = async (): Promise<void> => {
+            await act(async () => {
+                fireEvent.mouseUp(window);
+            });
+        };
+        const escape = { key: 'Escape', code: 'Escape' };
+
+        it('drops the drag and leaves an open name field for the next press', async () => {
+            render(<Host />);
+            focusFlag('Verse');
+            // A press ends a rename, so the field can only open once the drag is running.
+            await dragIntro();
+            await press(flag('Verse'), { key: 'Enter', code: 'Enter' });
+            const field = screen.getByRole('textbox', { name: 'Marker name' });
+
+            await press(field, escape);
+            await release();
+
+            expect(field).toBeInTheDocument();
+            expect(markers()?.[0]).toEqual(['Intro', 4]);
+            expect(undoSteps()).toBe(0);
+
+            await press(field, escape);
+            expect(field).not.toBeInTheDocument();
+        });
+
+        it('drops the drag and leaves an open menu for the next press', async () => {
+            render(<Host />);
+            focusFlag('Verse');
+            await dragIntro();
+            await press(flag('Verse'), { key: 'F10', code: 'F10', shiftKey: true });
+            expect(screen.getByRole('menu')).toBeInTheDocument();
+
+            await press(document.activeElement!, escape);
+            await release();
+
+            expect(screen.getByRole('menu')).toBeInTheDocument();
+            expect(markers()?.[0]).toEqual(['Intro', 4]);
+            expect(undoSteps()).toBe(0);
+
+            await press(document.activeElement!, escape);
+            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+        });
+    });
+
     describe('a marker undone under its drag, name field or menu', () => {
         const addHit = async (): Promise<void> => {
             await act(async () => {

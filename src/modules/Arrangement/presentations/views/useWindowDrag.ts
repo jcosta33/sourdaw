@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react';
 
+import { isPlainEscapePress } from '#/utils/UI/activeDragGesture';
+
 import { registerTimelineGestureCanceler } from '../../useCases/timelineInteractions/registerTimelineGestureCanceler';
 
 type WindowDrag = {
@@ -45,11 +47,23 @@ export const useWindowDrag = () => {
                 abandon();
             }
         };
+        // Heard before anything else, since the focus may sit where the global shortcuts leave keys
+        // alone, and the Escape that ends a drag must close nothing besides.
+        const handleKeyDown = (event: KeyboardEvent): void => {
+            if (!isPlainEscapePress(event) || event.isComposing) {
+                return;
+            }
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            abandon();
+        };
+        // The open virtual keyboard takes Escape before this hook can and cancels through here.
         const unregister = registerTimelineGestureCanceler(() => {
             abandon();
             return true;
         });
         const detach = (): void => {
+            window.removeEventListener('keydown', handleKeyDown, true);
             window.removeEventListener('mousemove', onMove);
             window.removeEventListener('mouseup', handleMouseUp);
             window.removeEventListener('blur', abandon);
@@ -61,6 +75,7 @@ export const useWindowDrag = () => {
 
         abandonRef.current = abandon;
         detachRef.current = detach;
+        window.addEventListener('keydown', handleKeyDown, true);
         window.addEventListener('mousemove', onMove);
         window.addEventListener('mouseup', handleMouseUp);
         window.addEventListener('blur', abandon);

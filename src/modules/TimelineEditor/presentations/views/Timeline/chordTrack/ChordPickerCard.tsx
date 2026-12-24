@@ -1,4 +1,11 @@
-import { type CSSProperties, type KeyboardEvent, type ReactElement, type RefObject, useLayoutEffect } from 'react';
+import {
+    type CSSProperties,
+    type KeyboardEvent,
+    type ReactElement,
+    type RefObject,
+    useLayoutEffect,
+    useRef,
+} from 'react';
 
 import { ChordPickerPopover } from './ChordTrackMenu';
 import { type ChordQuality } from './chordTrackModel';
@@ -14,7 +21,7 @@ type ChordPickerCardProps = {
     popoverClassName?: string;
 };
 
-/** The chord picker as the keyboard works it: the focus goes in, Escape closes, and the focus goes back. */
+/** The chord picker as the keyboard works it: the focus goes in, and Escape or a choice sends it back. */
 export const ChordPickerCard = ({
     cardRef,
     openerRef,
@@ -24,16 +31,43 @@ export const ChordPickerCard = ({
     style,
     popoverClassName,
 }: ChordPickerCardProps): ReactElement => {
+    /** Set by Escape and by a choice: only those owe the opener its focus back. */
+    const returnsFocusRef = useRef(false);
+
     useLayoutEffect(() => {
+        const card = cardRef.current;
         const opener = openerRef.current;
-        cardRef.current?.querySelector('button')?.focus();
-        return () => opener?.focus();
+        card?.querySelector('button')?.focus();
+
+        // A press outside leaves the focus to itself, even after a choice that did not close the card.
+        const handlePress = (event: globalThis.MouseEvent): void => {
+            if (event.target instanceof Node && !card?.contains(event.target)) {
+                returnsFocusRef.current = false;
+            }
+        };
+        window.addEventListener('mousedown', handlePress, true);
+
+        return () => {
+            window.removeEventListener('mousedown', handlePress, true);
+            // The focused chord may have left the document already, which leaves the focus on the body.
+            const focused = document.activeElement;
+            const isStillHere = focused === document.body || card?.contains(focused);
+            if (returnsFocusRef.current && isStillHere) {
+                opener?.focus();
+            }
+        };
     }, [cardRef, openerRef]);
+
+    const handlePick = (root: number, quality: ChordQuality): void => {
+        returnsFocusRef.current = true;
+        onPick(root, quality);
+    };
 
     const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
         if (event.key === 'Escape') {
             event.preventDefault();
             event.stopPropagation();
+            returnsFocusRef.current = true;
             onClose();
             return;
         }
@@ -45,7 +79,7 @@ export const ChordPickerCard = ({
 
     return (
         <div ref={cardRef} className={className} style={style} onKeyDown={handleKeyDown}>
-            <ChordPickerPopover className={popoverClassName} onPick={onPick} />
+            <ChordPickerPopover className={popoverClassName} onPick={handlePick} />
         </div>
     );
 };

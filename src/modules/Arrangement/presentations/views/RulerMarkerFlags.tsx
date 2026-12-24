@@ -38,6 +38,8 @@ type RulerMarkerFlagsProps = {
     scrollX: number;
     transport: typeof transportStore.value;
     meterMap: typeof timeSignatureMapStore.value;
+    /** A flag was held into its menu, so whatever the ruler armed from the same press is off. */
+    onLongPress: () => void;
 };
 
 export const RulerMarkerFlags = ({
@@ -48,6 +50,7 @@ export const RulerMarkerFlags = ({
     scrollX,
     transport,
     meterMap,
+    onLongPress,
 }: RulerMarkerFlagsProps): ReactElement => {
     const { markers, flags, tabStopId, viewWidth, drag, longPress, editingId, menu } = model;
     const [announcement, setAnnouncement] = useState('');
@@ -244,6 +247,7 @@ export const RulerMarkerFlags = ({
                                         event.stopPropagation();
                                         longPress.start(event, ({ clientX, clientY }) => {
                                             drag.cancel();
+                                            onLongPress();
                                             openFlagMenu(marker.id, clientX, clientY, false);
                                         });
                                     }}

@@ -91,6 +91,16 @@ describe('ChordTimelinePicker', () => {
         expect(opener).toHaveFocus();
     });
 
+    it('leaves the focus to an outside press that closes it', () => {
+        render(<Harness />);
+        const opener = open();
+
+        fireEvent.mouseDown(document.body);
+
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+        expect(opener).not.toHaveFocus();
+    });
+
     it.each([
         // The next chord starts where the last one ends: beat 8, 80px in.
         { where: 'at the next beat', scrollX: 0, left: '80px' },

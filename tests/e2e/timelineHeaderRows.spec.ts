@@ -36,6 +36,7 @@ async function showHeaderRows(page: Page, rows: HeaderRows): Promise<void> {
         }
     }, rows);
     await expect(page.getByRole('region', { name: 'Arrangement sections' })).toHaveCount(rows.section ? 1 : 0);
+    await expect(page.getByRole('region', { name: 'Adjustment layers' })).toHaveCount(rows.layer ? 1 : 0);
     await expect(page.getByRole('region', { name: 'Chord track' })).toHaveCount(rows.chords ? 1 : 0);
 }
 

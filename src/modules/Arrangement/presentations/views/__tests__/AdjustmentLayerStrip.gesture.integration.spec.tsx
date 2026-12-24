@@ -197,6 +197,59 @@ describe('layer region gestures against the real action path', () => {
         });
     });
 
+    describe('with the focus in a textarea, which the global shortcuts leave alone', () => {
+        const renderWithNotes = () => {
+            const heard = vi.fn();
+            render(
+                <>
+                    <Host />
+                    <textarea aria-label="Notes" onKeyDown={(event) => heard(event.key)} />
+                </>
+            );
+            const notes = screen.getByRole('textbox', { name: 'Notes' });
+            act(() => notes.focus());
+            return { notes, heard };
+        };
+
+        it('drops the drag on Escape without a write, and the textarea hears nothing', async () => {
+            const { notes, heard } = renderWithNotes();
+            fireEvent.mouseDown(handles.body(), { button: 0, clientX: 50 });
+            await movePointer(70);
+
+            const isUnclaimed = fireEvent.keyDown(notes, { key: 'Escape', code: 'Escape' });
+            await release();
+
+            expect(isUnclaimed).toBe(false);
+            expect(heard).not.toHaveBeenCalled();
+            expect(regions()).toEqual([[4, 12, 1, 1]]);
+            expect(undoSteps()).toBe(0);
+        });
+
+        it('leaves Escape to the textarea once the drag has ended', async () => {
+            const { notes, heard } = renderWithNotes();
+            fireEvent.mouseDown(handles.body(), { button: 0, clientX: 50 });
+            await movePointer(70);
+            await release();
+
+            const isUnclaimed = fireEvent.keyDown(notes, { key: 'Escape', code: 'Escape' });
+
+            expect(isUnclaimed).toBe(true);
+            expect(heard).toHaveBeenCalledExactlyOnceWith('Escape');
+        });
+
+        it('leaves an Escape that ends an IME composition alone, and the drag runs on', async () => {
+            const { notes, heard } = renderWithNotes();
+            fireEvent.mouseDown(handles.body(), { button: 0, clientX: 50 });
+            await movePointer(70);
+
+            fireEvent.keyDown(notes, { key: 'Escape', code: 'Escape', isComposing: true });
+            await release();
+
+            expect(heard).toHaveBeenCalledExactlyOnceWith('Escape');
+            expect(regions()).toEqual([[6, 14, 1, 1]]);
+        });
+    });
+
     it('claims Escape only while a drag runs', async () => {
         render(<Host />);
         expect(cancelActiveTimelineGesture()).toBe(false);

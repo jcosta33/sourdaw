@@ -399,6 +399,7 @@ export const BeatRulerBar = ({ height = BEAT_RULER_HEIGHT }: BeatRulerBarProps):
                 scrollX={scrollX}
                 transport={transport}
                 meterMap={meterMap}
+                onLongPress={cancelActiveGesture}
             />
         </TimelineChromeSurface>
     );
