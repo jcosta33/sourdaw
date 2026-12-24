@@ -248,7 +248,7 @@ function readStripValues(stripTracks: readonly Track[]): LiveAutomationWriterPas
                     muted: track.disabled || track.muted,
                     soloGated: soloGatedByTrackId.get(track.id) ?? false,
                     soloed: !track.disabled && track.soloed,
-                    soloSafe: track.soloSafe,
+                    soloSafe: track.kind === 'master' || track.soloSafe,
                     vcaId: activeVca ? activeVca.id : null,
                 },
             ];
