@@ -14256,11 +14256,6 @@
             "count": 1
         }
     },
-    "src/modules/Metering/presentations/views/PhaseCorrelationDisplay.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/Metering/presentations/views/SpatialPanner.tsx": {
         "eslint/max-lines-per-function": {
             "count": 1

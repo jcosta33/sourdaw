@@ -40,11 +40,10 @@ const correlationColor = (correlation: number): string => {
 
 /**
  * Paints the span from fromX to toX as 3px segments with 1px gaps, starting at fromX and clipped at toX.
+ * It paints in the context's current fill and alpha, so the caller sets both first.
  * The segments share one path, so each pass is a single fill; they never overlap, so the pixels match.
  */
-const drawSegments = (ctx: Canvas2D, fromX: number, toX: number, barH: number, color: string, alpha: number): void => {
-    ctx.globalAlpha = alpha;
-    ctx.fillStyle = color;
+const drawSegments = (ctx: Canvas2D, fromX: number, toX: number, barH: number): void => {
     ctx.beginPath();
     for (let x = fromX; x < toX; x += SEGMENT_PX + SEGMENT_GAP_PX) {
         const segmentW = Math.min(SEGMENT_PX, toX - x);
@@ -57,7 +56,9 @@ const drawTrack = (ctx: Canvas2D, width: number, height: number, barH: number): 
     ctx.globalAlpha = 1;
     ctx.fillStyle = screenColor.bed();
     ctx.fillRect(0, 0, width, height);
-    drawSegments(ctx, TRACK_INSET_PX, width - TRACK_INSET_PX, barH, screenColor.grid(), 1);
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = screenColor.grid();
+    drawSegments(ctx, TRACK_INSET_PX, width - TRACK_INSET_PX, barH);
 };
 
 const drawLabels = (ctx: Canvas2D, width: number, height: number, midX: number): void => {
@@ -119,14 +120,9 @@ export const PhaseCorrelationDisplay = ({ width = 160, height = 24 }: PhaseCorre
 
             const indicatorX = midX + correlation * (midX - INDICATOR_INSET_PX);
             const color = correlationColor(correlation);
-            drawSegments(
-                ctx,
-                Math.min(midX, indicatorX),
-                Math.max(midX, indicatorX),
-                barH,
-                color,
-                SCREEN_SEGMENT_ALPHA
-            );
+            ctx.globalAlpha = SCREEN_SEGMENT_ALPHA;
+            ctx.fillStyle = color;
+            drawSegments(ctx, Math.min(midX, indicatorX), Math.max(midX, indicatorX), barH);
 
             const markerX = Math.min(Math.max(indicatorX - MARKER_PX / 2, 0), width - MARKER_PX);
             ctx.globalAlpha = 1;
