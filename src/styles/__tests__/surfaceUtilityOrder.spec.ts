@@ -23,6 +23,9 @@ const surfaces = [
     // Its top edge stays when a class recolours only the top border.
     ['daw-display-surface', 'recolouredKeepingTop'],
     ['daw-readout-well', 'recoloured'],
+    // The floor and the seam that other parts are built from.
+    ['daw-recess', 'recolouredBorderless'],
+    ['daw-flush', 'shadowOnly'],
     // Bands, strips and cards keep the look they draw.
     ['daw-seam', 'fixed'],
     ['daw-header-band', 'fixed'],
@@ -31,14 +34,15 @@ const surfaces = [
     // It draws a rule along its foot and no shadow, so a shadow class applies.
     ['daw-analysis-card-header', 'shadowOnly'],
     // A key shades whatever ground it is given, so a caller's fill keeps the recess.
-    // A screen's own border colour wins on a key.
-    ['daw-key', 'fullyRecoloured'],
-    ['daw-key-hover', 'fullyRecoloured'],
-    ['daw-key-on', 'fullyRecoloured'],
-    ['daw-key-on-line', 'fullyRecoloured'],
+    // A key draws no border outside forced colours, so there is none for a screen to recolour.
+    ['daw-key', 'recolouredBorderless'],
+    ['daw-key-hover', 'recolouredBorderless'],
+    ['daw-key-on', 'recolouredBorderless'],
+    ['daw-key-on-line', 'recolouredBorderless'],
     ['daw-cap', 'fullyRecoloured'],
     // Brass and the knob's cap are drawn as images, which a fill class does not cover.
     ['daw-brass', 'shadowOnly'],
+    ['daw-brass-hover', 'shadowOnly'],
     ['daw-brass-pressed', 'shadowOnly'],
     ['daw-knob-cap', 'shadowOnly'],
 ] as const;
@@ -53,6 +57,8 @@ type Expected = {
 
 const rules: Record<(typeof surfaces)[number][1], Expected> = {
     recoloured: { background: 'class', shadow: 'class', border: 'surface', borderTop: 'class' },
+    // It draws no border, so only its floor and shadow are there to recolour.
+    recolouredBorderless: { background: 'class', shadow: 'class', border: 'surface', borderTop: 'surface' },
     fullyRecoloured: { background: 'class', shadow: 'class', border: 'class', borderTop: 'class' },
     recolouredKeepingTop: { background: 'class', shadow: 'class', border: 'surface', borderTop: 'surface' },
     fixed: { background: 'surface', shadow: 'surface', border: 'surface', borderTop: 'surface' },

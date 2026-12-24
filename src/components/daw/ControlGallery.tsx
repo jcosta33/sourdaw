@@ -1,5 +1,7 @@
 import { useState, type ReactElement, type ReactNode } from 'react';
 
+import { Plus } from 'lucide-react';
+
 import { BipolarSlider } from '#/components/ui/bipolar-slider';
 import { Button } from '#/components/ui/button';
 import { Slider } from '#/components/ui/slider';
@@ -63,6 +65,13 @@ const BUTTON_VARIANTS = [
     'link',
 ] as const;
 const BUTTON_SIZES = ['xs', 'sm', 'default', 'lg'] as const;
+const ICON_SIZES = ['icon-xs', 'icon-sm', 'icon-wide', 'icon', 'icon-lg'] as const;
+/** The drawn keys of the transport bar, shown at their sizes before the bar uses them. */
+const TRANSPORT_LATCHES = [
+    { size: 'transport', label: 'Rec' },
+    { size: 'transport-play', label: 'Play' },
+    { size: 'transport-toggle', label: 'Loop' },
+] as const;
 const LATCH_VARIANTS = ['lit', 'solo', 'mute', 'record', 'play', 'primary'] as const;
 const LIT_LATCHES = [
     { variant: 'solo', label: 'S', name: 'Latched solo' },
@@ -223,6 +232,11 @@ function ButtonGallery(): ReactElement {
                         size {size}
                     </Button>
                 ))}
+                {ICON_SIZES.map((size) => (
+                    <Button key={size} size={size} aria-label={`size ${size}`} title={`size ${size}`}>
+                        <Plus />
+                    </Button>
+                ))}
             </div>
         </GallerySection>
     );
@@ -235,6 +249,13 @@ function LatchGallery(): ReactElement {
             <div role="group" aria-label="Lit latches" className="flex items-center gap-2">
                 {LIT_LATCHES.map(({ variant, label, name }) => (
                     <LatchButton key={variant} variant={variant} size="icon-sm" active aria-pressed aria-label={name}>
+                        {label}
+                    </LatchButton>
+                ))}
+            </div>
+            <div role="group" aria-label="Transport latches" className="flex items-center gap-2">
+                {TRANSPORT_LATCHES.map(({ size, label }) => (
+                    <LatchButton key={size} size={size} title={`size ${size}`}>
                         {label}
                     </LatchButton>
                 ))}

@@ -36,7 +36,7 @@ const TOP_TO_BOTTOM = new RegExp(
 const RGBA = /^rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d*\.?\d+)\s*\)$/u;
 
 /** A `var()` of an opaque hex, `transparent` (which adds nothing to a backdrop) or a translucent token, or either written out. */
-function readColour(theme: Theme, value: string): Colour {
+export function readColour(theme: Theme, value: string): Colour {
     const token = /^var\((--[\w-]+)\)$/u.exec(value)?.[1];
     const written = token === undefined ? value : readThemeToken(theme, token);
     if (written === 'transparent') {

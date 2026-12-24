@@ -24,6 +24,7 @@ import {
     tokenColor,
     type LitKeyUtility,
 } from '../testing/controlSurfaces';
+import { backgroundPaint } from '../testing/backgroundPaint';
 import { surfaceBackdrops } from '../testing/surfaceBackdrops';
 import { THEMES } from '../testing/themeTokens';
 
@@ -198,6 +199,8 @@ const renderActiveChip = (tone: 'amber' | 'cyan' | 'peach' | 'steel') => {
     if (chip === null || foreground === undefined || !chip.classList.contains('text-key-label')) {
         throw new Error(`Missing rendered active-chip label colour for ${tone}`);
     }
+    // The surfaces a caller measures are read from the key utility, so nothing else may paint behind the label.
+    expect(backgroundPaint(chip)).toEqual(['daw-key-on']);
     return { chip, foreground };
 };
 
@@ -954,7 +957,9 @@ describe('semantic light theme', () => {
             for (const utility of ['daw-key', 'daw-key-on', 'daw-key-on-line', 'daw-key-light']) {
                 const body = new RegExp(`@utility ${utility} \\{([\\s\\S]*?)\\n\\}`, 'u').exec(mainStyles)?.[1];
                 expect(body, utility).toBeDefined();
-                expect(body, utility).not.toMatch(/(?<![\w-])(?:opacity|background-color|filter)\s*:/u);
+                expect(body, utility).not.toMatch(/(?<![\w-])(?:opacity|filter)\s*:/u);
+                // A flat face is its one token, which the grounds below require to be opaque.
+                expect(body, utility).not.toMatch(/(?<![\w-])background-color\s*:(?!\s*var\(--)/u);
             }
             const groundToken = /transparent 75%\s*\),\s*var\((--[\w-]+)\);/u.exec(litKeyRule('daw-key-on'))?.[1];
             if (groundToken === undefined) {

@@ -6,8 +6,17 @@ type LatchButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
     active?: boolean;
     /** What the latch means, which picks the colour of its light. `primary` is the brass transport Play. */
     variant?: 'lit' | 'solo' | 'mute' | 'record' | 'play' | 'primary';
-    size?: 'xs' | 'sm' | 'md' | 'lg' | 'icon' | 'icon-sm';
+    /** The `transport` sizes are the drawn keys of the transport bar. */
+    size?: 'xs' | 'sm' | 'md' | 'lg' | 'icon' | 'icon-sm' | 'transport' | 'transport-play' | 'transport-toggle';
     ref?: Ref<HTMLButtonElement>;
+};
+
+/** A flat key has no border: the pixel one took on each side of a padded size is in the padding. */
+const KEY_PADDING: Partial<Record<NonNullable<LatchButtonProps['size']>, string>> = {
+    xs: 'px-[5px]',
+    sm: 'px-[7px]',
+    md: 'px-[13px]',
+    lg: 'px-[17px]',
 };
 
 /** The light under a key that is on, by what the latch means. The label takes its colour from the light. */
@@ -37,17 +46,23 @@ export function LatchButton({
 }: LatchButtonProps): ReactElement {
     const sizeStyles = {
         xs: 'h-5 px-1 text-[11px] rounded-micro',
-        sm: 'h-6 px-1.5 text-[11px] rounded-sm',
+        sm: 'h-[26px] px-1.5 text-[11px] rounded-sm',
         md: 'h-8 px-3 text-xs rounded-sm',
         lg: 'h-10 px-4 text-sm rounded-md',
         icon: 'size-6 flex items-center justify-center rounded-sm p-0 text-[11px]',
-        'icon-sm': 'size-5 flex items-center justify-center rounded-sm p-0 text-[11px]',
+        // Drawn 18px high. The pseudo element keeps the 20px there is to hit, which clipping would cut off.
+        'icon-sm':
+            "w-5 h-[18px] flex items-center justify-center rounded-sm p-0 text-[11px] overflow-visible after:absolute after:inset-x-0 after:-inset-y-px after:content-['']",
+        transport: 'size-9 flex items-center justify-center rounded-sm p-0 text-[11px]',
+        'transport-play': 'h-9 w-14 flex items-center justify-center rounded-sm p-0 text-[11px]',
+        'transport-toggle': 'h-9 w-8 flex items-center justify-center rounded-sm p-0 text-[11px]',
     };
 
     let keyClassName: string;
     let labelClassName: string;
     if (variant === 'primary') {
-        keyClassName = 'bg-primary daw-brass active:daw-brass-pressed data-[active=true]:daw-brass-pressed';
+        keyClassName =
+            'bg-primary daw-brass hover:daw-brass-hover active:daw-brass-pressed data-[active=true]:daw-brass-pressed';
         labelClassName = 'text-primary-foreground';
     } else if (active) {
         keyClassName = cn('daw-key-on', ON_LIGHTS[variant]);
@@ -66,11 +81,12 @@ export function LatchButton({
                 // Base structure & smooth DAW transitions
                 'relative inline-flex items-center justify-center font-medium select-none overflow-hidden cursor-pointer',
                 'transition-[color,background-color,border-color,box-shadow] duration-fast easing-press',
-                'focus:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+                'focus:outline-none focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring',
                 'disabled:opacity-50 disabled:pointer-events-none',
 
                 // Hardware layout size
                 sizeStyles[size],
+                variant !== 'primary' && KEY_PADDING[size],
                 keyClassName,
 
                 className

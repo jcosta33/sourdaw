@@ -39,15 +39,16 @@ export function MechanicalSwitch({
                 className={cn(
                     'relative overflow-hidden rounded-sm',
                     checked ? 'daw-key-on-line' : 'daw-readout-well',
-                    'focus:outline-none focus-visible:ring-1 focus-visible:ring-border-focus',
+                    'focus:outline-none focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-border-focus',
                     sizeConfig[size]
                 )}
             >
                 <div
                     className={cn(
-                        'absolute inset-x-[1px] h-[62%] rounded-micro',
+                        'absolute h-[62%] rounded-micro',
                         'border-t border-t-[var(--color-switch-edge)] [background:linear-gradient(180deg,var(--surface-plate-top),var(--surface-base))]',
-                        checked ? 'top-[5px]' : 'bottom-[1px]'
+                        // On, the track has no border, so the part is set in by the pixel one would take.
+                        checked ? 'inset-x-[2px] top-[6px]' : 'inset-x-[1px] bottom-[1px]'
                     )}
                 />
             </button>
