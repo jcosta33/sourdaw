@@ -337,10 +337,11 @@
     }
 }
 
-/* The same 3px foot, transparent, so an item that is off keeps the height of the one that is on. */
+/* The same 3px foot, in the button's own face colour, so an item that is off keeps the height of the one
+ * that is on and shows no foot: forced colours paint a transparent border in a visible colour. */
 @utility daw-forced-reserve {
     @media (forced-colors: active) {
-        border-bottom: 3px solid transparent;
+        border-bottom: 3px solid ButtonFace;
     }
 }
 

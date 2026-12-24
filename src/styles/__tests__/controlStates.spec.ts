@@ -50,6 +50,7 @@ const css = compiler.build([
     ...thumbRings,
     ...outlineDroppers,
     ...focusOutlines,
+    'daw-forced-reserve',
     'daw-knob-cap',
 ]);
 
@@ -86,6 +87,12 @@ describe('control states', () => {
         expect(forced).toMatch(/(?:border-color:|border: 1px solid) Highlight;/u);
         // After the shorthand, which would put the foot back to 1px.
         expect(forced).toMatch(/Highlight;\s*border-bottom: 3px solid Highlight;/u);
+    });
+
+    // An idle item keeps the foot's height in the button's face colour, so the foot does not show on it.
+    it('paints the idle foot in ButtonFace under forced colours, not transparent', () => {
+        expect(ruleOf('daw-forced-reserve')).toMatch(/border-bottom: 3px solid ButtonFace;/u);
+        expect(ruleOf('daw-forced-reserve')).not.toMatch(/transparent/u);
     });
 
     it.each(focusOutlines)('lets %s outline a control under forced colours', (className) => {
