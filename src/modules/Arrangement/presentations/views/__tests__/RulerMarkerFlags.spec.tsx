@@ -1391,9 +1391,11 @@ describe('a flag in forced colours and under the keyboard', () => {
         expect(within(group()).getByTestId('marker-cloth')).toHaveClass('forced-colors:bg-[CanvasText]');
     });
 
-    it('keeps an outline for forced colours and rings in the full focus colour', () => {
+    // Forced colours paint a hidden outline, so one set at rest would ring every flag alike.
+    it('keeps an outline for forced colours on the focused flag alone, and rings in the full focus colour', () => {
         render(<BeatRulerBar />);
 
-        expect(flag('Intro')).toHaveClass('outline-hidden', 'focus-visible:ring-ring');
+        expect(flag('Intro')).toHaveClass('outline-none', 'focus-visible:outline-hidden', 'focus-visible:ring-ring');
+        expect(flag('Intro')).not.toHaveClass('outline-hidden');
     });
 });

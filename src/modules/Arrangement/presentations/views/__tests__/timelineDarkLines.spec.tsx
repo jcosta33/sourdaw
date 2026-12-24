@@ -95,26 +95,53 @@ const gripToken = (element: Element): string => {
 };
 
 /** The grounds a region grip can lie on: the slot, and each layer's tint over it, bare or under a fade. */
-const gripGrounds = (fadeShare: number): string[] => {
-    const slot = readThemeToken('dark', '--color-timeline-header-slot');
+const gripGrounds = (theme: (typeof THEMES)[number], fadeShare: number): string[] => {
+    const slot = readThemeToken(theme, '--color-timeline-header-slot');
     const tintShare = Number(captured(SIGNAL_SHEER_TINT_CLASS, /var\(--signal\)_(\d+)%/)) / 100;
     const tints = LAYER_COLORS.map((color) => mix(toHex(liftSignalColor(color)), slot, tintShare));
-    const ink = readThemeToken('dark', '--color-text-primary');
+    const ink = readThemeToken(theme, '--color-text-primary');
     return [slot, ...tints, ...(fadeShare > 0 ? tints.map((tint) => mix(ink, tint, fadeShare)) : [])];
 };
 
-describe.each([
-    { name: 'the start edge', find: () => screen.getByRole('separator', { name: 'Region start' }), light: 40 },
-    { name: 'the end edge', find: () => screen.getByRole('separator', { name: 'Region end' }), light: 40 },
-    { name: 'the fade-in handle', find: () => screen.getByRole('slider', { name: 'Fade in' }), light: 80 },
-    { name: 'the fade-out handle', find: () => screen.getByRole('slider', { name: 'Fade out' }), light: 80 },
-])('the grip of $name', ({ find, light }) => {
-    const shown = (): string => {
-        const { unmount } = renderBand();
-        const token = gripToken(find());
-        unmount();
-        return token;
-    };
+const shownToken = (find: () => Element): string => {
+    const { unmount } = renderBand();
+    const token = gripToken(find());
+    unmount();
+    return token;
+};
+
+const EDGE_GRIPS = [
+    { name: 'the start edge', find: () => screen.getByRole('separator', { name: 'Region start' }) },
+    { name: 'the end edge', find: () => screen.getByRole('separator', { name: 'Region end' }) },
+];
+const FADE_GRIPS = [
+    { name: 'the fade-in handle', find: () => screen.getByRole('slider', { name: 'Fade in' }) },
+    { name: 'the fade-out handle', find: () => screen.getByRole('slider', { name: 'Fade out' }) },
+];
+
+describe.each(EDGE_GRIPS)('the grip of $name in the light theme', ({ find }) => {
+    it('stands 3:1 and no more from its grounds whenever it shows', () => {
+        const value = readThemeToken('light', shownToken(find));
+        const share = captured(value, /^color-mix\(in oklab, var\(--color-text-primary\) (\d+)%, transparent\)$/);
+        const ink = readThemeToken('light', '--color-text-primary');
+        const worst = Math.min(
+            ...gripGrounds('light', 0).map((ground) => contrastRatio(mix(ink, ground, Number(share) / 100), ground))
+        );
+
+        expect(worst).toBeGreaterThanOrEqual(3);
+        expect(worst).toBeLessThanOrEqual(3.1);
+    });
+});
+
+describe.each(FADE_GRIPS)('the grip of $name in the light theme', ({ find }) => {
+    it('keeps its strength', () => {
+        expect(readThemeToken('light', shownToken(find))).toBe(
+            'color-mix(in oklab, var(--color-text-primary) 80%, transparent)'
+        );
+    });
+});
+
+describe.each([...EDGE_GRIPS, ...FADE_GRIPS])('the grip of $name', ({ find }) => {
     const fadeShare = (): number => {
         const { container, unmount } = renderBand();
         const share = find().getAttribute('role') === 'slider' ? container.querySelector('polygon') : null;
@@ -124,17 +151,11 @@ describe.each([
     };
 
     it('stands 3:1 and no more from its grounds whenever it shows in the dark theme', () => {
-        const grip = readThemeToken('dark', shown());
-        const worst = Math.min(...gripGrounds(fadeShare()).map((ground) => contrastRatio(grip, ground)));
+        const grip = readThemeToken('dark', shownToken(find));
+        const worst = Math.min(...gripGrounds('dark', fadeShare()).map((ground) => contrastRatio(grip, ground)));
 
         expect(worst).toBeGreaterThanOrEqual(3);
         expect(worst).toBeLessThanOrEqual(3.1);
-    });
-
-    it('keeps its strength in the light theme', () => {
-        const expected = `color-mix(in oklab, var(--color-text-primary) ${String(light)}%, transparent)`;
-
-        expect(readThemeToken('light', shown())).toBe(expected);
     });
 });
 

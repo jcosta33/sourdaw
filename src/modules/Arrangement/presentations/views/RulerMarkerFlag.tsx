@@ -45,8 +45,8 @@ export const RulerMarkerFlag = ({ flag, ...buttonProps }: RulerMarkerFlagProps):
             <button
                 type="button"
                 className={cn(
-                    'pointer-events-auto absolute top-1.5 block h-4 cursor-grab rounded-micro p-0 outline-hidden',
-                    'focus-visible:ring-1 focus-visible:ring-ring active:cursor-grabbing',
+                    'pointer-events-auto absolute top-1.5 block h-4 cursor-grab rounded-micro p-0 outline-none',
+                    'focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring active:cursor-grabbing',
                     flag.tint === null ? 'text-text-secondary' : 'text-[color:var(--flag-ink)]'
                 )}
                 style={{ left: hitLeft, width: HIT_WIDTH }}

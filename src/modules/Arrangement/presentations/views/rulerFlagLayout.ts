@@ -66,6 +66,16 @@ function placePoles(markers: readonly Marker[], pixelsPerBeat: number, scrollX: 
     });
 }
 
+/**
+ * For each pole, the nearest one to its right. Not always the next marker's: stacking on one beat can carry
+ * a pole past those of later beats.
+ */
+function findPolesToTheRight(placed: readonly PlacedMarker[]): ReadonlyMap<number, number> {
+    const poles = [...new Set(placed.map(({ poleX }) => poleX))].sort((first, second) => first - second);
+
+    return new Map(poles.map((poleX, index) => [poleX, poles[index + 1] ?? Infinity]));
+}
+
 /** A numbered bar with the place of its number; null where the flags leave it no room. */
 export type BarNumber = NumberedBar & { x: number | null; width: number };
 
@@ -164,15 +174,16 @@ export function getRulerFlags({
     const active = placed.find(({ marker }) => marker.id === activeId);
     const tabStopId = (active ?? placed.find(isInView) ?? placed[0])?.marker.id ?? null;
 
+    const polesToTheRight = findPolesToTheRight(placed);
     const flags: RulerFlag[] = [];
 
-    for (const [index, entry] of placed.entries()) {
+    for (const entry of placed) {
         const { marker, poleX } = entry;
         if (!isInView(entry) && marker.id !== tabStopId) {
             continue;
         }
 
-        const nextPoleX = placed[index + 1]?.poleX ?? Infinity;
+        const nextPoleX = polesToTheRight.get(poleX) ?? Infinity;
         const nameSpan = placeName(entry, {
             sections,
             barNumbers,

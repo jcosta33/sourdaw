@@ -445,6 +445,50 @@ describe('TrackListHeader', () => {
         }
     });
 
+    describe('the title under the options key in a narrow column', () => {
+        const NARROW = '@max-[188px]/track-band:';
+        const HIDDEN_TITLE = `${NARROW}opacity-0`;
+        const REVEAL_TRIGGERS = ['group-hover/band:', 'group-focus-within/band:', '[@media(hover:none)]:'];
+        const title = () => screen.getByText('Tracks');
+        const options = () => screen.getByRole('button', { name: /^Track options/ });
+
+        it('gives way on every trigger that shows the key at rest', () => {
+            renderHeader();
+
+            for (const trigger of REVEAL_TRIGGERS) {
+                expect(options()).toHaveClass(`${trigger}opacity-100`);
+                expect(title()).toHaveClass(`${NARROW}${trigger}opacity-0`);
+            }
+            expect(title()).not.toHaveClass(HIDDEN_TITLE);
+        });
+
+        it.each([
+            { state: 'a track hidden', arrange: () => showTracks(1) },
+            {
+                state: 'hidden tracks shown',
+                arrange: () => timelineEditingStore.set({ ...defaultTimelineEditingState, showHiddenTracks: true }),
+            },
+        ])('is not drawn with $state, while the key stays in sight', ({ arrange }) => {
+            arrange();
+            renderHeader();
+
+            expect(options()).toHaveClass('opacity-100');
+            expect(title()).toHaveClass(HIDDEN_TITLE);
+        });
+
+        it('is not drawn while the options menu is open, and comes back when it closes', async () => {
+            renderHeader();
+            const key = options();
+
+            openMenu('Track options');
+            expect(key).toHaveClass('opacity-100');
+            expect(title()).toHaveClass(HIDDEN_TITLE);
+
+            fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+            await vi.waitFor(() => expect(title()).not.toHaveClass(HIDDEN_TITLE));
+        });
+    });
+
     it('adds a section where the playhead stands', () => {
         playheadPositionRef.current = 32;
         renderHeader();

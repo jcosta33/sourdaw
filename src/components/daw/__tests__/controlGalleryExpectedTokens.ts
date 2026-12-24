@@ -100,7 +100,7 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
     {
         name: '--color-timeline-edge-grip',
         darkValue: '#736f69',
-        lightValue: 'color-mix(in oklab, var(--color-text-primary) 40%, transparent)',
+        lightValue: 'color-mix(in oklab, var(--color-text-primary) 57%, transparent)',
     },
     {
         name: '--color-timeline-fade-grip',

@@ -524,7 +524,7 @@
     --timeline-overview-clip-alpha: 1;
     --timeline-overview-clip-ink-share: 10%;
     --color-timeline-band-line: rgba(255, 254, 250, 0.5);
-    --color-timeline-edge-grip: color-mix(in oklab, var(--color-text-primary) 40%, transparent);
+    --color-timeline-edge-grip: color-mix(in oklab, var(--color-text-primary) 57%, transparent);
     --color-timeline-fade-grip: color-mix(in oklab, var(--color-text-primary) 80%, transparent);
     --color-timeline-loop: #a35512;
     --color-timeline-loop-off: #9a9187;

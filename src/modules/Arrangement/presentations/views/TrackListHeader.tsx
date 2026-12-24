@@ -7,6 +7,7 @@ import { type MouseEvent, type ReactElement, useRef, useState } from 'react';
 
 import { Row } from '#/components/layout';
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
+import { cn } from '#/utils/Styles/cn';
 
 import { timelineEditingStore } from '../../stores/timelineEditingStore';
 import { toggleInlineAutomation } from '../../useCases/timelineEditing/toggleInlineAutomation';
@@ -15,6 +16,7 @@ import { MasterFreezeAlert } from './MasterFreezeAlert';
 import { TrackListAddMenu } from './TrackListAddMenu';
 import { TrackListBandKey } from './TrackListBandKey';
 import { TrackListOptionsMenu } from './TrackListOptionsMenu';
+import { useTrackOptionsReveal } from './useTrackOptionsReveal';
 
 type TrackListHeaderProps = {
     /** The height of everything the timeline stacks above its lanes. */
@@ -30,6 +32,7 @@ export const TrackListHeader = ({ height, onAddChord }: TrackListHeaderProps): R
         timelineEditingStore,
         (state) => state?.automationVisibility === 'overlay'
     );
+    const optionsReveal = useTrackOptionsReveal(isOptionsOpen);
 
     const handleOptionsOpenChange = (open: boolean): void => {
         if (open) {
@@ -62,8 +65,13 @@ export const TrackListHeader = ({ height, onAddChord }: TrackListHeaderProps): R
             >
                 <Row gap={2} className="mr-auto @max-[188px]/track-band:gap-1">
                     {/* Narrow, the title keeps the width of the options key that lies over it, so
-                        that key never reaches the alert. */}
-                    <strong className="truncate text-[13px] leading-[1.3] font-semibold text-text-primary @max-[188px]/track-band:min-w-[34px] @max-[156px]/track-band:min-w-6">
+                        that key never reaches the alert. While the key shows, the title is not drawn. */}
+                    <strong
+                        className={cn(
+                            'truncate text-[13px] leading-[1.3] font-semibold text-text-primary @max-[188px]/track-band:min-w-[34px] @max-[156px]/track-band:min-w-6',
+                            optionsReveal.titleClassName
+                        )}
+                    >
                         Tracks
                     </strong>
                     <MasterFreezeAlert />
@@ -73,6 +81,7 @@ export const TrackListHeader = ({ height, onAddChord }: TrackListHeaderProps): R
                     onOpenChange={handleOptionsOpenChange}
                     alignOffset={optionsAlignOffset}
                     triggerRef={optionsTriggerRef}
+                    revealClassName={optionsReveal.keyClassName}
                 />
                 <TrackListBandKey
                     aria-label="Inline automation"

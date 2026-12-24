@@ -43,6 +43,8 @@ type TrackListOptionsMenuProps = {
     /** Moves the menu from the key's left edge; negative is leftwards. */
     alignOffset: number;
     triggerRef: Ref<HTMLButtonElement>;
+    /** Whether the key is in sight; the band decides, for the key and for the title under it. */
+    revealClassName: string;
 };
 
 const organizeWithAi = (): void => {
@@ -91,14 +93,13 @@ export const TrackListOptionsMenu = ({
     onOpenChange,
     alignOffset,
     triggerRef,
+    revealClassName,
 }: TrackListOptionsMenuProps): ReactElement => {
     const { tracks } = useTracks();
     const currentHeight = useStore(preferencesStore, defaultPreferences).trackHeight;
     const showHiddenTracks = useStoreSelector(timelineEditingStore, (state) => state?.showHiddenTracks ?? false);
     const hiddenTrackCount = tracks.filter((track) => track.hidden && track.kind !== 'master').length;
     const masterTrack = tracks.find((track) => track.kind === 'master');
-    // Hidden tracks that no row shows: the key then stays in sight and says how many there are.
-    const hasUnshownTracks = !showHiddenTracks && hiddenTrackCount > 0;
     const { name, tooltip } = describeKey(showHiddenTracks, hiddenTrackCount);
     const { chooseOrganize, handleCloseAutoFocus } = useOrganizeOnceClosed();
 
@@ -118,13 +119,12 @@ export const TrackListOptionsMenu = ({
                 <TrackListBandKey
                     ref={triggerRef}
                     className={cn(
-                        'opacity-0 group-hover/band:opacity-100 group-focus-within/band:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100',
+                        revealClassName,
                         // Prefixed, so that it comes after the key's own daw-key in the compiled CSS.
                         'data-[hidden-tracks=shown]:daw-key-on',
                         // Narrow, the key takes no width and lies over the title.
                         '@max-[188px]/track-band:absolute @max-[188px]/track-band:left-1',
-                        hasUnshownTracks && 'opacity-100',
-                        showHiddenTracks && 'daw-lamp-line opacity-100'
+                        showHiddenTracks && 'daw-lamp-line'
                     )}
                     data-hidden-tracks={showHiddenTracks ? 'shown' : undefined}
                     aria-label={name}

@@ -1,4 +1,4 @@
-import { type ReactElement, type RefObject, useRef } from 'react';
+import { type ReactElement, type RefObject, useEffect, useRef, useState } from 'react';
 
 import { Ellipsis } from 'lucide-react';
 
@@ -159,19 +159,44 @@ type ChordTrackStatusProps = {
     actionError: string | null;
 };
 
+/** How long a finished action's text stays over the chords. */
+const STATUS_LINGER_MS = 4000;
+
+/** The text of a finished action until its time is up. Each action clears the text before it says one. */
+function useLingeringStatus(actionStatus: string | null): string | null {
+    const [lapsed, setLapsed] = useState<string | null>(null);
+    // Forgotten as the text changes, so that the same words said again are shown again.
+    if (lapsed !== null && lapsed !== actionStatus) {
+        setLapsed(null);
+    }
+
+    useEffect(() => {
+        if (actionStatus === null) {
+            return undefined;
+        }
+        const timer = setTimeout(() => setLapsed(actionStatus), STATUS_LINGER_MS);
+        return () => clearTimeout(timer);
+    }, [actionStatus]);
+
+    return lapsed === actionStatus ? null : actionStatus;
+}
+
 export const ChordTrackStatus = ({ pending, actionStatus, actionError }: ChordTrackStatusProps): ReactElement => {
+    const lingeringStatus = useLingeringStatus(actionStatus);
     let statusText: string | null = null;
     if (pending) {
         statusText = 'Applying chord change…';
-    } else if (actionStatus) {
-        statusText = actionStatus;
+    } else if (lingeringStatus) {
+        statusText = lingeringStatus;
     }
-    // Text stands over the chips, so it gets a ground of its own; an empty region paints nothing.
+    // Text stands over the chips, so it gets a ground of its own and takes none of their presses; an
+    // empty region paints nothing.
     const ground = 'bg-surface-base px-1';
+    const overChips = 'pointer-events-none absolute right-7 z-40 text-[11px]';
     return (
         <>
             <span
-                className={cn('absolute right-7 z-40 text-[11px] text-text-secondary', statusText && ground)}
+                className={cn(overChips, 'text-text-secondary', statusText && ground)}
                 role="status"
                 aria-atomic="true"
                 aria-live="polite"
@@ -179,7 +204,7 @@ export const ChordTrackStatus = ({ pending, actionStatus, actionError }: ChordTr
                 {statusText ?? ''}
             </span>
             <span
-                className={cn('absolute right-7 z-40 text-[11px] text-destructive', actionError && ground)}
+                className={cn(overChips, 'text-destructive', actionError && ground)}
                 role="alert"
                 aria-atomic="true"
                 aria-live="assertive"
