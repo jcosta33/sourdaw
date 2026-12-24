@@ -54,6 +54,7 @@ describe('GlutenCurve', () => {
 
     it('shows a grab cursor after a press when the threshold can be moved', () => {
         const { curve } = renderCurve();
+        expect(curve.style.cursor).toBe('grab');
 
         fireEvent.pointerDown(curve, { pointerId: 1 });
         expect(curve.style.cursor).toBe('grabbing');
