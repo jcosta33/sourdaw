@@ -83,8 +83,10 @@ test.describe('Preferences page header', () => {
             test.setTimeout(150_000);
             await setupWorkspace(page);
             await launch_new_project(page);
-            await page.setViewportSize(viewport);
+            // The transport bar lays its controls out again as the window shrinks, so the dialog is opened first.
+            await page.setViewportSize(USUAL_WINDOW);
             const dialog = await openPreferences(page);
+            await page.setViewportSize(viewport);
             const close = dialog.getByRole('button', { name: 'Close' });
 
             for (const { nav, title } of PAGES) {
