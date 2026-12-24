@@ -11,6 +11,8 @@ vi.unmock('#/components/ui/tooltip');
 
 const WARP_OFF = 'No effect while Warp is off.';
 const NO_TARGET = 'No effect while no target is chosen.';
+const NO_DEPTH = 'No effect while Depth is 0%.';
+const NO_RATE = 'No effect while Rate is 0 Hz.';
 
 const INERT_KNOBS = [
     ['Warp amount', 'warpAmount', 0.43, WARP_OFF],
@@ -44,6 +46,16 @@ function renderSection(overrides: Partial<SectionProps> = {}) {
 const knob = (name: string) => screen.getByRole('slider', { name });
 /** The dial, which is all of a dimmed knob that fades. */
 const dial = (name: string) => knob(name).querySelector('.rounded-full');
+/** A knob with a reason is dimmed and described by it; a live one has neither. */
+function expectReason(name: string, reason: string | null): void {
+    if (reason === null) {
+        expect(dial(name)).not.toHaveClass('opacity-45');
+        expect(knob(name)).not.toHaveAccessibleDescription();
+        return;
+    }
+    expect(dial(name)).toHaveClass('opacity-45');
+    expect(knob(name)).toHaveAccessibleDescription(reason);
+}
 const warpKeys = () => within(screen.getByRole('group', { name: 'Warp mode' }));
 const targetKeys = () => within(screen.getByRole('group', { name: 'Audio-rate target' }));
 
@@ -141,6 +153,54 @@ describe('Warp and audio-rate modulation controls', () => {
         expect(dial(name)).toHaveClass('opacity-45');
         expect(knob(name)).toBe(slider);
         expect(slider).toHaveFocus();
+    });
+
+    // With a target chosen, the engine modulates only above a depth of 0.001, and at a rate of 0 a new note's
+    // modulator never leaves zero. So each knob does nothing while the other one is at or under that.
+    it.each([
+        { rate: 0, depth: 0, rateReason: NO_DEPTH, depthReason: NO_RATE },
+        { rate: 0, depth: 0.18, rateReason: null, depthReason: NO_RATE },
+        { rate: 1100, depth: 0, rateReason: NO_DEPTH, depthReason: null },
+        { rate: 1100, depth: 0.18, rateReason: null, depthReason: null },
+        { rate: 1100, depth: 0.001, rateReason: NO_DEPTH, depthReason: null },
+        { rate: 1100, depth: 0.0011, rateReason: null, depthReason: null },
+        { rate: 0.1, depth: 0.18, rateReason: null, depthReason: null },
+    ])(
+        'dims rate and depth by each other at a rate of $rate and a depth of $depth',
+        ({ rate, depth, rateReason, depthReason }) => {
+            renderSection({ audioModTarget: 2, audioModRate: rate, audioModDepth: depth });
+
+            expectReason('Audio-rate modulation rate', rateReason);
+            expectReason('Audio-rate modulation depth', depthReason);
+        }
+    );
+
+    it.each([
+        [0, 0],
+        [0, 0.18],
+        [1100, 0],
+        [1100, 0.18],
+    ])('names the missing target first, at a rate of %s and a depth of %s', (rate, depth) => {
+        renderSection({ audioModTarget: 0, audioModRate: rate, audioModDepth: depth });
+
+        expectReason('Audio-rate modulation rate', NO_TARGET);
+        expectReason('Audio-rate modulation depth', NO_TARGET);
+    });
+
+    it('brightens a knob as soon as the other one is turned up, and still sets both while dimmed', () => {
+        const { rerender, onParam } = renderSection({ audioModTarget: 1, audioModRate: 0, audioModDepth: 0 });
+
+        fireEvent.keyDown(knob('Audio-rate modulation rate'), { key: 'ArrowUp' });
+        expect(onParam).toHaveBeenLastCalledWith('audioModRate', 1);
+        fireEvent.keyDown(knob('Audio-rate modulation depth'), { key: 'ArrowUp' });
+        expect(onParam).toHaveBeenLastCalledWith('audioModDepth', 0.01);
+
+        rerender(section({ audioModTarget: 1, audioModRate: 1, audioModDepth: 0 }, onParam));
+        expectReason('Audio-rate modulation depth', null);
+        expectReason('Audio-rate modulation rate', NO_DEPTH);
+
+        rerender(section({ audioModTarget: 1, audioModRate: 1, audioModDepth: 0.01 }, onParam));
+        expectReason('Audio-rate modulation rate', null);
     });
 
     it.each([
