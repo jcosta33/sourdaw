@@ -2,6 +2,7 @@ import { type ReactElement, useState } from 'react';
 
 import { AlertTriangle, Bell, Check, Info, X, type LucideIcon } from 'lucide-react';
 
+import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '#/components/ui/popover';
@@ -146,9 +147,8 @@ const NotificationHistory = ({
                         <h2 className="text-sm font-medium text-foreground">Notification history</h2>
                         <label className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
                             Severity
-                            <select
+                            <DawCompactSelect
                                 aria-label="Filter notifications by severity"
-                                className="h-6 rounded-sm border border-border-soft bg-surface-inset px-2 text-[11px] text-foreground"
                                 value={filter}
                                 onChange={(event) => setFilter(event.target.value as SeverityFilter)}
                             >
@@ -157,7 +157,7 @@ const NotificationHistory = ({
                                 <option value="success">Success</option>
                                 <option value="warning">Warning</option>
                                 <option value="error">Error</option>
-                            </select>
+                            </DawCompactSelect>
                         </label>
                     </div>
                     {visibleEntries.length > 0 ? (
