@@ -71,7 +71,8 @@ function ruleOf(className: string): string {
     const start = positionOf(className);
     let depth = 0;
     for (let index = css.indexOf('{', start); index < css.length; index += 1) {
-        depth += css[index] === '{' ? 1 : css[index] === '}' ? -1 : 0;
+        depth += css[index] === '{' ? 1 : 0;
+        depth -= css[index] === '}' ? 1 : 0;
         if (depth === 0) {
             return css.slice(start, index + 1);
         }
@@ -148,7 +149,8 @@ function forcedBlocks(): string[] {
         let depth = 1;
         let end = start;
         while (depth > 0 && end < source.length) {
-            depth += source[end] === '{' ? 1 : source[end] === '}' ? -1 : 0;
+            depth += source[end] === '{' ? 1 : 0;
+            depth -= source[end] === '}' ? 1 : 0;
             end += 1;
         }
         return source.slice(start, end - 1);
