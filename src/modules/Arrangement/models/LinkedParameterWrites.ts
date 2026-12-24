@@ -7,9 +7,10 @@ import { type Device } from './Track';
 type LinkedDevice = Readonly<Pick<Device, 'type' | 'parameterValues'>>;
 
 /**
- * What a recorded undo or redo writes for each value set along, and what must be
- * there first. `null` is absent. A value it does not name stays as saved, so an
- * empty replay is what a history recorded without these says.
+ * What a recorded undo or redo writes for each value set along, and what it
+ * expects to find there. `null` is absent. A value it does not name stays as
+ * saved, so an empty replay is what a history recorded without these says. So
+ * does a value the project no longer holds as expected: another writer owns it.
  */
 export type LinkedParameterReplay = Readonly<
     Record<string, Readonly<{ value: number | null; expectedValue: number | null }>>
@@ -56,12 +57,21 @@ function sourceAfterWrite(input: Input, keepsSaved: boolean): number | undefined
     return keepsSaved ? input.device.parameterValues[input.paramId] : input.value;
 }
 
+/** The entry a replay holds for `paramId`, unless another writer has moved that value since. */
+function namedEntry(device: LinkedDevice, paramId: string, replay: LinkedParameterReplay | undefined) {
+    const entry = replay?.[paramId];
+    if (!entry || (device.parameterValues[paramId] ?? null) !== entry.expectedValue) {
+        return undefined;
+    }
+    return entry;
+}
+
 function replayedValue(
     device: LinkedDevice,
     paramId: string,
     replay: LinkedParameterReplay | undefined
 ): number | null {
-    const entry = replay?.[paramId];
+    const entry = namedEntry(device, paramId, replay);
     if (!entry) {
         return device.parameterValues[paramId] ?? null;
     }
@@ -93,7 +103,10 @@ export function planLinkedParameterWrites(input: Input): LinkedParameterPlan {
                 findDeviceParameterDefault({ deviceType: device.type, paramId: linkedId });
             return engine === undefined ? [] : [{ paramId: linkedId, saved, engine }];
         });
-        return { writes, changesProject: derived.some(([linkedId]) => replay?.[linkedId] !== undefined) };
+        return {
+            writes,
+            changesProject: derived.some(([linkedId]) => namedEntry(device, linkedId, replay) !== undefined),
+        };
     }
 
     return {
@@ -113,24 +126,37 @@ function isSavedValue(value: unknown): boolean {
     return value === null || Number.isFinite(value);
 }
 
-/** A replay arrives from outside, so an entry's shape is checked before anything reads it. */
+/** A replay arrives from outside, so its shape is checked before anything reads it. */
+function isPlainObject(value: unknown): value is object {
+    if (typeof value !== 'object' || value === null) {
+        return false;
+    }
+    const prototype: unknown = Object.getPrototypeOf(value);
+    return prototype === Object.prototype || prototype === null;
+}
+
 function isReplayEntry(entry: unknown): boolean {
-    return typeof entry === 'object' && entry !== null && 'value' in entry && isSavedValue(entry.value);
+    return (
+        isPlainObject(entry) &&
+        'value' in entry &&
+        isSavedValue(entry.value) &&
+        'expectedValue' in entry &&
+        isSavedValue(entry.expectedValue)
+    );
 }
 
 /** Whether a replay names only values `paramId` sets on this device, each a number or an absence. */
-export function isLinkedParameterReplayFor(
-    deviceType: string,
-    paramId: string,
-    replay: LinkedParameterReplay
-): boolean {
+export function isLinkedParameterReplayFor(deviceType: string, paramId: string, replay: unknown): boolean {
+    if (!isPlainObject(replay)) {
+        return false;
+    }
     const linkedIds = new Set(Object.keys(linkedDeviceParameterValues(deviceType, paramId, 0)));
     return Object.entries(replay).every(([linkedId, entry]) => linkedIds.has(linkedId) && isReplayEntry(entry));
 }
 
 /** A prior sibling of a replayed group, projected as its replay will write it. */
 export function asRecordedReplay(action: AppAction, replaysRecordedHistory: boolean | undefined): AppAction {
-    if (!replaysRecordedHistory || action.type !== 'setDeviceParameter' || action.payload.linkedValues) {
+    if (!replaysRecordedHistory || action.type !== 'setDeviceParameter' || action.payload.linkedValues !== undefined) {
         return action;
     }
     return { ...action, payload: { ...action.payload, linkedValues: {} } };

@@ -645,4 +645,15 @@ describe('validateSessionEntry with values set along', () => {
 
         expect(validate({ action: carrying, inverseAction: inverse(restore), redoAction: redo(replay) })).toBe(false);
     });
+
+    it.each(['5', '[]', '"threshold"', 'null'])('refuses linked values that are %s on any leg', (json) => {
+        const malformed: SetParamPayload['linkedValues'] = JSON.parse(json);
+        const carrying = action({ paramId: 'amount', value: 90, linkedValues: malformed });
+        const badInverse = guardedInverse({ ...target, value: 50, expectedValue: 90, linkedValues: malformed });
+        const badRedo = guardedRedo({ ...target, value: 90, expectedValue: 50, linkedValues: malformed });
+
+        expect(validate({ action: carrying, inverseAction: inverse(), redoAction: redo() })).toBe(false);
+        expect(validate({ action: forward, inverseAction: badInverse, redoAction: redo() })).toBe(false);
+        expect(validate({ action: forward, inverseAction: inverse(), redoAction: badRedo })).toBe(false);
+    });
 });

@@ -117,7 +117,7 @@ describe('a parameter that sets others along with it', () => {
         ]);
     });
 
-    it('refuses an undo when another writer changed a value set along', () => {
+    it('leaves a value set along that another writer changed and restores the rest', () => {
         const description = handleSetDeviceParameter.describe(setAmount(50));
         setDeviceParameter('gluten-1', 'amount', 50);
         setDeviceParameter('gluten-1', 'threshold', -12);
@@ -125,9 +125,17 @@ describe('a parameter that sets others along with it', () => {
         if (inverse?.type !== 'setDeviceParameter') {
             throw new Error('Expected an inverse parameter write');
         }
+        const context = { actions: [inverse, setAmount(90)], actionIndex: 1 };
+        const track = trackStore.value!.tracks[0]!;
+        const projected = projectTrackThroughPriorBatchActions(track, context);
+        const next = setAmount(70);
+        next.payload.expectedTrackId = 't1';
+        next.payload.expectedValue = 90;
 
-        expect(handleSetDeviceParameter.execute(inverse)).toEqual({ status: 'conflict' });
-        expect(stored()).toEqual({ amount: 50, threshold: -12, ratio: 5 });
+        expect(handleSetDeviceParameter.validate?.(next, context)).toBe(true);
+        expect(handleSetDeviceParameter.execute(inverse)).not.toEqual({ status: 'conflict' });
+        expect(stored()).toEqual({ amount: 90, threshold: -12, ratio: 4 });
+        expect(projected.devices[0]?.parameterValues).toEqual(stored());
     });
 
     it('runs an undo recorded before values were set along and keeps the saved ones', () => {
@@ -258,5 +266,16 @@ describe('a parameter that sets others along with it', () => {
         const context = { actions: [prior, next], actionIndex: 1 };
 
         expect(() => handleSetDeviceParameter.validate?.(next, context)).not.toThrow();
+    });
+
+    it.each(['5', '[]', '"threshold"', 'null'])('refuses, after a prior sibling carrying %s', (json) => {
+        const prior = setAmount(90);
+        prior.payload.linkedValues = JSON.parse(json);
+        const next = setAmount(80);
+        next.payload.expectedTrackId = 't1';
+
+        const context = { actions: [prior, next], actionIndex: 1 };
+
+        expect(handleSetDeviceParameter.validate?.(next, context)).toBe(false);
     });
 });

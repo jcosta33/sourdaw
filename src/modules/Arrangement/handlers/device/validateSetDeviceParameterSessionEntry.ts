@@ -2,6 +2,7 @@ import { type AppAction, type HandlerSessionActionEntry } from '#/utils/handlerC
 import { linkedDeviceParameterValues } from '#/utils/linkedDeviceParameters';
 
 import { clampDeviceParameterValue } from '../../models/DeviceParameterLaw';
+import { isLinkedParameterReplayFor } from '../../models/LinkedParameterWrites';
 import { sessionEntryAgreesOnAutomationRecordingPolicy } from '../automationRecordingPolicy';
 
 type SetDeviceParameterAction = Extract<AppAction, { type: 'setDeviceParameter' }>;
@@ -170,6 +171,10 @@ function linkedReplaysAgree(
     deviceType: string,
     committedValue: number
 ): boolean {
+    const recorded = [inverse.linkedValues, redo?.linkedValues].filter((linkedValues) => linkedValues !== undefined);
+    if (!recorded.every((linkedValues) => isLinkedParameterReplayFor(deviceType, forward.paramId, linkedValues))) {
+        return false;
+    }
     if (inverse.linkedValues === undefined) {
         return redo?.linkedValues === undefined;
     }

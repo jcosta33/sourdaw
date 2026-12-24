@@ -162,10 +162,8 @@ function executionGuardsMatch(
         (action.payload.expectedValue === undefined ||
             (valuePresent && device.parameterValues[action.payload.paramId] === action.payload.expectedValue)) &&
         (action.payload.expectedTrackFrozen === undefined || owner.frozen === action.payload.expectedTrackFrozen) &&
-        isLinkedParameterReplayFor(device.type, action.payload.paramId, action.payload.linkedValues ?? {}) &&
-        Object.entries(action.payload.linkedValues ?? {}).every(
-            ([linkedId, entry]) => (device.parameterValues[linkedId] ?? null) === entry.expectedValue
-        )
+        (action.payload.linkedValues === undefined ||
+            isLinkedParameterReplayFor(device.type, action.payload.paramId, action.payload.linkedValues))
     );
 }
 
@@ -205,7 +203,10 @@ function recordedLinkedValues(
     linkedValues: LinkedParameterReplay | undefined,
     context: HandlerValidationContext | undefined
 ): LinkedParameterReplay | undefined {
-    return linkedValues ?? (context?.replaysRecordedHistory ? {} : undefined);
+    if (linkedValues === undefined && context?.replaysRecordedHistory) {
+        return {};
+    }
+    return linkedValues;
 }
 
 function handleGuardedSetDeviceParameter(
