@@ -2085,7 +2085,7 @@ describe('audio waveform span parity across renderers (#2519)', () => {
 
         // Canvas2D: clip beats 2..6 at 25 px/beat → x = 50, w = 100, inset 2.
         const canvasCtx = create_canvas_2d_stub();
-        drawClip(canvasCtx, clip, base, 0, 48);
+        drawClip({ ctx: canvasCtx, model: base }, clip, { trackY: 0, trackHeight: 48 });
         const canvasPeaksCall = mocks.getCachedAudioBufferWaveformPeaks.mock.calls.at(-1)![0];
         // Only the waveform draws with lineTo here.
         const firstWaveformX = canvasCtx.lineTo.mock.calls[0]![0];
@@ -2138,7 +2138,7 @@ describe('audio waveform span parity across renderers (#2519)', () => {
         const clip = { ...base.tracks[0]!.clips[0]!, audioOffsetBeats: -5, stretchRatio: 1 };
         mocks.getCachedAudioBuffer.mockReturnValue(create_test_audio_buffer());
 
-        drawClip(create_canvas_2d_stub(), clip, base, 0, 48);
+        drawClip({ ctx: create_canvas_2d_stub(), model: base }, clip, { trackY: 0, trackHeight: 48 });
         const canvasReads = mocks.getCachedAudioBufferWaveformPeaks.mock.calls.length;
 
         const canvas = document.createElement('canvas');
@@ -2169,7 +2169,7 @@ describe('audio waveform span parity across renderers (#2519)', () => {
         };
 
         const ctx = create_canvas_2d_stub();
-        drawClip(ctx, clip, model, 0, 48);
+        drawClip({ ctx, model }, clip, { trackY: 0, trackHeight: 48 });
 
         const canvas = document.createElement('canvas');
         canvas.width = 400;

@@ -16,21 +16,13 @@ import {
     type TrackRenderModel,
 } from '../../../models/TimelineRenderModel';
 import { clipFade, clipInkVariant } from '../clipAppearance';
+import { type ClipCanvas, type ClipRow } from '../clipDrawingTypes';
 import { createCanvasRenderer } from '../createCanvasRenderer';
 import { getPlayheadShape } from '../playheadShape';
 import { readTimelinePalette } from '../timelinePalette';
 import { type ClipStacking, COMP_REGION_ALPHA } from '../timelineRows';
 
-type DrawClipMock = (
-    ctx: CanvasRenderingContext2D,
-    clip: ClipRenderModel,
-    model: TimelineRenderModel,
-    trackY: number,
-    trackHeight: number,
-    trackMuted?: boolean,
-    now?: number,
-    stacking?: ClipStacking
-) => void;
+type DrawClipMock = (canvas: ClipCanvas, clip: ClipRenderModel, row: ClipRow, stacking?: ClipStacking) => void;
 
 type TransportSnapshot = { isLooping: boolean; loopStart: number; loopEnd: number };
 type TakeLaneTake = { id: string; name: string; startBeat: number; endBeat: number; selected: boolean };
@@ -397,7 +389,7 @@ describe('createCanvasRenderer', () => {
 
         renderer.render(createTestModel({ tracks: [createTestTrack({ id: 't0', index: 0, clips })] }));
 
-        const places = mocks.drawClip.mock.calls.map((call) => call[7]);
+        const places = mocks.drawClip.mock.calls.map((call) => call[3]);
         expect(places).toMatchObject([
             { covers: [], endCovered: true },
             { covers: [{ startBeat: 4, endBeat: 5 }], endCovered: false },
@@ -453,7 +445,7 @@ describe('createCanvasRenderer', () => {
         renderer.render(createTestModel({ tracks: [{ ...track, drawnClips: [under, dragged] }] }));
 
         expect(mocks.drawClip.mock.calls.map((call) => call[1].id)).toEqual(['under', 'dragged']);
-        expect(mocks.drawClip.mock.calls[1]![7]).toMatchObject({ covers: [{ startBeat: 2, endBeat: 5 }] });
+        expect(mocks.drawClip.mock.calls[1]![3]).toMatchObject({ covers: [{ startBeat: 2, endBeat: 5 }] });
     });
 
     it('culls off-screen clips from drawClip, and draws/highlights take rows only for a matching lane', () => {
@@ -466,7 +458,12 @@ describe('createCanvasRenderer', () => {
         renderer.render(model);
 
         expect(mocks.drawClip).toHaveBeenCalledTimes(1);
-        expect(mocks.drawClip).toHaveBeenCalledWith(ctx, onscreenClip, model, 0, 40, false, undefined, undefined);
+        expect(mocks.drawClip).toHaveBeenCalledWith(
+            expect.objectContaining({ ctx, model }),
+            onscreenClip,
+            { trackY: 0, trackHeight: 40, trackMuted: false },
+            undefined
+        );
         const { comp } = readTimelinePalette();
         expect(fillRectLog.some((entry) => entry.fillStyle === comp.css)).toBe(false);
 
@@ -773,7 +770,7 @@ describe('createCanvasRenderer', () => {
             [64, 24],
         ]);
         const laneDraw = mocks.drawClip.mock.calls.find((call) => call[1].id === 'lane-clip');
-        expect(laneDraw?.[3]).toBe(40);
+        expect(laneDraw?.[2]).toMatchObject({ trackY: 40 });
     });
 
     it('draws visible inline automation after variations and culls rows below the scrolled viewport', () => {
@@ -826,7 +823,7 @@ describe('createCanvasRenderer', () => {
         renderer.render(createTestModel({ tracks, viewportStartBeat: 8, pixelsPerBeat: 4, scrollY: 12 }));
 
         expect(ctx.translate).toHaveBeenCalledWith(0, -12);
-        expect(mocks.drawClip.mock.calls.map(([, clip, , top, height]) => [clip.id, top, height])).toEqual([
+        expect(mocks.drawClip.mock.calls.map(([, clip, row]) => [clip.id, row.trackY, row.trackHeight])).toEqual([
             ['base', 0, 40],
             ['variation', 40, 24],
             ['following', 168, 40],

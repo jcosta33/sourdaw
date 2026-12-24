@@ -1,0 +1,255 @@
+/** The notes, waveform or placeholder bars of a clip on Canvas 2D. */
+
+import { getCachedAudioBufferWaveformPeaks } from '#/modules/AudioEngine/useCases';
+
+import {
+    forEachMidiNoteRect,
+    type InlineMidiFrame,
+    isMidiFrameDrawable,
+    type MidiPitchWindow,
+    resolveMidiClipFrame,
+    resolveMidiPitchWindow,
+} from '../../models/InlineMidiGeometry';
+import { forEachMidiPreviewShape } from '../../models/MidiPreviewGeometry';
+
+import { getAudioWaveformOccurrences, getAudioWaveformPeakPositions } from './audioWaveformSpan';
+import {
+    CLIP_CONTENT_SIDE_INSET_CSS_PX,
+    clipBodySpan,
+    HINT_BAR_ALPHA,
+    hintBarCount,
+    hintBarHalfHeight,
+    hintBarX,
+    INLINE_BACKDROP_ALPHA,
+    NAME_VEIL_FADE_CSS_PX,
+    noteEdgePixels,
+    PITCH_LINE_CSS_PX,
+    waveformGeometry,
+} from './clipAppearance';
+import { type DrawnCanvasClip } from './clipDrawingTypes';
+import { type ClipInk } from './timelinePalette';
+
+/** Canvas builds and fills one path of all a waveform's bins, so its cost grows with them. */
+const CANVAS_MAX_WAVEFORM_BINS = 600;
+
+const veilGradients = new WeakMap<CanvasRenderingContext2D, WeakMap<ClipInk, Map<number, CanvasGradient>>>();
+
+/** The content ink, thinned to `share` up to where it returns, over the last stretch before x 0. */
+function veilGradient(ctx: CanvasRenderingContext2D, ink: ClipInk, share: number): CanvasGradient {
+    let byInk = veilGradients.get(ctx);
+    if (!byInk) {
+        byInk = new WeakMap();
+        veilGradients.set(ctx, byInk);
+    }
+    let byShare = byInk.get(ink);
+    if (!byShare) {
+        byShare = new Map();
+        byInk.set(ink, byShare);
+    }
+    let gradient = byShare.get(share);
+    if (!gradient) {
+        const [red, green, blue] = ink.content.rgba.map((channel) => Math.round(channel * 255));
+        gradient = ctx.createLinearGradient(-NAME_VEIL_FADE_CSS_PX, 0, 0, 0);
+        gradient.addColorStop(0, `rgba(${red}, ${green}, ${blue}, ${share})`);
+        gradient.addColorStop(1, ink.content.css);
+        byShare.set(share, gradient);
+    }
+    return gradient;
+}
+
+/** The inline editor's backdrop and pitch lines. */
+function drawPitchGrid(drawn: DrawnCanvasClip, frame: InlineMidiFrame, pitches: MidiPitchWindow): void {
+    const { ctx, palette, musicalX, musicalW } = drawn;
+    const { contentTop, contentHeight } = frame;
+    const alpha = ctx.globalAlpha;
+
+    ctx.globalAlpha = alpha * INLINE_BACKDROP_ALPHA;
+    ctx.fillStyle = palette.lane.css;
+    ctx.fillRect(musicalX, contentTop, musicalW, contentHeight);
+    ctx.globalAlpha = alpha;
+
+    ctx.strokeStyle = palette.gridBar.css;
+    ctx.lineWidth = PITCH_LINE_CSS_PX;
+    for (let index = 0; index <= pitches.pitchRange + 1; index++) {
+        const ly = contentTop + index * pitches.rowHeight;
+        ctx.beginPath();
+        ctx.moveTo(musicalX, ly);
+        ctx.lineTo(musicalX + musicalW, ly);
+        ctx.stroke();
+    }
+}
+
+/** A closed clip's preview of its notes, cut to the clip's drawn sides. */
+function drawPreviewShapes(drawn: DrawnCanvasClip, frame: InlineMidiFrame, pitches: MidiPitchWindow): void {
+    const { ctx, clip, model, dpr, left, right } = drawn;
+    const alpha = ctx.globalAlpha;
+    const visibleBeats = { from: model.viewportStartBeat, to: model.viewportEndBeat };
+
+    // The canvas is translated by the scroll, so its device pixels are counted from there.
+    const deviceFrame = {
+        x: frame.x * dpr,
+        width: frame.width * dpr,
+        contentTop: (frame.contentTop - model.scrollY) * dpr,
+        contentHeight: frame.contentHeight * dpr,
+    };
+    const area = { frame: deviceFrame, window: pitches };
+    const style = { pixelScale: dpr, visibleBeats };
+    forEachMidiPreviewShape(clip, area, style, ({ x, y, width, height, strength }) => {
+        const from = Math.max(x, left);
+        const to = Math.min(x + width, right);
+        if (to <= from) {
+            return;
+        }
+        ctx.globalAlpha = alpha * strength;
+        ctx.fillRect(from / dpr, y / dpr + model.scrollY, (to - from) / dpr, height / dpr);
+    });
+    ctx.globalAlpha = alpha;
+}
+
+/** The inline editor keeps the clip's whole time span: a note in the last pixel stays in reach. */
+function drawInlineNotes(drawn: DrawnCanvasClip, frame: InlineMidiFrame, pitches: MidiPitchWindow): void {
+    const { ctx, clip, model, ink, dpr } = drawn;
+    const visibleBeats = { from: model.viewportStartBeat, to: model.viewportEndBeat };
+    const devicePixel = 1 / dpr;
+    const edge = noteEdgePixels(dpr) / dpr;
+
+    forEachMidiNoteRect(clip, frame, pitches, { inline: true, visibleBeats }, (_note, x, y, width, height) => {
+        const noteWidth = Math.max(width, devicePixel);
+        const noteHeight = Math.max(height, devicePixel);
+        ctx.fillStyle = ink.content.css;
+        ctx.beginPath();
+        ctx.roundRect(x, y, noteWidth, noteHeight, 1);
+        ctx.fill();
+        // An edge on the left keeps two touching notes of one pitch apart.
+        if (noteWidth > edge * 2) {
+            ctx.fillStyle = ink.edge.css;
+            ctx.fillRect(x, y, edge, noteHeight);
+        }
+    });
+}
+
+export function drawMidiNotePreview(drawn: DrawnCanvasClip): void {
+    const { ctx, clip, ink, musicalX, musicalW, trackY, trackHeight } = drawn;
+    const isInline = clip.isInlineEditing ?? false;
+    if (clip.midiNotes.length === 0 && !isInline) {
+        return;
+    }
+
+    const frame = resolveMidiClipFrame(isInline, musicalX, musicalW, trackY, trackHeight);
+    if (!isMidiFrameDrawable(frame) || clip.endBeat - clip.startBeat <= 0) {
+        return;
+    }
+
+    const pitches = resolveMidiPitchWindow(clip.midiNotes, isInline, frame.contentHeight);
+    if (isInline) {
+        drawPitchGrid(drawn, frame, pitches);
+    }
+
+    ctx.fillStyle = ink.content.css;
+    if (isInline) {
+        drawInlineNotes(drawn, frame, pitches);
+    } else {
+        drawPreviewShapes(drawn, frame, pitches);
+    }
+}
+
+export function drawWaveformPeaks(drawn: DrawnCanvasClip, buffer: AudioBuffer): void {
+    const { ctx, clip, model, ink, fade, veilRight, x, w, trackY, trackHeight } = drawn;
+    const bufferId = clip.audioBufferId;
+    if ((clip.endBeat - clip.startBeat) * model.pixelsPerBeat < 4 || !bufferId) {
+        return;
+    }
+
+    const occurrences = getAudioWaveformOccurrences({
+        clip,
+        model,
+        sampleRate: buffer.sampleRate,
+        bufferLength: buffer.length,
+        maxBins: CANVAS_MAX_WAVEFORM_BINS,
+    });
+    if (occurrences.length === 0) {
+        return;
+    }
+
+    const { midY, amplitude } = waveformGeometry(trackY, trackHeight, 1);
+
+    ctx.save();
+    // Clip to clip bounds
+    ctx.beginPath();
+    const body = clipBodySpan(trackY, trackHeight, 1);
+    ctx.rect(x + CLIP_CONTENT_SIDE_INSET_CSS_PX, body.top, w - CLIP_CONTENT_SIDE_INSET_CSS_PX * 2, body.height);
+    ctx.clip();
+
+    // A veil's gradient ends at x 0, so the path is laid out from the box's right end.
+    let origin = 0;
+    if (veilRight === null) {
+        ctx.fillStyle = ink.content.css;
+    } else {
+        ctx.fillStyle = veilGradient(ctx, ink, fade.underName);
+        ctx.translate(veilRight, 0);
+        origin = veilRight;
+    }
+
+    for (const occurrence of occurrences) {
+        const peaks = getCachedAudioBufferWaveformPeaks({
+            bufferId,
+            numBins: occurrence.numBins,
+            startSample: occurrence.span.startSample,
+            endSample: occurrence.span.endSample,
+        });
+        if (peaks.length === 0) {
+            continue;
+        }
+        const positions = getAudioWaveformPeakPositions({ clip, model, occurrence, binCount: peaks.length });
+        ctx.beginPath();
+        ctx.moveTo(positions[0] - origin, midY);
+        // One position more than there are peaks closes the last bin; no point stands on it.
+        positions.forEach((position, index) => {
+            if (index < peaks.length) {
+                ctx.lineTo(position - origin, midY - (peaks[index] ?? 0) * amplitude);
+            }
+        });
+        positions.reduceRight<null>((none, position, index) => {
+            if (index < peaks.length) {
+                ctx.lineTo(position - origin, midY + (peaks[index] ?? 0) * amplitude);
+            }
+            return none;
+        }, null);
+        ctx.closePath();
+        ctx.fill();
+    }
+    ctx.restore();
+}
+
+export function drawWaveformHint(drawn: DrawnCanvasClip): void {
+    const { ctx, ink, fade, veilRight, musicalX, musicalW, trackY, trackHeight } = drawn;
+    const count = hintBarCount(musicalW);
+    if (count === 0) {
+        return;
+    }
+    const { midY, amplitude } = waveformGeometry(trackY, trackHeight, 1);
+    const alpha = ctx.globalAlpha;
+
+    ctx.globalAlpha = alpha * HINT_BAR_ALPHA;
+    let origin = 0;
+    if (veilRight === null) {
+        ctx.strokeStyle = ink.content.css;
+    } else {
+        ctx.strokeStyle = veilGradient(ctx, ink, fade.underName);
+        ctx.translate(veilRight, 0);
+        origin = veilRight;
+    }
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let index = 0; index < count; index++) {
+        const px = hintBarX(musicalX, musicalW, index, count);
+        const half = hintBarHalfHeight(px - musicalX, amplitude * 2);
+        ctx.moveTo(px - origin, midY - half);
+        ctx.lineTo(px - origin, midY + half);
+    }
+    ctx.stroke();
+    if (veilRight !== null) {
+        ctx.translate(-origin, 0);
+    }
+    ctx.globalAlpha = alpha;
+}

@@ -124,7 +124,8 @@ function canvasNoteBars(clip: ClipRenderModel, dpr: number, trackHeight: number)
     };
 
     // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- only the calls drawClip makes
-    drawClip(context as unknown as CanvasRenderingContext2D, clip, model, TRACK_TOP, trackHeight);
+    const canvas = { ctx: context as unknown as CanvasRenderingContext2D, model };
+    drawClip(canvas, clip, { trackY: TRACK_TOP, trackHeight });
 
     return bars;
 }

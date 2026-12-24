@@ -3,10 +3,10 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { applyTimelineTestTokens, removeTimelineTestTokens } from '../../../__tests__/timelineThemeTokens';
 import { resolveMidiClipFrame } from '../../../models/InlineMidiGeometry';
 import { type ClipRenderModel, type TimelineRenderModel } from '../../../models/TimelineRenderModel';
-import { drawClip } from '../clipDrawing';
+import { drawClip as drawClipInRow } from '../clipDrawing';
 import { computeClipLabelLayout } from '../clipLabel';
 import { readTimelinePalette } from '../timelinePalette';
-import { getRowStacking } from '../timelineRows';
+import { type ClipStacking, getRowStacking } from '../timelineRows';
 
 type GetCachedAudioBufferMock = (input: { bufferId: string }) => AudioBuffer | null;
 
@@ -26,6 +26,20 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     getCachedAudioBuffer: mocks.getCachedAudioBuffer,
     getCachedAudioBufferWaveformPeaks: mocks.getCachedAudioBufferWaveformPeaks,
 }));
+
+/** `drawClip` with its row spelled out as arguments, as the cases below read best. */
+const drawClip = (
+    ctx: CanvasRenderingContext2D,
+    clip: ClipRenderModel,
+    model: TimelineRenderModel,
+    trackY: number,
+    trackHeight: number,
+    trackMuted?: boolean,
+    now?: number,
+    stacking?: ClipStacking
+): void => {
+    drawClipInRow({ ctx, model }, clip, { trackY, trackHeight, trackMuted, now }, stacking);
+};
 
 const create_test_audio_buffer = (sampleRate = 48_000, length = 96_000): AudioBuffer => {
     const channel_data = new Float32Array(length);
