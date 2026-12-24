@@ -30,7 +30,7 @@ export const PadMixerFader = ({ padName, volume, muted, onVolume, startDrag }: P
 
     return (
         <div
-            className="toaster-fader relative min-h-[50px] w-[30px] flex-1 cursor-grab touch-none select-none active:cursor-grabbing focus-visible:outline-1 focus-visible:outline-ring focus-visible:outline-solid"
+            className="toaster-fader relative min-h-[50px] w-[30px] flex-1 cursor-grab touch-none select-none active:cursor-grabbing focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring focus-visible:outline-solid"
             role="slider"
             tabIndex={0}
             aria-label={`${padName} volume`}

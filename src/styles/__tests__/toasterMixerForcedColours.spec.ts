@@ -25,6 +25,8 @@ describe('the Toaster mixer under forced colours', () => {
 
     it('thickens the edge of a focused fader', () => {
         expect(forced('.toaster-fader:focus-visible').get('outline')).toBe('2px solid CanvasText');
+        // Inside its box: the strips' scroller clips an outline drawn above the fader.
+        expect(forced('.toaster-fader:focus-visible').get('outline-offset')).toBe('-2px');
     });
 
     it('fills the chosen name and underlines it, so colour is not the only mark', () => {
