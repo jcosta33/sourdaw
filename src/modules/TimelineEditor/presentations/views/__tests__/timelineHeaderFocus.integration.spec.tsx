@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import { useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
@@ -43,11 +44,45 @@ import { LONG_PRESS_MS } from '#/utils/UI/useLongPress';
 
 import { ClipDummy } from '../../../../Arrangement/__tests__/ClipDummy';
 import { TrackDummy } from '../../../../Arrangement/__tests__/TrackDummy';
+import { ArrangeTimelineColumn } from '../ArrangeView/ArrangeTimelineColumn';
+import { useArrangeViewLayout } from '../ArrangeView/useArrangeViewLayout';
+import { useArrangeViewState } from '../ArrangeView/useArrangeViewState';
+import { useChordTrackController } from '../Timeline/chordTrack/useChordTrackController';
 import { ChordTrackLane } from '../Timeline/ChordTrackLane';
+
+// The canvas and the overview under it are not header items, and draw on a canvas this DOM has none of.
+vi.mock('#/modules/Arrangement/presentations/views', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Arrangement/presentations/views')>()),
+    TimelineSurface: () => null,
+    TimelineMinimap: () => null,
+}));
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
 });
+
+/** The timeline column as the arrange view builds it. */
+const ColumnHost = () => {
+    useGlobalKeyboardShortcuts();
+    const arrangeRowRef = useRef<HTMLDivElement>(null);
+    const timelineContainerRef = useRef<HTMLDivElement>(null);
+    const layout = useArrangeViewLayout({ arrangeRowRef, timelineContainerRef });
+    const state = useArrangeViewState();
+    const chordPicker = useChordTrackController({
+        state: state.chordState,
+        pixelsPerBeat: state.pixelsPerBeat,
+        scrollX: state.scrollX,
+        viewportWidth: layout.viewportWidth,
+    });
+    return (
+        <ArrangeTimelineColumn
+            layout={layout}
+            state={state}
+            timelineContainerRef={timelineContainerRef}
+            chordPicker={chordPicker}
+        />
+    );
+};
 
 /** The header rows as the timeline column stacks them, beside a button that is none of their items. */
 const Host = () => {
@@ -262,6 +297,18 @@ describe('the timeline header items against the real shortcut listener and actio
 
         await expect.poll(() => screen.queryByRole('menu')).toBeNull();
         await expectTransportAndClips(toggled);
+    });
+
+    it('puts the focus on the ruler when a key removes the last chord in the timeline column', async () => {
+        // The column draws the chords inside its measured width, which this DOM leaves at 0.
+        vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+        render(<ColumnHost />, { wrapper: TooltipProvider });
+        act(() => chord().focus());
+
+        await pressKey('Delete');
+
+        await expect.poll(() => screen.queryByRole('region', { name: 'Chord track' })).toBeNull();
+        expect(screen.getByLabelText('Beat ruler')).toHaveFocus();
     });
 
     it('keeps the focus on anything that is not a header item', () => {

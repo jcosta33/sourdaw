@@ -549,8 +549,21 @@ const toggleFollowing = (context: ChordTrackActionContext, effects?: ActionEffec
     void context.dispatchAction({ type: 'toggleChordTrack', payload: { enabled: !context.state.enabled } }, effects);
 };
 
-const clearChords = (context: ChordTrackActionContext, effects?: ActionEffects): void => {
-    void context.dispatchAction({ type: 'clearChordTrack' }, effects);
+/** Clearing takes the lane too, so it is told like the removal of the last chord. */
+const clearChords = (context: ChordTrackActionContext, byKey: boolean, effects?: ActionEffects): void => {
+    void context.dispatchAction(
+        { type: 'clearChordTrack' },
+        { ...effects, onCommitted: () => context.onLastRemoved?.('Removed all chords.', byKey) }
+    );
+};
+
+const closeClearedMenu = (context: ChordTrackActionContext, byKey: boolean): void => {
+    // A key has gone on to the ruler; giving the menu's opener the focus back would take it away again.
+    if (byKey) {
+        context.setContextMenu({ kind: 'none' });
+        return;
+    }
+    context.closeContextMenu(true);
 };
 
 export type ChordTrackHandlers = {
@@ -567,9 +580,9 @@ export type ChordTrackHandlers = {
     onDeleteChord: () => void;
     onToggleEnabled: () => void;
     onOpenAddMenu: () => void;
-    onClear: () => void;
+    onClear: (byKey: boolean) => void;
     onMenuToggleEnabled: () => void;
-    onMenuClear: () => void;
+    onMenuClear: (byKey: boolean) => void;
 };
 
 export const buildChordTrackHandlers = (controller: ChordTrackController): ChordTrackHandlers => {
@@ -590,9 +603,9 @@ export const buildChordTrackHandlers = (controller: ChordTrackController): Chord
         // Asked from the options menu, so the options key is what the picker hands the focus back to.
         onOpenAddMenu: () =>
             openChordPicker(context, context.addRef.current?.querySelector<HTMLButtonElement>('button') ?? null),
-        onClear: () => clearChords(context),
+        onClear: (byKey) => clearChords(context, byKey),
         onMenuToggleEnabled: () => toggleFollowing(context, { onApplied: () => context.closeContextMenu(true) }),
-        onMenuClear: () => clearChords(context, { onApplied: () => context.closeContextMenu(true) }),
+        onMenuClear: (byKey) => clearChords(context, byKey, { onApplied: () => closeClearedMenu(context, byKey) }),
     };
 };
 

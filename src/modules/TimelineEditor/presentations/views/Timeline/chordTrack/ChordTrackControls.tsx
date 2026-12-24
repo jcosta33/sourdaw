@@ -28,7 +28,7 @@ export type ChordTrackControlsProps = {
     onOpenAddMenu: () => void;
     onCloseAddMenu: () => void;
     onQuickAdd: (root: number, quality: ChordQuality) => void;
-    onClear: () => void;
+    onClear: (byKey: boolean) => void;
 };
 
 type ChordOptionsContentProps = Pick<
@@ -68,7 +68,12 @@ const ChordOptionsContent = ({
             <DropdownMenuItem inset disabled={pending} onClick={handleAddChord}>
                 Add chord
             </DropdownMenuItem>
-            <DropdownMenuItem inset disabled={pending || eventCount === 0} onClick={onClear}>
+            <DropdownMenuItem
+                inset
+                disabled={pending || eventCount === 0}
+                // A key press reaches the item as a click that counts no presses.
+                onClick={(event) => onClear(event.detail === 0)}
+            >
                 Clear all chords
             </DropdownMenuItem>
         </DropdownMenuContent>

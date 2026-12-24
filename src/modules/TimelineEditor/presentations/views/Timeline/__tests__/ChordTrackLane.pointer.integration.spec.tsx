@@ -198,6 +198,62 @@ describe('chords pressed by pointer, against the real shortcut listener and acti
         expect(onRemovedByKey).toHaveBeenCalledTimes(byKey ? 1 : 0);
     });
 
+    /** A click from a key carries no click count; a pointer's carries one. */
+    const clickItem = async (name: string, detail: number): Promise<void> => {
+        await act(async () => {
+            fireEvent.click(screen.getByRole('menuitem', { name }), { detail });
+        });
+    };
+    const openOptions = async (): Promise<void> => {
+        act(() => screen.getByRole('button', { name: /^Chord track options/ }).focus());
+        await pressKey('Enter');
+    };
+    const openLaneMenu = async (): Promise<void> => {
+        await act(async () => {
+            fireEvent.contextMenu(screen.getByRole('region', { name: 'Chord track' }), { clientX: 500, clientY: 10 });
+        });
+    };
+
+    it.each([
+        {
+            way: 'from the options menu by key',
+            byKey: true,
+            open: openOptions,
+            choose: async () => {
+                act(() => screen.getByRole('menuitem', { name: 'Clear all chords' }).focus());
+                await pressKey('Enter');
+            },
+        },
+        {
+            way: 'from the options menu by pointer',
+            byKey: false,
+            open: openOptions,
+            choose: () => clickItem('Clear all chords', 1),
+        },
+        {
+            way: 'from the lane menu by key',
+            byKey: true,
+            open: openLaneMenu,
+            choose: () => clickItem('Clear all chords', 0),
+        },
+        {
+            way: 'from the lane menu by pointer',
+            byKey: false,
+            open: openLaneMenu,
+            choose: () => clickItem('Clear all chords', 1),
+        },
+    ])('announces clearing all chords $way after the lane has gone', async ({ byKey, open, choose }) => {
+        const onRemovedByKey = vi.fn();
+        render(<RowHost onRemovedByKey={onRemovedByKey} />, { wrapper: TooltipProvider });
+
+        await open();
+        await choose();
+
+        await expect.poll(() => screen.queryByRole('region', { name: 'Chord track' })).toBeNull();
+        await expect.poll(() => screen.getByRole('status').textContent).toBe('Removed all chords.');
+        expect(onRemovedByKey).toHaveBeenCalledTimes(byKey ? 1 : 0);
+    });
+
     it('leaves Delete to the selected clips', async () => {
         renderLane();
         pressWithMouse(chord(), { clientX: 70 });
