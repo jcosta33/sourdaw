@@ -1,9 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { type ComponentProps } from 'react';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
+import { DevicePanelHeaderProvider } from '#/components/daw/DevicePanelHeader';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -105,13 +107,27 @@ describe('Fermenter macro rig writes', () => {
         fermenterDependenciesHolder.current = null;
     });
 
-    function renderPanel() {
+    function renderPanel(hosts?: ComponentProps<typeof DevicePanelHeaderProvider>['hosts']) {
         const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        const panel = <FermenterPanel deviceId={DEVICE} />;
         render(
             <QueryClientProvider client={client}>
-                <FermenterPanel deviceId={DEVICE} />
+                {hosts ? <DevicePanelHeaderProvider hosts={hosts}>{panel}</DevicePanelHeaderProvider> : panel}
             </QueryClientProvider>
         );
+    }
+
+    /** Draws the panel into a window's header rows and returns the tab row. */
+    function renderPanelWithTabRow(): HTMLElement {
+        const hosts = {
+            preset: document.createElement('div'),
+            actions: document.createElement('div'),
+            tabs: document.createElement('div'),
+        };
+        document.body.append(hosts.preset, hosts.actions, hosts.tabs);
+        onTestFinished(() => Object.values(hosts).forEach((host) => host.remove()));
+        renderPanel(hosts);
+        return hosts.tabs;
     }
 
     function savedPatch() {
@@ -123,14 +139,15 @@ describe('Fermenter macro rig writes', () => {
     }
 
     it('keeps the editor scroll region, the macro controls and the preset jump available', () => {
-        renderPanel();
+        const tabRow = renderPanelWithTabRow();
 
         const controls = screen.getByRole('region', { name: 'Fermenter editor controls' });
         const inspector = within(controls).getByRole('region', { name: 'Fermenter inspector' });
         const performance = within(controls).getByRole('complementary', { name: 'Macro rig' });
 
         expect(within(inspector).getByRole('tabpanel', { name: 'Oscillator' })).toBeInTheDocument();
-        expect(screen.getByText('Voices unavailable')).toBeInTheDocument();
+        expect(within(tabRow).getByRole('tablist', { name: 'Fermenter sections' })).toBeInTheDocument();
+        expect(within(tabRow).getByText('Voices unavailable')).toBeInTheDocument();
         expect(within(performance).getByRole('button', { name: 'Brightness' })).toHaveAttribute('aria-pressed', 'true');
         expect(within(performance).getByRole('slider', { name: 'Brightness' })).toBeInTheDocument();
         expect(within(performance).getByRole('list', { name: 'Brightness targets' })).toBeInTheDocument();
