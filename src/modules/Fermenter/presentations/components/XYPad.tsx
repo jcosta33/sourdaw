@@ -249,10 +249,11 @@ export const XYPad = ({
                     style={{ top: puckTop }}
                 />
                 {/* The dot comes in two layers: its halo under the labels, so they stay readable through it, and
-                    the dot itself over them, so it can be found wherever it stands. */}
+                    the dot itself over them, so it can be found wherever it stands. The halo's box is 1px
+                    inside the dot's, so that it reaches under the dot's soft edge and leaves no dark seam. */}
                 <div
                     data-pad-halo
-                    className="absolute -mt-[7px] -ml-[7px] size-3.5 rounded-full shadow-[0_0_16px_3px] shadow-accent-lavender/35 [:root.light_&]:shadow-none"
+                    className="absolute -mt-[6px] -ml-[6px] size-3 rounded-full shadow-[0_0_16px_4px] shadow-accent-lavender/35 [:root.light_&]:shadow-none"
                     style={{ left: puckLeft, top: puckTop }}
                 />
                 <span className={`${LABEL_CLASS} top-[7px] left-2.5`}>{yLabel}</span>
