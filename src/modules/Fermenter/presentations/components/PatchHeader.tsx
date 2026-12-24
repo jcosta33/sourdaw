@@ -1,7 +1,7 @@
 /**
  * Fermenter's share of its window's title row: the preset slot, the patch keys and the A and B compare keys.
  */
-import { type KeyboardEvent, type ReactElement, type ReactNode, type RefObject, useRef, useState } from 'react';
+import { type KeyboardEvent, type ReactElement, type ReactNode, type RefObject } from 'react';
 
 import { RotateCcw, Save, Shuffle } from 'lucide-react';
 
@@ -13,6 +13,8 @@ import { Input } from '#/components/ui/input';
 import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 import { isPlainEscapePress } from '#/utils/UI/activeDragGesture';
+
+import { usePresetNameDraft } from '../hooks/usePresetNameDraft';
 
 type CompareSlot = 'a' | 'b';
 
@@ -106,46 +108,23 @@ function CompareKeys({ activeSlot, onShowSlot }: Pick<PatchHeaderProps, 'activeS
     );
 }
 
-export const PatchHeader = ({
+type PatchKeysProps = Omit<PatchHeaderProps, 'tabs' | 'activeSlot' | 'onShowSlot'>;
+
+function PatchKeys({
     patchName,
     modified,
     compactStatus,
-    tabs,
     canStepPreset,
     onStepPreset,
     presetList,
     onSave,
     onReset,
     onRandomize,
-    activeSlot,
-    onShowSlot,
-}: PatchHeaderProps): ReactElement => {
-    // The name being typed, or null while the field is closed.
-    const [draftName, setDraftName] = useState<string | null>(null);
-    const saveKeyRef = useRef<HTMLButtonElement>(null);
-    const naming = draftName !== null;
+}: PatchKeysProps): ReactElement {
+    const draft = usePresetNameDraft(patchName, onSave);
+    const naming = draft.name !== null;
 
-    function closeNameField(): void {
-        setDraftName(null);
-        saveKeyRef.current?.focus();
-    }
-
-    function saveDraft(): void {
-        const name = draftName?.trim();
-        if (name && onSave(name)) {
-            closeNameField();
-        }
-    }
-
-    function pressSaveKey(): void {
-        if (naming) {
-            saveDraft();
-            return;
-        }
-        setDraftName(patchName === 'Init' ? '' : patchName);
-    }
-
-    const patchKeys = (
+    return (
         // The gaps between the keys let presses through to the window's move control, as the row's own do.
         <div
             role="group"
@@ -153,12 +132,12 @@ export const PatchHeader = ({
             data-slot="patch-keys"
             className="flex min-w-0 flex-wrap items-center gap-2.5 data-[slot=patch-keys]:pointer-events-none [&>*]:pointer-events-auto"
         >
-            {naming ? (
+            {draft.name !== null ? (
                 <PresetNameField
-                    value={draftName}
-                    onChange={setDraftName}
-                    onSubmit={saveDraft}
-                    onCancel={closeNameField}
+                    value={draft.name}
+                    onChange={draft.change}
+                    onSubmit={draft.submit}
+                    onCancel={draft.cancel}
                 />
             ) : (
                 <DevicePresetSlot
@@ -182,10 +161,10 @@ export const PatchHeader = ({
                 Presets
             </Button>
             <Button
-                ref={saveKeyRef}
+                ref={draft.saveKeyRef}
                 type="button"
                 size="icon-panel"
-                onClick={pressSaveKey}
+                onClick={draft.pressSaveKey}
                 aria-label={naming ? 'Save preset' : 'Open save preset dialog'}
             >
                 <Save aria-hidden="true" strokeWidth={1.8} />
@@ -201,12 +180,12 @@ export const PatchHeader = ({
             ) : null}
         </div>
     );
+}
 
-    return (
-        <DevicePanelHeaderSlots
-            preset={patchKeys}
-            actions={<CompareKeys activeSlot={activeSlot} onShowSlot={onShowSlot} />}
-            tabs={tabs}
-        />
-    );
-};
+export const PatchHeader = ({ tabs, activeSlot, onShowSlot, ...patch }: PatchHeaderProps): ReactElement => (
+    <DevicePanelHeaderSlots
+        preset={<PatchKeys {...patch} />}
+        actions={<CompareKeys activeSlot={activeSlot} onShowSlot={onShowSlot} />}
+        tabs={tabs}
+    />
+);
