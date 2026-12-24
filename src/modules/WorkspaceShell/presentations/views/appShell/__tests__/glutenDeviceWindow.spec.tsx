@@ -42,6 +42,22 @@ describe('the Gluten device window', () => {
         }
     });
 
+    it('stands the tab row outside the scrolling body, still naming and named by its panel', () => {
+        const { window } = openWindow();
+        const body = window.getByTestId('floating-device-panel-body');
+        const tabList = window.getByRole('tablist', { name: 'Gluten editor sections' });
+        expect(window.getByTestId('floating-device-panel-tabs')).toContainElement(tabList);
+        expect(body).not.toContainElement(tabList);
+
+        fireEvent.click(window.getByRole('tab', { name: 'Advanced' }));
+
+        const tab = window.getByRole('tab', { name: 'Advanced' });
+        const tabPanel = window.getByRole('tabpanel', { name: 'Advanced' });
+        expect(body).toContainElement(tabPanel);
+        expect(tab).toHaveAttribute('aria-controls', tabPanel.id);
+        expect(tabPanel).toHaveAttribute('aria-labelledby', tab.id);
+    });
+
     it('takes focus into the preset list and gives it back, closing the list before the window', async () => {
         const { onClose, window } = openWindow();
         const presets = window.getByRole('button', { name: 'Presets' });
