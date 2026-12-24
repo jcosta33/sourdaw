@@ -413,15 +413,16 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
     it('keeps the lit switch bulb at 3:1 or better on what lies round it', () => {
         const floor = tokenColor(theme, '--color-switch-floor');
         const bulb = tokenColor(theme, '--color-lamp');
+        const socket = theme === 'dark' ? undefined : tokenColor(theme, '--color-lamp-seat');
+        const reads =
+            socket === undefined
+                ? [{ color: bulb, surfaces: [floor] }]
+                : [
+                      { color: socket, surfaces: [floor] },
+                      { color: bulb, surfaces: [socket] },
+                  ];
 
-        if (theme === 'dark') {
-            expect(shortfalls(theme, bulb, [floor], 3)).toEqual([]);
-            return;
-        }
-        const socket = tokenColor(theme, '--color-lamp-seat');
-
-        expect(shortfalls(theme, socket, [floor], 3)).toEqual([]);
-        expect(shortfalls(theme, bulb, [socket], 3)).toEqual([]);
+        expect(reads.flatMap(({ color, surfaces }) => shortfalls(theme, color, surfaces, 3))).toEqual([]);
     });
 
     it.each([

@@ -626,6 +626,7 @@ describe('RecentProjectsMenu', () => {
             await pressAndExpectFocus('ArrowUp', items[0]);
             await pressAndExpectFocus('ArrowUp', last);
             await pressAndExpectFocus('ArrowDown', items[0]);
+            expect(document.activeElement).toBe(items[0]);
         });
 
         it('jumps to the last and first item with End and Home', async () => {
@@ -633,6 +634,7 @@ describe('RecentProjectsMenu', () => {
 
             await pressAndExpectFocus('End', items[items.length - 1]);
             await pressAndExpectFocus('Home', items[0]);
+            expect(document.activeElement).toBe(items[0]);
         });
 
         it('removes a recent project with Backspace without opening it', async () => {
