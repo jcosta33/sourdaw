@@ -304,6 +304,15 @@ describe('createClipLabelTextureCache', () => {
         expect(handles.device.createTexture).toHaveBeenCalledTimes(1);
     });
 
+    it('keeps one raster for a width that scrolling leaves a rounding error short', () => {
+        const cache = makeCache();
+
+        cache.acquire({ ...INK, text: 'Kick', maxWidthCssPx: 100, dpr: 1 });
+        cache.acquire({ ...INK, text: 'Kick', maxWidthCssPx: 99.9999999, dpr: 1 });
+
+        expect(handles.device.createTexture).toHaveBeenCalledTimes(1);
+    });
+
     it('evicts the least-recently-used entry past the retention bound once the frame closes', () => {
         const cache = makeCache();
 

@@ -3,7 +3,7 @@
  *
  * Both timeline backends draw the clip name from these values so a user switching renderers reads
  * the same thing in the same place. A name too long for its clip ends in an ellipsis; a clip
- * narrower than the inset pair draws nothing. The label is placed relative to the clip's own left
+ * narrower than its two insets draws nothing. The label is placed relative to the clip's own left
  * edge, so it scrolls out of view with the clip rather than staying pinned to the viewport.
  */
 
@@ -19,28 +19,47 @@ export const WEBGPU_LABEL_FONT = `400 11px ${LABEL_FONT_STACK}`;
 export const WEBGPU_GENERATING_LABEL_FONT = `italic ${WEBGPU_LABEL_FONT}`;
 
 const ELLIPSIS = '\u2026';
+const RIGHT_TO_LEFT_MARK = '\u200F';
+const RIGHT_TO_LEFT_LETTER =
+    /[\p{Script=Adlam}\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Nko}\p{Script=Syriac}\p{Script=Thaana}]/u;
+const FIRST_LETTER = /\p{L}/u;
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+/** How far under a whole pixel a width may fall, from arithmetic on beats, and still count as it. */
+const WIDTH_NOISE_CSS_PX = 1e-6;
 const MAX_FITTED_LABELS = 1024;
 
 const fittedLabels = new Map<string, string>();
 
 type TextMeasurer = Pick<CanvasRenderingContext2D, 'font' | 'measureText'>;
 
+/** The whole CSS px a name is cut to. */
+export function wholeLabelWidth(maxWidthCssPx: number): number {
+    return Math.floor(maxWidthCssPx + WIDTH_NOISE_CSS_PX);
+}
+
+/** The ellipsis as it closes `text`: a right-to-left name takes its own at its left. */
+function ellipsisFor(text: string): string {
+    const first = FIRST_LETTER.exec(text)?.[0];
+    return first !== undefined && RIGHT_TO_LEFT_LETTER.test(first) ? ELLIPSIS + RIGHT_TO_LEFT_MARK : ELLIPSIS;
+}
+
 function truncate(context: TextMeasurer, text: string, maxWidthCssPx: number): string {
     if (context.measureText(text).width <= maxWidthCssPx) {
         return text;
     }
-    const characters = Array.from(text);
+    const characters = Array.from(graphemes.segment(text), ({ segment }) => segment);
+    const ellipsis = ellipsisFor(text);
     let fits = 0;
     let overflows = characters.length;
     while (overflows - fits > 1) {
         const middle = Math.floor((fits + overflows) / 2);
-        if (context.measureText(characters.slice(0, middle).join('') + ELLIPSIS).width <= maxWidthCssPx) {
+        if (context.measureText(characters.slice(0, middle).join('') + ellipsis).width <= maxWidthCssPx) {
             fits = middle;
         } else {
             overflows = middle;
         }
     }
-    const fitted = characters.slice(0, fits).join('').trimEnd() + ELLIPSIS;
+    const fitted = characters.slice(0, fits).join('').trimEnd() + ellipsis;
     return context.measureText(fitted).width <= maxWidthCssPx ? fitted : '';
 }
 
@@ -49,7 +68,7 @@ function truncate(context: TextMeasurer, text: string, maxWidthCssPx: number): s
  * too slow to repeat for every clip on every frame.
  */
 export function fitClipLabel(context: TextMeasurer, text: string, maxWidthCssPx: number): string {
-    const width = Math.floor(maxWidthCssPx);
+    const width = wholeLabelWidth(maxWidthCssPx);
     const key = `${context.font}\u0000${width}\u0000${text}`;
     const cached = fittedLabels.get(key);
     if (cached !== undefined) {
@@ -81,6 +100,8 @@ export function measureFittedLabel(context: TextMeasurer, text: string): number 
 
 /** Horizontal gap between the clip's left edge and the first glyph, in CSS px. */
 export const CLIP_LABEL_INSET_CSS_PX = 6;
+/** The least gap between the last glyph and the clip's right edge, in CSS px. */
+const CLIP_LABEL_END_INSET_CSS_PX = 4;
 
 /** Text baseline offset from the track's top edge, in CSS px. */
 export const CLIP_LABEL_BASELINE_CSS_PX = 14;
@@ -125,7 +146,7 @@ export function computeClipLabelLayout({
     clipWidthCssPx,
     trackYCssPx,
 }: ComputeClipLabelLayoutInput): ClipLabelLayout {
-    const maxWidthCssPx = clipWidthCssPx - CLIP_LABEL_INSET_CSS_PX * 2;
+    const maxWidthCssPx = clipWidthCssPx - CLIP_LABEL_INSET_CSS_PX - CLIP_LABEL_END_INSET_CSS_PX;
     return {
         visible: maxWidthCssPx > 0,
         xCssPx: clipXCssPx + CLIP_LABEL_INSET_CSS_PX,
