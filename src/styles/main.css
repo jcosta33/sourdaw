@@ -848,16 +848,7 @@
 }
 
 @utility fermenter-faceplate {
-    background:
-        linear-gradient(180deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0.014)),
-        radial-gradient(circle at 14% 0%, rgba(138, 168, 138, 0.12), transparent 22%),
-        radial-gradient(circle at 82% 0%, rgba(127, 184, 196, 0.08), transparent 18%),
-        linear-gradient(180deg, var(--color-bg-panelRaised), var(--color-bg-panel));
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.07),
-        inset 0 -1px 0 rgba(0, 0, 0, 0.45),
-        var(--shadow-elevation-raised);
+    background: linear-gradient(180deg, var(--surface-plate-top), var(--surface-base)), var(--surface-base);
 }
 
 @utility fermenter-window {

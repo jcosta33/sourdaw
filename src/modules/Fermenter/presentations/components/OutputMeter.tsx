@@ -1,75 +1,64 @@
 /**
  * Stereo output level meter for Fermenter.
- * Renders L/R peak levels as vertical bars.
+ * Renders L/R peak levels as two level bars, left above right.
  */
 import { type ReactElement } from 'react';
 
-import { Row, Stack } from '#/components/layout';
+import { DawMeterBar } from '#/components/daw/DawMeterBar';
+import { Stack } from '#/components/layout';
+import { clamp } from '#/utils/Math/clamp';
 
 import { useFermenterPeaks } from '../hooks/useFermenterTelemetry';
 
+const MIN_DB = -60;
+const MAX_DB = 6;
+
 type OutputMeterProps = {
     deviceId: string;
-    height?: number;
 };
 
-export const OutputMeter = ({ deviceId, height = 48 }: OutputMeterProps): ReactElement => {
-    const { peakL, peakR } = useFermenterPeaks(deviceId);
+function peakToDb(peak: number): number {
+    if (peak < 0.0001) {
+        return MIN_DB;
+    }
+    return 20 * Math.log10(peak);
+}
 
-    const toDb = (v: number): number => {
-        if (v < 0.0001) {
-            return -60;
-        }
-        return 20 * Math.log10(v);
-    };
+function fillClassNameFor(fraction: number): string | undefined {
+    if (fraction > 0.9) {
+        return 'bg-meter-clip';
+    }
+    if (fraction > 0.7) {
+        return 'bg-meter-hot';
+    }
+    return undefined;
+}
 
-    const dbToPercent = (db: number): number => {
-        const min = -60;
-        const max = 6;
-        return Math.max(0, Math.min(1, (db - min) / (max - min)));
-    };
-
-    const lDb = toDb(peakL);
-    const rDb = toDb(peakR);
-    const lPct = dbToPercent(lDb);
-    const rPct = dbToPercent(rDb);
-
-    const barColor = (pct: number): string => {
-        if (pct > 0.9) {
-            return 'var(--color-state-danger)';
-        }
-        if (pct > 0.7) {
-            return 'var(--color-accent-peach)';
-        }
-        return 'var(--color-accent-mint)';
-    };
+function OutputLevelBar({ label, peak }: { label: string; peak: number }): ReactElement {
+    const db = clamp(peakToDb(peak), MIN_DB, MAX_DB);
+    const fraction = (db - MIN_DB) / (MAX_DB - MIN_DB);
 
     return (
-        <Row align="end" gap={0.5} style={{ height }}>
-            {/* L */}
-            <Stack align="center" gap={0.5}>
-                <div
-                    className="w-1.5 rounded-sm transition-all duration-75"
-                    style={{
-                        height: `${Math.max(1, lPct * height)}px`,
-                        backgroundColor: barColor(lPct),
-                        opacity: lPct < 0.01 ? 0.2 : 1,
-                    }}
-                />
-                <span className="text-[7px] text-muted-foreground/60">L</span>
-            </Stack>
-            {/* R */}
-            <Stack align="center" gap={0.5}>
-                <div
-                    className="w-1.5 rounded-sm transition-all duration-75"
-                    style={{
-                        height: `${Math.max(1, rPct * height)}px`,
-                        backgroundColor: barColor(rPct),
-                        opacity: rPct < 0.01 ? 0.2 : 1,
-                    }}
-                />
-                <span className="text-[7px] text-muted-foreground/60">R</span>
-            </Stack>
-        </Row>
+        <DawMeterBar
+            size="sm"
+            role="meter"
+            aria-label={label}
+            aria-valuemin={MIN_DB}
+            aria-valuemax={MAX_DB}
+            aria-valuenow={Math.round(db * 10) / 10}
+            value={fraction * 100}
+            fillClassName={fillClassNameFor(fraction)}
+        />
+    );
+}
+
+export const OutputMeter = ({ deviceId }: OutputMeterProps): ReactElement => {
+    const { peakL, peakR } = useFermenterPeaks(deviceId);
+
+    return (
+        <Stack gap={0.5} className="w-16">
+            <OutputLevelBar label="Left output level" peak={peakL} />
+            <OutputLevelBar label="Right output level" peak={peakR} />
+        </Stack>
     );
 };

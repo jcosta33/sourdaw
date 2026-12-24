@@ -17,6 +17,7 @@ const presetBrowserMock = vi.hoisted(() =>
         }) => (
             <div data-testid="preset-browser">
                 {JSON.stringify(userPatches)}
+                <input aria-label="Stand-in preset search" />
                 <button type="button" onClick={() => onLoadPreset('fermenter-init')}>
                     Load Init
                 </button>
@@ -161,6 +162,8 @@ describe('FermenterPanel', () => {
         vi.clearAllMocks();
         window.localStorage.clear();
         storeState.value = makeState();
+        // jsdom has no scrolling; opening the preset list scrolls it into view.
+        Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() });
     });
 
     describe('randomizePatch', () => {
@@ -703,13 +706,11 @@ describe('FermenterPanel', () => {
             renderPanel();
 
             const controls = screen.getByRole('region', { name: 'Fermenter editor controls' });
-            const browser = within(controls).getByRole('complementary', { name: 'Preset bench' });
             const inspector = within(controls).getByRole('region', { name: 'Fermenter inspector' });
             const performance = within(controls).getByRole('complementary', { name: 'Macro rig' });
 
-            expect(within(browser).getByRole('button', { name: 'Load Init' })).toBeInTheDocument();
             expect(within(inspector).getByRole('tabpanel', { name: 'Oscillator' })).toBeInTheDocument();
-            expect(within(inspector).getByText('Voices unavailable')).toBeInTheDocument();
+            expect(within(controls).getByText('Voices unavailable')).toBeInTheDocument();
             expect(within(performance).getByRole('combobox', { name: 'Macro' })).toBeInTheDocument();
 
             expect(controls.tabIndex).toBe(0);
@@ -717,12 +718,17 @@ describe('FermenterPanel', () => {
             expect(controls).toHaveFocus();
 
             const presets = screen.getByRole('button', { name: 'Presets' });
-            expect(presets).toHaveAttribute('aria-controls', browser.id);
+            const browser = document.getElementById(presets.getAttribute('aria-controls') ?? '');
+            if (!browser || !controls.contains(browser)) {
+                throw new Error('Presets must control a list inside the editor scroll region');
+            }
             const revealBench = vi.fn();
             Object.defineProperty(browser, 'scrollIntoView', { value: revealBench });
             fireEvent.click(presets);
             expect(browser).toHaveFocus();
             expect(revealBench).toHaveBeenCalledOnce();
+            expect(browser).toHaveAccessibleName('Preset bench');
+            expect(within(browser).getByRole('button', { name: 'Load Init' })).toBeInTheDocument();
         });
 
         it('mounts the Spectrum analyzer only in its active task', () => {
@@ -756,6 +762,137 @@ describe('FermenterPanel', () => {
             expect(transformCanvas?.closest('[hidden]')).toHaveAttribute('hidden');
             fireEvent.click(screen.getByRole('tab', { name: 'Scene Morph' }));
             expect(screen.getByRole('tabpanel', { name: 'Scene Morph' }).querySelector('canvas')).toBe(transformCanvas);
+        });
+    });
+
+    describe('preset list', () => {
+        function presetsKey(): HTMLElement {
+            return screen.getByRole('button', { name: 'Presets' });
+        }
+
+        function openList(): HTMLElement {
+            fireEvent.click(presetsKey());
+            return screen.getByRole('complementary', { name: 'Preset bench' });
+        }
+
+        function expectListClosed(): void {
+            expect(presetsKey()).toHaveAttribute('aria-expanded', 'false');
+            expect(screen.queryByRole('complementary', { name: 'Preset bench' })).not.toBeInTheDocument();
+            expect(screen.getByRole('region', { name: 'Fermenter inspector' })).toBeInTheDocument();
+        }
+
+        it('opens in place of the section and closes again from the Presets key', () => {
+            renderPanel();
+            expectListClosed();
+
+            const bench = openList();
+            expect(presetsKey()).toHaveAttribute('aria-expanded', 'true');
+            expect(presetsKey()).toHaveAttribute('aria-controls', bench.id);
+            expect(bench).toHaveFocus();
+            expect(screen.queryByRole('tabpanel')).not.toBeInTheDocument();
+            expect(screen.queryByRole('region', { name: 'Fermenter inspector' })).not.toBeInTheDocument();
+            expect(screen.getByRole('complementary', { name: 'Macro rig' })).toBeInTheDocument();
+            expect(screen.getByRole('tablist', { name: 'Fermenter sections' })).toBeInTheDocument();
+
+            presetsKey().focus();
+            fireEvent.click(presetsKey());
+            expectListClosed();
+            expect(presetsKey()).toHaveFocus();
+        });
+
+        it('closes from its Close key and returns focus to the Presets key', () => {
+            renderPanel();
+            const bench = openList();
+
+            fireEvent.click(within(bench).getByRole('button', { name: 'Close presets' }));
+
+            expectListClosed();
+            expect(presetsKey()).toHaveFocus();
+        });
+
+        it('closes on Escape, claims the key press, and returns focus to the Presets key', () => {
+            renderPanel();
+            const bench = openList();
+
+            const unclaimed = fireEvent.keyDown(within(bench).getByRole('textbox'), { key: 'Escape' });
+
+            expect(unclaimed).toBe(false);
+            expectListClosed();
+            expect(presetsKey()).toHaveFocus();
+        });
+
+        it.each(['Filter', 'Oscillator'])('closes when the %s tab is chosen and leaves focus on the tab', (name) => {
+            renderPanel();
+            openList();
+            const tab = screen.getByRole('tab', { name });
+
+            tab.focus();
+            fireEvent.click(tab);
+
+            expectListClosed();
+            expect(screen.getByRole('tabpanel', { name })).toBeInTheDocument();
+            expect(tab).toHaveFocus();
+        });
+
+        it('stays open after loading a preset', () => {
+            renderPanel();
+            const bench = openList();
+
+            fireEvent.click(within(bench).getByRole('button', { name: 'Load Sub Bass' }));
+
+            expect(presetsKey()).toHaveAttribute('aria-expanded', 'true');
+            expect(screen.getByRole('complementary', { name: 'Preset bench' })).toBeInTheDocument();
+        });
+
+        it('keeps what was typed in the list across closing and opening', () => {
+            renderPanel();
+            fireEvent.change(within(openList()).getByRole('textbox'), { target: { value: 'reese' } });
+
+            fireEvent.click(presetsKey());
+            expectListClosed();
+
+            expect(within(openList()).getByRole('textbox')).toHaveValue('reese');
+        });
+    });
+
+    describe('tab row readouts and output waveform', () => {
+        const SECTION_NAMES = [
+            'Oscillator',
+            'Filter',
+            'Envelopes',
+            'Modulation',
+            'Effects',
+            'Layers',
+            'Signal Flow',
+            'Scene Morph',
+            'Spectrum',
+        ];
+
+        it('shows the voice count and both output levels on every tab and with the preset list open', () => {
+            renderPanel();
+            function expectReadouts(): void {
+                expect(screen.getByText('Voices unavailable')).toBeVisible();
+                expect(screen.getByRole('meter', { name: 'Left output level' })).toBeVisible();
+                expect(screen.getByRole('meter', { name: 'Right output level' })).toBeVisible();
+            }
+
+            for (const name of SECTION_NAMES) {
+                fireEvent.click(screen.getByRole('tab', { name }));
+                expectReadouts();
+            }
+            fireEvent.click(screen.getByRole('button', { name: 'Presets' }));
+            expectReadouts();
+        });
+
+        it('shows the output waveform on the Spectrum tab only', () => {
+            renderPanel();
+
+            for (const name of SECTION_NAMES) {
+                fireEvent.click(screen.getByRole('tab', { name }));
+                const headings = screen.queryAllByRole('heading', { name: 'Output waveform' });
+                expect(headings).toHaveLength(name === 'Spectrum' ? 1 : 0);
+                expect(screen.queryByRole('heading', { name: 'Output' })).not.toBeInTheDocument();
+            }
         });
     });
 

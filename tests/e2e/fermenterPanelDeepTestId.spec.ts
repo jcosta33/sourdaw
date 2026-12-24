@@ -159,7 +159,9 @@ test.describe('Fermenter panel deep — knobs, macros', () => {
         await expect(search).toBeFocused();
     });
 
-    test('Fermenter peer regions align at desktop width and stack on narrow layouts', async ({ page }) => {
+    test('Fermenter left and right parts share a top edge, trade the left part for presets, and stack', async ({
+        page,
+    }) => {
         await page.setViewportSize({ width: 1440, height: 900 });
         await open_browser_instrument({ page, instrument: 'Fermenter' });
 
@@ -167,36 +169,60 @@ test.describe('Fermenter panel deep — knobs, macros', () => {
         const inspector = dialog.getByRole('region', { name: 'Fermenter inspector', exact: true });
         const presets = dialog.getByRole('complementary', { name: 'Preset bench', exact: true });
         const macros = dialog.getByRole('complementary', { name: 'Macro rig', exact: true });
-        const bounds = async () =>
-            Promise.all(
-                [inspector, presets, macros].map((region) =>
-                    region.evaluate((element) => {
-                        const rect = element.getBoundingClientRect();
-                        return {
-                            top: Math.round(rect.top),
-                            bottom: Math.round(rect.bottom),
-                            left: Math.round(rect.left),
-                        };
-                    })
-                )
-            );
+        const presetsKey = dialog.getByRole('button', { name: 'Presets', exact: true });
+        const bounds = async (region: import('@playwright/test').Locator) =>
+            region.evaluate((element) => {
+                const rect = element.getBoundingClientRect();
+                return {
+                    top: Math.round(rect.top),
+                    bottom: Math.round(rect.bottom),
+                    left: Math.round(rect.left),
+                    width: Math.round(rect.width),
+                };
+            });
 
-        const desktop = await bounds();
-        expect(new Set(desktop.map(({ top }) => top)).size).toBe(1);
-        expect(new Set(desktop.map(({ bottom }) => bottom)).size).toBe(1);
-        expect(new Set(desktop.map(({ left }) => left)).size).toBe(3);
+        const desktopLeft = await bounds(inspector);
+        const desktopRight = await bounds(macros);
+        expect(desktopRight.top).toBe(desktopLeft.top);
+        expect(desktopRight.left).toBeGreaterThan(desktopLeft.left + desktopLeft.width);
+        expect(desktopRight.width).toBe(364);
+        await expect(presets).toBeHidden();
+
+        await presetsKey.click();
+        await expect(inspector).toBeHidden();
+        await expect(presets).toBeFocused();
+        const openList = await bounds(presets);
+        expect([openList.top, openList.left, openList.width]).toEqual([
+            desktopLeft.top,
+            desktopLeft.left,
+            desktopLeft.width,
+        ]);
+        expect(await bounds(macros)).toEqual(desktopRight);
 
         await presets.getByPlaceholder('Search presets…').fill('no matching preset');
         await expect(presets.getByText('No presets found', { exact: true })).toBeVisible();
-        const emptyPresetState = await bounds();
-        expect(new Set(emptyPresetState.map(({ top }) => top)).size).toBe(1);
-        expect(new Set(emptyPresetState.map(({ bottom }) => bottom)).size).toBe(1);
+        const emptyRight = await bounds(macros);
+        expect([emptyRight.top, emptyRight.left, emptyRight.width]).toEqual([
+            desktopRight.top,
+            desktopRight.left,
+            desktopRight.width,
+        ]);
+
+        await page.keyboard.press('Escape');
+        await expect(presets).toBeHidden();
+        await expect(inspector).toBeVisible();
+        await expect(dialog).toBeVisible();
+        await expect(presetsKey).toBeFocused();
 
         await dialog.getByLabel('Resize Fermenter width', { exact: true }).press('Home');
-        const narrow = await bounds();
-        expect(new Set(narrow.map(({ left }) => left)).size).toBe(1);
-        expect(narrow[0].bottom).toBeLessThanOrEqual(narrow[1].top);
-        expect(narrow[1].bottom).toBeLessThanOrEqual(narrow[2].top);
+        const narrowLeft = await bounds(inspector);
+        const narrowRight = await bounds(macros);
+        expect(narrowRight.left).toBe(narrowLeft.left);
+        expect(narrowLeft.bottom).toBeLessThanOrEqual(narrowRight.top);
+        await presetsKey.click();
+        const narrowList = await bounds(presets);
+        expect(narrowList.left).toBe(narrowRight.left);
+        expect(narrowList.bottom).toBeLessThanOrEqual((await bounds(macros)).top);
     });
 
     test('Fermenter panel close button hides the panel', async ({ page }) => {
@@ -243,8 +269,10 @@ test.describe('Fermenter panel workspace geometry', () => {
                 const inspector = dialog.getByRole('region', { name: 'Fermenter inspector', exact: true });
                 const macros = dialog.getByRole('complementary', { name: 'Macro rig', exact: true });
                 if (preset !== 'Init') {
+                    await dialog.getByRole('button', { name: 'Presets', exact: true }).click();
                     await dialog.getByRole('textbox', { name: 'Search presets', exact: true }).fill(preset);
                     await dialog.getByRole('button', { name: preset, exact: true }).click();
+                    await dialog.getByRole('button', { name: 'Close presets', exact: true }).click();
                 }
                 await expect(
                     dialog.getByRole('group', { name: 'Current patch', exact: true }).locator('[title]').first()
@@ -256,11 +284,11 @@ test.describe('Fermenter panel workspace geometry', () => {
                 expect(
                     await add.evaluate((element) => parseFloat(getComputedStyle(element).fontSize))
                 ).toBeGreaterThanOrEqual(11);
-                const output = inspector
-                    .getByRole('heading', { name: 'Output', exact: true })
-                    .locator('..')
-                    .locator('..');
-                const trace = output.locator('canvas').last();
+                const oscillatorTab = dialog.getByRole('tab', { name: 'Oscillator', exact: true });
+                await dialog.getByRole('tab', { name: 'Spectrum', exact: true }).click();
+                const output = inspector.getByRole('heading', { name: 'Output waveform', exact: true }).locator('..');
+                const trace = output.locator('canvas');
+                await trace.scrollIntoViewIfNeeded();
                 await expectFullyPainted(trace);
                 await expect
                     .poll(() =>
@@ -270,6 +298,10 @@ test.describe('Fermenter panel workspace geometry', () => {
                         })
                     )
                     .toBeGreaterThanOrEqual(0.85);
+                await oscillatorTab.click();
+                await editor.evaluate((element) => {
+                    element.scrollTop = 0;
+                });
                 for (const name of ['Brightness', 'Motion']) {
                     await expectFullyPainted(macros.getByRole('slider', { name, exact: true }));
                 }
