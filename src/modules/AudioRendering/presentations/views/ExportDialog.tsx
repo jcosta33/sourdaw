@@ -1061,8 +1061,8 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
             // the error detail.
             return (
                 <Stack gap={1} className="animate-in fade-in duration-300">
-                    <span className="text-xs font-medium text-red-400">{statusText}</span>
-                    <Row className="rounded-lg border border-red-900/30 bg-red-950/20 px-3 text-xs text-red-400">
+                    <span className="text-xs font-medium text-state-danger">{statusText}</span>
+                    <Row className="rounded-lg border border-state-danger/30 bg-state-danger/10 px-3 text-xs text-state-danger">
                         {errorText}
                     </Row>
                 </Stack>
@@ -1091,12 +1091,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
     const renderFooter = (): ReactElement => {
         if (exporting) {
             return (
-                <Button
-                    variant="destructive"
-                    size="sm"
-                    onClick={handleCancel}
-                    className="border border-red-900/50 bg-red-950 text-red-200 hover:bg-red-900 hover:text-red-200"
-                >
+                <Button variant="default" size="sm" onClick={handleCancel}>
                     <X className="mr-1 size-3.5" />
                     Cancel export
                 </Button>

@@ -2470,6 +2470,15 @@ describe('ExportDialog', () => {
             await expectCancelledStateHeld();
         });
 
+        it('draws Cancel export as the ordinary key, not as a red one', async () => {
+            await cancelStemExportWhileRendering();
+
+            const cancelExportKey = screen.getByRole('button', { name: 'Cancel export' });
+
+            expect(cancelExportKey).toHaveAttribute('data-variant', 'default');
+            expect(cancelExportKey.className).not.toMatch(/red-\d/u);
+        });
+
         it('keeps "Export cancelled." when Cancel export is pressed again during the unlock delay', async () => {
             await cancelStemExportWhileRendering();
 
