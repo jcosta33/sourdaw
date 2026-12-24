@@ -22,7 +22,10 @@ const SECTIONS: readonly DawTabStripItem<FermenterSection>[] = [
 ];
 
 // In a window under 24rem the tabs tighten, so the first five stay in view.
-const NARROW_TABS = '@max-[24rem]/device-window:text-[11px] @max-[24rem]/device-window:[&_[data-slot=tab-shape]]:px-1';
+const NARROW_TABS =
+    '@max-[24rem]/device-window:text-[11px] @max-[24rem]/device-window:[&_[data-slot=tab-shape]]:px-[5px]';
+// The gap between the tabs gives the width their 5px sides take.
+const NARROW_TAB_ROW = '@max-[24rem]/device-window:gap-0';
 
 type SectionNavProps = {
     active: FermenterSection;
@@ -41,5 +44,6 @@ export const SectionNav = ({ active, onChange, idPrefix, panelId }: SectionNavPr
         onChange={onChange}
         size="panel"
         tabClassName={NARROW_TABS}
+        scrollerClassName={NARROW_TAB_ROW}
     />
 );
