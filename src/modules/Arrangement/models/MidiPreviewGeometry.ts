@@ -20,8 +20,9 @@ import { type ClipRenderModel } from './TimelineRenderModel';
  * the loudest of them in each pixel column. The inline editor and the hit test place every note
  * by pitch and do not come through here.
  *
- * Positions are rounded from the clip's own left edge, and the view only limits which loop passes
- * are walked, so scrolling never changes how the hits look.
+ * Positions are rounded from the clip's own left edge. The view only limits which hits are walked,
+ * those in it and the neighbours that decide their widths, and which pixels are emitted, so
+ * scrolling never changes how the hits look.
  *
  * Neither renderer multisamples these edges: a rectangle lights the pixels whose centres it
  * covers, a centre on its left or top edge included.
@@ -102,6 +103,15 @@ export type MidiPreviewStyle = Pick<MidiNoteRectStyle, 'pixelScale' | 'visibleBe
 
 /** `strength` multiplies the clip's alpha. */
 type ShapeVisitor = (x: number, y: number, width: number, height: number, strength: number) => void;
+
+/** Emits the part of a shape that lies in the pixels in view. */
+function emit(visit: ShapeVisitor, x: number, y: number, width: number, height: number, strength: number): void {
+    const from = Math.max(x, firstColumn);
+    const to = Math.min(x + width, firstColumn + columnCount);
+    if (to > from) {
+        visit(from, y, to - from, height, strength);
+    }
+}
 
 const sortedByNotes = new WeakMap<PreviewClip['midiNotes'], SortedOnsets>();
 
@@ -232,7 +242,7 @@ function flushColumns({ foot, visit }: Row): void {
         }
         if (height > 0) {
             columns.fill(0, column, end);
-            visit(firstColumn + column, foot - height, end - column, height, MERGED_STRENGTH);
+            emit(visit, firstColumn + column, foot - height, end - column, height, MERGED_STRENGTH);
         }
         column = end;
     }
@@ -253,7 +263,7 @@ function drawHit(row: Row, hit: Hit, next: Hit | null, joined: boolean): boolean
     const held = !row.drum && next !== null && hit.longEnd > next.longEnd + SAME_ONSET_BEATS;
     if (held) {
         const end = barEnd(grid, left, hit.longStart, hit.longEnd);
-        visit(left, foot - hit.longHeight, end - left, hit.longHeight, 1);
+        emit(visit, left, foot - hit.longHeight, end - left, hit.longHeight, 1);
         if (hit.tallHeight === hit.longHeight && hit.tallEnd === hit.longEnd) {
             return merges;
         }
@@ -269,12 +279,94 @@ function drawHit(row: Row, hit: Hit, next: Hit | null, joined: boolean): boolean
     if (merges || endsRun) {
         fillColumns(left, end, hit.tallHeight);
     } else {
-        visit(left, foot - hit.tallHeight, end - left, hit.tallHeight, 1);
+        emit(visit, left, foot - hit.tallHeight, end - left, hit.tallHeight, 1);
     }
     return merges;
 }
 
-/** Walks a row's hits in order of their starts, over the loop passes the view can show. */
+/** When in the clip the onset at `index` starts in loop cycle `cycle`, or NaN if it is not heard then. */
+function heardStart({ grid, drum, onsets }: Row, cycle: number, index: number): number {
+    const onset = onsets[index]!;
+    const pass = cycle - onset.cycle;
+    if (pass < 0 || pass > grid.lastPass) {
+        return Number.NaN;
+    }
+    const start = onset.start + pass * grid.loopLength;
+    const sounds = start < grid.duration && start + drawnBeats(onset.note, drum) > SAME_ONSET_BEATS;
+    return sounds ? start : Number.NaN;
+}
+
+/** The first of the row's onsets to start at or after `beat` of loop cycle `cycle`, or `to`. */
+function onsetAtOrAfter({ grid, onsets, from, to }: Row, cycle: number, beat: number): number {
+    const phase = beat - cycle * grid.loopLength;
+    let low = from;
+    let high = to;
+    while (low < high) {
+        const middle = (low + high) >> 1;
+        if (onsets[middle]!.phase < phase) {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    return low;
+}
+
+/** A place in a walk: an onset of the row in one loop cycle. */
+type Place = { cycle: number; index: number };
+
+const walkFrom: Place = { cycle: 0, index: 0 };
+
+/**
+ * Where a walk has to start for everything from `beat` on to draw as a walk from `firstCycle`
+ * would: at the last hit before `beat`, with all the notes that hit holds, or at the first of all.
+ */
+function placeBefore(row: Row, firstCycle: number, lastCycle: number, beat: number): Place {
+    const { grid, from, to } = row;
+    walkFrom.cycle = firstCycle;
+    walkFrom.index = from;
+
+    let cycle = grid.loopLength > 0 ? Math.floor(beat / grid.loopLength) : 0;
+    let index: number;
+    if (cycle < firstCycle) {
+        return walkFrom;
+    }
+    if (cycle > lastCycle) {
+        cycle = lastCycle;
+        index = to;
+    } else {
+        index = onsetAtOrAfter(row, cycle, beat);
+    }
+
+    let hitAt = Number.NaN;
+    while (true) {
+        index -= 1;
+        if (index < from) {
+            cycle -= 1;
+            index = to - 1;
+        }
+        if (cycle < firstCycle) {
+            return walkFrom;
+        }
+        const start = heardStart(row, cycle, index);
+        if (Number.isNaN(start)) {
+            continue;
+        }
+        const at = Math.max(0, start);
+        if (Number.isNaN(hitAt)) {
+            hitAt = at;
+        } else if (hitAt - at > SAME_ONSET_BEATS) {
+            return walkFrom;
+        }
+        walkFrom.cycle = cycle;
+        walkFrom.index = index;
+    }
+}
+
+/**
+ * Walks a row's hits in order of their starts, over those the view can show and the neighbour each
+ * side that decides their widths.
+ */
 function walkRow(row: Row, longest: number, visibleBeats: MidiPreviewStyle['visibleBeats']): void {
     const { grid, onsets, from, to } = row;
     let firstCycle = 0;
@@ -298,27 +390,39 @@ function walkRow(row: Row, longest: number, visibleBeats: MidiPreviewStyle['visi
         lastCycle = Math.min(lastCycle, firstCycle + MAX_WALKED_CYCLES - 1);
     }
 
+    let start = walkFrom;
+    start.cycle = firstCycle;
+    start.index = from;
+    let until = Infinity;
+    if (visibleBeats) {
+        // The widest a short hit is drawn: the narrowest bar or a merged column, and rounding.
+        const reach = (Math.max(grid.minBarWidth, MERGE_SPACING_PX) + 2) / grid.pixelsPerBeat;
+        start = placeBefore(row, firstCycle, lastCycle, visibleBeats.from - longest - reach);
+        until = visibleBeats.to + reach;
+    }
+
     let [previous, current] = hits;
     let hasPrevious = false;
     let hasCurrent = false;
     let joined = false;
-    for (let cycle = firstCycle; cycle <= lastCycle; cycle++) {
-        for (let index = from; index < to; index++) {
+    let firstIndex = start.index;
+    walk: for (let cycle = start.cycle; cycle <= lastCycle; cycle++) {
+        for (let index = firstIndex; index < to; index++) {
             const onset = onsets[index]!;
-            const pass = cycle - onset.cycle;
-            if (pass < 0 || pass > grid.lastPass) {
+            const noteStart = heardStart(row, cycle, index);
+            if (Number.isNaN(noteStart)) {
                 continue;
             }
-            const start = onset.start + pass * grid.loopLength;
-            const end = start + drawnBeats(onset.note, row.drum);
-            if (start >= grid.duration || end <= SAME_ONSET_BEATS) {
-                continue;
-            }
-            const at = Math.max(0, start);
+            const end = noteStart + drawnBeats(onset.note, row.drum);
+            const at = Math.max(0, noteStart);
             const height = row.heightOf(onset.note);
             if (hasCurrent && at - current.at <= SAME_ONSET_BEATS) {
-                addToHit(current, start, end, height);
+                addToHit(current, noteStart, end, height);
                 continue;
+            }
+            // The hit past the view is complete, and has given the one before it its width.
+            if (hasCurrent && current.at > until) {
+                break walk;
             }
             if (hasPrevious) {
                 joined = drawHit(row, previous, current, joined);
@@ -327,14 +431,15 @@ function walkRow(row: Row, longest: number, visibleBeats: MidiPreviewStyle['visi
                 [previous, current] = [current, previous];
                 hasPrevious = true;
             }
-            startHit(current, at, start, end, height);
+            startHit(current, at, noteStart, end, height);
             hasCurrent = true;
         }
+        firstIndex = from;
     }
     if (hasPrevious) {
         joined = drawHit(row, previous, current, joined);
     }
-    if (hasCurrent) {
+    if (hasCurrent && current.at <= until) {
         drawHit(row, current, null, joined);
     }
     flushColumns(row);
@@ -406,7 +511,7 @@ function drawSolidLoop(row: Row): void {
         height = Math.max(height, row.heightOf(note));
     }
     const left = leftOf(grid, Math.max(0, first));
-    visit(left, foot - height, barEnd(grid, left, last, lastEnd) - left, height, MERGED_STRENGTH);
+    emit(visit, left, foot - height, barEnd(grid, left, last, lastEnd) - left, height, MERGED_STRENGTH);
 }
 
 /** Sizes the column buffer to the pixels of the clip that are in view. */

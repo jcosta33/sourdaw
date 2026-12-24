@@ -349,4 +349,37 @@ describe('closed-clip note preview', () => {
         expect(shapes.length).toBeLessThanOrEqual(22 * 8);
         expect(shapes.every((shape) => shape.y + shape.height === AREA_FOOT)).toBe(true);
     });
+
+    it('emits nothing beyond the pixels in view, long notes and merged runs included', () => {
+        const notes = [
+            note(0, 0, { duration: 64 }),
+            ...every(1.5, 600).map((hit) => ({ ...hit, id: `m${hit.id}`, pitch: 46 })),
+        ];
+
+        const shapes = draw(notes, { drum: false, beats: 64, visibleBeats: { from: 8, to: 16 } });
+
+        // One pixel of slack each side of the view's 200 to 400.
+        expect(Math.min(...shapes.map((shape) => shape.x))).toBe(199);
+        expect(Math.max(...shapes.map((shape) => shape.x + shape.width))).toBe(401);
+    });
+
+    it('draws the same notes under another duration, loop length and offset as a fresh copy of them', () => {
+        const notes = every(3.57, 24, [127, 64]);
+        const changes = [
+            { beats: 16, loopLength: 4 },
+            { beats: 4, loopLength: 4 },
+            { beats: 16, loopLength: 2 },
+            { beats: 16, loopLength: 2, midiOffsetBeats: 0.5 },
+            { beats: 16 },
+        ];
+
+        for (const options of changes) {
+            const fresh = draw(
+                notes.map((hit) => ({ ...hit })),
+                options
+            );
+
+            expect(draw(notes, options), JSON.stringify(options)).toEqual(fresh);
+        }
+    });
 });

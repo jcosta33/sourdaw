@@ -476,8 +476,9 @@ describe('drawClip (Coordinate Conventions)', () => {
             // The view alone spans 8000 passes.
             const shapes = drawn(clip, 40, 20);
 
-            // The clip's 64 beats from the view's left edge: past the view's 320 px on both sides.
-            expect(shapes).toEqual([{ x: -800, width: 1279, alpha: 0.74 }]);
+            // The clip runs past the view's 320 px on both sides, and only what is in view is drawn,
+            // with a pixel of slack.
+            expect(shapes).toEqual([{ x: -1, width: 322, alpha: 0.74 }]);
             expect(lengthReads).toBeLessThan(20);
         });
 
