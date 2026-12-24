@@ -85,6 +85,7 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
     { name: '--color-clip-body-bottom-ground', darkValue: '#110f0e', lightValue: 'var(--surface-base)' },
     { name: '--color-clip-note-ground', darkValue: '#f3e2c8', lightValue: 'var(--color-text-primary)' },
     { name: '--timeline-clip-source', darkValue: 'raw', lightValue: 'lifted' },
+    { name: '--track-color-max-chroma', darkValue: '1', lightValue: '0.14' },
     { name: '--color-clip-edge', darkValue: '#171412', lightValue: '#3d322a' },
     { name: '--timeline-clip-edge-weight', darkValue: '58%', lightValue: '70%' },
     { name: '--timeline-clip-body-top-weight', darkValue: '40%', lightValue: '36%' },
@@ -92,7 +93,6 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
     { name: '--color-clip-mark', darkValue: '#d8c8b0', lightValue: '#3d322a' },
     { name: '--color-clip-ring', darkValue: '#a87b34', lightValue: '#5a2c12' },
     { name: '--timeline-clip-handle-alpha', darkValue: '100%', lightValue: '80%' },
-    { name: '--timeline-take-source', darkValue: 'track', lightValue: 'ink' },
     { name: '--color-clip-name', darkValue: '#f4ebdf', lightValue: 'var(--color-text-primary)' },
     { name: '--color-playhead', darkValue: '#f6d3a0', lightValue: '#5a2c12' },
     {
