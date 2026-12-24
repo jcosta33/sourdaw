@@ -57,6 +57,22 @@ describe('NotificationToast', () => {
         expect(dismissButton.className).toContain('pointer-events-auto');
     });
 
+    it.each([
+        { level: 'success' as const, shown: 'lucide-check', absent: 'lucide-triangle-alert' },
+        { level: 'warning' as const, shown: 'lucide-triangle-alert', absent: 'lucide-check' },
+    ])('marks a $level notice with its own icon, hidden from screen readers', async ({ level, shown, absent }) => {
+        notifyHandlerRef.current = null;
+        render(<NotificationToast />);
+        await waitFor(() => expect(notifyHandlerRef.current).not.toBeNull());
+        act(() => {
+            notifyHandlerRef.current!({ message: 'Saved', level });
+        });
+        const toast = screen.getByTestId('notification-toast');
+
+        expect(toast.querySelector(`.${shown}`)).toHaveAttribute('aria-hidden', 'true');
+        expect(toast.querySelector(`.${absent}`)).toBeNull();
+    });
+
     it('keeps separate live regions mounted and announces only the current message at its urgency', async () => {
         notifyHandlerRef.current = null;
         render(<NotificationToast />);

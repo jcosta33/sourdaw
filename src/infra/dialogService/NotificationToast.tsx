@@ -1,6 +1,6 @@
 import { type ReactElement, useState } from 'react';
 
-import { AlertTriangle, Bell, X } from 'lucide-react';
+import { AlertTriangle, Bell, Check, Info, X, type LucideIcon } from 'lucide-react';
 
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
@@ -13,6 +13,13 @@ import { type AppNotification, useNotificationQueue } from './useNotificationQue
 export { notifyUser } from '#/utils/Notification/notifyUser';
 
 type SeverityFilter = AppNotification['level'] | 'all';
+
+const NOTICE_MARKS: Record<AppNotification['level'], { Icon: LucideIcon; tone: string }> = {
+    error: { Icon: AlertTriangle, tone: 'text-[var(--color-state-danger)]' },
+    warning: { Icon: AlertTriangle, tone: 'text-[var(--color-state-warning)]' },
+    success: { Icon: Check, tone: 'text-[var(--color-state-success)]' },
+    info: { Icon: Info, tone: 'text-text-secondary' },
+};
 
 type NotificationHistoryProps = {
     history: AppNotification[];
@@ -199,6 +206,7 @@ export const NotificationToast = (): ReactElement | null => {
     } else if (current?.level === 'warning') {
         levelEdge = 'border-[var(--color-state-warning)]/40';
     }
+    const mark = current ? NOTICE_MARKS[current.level] : undefined;
 
     return (
         <>
@@ -210,7 +218,7 @@ export const NotificationToast = (): ReactElement | null => {
                 runAction={runAction}
             />
             <NotificationLiveRegions current={current} />
-            {current ? (
+            {current && mark ? (
                 <div
                     data-testid="notification-toast"
                     className={cn(
@@ -220,14 +228,7 @@ export const NotificationToast = (): ReactElement | null => {
                     )}
                 >
                     <Row align="start" gap={2}>
-                        <AlertTriangle
-                            className={cn(
-                                'mt-0.5 size-4 shrink-0',
-                                current.level === 'error'
-                                    ? 'text-[var(--color-state-danger)]'
-                                    : 'text-[var(--color-state-warning)]'
-                            )}
-                        />
+                        <mark.Icon className={cn('mt-0.5 size-4 shrink-0', mark.tone)} />
                         <p aria-hidden="true" className="flex-1 text-xs text-foreground">
                             {current.message}
                         </p>
