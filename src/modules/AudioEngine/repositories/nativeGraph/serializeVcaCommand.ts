@@ -15,7 +15,8 @@ export type NativeVcaWireCommand =
     | Readonly<{ kind: 'set-vca-solo'; vcaId: string; soloed: boolean }>
     | Readonly<{ kind: 'set-strip-vca-assignment'; trackId: string; vcaId: string | null }>
     | Readonly<{ kind: 'set-strip-solo'; trackId: string; soloed: boolean }>
-    | Readonly<{ kind: 'set-strip-solo-safe'; trackId: string; soloSafe: boolean }>;
+    | Readonly<{ kind: 'set-strip-solo-safe'; trackId: string; soloSafe: boolean }>
+    | Readonly<{ kind: 'set-strip-vca-multiplier'; trackId: string; multiplier: number }>;
 
 export function serializeVcaCommand(command: AudioGraphCommand): NativeVcaWireCommand | null {
     switch (command.kind) {
@@ -42,6 +43,8 @@ export function serializeVcaCommand(command: AudioGraphCommand): NativeVcaWireCo
             return { kind: 'set-strip-solo', trackId: command.trackId, soloed: command.soloed };
         case 'set-strip-solo-safe':
             return { kind: 'set-strip-solo-safe', trackId: command.trackId, soloSafe: command.soloSafe };
+        case 'set-strip-vca-multiplier':
+            return { kind: 'set-strip-vca-multiplier', trackId: command.trackId, multiplier: command.multiplier };
         default:
             return null;
     }

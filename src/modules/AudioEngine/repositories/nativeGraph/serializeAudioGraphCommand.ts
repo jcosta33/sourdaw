@@ -191,7 +191,6 @@ export type NativeGraphWireCommand =
           target: AudioGraphDeviceParameterTarget;
           write: AudioGraphWriteDeviceParameterCommand['write'];
       }>
-    | Readonly<{ kind: 'set-strip-vca-multiplier'; trackId: string; multiplier: number }>
     | NativeVcaWireCommand
     | Readonly<{
           kind: 'set-device-parameters';
@@ -727,8 +726,6 @@ export function serializeAudioGraphCommand(command: AudioGraphCommand): NativeGr
             };
         case 'remove-device':
             return { kind: 'remove-device', trackId: command.trackId, deviceId: command.deviceId };
-        case 'set-strip-vca-multiplier':
-            return { kind: 'set-strip-vca-multiplier', trackId: command.trackId, multiplier: command.multiplier };
     }
     throw new Error(`unhandled command: ${JSON.stringify(command)}`);
 }
