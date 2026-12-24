@@ -155,8 +155,11 @@ export function DeviceTitleRow({
             variant="ghost"
             size="icon-panel"
             // The margins put the key midway above the row's line, at its right end. Narrow: it stays at the top.
+            // The cross, not the key, ends on the window's inner edge: it is drawn 9.625px inside the 28px key, so
+            // the key reaches past the edge. It stops 1px short of the window's border, which would clip its focus
+            // outline, and where the edge is too close for that the cross moves over inside the key instead.
             className={cn(
-                'pointer-events-auto relative mb-px',
+                'pointer-events-auto relative mb-px -mr-[min(9.625px,calc(var(--device-window-inset)-1px))] [&_svg]:translate-x-[max(0px,calc(10.625px-var(--device-window-inset)))]',
                 stacked
                     ? 'col-start-3 row-start-1 self-start'
                     : 'ml-auto self-center peer-has-[>:not(:empty)]/actions:ml-2'
@@ -173,7 +176,7 @@ export function DeviceTitleRow({
             shrink={false}
             gap={2.5}
             className={cn(
-                'relative z-10 max-h-[50cqh] min-h-[43px] border-b border-shadow-edge py-1.5 pl-[13px] pr-[9px] shadow-[0_1px_0_var(--color-edge-sheet)]',
+                'relative z-10 max-h-[50cqh] min-h-[43px] border-b border-shadow-edge px-(--device-window-inset) py-1.5 shadow-[0_1px_0_var(--color-edge-sheet)]',
                 stacked &&
                     // A lone first line is centred in the row rather than stretched to it.
                     'grid grid-cols-[auto_minmax(0,1fr)_auto] grid-rows-[auto] auto-rows-[minmax(0,1fr)] gap-y-1.5 [align-content:safe_center]'
