@@ -114,37 +114,92 @@ function trackControl(row: Locator, kind: ControlKind): Locator {
     return row.getByRole('button', { name: labels[kind] });
 }
 
+/** Every key a row presses over 24px: M and S, what the slots and the folder's menu hold, and badge buttons. */
+const ROW_KEYS = '[data-track-key], [data-rest] > button, .track-row-name button';
+
 /**
- * A control's drawn box, whether its centre takes the pointer, and whether its 20px press area does.
- * A key may be drawn shorter than it is to press.
+ * A control's drawn box, and which points of the 24px square centred on it take the pointer: the centre, the
+ * four sides and the four corners, as far up and down as the row allows below 25px. `insideRow` holds that
+ * square against the row's sides, its top and its resize edge. A tooltip over the row is looked through.
  */
 async function hitArea(control: Locator) {
     return control.evaluate((element) => {
         const { left, right, top, bottom, width } = element.getBoundingClientRect();
-        const pressReach = 9;
+        const header = element.closest('[data-track-menu-anchor]');
+        const row = header?.getBoundingClientRect();
+        const edge = header?.querySelector('[role="separator"]')?.getBoundingClientRect();
         const x = (left + right) / 2;
         const y = (top + bottom) / 2;
+        const half = 12;
+        const halfHigh = Math.min(24, (row?.height ?? 25) - 1) / 2;
         const takesPointer = ([pointX, pointY]: number[]) =>
-            element.contains(document.elementFromPoint(pointX, pointY));
+            element.contains(
+                document
+                    .elementsFromPoint(pointX, pointY)
+                    .find((hit) => !hit.closest('[data-radix-popper-content-wrapper]')) ?? null
+            );
+        const square = [-1, 0, 1].flatMap((across) =>
+            [-1, 0, 1].map((along) => [x + across * (half - 0.5), y + along * (halfHigh - 0.5)])
+        );
         const centreHit = takesPointer([x, y]);
-        const around = [
-            [x - pressReach, y],
-            [x + pressReach, y],
-            [x, y - pressReach],
-            [x, y + pressReach],
-        ];
-        const pressAreaHit = centreHit && around.every(takesPointer);
-        const anyHit = centreHit || around.some(takesPointer);
+        const pressAreaHit = square.every(takesPointer);
+        const anyHit = square.some(takesPointer);
+        const insideRow =
+            row !== undefined &&
+            x - half >= row.left - 0.5 &&
+            x + half <= row.right + 0.5 &&
+            y - halfHigh >= row.top - 0.5 &&
+            y + halfHigh <= (edge?.top ?? row.bottom) + 0.5;
         const holder = element.closest('[data-rest]') ?? element;
         const opacity = [element, holder].map((drawn) => getComputedStyle(drawn).opacity);
-        return { left, right, top, bottom, width, centreHit, pressAreaHit, anyHit, opacity };
+        const holderWidth = holder.getBoundingClientRect().width;
+        return { left, right, top, bottom, width, holderWidth, centreHit, pressAreaHit, anyHit, insideRow, opacity };
+    });
+}
+
+/**
+ * The key check at every width: each drawn key takes the pointer over its whole square, the square lies in the
+ * row, and neighbouring centres are at least 24px apart.
+ */
+async function expectKeyTargets(row: Locator): Promise<void> {
+    const centres: number[] = [];
+    for (const key of await row.locator(ROW_KEYS).all()) {
+        const target = await hitArea(key);
+        if (target.width === 0 || target.holderWidth === 0 || target.opacity.includes('0')) {
+            continue;
+        }
+        const name = (await key.getAttribute('aria-label')) ?? 'a key';
+        expect([target.pressAreaHit, target.insideRow], `${name} takes 24px inside the row`).toEqual([true, true]);
+        centres.push((target.left + target.right) / 2);
+    }
+    centres.sort((first, second) => first - second);
+    const gaps = centres.slice(1).map((centre, index) => centre - Number(centres[index]));
+    expect(Math.min(24, ...gaps), 'neighbouring centres are 24px apart').toBeGreaterThanOrEqual(23.9);
+}
+
+/** How many points of the name's place, every 2px, would give a click to `control`. */
+async function pointsTakenFromName(control: Locator): Promise<number> {
+    return control.evaluate((element) => {
+        const area = element
+            .closest('[data-track-menu-anchor]')
+            ?.querySelector('.track-row-name')
+            ?.getBoundingClientRect();
+        let taken = 0;
+        for (let x = (area?.left ?? 0) + 1; x < (area?.right ?? 0); x += 2) {
+            for (let y = (area?.top ?? 0) + 1; y < (area?.bottom ?? 0); y += 2) {
+                if (element.contains(document.elementFromPoint(x, y))) {
+                    taken += 1;
+                }
+            }
+        }
+        return taken;
     });
 }
 
 /** A key that counts as drawn is opaque, and so is its holder; one that does not takes no pointer. */
 async function expectDrawnKey(control: Locator, drawn: boolean, message: string) {
     const target = await hitArea(control);
-    const seen = drawn ? [target.centreHit, ...target.opacity] : [target.anyHit];
+    const seen = drawn ? [target.pressAreaHit, ...target.opacity] : [target.anyHit];
     expect(seen, message).toEqual(drawn ? [true, '1', '1'] : [false]);
     return target;
 }
@@ -197,6 +252,7 @@ async function expectControlsInside(row: Locator): Promise<void> {
     });
 
     expect(wrong).toEqual({ crossing: [], pressableInClosedSlot: [] });
+    await expectKeyTargets(row);
 }
 
 /** A rename or a key press leaves the row focused, which keeps its controls drawn. */
@@ -225,7 +281,7 @@ async function expectSecondaryControlsOnHover(app: FrameLocator, row: Locator, t
         const target = await expectDrawnKey(trackControl(row, kind), true, `${kind} is drawn on hover`);
         expect([target.width, target.pressAreaHit], `${kind} is clickable`).toEqual([20, true]);
     }
-    await expectCentresApart(row, [...SECONDARY, 'mute', 'solo']);
+    await expectKeyTargets(row);
     const hoveredName = await bounds(name);
     expect(hoveredName.x).toBe(restingName.x);
     expect(hoveredName.width).toBeLessThan(restingName.width);
@@ -234,18 +290,6 @@ async function expectSecondaryControlsOnHover(app: FrameLocator, row: Locator, t
             hoveredName.right
         );
     }
-}
-
-/** WCAG 2.5.8: targets under 24px stand 24px apart, centre to centre. */
-async function expectCentresApart(row: Locator, kinds: readonly ControlKind[]): Promise<void> {
-    const centres: number[] = [];
-    for (const kind of kinds) {
-        const { left, right } = await hitArea(trackControl(row, kind));
-        centres.push((left + right) / 2);
-    }
-    centres.sort((first, second) => first - second);
-    const gaps = centres.slice(1).map((centre, index) => centre - Number(centres[index]));
-    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(23.9);
 }
 
 async function expectLongName(row: Locator, trackName: string): Promise<void> {
@@ -450,6 +494,7 @@ async function expectOneLineRow(page: Page, app: FrameLocator, audio: Locator, m
             const key = await expectDrawnKey(trackControl(audio, kind), drawn.includes(kind), `${kind} is drawn`);
             if (!drawn.includes(kind) && (kind === 'mute' || kind === 'solo')) {
                 expect(key.width, `${kind} takes no width`).toBe(0);
+                expect(await pointsTakenFromName(trackControl(audio, kind)), `${kind} takes no click`).toBe(0);
             }
         }
         await expectControlsInside(audio);
@@ -623,6 +668,23 @@ async function expectKeysStay(
     await expectJoined();
 }
 
+/** Opens the session view and narrows the window until the track list is squeezed below its narrowest. */
+async function squeezeTrackList(page: Page, app: FrameLocator): Promise<void> {
+    await app.getByTestId('toggle-dual-view').click();
+    const handle = app.getByRole('separator', { name: 'Resize track list' });
+    for (let width = 1400; width >= 400; width -= 8) {
+        await page.setViewportSize({ width, height: 560 });
+        await app
+            .getByTestId('app-shell')
+            .evaluate(() => new Promise((painted) => requestAnimationFrame(() => requestAnimationFrame(painted))));
+        const shown = Number(await handle.getAttribute('aria-valuenow'));
+        if (shown >= 124 && shown <= 133) {
+            return;
+        }
+    }
+    throw new Error('no window width squeezed the track list to between 124px and 133px');
+}
+
 for (const scale of [100, 125]) {
     test(`a single lit key holds its place in a narrow row at ${scale}%`, async ({ page }) => {
         const app = await boot(page, scale);
@@ -649,6 +711,20 @@ for (const scale of [100, 125]) {
             await pressWithKeyboard(page, trackControl(audio, 'arm'));
             await expect(trackControl(audio, 'arm')).toHaveAccessibleName(`Arm ${AUDIO_NAME}`);
         }
+
+        // A window too small for the narrowest column: the name gives way, the meter and the keys stay whole.
+        await pressWithKeyboard(page, trackControl(audio, 'arm'));
+        await pressWithKeyboard(page, trackControl(audio, 'monitor'));
+        await leaveTrackList(app);
+        await squeezeTrackList(page, app);
+        await audio.scrollIntoViewIfNeeded();
+        await audio.hover({ position: { x: 4, y: 8 } });
+        for (const kind of ['monitor', 'arm', 'mute', 'solo'] as const) {
+            await expectDrawnKey(trackControl(audio, kind), true, `${kind} is whole`);
+        }
+        await expectControlsInside(audio);
+        expect((await bounds(audio.locator('.track-row-name'))).width).toBeLessThan(20);
+        await expect(audio.locator('canvas')).toBeVisible();
     });
 }
 
@@ -880,7 +956,7 @@ async function expectWholeRowAcrossWidths(page: Page, app: FrameLocator, scale: 
         await expectControlsInside(row);
         await expectOneLine(row);
     };
-    await dragColumn(page, app, scale, [130, 204, 209, 200], whole);
+    await dragColumn(page, app, scale, [136, 204, 209, 200], whole);
     await dragColumn(page, app, scale, [209], whole);
     await row.hover({ position: { x: 4, y: 8 } });
     await expectDrawnKey(trackControl(row, 'more'), true, 'More joins every other key');
@@ -937,8 +1013,8 @@ for (const scale of [100, 125]) {
 
         // At the narrowest every row holds one line, and its menu holds what the row does not draw.
         await widthHandle.press('Home');
-        await expect(widthHandle).toHaveAttribute('aria-valuenow', '120');
-        await expect.poll(async () => (await layoutWidth()) - widthAt220).toBeCloseTo(100, 1);
+        await expect(widthHandle).toHaveAttribute('aria-valuenow', '136');
+        await expect.poll(async () => (await layoutWidth()) - widthAt220).toBeCloseTo(84, 1);
         for (const row of [audio, midi]) {
             await expectMuteAndSolo(row);
         }
