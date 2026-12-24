@@ -402,6 +402,10 @@ async function commitGrooveAmount(context: ToasterActionContext): Promise<void> 
         return;
     }
     context.ui.setGrooveAmountPreview(null);
+    // An amount that came back to where it began leaves the assignment, and the undo history, alone.
+    if (Math.round(preview.value * 100) === Math.round(context.assignedGrooveAmount * 100)) {
+        return;
+    }
     await assignGroove(context, context.assignedGrooveTemplateId, preview.value);
 }
 
@@ -426,7 +430,10 @@ async function selectMorphTarget(context: ToasterActionContext, targetPatternId:
 
 async function changeMorphPosition(context: ToasterActionContext, position: number): Promise<void> {
     const committed = await setMorphPosition(context.deviceId, position);
-    context.ui.setMorphFailure(committed ? null : 'Could not change morph position.');
+    // Writes queue, so a position can be asked for again before it lands; that second write is refused as no change.
+    const kit = toasterStore.value?.[context.deviceId]?.kit;
+    const isThere = committed || (kit !== undefined && getValidMorphState(kit).position === position);
+    context.ui.setMorphFailure(isThere ? null : 'Could not change morph position.');
 }
 
 async function toggleMorphPlayback(context: ToasterActionContext): Promise<void> {

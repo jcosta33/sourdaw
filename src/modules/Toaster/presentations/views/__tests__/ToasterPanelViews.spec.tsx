@@ -232,6 +232,17 @@ describe('Toaster views', () => {
         expect(names[1]).not.toHaveClass('text-choice');
     });
 
+    it('has scroll padding classes of the name column width and the ruler height', () => {
+        renderPanel();
+        const well = screen.getByRole('region', { name: 'Pattern steps' });
+
+        expect(well).toHaveClass('scroll-pl-[108px]', 'scroll-pt-[23px]');
+        // The sizes those stand for: the column, and the ruler's 8px above its 15px row.
+        expect(well.querySelector('[data-row-name]')?.parentElement).toHaveClass('w-[108px]');
+        expect(screen.getByTestId('toaster-step-header')).toHaveClass('pt-2');
+        expect(screen.getByTestId('toaster-step-ruler')).toHaveClass('h-[15px]');
+    });
+
     it('follows the playhead in the step readout and the ruler', () => {
         renderPanel();
         act(() => writeRecord({ isPlaying: true, currentStep: 0 }));
@@ -297,7 +308,7 @@ describe('Toaster views', () => {
         const knob = screen.getByRole('slider', { name: 'Pan' });
 
         fireEvent.pointerDown(knob, { button: 0, pointerId: 1, clientY: 100 });
-        fireEvent.pointerMove(knob, { pointerId: 1, clientY: 98 });
+        fireEvent.pointerMove(knob, { pointerId: 1, clientY: 98, buttons: 1 });
         fireEvent.pointerUp(knob, { pointerId: 1 });
 
         const [, , , pan] = mocks.setToasterPadParam.mock.lastCall ?? [];
