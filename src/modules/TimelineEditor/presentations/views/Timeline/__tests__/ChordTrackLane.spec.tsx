@@ -353,6 +353,25 @@ describe('ChordTrackLane', () => {
         expect(executeAppAction).not.toHaveBeenCalled();
     });
 
+    it('follows the pointer back to two pixels from the press once the drag has started', async () => {
+        renderChordLane();
+        const block = getChordBlock();
+
+        fireEvent.pointerDown(block, { button: 0, clientX: 64, pointerId: 8 });
+        fireEvent.pointerMove(block, { clientX: 104, pointerId: 8 });
+        fireEvent.pointerMove(block, { clientX: 66, pointerId: 8 });
+        // A quarter beat is four pixels here, and two of them round up to it.
+        expect(block).toHaveStyle({ left: '68px' });
+        fireEvent.pointerUp(block, { clientX: 66, pointerId: 8 });
+
+        await waitFor(() => {
+            expect(executeAppAction).toHaveBeenCalledExactlyOnceWith({
+                type: 'moveChordEvent',
+                payload: { eventId: 'c1', beat: 4.25 },
+            });
+        });
+    });
+
     it('commits once when captured pointer-up occurs outside the lane', async () => {
         renderChordLane();
         const block = getChordBlock();

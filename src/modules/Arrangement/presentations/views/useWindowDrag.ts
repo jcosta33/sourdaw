@@ -1,13 +1,13 @@
 import { useEffect, useRef } from 'react';
 
 import { isPlainEscapePress } from '#/utils/UI/activeDragGesture';
-import { readDragDelta } from '#/utils/UI/dragThreshold';
+import { createDragTracker } from '#/utils/UI/dragThreshold';
 
 import { registerTimelineGestureCanceler } from '../../useCases/timelineInteractions/registerTimelineGestureCanceler';
 
 type WindowDrag = {
     startClientX: number;
-    /** `deltaPx` is null while the pointer is within the drag threshold of the press. */
+    /** `deltaPx` is null where the item keeps its values: see `createDragTracker`. */
     onMove: (deltaPx: number | null) => void;
     /** The primary button was released. */
     onRelease: () => void;
@@ -36,13 +36,14 @@ export const useWindowDrag = () => {
 
     const start = ({ startClientX, onMove, onRelease, onCancel }: WindowDrag): void => {
         cancel();
+        const readDelta = createDragTracker(startClientX);
 
         const abandon = (): void => {
             detach();
             onCancel();
         };
         const handleMouseMove = (event: MouseEvent): void => {
-            onMove(readDragDelta(startClientX, event.clientX));
+            onMove(readDelta(event.clientX));
         };
         const handleMouseUp = (event: MouseEvent): void => {
             if (event.button !== 0) {

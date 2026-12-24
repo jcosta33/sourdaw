@@ -989,11 +989,26 @@ describe('what a drag from the ruler may write', () => {
 
         fireEvent.mouseDown(flag('Intro'), { button: 0, clientX: 105 });
         fireEvent.mouseMove(window, { clientX: 150 });
-        fireEvent.mouseMove(window, { clientX: 106 });
+        fireEvent.mouseMove(window, { clientX: 105 });
         expect(poleLeft()).toBe('105px');
-        fireEvent.mouseUp(window, { clientX: 106 });
+        fireEvent.mouseUp(window, { clientX: 105 });
 
         expect(executeUserAppAction).not.toHaveBeenCalled();
+    });
+
+    it('moves a marker one beat at two pixels a beat, dragged out and back to two pixels', () => {
+        showView(2);
+        render(<BeatRulerBar />);
+
+        fireEvent.mouseDown(flag('Intro'), { button: 0, clientX: 20 });
+        fireEvent.mouseMove(window, { clientX: 60 });
+        fireEvent.mouseMove(window, { clientX: 22 });
+        fireEvent.mouseUp(window, { clientX: 22 });
+
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'moveMarker',
+            payload: { markerId: 'Intro', beat: 11 },
+        });
     });
 
     it('writes a flag drag only on the release of the primary button', () => {

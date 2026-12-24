@@ -14,7 +14,7 @@ import { executeAppAction, isAppActionCommittedError } from '#/modules/Command/u
 import { chordTrackStore } from '#/modules/MIDI/stores';
 import { formatChordName } from '#/modules/MIDI/useCases';
 import { isMacPlatform } from '#/utils/platformCapabilities';
-import { readDragDelta } from '#/utils/UI/dragThreshold';
+import { createDragTracker } from '#/utils/UI/dragThreshold';
 import { keepFocusOnPress, releaseHeaderFocus } from '#/utils/UI/keepFocusOnPress';
 import { useLongPress } from '#/utils/UI/useLongPress';
 
@@ -335,11 +335,11 @@ const handleChordPointerDown = (
         return;
     }
     pointerEvent.stopPropagation();
-    const startX = pointerEvent.clientX;
+    const readDelta = createDragTracker(pointerEvent.clientX);
     let previewBeat = event.beat;
 
     const move = ({ clientX }: LanePointerPosition): void => {
-        const deltaPx = readDragDelta(startX, clientX);
+        const deltaPx = readDelta(clientX);
         previewBeat =
             deltaPx === null
                 ? event.beat

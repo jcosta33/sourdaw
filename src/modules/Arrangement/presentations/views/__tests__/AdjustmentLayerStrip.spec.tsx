@@ -1047,6 +1047,60 @@ describe('AdjustmentLayerStrip', () => {
         ).toBe(false);
     });
 
+    describe('a drag that has passed the threshold', () => {
+        /** The region runs from beat 2 to 8 with fades of one beat. */
+        const drive = (grab: () => Element, pixelsPerBeat: number, moves: number[]): void => {
+            mocks.layers = [layerWithRegion()];
+            adjustmentLayerStore.set({ layers: mocks.layers });
+            const drag = captureWindowListeners();
+            render(<AdjustmentLayerStrip pixelsPerBeat={pixelsPerBeat} scrollX={0} />);
+            fireEvent.mouseDown(grab(), { button: 0, clientX: 100 });
+            for (const clientX of moves) {
+                drag.move(clientX);
+            }
+            drag.up();
+        };
+        const resizeHandle = (side: 0 | 1) => (): Element => document.querySelectorAll('.cursor-ew-resize')[side]!;
+        const slider = (name: string) => (): Element => screen.getByRole('slider', { name });
+
+        it.each([
+            { drag: 'a move', grab: findRegionElement, startBeat: 2 + 1 / 20, endBeat: 2 + 1 / 20 + 6 },
+            { drag: 'a start resize', grab: resizeHandle(0), startBeat: 2 + 1 / 20, endBeat: 8 },
+            { drag: 'an end resize', grab: resizeHandle(1), startBeat: 2, endBeat: 8 + 1 / 20 },
+        ])('follows $drag back to one pixel from its press', ({ grab, startBeat, endBeat }) => {
+            drive(grab, 20, [140, 101]);
+
+            expect(mocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+                type: 'moveAdjustmentRegion',
+                payload: { regionId: 'r1', startBeat, endBeat },
+            });
+        });
+
+        it.each([
+            { name: 'Fade in', fadeInBeats: 1 + 1 / 20, fadeOutBeats: 1 },
+            { name: 'Fade out', fadeInBeats: 1, fadeOutBeats: 1 - 1 / 20 },
+        ])('follows $name back to one pixel from its press', ({ name, fadeInBeats, fadeOutBeats }) => {
+            drive(slider(name), 20, [140, 101]);
+
+            expect(mocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+                type: 'setLayerFades',
+                payload: { regionId: 'r1', fadeInBeats, fadeOutBeats },
+            });
+        });
+
+        it('starts by the full distance from the press, not by what is past the threshold', () => {
+            drive(findRegionElement, 20, [103]);
+
+            expect(findCall('moveAdjustmentRegion')).toMatchObject({ payload: { startBeat: 2 + 3 / 20 } });
+        });
+
+        it('follows one pixel at a high zoom', () => {
+            drive(findRegionElement, 200, [500, 101]);
+
+            expect(findCall('moveAdjustmentRegion')).toMatchObject({ payload: { startBeat: 2 + 1 / 200 } });
+        });
+    });
+
     describe('what a fade or region drag may write', () => {
         /** Fades of four beats each on a region of six, which no drag could have made. */
         const overfaded = (): MockLayer => ({
@@ -1073,7 +1127,7 @@ describe('AdjustmentLayerStrip', () => {
 
             fireEvent.mouseDown(screen.getByRole('slider', { name }), { button: 0, clientX: 100 });
             drag.move(140);
-            drag.move(101);
+            drag.move(100);
             drag.up();
 
             expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
