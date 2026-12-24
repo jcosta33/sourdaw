@@ -389,13 +389,13 @@ for (const scale of [100, 125]) {
         await expectLongName(audio, AUDIO_NAME);
         await expectMuteAndSolo(audio);
         await expectSecondaryControlsOnHover(app, audio, AUDIO_NAME);
-        expect(widthAt220 - (await layoutWidth())).toBeCloseTo(180, 1);
+        await expect.poll(async () => widthAt220 - (await layoutWidth())).toBeCloseTo(180, 1);
 
         // At the narrowest the name gives up all its room: mute and solo stay put, the other controls
         // wrap, and the menu behind More holds what the row holds.
         await widthHandle.press('Home');
         await expect(widthHandle).toHaveAttribute('aria-valuenow', '120');
-        expect((await layoutWidth()) - widthAt220).toBeCloseTo(100, 1);
+        await expect.poll(async () => (await layoutWidth()) - widthAt220).toBeCloseTo(100, 1);
         for (const row of [audio, midi]) {
             await expectMuteAndSolo(row);
             await row.hover({ position: { x: 4, y: 8 } });
