@@ -17,7 +17,7 @@ type TrackMidiOutputSectionProps = {
 export const TrackMidiOutputSection = ({ track, allTracks }: TrackMidiOutputSectionProps): ReactElement => {
     return (
         <div>
-            <DawHeaderBand compact className="mb-2 rounded-sm" title="MIDI Output" />
+            <DawHeaderBand compact placement="inPanel" title="MIDI Output" />
             <div className="grid grid-cols-1 @md:grid-cols-2 gap-2">
                 <SurfaceCard>
                     <DawCompactSelect

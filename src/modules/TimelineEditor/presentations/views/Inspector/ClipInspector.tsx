@@ -235,7 +235,7 @@ export const ClipInspector = ({ clip, trackId, onBack }: ClipInspectorProps): Re
                 backLabel="Back to track"
             />
             <section>
-                <DawHeaderBand compact className="mb-2 rounded-sm" title="Position" />
+                <DawHeaderBand compact placement="inPanel" title="Position" />
                 <InsetPanel className="space-y-1.5">
                     <DawReadoutRow
                         label="Start"
@@ -256,7 +256,7 @@ export const ClipInspector = ({ clip, trackId, onBack }: ClipInspectorProps): Re
             </section>
             <Separator />
             <section>
-                <DawHeaderBand compact className="mb-2 rounded-sm" title="Trim" />
+                <DawHeaderBand compact placement="inPanel" title="Trim" />
                 <Stack gap={2}>
                     {/* Trim edits dispatch the registered trim actions rather
                         than the use cases directly, so undo history and the
@@ -307,7 +307,7 @@ export const ClipInspector = ({ clip, trackId, onBack }: ClipInspectorProps): Re
                 <>
                     <Separator />
                     <section>
-                        <DawHeaderBand compact className="mb-2 rounded-sm" title="Fades" />
+                        <DawHeaderBand compact placement="inPanel" title="Fades" />
                         <Stack gap={2}>
                             <div>
                                 <ControlHeader
@@ -363,7 +363,7 @@ export const ClipInspector = ({ clip, trackId, onBack }: ClipInspectorProps): Re
             ) : null}
             <Separator />
             <section>
-                <DawHeaderBand compact className="mb-2 rounded-sm" title="Gain" />
+                <DawHeaderBand compact placement="inPanel" title="Gain" />
                 <div>
                     <ControlHeader
                         className="mb-1"
@@ -425,7 +425,7 @@ export const ClipInspector = ({ clip, trackId, onBack }: ClipInspectorProps): Re
             ) : null}
             <Separator />
             <section>
-                <DawHeaderBand compact className="mb-2 rounded-sm" title="Color" />
+                <DawHeaderBand compact placement="inPanel" title="Color" />
                 <Row align="stretch" gap={1}>
                     {CLIP_COLOR_PRESETS.map((context) => (
                         <Button
@@ -447,7 +447,7 @@ export const ClipInspector = ({ clip, trackId, onBack }: ClipInspectorProps): Re
             </section>
             <Separator />
             <section>
-                <DawHeaderBand compact className="mb-2 rounded-sm" title="Properties" />
+                <DawHeaderBand compact placement="inPanel" title="Properties" />
                 <InsetPanel className="space-y-1.5">
                     <DawReadoutRow label="Type" value={clip.type} valueClassName="text-foreground capitalize" />
                     <DawReadoutRow label="Track" value={clip.trackId} valueClassName="text-foreground" />

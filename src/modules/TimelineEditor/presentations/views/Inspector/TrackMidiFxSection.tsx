@@ -46,7 +46,7 @@ export const TrackMidiFxSection = ({ track }: TrackMidiFxSectionProps): ReactEle
         <div className="overflow-visible">
             <DawHeaderBand
                 compact
-                className="mb-2 rounded-sm"
+                placement="inPanel"
                 title="MIDI FX"
                 actions={
                     <Row align="stretch" gap={1}>

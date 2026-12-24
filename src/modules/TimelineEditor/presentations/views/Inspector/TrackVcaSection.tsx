@@ -29,7 +29,7 @@ export const TrackVcaSection = ({ track }: TrackVcaSectionProps): ReactElement =
         <div>
             <DawHeaderBand
                 compact
-                className="mb-2 rounded-sm"
+                placement="inPanel"
                 title="VCA Group"
                 actions={
                     <Tooltip>

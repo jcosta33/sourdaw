@@ -25,4 +25,16 @@ describe('DawHeaderBand', () => {
         expect(screen.getByTestId('st')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: '+' })).toBeInTheDocument();
     });
+
+    it('should draw the dark bottom line by default for a bar across its panel', () => {
+        render(<DawHeaderBand data-testid="band" title="Mixer" />);
+        expect(screen.getByTestId('band')).toHaveClass('border-b', 'border-shadow-edge');
+        expect(screen.getByTestId('band')).not.toHaveClass('mb-2');
+    });
+
+    it('should draw no line and keep 8px below a heading placed inside a panel', () => {
+        render(<DawHeaderBand data-testid="band" placement="inPanel" title="Track Role" />);
+        expect(screen.getByTestId('band')).not.toHaveClass('border-b', 'border-shadow-edge');
+        expect(screen.getByTestId('band')).toHaveClass('mb-2');
+    });
 });
