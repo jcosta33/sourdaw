@@ -23,7 +23,7 @@ describe('trackStrategy', () => {
         ).toEqual({
             index: 2,
             name: 'addTrack',
-            reason: 'Expected an optional safe name and one of audio, midi, or folder',
+            reason: 'Expected an optional safe name and one of audio, midi, folder, or vca',
         });
     });
 
@@ -45,7 +45,7 @@ describe('trackStrategy', () => {
             ).toEqual({
                 index: 1,
                 name: 'addTrack',
-                reason: 'Expected an optional safe name and one of audio, midi, or folder',
+                reason: 'Expected an optional safe name and one of audio, midi, folder, or vca',
             });
         }
     });
