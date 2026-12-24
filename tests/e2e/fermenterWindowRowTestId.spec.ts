@@ -145,7 +145,7 @@ test.describe('Fermenter window row', () => {
         expect(await body.evaluate((element) => [element.scrollTop, element.scrollLeft])).toEqual([0, 0]);
     });
 
-    test('moves focus to the chosen tab in the tab row from the Signal Flow drawing', async ({ page }) => {
+    test('moves focus to the chosen tab in the tab row from the Signal Flow diagram', async ({ page }) => {
         const dialog = fermenter(page);
         await dialog.getByRole('tab', { name: 'Signal Flow', exact: true }).click();
 
