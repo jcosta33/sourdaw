@@ -22,7 +22,10 @@ type Tone =
     | 'rose'
     | 'indigo'
     | 'sage'
-    | 'copper';
+    | 'copper'
+    | 'gluten'
+    | 'fermenter'
+    | 'toaster';
 
 const TONE_COLORS: Record<Tone, string> = {
     neutral: 'var(--color-text-tertiary)',
@@ -37,6 +40,9 @@ const TONE_COLORS: Record<Tone, string> = {
     indigo: 'var(--color-accent-indigo)',
     sage: 'var(--color-accent-sage)',
     copper: 'var(--color-accent-copper)',
+    gluten: 'var(--color-device-gluten)',
+    fermenter: 'var(--color-device-fermenter)',
+    toaster: 'var(--color-device-toaster)',
 };
 
 /** The unlit part of the 270 degree sweep. */
@@ -69,7 +75,7 @@ export type RotaryKnobProps = {
     defaultValue?: number;
     bipolar?: boolean;
     scale?: 'linear' | 'log';
-    size?: 'sm' | 'md' | 'lg' | 'xl';
+    size?: 'sm' | 'md' | 'lg' | 'xl' | 'panel';
     className?: string;
     /** Label rendered below the knob. When set, the component expands its min-width to prevent label overlap. */
     label?: string;
@@ -118,9 +124,9 @@ export type RotaryKnobProps = {
 
 export type RotaryKnobComponent = (props: RotaryKnobProps) => ReactElement;
 
-const SIZES = { sm: 24, md: 32, lg: 40, xl: 72 } as const;
+const SIZES = { sm: 24, md: 32, lg: 40, xl: 72, panel: 56 } as const;
 /** The width of the ring each size's cap leaves uncovered, where the value arc shows. */
-const RING_WIDTHS = { sm: 2, md: 3, lg: 3, xl: 3 } as const;
+const RING_WIDTHS = { sm: 2, md: 3, lg: 3, xl: 3, panel: 4 } as const;
 /** How far inside the cap the pointer starts, clear of the copper rim. */
 const POINTER_INSET = 2;
 

@@ -843,6 +843,7 @@ describe('RotaryKnob drawing', () => {
         ['sm', '2px', '4px'],
         ['md', '3px', '5px'],
         ['lg', '3px', '5px'],
+        ['panel', '4px', '6px'],
     ] as const)(
         'sets the %s dome %s inside the value ring and the pointer %s inside the knob',
         (size, dome, pointer) => {
@@ -854,6 +855,21 @@ describe('RotaryKnob drawing', () => {
             expect(turning?.style.inset).toBe(pointer);
         }
     );
+
+    it('draws the panel size 56px across with the fine pointer', () => {
+        const { container } = render(<RotaryKnob value={50} onChange={vi.fn()} size="panel" />);
+        const ring = container.querySelector('[style*="conic-gradient"]');
+
+        expect(ring).toHaveStyle({ width: '56px', height: '56px' });
+        expect(container.querySelector('.bg-cap-pointer')).toHaveStyle({ width: '1.5px', height: '34%' });
+    });
+
+    it.each(['gluten', 'fermenter', 'toaster'] as const)('lights the sweep in the %s device colour', (tone) => {
+        const { container } = render(<RotaryKnob value={50} onChange={vi.fn()} tone={tone} />);
+        const ring = container.querySelector<HTMLElement>('[style*="conic-gradient"]');
+
+        expect(ring?.style.background).toContain(`var(--color-device-${tone}) 135deg`);
+    });
 
     it('lights the sweep in the tone over the knob track', () => {
         const { container } = render(<RotaryKnob value={50} onChange={vi.fn()} tone="amber" />);
