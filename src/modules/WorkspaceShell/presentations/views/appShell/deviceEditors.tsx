@@ -46,22 +46,20 @@ export const SIDEBAR_PANEL_ACTIONS: SidebarPanelActions = {
 };
 
 const DEVICE_ACCENTS = {
-    lavender: {
-        labelColor: 'text-[var(--color-accent-lavender)]',
-        borderColor: 'border-[var(--color-accent-lavender)]/20',
-    },
-    peach: { labelColor: 'text-[var(--color-accent-peach)]', borderColor: 'border-[var(--color-accent-peach)]/20' },
-    amber: { labelColor: 'text-[var(--color-accent-amber)]', borderColor: 'border-[var(--color-accent-amber)]/20' },
-    cyan: { labelColor: 'text-[var(--color-accent-cyan)]', borderColor: 'border-[var(--color-accent-cyan)]/20' },
-    rose: { labelColor: 'text-[var(--color-accent-rose)]', borderColor: 'border-[var(--color-accent-rose)]/20' },
-    copper: { labelColor: 'text-[var(--color-accent-copper)]', borderColor: 'border-[var(--color-accent-copper)]/20' },
-    mint: { labelColor: 'text-[var(--color-accent-mint)]', borderColor: 'border-[var(--color-accent-mint)]/20' },
+    lavender: { labelColor: 'text-[var(--color-accent-lavender)]' },
+    peach: { labelColor: 'text-[var(--color-accent-peach)]' },
+    amber: { labelColor: 'text-[var(--color-accent-amber)]' },
+    cyan: { labelColor: 'text-[var(--color-accent-cyan)]' },
+    rose: { labelColor: 'text-[var(--color-accent-rose)]' },
+    copper: { labelColor: 'text-[var(--color-accent-copper)]' },
+    mint: { labelColor: 'text-[var(--color-accent-mint)]' },
 };
 
 const DEVICE_EDITORS = {
     fermenter: {
         label: 'Fermenter',
         accent: DEVICE_ACCENTS.lavender,
+        deviceColor: 'var(--color-device-fermenter)',
         render: (id: string) => <FermenterPanel deviceId={id} />,
     },
     toaster: { label: 'Toaster', accent: DEVICE_ACCENTS.peach, render: (id: string) => <ToasterPanel deviceId={id} /> },
@@ -117,12 +115,15 @@ export const ActiveDeviceEditor = ({ panel, onClose }: ActiveDeviceEditorProps):
     if (panel === null) {
         return null;
     }
-    const { label, accent, render } = DEVICE_EDITORS[panel.kind];
+    const { accent, render } = DEVICE_EDITORS[panel.kind];
+    // A device with a colour gets the window row its panel can put controls in.
+    const { label, deviceColor }: { label: string; deviceColor?: string } = DEVICE_EDITORS[panel.kind];
     return (
         <FloatingDevicePanel
             key={JSON.stringify([panel.kind, panel.deviceId, panel.trackId])}
             label={label}
             {...accent}
+            deviceColor={deviceColor}
             otherSurfaceOwnsEscape={otherSurfaceOwnsDevicePanelEscape}
             geometry={geometry}
             openingPointer={panel.openingPointer}

@@ -22,6 +22,15 @@ function renderSectionNav(active: FermenterSection, onChange = vi.fn()) {
     return render(<SectionNav active={active} onChange={onChange} idPrefix={ID_PREFIX} panelId={PANEL_ID} />);
 }
 
+/** The pressed-in shape of a chosen tab, which the shared strip draws inside the taller tab. */
+function shapeOf(tab: HTMLElement): HTMLElement {
+    const shape = tab.querySelector<HTMLElement>('[data-slot="tab-shape"]');
+    if (!shape) {
+        throw new Error('Expected the tab to draw its shape');
+    }
+    return shape;
+}
+
 describe('SectionNav', () => {
     it('exposes a named tablist with exactly the active section selected', () => {
         renderSectionNav('filter');
@@ -40,8 +49,9 @@ describe('SectionNav', () => {
         for (const [section, label] of SECTION_LABELS) {
             const { unmount } = renderSectionNav(section);
             const selectedTab = screen.getByRole('tab', { name: label });
-            expect(selectedTab).toHaveClass('daw-recess', 'daw-forced-on', 'text-choice');
-            expect(selectedTab.className).not.toMatch(/key-light|key-label|accent-/u);
+            expect(selectedTab).toHaveClass('text-choice');
+            expect(shapeOf(selectedTab)).toHaveClass('daw-recess', 'daw-forced-on');
+            expect(selectedTab.outerHTML).not.toMatch(/key-light|key-label|accent-/u);
 
             for (const [unselectedSection, unselectedLabel] of SECTION_LABELS) {
                 if (unselectedSection === section) {
@@ -51,7 +61,8 @@ describe('SectionNav', () => {
                 expect(unselectedTab).toHaveAttribute('aria-selected', 'false');
                 expect(unselectedTab).toHaveClass('text-choice-idle', 'hover:text-choice');
                 expect(unselectedTab).not.toHaveClass('daw-recess');
-                expect(unselectedTab.className).not.toMatch(/key-light|key-label|accent-/u);
+                expect(shapeOf(unselectedTab)).not.toHaveClass('daw-recess');
+                expect(unselectedTab.outerHTML).not.toMatch(/key-light|key-label|accent-/u);
             }
             unmount();
         }

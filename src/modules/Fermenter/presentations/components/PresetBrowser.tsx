@@ -2,28 +2,22 @@
  * Preset Browser — proper navigation with search, tags, categories.
  * Replaces the single select dropdown with a full browsing experience.
  */
-import { type ReactElement, useState } from 'react';
+import { type ReactElement } from 'react';
 
-import { Search, Star, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Search, Star, ChevronRight } from 'lucide-react';
 
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Input } from '#/components/ui/input';
 
-// Consumer-local shape (AGENTS.md §95 — model isolation). Only the fields this browser renders.
-type SoundPreset = {
-    id: string;
-    name: string;
-    category: string;
-    tags?: string[];
-};
+import { filterPresets, type PresetFilter, type SoundPreset } from '../hooks/usePresetFilter';
 
 type PresetBrowserProps = {
     currentPresetId?: string | null;
     userPatches: Array<{ id: string; name: string }>;
     presets: SoundPreset[];
+    filter: PresetFilter;
     onLoadPreset: (presetId: string) => void;
-    onStepPreset?: (presetId: string) => void;
 };
 
 const CATEGORIES = [
@@ -60,55 +54,11 @@ export const PresetBrowser = ({
     currentPresetId = null,
     userPatches,
     presets,
+    filter,
     onLoadPreset,
-    onStepPreset,
 }: PresetBrowserProps): ReactElement => {
-    const [search, setSearch] = useState('');
-    const [category, setCategory] = useState('all');
-    const [selectedTag, setSelectedTag] = useState<string | null>(null);
-
-    function stepPreset(direction: -1 | 1): void {
-        if (!onStepPreset || filtered.length === 0) {
-            return;
-        }
-        const currentIndex = filtered.findIndex((preset) => preset.id === currentPresetId);
-        let nextIndex: number;
-        if (currentIndex < 0) {
-            nextIndex = direction === 1 ? 0 : filtered.length - 1;
-        } else {
-            nextIndex = (currentIndex + direction + filtered.length) % filtered.length;
-        }
-        const nextPreset = filtered[nextIndex];
-        if (nextPreset) {
-            onStepPreset(nextPreset.id);
-        }
-    }
-
-    // React Compiler handles memoization automatically — no useMemo needed
-    let filtered =
-        category === 'user'
-            ? userPatches.map((p) => ({ id: p.id, name: p.name, category: 'user', tags: [] as string[] }))
-            : presets.map((p) => ({
-                  id: p.id,
-                  name: p.name.replace('Fermenter — ', ''),
-                  category: p.category,
-                  tags: p.tags || [],
-              }));
-
-    if (category !== 'all' && category !== 'user') {
-        filtered = filtered.filter((p) => p.category === category);
-    }
-
-    if (search) {
-        const q = search.toLowerCase();
-        filtered = filtered.filter(
-            (p) => p.name.toLowerCase().includes(q) || p.tags.some((t) => t.toLowerCase().includes(q))
-        );
-    }
-
-    if (selectedTag) {
-        filtered = filtered.filter((p) => p.tags.includes(selectedTag));
-    }
+    const { search, category, selectedTag, setSearch, chooseCategory, toggleTag } = filter;
+    const filtered = filterPresets(presets, userPatches, filter);
 
     return (
         <Stack>
@@ -124,30 +74,6 @@ export const PresetBrowser = ({
                         className="h-6 w-full rounded border border-border/40 bg-surface-inset pl-6 pr-1 text-[length:var(--text-nano)] text-foreground outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70 focus:border-[var(--color-accent-lavender)]"
                     />
                 </div>
-                {onStepPreset ? (
-                    <Row align="center" gap={0.5} shrink={false}>
-                        <Button
-                            variant="ghost"
-                            size="icon-xs"
-                            type="button"
-                            aria-label="Previous preset"
-                            disabled={filtered.length === 0}
-                            onClick={() => stepPreset(-1)}
-                        >
-                            <ChevronLeft className="size-3" />
-                        </Button>
-                        <Button
-                            variant="ghost"
-                            size="icon-xs"
-                            type="button"
-                            aria-label="Next preset"
-                            disabled={filtered.length === 0}
-                            onClick={() => stepPreset(1)}
-                        >
-                            <ChevronRight className="size-3" />
-                        </Button>
-                    </Row>
-                ) : null}
             </Row>
             {/* Category pills */}
             <Row align="stretch" wrap gap={0.5} shrink={false} className="border-b border-border/20 py-1">
@@ -175,10 +101,7 @@ export const PresetBrowser = ({
                                     : 'text-muted-foreground hover:text-foreground'
                             }`}
                             style={pillStyle}
-                            onClick={() => {
-                                setCategory(cat.id);
-                                setSelectedTag(null);
-                            }}
+                            onClick={() => chooseCategory(cat.id)}
                         >
                             {cat.id === 'user' ? <Star className="mr-0.5 inline size-2.5" /> : null}
                             {cat.label}
@@ -206,7 +129,7 @@ export const PresetBrowser = ({
                                         ? 'bg-muted text-foreground'
                                         : 'text-muted-foreground hover:text-foreground'
                                 }`}
-                                onClick={() => setSelectedTag(selectedTag === tag ? null : tag)}
+                                onClick={() => toggleTag(tag)}
                             >
                                 #{tag}
                             </Button>

@@ -20,7 +20,7 @@ describe('ControlGallery', () => {
         expect(names).toEqual(
             expect.arrayContaining(['--text-metadata', '--text-label', '--text-value', '--text-body'])
         );
-        expect(rows).toHaveLength(293);
+        expect(rows).toHaveLength(298);
     });
 
     it('shows every state of the checkbox and the radio', () => {
@@ -142,7 +142,7 @@ describe('ControlGallery', () => {
     it('shows each icon key and transport key size under its name', () => {
         render(<ControlGallery tokenCss={tokenSource} />);
 
-        for (const size of ['icon-xs', 'icon-sm', 'icon-wide', 'icon']) {
+        for (const size of ['icon-xs', 'icon-sm', 'icon-wide', 'icon', 'icon-panel']) {
             expect(screen.getByRole('button', { name: `size ${size}` })).toBeInTheDocument();
         }
         const transport = within(screen.getByRole('group', { name: 'Transport latches' })).getAllByRole('button');
@@ -151,6 +151,56 @@ describe('ControlGallery', () => {
             'size transport-play',
             'size transport-toggle',
         ]);
+    });
+
+    it('shows each device panel size', () => {
+        render(<ControlGallery tokenCss={tokenSource} />);
+        const region = (name: string) => within(screen.getByRole('region', { name }));
+
+        expect(screen.getByRole('button', { name: 'size panel' })).toHaveAttribute('data-size', 'panel');
+        for (const name of ['Grown panel keys', 'Equal panel keys']) {
+            const keys = within(region('Panel key slot').getByRole('group', { name })).getAllByRole('button');
+            expect(keys.map((key) => key.getAttribute('data-size'))).toEqual(Array(3).fill('panel-segment'));
+        }
+        for (const name of ['Pattern A1', 'Breakbeat with ghost notes']) {
+            expect(region('Preset slot').getByText(name).parentElement).toHaveClass('w-[128px]');
+        }
+        const packed = region('Panel key slot').getByRole('group', { name: 'Packed panel keys' });
+        expect(within(packed).getAllByRole('button')).toHaveLength(8);
+        expect(packed).toHaveClass('flex-wrap', '*:px-2');
+        const columns = region('Panel key slot').getByRole('group', { name: 'Column panel keys' });
+        expect(within(columns).getAllByRole('button')).toHaveLength(8);
+        expect(columns.style.gridTemplateColumns).toBe(
+            'repeat(auto-fill, minmax(max(min(48px, 100%), 25% - 1.52px), 1fr))'
+        );
+        for (const size of ['regular', 'browser', 'panel']) {
+            expect(region('Tab strip').getByRole('tablist', { name: `${size} tabs` })).toBeInTheDocument();
+        }
+        const select = (name: string) => region('Select').getByRole('combobox', { name });
+        expect(select('size panel select')).toBeEnabled();
+        expect(select('Disabled panel select')).toBeDisabled();
+        expect(select('size micro select')).toHaveClass('h-5');
+        expect(select('size sm select')).toHaveClass('h-6');
+        for (const name of ['size panel select', 'Disabled panel select']) {
+            expect(select(name)).toHaveClass('h-7', 'daw-select-chevron');
+        }
+        // Each knob's ring is as wide as its size draws it: panel-xs, panel-sm, panel, panel-lg and panel again.
+        const ringWidth = (slider: HTMLElement): string | undefined =>
+            slider.querySelector<HTMLElement>('[style*="conic-gradient"]')?.style.width;
+        expect(
+            region('Device knob')
+                .getAllByRole('slider')
+                .map((slider) => [slider.getAttribute('aria-label'), ringWidth(slider)])
+        ).toEqual([
+            ['Attack', '36px'],
+            ['Release', '38px'],
+            ['Ratio', '56px'],
+            ['Threshold', '78px'],
+            ['Makeup', '56px'],
+        ]);
+        for (const size of ['panel-xs', 'panel-sm', 'panel-lg']) {
+            expect(region('Knob').getByRole('slider', { name: size })).toBeInTheDocument();
+        }
     });
 
     it('keeps interactions local and exposes visible state changes', () => {

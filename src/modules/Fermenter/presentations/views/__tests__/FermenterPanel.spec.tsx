@@ -80,6 +80,11 @@ vi.mock('../../components/PresetBrowser', () => ({
     PresetBrowser: presetBrowserMock,
 }));
 
+// The waveform is a bare canvas, so a stand-in gives it something to be found by.
+vi.mock('../../components/Oscilloscope', () => ({
+    Oscilloscope: () => <canvas data-testid="output-waveform" />,
+}));
+
 vi.mock('#/modules/ControlSurface/presentations/views', () => ({
     MidiLearnRotaryKnob: midiLearnRotaryKnobMock,
 }));
@@ -710,7 +715,8 @@ describe('FermenterPanel', () => {
             const performance = within(controls).getByRole('complementary', { name: 'Macro rig' });
 
             expect(within(inspector).getByRole('tabpanel', { name: 'Oscillator' })).toBeInTheDocument();
-            expect(within(controls).getByText('Voices unavailable')).toBeInTheDocument();
+            // In a wide window the readouts are in the tab row; a narrow one is covered with the patch row.
+            expect(screen.getByText('Voices unavailable')).toBeInTheDocument();
             expect(within(performance).getByRole('combobox', { name: 'Macro' })).toBeInTheDocument();
 
             expect(controls.tabIndex).toBe(0);
@@ -821,6 +827,22 @@ describe('FermenterPanel', () => {
             expect(presetsKey()).toHaveFocus();
         });
 
+        it('leaves an Escape that cancels a text composition to the field, and closes on the next one', () => {
+            renderPanel();
+            const search = within(openList()).getByRole('textbox');
+            search.focus();
+
+            const unclaimed = fireEvent.keyDown(search, { key: 'Escape', isComposing: true });
+
+            expect(unclaimed).toBe(true);
+            expect(presetsKey()).toHaveAttribute('aria-expanded', 'true');
+            expect(search).toHaveFocus();
+
+            fireEvent.keyDown(search, { key: 'Escape' });
+
+            expectListClosed();
+        });
+
         it.each(['Filter', 'Oscillator'])('closes when the %s tab is chosen and leaves focus on the tab', (name) => {
             renderPanel();
             openList();
@@ -891,6 +913,7 @@ describe('FermenterPanel', () => {
                 fireEvent.click(screen.getByRole('tab', { name }));
                 const headings = screen.queryAllByRole('heading', { name: 'Output waveform' });
                 expect(headings).toHaveLength(name === 'Spectrum' ? 1 : 0);
+                expect(screen.queryAllByTestId('output-waveform')).toHaveLength(name === 'Spectrum' ? 1 : 0);
                 expect(screen.queryByRole('heading', { name: 'Output' })).not.toBeInTheDocument();
             }
         });

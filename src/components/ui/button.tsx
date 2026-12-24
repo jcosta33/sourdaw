@@ -54,6 +54,10 @@ const buttonVariants = cva(
                 inline: "gap-1 p-0 text-[11px] [&_svg:not([class*='size-'])]:size-3",
                 xs: "h-5 gap-1 rounded-micro px-1.5 text-[11px] [&_svg:not([class*='size-'])]:size-3",
                 sm: 'h-[26px] gap-1.5 rounded-sm px-2 text-[11px]',
+                /** A device panel's key. */
+                panel: 'h-7 min-w-7 gap-[7px] rounded-sm px-[11px] text-xs font-[450] leading-[1.3]',
+                /** One choice in a `panel` size `DawKeySlot`; the `segment` look sets its label and corner. */
+                'panel-segment': 'h-6 px-2.5',
                 icon: 'size-8 rounded-sm',
                 'icon-xs':
                     "size-5 flex items-center justify-center rounded-micro p-0 [&_svg:not([class*='size-'])]:size-3",
@@ -62,6 +66,9 @@ const buttonVariants = cva(
                 'icon-transport': 'size-6 flex items-center justify-center rounded-sm p-0',
                 /** The normal key with an icon in it. */
                 'icon-wide': 'h-[26px] w-[34px] flex items-center justify-center rounded-sm p-0',
+                /** A device panel's square key. */
+                'icon-panel':
+                    "size-7 flex items-center justify-center rounded-sm p-0 [&_svg:not([class*='size-'])]:size-[15px]",
                 bare: '',
             },
             fullWidth: { true: 'w-full' },
@@ -73,11 +80,12 @@ const buttonVariants = cva(
             { variant: ['ghost', 'ghost-danger'], size: 'default', class: 'px-[13px]' },
             { variant: [...FLAT_VARIANTS], size: 'xs', class: 'px-[7px]' },
             { variant: [...FLAT_VARIANTS], size: 'sm', class: 'px-[9px]' },
-            { variant: [...LAMP_VARIANTS], size: ['default', 'xs', 'sm'], class: 'daw-lamp' },
+            { variant: ['ghost', 'ghost-danger'], size: 'panel', class: 'px-[10px]' },
+            { variant: [...LAMP_VARIANTS], size: ['default', 'xs', 'sm', 'panel'], class: 'daw-lamp' },
             { variant: [...LAMP_VARIANTS], size: 'icon', class: 'daw-lamp-over' },
             {
                 variant: [...LAMP_VARIANTS],
-                size: ['icon-xs', 'icon-sm', 'icon-transport', 'icon-wide'],
+                size: ['icon-xs', 'icon-sm', 'icon-transport', 'icon-wide', 'icon-panel'],
                 class: ON_LINE,
             },
             // A row's content can take two lines, so its sizes set a floor rather than a height.
@@ -102,9 +110,22 @@ const isCurrent = (state: ComponentProps<'button'>['aria-current']): boolean =>
 /** A segment's label and corner are the same at every size, which `size` alone would not leave them. */
 const SEGMENT_LABEL = 'text-xs font-[450] rounded-md';
 
+/** A device panel's segment lies flat: a quiet fill says it is chosen, and holding it down presses nothing in. */
+const PANEL_SEGMENT_CLASS_NAMES = {
+    selected: 'bg-choice-fill daw-forced-on text-choice',
+    idle: 'text-choice-idle hover:bg-choice-fill-hover hover:text-choice',
+} as const;
+
 /** The looks of `segment` and `row` that depend on whether the button is the selected one. */
-function selectionClassName(variant: string | null, props: ComponentProps<'button'>): string | undefined {
+function selectionClassName(
+    variant: string | null,
+    size: string | null,
+    props: ComponentProps<'button'>
+): string | undefined {
     const selected = isOn(props['aria-pressed']) || isOn(props['aria-checked']) || isOn(props['aria-selected']);
+    if (variant === 'segment' && size === 'panel-segment') {
+        return cn(SEGMENT_LABEL, selected ? PANEL_SEGMENT_CLASS_NAMES.selected : PANEL_SEGMENT_CLASS_NAMES.idle);
+    }
     if (variant === 'segment') {
         return cn(
             SEGMENT_LABEL,
@@ -150,7 +171,9 @@ function Button({
             data-size={size}
             className={cn(
                 buttonVariants({ variant, size, fullWidth, grow }),
-                selectionClassName(variant, props),
+                selectionClassName(variant, size, props),
+                // After the looks, whose text size would otherwise drop it from the merged classes.
+                size === 'panel-segment' && 'leading-[1.3]',
                 className
             )}
             {...props}

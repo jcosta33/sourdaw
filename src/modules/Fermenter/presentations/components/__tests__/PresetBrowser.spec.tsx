@@ -1,11 +1,38 @@
-import { type ComponentProps } from 'react';
-
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
-import { PresetBrowser } from '../PresetBrowser';
+import { DevicePresetSlot } from '#/components/daw/DevicePresetSlot';
+
+import { usePresetFilter } from '../../hooks/usePresetFilter';
+import { PresetBrowser as FilteredPresetBrowser } from '../PresetBrowser';
 
 type Preset = { id: string; name: string; category: string; tags?: string[] };
+
+type BrowserWithFilterProps = {
+    userPatches: Array<{ id: string; name: string }>;
+    presets: Preset[];
+    currentPresetId: string | null;
+    onLoadPreset: (presetId: string) => void;
+    onStepPreset: (presetId: string) => void;
+};
+
+/** The list and the preset slot's keys with one filter between them, held as the panel holds it. */
+function PresetBrowser({ onStepPreset, ...props }: BrowserWithFilterProps) {
+    const { filter, canStep, stepPreset } = usePresetFilter({ ...props, onStepPreset });
+    return (
+        <>
+            <DevicePresetSlot
+                name="Current"
+                previousLabel="Previous preset"
+                nextLabel="Next preset"
+                onPrevious={() => stepPreset(-1)}
+                onNext={() => stepPreset(1)}
+                disabled={!canStep}
+            />
+            <FilteredPresetBrowser {...props} filter={filter} />
+        </>
+    );
+}
 
 const FIXTURE_PRESETS: Preset[] = [
     { id: 'p1', name: 'Fermenter — Lead One', category: 'lead', tags: ['analog', 'warm'] },
@@ -14,7 +41,7 @@ const FIXTURE_PRESETS: Preset[] = [
     { id: 'p4', name: 'Fermenter — Lead FM', category: 'lead', tags: ['fm'] },
 ];
 
-function defaultProps(overrides: Partial<ComponentProps<typeof PresetBrowser>> = {}) {
+function defaultProps(overrides: Partial<BrowserWithFilterProps> = {}): BrowserWithFilterProps {
     return {
         userPatches: [{ id: 'u1', name: 'My Patch' }],
         presets: FIXTURE_PRESETS,

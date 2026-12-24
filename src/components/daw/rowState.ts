@@ -13,10 +13,10 @@ const PLAIN_ROW_CLASS_NAMES = {
     idle: 'text-foreground',
 } as const;
 
-// A pick-one list: the chosen row is pressed into the sheet and its label is bright; the rest sit flat.
+// A pick-one list: the chosen row lies flat with a quiet fill and its label is bright; the rest have no fill.
 // Forced colours draw the chosen row's Highlight foot over it; an idle row is left as it is.
 export const PICK_ONE_ROW_CLASS_NAMES = {
-    selected: 'daw-recess daw-forced-on text-choice',
+    selected: 'bg-choice-fill daw-forced-on text-choice',
     idle: 'text-choice-idle',
 } as const;
 

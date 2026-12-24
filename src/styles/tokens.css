@@ -101,6 +101,11 @@
     --color-accent-rose: #c06070;
     --color-accent-indigo: #4a60a0;
 
+    /* A device's own colour, as its window marks it. */
+    --color-device-gluten: #b5a9cf;
+    --color-device-fermenter: #9dbb9d;
+    --color-device-toaster: #d1a87f;
+
     /* == Layer 5: Borders, Text and Seams == */
     --color-border-hairline: rgba(255, 238, 214, 0.035);
     --color-border-soft: rgba(255, 238, 214, 0.08);
@@ -120,7 +125,7 @@
     --color-recess-cut: #000000;
     /* A groove cut into a sheet: the dark line, and the faint light it catches beside it. */
     --color-groove-cut: #000000;
-    --color-groove-light: rgba(255, 238, 214, 0.06);
+    --color-groove-light: rgba(255, 238, 214, 0.05);
     --color-cast-shadow: rgba(0, 0, 0, 0.8);
     /* Sheet edge and drop shadows of menus, dialogs and tooltips (fitted to the sheet simulation). */
     --shadow-plate-edge: inset 0 0 0 1px var(--color-edge-sheet);
@@ -148,6 +153,9 @@
     /* For picking one of several (tools, tabs, segments): the label of the chosen one and of the others. */
     --color-choice: #f0ece7;
     --color-choice-idle: #88837d;
+    /* The quiet fill under a chosen one that lies flat, and half of it under the pointer. */
+    --color-choice-fill: rgba(255, 238, 214, 0.06);
+    --color-choice-fill-hover: rgba(255, 238, 214, 0.03);
     /* The flat line round an empty checkbox or radio, so it can be found; only those two use it. */
     --color-choice-edge: #76716c;
 
@@ -455,6 +463,8 @@
 
     --color-choice: #171411;
     --color-choice-idle: #6c635b;
+    --color-choice-fill: rgba(60, 40, 20, 0.08);
+    --color-choice-fill-hover: rgba(60, 40, 20, 0.04);
     --color-choice-edge: #776e66;
 
     /* A light lamp is read through its dark socket, which the file draws round it. */
@@ -491,6 +501,10 @@
     --color-accent-yellow-green: #5c641f;
     --color-accent-rose: #72303f;
     --color-accent-indigo: #36437b;
+
+    --color-device-gluten: #55486e;
+    --color-device-fermenter: #375638;
+    --color-device-toaster: #6e4514;
 
     --color-state-record: #af1d24;
     --color-state-clip: #8c2a6c;

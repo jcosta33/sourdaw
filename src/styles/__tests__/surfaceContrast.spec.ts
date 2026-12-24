@@ -93,6 +93,15 @@ describe.each(THEMES)('%s surface contrast', (theme) => {
     });
 });
 
+describe.each(THEMES)('%s device window marks', (theme) => {
+    it.each(['gluten', 'fermenter', 'toaster'])('keeps the %s mark at 3:1 or better on its sheet', (device) => {
+        const mark = readThemeToken(theme, `--color-device-${device}`);
+        for (const backdrop of surfaceBackdrops(theme, 'daw-floating-surface')) {
+            expect(contrastRatio(mark, backdrop), `${device} on ${backdrop}`).toBeGreaterThanOrEqual(3);
+        }
+    });
+});
+
 describe('text weights', () => {
     const weightTokens = [...darkDeclarations, ...lightDeclarations].filter(([name]) =>
         name.startsWith('--font-weight-')
