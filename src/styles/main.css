@@ -528,6 +528,76 @@
         var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
 }
 
+/* The fader's cap. The line is the top layer, over the shaded sides; a caller's tone sets `--fader-line`. */
+@utility daw-fader-cap {
+    background:
+        linear-gradient(
+            180deg,
+            transparent 13.5px,
+            var(--fader-line, var(--color-fader-cap-line)) 0 14.5px,
+            transparent 0
+        ),
+        linear-gradient(
+            90deg,
+            var(--color-fader-cap-side),
+            transparent 1px calc(100% - 1px),
+            var(--color-fader-cap-side)
+        ),
+        linear-gradient(
+            180deg,
+            var(--color-fader-cap-crown) 0,
+            var(--color-fader-cap-bevel) 1.75px,
+            var(--color-fader-cap-shoulder) 2.75px,
+            var(--color-fader-cap-mid) 14px,
+            var(--color-fader-cap-lower) 25px,
+            var(--color-fader-cap-chamfer) 25.75px,
+            var(--color-fader-cap-heel) 26.75px,
+            var(--color-fader-cap-foot) 28px
+        );
+    --tw-shadow: var(--shadow-fader-cap);
+    box-shadow:
+        var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000),
+        var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+    /* Forced colours drop the shadow: an outline and the line are the cap. The line sits inside the border. */
+    @media (forced-colors: active) {
+        border: 1px solid CanvasText;
+        background: linear-gradient(180deg, transparent 12.5px, CanvasText 0 13.5px, transparent 0);
+    }
+}
+
+@utility daw-fader-slot {
+    background-color: var(--color-fader-slot);
+    --tw-shadow: var(--shadow-fader-slot);
+    box-shadow:
+        var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000),
+        var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+    @media (forced-colors: active) {
+        border: 1px solid CanvasText;
+    }
+}
+
+/* A pair of marks, one each side of the slot, painted by one element as wide as the pair. */
+@utility daw-fader-tick {
+    --mark: var(--color-fader-tick);
+    width: 28px;
+    height: 1px;
+    background: linear-gradient(90deg, var(--mark) 7px, transparent 0 21px, var(--mark) 0);
+    @media (forced-colors: active) {
+        --mark: CanvasText;
+    }
+}
+
+/* The longer pair at unity. */
+@utility daw-fader-mark {
+    --mark: var(--color-fader-mark);
+    width: 34px;
+    height: 1px;
+    background: linear-gradient(90deg, var(--mark) 11px, transparent 0 23px, var(--mark) 0);
+    @media (forced-colors: active) {
+        --mark: CanvasText;
+    }
+}
+
 @utility daw-knob-cap {
     background:
         radial-gradient(

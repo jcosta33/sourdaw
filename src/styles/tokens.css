@@ -190,15 +190,22 @@
     --color-cap-mid: #3b352f;
     --color-cap-high: #6a6056;
     --color-cap-pointer: #ffeed6;
-    /* The fader's slot, darkest at its cut left edge and top, and the face of the cap that rides in it. */
-    --color-fader-slot-cut: #000000;
-    --color-fader-slot-floor: #040303;
-    --color-fader-slot-lip: #25221f;
-    --color-fader-cap-top: #1b1815;
-    --color-fader-cap-upper: #3c362f;
-    --color-fader-cap-lower: #443d35;
-    --color-fader-cap-bottom: #645a4f;
-    --color-fader-cap-cut: rgba(0, 0, 0, 0.8);
+    /* The fader: a slot, marks either side of it, and a copper cap with a line, lit from above. */
+    --color-fader-slot: #040303;
+    --color-fader-mark: #d9c7ac;
+    --color-fader-tick: rgba(255, 238, 214, 0.2);
+    --color-fader-cap-line: #6bb3b4;
+    --color-fader-cap-side: rgba(0, 0, 0, 0.65);
+    --color-fader-cap-crown: #5c3721;
+    --color-fader-cap-bevel: #865234;
+    --color-fader-cap-shoulder: #5e3822;
+    --color-fader-cap-mid: #6e432a;
+    --color-fader-cap-lower: #855234;
+    --color-fader-cap-chamfer: #6b4128;
+    --color-fader-cap-heel: #442717;
+    --color-fader-cap-foot: #341d10;
+    --shadow-fader-slot: var(--shadow-recess);
+    --shadow-fader-cap: 0 2px 2px -1px #000000;
     /* The top edge of a switch's moving part, which alone sets it off from its inlay. */
     --color-switch-edge: #a89c8d;
     /* A key that is on: how strong the light under it is, and how much of that light its label keeps
@@ -472,14 +479,22 @@
     --color-cap-mid: #c9bfb1;
     --color-cap-high: #e4dccf;
     --color-cap-pointer: #292521;
-    --color-fader-slot-cut: #b9afa1;
-    --color-fader-slot-floor: #ded8cf;
-    --color-fader-slot-lip: #ece7df;
-    --color-fader-cap-top: #b3a899;
-    --color-fader-cap-upper: #c9bfb1;
-    --color-fader-cap-lower: #d1c8bb;
-    --color-fader-cap-bottom: #e4dccf;
-    --color-fader-cap-cut: rgba(70, 55, 40, 0.34);
+    --color-fader-slot: #6d655c;
+    --color-fader-mark: #3a3029;
+    --color-fader-tick: rgba(48, 42, 36, 0.38);
+    --color-fader-cap-line: #a4dcdc;
+    --color-fader-cap-side: rgba(48, 24, 10, 0.5);
+    --color-fader-cap-crown: #643c25;
+    --color-fader-cap-bevel: #b8734a;
+    --color-fader-cap-shoulder: #7a4b2f;
+    --color-fader-cap-mid: #955c3b;
+    --color-fader-cap-lower: #b06d47;
+    --color-fader-cap-chamfer: #895436;
+    --color-fader-cap-heel: #5d3822;
+    --color-fader-cap-foot: #492a19;
+    --shadow-fader-slot:
+        inset 0 1.5px 0.5px rgba(38, 28, 20, 0.7), 0 -0.5px 0 rgba(58, 46, 34, 0.2), 0 0.5px 0 rgba(255, 254, 250, 0.4);
+    --shadow-fader-cap: 0 2px 2px -0.5px rgba(48, 30, 16, 0.55);
     --color-switch-edge: #6b6158;
     --key-light-strength: 10%;
     --key-label-tone: 80%;

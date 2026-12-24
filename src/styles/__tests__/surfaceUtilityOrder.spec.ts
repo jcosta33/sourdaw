@@ -47,6 +47,11 @@ const surfaces = [
     ['daw-knob-cap', 'shadowOnly'],
     // The lamp line is an image over whatever fill the key has, which a fill class therefore keeps.
     ['daw-lamp-line', 'shadowOnly'],
+    // The fader draws these itself: a cap and marks painted as images, and a slot with a floor of its own.
+    ['daw-fader-cap', 'shadowOnly'],
+    ['daw-fader-slot', 'recolouredBorderless'],
+    ['daw-fader-tick', 'fullyRecoloured'],
+    ['daw-fader-mark', 'fullyRecoloured'],
 ] as const;
 
 type Winner = 'class' | 'surface';

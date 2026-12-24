@@ -26,6 +26,7 @@ import {
     tokenColor,
     type Painted,
 } from '../testing/controlSurfaces';
+import { faderCapLine } from '../testing/faderCapLine';
 import { contrastRatio, readThemeToken, THEMES, type Theme } from '../testing/themeTokens';
 
 const KEY_VARIANTS = ['default', 'secondary', 'surface', 'transport', 'outline', 'danger', 'destructive'] as const;
@@ -307,26 +308,14 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
         expect(shortfalls(theme, tokenColor(theme, '--color-state-record'), [floor], 3)).toEqual([]);
     });
 
-    it("keeps the fader's cap line at 3:1 or better against every shade of its own cap face", () => {
-        const { container } = render(createElement(Fader, { value: 0.5, onChange: () => undefined }));
+    it.each(CHIP_TONES)("keeps the %s fader's cap line at 3:1 or better on the shades it lies on", (tone) => {
+        const { container } = render(createElement(Fader, { value: 0.5, onChange: () => undefined, tone }));
         const face = container.querySelector('[data-role="fader-cap"] > div');
-        const line = face?.firstElementChild;
-        if (face === null || line === null || line === undefined) {
-            throw new Error('The Fader draws no cap face with a line on it');
+        if (face === null) {
+            throw new Error('The Fader draws no cap face');
         }
-        // At rest and held, both read from the classes that paint them.
-        const stops = Array.from(face.classList)
-            .filter((name) => name.includes('[background:'))
-            .flatMap((name) => Array.from(name.matchAll(/var\((--[\w-]+)\)/gu), (match) => match[1] ?? ''));
-        const lineTokens = Array.from(line.classList, (name) => /^bg-\[var\((--[\w-]+)\)\]$/u.exec(name)?.[1]).filter(
-            (token) => token !== undefined
-        );
-        const [lineToken, ...others] = lineTokens;
-        if (stops.length < 2 || lineToken === undefined || others.length > 0) {
-            throw new Error('Cannot tell what the fader cap paints');
-        }
-        const surfaces = [...new Set(stops)].map((stop) => tokenColor(theme, stop));
+        const { line, surfaces } = faderCapLine(theme, face);
 
-        expect(shortfalls(theme, tokenColor(theme, lineToken), surfaces, 3)).toEqual([]);
+        expect(shortfalls(theme, line, surfaces, 3)).toEqual([]);
     });
 });
