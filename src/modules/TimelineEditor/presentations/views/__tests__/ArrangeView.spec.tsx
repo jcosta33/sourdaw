@@ -33,7 +33,11 @@ const preferencesMocks = vi.hoisted(() => ({
 
 // What a case puts in a store, over the fallback the view would otherwise read.
 const storeValues = vi.hoisted(() => new Map<unknown, unknown>());
-const chordPickerMocks = vi.hoisted(() => ({ openChordPicker: vi.fn() }));
+const chordPickerMocks = vi.hoisted(() => ({
+    openChordPicker: vi.fn(),
+    menuOpenerRef: { current: null },
+    setShowAddMenu: vi.fn(),
+}));
 
 vi.mock('#/infra/store/useStore', () => ({
     useStore: vi.fn((store: { value: unknown }, fallback?: unknown) => {
@@ -45,7 +49,11 @@ vi.mock('#/infra/store/useStore', () => ({
 }));
 
 vi.mock('../Timeline/chordTrack/useChordTrackController', () => ({
-    useChordTrackController: () => ({ showAddMenu: false }),
+    useChordTrackController: () => ({
+        showAddMenu: false,
+        menuOpenerRef: chordPickerMocks.menuOpenerRef,
+        setShowAddMenu: chordPickerMocks.setShowAddMenu,
+    }),
     openChordPicker: chordPickerMocks.openChordPicker,
 }));
 
@@ -819,7 +827,8 @@ describe('ArrangeView', () => {
 
         fireEvent.click(key);
 
-        expect(chordPickerMocks.openChordPicker).toHaveBeenCalledWith({ showAddMenu: false }, key);
+        const { menuOpenerRef, setShowAddMenu } = chordPickerMocks;
+        expect(chordPickerMocks.openChordPicker).toHaveBeenCalledWith({ menuOpenerRef, setShowAddMenu }, key);
         expect(screen.queryByTestId('chord-track-lane')).not.toBeInTheDocument();
     });
 

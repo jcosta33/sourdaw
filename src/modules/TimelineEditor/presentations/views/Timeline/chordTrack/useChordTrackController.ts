@@ -177,7 +177,10 @@ export const useChordTrackController = (options: ChordTrackControllerOptions): C
 };
 
 /** Opens the chord picker for a control outside the lane, which gets the focus back when it closes. */
-export const openChordPicker = (controller: ChordTrackController, opener: HTMLElement | null): void => {
+export const openChordPicker = (
+    controller: Pick<ChordTrackController, 'menuOpenerRef' | 'setShowAddMenu'>,
+    opener: HTMLElement | null
+): void => {
     controller.menuOpenerRef.current = opener;
     controller.setShowAddMenu(true);
 };

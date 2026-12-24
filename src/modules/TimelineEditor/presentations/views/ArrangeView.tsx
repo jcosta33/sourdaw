@@ -26,6 +26,8 @@ export const ArrangeView = (): ReactElement => {
         scrollX: state.scrollX,
         viewportWidth: layout.viewportWidth,
     });
+    // Only these two, so that the track list's "Add chord" stays the same while the timeline scrolls.
+    const { menuOpenerRef, setShowAddMenu } = chordPicker;
     if (!layout.hasUserTracks) {
         return (
             <ArrangeFrame className="relative">
@@ -67,7 +69,7 @@ export const ArrangeView = (): ReactElement => {
                     <TrackListView
                         style={{ width: displayedTrackListWidth, minWidth: displayedTrackListWidth }}
                         extraHeaderHeight={trackListChromeHeight}
-                        onAddChord={(opener) => openChordPicker(chordPicker, opener)}
+                        onAddChord={(opener) => openChordPicker({ menuOpenerRef, setShowAddMenu }, opener)}
                     />
                     <ResizeHandle
                         overlay

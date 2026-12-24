@@ -25,7 +25,7 @@ vi.mock('../ArrangeView/useArrangeViewState', () => ({
     }),
 }));
 vi.mock('../Timeline/chordTrack/useChordTrackController', () => ({
-    useChordTrackController: () => null,
+    useChordTrackController: () => ({ menuOpenerRef: { current: null }, setShowAddMenu: vi.fn() }),
     openChordPicker: vi.fn(),
 }));
 vi.mock('../ArrangeView/useArrangeViewLayout', () => ({
