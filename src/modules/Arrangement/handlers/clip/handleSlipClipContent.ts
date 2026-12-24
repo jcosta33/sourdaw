@@ -60,20 +60,21 @@ function shouldReportMidiSlipConflict(
     );
 }
 
-function isUnguardedMidiSlipReplay(action: SlipAction, context?: HandlerValidationContext): boolean {
+function isUnguardedSlipReplay(action: SlipAction, context?: HandlerValidationContext): boolean {
     // Declaring `canReportConflict: true` admits `slipClipContent` as an undo
-    // step-over target (#2881). Recorded MIDI inverses written before
-    // `expectedOffset` existed cannot prove the live offset or note positions
-    // still match, so replay must refuse them instead of overwriting state.
+    // step-over target (#2881). Modern audio slips emit `restoreAudioClipSlip`
+    // for replay and `storedOffset` only reads `midiOffsetBeats`, so legacy
+    // audio slip inverses and unguarded legacy MIDI inverses written before
+    // `expectedOffset` existed cannot prove live state still matches and must
+    // be refused instead of overwriting it.
     return (
         context?.replaysRecordedHistory === true &&
-        action.payload.clipType === 'midi' &&
-        action.payload.expectedOffset === undefined
+        (action.payload.clipType === 'audio' || action.payload.expectedOffset === undefined)
     );
 }
 
 function canExecute(action: SlipAction, context?: HandlerValidationContext): boolean {
-    if (isUnguardedMidiSlipReplay(action, context)) {
+    if (isUnguardedSlipReplay(action, context)) {
         return false;
     }
     const guardHolds =
@@ -86,7 +87,7 @@ export const handleSlipClipContent = createHandler<'slipClipContent'>({
     canReportConflict: true,
     canReapplyAfterDivergence: (action) => action.payload.expectedOffset !== undefined,
     validate: (action, context) =>
-        !isUnguardedMidiSlipReplay(action, context) &&
+        !isUnguardedSlipReplay(action, context) &&
         admitsBatchClipEdit(action, action.payload.expectedOffset !== undefined, context) &&
         (action.payload.expectedOffset === undefined ||
             storedOffset(action.payload.clipId, context) === action.payload.expectedOffset),
