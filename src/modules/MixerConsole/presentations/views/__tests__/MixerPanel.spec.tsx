@@ -222,7 +222,7 @@ describe('MixerPanel', () => {
     it('closes the snapshot key when the last snapshot is deleted', async () => {
         const { getMixerSnapshots } = await import('#/modules/Arrangement/useCases');
         vi.mocked(getMixerSnapshots)
-            .mockReturnValueOnce([{ id: 'snap-1', name: 'Snapshot 1' }])
+            .mockReturnValueOnce([{ id: 'snap-1', name: 'Snapshot 1', createdAt: 0, channels: [] }])
             .mockReturnValueOnce([]);
 
         render(<MixerPanel />);
