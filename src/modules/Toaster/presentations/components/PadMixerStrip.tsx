@@ -14,7 +14,7 @@ import { type StartFaderDrag } from './useFaderDrag';
 
 // Drawn 19 by 18. The pseudo element makes 24 by 24 to hit: each key reaches 4px outward and 1px into the
 // 2px between them, so the two areas meet and never overlap.
-const KEY_CLASS_NAME = 'h-[18px] w-[19px] rounded-micro font-[450] leading-none after:-inset-y-[3px]';
+const KEY_CLASS_NAME = 'h-[18px] w-[19px] rounded-micro font-[450] after:-inset-y-[3px]';
 
 type PadMixerStripProps = {
     pad: PadState;
