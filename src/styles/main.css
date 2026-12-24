@@ -498,6 +498,10 @@
     box-shadow:
         var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000),
         var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+    /* Forced colours drop the gradients and shadows, which would leave no knob. */
+    @media (forced-colors: active) {
+        border: 1px solid CanvasText;
+    }
 }
 
 @utility grinder-faceplate {

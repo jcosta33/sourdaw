@@ -48,6 +48,7 @@ const css = compiler.build([
     ...thumbRings,
     ...outlineDroppers,
     ...focusOutlines,
+    'daw-knob-cap',
 ]);
 
 function positionOf(className: string): number {
@@ -106,4 +107,13 @@ describe('control states', () => {
             expect(positionOf(className)).toBeGreaterThan(positionOf('hover:daw-brass-hover'));
         }
     );
+});
+
+// Forced colours drop the gradients and shadows that are all there is of a knob.
+describe('knob under forced colours', () => {
+    it('draws the cap with a border', () => {
+        const forced = /@media \(forced-colors: active\) \{([^{}]*)\}/u.exec(ruleOf('daw-knob-cap'))?.[1];
+
+        expect(forced).toContain('border: 1px solid CanvasText;');
+    });
 });
