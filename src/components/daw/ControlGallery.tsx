@@ -145,6 +145,17 @@ function PresetSlotGallery(): ReactElement {
                 nextLabel="Next unavailable preset"
                 disabled
             />
+            {['Pattern A1', 'Breakbeat with ghost notes'].map((name) => (
+                <DevicePresetSlot
+                    key={name}
+                    width="compact"
+                    name={name}
+                    onPrevious={() => {}}
+                    onNext={() => {}}
+                    previousLabel={`Previous before ${name}`}
+                    nextLabel={`Next after ${name}`}
+                />
+            ))}
         </GallerySection>
     );
 }
