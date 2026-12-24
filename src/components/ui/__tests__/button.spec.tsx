@@ -118,6 +118,30 @@ describe('Button', () => {
         expect(button).toHaveClass('aria-pressed:daw-lamp-line');
     });
 
+    // A toggle is `ghost` off and `secondary` on, so anything that differs in its box moves its neighbours.
+    it.each(
+        (['default', 'xs', 'sm', 'lg', 'icon', 'icon-xs', 'icon-sm', 'icon-wide'] as const).flatMap((size) =>
+            [undefined, 'px-2'].map((className) => ({ size, className }))
+        )
+    )('keeps a $size key with $className the same width when it is turned on', ({ size, className }) => {
+        render(
+            <>
+                <Button type="button" variant="ghost" size={size} className={className} aria-pressed={false}>
+                    Fold
+                </Button>
+                <Button type="button" variant="secondary" size={size} className={className} aria-pressed>
+                    Fold
+                </Button>
+            </>
+        );
+        const boxOf = (pressed: boolean): string[] =>
+            Array.from(screen.getByRole('button', { name: 'Fold', pressed }).classList)
+                .filter((name) => /^(?:p[xytblr]?-|border(?:-|$)|[wh]-|size-|gap-)/u.test(name))
+                .toSorted();
+
+        expect(boxOf(false)).toEqual(boxOf(true));
+    });
+
     it('draws a pressed primary button pressed in, unless it is disabled', () => {
         render(
             <Button type="button" variant="primary" aria-pressed>

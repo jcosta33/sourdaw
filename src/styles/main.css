@@ -333,6 +333,14 @@
 /* ── Control utilities ──────────────────────────────────────────────────── */
 /* Each shadow goes through `--tw-shadow` and Tailwind's own composition, so a focus ring utility adds to
  * the recess instead of replacing it, whichever of the two rules comes last. */
+/* A ghost key draws no edge until forced colours, where it needs the one a key has. Unprefixed, so the
+ * thicker foot of a key that is on comes after it and wins. */
+@utility daw-ghost-edge {
+    @media (forced-colors: active) {
+        border: 1px solid ButtonBorder;
+    }
+}
+
 /* An idle key: a flat face level with its sheet, told from it by the seam. */
 @utility daw-key {
     @apply daw-flush;
@@ -370,7 +378,8 @@
 }
 
 /* The lamp of a key that says by itself whether it is on: a dot before the label, dark while off so the
- * label never moves. It draws nothing on a key with no `aria-pressed`, or on one of several. `daw-lamp-over`
+ * label never moves. It draws nothing on a key with no `aria-pressed`, or on a radio or tab; a group of
+ * several that still uses `aria-pressed` keeps it. `daw-lamp-over`
  * is the same lamp above the icon of the tall transport keys. Written as plain rules, which the
  * stylesheet scanner reads, in the utilities layer so that their specificity settles the gap. */
 @layer utilities {

@@ -15,15 +15,15 @@ const sizes: [string, () => ReactElement, string[]][] = [
     ['Button sm', () => <Button size="sm">Key</Button>, ['h-[26px]', 'px-[9px]']],
     ['Button icon-sm', () => <Button size="icon-sm">Key</Button>, ['size-[26px]', 'p-0']],
     ['Button icon-wide', () => <Button size="icon-wide">Key</Button>, ['h-[26px]', 'w-[34px]', 'rounded-sm', 'p-0']],
-    // 28px high with 14px at each side: ghost, the one variant with a border of its own, has 13px inside it.
+    // 28px high with 14px at each side.
     ['Button default', () => <Button>Key</Button>, ['h-7', 'px-3.5']],
     ['outline Button default', () => <Button variant="outline">Key</Button>, ['h-7', 'px-3.5']],
     ['link Button default', () => <Button variant="link">Key</Button>, ['h-7', 'px-3.5']],
     ['primary Button default', () => <Button variant="primary">Key</Button>, ['h-7', 'px-3.5']],
-    ['ghost Button default', () => <Button variant="ghost">Key</Button>, ['h-7', 'px-[13px]']],
+    ['ghost Button default', () => <Button variant="ghost">Key</Button>, ['h-7', 'px-3.5']],
     ['Button xs', () => <Button size="xs">Key</Button>, ['h-5', 'px-[7px]']],
     ['Button lg', () => <Button size="lg">Key</Button>, ['h-10', 'px-[25px]']],
-    // Brass draws no border, so it takes the pixel like a flat key; ghost keeps one of its own.
+    // Brass and ghost draw no border, so they take the pixel like a flat key.
     [
         'primary Button sm',
         () => (
@@ -40,7 +40,7 @@ const sizes: [string, () => ReactElement, string[]][] = [
                 Key
             </Button>
         ),
-        ['h-[26px]', 'px-2'],
+        ['h-[26px]', 'px-[9px]'],
     ],
     ['LatchButton sm', () => <LatchButton size="sm">Key</LatchButton>, ['h-[26px]', 'px-[7px]']],
     ['LatchButton md', () => <LatchButton size="md">Key</LatchButton>, ['h-8', 'px-[13px]']],

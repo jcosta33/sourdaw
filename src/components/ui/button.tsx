@@ -29,8 +29,8 @@ const ON_LINE =
 // The variants drawn as flat keys. A flat key has no border, so where its width comes from padding the
 // pixel a border used to take on each side is added to the padding.
 const KEY_VARIANTS = ['default', 'secondary', 'surface', 'transport', 'outline', 'danger', 'destructive'] as const;
-/** The variants drawn with no border, the brass key among them. */
-const FLAT_VARIANTS = [...KEY_VARIANTS, 'primary'] as const;
+/** The variants drawn with no border, the brass and ghost keys among them: a key turned on keeps its width. */
+const FLAT_VARIANTS = [...KEY_VARIANTS, 'ghost', 'primary'] as const;
 /** The variants that can be on or off, so can carry a lamp. The brass main key never does. */
 const LAMP_VARIANTS = [...KEY_VARIANTS, 'ghost'] as const;
 
@@ -45,7 +45,7 @@ const buttonVariants = cva(
                 destructive: DANGER_KEY,
                 outline: NEUTRAL_KEY,
                 secondary: `${NEUTRAL_KEY} ${OPEN_KEY}`,
-                ghost: `border border-transparent ${FLAT}`,
+                ghost: `daw-ghost-edge ${FLAT}`,
                 link: 'text-accent-cyan underline-offset-4 hover:underline',
 
                 // --- DAW Specific Custom Variants ---
@@ -72,8 +72,6 @@ const buttonVariants = cva(
             },
         },
         compoundVariants: [
-            // Ghost draws a border, which takes one of the 14 pixels at each side.
-            { variant: 'ghost', size: 'default', class: 'px-[13px]' },
             { variant: [...FLAT_VARIANTS], size: 'xs', class: 'px-[7px]' },
             { variant: [...FLAT_VARIANTS], size: 'sm', class: 'px-[9px]' },
             { variant: [...FLAT_VARIANTS], size: 'lg', class: 'px-[25px]' },

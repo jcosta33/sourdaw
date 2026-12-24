@@ -55,6 +55,8 @@ const surfaces = [
     ['daw-bulb', 'recolouredBorderless'],
     // A lit LED's lamp and socket. Its rim is the LED's own border class.
     ['daw-led', 'recolouredBorderless'],
+    // A ghost key's edge. It declares nothing outside forced colours, where its system colour stands.
+    ['daw-ghost-edge', 'fixed'],
 ] as const;
 
 type Winner = 'class' | 'surface';
