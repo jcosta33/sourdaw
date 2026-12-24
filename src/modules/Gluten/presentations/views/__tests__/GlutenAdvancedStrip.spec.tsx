@@ -159,6 +159,15 @@ describe('the Advanced knobs', () => {
         expect(knob('Color')).toHaveAttribute('aria-valuetext', '0.010');
     });
 
+    it('move VCA type a whole step on a fine key press', async () => {
+        renderAdvanced({ topology: VCA, vcaType: 1 });
+
+        fireEvent.keyDown(knob('VCA type'), { key: 'ArrowUp', shiftKey: true });
+
+        await waitFor(() => expect(savedGlutenValue('vcaType')).toBe(2));
+        expect(undoStepCount()).toBe(1);
+    });
+
     it.each(KNOBS)('lets $name be heard while dragged and saves it once on release', async (row) => {
         renderAdvanced({ topology: row.type, [row.param]: row.from });
         const control = knob(row.name);
@@ -266,7 +275,9 @@ describe('printed words beside refused keys', () => {
 
         expect(key(keyName)).toHaveAttribute('aria-disabled', 'true');
         expect(key(keyName)).toHaveClass('aria-disabled:opacity-45');
-        expect(screen.getByText(text, { selector: 'p, span:not(.sr-only)' })).not.toHaveClass('opacity-45');
+        const words = screen.getByText(text, { selector: 'p, span:not(.sr-only)' });
+        expect(words).not.toHaveClass('opacity-45');
+        expect(words.closest('.opacity-45')).toBeNull();
     });
 
     it('print Recovery once before its keys', () => {
@@ -277,10 +288,14 @@ describe('printed words beside refused keys', () => {
 });
 
 describe('the Character stages', () => {
+    /** A headed stage takes its name from the heading, and a lone one carries its own. */
     function stageNames(): (string | null)[] {
         return within(character())
             .getAllByRole('group')
-            .map((group) => group.getAttribute('aria-label'))
+            .map((group) => {
+                const heading = document.getElementById(group.getAttribute('aria-labelledby') ?? '');
+                return heading?.textContent ?? group.getAttribute('aria-label');
+            })
             .filter((name) => name !== null && /^(?:Primary|Stage two|VCA$|Opto$|FET$|Diode$)/u.test(name));
     }
 
@@ -290,6 +305,15 @@ describe('the Character stages', () => {
         expect(stageNames()).toEqual(['Primary — FET', 'Stage two — VCA']);
         expect(within(character()).getByText('Primary — FET')).toBeVisible();
         expect(within(character()).getByText('Stage two — VCA')).toBeVisible();
+    });
+
+    it('name a headed stage by its heading alone', () => {
+        renderAdvanced({ topology: FET, blendTopology: VCA, blendAmount: 0.5 });
+
+        const group = within(character()).getByRole('group', { name: 'Primary — FET' });
+
+        expect(group).not.toHaveAttribute('aria-label');
+        expect(group).toHaveAttribute('aria-labelledby', within(character()).getByText('Primary — FET').id);
     });
 
     it('stand alone without a heading when both name one type', () => {
