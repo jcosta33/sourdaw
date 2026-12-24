@@ -14,7 +14,6 @@ import { DawKeySlot } from '#/components/daw/DawKeySlot';
 import { Grid, Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '#/components/ui/dialog';
-import { Input } from '#/components/ui/input';
 import { logger } from '#/infra/logger/appLogger';
 import { useStore } from '#/infra/store/useStore';
 import {
@@ -1235,7 +1234,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                     <DawDialogSection title="Tail" detail="Extra seconds so reverb/delay can ring out.">
                         <Row gap={3}>
                             <Row gap={2}>
-                                <Input
+                                <DawCompactInput
                                     type="number"
                                     min={0}
                                     max={MAX_MANUAL_TAIL_SECONDS}
@@ -1249,7 +1248,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                         }
                                     }}
                                     aria-label="Tail seconds"
-                                    className="h-auto w-20 rounded-md border border-border-hairline bg-surface-well px-2 py-1 text-xs text-foreground disabled:opacity-40"
+                                    className="w-20"
                                 />
                                 <span className="text-dense text-muted-foreground">seconds</span>
                             </Row>

@@ -1,9 +1,9 @@
 import { type ReactElement } from 'react';
 
+import { DawCompactInput } from '#/components/daw/DawCompactInput';
 import { DawEyebrowLabel } from '#/components/daw/DawEyebrowLabel';
 import { DawKeySlot } from '#/components/daw/DawKeySlot';
 import { Button } from '#/components/ui/button';
-import { Input } from '#/components/ui/input';
 
 import { type ExportNormalization, MAX_EXPORT_TARGET_LUFS, MIN_EXPORT_TARGET_LUFS } from '../../models/ExportSettings';
 
@@ -33,7 +33,7 @@ const LoudnessField = ({
             {label}
         </label>
         <div className="flex items-center gap-2">
-            <Input
+            <DawCompactInput
                 id={id}
                 className="flex-1"
                 type="number"
