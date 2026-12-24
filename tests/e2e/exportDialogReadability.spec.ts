@@ -243,6 +243,7 @@ for (const theme of THEMES) {
             const readFormatContrast = async (format: Format, selected: boolean): Promise<void> => {
                 const tile = dialog.getByTestId(`export-format-${format.id}`);
                 await expect(tile).toHaveAttribute('aria-checked', String(selected));
+                await expect(tile.locator('*:not(:has(*))')).toHaveCount(2);
                 const label = tile.getByText(format.label, { exact: true });
                 const description = tile.getByText(format.description, { exact: true });
                 await expect(label).toHaveCount(1);
