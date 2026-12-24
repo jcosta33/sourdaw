@@ -448,6 +448,8 @@ export const Fader = ({
                 // capture with `pointercancel` instead of letting the drag scrub.
                 // The cap draws the focus ring: the root is only as wide as a caller makes it.
                 'outline-none',
+                // Half the cap's height, which is how far it stands past each end of the travel.
+                'my-[14px]',
                 className
             )}
             style={{ height }}
