@@ -127,6 +127,17 @@ describe('surface utility order', () => {
         expect(properties.filter((property) => !property.startsWith('--'))).toEqual([]);
     });
 
+    // Forced colours drop a background image, so a sheet's gradient needs a solid colour beneath it.
+    it.each(['daw-panel-surface', 'daw-floating-surface', 'daw-header-band'])(
+        'keeps %s opaque under its gradient',
+        (utility) => {
+            const body = new RegExp(`^@utility ${utility} \\{([\\s\\S]*?)\\n\\}`, 'mu').exec(mainStylesheet)?.[1] ?? '';
+            const background = /background:\s*([^;]+);/u.exec(body)?.[1] ?? '';
+
+            expect(background.trimEnd()).toMatch(/,\s*var\(--surface-base\)$/u);
+        }
+    );
+
     it.each(surfaces)(
         'settles %s against background, shadow, border and top-border colour classes',
         (surface, rule) => {

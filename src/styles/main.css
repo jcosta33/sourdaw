@@ -207,7 +207,7 @@
  * the other classes. `surfaceUtilityOrder.spec.ts` checks the result.
  */
 @utility daw-panel-surface {
-    background: linear-gradient(180deg, var(--surface-plate-top), var(--surface-base));
+    background: linear-gradient(180deg, var(--surface-plate-top), var(--surface-base)), var(--surface-base);
     border: 1px solid var(--color-border-soft);
     border-top-color: var(--color-border-soft);
     border-bottom-color: var(--color-border-soft);
@@ -224,7 +224,7 @@
 }
 
 @utility daw-floating-surface {
-    background: linear-gradient(180deg, var(--surface-plate-top), var(--surface-base));
+    background: linear-gradient(180deg, var(--surface-plate-top), var(--surface-base)), var(--surface-base);
     border: 1px solid var(--color-edge-sheet);
     border-top-color: var(--color-edge-sheet);
     box-shadow: var(--floating-surround);
@@ -241,7 +241,7 @@
 }
 
 @utility daw-header-band {
-    background: linear-gradient(180deg, var(--surface-plate-top) 0%, var(--surface-base) 100%);
+    background: linear-gradient(180deg, var(--surface-plate-top) 0%, var(--surface-base) 100%), var(--surface-base);
     box-shadow: 0 1px 0 var(--color-light-edge);
     border-top: 1px solid var(--color-border-soft);
     border-bottom: 1px solid var(--color-shadow-edge);
