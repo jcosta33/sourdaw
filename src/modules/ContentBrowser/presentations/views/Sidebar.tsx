@@ -1,6 +1,6 @@
 import { type CSSProperties, type ReactElement, useState, useRef } from 'react';
 
-import { Search, Music, FileAudio, Waves, Upload, X, Zap, FolderSync, Settings } from 'lucide-react';
+import { Search, Upload, X } from 'lucide-react';
 
 import { DawSearchInput } from '#/components/daw/DawSearchInput';
 import { DawTabStrip, getDawTabId } from '#/components/daw/DawTabStrip';
@@ -52,20 +52,20 @@ type SidebarProps = {
 const SAMPLE_LIBRARY: { id: string; name: string; category: string; duration: string }[] = [];
 
 const TAB_ITEMS = [
-    { id: 'instruments', label: 'Instruments', icon: Music },
-    { id: 'effects', label: 'Effects', icon: Waves },
-    { id: 'library', label: 'Library', icon: FileAudio },
-    { id: 'macros', label: 'Macros', icon: Zap },
-    { id: 'project', label: 'Project', icon: Settings },
+    { id: 'instruments', label: 'Instruments' },
+    { id: 'effects', label: 'Effects' },
+    { id: 'library', label: 'Library' },
+    { id: 'macros', label: 'Macros' },
+    { id: 'project', label: 'Project' },
 ] as const;
 
 const MAIN_TAB_ID_PREFIX = 'browser-tab';
 const LIBRARY_SUB_TAB_ID_PREFIX = 'browser-library-tab';
 
 const LIBRARY_SUB_TAB_ITEMS = [
-    { id: 'folders', label: 'Folders', icon: FolderSync },
-    { id: 'mine', label: 'Imported', icon: FileAudio },
-    { id: 'find', label: 'Find', icon: Search },
+    { id: 'folders', label: 'Folders' },
+    { id: 'mine', label: 'Imported' },
+    { id: 'find', label: 'Find' },
 ] as const;
 
 const SidebarContent = ({ style, onClose, panelActions }: SidebarProps): ReactElement => {
@@ -238,6 +238,8 @@ const SidebarContent = ({ style, onClose, panelActions }: SidebarProps): ReactEl
                     onChange={setLibSubTab}
                     className="shrink-0 px-2 pb-2"
                     scrollerClassName="gap-1"
+                    size="browser"
+                    equalWidth
                 />
                 {renderLibrarySubTab()}
             </>
@@ -278,6 +280,7 @@ const SidebarContent = ({ style, onClose, panelActions }: SidebarProps): ReactEl
                 }}
                 className="shrink-0 border-b border-border/20"
                 scrollerClassName="w-full"
+                size="browser"
             />
             {currentStack.length > 1 ? (
                 <RailBackBar

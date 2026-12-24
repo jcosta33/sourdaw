@@ -616,4 +616,27 @@ describe('DawTabStrip overflow affordance', () => {
         expect(screen.getByRole('tablist', { name: 'Letters' })).toBeInTheDocument();
         expect(screen.queryAllByRole('tab')).toHaveLength(0);
     });
+
+    it('keeps the regular strip at 25px tall with tabs at their natural width', () => {
+        renderStrip();
+
+        expect(tab('Alpha')).toHaveClass('h-[25px]', 'shrink-0');
+        expect(tab('Alpha')).not.toHaveClass('h-[26px]', 'flex-1', 'min-w-max');
+    });
+
+    it('makes the browser strip 26px tall and leaves its tabs at their natural width', () => {
+        renderStrip({ size: 'browser' });
+
+        expect(tab('Alpha')).toHaveClass('h-[26px]', 'shrink-0');
+        expect(tab('Alpha')).not.toHaveClass('h-[25px]', 'flex-1');
+    });
+
+    it('shares the strip among equal tabs that never shrink below their label', () => {
+        renderStrip({ size: 'browser', equalWidth: true });
+
+        for (const name of ['Alpha', 'Beta', 'Gamma']) {
+            expect(tab(name)).toHaveClass('h-[26px]', 'flex-1', 'min-w-max');
+            expect(tab(name)).not.toHaveClass('shrink-0');
+        }
+    });
 });
