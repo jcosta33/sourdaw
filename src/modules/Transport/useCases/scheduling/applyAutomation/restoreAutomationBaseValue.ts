@@ -117,37 +117,32 @@ function deviceAcceptsAutomationParameter(
  * (#4789): no processing consumes their values, so nothing drives them and
  * nothing restores them.
  */
-function restoreTrackGainBaseValue(
-    trackId: string,
-    track: RestoreTargetTrack,
-    landTime: number,
-    memberLandTime?: (memberId: string) => number,
-    gainAutomationTrackIds?: Set<string>
-): void {
-    if (track.kind !== 'vca') {
-        // Dedicated `vcaGainNode` applies VCA scaling post-fader, so the track
-        // fader restores its own raw base gain directly.
-        scheduleTrackGain(trackId, track.gain, landTime);
-        return;
-    }
-    const multiplier = track.disabled ? 1 : track.gain;
-    for (const member of trackStore.value?.tracks ?? []) {
-        if (member.kind !== 'vca' && member.vcaGroupId === trackId) {
-            scheduleTrackVcaMultiplier(member.id, multiplier, memberLandTime ? memberLandTime(member.id) : landTime);
-        }
-    }
-    gainAutomationTrackIds?.add(trackId);
-}
-
-export function restoreAutomationBaseValue({
+function restoreTrackGainBaseValue({
     lane,
     track,
     landTime,
     memberLandTime,
     gainAutomationTrackIds,
 }: RestoreAutomationBaseValueInput): void {
+    if (track.kind !== 'vca') {
+        // Dedicated `vcaGainNode` applies VCA scaling post-fader, so the track
+        // fader restores its own raw base gain directly.
+        scheduleTrackGain(lane.trackId, track.gain, landTime);
+        return;
+    }
+    const multiplier = track.disabled ? 1 : track.gain;
+    for (const member of trackStore.value?.tracks ?? []) {
+        if (member.kind !== 'vca' && member.vcaGroupId === lane.trackId) {
+            scheduleTrackVcaMultiplier(member.id, multiplier, memberLandTime ? memberLandTime(member.id) : landTime);
+        }
+    }
+    gainAutomationTrackIds?.add(lane.trackId);
+}
+
+export function restoreAutomationBaseValue(input: RestoreAutomationBaseValueInput): void {
+    const { lane, track, landTime } = input;
     if (lane.parameterId === 'gain') {
-        restoreTrackGainBaseValue(lane.trackId, track, landTime, memberLandTime, gainAutomationTrackIds);
+        restoreTrackGainBaseValue(input);
         return;
     }
 
