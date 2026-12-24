@@ -311,13 +311,8 @@ export const handleSetDeviceParameter = createHandler<'setDeviceParameter'>({
             if (owner && runtimeRollbackValue !== undefined && (!runtimeAuthority || runtimeAuthority.isCurrent())) {
                 effects.unshift(() => {
                     try {
-                        updateDeviceParam(
-                            owner.id,
-                            action.payload.deviceId,
-                            action.payload.paramId,
-                            runtimeRollbackValue
-                        );
-                        for (const write of previousLinked) {
+                        const restored = { paramId: action.payload.paramId, engine: runtimeRollbackValue };
+                        for (const write of [restored, ...previousLinked]) {
                             updateDeviceParam(owner.id, action.payload.deviceId, write.paramId, write.engine);
                         }
                     } catch (error) {

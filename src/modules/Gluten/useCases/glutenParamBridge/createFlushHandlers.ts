@@ -24,8 +24,7 @@ export function createFlushHandlers(deps: BridgeDeps): CreateFlushHandlersOutput
             return;
         }
 
-        deps.updateDeviceParam(target.trackId, target.deviceId, entry.key, entry.value);
-        for (const { paramId, engine } of entry.linked ?? []) {
+        for (const { paramId, engine } of [{ paramId: entry.key, engine: entry.value }, ...(entry.linked ?? [])]) {
             deps.updateDeviceParam(target.trackId, target.deviceId, paramId, engine);
         }
     }

@@ -114,9 +114,8 @@ export function setDeviceParameter(
     if (!options.projectOnly) {
         // Update audio engine (non-blocking)
         const runtimeOwner: [] | [symbol] = options.runtimeOwner === undefined ? [] : [options.runtimeOwner];
-        updateDeviceParam(target.trackId, target.deviceId, paramId, clamped, ...runtimeOwner);
-        // After the parameter, which makes the engine derive its own.
-        for (const write of linked.writes) {
+        // The values set along go after the parameter, which makes the engine derive its own.
+        for (const write of [{ paramId, engine: clamped }, ...linked.writes]) {
             updateDeviceParam(target.trackId, target.deviceId, write.paramId, write.engine, ...runtimeOwner);
         }
     }
