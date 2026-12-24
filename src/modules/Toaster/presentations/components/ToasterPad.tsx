@@ -1,4 +1,4 @@
-import { type ReactElement } from 'react';
+import { type ReactElement, useId } from 'react';
 
 import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
@@ -41,7 +41,7 @@ function PadNameLine({ view }: { view: PadView }): ReactElement {
     );
 }
 
-function PadEngineLine({ view }: { view: PadView }): ReactElement {
+function PadEngineLine({ view, muteId }: { view: PadView; muteId: string }): ReactElement {
     return (
         <span className="absolute right-1.5 bottom-[7px] left-2 flex items-baseline justify-between gap-1 text-[11px]/[13px]">
             <span
@@ -54,38 +54,48 @@ function PadEngineLine({ view }: { view: PadView }): ReactElement {
             >
                 {getDrumEngineLabel(view.engineType)}
             </span>
-            {view.muted ? <span className={cn('shrink-0', QUIET_TEXT)}>Mute</span> : null}
+            {view.muted ? (
+                <span id={muteId} className={cn('shrink-0', QUIET_TEXT)}>
+                    Mute
+                </span>
+            ) : null}
         </span>
     );
 }
 
-export const ToasterPad = ({ index, view, struck, press }: ToasterPadProps): ReactElement => (
-    <Button
-        variant="bare"
-        size="bare"
-        type="button"
-        data-testid={`toaster-pad-${index}`}
-        className={cn(
-            'pad-tint toaster-pad relative block min-h-0 min-w-0 overflow-hidden rounded-sm text-left font-normal whitespace-normal text-text-secondary transition-[color] select-none hover:text-text-primary aria-pressed:text-text-primary',
-            'focus-visible:ring-0 focus-visible:outline-1 focus-visible:outline-ring focus-visible:outline-solid'
-        )}
-        style={padColorStyle(view.color)}
-        aria-label={view.label}
-        title={view.label}
-        aria-pressed={view.chosen}
-        data-struck={struck || undefined}
-        onClick={(event) => press.click(index, event)}
-        onMouseDown={(event) => press.mouseDown(index, event)}
-        onMouseUp={(event) => press.mouseUp(index, event)}
-        onMouseLeave={() => press.mouseLeave(index)}
-        onKeyDown={(event) => press.keyDown(index, event)}
-        onKeyUp={(event) => press.keyUp(index, event)}
-        onBlur={() => press.blur(index)}
-    >
-        <PadElement index={index} out={view.elementOut} isLevel={view.levelText !== null} />
-        <span data-pad-content="" className="absolute inset-0">
-            <PadNameLine view={view} />
-            <PadEngineLine view={view} />
-        </span>
-    </Button>
-);
+export const ToasterPad = ({ index, view, struck, press }: ToasterPadProps): ReactElement => {
+    const muteId = useId();
+
+    return (
+        <Button
+            variant="bare"
+            size="bare"
+            type="button"
+            data-testid={`toaster-pad-${index}`}
+            className={cn(
+                'pad-tint toaster-pad relative block min-h-0 min-w-0 overflow-hidden rounded-sm text-left font-normal whitespace-normal text-text-secondary transition-[color] select-none hover:text-text-primary aria-pressed:text-text-primary',
+                'focus-visible:ring-0 focus-visible:outline-1 focus-visible:outline-ring focus-visible:outline-solid'
+            )}
+            style={padColorStyle(view.color)}
+            aria-label={view.label}
+            // The label replaces what the pad holds, so the word it shows has to describe it.
+            aria-describedby={view.muted ? muteId : undefined}
+            title={view.label}
+            aria-pressed={view.chosen}
+            data-struck={struck || undefined}
+            onClick={(event) => press.click(index, event)}
+            onMouseDown={(event) => press.mouseDown(index, event)}
+            onMouseUp={(event) => press.mouseUp(index, event)}
+            onMouseLeave={() => press.mouseLeave(index)}
+            onKeyDown={(event) => press.keyDown(index, event)}
+            onKeyUp={(event) => press.keyUp(index, event)}
+            onBlur={() => press.blur(index)}
+        >
+            <PadElement index={index} out={view.elementOut} isLevel={view.levelText !== null} />
+            <span data-pad-content="" className="absolute inset-0">
+                <PadNameLine view={view} />
+                <PadEngineLine view={view} muteId={muteId} />
+            </span>
+        </Button>
+    );
+};
