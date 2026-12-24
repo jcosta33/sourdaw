@@ -165,40 +165,6 @@ describe('the canonical timeline ruler grid', () => {
         expect(result[1]?.endBeat).toBe(1_000_006);
     });
 
-    it('walks only bar lines where no beat is wanted, giving the same bars', () => {
-        const changes = [meter(0), meter(6), meter(9, 3), meter(15, 7, 8)];
-        const full = grid(changes, 1.5, 30);
-        const bars = getTimelineRulerGrid({
-            changes,
-            fromBeat: 1.5,
-            toBeat: 30,
-            defaultNumerator: 4,
-            defaultDenominator: 4,
-            showsBeats: () => false,
-        });
-
-        expect(bars).toEqual(full.map((bar) => ({ ...bar, ticks: [] })));
-    });
-
-    it('enumerates beats only in the bars that show them', () => {
-        const result = getTimelineRulerGrid({
-            changes: [meter(0), meter(8, 3)],
-            fromBeat: 0,
-            toBeat: 14,
-            defaultNumerator: 4,
-            defaultDenominator: 4,
-            showsBeats: (nominalBeats) => nominalBeats >= 4,
-        });
-
-        expect(result.map(({ startBeat, ticks }) => [startBeat, ticks.length])).toEqual([
-            [0, 3],
-            [4, 3],
-            [8, 0],
-            [11, 0],
-            [14, 0],
-        ]);
-    });
-
     it.each([
         [0, 0],
         [4, 3],

@@ -68,9 +68,7 @@ export function getTimelineGridLines(
         return lastLines;
     }
 
-    const showsBeats = (nominalBeats: number) => nominalBeats * pixelsPerBeat >= MIN_BEAT_LINE_BAR_CSS_PX;
     const bars = getTimelineRulerGrid({
-        showsBeats,
         changes,
         fromBeat,
         toBeat,
@@ -81,6 +79,9 @@ export function getTimelineGridLines(
     for (const bar of bars) {
         const barPixels = bar.nominalBeats * pixelsPerBeat;
         lines.push({ beat: bar.startBeat, strong: isStrongBarLine(bar.bar - 1, barPixels) });
+        if (barPixels < MIN_BEAT_LINE_BAR_CSS_PX) {
+            continue;
+        }
         for (const tick of bar.ticks) {
             lines.push({ beat: tick.beat, strong: false });
         }
