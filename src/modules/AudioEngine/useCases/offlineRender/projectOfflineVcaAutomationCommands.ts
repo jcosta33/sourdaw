@@ -2,11 +2,7 @@ import { type Track } from '#/modules/Arrangement/stores';
 import { getAutomationLaneCeiling } from '#/modules/Automation/useCases';
 import { type TempoMapStoreState } from '#/modules/Transport/stores';
 
-import {
-    type AudioGraphCommand,
-    type AudioGraphParameterTarget,
-    type AudioGraphParameterWrite,
-} from '../../models/AudioGraphBackend';
+import { type AudioGraphCommand, type AudioGraphParameterWrite } from '../../models/AudioGraphBackend';
 
 import { automationWriteCommand } from './automationWriteCommand';
 import { projectVcaAutomationWrites } from './projectVcaAutomationWrites';
@@ -39,11 +35,7 @@ export function projectOfflineVcaAutomationCommands(input: {
     }
     const commands: AudioGraphCommand[] = [];
     for (const { target, writes } of vcaAutomation.entries) {
-        commands.push(
-            ...writes.map((write: AudioGraphParameterWrite) =>
-                automationWriteCommand(target as AudioGraphParameterTarget, write)
-            )
-        );
+        commands.push(...writes.map((write: AudioGraphParameterWrite) => automationWriteCommand(target, write)));
     }
     return { outcome: 'converted', commands };
 }
