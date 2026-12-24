@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
+import { CONTROL_FACES } from '../testing/controlSurfaces';
 import { stylesheetRules } from '../testing/mainStylesheetRules';
 import { gradientSurfaceNames, surfaceBackdrops } from '../testing/surfaceBackdrops';
 import { contrastRatio, darkDeclarations, lightDeclarations, readThemeToken, THEMES } from '../testing/themeTokens';
-
-import { CONTROL_FACES } from './controlFaces';
 
 const surfaces = ['deep', 'base', 'default', 'plate-top', 'raised', 'overlay', 'dialog'].map(
     (name) => `--surface-${name}`
@@ -26,7 +25,7 @@ const gradientsWithoutText = [
     'daw-fader-mark',
 ];
 // Control faces carry one known label or pointer, or none: controlContrast.spec measures them with those.
-const controlFaces = CONTROL_FACES.map(({ utility }) => utility);
+const controlFaces: readonly string[] = CONTROL_FACES.map(({ utility }) => utility);
 const textBearingGradientSurfaces = gradientSurfaceNames.filter(
     (name) => !gradientsWithoutText.includes(name) && !controlFaces.includes(name)
 );

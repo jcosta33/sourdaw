@@ -73,8 +73,8 @@ const rules: Record<(typeof surfaces)[number][1], Expected> = {
     shadowOnly: { background: 'surface', shadow: 'class', border: 'surface', borderTop: 'surface' },
 };
 
-// These only name a colour for another rule to paint, so they win or lose against no colour class.
-const layerDefinitions = ['daw-lamp-tone'];
+// These only set a value for another rule to paint with, so they win or lose against no colour class.
+const layerDefinitions = ['daw-lamp-tone', 'daw-cap-line-lying'];
 
 const drawnOverAnalysisCard = [
     'daw-header-band',

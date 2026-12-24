@@ -47,7 +47,7 @@ export function tokenColor(theme: Theme, token: string): Painted {
     return { name: token, color: readThemeToken(theme, token) };
 }
 
-function utilityBody(utility: string): string {
+export function utilityBody(utility: string): string {
     const body = new RegExp(`@utility ${utility} \\{([\\s\\S]*?)\\n\\}`, 'u').exec(mainStylesheet)?.[1];
     if (body === undefined) {
         throw new Error(`main.css has no utility named ${utility}`);
@@ -63,7 +63,7 @@ const TOKEN_STOP =
     /^(?:var\((--[\w-]+)\)|color-mix\(\s*in srgb,\s*var\((--[\w-]+)\),\s*white (\d+)%\s*\))(?:\s+(?:[\d.]+(?:px|%)|calc\(100% - [\d.]+px\)))?$/u;
 
 /** The slider cap's line, read from the layer that draws it across the middle of the cap. */
-export function sliderCapLine(theme: Theme, face: Element): Painted | undefined {
+function sliderCapLine(theme: Theme, face: Element): Painted | undefined {
     const token =
         /linear-gradient\(\s*var\(--cap-line-turn, 90deg\),\s*transparent calc\(50% - 0\.5px\),\s*var\((--[\w-]+)\) 0 calc\(50% \+ 0\.5px\),\s*transparent 0\s*\)/u.exec(
             utilityBody('daw-cap')
@@ -383,14 +383,69 @@ export function conicSurfaces(theme: Theme, utility: string): Surface[] {
 }
 
 /** The colour of the pointer line, which a face draws itself or on a pseudo element. */
-export function pointerColor(theme: Theme, container: HTMLElement): Painted | undefined {
+function pointerColor(theme: Theme, container: HTMLElement): Painted | undefined {
     const classes = Array.from(container.querySelectorAll('*'), (element) => Array.from(element.classList)).flat();
     const name = classes.map((className) => /^(?:after:)?bg-(cap-pointer)$/u.exec(className)?.[1]).find(Boolean);
     return name === undefined ? undefined : tokenColor(theme, `--color-${name}`);
 }
 
 /** The colour of a key's label: the first text colour on the face, or on the span inside it. */
-export function faceLabelColor(theme: Theme, face: Element): Painted | undefined {
+function faceLabelColor(theme: Theme, face: Element): Painted | undefined {
     const classes = [face, ...face.querySelectorAll('span')].flatMap((element) => Array.from(element.classList));
     return classes.map((className) => textColor(theme, className, face)).find((painted) => painted !== undefined);
 }
+
+/**
+ * A surface utility that is a control face: it carries one known label or pointer, not every text
+ * level. Each entry says what is measured on it, so that a face cannot be listed without being measured.
+ */
+type ControlFace<Name extends string> = {
+    readonly utility: Name;
+    readonly surfaces: (theme: Theme, face: Element) => Surface[];
+    readonly foreground: (theme: Theme, face: Element, container: HTMLElement) => Painted | undefined;
+    readonly minimum: 3 | 4.5;
+};
+
+/** Types each row of the table while keeping its utility names as the only ones there are. */
+function controlFaces<Name extends string>(faces: readonly ControlFace<Name>[]): readonly ControlFace<Name>[] {
+    return faces;
+}
+
+export const CONTROL_FACES = controlFaces([
+    {
+        utility: 'daw-key-on',
+        surfaces: (theme) => [litKeySurface(theme)],
+        foreground: faceLabelColor,
+        minimum: 4.5,
+    },
+    {
+        utility: 'daw-brass',
+        surfaces: (theme) => gradientSurfaces(theme, 'daw-brass'),
+        foreground: faceLabelColor,
+        minimum: 4.5,
+    },
+    {
+        utility: 'daw-brass-hover',
+        surfaces: (theme) => gradientSurfaces(theme, 'daw-brass-hover'),
+        foreground: faceLabelColor,
+        minimum: 4.5,
+    },
+    {
+        utility: 'daw-brass-pressed',
+        surfaces: (theme) => gradientSurfaces(theme, 'daw-brass-pressed'),
+        foreground: faceLabelColor,
+        minimum: 4.5,
+    },
+    {
+        utility: 'daw-cap',
+        surfaces: (theme) => gradientSurfaces(theme, 'daw-cap'),
+        foreground: (theme, face) => sliderCapLine(theme, face),
+        minimum: 3,
+    },
+    {
+        utility: 'daw-knob-cap',
+        surfaces: (theme) => conicSurfaces(theme, 'daw-knob-cap'),
+        foreground: (theme, _face, container) => pointerColor(theme, container),
+        minimum: 3,
+    },
+]);

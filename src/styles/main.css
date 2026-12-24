@@ -509,6 +509,11 @@
     }
 }
 
+/* Lays a cap's line down, across a cap that travels up and down. */
+@utility daw-cap-line-lying {
+    --cap-line-turn: 180deg;
+}
+
 /* The slider's cap. The line crosses the direction of travel: `--cap-line-turn` lays it down on a standing one. */
 @utility daw-cap {
     background:

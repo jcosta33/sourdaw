@@ -1,4 +1,4 @@
-import { createElement } from 'react';
+import { createElement, type ReactElement } from 'react';
 
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
@@ -9,11 +9,14 @@ import { DawTabStrip } from '#/components/daw/DawTabStrip';
 import { Fader } from '#/components/daw/Fader';
 import { LatchButton } from '#/components/daw/LatchButton';
 import { MechanicalSwitch } from '#/components/daw/MechanicalSwitch';
+import { RotaryKnob } from '#/components/daw/RotaryKnob';
 import { Button } from '#/components/ui/button';
+import { Slider } from '#/components/ui/slider';
 import { Switch } from '#/components/ui/switch';
 
 import { backgroundPaint } from '../testing/backgroundPaint';
 import {
+    CONTROL_FACES,
     gradientSurfaces,
     keyTextColor,
     lampColor,
@@ -27,8 +30,6 @@ import {
 } from '../testing/controlSurfaces';
 import { faderCapLine } from '../testing/faderCapLine';
 import { colorDistance, contrastRatio, readThemeToken, THEMES, type Theme } from '../testing/themeTokens';
-
-import { CONTROL_FACES } from './controlFaces';
 
 const KEY_VARIANTS = ['default', 'secondary', 'surface', 'transport', 'outline', 'danger', 'destructive'] as const;
 const FLAT_VARIANTS = ['ghost'] as const;
@@ -60,6 +61,18 @@ const LED_TONES = [
     'sage',
     'copper',
 ] as const;
+
+const primaryButton = (): ReactElement => createElement(Button, { variant: 'primary' }, 'Play');
+
+/** What draws each control face. */
+const CONTROL_ELEMENTS: Record<(typeof CONTROL_FACES)[number]['utility'], () => ReactElement> = {
+    'daw-key-on': () => createElement(LatchButton, { active: true }, 'On'),
+    'daw-brass': primaryButton,
+    'daw-brass-hover': primaryButton,
+    'daw-brass-pressed': primaryButton,
+    'daw-cap': () => createElement(Slider, { 'aria-label': 'Level', defaultValue: [50] }),
+    'daw-knob-cap': () => createElement(RotaryKnob, { value: 50, onChange: () => undefined, label: 'Gain' }),
+};
 
 /** The colour the element's label takes under a variant prefix, falling back to its unprefixed one. */
 function labelColor(theme: Theme, element: Element, prefix = ''): Painted {
@@ -227,7 +240,7 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
 
     // surfaceContrast.spec leaves exactly these faces to this case.
     it.each(CONTROL_FACES)('measures what the $utility face carries', (control) => {
-        const { container } = render(control.element());
+        const { container } = render(CONTROL_ELEMENTS[control.utility]());
         const face = Array.from(container.querySelectorAll('*')).find((element) =>
             Array.from(element.classList).some(
                 (className) => className === control.utility || className.endsWith(`:${control.utility}`)
