@@ -19,13 +19,13 @@ async function openGlutenPanel(page: Page): Promise<void> {
     await expect(page.getByRole('slider', { name: 'Threshold' })).toBeVisible({ timeout: 10_000 });
 }
 
-// The Presets rail header renders a live "<n> ready" LED driven by the filtered
-// preset list, so its text is the panel's own computed match count.
+// The preset list prints "<n> presets" beside its search field, driven by the
+// filtered list, so its text is the panel's own computed match count.
 async function readyCount(page: Page): Promise<number> {
-    const led = page.getByText(/^\d+ ready$/, { exact: true });
-    const text = await led.textContent();
+    const count = page.getByText(/^\d+ presets?$/, { exact: true });
+    const text = await count.textContent();
     if (text === null) {
-        throw new Error('Gluten preset readiness LED not found');
+        throw new Error('Gluten preset count not found');
     }
     return Number(text.trim().split(' ')[0]);
 }

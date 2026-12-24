@@ -1,4 +1,4 @@
-import { type ReactElement, useEffect, useId, useRef, useState } from 'react';
+import { type ReactElement, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 
 import { DevicePanelHeaderSlots } from '#/components/daw/DevicePanelHeader';
 import { DevicePresetSlot } from '#/components/daw/DevicePresetSlot';
@@ -7,6 +7,7 @@ import { DawPluginInsetCard } from '#/components/daw/DawPluginInsetCard';
 import { DawPluginLed } from '#/components/daw/DawPluginLed';
 import { DawPluginMetricTile } from '#/components/daw/DawPluginMetricTile';
 import { DawPluginReadoutList } from '#/components/daw/DawPluginReadoutList';
+import { DawPluginSectionCard } from '#/components/daw/DawPluginSectionCard';
 import { DawReadoutRow } from '#/components/daw/DawReadoutRow';
 import { DawTabStrip, getDawTabId } from '#/components/daw/DawTabStrip';
 import { RotaryKnob } from '#/components/daw/RotaryKnob';
@@ -37,7 +38,6 @@ import { loadGlutenPatchWithAudio } from '../../useCases/glutenParamBridge/loadG
 import { setGlutenParamWithAudio } from '../../useCases/glutenParamBridge/setGlutenParamWithAudio';
 import { hydrateGlutenDisclosureFromProject } from '../../useCases/hydrateGlutenDisclosureFromProject';
 import { stepGlutenFactoryPreset } from '../../useCases/stepGlutenFactoryPreset';
-import { ControlCard } from '../components/ControlCard';
 import { GlutenCurve } from '../components/GlutenCurve';
 import { GrHistory } from '../components/GrHistory';
 import { GrMeter } from '../components/GrMeter';
@@ -79,6 +79,26 @@ const LensBar = ({
             />
         </div>
     </Stack>
+);
+
+const ControlCard = ({
+    title,
+    detail,
+    children,
+}: {
+    title: string;
+    detail?: string | null;
+    children: ReactNode;
+}): ReactElement => (
+    <DawPluginSectionCard
+        aria-label={title}
+        className="gluten-window min-w-0"
+        title={title}
+        titleClassName="text-[var(--color-accent-lavender)]/68"
+    >
+        {detail ? <p className="wrap-anywhere text-compact leading-snug text-muted-foreground">{detail}</p> : null}
+        {children}
+    </DawPluginSectionCard>
 );
 
 /**

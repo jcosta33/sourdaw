@@ -8,7 +8,7 @@ describe('formatValue', () => {
         [0.5, undefined, '0.50'],
         [3, 'dB', '+3.0 dB'],
         [0, 'dB', '0.0 dB'],
-        [-18, 'dB', '-18.0 dB'],
+        [-18, 'dB', '−18.0 dB'],
         [4, ':1', '4.0:1'],
         [19.5, ':1', '19.5:1'],
         [20, ':1', '∞:1'],
@@ -31,6 +31,6 @@ describe('describePreset', () => {
     it('names the topology, then the ratio and the threshold', () => {
         const patch = { ...DEFAULT_PATCH, topology: 'fet', ratio: 8, threshold: -20 } as const;
 
-        expect(describePreset(patch)).toBe('FET · 8.0:1 · -20.0 dB');
+        expect(describePreset(patch)).toBe('FET · 8.0:1 · −20.0 dB');
     });
 });

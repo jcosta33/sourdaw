@@ -18,7 +18,7 @@ export function formatValue(value: number, unit?: string): string {
     }
 
     if (unit === 'dB') {
-        return `${value > 0 ? '+' : ''}${value.toFixed(1)} dB`;
+        return `${value > 0 ? '+' : ''}${value.toFixed(1).replace('-', '−')} dB`;
     }
 
     if (unit === ':1') {
