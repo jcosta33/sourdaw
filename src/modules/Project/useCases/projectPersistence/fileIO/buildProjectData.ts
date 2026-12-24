@@ -159,6 +159,10 @@ function snapshotUpdatedAt(preparedRevision: string | undefined, updatedAt: numb
     return updatedAt;
 }
 
+function readVcaTracksMigratedFlag(arrState: { vcaTracksMigrated?: boolean }): true | undefined {
+    return arrState.vcaTracksMigrated === true ? true : undefined;
+}
+
 function serializeProjectRouting(): Pick<ProjectData, 'version' | 'sidechainRoutes' | 'clapAuxReturn'> {
     const sidechainRoutes = getAllSidechainRoutes();
     const clapAuxReturn = readPersistedClapAuxReturn();
@@ -345,6 +349,7 @@ export async function buildProjectData({
         // the submix reopens louder than it was saved — in playback and in the
         // bounce alike.
         vcaGroups: structuredClone(vcaGroupStore.value?.groups ?? []),
+        vcaTracksMigrated: readVcaTracksMigratedFlag(arrState),
         gainEnvelopes: Object.values(gainEnvelopeStore.value?.envelopes ?? {}).map((envelope) =>
             structuredClone(envelope)
         ),

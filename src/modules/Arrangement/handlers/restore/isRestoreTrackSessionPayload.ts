@@ -17,7 +17,7 @@ import {
 type RestoreTrackPayload = Extract<AppAction, { type: 'restoreTrack' }>['payload'];
 type RestoreTracksPayload = Extract<AppAction, { type: 'restoreTracks' }>['payload'];
 
-const REMOVABLE_TRACK_KINDS: ReadonlySet<string> = new Set(['audio', 'midi', 'bus', 'folder']);
+const REMOVABLE_TRACK_KINDS: ReadonlySet<string> = new Set(['audio', 'midi', 'bus', 'folder', 'vca']);
 
 const REQUIRED_RESTORE_KEYS = [
     'trackId',
@@ -40,8 +40,9 @@ const REQUIRED_RESTORE_KEYS = [
     'incomingModulationMappingSnapshots',
 ] as const;
 
-const OPTIONAL_RESTORE_KEYS = ['batchRestoreTracks', 'listOrder'] as const;
+const OPTIONAL_RESTORE_KEYS = ['batchRestoreTracks', 'listOrder', 'vcaMemberPatches'] as const;
 const ROUTING_PATCH_KEYS = ['trackId', 'expected', 'replacement'] as const;
+const VCA_MEMBER_PATCH_KEYS = ['trackId', 'expectedVcaGroupId', 'replacementVcaGroupId'] as const;
 const ROUTING_STATE_KEYS = ['outputId', 'sends'] as const;
 const SEND_KEYS = ['busId', 'level', 'preFader'] as const;
 const BATCH_RESTORE_TRACK_KEYS = ['trackId', 'trackIndex'] as const;
@@ -124,6 +125,30 @@ function isValidRoutingState(value: unknown): boolean {
             return false;
         }
         busIds.add(busId);
+    }
+    return true;
+}
+
+function isValidVcaMemberPatch(patch: unknown, trackId: string): patch is { trackId: string } {
+    if (!isPlainRecord(patch) || !hasAllowedKeys(patch, VCA_MEMBER_PATCH_KEYS)) {
+        return false;
+    }
+    if (!isNonEmptyString(patch.trackId) || patch.trackId === trackId) {
+        return false;
+    }
+    return patch.expectedVcaGroupId === null && patch.replacementVcaGroupId === trackId;
+}
+
+function isValidVcaMemberPatches(value: unknown, trackId: string, trackKind: string): boolean {
+    if (trackKind !== 'vca' || !isDenseArray(value)) {
+        return false;
+    }
+    const patchTrackIds = new Set<string>();
+    for (const patch of value) {
+        if (!isValidVcaMemberPatch(patch, trackId) || patchTrackIds.has(patch.trackId)) {
+            return false;
+        }
+        patchTrackIds.add(patch.trackId);
     }
     return true;
 }
@@ -341,6 +366,7 @@ function hasValidRestoreOptionalFields(
     payload: Record<string, unknown>,
     expected: {
         trackId: string;
+        trackKind: string;
         trackIndex: number;
         automationLaneIds: readonly string[];
         takeLaneIds: readonly string[];
@@ -352,6 +378,13 @@ function hasValidRestoreOptionalFields(
         Object.hasOwn(payload, 'batchRestoreTracks') &&
         payload.batchRestoreTracks !== undefined &&
         !isValidBatchRestoreTracks(payload.batchRestoreTracks, expected.trackId, expected.trackIndex)
+    ) {
+        return false;
+    }
+    if (
+        Object.hasOwn(payload, 'vcaMemberPatches') &&
+        payload.vcaMemberPatches !== undefined &&
+        !isValidVcaMemberPatches(payload.vcaMemberPatches, expected.trackId, expected.trackKind)
     ) {
         return false;
     }
@@ -396,6 +429,7 @@ export function isRestoreTrackSessionPayload(payload: unknown): payload is Resto
     }
     return hasValidRestoreOptionalFields(payload, {
         trackId: payload.trackId,
+        trackKind: payload.trackKind,
         trackIndex: payload.trackIndex,
         automationLaneIds: collections.automationLaneIds,
         takeLaneIds: collections.takeLaneIds,

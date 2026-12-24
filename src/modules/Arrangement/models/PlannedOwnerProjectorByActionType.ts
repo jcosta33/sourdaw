@@ -317,6 +317,7 @@ export const plannedOwnerProjectorByActionType: {
     setVcaGain: projectEveryOwner,
     restoreLegacyVcaState: projectEveryOwner,
     setMidiOutput: projectEveryOwner,
+    setTrackVca: projectEveryOwner,
     clearMidiOutput: projectEveryOwner,
     restoreMidiOutput: projectEveryOwner,
     addNotes: projectEveryOwner,

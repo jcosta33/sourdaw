@@ -578,6 +578,7 @@ async function consumeDetectedTransients(
 }
 
 export const handleDetectTransients = createHandler<'detectTransients'>({
+    canReportConflict: true,
     execute: async (action, context) => {
         const scope = captureAutomergeStorageTransactionScope();
         const preparationScope = captureAutomergeStoragePreparationScope();

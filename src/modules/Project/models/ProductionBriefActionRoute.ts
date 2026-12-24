@@ -303,6 +303,7 @@ export const productionBriefRouteByActionType: { readonly [Type in AppActionType
     setVcaGain: 'content',
     restoreLegacyVcaState: 'content',
     setMidiOutput: 'content',
+    setTrackVca: 'content',
     clearMidiOutput: 'content',
     restoreMidiOutput: 'content',
     addNotes: 'content',

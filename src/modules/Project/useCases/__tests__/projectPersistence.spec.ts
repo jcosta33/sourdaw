@@ -176,6 +176,7 @@ vi.mock('#/modules/MIDI/useCases', async () => ({
     appendMidiNotes: vi.fn(),
     getMidiClipNotesSnapshot: vi.fn(),
     matchesArpeggioProjection: vi.fn(),
+    areMidiNoteSnapshotsEqual: vi.fn(() => false),
     projectArpeggio: vi.fn(),
     readArpeggioSettings: vi.fn(),
     isValidMidiNoteSnapshot: (

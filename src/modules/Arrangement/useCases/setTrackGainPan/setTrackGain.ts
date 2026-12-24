@@ -1,8 +1,12 @@
-import { setTrackGain as engineSetTrackGain } from '#/modules/AudioEngine/useCases';
+import {
+    setTrackGain as engineSetTrackGain,
+    setTrackVcaMultiplier as engineSetTrackVcaMultiplier,
+} from '#/modules/AudioEngine/useCases';
 import { recordAutomationValue } from '#/modules/Automation/useCases';
 import { captureGestureBeat, transportStore } from '#/modules/Transport/stores';
 
 import { getTrackById } from '../../repositories/track/getTrackById';
+import { getTrackState } from '../../repositories/track/getTrackState';
 import { updateTrack } from '../../repositories/track/updateTrack';
 
 import { clampTrackGain } from './clampTrackGain';
@@ -42,7 +46,18 @@ export function setTrackGain(
     options: AutomationRecordingOptions = {}
 ): void {
     const clamped = clampTrackGain(gain);
-    engineSetTrackGain(trackId, clamped);
+    const track = getTrackById(trackId);
+    if (track?.kind === 'vca') {
+        const multiplier = track.disabled ? 1 : clamped;
+        const tracks = getTrackState()?.tracks ?? [];
+        for (const member of tracks) {
+            if (member.kind !== 'vca' && member.vcaGroupId === trackId) {
+                engineSetTrackVcaMultiplier(member.id, multiplier);
+            }
+        }
+    } else {
+        engineSetTrackGain(trackId, clamped);
+    }
 
     if (!isTransient) {
         updateTrack(trackId, (time) => ({ ...time, gain: clamped }));

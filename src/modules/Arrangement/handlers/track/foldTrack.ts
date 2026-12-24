@@ -28,6 +28,7 @@ function readLiveFolded(trackId: string): boolean | undefined {
 }
 
 export const handleFoldTrack = createHandler<'foldTrack'>({
+    canReportConflict: true,
     // Only a restore guarded by the state it expects can be replayed after divergence.
     canReapplyAfterDivergence: (action) => action.payload.expectedFolded !== undefined,
     validate: (action, context) => findRefusal(action, context) === null,

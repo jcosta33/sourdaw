@@ -4,6 +4,7 @@ export type ResolveContributorVcaMultiplierInput = {
     track: Track;
     isTarget: boolean;
     groups: ReturnType<typeof getVcaGroupsState>;
+    tracks?: readonly Track[];
     /**
      * Whether the target itself should also receive its group master. See
      * `includeTargetVca` on `renderTrackSubgraphOffline` for the rule this
@@ -36,11 +37,12 @@ export function resolveContributorVcaMultiplier({
     track,
     isTarget,
     groups,
+    tracks,
     includeTargetVca = false,
 }: ResolveContributorVcaMultiplierInput): number {
     if (isTarget && !includeTargetVca) {
         return 1;
     }
 
-    return deriveVcaMultiplier({ vcaGroupId: track.vcaGroupId, groups });
+    return deriveVcaMultiplier({ vcaGroupId: track.vcaGroupId, groups, tracks });
 }

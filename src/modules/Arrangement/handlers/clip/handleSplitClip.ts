@@ -1,5 +1,6 @@
 import { type CommandSourceProof } from '#/modules/CrdtDocument/events';
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
+import { midiClipSplitStateMatches } from '#/modules/MIDI/useCases';
 import { createHandler } from '#/utils/createHandler';
 import {
     type AppAction,
@@ -12,6 +13,8 @@ import { type TempoSourceClock } from '#/utils/tempoSourceClock';
 import { type TakeReKeyLaneTransitionSnapshot } from '../../events/arrangementClipAppActions';
 import { type RetiredTakeLaneSnapshot } from '../../events/arrangementClipStateSnapshots';
 import { type ZeroCrossingPosition } from '../../services/snapSplitBeatToZeroCrossing';
+import { clipSatelliteEntriesMatchSnapshot } from '../../stores/clipSatelliteState';
+import { clipAutomationLaneTransitionMatchesStore } from '../../useCases/clip/clipAutomationLaneTransitionMatchesStore';
 import { getNextAppActionClipId } from '../../useCases/clip/getNextAppActionClipId';
 import { captureClipSplitSource } from '../../useCases/clipEditing/captureClipSplitSource';
 import { prepareClipSplit } from '../../useCases/clipEditing/prepareClipSplit';
@@ -19,6 +22,7 @@ import { preparedClipSplits } from '../../useCases/clipEditing/preparedClipSplit
 import { projectClipReplayPrefix } from '../../useCases/clipEditing/projectClipReplayPrefix';
 import { splitClip } from '../../useCases/clipEditing/splitClip';
 import { reKeyedTakeLaneOwnersMatchStore } from '../../useCases/comping/reKeyedTakeLaneOwnersMatchStore';
+import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { resolveZeroCrossingPosition } from '../../useCases/timelineInteractions/snapToZeroCrossing';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
@@ -119,7 +123,73 @@ function capturePreparedSplitSource(
     return source;
 }
 
+function midiSplitPlanOwnersMatch(
+    plan: NonNullable<ReturnType<typeof preparedClipSplits.get>>,
+    clipId: string
+): boolean {
+    const satellitesMatch =
+        plan.previous.clipSatellites === undefined || clipSatelliteEntriesMatchSnapshot(plan.previous.clipSatellites);
+    const lanesMatch =
+        plan.previous.clipAutomationLanes === undefined ||
+        clipAutomationLaneTransitionMatchesStore(
+            [plan.rightClipId],
+            plan.previous.clipAutomationLanes,
+            plan.next.clipAutomationLanes ?? []
+        );
+    return (
+        reKeyedTakeLaneOwnersMatchStore(plan.takeReKeyTransitions ?? [], 'apply') &&
+        midiClipSplitStateMatches({
+            sourceClipId: clipId,
+            rightClipId: plan.rightClipId,
+            expectedSource: plan.previous.sourceMidi,
+            expectedRight: plan.previous.rightMidi,
+            replacementSource: plan.next.sourceMidi,
+            replacementRight: plan.next.rightMidi,
+        }) &&
+        satellitesMatch &&
+        lanesMatch
+    );
+}
+
+function midiReplannedMatches(
+    action: SplitClipAction,
+    plan: NonNullable<ReturnType<typeof preparedClipSplits.get>>
+): boolean {
+    const livePlan = prepareClipSplit({
+        clipId: action.payload.clipId,
+        splitBeat: action.payload.beat,
+        rightClipId: plan.rightClipId,
+        resolvedSplitBeat: action.payload.resolvedBeat,
+        targetNoteIds: action.payload.targetNoteIds,
+    });
+    return (
+        livePlan !== null &&
+        valuesEqual(livePlan.previous, plan.previous) &&
+        valuesEqual(livePlan.next, plan.next) &&
+        valuesEqual(livePlan.takeReKeyTransitions, plan.takeReKeyTransitions)
+    );
+}
+
+function midiSplitPlanMatchesLiveState(
+    action: SplitClipAction,
+    plan: NonNullable<ReturnType<typeof preparedClipSplits.get>>
+): boolean {
+    const clipId = action.payload.clipId;
+    const tracks = getTrackStoreState()?.tracks ?? [];
+    const ownerTrack = tracks.find((track) => track.id === plan.previous.trackId);
+    const ownerClip = ownerTrack?.clips.find((candidate) => candidate.id === clipId);
+    const rightClipExists = tracks.some((track) => track.clips.some((clip) => clip.id === plan.rightClipId));
+    return (
+        ownerClip !== undefined &&
+        valuesEqual(ownerClip, plan.previous.leftClip) &&
+        !rightClipExists &&
+        midiSplitPlanOwnersMatch(plan, clipId) &&
+        midiReplannedMatches(action, plan)
+    );
+}
+
 export const handleSplitClip = createHandler<'splitClip'>({
+    canReportConflict: true,
     validateSessionEntry: (entry) => {
         if (!isSplitClipSessionEntry(entry)) {
             return false;
@@ -174,6 +244,9 @@ export const handleSplitClip = createHandler<'splitClip'>({
         if (audio && !source) {
             return { status: 'conflict' };
         }
+        if (plan && !audio && !midiSplitPlanMatchesLiveState(action, plan)) {
+            return { status: 'conflict' };
+        }
         try {
             const written =
                 splitClip(
@@ -186,7 +259,7 @@ export const handleSplitClip = createHandler<'splitClip'>({
                 ) !== null;
             if (!written || (source && !source.captureWrittenState())) {
                 source?.validation.release();
-                if (source) {
+                if (source || plan !== undefined) {
                     return { status: 'conflict' };
                 }
                 return toHandlerExecutionResult(written);

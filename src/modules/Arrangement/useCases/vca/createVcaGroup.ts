@@ -3,7 +3,10 @@ import { updateTracks } from '../../repositories/track/updateTracks';
 import { getVcaGroupsState, setVcaGroupsState, type VcaGroup } from '../../stores/vcaGroupStore';
 
 export function createVcaGroup(name: string, trackIds: string[], vcaGroupId?: string): VcaGroup {
-    const validTrackIds = [...new Set(trackIds)].filter((trackId) => getTrackById(trackId) !== undefined);
+    const validTrackIds = [...new Set(trackIds)].filter((trackId) => {
+        const track = getTrackById(trackId);
+        return track !== undefined && track.kind !== 'vca';
+    });
     const validTrackIdSet = new Set(validTrackIds);
     const groupId = vcaGroupId ?? `vca-${crypto.randomUUID().slice(0, 8)}`;
     if (getVcaGroupsState().some((existingGroup) => existingGroup.id === groupId)) {

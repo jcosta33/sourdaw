@@ -48,6 +48,21 @@ function hasUniqueDeviceIds(devices: readonly { id: string }[]): boolean {
     return new Set(devices.map((device) => device.id)).size === devices.length;
 }
 
+function hasStructuralExpectedBefore(trackId: string, expectedBefore: DeviceChainTopologySnapshot): boolean {
+    return (
+        trackId.trim().length > 0 &&
+        expectedBefore.id === trackId &&
+        hasUniqueDeviceIds(expectedBefore.devices) &&
+        expectedBefore.devices.every(
+            (device) =>
+                device.id.trim().length > 0 &&
+                device.type.trim().length > 0 &&
+                device.parameterIds.every((id) => id.trim().length > 0) &&
+                new Set(device.parameterIds).size === device.parameterIds.length
+        )
+    );
+}
+
 function isValidReplacementDevice(device: DeviceSnapshot): boolean {
     return (
         device.id.length > 0 &&
@@ -320,6 +335,16 @@ function describeLoadPreset(action: LoadPresetAction, context?: HandlerValidatio
 }
 
 export const handleLoadPreset = createHandler<'loadPreset'>({
+    // Proven by the canReportConflict registry honesty spec; enables undo/redo step-over (#2881/#2878).
+    canReportConflict: true,
+    canReapplyAfterDivergence: (action) =>
+        action.payload.presetId.trim().length > 0 &&
+        typeof action.payload.expectedFrozen === 'boolean' &&
+        hasPresetDevices(action) &&
+        action.payload.devices.length <= 64 &&
+        hasUniqueDeviceIds(action.payload.devices) &&
+        action.payload.devices.every(isValidReplacementDevice) &&
+        hasStructuralExpectedBefore(action.payload.trackId, action.payload.expectedBefore),
     validate: (action, context) => {
         const preset = findPresetById(action.payload.presetId);
         return (
@@ -383,6 +408,14 @@ export const handleLoadPreset = createHandler<'loadPreset'>({
 });
 
 export const handleRestorePresetDeviceChain = createHandler<'restorePresetDeviceChain'>({
+    // Proven by the canReportConflict registry honesty spec; enables undo/redo step-over (#2881/#2878).
+    canReportConflict: true,
+    canReapplyAfterDivergence: (action) =>
+        typeof action.payload.expectedFrozen === 'boolean' &&
+        action.payload.replacementDevices.length <= 64 &&
+        hasUniqueDeviceIds(action.payload.replacementDevices) &&
+        action.payload.replacementDevices.every(isValidReplacementDevice) &&
+        hasStructuralExpectedBefore(action.payload.trackId, action.payload.expectedBefore),
     // The load this undoes recorded the plugin state a save captured after the snapshot was taken.
     materializeCommandArguments: (action, context) => {
         if (context?.undoEntryId !== undefined) {

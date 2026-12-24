@@ -417,6 +417,7 @@ const projectClipActionByActionType: {
     setVcaGain: keepState,
     restoreLegacyVcaState: keepState,
     setMidiOutput: keepState,
+    setTrackVca: keepState,
     clearMidiOutput: keepState,
     restoreMidiOutput: keepState,
     addNotes: keepState,

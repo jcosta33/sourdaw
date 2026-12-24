@@ -1,5 +1,8 @@
 import { createHandler } from '#/utils/createHandler';
+import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
+import { valuesEqual } from '#/utils/structuralEquality';
 
+import { changesTempo } from '../../models/ChangesTempoByActionType';
 import { type Clip } from '../../models/Track';
 import { captureClipAudioSource, type ClipAudioSourceFields } from '../../useCases/clipEditing/clipAudioSourceFields';
 import { consumedStretchFactor } from '../../useCases/clipEditing/consumedStretchFactor';
@@ -12,6 +15,7 @@ import { liveTempoTimeline } from '../../useCases/liveTempoTimeline';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
 import { isCrossfadeClipsSessionEntry } from './isCrossfadeClipsSessionEntry';
+import { touchesClip } from './readPlannedClip';
 
 function isValidCrossfadeGeometry(
     clipAEndBeat: number,
@@ -201,13 +205,131 @@ function computeCrossfadeSnapshots(clipA: Clip, clipB: Clip, durationBeats: numb
     return { previous, next };
 }
 
+type CrossfadeClipsAction = Extract<AppAction, { type: 'crossfadeClips' }>;
+type CrossfadeSnapshots = NonNullable<ReturnType<typeof computeCrossfadeSnapshots>>;
+type CapturedCrossfadeState = {
+    durationBeats: number;
+    previous: CrossfadeSnapshots['previous'];
+    next: CrossfadeSnapshots['next'];
+};
+
+const CROSSFADE_PRIOR_EDIT_REFUSAL =
+    'Crossfade clips must not follow an earlier edit of either clip or the tempo map in the same batch';
+
+const capturedCrossfadeStates = new WeakMap<object, CapturedCrossfadeState>();
+
+function priorActionInvalidatesCrossfade(clipA: Clip, clipB: Clip, context?: HandlerValidationContext): boolean {
+    if (!context || context.actionIndex <= 0) {
+        return false;
+    }
+    return context.actions
+        .slice(0, context.actionIndex)
+        .some((prior) => changesTempo(prior.type) || touchesClip(prior, clipA) || touchesClip(prior, clipB));
+}
+
+function capturedCrossfadeMatchesPair(clipA: Clip, clipB: Clip, captured: CapturedCrossfadeState): boolean {
+    const liveSnapshots = computeCrossfadeSnapshots(clipA, clipB, captured.durationBeats);
+    return liveSnapshots !== null && valuesEqual(liveSnapshots, { previous: captured.previous, next: captured.next });
+}
+
+function findEligibleCrossfadePair(
+    clipAId: string,
+    clipBId: string
+): { pair: { clipA: Clip; clipB: Clip }; refusal: null } | { pair: null; refusal: string } {
+    const tracks = getTrackStoreState()?.tracks ?? [];
+    const pair = findCrossfadePair(tracks, clipAId, clipBId);
+    if (!pair || pair.clipA.id === pair.clipB.id) {
+        return { pair: null, refusal: 'Crossfade requires two distinct audio clips on the same track' };
+    }
+    const ownerTrack = tracks.find((track) => track.clips.some((clip) => clip.id === pair.clipA.id));
+    if (ownerTrack?.frozen === true) {
+        return { pair: null, refusal: `Track "${ownerTrack.id}" is frozen` };
+    }
+    if (pair.clipA.locked || pair.clipB.locked) {
+        return { pair: null, refusal: 'Cannot crossfade locked clips' };
+    }
+    return { pair, refusal: null };
+}
+
+function findCrossfadeRefusal(action: CrossfadeClipsAction, context?: HandlerValidationContext): string | null {
+    const durationBeats = action.payload.durationBeats ?? DEFAULT_CROSSFADE_BEATS;
+    if (!Number.isFinite(durationBeats) || durationBeats < 0) {
+        return 'Invalid crossfade duration';
+    }
+    const eligible = findEligibleCrossfadePair(action.payload.clipAId, action.payload.clipBId);
+    if (eligible.pair === null) {
+        return eligible.refusal;
+    }
+    if (priorActionInvalidatesCrossfade(eligible.pair.clipA, eligible.pair.clipB, context)) {
+        return CROSSFADE_PRIOR_EDIT_REFUSAL;
+    }
+    if (!computeCrossfadeSnapshots(eligible.pair.clipA, eligible.pair.clipB, durationBeats)) {
+        return 'Invalid crossfade geometry';
+    }
+    const captured = capturedCrossfadeStates.get(action);
+    if (captured !== undefined && !capturedCrossfadeMatchesPair(eligible.pair.clipA, eligible.pair.clipB, captured)) {
+        return 'Crossfade clips have changed';
+    }
+    return null;
+}
+
+function capturedCrossfadeMatchesLive(action: CrossfadeClipsAction, captured: CapturedCrossfadeState): boolean {
+    const eligible = findEligibleCrossfadePair(action.payload.clipAId, action.payload.clipBId);
+    if (eligible.pair === null) {
+        return false;
+    }
+    return capturedCrossfadeMatchesPair(eligible.pair.clipA, eligible.pair.clipB, captured);
+}
+
+function capturedCrossfadeChangesClipA(
+    previous: CrossfadeSnapshots['previous'],
+    next: CrossfadeSnapshots['next']
+): boolean {
+    return previous.clipAEndBeat !== next.clipAEndBeat || previous.clipAFadeOutBeats !== next.clipAFadeOutBeats;
+}
+
+function capturedCrossfadeChangesClipB(
+    previous: CrossfadeSnapshots['previous'],
+    next: CrossfadeSnapshots['next']
+): boolean {
+    return (
+        previous.clipBStartBeat !== next.clipBStartBeat ||
+        previous.clipBFadeInBeats !== next.clipBFadeInBeats ||
+        (next.clipBAudioOffsetBeats !== undefined && previous.clipBAudioOffsetBeats !== next.clipBAudioOffsetBeats) ||
+        (next.clipBMidiOffsetBeats !== undefined && previous.clipBMidiOffsetBeats !== next.clipBMidiOffsetBeats) ||
+        (next.clipBAudioSource !== undefined &&
+            previous.clipBAudioSource?.audioOffsetSeconds !== next.clipBAudioSource.audioOffsetSeconds)
+    );
+}
+
+function capturedCrossfadeChangesClips(captured: CapturedCrossfadeState): boolean {
+    return (
+        capturedCrossfadeChangesClipA(captured.previous, captured.next) ||
+        capturedCrossfadeChangesClipB(captured.previous, captured.next)
+    );
+}
+
 export const handleCrossfadeClips = createHandler<'crossfadeClips'>({
-    execute: (alpha) => {
-        return toHandlerExecutionResult(
-            crossfadeClips(alpha.payload.clipAId, alpha.payload.clipBId, alpha.payload.durationBeats)
-        );
+    canReportConflict: true,
+    validate: (action, context) => findCrossfadeRefusal(action, context) === null,
+    validationRefusalReason: findCrossfadeRefusal,
+    compensationRefusalReason: findCrossfadeRefusal,
+    execute: (alpha, context) => {
+        const captured = capturedCrossfadeStates.get(alpha);
+        if (captured !== undefined && !capturedCrossfadeMatchesLive(alpha, captured)) {
+            return { status: 'conflict' };
+        }
+        const didWrite = crossfadeClips(alpha.payload.clipAId, alpha.payload.clipBId, alpha.payload.durationBeats);
+        if (
+            !didWrite &&
+            (context?.replaysRecordedHistory === true ||
+                (captured !== undefined && capturedCrossfadeChangesClips(captured)))
+        ) {
+            return { status: 'conflict' };
+        }
+        return toHandlerExecutionResult(didWrite);
     },
-    describe: (action) => {
+    describe: (action, context) => {
         const durationBeats = action.payload.durationBeats ?? DEFAULT_CROSSFADE_BEATS;
         const pair = findCrossfadePair(
             getTrackStoreState()?.tracks ?? [],
@@ -215,13 +337,23 @@ export const handleCrossfadeClips = createHandler<'crossfadeClips'>({
             action.payload.clipBId
         );
         if (!pair || pair.clipA.id === pair.clipB.id || !Number.isFinite(durationBeats) || durationBeats < 0) {
+            capturedCrossfadeStates.delete(action);
             return { label: 'Crossfade clips', inverseAction: null };
         }
         const { clipA, clipB } = pair;
-        const snapshots = computeCrossfadeSnapshots(clipA, clipB, durationBeats);
-        if (!snapshots) {
+        if (priorActionInvalidatesCrossfade(clipA, clipB, context)) {
+            capturedCrossfadeStates.delete(action);
             return { label: 'Crossfade clips', inverseAction: null };
         }
+        const snapshots = computeCrossfadeSnapshots(clipA, clipB, durationBeats);
+        if (!snapshots) {
+            capturedCrossfadeStates.delete(action);
+            return { label: 'Crossfade clips', inverseAction: null };
+        }
+        capturedCrossfadeStates.set(
+            action,
+            structuredClone({ durationBeats, previous: snapshots.previous, next: snapshots.next })
+        );
         return {
             label: 'Crossfade clips',
             inverseAction: {

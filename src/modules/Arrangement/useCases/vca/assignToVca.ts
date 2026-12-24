@@ -6,7 +6,7 @@ export function assignToVca(trackId: string, vcaGroupId: string): boolean {
     const groups = getVcaGroupsState();
     const targetGroup = groups.find((group) => group.id === vcaGroupId);
     const track = getTrackById(trackId);
-    if (!targetGroup || !track) {
+    if (!targetGroup || !track || track.kind === 'vca') {
         return false;
     }
 

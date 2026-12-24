@@ -86,6 +86,7 @@ function createTrackStrip(
         preFaderTap: createGainNode(),
         gainNode: createGainNode(),
         faderNode: createGainNode(),
+        vcaGainNode: createGainNode(),
         postFaderGain: createGainNode(),
         panNode: createStereoPannerNode(),
         meterNode: null,
