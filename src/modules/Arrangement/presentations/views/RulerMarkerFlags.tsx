@@ -3,6 +3,7 @@ import { Fragment, type ReactElement, type RefObject, useLayoutEffect, useRef, u
 import { type timeSignatureMapStore, type transportStore } from '#/modules/Transport/stores';
 import { createMusicalPositionProjector } from '#/modules/Transport/useCases';
 import { isMacPlatform } from '#/utils/platformCapabilities';
+import { focusWithoutTabStop } from '#/utils/UI/focusWithoutTabStop';
 
 import { type Marker } from '../../models/Marker';
 import { setScrollX } from '../../stores/timelineViewStore';
@@ -35,16 +36,6 @@ type RulerMarkerFlagsProps = {
     transport: typeof transportStore.value;
     meterMap: typeof timeSignatureMapStore.value;
 };
-
-/** The ruler takes focus only when the last flag is deleted, so a mouse press never focuses it. */
-function focusRuler(surface: HTMLElement | null): void {
-    if (!surface) {
-        return;
-    }
-    surface.tabIndex = -1;
-    surface.addEventListener('blur', () => surface.removeAttribute('tabindex'), { once: true });
-    surface.focus();
-}
 
 export const RulerMarkerFlags = ({
     model,
@@ -147,7 +138,7 @@ export const RulerMarkerFlags = ({
             focusFlag(neighbour);
             return;
         }
-        focusRuler(surfaceRef.current);
+        focusWithoutTabStop(surfaceRef.current);
     };
 
     const handleKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, marker: Marker): void => {

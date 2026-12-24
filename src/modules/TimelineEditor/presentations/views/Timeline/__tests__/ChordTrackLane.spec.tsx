@@ -878,6 +878,112 @@ describe('ChordTrackLane', () => {
         expect(screen.getByRole('button', { name: 'C' }).closest('[role="menu"]')).not.toBeNull();
     });
 
+    describe('long press for touch and pen', () => {
+        beforeEach(() => {
+            vi.useFakeTimers();
+        });
+
+        afterEach(() => {
+            vi.useRealTimers();
+        });
+
+        const touch = { pointerType: 'touch', pointerId: 7, button: 0 };
+
+        const holdFor = (ms: number): void => {
+            act(() => {
+                vi.advanceTimersByTime(ms);
+            });
+        };
+
+        const pressChord = (): HTMLElement => {
+            renderChordLane();
+            const block = getChordBlock();
+            fireEvent.pointerDown(block, { ...touch, clientX: 70, clientY: 10 });
+            return block;
+        };
+
+        it('opens the chord’s menu after a held press that jitters 8px, without moving the chord', () => {
+            const block = pressChord();
+
+            fireEvent.pointerMove(block, { ...touch, clientX: 78, clientY: 10 });
+            expect(block).toHaveStyle({ left: '72px' });
+            holdFor(500);
+
+            expect(screen.getByRole('menu')).toHaveTextContent('Delete');
+            expect(block).toHaveAttribute('aria-expanded', 'true');
+            expect(block).toHaveStyle({ left: '64px' });
+            fireEvent.pointerMove(block, { ...touch, clientX: 140, clientY: 10 });
+            fireEvent.pointerUp(block, { ...touch, clientX: 140, clientY: 10 });
+            expect(block).toHaveStyle({ left: '64px' });
+            expect(executeAppAction).not.toHaveBeenCalled();
+        });
+
+        it('is cancelled by a drag, which moves the chord as before', () => {
+            const block = pressChord();
+
+            fireEvent.pointerMove(block, { ...touch, clientX: 102, clientY: 10 });
+            holdFor(500);
+            fireEvent.pointerUp(block, { ...touch, clientX: 102, clientY: 10 });
+
+            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+            expectAction({ type: 'moveChordEvent', payload: { eventId: 'c1', beat: 6 } });
+        });
+
+        it('keeps the menu open and alone through the events the browser emulates afterwards', () => {
+            const block = pressChord();
+            holdFor(500);
+            fireEvent.pointerUp(block, { ...touch, clientX: 70, clientY: 10 });
+            const menu = screen.getByRole('menu');
+
+            fireEvent.mouseDown(block, { button: 0, clientX: 70 });
+            fireEvent.mouseUp(block, { button: 0, clientX: 70 });
+            fireEvent.contextMenu(block, { clientX: 90, clientY: 12 });
+
+            expect(screen.getAllByRole('menu')).toEqual([menu]);
+            expect(menu).toHaveStyle({ left: '70px' });
+        });
+
+        it('opens one menu and drops the drag when the platform asks before the timer does', () => {
+            const block = pressChord();
+            fireEvent.pointerMove(block, { ...touch, clientX: 78, clientY: 10 });
+
+            fireEvent.contextMenu(block, { clientX: 70, clientY: 10 });
+            holdFor(500);
+            fireEvent.pointerUp(block, { ...touch, clientX: 78, clientY: 10 });
+
+            expect(screen.getAllByRole('menu')).toHaveLength(1);
+            expect(block).toHaveStyle({ left: '64px' });
+            expect(executeAppAction).not.toHaveBeenCalled();
+        });
+
+        it('returns focus where a right-click would when the menu closes', () => {
+            const block = pressChord();
+            holdFor(500);
+
+            fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+
+            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+            expect(block).toHaveFocus();
+        });
+
+        it('opens the add menu at the pressed beat on the empty lane', () => {
+            mockChordState = { enabled: false, events: [] };
+            render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
+            const lane = screen.getByRole('region', { name: 'Chord track' });
+
+            fireEvent.pointerDown(lane, { ...touch, clientX: 160, clientY: 10 });
+            holdFor(500);
+            fireEvent.click(
+                within(screen.getByRole('menu', { name: 'Add chord' })).getByRole('menuitem', { name: 'Add C' })
+            );
+
+            expect(executeAppAction).toHaveBeenCalledWith({
+                type: 'addChordEvent',
+                payload: { beat: 10, root: 0, quality: 'major', duration: 4 },
+            });
+        });
+    });
+
     describe('a chord name at the lane’s edges', () => {
         // A#maj7 is 36px and its short symbol A#M7 24px; at 16px a beat a 4-beat chip is 63px wide.
         const renderAt = (beat: number, { scrollX = 0, viewportWidth = 1000, duration = 4 } = {}) => {

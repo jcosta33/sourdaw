@@ -8,6 +8,7 @@ import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
 
 import { MARKER_COLOR_PRESETS } from '../../models/ColorPalette';
 
+import { addSectionAt } from './addSectionAt';
 import { type RulerMarkerMenuState } from './useRulerMarkerFlags';
 
 type RulerMarkerMenuProps = {
@@ -41,7 +42,7 @@ export const RulerMarkerMenu = ({
             x={menu.x}
             y={menu.y}
             xClampOffset={menu.kind === 'add' ? 140 : 180}
-            yClampOffset={menu.kind === 'add' ? 40 : 120}
+            yClampOffset={menu.kind === 'add' ? 70 : 120}
             onClose={onClose}
             onPointerDown={keepFromRuler}
             onMouseDown={keepFromRuler}
@@ -54,14 +55,24 @@ export const RulerMarkerMenu = ({
             role="menu"
         >
             {menu.kind === 'add' ? (
-                <DawMenuButton
-                    onClick={() => {
-                        onAdd(menu.beat);
-                        onClose();
-                    }}
-                >
-                    Add Marker at Beat {Math.floor(menu.beat)}
-                </DawMenuButton>
+                <>
+                    <DawMenuButton
+                        onClick={() => {
+                            onAdd(menu.beat);
+                            onClose();
+                        }}
+                    >
+                        Add Marker at Beat {Math.floor(menu.beat)}
+                    </DawMenuButton>
+                    <DawMenuButton
+                        onClick={() => {
+                            addSectionAt(menu.beat);
+                            onClose();
+                        }}
+                    >
+                        Add Section at Beat {Math.floor(menu.beat)}
+                    </DawMenuButton>
+                </>
             ) : (
                 <>
                     <DawMenuButton

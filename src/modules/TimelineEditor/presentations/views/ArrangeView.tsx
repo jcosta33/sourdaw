@@ -36,6 +36,7 @@ export const ArrangeView = (): ReactElement => {
     const { workspace } = layout;
     const { displayedSessionWidth, displayedTrackListWidth, trackListValueMin } = readArrangeColumnWidths(layout);
     const trackListChromeHeight = getArrangementChromeHeight({
+        sectionCount: state.sectionCount,
         adjustmentLayerCount: state.adjustmentLayerCount,
         hasChords: state.hasChords,
     });

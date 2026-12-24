@@ -54,9 +54,11 @@ export const ChordTrackLane = ({ pixelsPerBeat, scrollX, viewportWidth }: ChordT
             </span>
             <Row
                 shrink={false}
-                className="relative bg-timeline-header-slot select-none overflow-hidden"
+                className="relative bg-timeline-header-slot select-none overflow-hidden [-webkit-touch-callout:none]"
                 style={{ height: CHORD_TRACK_LANE_HEIGHT }}
                 onContextMenu={handlers.handleContextMenu}
+                onPointerDown={handlers.handleLanePointerDown}
+                onMouseDown={handlers.handleLaneMouseDown}
                 role="region"
                 aria-label="Chord track"
                 aria-describedby={followingId}

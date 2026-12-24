@@ -18,7 +18,7 @@ const PLAIN_KEY_INTENTS: Record<string, MarkerFlagKeyIntent> = {
     ContextMenu: { type: 'menu' },
 };
 
-/** What a key on a focused flag means; null leaves it to the global shortcuts. */
+/** What a key on a focused flag or section means; null leaves it to the global shortcuts. */
 export function getMarkerFlagKeyIntent(event: MarkerFlagKeyEvent): MarkerFlagKeyIntent | null {
     if (event.ctrlKey || event.metaKey) {
         return null;

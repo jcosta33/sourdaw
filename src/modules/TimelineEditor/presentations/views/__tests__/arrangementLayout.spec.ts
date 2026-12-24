@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { getArrangementChromeHeight, getArrangementMinimumHeight } from '../arrangementLayout';
 
 vi.mock('#/modules/Arrangement/presentations/views', () => ({
-    ARRANGEMENT_BAR_HEIGHT: 22,
+    getArrangementBarHeight: (sectionCount: number) => (sectionCount > 0 ? 22 : 0),
     BEAT_RULER_HEIGHT: 18,
     TIMELINE_HORIZONTAL_SCROLLBAR_HEIGHT: 10,
     getAdjustmentLayerStripHeight: (layerCount: number) => (layerCount > 0 ? 28 + layerCount * 18 : 0),
@@ -13,7 +13,7 @@ vi.mock('../Timeline/ChordTrackLane', () => ({
     CHORD_TRACK_LANE_HEIGHT: 26,
 }));
 
-const bareChrome = { adjustmentLayerCount: 0, hasChords: false };
+const bareChrome = { sectionCount: 1, adjustmentLayerCount: 0, hasChords: false };
 
 /** The frame around the arrangement, above and below it. */
 const FRAME = 2 * 5;
@@ -21,6 +21,10 @@ const FRAME = 2 * 5;
 describe('getArrangementChromeHeight', () => {
     it('is the arrangement bar plus the beat ruler when nothing optional is shown', () => {
         expect(getArrangementChromeHeight(bareChrome)).toBe(22 + 18);
+    });
+
+    it('has no bar while the project has no section', () => {
+        expect(getArrangementChromeHeight({ ...bareChrome, sectionCount: 0 })).toBe(18);
     });
 
     it.each([
@@ -49,6 +53,7 @@ describe('getArrangementMinimumHeight', () => {
     it('sums every optional strip with the row, the scrollbar, the pad and the frame', () => {
         expect(
             getArrangementMinimumHeight({
+                sectionCount: 1,
                 adjustmentLayerCount: 1,
                 minimapHeight: 28,
                 hasChords: true,

@@ -1,7 +1,7 @@
 import { useLayoutEffect, useState } from 'react';
 
 import { useStore } from '#/infra/store/useStore';
-import { adjustmentLayerStore, timelineViewStore } from '#/modules/Arrangement/stores';
+import { adjustmentLayerStore, markerStore, timelineViewStore } from '#/modules/Arrangement/stores';
 import { chordTrackStore } from '#/modules/MIDI/stores';
 import { preferencesStore } from '#/modules/Preferences/stores';
 import { setTimelineMinimapHeight } from '#/modules/Preferences/useCases';
@@ -113,6 +113,7 @@ export const useArrangeViewState = () => {
     const chordState = useStore(chordTrackStore, { enabled: false, events: [] });
     const adjustmentState = useStore(adjustmentLayerStore, { layers: [] });
     const preferences = useStore(preferencesStore);
+    const sectionCount = useStore(markerStore, { markers: [], sections: [] }).sections.length;
     const minimap = useArrangeMinimapState(preferences);
     const hasChords = readHasChords(chordState);
     const adjustmentLayerCount = readAdjustmentLayerCount(adjustmentState);
@@ -125,6 +126,7 @@ export const useArrangeViewState = () => {
         chordState,
         hasChords,
         adjustmentLayerCount,
+        sectionCount,
         pixelsPerBeat,
         scrollX,
     };

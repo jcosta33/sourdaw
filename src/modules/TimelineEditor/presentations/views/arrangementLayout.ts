@@ -1,13 +1,14 @@
 import {
-    ARRANGEMENT_BAR_HEIGHT,
     BEAT_RULER_HEIGHT,
     TIMELINE_HORIZONTAL_SCROLLBAR_HEIGHT,
     getAdjustmentLayerStripHeight,
+    getArrangementBarHeight,
 } from '#/modules/Arrangement/presentations/views';
 
 import { CHORD_TRACK_LANE_HEIGHT } from './Timeline/ChordTrackLane';
 
 type ArrangementChrome = {
+    sectionCount: number;
     adjustmentLayerCount: number;
     hasChords: boolean;
 };
@@ -15,7 +16,7 @@ type ArrangementChrome = {
 /** Height of everything stacked above the track lanes in the timeline column. */
 export function getArrangementChromeHeight(chrome: ArrangementChrome): number {
     return (
-        ARRANGEMENT_BAR_HEIGHT +
+        getArrangementBarHeight(chrome.sectionCount) +
         getAdjustmentLayerStripHeight(chrome.adjustmentLayerCount) +
         BEAT_RULER_HEIGHT +
         (chrome.hasChords ? CHORD_TRACK_LANE_HEIGHT : 0)

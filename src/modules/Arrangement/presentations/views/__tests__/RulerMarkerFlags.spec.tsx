@@ -367,6 +367,22 @@ describe('the marker menus', () => {
         expect(seekPlayhead).not.toHaveBeenCalled();
     });
 
+    // With no section the arrange view draws no section row, so the first one is added here.
+    it('offers a section at the beat under the same right-click, and adds it there', () => {
+        render(<BeatRulerBar />);
+
+        openMenu(ruler(), 100);
+        const add = screen.getByRole('button', { name: 'Add Section at Beat 8' });
+        fireEvent.mouseDown(add, { button: 0 });
+        fireEvent.click(add);
+
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'addSection',
+            payload: { startBeat: 8, endBeat: 24, name: 'New Section' },
+        });
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    });
+
     it('offers rename, colour and delete on a flag', () => {
         render(<BeatRulerBar />);
 

@@ -12,6 +12,7 @@ import {
 
 import { executeAppAction, isAppActionCommittedError } from '#/modules/Command/useCases';
 import { formatChordName } from '#/modules/MIDI/useCases';
+import { useLongPress } from '#/utils/UI/useLongPress';
 
 import { type LanePointerPosition, useLaneDragSession } from '../../../hooks/useLaneDragSession';
 
@@ -87,6 +88,7 @@ export type ChordTrackController = ChordTrackUiState &
         scrollX: number;
         viewportWidth: number;
         dragSession: ReturnType<typeof useLaneDragSession>;
+        longPress: ReturnType<typeof useLongPress>;
     };
 
 export const useChordTrackController = (options: ChordTrackControllerOptions): ChordTrackController => {
@@ -134,6 +136,7 @@ export const useChordTrackController = (options: ChordTrackControllerOptions): C
     // Declared after the mount effect so that on unmount `mountedRef` is already false when the
     // session's own teardown commits an armed drag: a drag cut off by unmounting is abandoned.
     const dragSession = useLaneDragSession();
+    const longPress = useLongPress();
 
     useEffect(() => {
         if (contextMenu.kind !== 'none') {
@@ -174,6 +177,7 @@ export const useChordTrackController = (options: ChordTrackControllerOptions): C
         scrollX: options.scrollX,
         viewportWidth: options.viewportWidth,
         dragSession,
+        longPress,
     };
 };
 
@@ -306,6 +310,12 @@ const handleChordPointerDown = (
     pointerEvent: PointerEvent<HTMLButtonElement>,
     event: ChordTrackEvent
 ): void => {
+    // Before the guard: a mouse press must reset what the last long press left behind.
+    const block = pointerEvent.currentTarget;
+    context.longPress.start(pointerEvent, ({ clientX, clientY }) => {
+        context.dragSession.cancelDrag();
+        openChordMenuAt(context, { lane: block, target: block, clientX, clientY, eventId: event.id });
+    });
     if (pointerEvent.button !== 0 || context.pendingRef.current || context.dragSession.hasActiveDrag()) {
         return;
     }
@@ -359,25 +369,77 @@ const resolveMenuOpener = (context: ChordTrackActionContext): HTMLElement | null
 };
 
 // ── Context menu ──────────────────────────────────────────────────
-const handleChordContextMenu = (context: ChordTrackActionContext, event: MouseEvent<HTMLDivElement>): void => {
-    event.preventDefault();
+type ChordMenuRequest = {
+    /** The element whose left edge the beats are read from: the lane. */
+    lane: Element;
+    target: EventTarget;
+    clientX: number;
+    clientY: number;
+    /** The chord that was pressed; without one, the chord under the point, if any. */
+    eventId?: string;
+};
+
+/** Opens the menu of a chord, or the one that adds at the pointed beat of the empty lane. */
+function openChordMenuAt(context: ChordTrackActionContext, request: ChordMenuRequest): void {
+    const { lane, target, clientX, clientY, eventId } = request;
     if (context.pendingRef.current) {
         return;
     }
     context.menuOpenerRef.current = resolveMenuOpener(context);
-    const rect = event.currentTarget.getBoundingClientRect();
-    const localX = event.clientX - rect.left;
-    const beat = (localX + context.scrollX) / context.pixelsPerBeat;
-    const hitEvent = findChordEventAtLocalX(context.state.events, localX, context.pixelsPerBeat, context.scrollX);
+    const localX = clientX - lane.getBoundingClientRect().left;
+    const hitEvent =
+        eventId === undefined
+            ? findChordEventAtLocalX(context.state.events, localX, context.pixelsPerBeat, context.scrollX)
+            : context.eventsRef.current.find((current) => current.id === eventId);
 
     if (hitEvent) {
-        const opener = event.target instanceof Element ? event.target.closest<HTMLButtonElement>('button') : null;
+        const opener = target instanceof Element ? target.closest<HTMLButtonElement>('button') : null;
         if (opener?.dataset.chordEventId === hitEvent.id) {
             context.menuOpenerRef.current = opener;
         }
-        context.setContextMenu({ kind: 'chord', x: event.clientX, y: event.clientY, event: hitEvent });
-    } else {
-        context.setContextMenu({ kind: 'empty', x: event.clientX, y: event.clientY, beat });
+        context.setContextMenu({ kind: 'chord', x: clientX, y: clientY, event: hitEvent });
+    } else if (eventId === undefined) {
+        const beat = (localX + context.scrollX) / context.pixelsPerBeat;
+        context.setContextMenu({ kind: 'empty', x: clientX, y: clientY, beat });
+    }
+}
+
+const handleChordContextMenu = (context: ChordTrackActionContext, event: MouseEvent<HTMLDivElement>): void => {
+    event.preventDefault();
+    // The long press that already opened the menu is not asked twice.
+    if (context.longPress.hasFired()) {
+        return;
+    }
+    if (context.longPress.isWaiting()) {
+        context.longPress.settle();
+        context.dragSession.cancelDrag();
+    }
+    openChordMenuAt(context, {
+        lane: event.currentTarget,
+        target: event.target,
+        clientX: event.clientX,
+        clientY: event.clientY,
+    });
+};
+
+/** A long press on the lane itself; a chord's own press is taken by its block. */
+const handleLanePointerDown = (context: ChordTrackActionContext, event: PointerEvent<HTMLDivElement>): void => {
+    const { target, currentTarget: lane } = event;
+    // The menu is portalled out of the lane, but React still bubbles its presses here.
+    if (!(target instanceof Element) || !lane.contains(target) || target.closest('[data-chord-event-id]')) {
+        return;
+    }
+    context.longPress.start(event, ({ clientX, clientY }) => {
+        openChordMenuAt(context, { lane, target, clientX, clientY });
+    });
+};
+
+/** Stops the mouse events a browser emulates after a long press from closing its menu as outside presses. */
+const handleLaneMouseDown = (context: ChordTrackActionContext, event: MouseEvent<HTMLDivElement>): void => {
+    const { target, currentTarget } = event;
+    if (context.longPress.hasFired() && target instanceof Node && currentTarget.contains(target)) {
+        event.preventDefault();
+        event.stopPropagation();
     }
 };
 
@@ -510,6 +572,8 @@ const clearChords = (context: ChordTrackActionContext, effects?: ActionEffects):
 
 export type ChordTrackHandlers = {
     handleContextMenu: (event: MouseEvent<HTMLDivElement>) => void;
+    handleLanePointerDown: (event: PointerEvent<HTMLDivElement>) => void;
+    handleLaneMouseDown: (event: MouseEvent<HTMLDivElement>) => void;
     handleMenuKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
     handleChordKeyDown: (keyboardEvent: KeyboardEvent<HTMLButtonElement>, event: ChordTrackEvent) => void;
     handlePointerDown: (pointerEvent: PointerEvent<HTMLButtonElement>, event: ChordTrackEvent) => void;
@@ -529,6 +593,8 @@ export const buildChordTrackHandlers = (controller: ChordTrackController): Chord
     const context = buildActionContext(controller);
     return {
         handleContextMenu: (event) => handleChordContextMenu(context, event),
+        handleLanePointerDown: (event) => handleLanePointerDown(context, event),
+        handleLaneMouseDown: (event) => handleLaneMouseDown(context, event),
         handleMenuKeyDown: (event) => handleChordMenuKeyDown(context, event),
         handleChordKeyDown: (keyboardEvent, event) => handleChordKeyDown(context, keyboardEvent, event),
         handlePointerDown: (pointerEvent, event) => handleChordPointerDown(context, pointerEvent, event),

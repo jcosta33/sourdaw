@@ -1,0 +1,385 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
+import { Container } from '#/infra/di/Container';
+import { createEventBus } from '#/infra/events/createEventBus';
+import { useStore } from '#/infra/store/useStore';
+import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
+import { clipSelectionStore, defaultTrackState, markerStore, trackStore } from '#/modules/Arrangement/stores';
+import { setArrangementEventBus, setTrackStoreState } from '#/modules/Arrangement/useCases';
+import { useGlobalKeyboardShortcuts } from '#/modules/CommandInterface/presentations/views';
+import { clearHandlerRegistry, undoHistoryStore } from '#/modules/Command/stores';
+import {
+    clearUndoHistory,
+    executeAppAction,
+    registerProductionCommandHandlers,
+    resetActionReplayAuthority,
+    setActionHistoryMetadataPort,
+    undo,
+} from '#/modules/Command/useCases';
+import {
+    createCrdtDoc,
+    registerCrdtStorageRuntime,
+    removeCrdtDoc,
+    resetCrdtProjectAuthority,
+} from '#/modules/CrdtDocument/useCases';
+import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
+import { timeSignatureMapStore } from '#/modules/Transport/stores';
+import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
+
+import { ClipDummy } from '../../../__tests__/ClipDummy';
+import { TrackDummy } from '../../../__tests__/TrackDummy';
+import { timelineViewStore } from '../../../stores/timelineViewStore';
+import { ArrangementBar } from '../ArrangementBar';
+
+beforeEach(() => {
+    fillCommandRegisteredPorts();
+});
+
+const focusAfterCollapse = vi.fn();
+
+const Host = ({ collapses = false }: { collapses?: boolean }) => {
+    useGlobalKeyboardShortcuts();
+    const view = useStore(timelineViewStore, { scrollX: 0, scrollY: 0, pixelsPerBeat: 10, autoScrollEnabled: true });
+    return (
+        <ArrangementBar
+            pixelsPerBeat={view.pixelsPerBeat}
+            scrollX={view.scrollX}
+            focusAfterCollapse={collapses ? focusAfterCollapse : undefined}
+        />
+    );
+};
+
+const noActionHistoryMetadataPort = {
+    record: () => [],
+    markReverted: () => ({ status: 'unavailable' as const }),
+    clear: () => undefined,
+};
+
+const section = (name: string) => screen.getByRole('button', { name: new RegExp(`^${name}, bar`) });
+const sections = () => markerStore.value?.sections.map(({ name, startBeat }) => [name, startBeat]);
+const clipIds = () => trackStore.value?.tracks.flatMap((track) => track.clips.map((clip) => clip.id));
+const selectedClips = () => clipSelectionStore.value?.selectedClipIds;
+const undoSteps = () => undoHistoryStore.value?.past.length;
+const status = () => screen.getByRole('status');
+
+async function press(target: Element, key: string, init: KeyboardEventInit = {}): Promise<boolean> {
+    let unclaimed = true;
+    await act(async () => {
+        unclaimed = fireEvent.keyDown(target, { key, code: key, ...init });
+    });
+    return unclaimed;
+}
+
+function focusSection(name: string): HTMLElement {
+    const button = section(name);
+    act(() => button.focus());
+    return button;
+}
+
+const AS_STARTED = [
+    ['Intro', 0],
+    ['Verse', 16],
+    ['Chorus', 32],
+];
+
+describe('section bar against the real shortcut listener and action path', () => {
+    beforeEach(() => {
+        Container.clear();
+        setNotificationEventBus(createEventBus());
+        setArrangementEventBus(createEventBus<Record<string, never>>());
+        configureAutomergeStoragePort(null);
+        resetCrdtProjectAuthority('section bar keyboard integration');
+        removeCrdtDoc('root');
+        createCrdtDoc('root');
+        registerCrdtStorageRuntime();
+        clearHandlerRegistry();
+        registerProductionCommandHandlers(getProductionCommandHandlerMaps({ canMutateBranchMetadata: () => true }));
+        clearUndoHistory();
+        resetActionReplayAuthority();
+        setActionHistoryMetadataPort(noActionHistoryMetadataPort);
+        projectStore.set({ ...structuredClone(defaultProjectStoreState), loading: false, initialized: true });
+        timelineViewStore.set({ scrollX: 0, scrollY: 0, pixelsPerBeat: 10, autoScrollEnabled: true });
+        timeSignatureMapStore.set({ changes: [{ beat: 0, numerator: 4, denominator: 4 }] });
+        // Held out of order, so that the keys must go by start.
+        markerStore.set({
+            markers: [],
+            sections: [
+                { id: 'sec-3', startBeat: 32, endBeat: 48, name: 'Chorus', color: '#0000aa' },
+                { id: 'sec-1', startBeat: 0, endBeat: 16, name: 'Intro', color: '#aa0000' },
+                { id: 'sec-2', startBeat: 16, endBeat: 32, name: 'Verse', color: '#00aa00' },
+            ],
+        });
+        setTrackStoreState({
+            ...structuredClone(defaultTrackState),
+            tracks: [TrackDummy.create({ clips: [ClipDummy.create({ id: 'clip-1' })] })],
+            selectedTrackId: 'track-1',
+        });
+        clipSelectionStore.set({
+            ...clipSelectionStore.value!,
+            selectedClipId: 'clip-1',
+            selectedClipIds: ['clip-1'],
+        });
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+        focusAfterCollapse.mockReset();
+        clearUndoHistory();
+        resetActionReplayAuthority();
+        clearHandlerRegistry();
+        setTrackStoreState(structuredClone(defaultTrackState));
+        markerStore.set({ markers: [], sections: [] });
+        timeSignatureMapStore.set({ changes: [] });
+        projectStore.set(structuredClone(defaultProjectStoreState));
+        Container.clear();
+        configureAutomergeStoragePort(null);
+        removeCrdtDoc('root');
+    });
+
+    it('is one tab stop, each section a button named with its place and announced once', () => {
+        render(<Host />);
+        const buttons = screen.getAllByRole('button');
+
+        expect(buttons.filter((button) => button.tabIndex === 0)).toEqual([section('Intro')]);
+        expect(buttons.filter((button) => button.tabIndex === -1)).toHaveLength(2);
+        expect(section('Verse')).toHaveAccessibleName('Verse, bar 5, beat 1');
+        expect(screen.queryByRole('group')).not.toBeInTheDocument();
+    });
+
+    it('walks the sections by start and stays put at either end', async () => {
+        render(<Host />);
+        focusSection('Intro');
+
+        await press(section('Intro'), 'ArrowLeft');
+        expect(section('Intro')).toHaveFocus();
+        await press(section('Intro'), 'ArrowRight');
+        expect(section('Verse')).toHaveFocus();
+        expect(section('Verse')).toHaveAttribute('tabindex', '0');
+        await press(section('Verse'), 'End');
+        expect(section('Chorus')).toHaveFocus();
+        await press(section('Chorus'), 'ArrowRight');
+        expect(section('Chorus')).toHaveFocus();
+        await press(section('Chorus'), 'Home');
+        expect(section('Intro')).toHaveFocus();
+    });
+
+    it('leaves the keys it does not handle to the global shortcuts', async () => {
+        render(<Host />);
+        const button = focusSection('Verse');
+
+        expect(await press(button, 'ArrowLeft', { ctrlKey: true })).toBe(true);
+        expect(await press(button, 'x')).toBe(true);
+        expect(button).toHaveFocus();
+    });
+
+    it('claims Enter for the name field, keeps the name on Escape and returns focus', async () => {
+        render(<Host />);
+
+        await press(focusSection('Verse'), 'Enter');
+
+        const field = screen.getByRole('textbox', { name: 'Section name' });
+        expect(field).toHaveValue('Verse');
+        expect(field.closest('button')).toBeNull();
+        expect(selectedClips()).toEqual(['clip-1']);
+        fireEvent.change(field, { target: { value: 'Bridge' } });
+        await press(field, 'Escape');
+        expect(section('Verse')).toHaveFocus();
+        expect(undoSteps()).toBe(0);
+
+        // The same key away from the bar does reach the shortcut.
+        await press(document.body, 'Enter');
+        expect(selectedClips()).toEqual([]);
+    });
+
+    it('renames on Enter in the field and returns focus to the section', async () => {
+        render(<Host />);
+        await press(focusSection('Verse'), 'Enter');
+        fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Bridge' } });
+
+        await press(screen.getByRole('textbox'), 'Enter');
+
+        await expect.poll(() => section('Bridge')).toHaveFocus();
+        expect(undoSteps()).toBe(1);
+    });
+
+    it('deletes the focused section, not the selected clip, in one undo step and goes to the next', async () => {
+        render(<Host />);
+
+        await press(focusSection('Verse'), 'Delete');
+
+        await expect.poll(sections).toEqual([
+            ['Chorus', 32],
+            ['Intro', 0],
+        ]);
+        expect(section('Chorus')).toHaveFocus();
+        expect(status()).toHaveTextContent('Verse deleted');
+        expect(clipIds()).toEqual(['clip-1']);
+        expect(undoSteps()).toBe(1);
+
+        await act(async () => {
+            await undo();
+        });
+        expect(sections()).toHaveLength(3);
+    });
+
+    it('goes to the previous section after the last one is deleted, and ignores a held key', async () => {
+        render(<Host />);
+        const button = focusSection('Chorus');
+
+        await press(button, 'Backspace', { repeat: true });
+        expect(sections()).toHaveLength(3);
+        await press(button, 'Backspace');
+
+        await expect.poll(() => sections()?.length).toBe(2);
+        expect(section('Verse')).toHaveFocus();
+    });
+
+    it('puts focus on the bar when the only section goes and the row stays', async () => {
+        markerStore.set({
+            markers: [],
+            sections: [{ id: 'sec-1', startBeat: 0, endBeat: 16, name: 'Intro', color: '' }],
+        });
+        render(<Host />);
+
+        await press(focusSection('Intro'), 'Delete');
+
+        const bar = screen.getByRole('region', { name: 'Arrangement sections' });
+        await expect.poll(() => document.activeElement).toBe(bar);
+        expect(status()).toHaveTextContent('Intro deleted');
+    });
+
+    it('hands focus on and still announces when the only section takes the row with it', async () => {
+        markerStore.set({
+            markers: [],
+            sections: [{ id: 'sec-1', startBeat: 0, endBeat: 16, name: 'Intro', color: '' }],
+        });
+        render(<Host collapses />);
+
+        await press(focusSection('Intro'), 'Delete');
+
+        await expect.poll(() => focusAfterCollapse.mock.calls.length).toBe(1);
+        expect(screen.queryByRole('region', { name: 'Arrangement sections' })).not.toBeInTheDocument();
+        expect(status()).toHaveTextContent('Intro deleted');
+    });
+
+    it('adds up quick moves by a beat, each one undo step, and announces the last', async () => {
+        render(<Host />);
+        const button = focusSection('Verse');
+        const right = { key: 'ArrowRight', code: 'ArrowRight', altKey: true };
+
+        // One act: no render between the presses, and no move has committed yet.
+        await act(async () => {
+            fireEvent.keyDown(button, right);
+            fireEvent.keyDown(button, right);
+            fireEvent.keyDown(button, right);
+        });
+
+        await expect.poll(undoSteps).toBe(3);
+        expect(sections()?.[2]).toEqual(['Verse', 19]);
+        expect(status()).toHaveTextContent('Verse moved to bar 5, beat 4');
+        expect(section('Verse')).toHaveFocus();
+
+        await act(async () => {
+            await undo();
+        });
+        expect(sections()?.[2]).toEqual(['Verse', 18]);
+    });
+
+    it('does not move the first section left of the start', async () => {
+        render(<Host />);
+
+        await press(focusSection('Intro'), 'ArrowLeft', { altKey: true });
+
+        expect(sections()?.[1]).toEqual(['Intro', 0]);
+        expect(undoSteps()).toBe(0);
+    });
+
+    it.each([
+        ['the Menu key', 'ContextMenu', {}],
+        ['Shift+F10', 'F10', { shiftKey: true }],
+    ])('opens the section menu on %s and returns focus when it closes', async (_name, key, init) => {
+        render(<Host />);
+
+        await press(focusSection('Verse'), key, init);
+        expect(screen.getByRole('menu')).toHaveTextContent('Loop Section');
+        await act(async () => {
+            fireEvent.keyDown(document, { key: 'Escape' });
+        });
+
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+        expect(section('Verse')).toHaveFocus();
+    });
+
+    it('goes to the next section after deleting through the menu opened by key', async () => {
+        render(<Host />);
+        await press(focusSection('Verse'), 'ContextMenu');
+
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+        });
+
+        await expect.poll(() => sections()?.length).toBe(2);
+        expect(section('Chorus')).toHaveFocus();
+    });
+
+    it('moves focus on when an undo takes the focused section away', async () => {
+        render(<Host />);
+        await act(async () => {
+            await executeAppAction({
+                type: 'addSection',
+                payload: { startBeat: 48, endBeat: 64, name: 'Outro' },
+            });
+        });
+        focusSection('Outro');
+
+        await act(async () => {
+            await undo();
+        });
+
+        expect(section('Chorus')).toHaveFocus();
+    });
+
+    it('closes the menu of a section removed elsewhere, keeps focus in the bar and reopens nothing', async () => {
+        render(<Host />);
+        await press(focusSection('Verse'), 'ContextMenu');
+        const before = markerStore.value!;
+
+        act(() => {
+            markerStore.set({ ...before, sections: before.sections.filter(({ id }) => id !== 'sec-2') });
+        });
+
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+        expect(section('Chorus')).toHaveFocus();
+        act(() => {
+            markerStore.set(before);
+        });
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    });
+
+    it('keeps the focused section mounted when it is scrolled away, and scrolls to one out of view', async () => {
+        vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 300, 21));
+        render(<Host />);
+        const intro = focusSection('Intro');
+
+        act(() => {
+            timelineViewStore.set({ ...timelineViewStore.value!, scrollX: 5000 });
+        });
+        expect(section('Intro')).toBe(intro);
+        expect(intro).toHaveFocus();
+
+        // Left of the view: brought to its left edge.
+        await press(intro, 'End');
+        expect(timelineViewStore.value?.scrollX).toBe(32 * 10 - 24);
+        expect(section('Chorus')).toHaveFocus();
+
+        // Right of the view: brought in from the right.
+        await press(section('Chorus'), 'Home');
+        expect(timelineViewStore.value?.scrollX).toBe(0);
+        await press(section('Intro'), 'End');
+        expect(timelineViewStore.value?.scrollX).toBe(48 * 10 + 24 - 300);
+        expect(sections()).toHaveLength(AS_STARTED.length);
+    });
+});

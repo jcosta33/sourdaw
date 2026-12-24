@@ -17,7 +17,7 @@ vi.mock('#/infra/store/useStore', () => ({
 }));
 
 vi.mock('#/modules/Arrangement/presentations/views', () => ({
-    ARRANGEMENT_BAR_HEIGHT: 22,
+    getArrangementBarHeight: (sectionCount: number) => (sectionCount > 0 ? 22 : 0),
     BEAT_RULER_HEIGHT: 18,
     TIMELINE_HORIZONTAL_SCROLLBAR_HEIGHT: 10,
     getAdjustmentLayerStripHeight: (layerCount: number) => (layerCount > 0 ? 28 + layerCount * 18 : 0),
@@ -60,7 +60,7 @@ describe('useArrangementMinimumHeight', () => {
     beforeEach(() => {
         storeValues.clear();
         storeValues.set(trackStore, { tracks: [audioTrack], selectedTrackId: null });
-        storeValues.set(markerStore, { markers: [], sections: [] });
+        storeValues.set(markerStore, { markers: [], sections: [{ id: 's' }] });
         storeValues.set(adjustmentLayerStore, { layers: [] });
         storeValues.set(chordTrackStore, { enabled: false, events: [] });
         storeValues.set(preferencesStore, { showMinimap: false, timelineMinimapHeight: 28 });
@@ -75,6 +75,14 @@ describe('useArrangementMinimumHeight', () => {
         const { result } = renderHook(() => useArrangementMinimumHeight());
 
         expect(result.current).toBe(FRAME + 22 + 18 + 64 + 10);
+    });
+
+    it('reserves no section bar while the project has no section', () => {
+        storeValues.set(markerStore, { markers: [{ id: 'm' }], sections: [] });
+
+        const { result } = renderHook(() => useArrangementMinimumHeight());
+
+        expect(result.current).toBe(FRAME + 18 + 64 + 10);
     });
 
     it('passes the current track-height mode to the row floor when only the preference changes', () => {
@@ -106,7 +114,7 @@ describe('useArrangementMinimumHeight', () => {
     });
 
     it('adds the chord lane and adjustment layers when present, and no row for markers', () => {
-        storeValues.set(markerStore, { markers: [{ id: 'm' }], sections: [] });
+        storeValues.set(markerStore, { markers: [{ id: 'm' }], sections: [{ id: 's' }] });
         storeValues.set(chordTrackStore, { enabled: true, events: [] });
         storeValues.set(adjustmentLayerStore, { layers: [{ id: 'l' }] });
 

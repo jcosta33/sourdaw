@@ -66,8 +66,19 @@ vi.mock('#/modules/Arrangement/presentations/views', () => ({
             Timeline Minimap
         </div>
     ),
-    ArrangementBar: () => <div data-testid="arrangement-bar">Arrangement Bar</div>,
-    BeatRulerBar: () => <div data-testid="beat-ruler">Beat Ruler</div>,
+    ArrangementBar: ({ focusAfterCollapse }: { focusAfterCollapse?: () => void }) => (
+        <div data-testid="arrangement-bar">
+            <button type="button" onClick={focusAfterCollapse}>
+                Empty the section bar
+            </button>
+        </div>
+    ),
+    getArrangementBarHeight: (sectionCount: number) => (sectionCount > 0 ? 22 : 0),
+    BeatRulerBar: () => (
+        <div data-testid="beat-ruler" aria-label="Beat ruler">
+            Beat Ruler
+        </div>
+    ),
     TimelineChromeSurface: ({
         children,
         className,
@@ -102,7 +113,6 @@ vi.mock('#/modules/Arrangement/presentations/views', () => ({
             </button>
         </div>
     ),
-    ARRANGEMENT_BAR_HEIGHT: 22,
     BEAT_RULER_HEIGHT: 18,
     TIMELINE_HORIZONTAL_SCROLLBAR_HEIGHT: 10,
 }));
@@ -423,6 +433,8 @@ describe('ArrangeView', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         storeValues.clear();
+        // One section, so the section bar takes its row.
+        storeValues.set(markerStore, { markers: [], sections: [{ id: 's1' }] });
         projectEpoch.reset();
         createdTrackCounter = 0;
         vi.mocked(executeAppActionBatch).mockResolvedValue({
@@ -735,21 +747,25 @@ describe('ArrangeView', () => {
 
     // The band over the track column and the rows over the timeline must end at the same height.
     it.each([
-        { markers: false, chords: false, layers: 0, minimap: false },
-        { markers: true, chords: false, layers: 0, minimap: false },
-        { markers: false, chords: true, layers: 0, minimap: false },
-        { markers: false, chords: false, layers: 2, minimap: false },
-        { markers: false, chords: false, layers: 0, minimap: true },
-        { markers: true, chords: true, layers: 2, minimap: true },
+        { markers: false, sections: false, chords: false, layers: 0, minimap: false },
+        { markers: true, sections: false, chords: false, layers: 0, minimap: false },
+        { markers: false, sections: true, chords: false, layers: 0, minimap: false },
+        { markers: false, sections: false, chords: true, layers: 0, minimap: false },
+        { markers: false, sections: false, chords: false, layers: 2, minimap: false },
+        { markers: false, sections: true, chords: false, layers: 0, minimap: true },
+        { markers: true, sections: true, chords: true, layers: 2, minimap: true },
     ])(
-        'gives the track list band the height of the timeline rows (markers $markers, chords $chords, layers $layers, minimap $minimap)',
-        ({ markers, chords, layers, minimap }) => {
+        'gives the track list band the height of the timeline rows (markers $markers, sections $sections, chords $chords, layers $layers, minimap $minimap)',
+        ({ markers, sections, chords, layers, minimap }) => {
             preferencesMocks.store.value = {
                 preferencesSchemaVersion: 1,
                 showMinimap: minimap,
                 timelineMinimapHeight: 72,
             };
-            storeValues.set(markerStore, { markers: markers ? [{ id: 'm1' }] : [], sections: [] });
+            storeValues.set(markerStore, {
+                markers: markers ? [{ id: 'm1' }] : [],
+                sections: sections ? [{ id: 's1' }] : [],
+            });
             storeValues.set(chordTrackStore, { enabled: chords, events: [] });
             storeValues.set(adjustmentLayerStore, { layers: Array.from({ length: layers }, (_, id) => ({ id })) });
             vi.mocked(useTracks).mockReturnValue({
@@ -761,7 +777,7 @@ describe('ArrangeView', () => {
 
             // The heights the mocked rows stand for. The strip draws nothing without a layer.
             const rowHeights: [string, number][] = [
-                ['arrangement-bar', 22],
+                ['arrangement-bar', sections ? 22 : 0],
                 ['beat-ruler', 18],
                 ['chord-track-lane', 26],
                 ['adjustment-layer-strip', layers > 0 ? 28 + layers * 18 : 0],
@@ -773,6 +789,21 @@ describe('ArrangeView', () => {
             expect(screen.queryByTestId('chord-track-lane') !== null).toBe(chords);
         }
     );
+
+    it('focuses the beat ruler, out of the tab order, when the section bar empties under the focus', () => {
+        vi.mocked(useTracks).mockReturnValue({
+            tracks: [makeTrack({ clipEndBeat: 32 })],
+            selectedTrackId: 'track-1',
+        });
+        render(<ArrangeView />);
+        const ruler = screen.getByLabelText('Beat ruler');
+
+        fireEvent.click(screen.getByRole('button', { name: 'Empty the section bar' }));
+
+        expect(ruler).toHaveFocus();
+        fireEvent.blur(ruler);
+        expect(ruler).not.toHaveAttribute('tabindex');
+    });
 
     it('opens the chord picker for the track list without adding a chord row', () => {
         vi.mocked(useTracks).mockReturnValue({

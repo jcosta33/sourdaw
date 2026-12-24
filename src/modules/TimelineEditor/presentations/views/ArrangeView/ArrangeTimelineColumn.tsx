@@ -1,4 +1,4 @@
-import { type ReactElement, type RefObject } from 'react';
+import { type ReactElement, type RefObject, useRef } from 'react';
 
 import { Stack } from '#/components/layout';
 import {
@@ -10,6 +10,7 @@ import {
 } from '#/modules/Arrangement/presentations/views';
 import { closeScratchPad, updateWorkspaceState } from '#/modules/WorkspaceShell/useCases';
 import { MIN_TIMELINE_COLUMN_WIDTH } from '#/utils/Layout/allocateMainFirstWidths';
+import { focusWithoutTabStop } from '#/utils/UI/focusWithoutTabStop';
 
 import { type ChordTrackController } from '../Timeline/chordTrack/useChordTrackController';
 import { ChordTimelinePicker } from '../Timeline/ChordTimelinePicker';
@@ -36,6 +37,11 @@ export const ArrangeTimelineColumn = ({
     chordPicker,
 }: ArrangeTimelineColumnProps): ReactElement => {
     const { workspace } = layout;
+    const headerRef = useRef<HTMLDivElement>(null);
+    // The section bar leaves with its last section; the ruler is what stays where it was.
+    const focusRuler = (): void => {
+        focusWithoutTabStop(headerRef.current?.querySelector<HTMLElement>('[aria-label="Beat ruler"]') ?? null);
+    };
     // One strip under the canvas: the overview, or the plain scrollbar while the overview is off.
     let scrollStrip: ReactElement;
     if (state.showMinimap) {
@@ -71,8 +77,15 @@ export const ArrangeTimelineColumn = ({
             style={{ minWidth: MIN_TIMELINE_COLUMN_WIDTH }}
         >
             {/* Raised, so that the header's shadow falls on the canvas. */}
-            <div className="relative z-20 shrink-0 bg-timeline-header-slot shadow-(--shadow-timeline-header)">
-                <ArrangementBar pixelsPerBeat={state.pixelsPerBeat} scrollX={state.scrollX} />
+            <div
+                ref={headerRef}
+                className="relative z-20 shrink-0 bg-timeline-header-slot shadow-(--shadow-timeline-header)"
+            >
+                <ArrangementBar
+                    pixelsPerBeat={state.pixelsPerBeat}
+                    scrollX={state.scrollX}
+                    focusAfterCollapse={focusRuler}
+                />
                 <AdjustmentLayerStrip pixelsPerBeat={state.pixelsPerBeat} scrollX={state.scrollX} />
                 <BeatRulerBar />
                 {state.hasChords ? (

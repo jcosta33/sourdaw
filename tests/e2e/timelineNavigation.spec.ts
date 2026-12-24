@@ -24,6 +24,11 @@ test.describe('Timeline Navigation & Editing Surface', () => {
         await page.getByRole('menuitem', { name: 'Add adjustment layer' }).click();
         await page.getByRole('menuitem', { name: 'Volume', exact: true }).click();
 
+        // The section bar shows once the project holds a section.
+        await expect(sections).toHaveCount(0);
+        await beat_ruler.click({ button: 'right', position: { x: 50, y: 10 } });
+        await page.getByRole('button', { name: /^Add Section at Beat \d+$/ }).click();
+
         await expect(minimap).toBeVisible();
         await expect(sections).toBeVisible();
         await expect(adj_layers).toBeVisible();

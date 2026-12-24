@@ -76,7 +76,8 @@ test.describe('Chord track with template', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Arrangement sections — right-click → Add Section grows the section list.
+// Arrangement sections — the first is added from the ruler's menu, which brings
+// the section bar; the bar then carries its own menus and keys.
 // ---------------------------------------------------------------------------
 
 test.describe('Arrangement sections', () => {
@@ -86,33 +87,54 @@ test.describe('Arrangement sections', () => {
         await add_track(page, 'MIDI');
     });
 
-    test('Right-click → Add Section creates a section', async ({ page }) => {
+    test('The ruler menu adds the first section, which brings the section bar', async ({ page }) => {
+        await expect(page.getByRole('region', { name: 'Arrangement sections' })).toHaveCount(0);
+
+        await createSection(page);
+    });
+
+    test('Sections are walked, renamed, moved and deleted from the keyboard', async ({ page }) => {
+        await createSection(page);
         const sections = page.getByRole('region', { name: 'Arrangement sections' });
-        await expect(sections.getByText('Right-click to add arrangement sections')).toBeVisible();
+        // Past the end of the first section, which the ruler's menu placed near the start.
+        await sections.click({ button: 'right', position: { x: 400, y: 10 } });
+        await page.getByRole('menu').getByRole('button', { name: 'Add Section', exact: true }).click();
+        const buttons = sections.getByRole('button');
+        await expect(buttons).toHaveCount(2);
 
-        const box = await sections.boundingBox();
-        if (!box) {
-            throw new Error('sections region missing');
-        }
-        await sections.click({ button: 'right', position: { x: 50, y: box.height * 0.5 } });
+        // The bar follows the track list's resize handle in the tab order.
+        await page.getByRole('separator', { name: 'Resize track list' }).focus();
+        await page.keyboard.press('Tab');
+        await expect(buttons.nth(0)).toBeFocused();
+        await page.keyboard.press('ArrowRight');
+        await expect(buttons.nth(1)).toBeFocused();
 
-        // The context menu is a floating surface (not role=menu); click by text.
-        await page.getByText('Add Section', { exact: true }).click();
-        await page.waitForTimeout(500);
+        await page.keyboard.press('Enter');
+        await page.getByRole('textbox', { name: 'Section name' }).fill('Bridge');
+        await page.keyboard.press('Enter');
+        const bridge = sections.getByRole('button', { name: /^Bridge, bar/ });
+        await expect(bridge).toBeFocused();
+        const placed = await bridge.getAttribute('aria-label');
 
-        // The empty hint is gone; a named section appears.
-        await expect(sections.getByText('Right-click to add arrangement sections')).toHaveCount(0);
-        await expect(sections.getByText(/New Section/i)).toBeVisible();
+        await page.keyboard.press('Alt+ArrowRight');
+        await expect(bridge).not.toHaveAccessibleName(placed ?? '');
+        await page.keyboard.press(`${MOD}+z`);
+        await expect(bridge).toHaveAccessibleName(placed ?? '');
+
+        await page.keyboard.press('Delete');
+        await expect(buttons).toHaveCount(1);
+        await expect(buttons.nth(0)).toBeFocused();
+        await page.keyboard.press(`${MOD}+z`);
+        await expect(buttons).toHaveCount(2);
     });
 
     async function createSection(page: import('@playwright/test').Page): Promise<void> {
         const sections = page.getByRole('region', { name: 'Arrangement sections' });
-        const box = await sections.boundingBox();
-        if (!box) {
-            throw new Error('sections region missing');
-        }
-        await sections.click({ button: 'right', position: { x: 50, y: box.height * 0.5 } });
-        await page.getByRole('menu').getByRole('button', { name: 'Add Section', exact: true }).click();
+        await page.getByLabel('Beat ruler').click({ button: 'right', position: { x: 50, y: 10 } });
+        await page
+            .getByRole('menu')
+            .getByRole('button', { name: /^Add Section at Beat \d+$/ })
+            .click();
         await expect(sections.getByText('New Section', { exact: true })).toBeVisible();
     }
 

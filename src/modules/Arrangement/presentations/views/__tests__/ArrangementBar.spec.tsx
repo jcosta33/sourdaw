@@ -1,11 +1,12 @@
 import { render, screen, fireEvent, act, within } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 
 import { useStore } from '#/infra/store/useStore';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { liftSignalColor } from '#/utils/UI/signalInk';
 
 import { type ArrangementSection } from '../../../models/Marker';
+import { markerStore } from '../../../stores/markerStore';
 import { ArrangementBar } from '../ArrangementBar';
 
 vi.mock('#/infra/store/useStore', () => ({
@@ -14,6 +15,7 @@ vi.mock('#/infra/store/useStore', () => ({
 
 vi.mock('../../../stores/markerStore', () => ({
     markerStore: {},
+    defaultMarkerStoreState: { markers: [], sections: [] },
 }));
 
 // Add, delete, rename, move, resize, recolour and reorder dispatch through the
@@ -37,8 +39,12 @@ const section = (overrides: Partial<ArrangementSection> & Pick<ArrangementSectio
     ...overrides,
 });
 
+/** The marker store holds the sections; every other store reads as its fallback. */
 const setSections = (sections: ArrangementSection[]) => {
-    vi.mocked(useStore).mockReturnValue({ markers: [], sections });
+    const markers = { markers: [], sections };
+    vi.mocked(useStore).mockImplementation((store: unknown, fallback?: unknown) =>
+        store === markerStore ? markers : fallback
+    );
 };
 
 // Capture the window mousemove/mouseup listeners a drag attaches, so we can
@@ -78,12 +84,33 @@ const captureWindowListeners = () => {
 describe('ArrangementBar', () => {
     beforeEach(() => {
         vi.clearAllMocks();
-        vi.mocked(useStore).mockReturnValue({ markers: [], sections: [] });
+        setSections([]);
     });
 
-    it('renders the hint when there are no sections', () => {
+    it('keeps an empty bar, with no hint in it, where the row always shows', () => {
         render(<ArrangementBar pixelsPerBeat={12} scrollX={0} />);
-        expect(screen.getByText('Right-click to add arrangement sections')).toBeInTheDocument();
+
+        expect(screen.getByRole('region', { name: 'Arrangement sections' })).toHaveTextContent('');
+    });
+
+    it('has no row for an empty project where the row collapses', () => {
+        render(<ArrangementBar pixelsPerBeat={12} scrollX={0} focusAfterCollapse={vi.fn()} />);
+
+        expect(screen.queryByRole('region', { name: 'Arrangement sections' })).not.toBeInTheDocument();
+    });
+
+    it('measures a row that appears with the first section', () => {
+        const widths = vi
+            .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+            .mockReturnValue(new DOMRect(0, 0, 100, 21));
+        const view = () => <ArrangementBar pixelsPerBeat={10} scrollX={0} focusAfterCollapse={vi.fn()} />;
+        const { rerender } = render(view());
+
+        setSections([section({ id: 's1', name: 'Intro', startBeat: 0, endBeat: 40 })]);
+        rerender(view());
+
+        expect(screen.getByTitle('Intro')).toHaveStyle({ width: '100px' });
+        widths.mockRestore();
     });
 
     it('renders each section name', () => {
@@ -518,6 +545,110 @@ describe('ArrangementBar', () => {
             } finally {
                 listeners.restore();
             }
+        });
+    });
+
+    describe('ArrangementBar — long press', () => {
+        beforeEach(() => {
+            vi.useFakeTimers();
+        });
+
+        afterEach(() => {
+            vi.useRealTimers();
+        });
+
+        const touch = { pointerType: 'touch', pointerId: 7, button: 0 };
+
+        const renderIntro = (): HTMLElement => {
+            setSections([section({ id: 's1', name: 'Intro', startBeat: 0, endBeat: 16 })]);
+            render(<ArrangementBar pixelsPerBeat={2} scrollX={0} />);
+            return screen.getByTitle('Intro');
+        };
+
+        const holdFor = (ms: number): void => {
+            act(() => {
+                vi.advanceTimersByTime(ms);
+            });
+        };
+
+        it('opens a section’s menu after a held press that jitters 8px, and abandons its drag', () => {
+            const intro = renderIntro();
+
+            // A pen emits its mouse press at contact, so a drag is armed while the press is held.
+            fireEvent.pointerDown(intro, { ...touch, pointerType: 'pen', clientX: 20, clientY: 10 });
+            fireEvent.mouseDown(intro, { button: 0, clientX: 20 });
+            fireEvent.pointerMove(window, { ...touch, clientX: 28, clientY: 10 });
+            fireEvent.mouseMove(window, { clientX: 28 });
+            holdFor(500);
+
+            expect(screen.getByRole('menu')).toHaveTextContent('Rename');
+            fireEvent.mouseMove(window, { clientX: 60 });
+            fireEvent.mouseUp(window);
+            expect(executeUserAppAction).not.toHaveBeenCalled();
+            expect(intro).toHaveStyle({ opacity: '1' });
+        });
+
+        it('lets nothing the browser emulates afterwards drag, rename or open a second menu', () => {
+            const intro = renderIntro();
+            fireEvent.pointerDown(intro, { ...touch, clientX: 20, clientY: 10 });
+            holdFor(500);
+            const menu = screen.getByRole('menu');
+
+            fireEvent.mouseDown(intro, { button: 0, clientX: 20 });
+            fireEvent.mouseMove(window, { clientX: 60 });
+            fireEvent.mouseUp(window);
+            fireEvent.doubleClick(intro);
+            fireEvent.contextMenu(intro, { clientX: 25, clientY: 12 });
+
+            expect(screen.getAllByRole('menu')).toEqual([menu]);
+            expect(menu).toHaveStyle({ left: '20px' });
+            expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+            expect(executeUserAppAction).not.toHaveBeenCalled();
+        });
+
+        it('opens one menu when the platform asks for it before the timer does', () => {
+            const intro = renderIntro();
+            fireEvent.pointerDown(intro, { ...touch, clientX: 20, clientY: 10 });
+
+            fireEvent.contextMenu(intro, { clientX: 25, clientY: 12 });
+            holdFor(500);
+
+            expect(screen.getByRole('menu')).toHaveStyle({ left: '25px' });
+        });
+
+        it('is cancelled by a drag past the tolerance', () => {
+            const intro = renderIntro();
+            fireEvent.pointerDown(intro, { ...touch, clientX: 20, clientY: 10 });
+
+            fireEvent.pointerMove(window, { ...touch, clientX: 29, clientY: 10 });
+            holdFor(500);
+
+            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+        });
+
+        it('offers a section at the pressed beat on the empty part of the bar', () => {
+            renderIntro();
+            const bar = screen.getByRole('region', { name: 'Arrangement sections' });
+
+            fireEvent.pointerDown(bar, { ...touch, clientX: 101, clientY: 10 });
+            holdFor(500);
+            fireEvent.click(screen.getByRole('button', { name: 'Add Section' }));
+
+            expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+                type: 'addSection',
+                payload: { startBeat: 50, endBeat: 66, name: 'New Section' },
+            });
+        });
+
+        it('opens nothing for a press held on the name field', () => {
+            const intro = renderIntro();
+            fireEvent.doubleClick(intro);
+
+            fireEvent.pointerDown(screen.getByRole('textbox'), { ...touch, clientX: 20, clientY: 10 });
+            holdFor(500);
+
+            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+            expect(screen.getByRole('textbox')).toBeInTheDocument();
         });
     });
 
