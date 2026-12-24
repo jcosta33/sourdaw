@@ -109,9 +109,14 @@ function SequenceBox({ panel }: PanelSectionProps): ReactElement {
             <RecessFrame>
                 <div
                     data-pad-mixer=""
-                    className="h-full overflow-auto rounded-sm bg-(--color-recess-floor) px-1.5 pt-3 pb-2.5"
+                    className="h-full overflow-auto rounded-sm bg-(--color-recess-floor) pt-3 pb-2.5"
                 >
-                    <PadMixer pads={panel.state.kit.pads} onPadParam={panel.onPadParam} />
+                    <PadMixer
+                        pads={panel.state.kit.pads}
+                        selectedIndex={panel.state.selectedPadIndex}
+                        onSelectPad={panel.onSelectPad}
+                        onPadParam={panel.onPadParam}
+                    />
                 </div>
             </RecessFrame>
         );

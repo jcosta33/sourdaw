@@ -680,6 +680,117 @@
     }
 }
 
+/* Toaster's mixer: a strip for each pad, a slot with marks either side of it and a graphite cap whose line is
+ * in the pad's colour. Nothing here has a transition. */
+@layer components {
+    .toaster-mixer {
+        --mixer-strip-line: rgb(255 238 214 / 0.05);
+        --mixer-mark: rgb(255 238 214 / 0.14);
+        --mixer-slot-edge: #000000;
+        --mixer-slot-floor: #0a0908;
+        --mixer-slot-lit: #25221f;
+        --mixer-cap-top: #1b1815;
+        --mixer-cap-upper: #3c362f;
+        --mixer-cap-lower: #443d35;
+        --mixer-cap-foot: #645a4f;
+        --mixer-cap-shadow: inset 0 1px 2px rgb(0 0 0 / 0.8);
+    }
+
+    :root.light .toaster-mixer {
+        --mixer-strip-line: rgb(61 50 42 / 0.08);
+        --mixer-mark: rgb(61 50 42 / 0.24);
+        --mixer-slot-edge: #a49c92;
+        --mixer-slot-floor: #bdb5ab;
+        --mixer-slot-lit: #d3ccc3;
+        --mixer-cap-top: var(--color-cap-seam);
+        --mixer-cap-upper: var(--color-cap-glint);
+        --mixer-cap-lower: var(--color-cap-high);
+        --mixer-cap-foot: var(--color-cap-mid);
+        --mixer-cap-shadow: 0 2px 2px -0.5px rgb(48 40 32 / 0.5);
+    }
+
+    .toaster-strip:not(:last-child)::after {
+        content: '';
+        position: absolute;
+        inset: 0 0 0 auto;
+        width: 1px;
+        background: var(--mixer-strip-line);
+        pointer-events: none;
+    }
+
+    .toaster-fader {
+        background:
+            linear-gradient(90deg, var(--mixer-slot-edge), var(--mixer-slot-floor) 30% 80%, var(--mixer-slot-lit)) 50%
+                0 / 16px 100% no-repeat,
+            repeating-linear-gradient(180deg, var(--mixer-mark) 0 1px, transparent 1px 10%) 50% 11px / 28px
+                calc(100% - 22px) no-repeat;
+    }
+
+    .toaster-fader-cap {
+        --mixer-cap-line: var(--pad-line);
+        background:
+            linear-gradient(
+                180deg,
+                transparent calc(50% - 0.75px),
+                var(--mixer-cap-line) 0 calc(50% + 0.75px),
+                transparent 0
+            ),
+            linear-gradient(
+                180deg,
+                var(--mixer-cap-top),
+                var(--mixer-cap-upper) 46%,
+                var(--mixer-cap-lower) 54%,
+                var(--mixer-cap-foot)
+            );
+        box-shadow: var(--mixer-cap-shadow);
+    }
+
+    .toaster-fader-cap[data-muted] {
+        --mixer-cap-line: var(--color-text-tertiary);
+    }
+}
+
+/* Forced colours drop shadows and recolour fills, so the slot is an edged box, the cap a solid block with its
+ * line cut through it, and the chosen name a Highlight block that is underlined as well. */
+@media (forced-colors: active) {
+    .toaster-fader {
+        forced-color-adjust: none;
+        background: none;
+    }
+
+    .toaster-fader::before {
+        content: '';
+        position: absolute;
+        inset: 0 7px;
+        border: 1px solid ButtonText;
+        background: Canvas;
+    }
+
+    .toaster-fader:focus-visible {
+        outline: 2px solid CanvasText;
+    }
+
+    .toaster-fader-cap {
+        forced-color-adjust: none;
+        background: CanvasText;
+        box-shadow: none;
+    }
+
+    .toaster-fader-cap::after {
+        content: '';
+        position: absolute;
+        inset: 9px 0;
+        background: Canvas;
+    }
+
+    .toaster-strip-name[aria-pressed='true'] {
+        forced-color-adjust: none;
+        background: Highlight;
+        color: HighlightText;
+        text-decoration: underline 2px;
+    }
+}
+
 /* The seam of a face level with its sheet, over whatever fill it has. */
 @utility daw-flush {
     --tw-shadow: var(--shadow-seam);

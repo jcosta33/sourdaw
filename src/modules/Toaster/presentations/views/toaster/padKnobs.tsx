@@ -6,6 +6,7 @@ import { padColorStyle } from '#/utils/UI/padColors';
 
 import { type PadState } from '../../../models/ToasterKit';
 import { setToasterPadParam } from '../../../useCases/toasterParamBridge/setToasterPadParam';
+import { formatPan } from '../../components/formatPan';
 
 import { type PadCapabilities } from './panelControls';
 import { PanelKnob } from './panelKnob';
@@ -22,15 +23,6 @@ type PadKnobsProps = {
 
 function formatBrightness(cutoff: number): string {
     return cutoff >= 1000 ? `${(cutoff / 1000).toFixed(1)}k` : cutoff.toFixed(0);
-}
-
-/** A pad stores its pan from -1 to 1; it reads as the main mixer writes one. */
-function formatPan(pan: number): string {
-    const percent = Math.round(pan * 100);
-    if (percent === 0) {
-        return 'C';
-    }
-    return percent > 0 ? `R${percent}` : `L${-percent}`;
 }
 
 function HitKnob({ deviceId, selectedPadIndex, selectedPad, capabilities }: PadKnobsProps): ReactElement {
