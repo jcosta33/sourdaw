@@ -1,4 +1,4 @@
-import { type ReactElement, useId } from 'react';
+import { type CSSProperties, type ReactElement, useId } from 'react';
 
 import { DawSearchInput } from '#/components/daw/DawSearchInput';
 import { Row } from '#/components/layout';
@@ -14,8 +14,7 @@ type PanelSectionProps = { panel: ToasterPanelModel };
 
 type PresetSummary = ToasterPanelModel['visiblePresets'][number];
 
-/** The rows that fill one column before the list runs on into the next. */
-const ROWS_PER_COLUMN = 11;
+type KitRowsStyle = CSSProperties & { '--kit-rows': number };
 
 // The field takes the focus its box only surrounds, so the forced-colour edge thickens on focus within.
 const SEARCH_EDGE_CLASS_NAME = cn(
@@ -71,7 +70,7 @@ function KitPresetButton({
 function KitColumn({ panel, presets }: PanelSectionProps & { presets: PresetSummary[] }): ReactElement {
     return (
         // Side by side the rows share the list's height; stacked, they keep the least one.
-        <div className="grid auto-rows-[32px] grid-cols-1 gap-y-px @min-[440px]:grid-rows-[repeat(11,minmax(32px,1fr))]">
+        <div className="grid auto-rows-[32px] grid-cols-1 gap-y-px @min-[440px]:grid-rows-[repeat(var(--kit-rows),minmax(32px,1fr))]">
             {presets.map((preset) => (
                 <KitPresetButton
                     key={preset.id}
@@ -90,11 +89,16 @@ function KitColumns({ panel }: PanelSectionProps): ReactElement {
     if (presets.length === 0) {
         return <p className="text-[11px] text-text-tertiary">No kits match your search.</p>;
     }
-    const firstLength = Math.max(ROWS_PER_COLUMN, Math.ceil(presets.length / 2));
-    const second = presets.slice(firstLength);
+    // From every kit, not only those found, so a search leaves the rows their height.
+    const rowsPerColumn = Math.ceil(panel.kitCount / 2);
+    const rowsStyle: KitRowsStyle = { '--kit-rows': rowsPerColumn };
+    const second = presets.slice(rowsPerColumn);
     return (
-        <div className="grid grid-cols-1 gap-px @min-[440px]:h-full @min-[440px]:grid-cols-2 @min-[440px]:gap-x-2.5">
-            <KitColumn panel={panel} presets={presets.slice(0, firstLength)} />
+        <div
+            className="grid grid-cols-1 gap-px @min-[440px]:h-full @min-[440px]:grid-cols-2 @min-[440px]:gap-x-2.5"
+            style={rowsStyle}
+        >
+            <KitColumn panel={panel} presets={presets.slice(0, rowsPerColumn)} />
             {second.length === 0 ? null : <KitColumn panel={panel} presets={second} />}
         </div>
     );
@@ -112,6 +116,8 @@ export const KitShelf = ({ panel }: PanelSectionProps): ReactElement => {
                     onChange={panel.setPresetQuery}
                     placeholder="Find a loaf"
                     aria-label="Search Toaster kits"
+                    // The field is only a line high on its own, so clicks above and below the text would miss it.
+                    inputClassName="h-full"
                     containerClassName={SEARCH_EDGE_CLASS_NAME}
                 />
                 <span role="status" className="shrink-0 text-[11px] text-text-tertiary tabular-nums">

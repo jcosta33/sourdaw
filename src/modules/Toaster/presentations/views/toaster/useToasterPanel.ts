@@ -528,6 +528,7 @@ export function useToasterPanel(deviceId: string) {
         activePattern,
         morph,
         visiblePresets,
+        kitCount: TOASTER_PRESET_SUMMARIES.length,
     };
 }
 

@@ -105,6 +105,7 @@ describe('Toaster kit list', () => {
         }
         for (const row of rows.filter((candidate) => !others.includes(candidate))) {
             expect(row).not.toHaveClass('text-text-secondary');
+            expect(row).toHaveClass('text-choice');
         }
     });
 

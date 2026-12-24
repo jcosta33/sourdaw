@@ -57,21 +57,25 @@ describe('Toaster kit list layout and search', () => {
         resetToasterDeviceLifecycleState();
     });
 
-    it('lists every factory kit in order, the first eleven in one column and the rest in the next', () => {
+    it('lists every factory kit in order, as two columns of eleven that a wide list sets side by side', () => {
         openList();
 
         expect(listed()).toEqual(NAMES);
         expect(NAMES).toHaveLength(22);
         const columns = [...new Set(rows().map((kit) => kit.parentElement))];
         expect(columns.map((column) => column?.childElementCount)).toEqual([11, 11]);
+        expect(columns[0]?.parentElement).toHaveClass('@min-[440px]:grid-cols-2');
         expect(count()).toHaveTextContent(/^22 kits$/);
     });
 
     it('keeps Play and the pattern picker above the open list, and Play still starts the pattern', () => {
         openList();
 
-        expect(screen.getByRole('group', { name: 'Active pattern' })).toBeInTheDocument();
-        fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+        const play = screen.getByRole('button', { name: 'Play' });
+        for (const tool of [play, screen.getByRole('group', { name: 'Active pattern' })]) {
+            expect(tool.compareDocumentPosition(search())).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+        }
+        fireEvent.click(play);
 
         expect(mocks.startSequencer).toHaveBeenCalledExactlyOnceWith(DEVICE_ID, expect.any(Number));
         expect(search()).toBeInTheDocument();
