@@ -16,7 +16,7 @@ import { Input } from '#/components/ui/input';
 
 import { shortfalls, tokenColor } from '../testing/controlSurfaces';
 import { parseStylesheet } from '../testing/mainStylesheetRules';
-import { THEMES } from '../testing/themeTokens';
+import { darkDeclarations, THEMES } from '../testing/themeTokens';
 
 const stylesDirectory = resolve(process.cwd(), 'src/styles');
 const tailwindStylesheet = resolve(process.cwd(), 'node_modules/tailwindcss/index.css');
@@ -100,16 +100,11 @@ describe.each(THEMES)('the invalid inline line in %s', (theme) => {
         if (token === undefined) {
             throw new Error('The invalid line has no token colour');
         }
-        const surfaces = [
-            '--surface-deep',
-            '--surface-base',
-            '--surface-default',
-            '--surface-raised',
-            '--surface-overlay',
-            '--surface-dialog',
-            '--color-surface-inset',
-        ].map((surface) => tokenColor(theme, surface));
+        const surfaces = Array.from(darkDeclarations.keys())
+            .filter((name) => /^--(?:color-)?surface-/u.test(name))
+            .map((surface) => tokenColor(theme, surface));
 
+        expect(surfaces.map(({ name }) => name)).toContain('--color-surface-inset');
         expect(shortfalls(theme, tokenColor(theme, token), surfaces, 3)).toEqual([]);
     });
 });

@@ -69,6 +69,10 @@ describe('DawHitArea', () => {
         expect(screen.getByRole('button', { name: 'Ring' })).toHaveClass(
             'focus-visible:after:outline-2',
             'focus-visible:after:-outline-offset-2',
+            'focus-visible:after:outline-solid',
+            'relative',
+            'after:absolute',
+            'after:inset-0',
             'after:z-10',
             'after:pointer-events-none'
         );

@@ -158,7 +158,7 @@ function exerciseStylingRefusals(): void {
 void exerciseStylingRefusals;
 
 describe('closed components', () => {
-    it('exports every closed component for runtime consumers', () => {
+    it('loads each component listed here as a function', () => {
         const components = [
             ADSREnvelope,
             BipolarSlider,

@@ -20,6 +20,15 @@ describe('DawSwatchRow', () => {
         expect(cream.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
     });
 
+    it("paints the tick with the contrast colour worked out from the chip's own colour", () => {
+        render(<DawSwatchRow colors={COLORS} value="#eeddcc" onChange={vi.fn()} />);
+
+        const cream = screen.getByRole('button', { name: 'Cream' });
+
+        // jsdom writes the hex chip colour back as `rgb()` and puts the factor of the product first.
+        expect(cream.style.color).toBe('lab(from rgb(238, 221, 204) calc(1000 * (49.4 - l)) 0 0)');
+    });
+
     it('presses nothing when no chip holds the value', () => {
         render(<DawSwatchRow colors={COLORS} value={undefined} onChange={vi.fn()} />);
 
@@ -57,6 +66,7 @@ describe('DawSwatchRow', () => {
         fireEvent.click(chip);
 
         expect(chip.style.backgroundColor).toBe('var(--color-muted)');
+        expect(chip.style.color).toBe('lab(from var(--color-muted) calc((49.4 - l) * 1000) 0 0)');
         expect(chip).toHaveAttribute('aria-pressed', 'true');
         expect(onChange).toHaveBeenCalledExactlyOnceWith('');
     });

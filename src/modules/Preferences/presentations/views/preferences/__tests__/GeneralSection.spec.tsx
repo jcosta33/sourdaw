@@ -169,6 +169,7 @@ describe('GeneralSection', () => {
             barButtons.find((button) => button.textContent === label);
 
         expect(findBar('2')).toHaveAttribute('data-variant', 'default');
+        expect(findBar('4')).toHaveAttribute('data-variant', 'ghost');
 
         fireEvent.click(findBar('4') as HTMLElement);
 

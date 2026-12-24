@@ -608,6 +608,7 @@ describe('ClipView', () => {
         renderWithTooltip(<ClipView />);
 
         expect(screen.getByText('Clip A')).toHaveAttribute('data-variant', 'default');
+        expect(screen.getByText('Clip B')).toHaveAttribute('data-variant', 'ghost');
     });
 
     it('opens only selected MIDI clips in selection order regardless of track kind', () => {
