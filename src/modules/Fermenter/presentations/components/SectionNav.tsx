@@ -26,7 +26,7 @@ const SECTIONS: readonly DawTabStripItem<FermenterSection>[] = [
 // Between the two the strip's own values apply.
 const TAB_SIZES = [
     '@max-[24rem]/editor:mx-0 @max-[24rem]/editor:px-1 @max-[24rem]/editor:text-[11px]',
-    '@min-[56rem]/editor:mx-0 @min-[56rem]/editor:my-[4.5px] @min-[56rem]/editor:h-[26px] @min-[56rem]/editor:text-[12.5px]',
+    '@min-[56rem]/editor:mx-0 @min-[56rem]/editor:my-[4.5px] @min-[56rem]/editor:h-[26px] @min-[56rem]/editor:text-[12.5px] @min-[56rem]/editor:leading-[1.3]',
 ].join(' ');
 
 type SectionNavProps = {

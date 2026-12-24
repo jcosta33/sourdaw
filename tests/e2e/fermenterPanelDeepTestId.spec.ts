@@ -203,6 +203,7 @@ test.describe('Fermenter panel deep — knobs, macros', () => {
         expect(firstTab.bottom - firstTab.top).toBe(26);
         await expect(tabs.nth(0)).toHaveCSS('font-size', '12.5px');
         await expect(tabs.nth(0)).toHaveCSS('font-weight', '400');
+        await expect(tabs.nth(0)).toHaveCSS('line-height', '16.25px');
         await expect(tabs.nth(0)).toHaveCSS('padding-left', '11px');
         expect(body.top - frame.top).toBe(36);
         expect(desktopLeft.top - body.top).toBe(14);
