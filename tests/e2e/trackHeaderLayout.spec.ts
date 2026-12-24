@@ -198,10 +198,9 @@ async function expectKeyTargets(row: Locator): Promise<void> {
             continue;
         }
         const name = (await key.getAttribute('aria-label')) ?? 'a key';
-        expect(
-            [target.pressWidth, target.pressAreaHit, target.insideRow],
-            `${name} takes 24px inside the row`
-        ).toEqual(['24px', true, true]);
+        expect([target.pressWidth, target.pressAreaHit, target.insideRow], `${name} takes 24px inside the row`).toEqual(
+            ['24px', true, true]
+        );
         centres.push((target.left + target.right) / 2);
     }
     expect(centres.length, 'the row draws at least one whole key').toBeGreaterThan(0);
