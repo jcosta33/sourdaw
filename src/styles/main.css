@@ -678,6 +678,10 @@
         background: Highlight;
         color: HighlightText;
     }
+
+    .toaster-row-name[aria-pressed='true']:focus-visible {
+        outline-color: HighlightText;
+    }
 }
 
 /* Toaster's mixer: a strip for each pad, a slot with marks either side of it and a graphite cap whose line is
