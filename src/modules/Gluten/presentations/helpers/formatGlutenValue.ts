@@ -11,7 +11,11 @@ function formatMilliseconds(value: number): string {
     if (value >= 1000) {
         return `${(value / 1000).toFixed(2)} s`;
     }
-    // A short time keeps one decimal where it has one, so a fine step shows without padding a whole number.
+    // A short time keeps the decimals its step can move, without padding a whole number: FET's attack steps by
+    // 0.01 ms up to 2 ms.
+    if (value < 2) {
+        return `${Number(value.toFixed(2))} ms`;
+    }
     if (value < 10) {
         return `${Number(value.toFixed(1))} ms`;
     }
