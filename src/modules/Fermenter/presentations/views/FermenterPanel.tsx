@@ -872,9 +872,14 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                 as="section"
                 aria-label="Fermenter editor controls"
                 tabIndex={0}
-                className="@container/editor block flex-1 overflow-x-hidden overflow-y-auto overscroll-contain focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-border-focus"
+                className="@container/editor flex flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-border-focus"
             >
-                <Row align="center" wrap className="min-h-9 gap-x-4 px-2">
+                <Row
+                    align="center"
+                    wrap
+                    shrink={false}
+                    className="min-h-9 gap-x-4 px-2 @min-[56rem]/editor:min-h-[35px] @min-[56rem]/editor:pr-4"
+                >
                     <SectionNav
                         active={section}
                         onChange={showSection}
@@ -886,9 +891,11 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                         <OutputMeter deviceId={deviceId} />
                     </Row>
                 </Row>
-                <div aria-hidden="true" className="daw-seam h-px" />
+                {/* The groove's light line lies over the body's first pixel, so it takes no room. */}
+                <div aria-hidden="true" className="daw-groove-x -mb-px h-0.5 shrink-0" />
 
-                <div className="grid grid-cols-1 gap-x-[18px] gap-y-3.5 px-4 pt-3.5 pb-4 @min-[56rem]/editor:grid-cols-[minmax(0,1fr)_1px_364px]">
+                {/* The divider's track is empty: its 2px straddle it, leaving 18px to each column. */}
+                <div className="grid shrink-0 grow grid-cols-1 content-start gap-x-[18px] gap-y-3.5 px-4 pt-3.5 pb-4 @min-[56rem]/editor:grid-cols-[minmax(0,1fr)_0px_364px] @min-[56rem]/editor:content-stretch">
                     <div className="min-w-0">
                         <section
                             aria-label="Fermenter inspector"
@@ -928,7 +935,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                             className="relative min-w-0 scroll-my-2"
                         >
                             <Row align="center" className="h-6">
-                                <h3 className="px-1 text-xs font-semibold text-foreground">Preset bench</h3>
+                                <h3 className="text-xs font-semibold text-foreground">Preset bench</h3>
                             </Row>
                             <PresetBrowser
                                 currentPresetId={currentPresetId}
@@ -943,7 +950,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                                 variant="ghost"
                                 size="icon-xs"
                                 aria-label="Close presets"
-                                className="absolute top-0 right-0"
+                                className="absolute top-0.5 right-0"
                                 onClick={closePresets}
                             >
                                 <X aria-hidden="true" className="size-3" />
@@ -953,7 +960,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
 
                     <div
                         aria-hidden="true"
-                        className="daw-seam h-px @min-[56rem]/editor:h-auto @min-[56rem]/editor:w-px"
+                        className="daw-groove-x h-0.5 @min-[56rem]/editor:daw-groove-y @min-[56rem]/editor:-mx-px @min-[56rem]/editor:h-auto"
                     />
 
                     <Stack as="aside" aria-label="Macro rig" gap={2} className="min-w-0">

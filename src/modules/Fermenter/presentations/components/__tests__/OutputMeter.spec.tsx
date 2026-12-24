@@ -83,6 +83,23 @@ describe('OutputMeter', () => {
         expect(fill('Right')).toHaveClass('bg-meter-hot');
     });
 
+    it('speaks each level with one decimal and its unit', async () => {
+        await setPeaks(0.25, 1.0);
+        render(<OutputMeter deviceId={DEVICE} />);
+
+        expect(meter('Left')).toHaveAttribute('aria-valuetext', '-12.0 dB');
+        expect(meter('Right')).toHaveAttribute('aria-valuetext', '0.0 dB');
+    });
+
+    it('says Silent at and below the bottom of the range', async () => {
+        // 0.001 is exactly -60 dB; 0.00001 is below it.
+        await setPeaks(0.001, 0.00001);
+        render(<OutputMeter deviceId={DEVICE} />);
+
+        expect(meter('Left')).toHaveAttribute('aria-valuetext', 'Silent');
+        expect(meter('Right')).toHaveAttribute('aria-valuetext', 'Silent');
+    });
+
     it('clamps an over-range peak to a full bar and the top of the range', async () => {
         // peak 2 → dB ≈ 6.02 → percent clamps to 1 → full width.
         await setPeaks(2.0, 2.0);

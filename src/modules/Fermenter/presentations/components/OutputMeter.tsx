@@ -34,6 +34,13 @@ function fillClassNameFor(fraction: number): string | undefined {
     return undefined;
 }
 
+function levelText(db: number): string {
+    if (db <= MIN_DB) {
+        return 'Silent';
+    }
+    return `${db.toFixed(1)} dB`;
+}
+
 function OutputLevelBar({ label, peak }: { label: string; peak: number }): ReactElement {
     const db = clamp(peakToDb(peak), MIN_DB, MAX_DB);
     const fraction = (db - MIN_DB) / (MAX_DB - MIN_DB);
@@ -46,6 +53,7 @@ function OutputLevelBar({ label, peak }: { label: string; peak: number }): React
             aria-valuemin={MIN_DB}
             aria-valuemax={MAX_DB}
             aria-valuenow={Math.round(db * 10) / 10}
+            aria-valuetext={levelText(db)}
             value={fraction * 100}
             fillClassName={fillClassNameFor(fraction)}
         />

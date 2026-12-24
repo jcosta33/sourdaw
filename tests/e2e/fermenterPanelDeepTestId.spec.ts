@@ -186,6 +186,30 @@ test.describe('Fermenter panel deep — knobs, macros', () => {
         expect(desktopRight.top).toBe(desktopLeft.top);
         expect(desktopRight.left).toBeGreaterThan(desktopLeft.left + desktopLeft.width);
         expect(desktopRight.width).toBe(364);
+        // The drawn frame: x from the editor's content box, y from the tab row's top.
+        const editor = dialog.getByRole('region', { name: 'Fermenter editor controls', exact: true });
+        const frame = await editor.evaluate((element) => {
+            const rect = element.getBoundingClientRect();
+            const left = Math.round(rect.left) + element.clientLeft;
+            return { top: Math.round(rect.top), left, right: left + element.clientWidth };
+        });
+        const tabs = dialog.getByRole('tab');
+        const firstTab = await bounds(tabs.nth(0));
+        const secondTab = await bounds(tabs.nth(1));
+        const body = await bounds(macros.locator('..'));
+        const rightMeter = await bounds(dialog.getByRole('meter', { name: 'Right output level' }));
+        expect(firstTab.left - frame.left).toBe(8);
+        expect(secondTab.left - (firstTab.left + firstTab.width)).toBe(2);
+        expect(firstTab.bottom - firstTab.top).toBe(26);
+        await expect(tabs.nth(0)).toHaveCSS('font-size', '12.5px');
+        await expect(tabs.nth(0)).toHaveCSS('font-weight', '400');
+        await expect(tabs.nth(0)).toHaveCSS('padding-left', '11px');
+        expect(body.top - frame.top).toBe(36);
+        expect(desktopLeft.top - body.top).toBe(14);
+        expect(desktopLeft.left - frame.left).toBe(16);
+        expect(frame.right - (desktopRight.left + desktopRight.width)).toBe(16);
+        expect(desktopLeft.width).toBe(frame.right - frame.left - 32 - 364 - 36);
+        expect(rightMeter.left + rightMeter.width).toBe(frame.right - 16);
         await expect(presets).toBeHidden();
 
         await presetsKey.click();
@@ -223,6 +247,25 @@ test.describe('Fermenter panel deep — knobs, macros', () => {
         const narrowList = await bounds(presets);
         expect(narrowList.left).toBe(narrowRight.left);
         expect(narrowList.bottom).toBeLessThanOrEqual((await bounds(macros)).top);
+    });
+
+    test('Fermenter body reaches the foot of a window taller than its content', async ({ page }) => {
+        await page.setViewportSize({ width: 1440, height: 1200 });
+        await open_browser_instrument({ page, instrument: 'Fermenter' });
+
+        const dialog = page.getByRole('dialog', { name: 'Fermenter', exact: true });
+        await dialog.getByLabel('Resize Fermenter height', { exact: true }).press('End');
+        const editor = dialog.getByRole('region', { name: 'Fermenter editor controls', exact: true });
+        const body = dialog.getByRole('complementary', { name: 'Macro rig', exact: true }).locator('..');
+
+        await expect.poll(() => editor.evaluate((element) => element.scrollHeight - element.clientHeight)).toBe(0);
+        await expect
+            .poll(async () => {
+                const editorBox = await editor.boundingBox();
+                const bodyBox = await body.boundingBox();
+                return editorBox && bodyBox && Math.round(editorBox.y + editorBox.height - bodyBox.y - bodyBox.height);
+            })
+            .toBe(0);
     });
 
     test('Fermenter panel close button hides the panel', async ({ page }) => {
