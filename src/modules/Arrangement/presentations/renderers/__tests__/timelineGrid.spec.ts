@@ -1,9 +1,14 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
-import { defaultTransportState } from '#/modules/Transport/useCases';
+import { defaultTransportState, getTimelineRulerGrid } from '#/modules/Transport/useCases';
 
 import { getBarStep, getTimelineGridLines, isStrongBarLine } from '../timelineGrid';
+
+vi.mock('#/modules/Transport/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/Transport/useCases')>();
+    return { ...actual, getTimelineRulerGrid: vi.fn(actual.getTimelineRulerGrid) };
+});
 
 const previousTransport = transportStore.value;
 const previousMeterMap = timeSignatureMapStore.value;
@@ -70,6 +75,18 @@ describe('getTimelineGridLines', () => {
 
         expect(lines).toHaveLength(17);
         expect(strongBeats(lines)).toEqual([0, 8, 16]);
+    });
+
+    it('enumerates no beat while scrolling a view too narrow to draw any', () => {
+        useMeter([]);
+        vi.mocked(getTimelineRulerGrid).mockClear();
+
+        getTimelineGridLines(1, 33, 9);
+        getTimelineGridLines(2, 34, 9);
+
+        const bars = vi.mocked(getTimelineRulerGrid).mock.results.flatMap((result) => result.value);
+        expect(vi.mocked(getTimelineRulerGrid)).toHaveBeenCalledTimes(2);
+        expect(bars.flatMap((bar) => bar.ticks)).toEqual([]);
     });
 
     it('counts the step from bar 1, not from the first bar in view', () => {

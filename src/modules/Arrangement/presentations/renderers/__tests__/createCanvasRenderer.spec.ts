@@ -281,6 +281,42 @@ describe('createCanvasRenderer', () => {
         expect(linesIn(gridBeat.css).slice(0, 3)).toEqual([20, 40, 60]);
     });
 
+    it.each([1.25, 1.5, 2])('draws grid lines as thick and as placed as WebGPU does at ratio %d', (dpr) => {
+        Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: dpr });
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(400, 200);
+
+        renderer.render(createTestModel({ playheadPosition: 999, viewportStartBeat: 0.3 }));
+
+        const { gridBeat } = readTimelinePalette();
+        const lines = fillRectLog.filter((entry) => entry.fillStyle === gridBeat.css);
+        expect(lines.length).toBeGreaterThan(0);
+        for (const { x, w } of lines) {
+            expect(x * dpr).toBeCloseTo(Math.round(x * dpr), 6);
+            expect(w * dpr).toBeCloseTo(Math.round(dpr), 6);
+        }
+    });
+
+    it('draws variation lane names over the grid', () => {
+        const track = createTestTrack({ id: 't0', index: 0, variationLanes: [{ id: 'a', name: 'Alt', clips: [] }] });
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(400, 200);
+        const { gridBar, gridBeat } = readTimelinePalette();
+        const order: string[] = [];
+        vi.mocked(ctx.fillRect).mockImplementation(() => {
+            if (ctx.fillStyle === gridBar.css || ctx.fillStyle === gridBeat.css) {
+                order.push('grid');
+            }
+        });
+        vi.mocked(ctx.fillText).mockImplementation((text) => {
+            order.push(text);
+        });
+
+        renderer.render(createTestModel({ tracks: [track], playheadPosition: 999 }));
+
+        expect(order.lastIndexOf('grid')).toBeLessThan(order.indexOf('Alt'));
+    });
+
     it('draws nothing in the canvas for the loop range of a looping project', () => {
         const renderer = createCanvasRenderer(canvas);
         renderer.resize(400, 200);

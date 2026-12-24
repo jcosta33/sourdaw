@@ -12,6 +12,8 @@ type RulerGridInput = {
     toBeat: number;
     defaultNumerator: number;
     defaultDenominator: number;
+    /** Whether bars of this many nominal beats list their beats. Beats of the others are not walked. */
+    showsBeats?: (nominalBeats: number) => boolean;
 };
 
 /** Visible physical bar pieces, including the clipped piece at the left edge.
@@ -24,6 +26,7 @@ export function getTimelineRulerGrid({
     toBeat,
     defaultNumerator,
     defaultDenominator,
+    showsBeats = () => true,
 }: RulerGridInput) {
     if (!Number.isFinite(fromBeat) || !Number.isFinite(toBeat) || toBeat <= fromBeat) {
         return [];
@@ -33,12 +36,17 @@ export function getTimelineRulerGrid({
     if (!Number.isFinite(nominalBeats) || nominalBeats <= 0) {
         return [];
     }
-    const points = getMetricalBeatsBetween(changes, fromBeat, toBeat, defaultNumerator, defaultDenominator).map(
-        (beat) => ({
-            beat,
-            position: getBarBeatAtPosition(changes, beat, defaultNumerator, defaultDenominator),
-        })
-    );
+    const points = getMetricalBeatsBetween(
+        changes,
+        fromBeat,
+        toBeat,
+        defaultNumerator,
+        defaultDenominator,
+        ({ numerator, beatUnit }) => (showsBeats(numerator * beatUnit) ? beatUnit : numerator * beatUnit)
+    ).map((beat) => ({
+        beat,
+        position: getBarBeatAtPosition(changes, beat, defaultNumerator, defaultDenominator),
+    }));
     const starts = points.filter(({ position }) => position.beat === 1 && position.tick === 0).map(({ beat }) => beat);
     const beginsAtPhysicalDownbeat =
         points[0]?.beat === fromBeat && points[0].position.beat === 1 && points[0].position.tick === 0;

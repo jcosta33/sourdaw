@@ -12,7 +12,7 @@ import { CLIP_LABEL_ASCENT_CSS_PX, WEBGPU_LABEL_FONT } from './clipLabel';
 import { createClipLabelTextureCache } from './createClipLabelTextureCache';
 import { createWebGpuInlineAutomationPass } from './createWebGpuInlineAutomationPass';
 import { getPlayheadShape } from './playheadShape';
-import { getTimelineGridLines } from './timelineGrid';
+import { getTimelineGridLines, gridLineLeft, gridLinePixels } from './timelineGrid';
 import { readTimelinePalette, type TimelinePalette } from './timelinePalette';
 import {
     COMP_REGION_ALPHA,
@@ -186,9 +186,9 @@ function drawGrid(
 ): void {
     const { viewportStartBeat, pixelsPerBeat } = model;
     const toBeat = viewportStartBeat + width / dpr / pixelsPerBeat;
-    const thickness = Math.max(1, Math.round(dpr));
+    const thickness = gridLinePixels(dpr);
     for (const line of getTimelineGridLines(viewportStartBeat, toBeat, pixelsPerBeat)) {
-        const x = Math.round((line.beat - viewportStartBeat) * pixelsPerBeat * dpr);
+        const x = gridLineLeft(line.beat, model, dpr);
         if (x < 0 || x > width) {
             continue;
         }

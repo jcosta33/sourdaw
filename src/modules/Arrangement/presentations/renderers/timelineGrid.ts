@@ -22,6 +22,20 @@ let lastDenominator = 0;
 let lastPixelsPerBeat = 0;
 let lastLines: readonly TimelineGridLine[] = [];
 
+/** How thick a grid line is, in device px. */
+export function gridLinePixels(dpr: number): number {
+    return Math.max(1, Math.round(dpr));
+}
+
+/** The device px a grid line at `beat` starts on. */
+export function gridLineLeft(
+    beat: number,
+    { viewportStartBeat, pixelsPerBeat }: { viewportStartBeat: number; pixelsPerBeat: number },
+    dpr: number
+): number {
+    return Math.round((beat - viewportStartBeat) * pixelsPerBeat * dpr);
+}
+
 /** The smallest of 1, 2, 4, 8… bars that is at least 56 CSS px wide at this bar width. */
 export function getBarStep(barPixels: number): number {
     return 2 ** Math.max(0, Math.ceil(Math.log2(MIN_STEP_CSS_PX / barPixels)));
@@ -54,7 +68,9 @@ export function getTimelineGridLines(
         return lastLines;
     }
 
+    const showsBeats = (nominalBeats: number) => nominalBeats * pixelsPerBeat >= MIN_BEAT_LINE_BAR_CSS_PX;
     const bars = getTimelineRulerGrid({
+        showsBeats,
         changes,
         fromBeat,
         toBeat,
@@ -65,9 +81,6 @@ export function getTimelineGridLines(
     for (const bar of bars) {
         const barPixels = bar.nominalBeats * pixelsPerBeat;
         lines.push({ beat: bar.startBeat, strong: isStrongBarLine(bar.bar - 1, barPixels) });
-        if (barPixels < MIN_BEAT_LINE_BAR_CSS_PX) {
-            continue;
-        }
         for (const tick of bar.ticks) {
             lines.push({ beat: tick.beat, strong: false });
         }

@@ -13,7 +13,7 @@ import { drawClip } from './clipDrawing';
 import { CLIP_LABEL_FONT, fitClipLabel } from './clipLabel';
 import { forEachInlineAutomationSegment, inlineAutomationColor } from './inlineAutomationEnvelope';
 import { getPlayheadShape } from './playheadShape';
-import { getTimelineGridLines } from './timelineGrid';
+import { getTimelineGridLines, gridLineLeft, gridLinePixels } from './timelineGrid';
 import {
     COMP_REGION_ALPHA,
     EMPTY_TRACK_HINT,
@@ -51,6 +51,7 @@ export function createCanvasRenderer(canvas: HTMLCanvasElement): TimelineRendere
         ctx.translate(0, -model.scrollY);
         drawRows(ctx, model, palette, width, height, dpr);
         drawGrid(ctx, model, palette, width, height, dpr);
+        drawVariationLaneNames(ctx, model, palette, width, height);
         drawClips(ctx, model, palette, width, height);
         drawInlineAutomation(ctx, model, palette, width, height);
         drawTakeLanes(ctx, model, palette, height);
@@ -112,7 +113,7 @@ function fillLaneText(
     }
 }
 
-/** Backgrounds, row lines and the folder and variation-lane names, all under the grid. */
+/** Backgrounds and row lines, under the grid. */
 function drawRows(
     ctx: CanvasRenderingContext2D,
     model: TimelineRenderModel,
@@ -138,7 +139,6 @@ function drawRows(
             ctx.fillStyle = palette.folderRow.css;
             ctx.fillRect(0, laneTop, width, VARIATION_LANE_HEIGHT);
             fillWithAlpha(ctx, palette.rowLine.css, 1, 0, laneTop + VARIATION_LANE_HEIGHT - 1, width, 1);
-            fillLaneText(ctx, lane.name, palette.textTertiary.css, 4, laneTop + 16, width - 8);
         }
 
         for (let index = 0; index < (track.automationLanes?.length ?? 0); index++) {
@@ -154,6 +154,26 @@ function drawRows(
     }
 }
 
+/** Variation lane names, over the grid as WebGPU draws them. */
+function drawVariationLaneNames(
+    ctx: CanvasRenderingContext2D,
+    model: TimelineRenderModel,
+    palette: TimelinePalette,
+    width: number,
+    viewportHeight: number
+): void {
+    let top = 0;
+    for (const track of model.tracks) {
+        for (const [index, lane] of (track.variationLanes ?? []).entries()) {
+            const laneTop = top + track.height + index * VARIATION_LANE_HEIGHT;
+            if (isSpanVisible(model, viewportHeight, laneTop, VARIATION_LANE_HEIGHT)) {
+                fillLaneText(ctx, lane.name, palette.textTertiary.css, 4, laneTop + 16, width - 8);
+            }
+        }
+        top += getRenderedTrackExtent(track);
+    }
+}
+
 function drawGrid(
     ctx: CanvasRenderingContext2D,
     model: TimelineRenderModel,
@@ -164,13 +184,14 @@ function drawGrid(
 ): void {
     const { pixelsPerBeat, viewportStartBeat } = model;
     const lines = getTimelineGridLines(viewportStartBeat, viewportStartBeat + width / pixelsPerBeat, pixelsPerBeat);
+    const thickness = gridLinePixels(dpr) / dpr;
     for (const line of lines) {
-        const x = Math.round((line.beat - viewportStartBeat) * pixelsPerBeat * dpr) / dpr;
+        const x = gridLineLeft(line.beat, model, dpr) / dpr;
         if (x < 0 || x > width) {
             continue;
         }
         ctx.fillStyle = line.strong ? palette.gridBar.css : palette.gridBeat.css;
-        ctx.fillRect(x, model.scrollY, 1, viewportHeight);
+        ctx.fillRect(x, model.scrollY, thickness, viewportHeight);
     }
 }
 

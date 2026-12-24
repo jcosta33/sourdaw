@@ -134,13 +134,17 @@ export function getTimeSignatureSegmentAtBeat(
  * `getBarBeatAtPosition` counts from, so every beat returned here is one that
  * function agrees exists. Where a change lands the grid restarts, because the
  * change opens a bar there.
+ *
+ * `stepOf` gives the distance between the grid lines wanted of a segment: its
+ * beat unless a caller wants only bar lines.
  */
 export function getMetricalBeatsBetween(
     changes: readonly TimeSignatureChange[],
     fromBeat: number,
     toBeat: number,
     defaultNumerator: number,
-    defaultDenominator: number
+    defaultDenominator: number,
+    stepOf: (segment: TimeSignatureSegment) => number = (segment) => segment.beatUnit
 ): number[] {
     const beats: number[] = [];
     if (!Number.isFinite(fromBeat) || !Number.isFinite(toBeat) || toBeat < fromBeat) {
@@ -152,9 +156,8 @@ export function getMetricalBeatsBetween(
         return beats;
     }
 
-    let beat =
-        segment.startBeat +
-        Math.ceil((fromBeat - segment.startBeat) / segment.beatUnit - GRID_EPSILON) * segment.beatUnit;
+    let step = stepOf(segment);
+    let beat = segment.startBeat + Math.ceil((fromBeat - segment.startBeat) / step - GRID_EPSILON) * step;
 
     while (beat <= toBeat + GRID_EPSILON || segment.endBeat <= toBeat + GRID_EPSILON) {
         // A visible change must be visited even when the outgoing next tick is
@@ -165,13 +168,14 @@ export function getMetricalBeatsBetween(
             if (segment.startBeat !== boundary || !hasAdvancingMetricalGrid(segment, boundary)) {
                 break;
             }
+            step = stepOf(segment);
             beat = segment.startBeat;
         }
         if (!Number.isFinite(beat) || beat > toBeat + GRID_EPSILON) {
             break;
         }
         beats.push(beat);
-        const nextBeat = beat + segment.beatUnit;
+        const nextBeat = beat + step;
         if (!Number.isFinite(nextBeat) || nextBeat <= beat) {
             break;
         }
