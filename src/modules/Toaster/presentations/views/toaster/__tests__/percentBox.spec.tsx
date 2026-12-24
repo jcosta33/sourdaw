@@ -31,8 +31,13 @@ function press(input: HTMLElement, pointerId = 1, clientY = 100): void {
     fireEvent.pointerDown(input, { button: 0, pointerId, clientY });
 }
 
-function moveTo(input: HTMLElement, clientY: number, pointerId = 1): void {
-    fireEvent.pointerMove(input, { pointerId, clientY });
+/** A browser reports the primary button, or a finger or pen in contact, as `buttons` 1. */
+function moveTo(input: HTMLElement, clientY: number, pointerId = 1, buttons = 1): void {
+    fireEvent.pointerMove(input, { pointerId, clientY, buttons });
+}
+
+function selection(input: HTMLInputElement): Array<number | null> {
+    return [input.selectionStart, input.selectionEnd];
 }
 
 function type(input: HTMLElement, text: string): void {
@@ -173,6 +178,91 @@ describe('PercentBox', () => {
         moveTo(input, 60);
 
         expect(onStep).not.toHaveBeenCalled();
+    });
+
+    it('releases a drag at the first move without the primary button, and follows it no further', () => {
+        const { input } = renderBox(0.5);
+        press(input);
+        moveTo(input, 80);
+        onStep.mockClear();
+
+        // The right button is still down, so the browser has sent no pointerup.
+        moveTo(input, 60, 1, 2);
+        moveTo(input, 40, 1, 1);
+
+        expect(onStep).not.toHaveBeenCalled();
+        expect(onRelease).toHaveBeenCalledOnce();
+        expect(onCancel).not.toHaveBeenCalled();
+    });
+
+    it('selects the whole text again after Enter, also when the value arrives later', () => {
+        const { view, input } = renderBox(0.5);
+        input.focus();
+        type(input, '30');
+
+        fireEvent.keyDown(input, { key: 'Enter' });
+        expect(selection(input)).toEqual([0, 3]);
+        view.rerender(box(1));
+
+        expect(selection(input)).toEqual([0, 4]);
+    });
+
+    it('selects the whole text after a drag', () => {
+        const { view, input } = renderBox(0.5);
+        input.focus();
+        press(input);
+        moveTo(input, 80);
+        view.rerender(box(0.6));
+        input.setSelectionRange(3, 3);
+
+        fireEvent.pointerUp(input, { pointerId: 1 });
+
+        expect(selection(input)).toEqual([0, 3]);
+    });
+
+    it('selects the whole text on a click', () => {
+        const { input } = renderBox(0.5);
+        input.focus();
+        input.setSelectionRange(3, 3);
+
+        fireEvent.click(input);
+
+        expect(selection(input)).toEqual([0, 3]);
+    });
+
+    it('leaves the caret where it is on a click while a number is being typed', () => {
+        const { input } = renderBox(0.5);
+        input.focus();
+        type(input, '30');
+        input.setSelectionRange(1, 1);
+
+        fireEvent.click(input);
+
+        expect(selection(input)).toEqual([1, 1]);
+    });
+
+    it('refuses a native drag of its selected text, which would cancel the pointer', () => {
+        const { input } = renderBox(0.5);
+
+        expect(fireEvent.dragStart(input)).toBe(false);
+    });
+
+    it('changes nothing for text with a percent sign inside it', () => {
+        const { input } = renderBox(0.5);
+
+        type(input, '50%30');
+        fireEvent.keyDown(input, { key: 'Enter' });
+
+        expect(onType).not.toHaveBeenCalled();
+    });
+
+    it.each(['250', '250%'])('ends at 100 for %s', (text) => {
+        const { input } = renderBox(0.5);
+
+        type(input, text);
+        fireEvent.keyDown(input, { key: 'Enter' });
+
+        expect(onType.mock.calls).toEqual([[1]]);
     });
 
     it('leaves a running drag to its own pointer when a second one presses', () => {

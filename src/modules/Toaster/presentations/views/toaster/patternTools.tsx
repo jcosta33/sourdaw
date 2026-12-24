@@ -106,6 +106,7 @@ function MorphTargetSelect({ panel }: PanelSectionProps): ReactElement {
     const kit = panel.state.kit;
     return (
         <DawCompactSelect
+            id={`toaster-morph-target-${panel.deviceId}`}
             size="panel"
             className="min-w-0 flex-1"
             aria-label="Morph B target"

@@ -1,4 +1,12 @@
-import { type KeyboardEvent, type PointerEvent, type ReactElement, useEffect, useRef, useState } from 'react';
+import {
+    type KeyboardEvent,
+    type PointerEvent,
+    type ReactElement,
+    useEffect,
+    useLayoutEffect,
+    useRef,
+    useState,
+} from 'react';
 
 import { DawCompactInput } from '#/components/daw/DawCompactInput';
 import { cn } from '#/utils/Styles/cn';
@@ -41,7 +49,8 @@ function steppedPercent(key: string, percent: number): number | null {
 }
 
 function typedPercent(text: string): number | null {
-    const digits = text.replace('%', '').replace(',', '.').trim();
+    // Only a closing percent sign is dropped: "50%30" is no number.
+    const digits = text.trim().replace(/%$/, '').replace(',', '.').trim();
     const parsed = Number(digits);
     return digits === '' || !Number.isFinite(parsed) ? null : clampPercent(parsed);
 }
@@ -81,6 +90,11 @@ function usePercentDrag(percent: number, props: PercentBoxProps, onMoved: () => 
         if (drag?.pointerId !== event.pointerId) {
             return;
         }
+        // `pointerup` waits for the last button, so the primary one can be let go without it.
+        if (event.buttons % 2 === 0) {
+            end(event, onRelease);
+            return;
+        }
         const travel = drag.startY - event.clientY;
         if (!drag.moved && Math.abs(travel) < DRAG_SLOP_PX) {
             return;
@@ -102,6 +116,7 @@ function usePercentDrag(percent: number, props: PercentBoxProps, onMoved: () => 
         }
         dragRef.current = null;
         if (drag.moved) {
+            event.currentTarget.select();
             finish();
         }
     }
@@ -125,6 +140,15 @@ function usePercentDrag(percent: number, props: PercentBoxProps, onMoved: () => 
 /** What is being typed in the box, until it is entered or given up. */
 function usePercentDraft(percent: number, onType: (value: number) => void) {
     const [draft, setDraft] = useState<string | null>(null);
+    const inputRef = useRef<HTMLInputElement>(null);
+
+    // A new text leaves the caret at its end, where the next typing would add to the old value.
+    useLayoutEffect(() => {
+        const input = inputRef.current;
+        if (draft === null && input !== null && document.activeElement === input) {
+            input.select();
+        }
+    }, [draft, percent]);
 
     function enterDraft(): void {
         const typed = draft === null ? null : typedPercent(draft);
@@ -134,14 +158,14 @@ function usePercentDraft(percent: number, onType: (value: number) => void) {
         }
     }
 
-    return { draft, setDraft, enterDraft };
+    return { inputRef, draft, setDraft, enterDraft };
 }
 
 /** A percentage in a small box: typed, stepped with the arrow keys or dragged up and down. */
 export const PercentBox = (props: PercentBoxProps): ReactElement => {
     const { label, value, disabled, description, onStep, onRelease, onType, onCancel } = props;
     const percent = clampPercent(value * 100);
-    const { draft, setDraft, enterDraft } = usePercentDraft(percent, onType);
+    const { inputRef, draft, setDraft, enterDraft } = usePercentDraft(percent, onType);
     const drag = usePercentDrag(percent, props, () => setDraft(null));
 
     function handleKeyDown(event: KeyboardEvent<HTMLInputElement>): void {
@@ -171,6 +195,7 @@ export const PercentBox = (props: PercentBoxProps): ReactElement => {
 
     return (
         <DawCompactInput
+            ref={inputRef}
             type="text"
             role="spinbutton"
             inputMode="numeric"
@@ -186,6 +211,14 @@ export const PercentBox = (props: PercentBoxProps): ReactElement => {
             disabled={disabled}
             value={draft ?? `${percent}%`}
             onFocus={(event) => event.currentTarget.select()}
+            // A press puts the caret down, so a click that neither dragged nor is mid-typing selects it all again.
+            onClick={(event) => {
+                if (draft === null) {
+                    event.currentTarget.select();
+                }
+            }}
+            // A native drag of the selected text would cancel the pointer that drags the value.
+            onDragStart={(event) => event.preventDefault()}
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={handleKeyDown}
             onKeyUp={(event) => {

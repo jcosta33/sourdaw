@@ -58,7 +58,10 @@ function StepReadout({
     );
 }
 
-/** Bake, groove and morph problems share one line in the tool row, so nothing below them moves. */
+/**
+ * Bake, groove and morph problems share one line in the tool row. Where the keys leave it little room it takes a
+ * row of its own, and what is below moves down.
+ */
 function MessageLine({ message }: { message: string }): ReactElement {
     // In a narrow window an empty line gives its gap up to the keys.
     return (

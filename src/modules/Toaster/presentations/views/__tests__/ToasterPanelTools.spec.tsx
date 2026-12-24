@@ -178,8 +178,8 @@ describe('Toaster footer tools', () => {
 
         if (by === 'a drag') {
             fireEvent.pointerDown(amount, { button: 0, pointerId: 1, clientY: 100 });
-            fireEvent.pointerMove(amount, { pointerId: 1, clientY: 220 });
-            fireEvent.pointerMove(amount, { pointerId: 1, clientY: 100 });
+            fireEvent.pointerMove(amount, { pointerId: 1, clientY: 220, buttons: 1 });
+            fireEvent.pointerMove(amount, { pointerId: 1, clientY: 100, buttons: 1 });
             fireEvent.pointerUp(amount, { pointerId: 1 });
         } else {
             fireEvent.keyDown(amount, { key: 'ArrowDown' });
@@ -196,10 +196,10 @@ describe('Toaster footer tools', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Kits' }), { detail: 1 });
         const amount = amountBox();
         fireEvent.pointerDown(amount, { button: 0, pointerId: 1, clientY: 100 });
-        fireEvent.pointerMove(amount, { pointerId: 1, clientY: 220 });
+        fireEvent.pointerMove(amount, { pointerId: 1, clientY: 220, buttons: 1 });
 
         const unhandled = fireEvent.keyDown(amount, { key: 'Escape' });
-        fireEvent.pointerMove(amount, { pointerId: 1, clientY: 260 });
+        fireEvent.pointerMove(amount, { pointerId: 1, clientY: 260, buttons: 1 });
 
         expect(unhandled).toBe(false);
         expect(amount).toHaveValue('100%');
@@ -308,7 +308,16 @@ describe('Toaster footer tools', () => {
         expect(screen.getByRole('spinbutton', { name: 'Morph position' })).toHaveValue('40%');
     });
 
-    it('gives a message its own row where the keys leave it little room, and moves nothing without one', async () => {
+    it('keeps the id the packaged desktop check asks of the morph target list', () => {
+        renderPanel();
+
+        expect(screen.getByRole('combobox', { name: 'Morph B target' })).toHaveAttribute(
+            'id',
+            `toaster-morph-target-${DEVICE_ID}`
+        );
+    });
+
+    it('gives a message and the readout the narrow-width row classes, which the readout lacks without one', async () => {
         mocks.copyMorphTargetPattern.mockResolvedValue(false);
         renderPanel();
         const readout = screen.getByTestId('toaster-step-readout');
@@ -334,8 +343,8 @@ describe('Toaster footer tools', () => {
         const amount = amountBox();
 
         fireEvent.pointerDown(amount, { button: 0, pointerId: 1, clientY: 100 });
-        fireEvent.pointerMove(amount, { pointerId: 1, clientY: 160 });
-        fireEvent.pointerMove(amount, { pointerId: 1, clientY: 220 });
+        fireEvent.pointerMove(amount, { pointerId: 1, clientY: 160, buttons: 1 });
+        fireEvent.pointerMove(amount, { pointerId: 1, clientY: 220, buttons: 1 });
         expect(amount).toHaveValue('40%');
         expect(mocks.assignToasterPatternGroove).not.toHaveBeenCalled();
         fireEvent.pointerUp(amount, { pointerId: 1 });
@@ -353,7 +362,7 @@ describe('Toaster footer tools', () => {
         renderPanel();
         const amount = amountBox();
         fireEvent.pointerDown(amount, { button: 0, pointerId: 1, clientY: 100 });
-        fireEvent.pointerMove(amount, { pointerId: 1, clientY: 220 });
+        fireEvent.pointerMove(amount, { pointerId: 1, clientY: 220, buttons: 1 });
 
         if (ending === 'Escape') {
             fireEvent.keyDown(amount, { key: 'Escape' });
@@ -429,7 +438,7 @@ describe('Toaster footer tools', () => {
         expect(screen.getByRole('status')).toBeEmptyDOMElement();
     });
 
-    it('wraps the messages in a fixed order: To timeline, then groove, then morph', async () => {
+    it('joins the messages as To timeline, groove, then morph, without a truncate class', async () => {
         mocks.copyMorphTargetPattern.mockResolvedValue(false);
         mocks.assignToasterPatternGroove.mockRejectedValue(new Error('assignment failed'));
         mocks.exportPatternToTimeline.mockResolvedValue({ ok: false, message: 'Nothing to write.' });
