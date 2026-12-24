@@ -142,13 +142,57 @@ describe('closed-clip note preview', () => {
         expect(shapes.every((shape) => shape.strength === 1)).toBe(true);
     });
 
-    it.each([true, false])('keeps a note held over shorter ones at its length, drum %s', (drum) => {
+    it('keeps a melodic note held over shorter ones at its length', () => {
         const held = note(99, 0, { velocity: 64, duration: 2 });
 
-        const shapes = draw([held, ...every(5, 8).slice(1)], { drum });
+        const shapes = draw([held, ...every(5, 8).slice(1)], { drum: false });
 
         expect(shapes[0]).toMatchObject({ x: 0, width: 50, strength: 1 });
         expect(shapes.filter((shape) => shape.width < 50)).toHaveLength(7);
+    });
+
+    it('cuts a drum hit held over later ones at the next of them', () => {
+        const held = note(99, 0, { velocity: 64, duration: 2 });
+
+        const shapes = draw([held, ...every(5, 8).slice(1)]);
+
+        expect(shapes).toHaveLength(8);
+        expect(shapes[0]).toMatchObject({ x: 0, width: 4, height: 28, strength: 1 });
+        expect(Math.min(...gaps(shapes))).toBeGreaterThanOrEqual(1);
+    });
+
+    it('shows every softer hat after a kick held for a beat', () => {
+        const kick = note(0, 0, { pitch: 36, duration: 1 });
+        const hats = [0.25, 0.5, 0.75].map((startBeat, index) =>
+            note(index + 1, startBeat, { velocity: 64, duration: 0.25 })
+        );
+
+        const shapes = draw([kick, ...hats]);
+
+        expect(shapes.map((shape) => [shape.x, shape.height])).toEqual([
+            [0, 56],
+            [6, 28],
+            [13, 28],
+            [19, 28],
+        ]);
+        expect(Math.min(...gaps(shapes))).toBeGreaterThanOrEqual(1);
+    });
+
+    it('draws drum hits held for a beat as ticks a sixteenth long', () => {
+        const kicks = Array.from({ length: 8 }, (_unused, beat) => note(beat, beat, { pitch: 36, duration: 1 }));
+
+        const shapes = draw(kicks);
+
+        expect(shapes.map((shape) => [shape.x, shape.width])).toEqual(
+            Array.from({ length: 8 }, (_unused, beat) => [25 * beat, 6])
+        );
+    });
+
+    it('draws the loudest of the drum hits at one moment, however long the softer one is held', () => {
+        const shapes = draw([note(0, 0, { velocity: 127 }), note(1, 0, { velocity: 32, duration: 4 })]);
+
+        expect(shapes).toEqual([{ x: 0, y: 19, width: expect.any(Number), height: 56, strength: 1 }]);
+        expect(shapes[0]!.width).toBeLessThanOrEqual(6);
     });
 
     describe('across a loop seam', () => {

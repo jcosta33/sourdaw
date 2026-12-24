@@ -14,8 +14,9 @@ import { type ClipRenderModel } from './TimelineRenderModel';
 /**
  * How a closed clip previews its notes, as rectangles on whole device pixels. Hits compete for
  * space on the row they are drawn on: one pitch for a melodic clip, the whole clip for a drum
- * clip, whose hits stand on the bottom of the note area, as tall as they are hard. A hit with
- * room to the next one is a bar ending a pixel before it. Closer hits fill one shape that follows
+ * clip, whose hits stand on the bottom of the note area, as tall as they are hard. A drum hit is
+ * a tick no longer than a sixteenth note, however long its note is held. A hit with room to the
+ * next one is a bar ending a pixel before it. Closer hits fill one shape that follows
  * the loudest of them in each pixel column. The inline editor and the hit test place every note
  * by pitch and do not come through here.
  *
@@ -38,6 +39,8 @@ const MERGE_SPACING_PX = 2;
 const MERGED_STRENGTH = 0.74;
 /** A merged loop denser than this in hits a pixel is drawn flat, not walked pass by pass. */
 const MAX_WALKED_HITS_PER_PX = 2;
+/** The longest a drum hit is drawn: a sixteenth note. */
+const MAX_DRUM_HIT_BEATS = 0.25;
 /** Starts closer than this are one hit. */
 const SAME_ONSET_BEATS = 1e-6;
 /** The most loop cycles one row walks, the same as the pass cap of `forEachMidiNoteRect`. */
@@ -51,6 +54,9 @@ const firstDevicePixel = (edge: number): number => Math.ceil(edge - 0.5 - PIXEL_
 const endDevicePixel = (first: number, edge: number): number => Math.max(first + 1, firstDevicePixel(edge));
 
 type Note = PreviewClip['midiNotes'][number];
+
+const drawnBeats = (note: Note, drum: boolean): number =>
+    drum ? Math.min(note.duration, MAX_DRUM_HIT_BEATS) : note.duration;
 
 /**
  * A note placed in the loop: it starts `start` beats into the clip on its first pass, which is
@@ -130,6 +136,7 @@ function sortOnsets(
 /** One row being walked: its notes `onsets[from]` up to `onsets[to]`, and where their bars stand. */
 type Row = {
     grid: Grid;
+    drum: boolean;
     onsets: readonly Onset[];
     from: number;
     to: number;
@@ -204,14 +211,14 @@ function flushColumns({ foot, visit }: Row): void {
 /**
  * Draws one hit, knowing the next on its row and whether the one before merged with it. Returns
  * whether it merges with the next. The merged shape takes every hit that merges and the short one
- * a run ends on; any other hit is a bar of its own. A note that outlasts the next hit keeps its
- * whole length.
+ * a run ends on; any other hit is a bar of its own. A melodic note that outlasts the next hit
+ * keeps its whole length.
  */
 function drawHit(row: Row, hit: Hit, next: Hit | null, joined: boolean): boolean {
     const { grid, foot, visit } = row;
     const left = leftOf(grid, hit.at);
     const merges = next !== null && (next.at - hit.at) * grid.pixelsPerBeat < MERGE_SPACING_PX - PIXEL_ERROR;
-    const held = next !== null && hit.longEnd > next.longEnd + SAME_ONSET_BEATS;
+    const held = !row.drum && next !== null && hit.longEnd > next.longEnd + SAME_ONSET_BEATS;
     if (held) {
         const end = barEnd(grid, left, hit.longStart, hit.longEnd);
         visit(left, foot - hit.longHeight, end - left, hit.longHeight, 1);
@@ -271,7 +278,7 @@ function walkRow(row: Row, longest: number, visibleBeats: MidiPreviewStyle['visi
                 continue;
             }
             const start = onset.start + pass * grid.loopLength;
-            const end = start + onset.note.duration;
+            const end = start + drawnBeats(onset.note, row.drum);
             if (start >= grid.duration || end <= 0) {
                 continue;
             }
@@ -329,14 +336,15 @@ function isSolidLoop({ grid, onsets, from, to, heightOf }: Row, longest: number)
  * without walking the passes, however many there are.
  */
 function drawSolidLoop(row: Row): void {
-    const { grid, onsets, from, to, foot, visit } = row;
+    const { grid, drum, onsets, from, to, foot, visit } = row;
     let first = Infinity;
     let last = -Infinity;
     let lastEnd = 0;
     let height = 0;
     for (let index = from; index < to; index++) {
         const { note, start } = onsets[index]!;
-        const firstPass = Math.max(0, Math.floor(-(start + note.duration) / grid.loopLength) + 1);
+        const length = drawnBeats(note, drum);
+        const firstPass = Math.max(0, Math.floor(-(start + length) / grid.loopLength) + 1);
         const lastPass = Math.min(grid.lastPass, Math.ceil((grid.duration - start) / grid.loopLength) - 1);
         if (firstPass > lastPass) {
             continue;
@@ -345,7 +353,7 @@ function drawSolidLoop(row: Row): void {
         const latest = start + lastPass * grid.loopLength;
         if (latest > last) {
             last = latest;
-            lastEnd = latest + note.duration;
+            lastEnd = latest + length;
         }
         height = Math.max(height, row.heightOf(note));
     }
@@ -420,7 +428,7 @@ export function forEachMidiPreviewShape(
         let to = from;
         let longest = 0;
         while (to < onsets.length && (drum || onsets[to]!.note.pitch === pitch)) {
-            longest = Math.max(longest, onsets[to]!.note.duration);
+            longest = Math.max(longest, drawnBeats(onsets[to]!.note, drum));
             to += 1;
         }
         let foot = firstDevicePixel(noteAreaFoot);
@@ -432,7 +440,7 @@ export function forEachMidiPreviewShape(
             const rowHeight = foot - top;
             heightOf = () => rowHeight;
         }
-        const row: Row = { grid, onsets, from, to, foot, heightOf, visit };
+        const row: Row = { grid, drum, onsets, from, to, foot, heightOf, visit };
         if (isSolidLoop(row, longest)) {
             drawSolidLoop(row);
         } else {
