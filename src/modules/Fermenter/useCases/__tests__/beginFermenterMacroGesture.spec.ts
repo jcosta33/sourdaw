@@ -79,6 +79,23 @@ describe('Fermenter atomic macro pointer gesture', () => {
         expect(restored).toHaveProperty('cutoff', 1234);
     });
 
+    it('ends a drag when the project leaves the values its predecessor wrote while it was held', async () => {
+        const before = trackStore.value!;
+        const first = beginFermenterMacroGesture('d1');
+        first?.preview(0.1, 0.9);
+        expect(first?.commit()).toBe(true);
+        const second = beginFermenterMacroGesture('d1');
+        await harness.frame();
+        const written = harness.patch();
+
+        // No panel here to reload the store, so only the project goes back.
+        trackStore.set(before);
+        flushAutomergeStorageWrites();
+        expect(getFermenterState('d1').patch).toEqual(written);
+
+        expect(second?.commit()).toBe(false);
+    });
+
     it('does not restore or commit a delivered preview into a frozen owner', async () => {
         const original = harness.patch();
         const history = undoHistoryStore.value;
