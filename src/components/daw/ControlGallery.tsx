@@ -1,5 +1,7 @@
 import { useState, type ReactElement, type ReactNode } from 'react';
 
+import { Plus } from 'lucide-react';
+
 import { BipolarSlider } from '#/components/ui/bipolar-slider';
 import { Button } from '#/components/ui/button';
 import { Input } from '#/components/ui/input';
@@ -62,6 +64,13 @@ const SWATCHES = [
     { value: 'var(--color-bg-app)', label: 'App colour' },
     { value: 'var(--color-accent-amber)', label: 'Amber' },
     { value: 'var(--color-accent-indigo)', label: 'Indigo' },
+] as const;
+const ICON_SIZES = ['icon-xs', 'icon-sm', 'icon-wide', 'icon'] as const;
+/** The drawn keys of the transport bar, shown at their sizes before the bar uses them. */
+const TRANSPORT_LATCHES = [
+    { size: 'transport', label: 'Rec' },
+    { size: 'transport-play', label: 'Play' },
+    { size: 'transport-toggle', label: 'Loop' },
 ] as const;
 const LATCH_VARIANTS = ['lit', 'solo', 'mute', 'record', 'play', 'primary'] as const;
 const LIT_LATCHES = [
@@ -264,6 +273,11 @@ function ButtonGallery(): ReactElement {
                         size {size}
                     </Button>
                 ))}
+                {ICON_SIZES.map((size) => (
+                    <Button key={size} size={size} aria-label={`size ${size}`} title={`size ${size}`}>
+                        <Plus />
+                    </Button>
+                ))}
             </div>
             <p className="text-[11px] text-text-secondary">
                 A downloaded model stays in storage until you{' '}
@@ -355,6 +369,13 @@ function LatchGallery(): ReactElement {
             <div role="group" aria-label="Lit latches" className="flex items-center gap-2">
                 {LIT_LATCHES.map(({ variant, label, name }) => (
                     <LatchButton key={variant} variant={variant} size="icon-sm" active aria-pressed aria-label={name}>
+                        {label}
+                    </LatchButton>
+                ))}
+            </div>
+            <div role="group" aria-label="Transport latches" className="flex items-center gap-2">
+                {TRANSPORT_LATCHES.map(({ size, label }) => (
+                    <LatchButton key={size} size={size} title={`size ${size}`}>
                         {label}
                     </LatchButton>
                 ))}

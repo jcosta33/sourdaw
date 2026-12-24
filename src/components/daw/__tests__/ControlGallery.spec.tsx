@@ -20,7 +20,7 @@ describe('ControlGallery', () => {
         expect(names).toEqual(
             expect.arrayContaining(['--text-metadata', '--text-label', '--text-value', '--text-body'])
         );
-        expect(rows).toHaveLength(252);
+        expect(rows).toHaveLength(251);
     });
 
     it('shows every state of the checkbox and the radio', () => {
@@ -140,6 +140,20 @@ describe('ControlGallery', () => {
 
         expect(inline.map((button) => button.getAttribute('data-variant'))).toEqual(['link']);
         expect(inline[0]?.parentElement?.textContent).not.toBe(inline[0]?.textContent);
+    });
+
+    it('shows each icon key and transport key size under its name', () => {
+        render(<ControlGallery tokenCss={tokenSource} />);
+
+        for (const size of ['icon-xs', 'icon-sm', 'icon-wide', 'icon']) {
+            expect(screen.getByRole('button', { name: `size ${size}` })).toBeInTheDocument();
+        }
+        const transport = within(screen.getByRole('group', { name: 'Transport latches' })).getAllByRole('button');
+        expect(transport.map((latch) => latch.title)).toEqual([
+            'size transport',
+            'size transport-play',
+            'size transport-toggle',
+        ]);
     });
 
     it('keeps interactions local and exposes visible state changes', () => {

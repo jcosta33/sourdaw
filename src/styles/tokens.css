@@ -130,6 +130,9 @@
     --shadow-recess:
         inset 0 1.5px 0.5px #020202, inset 0 0 4px rgb(0 0 0 / 0.3), 0 -0.5px 0 rgb(0 0 0 / 0.25),
         0 0.5px 0 rgb(255 238 214 / 0.016);
+    /* The recess of a key with a lamp at its foot (`daw-key-on`), whose 4px haze would lie over the lamp
+       and take the faintest one under 3:1. A stopgap until the lamp is its own part above the shadow. */
+    --shadow-recess-lamp: inset 0 1.5px 0.5px #020202, 0 -0.5px 0 rgb(0 0 0 / 0.25), 0 0.5px 0 rgb(255 238 214 / 0.016);
     --shadow-seam: inset 0 0 0 1px #060505, 0 0.5px 0 rgb(255 238 214 / 0.016);
 
     /* For picking one of several (tools, tabs, segments): the label of the chosen one and of the others. */
@@ -167,10 +170,8 @@
 
     /* Controls: a key is cut into the panel, brass fills the primary action and a cap is brushed metal that
        stays below the panel edge. controlContrast.spec.ts measures the text and pointer pairs in both themes. */
-    --color-key-shade: rgba(0, 0, 0, 0.59);
-    --color-key-bottom: #161412;
-    --color-key-hover-bottom: #201d1a;
-    --color-key-pressed: #030303;
+    --color-key-bottom: #141312;
+    --color-key-hover-bottom: #1b1a18;
     --color-brass-top: #b5833f;
     --color-brass-pressed-top: #a37535;
     --color-brass-pressed-bottom: #c08f4c;
@@ -191,7 +192,7 @@
     --color-switch-edge: #a89c8d;
     /* A key that is on: how strong the light under it is, and how much of that light its label keeps
        before the text colour takes over. */
-    --key-light-strength: 20%;
+    --key-light-strength: 16%;
     --key-label-tone: 90%;
 
     /* Radii */
@@ -381,6 +382,10 @@
     --shadow-recess:
         inset 0 1.55px 0.5px rgba(58, 44, 30, 0.35), inset 0 1.2px 0 rgba(58, 44, 30, 0.3),
         0 -0.5px 0 rgba(58, 44, 30, 0.16), 0 0.5px 0 rgba(255, 253, 249, 0.48);
+    /* This recess has no haze, so a lamp key takes all of it. */
+    --shadow-recess-lamp:
+        inset 0 1.55px 0.5px rgba(58, 44, 30, 0.35), inset 0 1.2px 0 rgba(58, 44, 30, 0.3),
+        0 -0.5px 0 rgba(58, 44, 30, 0.16), 0 0.5px 0 rgba(255, 253, 249, 0.48);
     --shadow-seam: inset 0 0 0 1px rgba(58, 44, 30, 0.22), 0 0.5px 0 rgba(255, 253, 249, 0.48);
 
     --color-choice: #171411;
@@ -438,10 +443,8 @@
     --color-control-fill-lavender-top: rgba(108, 86, 140, 0.92);
     --color-control-fill-lavender-bottom: rgba(108, 86, 140, 0.68);
 
-    --color-key-shade: rgba(0, 0, 0, 0.065);
-    --color-key-bottom: #ebe5dc;
-    --color-key-hover-bottom: #f3eee6;
-    --color-key-pressed: #e3dcd2;
+    --color-key-bottom: #e9e4dc;
+    --color-key-hover-bottom: #f2ede6;
     --color-brass-pressed-bottom: #b5833f;
     --color-cap-low: #b3a899;
     --color-cap-mid: #c9bfb1;
@@ -456,6 +459,6 @@
     --color-fader-cap-bottom: #e4dccf;
     --color-fader-cap-cut: rgba(70, 55, 40, 0.34);
     --color-switch-edge: #6b6158;
-    --key-light-strength: 12%;
+    --key-light-strength: 10%;
     --key-label-tone: 80%;
 }

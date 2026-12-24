@@ -6,16 +6,21 @@ import { Slot } from 'radix-ui';
 import { FOCUS_ROW_CLASS_NAME, HOVER_ROW_CLASS_NAME, SELECTED_ROW_CLASS_NAME } from '#/components/daw/rowState';
 import { cn } from '#/utils/Styles/cn';
 
+/** One of several (`role="radio"`): no lamp, and the label says which one is chosen. */
+const RADIO = '[&[role=radio]]:bg-none [&[role=radio]]:text-choice-idle [&[role=radio][aria-checked=true]]:text-choice';
 /** The key states every recessed variant shares: held, pressed, checked and selected all read as on. */
-const KEY_SURFACE =
-    'daw-key hover:daw-key-hover active:daw-key-on aria-pressed:daw-key-on aria-checked:daw-key-on aria-selected:daw-key-on-line';
+const ON_SURFACE = `active:daw-key-on aria-pressed:daw-key-on aria-checked:daw-key-on aria-selected:daw-key-on-line ${RADIO}`;
+const KEY_SURFACE = `daw-key hover:daw-key-hover ${ON_SURFACE}`;
 const ON_TEXT = 'active:text-text-primary';
-const ON_SURFACE = 'active:daw-key-on aria-pressed:daw-key-on aria-checked:daw-key-on aria-selected:daw-key-on-line';
 const NEUTRAL_KEY = `text-text-primary ${KEY_SURFACE} ${ON_TEXT}`;
 const ON_LABEL =
     'active:text-key-label aria-pressed:text-key-label aria-checked:text-key-label aria-selected:text-key-label';
 const DANGER_KEY = `text-state-danger [--key-light:var(--color-state-danger)] ${KEY_SURFACE} ${ON_LABEL}`;
 const FLAT = `text-text-secondary hover:bg-accent hover:text-text-primary ${ON_SURFACE} ${ON_TEXT}`;
+
+// The variants drawn as flat keys. A flat key has no border, so where its width comes from padding the
+// pixel a border used to take on each side is added to the padding.
+const KEY_VARIANTS = ['default', 'destructive'] as const;
 
 const buttonVariants = cva(
     'inline-flex shrink-0 items-center justify-center gap-2 font-medium whitespace-nowrap transition-[color,background-color,border-color,box-shadow] duration-fast cursor-pointer outline-none disabled:pointer-events-none disabled:opacity-50 focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-offset-0 [&_svg]:pointer-events-none [&_svg]:shrink-0 select-none',
@@ -39,19 +44,24 @@ const buttonVariants = cva(
                 default: 'h-7 px-3 text-xs rounded-sm',
                 inline: "gap-1 p-0 text-[11px] [&_svg:not([class*='size-'])]:size-3",
                 xs: "h-5 gap-1 rounded-micro px-1.5 text-[11px] [&_svg:not([class*='size-'])]:size-3",
-                sm: 'h-6 gap-1.5 rounded-sm px-2 text-[11px]',
-                icon: 'size-7 rounded-sm',
+                sm: 'h-[26px] gap-1.5 rounded-sm px-2 text-[11px]',
+                icon: 'size-8 rounded-sm',
                 'icon-xs':
                     "size-5 flex items-center justify-center rounded-micro p-0 [&_svg:not([class*='size-'])]:size-3",
-                'icon-sm': 'size-6 flex items-center justify-center rounded-sm p-0',
+                'icon-sm': 'size-[26px] flex items-center justify-center rounded-sm p-0',
+                /** The normal key with an icon in it. */
+                'icon-wide': 'h-[26px] w-[34px] flex items-center justify-center rounded-sm p-0',
                 bare: '',
             },
             fullWidth: { true: 'w-full' },
             /** Take an equal share of the free space in a flex parent. */
             grow: { true: 'min-w-0 flex-1' },
         },
-        // A row's content can take two lines, so its sizes set a floor rather than a height.
         compoundVariants: [
+            { variant: [...KEY_VARIANTS], size: 'default', class: 'px-[13px]' },
+            { variant: [...KEY_VARIANTS], size: 'xs', class: 'px-[7px]' },
+            { variant: [...KEY_VARIANTS], size: 'sm', class: 'px-[9px]' },
+            // A row's content can take two lines, so its sizes set a floor rather than a height.
             { variant: 'row', size: 'default', className: 'h-auto min-h-7 py-1' },
             { variant: 'row', size: 'sm', className: 'h-auto min-h-6 py-0.5' },
             { variant: 'row', size: 'xs', className: 'h-auto min-h-5 py-0.5' },

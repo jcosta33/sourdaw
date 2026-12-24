@@ -8,13 +8,10 @@ import { dirname, resolve } from 'node:path';
 import { compile } from 'tailwindcss';
 import { describe, expect, it } from 'vitest';
 
-import { contrastRatio, readThemeToken, THEMES, type Theme } from '../testing/themeTokens';
+import { contrastRatio, readThemeToken, THEMES } from '../testing/themeTokens';
 
 // Where a choice that was not taken lies: a sheet, from its lit top to its base, or a raised header.
 const SHEETS = ['--surface-base', '--surface-default', '--surface-plate-top', '--surface-raised'] as const;
-
-// The face of a key under the pointer: the mockup's in the dark theme, today's in the light one.
-const HOVER_FACE: Record<Theme, string> = { dark: '#1b1a18', light: '#f3eee6' };
 
 // Every sheet and well a checkbox or radio can sit on; a dialog section is a well of `--color-bg-recess`.
 const BOX_GROUNDS = [...SHEETS, '--surface-overlay', '--surface-dialog', '--color-bg-recess'] as const;
@@ -41,7 +38,7 @@ describe('choice colours', () => {
 
     it.each(THEMES)('keeps an idle label readable on every ground it lies on (%s)', (theme) => {
         const idle = readThemeToken(theme, '--color-choice-idle');
-        const grounds = [...SHEETS.map((sheet) => readThemeToken(theme, sheet)), HOVER_FACE[theme]];
+        const grounds = [...SHEETS, '--color-key-hover-bottom'].map((ground) => readThemeToken(theme, ground));
 
         const short = grounds.filter((ground) => contrastRatio(idle, ground) < 4.5);
 
