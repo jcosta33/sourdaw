@@ -3,7 +3,8 @@ import { type ComponentProps, type ReactElement } from 'react';
 import { cn } from '#/utils/Styles/cn';
 
 type DawCompactSelectProps = Omit<ComponentProps<'select'>, 'size'> & {
-    size?: 'micro' | 'sm';
+    /** `md` is the size of a dropdown in a dialog. */
+    size?: 'micro' | 'sm' | 'md';
     tone?: 'overlay' | 'inset';
     align?: 'left' | 'center' | 'right';
 };
@@ -11,6 +12,7 @@ type DawCompactSelectProps = Omit<ComponentProps<'select'>, 'size'> & {
 const SIZE_CLASS_NAMES: Record<NonNullable<DawCompactSelectProps['size']>, string> = {
     micro: 'h-5 rounded-sm px-1 text-caption',
     sm: 'h-6 rounded-sm px-2 py-1 text-xs',
+    md: 'h-7 rounded-sm pl-[9px] pr-2 text-xs',
 };
 
 const TONE_CLASS_NAMES: Record<NonNullable<DawCompactSelectProps['tone']>, string> = {

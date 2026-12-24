@@ -13,4 +13,16 @@ describe('DawCompactSelect', () => {
         );
         expect(screen.getByRole('combobox', { name: 'Shape' })).toHaveClass('daw-recess');
     });
+
+    it('draws the dialog size 28px high with 9px before its label', () => {
+        render(
+            <DawCompactSelect size="md" aria-label="Shape">
+                <option value="a">A</option>
+            </DawCompactSelect>
+        );
+        const select = screen.getByRole('combobox', { name: 'Shape' });
+
+        expect(select).toHaveClass('h-7', 'pl-[9px]', 'rounded-sm', 'text-xs');
+        expect(select).not.toHaveClass('h-6');
+    });
 });
