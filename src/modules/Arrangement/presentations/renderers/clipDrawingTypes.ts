@@ -7,7 +7,12 @@ import { type BeatSpan, type RowGround, type TakeNameBox } from './timelineRows'
 import { type ClipInk, type TimelineInk, type TimelinePalette } from './timelinePalette';
 
 /** Where a frame's clips are painted, and the model they come from. */
-export type ClipCanvas = { ctx: CanvasRenderingContext2D; model: TimelineRenderModel };
+export type ClipCanvas = {
+    ctx: CanvasRenderingContext2D;
+    model: TimelineRenderModel;
+    /** The frame's palette; a clip painted outside a frame reads its own. */
+    palette?: TimelinePalette;
+};
 
 /** The row a clip stands in, in CSS px. */
 export type ClipRow = {

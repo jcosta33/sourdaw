@@ -193,7 +193,7 @@ function fillCoveringBody(drawn: DrawnCanvasClip, covers: readonly BeatSpan[], t
 }
 
 function layOutClip(
-    { ctx, model }: ClipCanvas,
+    { ctx, model, palette = readTimelinePalette() }: ClipCanvas,
     clip: ClipRenderModel,
     { trackY, trackHeight, trackMuted = false, ground, takeNames = NO_TAKE_NAMES }: ClipRow,
     stacking: ClipStacking | undefined
@@ -209,7 +209,6 @@ function layOutClip(
     const right = drawnClipRight(clip, view, stacking?.endCovered ?? false);
     const body = clipBodySpan(trackY, trackHeight, 1);
     const selected = clip.id === selectedClipId || selectedClipIds.includes(clip.id);
-    const palette = readTimelinePalette();
     const muted = clip.muted || trackMuted;
     state.muted = muted;
     state.selected = selected;

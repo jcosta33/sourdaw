@@ -42,6 +42,12 @@ const takeLaneMock = vi.hoisted((): { takeLanes: TakeLaneSnapshot } => ({
 
 vi.mock('../clipDrawing', () => ({ drawClip: mocks.drawClip }));
 
+// Counted, and otherwise itself.
+vi.mock('../timelinePalette', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../timelinePalette')>();
+    return { ...actual, readTimelinePalette: vi.fn(actual.readTimelinePalette) };
+});
+
 vi.mock('#/modules/Transport/stores', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Transport/stores')>()),
     get transportStore() {
@@ -912,6 +918,37 @@ describe('createCanvasRenderer', () => {
             expect(new Set(written).size).toBe(1);
             expect(written[0]!.length).toBeLessThan(name.length);
         });
+    });
+
+    it('reads the palette no more often for 200 clips than for one', async () => {
+        const { drawClip } = await vi.importActual<typeof import('../clipDrawing')>('../clipDrawing');
+        mocks.drawClip.mockImplementation(drawClip);
+        // What the real clip drawing asks of a context beyond the renderer's own frame.
+        Object.assign(ctx, { createLinearGradient: () => ({ addColorStop: vi.fn() }), roundRect: vi.fn() });
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(400, 200);
+        const readsFor = (count: number): number => {
+            const clips = Array.from({ length: count }, (_unused, index) =>
+                createTestClip({ id: `clip-${index}`, startBeat: index, endBeat: index + 1 })
+            );
+            mocks.drawClip.mockClear();
+            vi.mocked(readTimelinePalette).mockClear();
+
+            // A px a beat keeps every clip on the canvas, so each is drawn.
+            const tracks = [createTestTrack({ id: 't1', index: 0, clips })];
+            renderer.render(createTestModel({ tracks, pixelsPerBeat: 1 }));
+
+            expect(mocks.drawClip).toHaveBeenCalledTimes(count);
+            return vi.mocked(readTimelinePalette).mock.calls.length;
+        };
+
+        try {
+            const one = readsFor(1);
+            expect(one).toBe(1);
+            expect(readsFor(200)).toBe(one);
+        } finally {
+            mocks.drawClip.mockReset();
+        }
     });
 
     it('gives the hint to the next empty row when the first one holds takes', () => {
