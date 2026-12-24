@@ -1,5 +1,9 @@
 import { type TimelineRenderer } from '../../models/RendererBackend';
-import { type TimelineRenderModel, type TrackRenderModel } from '../../models/TimelineRenderModel';
+import {
+    type ClipRenderModel,
+    type TimelineRenderModel,
+    type TrackRenderModel,
+} from '../../models/TimelineRenderModel';
 import { getRenderedTrackExtent, getRenderedTrackTops, VARIATION_LANE_HEIGHT } from '../../models/TimelineTrackExtent';
 import { takeLaneStore } from '../../stores/takeLaneStore';
 
@@ -13,6 +17,7 @@ import {
     COMP_REGION_ALPHA,
     EMPTY_TRACK_HINT,
     findEmptyHintTrackId,
+    drawOrderClips,
     getRowStacking,
     TAKE_BORDER_ALPHA,
     TAKE_FILL_ALPHA,
@@ -36,7 +41,11 @@ import {
     VERTICES_PER_QUAD,
 } from './webGpuQuadBatch';
 
-type ClipRow = Pick<TrackRenderModel, 'color' | 'muted' | 'clips'> & { top: number; height: number };
+type ClipRow = Pick<TrackRenderModel, 'color' | 'muted'> & {
+    clips: readonly ClipRenderModel[];
+    top: number;
+    height: number;
+};
 
 function* getClipRows(model: TimelineRenderModel, dpr: number, viewportHeight: number): Generator<ClipRow> {
     let top = -model.scrollY * dpr;
@@ -44,7 +53,7 @@ function* getClipRows(model: TimelineRenderModel, dpr: number, viewportHeight: n
         const height = track.height * dpr;
         const { color, muted } = track;
         if (top + height > 0 && top < viewportHeight) {
-            yield { top, height, color, muted, clips: track.clips };
+            yield { top, height, color, muted, clips: drawOrderClips(track) };
         }
         for (const [index, lane] of (track.variationLanes ?? []).entries()) {
             const laneHeight = VARIATION_LANE_HEIGHT * dpr;

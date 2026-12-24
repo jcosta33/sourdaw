@@ -133,6 +133,11 @@ function stackRow(clips: readonly ClipRenderModel[]): RowStacking | null {
     return stacked ? piles : null;
 }
 
+/** The clips of a track's row in the order both renderers draw and stack them. */
+export function drawOrderClips({ clips, drawnClips }: TrackRenderModel): readonly ClipRenderModel[] {
+    return drawnClips ?? clips;
+}
+
 /**
  * How a row's clips lie over each other, or null when none does. Kept per array, so an array of
  * clips must never have its clips moved in place.

@@ -33,6 +33,8 @@ export type TrackRenderModel = {
     soloed: boolean;
     height: number;
     clips: ClipRenderModel[];
+    /** `clips` in the order they are drawn, set only while a drag preview changes that order. */
+    drawnClips?: ClipRenderModel[];
     /** H3: Visible alternative lanes */
     variationLanes?: {
         id: string;

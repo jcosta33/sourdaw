@@ -3602,7 +3602,7 @@ describe('createWebGpuRenderer clips overlapping in a row', () => {
         full_width_clip(name, { startBeat, endBeat, audioBufferId: undefined, ...changes });
 
     /** Draw one 40 px row of clips at 25 px a beat on a 400 px canvas. */
-    const draw_row = async (clips: ClipRenderModel[]) => {
+    const draw_row = async (clips: ClipRenderModel[], drawnClips?: ClipRenderModel[]) => {
         const canvas = document.createElement('canvas');
         canvas.width = 400;
         canvas.height = 80;
@@ -3613,7 +3613,7 @@ describe('createWebGpuRenderer clips overlapping in a row', () => {
         }
         renderer.render({
             ...create_test_model(),
-            tracks: [one_clip_track(0, 40, clips[0]!)].map((track) => ({ ...track, clips })),
+            tracks: [one_clip_track(0, 40, clips[0]!)].map((track) => ({ ...track, clips, drawnClips })),
         });
         return { handles, rects: decode_rects(handles, canvas) };
     };
@@ -3658,6 +3658,21 @@ describe('createWebGpuRenderer clips overlapping in a row', () => {
             [0, 99, 0.55],
             [0, 99, 0.55],
         ]);
+    });
+
+    it('draws a dragged clip after the clip it lies on, see-through over it', async () => {
+        const dragged = clip_at('dragged', 2, 6);
+        const under = clip_at('under', 0, 5);
+
+        const { handles, rects } = await draw_row([dragged, under], [under, dragged]);
+
+        expect(bodies_of(rects)).toEqual([
+            // No gap after 'under': the dragged clip covers its end.
+            [0, 125, 1],
+            [50, 125, 0.55],
+            [125, 149, 1],
+        ]);
+        expect(handles.labelFillText.mock.calls.map((call) => call[0])).toEqual(['under', 'dragged']);
     });
 
     it('splits the body on one whole device pixel and lays the top line solid across it', async () => {

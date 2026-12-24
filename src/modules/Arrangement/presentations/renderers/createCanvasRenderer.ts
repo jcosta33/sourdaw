@@ -18,6 +18,7 @@ import {
     COMP_REGION_ALPHA,
     EMPTY_TRACK_HINT,
     findEmptyHintTrackId,
+    drawOrderClips,
     getRowStacking,
     TAKE_BORDER_ALPHA,
     TAKE_FILL_ALPHA,
@@ -203,9 +204,10 @@ function drawClips(
             if (track.id === hintTrackId) {
                 fillLaneText(ctx, EMPTY_TRACK_HINT, palette.textTertiary.css, 8, y + h / 2 + 4, width - 16);
             }
-            const stacking = getRowStacking(track.clips);
-            for (let index = 0; index < track.clips.length; index++) {
-                const clip = track.clips[index]!;
+            const clips = drawOrderClips(track);
+            const stacking = getRowStacking(clips);
+            for (let index = 0; index < clips.length; index++) {
+                const clip = clips[index]!;
                 if (isClipVisible(clip)) {
                     drawClip(ctx, clip, model, y, h, track.muted, undefined, stacking?.[index]);
                 }

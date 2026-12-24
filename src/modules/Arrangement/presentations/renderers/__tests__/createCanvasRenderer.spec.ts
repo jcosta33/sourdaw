@@ -358,6 +358,19 @@ describe('createCanvasRenderer', () => {
         ]);
     });
 
+    it('draws a dragged clip after the clip it lies on, covering it', () => {
+        const dragged = createTestClip({ id: 'dragged', startBeat: 2, endBeat: 6 });
+        const under = createTestClip({ id: 'under', startBeat: 0, endBeat: 5 });
+        const track = createTestTrack({ id: 't0', index: 0, clips: [dragged, under] });
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(400, 200);
+
+        renderer.render(createTestModel({ tracks: [{ ...track, drawnClips: [under, dragged] }] }));
+
+        expect(mocks.drawClip.mock.calls.map((call) => call[1].id)).toEqual(['under', 'dragged']);
+        expect(mocks.drawClip.mock.calls[1]![7]).toMatchObject({ covers: [{ startBeat: 2, endBeat: 5 }] });
+    });
+
     it('culls off-screen clips from drawClip, and draws/highlights take rows only for a matching lane', () => {
         const offscreenClip = createTestClip({ id: 'off', startBeat: -20, endBeat: -16 });
         const onscreenClip = createTestClip({ id: 'on', startBeat: 2, endBeat: 6 });

@@ -586,17 +586,16 @@ export function buildTimelineRenderModel(
                 }
             }
         }
-        const movesNone = clips.length === 0;
-        for (const clip of track.clips) {
-            if (!preview.positions.has(clip.id)) {
-                clips.push(clip);
-            }
-        }
+        const still = track.clips.filter((clip) => !preview.positions.has(clip.id));
         // A track the drag does not touch keeps its array, and what the renderers derived from it.
-        if (movesNone && clips.length === track.clips.length) {
+        if (clips.length === 0 && still.length === track.clips.length) {
             return track;
         }
-        return { ...track, clips };
+        if (clips.length === 0 || still.length === 0) {
+            return { ...track, clips: [...clips, ...still] };
+        }
+        // The clips under the pointer are drawn over the others of their row.
+        return { ...track, clips: [...clips, ...still], drawnClips: [...still, ...clips] };
     });
 
     return { ...cachedModel, tracks: previewTracks, dataDirty: true };

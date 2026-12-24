@@ -890,6 +890,44 @@ describe('buildTimelineRenderModel — clip arrays the renderers cache by', () =
     });
 });
 
+describe('buildTimelineRenderModel — drawing order during a drag', () => {
+    const seedRow = () => {
+        const clips = [
+            clip({ id: 'dragged', startBeat: 0, endBeat: 4 }),
+            clip({ id: 'still', startBeat: 4, endBeat: 8 }),
+            clip({ id: 'last', startBeat: 8, endBeat: 12 }),
+        ];
+        seedStores({ tracks: [{ ...createTrack({ id: 't', name: 'T', kind: 'midi' }), clips }] });
+    };
+    const drag = (...ids: string[]) => {
+        clipDragPreviewRef.current = {
+            positions: new Map(ids.map((id) => [id, { trackId: 't', startBeat: 5, endBeat: 9 }])),
+            originals: new Map(),
+        };
+        const track = buildTimelineRenderModel().tracks[0]!;
+        clipDragPreviewRef.current = null;
+        return track;
+    };
+    const idsOf = (clips: readonly { id: string }[] | undefined) => clips?.map((item) => item.id);
+
+    it('draws a moved clip last and leaves the clips of the row in their order', () => {
+        seedRow();
+
+        const track = drag('dragged');
+
+        expect(idsOf(track.clips)).toEqual(['dragged', 'still', 'last']);
+        expect(idsOf(track.drawnClips)).toEqual(['still', 'last', 'dragged']);
+        expect(track.drawnClips![2]).toBe(track.clips[0]);
+        expect(track.drawnClips![2]!.startBeat).toBe(5);
+    });
+
+    it('gives no drawing order when the moved clips are the whole row', () => {
+        seedRow();
+
+        expect(drag('dragged', 'still', 'last').drawnClips).toBeUndefined();
+    });
+});
+
 describe('buildTimelineRenderModel — clip-start tempo', () => {
     it('projects normal, ghost, and variation clips and invalidates a cached model on a map-only edit', () => {
         const audioClip = clip({ id: 'audio', type: 'audio', startBeat: 4, audioOffsetBeats: 1 });
