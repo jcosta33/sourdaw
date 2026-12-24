@@ -64,7 +64,7 @@ const KNOB_SIZES = ['sm', 'md', 'lg', 'xl', 'panel-xs', 'panel-sm', 'panel', 'pa
 const DEVICE_KNOB_TONES = ['gluten', 'fermenter', 'toaster'] as const;
 const PRESET_NAMES = ['Drum Bus', 'Vocal Glue', 'A preset with a name far too long for the slot'] as const;
 const BUTTON_VARIANTS = ['default', 'primary', 'ghost', 'destructive', 'ghost-danger', 'link'] as const;
-const BUTTON_SIZES = ['xs', 'sm', 'default', 'panel'] as const;
+const BUTTON_SIZES = ['xs', 'sm', 'default', 'panel-sm', 'panel'] as const;
 const SLOT_CHOICES = ['Left', 'Centre', 'Right'] as const;
 const SWATCHES = [
     { value: 'var(--color-text-primary)', label: 'Text colour' },
@@ -72,7 +72,7 @@ const SWATCHES = [
     { value: 'var(--color-accent-amber)', label: 'Amber' },
     { value: 'var(--color-accent-indigo)', label: 'Indigo' },
 ] as const;
-const ICON_SIZES = ['icon-xs', 'icon-sm', 'icon-wide', 'icon', 'icon-panel'] as const;
+const ICON_SIZES = ['icon-xs', 'icon-sm', 'icon-wide', 'icon', 'icon-panel-sm', 'icon-panel'] as const;
 /** The drawn keys of the transport bar, shown at their sizes before the bar uses them. */
 const TRANSPORT_LATCHES = [
     { size: 'transport', label: 'Rec' },
