@@ -88,6 +88,7 @@ function savedKit() {
 }
 
 async function loadBlankFlour() {
+    fireEvent.click(screen.getByRole('button', { name: 'Kits' }));
     fireEvent.click(screen.getByRole('button', { name: 'Load kit Blank Flour' }));
     await waitFor(() => {
         expect(screen.getByRole('button', { name: 'Load kit Blank Flour', pressed: true })).toBeInTheDocument();
@@ -274,10 +275,10 @@ describe('Toaster real controls', () => {
     });
     it('maps the closed FM hat Hit control across its audible range', async () => {
         render(<ToasterPanel deviceId={DEVICE} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Kits' }));
         fireEvent.click(screen.getByRole('button', { name: 'Load kit Sourdough Acoustic' }));
         await waitFor(() => expect(state().kit.pads[2]?.engineType).toBe('hihat-fm-closed'));
         controls.setPadParam.mockClear();
-        fireEvent.click(screen.getByRole('button', { name: 'Pad' }));
         fireEvent.click(screen.getByRole('button', { name: 'Trigger CH' }));
         const hit = screen.getByRole('slider', { name: 'Hit' });
         const cap = (0.06 - 0.01) / 0.79;
@@ -306,9 +307,9 @@ describe('Toaster real controls', () => {
     });
     it('does not carry a closed hat Hit drag into an open hat', async () => {
         render(<ToasterPanel deviceId={DEVICE} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Kits' }));
         fireEvent.click(screen.getByRole('button', { name: 'Load kit Sourdough Acoustic' }));
         await waitFor(() => expect(state().kit.pads[2]?.engineType).toBe('hihat-fm-closed'));
-        fireEvent.click(screen.getByRole('button', { name: 'Pad' }));
         fireEvent.click(screen.getByRole('button', { name: 'Trigger CH' }));
         const hit = screen.getByRole('slider', { name: 'Hit' });
         fireEvent.pointerDown(hit, { button: 0, pointerId: 4, clientY: 100 });
@@ -320,9 +321,9 @@ describe('Toaster real controls', () => {
     });
     it('cancels a Hit drag when the selected hat changes articulation', async () => {
         render(<ToasterPanel deviceId={DEVICE} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Kits' }));
         fireEvent.click(screen.getByRole('button', { name: 'Load kit Sourdough Acoustic' }));
         await waitFor(() => expect(state().kit.pads[2]?.engineType).toBe('hihat-fm-closed'));
-        fireEvent.click(screen.getByRole('button', { name: 'Pad' }));
         fireEvent.click(screen.getByRole('button', { name: 'Trigger CH' }));
         const hit = screen.getByRole('slider', { name: 'Hit' });
         const initialDecay = state().kit.pads[2]!.decay;
@@ -342,9 +343,9 @@ describe('Toaster real controls', () => {
     });
     it('keeps the open FM hat Hit mapping until its articulation is explicitly closed', async () => {
         render(<ToasterPanel deviceId={DEVICE} />);
+        fireEvent.click(screen.getByRole('button', { name: 'Kits' }));
         fireEvent.click(screen.getByRole('button', { name: 'Load kit Sourdough Acoustic' }));
         await waitFor(() => expect(state().kit.pads[3]?.engineType).toBe('hihat-fm-open'));
-        fireEvent.click(screen.getByRole('button', { name: 'Pad' }));
         fireEvent.click(screen.getByRole('button', { name: 'Trigger OH' }));
         const hit = screen.getByRole('slider', { name: 'Hit' });
         expect(hit).toHaveAttribute('aria-valuenow', '0.36');
@@ -362,6 +363,7 @@ describe('Toaster real controls', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Trigger Snare' }));
         const previous = state();
         const pad = screen.getByTestId('toaster-pad-1');
+        fireEvent.click(screen.getByRole('button', { name: 'Kits' }));
         const search = screen.getByRole('textbox', { name: 'Search Toaster kits' });
         fireEvent.change(search, { target: { value: 'no matching kit' } });
         expect(screen.queryByRole('button', { name: 'Load kit Sourdough 808' })).not.toBeInTheDocument();
@@ -417,7 +419,6 @@ describe('Toaster real controls', () => {
     });
     it('keeps legacy Kick Crunch focusable and inert without writing the pad', async () => {
         render(<ToasterPanel deviceId={DEVICE} />);
-        fireEvent.click(screen.getByRole('button', { name: 'Pad' }));
         const previous = structuredClone(state().kit);
         const saved = structuredClone(savedKit());
         controls.setPadParam.mockClear();

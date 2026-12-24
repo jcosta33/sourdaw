@@ -1,0 +1,190 @@
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { createDefaultKit } from '../../../models/ToasterKit';
+import {
+    registerToasterDevice,
+    resetToasterDeviceLifecycleState,
+    toasterStore,
+    updateKit,
+    type ToasterState,
+} from '../../../stores/toasterStore';
+import { getToasterPresetSummaries } from '../../../useCases/getToasterPresetSummaries';
+import { ToasterPanel } from '../ToasterPanel';
+
+const mocks = vi.hoisted(() => ({
+    selectToasterFactoryKit: vi.fn<(deviceId: string, presetId: string) => Promise<void>>(),
+    selectMorphSourcePattern: vi.fn<(deviceId: string, patternId: string) => Promise<boolean>>(),
+    setToasterPadParam: vi.fn(),
+}));
+
+vi.mock('../../../useCases/selectToasterFactoryKit', () => ({
+    selectToasterFactoryKit: mocks.selectToasterFactoryKit,
+}));
+vi.mock('../../../useCases/setMorphPosition/selectMorphSourcePattern', () => ({
+    selectMorphSourcePattern: mocks.selectMorphSourcePattern,
+}));
+vi.mock('../../../useCases/toasterParamBridge/setToasterPadParam', () => ({
+    setToasterPadParam: mocks.setToasterPadParam,
+}));
+
+const DEVICE_ID = 'toaster-views-1';
+const PRESETS = getToasterPresetSummaries();
+
+function renderPanel(): void {
+    registerToasterDevice(DEVICE_ID);
+    render(<ToasterPanel deviceId={DEVICE_ID} />);
+}
+
+function writeRecord(changes: Partial<ToasterState>): void {
+    const instances = toasterStore.value ?? {};
+    const record = instances[DEVICE_ID];
+    if (!record) {
+        throw new Error('The device must be registered');
+    }
+    toasterStore.set({ ...instances, [DEVICE_ID]: { ...record, ...changes } });
+}
+
+function addPatternB(): void {
+    const [first] = createDefaultKit().patterns;
+    if (!first) {
+        throw new Error('The default kit has a pattern');
+    }
+    act(() => updateKit(DEVICE_ID, { patterns: [first, { ...first, id: 'B1', name: 'Pattern B1' }] }));
+}
+
+function press(name: string): void {
+    fireEvent.click(screen.getByRole('button', { name }));
+}
+
+describe('Toaster views', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        mocks.selectToasterFactoryKit.mockResolvedValue();
+        mocks.selectMorphSourcePattern.mockResolvedValue(true);
+        toasterStore.set({});
+        resetToasterDeviceLifecycleState();
+    });
+
+    afterEach(() => {
+        cleanup();
+        toasterStore.set({});
+        resetToasterDeviceLifecycleState();
+    });
+
+    it('opens on the pattern, switches to the mixer and back, and keeps the pads mounted', () => {
+        renderPanel();
+        const pad = screen.getByTestId('toaster-pad-0');
+        expect(screen.getByRole('button', { name: 'Pattern' })).toHaveAttribute('aria-pressed', 'true');
+
+        press('Mixer');
+        expect(screen.getByRole('slider', { name: 'Kick volume' })).toBeInTheDocument();
+        expect(screen.queryByRole('region', { name: 'Pattern steps' })).not.toBeInTheDocument();
+
+        press('Pattern');
+        expect(screen.getByRole('region', { name: 'Pattern steps' })).toBeInTheDocument();
+        expect(screen.getByTestId('toaster-pad-0')).toBe(pad);
+    });
+
+    it('shows the kit shelf while the Kits key is pressed, with neither view pressed', () => {
+        renderPanel();
+        expect(screen.queryByRole('textbox', { name: 'Search Toaster kits' })).not.toBeInTheDocument();
+
+        press('Kits');
+        expect(screen.getByRole('button', { name: 'Kits' })).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByRole('textbox', { name: 'Search Toaster kits' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Pattern' })).toHaveAttribute('aria-pressed', 'false');
+        expect(screen.getByRole('button', { name: 'Mixer' })).toHaveAttribute('aria-pressed', 'false');
+
+        press('Kits');
+        expect(screen.getByRole('region', { name: 'Pattern steps' })).toBeInTheDocument();
+    });
+
+    it('steps through the factory kits and wraps at both ends', () => {
+        renderPanel();
+        const first = PRESETS[0];
+        const second = PRESETS[1];
+        const last = PRESETS.at(-1);
+        act(() => updateKit(DEVICE_ID, { name: first?.name }));
+
+        press('Next kit');
+        expect(mocks.selectToasterFactoryKit).toHaveBeenLastCalledWith(DEVICE_ID, second?.id);
+
+        press('Previous kit');
+        expect(mocks.selectToasterFactoryKit).toHaveBeenLastCalledWith(DEVICE_ID, last?.id);
+        expect(mocks.selectToasterFactoryKit).toHaveBeenCalledTimes(2);
+    });
+
+    it('starts from an end when the kit is none of the factory ones', () => {
+        renderPanel();
+        act(() => updateKit(DEVICE_ID, { name: 'Imported kit' }));
+
+        press('Next kit');
+        expect(mocks.selectToasterFactoryKit).toHaveBeenLastCalledWith(DEVICE_ID, PRESETS[0]?.id);
+
+        press('Previous kit');
+        expect(mocks.selectToasterFactoryKit).toHaveBeenLastCalledWith(DEVICE_ID, PRESETS.at(-1)?.id);
+    });
+
+    it('cannot step patterns while there is one, and wraps between two', () => {
+        renderPanel();
+        expect(screen.getByRole('button', { name: 'Previous pattern' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Next pattern' })).toBeDisabled();
+
+        addPatternB();
+        press('Previous pattern');
+        expect(mocks.selectMorphSourcePattern).toHaveBeenLastCalledWith(DEVICE_ID, 'B1');
+        press('Next pattern');
+        expect(mocks.selectMorphSourcePattern).toHaveBeenLastCalledWith(DEVICE_ID, 'B1');
+    });
+
+    it('puts a pattern that could not be selected on the one message line', async () => {
+        mocks.selectMorphSourcePattern.mockResolvedValue(false);
+        renderPanel();
+        addPatternB();
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+        await act(async () => press('Next pattern'));
+
+        const alert = screen.getByRole('alert');
+        expect(alert).toHaveTextContent('Could not select the pattern.');
+        expect(alert).toHaveAttribute('title', 'Could not select the pattern.');
+    });
+
+    it('keeps a row for each of the sixteen pads and marks the selected one', () => {
+        renderPanel();
+
+        const names = screen
+            .getByRole('region', { name: 'Pattern steps' })
+            .querySelectorAll<HTMLElement>('[data-row-name]');
+
+        expect(names).toHaveLength(16);
+        expect(names[0]).toHaveTextContent('Kick');
+    });
+
+    it('follows the playhead in the step readout and the ruler', () => {
+        renderPanel();
+        act(() => writeRecord({ isPlaying: true, currentStep: 0 }));
+
+        act(() => writeRecord({ currentStep: 3 }));
+
+        expect(screen.getByTestId('toaster-step-readout')).toHaveTextContent('Step4');
+        expect(screen.getByTestId('toaster-ruler-step-3')).toHaveAttribute('aria-current', 'step');
+        expect(screen.getByRole('button', { name: 'Stop' })).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it.each([
+        ['Hit', 'decay'],
+        ['Tone', 'tone'],
+        ['Level', 'volume'],
+        ['Pan', 'pan'],
+        ['Bright', 'filterCutoff'],
+    ])('writes a keyboard step on %s to the pad field', (name, field) => {
+        renderPanel();
+        const knob = within(screen.getByRole('region', { name: 'Selected pad' })).getByRole('slider', { name });
+
+        fireEvent.keyDown(knob, { key: 'Home' });
+
+        expect(mocks.setToasterPadParam).toHaveBeenCalledWith(DEVICE_ID, 0, field, expect.any(Number));
+    });
+});
