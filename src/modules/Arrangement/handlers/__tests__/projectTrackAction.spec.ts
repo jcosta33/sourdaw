@@ -57,6 +57,7 @@ describe('projectTrackAction', () => {
                 'trimClipEnd',
                 'trimClipStart',
                 'setTrackGain',
+                'setTrackVca',
                 'renameTrack',
                 'setTrackColor',
                 'setTrackPan',

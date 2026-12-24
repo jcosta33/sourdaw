@@ -42,7 +42,10 @@ export function setTrackGain(
     options: AutomationRecordingOptions = {}
 ): void {
     const clamped = clampTrackGain(gain);
-    engineSetTrackGain(trackId, clamped);
+    const track = getTrackById(trackId);
+    if (track?.kind !== 'vca') {
+        engineSetTrackGain(trackId, clamped);
+    }
 
     if (!isTransient) {
         updateTrack(trackId, (time) => ({ ...time, gain: clamped }));

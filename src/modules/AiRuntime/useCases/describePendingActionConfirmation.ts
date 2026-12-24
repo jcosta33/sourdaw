@@ -374,6 +374,7 @@ const exactDescriberByActionType: { readonly [Type in AppActionType]: ExactActio
     setVcaGain: describeAsPlanned,
     restoreLegacyVcaState: describeAsPlanned,
     setMidiOutput: describeAsPlanned,
+    setTrackVca: describeAsPlanned,
     clearMidiOutput: describeAsPlanned,
     restoreMidiOutput: describeAsPlanned,
     addNotes: describeAsPlanned,

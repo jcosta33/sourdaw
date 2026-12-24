@@ -322,6 +322,7 @@ export { getEffectiveGain } from './vca/getEffectiveGain';
 export { getVcaGroups } from './vca/getVcaGroups';
 export { hydrateVcaGroups } from './vca/hydrateVcaGroups';
 export { removeFromVca } from './vca/removeFromVca';
+export { setTrackVca } from './vca/setTrackVca';
 export { toggleVcaMembership } from './vca/toggleVcaMembership';
 
 export { enableWarp } from './warp/enableWarp';

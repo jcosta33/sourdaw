@@ -436,6 +436,7 @@ export const grooveTemplateProjectorByActionType: {
     setVcaGain: leaveGrooveTemplateStateUnchanged,
     restoreLegacyVcaState: leaveGrooveTemplateStateUnchanged,
     setMidiOutput: leaveGrooveTemplateStateUnchanged,
+    setTrackVca: leaveGrooveTemplateStateUnchanged,
     clearMidiOutput: leaveGrooveTemplateStateUnchanged,
     restoreMidiOutput: leaveGrooveTemplateStateUnchanged,
     addNotes: leaveGrooveTemplateStateUnchanged,

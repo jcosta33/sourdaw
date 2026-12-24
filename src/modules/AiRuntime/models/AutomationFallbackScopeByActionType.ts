@@ -315,6 +315,7 @@ export const automationFallbackScopeByActionType: { readonly [Type in AppActionT
     setVcaGain: noFallbackScope,
     restoreLegacyVcaState: noFallbackScope,
     setMidiOutput: noFallbackScope,
+    setTrackVca: noFallbackScope,
     clearMidiOutput: noFallbackScope,
     restoreMidiOutput: noFallbackScope,
     addNotes: noFallbackScope,

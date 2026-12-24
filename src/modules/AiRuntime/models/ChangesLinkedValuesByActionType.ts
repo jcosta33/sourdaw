@@ -303,6 +303,7 @@ export const changesLinkedValuesByActionType: { readonly [Type in AppActionType]
     setVcaGain: true,
     restoreLegacyVcaState: true,
     setMidiOutput: true,
+    setTrackVca: true,
     clearMidiOutput: true,
     restoreMidiOutput: true,
     addNotes: true,

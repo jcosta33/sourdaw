@@ -330,6 +330,7 @@ export const masterGainProjectionByActionType: {
     setVcaGain: keepMasterPercent,
     restoreLegacyVcaState: keepMasterPercent,
     setMidiOutput: keepMasterPercent,
+    setTrackVca: keepMasterPercent,
     clearMidiOutput: keepMasterPercent,
     restoreMidiOutput: keepMasterPercent,
     addNotes: keepMasterPercent,

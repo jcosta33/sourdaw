@@ -13,6 +13,8 @@ describe('internalReplayOwnerValidationByActionType', () => {
             'restoreClip',
             'restoreRecording',
             'restoreTimeOperationState',
+            'restoreTrack',
+            'restoreTracks',
         ]);
         expect(optional.toSorted()).toEqual([
             'deleteGrooveTemplate',

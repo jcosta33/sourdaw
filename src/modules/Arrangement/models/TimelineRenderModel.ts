@@ -27,7 +27,7 @@ export type TrackRenderModel = {
     id: string;
     name: string;
     index: number;
-    kind: 'audio' | 'midi' | 'bus' | 'master' | 'folder';
+    kind: 'audio' | 'midi' | 'bus' | 'master' | 'folder' | 'vca';
     color: string;
     muted: boolean;
     soloed: boolean;

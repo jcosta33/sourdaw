@@ -12,7 +12,7 @@ import {
 
 export type DeviceChainTopologySnapshot = {
     readonly id: string;
-    readonly kind: 'audio' | 'midi' | 'bus' | 'master' | 'folder';
+    readonly kind: 'audio' | 'midi' | 'bus' | 'master' | 'folder' | 'vca';
     readonly devices: readonly {
         readonly id: string;
         readonly type: string;
@@ -38,6 +38,11 @@ export type TrackRoutingPatchSnapshot = {
     readonly trackId: string;
     readonly expected: TrackRoutingStateSnapshot;
     readonly replacement: TrackRoutingStateSnapshot;
+};
+export type TrackVcaMemberPatchSnapshot = {
+    readonly trackId: string;
+    readonly expectedVcaGroupId: string | null;
+    readonly replacementVcaGroupId: string | null;
 };
 export type SidechainRouteSnapshot = {
     readonly id: string;
@@ -80,7 +85,7 @@ export type FreezeStateSnapshot = {
         readonly renderedAt?: number;
     };
 };
-export type TrackKind = 'audio' | 'midi' | 'bus' | 'master' | 'folder';
+export type TrackKind = 'audio' | 'midi' | 'bus' | 'master' | 'folder' | 'vca';
 /**
  * One track's clip collection plus the MIDI satellite state those clips own. Clip
  * edits that rewrite a whole track — cut, paste, strip silence, flatten, bounce —
@@ -175,6 +180,7 @@ export type RestoreTrackPayloadSnapshot = {
     batchRestoreTracks?: readonly BatchRestoreTrackSnapshot[];
     wasSelected: boolean;
     routingPatches: readonly TrackRoutingPatchSnapshot[];
+    vcaMemberPatches?: readonly TrackVcaMemberPatchSnapshot[];
     automationLaneSnapshots: readonly AutomationLaneSnapshot[];
     clipSatellites: readonly ClipSatelliteEntrySnapshot[];
     midiNotesByClipId: Record<string, MidiNotesSnapshot>;

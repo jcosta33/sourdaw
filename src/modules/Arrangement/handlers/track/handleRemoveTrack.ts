@@ -357,6 +357,7 @@ function finalizePendingInverseCapture(action: RemoveTrackAction, context: Handl
 }
 
 export const handleRemoveTrack = createHandler<'removeTrack'>({
+    canReportConflict: true,
     validateSessionEntry: isRemoveTrackSessionEntry,
     validate: (action, context) => currentStateMatches(action, context),
     execute: (action, context) => {

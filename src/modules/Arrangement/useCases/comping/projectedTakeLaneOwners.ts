@@ -429,6 +429,7 @@ const projectTakeLaneOwnersByActionType: {
     setVcaGain: keepOwners,
     restoreLegacyVcaState: keepOwners,
     setMidiOutput: keepOwners,
+    setTrackVca: keepOwners,
     clearMidiOutput: keepOwners,
     restoreMidiOutput: keepOwners,
     addNotes: keepOwners,

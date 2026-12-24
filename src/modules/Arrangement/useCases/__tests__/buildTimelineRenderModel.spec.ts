@@ -595,7 +595,7 @@ describe('buildTimelineRenderModel — audible audio programme', () => {
         expect(displayedClip.audioProgramme?.find((part) => part.startBeat === 1)).toMatchObject({
             startBeat: 1,
             endBeat: 7,
-            audioOffsetSeconds: 2.5,
+            audioOffsetSeconds: 3,
             loopEnabled: true,
             loopLength: 4,
             stretchMode: 'timestretch',

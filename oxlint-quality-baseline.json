@@ -5435,11 +5435,6 @@
             "count": 1
         }
     },
-    "src/modules/Arrangement/handlers/track/handleSetMidiOutput.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 2
-        }
-    },
     "src/modules/Arrangement/handlers/track/handleSetTrackColor.ts": {
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 2
@@ -5460,7 +5455,7 @@
     },
     "src/modules/Arrangement/handlers/track/handleSetTrackPan.ts": {
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 3
+            "count": 1
         }
     },
     "src/modules/Arrangement/handlers/track/muteTrack.ts": {
@@ -5471,11 +5466,6 @@
     "src/modules/Arrangement/handlers/track/renameTrack.ts": {
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 2
-        }
-    },
-    "src/modules/Arrangement/handlers/track/reorderTrack.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
         }
     },
     "src/modules/Arrangement/handlers/track/restoreFreezeState.ts": {
@@ -5495,24 +5485,6 @@
     },
     "src/modules/Arrangement/handlers/trackAlternative/handleCreateTrackAlternative.ts": {
         "eslint/complexity": {
-            "count": 1
-        }
-    },
-    "src/modules/Arrangement/handlers/trackAlternative/handleDeleteTrackAlternative.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        }
-    },
-    "src/modules/Arrangement/handlers/trackAlternative/handleRenameTrackAlternative.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        }
-    },
-    "src/modules/Arrangement/handlers/trackAlternative/handleSwitchTrackAlternative.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
             "count": 1
         }
     },
@@ -5539,7 +5511,7 @@
             "count": 1
         },
         "vitest/no-conditional-expect": {
-            "count": 5
+            "count": 1
         }
     },
     "src/modules/Arrangement/handlers/vca/handleRestoreLegacyVcaState.ts": {
@@ -5659,9 +5631,6 @@
     },
     "src/modules/Arrangement/models/Track.ts": {
         "eslint/complexity": {
-            "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
             "count": 1
         },
         "typescript/no-non-null-assertion": {
