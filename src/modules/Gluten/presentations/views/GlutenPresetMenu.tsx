@@ -8,7 +8,7 @@ import { Button } from '#/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '#/components/ui/popover';
 import { cn } from '#/utils/Styles/cn';
 
-import { GLUTEN_PRESETS } from '../../useCases/glutenPresets';
+import { GLUTEN_PRESETS, type GlutenPreset } from '../../useCases/glutenPresets';
 import { selectGlutenFactoryPreset } from '../../useCases/selectGlutenFactoryPreset';
 import { describePreset } from '../helpers/formatGlutenValue';
 
@@ -38,18 +38,49 @@ function revealCurrentPreset(row: HTMLButtonElement | null): void {
     });
 }
 
-/** The Presets key and the factory list it opens. The search and category outlast the list being closed. */
-export const GlutenPresetMenu = ({ deviceId, presetName }: { deviceId: string; presetName: string }): ReactElement => {
-    const [search, setSearch] = useState('');
-    const [category, setCategory] = useState('all');
-
+function filterPresets(search: string, category: string): GlutenPreset[] {
     const searchTerm = search.trim().toLowerCase();
-    const filteredPresets = GLUTEN_PRESETS.filter((preset) => {
+
+    return GLUTEN_PRESETS.filter((preset) => {
         const matchesCategory = category === 'all' ? true : preset.category === category;
         const matchesSearch =
             searchTerm.length === 0 ? true : `${preset.name} ${preset.category}`.toLowerCase().includes(searchTerm);
         return matchesCategory && matchesSearch;
     });
+}
+
+type PresetRowProps = { deviceId: string; preset: GlutenPreset; current: boolean };
+
+const PresetRow = ({ deviceId, preset, current }: PresetRowProps): ReactElement => {
+    const nameTone = current ? 'text-text-primary' : 'text-text-secondary';
+    // The shared row look gives a chosen row no hover; this list's current row keeps it.
+    const currentHover = current ? HOVER_ROW_CLASS_NAME : undefined;
+
+    return (
+        <Button
+            ref={current ? revealCurrentPreset : undefined}
+            type="button"
+            variant="row"
+            size="sm"
+            aria-pressed={current}
+            className={cn('col-span-3 grid grid-cols-subgrid gap-x-3', currentHover)}
+            onClick={() => {
+                void selectGlutenFactoryPreset(deviceId, preset.id);
+            }}
+        >
+            <span className={cn('truncate', nameTone)}>{preset.name}</span>
+            <span className="whitespace-nowrap text-text-tertiary">{describePreset(preset.patch)}</span>
+            <span className="capitalize text-text-tertiary">{preset.category}</span>
+        </Button>
+    );
+};
+
+/** The Presets key and the factory list it opens. The search and category outlast the list being closed. */
+export const GlutenPresetMenu = ({ deviceId, presetName }: { deviceId: string; presetName: string }): ReactElement => {
+    const [search, setSearch] = useState('');
+    const [category, setCategory] = useState('all');
+
+    const filteredPresets = filterPresets(search, category);
 
     return (
         <Popover>
@@ -80,7 +111,7 @@ export const GlutenPresetMenu = ({ deviceId, presetName }: { deviceId: string; p
                         aria-label="Search Gluten presets"
                         className="flex-1"
                     />
-                    <span className="shrink-0 text-compact text-muted-foreground">
+                    <span className="w-[4.5rem] shrink-0 text-right text-compact tabular-nums text-muted-foreground">
                         {filteredPresets.length} {filteredPresets.length === 1 ? 'preset' : 'presets'}
                     </span>
                 </Row>
@@ -102,35 +133,16 @@ export const GlutenPresetMenu = ({ deviceId, presetName }: { deviceId: string; p
                     <div
                         role="group"
                         aria-label="Factory presets"
-                        className="relative grid min-h-0 grid-cols-[minmax(0,1fr)_auto_auto] content-start gap-x-3 overflow-y-auto"
+                        className="relative grid min-h-0 grid-cols-[minmax(0,1fr)_8.5rem_4.5rem] content-start gap-x-3 overflow-y-auto [scrollbar-gutter:stable]"
                     >
-                        {filteredPresets.map((preset) => {
-                            const current = preset.patch.name === presetName;
-                            const nameTone = current ? 'text-text-primary' : 'text-text-secondary';
-                            // The shared row look gives a chosen row no hover; this list's current row keeps it.
-                            const currentHover = current ? HOVER_ROW_CLASS_NAME : undefined;
-
-                            return (
-                                <Button
-                                    key={preset.id}
-                                    ref={current ? revealCurrentPreset : undefined}
-                                    type="button"
-                                    variant="row"
-                                    size="sm"
-                                    aria-pressed={current}
-                                    className={cn('col-span-3 grid grid-cols-subgrid gap-x-3', currentHover)}
-                                    onClick={() => {
-                                        void selectGlutenFactoryPreset(deviceId, preset.id);
-                                    }}
-                                >
-                                    <span className={cn('truncate', nameTone)}>{preset.name}</span>
-                                    <span className="whitespace-nowrap text-text-tertiary">
-                                        {describePreset(preset.patch)}
-                                    </span>
-                                    <span className="capitalize text-text-tertiary">{preset.category}</span>
-                                </Button>
-                            );
-                        })}
+                        {filteredPresets.map((preset) => (
+                            <PresetRow
+                                key={preset.id}
+                                deviceId={deviceId}
+                                preset={preset}
+                                current={preset.patch.name === presetName}
+                            />
+                        ))}
                     </div>
                 ) : (
                     <p className="text-compact text-muted-foreground">No presets match your search.</p>

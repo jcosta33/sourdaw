@@ -128,6 +128,23 @@ describe('the Gluten preset list', () => {
         expect(kind).toHaveClass('text-text-tertiary');
     });
 
+    it('gives settings and category fixed columns and keeps room for the scrollbar', () => {
+        const list = renderOpenList();
+        const presets = within(list).getByRole('group', { name: 'Factory presets' });
+
+        expect(presets).toHaveClass('grid-cols-[minmax(0,1fr)_8.5rem_4.5rem]', '[scrollbar-gutter:stable]');
+    });
+
+    it('keeps the count the same width, right-aligned in tabular figures, as it changes', () => {
+        const list = renderOpenList();
+        const count = within(list).getByText('16 presets');
+
+        search(list, 'Bus Glue');
+
+        expect(within(list).getByText('1 preset')).toBe(count);
+        expect(count).toHaveClass('w-[4.5rem]', 'shrink-0', 'text-right', 'tabular-nums');
+    });
+
     it('scrolls back up to a current preset above the visible part', async () => {
         const list = renderOpenList('Gentle Glue');
         const current = row(list, /Gentle Glue/);
