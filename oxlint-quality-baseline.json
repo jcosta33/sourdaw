@@ -14486,11 +14486,6 @@
             "count": 1
         }
     },
-    "src/modules/Preferences/presentations/views/PreferencesDialog.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
     "src/modules/Preferences/presentations/views/ShortcutsSection.tsx": {
         "eslint/max-lines-per-function": {
             "count": 1
