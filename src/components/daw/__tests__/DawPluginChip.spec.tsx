@@ -72,6 +72,20 @@ describe('DawPluginChip', () => {
         expect(chip).not.toHaveClass('daw-lamp');
     });
 
+    it('keeps a chosen radio flat on the choice fill under forced colours', () => {
+        render(
+            <DawPluginChip role="radio" active aria-checked={true}>
+                Plate
+            </DawPluginChip>
+        );
+
+        expect(screen.getByRole('radio', { name: 'Plate' })).toHaveClass(
+            'bg-choice-fill',
+            'daw-forced-on',
+            'text-choice'
+        );
+    });
+
     it.each([true, false])('draws a choice chip with no lamp and no tone (active=%s)', (active) => {
         const consoleError = vi.spyOn(console, 'error');
         render(
