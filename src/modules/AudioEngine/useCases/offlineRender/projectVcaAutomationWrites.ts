@@ -12,16 +12,6 @@ import {
     type StripAutomationWritesInput,
 } from './projectStripAutomationWrites';
 
-const NOOP_AUDIO_PARAM = {
-    value: 0,
-    setValueAtTime() {},
-    linearRampToValueAtTime() {},
-    setTargetAtTime() {},
-    cancelScheduledValues() {},
-} as unknown as AudioParam;
-
-const NOOP_TRACK_PAN_NODE = { pan: NOOP_AUDIO_PARAM };
-
 export type ProjectVcaAutomationWritesInput = Readonly<{
     vcaTracks: readonly Track[];
     lanes: readonly AutomationLane[];
@@ -61,12 +51,13 @@ export function projectVcaAutomationWrites(input: ProjectVcaAutomationWritesInpu
             continue;
         }
         const gainRecorder = createAutomationRecorder();
+        const panRecorder = createAutomationRecorder();
         const vcaGainLanes = lanes.filter((lane) => lane.trackId !== vcaTrack.id || lane.parameterId === 'gain');
         scheduleTrackAutomation({
             lanes: vcaGainLanes,
             trackId: vcaTrack.id,
             trackGainNode: { gain: gainRecorder.param },
-            trackPanNode: NOOP_TRACK_PAN_NODE,
+            trackPanNode: { pan: panRecorder.param },
             deviceEntries: [],
             deviceParameterLaw: REFUSE_DEVICE_AUTOMATION,
             durationSeconds,

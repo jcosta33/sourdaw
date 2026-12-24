@@ -69,6 +69,36 @@ type SelectSubgraphPrintInputInput = {
     source: SubgraphPrintInputSource;
 };
 
+function selectControllingVcaTracks(input: {
+    projectTracks: readonly Track[];
+    sourceTracks: readonly Track[];
+    muteHonoringTrackIds: ReadonlySet<string>;
+    refs: unknown[];
+}): Readonly<{ vcaTracks: readonly Track[]; activeVcaTrackIds: ReadonlySet<string> }> {
+    const { projectTracks, sourceTracks, muteHonoringTrackIds, refs } = input;
+    const sourceVcaIds = new Set(
+        sourceTracks.map((track) => track.vcaGroupId).filter((id): id is string => Boolean(id))
+    );
+    const muteHonoringVcaIds = new Set(
+        sourceTracks
+            .filter((track) => muteHonoringTrackIds.has(track.id) && Boolean(track.vcaGroupId))
+            .map((track) => track.vcaGroupId!)
+    );
+    const vcaTracks = projectTracks
+        .filter((track) => track.kind === 'vca' && sourceVcaIds.has(track.id))
+        .toSorted((left, right) => left.id.localeCompare(right.id));
+    for (const vca of vcaTracks) {
+        refs.push(vca.id, vca.gain, vca.disabled, vca.automationMode);
+        if (muteHonoringVcaIds.has(vca.id)) {
+            refs.push(vca.muted);
+        }
+    }
+    const activeVcaTrackIds = new Set(
+        vcaTracks.filter((vca) => !vca.disabled && vca.automationMode !== 'off').map((vca) => vca.id)
+    );
+    return { vcaTracks, activeVcaTrackIds };
+}
+
 /** Selects the input a keep-live subgraph render reads from `source`, without copying it. */
 export function selectSubgraphPrintInput({
     targetTrackId,
@@ -107,26 +137,12 @@ export function selectSubgraphPrintInput({
     const sourceTracks = tracks.filter((track) => track.id !== targetTrackId);
     const projectTracks = source.tracks?.tracks ?? [];
     const allTrackIds = projectTracks.map((track) => track.id);
-    const sourceVcaIds = new Set(
-        sourceTracks.map((track) => track.vcaGroupId).filter((id): id is string => Boolean(id))
-    );
-    const muteHonoringVcaIds = new Set(
-        sourceTracks
-            .filter((track) => muteHonoringTrackIds.has(track.id) && Boolean(track.vcaGroupId))
-            .map((track) => track.vcaGroupId!)
-    );
-    const vcaTracks = projectTracks
-        .filter((track) => track.kind === 'vca' && sourceVcaIds.has(track.id))
-        .toSorted((left, right) => left.id.localeCompare(right.id));
-    for (const vca of vcaTracks) {
-        refs.push(vca.id, vca.gain, vca.disabled, vca.automationMode);
-        if (muteHonoringVcaIds.has(vca.id)) {
-            refs.push(vca.muted);
-        }
-    }
-    const activeVcaTrackIds = new Set(
-        vcaTracks.filter((vca) => !vca.disabled && vca.automationMode !== 'off').map((vca) => vca.id)
-    );
+    const { vcaTracks, activeVcaTrackIds } = selectControllingVcaTracks({
+        projectTracks,
+        sourceTracks,
+        muteHonoringTrackIds,
+        refs,
+    });
     const clips = tracks.flatMap((track) => track.clips);
     const midi = source.midi;
     return {

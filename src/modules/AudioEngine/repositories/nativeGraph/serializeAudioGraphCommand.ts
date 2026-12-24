@@ -707,25 +707,18 @@ export function serializeAudioGraphCommand(command: AudioGraphCommand): NativeGr
     }
     switch (command.kind) {
         case 'create-track-strip':
-            return {
-                kind: 'create-track-strip',
-                trackId: command.trackId,
+        case 'create-bus-strip': {
+            const shared = {
                 name: command.name,
                 state: { ...command.state },
                 devices: command.devices.map(serializeDevice),
                 honorMuted: command.honorMuted,
                 contributesAudio: command.contributesAudio,
             };
-        case 'create-bus-strip':
-            return {
-                kind: 'create-bus-strip',
-                busId: command.busId,
-                name: command.name,
-                state: { ...command.state },
-                devices: command.devices.map(serializeDevice),
-                honorMuted: command.honorMuted,
-                contributesAudio: command.contributesAudio,
-            };
+            return command.kind === 'create-bus-strip'
+                ? { kind: 'create-bus-strip', busId: command.busId, ...shared }
+                : { kind: 'create-track-strip', trackId: command.trackId, ...shared };
+        }
         case 'insert-device':
             return {
                 kind: 'insert-device',

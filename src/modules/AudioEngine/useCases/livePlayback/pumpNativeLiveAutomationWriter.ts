@@ -71,12 +71,10 @@ import {
     type LiveAutomationWriterTarget,
 } from './nativeLiveAutomationWriterState';
 import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from './nativeLiveGraphSessionState';
-import { planNativeLiveSendTargetRefresh } from './planNativeLiveSendTargetRefresh';
 import { readNativeChain } from './readNativeChain';
+import { reconcileNativeLiveVcaTargets } from './reconcileNativeLiveVcaTargets';
 import { recordNativeChains } from './recordNativeChains';
-import { refreshNativeLiveAutomationTargets } from './refreshNativeLiveAutomationTargets';
 import { reportAttachedPlugins } from './reportAttachedPlugins';
-import { restoreNativeLiveFaderBases } from './restoreNativeLiveFaderBases';
 
 export type PumpNativeLiveAutomationWriterInput = Readonly<{
     /** The engine's own clock, as of the snapshot this pump answers. */
@@ -694,18 +692,6 @@ function changedCurveTargets(
     );
 }
 
-function filterActiveVcaSlots(
-    slots: LiveAutomationWriterTarget[],
-    activeVcas: LiveAutomationWriterPass['inputs']['vcas'],
-    vcaFaders: ReadonlySet<string>
-): LiveAutomationWriterTarget[] {
-    return slots
-        .filter((slot) => slot.target.kind !== 'vca-fader' || (activeVcas?.has(slot.target.vcaId) ?? false))
-        .map((slot) =>
-            slot.target.kind === 'vca-fader' && vcaFaders.has(slot.target.vcaId) ? { ...slot, queued: [] } : slot
-        );
-}
-
 function prepareRefresh(pass: LiveAutomationWriterPass, positionSeconds: number): Refresh {
     observeProjection(pass);
     const projection = pass.inputs.pending;
@@ -740,50 +726,18 @@ function prepareRefresh(pass: LiveAutomationWriterPass, positionSeconds: number)
         const target = { kind: 'track-fader', trackId } as const;
         changed.set(targetKey(target), target);
     }
-    const activeVcas = projection.vcas;
-    for (const vcaId of vcaFaders) {
-        if (activeVcas?.has(vcaId)) {
-            const target = { kind: 'vca-fader', vcaId } as const;
-            changed.set(targetKey(target), target);
-        }
-    }
-    // `remove-vca-track` runs in `controls` before `admissions` and already clears
-    // that VCA's automation queue in Rust; emitting a Hold for it causes `UnknownVca`.
-    for (const [key, target] of changed) {
-        if (target.kind === 'vca-fader' && !activeVcas?.has(target.vcaId)) {
-            changed.delete(key);
-        }
-    }
-    const { fresh, manualSends } = planNativeLiveSendTargetRefresh({ pass, projection, changed, positionSeconds });
-    restoreNativeLiveFaderBases({ changed, fresh, projection, positionSeconds });
-    const holds = Array.from(changed.entries())
-        .filter(
-            ([key, target]) => !manualSends.has(key) && !(target.kind === 'vca-fader' && vcaFaders.has(target.vcaId))
-        )
-        .map(([, target]) => target);
-    let loopTargets: LiveAutomationWriterTarget[] | null = null;
-    if (projection.loop) {
-        loopTargets = filterActiveVcaSlots(
-            refreshNativeLiveAutomationTargets(pass.loopTargets ?? [], projection.loop, changed),
-            activeVcas,
-            vcaFaders
-        );
-    }
+    const reconciled = reconcileNativeLiveVcaTargets({ pass, projection, changed, vcaFaders, positionSeconds });
     return {
         projection,
         controls,
         inheritedStripControls: submitted,
         inheritedVcaControls: submittedVcaControls,
-        holds,
-        manualSends: [...manualSends.values()],
+        holds: reconciled.holds,
+        manualSends: reconciled.manualSends,
         working: {
             ...pass,
-            targets: filterActiveVcaSlots(
-                refreshNativeLiveAutomationTargets(pass.targets, fresh, changed),
-                activeVcas,
-                vcaFaders
-            ),
-            loopTargets,
+            targets: reconciled.targets,
+            loopTargets: reconciled.loopTargets,
         },
     };
 }

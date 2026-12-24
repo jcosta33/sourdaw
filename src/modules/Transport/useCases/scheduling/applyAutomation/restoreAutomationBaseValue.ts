@@ -115,6 +115,20 @@ function deviceAcceptsAutomationParameter(
  * (#4789): no processing consumes their values, so nothing drives them and
  * nothing restores them.
  */
+function restoreVcaGainBaseValue(
+    vcaTrackId: string,
+    track: RestoreTargetTrack,
+    landTime: number,
+    memberLandTime?: (memberId: string) => number
+): void {
+    const multiplier = track.disabled ? 1 : track.gain;
+    for (const member of trackStore.value?.tracks ?? []) {
+        if (member.kind !== 'vca' && member.vcaGroupId === vcaTrackId) {
+            scheduleTrackVcaMultiplier(member.id, multiplier, memberLandTime ? memberLandTime(member.id) : landTime);
+        }
+    }
+}
+
 export function restoreAutomationBaseValue({
     lane,
     track,
@@ -123,16 +137,7 @@ export function restoreAutomationBaseValue({
 }: RestoreAutomationBaseValueInput): void {
     if (lane.parameterId === 'gain') {
         if (track.kind === 'vca') {
-            const multiplier = track.disabled ? 1 : track.gain;
-            for (const member of trackStore.value?.tracks ?? []) {
-                if (member.kind !== 'vca' && member.vcaGroupId === lane.trackId) {
-                    scheduleTrackVcaMultiplier(
-                        member.id,
-                        multiplier,
-                        memberLandTime ? memberLandTime(member.id) : landTime
-                    );
-                }
-            }
+            restoreVcaGainBaseValue(lane.trackId, track, landTime, memberLandTime);
             return;
         }
         // Dedicated `vcaGainNode` applies VCA scaling post-fader, so the track

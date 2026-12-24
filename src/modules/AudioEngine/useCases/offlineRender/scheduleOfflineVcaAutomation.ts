@@ -4,18 +4,9 @@ import { getAutomationLaneCeiling } from '#/modules/Automation/useCases';
 import { type AutomationLane } from '../../models/AutomationViewTypes';
 import { scheduleTrackAutomation } from '../../repositories/offlineScheduler/automationScheduling';
 
+import { createAutomationRecorder } from './createAutomationRecorder';
 import { REFUSE_DEVICE_AUTOMATION } from './projectStripAutomationWrites';
 import { type OfflineTrackStrip } from './types';
-
-const NOOP_AUDIO_PARAM = {
-    value: 0,
-    setValueAtTime() {},
-    linearRampToValueAtTime() {},
-    setTargetAtTime() {},
-    cancelScheduledValues() {},
-} as unknown as AudioParam;
-
-const NOOP_TRACK_PAN_NODE = { pan: NOOP_AUDIO_PARAM };
 
 export type ScheduleOfflineVcaAutomationInput = Readonly<{
     projectTracks: readonly Track[];
@@ -78,11 +69,12 @@ export function scheduleOfflineVcaAutomation(input: ScheduleOfflineVcaAutomation
             if (track.vcaGroupId !== vcaTrack.id) {
                 continue;
             }
+            const panRecorder = createAutomationRecorder();
             scheduleTrackAutomation({
                 lanes: vcaGainLanes,
                 trackId: vcaTrack.id,
                 trackGainNode: { gain: strip.vcaGainNode.gain },
-                trackPanNode: NOOP_TRACK_PAN_NODE,
+                trackPanNode: { pan: panRecorder.param },
                 deviceEntries: [],
                 deviceParameterLaw: REFUSE_DEVICE_AUTOMATION,
                 durationSeconds,
