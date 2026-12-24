@@ -86,10 +86,11 @@ describe('flat keys', () => {
         ['a checkbox', 'button', { role: 'checkbox', 'aria-checked': 'false' }, true],
     ])('gives %s a lamp only if it says by itself whether it is on', (_, tag, attributes, lit) => {
         // The dot is the pseudo element. A rule for the key itself only makes room for it.
-        const selectors = stylesheetRules()
-            .filter(({ selector, conditional }) => selector.endsWith('::before') && conditional.length === 0)
-            .map(({ selector }) => selector.replaceAll('::before', ''))
-            .filter((selector) => selector.includes('.daw-lamp'));
+        const dotRules = stylesheetRules().filter(
+            ({ selector, conditional }) => selector.endsWith('::before') && conditional.length === 0
+        );
+        const keySelectors = dotRules.map(({ selector }) => selector.replaceAll('::before', ''));
+        const selectors = keySelectors.filter((selector) => selector.includes('.daw-lamp'));
 
         for (const lamp of ['daw-lamp', 'daw-lamp-over']) {
             const element = document.createElement(tag);

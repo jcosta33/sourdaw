@@ -71,7 +71,7 @@ function groundUnderGlyph(painted: number[], hidden: number[], width: number): n
             }
         }
     }
-    return [...beside].filter((pixel) => pixel >= 0 && pixel < hidden.length / 4);
+    return Array.from(beside).filter((pixel) => pixel >= 0 && pixel < hidden.length / 4);
 }
 
 /**
