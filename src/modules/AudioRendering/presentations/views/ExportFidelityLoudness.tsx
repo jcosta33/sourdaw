@@ -1,7 +1,7 @@
 import { type ReactElement } from 'react';
 
 import { DawEyebrowLabel } from '#/components/daw/DawEyebrowLabel';
-import { Row } from '#/components/layout';
+import { DawKeySlot } from '#/components/daw/DawKeySlot';
 import { Button } from '#/components/ui/button';
 import { Input } from '#/components/ui/input';
 
@@ -130,7 +130,7 @@ export const ExportFidelityLoudness = ({
         <DawEyebrowLabel size="sm" className="mb-2 block text-foreground">
             Loudness
         </DawEyebrowLabel>
-        <Row align="stretch" wrap gap={1}>
+        <DawKeySlot>
             {(
                 [
                     { value: 'off', label: 'As mixed' },
@@ -148,7 +148,7 @@ export const ExportFidelityLoudness = ({
                     {option.label}
                 </Button>
             ))}
-        </Row>
+        </DawKeySlot>
         <ExportLoudnessFields
             normalization={normalization}
             targetLufs={targetLufs}

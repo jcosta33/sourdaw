@@ -1425,7 +1425,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                 bodyClassName="grid grid-cols-2 items-start gap-4"
                             >
                                 <div className="p-3">
-                                    <label className="mb-2 block" htmlFor="export-output-channels">
+                                    <label className="mb-2 flex" htmlFor="export-output-channels">
                                         <DawEyebrowLabel size="sm" className="text-foreground">
                                             Output channels
                                         </DawEyebrowLabel>
@@ -1457,7 +1457,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                                 : 'Source rate unavailable — choose an output rate'}
                                         </p>
                                     ) : null}
-                                    <Row align="stretch" wrap gap={1}>
+                                    <DawKeySlot>
                                         {sampleRates.map((sr) => (
                                             <Button
                                                 key={sr}
@@ -1470,7 +1470,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                                 {(sr / 1000).toFixed(1)}k
                                             </Button>
                                         ))}
-                                    </Row>
+                                    </DawKeySlot>
                                     {formats.has('opus') ? (
                                         <p className="mt-1.5 text-dense text-muted-foreground/70">
                                             Opus is always 48 kHz, prepared directly from the rendered source. Other
@@ -1483,7 +1483,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                     <DawEyebrowLabel size="sm" className="mb-2 block text-foreground">
                                         {exportBitDepthLabel}
                                     </DawEyebrowLabel>
-                                    <Row align="stretch" wrap gap={1}>
+                                    <DawKeySlot>
                                         {(hasPcmControls ? availableBitDepths : []).map((bd) => (
                                             <Button
                                                 key={bd}
@@ -1496,7 +1496,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                                 {bd}-bit
                                             </Button>
                                         ))}
-                                    </Row>
+                                    </DawKeySlot>
                                     {!hasPcmControls ? (
                                         <p>Vorbis and Opus do not encode a PCM bit depth or dither.</p>
                                     ) : null}
@@ -1506,7 +1506,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                     <DawEyebrowLabel size="sm" className="mb-2 block text-foreground">
                                         Dither
                                     </DawEyebrowLabel>
-                                    <Row align="stretch" wrap gap={1}>
+                                    <DawKeySlot>
                                         {(hasPcmControls
                                             ? ([
                                                   { value: 'random', label: 'Random' },
@@ -1526,7 +1526,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                                 {option.label}
                                             </Button>
                                         ))}
-                                    </Row>
+                                    </DawKeySlot>
                                     <p className="mt-1.5 text-dense text-muted-foreground/70">
                                         {hasPcmControls
                                             ? 'Repeatable re-exports the same project to identical bytes. Off skips dither entirely for a bit-exact bounce.'
@@ -1549,7 +1549,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                         <DawEyebrowLabel size="sm" className="mb-2 block text-foreground">
                                             MP3 Quality
                                         </DawEyebrowLabel>
-                                        <Row align="stretch" wrap gap={1}>
+                                        <DawKeySlot>
                                             {([96, 128, 192, 320] as Mp3BitRate[]).map((br) => (
                                                 <Button
                                                     key={br}
@@ -1562,7 +1562,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                                     {br}k
                                                 </Button>
                                             ))}
-                                        </Row>
+                                        </DawKeySlot>
                                     </div>
                                 ) : null}
                             </DawDialogSection>
