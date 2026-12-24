@@ -102,7 +102,7 @@ export const MacrosPanel = (): ReactElement => {
             />
             {/* Recording name input (shown while recording) */}
             {state.recording ? (
-                <div className="px-3 py-1.5 border-b border-[var(--color-state-danger)]/20 bg-[var(--color-state-danger)]/5">
+                <div className="px-3 py-1.5 border-b border-edge-sheetbg-[var(--color-state-danger)]/5">
                     <div className="h-6">
                         <Input
                             variant="inline"

@@ -1062,7 +1062,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
             return (
                 <Stack gap={1} className="animate-in fade-in duration-300">
                     <span className="text-xs font-medium text-state-danger">{statusText}</span>
-                    <Row className="rounded-lg border border-state-danger/30 bg-state-danger/10 px-3 text-xs text-state-danger">
+                    <Row className="rounded-lg border border-edge-sheet bg-state-danger/10 px-3 text-xs text-state-danger">
                         {errorText}
                     </Row>
                 </Stack>
@@ -1581,7 +1581,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                 <Row
                                     key={`${entry.trackId}-${entry.deviceName}`}
                                     role="status"
-                                    className="rounded-lg border border-accent-amber/30 bg-accent-amber/10 px-3 py-2 text-xs text-accent-amber"
+                                    className="rounded-lg border border-edge-sheet bg-accent-amber/10 px-3 py-2 text-xs text-accent-amber"
                                 >
                                     Toaster &quot;{entry.deviceName}&quot; on &quot;{entry.trackName}&quot; has a
                                     sequencer pattern that is not in the arrangement. Use To timeline on the device to

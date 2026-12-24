@@ -212,7 +212,7 @@ export const ArrangementSelector = (): ReactElement | null => {
                                             ref={inputRef}
                                             type="text"
                                             size="micro"
-                                            className="mx-2 my-1 h-5 min-w-0 flex-1 border-lit/50 bg-background/50 px-1"
+                                            className="mx-2 my-1 h-5 min-w-0 flex-1 bg-background/50 px-1"
                                             value={editName}
                                             onChange={(event) => setEditName(event.target.value)}
                                             onKeyDown={(event) => {

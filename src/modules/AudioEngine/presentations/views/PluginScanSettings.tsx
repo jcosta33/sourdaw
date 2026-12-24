@@ -246,7 +246,7 @@ export const PluginScanSettings = (): ReactElement | null => {
                 </Stack>
 
                 {state.errors.length > 0 ? (
-                    <Stack gap={1} className="rounded-md border border-destructive/30 bg-destructive/5 p-2">
+                    <Stack gap={1} className="rounded-md border border-edge-sheet bg-destructive/5 p-2">
                         {state.errors.map((err, index) => (
                             <Row align="start" gap={1} className="text-[10px] text-destructive" key={index}>
                                 <AlertCircle className="size-3 shrink-0 mt-px" aria-hidden="true" />
@@ -281,10 +281,7 @@ export const PluginScanSettings = (): ReactElement | null => {
                  * default scan above never clears a record on its own.
                  */}
                 {state.quarantined.length > 0 ? (
-                    <Stack
-                        gap={1}
-                        className="rounded-md border border-[var(--color-accent-peach)]/30 bg-[var(--color-accent-peach)]/5 p-2"
-                    >
+                    <Stack gap={1} className="rounded-md border border-edge-sheet bg-[var(--color-accent-peach)]/5 p-2">
                         <Row align="center" gap={1} className="justify-between">
                             <DawMicroBadge tone="peach">
                                 <ShieldAlert className="size-3" aria-hidden="true" />

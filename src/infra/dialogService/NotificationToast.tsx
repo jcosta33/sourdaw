@@ -199,13 +199,6 @@ export const NotificationToast = (): ReactElement | null => {
     const current = items[0];
     // Only the history copy of a notice follows how its action went.
     const currentEntry = history.find((entry) => entry.id === current?.id);
-    // The sheet is solid for every level; the level only tints its edge.
-    let levelEdge = '';
-    if (current?.level === 'error') {
-        levelEdge = 'border-[var(--color-state-danger)]/40';
-    } else if (current?.level === 'warning') {
-        levelEdge = 'border-[var(--color-state-warning)]/40';
-    }
     const mark = current ? NOTICE_MARKS[current.level] : undefined;
 
     return (
@@ -223,8 +216,7 @@ export const NotificationToast = (): ReactElement | null => {
                     data-testid="notification-toast"
                     className={cn(
                         'daw-floating-surface pointer-events-none fixed bottom-16 left-1/2 w-80 max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-lg p-3 animate-in slide-in-from-bottom-2',
-                        DIALOG_SERVICE_LAYER,
-                        levelEdge
+                        DIALOG_SERVICE_LAYER
                     )}
                 >
                     <Row align="start" gap={2}>

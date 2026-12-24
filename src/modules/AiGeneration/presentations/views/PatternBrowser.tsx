@@ -175,10 +175,10 @@ const categoryColors: Record<PatternCategory, string> = {
     melody: 'text-[var(--color-accent-mint)]',
 };
 const categoryBgColors: Record<PatternCategory, string> = {
-    chords: 'bg-[var(--color-accent-cyan)]/10 border-[var(--color-accent-cyan)]/20',
-    bass: 'bg-[var(--color-state-danger)]/10 border-[var(--color-state-danger)]/20',
-    drums: 'bg-[var(--color-accent-peach)]/10 border-[var(--color-accent-peach)]/20',
-    melody: 'bg-[var(--color-accent-mint)]/10 border-[var(--color-accent-mint)]/20',
+    chords: 'bg-[var(--color-accent-cyan)]/10 border-edge-sheet',
+    bass: 'bg-[var(--color-state-danger)]/10 border-edge-sheet',
+    drums: 'bg-[var(--color-accent-peach)]/10 border-edge-sheet',
+    melody: 'bg-[var(--color-accent-mint)]/10 border-edge-sheet',
 };
 
 const TemplateCard = ({
@@ -200,7 +200,6 @@ const TemplateCard = ({
 
     return (
         <DawPickerCard
-            className="hover:border-[var(--color-accent-lavender)]/30"
             media={
                 <div className="px-1.5 pb-1 pt-1.5">
                     <MiniPianoRoll notes={notes} lengthBeats={template.lengthBeats} />

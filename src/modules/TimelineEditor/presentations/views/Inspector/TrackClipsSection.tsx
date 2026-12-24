@@ -33,9 +33,7 @@ export const TrackClipsSection = ({ track, onSelectClip }: TrackClipsSectionProp
                         <ChoiceCard
                             key={clip.id}
                             className={`flex flex-col justify-center ${
-                                clip.isGhost
-                                    ? 'border-[var(--color-accent-lavender)]/60 border-dashed'
-                                    : 'border-border/50'
+                                clip.isGhost ? 'border-choice-edge border-dashed' : 'border-border/50'
                             }`}
                             onClick={() => {
                                 onSelectClip(clip.id);
