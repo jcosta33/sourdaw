@@ -72,6 +72,12 @@ function parseHex(digits: string): Rgba {
     return [red / 255, green / 255, blue / 255, alpha / 255];
 }
 
+/** A `#` colour, or null for anything else. */
+function parseHexColor(color: string): Rgba | null {
+    const digits = HEX_PATTERN.exec(color)?.[1];
+    return digits === undefined ? null : parseHex(digits);
+}
+
 /**
  * Reads hex, `rgb()`/`rgba()` and `oklch()` colours; null for anything else. A colour outside sRGB
  * keeps channels below 0 or above 1: clamp it where it is drawn.
@@ -92,11 +98,7 @@ export function parseCssColor(color: string): Rgba | null {
         const [, red = '0', green = '0', blue = '0', alpha = '1'] = rgb;
         return [parseFloat(red) / 255, parseFloat(green) / 255, parseFloat(blue) / 255, parseUnit(alpha)];
     }
-    const digits = HEX_PATTERN.exec(color.trim())?.[1];
-    if (digits !== undefined) {
-        return parseHex(digits);
-    }
-    return null;
+    return parseHexColor(color.trim());
 }
 
 /** The colour's drawable channels at the given alpha; an unparsable colour is a neutral grey. */

@@ -99,7 +99,7 @@ function drawMidiNotes(pass: ClipPass, drawn: DrawnClip): void {
         return;
     }
     const style = { inline: true, pixelScale: dpr, visibleBeats };
-    forEachMidiNoteRect(clip, frame, pitchWindow, style, (_note, x, y, noteWidth, noteHeight) => {
+    forEachMidiNoteRect(clip, frame, pitchWindow, style, (_note, { x, y, width: noteWidth, height: noteHeight }) => {
         if (x + noteWidth < 0 || x > width) {
             return;
         }

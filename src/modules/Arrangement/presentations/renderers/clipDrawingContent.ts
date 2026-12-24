@@ -113,7 +113,7 @@ function drawInlineNotes(drawn: DrawnCanvasClip, frame: InlineMidiFrame, pitches
     const devicePixel = 1 / dpr;
     const edge = noteEdgePixels(dpr) / dpr;
 
-    forEachMidiNoteRect(clip, frame, pitches, { inline: true, visibleBeats }, (_note, x, y, width, height) => {
+    forEachMidiNoteRect(clip, frame, pitches, { inline: true, visibleBeats }, (_note, { x, y, width, height }) => {
         const noteWidth = Math.max(width, devicePixel);
         const noteHeight = Math.max(height, devicePixel);
         ctx.fillStyle = ink.content.css;

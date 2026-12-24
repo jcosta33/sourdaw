@@ -128,9 +128,9 @@ const drawnRectOf = (noteId: string): { x: number; y: number; width: number; hei
     const notes = clip.midiNotes as unknown as InlineMidiGeometryClip['midiNotes'];
     const window = resolveMidiPitchWindow(notes, true, frame.contentHeight);
     let found: { x: number; y: number; width: number; height: number } | undefined;
-    forEachMidiNoteRect({ ...clip, midiNotes: notes }, frame, window, { inline: true }, (note, x, y, width, height) => {
+    forEachMidiNoteRect({ ...clip, midiNotes: notes }, frame, window, { inline: true }, (note, box) => {
         if (note.id === noteId) {
-            found = { x, y, width, height };
+            found = { ...box };
         }
     });
     return found;

@@ -240,13 +240,12 @@ export const resolveMidiRowHeight = ({ frame, window, heightInset }: MidiNoteLay
 
 type GeometryNote = InlineMidiGeometryClip['midiNotes'][number];
 
-type MidiNoteVisitor<Note extends GeometryNote> = (
-    note: Note,
-    x: number,
-    y: number,
-    width: number,
-    height: number
-) => void;
+type NoteBox = { x: number; y: number; width: number; height: number };
+
+/** The same box comes to every visit, rewritten, so a visitor keeps its values and not the object. */
+type MidiNoteVisitor<Note extends GeometryNote> = (note: Note, box: Readonly<NoteBox>) => void;
+
+const noteBox: NoteBox = { x: 0, y: 0, width: 0, height: 0 };
 
 /** Visits the rectangle of a note starting `relStart` beats into the clip, clipped to the clip, if any shows. */
 const visitMidiNoteRect = <Note extends GeometryNote>(
@@ -267,7 +266,11 @@ const visitMidiNoteRect = <Note extends GeometryNote>(
     const finalX = Math.max(nx, frame.x);
     const finalW = Math.min(nw - (finalX - nx), frame.x + frame.width - finalX);
     if (finalW > 0) {
-        visit(note, finalX, resolveMidiRowTop(layout, note.pitch), finalW, resolveMidiRowHeight(layout));
+        noteBox.x = finalX;
+        noteBox.y = resolveMidiRowTop(layout, note.pitch);
+        noteBox.width = finalW;
+        noteBox.height = resolveMidiRowHeight(layout);
+        visit(note, noteBox);
     }
 };
 
@@ -346,7 +349,7 @@ export const findInlineMidiNoteAt = (
     const pointerBeat = clip.startBeat + ((pointerX - frame.x) / frame.width) * clipDuration;
     const visibleBeats = { from: pointerBeat, to: pointerBeat };
     let found: MidiNoteRect | null = null;
-    forEachMidiNoteRect(clip, frame, window, { inline: true, visibleBeats }, (note, x, y, width, height) => {
+    forEachMidiNoteRect(clip, frame, window, { inline: true, visibleBeats }, (note, { x, y, width, height }) => {
         if (found) {
             return;
         }

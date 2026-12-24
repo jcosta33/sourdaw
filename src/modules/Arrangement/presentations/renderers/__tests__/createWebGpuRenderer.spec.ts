@@ -2316,7 +2316,7 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
         const frame = resolveMidiClipFrame(true, 2 * 25, 8 * 25, 0, TRACK_HEIGHT);
         const pitch_window = resolveMidiPitchWindow(clip.midiNotes, true, frame.contentHeight);
         let law_y = NaN;
-        forEachMidiNoteRect(clip, frame, pitch_window, { inline: true }, (_note, _x, y) => {
+        forEachMidiNoteRect(clip, frame, pitch_window, { inline: true }, (_note, { y }) => {
             law_y = y;
         });
 
@@ -2345,7 +2345,7 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
         const frame = resolveMidiClipFrame(true, 2 * 25, 8 * 25, 0, TRACK_HEIGHT);
         const pitch_window = resolveMidiPitchWindow(clip.midiNotes, true, frame.contentHeight);
         const expected: Array<[number, number, number]> = [];
-        forEachMidiNoteRect(clip, frame, pitch_window, { inline: true }, (_note, x, y, width) => {
+        forEachMidiNoteRect(clip, frame, pitch_window, { inline: true }, (_note, { x, y, width }) => {
             expected.push([x, y, width]);
         });
 
@@ -2501,7 +2501,7 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
         const frame = resolveMidiClipFrame(false, 2 * 25, 8 * 25, 0, TRACK_HEIGHT);
         const pitch_window = resolveMidiPitchWindow(clip.midiNotes, false, frame.contentHeight);
         const expected: Array<[number, number]> = [];
-        forEachMidiNoteRect(clip, frame, pitch_window, { inline: false }, (_note, x, y) => {
+        forEachMidiNoteRect(clip, frame, pitch_window, { inline: false }, (_note, { x, y }) => {
             expected.push([x, y]);
         });
 
