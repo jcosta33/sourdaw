@@ -720,6 +720,12 @@ describe('DawTabStrip panel size', () => {
         expect(tab('Alpha')).not.toHaveClass('focus-visible:ring-2');
     });
 
+    it.each(['panel', 'browser', 'compact'] as const)('scrolls without a scrollbar at the %s size', (size) => {
+        renderStrip({ size });
+
+        expect(screen.getByRole('tablist')).toHaveClass('overflow-x-auto', 'scrollbar-none!');
+    });
+
     it('draws the foot line under the tabs, and only at this size', () => {
         const { rerender } = renderStrip({ size: 'panel' });
         const row = (): HTMLElement | null => screen.getByRole('tablist').parentElement;
