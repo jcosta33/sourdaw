@@ -1,5 +1,4 @@
 import {
-    type ComponentProps,
     type Dispatch,
     type KeyboardEvent as ReactKeyboardEvent,
     type PointerEvent as ReactPointerEvent,
@@ -27,6 +26,8 @@ import { beginDragGesture, isDragGestureActive, isPlainEscapePress } from '#/uti
 
 import { type ShowDevicePanelGenericPayload } from '../../events/WorkspaceEvents';
 import { useOpeningPointerAdmission } from '../hooks/useOpeningPointerAdmission';
+
+import { DeviceTitleRow } from './DeviceTitleRow';
 
 type Size = { width: number; height: number };
 export type DevicePanelGeometry = Size & { left: number; top: number };
@@ -410,92 +411,6 @@ function DevicePanelResizeHandles({
                 onCapturedResizeStart={watchDragEscape}
             />
         </>
-    );
-}
-
-type TitleMovement = Pick<
-    ComponentProps<'button'>,
-    'onPointerDown' | 'onPointerMove' | 'onPointerUp' | 'onPointerCancel' | 'onLostPointerCapture' | 'onKeyDown'
->;
-
-/**
- * The move control covers the whole row and comes first, so empty space moves the window and Tab reads the
- * row as it is drawn. What lies over it is transparent to the pointer apart from real controls. In a narrow
- * window a row with slot content stacks them under the name. The slots scroll once the row reaches half
- * the window's height, and close stays outside their scroller.
- */
-function DeviceTitleRow({
-    label,
-    titleId,
-    deviceColor,
-    movement,
-    onPresetHost,
-    onActionsHost,
-    onDismiss,
-}: {
-    label: string;
-    titleId: string;
-    deviceColor: string;
-    movement: TitleMovement;
-    onPresetHost: (host: HTMLDivElement | null) => void;
-    onActionsHost: (host: HTMLDivElement | null) => void;
-    onDismiss: () => void;
-}): ReactElement {
-    return (
-        <Row
-            shrink={false}
-            gap={2.5}
-            className="relative z-10 max-h-[50cqh] min-h-[43px] border-b border-shadow-edge py-1.5 pl-[13px] pr-[9px] shadow-[0_1px_0_var(--color-edge-sheet)] @max-[640px]/device-window:has-[[data-header-host]>*]:flex-col @max-[640px]/device-window:has-[[data-header-host]>*]:items-stretch @max-[640px]/device-window:has-[[data-header-host]>*]:gap-1.5"
-        >
-            <button
-                type="button"
-                aria-label={`Move ${label} panel`}
-                title="Drag or use arrow keys to move"
-                className="absolute inset-0 cursor-move touch-none select-none rounded-t-[5px] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:daw-forced-focus"
-                {...movement}
-            />
-            <div className="pointer-events-none relative flex min-w-0 shrink-0 items-center gap-2.5">
-                <span
-                    aria-hidden="true"
-                    data-testid="floating-device-panel-mark"
-                    className="pointer-events-none h-4 w-[3px] shrink-0 rounded-[1px] forced-colors:bg-[CanvasText]"
-                    style={{ backgroundColor: deviceColor }}
-                />
-                <span
-                    id={titleId}
-                    className="pointer-events-none min-w-0 truncate text-[15px] font-medium leading-5 text-text-primary"
-                >
-                    {label}
-                </span>
-            </div>
-            <div className="pointer-events-none relative flex min-h-0 min-w-0 flex-auto gap-2.5 self-stretch @max-[640px]/device-window:has-[[data-header-host]>*]:[&>[data-slot=button]]:self-end">
-                {/* The padding and matching margin keep focus rings inside the scroller's clip. */}
-                <div
-                    data-testid="floating-device-panel-slots"
-                    className="pointer-while-scrollable -m-0.5 flex min-h-0 min-w-0 flex-1 flex-wrap items-center gap-2.5 overflow-y-auto p-0.5 [align-content:safe_center] @max-[640px]/device-window:has-[[data-header-host]>*]:pointer-events-auto"
-                >
-                    <div
-                        ref={onPresetHost}
-                        data-header-host=""
-                        className="ml-2.5 flex min-w-0 empty:hidden @max-[640px]/device-window:ml-0"
-                    />
-                    <div
-                        ref={onActionsHost}
-                        data-header-host=""
-                        className="ml-auto flex min-w-0 @max-[640px]/device-window:ml-0"
-                    />
-                </div>
-                <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    className="pointer-events-auto ml-2.5 self-center @max-[640px]/device-window:ml-auto"
-                    onClick={onDismiss}
-                    aria-label={`Close ${label}`}
-                >
-                    <X className="size-3.5" />
-                </Button>
-            </div>
-        </Row>
     );
 }
 

@@ -1,6 +1,6 @@
 import { createContext, type KeyboardEvent, type ReactElement, use, useState } from 'react';
 
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { DevicePanelHeaderSlots } from '#/components/daw/DevicePanelHeader';
@@ -121,6 +121,7 @@ function mockWorkspaceSize(): void {
 describe('FloatingDevicePanel device window row', () => {
     afterEach(() => {
         vi.restoreAllMocks();
+        vi.unstubAllGlobals();
     });
 
     it('draws the slots in the window row, outside the panel body, with the panel state and context', () => {
@@ -176,9 +177,44 @@ describe('FloatingDevicePanel device window row', () => {
         const presetRoot = screen.getByRole('button', { name: 'Previous preset' }).parentElement;
 
         for (const control of [presetRoot, screen.getByRole('button', { name: 'Delta' })]) {
-            expect(control?.parentElement).toHaveClass('pointer-events-none', '[&>*]:pointer-events-auto!');
+            expect(control?.parentElement).toHaveClass('pointer-events-none', '[&>*]:pointer-events-auto');
         }
         expect(screen.getByRole('button', { name: 'Close Gluten' })).toHaveClass('pointer-events-auto');
+    });
+
+    it('takes the pointer on the slot area only while it has something to scroll', () => {
+        const measures = new Set<() => void>();
+        vi.stubGlobal(
+            'ResizeObserver',
+            class {
+                measure: () => void;
+                constructor(measure: () => void) {
+                    this.measure = measure;
+                }
+                observe() {
+                    measures.add(this.measure);
+                }
+                disconnect() {
+                    measures.delete(this.measure);
+                }
+            }
+        );
+        openEditor();
+        const slots = screen.getByTestId('floating-device-panel-slots');
+        let contentHeight = 34;
+        Object.defineProperty(slots, 'clientHeight', { get: () => 34 });
+        Object.defineProperty(slots, 'scrollHeight', { get: () => contentHeight });
+        const resizeTo = (height: number): void => {
+            contentHeight = height;
+            act(() => measures.forEach((measure) => measure()));
+        };
+
+        resizeTo(34);
+        expect(slots).not.toHaveClass('pointer-events-auto');
+        resizeTo(96);
+        expect(slots).toHaveClass('pointer-events-auto');
+        resizeTo(34);
+        expect(slots).not.toHaveClass('pointer-events-auto');
     });
 
     it('keeps close outside the element that scrolls the slot controls', () => {

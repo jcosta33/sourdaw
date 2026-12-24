@@ -427,20 +427,6 @@
     }
 }
 
-/* A scroll timeline is inactive until its scroller overflows, so this takes the pointer only while there is
- * something to scroll, and leaves it to what lies behind otherwise. */
-@keyframes takes-pointer {
-    from,
-    to {
-        pointer-events: auto;
-    }
-}
-
-@utility pointer-while-scrollable {
-    animation: takes-pointer linear;
-    animation-timeline: scroll(self);
-}
-
 /* ── Control utilities ──────────────────────────────────────────────────── */
 /* Each shadow goes through `--tw-shadow` and Tailwind's own composition, so a focus ring utility adds to
  * the recess instead of replacing it, whichever of the two rules comes last. */
