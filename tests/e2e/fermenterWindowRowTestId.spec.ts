@@ -149,10 +149,7 @@ test.describe('Fermenter window row', () => {
         const dialog = fermenter(page);
         await dialog.getByRole('tab', { name: 'Signal Flow', exact: true }).click();
 
-        await dialog
-            .getByRole('tabpanel', { name: 'Signal Flow', exact: true })
-            .locator('canvas')
-            .click({ position: { x: 55, y: 24 } });
+        await dialog.getByRole('img', { name: /signal flow diagram/u }).click({ position: { x: 55, y: 24 } });
 
         await expect(dialog.getByRole('tab', { name: 'Oscillator', exact: true })).toBeFocused();
     });
