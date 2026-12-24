@@ -425,22 +425,23 @@ describe('drawClip (Coordinate Conventions)', () => {
             expect(covering(63.02, 63)).toBe(8);
         });
 
-        it('walks no more than 4096 cycles of a tiny loop under a held note', () => {
-            const clip = hats({ endBeat: 64, loopEnabled: true, loopLength: 0.002, midiNotes: graced(8) });
+        it('draws a tiny loop as one shape over the whole view, without reading its notes pass by pass', () => {
+            let lengthReads = 0;
+            const midiNotes = graced(8).map((note) => ({
+                ...note,
+                get duration() {
+                    lengthReads += 1;
+                    return note.duration;
+                },
+            }));
+            const clip = hats({ endBeat: 64, loopEnabled: true, loopLength: 0.002, midiNotes });
 
-            // The view alone spans 8000 cycles.
+            // The view alone spans 8000 passes.
             const shapes = drawn(clip, 40, 20);
 
-            // None outlasts the next, so they merge. The walk ends 4096 cycles of 0.04 px after the
-            // view's left edge, and the last note it reaches keeps its length.
-            expect(shapes).toHaveLength(2);
-            const [last, merged] = shapes;
-            expect(merged!.alpha).toBe(0.74);
-            const mergedEnd = merged!.x + merged!.width;
-            expect(mergedEnd).toBeGreaterThan(160);
-            expect(mergedEnd).toBeLessThan(168);
-            // It starts on the column the merged shape ends with.
-            expect(last).toEqual(bar(mergedEnd - 1, 160));
+            // The clip's 64 beats from the view's left edge: past the view's 320 px on both sides.
+            expect(shapes).toEqual([{ x: -800, width: 1280, alpha: 0.74 }]);
+            expect(lengthReads).toBeLessThan(20);
         });
 
         it('draws the longer of two notes whose loop onsets differ only by rounding', () => {
