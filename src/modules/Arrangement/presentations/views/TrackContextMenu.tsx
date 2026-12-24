@@ -483,6 +483,9 @@ export const TrackContextMenu = ({ track, children }: TrackContextMenuProps): Re
                         {device.label}
                     </DawMenuButton>
                 ))}
+                {inputDevices !== null && inputDevices.length === 0 ? (
+                    <DawMenuMutedRow className="mt-1 px-2 py-0">No audio inputs found</DawMenuMutedRow>
+                ) : null}
             </div>
         );
     } else {

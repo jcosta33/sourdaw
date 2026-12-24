@@ -945,6 +945,37 @@ describe('TrackContextMenu', () => {
         ]);
     });
 
+    const noInputs = 'No audio inputs found';
+
+    it('says no input was found only once the read ends with none, under the choices', async () => {
+        let loaded!: (devices: typeof inputDevices) => void;
+        vi.mocked(getAudioDevices).mockReturnValueOnce(
+            new Promise((resolve) => {
+                loaded = resolve;
+            })
+        );
+        openMenu({ ...mockTrack, inputId: 'gone' });
+        openInputs();
+        expect(screen.queryByText(noInputs)).not.toBeInTheDocument();
+
+        await act(async () => loaded([{ id: 'out', kind: 'audiooutput', label: 'Speakers' }]));
+
+        const line = screen.getByText(noInputs);
+        const stored = screen.getByRole('menuitemradio', { name: 'Unavailable device' });
+        expect(stored.compareDocumentPosition(line)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+        expect(line).not.toHaveAttribute('role');
+        expect(line).not.toHaveAttribute('tabindex');
+    });
+
+    it('does not say no input was found when the read holds one', async () => {
+        vi.mocked(getAudioDevices).mockResolvedValue(inputDevices);
+        openMenu(mockTrack);
+        openInputs();
+
+        await screen.findByRole('menuitemradio', { name: 'Room Microphone' });
+        expect(screen.queryByText(noInputs)).not.toBeInTheDocument();
+    });
+
     it.each(['midi', 'bus'] as const)('offers no audio input on a %s track', (kind) => {
         openMenu({ ...mockTrack, kind });
         expect(screen.queryByRole('menuitem', { name: /^Audio Input/ })).not.toBeInTheDocument();
