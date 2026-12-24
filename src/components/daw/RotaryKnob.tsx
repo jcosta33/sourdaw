@@ -75,12 +75,14 @@ export type RotaryKnobProps = {
     defaultValue?: number;
     bipolar?: boolean;
     scale?: 'linear' | 'log';
-    size?: 'sm' | 'md' | 'lg' | 'xl' | 'panel';
+    size?: 'sm' | 'md' | 'lg' | 'xl' | 'panel-xs' | 'panel-sm' | 'panel' | 'panel-lg';
     className?: string;
     /** Label rendered below the knob. When set, the component expands its min-width to prevent label overlap. */
     label?: string;
     /** Explicit accessible name for contexts where the visible label is owned by surrounding markup. */
     'aria-label'?: string;
+    /** The value in words, with its unit, for a screen reader to say in place of the number. */
+    'aria-valuetext'?: string;
     /**
      * Refuse manual value entry while still showing the current value.
      *
@@ -124,9 +126,18 @@ export type RotaryKnobProps = {
 
 export type RotaryKnobComponent = (props: RotaryKnobProps) => ReactElement;
 
-const SIZES = { sm: 24, md: 32, lg: 40, xl: 72, panel: 56 } as const;
-/** The width of the ring each size's cap leaves uncovered, where the value arc shows. */
-const RING_WIDTHS = { sm: 2, md: 3, lg: 3, xl: 3, panel: 4 } as const;
+const FINE_POINTER = { width: 1.5, length: '34%' } as const;
+/** Each size's width, the ring its cap leaves uncovered for the value arc, and its pointer. */
+const SIZES = {
+    sm: { px: 24, ring: 2, pointer: FINE_POINTER },
+    md: { px: 32, ring: 3, pointer: FINE_POINTER },
+    lg: { px: 40, ring: 3, pointer: FINE_POINTER },
+    xl: { px: 72, ring: 3, pointer: { width: 3, length: '25%' } },
+    'panel-xs': { px: 36, ring: 3, pointer: FINE_POINTER },
+    'panel-sm': { px: 38, ring: 3, pointer: FINE_POINTER },
+    panel: { px: 56, ring: 4, pointer: FINE_POINTER },
+    'panel-lg': { px: 78, ring: 5, pointer: FINE_POINTER },
+} as const;
 /** How far inside the cap the pointer starts, clear of the copper rim. */
 const POINTER_INSET = 2;
 
@@ -161,6 +172,7 @@ export const RotaryKnob = ({
     gestureAuthority,
     onGestureCancel,
     'aria-label': ariaLabel,
+    'aria-valuetext': ariaValueText,
     disabled = false,
     title,
 }: RotaryKnobProps): ReactElement => {
@@ -174,7 +186,7 @@ export const RotaryKnob = ({
     const currentValueRef = useRef(value);
     const hasEmittedTransientRef = useRef(false);
     const rootRef = useRef<HTMLDivElement>(null);
-    const px = SIZES[size];
+    const { px, ring: ringPx, pointer } = SIZES[size];
     const onChangeRef = useRef(onChange);
     const onGestureCancelRef = useRef(onGestureCancel);
     const gestureOwnerAtStartRef = useRef<string | number | undefined>(gestureOwner);
@@ -479,7 +491,6 @@ export const RotaryKnob = ({
     const arcBg = bipolar
         ? buildBipolarArc(normalized, arcColor)
         : `conic-gradient(from 225deg, ${arcColor} 0deg, ${arcColor} ${arcAngleDeg}deg, ${UNLIT_ARC} ${arcAngleDeg}deg, ${UNLIT_ARC} 270deg, transparent 270deg)`;
-    const ringPx = RING_WIDTHS[size];
     const accessibleName = ariaLabel ?? label ?? paramId ?? 'Parameter control';
     const ariaValue = Math.max(min, Math.min(max, value));
     const handleFocusLoss = (): void => {
@@ -495,6 +506,7 @@ export const RotaryKnob = ({
             aria-valuemin={min}
             aria-valuemax={max}
             aria-valuenow={ariaValue}
+            aria-valuetext={ariaValueText}
             aria-disabled={disabled || undefined}
             title={title}
             className={cn(
@@ -556,8 +568,8 @@ export const RotaryKnob = ({
                     <div
                         className="absolute top-0 left-1/2 -translate-x-1/2 bg-cap-pointer forced-colors:bg-[CanvasText]"
                         style={{
-                            width: px >= 72 ? 3 : 1.5,
-                            height: px >= 72 ? '25%' : '34%',
+                            width: pointer.width,
+                            height: pointer.length,
                         }}
                     />
                 </div>

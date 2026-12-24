@@ -864,6 +864,31 @@ describe('RotaryKnob drawing', () => {
         expect(container.querySelector('.bg-cap-pointer')).toHaveStyle({ width: '1.5px', height: '34%' });
     });
 
+    it.each([
+        ['panel-xs', '36px', '3px', '5px'],
+        ['panel-sm', '38px', '3px', '5px'],
+        ['panel-lg', '78px', '5px', '7px'],
+    ] as const)('draws %s %s across with its ring and the fine pointer', (size, width, dome, pointer) => {
+        const { container } = render(<RotaryKnob value={50} onChange={vi.fn()} size={size} />);
+        const line = container.querySelector<HTMLElement>('.bg-cap-pointer');
+
+        expect(container.querySelector('[style*="conic-gradient"]')).toHaveStyle({ width, height: width });
+        expect(container.querySelector<HTMLElement>('.daw-knob-cap')?.style.inset).toBe(dome);
+        expect(line?.parentElement?.style.inset).toBe(pointer);
+        expect(line).toHaveStyle({ width: '1.5px', height: '34%' });
+    });
+
+    it('says the value in the words it is given, beside the number', () => {
+        const { rerender } = render(<RotaryKnob value={4} onChange={vi.fn()} aria-label="Ratio" />);
+        const knob = screen.getByRole('slider', { name: 'Ratio' });
+        expect(knob).not.toHaveAttribute('aria-valuetext');
+
+        rerender(<RotaryKnob value={4} onChange={vi.fn()} aria-label="Ratio" aria-valuetext="4.0:1" />);
+
+        expect(knob).toHaveAttribute('aria-valuetext', '4.0:1');
+        expect(knob).toHaveAttribute('aria-valuenow', '4');
+    });
+
     it.each(['gluten', 'fermenter', 'toaster'] as const)('lights the sweep in the %s device colour', (tone) => {
         const { container } = render(<RotaryKnob value={50} onChange={vi.fn()} tone={tone} />);
         const ring = container.querySelector<HTMLElement>('[style*="conic-gradient"]');

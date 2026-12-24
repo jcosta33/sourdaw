@@ -74,6 +74,32 @@ describe('DawKeySlot', () => {
         expect(slot).not.toHaveAttribute('fullwidth');
     });
 
+    it('rims panel keys by 2px and lets them grow from their own widths across the parent', () => {
+        render(
+            <DawKeySlot role="group" aria-label="Panel" size="panel">
+                Keys
+            </DawKeySlot>
+        );
+
+        const slot = screen.getByRole('group', { name: 'Panel' });
+        expect(slot).toHaveClass('flex', 'flex-wrap', 'gap-0.5', 'p-0.5', '*:flex-auto');
+        expect(slot).not.toHaveClass('w-fit');
+        expect(slot).not.toHaveClass('inline-flex');
+        expect(slot).not.toHaveAttribute('size');
+    });
+
+    it('keeps the equal columns of a full-width panel slot inside the same rim', () => {
+        render(
+            <DawKeySlot role="group" aria-label="Equal" size="panel" fullWidth>
+                Keys
+            </DawKeySlot>
+        );
+
+        const slot = screen.getByRole('group', { name: 'Equal' });
+        expect(slot).toHaveClass('grid', 'w-full', 'auto-cols-fr', 'grid-flow-col', 'gap-0.5', 'p-0.5');
+        expect(slot).not.toHaveClass('*:flex-auto');
+    });
+
     it('does not accept styling', () => {
         const styled = { className: 'p-4' };
         render(

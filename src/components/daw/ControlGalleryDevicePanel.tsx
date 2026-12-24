@@ -1,0 +1,120 @@
+import { useState, type ReactElement } from 'react';
+
+import { Button } from '#/components/ui/button';
+
+import { GallerySection } from './ControlGallerySection';
+import { DawCompactSelect } from './DawCompactSelect';
+import { DawKeySlot } from './DawKeySlot';
+import { DawTabStrip } from './DawTabStrip';
+import { DeviceKnob } from './DeviceKnob';
+
+const SLOT_CHOICES = ['Clean', 'Warm', 'Hard'] as const;
+const DEVICE_KNOB_SIZES = [
+    { size: 'panel-xs', name: 'Attack', valueText: '12 ms' },
+    { size: 'panel-sm', name: 'Release', valueText: '180 ms' },
+    { size: 'panel', name: 'Ratio', valueText: '4.0:1' },
+    { size: 'panel-lg', name: 'Threshold', valueText: '-18.0 dB' },
+] as const;
+const STRIP_SIZES = ['regular', 'browser', 'panel'] as const;
+const STRIP_ITEMS = [
+    { id: 'shape', label: 'Shape' },
+    { id: 'motion', label: 'Motion' },
+    { id: 'space', label: 'Space' },
+];
+const SELECT_SIZES = ['micro', 'sm', 'panel'] as const;
+
+function PanelKeySlotGallery(): ReactElement {
+    const [choice, setChoice] = useState<string>('Clean');
+    return (
+        <GallerySection title="Panel key slot">
+            {[false, true].map((fullWidth) => (
+                <div key={String(fullWidth)} className="w-64">
+                    <DawKeySlot
+                        size="panel"
+                        fullWidth={fullWidth}
+                        role="group"
+                        aria-label={fullWidth ? 'Equal panel keys' : 'Grown panel keys'}
+                    >
+                        {SLOT_CHOICES.map((label) => (
+                            <Button
+                                key={label}
+                                variant="segment"
+                                size="panel-segment"
+                                aria-pressed={choice === label}
+                                disabled={label === 'Hard'}
+                                onClick={() => setChoice(label)}
+                            >
+                                {label}
+                            </Button>
+                        ))}
+                    </DawKeySlot>
+                </div>
+            ))}
+        </GallerySection>
+    );
+}
+
+function TabStripGallery(): ReactElement {
+    const [activeId, setActiveId] = useState('shape');
+    return (
+        <GallerySection title="Tab strip">
+            {STRIP_SIZES.map((size) => (
+                <DawTabStrip
+                    key={size}
+                    label={`${size} tabs`}
+                    idPrefix={`gallery-${size}-tab`}
+                    items={STRIP_ITEMS}
+                    activeId={activeId}
+                    onChange={setActiveId}
+                    size={size}
+                />
+            ))}
+        </GallerySection>
+    );
+}
+
+function SelectGallery(): ReactElement {
+    return (
+        <GallerySection title="Select">
+            {SELECT_SIZES.map((size) => (
+                <DawCompactSelect key={size} size={size} aria-label={`size ${size} select`}>
+                    <option>size {size}</option>
+                </DawCompactSelect>
+            ))}
+            <DawCompactSelect size="panel" aria-label="Disabled panel select" disabled>
+                <option>Unavailable</option>
+            </DawCompactSelect>
+        </GallerySection>
+    );
+}
+
+function DeviceKnobGallery(): ReactElement {
+    return (
+        <GallerySection title="Device knob">
+            {DEVICE_KNOB_SIZES.map(({ size, name, valueText }) => (
+                <DeviceKnob key={size} size={size} name={name} valueText={valueText} value={60} onChange={() => {}} />
+            ))}
+            <DeviceKnob
+                size="panel"
+                name="Makeup"
+                valueText="0.0 dB"
+                value={50}
+                onChange={() => {}}
+                disabled
+                title="Makeup is automatic in this mode."
+            />
+        </GallerySection>
+    );
+}
+
+/** The device panel sizes of the controls that have no section of their own above. */
+export function DevicePanelGallery(): ReactElement {
+    return (
+        <>
+            <PanelKeySlotGallery />
+            <TabStripGallery />
+            <SelectGallery />
+            <DeviceKnobGallery />
+        </>
+    );
+}
