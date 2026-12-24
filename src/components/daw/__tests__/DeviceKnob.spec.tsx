@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { DeviceKnob } from '../DeviceKnob';
+import { type RotaryKnobProps } from '../RotaryKnob';
 
 const knob = (): HTMLElement => screen.getByRole('slider', { name: 'Ratio' });
 
@@ -88,6 +89,32 @@ describe('DeviceKnob', () => {
 
         expect(screen.getByText('Ratio')).not.toHaveClass('opacity-45');
         expect(screen.getByText('4.0:1')).not.toHaveClass('opacity-45');
+    });
+
+    it('draws the knob component it is given, with the parameter, the name and the value in words', () => {
+        const rotaryKnob = vi.fn(({ paramId }: RotaryKnobProps) => <div data-testid="given-knob">{paramId}</div>);
+        render(
+            <DeviceKnob
+                size="panel"
+                name="Ratio"
+                valueText="4.0:1"
+                value={40}
+                onChange={vi.fn()}
+                paramId="compRatio"
+                rotaryKnob={rotaryKnob}
+            />
+        );
+
+        expect(screen.getByTestId('given-knob')).toHaveTextContent('compRatio');
+        expect(screen.queryByRole('slider')).not.toBeInTheDocument();
+        expect(rotaryKnob.mock.lastCall?.[0]).toMatchObject({
+            paramId: 'compRatio',
+            size: 'panel',
+            value: 40,
+            'aria-label': 'Ratio',
+            'aria-valuetext': '4.0:1',
+        });
+        expect(rotaryKnob.mock.lastCall?.[0]).not.toHaveProperty('rotaryKnob');
     });
 
     it('does not accept styling or a second label', () => {
