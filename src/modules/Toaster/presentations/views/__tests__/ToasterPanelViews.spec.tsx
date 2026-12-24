@@ -57,6 +57,10 @@ function press(name: string): void {
     fireEvent.click(screen.getByRole('button', { name }));
 }
 
+function openView(name: 'Pattern' | 'Mixer'): void {
+    fireEvent.click(screen.getByRole('tab', { name }));
+}
+
 describe('Toaster views', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -75,13 +79,18 @@ describe('Toaster views', () => {
     it('opens on the pattern, switches to the mixer and back, and keeps the pads mounted', () => {
         renderPanel();
         const pad = screen.getByTestId('toaster-pad-0');
-        expect(screen.getByRole('button', { name: 'Pattern' })).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.getByRole('tab', { name: 'Pattern' })).toHaveAttribute('aria-selected', 'true');
+        expect(screen.getByRole('tabpanel', { name: 'Pattern' })).toContainElement(
+            screen.getByRole('region', { name: 'Pattern steps' })
+        );
 
-        press('Mixer');
-        expect(screen.getByRole('slider', { name: 'Kick volume' })).toBeInTheDocument();
+        openView('Mixer');
+        expect(screen.getByRole('tabpanel', { name: 'Mixer' })).toContainElement(
+            screen.getByRole('slider', { name: 'Kick volume' })
+        );
         expect(screen.queryByRole('region', { name: 'Pattern steps' })).not.toBeInTheDocument();
 
-        press('Pattern');
+        openView('Pattern');
         expect(screen.getByRole('region', { name: 'Pattern steps' })).toBeInTheDocument();
         expect(screen.getByTestId('toaster-pad-0')).toBe(pad);
     });
@@ -90,9 +99,9 @@ describe('Toaster views', () => {
         renderPanel();
         const before = toasterStore.value?.[DEVICE_ID];
 
-        press('Mixer');
+        openView('Mixer');
         press('Kits');
-        press('Pattern');
+        openView('Pattern');
 
         expect(toasterStore.value?.[DEVICE_ID]).toBe(before);
         expect(mocks.setToasterPadParam).not.toHaveBeenCalled();
@@ -120,8 +129,9 @@ describe('Toaster views', () => {
         expect(kits).not.toHaveAttribute('aria-pressed');
         const box = document.getElementById(kits.getAttribute('aria-controls') ?? '');
         expect(box).toContainElement(screen.getByRole('textbox', { name: 'Search Toaster kits' }));
-        expect(screen.getByRole('button', { name: 'Pattern' })).toHaveAttribute('aria-pressed', 'false');
-        expect(screen.getByRole('button', { name: 'Mixer' })).toHaveAttribute('aria-pressed', 'false');
+        expect(screen.getByRole('tab', { name: 'Pattern' })).toHaveAttribute('aria-selected', 'false');
+        expect(screen.getByRole('tab', { name: 'Mixer' })).toHaveAttribute('aria-selected', 'false');
+        expect(screen.queryByRole('tabpanel')).not.toBeInTheDocument();
 
         press('Kits');
         expect(screen.getByRole('region', { name: 'Pattern steps' })).toBeInTheDocument();

@@ -1,14 +1,17 @@
 import { type ReactElement } from 'react';
 
-import { DawKeySlot } from '#/components/daw/DawKeySlot';
+import { DawTabStrip } from '#/components/daw/DawTabStrip';
 import { DevicePanelHeaderSlots } from '#/components/daw/DevicePanelHeader';
 import { DevicePresetSlot } from '#/components/daw/DevicePresetSlot';
 import { Button } from '#/components/ui/button';
 
-import { getSequenceBoxId } from './sequenceBoxId';
+import { getSequenceBoxId, getViewTabPrefix } from './sequenceBoxId';
 import { type ToasterPanelModel, type ToasterView } from './useToasterPanel';
 
-const TOASTER_VIEWS: readonly ToasterView[] = ['Pattern', 'Mixer'];
+const VIEW_TABS: readonly { id: ToasterView; label: string }[] = [
+    { id: 'Pattern', label: 'Pattern' },
+    { id: 'Mixer', label: 'Mixer' },
+];
 
 type PanelSectionProps = { panel: ToasterPanelModel };
 
@@ -35,28 +38,29 @@ function KitChooser({ panel }: PanelSectionProps): ReactElement {
     );
 }
 
-function ViewSwitch({ panel }: PanelSectionProps): ReactElement {
+/** With the kit shelf open neither view shows, so neither tab is selected. */
+function ViewTabs({ panel }: PanelSectionProps): ReactElement {
     return (
-        <DawKeySlot size="panel" role="group" aria-label="View" className="w-[172px]">
-            {TOASTER_VIEWS.map((view) => (
-                <Button
-                    key={view}
-                    type="button"
-                    variant="segment"
-                    size="panel-segment"
-                    aria-pressed={!panel.isKitsOpen && panel.view === view}
-                    onClick={() => panel.onShowView(view)}
-                >
-                    {view}
-                </Button>
-            ))}
-        </DawKeySlot>
+        <DawTabStrip<ToasterView | 'Kits'>
+            label="View"
+            idPrefix={getViewTabPrefix(panel.deviceId)}
+            items={VIEW_TABS}
+            activeId={panel.isKitsOpen ? 'Kits' : panel.view}
+            onChange={(view) => {
+                if (view !== 'Kits') {
+                    panel.onShowView(view);
+                }
+            }}
+            panelId={panel.isKitsOpen ? undefined : getSequenceBoxId(panel.deviceId)}
+            className="w-[172px]"
+            equalWidth
+        />
     );
 }
 
 export const PanelHeader = ({ panel, hasViews }: PanelSectionProps & { hasViews: boolean }): ReactElement => (
     <DevicePanelHeaderSlots
         preset={<KitChooser panel={panel} />}
-        actions={hasViews ? <ViewSwitch panel={panel} /> : undefined}
+        actions={hasViews ? <ViewTabs panel={panel} /> : undefined}
     />
 );
