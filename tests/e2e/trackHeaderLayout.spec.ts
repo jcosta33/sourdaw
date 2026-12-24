@@ -300,6 +300,14 @@ async function checkControlInteractions(page: Page, app: FrameLocator, audio: Lo
     await arm.click();
     await expect(arm).toHaveAccessibleName(`Arm ${AUDIO_NAME}`);
 
+    await monitor.click();
+    await expect(monitor).toHaveAccessibleName(`Input monitoring for ${AUDIO_NAME}: Off`);
+    await monitor.click();
+    await expect(monitor).toHaveAccessibleName(`Input monitoring for ${AUDIO_NAME}: Auto`);
+    await pointAway(app);
+    expect((await hitArea(monitor)).hitTest).toBe(false);
+    expect((await hitArea(arm)).hitTest).toBe(false);
+
     await mute.focus();
     await page.keyboard.press('Space');
     await expect(mute).toHaveAccessibleName(`Unmute ${AUDIO_NAME}`);

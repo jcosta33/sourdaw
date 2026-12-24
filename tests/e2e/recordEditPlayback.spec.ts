@@ -1,5 +1,7 @@
 import { type Page, type Locator } from '@playwright/test';
 
+import { DEFAULT_NEW_TRACK_HEIGHT } from '../../src/utils/trackHeightLimits';
+
 import { test, expect } from './e2eTest';
 import { add_midi_track, hover_track_row, launch_new_project, setupWorkspace } from './e2eUtils';
 
@@ -46,7 +48,7 @@ async function getVisibleHeight(locator: Locator): Promise<number> {
 async function expectUsableTimelineRow(canvas: Locator): Promise<void> {
     await canvas.scrollIntoViewIfNeeded();
     await expect(canvas).toBeInViewport();
-    expect(await getVisibleHeight(canvas)).toBeGreaterThanOrEqual(80);
+    expect(await getVisibleHeight(canvas)).toBeGreaterThanOrEqual(DEFAULT_NEW_TRACK_HEIGHT);
 }
 
 type CenterColumnMetrics = {
@@ -142,7 +144,7 @@ test.describe('Record, edit, playback — MIDI clip lifecycle', () => {
         const timelineBox = await getBox(canvas);
         const editorBox = await getBox(editorDock);
         expect(timelineBox.width).toBeGreaterThan(0);
-        expect(timelineBox.height).toBeGreaterThanOrEqual(80);
+        expect(timelineBox.height).toBeGreaterThanOrEqual(DEFAULT_NEW_TRACK_HEIGHT);
         expect(editorBox.height).toBeGreaterThanOrEqual(280);
 
         // Both docks must stay reachable without the document scrolling. The
@@ -184,7 +186,7 @@ test.describe('Record, edit, playback — MIDI clip lifecycle', () => {
 
         // Edit: open the piano roll and stamp one more note into the clip —
         // a single click stamps (a double click stamps then hit-removes).
-        await canvas.dblclick({ position: { x: 100, y: 40 } });
+        await canvas.dblclick({ position: { x: 100, y: DEFAULT_NEW_TRACK_HEIGHT / 2 } });
         const pianoRoll = page.locator('[aria-label="Piano roll editor"]');
         await expect(pianoRoll).toBeVisible({ timeout: 10_000 });
         const pianoRollBox = await getBox(pianoRoll);
@@ -218,7 +220,7 @@ test.describe('Record, edit, playback — MIDI clip lifecycle', () => {
         expect(pressuredEditorBox.height).toBeGreaterThanOrEqual(280);
         expect(pressuredEditorBox.height).toBeLessThan(360);
         expect(pressuredTimelineBox.width).toBeGreaterThan(0);
-        expect(pressuredTimelineBox.height).toBeGreaterThanOrEqual(80);
+        expect(pressuredTimelineBox.height).toBeGreaterThanOrEqual(DEFAULT_NEW_TRACK_HEIGHT);
         await expectUsableTimelineRow(canvas);
 
         await page.setViewportSize({ width: 1280, height: 640 });
