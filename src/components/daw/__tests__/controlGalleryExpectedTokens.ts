@@ -138,15 +138,15 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
         darkValue:
             'inset 0 1.5px 0.5px #020202, inset 0 0 4px rgb(0 0 0 / 0.3), 0 -0.5px 0 rgb(0 0 0 / 0.25),\n        0 0.5px 0 rgb(255 238 214 / 0.016)',
         lightValue:
-            'inset 0 1.55px 0.5px rgba(58, 44, 30, 0.35), inset 0 1.2px 0 rgba(58, 44, 30, 0.3),\n        0 -0.5px 0 rgba(58, 44, 30, 0.16), 0 0.5px 0 rgba(255, 253, 249, 0.48)',
+            'inset 0 1.55px 0.5px rgba(58, 44, 30, 0.38), inset 0 1.2px 0 rgba(58, 44, 30, 0.32),\n        0 -0.5px 0 rgba(58, 44, 30, 0.16), 0 0.5px 0 rgba(255, 253, 249, 0.48)',
     },
     {
         name: '--shadow-seam',
         darkValue: 'inset 0 0 0 1px #060505, 0 0.5px 0 rgb(255 238 214 / 0.016)',
         lightValue: 'inset 0 0 0 1px rgba(58, 46, 34, 0.34), 0 0.5px 0 rgba(255, 254, 250, 0.35)',
     },
-    { name: '--color-choice', darkValue: '#f0ece7', lightValue: '#171411' },
-    { name: '--color-choice-idle', darkValue: '#88837d', lightValue: '#6c635b' },
+    { name: '--color-choice', darkValue: '#f0ece7', lightValue: '#14110f' },
+    { name: '--color-choice-idle', darkValue: '#88837d', lightValue: '#5f5750' },
     { name: '--color-choice-edge', darkValue: '#76716c', lightValue: '#776e66' },
     { name: '--color-choice-fill', darkValue: 'rgba(255, 238, 214, 0.06)', lightValue: 'rgba(60, 40, 20, 0.08)' },
     { name: '--color-choice-fill-hover', darkValue: 'rgba(255, 238, 214, 0.03)', lightValue: 'rgba(60, 40, 20, 0.04)' },

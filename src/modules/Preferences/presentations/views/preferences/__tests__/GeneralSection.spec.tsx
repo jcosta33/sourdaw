@@ -157,6 +157,19 @@ describe('GeneralSection', () => {
         expect(update).toHaveBeenCalledWith({ preRollEnabled: true });
     });
 
+    it('announces whether pre-roll is on', () => {
+        const update = vi.fn();
+        const { rerender } = render(
+            <GeneralSection prefs={{ ...defaultPreferences, preRollEnabled: false }} update={update} />
+        );
+        const toggle = screen.getByText('Pre-roll').closest('div')?.querySelector('button');
+        expect(toggle).toHaveAttribute('aria-pressed', 'false');
+
+        rerender(<GeneralSection prefs={{ ...defaultPreferences, preRollEnabled: true }} update={update} />);
+
+        expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    });
+
     it('shows the pre-roll bars and calls update with the clicked bar count when pre-roll is enabled', () => {
         const update = vi.fn();
         render(

@@ -8,7 +8,18 @@ import {
     useLayoutEffect,
 } from 'react';
 
-import { Plus, FolderPlus, Rows3, Music, Mic2, GitBranch, FileStack, Wand2, Spline } from 'lucide-react';
+import {
+    Plus,
+    FolderPlus,
+    Rows3,
+    Music,
+    Mic2,
+    GitBranch,
+    FileStack,
+    Wand2,
+    Spline,
+    SlidersHorizontal,
+} from 'lucide-react';
 
 import { DawEmptyState } from '#/components/daw/DawEmptyState';
 import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
@@ -159,7 +170,9 @@ export const TrackListView = ({
     }, []);
 
     const showHiddenTracks = editing?.showHiddenTracks ?? false;
-    const hiddenTrackCount = tracks.filter((track) => track.hidden && track.kind !== 'master').length;
+    const hiddenTrackCount = tracks.filter(
+        (track) => track.hidden && track.kind !== 'master' && track.kind !== 'vca'
+    ).length;
     const visibleTracks = getTimelineRowTracks(tracks, showHiddenTracks);
     const automationRows = getInlineAutomationRows(visibleTracks, automationLanes ?? [], editing);
 
@@ -443,7 +456,7 @@ export const TrackListView = ({
 };
 
 const AddTrackMenu = (): ReactElement => {
-    const createTrackOfKind = (kind: 'audio' | 'midi' | 'bus') => {
+    const createTrackOfKind = (kind: 'audio' | 'midi' | 'bus' | 'vca') => {
         // The undoable `addTrack` action, not the bare use case: the use case
         // captures no inverse (issue #3696), so a menu-created track left no
         // history. The handler's `discardCreatedTrack` inverse removes
@@ -491,6 +504,14 @@ const AddTrackMenu = (): ReactElement => {
                     >
                         <GitBranch className="size-3 text-[var(--color-accent-peach)]" />
                         Bus Track
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                        onClick={() => createTrackOfKind('vca')}
+                        data-testid="add-track-vca"
+                        className="flex items-center gap-2 px-3 py-1.5 text-xs focus:bg-white/[0.06] cursor-pointer"
+                    >
+                        <SlidersHorizontal className="size-3 text-[var(--color-accent-cyan)]" />
+                        VCA Track
                     </DropdownMenuItem>
                     {templates.length > 0 ? (
                         <>

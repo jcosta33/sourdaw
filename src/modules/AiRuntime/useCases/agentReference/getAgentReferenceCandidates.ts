@@ -168,7 +168,9 @@ export function getAgentReferenceCandidates(input: AgentReferenceCandidateInput)
         return (input.context.adjustmentLayers ?? []).map((layer) => namedCandidate(layer.id, layer.name, false));
     }
     if (input.capability === 'vca-group') {
-        return (input.context.vcaGroups ?? []).map((group) => namedCandidate(group.id, group.name, false));
+        return input.context.tracks
+            .filter((track) => track.kind === 'vca')
+            .map((track) => namedCandidate(track.id, track.name, false));
     }
     return [];
 }

@@ -430,6 +430,14 @@
 /* ── Control utilities ──────────────────────────────────────────────────── */
 /* Each shadow goes through `--tw-shadow` and Tailwind's own composition, so a focus ring utility adds to
  * the recess instead of replacing it, whichever of the two rules comes last. */
+/* A ghost key draws no edge until forced colours, where it needs the one a key has. Unprefixed, so the
+ * thicker foot of a key that is on comes after it and wins. */
+@utility daw-ghost-edge {
+    @media (forced-colors: active) {
+        border: 1px solid ButtonBorder;
+    }
+}
+
 /* An idle key: a flat face level with its sheet, told from it by the seam. */
 @utility daw-key {
     @apply daw-flush;
@@ -467,8 +475,9 @@
 }
 
 /* The lamp of a key that says by itself whether it is on: a dot before the label, dark while off so the
- * label never moves. It draws nothing on a key with no `aria-pressed`, or on one of several. `daw-lamp-over`
- * is the same lamp above the icon of the tall transport keys. Written as plain rules, which the
+ * label never moves. It draws nothing on a key with no `aria-pressed`, or on a radio or tab; a group of
+ * several that still uses `aria-pressed` keeps it, except a `DawPluginChip` marked `choice`, which has none.
+ * `daw-lamp-over` is the same lamp above the icon of the tall transport keys. Written as plain rules, which the
  * stylesheet scanner reads, in the utilities layer so that their specificity settles the gap. */
 @layer utilities {
     :is(.daw-lamp, .daw-lamp-over):is([aria-pressed], [role='switch'], [role='checkbox']) {
@@ -552,6 +561,18 @@
     }
 }
 
+/* A lit LED: the lamp in `--lamp`, seated like the bulb. */
+@utility daw-led {
+    background-color: var(--lamp, var(--color-lamp));
+    box-shadow:
+        0 0 0 1px var(--color-lamp-seat),
+        0 1px 0 1px var(--color-lamp-seat-lip),
+        0 0 4px color-mix(in srgb, var(--lamp, var(--color-lamp)) var(--lamp-glow), transparent);
+    @media (forced-colors: active) {
+        background-color: Highlight;
+    }
+}
+
 /* The image only, so the button's primary fill class stays underneath it. */
 @utility daw-brass {
     background-image:
@@ -604,6 +625,11 @@
         border: 1px solid Highlight;
         border-bottom: 3px solid Highlight;
     }
+}
+
+/* Lays a cap's line down, across a cap that travels up and down. */
+@utility daw-cap-line-lying {
+    --cap-line-turn: 180deg;
 }
 
 /* The slider's cap. The line crosses the direction of travel: `--cap-line-turn` lays it down on a standing one. */

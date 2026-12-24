@@ -156,6 +156,7 @@ export const GeneralSection = ({ prefs, update }: SectionProps): ReactElement =>
                             <span className="text-xs text-foreground">Pre-roll</span>
                             <Button
                                 variant={prefs.preRollEnabled ? 'default' : 'ghost'}
+                                aria-pressed={prefs.preRollEnabled}
                                 size="xs"
                                 onClick={() => update({ preRollEnabled: !prefs.preRollEnabled })}
                             >

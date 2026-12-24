@@ -111,7 +111,7 @@ function buildNativeStripCommands({
         if (track.soloed) {
             state.soloed = true;
         }
-        if (track.soloSafe) {
+        if (track.kind === 'master' || track.soloSafe) {
             state.soloSafe = true;
         }
         if (activeVca) {

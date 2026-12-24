@@ -84,6 +84,26 @@ describe('Fader', () => {
         expect(zeroDbTick.style.bottom).toBe('70%');
     });
 
+    it('puts a slot mark where the travel reaches its level', () => {
+        const { container } = render(
+            <Fader value={1} onChange={vi.fn()} min={0} max={FADER_MAX_GAIN} valueScale="gain" height={100} />
+        );
+        const mark = container.querySelector('[data-role="fader-scale-mark--12"]') as HTMLElement;
+        const minusTwelveDecibels = 10 ** (-12 / 20);
+
+        expect(Number.parseFloat(mark.style.bottom)).toBeCloseTo(
+            faderValueToPosition(minusTwelveDecibels, 0, FADER_MAX_GAIN, 'gain') * 100,
+            6
+        );
+    });
+
+    it('centres the cap in its box, which is centred on the value', () => {
+        render(<Fader value={0} onChange={vi.fn()} height={100} />);
+        const box = screen.getByRole('slider').querySelector('[data-role="fader-cap"]');
+
+        expect(box).toHaveClass('flex', 'items-center', 'justify-center');
+    });
+
     it('keeps half a cap of room past each end of the travel, so the cap covers no neighbour', () => {
         render(<Fader value={0} onChange={vi.fn()} height={100} />);
         const face = screen.getByRole('slider').querySelector('[data-role="fader-cap"] > div');

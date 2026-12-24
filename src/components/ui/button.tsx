@@ -7,7 +7,9 @@ import { FOCUS_ROW_CLASS_NAME, HOVER_ROW_CLASS_NAME, PICK_ONE_ROW_CLASS_NAMES } 
 import { cn } from '#/utils/Styles/cn';
 
 /** One of several (`role="radio"`): no lamp, and the label says which one is chosen. */
-const RADIO = '[&[role=radio]]:text-choice-idle [&[role=radio][aria-checked=true]]:text-choice';
+// The pointer moves the idle colour, so only the label of a key that is not chosen changes with it.
+const RADIO =
+    '[&[role=radio]]:text-choice-idle [&[role=radio]]:hover:[--color-choice-idle:var(--color-text-primary)] [&[role=radio][aria-checked=true]]:text-choice';
 /** The key states every recessed variant shares: held, pressed, checked and selected all read as on. */
 const ON_SURFACE = `active:daw-key-on aria-pressed:daw-key-on aria-checked:daw-key-on aria-selected:daw-key-on ${RADIO}`;
 const KEY_SURFACE = `daw-key hover:daw-key-hover ${ON_SURFACE}`;
@@ -17,6 +19,8 @@ const ON_TEXT = 'active:text-text-primary';
 const KEY_LABEL =
     'text-(--key-text) [--key-text:var(--color-text-secondary)] hover:[--key-text:var(--color-text-primary)] active:[--key-text:var(--color-text-primary)] aria-pressed:[--key-text:var(--color-text-primary)] aria-checked:[--key-text:var(--color-text-primary)] aria-selected:[--key-text:var(--color-text-primary)]';
 const NEUTRAL_KEY = `${KEY_LABEL} ${KEY_SURFACE}`;
+/** A `secondary` key that has something open is pressed in too, with no lamp or line. */
+const OPEN_KEY = 'aria-expanded:daw-key-on aria-expanded:[--key-text:var(--color-text-primary)]';
 const DANGER_KEY = `text-state-danger [--key-light:var(--color-state-danger)] daw-lamp-tone ${KEY_SURFACE}`;
 const FLAT = `text-text-secondary hover:bg-accent hover:text-text-primary ${ON_SURFACE} ${ON_TEXT}`;
 /** A key with no room for a lamp dot beside its icon carries the line while it is on. */
@@ -26,8 +30,8 @@ const ON_LINE =
 // The variants drawn as flat keys. A flat key has no border, so where its width comes from padding the
 // pixel a border used to take on each side is added to the padding.
 const KEY_VARIANTS = ['default', 'destructive'] as const;
-/** The variants drawn with no border, the brass key among them. */
-const FLAT_VARIANTS = [...KEY_VARIANTS, 'primary'] as const;
+/** The variants drawn with no border, the brass and ghost keys among them: a key turned on keeps its width. */
+const FLAT_VARIANTS = [...KEY_VARIANTS, 'ghost', 'ghost-danger', 'primary'] as const;
 /** The variants that can be on or off, so can carry a lamp. The brass main key never does. */
 const LAMP_VARIANTS = [...KEY_VARIANTS, 'ghost'] as const;
 
@@ -36,16 +40,16 @@ const buttonVariants = cva(
     {
         variants: {
             variant: {
-                default: NEUTRAL_KEY,
+                default: `${NEUTRAL_KEY} ${OPEN_KEY}`,
                 /** One choice in a `DawKeySlot`, and meaningless outside one; `Button` adds both of its looks. */
                 segment: '',
                 /** A full-width line in a list; its selected and resting looks are added by `Button`. */
                 row: `w-full justify-start text-left whitespace-normal focus-visible:ring-0 focus-visible:outline-solid ${FOCUS_ROW_CLASS_NAME}`,
-                'ghost-danger': `border border-transparent text-text-secondary hover:text-state-danger active:text-state-danger ${ON_SURFACE}`,
+                'ghost-danger': `daw-ghost-edge text-text-secondary hover:text-state-danger active:text-state-danger ${ON_SURFACE}`,
                 primary:
                     'bg-primary daw-brass text-primary-foreground hover:daw-brass-hover active:daw-brass-pressed enabled:aria-pressed:daw-brass-pressed disabled:daw-flush disabled:bg-surface-inset disabled:bg-none disabled:text-text-secondary disabled:opacity-100',
                 destructive: DANGER_KEY,
-                ghost: `border border-transparent ${FLAT}`,
+                ghost: `daw-ghost-edge ${FLAT}`,
                 link: 'text-text-secondary underline decoration-text-tertiary underline-offset-2 hover:text-text-primary hover:decoration-current',
                 bare: '',
             },
@@ -69,8 +73,6 @@ const buttonVariants = cva(
             grow: { true: 'min-w-0 flex-1' },
         },
         compoundVariants: [
-            // The ghost looks draw a border, which takes one of the 14 pixels at each side.
-            { variant: ['ghost', 'ghost-danger'], size: 'default', class: 'px-[13px]' },
             { variant: [...FLAT_VARIANTS], size: 'xs', class: 'px-[7px]' },
             { variant: [...FLAT_VARIANTS], size: 'sm', class: 'px-[9px]' },
             { variant: [...LAMP_VARIANTS], size: ['default', 'xs', 'sm'], class: 'daw-lamp' },
