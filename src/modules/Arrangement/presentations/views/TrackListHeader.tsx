@@ -63,7 +63,7 @@ export const TrackListHeader = ({ height, onAddChord }: TrackListHeaderProps): R
                 <Row gap={2} className="mr-auto @max-[188px]/track-band:gap-1">
                     {/* Narrow, the title keeps the width of the options key that lies over it, so
                         that key never reaches the alert. */}
-                    <strong className="truncate text-[13px] font-semibold text-text-primary @max-[188px]/track-band:min-w-[34px] @max-[156px]/track-band:min-w-6">
+                    <strong className="truncate text-[13px] leading-[1.3] font-semibold text-text-primary @max-[188px]/track-band:min-w-[34px] @max-[156px]/track-band:min-w-6">
                         Tracks
                     </strong>
                     <MasterFreezeAlert />
