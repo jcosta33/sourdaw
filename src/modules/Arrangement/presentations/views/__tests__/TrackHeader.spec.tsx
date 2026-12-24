@@ -8,6 +8,7 @@ import { preferencesStore } from '#/modules/Preferences/stores';
 import { setTrackHeight } from '#/modules/Preferences/useCases';
 
 // Import mocked functions
+import { stylesheetRules } from '../../../../../styles/testing/mainStylesheetRules';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { defaultTrackState, trackStore } from '../../../stores/trackStore';
 import { toggleFolderCollapse } from '../../../useCases/folder/toggleFolderCollapse';
@@ -199,6 +200,56 @@ describe('TrackHeader', () => {
     it('marks a hidden folder row as hidden', () => {
         renderWithTooltip(<TrackHeader track={{ ...mockFolderTrack, hidden: true }} isSelected={false} />);
         expect(screen.getByTestId('track-hidden-badge')).toHaveTextContent('Hidden');
+    });
+
+    it('draws a glyph inside the Frozen, out-of-date, freeze error and Hidden marks', () => {
+        const stale = { ...mockTrack, frozen: true, hidden: true, freezeState: { status: 'stale' as const } };
+        const { unmount } = renderWithTooltip(<TrackHeader track={stale} isSelected={false} />);
+        for (const mark of [
+            screen.getByRole('img', { name: 'Frozen' }),
+            screen.getByRole('img', { name: 'Freeze out of date' }),
+            screen.getByTestId('track-hidden-badge'),
+        ]) {
+            expect(mark.querySelector('svg')).toBeInTheDocument();
+        }
+        unmount();
+
+        renderWithTooltip(
+            <TrackHeader track={{ ...mockTrack, freezeState: { status: 'error' } }} isSelected={false} />
+        );
+        expect(screen.getByTestId('track-freeze-error-badge').querySelector('svg')).toBeInTheDocument();
+    });
+
+    it('stands a colour strip down the whole height of a channel row', () => {
+        renderWithTooltip(<TrackHeader track={mockTrack} isSelected={false} />);
+
+        const strip = getHeader('Test Track').querySelector('.track-row-strip');
+
+        expect(strip).toHaveAttribute('aria-hidden', 'true');
+        expect(strip).toHaveClass('w-0.5', 'self-stretch');
+    });
+
+    it.each([
+        ['channel', mockTrack, 'Test Track', 2],
+        ['folder', mockFolderTrack, 'Folder Track', 1],
+    ])('draws More on a selected %s row where the pointer cannot hover, and only there', (_row, track, name, rules) => {
+        const drawing = stylesheetRules().filter(
+            (rule) =>
+                rule.conditional.includes('@media (hover: none)') &&
+                rule.selector.endsWith('[data-more]') &&
+                rule.declarations.some(({ property, value }) => property === 'opacity' && value === '1') &&
+                rule.declarations.some(({ property, value }) => property === 'width' && value === '1.25rem')
+        );
+        const drawnFor = (selected: boolean) => {
+            const { unmount } = renderWithTooltip(<TrackHeader track={track} isSelected={selected} />);
+            const more = within(getHeader(name)).getByRole('button', { name: `More actions for ${name}` });
+            const count = drawing.filter((rule) => more.closest('[data-more]')!.matches(rule.selector)).length;
+            unmount();
+            return count;
+        };
+
+        expect(drawnFor(true)).toBe(rules);
+        expect(drawnFor(false)).toBe(0);
     });
 
     it('should render folder track differently', () => {

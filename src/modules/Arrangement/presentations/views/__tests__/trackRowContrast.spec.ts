@@ -44,17 +44,46 @@ const oklabLightness = ([red, green, blue]: Rgba): number => {
     return 0.2104542553 * long + 0.793617785 * medium - 0.0040720468 * short;
 };
 
+/** The background `main.css` gives one rule. */
+const backgroundOf = (selector: string): string => {
+    const background = stylesheetRules()
+        .find((rule) => rule.selector === selector)
+        ?.declarations.find(({ property }) => property === 'background')?.value;
+    if (background === undefined) {
+        throw new Error(`${selector} has no background`);
+    }
+    return background.replace(/\s+/gu, ' ');
+};
+
+/** The token a row's ground is, at rest and under the pointer. */
+const groundToken = (selector: string): string => {
+    const name = /^var\((--[\w-]+)\)$/u.exec(backgroundOf(selector))?.[1];
+    if (name === undefined) {
+        throw new Error(`${selector} is not grounded on one token`);
+    }
+    return name;
+};
+
+/** The tokens the colour strip is mixed and bounded by, as `main.css` draws it. */
+const stripTokens = (): { weight: string; base: string; min: string; max: string } => {
+    const strip =
+        /oklch\( from color-mix\( in oklab, var\(--track-color, var\(--color-text-tertiary\)\) var\((?<weight>--[\w-]+)\), var\((?<base>--[\w-]+)\) \) clamp\(var\((?<min>--[\w-]+)\), l, var\((?<max>--[\w-]+)\)\) c h \)/u.exec(
+            backgroundOf('.track-row-strip')
+        )?.groups;
+    if (!strip?.weight || !strip.base || !strip.min || !strip.max) {
+        throw new Error('the colour strip is not mixed from its colour and four tokens');
+    }
+    return { weight: strip.weight, base: strip.base, min: strip.min, max: strip.max };
+};
+
 /** The mix of the track colour, and the lightness the strip is then held within, from the tokens. */
 const stripMix = (theme: Theme, color: Rgba): Rgba =>
-    mixOklab(color, share(theme, '--track-strip-weight'), token(theme, '--color-track-strip-mix'));
+    mixOklab(color, share(theme, stripTokens().weight), token(theme, stripTokens().base));
 
 const stripLightness = (theme: Theme, color: Rgba): number =>
     Math.min(
-        Math.max(
-            oklabLightness(stripMix(theme, color)),
-            Number.parseFloat(readThemeToken(theme, '--track-strip-min-lightness'))
-        ),
-        Number.parseFloat(readThemeToken(theme, '--track-strip-max-lightness'))
+        Math.max(oklabLightness(stripMix(theme, color)), Number.parseFloat(readThemeToken(theme, stripTokens().min))),
+        Number.parseFloat(readThemeToken(theme, stripTokens().max))
     );
 
 const stripInk = (theme: Theme, color: Rgba): Rgba => {
@@ -67,15 +96,7 @@ const contrast = (a: Rgba, b: Rgba): number => {
     return (lighter + 0.05) / (darker + 0.05);
 };
 
-const selectedBackground = (): string => {
-    const background = stylesheetRules()
-        .find((rule) => rule.selector === '.track-row-ground[data-selected]')
-        ?.declarations.find(({ property }) => property === 'background')?.value;
-    if (background === undefined) {
-        throw new Error('the selected track row has no background');
-    }
-    return background.replace(/\s+/gu, ' ');
-};
+const selectedBackground = (): string => backgroundOf('.track-row-ground[data-selected]');
 
 /** The tokens the selected row's wash starts from, as `main.css` draws it. */
 const washStartTokens = (): { weight: string; base: string; floor: string } => {
@@ -111,8 +132,8 @@ const washEndToken = (): string => {
 
 /** Every ground a row puts its text and marks on: at rest, under the pointer and across the wash. */
 const grounds = (theme: Theme, color: Rgba): Rgba[] => [
-    token(theme, '--color-surface-panel'),
-    token(theme, '--color-surface-raised'),
+    token(theme, groundToken('.track-row-ground')),
+    token(theme, groundToken('.track-row-ground:hover')),
     washGround(theme, color),
     token(theme, washEndToken()),
 ];
@@ -131,6 +152,19 @@ describe('the selected track row', () => {
             weight: '--track-wash-weight',
             base: '--color-track-wash-base',
             floor: '--track-wash-min-lightness',
+        });
+    });
+
+    it('grounds a row on the panel at rest and the raised surface under the pointer, and mixes its strip', () => {
+        expect([groundToken('.track-row-ground'), groundToken('.track-row-ground:hover')]).toEqual([
+            '--color-surface-panel',
+            '--color-surface-raised',
+        ]);
+        expect(stripTokens()).toEqual({
+            weight: '--track-strip-weight',
+            base: '--color-track-strip-mix',
+            min: '--track-strip-min-lightness',
+            max: '--track-strip-max-lightness',
         });
     });
 
