@@ -66,7 +66,7 @@ const VoiceSetupAffordance = ({ status, onEnableVoice }: VoiceSetupAffordancePro
                 align="center"
                 sideOffset={8}
                 aria-label="Voice input setup"
-                className="daw-floating-surface w-[260px] p-0 overflow-y-auto rounded-xl"
+                className="daw-floating-surface w-[260px] p-0 overflow-y-auto"
             >
                 <div className="px-3 pt-3 pb-2 border-b border-border/50 bg-surface-raised/50">
                     <span className="text-xs font-semibold text-foreground">Voice Input</span>
