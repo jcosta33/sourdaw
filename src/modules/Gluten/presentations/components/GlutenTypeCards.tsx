@@ -20,7 +20,8 @@ export const GlutenTypeCards = ({
         <div
             role="group"
             aria-label="Primary topology"
-            className="grid grid-cols-2 gap-0.5 py-0.5 @[33rem]:grid-cols-4"
+            // Equal rows, so the cards stay one height when two by two and one description takes two lines.
+            className="grid auto-rows-fr grid-cols-2 gap-0.5 py-0.5 @[33rem]:grid-cols-4"
         >
             {TOPOLOGIES.map((topology) => {
                 const meta = TOPOLOGY_META[topology];
@@ -36,7 +37,9 @@ export const GlutenTypeCards = ({
                         title={meta.detail}
                         onClick={() => onChoose(topology)}
                         className={cn(
-                            'flex min-h-20 min-w-0 cursor-pointer flex-col items-start gap-1 rounded-md px-[11px] pt-[9px] pb-1.5 text-left select-none',
+                            'flex min-w-0 cursor-pointer flex-col items-start gap-1 rounded-md px-[11px] py-2.5 text-left select-none',
+                            // Four across they are a set height, with room for two lines.
+                            '@[33rem]:min-h-20 @[33rem]:pt-[9px] @[33rem]:pb-1.5',
                             'focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring',
                             active
                                 ? PICK_ONE_ROW_CLASS_NAMES.selected
