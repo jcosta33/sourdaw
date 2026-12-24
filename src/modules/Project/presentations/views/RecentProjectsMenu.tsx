@@ -14,7 +14,6 @@ import {
 } from 'lucide-react';
 
 import { DawKeycap } from '#/components/daw/DawKeycap';
-import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import {
     DropdownMenu,
@@ -220,22 +219,24 @@ export const RecentProjectsMenu = (): ReactElement => {
                     <DropdownMenuSeparator className={SEPARATOR_CLASS} />
 
                     {/* ── Save & Export ── */}
-                    <DropdownMenuItem className={cn(ITEM_CLASS, 'justify-between')} onSelect={handleSave}>
-                        <Row as="span" gap={2}>
-                            <Save className="size-3 text-muted-foreground" aria-hidden="true" />
-                            Save
-                        </Row>
-                        <DawKeycap compact className="border-transparent bg-transparent px-0 text-muted-foreground/60">
+                    <DropdownMenuItem className={ITEM_CLASS} onSelect={handleSave}>
+                        <Save className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
+                        <span>Save</span>
+                        <DawKeycap
+                            compact
+                            className="ml-auto border-transparent bg-transparent px-0 text-muted-foreground/60"
+                        >
                             ⌘S
                         </DawKeycap>
                     </DropdownMenuItem>
 
-                    <DropdownMenuItem className={cn(ITEM_CLASS, 'justify-between')} onSelect={handleExportAudio}>
-                        <Row as="span" gap={2}>
-                            <Music className="size-3 text-muted-foreground" aria-hidden="true" />
-                            Export Audio…
-                        </Row>
-                        <DawKeycap compact className="border-transparent bg-transparent px-0 text-muted-foreground/60">
+                    <DropdownMenuItem className={ITEM_CLASS} onSelect={handleExportAudio}>
+                        <Music className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
+                        <span>Export Audio…</span>
+                        <DawKeycap
+                            compact
+                            className="ml-auto border-transparent bg-transparent px-0 text-muted-foreground/60"
+                        >
                             ⌘⇧E
                         </DawKeycap>
                     </DropdownMenuItem>
