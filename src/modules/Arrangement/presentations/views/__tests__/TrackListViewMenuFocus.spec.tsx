@@ -32,7 +32,6 @@ vi.mock('../TrackHeader/InlineTrackName', () => ({
     InlineTrackName: ({ track }: { track: Track }) => <span>{track.name}</span>,
 }));
 vi.mock('../TrackHeader/ResizeHandle', () => ({ ResizeHandle: () => null }));
-vi.mock('../TrackHeader/InputSelector', () => ({ InputSelector: () => null }));
 vi.mock('../TrackHeader/TrackLevelIndicator', () => ({ TrackLevelIndicator: () => null }));
 vi.mock('../TrackHeader/LevainLoadingSpinner', () => ({ LevainLoadingSpinner: () => null }));
 
@@ -234,6 +233,39 @@ describe('TrackListView focus after a header menu removes its row', () => {
         within(getRow('b')).getAllByRole('button')[0]!.focus();
         finishRemoval(rerender, (tracks) => tracks.filter((track) => track.id !== 'b'));
         expect(document.activeElement).toBe(getRow('c'));
+    });
+
+    it.each([
+        ['Shift+F10', { key: 'F10', shiftKey: true }],
+        ['the menu key', { key: 'ContextMenu' }],
+    ])('opens the row menu on the row from %s, and hands focus back when it closes', (_case, press) => {
+        renderList(threeTracks());
+        const row = getRow('b');
+        const anchor = row.querySelector<HTMLElement>('[data-track-menu-anchor]')!;
+        vi.spyOn(anchor, 'getBoundingClientRect').mockReturnValue(new DOMRect(8, 40, 200, 40));
+        row.focus();
+
+        fireEvent.keyDown(row, press);
+
+        const menu = screen.getByRole('menu');
+        expect([menu.style.left, menu.style.top]).toEqual(['8px', '80px']);
+        expect(menu).toContainElement(document.activeElement as HTMLElement);
+        fireEvent.keyDown(menu, { key: 'Escape' });
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+        expect(document.activeElement).toBe(row);
+    });
+
+    it('hands focus back to the More button that opened the menu', () => {
+        renderList(threeTracks());
+        const more = within(getRow('b')).getByRole('button', { name: 'More actions for Track b' });
+        more.focus();
+
+        fireEvent.click(more);
+
+        const menu = screen.getByRole('menu');
+        expect(menu).toContainElement(document.activeElement as HTMLElement);
+        fireEvent.keyDown(menu, { key: 'Escape' });
+        expect(document.activeElement).toBe(more);
     });
 
     it('leaves focus alone when a row is removed while focus rests outside the list', async () => {

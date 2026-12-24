@@ -7,6 +7,7 @@ import {
     type TrackRenderModel,
 } from '../../../models/TimelineRenderModel';
 import { createCanvasRenderer } from '../createCanvasRenderer';
+import { getPlayheadShape } from '../playheadShape';
 import { readTimelinePalette } from '../timelinePalette';
 
 type DrawClipMock = (
@@ -225,17 +226,44 @@ describe('createCanvasRenderer', () => {
         expect(ctx.restore).toHaveBeenCalledTimes(2);
     });
 
-    it('draws the playhead at the viewport-derived pixel position in the lit ink, after everything else', () => {
+    it('draws the playhead at the viewport-derived pixel position in its own ink, after everything else', () => {
         const renderer = createCanvasRenderer(canvas);
         renderer.resize(400, 200);
         renderer.render(createTestModel({ playheadPosition: 10, viewportStartBeat: 2, scrollY: 30 }));
 
         // x = (10 - 2) * 20 = 160, in screen space whatever the scroll.
-        const { lit } = readTimelinePalette();
-        expect(fillRectLog.at(-1)).toEqual({ fillStyle: lit.css, x: 160, y: 0, w: 1, h: 200 });
+        const { playhead } = readTimelinePalette();
+        expect(fillRectLog.at(-1)).toEqual({ fillStyle: playhead.css, x: 160, y: 0, w: 1, h: 200 });
         // The line only: no head is drawn over the lanes.
         expect(ctx.moveTo).not.toHaveBeenCalled();
         expect(ctx.fill).not.toHaveBeenCalled();
+    });
+
+    it.each([1, 2])('lays the glow columns beside the playhead line, under it, at %d device px to one', (dpr) => {
+        Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: dpr });
+        const columns: { x: number; width: number; alpha: number }[] = [];
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(400, 200);
+        const { playheadGlow } = readTimelinePalette();
+        vi.mocked(ctx.fillRect).mockImplementation((x, y, width, height) => {
+            if (ctx.fillStyle === playheadGlow.css && y === 0 && height === 200) {
+                columns.push({ x: x * dpr, width: width * dpr, alpha: ctx.globalAlpha });
+            }
+            fillRectLog.push({ fillStyle: String(ctx.fillStyle), x, y, w: width, h: height });
+        });
+
+        renderer.render(createTestModel({ playheadPosition: 10, viewportStartBeat: 2 }));
+
+        const { thickness, glow } = getPlayheadShape(dpr);
+        const left = 160 * dpr;
+        expect(columns).toEqual(
+            glow.flatMap((alpha, column) => [
+                { x: left - column - 1, width: 1, alpha },
+                { x: left + thickness + column, width: 1, alpha },
+            ])
+        );
+        expect(fillRectLog.at(-1)!.fillStyle).toBe(readTimelinePalette().playhead.css);
+        expect(ctx.globalAlpha).toBe(1);
     });
 
     it('draws bar lines in the stronger grid ink and beat lines in the quieter one', () => {
@@ -249,42 +277,20 @@ describe('createCanvasRenderer', () => {
         expect(linesIn(gridBeat.css).slice(0, 3)).toEqual([20, 40, 60]);
     });
 
-    it('draws the loop region from loopStart/loopEnd pixel bounds only while the transport is looping', () => {
+    it('draws nothing in the canvas for the loop range of a looping project', () => {
         const renderer = createCanvasRenderer(canvas);
         renderer.resize(400, 200);
-        const { lit, textTertiary } = readTimelinePalette();
-        const region = () => fillRectLog.find((entry) => entry.w === 80);
-        const strokeAlphas: number[] = [];
-        vi.mocked(ctx.stroke).mockImplementation(() => {
-            strokeAlphas.push(ctx.globalAlpha);
-            strokeLog.push(String(ctx.strokeStyle));
-        });
 
         mocks.transport = { isLooping: false, loopStart: 4, loopEnd: 8 };
-        renderer.render(createTestModel({ playheadPosition: 999 }));
-        expect(ctx.setLineDash).not.toHaveBeenCalled();
-        expect(region()).toBeUndefined();
+        renderer.render(createTestModel({ playheadPosition: 10 }));
+        const notLooping = fillRectLog.splice(0);
 
         mocks.transport = { isLooping: true, loopStart: 4, loopEnd: 8 };
-        renderer.render(createTestModel({ playheadPosition: 999 }));
-        // x1 = 4 * 20 = 80, x2 = 8 * 20 = 160. The ends are dashed and the range between is not filled.
-        expect(region()).toBeUndefined();
-        expect(ctx.setLineDash).toHaveBeenCalledWith([4, 4]);
-        expect(strokeLog).toEqual([textTertiary.css]);
-        expect(strokeAlphas).toEqual([0.4]);
-        expect(vi.mocked(ctx.moveTo).mock.calls).toEqual(
-            expect.arrayContaining([
-                [80, 0],
-                [160, 0],
-            ])
-        );
-        expect(vi.mocked(ctx.lineTo).mock.calls).toEqual(
-            expect.arrayContaining([
-                [80, 200],
-                [160, 200],
-            ])
-        );
-        expect(fillRectLog.filter((entry) => entry.fillStyle === lit.css).map((entry) => entry.w)).toEqual([1, 1]);
+        renderer.render(createTestModel({ playheadPosition: 10 }));
+
+        expect(fillRectLog).toEqual(notLooping);
+        expect(ctx.setLineDash).not.toHaveBeenCalled();
+        expect(ctx.stroke).not.toHaveBeenCalled();
     });
 
     it('marks a selected row with a top and a bottom line and leaves its ground as the lane', () => {
@@ -326,9 +332,9 @@ describe('createCanvasRenderer', () => {
         renderer.resize(400, 200);
         renderer.render(createTestModel({ tracks, selectedTrackId: 'f0', playheadPosition: 999 }));
 
-        const { folderRow } = readTimelinePalette();
+        const { folderLane } = readTimelinePalette();
         const folderFills = fillRectLog.filter((entry) => entry.w === 400 && entry.y === 80 && entry.h === 60);
-        expect(folderFills.map((entry) => entry.fillStyle)).toEqual([folderRow.css]);
+        expect(folderFills.map((entry) => entry.fillStyle)).toEqual([folderLane.css]);
         expect(fillTextLog.some((entry) => entry.text === 'DRUMS BUS')).toBe(true);
     });
 

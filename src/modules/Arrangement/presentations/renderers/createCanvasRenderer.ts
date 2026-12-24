@@ -1,5 +1,3 @@
-import { transportStore } from '#/modules/Transport/stores';
-
 import { type TimelineRenderer } from '../../models/RendererBackend';
 import { type TimelineRenderModel } from '../../models/TimelineRenderModel';
 import {
@@ -14,13 +12,13 @@ import { takeLaneStore } from '../../stores/takeLaneStore';
 import { drawClip } from './clipDrawing';
 import { CLIP_LABEL_FONT, fitClipLabel } from './clipLabel';
 import { forEachInlineAutomationSegment, inlineAutomationColor } from './inlineAutomationEnvelope';
+import { getPlayheadShape } from './playheadShape';
 import { getTimelineGridLines } from './timelineGrid';
 import {
     COMP_REGION_ALPHA,
     EMPTY_TRACK_HINT,
     findEmptyHintTrackId,
     folderRowTitle,
-    LOOP_EDGE_ALPHA,
     SELECTED_ROW_LINE_ALPHA,
     SELECTED_ROW_LINE_CSS_PX,
     TAKE_BORDER_ALPHA,
@@ -50,7 +48,6 @@ export function createCanvasRenderer(canvas: HTMLCanvasElement): TimelineRendere
         ctx.clip();
         ctx.translate(0, -model.scrollY);
         drawRows(ctx, model, palette, width, height, dpr);
-        drawLoopRegion(ctx, model, palette, height);
         drawGrid(ctx, model, palette, width, height, dpr);
         drawClips(ctx, model, palette, width, height);
         drawInlineAutomation(ctx, model, palette, width, height);
@@ -144,7 +141,7 @@ function drawRows(
         }
         const isFolder = track.kind === 'folder';
 
-        ctx.fillStyle = isFolder ? palette.folderRow.css : palette.lane.css;
+        ctx.fillStyle = isFolder ? palette.folderLane.css : palette.lane.css;
         ctx.fillRect(0, top, width, track.height);
         if (track.id === model.selectedTrackId) {
             drawSelectedRowLines(ctx, model, palette, { width, top, bottom: top + track.height, dpr });
@@ -291,10 +288,20 @@ function drawPlayhead(
     dpr: number
 ): void {
     const { playheadPosition, viewportStartBeat, pixelsPerBeat } = model;
-    const x = Math.round((playheadPosition - viewportStartBeat) * pixelsPerBeat * dpr) / dpr;
+    // Whole device pixels, so the line and each column of its glow stay sharp.
+    const left = Math.round((playheadPosition - viewportStartBeat) * pixelsPerBeat * dpr);
+    const { thickness, glow } = getPlayheadShape(dpr);
 
-    ctx.fillStyle = palette.lit.css;
-    ctx.fillRect(x, 0, 1, height);
+    ctx.fillStyle = palette.playheadGlow.css;
+    for (let index = 0; index < glow.length; index++) {
+        ctx.globalAlpha = glow[index]!;
+        ctx.fillRect((left - index - 1) / dpr, 0, 1 / dpr, height);
+        ctx.fillRect((left + thickness + index) / dpr, 0, 1 / dpr, height);
+    }
+    ctx.globalAlpha = 1;
+
+    ctx.fillStyle = palette.playhead.css;
+    ctx.fillRect(left / dpr, 0, thickness / dpr, height);
 }
 
 function drawTakeLanes(
@@ -347,33 +354,4 @@ function drawTakeLanes(
             fillWithAlpha(ctx, palette.comp.css, COMP_REGION_ALPHA, x, trackY, w, h);
         }
     }
-}
-
-function drawLoopRegion(
-    ctx: CanvasRenderingContext2D,
-    model: TimelineRenderModel,
-    palette: TimelinePalette,
-    viewportHeight: number
-): void {
-    const transport = transportStore.value;
-    if (!transport?.isLooping) {
-        return;
-    }
-
-    const { pixelsPerBeat, viewportStartBeat, scrollY } = model;
-    const x1 = (transport.loopStart - viewportStartBeat) * pixelsPerBeat;
-    const x2 = (transport.loopEnd - viewportStartBeat) * pixelsPerBeat;
-
-    ctx.globalAlpha = LOOP_EDGE_ALPHA;
-    ctx.strokeStyle = palette.textTertiary.css;
-    ctx.lineWidth = 1;
-    ctx.setLineDash([4, 4]);
-    ctx.beginPath();
-    ctx.moveTo(x1, scrollY);
-    ctx.lineTo(x1, scrollY + viewportHeight);
-    ctx.moveTo(x2, scrollY);
-    ctx.lineTo(x2, scrollY + viewportHeight);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.globalAlpha = 1;
 }

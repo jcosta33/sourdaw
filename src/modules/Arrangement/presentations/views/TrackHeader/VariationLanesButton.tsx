@@ -10,15 +10,9 @@ type VariationLanesButtonProps = {
     trackName: string;
     pressed: boolean;
     onToggle: () => void;
-    className: string;
 };
 
-export const VariationLanesButton = ({
-    trackName,
-    pressed,
-    onToggle,
-    className,
-}: VariationLanesButtonProps): ReactElement => (
+export const VariationLanesButton = ({ trackName, pressed, onToggle }: VariationLanesButtonProps): ReactElement => (
     <Tooltip>
         <TooltipTrigger asChild>
             <Button
@@ -28,8 +22,8 @@ export const VariationLanesButton = ({
                 aria-label={`Variation lanes for ${trackName}`}
                 aria-pressed={pressed}
                 className={cn(
-                    pressed ? 'bg-accent-gold/20 text-accent-gold' : 'text-muted-foreground hover:text-foreground',
-                    className
+                    'size-5',
+                    pressed ? 'bg-accent-gold/20 text-accent-gold' : 'text-muted-foreground hover:text-foreground'
                 )}
                 onClick={(event) => {
                     event.stopPropagation();

@@ -8,6 +8,7 @@ export const TIMELINE_TEST_TOKENS = {
     '--color-timeline-grid-bar': '#303132',
     '--color-timeline-grid-beat': '#404142',
     '--color-timeline-row-line': '#505152',
+    '--color-timeline-folder-lane': '#606162',
     '--color-lit': '#f0c080',
     '--surface-plate-top': '#181614',
     '--surface-base': '#121110',
@@ -19,6 +20,9 @@ export const TIMELINE_TEST_TOKENS = {
     '--color-accent-lavender': '#a898c4',
     '--color-accent-cyan': '#80b8c4',
     '--color-state-play': '#50b878',
+    '--color-playhead': '#f8e0b0',
+    '--color-playhead-glow': 'rgba(224, 160, 88, 0.45)',
+    '--color-clip-name': '#f4e8d8',
 } as const;
 
 export function applyTimelineTestTokens(): void {

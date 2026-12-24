@@ -106,6 +106,10 @@ test.describe('Overdub toggle (armed MIDI track)', () => {
         await add_track(page, 'MIDI');
         // Arm the track so the overdub control appears.
         const track_list = page.getByRole('grid', { name: /Track list/i });
+        await track_list
+            .getByRole('button', { name: /^Mute / })
+            .first()
+            .hover();
         await track_list.getByRole('button', { name: /^Arm / }).first().click();
     });
 

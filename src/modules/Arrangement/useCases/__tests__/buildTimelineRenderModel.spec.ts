@@ -948,7 +948,7 @@ describe('buildTimelineRenderModel — track visibility', () => {
         expect(ids).not.toContain('child');
     });
 
-    it('uses the folder height (26) for folder tracks and the track height otherwise', () => {
+    it('uses the folder height (27) for folder tracks and the track height otherwise', () => {
         seedStores({
             tracks: [
                 {
@@ -970,7 +970,7 @@ describe('buildTimelineRenderModel — track visibility', () => {
             ],
         });
         const model = buildTimelineRenderModel();
-        expect(model.tracks.find((t) => t.id === 'f')?.height).toBe(26);
+        expect(model.tracks.find((t) => t.id === 'f')?.height).toBe(27);
         expect(model.tracks.find((t) => t.id === 'm')?.height).toBe(48);
     });
 });
@@ -1024,7 +1024,7 @@ describe('buildTimelineRenderModel — variation lane rows', () => {
         try {
             const hidden = buildTimelineRenderModel();
             expect(hidden.tracks[0]?.automationLanes).toBeUndefined();
-            expect(getRenderedTrackTops(hidden.tracks)).toEqual([0, 112, 138]);
+            expect(getRenderedTrackTops(hidden.tracks)).toEqual([0, 112, 139]);
 
             toggleInlineAutomation();
             const shown = buildTimelineRenderModel();
@@ -1032,7 +1032,7 @@ describe('buildTimelineRenderModel — variation lane rows', () => {
             expect(shown.tracks[0]?.variationLanes).toEqual(hidden.tracks[0]?.variationLanes);
             expect(shown.tracks[0]?.automationLanes?.map((lane) => lane.id)).toEqual(['pan']);
             expect(shown.tracks[1]?.automationLanes).toBeUndefined();
-            expect(getRenderedTrackTops(shown.tracks)).toEqual([0, 152, 178]);
+            expect(getRenderedTrackTops(shown.tracks)).toEqual([0, 152, 179]);
             const readPan = shown.tracks[0]?.automationLanes?.[0]?.valueAtBeat;
             expect(readPan?.(3)).toBe(-0.75);
 
@@ -1072,7 +1072,7 @@ describe('buildTimelineRenderModel — variation lane rows', () => {
         const { tracks } = buildTimelineRenderModel();
 
         expect(tracks[0]!.variationLanes).toBeUndefined();
-        expect(getRenderedTrackTops(tracks)).toEqual([0, 26]);
+        expect(getRenderedTrackTops(tracks)).toEqual([0, 27]);
     });
 
     it('reprojects stored row heights and clip hit targets when only the display mode changes', () => {
@@ -1094,27 +1094,27 @@ describe('buildTimelineRenderModel — variation lane rows', () => {
         seedStores({ tracks: fixture });
 
         const { tracks: normal } = buildTimelineRenderModel();
-        expect(normal.map(({ height }) => height)).toEqual([26, 80, 48]);
+        expect(normal.map(({ height }) => height)).toEqual([27, 80, 48]);
 
         preferencesStoreMock.value = { trackHeight: 'compact' };
         const { tracks: compact } = buildTimelineRenderModel();
-        expect(compact.map(({ height }) => height)).toEqual([26, 50, 30]);
-        expect(getRenderedTrackTops(compact)).toEqual([0, 26, 100]);
+        expect(compact.map(({ height }) => height)).toEqual([27, 50, 30]);
+        expect(getRenderedTrackTops(compact)).toEqual([0, 27, 101]);
         expect(hitTestClip(4 * 12, 86)).toEqual({ trackId: 'upper', clipId: 'alt-clip' });
         expect(hitTestClip(10 * 12, 110)).toEqual({ trackId: 'lower', clipId: 'main-clip' });
 
         preferencesStoreMock.value = { trackHeight: 'large' };
         const { tracks: large } = buildTimelineRenderModel();
-        expect(large.map(({ height }) => height)).toEqual([26, 120, 72]);
-        expect(getRenderedTrackTops(large)).toEqual([0, 26, 170]);
+        expect(large.map(({ height }) => height)).toEqual([27, 120, 72]);
+        expect(getRenderedTrackTops(large)).toEqual([0, 27, 171]);
         expect(hitTestClip(4 * 12, 156)).toEqual({ trackId: 'upper', clipId: 'alt-clip' });
         expect(hitTestClip(10 * 12, 180)).toEqual({ trackId: 'lower', clipId: 'main-clip' });
         expect(trackStoreMock.value?.tracks).toBe(fixture);
         expect(fixture.map(({ height }) => height)).toEqual([64, 80, 48]);
 
         const { tracks: forcedNormal } = buildTimelineRenderModel(undefined, 'normal');
-        expect(forcedNormal.map(({ height }) => height)).toEqual([26, 80, 48]);
-        expect(buildTimelineRenderModel().tracks.map(({ height }) => height)).toEqual([26, 120, 72]);
+        expect(forcedNormal.map(({ height }) => height)).toEqual([27, 80, 48]);
+        expect(buildTimelineRenderModel().tracks.map(({ height }) => height)).toEqual([27, 120, 72]);
     });
 });
 

@@ -1,4 +1,4 @@
-import { type FocusEvent, type PointerEvent, type ReactElement } from 'react';
+import { type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactElement } from 'react';
 
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 
@@ -11,6 +11,7 @@ import {
 import { type Track } from '../../models/Track';
 
 import { TrackHeader } from './TrackHeader';
+import { openTrackMenu } from './TrackHeader/openTrackMenu';
 
 type TrackListRowProps = {
     track: Track;
@@ -42,6 +43,27 @@ function handleNamePointerMove(event: PointerEvent<HTMLDivElement>): void {
     }
 }
 
+/**
+ * The row is the tab stop and the track menu sits inside it, so the browser's own keyboard menu press
+ * never reaches that menu.
+ */
+function handleMenuKey(event: KeyboardEvent<HTMLDivElement>): void {
+    const asksForMenu = event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey);
+    if (!asksForMenu || event.target !== event.currentTarget) {
+        return;
+    }
+
+    const anchor = event.currentTarget.querySelector('[data-track-menu-anchor]');
+    if (anchor) {
+        event.preventDefault();
+        openTrackMenu(anchor);
+    }
+}
+
+/** Name of one lane under a track, on the row's own sheet and lined up with the track's name. */
+const SUB_ROW_CLASS =
+    'box-border flex items-center overflow-hidden border-b border-recess-cut bg-surface-panel pl-[14px] pr-[9px] text-[11px] text-text-tertiary';
+
 function TrackVariationRows({ track }: { track: Track }): ReactElement | null {
     if (getVariationLaneCount(track) === 0) {
         return null;
@@ -53,7 +75,7 @@ function TrackVariationRows({ track }: { track: Track }): ReactElement | null {
                 <div
                     key={alternative.id}
                     data-testid="variation-lane-row"
-                    className="box-border flex items-center overflow-hidden border-t border-border/20 bg-surface-well/60 px-3 text-[10px] text-muted-foreground"
+                    className={SUB_ROW_CLASS}
                     style={{ height: VARIATION_LANE_HEIGHT }}
                 >
                     <span className="truncate">{alternative.name}</span>
@@ -83,6 +105,7 @@ export function TrackListRow({
                     aria-selected={isSelected}
                     draggable
                     onFocus={handleNameFocus}
+                    onKeyDown={handleMenuKey}
                     onPointerMove={handleNamePointerMove}
                     onDragStart={(event) => {
                         event.dataTransfer.setData('text/plain', track.id);
@@ -114,7 +137,7 @@ export function TrackListRow({
                             role="gridcell"
                             data-testid="inline-automation-lane-row"
                             data-automation-lane-id={lane.id}
-                            className="box-border flex items-center overflow-hidden border-t border-border/20 bg-surface-well px-3 text-[10px] text-muted-foreground"
+                            className={SUB_ROW_CLASS}
                             style={{ height: AUTOMATION_SUB_LANE_HEIGHT }}
                         >
                             <span className="truncate">{lane.parameterName}</span>

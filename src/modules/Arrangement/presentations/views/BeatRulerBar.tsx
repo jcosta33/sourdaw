@@ -16,6 +16,7 @@ import { useFontRevision } from '#/utils/UI/useFontRevision';
 import { timelineViewStore, type TimelineViewState } from '../../stores/timelineViewStore';
 import { registerTimelineGestureCanceler } from '../../useCases/timelineInteractions/registerTimelineGestureCanceler';
 import { useThemeRevision } from '../hooks/useThemeRevision';
+import { isStrongBarLine } from '../renderers/timelineGrid';
 
 import { TimelineChromeSurface } from './TimelineChromeSurface';
 
@@ -28,8 +29,6 @@ const NUMBER_TOP = 7.5;
 const NUMBER_LINE_HEIGHT = 13;
 /** A bar number starts 4px right of its 1px bar line. */
 const NUMBER_INSET = 5;
-/** Numbered bars stand at least this far apart. */
-const MIN_NUMBER_SPACING = 56;
 
 type RulerInk = {
     ground: string;
@@ -50,18 +49,6 @@ const readRulerInk = (): RulerInk => ({
 /** False while the stylesheet is still loading, so the fallback colour is never kept. */
 const isStyled = (ink: RulerInk): boolean => !Object.values(ink).includes(UNSTYLED_TOKEN_COLOR);
 
-// To be replaced by the renderer's bar step: 1, 2, 4, 8... bars from bar 1; `bar` counts from zero.
-function isBarNumbered(bar: number, barPixels: number): boolean {
-    if (bar < 0 || barPixels <= 0) {
-        return false;
-    }
-    let step = 1;
-    while (step * barPixels < MIN_NUMBER_SPACING) {
-        step *= 2;
-    }
-    return bar % step === 0;
-}
-
 /** A full-height line and a number at each numbered bar. */
 function drawNumberedBars(
     ctx: CanvasRenderingContext2D,
@@ -76,7 +63,7 @@ function drawNumberedBars(
     const baseline = NUMBER_TOP + (NUMBER_LINE_HEIGHT - (ascent + descent)) / 2 + ascent;
 
     for (const piece of grid) {
-        if (!isBarNumbered(piece.bar - 1, piece.nominalBeats * pixelsPerBeat)) {
+        if (!isStrongBarLine(piece.bar - 1, piece.nominalBeats * pixelsPerBeat)) {
             continue;
         }
         const barX = (piece.startBeat - viewportStartBeat) * pixelsPerBeat;

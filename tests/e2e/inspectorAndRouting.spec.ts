@@ -246,6 +246,11 @@ test.describe('Track header — Input monitoring cycle', () => {
 
         await expect(monitor).toHaveAccessibleName('Input monitoring for Audio 1: Auto');
 
+        // The row draws its secondary controls while it is pointed at.
+        await track_list
+            .getByRole('button', { name: /^Mute / })
+            .first()
+            .hover();
         await monitor.click();
         await expect(monitor).toHaveAccessibleName('Input monitoring for Audio 1: On');
 

@@ -8,6 +8,7 @@ import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 import { UNSTYLED_TOKEN_COLOR } from '#/utils/UI/unstyledTokenColor';
 
 import { cancelActiveTimelineGesture } from '../../../useCases/timelineInteractions/cancelActiveTimelineGesture';
+import { isStrongBarLine } from '../../renderers/timelineGrid';
 import { BeatRulerBar } from '../BeatRulerBar';
 
 const RULER_TOKENS = [
@@ -369,6 +370,24 @@ describe('BeatRulerBar', () => {
         // Every number has its full-height line 5px to its left, and no line lacks a number.
         expect(lineStarts).toEqual(inView.map(({ x }) => [x - 5, 0, 1, 22]));
     });
+
+    it.each([30, 14, 13, 7, 4, 2])(
+        'rules exactly the bar lines the timeline grid draws strong at %i px a beat',
+        (pixelsPerBeat) => {
+            snapshots.view = { ...snapshots.view, pixelsPerBeat };
+            const barPixels = 4 * pixelsPerBeat;
+            const strongStarts = Array.from({ length: Math.ceil(400 / barPixels) }, (_, barIndex) => barIndex)
+                .filter((barIndex) => isStrongBarLine(barIndex, barPixels))
+                .map((barIndex) => barIndex * barPixels);
+
+            const { fills } = paintRuler(400);
+
+            const ruledStarts = fills
+                .filter(({ style, rectangle }) => style === '#bbbbbb' && rectangle[0]! < 400)
+                .map(({ rectangle }) => rectangle[0]);
+            expect(ruledStarts).toEqual(strongStarts);
+        }
+    );
 
     // A mount paints from the canvas ref and from the effect. Only fonts still loading call for more.
     it.each([

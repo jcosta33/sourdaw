@@ -8,6 +8,7 @@ import { liftSignalColor, type Rgba } from '#/utils/UI/signalInk';
 
 import { applyTimelineTestTokens, removeTimelineTestTokens } from '../../../__tests__/timelineThemeTokens';
 import { SECTION_COLORS, TRACK_COLOR_PALETTE } from '../../../models/ColorPalette';
+import { getPlayheadShape } from '../playheadShape';
 import { readTimelinePalette, type TimelinePalette } from '../timelinePalette';
 import { SELECTED_ROW_LINE_ALPHA } from '../timelineRows';
 
@@ -129,6 +130,20 @@ describe('liftSignalColor on the stock palettes', () => {
     });
 });
 
+describe('the playhead glow on light paper', () => {
+    it('is too faint on the lane to read as a tint of its own', () => {
+        applyTheme('light');
+        const { lane, playheadGlow } = readTimelinePalette();
+        const [red, green, blue, strength] = playheadGlow.rgba;
+        const alpha = strength * getPlayheadShape(1).glow[0]!;
+        const over = (channel: number, ground: number) => channel * alpha + ground * (1 - alpha);
+        const tinted: Rgba = [over(red, lane.rgba[0]), over(green, lane.rgba[1]), over(blue, lane.rgba[2]), 1];
+
+        // About 2 is barely visible, and this is the strongest column beside the line.
+        expect(separation(tinted, lane.rgba)).toBeLessThan(2);
+    });
+});
+
 describe.each(['dark', 'light'] as const)('timeline contrast in the %s theme', (theme) => {
     const ALL_COLOURS = [...STOCK_COLOURS, ...EXTREME_COLOURS];
     // In the light theme the body mixed from white or pure yellow stays under 5 from the pale lane.
@@ -142,8 +157,20 @@ describe.each(['dark', 'light'] as const)('timeline contrast in the %s theme', (
 
         for (const variant of VARIANTS) {
             const ink = palette.clipInk(color, variant);
-            expect(contrast(palette.textPrimary.rgba, ink.bodyTop.rgba)).toBeGreaterThanOrEqual(4.5);
-            expect(contrast(palette.textPrimary.rgba, ink.bodyBottom.rgba)).toBeGreaterThanOrEqual(4.5);
+            expect(contrast(palette.clipName.rgba, ink.bodyTop.rgba)).toBeGreaterThanOrEqual(4.5);
+            expect(contrast(palette.clipName.rgba, ink.bodyBottom.rgba)).toBeGreaterThanOrEqual(4.5);
+        }
+    });
+
+    it.each(ALL_COLOURS)('keeps the playhead line clear on a %s clip and on the lane', (color) => {
+        applyTheme(theme);
+        const palette = readTimelinePalette();
+
+        expect(contrast(palette.playhead.rgba, palette.lane.rgba)).toBeGreaterThanOrEqual(3);
+        for (const variant of VARIANTS) {
+            const ink = palette.clipInk(color, variant);
+            expect(contrast(palette.playhead.rgba, ink.bodyTop.rgba)).toBeGreaterThanOrEqual(3);
+            expect(contrast(palette.playhead.rgba, ink.bodyBottom.rgba)).toBeGreaterThanOrEqual(3);
         }
     });
 
@@ -162,16 +189,16 @@ describe.each(['dark', 'light'] as const)('timeline contrast in the %s theme', (
         applyTheme(theme);
         const palette = readTimelinePalette();
 
-        for (const ground of [palette.lane.rgba, palette.folderRow.rgba]) {
+        for (const ground of [palette.lane.rgba, palette.folderLane.rgba]) {
             expect(separation(selectedLineOver(palette, ground), ground)).toBeGreaterThanOrEqual(5);
         }
     });
 
     it('keeps folder, empty-track, variation-lane and take text readable', () => {
         applyTheme(theme);
-        const { textSecondary, textTertiary, lane, folderRow } = readTimelinePalette();
+        const { textSecondary, textTertiary, lane, folderRow, folderLane } = readTimelinePalette();
 
-        for (const ground of [lane, folderRow]) {
+        for (const ground of [lane, folderRow, folderLane]) {
             expect(contrast(textSecondary.rgba, ground.rgba)).toBeGreaterThanOrEqual(4.5);
             expect(contrast(textTertiary.rgba, ground.rgba)).toBeGreaterThanOrEqual(4.5);
         }

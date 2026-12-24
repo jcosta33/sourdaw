@@ -19,6 +19,7 @@ export type ClipInk = {
 const TOKEN_PROPERTIES = {
     lane: '--color-bg-well',
     folderRow: '--color-bg-tray',
+    folderLane: '--color-timeline-folder-lane',
     gridBar: '--color-timeline-grid-bar',
     gridBeat: '--color-timeline-grid-beat',
     rowLine: '--color-timeline-row-line',
@@ -26,6 +27,9 @@ const TOKEN_PROPERTIES = {
     bodyTopGround: '--surface-plate-top',
     bodyBottomGround: '--surface-base',
     clipEdge: '--color-clip-edge',
+    clipName: '--color-clip-name',
+    playhead: '--color-playhead',
+    playheadGlow: '--color-playhead-glow',
     textPrimary: '--color-text-primary',
     textSecondary: '--color-text-secondary',
     textTertiary: '--color-text-tertiary',
@@ -104,10 +108,10 @@ function createPalette(values: readonly string[]): TimelinePalette {
         TokenName,
         TimelineInk
     >;
-    const [red, green, blue] = tokens.textPrimary.rgba;
+    const [red, green, blue] = tokens.clipName.rgba;
     const faded = (alpha: number): TimelineInk => inkOf([red, green, blue, alpha]);
     const nameInks = {
-        rest: tokens.textPrimary,
+        rest: tokens.clipName,
         clipMuted: faded(MUTED_CLIP_NAME_ALPHA),
         trackMuted: faded(MUTED_TRACK_ALPHA),
         bothMuted: faded(MUTED_CLIP_NAME_ALPHA * MUTED_TRACK_ALPHA),

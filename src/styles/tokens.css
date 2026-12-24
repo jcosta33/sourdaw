@@ -67,9 +67,10 @@
     --color-lit: #f4c480;
 
     /* Timeline */
-    --color-timeline-grid-bar: rgba(255, 255, 255, 0.08);
-    --color-timeline-grid-beat: rgba(255, 255, 255, 0.035);
-    --color-timeline-row-line: rgba(255, 255, 255, 0.035);
+    --color-timeline-grid-bar: rgba(255, 240, 218, 0.1);
+    --color-timeline-grid-beat: rgba(255, 240, 218, 0.035);
+    --color-timeline-row-line: rgba(255, 240, 218, 0.045);
+    --color-timeline-folder-lane: #080807;
     --color-clip-edge: #d8c8b0;
     /* Timeline header: the slot its rows sit in, the track list band, and the well round the arrangement. */
     --color-timeline-header-slot: #060505;
@@ -86,6 +87,10 @@
     --shadow-timeline-well:
         inset 0 1.5px 0.5px #020202, inset 0 0 4px rgba(0, 0, 0, 0.3), 0 -0.5px 0 rgba(0, 0, 0, 0.25),
         0 0.5px 0 rgba(255, 238, 214, 0.016);
+    --color-clip-name: #f4ebdf;
+    --color-playhead: #f6d3a0;
+    /* The alpha is the glow's strength over a 1 px line. */
+    --color-playhead-glow: rgba(226, 164, 90, 0.45);
 
     /* LED tinted off-states */
     --color-led-off-green: #0d1e0d;
@@ -342,6 +347,15 @@
     --text-label: 0.75rem;
     --text-value: 0.75rem;
     --text-body: 0.75rem;
+
+    /* Arrangement track rows: the lamp's light on the top edge, and how much of the track colour the
+       selected wash and the edge strip carry. */
+    --track-row-light: inset 0 1px var(--color-border-hairline);
+    --track-wash-weight: 17%;
+    --track-strip-weight: 100%;
+
+    /* Laid over a level meter's lit scale above the level, so the dark steps stay faintly visible. */
+    --color-meter-unlit: rgba(6, 5, 5, 0.88);
 }
 
 :root {
@@ -414,6 +428,7 @@
     --color-timeline-grid-bar: rgba(61, 50, 42, 0.16);
     --color-timeline-grid-beat: rgba(61, 50, 42, 0.07);
     --color-timeline-row-line: rgba(61, 50, 42, 0.12);
+    --color-timeline-folder-lane: var(--color-bg-tray);
     --color-clip-edge: #3d322a;
     --color-timeline-header-slot: var(--color-bg-well);
     --color-timeline-band-line: rgba(255, 254, 250, 0.5);
@@ -429,6 +444,9 @@
     --shadow-timeline-well:
         inset 0 1.55px 0.5px rgba(58, 44, 30, 0.35), inset 0 1.2px 0 rgba(58, 44, 30, 0.3),
         0 -0.5px 0 rgba(58, 44, 30, 0.16), 0 0.5px 0 rgba(255, 253, 249, 0.27);
+    --color-clip-name: var(--color-text-primary);
+    --color-playhead: #5a2c12;
+    --color-playhead-glow: rgba(226, 164, 90, 0.45);
     --color-primary: #c08f4c;
 
     --color-led-off-green: #d5e3d2;
@@ -476,4 +494,9 @@
     --color-switch-edge: #6b6158;
     --key-light-strength: 12%;
     --key-label-tone: 80%;
+
+    --track-row-light: inset 0 0.5px rgba(255, 254, 250, 0.5);
+    --track-wash-weight: 13%;
+    --track-strip-weight: 60%;
+    --color-meter-unlit: rgba(190, 184, 176, 0.86);
 }

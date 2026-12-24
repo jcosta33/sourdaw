@@ -36,6 +36,10 @@ test.describe('Track input monitoring — test-id targeted', () => {
         await expect(monitor).toBeVisible({ timeout: 10_000 });
 
         const before = await monitor.getAttribute('aria-label');
+        await page
+            .getByRole('button', { name: /^Mute / })
+            .first()
+            .hover();
         await monitor.click();
         await page.waitForTimeout(300);
         const after = await monitor.getAttribute('aria-label');

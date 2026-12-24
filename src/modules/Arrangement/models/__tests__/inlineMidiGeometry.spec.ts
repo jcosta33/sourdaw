@@ -96,11 +96,11 @@ describe('resolveMidiPitchWindow', () => {
 });
 
 describe('resolveMidiClipFrame', () => {
-    // A row of 80 at y 100: the clip spans 102 to 178 in CSS px.
+    // A row of 80 at y 100: the clip spans 101 to 178 in CSS px, the inline note area 102 to 178.
     it.each([1, 2])('stops a closed preview 3 px above the clip bottom at %d device px to one', (scale) => {
         const frame = resolveMidiClipFrame(false, 0, 100, 100 * scale, 80 * scale, scale);
 
-        expect(frame.contentTop).toBe(118 * scale);
+        expect(frame.contentTop).toBe(119 * scale);
         expect(frame.contentTop + frame.contentHeight).toBe(175 * scale);
     });
 
@@ -111,12 +111,12 @@ describe('resolveMidiClipFrame', () => {
         expect(frame.contentTop + frame.contentHeight).toBe(178 * scale);
     });
 
-    // The header and the clip padding take 20 px, so a row of 24 has exactly the smallest note area.
+    // A variation lane of 24 gives up the 1 px above the name too, and keeps the smallest note area.
     it.each([
         { trackHeight: 23, height: 3, drawable: false },
         { trackHeight: 24, height: 4, drawable: true },
         { trackHeight: 26, height: 4, drawable: true },
-        { trackHeight: 28, height: 5, drawable: true },
+        { trackHeight: 29, height: 5, drawable: true },
     ])('gives up the clearance first on a row of $trackHeight', ({ trackHeight, height, drawable }) => {
         const frame = resolveMidiClipFrame(false, 0, 100, 0, trackHeight);
 

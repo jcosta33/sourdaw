@@ -3,13 +3,15 @@
 import { timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
 import { getTimelineRulerGrid } from '#/modules/Transport/useCases';
 
-/** `strong` lines are bar lines, or every fourth bar once the bars are too narrow for beats. */
+/** `strong` lines are the bar lines on the bar step; beats and the bars between are quiet. */
 export type TimelineGridLine = { beat: number; strong: boolean };
 
 type TimeSignatureChanges = Parameters<typeof getTimelineRulerGrid>[0]['changes'];
 
-const NARROW_BAR_CSS_PX = 40;
-const STRONG_BAR_INTERVAL = 4;
+/** The least room between two strong lines. */
+const MIN_STEP_CSS_PX = 56;
+/** The narrowest bar whose beat lines still read. */
+const MIN_BEAT_LINE_BAR_CSS_PX = 40;
 const NO_CHANGES: TimeSignatureChanges = [];
 
 let lastChanges: TimeSignatureChanges = NO_CHANGES;
@@ -20,9 +22,14 @@ let lastDenominator = 0;
 let lastPixelsPerBeat = 0;
 let lastLines: readonly TimelineGridLine[] = [];
 
-/** Whether a bar line, `barIndex` counted from zero, keeps the bar ink at this bar width. */
+/** The smallest of 1, 2, 4, 8… bars that is at least 56 CSS px wide at this bar width. */
+export function getBarStep(barPixels: number): number {
+    return 2 ** Math.max(0, Math.ceil(Math.log2(MIN_STEP_CSS_PX / barPixels)));
+}
+
+/** Whether a bar line, `barIndex` counted from zero at bar 1, is on the step at this bar width. */
 export function isStrongBarLine(barIndex: number, barPixels: number): boolean {
-    return barPixels >= NARROW_BAR_CSS_PX || barIndex % STRONG_BAR_INTERVAL === 0;
+    return barIndex % getBarStep(barPixels) === 0;
 }
 
 /** Grid lines between the two beats. A repeat of the last call returns the same array. */
@@ -58,7 +65,7 @@ export function getTimelineGridLines(
     for (const bar of bars) {
         const barPixels = bar.nominalBeats * pixelsPerBeat;
         lines.push({ beat: bar.startBeat, strong: isStrongBarLine(bar.bar - 1, barPixels) });
-        if (barPixels < NARROW_BAR_CSS_PX) {
+        if (barPixels < MIN_BEAT_LINE_BAR_CSS_PX) {
             continue;
         }
         for (const tick of bar.ticks) {

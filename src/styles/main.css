@@ -5,16 +5,10 @@
 
 @source '../../index.html';
 
-/* The nested identity needs another 20px for its indent before the name and
- * full-size inline controls fit. Both use the same stacked layout below that floor. */
-@custom-variant track-header-stacked {
-    @container track-header (width < 175px) {
-        @slot;
-    }
-    @container nested-track-header (width < 195px) {
-        @slot;
-    }
-}
+/* A track row draws its secondary controls while it is pointed at or holds keyboard focus. A click
+ * leaves no `:focus-visible` behind, so it does not pin them open; typing in the name field does not
+ * count. */
+@custom-variant row-reveal (&:where(.track-row-ground:hover *, .track-row-ground:has(:focus-visible:not(input)) *, [role='row']:focus-visible .track-row-ground *));
 
 @layer base {
     * {
@@ -458,6 +452,61 @@
     box-shadow:
         var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000),
         var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+}
+
+/* The sheet an arrangement track or folder row lies on. `--track-paint` carries the ground, so a
+ * part laid over the row can repaint exactly what it covers. A selected row is washed with its
+ * `--signal` colour. */
+@layer components {
+    /* The controls laid over the end of a track name take the row's own ground once they are drawn,
+     * aligned with the row so a selected row's wash carries through, with a short fade over the name. */
+    .track-row-actions {
+        /* 9px edge, 3px meter, two 20px keys and three 8px gaps lie between the group and the row's end. */
+        background-position: right -75px top;
+        background-repeat: no-repeat;
+        background-size: calc(100cqw + 9px) 100%;
+    }
+
+    .track-row-ground:has(:focus-visible:not(input)) .track-row-actions,
+    [role='row']:focus-visible .track-row-ground .track-row-actions,
+    .track-row-ground:hover .track-row-actions {
+        padding-inline: 12px 1px;
+        margin-right: -1px;
+        background-image: var(--track-paint);
+        box-shadow: var(--track-row-light);
+        mask-image: linear-gradient(90deg, transparent, #000 12px);
+    }
+
+    @media (hover: none) {
+        .track-row-ground[data-selected] .track-row-actions {
+            padding-left: 12px;
+            background-image: var(--track-paint);
+            mask-image: linear-gradient(90deg, transparent, #000 12px);
+        }
+    }
+
+    .track-row-ground {
+        --track-paint: linear-gradient(var(--color-surface-panel), var(--color-surface-panel));
+        background: var(--track-paint);
+        border-bottom: 1px solid var(--color-recess-cut);
+        box-shadow: var(--track-row-light);
+    }
+
+    .track-row-ground:hover {
+        --track-paint: linear-gradient(var(--color-surface-raised), var(--color-surface-raised));
+    }
+
+    .track-row-ground[data-selected] {
+        --track-paint: linear-gradient(
+            90deg,
+            color-mix(
+                in oklab,
+                var(--signal, var(--color-text-tertiary)) var(--track-wash-weight),
+                var(--color-surface-panel)
+            ),
+            var(--color-surface-overlay) 75%
+        );
+    }
 }
 
 @utility grinder-faceplate {

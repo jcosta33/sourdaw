@@ -21,6 +21,7 @@ async function openTakeLanes(page: Page): Promise<void> {
     const toggle = variationToggle(page);
     await expect(toggle).toBeVisible();
     await expect(toggle).not.toHaveAttribute('aria-pressed', 'true');
+    await bassTrackRow(page).hover({ position: { x: 8, y: 8 } });
     await toggle.click();
     await expect(toggle).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByRole('button', { name: 'Add take' })).toBeVisible();

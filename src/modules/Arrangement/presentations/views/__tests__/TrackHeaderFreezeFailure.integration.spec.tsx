@@ -67,7 +67,6 @@ vi.mock('../TrackHeader/InlineTrackName', () => ({
     InlineTrackName: ({ track }: { track: Track }) => <span>{track.name}</span>,
 }));
 vi.mock('../TrackHeader/ResizeHandle', () => ({ ResizeHandle: () => null }));
-vi.mock('../TrackHeader/InputSelector', () => ({ InputSelector: () => null }));
 vi.mock('../TrackHeader/TrackLevelIndicator', () => ({ TrackLevelIndicator: () => null }));
 vi.mock('../TrackHeader/LevainLoadingSpinner', () => ({ LevainLoadingSpinner: () => null }));
 
@@ -261,7 +260,7 @@ describe('registered failed Freeze projected into the subscribed track header', 
 
     async function expectVisibleReason(message: string, interaction: 'focus' | 'pointer') {
         const badge = await screen.findByRole('button', { name: `Freeze error: ${message}` });
-        expect(badge).toHaveTextContent('ERROR');
+        expect(badge).toHaveAccessibleName(/^Freeze error: /u);
         if (interaction === 'focus') {
             fireEvent.focus(badge);
         } else {

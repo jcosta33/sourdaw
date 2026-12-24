@@ -423,6 +423,7 @@ async function addTempoEvent(page: Page, beat: number, bpm: number, before: Snap
 }
 
 async function createComp(page: Page, snapshot: Snapshot): Promise<Snapshot> {
+    await trackRow(page).hover({ position: { x: 8, y: 8 } });
     await trackRow(page).getByRole('button', { name: 'Variation lanes for Audio 1' }).click();
     await page.getByRole('button', { name: 'Add take', exact: true }).click();
     const promote = page.getByRole('button', { name: 'Promote Take 1 to main take', exact: true });
@@ -2410,7 +2411,7 @@ test('source-render UI Consolidate admits unchanged source with an unrelated tra
     await holdGenuineOfflineRender(page);
     await palette(page, 'Consolidate Selection');
     await expect.poll(() => page.evaluate(() => Reflect.get(window, '__renderAdmissionEntered'))).toBe(true);
-    await peer.getByText('Audio 2', { exact: true }).dblclick();
+    await peer.getByText('Audio 2', { exact: true }).dblclick({ position: { x: 4, y: 6 } });
     const rename = page.getByRole('textbox', { name: 'Rename track Audio 2', exact: true });
     await rename.fill('Unrelated renamed peer');
     await rename.press('Enter');

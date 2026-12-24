@@ -10,6 +10,7 @@ import {
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { audioBufferCache } from '#/modules/AudioEngine/stores';
+import { getAudioDevices } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -50,6 +51,7 @@ import { importMidiFile } from '../../../useCases/importMidiFile';
 import { removeTrack } from '../../../useCases/removeTrack';
 import { saveTrackAsTemplate } from '../../../useCases/saveTrackAsTemplate';
 import { setInputMonitoring } from '../../../useCases/setTrackGainPan/setInputMonitoring';
+import { setTrackInput } from '../../../useCases/setTrackInput';
 import { toggleVariationLanes } from '../../../useCases/toggleTrackState/toggleVariationLanes';
 import { useTracks } from '../../hooks/useTracks';
 import { TrackContextMenu } from '../TrackContextMenu';
@@ -114,6 +116,15 @@ vi.mock('../../../useCases/setTrackGainPan/setInputMonitoring', () => ({
 
 vi.mock('../../../useCases/importMidiFile', () => ({
     importMidiFile: vi.fn(),
+}));
+
+vi.mock('../../../useCases/setTrackInput', () => ({
+    setTrackInput: vi.fn(),
+}));
+
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
+    getAudioDevices: vi.fn(() => Promise.resolve([])),
 }));
 
 vi.mock('../../hooks/useTracks', () => ({
@@ -748,6 +759,69 @@ describe('TrackContextMenu', () => {
         // Pick the "On" option (mockTrack defaults to 'auto').
         fireEvent.click(screen.getByRole('menuitem', { name: 'On' }));
         expect(vi.mocked(setInputMonitoring)).toHaveBeenCalledWith('track1', 'on');
+    });
+
+    const openMenu = (track: Track): void => {
+        renderWithTooltip(
+            <TrackContextMenu track={track}>
+                <div data-testid="track">Track Content</div>
+            </TrackContextMenu>
+        );
+        fireEvent.contextMenu(screen.getByTestId('track'));
+    };
+
+    it.each([
+        ['audio', 'Test Track · Audio track'],
+        ['midi', 'Test Track · MIDI track'],
+        ['bus', 'Test Track · Bus track'],
+    ] as const)('names the %s track and its kind first', (kind, line) => {
+        openMenu({ ...mockTrack, kind });
+        expect(screen.getByRole('menu').firstElementChild).toHaveTextContent(line);
+    });
+
+    it.each([
+        [false, 'Show Variation Lanes'],
+        [true, 'Hide Variation Lanes'],
+    ])('toggles variation lanes shown: %s', (shown, item) => {
+        openMenu({ ...mockTrack, showVariationLanes: shown });
+        fireEvent.click(screen.getByRole('menuitem', { name: item }));
+        expect(vi.mocked(toggleVariationLanes)).toHaveBeenCalledWith('track1');
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    });
+
+    const inputDevices = [
+        { id: 'mic', kind: 'audioinput' as const, label: 'Room Microphone' },
+        { id: 'out', kind: 'audiooutput' as const, label: 'Speakers' },
+    ];
+
+    it.each([
+        [null, 'Audio Input: Default'],
+        ['mic', 'Audio Input: Room Microphone'],
+        ['gone', 'Audio Input: Unavailable device'],
+    ])('names the audio input %s in the menu', async (inputId, item) => {
+        vi.mocked(getAudioDevices).mockResolvedValue(inputDevices);
+        openMenu({ ...mockTrack, inputId });
+        expect(await screen.findByRole('menuitem', { name: item })).toBeInTheDocument();
+    });
+
+    it.each([
+        ['Room Microphone', null, 'mic'],
+        ['Default', 'mic', null],
+    ])('chooses the %s input from the sub-view', async (choice, inputId, expected) => {
+        vi.mocked(getAudioDevices).mockResolvedValue(inputDevices);
+        openMenu({ ...mockTrack, inputId });
+        fireEvent.click(await screen.findByRole('menuitem', { name: /^Audio Input:/ }));
+
+        expect(screen.getByRole('menu')).toContainElement(document.activeElement as HTMLElement);
+        expect(screen.queryByRole('menuitemradio', { name: 'Speakers' })).not.toBeInTheDocument();
+        fireEvent.click(await screen.findByRole('menuitemradio', { name: choice }));
+
+        expect(vi.mocked(setTrackInput)).toHaveBeenCalledWith('track1', expected);
+    });
+
+    it.each(['midi', 'bus'] as const)('offers no audio input on a %s track', (kind) => {
+        openMenu({ ...mockTrack, kind });
+        expect(screen.queryByRole('menuitem', { name: /^Audio Input:/ })).not.toBeInTheDocument();
     });
 
     it('keeps a forwarded audio continuation bound to its picker epoch', async () => {

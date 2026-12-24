@@ -30,6 +30,8 @@ export async function openLoopStationWithStereoInput(
         }
         return track.id;
     }, LOOP_TRACK_NAME);
+    // The row draws its secondary controls while it is pointed at.
+    await page.getByTestId(`track-mute-${trackId}`).hover();
     await page.getByTestId(`track-arm-${trackId}`).click();
     await expect(page.getByTestId(`track-arm-${trackId}`)).toHaveAttribute('aria-label', `Disarm ${LOOP_TRACK_NAME}`);
     const monitor = page.getByRole('button', { name: new RegExp(`^Input monitoring for ${LOOP_TRACK_NAME}:`) });
