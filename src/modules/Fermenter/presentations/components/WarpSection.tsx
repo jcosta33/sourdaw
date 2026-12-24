@@ -45,7 +45,7 @@ const formatAudioModRate = (rate: number): string => {
 const formatPercent = (value: number): string => `${Math.round(value * 100)}%`;
 
 const PartName = ({ children }: { children: string }): ReactElement => (
-    <h3 className="text-[13px] font-medium leading-4 text-text-primary">{children}</h3>
+    <h3 className="text-xs font-medium leading-4 text-text-primary">{children}</h3>
 );
 
 type WarpControlsProps = Pick<WarpSectionProps, 'warpMode' | 'warpAmount' | 'onParam'>;
