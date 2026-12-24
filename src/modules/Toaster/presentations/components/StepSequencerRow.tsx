@@ -20,6 +20,7 @@ type StepSequencerRowProps = CellHandlers & {
     selected: boolean;
     /** The playing step's index, or -1 while nothing plays. */
     playingStep: number;
+    narrowSteps: boolean;
     onSelectPad?: (padIndex: number) => void;
 };
 
@@ -46,6 +47,7 @@ export const StepSequencerRow = (props: StepSequencerRowProps): ReactElement => 
                     padName={pad.name}
                     step={step}
                     isCurrent={stepIndex === props.playingStep}
+                    narrowSteps={props.narrowSteps}
                     onPointerDown={props.onPointerDown}
                     onToggle={props.onToggle}
                     onSetVelocity={props.onSetVelocity}

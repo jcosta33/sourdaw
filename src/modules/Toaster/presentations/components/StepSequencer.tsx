@@ -22,6 +22,9 @@ type StepSequencerProps = StepSettingWrites & {
     onSetVelocity: (padIndex: number, stepIndex: number, velocity: number) => void;
 };
 
+/** With more steps than this, a step is too narrow to hold a condition as a word. */
+const WIDEST_PATTERN_WITH_WORDS = 16;
+
 type OpenCard = { padIndex: number; stepIndex: number; anchor: StepCardAnchor };
 
 function hasStepSettings(writes: StepSettingWrites): boolean {
@@ -79,6 +82,7 @@ export const StepSequencer = (props: StepSequencerProps): ReactElement => {
                         steps={track.steps.slice(0, stepCount)}
                         selected={track.padIndex === selectedPadIndex}
                         playingStep={playingStep}
+                        narrowSteps={stepCount > WIDEST_PATTERN_WITH_WORDS}
                         onSelectPad={onSelectPad}
                         onPointerDown={drag.handleStepPointerDown}
                         onToggle={onToggleStep}

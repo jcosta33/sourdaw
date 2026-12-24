@@ -11,10 +11,12 @@ type StepGridSetup = {
     step?: Partial<Step>;
     modalVoicing?: ToasterKit['modalVoicing'];
     onAncestorKeyDown?: (event: KeyboardEvent) => void;
+    /** Bars of sixteen steps; the row is one bar unless said. */
+    bars?: number;
 };
 
-/** One pad's row of sixteen steps with every step setting wired to a spy. */
-export function renderStepGrid({ step, modalVoicing, onAncestorKeyDown }: StepGridSetup = {}) {
+/** One pad's row of steps with every step setting wired to a spy. */
+export function renderStepGrid({ step, modalVoicing, onAncestorKeyDown, bars = 1 }: StepGridSetup = {}) {
     const writes = {
         onToggleStep: vi.fn(),
         onSetVelocity: vi.fn(),
@@ -32,6 +34,10 @@ export function renderStepGrid({ step, modalVoicing, onAncestorKeyDown }: StepGr
         throw new Error('Expected a default pattern of one row');
     }
     steps[4] = { ...seeded, ...step };
+    pattern.bars = bars;
+    for (let bar = 1; bar < bars; bar++) {
+        steps.push(...(createDefaultPattern(1).tracks[0]?.steps ?? []));
+    }
 
     render(
         <div role="presentation" onKeyDown={onAncestorKeyDown}>

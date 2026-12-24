@@ -81,9 +81,33 @@ describe('StepSequencer condition mark', () => {
         expect(cell).toHaveAccessibleName(new RegExp(`condition ${condition}`, 'u'));
     });
 
-    it.each(SHORT)('keeps $condition as its word when it stands alone', ({ condition }) => {
+    it.each([
+        { condition: 'fill', mark: 'fill' },
+        { condition: 'not-fill', mark: '!fill' },
+        { condition: 'first', mark: 'first' },
+        { condition: 'not-first', mark: '!first' },
+    ] as const)('marks $condition alone on a step as $mark', ({ condition, mark }) => {
         renderStepGrid({ step: { active: true, condition } });
 
-        expect(screen.getByTestId('toaster-step-condition-0-4').textContent).toBe(condition);
+        expect(screen.getByTestId('toaster-step-condition-0-4').textContent).toBe(mark);
+    });
+
+    it.each(SHORT)('shortens $condition to $short when the pattern is over sixteen steps', ({ condition, short }) => {
+        renderStepGrid({ step: { active: true, condition }, bars: 2 });
+
+        expect(screen.getByTestId('toaster-step-condition-0-4').textContent).toBe(short);
+    });
+});
+
+describe('StepSequencer sound lock mark', () => {
+    it.each([
+        { soundLock: 'modal-tabla', mark: 'tabla' },
+        { soundLock: 'modal-bongo', mark: 'bongo' },
+        { soundLock: 'modal-woodblock', mark: 'woodblock' },
+        { soundLock: 'modal-metal', mark: 'metal' },
+    ] as const)('marks a step locked to $soundLock as $mark', ({ soundLock, mark }) => {
+        renderStepGrid({ step: { active: true, soundLock } });
+
+        expect(screen.getByTestId('toaster-step-soundlock-0-4').textContent).toBe(mark);
     });
 });

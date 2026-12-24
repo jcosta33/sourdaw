@@ -15,7 +15,7 @@ function SoundLockMark({ padIndex, stepIndex, soundLock }: CellPosition & { soun
             data-testid={`toaster-step-soundlock-${padIndex}-${stepIndex}`}
             className={cn(MARK_CLASS_NAME, 'right-0.5 bottom-0.5 left-0.5 truncate text-center uppercase')}
         >
-            {soundLock.replace('-808', '').replace('-909', ' 909')}
+            {soundLock.replace('modal-', '').replace('-808', '').replace('-909', ' 909')}
         </span>
     );
 }
@@ -24,9 +24,10 @@ type ConditionMarkProps = CellPosition & {
     condition: StepCondition;
     hasRatchet: boolean;
     hasProbability: boolean;
+    narrowSteps: boolean;
 };
 
-// Beside a repeat mark there is room for three letters, which would cut the word short.
+// Beside a repeat mark, or on a narrow step, there is room for two or three letters.
 const SHORT_CONDITION_MARKS: Partial<Record<StepCondition, string>> = {
     fill: 'F',
     'not-fill': '!F',
@@ -34,8 +35,15 @@ const SHORT_CONDITION_MARKS: Partial<Record<StepCondition, string>> = {
     'not-first': '!1',
 };
 
+// Alone on a step, `not-fill` and `not-first` would both be cut to the same letters.
+const LONE_CONDITION_MARKS: Partial<Record<StepCondition, string>> = {
+    'not-fill': '!fill',
+    'not-first': '!first',
+};
+
 function ConditionMark(props: ConditionMarkProps): ReactElement {
-    const mark = props.hasRatchet ? (SHORT_CONDITION_MARKS[props.condition] ?? props.condition) : props.condition;
+    const marks = props.hasRatchet || props.narrowSteps ? SHORT_CONDITION_MARKS : LONE_CONDITION_MARKS;
+    const mark = marks[props.condition] ?? props.condition;
 
     return (
         <span
@@ -66,8 +74,14 @@ function RatchetMark({ retriggerCount }: { retriggerCount: number }): ReactEleme
     return <span className={cn(MARK_CLASS_NAME, 'top-0.5 left-0.5 tabular-nums')}>{retriggerCount + 1}×</span>;
 }
 
+type StepSequencerHitProps = CellPosition & {
+    step: Step;
+    /** The pattern has so many steps that each has no room for a word. */
+    narrowSteps: boolean;
+};
+
 /** The marks on a step that is on. The hit itself is the cell's own fill. */
-export const StepSequencerHit = ({ padIndex, stepIndex, step }: CellPosition & { step: Step }): ReactElement => {
+export const StepSequencerHit = ({ padIndex, stepIndex, step, narrowSteps }: StepSequencerHitProps): ReactElement => {
     const hasRatchet = step.retriggerCount > 0;
     const hasProbability = step.probability < 1;
 
@@ -84,6 +98,7 @@ export const StepSequencerHit = ({ padIndex, stepIndex, step }: CellPosition & {
                     condition={step.condition}
                     hasRatchet={hasRatchet}
                     hasProbability={hasProbability}
+                    narrowSteps={narrowSteps}
                 />
             ) : null}
 

@@ -14,6 +14,7 @@ type StepSequencerCellProps = {
     padName: string;
     step: Step;
     isCurrent: boolean;
+    narrowSteps: boolean;
     onPointerDown: (padIndex: number, stepIndex: number, event: React.PointerEvent<HTMLDivElement>) => void;
     onToggle: (padIndex: number, stepIndex: number) => void;
     onSetVelocity: (padIndex: number, stepIndex: number, velocity: number) => void;
@@ -32,6 +33,7 @@ export const StepSequencerCell = ({
     padName,
     step,
     isCurrent,
+    narrowSteps,
     onPointerDown,
     onToggle,
     onSetVelocity,
@@ -64,7 +66,9 @@ export const StepSequencerCell = ({
             style={step.active ? getStepStrengthStyle(step.velocity) : undefined}
             {...input}
         >
-            {step.active ? <StepSequencerHit padIndex={padIndex} stepIndex={stepIndex} step={step} /> : null}
+            {step.active ? (
+                <StepSequencerHit padIndex={padIndex} stepIndex={stepIndex} step={step} narrowSteps={narrowSteps} />
+            ) : null}
         </div>
     );
 };
