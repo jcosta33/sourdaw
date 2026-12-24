@@ -4,6 +4,20 @@ import { clampToRange, glutenRatioRange } from './glutenControlRanges';
 import { gateFor } from './glutenPanelGates';
 import { TOPOLOGY_META } from './glutenTypeAndStyle';
 
+/**
+ * A time as a screen reader says it, where the printed text rounds more coarsely than its knob steps. It keeps
+ * the finest step, a fine drag's 0.001 ms or 0.1 ms, and drops needless zeros.
+ */
+export function formatSpokenMilliseconds(value: number): string {
+    if (value < 1) {
+        return `${Math.round(value * 1000)} µs`;
+    }
+    if (value >= 1000) {
+        return `${Number((value / 1000).toFixed(4))} s`;
+    }
+    return `${Number(value.toFixed(3))} ms`;
+}
+
 function formatMilliseconds(value: number): string {
     if (value < 1) {
         return `${(value * 1000).toFixed(0)} µs`;
