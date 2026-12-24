@@ -137,6 +137,39 @@ describe('handleCrossfadeClips', () => {
         expect(result).toEqual({ status: 'no-write' });
     });
 
+    it.each([
+        ['zero-fade touching clips', {}],
+        ['touching clips carrying partial fade endpoints', { fadeOutStartGain: 1, fadeOutEndGain: 0.25 }],
+    ])('returns no-write after describe for a zero-duration no-op on %s', (_label, clipAOverrides) => {
+        mocks.crossfadeClips.mockReturnValue(false);
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                TrackDummy.create({
+                    id: 'track-1',
+                    clips: [
+                        ClipDummy.create({
+                            id: 'c1',
+                            startBeat: 0,
+                            endBeat: 4,
+                            fadeInBeats: 0,
+                            fadeOutBeats: 0,
+                            ...clipAOverrides,
+                        }),
+                        ClipDummy.create({ id: 'c2', startBeat: 4, endBeat: 8, fadeInBeats: 0, fadeOutBeats: 0 }),
+                    ],
+                }),
+            ],
+            selectedTrackId: 'track-1',
+        });
+        const action = {
+            type: 'crossfadeClips' as const,
+            payload: { clipAId: 'c1', clipBId: 'c2', durationBeats: 0 },
+        };
+
+        expect(handleCrossfadeClips.describe(action).inverseAction).not.toBeNull();
+        expect(handleCrossfadeClips.execute(action)).toEqual({ status: 'no-write' });
+    });
+
     it('provides a description', () => {
         const desc = handleCrossfadeClips.describe({
             type: 'crossfadeClips',

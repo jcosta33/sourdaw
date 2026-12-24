@@ -281,6 +281,39 @@ function capturedCrossfadeMatchesLive(action: CrossfadeClipsAction, captured: Ca
     return capturedCrossfadeMatchesPair(eligible.pair.clipA, eligible.pair.clipB, captured);
 }
 
+function capturedCrossfadeChangesClipA(
+    previous: CrossfadeSnapshots['previous'],
+    next: CrossfadeSnapshots['next']
+): boolean {
+    return (
+        !Object.is(previous.clipAEndBeat, next.clipAEndBeat) ||
+        !Object.is(previous.clipAFadeOutBeats, next.clipAFadeOutBeats)
+    );
+}
+
+function capturedCrossfadeChangesClipB(
+    previous: CrossfadeSnapshots['previous'],
+    next: CrossfadeSnapshots['next']
+): boolean {
+    return (
+        !Object.is(previous.clipBStartBeat, next.clipBStartBeat) ||
+        !Object.is(previous.clipBFadeInBeats, next.clipBFadeInBeats) ||
+        (next.clipBAudioOffsetBeats !== undefined &&
+            !Object.is(previous.clipBAudioOffsetBeats, next.clipBAudioOffsetBeats)) ||
+        (next.clipBMidiOffsetBeats !== undefined &&
+            !Object.is(previous.clipBMidiOffsetBeats, next.clipBMidiOffsetBeats)) ||
+        (next.clipBAudioSource !== undefined &&
+            !Object.is(previous.clipBAudioSource?.audioOffsetSeconds, next.clipBAudioSource.audioOffsetSeconds))
+    );
+}
+
+function capturedCrossfadeChangesClips(captured: CapturedCrossfadeState): boolean {
+    return (
+        capturedCrossfadeChangesClipA(captured.previous, captured.next) ||
+        capturedCrossfadeChangesClipB(captured.previous, captured.next)
+    );
+}
+
 export const handleCrossfadeClips = createHandler<'crossfadeClips'>({
     canReportConflict: true,
     validate: (action, context) => findCrossfadeRefusal(action, context) === null,
@@ -292,7 +325,11 @@ export const handleCrossfadeClips = createHandler<'crossfadeClips'>({
             return { status: 'conflict' };
         }
         const didWrite = crossfadeClips(alpha.payload.clipAId, alpha.payload.clipBId, alpha.payload.durationBeats);
-        if (!didWrite && (captured !== undefined || context?.replaysRecordedHistory === true)) {
+        if (
+            !didWrite &&
+            (context?.replaysRecordedHistory === true ||
+                (captured !== undefined && capturedCrossfadeChangesClips(captured)))
+        ) {
             return { status: 'conflict' };
         }
         return toHandlerExecutionResult(didWrite);

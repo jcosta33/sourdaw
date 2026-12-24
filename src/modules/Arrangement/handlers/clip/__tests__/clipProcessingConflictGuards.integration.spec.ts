@@ -820,4 +820,29 @@ describe('clip processing conflict guards and atomic batches', () => {
         expect(trackStore.value?.tracks).toEqual(tracksBefore);
         expect(automationStore.value?.lanes).toEqual([divergedLane]);
     });
+
+    it('treats a zero-duration crossfade on touching zero-fade clips as a clean no-write', async () => {
+        seedAudioTrack([
+            ClipDummy.create({
+                id: 'cf-z1',
+                startBeat: 0,
+                endBeat: 4,
+                fadeInBeats: 0,
+                fadeOutBeats: 0,
+                fadeOutStartGain: 1,
+                fadeOutEndGain: 0.25,
+            }),
+            ClipDummy.create({ id: 'cf-z2', startBeat: 4, endBeat: 8, fadeInBeats: 0, fadeOutBeats: 0 }),
+        ]);
+        const clipsBefore = structuredClone(trackStore.value?.tracks[0]?.clips);
+
+        await expect(
+            executeAppAction({
+                type: 'crossfadeClips',
+                payload: { clipAId: 'cf-z1', clipBId: 'cf-z2', durationBeats: 0 },
+            })
+        ).resolves.toBeUndefined();
+        expect(trackStore.value?.tracks[0]?.clips).toEqual(clipsBefore);
+        expect(undoStore.value?.past).toHaveLength(0);
+    });
 });
