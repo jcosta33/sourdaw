@@ -95,6 +95,18 @@ describe('the Detector keys', () => {
         expect(screen.queryByRole('region', { name: 'Detector lens' })).toBeNull();
     });
 
+    // jsdom applies no stylesheet, so the classes are what say which words are shown.
+    it('prints Thrust once before its keys, which keep it in their names', () => {
+        renderDetector();
+
+        expect(screen.getByText('Thrust', { selector: '[aria-hidden="true"]' })).not.toHaveClass('sr-only');
+        for (const level of ['off', 'med', 'loud']) {
+            const control = keyIn('Thrust', `Thrust ${level}`);
+            expect(within(control).getByText('Thrust')).toHaveClass('sr-only');
+            expect(within(control).getByText(level)).toHaveClass('capitalize');
+        }
+    });
+
     it('keeps a dimmed Thrust focusable, says why and writes nothing', async () => {
         dimmed.thrust = 'Thrust has no use here.';
         renderDetector();
@@ -110,6 +122,14 @@ describe('the Detector keys', () => {
             fireEvent.click(control);
         }
 
+        // The saved value is written later than these checks run; the keys' own state changes at once.
+        for (const [name, pressed] of [
+            ['Thrust off', 'true'],
+            ['Thrust med', 'false'],
+            ['Thrust loud', 'false'],
+        ] as const) {
+            expect(keyIn('Thrust', name)).toHaveAttribute('aria-pressed', pressed);
+        }
         expect(await screen.findByRole('tooltip')).toHaveTextContent('Thrust has no use here.');
         expect(updateDeviceParam).not.toHaveBeenCalled();
         expect(savedGlutenValue('thrust')).toBeUndefined();

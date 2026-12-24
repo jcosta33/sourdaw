@@ -6,7 +6,7 @@ import { GLUTEN_PARAM_IDS } from '../../models/GlutenParamIds';
 import { type GlutenPatch } from '../../models/GlutenPatch';
 import { setGlutenParamWithAudio } from '../../useCases/glutenParamBridge/setGlutenParamWithAudio';
 import { GlutenLampKey } from '../components/GlutenLampKey';
-import { formatSpokenMilliseconds, formatValue } from '../helpers/formatGlutenValue';
+import { formatSpokenMilliseconds, formatSpokenStep, formatValue } from '../helpers/formatGlutenValue';
 import { clampToRange, glutenAttackRange, glutenAttackStep } from '../helpers/glutenControlRanges';
 import { gateFor } from '../helpers/glutenPanelGates';
 
@@ -72,6 +72,7 @@ export const GlutenKnobRow = ({ deviceId, patch }: { deviceId: string; patch: Gl
                         name="Amount"
                         value={patch.amount}
                         valueText={formatValue(patch.amount / 100, 'mix')}
+                        spokenText={formatSpokenStep(patch.amount, 0.1, '%')}
                         min={0}
                         max={100}
                         step={1}
@@ -98,6 +99,7 @@ export const GlutenKnobRow = ({ deviceId, patch }: { deviceId: string; patch: Gl
                         name="Makeup"
                         value={patch.makeup}
                         valueText={formatValue(patch.makeup, 'dB')}
+                        spokenText={formatSpokenStep(patch.makeup, 0.05, 'dB')}
                         min={-12}
                         max={24}
                         step={0.5}
@@ -111,6 +113,7 @@ export const GlutenKnobRow = ({ deviceId, patch }: { deviceId: string; patch: Gl
                         name="Mix"
                         value={patch.mix}
                         valueText={formatValue(patch.mix, 'mix')}
+                        spokenText={formatSpokenStep(patch.mix * 100, 0.1, '%')}
                         min={0}
                         max={1}
                         step={0.01}

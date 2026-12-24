@@ -210,13 +210,16 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                                     />
                                 </div>
                             </div>
-                            {/* One panel for every tab: what a tab chooses stands here, under the types. */}
+                            {/*
+                                One panel for every tab: what a tab chooses stands here, under the types. Its box
+                                starts 12px above what it shows, so a scroll to it leaves that much free.
+                            */}
                             <div
                                 ref={tabPanelRef}
                                 id={panelId}
                                 role="tabpanel"
                                 aria-labelledby={getDawTabId(tabIdPrefix, section)}
-                                className="flex flex-col gap-3.5"
+                                className="-mt-3 flex flex-col gap-3.5 pt-3"
                             >
                                 {/* Beside the curve the history gives up what a tab's controls take. */}
                                 <div className="flex flex-col gap-3.5 @[46rem]/panel:min-h-[222px]">

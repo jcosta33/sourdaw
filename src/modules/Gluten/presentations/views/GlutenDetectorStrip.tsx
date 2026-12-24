@@ -16,7 +16,7 @@ const DETECTIONS = [
 ] as const;
 
 /** In the order of the engine's numbers. */
-const THRUST_LABELS = ['Thrust off', 'Thrust med', 'Thrust loud'];
+const THRUST_LEVELS = ['off', 'med', 'loud'];
 
 /** How the detector reads the level and how it weighs the low end. */
 export const GlutenDetectorStrip = ({ deviceId, patch }: { deviceId: string; patch: GlutenPatch }): ReactElement => {
@@ -41,32 +41,40 @@ export const GlutenDetectorStrip = ({ deviceId, patch }: { deviceId: string; pat
                 </DawKeySlot>
             </GlutenDividedGroup>
             <GlutenDividedGroup>
-                <GlutenControlReason reason={thrustGate.explanation}>
-                    {(reasonId) => (
-                        <DawKeySlot size="panel" role="group" aria-label="Thrust">
-                            {THRUST_LABELS.map((label, thrust) => (
-                                <Button
-                                    key={label}
-                                    type="button"
-                                    variant="segment"
-                                    size="panel-segment"
-                                    className="aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
-                                    aria-pressed={patch.thrust === thrust}
-                                    aria-disabled={thrustGate.isInert || undefined}
-                                    aria-describedby={reasonId}
-                                    onClick={() => {
-                                        if (thrustGate.isInert) {
-                                            return;
-                                        }
-                                        setGlutenParamWithAudio(deviceId, GLUTEN_PARAM_IDS.thrust, thrust);
-                                    }}
-                                >
-                                    {label}
-                                </Button>
-                            ))}
-                        </DawKeySlot>
-                    )}
-                </GlutenControlReason>
+                <div className="flex items-center gap-2">
+                    {/* The group and each key say the word already. */}
+                    <span aria-hidden="true" className="text-[11px] whitespace-nowrap text-text-tertiary">
+                        Thrust
+                    </span>
+                    <GlutenControlReason reason={thrustGate.explanation}>
+                        {(reasonId) => (
+                            <DawKeySlot size="panel" role="group" aria-label="Thrust">
+                                {THRUST_LEVELS.map((level, thrust) => (
+                                    <Button
+                                        key={level}
+                                        type="button"
+                                        variant="segment"
+                                        size="panel-segment"
+                                        className="aria-disabled:cursor-not-allowed aria-disabled:opacity-45"
+                                        aria-pressed={patch.thrust === thrust}
+                                        aria-disabled={thrustGate.isInert || undefined}
+                                        aria-describedby={reasonId}
+                                        onClick={() => {
+                                            if (thrustGate.isInert) {
+                                                return;
+                                            }
+                                            setGlutenParamWithAudio(deviceId, GLUTEN_PARAM_IDS.thrust, thrust);
+                                        }}
+                                    >
+                                        {/* The space stands outside both spans, where a name keeps it. */}
+                                        <span className="sr-only">Thrust</span>{' '}
+                                        <span className="capitalize">{level}</span>
+                                    </Button>
+                                ))}
+                            </DawKeySlot>
+                        )}
+                    </GlutenControlReason>
+                </div>
             </GlutenDividedGroup>
         </GlutenDividedRow>
     );

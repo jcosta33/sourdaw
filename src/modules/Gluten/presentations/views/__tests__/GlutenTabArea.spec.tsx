@@ -69,6 +69,14 @@ describe('the area a tab chooses', () => {
         expect(controls.compareDocumentPosition(history())).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     });
 
+    // jsdom lays nothing out, so this holds the classes that leave the room.
+    it('begins the tab panel 12px above the tab strip, taking the same 12px back outside it', () => {
+        render(<GlutenPanel deviceId={DEVICE_ID} />);
+
+        // A scroll to the panel's top then leaves that much free above what the tab chose.
+        expect(screen.getByRole('tabpanel', { name: 'Dynamics' })).toHaveClass('-mt-3', 'pt-3');
+    });
+
     // jsdom lays nothing out, so this holds the classes that size the area.
     it('gives the history the room the controls leave beside the curve, and its own height when stacked', () => {
         render(<GlutenPanel deviceId={DEVICE_ID} />);

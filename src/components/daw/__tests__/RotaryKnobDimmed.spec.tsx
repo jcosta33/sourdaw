@@ -75,19 +75,53 @@ describe('RotaryKnob dimmed', () => {
         expect(onChange.mock.calls).toEqual([[20, false]]);
     });
 
-    it('is disabled when it is told both', () => {
+    it('refuses drag, keys, double click and Alt-click when it is told both', () => {
         const onChange = renderKnob({ dimmed: true, disabled: true });
 
         drag();
-        fireEvent.keyDown(knob(), { key: 'ArrowUp' });
+        for (const key of ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) {
+            fireEvent.keyDown(knob(), { key });
+        }
         fireEvent.doubleClick(knob());
+        fireEvent.pointerDown(knob(), { button: 0, pointerId: 1, altKey: true });
 
-        expect(knob()).toHaveClass('opacity-45', 'cursor-not-allowed');
-        // Faded once: a faded dial inside a faded root would be fainter than a disabled knob.
-        expect(well()).not.toHaveClass('opacity-45');
+        expect(knob()).toHaveClass('cursor-not-allowed');
         expect(knob()).not.toHaveClass('cursor-ns-resize');
         expect(knob()).toHaveAttribute('aria-disabled', 'true');
         expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it('fades only its dial when it is told both', () => {
+        renderKnob({ dimmed: true, disabled: true });
+
+        expect(well()).toHaveClass('opacity-45');
+        expect(knob()).not.toHaveClass('opacity-45');
+    });
+
+    it('leaves its own label outside everything it fades when it is told both', () => {
+        render(<RotaryKnob label="Gain" value={50} onChange={vi.fn()} dimmed disabled />);
+
+        expect(screen.getByText('Gain').closest('.opacity-45')).toBeNull();
+    });
+
+    it('fades its root and not its dial as well when it is only disabled', () => {
+        renderKnob({ disabled: true });
+
+        expect(knob()).toHaveClass('opacity-45', 'cursor-not-allowed');
+        expect(well()).not.toHaveClass('opacity-45');
+    });
+
+    it('drops a drag in progress when a dimmed knob becomes disabled', () => {
+        const onChange = vi.fn();
+        const view = render(<RotaryKnob aria-label="Drive" value={50} onChange={onChange} dimmed />);
+        Object.assign(knob(), { setPointerCapture: vi.fn(), releasePointerCapture: vi.fn() });
+        fireEvent.pointerDown(knob(), { button: 0, pointerId: 1, clientY: 100 });
+        fireEvent.pointerMove(knob(), { pointerId: 1, clientY: 70 });
+
+        view.rerender(<RotaryKnob aria-label="Drive" value={50} onChange={onChange} dimmed disabled />);
+        fireEvent.pointerUp(knob(), { pointerId: 1 });
+
+        expect(onChange.mock.calls).toEqual([[70, true]]);
     });
 
     it('stays at full strength when it is told neither', () => {

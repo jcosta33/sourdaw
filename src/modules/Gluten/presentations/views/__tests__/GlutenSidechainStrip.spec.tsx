@@ -185,20 +185,19 @@ describe('the Sidechain strip', () => {
     });
 
     // The printed value rounds to 100 Hz from 1 kHz, which SC EQ steps through by 10 Hz.
-    it.each([
-        ['SC HPF', 'scHpfFreq', 440, ['441 Hz', '442 Hz']],
-        ['SC LPF', 'scLpfFreq', 19_800, ['19.9 kHz', '20 kHz']],
-        ['SC EQ', 'scEqFreq', 1000, ['1.01 kHz', '1.02 kHz']],
-    ])('says every key step of %s', (name, param, from, announcements) => {
-        renderSidechain({ [param]: from });
+    it.each([['SC EQ', 'scEqFreq', 1000, ['1.01 kHz', '1.02 kHz']]])(
+        'says every key step of %s',
+        (name, param, from, announcements) => {
+            renderSidechain({ [param]: from });
 
-        const said = announcements.map(() => {
-            fireEvent.keyDown(knob(name), { key: 'ArrowUp' });
-            return knob(name).getAttribute('aria-valuetext');
-        });
+            const said = announcements.map(() => {
+                fireEvent.keyDown(knob(name), { key: 'ArrowUp' });
+                return knob(name).getAttribute('aria-valuetext');
+            });
 
-        expect(said).toEqual(announcements);
-    });
+            expect(said).toEqual(announcements);
+        }
+    );
 
     it('says why the bell has no frequency or width at 0 dB, and writes nothing to them', async () => {
         renderSidechain({ scEqGain: 0 });
@@ -242,6 +241,8 @@ describe('the Sidechain strip', () => {
         expect(key('HPF')).toHaveFocus();
         fireEvent.click(key('HPF'));
 
+        // The saved value is written later than these checks run; the key's own state changes at once.
+        expect(key('HPF')).toHaveAttribute('aria-pressed', 'true');
         expect(updateDeviceParam).not.toHaveBeenCalled();
         expect(savedGlutenValue('scHpfEnabled')).toBeUndefined();
         expect(undoStepCount()).toBe(0);

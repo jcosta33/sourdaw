@@ -9,7 +9,7 @@ import { setGlutenParamWithAudio } from '../../useCases/glutenParamBridge/setGlu
 import { GlutenDividedGroup, GlutenDividedRow } from '../components/GlutenDividedRow';
 import { GlutenLampKey } from '../components/GlutenLampKey';
 import { GlutenReadout } from '../components/GlutenReadout';
-import { formatSpokenHertz, formatValue } from '../helpers/formatGlutenValue';
+import { formatSpokenHertz, formatSpokenStep, formatValue } from '../helpers/formatGlutenValue';
 import { gateFor } from '../helpers/glutenPanelGates';
 
 import { GlutenKnob } from './GlutenKnob';
@@ -130,6 +130,7 @@ export const GlutenSidechainStrip = ({ deviceId, patch }: { deviceId: string; pa
                             min={-18}
                             max={18}
                             step={0.5}
+                            spokenText={formatSpokenStep(patch.scEqGain, 0.05, 'dB')}
                             defaultValue={0}
                             gate={gateFor(patch, GLUTEN_PARAM_IDS.scEqGain, 'EQ Gain')}
                         />
