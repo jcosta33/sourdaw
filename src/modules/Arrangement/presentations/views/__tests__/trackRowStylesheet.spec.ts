@@ -126,6 +126,18 @@ describe('track row rules in main.css', () => {
         }
     });
 
+    it('lets the name give way before the meter only in a column narrower than the narrowest', () => {
+        const inColumn = stylesheetRules().filter((rule) =>
+            rule.conditional.includes('@container track-column (width < 135px)')
+        );
+        const declared = inColumn.flatMap((rule) =>
+            rule.declarations.map(({ property, value }) => `${property}: ${value}`)
+        );
+
+        // The column's content is its 136px less the 1px border.
+        expect(declared).toEqual(expect.arrayContaining(['--track-name-min: 0px', 'display: block']));
+    });
+
     it('draws the controls for keyboard focus anywhere in a row, whatever the pointer', () => {
         const focused = rulesNaming('.track-row-slot').filter((rule) => rule.selector.includes(':focus-visible'));
 

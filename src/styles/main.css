@@ -941,18 +941,25 @@
     }
 }
 
-/* The meter gives way where a 20px name, four keys and the meter no longer fit. It goes by the row's
- * width, not its state, so nothing moves under the pointer. */
+/* The meter gives way where a 20px name, four keys and the meter no longer fit, as at the narrowest column
+ * beside a scrollbar. It goes by the row's width, not its state, so nothing moves under the pointer. */
 @container track-header (width < 118px) {
     .track-row-channel .track-row-line > canvas {
         display: none;
     }
 }
 
-/* Only a window too small for the narrowest column reaches this: the name gives way, the keys stay whole. */
-@container track-header (width < 113px) {
+/* A column under the narrowest, which only a window too small for it forces: the name gives way first,
+ * then the meter, and the keys stay whole. The column's content is its width less a 1px border. */
+@container track-column (width < 135px) {
     .track-row-channel {
         --track-name-min: 0px;
+    }
+
+    @container track-header (width >= 98px) {
+        .track-row-channel:not(:has(:is([data-rest] button, [data-track-key]):focus-visible)) .track-row-line > canvas {
+            display: block;
+        }
     }
 }
 

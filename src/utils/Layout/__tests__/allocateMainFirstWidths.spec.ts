@@ -77,7 +77,8 @@ describe('allocateMainFirstWidths', () => {
         });
 
         expect(allocated.main).toBeGreaterThan(0);
-        expect(allocated.main).toBeGreaterThanOrEqual(MIN_TIMELINE_COLUMN_WIDTH);
+        // The proportional shrink leaves a last-bit remainder.
+        expect(allocated.main).toBeCloseTo(MIN_TIMELINE_COLUMN_WIDTH);
         expect(allocated.sides.every((width) => width < 120)).toBe(true);
     });
 });
