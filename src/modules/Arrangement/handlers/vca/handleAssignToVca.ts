@@ -21,6 +21,10 @@ export const handleAssignToVca = createHandler<'assignToVca'>({
         });
     },
     describe: (alpha) => {
+        const track = getAllTracks().find((candidate) => candidate.id === alpha.payload.trackId);
+        if (track?.kind === 'vca') {
+            return { label: 'Assign to VCA', inverseAction: null };
+        }
         const inversePayload = captureLegacyVcaState(alpha);
         const redoPayload = captureLegacyVcaState({ type: 'restoreLegacyVcaState', payload: inversePayload });
         return {
@@ -31,7 +35,13 @@ export const handleAssignToVca = createHandler<'assignToVca'>({
     },
     isNoop: (alpha) => {
         const track = getAllTracks().find((candidate) => candidate.id === alpha.payload.trackId);
-        if (!track || track.vcaGroupId !== alpha.payload.vcaGroupId) {
+        if (!track) {
+            return false;
+        }
+        if (track.kind === 'vca') {
+            return true;
+        }
+        if (track.vcaGroupId !== alpha.payload.vcaGroupId) {
             return false;
         }
         return getVcaGroupsState().every((group) => {

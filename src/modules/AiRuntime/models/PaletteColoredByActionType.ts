@@ -298,6 +298,7 @@ export const paletteColoredByActionType: { readonly [Type in AppActionType]: boo
     setVcaGain: false,
     restoreLegacyVcaState: false,
     setMidiOutput: false,
+    setTrackVca: false,
     clearMidiOutput: false,
     restoreMidiOutput: false,
     addNotes: false,

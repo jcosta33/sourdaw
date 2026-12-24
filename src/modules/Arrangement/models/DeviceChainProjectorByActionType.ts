@@ -331,6 +331,7 @@ export const deviceChainProjectorByActionType: {
     setVcaGain: null,
     restoreLegacyVcaState: null,
     setMidiOutput: null,
+    setTrackVca: null,
     clearMidiOutput: null,
     restoreMidiOutput: null,
     addNotes: null,

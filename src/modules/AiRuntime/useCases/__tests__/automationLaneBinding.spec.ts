@@ -914,20 +914,19 @@ describe('automation lane binding in one agent batch', () => {
         expect(undoGroupIds('past')).toHaveLength(3);
     });
 
-    it('still removes the lane when undoing after a collaborator edited only the points the batch created', async () => {
+    it('keeps the lane and preserves a collaborator value edit on a batch-created point when undoing', async () => {
         await confirmGainLaneWithPoints();
         updatePointAsCollaborator(LANE_ID, 16, 0.25);
         flushAutomergeStorageWrites();
         expect(getAutomationValueAtBeat(LANE_ID, 16)).toBe(0.25);
-        const { removal, context } = getUndoLaneRemoval();
-
-        expect(getAutomationHandlers().removeAutomationLane.canReapplyAfterDivergence?.(removal, context)).toBe(true);
+        const divergedLanes = structuredClone(automationStore.value?.lanes);
 
         await undo();
 
-        expect(automationStore.value?.lanes).toEqual([]);
-        expect(notices()).toEqual([]);
-        expect(undoGroupIds('past')).toEqual([]);
+        expect(automationStore.value?.lanes).toEqual(divergedLanes);
+        expect(getAutomationValueAtBeat(LANE_ID, 16)).toBe(0.25);
+        expect(notices()).toEqual([CONFLICT_NOTICE]);
+        expect(undoGroupIds('past')).toHaveLength(3);
     });
 
     it('plans a bound gain lane with decibel points and commits it through the planner route', async () => {

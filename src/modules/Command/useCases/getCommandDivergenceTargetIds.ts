@@ -349,6 +349,7 @@ const extraTargetsByActionType: {
     setVcaGain: noExtraTargets,
     restoreLegacyVcaState: noExtraTargets,
     setMidiOutput: noExtraTargets,
+    setTrackVca: noExtraTargets,
     clearMidiOutput: noExtraTargets,
     restoreMidiOutput: noExtraTargets,
     addNotes: noExtraTargets,
