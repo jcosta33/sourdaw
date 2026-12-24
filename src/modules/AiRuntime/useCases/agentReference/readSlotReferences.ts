@@ -5,14 +5,19 @@ import { type Range, type Slot } from './readProtectionSlots';
 /** A project reference the masking blanked, with the ids of the objects its name denotes. */
 export type NamedRange = Range & { denotes: ReadonlySet<string> };
 
-/** The project references a slot states that name something other than tracks and VCA tracks. */
+/** The project references a slot states that name something other than tracks and VCA tracks with members. */
 function readNonTrackReferences(
     slot: Slot,
     references: readonly NamedRange[],
     trackIds: ReadonlySet<string>,
     context: ProjectContext
 ): Range[] {
-    const groupIds = new Set(context.tracks.filter((track) => track.kind === 'vca').map(({ id }) => id));
+    const populatedVcaIds = new Set(
+        context.tracks.map((track) => track.vcaGroupId).filter((id): id is string => typeof id === 'string')
+    );
+    const groupIds = new Set(
+        context.tracks.filter((track) => track.kind === 'vca' && populatedVcaIds.has(track.id)).map(({ id }) => id)
+    );
     function namesTracks(id: string): boolean {
         return trackIds.has(id) || groupIds.has(id);
     }
