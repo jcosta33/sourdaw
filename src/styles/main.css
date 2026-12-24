@@ -776,8 +776,9 @@
     max-height: var(--track-key-room);
 }
 
-/* A line box taller than the room would stand up into the row above. */
-.track-row-channel .track-row-name > [data-track-name] {
+/* A line box taller than the room would stand up into the row above, and take its clicks. */
+.track-row-channel .track-row-name > [data-track-name],
+.track-row-channel :is([data-rest] > button, [data-track-key]) > span {
     line-height: min(1lh, var(--track-key-room));
 }
 
