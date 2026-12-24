@@ -2973,6 +2973,21 @@ describe('ExportDialog', () => {
         expect(bar.closest('.h-10')).not.toBeNull();
     });
 
+    it('draws the export progress track as a recess with no glow or gradient', async () => {
+        mocks.writeNativeAudioMixdownFile.mockRejectedValueOnce(new Error('disk full'));
+        render(<ExportDialog open={true} onClose={vi.fn()} />);
+
+        fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
+        await waitFor(() => {
+            expect(screen.getByText('disk full')).toBeInTheDocument();
+        });
+
+        fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
+        const track = (await screen.findByRole('progressbar')) as HTMLElement;
+        expect(track).toHaveClass('daw-recess');
+        expect(track.className).not.toMatch(/shadow|gradient/u);
+    });
+
     // A caller's shadow replaces the key's own, and in light the pressed gradient equals the resting one.
     it('leaves the Export key its own shadow, so a press shows', () => {
         render(<ExportDialog open={true} onClose={vi.fn()} />);
