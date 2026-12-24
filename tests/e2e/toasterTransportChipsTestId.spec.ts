@@ -11,10 +11,10 @@ test.describe('Toaster Transport Play chip', () => {
     });
 
     test('Play relabels to Stop while the sequencer runs and Stop restores Play', async ({ page }) => {
-        const transport = page.locator('section').filter({ has: page.getByText('Transport', { exact: true }) });
+        const transport = page.getByRole('region', { name: 'Sequence', exact: true });
         const play = transport.getByRole('button', { name: 'Play', exact: true });
         const stop = transport.getByRole('button', { name: 'Stop', exact: true });
-        const stepCursor = page.getByText('Playback cursor', { exact: true }).locator('xpath=..');
+        const stepCursor = page.getByTestId('toaster-step-readout');
 
         const readStep = async (): Promise<number> => {
             const match = (await stepCursor.innerText()).match(/Step\s+(\d+)/i);

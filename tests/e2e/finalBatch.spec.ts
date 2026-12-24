@@ -131,7 +131,8 @@ test.describe('Browser instrument interaction', () => {
 
         await open_browser_instrument({ page, instrument: 'Toaster' });
 
-        // The Toaster panel's kit search input appears once the panel is mounted.
+        // The Toaster panel's kit search input appears once the kit shelf is open.
+        await page.getByRole('button', { name: 'Kits', exact: true }).click();
         await expect(page.getByRole('textbox', { name: 'Search Toaster kits' })).toBeVisible();
     });
 

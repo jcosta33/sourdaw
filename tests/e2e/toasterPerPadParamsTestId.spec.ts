@@ -7,7 +7,6 @@ test.describe('Toaster per-pad Tone isolation', () => {
         await setupWorkspace(page);
         await launch_new_project(page);
         await open_browser_instrument({ page, instrument: 'Toaster' });
-        await page.getByRole('button', { name: 'Pad', exact: true }).click();
     });
 
     test('Kick Tone step does not change Snare Tone and survives reselect', async ({ page }) => {
@@ -38,8 +37,8 @@ test('Rye 909 capabilities follow pad selection and preserve values', async ({ p
     await setupWorkspace(page);
     await launch_new_project(page);
     await open_browser_instrument({ page, instrument: 'Toaster' });
+    await page.getByRole('button', { name: 'Kits', exact: true }).click();
     await page.getByRole('button', { name: 'Load kit Rye 909', exact: true }).click();
-    await page.getByRole('button', { name: 'Pad', exact: true }).click();
     const tone = page.getByRole('slider', { name: 'Tone', exact: true });
     const hit = page.getByRole('slider', { name: 'Hit', exact: true });
     await page.getByRole('button', { name: 'Trigger Clap', exact: true }).click();

@@ -52,6 +52,7 @@ function SequenceTools({ panel }: PanelSectionProps): ReactElement {
             <Button
                 type="button"
                 size="panel"
+                aria-pressed={isPlaying}
                 disabled={!panel.isGrooveAvailable}
                 title={LIVE_ONLY_HINT}
                 onClick={panel.onTogglePlay}

@@ -6,9 +6,7 @@ test.describe('Toaster Level and Pan knobs', () => {
         test.setTimeout(120000);
         await setupWorkspace(page);
         await launch_new_project(page);
-        await open_browser_instrument({ page, instrument: 'Toaster' });
-        await page.getByRole('button', { name: 'Pad', exact: true }).click();
-    });
+        await open_browser_instrument({ page, instrument: 'Toaster' });    });
 
     test('ArrowUp aligns Kick Level and steps Level and Pan by 0.01', async ({ page }) => {
         await expect(page.getByRole('button', { name: 'Trigger Kick', exact: true })).toHaveAttribute(

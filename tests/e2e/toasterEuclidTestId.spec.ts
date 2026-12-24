@@ -11,7 +11,7 @@ test.describe('Toaster Euclid fill', () => {
     });
 
     test('Toast applies 3 of 8 hits on Kick steps 1, 4, and 6', async ({ page }) => {
-        const fill = page.getByText('Fill tools', { exact: true }).locator('xpath=../..');
+        const fill = page.getByRole('region', { name: 'Pattern tools', exact: true });
         const hits = fill.getByRole('spinbutton').nth(0);
         const steps = fill.getByRole('spinbutton').nth(1);
         await expect(hits).toHaveValue('4');
@@ -19,7 +19,7 @@ test.describe('Toaster Euclid fill', () => {
 
         await hits.fill('3');
         await steps.fill('8');
-        await fill.getByRole('button', { name: 'Toast', exact: true }).click();
+        await fill.getByRole('button', { name: 'Toast it', exact: true }).click();
 
         await expect(page.getByRole('checkbox', { name: 'Kick step 1, on, velocity 80%', exact: true })).toBeVisible();
         await expect(page.getByRole('checkbox', { name: 'Kick step 4, on, velocity 80%', exact: true })).toBeVisible();

@@ -12,6 +12,7 @@ test('real mixdown waits for the Toaster note plan and refuses unadmitted audio'
     await setupWorkspace(page);
     await launch_new_project(page);
     await open_browser_instrument({ page, instrument: 'Toaster' });
+    await page.getByRole('button', { name: 'Kits', exact: true }).click();
     const load = page.getByRole('button', { name: 'Load kit Minimal Rye', exact: true });
     await load.click();
     await expect(load).toHaveAttribute('aria-pressed', 'true');

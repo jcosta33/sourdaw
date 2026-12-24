@@ -728,6 +728,7 @@ test.describe('Toaster kit shelf and sequencer', () => {
         await setupWorkspace(page);
         await launch_new_project(page);
         await open_browser_instrument({ page, instrument: 'Toaster' });
+        await page.getByRole('button', { name: 'Kits', exact: true }).click();
     });
 
     test('loading Sourdough 808 selects that kit and remaps Closed HH to CH', async ({ page }) => {
@@ -1026,11 +1027,11 @@ test.describe('Toaster kit shelf and sequencer', () => {
             },
             { entryPath: ENTRY, trackId: second.trackId, deviceId: second.deviceId }
         );
-        const transport = page.locator('section').filter({ has: page.getByText('Transport', { exact: true }) });
+        const transport = page.getByRole('region', { name: 'Sequence', exact: true });
         await transport.getByRole('button', { name: 'Play', exact: true }).click();
         const stop = transport.getByRole('button', { name: 'Stop', exact: true });
         await expect(stop).toBeVisible();
-        const cursor = page.getByText('Playback cursor', { exact: true }).locator('xpath=..');
+        const cursor = page.getByTestId('toaster-step-readout');
         const readStep = async () => Number((await cursor.innerText()).match(/Step\s+(\d+)/i)?.[1]);
         await expect.poll(readStep).toBeGreaterThan(1);
         const before = await requireToasterProject(page, selection);
@@ -1302,6 +1303,7 @@ test.describe('Toaster kit shelf and sequencer', () => {
 
         const before = await requireToasterProject(page, selection);
         const { history: beforeHistory, ...beforeProject } = before;
+        await page.getByRole('button', { name: 'Kits', exact: true }).click();
         const latin = page.getByRole('button', { name: 'Load kit Latin Loaf', exact: true });
         const undo = page.getByRole('button', { name: 'Undo', exact: true });
         const redo = page.getByRole('button', { name: 'Redo', exact: true });
@@ -1470,6 +1472,7 @@ test.describe('Toaster kit shelf and sequencer', () => {
         const selection = { trackId: toaster.trackId };
         const readTarget = () => readToasterProject(page, selection);
         const before = await requireToasterProject(page, selection);
+        await page.getByRole('button', { name: 'Kits', exact: true }).click();
         const rye = page.getByRole('button', { name: 'Load kit Rye 909', exact: true });
         const undo = page.getByRole('button', { name: 'Undo', exact: true });
         const redo = page.getByRole('button', { name: 'Redo', exact: true });
@@ -1554,6 +1557,7 @@ test.describe('Toaster kit shelf and sequencer', () => {
         await open_browser_instrument({ page, instrument: 'Toaster' });
         const target = await requireToasterProject(page, { excludeTrackId: missing.trackId });
         const jazz = page.getByRole('button', { name: 'Load kit Jazz Crouton', exact: true });
+        await page.getByRole('button', { name: 'Kits', exact: true }).click();
         await jazz.click();
         await expect(jazz).toHaveAttribute('aria-pressed', 'true');
 
@@ -1650,6 +1654,7 @@ test.describe('Toaster kit shelf and sequencer', () => {
             expect(Math.abs(reopened.lateShare - original.lateShare)).toBeLessThan(0.12);
         }
 
+        await page.getByRole('button', { name: 'Kits', exact: true }).click();
         await jazz.click();
         await expect
             .poll(async () => (await readToasterRuntime(page, target.deviceId)).state.kit.pads[4]?.engineType)
