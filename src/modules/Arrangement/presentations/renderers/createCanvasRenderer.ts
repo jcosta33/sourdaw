@@ -30,6 +30,7 @@ import {
     TAKE_NAME_INK,
     trackRowGround,
     VARIATION_ROW_GROUND,
+    type DeviceView,
     takeBox,
     takeLinePixels,
     type TakeNameBox,
@@ -319,18 +320,23 @@ type LaidTake = {
 };
 type LaidTakeLane = { lane: TakeLane; trackColor: string; trackY: number; trackHeight: number; takes: LaidTake[] };
 
-function layOutTakeName({ ctx, dpr }: CanvasFrame, text: string, box: TakeNameBox): LaidTakeName | null {
-    const { visible, xCssPx, baselineYCssPx, maxWidthCssPx } = takeNameLayout(box, dpr);
+function layOutTakeName(
+    { ctx }: CanvasFrame,
+    take: TakeLane['takes'][number],
+    box: TakeNameBox,
+    view: DeviceView
+): LaidTakeName | null {
+    const { visible, xCssPx, baselineYCssPx, maxWidthCssPx } = takeNameLayout(take, box, view);
     if (!visible) {
         return null;
     }
     ctx.font = CLIP_LABEL_FONT;
-    const fitted = fitClipLabel(ctx, text, maxWidthCssPx);
+    const fitted = fitClipLabel(ctx, take.name, maxWidthCssPx);
     if (!fitted) {
         return null;
     }
     const nameEnd = xCssPx + measureFittedLabel(ctx, fitted);
-    return { text: fitted, x: xCssPx, y: baselineYCssPx, box: takeNameBox(box, dpr, nameEnd, 1) };
+    return { text: fitted, x: xCssPx, y: baselineYCssPx, box: takeNameBox(box, view.dpr, nameEnd, 1) };
 }
 
 type TakeRow = Pick<LaidTakeLane, 'trackColor' | 'trackY' | 'trackHeight'>;
@@ -355,7 +361,7 @@ function layOutTakeLane(frame: CanvasFrame, lane: TakeLane, row: TakeRow): LaidT
         const w = box.right / dpr - x;
         const h = box.bottom / dpr - y;
         const stripH = (box.stripBottom - box.bottom) / dpr;
-        const name = named ? layOutTakeName(frame, take.name, box) : null;
+        const name = named ? layOutTakeName(frame, take, box, view) : null;
         return { take, x, y, w, h, stripH, name };
     });
     return { lane, ...row, takes };

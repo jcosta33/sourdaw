@@ -12,6 +12,7 @@ import { CLIP_GAP_CSS_PX, NAME_VEIL_PAD_CSS_PX } from './clipAppearance';
 import {
     CLIP_LABEL_BASELINE_CSS_PX,
     CLIP_LABEL_DESCENT_CSS_PX,
+    CLIP_LABEL_INSET_CSS_PX,
     type ClipLabelLayout,
     computeClipLabelLayout,
 } from './clipLabel';
@@ -101,12 +102,15 @@ const TAKE_NAME_BASELINE_CSS_PX = 12;
 /** The box behind a take's name, which the content under it is thinned in. */
 export type TakeNameBox = { left: number; right: number; top: number; bottom: number };
 
-/** Where a take's name stands, in CSS px: as far into its box as a clip's name stands into its clip. */
-export function takeNameLayout(box: TakeNameBox, dpr: number): ClipLabelLayout {
+/**
+ * Where a take's name stands, in CSS px: as far into its box as a clip's name stands into its clip,
+ * in the room a clip over the same beats gives its name.
+ */
+export function takeNameLayout(take: BeatSpan, box: TakeNameBox, view: DeviceView): ClipLabelLayout {
     return computeClipLabelLayout({
-        clipXCssPx: box.left / dpr,
-        clipWidthCssPx: (box.right - box.left) / dpr,
-        trackYCssPx: box.top / dpr + TAKE_NAME_BASELINE_CSS_PX - CLIP_LABEL_BASELINE_CSS_PX,
+        clipXCssPx: box.left / view.dpr,
+        clipWidthCssPx: clipNameRoom(take, undefined, view, CLIP_LABEL_INSET_CSS_PX),
+        trackYCssPx: box.top / view.dpr + TAKE_NAME_BASELINE_CSS_PX - CLIP_LABEL_BASELINE_CSS_PX,
     });
 }
 
@@ -355,7 +359,7 @@ export function forEachBodySegment(
  * so scrolling never changes it.
  */
 export function clipNameRoom(
-    clip: ClipRenderModel,
+    clip: BeatSpan,
     stacking: ClipStacking | undefined,
     view: DeviceView,
     nameInset: number

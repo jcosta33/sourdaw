@@ -3255,6 +3255,51 @@ describe('createWebGpuRenderer frame composition', () => {
             expect(rects_in(rects, take_ink(false).fill.rgba, take_ink(false).fillAlpha)).toEqual([]);
         });
 
+        describe.each([1, 1.5, 2])('a shortened take name at ratio %d', (dpr) => {
+            it.each([19, 37.3, 64])(
+                'keeps one label texture through fractional scrolls at %d px a beat',
+                async (pixelsPerBeat) => {
+                    Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: dpr });
+                    const name = 'Vocal comp pass '.repeat(30);
+                    mocks.takeLanes = {
+                        lanes: [
+                            { id: 'lane-t', trackId: 't', takes: [take(name, 3, 7.3, false)], activeCompRegions: [] },
+                        ],
+                    };
+                    const canvas = document.createElement('canvas');
+                    canvas.width = 1600;
+                    canvas.height = 160;
+                    const handles = install_webgpu_mocks(canvas);
+                    const renderer = await createWebGpuRenderer(canvas);
+                    if (!renderer) {
+                        throw new Error('expected WebGPU renderer');
+                    }
+                    // A px a character, so that each px of room is a letter.
+                    label_metrics.per_char_css_px = 1;
+
+                    try {
+                        for (let step = 0; step < 50; step += 1) {
+                            const viewportStartBeat = (step * 0.37) / pixelsPerBeat;
+                            renderer.render({
+                                ...create_test_model(),
+                                tracks: [{ ...track_of('t', 0, []), height: 64 }],
+                                pixelsPerBeat,
+                                viewportStartBeat,
+                            });
+                        }
+                    } finally {
+                        label_metrics.per_char_css_px = 0;
+                    }
+
+                    const rasters = handles.labelFillText.mock.calls
+                        .map(([text]) => String(text))
+                        .filter((text) => text.startsWith('Vocal'));
+                    expect(rasters).toHaveLength(1);
+                    expect(rasters[0]!.length).toBeLessThan(name.length);
+                }
+            );
+        });
+
         it.each([1, 1.5, 2])('ends a take where its clip ends at ratio %d', async (dpr) => {
             Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: dpr });
             mocks.takeLanes = {

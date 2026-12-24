@@ -25,6 +25,7 @@ import {
     type RowGround,
     trackRowGround,
     VARIATION_ROW_GROUND,
+    type DeviceView,
     type TakeBox,
     takeBox,
     takeLinePixels,
@@ -247,13 +248,18 @@ function inkWidth(texture: ClipLabelTexture, dpr: number): number {
 
 type LaidTakeLane = { lane: TakeLane; trackColor: string; trackTop: number; trackBottom: number; takes: LaidTake[] };
 
-function takeLabel(text: string, box: TakeNameBox, palette: TimelinePalette, dpr: number): TimelineLabel | null {
-    const { visible, xCssPx, baselineYCssPx, maxWidthCssPx } = takeNameLayout(box, dpr);
+function takeLabel(
+    take: TakeLane['takes'][number],
+    box: TakeNameBox,
+    view: DeviceView,
+    palette: TimelinePalette
+): TimelineLabel | null {
+    const { visible, xCssPx, baselineYCssPx, maxWidthCssPx } = takeNameLayout(take, box, view);
     if (!visible) {
         return null;
     }
     const fill = palette[TAKE_NAME_INK].css;
-    return { text, font: WEBGPU_LABEL_FONT, fill, xCssPx, baselineYCssPx, maxWidthCssPx };
+    return { text: take.name, font: WEBGPU_LABEL_FONT, fill, xCssPx, baselineYCssPx, maxWidthCssPx };
 }
 
 /** The take lanes whose track row is on the canvas, their takes and names placed. */
@@ -287,7 +293,7 @@ function layOutTakeLanes(
         const row = { laneBottom: trackBottom, rowHeight };
         const takes = lane.takes.map((take, index) => {
             const box = takeBox(take, view, row, index);
-            const label = takeNameShows(rowHeight) ? takeLabel(take.name, box, palette, dpr) : null;
+            const label = takeNameShows(rowHeight) ? takeLabel(take, box, view, palette) : null;
             const texture = label ? acquire(label) : null;
             return { take, box, name: label && texture ? { label, texture } : null };
         });

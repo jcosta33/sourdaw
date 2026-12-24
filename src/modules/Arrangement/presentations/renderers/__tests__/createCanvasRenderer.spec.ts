@@ -890,6 +890,30 @@ describe('createCanvasRenderer', () => {
         expect(veiled).toEqual([]);
     });
 
+    describe.each([1, 1.5, 2])('a shortened take name at ratio %d', (dpr) => {
+        it.each([19, 37.3, 64])('keeps its letters through fractional scrolls at %d px a beat', (pixelsPerBeat) => {
+            Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: dpr });
+            const name = 'Vocal comp pass '.repeat(30);
+            const take = { id: 'take', name, startBeat: 3, endBeat: 7.3, selected: false };
+            takeLaneMock.takeLanes = { lanes: [{ trackId: 't1', takes: [take], activeCompRegions: [] }] };
+            // A px a character, so that each px of room is a letter.
+            Object.assign(ctx, { measureText: (text: string) => ({ width: text.length }) });
+            const renderer = createCanvasRenderer(canvas);
+            renderer.resize(400, 200);
+            const tracks = [createTestTrack({ id: 't1', index: 0, height: 40 })];
+
+            for (let step = 0; step < 50; step += 1) {
+                const viewportStartBeat = (step * 0.37) / pixelsPerBeat;
+                renderer.render(createTestModel({ tracks, pixelsPerBeat, viewportStartBeat }));
+            }
+
+            const written = fillTextLog.map(({ text }) => text).filter((text) => text.startsWith('Vocal'));
+            expect(written).toHaveLength(50);
+            expect(new Set(written).size).toBe(1);
+            expect(written[0]!.length).toBeLessThan(name.length);
+        });
+    });
+
     it('gives the hint to the next empty row when the first one holds takes', () => {
         takeLaneMock.takeLanes = { lanes: [{ trackId: 't0', takes: takes_of(1), activeCompRegions: [] }] };
         const renderer = createCanvasRenderer(canvas);
