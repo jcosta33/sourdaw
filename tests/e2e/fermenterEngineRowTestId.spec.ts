@@ -136,9 +136,14 @@ test.describe('Fermenter engine row and warp section', () => {
         expect(Math.abs(warp.left + warp.width - origin.left - 480)).toBeLessThanOrEqual(1);
         expect(Math.abs(target.left - origin.left - 518)).toBeLessThanOrEqual(1);
         expect(Math.abs(target.width - 134)).toBeLessThanOrEqual(1);
-        const sync = await box(dialog.getByRole('button', { name: 'Sync', exact: true }));
+        // Four to a row: Squeeze ends the first and Bend starts the second.
+        const off = await box(
+            dialog.getByRole('group', { name: 'Warp mode' }).getByRole('button', { name: 'Off', exact: true })
+        );
+        const squeeze = await box(dialog.getByRole('button', { name: 'Squeeze', exact: true }));
         const bend = await box(dialog.getByRole('button', { name: 'Bend', exact: true }));
-        expect(bend.top).toBeGreaterThan(sync.top);
+        expect(Math.abs(squeeze.top - off.top)).toBeLessThanOrEqual(1);
+        expect(bend.top).toBeGreaterThan(off.top);
     });
 
     test('keeps every key and name whole in the narrowest window', async ({ page }) => {
