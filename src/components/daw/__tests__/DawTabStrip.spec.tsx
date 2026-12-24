@@ -119,6 +119,14 @@ describe('DawTabStrip semantics', () => {
         expect(tab('Beta').className).toContain('is-active-beta');
     });
 
+    it('lies a nested strip chosen tab flat on the quiet fill, with the bright label and no recess', () => {
+        renderStrip({ activeId: 'a', placement: 'nested' });
+
+        expect(tab('Alpha')).toHaveClass('bg-choice-fill', 'daw-forced-on', 'text-choice');
+        expect(tab('Alpha')).not.toHaveClass('daw-recess');
+        expect(tab('Beta')).toHaveClass('text-choice-idle', 'hover:bg-choice-fill-hover', 'hover:text-choice');
+    });
+
     it('presses the selected tab into the sheet with the bright label, and leaves the others flat with the dim label', () => {
         const { rerender } = renderStrip({ activeId: 'a' });
         expect(tab('Alpha')).toHaveClass('daw-recess', 'text-choice');

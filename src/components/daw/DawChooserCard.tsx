@@ -4,7 +4,7 @@ import { Row } from '#/components/layout';
 import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
-import { FOCUS_ROW_CLASS_NAME, HOVER_ROW_CLASS_NAME, ROW_SELECTION_CLASS_NAMES, type RowChoice } from './rowState';
+import { FOCUS_ROW_CLASS_NAME, hoverRowClassName, ROW_SELECTION_CLASS_NAMES, type RowChoice } from './rowState';
 
 // The lamp is drawn before the content, so the row lays out as a flex row. The dot's 5px top margin centres it
 // on the 11px title line, which sits 8px down the row's padding.
@@ -46,7 +46,7 @@ export const DawChooserCard = ({
             selection === 'multi-select' ? MULTI_SELECT_LAMP_CLASS_NAME : '',
             active
                 ? ROW_SELECTION_CLASS_NAMES[selection].selected
-                : cn(ROW_SELECTION_CLASS_NAMES[selection].idle, 'daw-flush', HOVER_ROW_CLASS_NAME),
+                : cn(ROW_SELECTION_CLASS_NAMES[selection].idle, 'daw-flush', hoverRowClassName(selection)),
             FOCUS_ROW_CLASS_NAME,
             dimmed ? 'text-text-tertiary' : '',
             className

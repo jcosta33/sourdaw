@@ -33,13 +33,13 @@ describe('DawChooserCard', () => {
 
         const chosen = screen.getByRole('button', { name: 'Chosen' });
         const other = screen.getByRole('button', { name: 'Other' });
-        expect(chosen).toHaveClass('daw-recess', 'text-choice');
-        expect(chosen).not.toHaveClass('daw-lamp', 'daw-flush');
+        expect(chosen).toHaveClass('bg-choice-fill', 'text-choice');
+        expect(chosen).not.toHaveClass('daw-recess', 'daw-lamp', 'daw-flush');
         expect(other).toHaveClass('daw-flush', 'text-choice-idle');
         expect(other).not.toHaveClass('daw-recess');
     });
 
-    it('gives every card of a multi-select group the lamp, pressed in as well when selected', () => {
+    it('gives every card of a multi-select group the lamp, a flat quiet fill when selected', () => {
         render(
             <>
                 <DawChooserCard title="On" selection="multi-select" active />
@@ -49,8 +49,8 @@ describe('DawChooserCard', () => {
 
         const on = screen.getByRole('button', { name: 'On' });
         const off = screen.getByRole('button', { name: 'Off' });
-        expect(on).toHaveClass('daw-lamp', 'daw-recess', 'text-foreground', 'flex', 'items-start');
-        expect(on).not.toHaveClass('daw-flush');
+        expect(on).toHaveClass('daw-lamp', 'bg-choice-fill', 'text-foreground', 'flex', 'items-start');
+        expect(on).not.toHaveClass('daw-recess', 'daw-flush');
         expect(off).toHaveClass('daw-lamp', 'daw-flush', 'text-foreground', 'flex', 'items-start');
         expect(off).not.toHaveClass('daw-recess', 'text-choice-idle');
         expect(off).not.toHaveClass('daw-key-on');

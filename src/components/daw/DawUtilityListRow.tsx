@@ -5,7 +5,7 @@ import { cn } from '#/utils/Styles/cn';
 
 import {
     FOCUS_ROW_CLASS_NAME,
-    HOVER_ROW_CLASS_NAME,
+    hoverRowClassName,
     ROW_SELECTION_CLASS_NAMES,
     type RowChoice,
     type RowSelection,
@@ -35,7 +35,7 @@ const listRowClassName = ({ selection, active, pressable, dimmed }: ListRowLook,
     cn(
         'mx-1 my-px w-[calc(100%-0.5rem)] rounded-sm px-2 py-1.5 text-left transition-colors',
         ROW_SELECTION_CLASS_NAMES[selection].idle,
-        pressable && !active ? HOVER_ROW_CLASS_NAME : '',
+        pressable && !active ? hoverRowClassName(selection) : '',
         active ? ROW_SELECTION_CLASS_NAMES[selection].selected : '',
         FOCUS_ROW_CLASS_NAME,
         dimmed ? 'opacity-40' : '',

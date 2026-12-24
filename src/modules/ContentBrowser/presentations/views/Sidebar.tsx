@@ -240,6 +240,7 @@ const SidebarContent = ({ style, onClose, panelActions }: SidebarProps): ReactEl
                     scrollerClassName="gap-1"
                     size="browser"
                     equalWidth
+                    placement="nested"
                 />
                 {renderLibrarySubTab()}
             </>

@@ -9,7 +9,7 @@ import { DawDialogBody } from '#/components/daw/DawDialogBody';
 import { DawDialogFooter } from '#/components/daw/DawDialogFooter';
 import { DawDialogSection } from '#/components/daw/DawDialogSection';
 import { DawEyebrowLabel } from '#/components/daw/DawEyebrowLabel';
-import { PICK_ONE_ROW_CLASS_NAMES } from '#/components/daw/rowState';
+import { CHOICE_HOVER_CLASS_NAME, PICK_ONE_ROW_CLASS_NAMES } from '#/components/daw/rowState';
 import { Grid, Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '#/components/ui/dialog';
@@ -1648,7 +1648,7 @@ const RangeRadio = ({ label, value, activeValue, disabled, onChange }: RangeRadi
     const active = activeValue === value;
     const rowClassName = active
         ? PICK_ONE_ROW_CLASS_NAMES.selected
-        : `daw-flush ${PICK_ONE_ROW_CLASS_NAMES.idle} hover:text-foreground`;
+        : `daw-flush ${PICK_ONE_ROW_CLASS_NAMES.idle} ${CHOICE_HOVER_CLASS_NAME}`;
     return (
         <label
             className={`flex cursor-pointer items-center gap-2 rounded-md px-[9px] py-[7px] text-compact transition-all ${FORCED_EDGE_CLASS_NAME} ${rowClassName} ${

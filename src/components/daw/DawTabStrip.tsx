@@ -45,19 +45,30 @@ type DawTabStripProps<TId extends string> = {
     size?: DawTabStripSize;
     /** Tabs share the strip's width but never shrink below their label; otherwise each keeps its natural width. */
     equalWidth?: boolean;
+    /** `main` presses the chosen tab into the sheet; `nested` gives tabs inside a tab a flat chosen fill. */
+    placement?: DawTabStripPlacement;
 };
 
 type DawTabStripSize = 'regular' | 'browser';
+
+type DawTabStripPlacement = 'main' | 'nested';
 
 const tabHeightClassName = (size: DawTabStripSize): string => (size === 'browser' ? 'h-[26px]' : 'h-[25px]');
 
 const tabWidthClassName = (equalWidth: boolean): string => (equalWidth ? 'flex-1 min-w-max' : 'shrink-0');
 
-// The mockup's `.dt`: the selected tab is pressed into the sheet and its label is bright. The others sit
-// flat on the sheet with a dimmer label. Neither state changes the tab's size, so the label stays put.
-// Forced colours draw the selected tab's Highlight foot over it.
-const tabStateClassName = (selected: boolean): string =>
-    selected ? 'daw-recess daw-forced-on text-choice' : 'text-choice-idle hover:text-choice';
+// The mockup's `.dt`: a main tab's selected one is pressed into the sheet and its label is bright. The others
+// sit flat on the sheet with a dimmer label. A nested tab's selected one lies flat on a quiet fill instead.
+// Neither state changes the tab's size, so the label stays put. Forced colours draw the selected tab's
+// Highlight foot over it.
+const tabStateClassName = (selected: boolean, placement: DawTabStripPlacement): string => {
+    if (placement === 'main') {
+        return selected ? 'daw-recess daw-forced-on text-choice' : 'text-choice-idle hover:text-choice';
+    }
+    return selected
+        ? 'bg-choice-fill daw-forced-on text-choice'
+        : 'text-choice-idle hover:bg-choice-fill-hover hover:text-choice';
+};
 
 /** Width of a scroll arrow (the `w-6` button); the scroller is transparent under it. */
 const ARROW_WIDTH_PX = 24;
@@ -284,6 +295,7 @@ export const DawTabStrip = <TId extends string>({
     tabClassName,
     size = 'regular',
     equalWidth = false,
+    placement = 'main',
 }: DawTabStripProps<TId>): ReactElement => {
     const scrollRef = useRef<HTMLDivElement>(null);
     const tabStopId = items.some((item) => item.id === activeId) ? activeId : items[0]?.id;
@@ -353,7 +365,7 @@ export const DawTabStrip = <TId extends string>({
                                     tabWidthClassName(equalWidth),
                                     tabClassName,
                                     item.className,
-                                    tabStateClassName(selected),
+                                    tabStateClassName(selected, placement),
                                     selected ? item.activeClassName : undefined
                                 )}
                                 onClick={() => onChange(item.id)}

@@ -2,7 +2,7 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
 import { DawPickerRow } from '../DawPickerRow';
-import { HOVER_ROW_CLASS_NAME, PICK_ONE_ROW_CLASS_NAMES } from '../rowState';
+import { CHOICE_HOVER_CLASS_NAME, HOVER_ROW_CLASS_NAME, PICK_ONE_ROW_CLASS_NAMES } from '../rowState';
 
 describe('DawPickerRow', () => {
     describe('element-type selection', () => {
@@ -50,7 +50,11 @@ describe('DawPickerRow', () => {
         it('applies the flat idle and hover classes when active is false', () => {
             render(<DawPickerRow selection="pick-one" heading="Item" onClick={vi.fn()} />);
             const button = screen.getByRole('button', { name: 'Item' });
-            expect(button).toHaveClass(...PICK_ONE_ROW_CLASS_NAMES.idle.split(' '), ...HOVER_ROW_CLASS_NAME.split(' '));
+            expect(button).toHaveClass(
+                ...PICK_ONE_ROW_CLASS_NAMES.idle.split(' '),
+                ...CHOICE_HOVER_CLASS_NAME.split(' ')
+            );
+            expect(button).not.toHaveClass(...HOVER_ROW_CLASS_NAME.split(' '));
             expect(button).not.toHaveClass('daw-recess');
             expect(button).not.toHaveClass(...PICK_ONE_ROW_CLASS_NAMES.selected.split(' '));
         });

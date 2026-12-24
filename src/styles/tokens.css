@@ -144,6 +144,9 @@
     /* For picking one of several (tools, tabs, segments): the label of the chosen one and of the others. */
     --color-choice: #f0ece7;
     --color-choice-idle: #88837d;
+    /* The quiet fill under a chosen row that lies flat, and half of it under a row pointed at but not chosen. */
+    --color-choice-fill: rgb(255 238 214 / 0.06);
+    --color-choice-fill-hover: rgb(255 238 214 / 0.03);
 
     /* The lamp of a key that is on or off by itself: unlit, lit, and lit by what the key means. */
     --color-lamp-off: #3b332a;
@@ -447,6 +450,8 @@
 
     --color-choice: #171411;
     --color-choice-idle: #6c635b;
+    --color-choice-fill: rgb(60 40 20 / 0.08);
+    --color-choice-fill-hover: rgb(60 40 20 / 0.04);
 
     /* A light lamp is read through its dark socket, which the file draws round it. */
     --color-lamp-off: #9a9187;
