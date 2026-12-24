@@ -101,6 +101,11 @@
     --color-accent-rose: #c06070;
     --color-accent-indigo: #4a60a0;
 
+    /* A device's own colour, as its window marks it. */
+    --color-device-gluten: #b5a9cf;
+    --color-device-fermenter: #9dbb9d;
+    --color-device-toaster: #d1a87f;
+
     /* == Layer 5: Borders, Text and Seams == */
     --color-border-hairline: rgba(255, 238, 214, 0.035);
     --color-border-soft: rgba(255, 238, 214, 0.08);
@@ -118,6 +123,9 @@
     --color-shadow-edge: rgba(0, 0, 0, 0.75);
     --color-edge-sheet: rgba(255, 238, 214, 0.055);
     --color-recess-cut: #000000;
+    /* A groove cut into a sheet: the dark line, and the faint light it catches beside it. */
+    --color-groove-cut: #000000;
+    --color-groove-light: rgba(255, 238, 214, 0.06);
     --color-cast-shadow: rgba(0, 0, 0, 0.8);
     /* Sheet edge and drop shadows of menus, dialogs and tooltips (fitted to the sheet simulation). */
     --shadow-plate-edge: inset 0 0 0 1px var(--color-edge-sheet);
@@ -435,6 +443,9 @@
     --color-shadow-edge: rgba(70, 55, 40, 0.24);
     --color-edge-sheet: rgba(61, 50, 42, 0.14);
     --color-recess-cut: rgba(70, 55, 40, 0.34);
+    /* One line in light: a light side would read as a second line. */
+    --color-groove-cut: var(--color-border-soft);
+    --color-groove-light: transparent;
     --color-cast-shadow: rgba(70, 55, 40, 0.28);
     --shadow-sheet-menu:
         0 4.63px 3.61px 0.78px rgba(58, 44, 30, 0.104), 0 5.2px 2.34px 0.26px rgba(58, 44, 30, 0.029),
@@ -492,6 +503,10 @@
     --color-accent-yellow-green: #5c641f;
     --color-accent-rose: #72303f;
     --color-accent-indigo: #36437b;
+
+    --color-device-gluten: #55486e;
+    --color-device-fermenter: #375638;
+    --color-device-toaster: #6e4514;
 
     --color-state-record: #af1d24;
     --color-state-clip: #8c2a6c;

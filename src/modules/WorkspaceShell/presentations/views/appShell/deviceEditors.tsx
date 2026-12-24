@@ -117,12 +117,15 @@ export const ActiveDeviceEditor = ({ panel, onClose }: ActiveDeviceEditorProps):
     if (panel === null) {
         return null;
     }
-    const { label, accent, render } = DEVICE_EDITORS[panel.kind];
+    const { accent, render } = DEVICE_EDITORS[panel.kind];
+    // A device with a colour gets the window row its panel can put controls in.
+    const { label, deviceColor }: { label: string; deviceColor?: string } = DEVICE_EDITORS[panel.kind];
     return (
         <FloatingDevicePanel
             key={JSON.stringify([panel.kind, panel.deviceId, panel.trackId])}
             label={label}
             {...accent}
+            deviceColor={deviceColor}
             otherSurfaceOwnsEscape={otherSurfaceOwnsDevicePanelEscape}
             geometry={geometry}
             openingPointer={panel.openingPointer}

@@ -11,13 +11,15 @@ const surfaces = ['deep', 'base', 'default', 'plate-top', 'raised', 'overlay', '
 const wells = ['tray', 'well', 'recess', 'panelInset'].map((name) => `--color-bg-${name}`);
 const textLevels = ['primary', 'secondary', 'tertiary'].map((name) => `--color-text-${name}`);
 
-// A scrollbar thumb carries no text, the card header's gradient is a one-pixel rule, the lamp line is a
-// 10px mark under a label, and a switch's bulb is a 4px dot with no label on it.
+// A scrollbar thumb carries no text, the card header's gradient is a one-pixel rule and a groove is a
+// 2px divider, the lamp line is a 10px mark under a label, and a switch's bulb is a 4px dot.
 // controlContrast.spec measures the lamp and the bulb. The fader's cap carries only its line,
 // which the same spec measures, and its marks are 1px rules beside the slot.
 const gradientsWithoutText = [
     'daw-scrollbar-thumb',
     'daw-analysis-card-header',
+    'daw-groove-x',
+    'daw-groove-y',
     'daw-lamp-line',
     'daw-bulb',
     'daw-fader-cap',
@@ -88,6 +90,15 @@ describe.each(THEMES)('%s surface contrast', (theme) => {
     it.each(textLevels)('keeps %s at 4.5:1 or better on the hover fill', (text) => {
         const fill = readThemeToken(theme, '--color-accent');
         expect(contrastRatio(readThemeToken(theme, text), fill)).toBeGreaterThanOrEqual(4.5);
+    });
+});
+
+describe.each(THEMES)('%s device window marks', (theme) => {
+    it.each(['gluten', 'fermenter', 'toaster'])('keeps the %s mark at 3:1 or better on its sheet', (device) => {
+        const mark = readThemeToken(theme, `--color-device-${device}`);
+        for (const backdrop of surfaceBackdrops(theme, 'daw-floating-surface')) {
+            expect(contrastRatio(mark, backdrop), `${device} on ${backdrop}`).toBeGreaterThanOrEqual(3);
+        }
     });
 });
 
