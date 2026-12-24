@@ -161,7 +161,7 @@ function MorphControls({ panel }: PanelSectionProps): ReactElement {
 export const PatternToolsGroup = ({ panel }: PanelSectionProps): ReactElement => (
     <section aria-label="Pattern tools" className="flex w-full max-w-[304px] min-w-0 shrink-0 flex-col gap-2">
         <h2 className="text-xs leading-4 font-[450] text-text-primary">Pattern tools</h2>
-        <div className="flex flex-col gap-[7px]">
+        <div className="flex flex-col gap-2">
             <EuclidRow panel={panel} />
             <GrooveRow panel={panel} />
             <Row align="center" className="gap-[7px]">
