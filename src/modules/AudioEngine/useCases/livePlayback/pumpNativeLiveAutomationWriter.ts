@@ -694,6 +694,18 @@ function changedCurveTargets(
     );
 }
 
+function filterActiveVcaSlots(
+    slots: LiveAutomationWriterTarget[],
+    activeVcas: LiveAutomationWriterPass['inputs']['vcas'],
+    vcaFaders: ReadonlySet<string>
+): LiveAutomationWriterTarget[] {
+    return slots
+        .filter((slot) => slot.target.kind !== 'vca-fader' || (activeVcas?.has(slot.target.vcaId) ?? false))
+        .map((slot) =>
+            slot.target.kind === 'vca-fader' && vcaFaders.has(slot.target.vcaId) ? { ...slot, queued: [] } : slot
+        );
+}
+
 function prepareRefresh(pass: LiveAutomationWriterPass, positionSeconds: number): Refresh {
     observeProjection(pass);
     const projection = pass.inputs.pending;
@@ -749,16 +761,12 @@ function prepareRefresh(pass: LiveAutomationWriterPass, positionSeconds: number)
             ([key, target]) => !manualSends.has(key) && !(target.kind === 'vca-fader' && vcaFaders.has(target.vcaId))
         )
         .map(([, target]) => target);
-    const keepActiveVcaSlots = (slots: LiveAutomationWriterTarget[]): LiveAutomationWriterTarget[] =>
-        slots
-            .filter((slot) => slot.target.kind !== 'vca-fader' || (activeVcas?.has(slot.target.vcaId) ?? false))
-            .map((slot) =>
-                slot.target.kind === 'vca-fader' && vcaFaders.has(slot.target.vcaId) ? { ...slot, queued: [] } : slot
-            );
     let loopTargets: LiveAutomationWriterTarget[] | null = null;
     if (projection.loop) {
-        loopTargets = keepActiveVcaSlots(
-            refreshNativeLiveAutomationTargets(pass.loopTargets ?? [], projection.loop, changed)
+        loopTargets = filterActiveVcaSlots(
+            refreshNativeLiveAutomationTargets(pass.loopTargets ?? [], projection.loop, changed),
+            activeVcas,
+            vcaFaders
         );
     }
     return {
@@ -770,7 +778,11 @@ function prepareRefresh(pass: LiveAutomationWriterPass, positionSeconds: number)
         manualSends: [...manualSends.values()],
         working: {
             ...pass,
-            targets: keepActiveVcaSlots(refreshNativeLiveAutomationTargets(pass.targets, fresh, changed)),
+            targets: filterActiveVcaSlots(
+                refreshNativeLiveAutomationTargets(pass.targets, fresh, changed),
+                activeVcas,
+                vcaFaders
+            ),
             loopTargets,
         },
     };
