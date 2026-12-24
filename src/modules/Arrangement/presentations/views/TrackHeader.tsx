@@ -169,7 +169,7 @@ function ChannelTrackHeader({
         <TrackContextMenu track={track}>
             <div
                 className={cn(
-                    'track-row-ground @container/track-header relative flex shrink-0 cursor-pointer items-center gap-2 pr-[9px]',
+                    'track-row-ground @container/track-header relative isolate flex shrink-0 cursor-pointer items-center gap-2 pr-[9px]',
                     getHiddenTrackRowClass(track.hidden)
                 )}
                 data-selected={isSelected ? true : undefined}

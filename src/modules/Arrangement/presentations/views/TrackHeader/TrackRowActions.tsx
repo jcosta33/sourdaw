@@ -38,7 +38,8 @@ const Slot = ({ shownAtRest, holdsMore, children }: SlotProps): ReactElement => 
     <span
         data-rest={shownAtRest ? 'shown' : 'hidden'}
         data-more={holdsMore ? true : undefined}
-        className="track-row-slot flex h-5 shrink-0 justify-center"
+        // Above the resize handle, which wrapped controls reach in a narrow column.
+        className="track-row-slot z-1 flex h-5 shrink-0 justify-center"
     >
         {children}
     </span>

@@ -402,7 +402,7 @@ for (const scale of [100, 125]) {
         }
         await audio.hover({ position: { x: 4, y: 8 } });
         await trackControl(audio, 'more').click();
-        for (const item of ['Arm for Recording', 'Input Monitor: On', 'Audio Input…']) {
+        for (const item of ['Arm for Recording', 'Input Monitor: Auto', 'Audio Input…']) {
             await expect(app.getByRole('menuitem', { name: item, exact: true })).toBeVisible();
         }
         for (const item of ['Mute', 'Solo', 'Variation Lanes']) {
