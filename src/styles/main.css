@@ -547,9 +547,8 @@
     padding-right: clamp(0px, calc(100% - var(--track-low-width, 117px)), 9px);
 }
 
-/* A low row draws every key when it is selected or holds the keyboard, and, below, when hovered. The
- * name and the meter give their width to them. */
-.track-row-ground[data-low]:not(:has(input)):is([data-selected], :has(:focus-visible), [role='row']:focus-visible *) {
+/* A button holding the keyboard draws every key; the name and the meter give their width to them. */
+.track-row-ground[data-low]:has(button:focus-visible) {
     --track-low-width: 110px;
     --track-line-start: -10px;
     --track-name-min: 0px;
@@ -564,20 +563,11 @@
     --track-solo-gap: 0px;
 }
 
-@media (hover: hover) {
-    .track-row-ground[data-low]:not(:has(input)):hover {
-        --track-low-width: 110px;
-        --track-line-start: -10px;
+/* Touch cannot hover, so the selected row draws More too, and the name takes what is left. */
+@media (hover: none) {
+    .track-row-ground[data-low][data-selected]:not(:has(input, button:focus-visible)) {
+        --track-low-width: 119px;
         --track-name-min: 0px;
-        --track-name-flex: 0 0 0px;
-        --track-name-opacity: 0;
-        --track-meter: none;
-        --track-unlit-width: 1.25rem;
-        --track-unlit-opacity: 1;
-        --track-unlit-overflow: visible;
-        --track-unlit-slot-gap: 2px;
-        --track-mute-gap: -6px;
-        --track-solo-gap: 0px;
     }
 }
 
@@ -678,6 +668,32 @@
         width: var(--track-unlit-width, 0px);
         margin-right: var(--track-solo-gap, -8px);
         opacity: var(--track-unlit-opacity, 0);
+    }
+
+    /* A selected, focused or pointed-at low row draws M and S beside its name, which stays under the
+     * pointer: an unlit arm or monitor key there would take the click meant for the name. */
+    .track-row-ground[data-low]:is([data-selected], [role='row']:focus-visible *):not(:has(input, button:focus-visible))
+        > [data-track-key][data-lit='false'] {
+        width: 1.25rem;
+        margin-right: -6px;
+        opacity: 1;
+    }
+
+    @media (hover: hover) {
+        .track-row-ground[data-low]:hover:not(:has(input, button:focus-visible)) > [data-track-key][data-lit='false'] {
+            width: 1.25rem;
+            margin-right: -6px;
+            opacity: 1;
+        }
+    }
+
+    @media (hover: none) {
+        .track-row-ground[data-low][data-selected]:not(:has(input, button:focus-visible)) [data-more] {
+            width: 1.25rem;
+            margin-left: 2px;
+            overflow: visible;
+            opacity: 1;
+        }
     }
 
     /* No key is taller than the row's content, which is a pixel under the row. */

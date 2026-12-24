@@ -435,14 +435,32 @@ for (const scale of [100, 125]) {
         await expectMuteAndSolo(audio);
         expect((await hitArea(trackControl(audio, 'mute'))).bottom).toBeLessThanOrEqual((await bounds(resize)).top);
         expect((await bounds(midi)).top).toBeGreaterThanOrEqual((await bounds(audio)).bottom);
-        // A row under 40px holds one line: at rest the unlit M and S are away, and pointing at it or
-        // selecting it draws every key inside the row.
+        // A row under 40px holds one line. Pointing at it or selecting it draws M, S and the lit keys
+        // beside the name, which stays where it was and takes the click.
         const oneLine = ['monitor', 'arm', 'more', 'mute', 'solo'] as const;
-        const expectEveryKey = async () => {
+        const lowName = audio.getByText(AUDIO_NAME, { exact: true });
+        const expectNameBesideKeys = async (drawn: readonly ControlKind[], restingX: number) => {
+            const name = await hitArea(lowName);
+            expect([name.left, name.centreHit], 'the name stays and takes its own click').toEqual([restingX, true]);
+            expect(name.width).toBeGreaterThanOrEqual(20);
             for (const kind of oneLine) {
-                expect((await hitArea(trackControl(audio, kind))).width, `${kind} is drawn`).toBe(20);
+                const key = await hitArea(trackControl(audio, kind));
+                expect(key.centreHit, `${kind} is drawn`).toBe(drawn.includes(kind));
             }
             await expectControlsInside(audio);
+        };
+        const expectBesideOnHoverAndSelection = async (drawn: readonly ControlKind[]) => {
+            await midi.click({ position: { x: 8, y: 8 } });
+            await leaveTrackList(app);
+            await pointAway(app);
+            await expect(audio).toHaveAttribute('aria-selected', 'false');
+            const restingX = (await bounds(lowName)).x;
+            await audio.hover({ position: { x: 4, y: 8 } });
+            await expectNameBesideKeys(drawn, restingX);
+            await audio.click({ position: { x: 4, y: 8 } });
+            await pointAway(app);
+            await expect(audio).toHaveAttribute('aria-selected', 'true');
+            await expectNameBesideKeys(drawn, restingX);
         };
         await midi.click({ position: { x: 8, y: 8 } });
         await leaveTrackList(app);
@@ -452,12 +470,14 @@ for (const scale of [100, 125]) {
             expect((await hitArea(trackControl(audio, kind))).centreHit, `${kind} is away at rest`).toBe(false);
         }
         await expectControlsInside(audio);
-        await audio.hover({ position: { x: 4, y: 8 } });
-        await expectEveryKey();
-        await audio.click({ position: { x: 4, y: 8 } });
-        await pointAway(app);
-        await expect(audio).toHaveAttribute('aria-selected', 'true');
-        await expectEveryKey();
+        await expectBesideOnHoverAndSelection(['mute', 'solo']);
+
+        // The keyboard reaches the keys the pointer leaves out.
+        await trackControl(audio, 'arm').focus();
+        await page.keyboard.press('Tab');
+        await expectKeyboardFocus(trackControl(audio, 'more'));
+        expect((await hitArea(trackControl(audio, 'more'))).centreHit).toBe(true);
+        await expectControlsInside(audio);
 
         await resize.press('ArrowDown');
         await expect(resize).toHaveAttribute('aria-valuenow', String(DEFAULT_NEW_TRACK_HEIGHT));
@@ -479,5 +499,10 @@ for (const scale of [100, 125]) {
         expect((await bounds(trackControl(audio, 'mute'))).x).toBe(restingMute.x);
         expect((await bounds(trackControl(audio, 'solo'))).x).toBe(restingSolo.x);
         await expectControlsInside(audio);
+
+        await resize.press('ArrowUp');
+        await expect(resize).toHaveAttribute('aria-valuenow', String(DEFAULT_NEW_TRACK_HEIGHT - 10));
+        await expectBesideOnHoverAndSelection(['monitor', 'arm', 'mute', 'solo']);
+        await expect(trackControl(audio, 'monitor')).toHaveAccessibleName(`Input monitoring for ${AUDIO_NAME}: On`);
     });
 }
