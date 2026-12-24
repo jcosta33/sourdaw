@@ -981,6 +981,22 @@ describe('ExportDialog', () => {
         expect(screen.getByRole('button', { name: /^32-bit$/ })).toBeInTheDocument();
         expect(vi.mocked(saveExportSettings).mock.calls.at(-1)![0]).toMatchObject({ bitDepth: 32, dither: 'seeded' });
     });
+    it('draws no empty key group under Bit depth or Dither when only Vorbis and Opus are chosen', () => {
+        vi.mocked(loadExportSettings).mockReturnValueOnce({
+            formats: ['ogg', 'opus'],
+            sampleRate: 44100,
+            bitDepth: 32,
+            mp3BitRate: 128,
+            dither: 'seeded',
+            normalization: 'off',
+        });
+        render(<ExportDialog open onClose={vi.fn()} />);
+
+        const emptySlots = Array.from(document.querySelectorAll('[data-slot="key-slot"]')).filter(
+            (slot) => slot.querySelector('button') === null
+        );
+        expect(emptySlots).toEqual([]);
+    });
     it.each(['mixdown', 'stems'] as const)(
         'keeps the selected render rate and prepares browser codecs through the %s caller',
         async (mode) => {

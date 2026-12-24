@@ -1481,52 +1481,54 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                     <DawEyebrowLabel size="sm" className="mb-2 block text-foreground">
                                         {exportBitDepthLabel}
                                     </DawEyebrowLabel>
-                                    <DawKeySlot>
-                                        {(hasPcmControls ? availableBitDepths : []).map((bd) => (
-                                            <Button
-                                                key={bd}
-                                                variant="segment"
-                                                size="sm"
-                                                aria-pressed={effectiveBitDepth === bd}
-                                                onClick={() => updateBitDepth(bd)}
-                                                disabled={exporting}
-                                            >
-                                                {bd}-bit
-                                            </Button>
-                                        ))}
-                                    </DawKeySlot>
-                                    {!hasPcmControls ? (
+                                    {hasPcmControls ? (
+                                        <DawKeySlot>
+                                            {availableBitDepths.map((bd) => (
+                                                <Button
+                                                    key={bd}
+                                                    variant="segment"
+                                                    size="sm"
+                                                    aria-pressed={effectiveBitDepth === bd}
+                                                    onClick={() => updateBitDepth(bd)}
+                                                    disabled={exporting}
+                                                >
+                                                    {bd}-bit
+                                                </Button>
+                                            ))}
+                                        </DawKeySlot>
+                                    ) : (
                                         <p className="text-dense text-text-tertiary">
                                             Vorbis and Opus do not encode a PCM bit depth or dither.
                                         </p>
-                                    ) : null}
+                                    )}
                                 </div>
 
                                 <div>
                                     <DawEyebrowLabel size="sm" className="mb-2 block text-foreground">
                                         Dither
                                     </DawEyebrowLabel>
-                                    <DawKeySlot>
-                                        {(hasPcmControls
-                                            ? ([
-                                                  { value: 'random', label: 'Random' },
-                                                  { value: 'seeded', label: 'Repeatable' },
-                                                  { value: 'none', label: 'Off' },
-                                              ] as const)
-                                            : []
-                                        ).map((option) => (
-                                            <Button
-                                                key={option.value}
-                                                variant="segment"
-                                                size="sm"
-                                                aria-pressed={dither === option.value}
-                                                onClick={() => updateDither(option.value)}
-                                                disabled={exporting}
-                                            >
-                                                {option.label}
-                                            </Button>
-                                        ))}
-                                    </DawKeySlot>
+                                    {hasPcmControls ? (
+                                        <DawKeySlot>
+                                            {(
+                                                [
+                                                    { value: 'random', label: 'Random' },
+                                                    { value: 'seeded', label: 'Repeatable' },
+                                                    { value: 'none', label: 'Off' },
+                                                ] as const
+                                            ).map((option) => (
+                                                <Button
+                                                    key={option.value}
+                                                    variant="segment"
+                                                    size="sm"
+                                                    aria-pressed={dither === option.value}
+                                                    onClick={() => updateDither(option.value)}
+                                                    disabled={exporting}
+                                                >
+                                                    {option.label}
+                                                </Button>
+                                            ))}
+                                        </DawKeySlot>
+                                    ) : null}
                                     <p className="mt-1.5 text-dense text-text-tertiary">
                                         {hasPcmControls
                                             ? 'Repeatable re-exports the same project to identical bytes. Off skips dither entirely for a bit-exact bounce.'
