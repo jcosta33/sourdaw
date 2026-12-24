@@ -86,10 +86,10 @@ describe('Source, Unison and Noise', () => {
         expect(keys.getAllByRole('button').map((key) => key.textContent)).toEqual(['White', 'Pink', 'Brown']);
         expect(keys.getByRole('button', { name: 'Brown' })).toHaveAttribute('aria-pressed', 'true');
         expect(keys.getByRole('button', { name: 'White' })).toHaveAttribute('aria-pressed', 'false');
-        ['White', 'Pink', 'Brown'].forEach((name, index) => {
+        for (const [index, name] of ['White', 'Pink', 'Brown'].entries()) {
             fireEvent.click(keys.getByRole('button', { name }));
             expect(onParam).toHaveBeenLastCalledWith('noiseColor', index);
-        });
+        }
     });
 
     it('prints every value with its unit and sign', () => {
@@ -203,13 +203,25 @@ describe('Source, Unison and Noise', () => {
         });
     });
 
-    it('draws Coarse and Fine from the middle of their ring', () => {
-        renderRow({ oscCoarse: -12, oscFine: 6 });
+    it('draws Coarse and Fine from the middle of their ring, and no other knob', () => {
+        // Every value off its lowest and off its middle, where the two kinds of ring would look alike or empty.
+        renderRow({
+            oscLevel: 0.8,
+            oscCoarse: -12,
+            oscFine: 6,
+            pulseWidth: 0.3,
+            unisonVoices: 6,
+            unisonDetune: 40,
+            unisonSpread: 0.2,
+            noiseLevel: 0.45,
+        });
 
         // A ring drawn from the middle starts unlit; one drawn from the start of the sweep starts lit.
-        for (const name of ['Coarse', 'Fine']) {
-            expect(dial(name)?.getAttribute('style')).toContain('from 225deg, var(--color-knob-track) 0deg');
-        }
-        expect(dial('Level')?.getAttribute('style')).not.toContain('from 225deg, var(--color-knob-track) 0deg');
+        const fromMiddle = screen
+            .getAllByRole('slider')
+            .map((slider) => slider.getAttribute('aria-label') ?? '')
+            .filter((name) => dial(name)?.getAttribute('style')?.includes('from 225deg, var(--color-knob-track) 0deg'));
+
+        expect(fromMiddle).toEqual(['Coarse', 'Fine']);
     });
 });

@@ -229,6 +229,15 @@ describe('Fermenter Source, Unison and Noise wiring', () => {
         await waitFor(() => expect(historyDepth()).toBe(depth + 1));
     });
 
+    it('stores the Triangle waveform as 3', async () => {
+        renderPanel({});
+
+        fireEvent.click(group('Oscillator waveform').getByRole('button', { name: 'Triangle' }));
+
+        await waitFor(() => expect(storedValues()?.oscWaveform).toBe(3));
+        expect(getFermenterState(DEVICE).patch.oscWaveform).toBe(3);
+    });
+
     it.each(KNOBS)('arms MIDI learn on %s for %s', (name, key) => {
         renderPanel({});
 
@@ -263,6 +272,8 @@ describe('Fermenter Source, Unison and Noise wiring', () => {
         expect(screen.getByRole('group', { name: 'Source' })).toBeInTheDocument();
         expect(screen.getByRole('group', { name: 'Noise' })).toBeInTheDocument();
         expect(screen.getByRole('group', { name: 'Oscillator waveform' })).toBeInTheDocument();
+        // The waveform picture is drawn for the engines that have unison, which are the two it is true of.
+        expect(screen.queryByRole('img', { name: /oscillator waveform/u }) !== null).toBe(own === 'unison');
         expect(screen.queryByRole('group', { name: 'Unison' }) !== null).toBe(own === 'unison');
         const shown = Object.entries(OWN_PARTS)
             .filter(([, find]) => find() !== null)
@@ -371,6 +382,31 @@ describe('Fermenter Source, Unison and Noise wiring', () => {
                 expect(control).toHaveFocus();
             }
         );
+
+        async function changeEngineAndBack(control: HTMLElement): Promise<void> {
+            act(() => control.focus());
+            for (const engine of ['Analog', 'Wavetable']) {
+                fireEvent.click(engineKey(engine));
+                await waitFor(() => expect(engineKey(engine)).toHaveAttribute('aria-pressed', 'true'));
+                expect(control).toBeInTheDocument();
+                expect(control).toHaveFocus();
+            }
+        }
+
+        it.each(['Voices', 'Detune', 'Spread'])(
+            'stays on the %s knob while the engine changes between Wavetable and Analog',
+            async (name) => {
+                renderPanel({});
+
+                await changeEngineAndBack(knob(name));
+            }
+        );
+
+        it('stays on a noise colour key while the engine changes between Wavetable and Analog', async () => {
+            renderPanel({});
+
+            await changeEngineAndBack(colourKey('Pink'));
+        });
 
         it('stays on the Voices knob while its value changes', async () => {
             renderPanel({});

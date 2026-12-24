@@ -12,6 +12,9 @@ import { SourceRow } from '../SourceRow';
 
 const PLATE_ENDS = ['--surface-plate-top', '--surface-base'];
 const COLOR_CLASS = /^text-(text-primary|text-tertiary|choice|choice-idle)$/u;
+const NOT_A_COLOR = /^text-(xs|\[\d+(\.\d+)?px\]|left|center|right)$/u;
+/** Variants that paint only while a part is pointed at, held, focused, unavailable or in forced colours. */
+const WHILE_IN_USE = /^(hover|active|focus|focus-visible|disabled|forced-colors):/u;
 
 /** An `rgba` tint token over an opaque ground. */
 function over(theme: Theme, token: string, ground: string): string {
@@ -24,21 +27,41 @@ function over(theme: Theme, token: string, ground: string): string {
 
 const plates = (theme: Theme): string[] => PLATE_ENDS.map((end) => readThemeToken(theme, end));
 
-/** The text colour an element renders in: its own class, or the nearest ancestor's. */
+/**
+ * The text colour an element renders in: its own class, or the nearest ancestor's. A text colour or an opacity
+ * that is not known here would change what is seen without changing the figure, so either one fails.
+ */
 function textColor(element: Element, theme: Theme): string {
+    let color: string | undefined;
     for (let node: Element | null = element; node; node = node.parentElement) {
+        expect(node.getAttribute('style') ?? '', 'no inline colour or fade').not.toMatch(
+            /(^|;)\s*(color|opacity)\s*:/u
+        );
         for (const name of Array.from(node.classList)) {
-            const token = COLOR_CLASS.exec(name)?.[1];
-            if (token) {
-                return readThemeToken(theme, `--color-${token}`);
+            if (WHILE_IN_USE.test(name)) {
+                continue;
             }
+            const bare = name.slice(name.lastIndexOf(':') + 1);
+            if (bare.startsWith('opacity-')) {
+                throw new Error(`Unmeasured opacity "${name}" on or above "${element.textContent}"`);
+            }
+            if (!bare.startsWith('text-') || NOT_A_COLOR.test(bare)) {
+                continue;
+            }
+            const token = COLOR_CLASS.exec(name)?.[1];
+            if (!token) {
+                throw new Error(`Unknown text colour "${name}" on or above "${element.textContent}"`);
+            }
+            color ??= readThemeToken(theme, `--color-${token}`);
         }
     }
-    throw new Error(`No text colour on or above "${element.className}"`);
+    if (color === undefined) {
+        throw new Error(`No text colour on or above "${element.textContent}"`);
+    }
+    return color;
 }
 
 function expectReadable(element: Element, theme: Theme, grounds: readonly string[]): void {
-    expect(element.closest('.opacity-45'), 'the text does not fade with the dial').toBeNull();
     for (const ground of grounds) {
         expect(contrastRatio(textColor(element, theme), ground), ground).toBeGreaterThanOrEqual(4.5);
     }
@@ -61,6 +84,9 @@ describe.each(THEMES)('Source, Unison and Noise contrast in the %s theme', (them
                 screen.getByText(name, { selector: '[data-slot="device-knob"] > span' })
             ),
             ...['80%', '0 st', '0 ct', '50%', '1', '15 ct', '70%'].map((text) => screen.getByText(text)),
+            // Both knobs print "Level", and the noise knob's value is the only 0%.
+            ...['Source', 'Noise'].map((name) => within(screen.getByRole('group', { name })).getByText('Level')),
+            within(screen.getByRole('group', { name: 'Noise' })).getByText('0%'),
         ];
         for (const text of texts) {
             expectReadable(text, theme, plates(theme));

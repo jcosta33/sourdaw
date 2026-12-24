@@ -201,7 +201,7 @@ describe('Fermenter Source, Unison and Noise', () => {
         expect(dial('Pulse width')).toHaveClass('opacity-45');
     });
 
-    it('shows the engine voice count after a morph and stores nothing until a knob is turned', async () => {
+    it('shows the engine voice count for a stored fraction and stores nothing until a knob is turned', async () => {
         renderPanel({ unisonVoices: 3.655078125 });
 
         expect(knob('Voices')).toHaveAttribute('aria-valuenow', '3');

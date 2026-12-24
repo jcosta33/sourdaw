@@ -55,6 +55,18 @@ describe('Source, Unison and Noise values', () => {
         expect(param.step ?? step).toBe(step);
     });
 
+    // Voices is left out: the engine plays whole voices, so Shift moves it by one.
+    it.each(KNOBS.filter(([name]) => name !== 'Voices'))(
+        'moves %s (%s) by a tenth of its step of %s from %s with Shift',
+        (name, key, step, between) => {
+            const onParam = renderRow({ [key]: between });
+
+            fireEvent.keyDown(knob(name), { key: 'ArrowUp', shiftKey: true });
+
+            expect(onParam).toHaveBeenLastCalledWith(key, expect.closeTo(between + step / 10, 5));
+        }
+    );
+
     it.each([
         ['oscLevel', 'Level', 0, '0%', '0%'],
         ['oscLevel', 'Level', 1, '100%', '100%'],
@@ -176,7 +188,8 @@ describe('Source, Unison and Noise values', () => {
         (state) => {
             renderRow(state);
             const square = state.oscEngine === 1 && state.oscWaveform === 2;
-            const reason = !square ? NOT_SQUARE : state.unisonVoices >= 2 ? UNISON : null;
+            const inSquare = state.unisonVoices >= 2 ? UNISON : null;
+            const reason = square ? inSquare : NOT_SQUARE;
 
             const described = screen.getAllByRole('slider').filter((slider) => slider.hasAttribute('aria-describedby'));
             expect(described.map((slider) => slider.getAttribute('aria-label'))).toEqual(
