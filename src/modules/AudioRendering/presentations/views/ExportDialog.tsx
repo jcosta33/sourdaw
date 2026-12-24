@@ -1072,7 +1072,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
             return (
                 <Stack
                     justify="center"
-                    className="h-full text-center text-dense uppercase tracking-widest text-muted-foreground"
+                    className="h-full text-center text-dense text-text-tertiary"
                 >
                     Audio export unavailable
                 </Stack>
@@ -1081,7 +1081,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
         return (
             <Stack
                 justify="center"
-                className="h-full text-center text-dense uppercase tracking-widest text-muted-foreground"
+                className="h-full text-center text-dense text-text-tertiary"
             >
                 {isNativeProjectRuntimeAvailable() ? 'Ready to export on desktop' : 'Ready to export in browser'}
             </Stack>
