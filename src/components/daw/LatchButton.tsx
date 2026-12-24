@@ -67,7 +67,7 @@ export function LatchButton({
                 // Base structure & smooth DAW transitions
                 'relative inline-flex items-center justify-center font-medium select-none overflow-hidden cursor-pointer',
                 'transition-[color,background-color,border-color,box-shadow] duration-fast easing-press',
-                'focus:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+                'focus:outline-none focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring',
                 'disabled:opacity-50 disabled:pointer-events-none',
 
                 // Hardware layout size

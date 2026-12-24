@@ -33,7 +33,22 @@ const compiler = await compile(readFileSync(resolve(stylesDirectory, 'main.css')
     },
 });
 const thumbRings = ['group-hover/thumb:ring-accent-cyan/25', 'group-focus-visible/thumb:ring-ring'] as const;
-const css = compiler.build([...onClasses, 'hover:daw-brass-hover', ...thumbRings]);
+
+// What a control uses to drop its browser outline, and what brings one back for keyboard focus.
+const outlineDroppers = ['outline-none', 'focus:outline-none'] as const;
+const focusOutlines = [
+    'focus-visible:outline-hidden',
+    'group-focus-visible:outline-hidden',
+    'group-focus-visible/thumb:outline-hidden',
+] as const;
+
+const css = compiler.build([
+    ...onClasses,
+    'hover:daw-brass-hover',
+    ...thumbRings,
+    ...outlineDroppers,
+    ...focusOutlines,
+]);
 
 function positionOf(className: string): number {
     const escaped = `.${className.replaceAll(/[^\w-]/gu, (character) => `\\${character}`)}`;
@@ -61,10 +76,22 @@ function ruleOf(className: string): string {
 
 describe('control states', () => {
     // Forced colours drop the lamp, the line, the glow and every shadow, which is all that tells on from off.
-    it.each(onClasses)('gives %s a Highlight border under forced colours', (className) => {
-        expect(ruleOf(className)).toMatch(
-            /@media \(forced-colors: active\) \{[^{}]*(?:border-color:|border: 1px solid) Highlight;[^{}]*\}/u
-        );
+    // The border's colour alone would leave the state to colour, so the foot is thicker too.
+    it.each(onClasses)('gives %s a thick Highlight foot under forced colours', (className) => {
+        const forced = /@media \(forced-colors: active\) \{([^{}]*)\}/u.exec(ruleOf(className))?.[1];
+
+        expect(forced).toMatch(/(?:border-color:|border: 1px solid) Highlight;/u);
+        // After the shorthand, which would put the foot back to 1px.
+        expect(forced).toMatch(/Highlight;\s*border-bottom: 3px solid Highlight;/u);
+    });
+
+    it.each(focusOutlines)('lets %s outline a control under forced colours', (className) => {
+        expect(ruleOf(className)).toMatch(/@media \(forced-colors: active\) \{[^{}]*outline: 2px solid transparent;/u);
+    });
+
+    // The caps of the fader and the slider drop no outline of their own, so only the control's own class competes.
+    it.each(outlineDroppers)('lets the keyboard outline win over %s on the same element', (dropper) => {
+        expect(positionOf('focus-visible:outline-hidden')).toBeGreaterThan(positionOf(dropper));
     });
 
     it("lets the slider thumb's focus ring win over its hover ring", () => {

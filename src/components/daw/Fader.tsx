@@ -524,7 +524,7 @@ export const Fader = ({
                 {/* The box above is the hit area; the metal is narrower, centred on the same value. */}
                 <div
                     data-pressed={isDragging}
-                    className="daw-cap flex h-[22px] w-[18px] items-center rounded-micro group-focus-visible:ring-2 group-focus-visible:ring-ring shadow-[inset_0_1px_2px_var(--color-fader-cap-cut)] [background:linear-gradient(180deg,var(--color-fader-cap-top),var(--color-fader-cap-upper)_46%,var(--color-fader-cap-lower)_54%,var(--color-fader-cap-bottom))] data-[pressed=true]:[background:linear-gradient(180deg,var(--color-fader-cap-top),var(--color-fader-cap-upper))]"
+                    className="daw-cap flex h-[22px] w-[18px] items-center rounded-micro group-focus-visible:outline-hidden group-focus-visible:ring-2 group-focus-visible:ring-ring shadow-[inset_0_1px_2px_var(--color-fader-cap-cut)] [background:linear-gradient(180deg,var(--color-fader-cap-top),var(--color-fader-cap-upper)_46%,var(--color-fader-cap-lower)_54%,var(--color-fader-cap-bottom))] data-[pressed=true]:[background:linear-gradient(180deg,var(--color-fader-cap-top),var(--color-fader-cap-upper))]"
                 >
                     <div className={cn('h-px w-full', TONE_CLASS_NAMES[tone])} />
                 </div>

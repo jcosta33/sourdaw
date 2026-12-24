@@ -371,9 +371,11 @@
     box-shadow:
         var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000),
         var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
-    /* Forced colours drop the lamp and every shadow, so the edge is what still says on. */
+    /* Forced colours drop the lamp and every shadow, so the edge is what still says on, and its thicker
+     * foot says it by shape, where the lamp was. */
     @media (forced-colors: active) {
         border-color: Highlight;
+        border-bottom: 3px solid Highlight;
     }
 }
 
@@ -398,6 +400,7 @@
         var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
     @media (forced-colors: active) {
         border-color: Highlight;
+        border-bottom: 3px solid Highlight;
     }
 }
 
@@ -450,6 +453,7 @@
     /* The shorthand, as in `daw-brass`: `border-color` would sort this under the `bg-*` classes. */
     @media (forced-colors: active) {
         border: 1px solid Highlight;
+        border-bottom: 3px solid Highlight;
     }
 }
 
