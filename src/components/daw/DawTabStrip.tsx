@@ -51,7 +51,12 @@ type DawTabStripSize = 'regular' | 'browser';
 
 const tabHeightClassName = (size: DawTabStripSize): string => (size === 'browser' ? 'h-[26px]' : 'h-[25px]');
 
-const tabWidthClassName = (equalWidth: boolean): string => (equalWidth ? 'flex-1 min-w-max' : 'shrink-0');
+// Natural-width tabs shrink with the strip, so their padding can tighten before the labels overflow.
+const tabWidthClassName = (equalWidth: boolean): string => (equalWidth ? 'flex-1 min-w-max' : 'shrink');
+
+// A tab's 11px side padding is an 8px padding plus a 3px flex spacer on each side. The spacers shrink
+// to 0 as the strip narrows, so the padding tightens to 8px and the label never wraps.
+const tabSpacerClassName = 'basis-[3px] shrink';
 
 // The mockup's `.dt`: the selected tab is pressed into the sheet and its label is bright. The others sit
 // flat on the sheet with a dimmer label. Neither state changes the tab's size, so the label stays put.
@@ -343,7 +348,7 @@ export const DawTabStrip = <TId extends string>({
                                 size="bare"
                                 className={cn(
                                     // The tab is 25px or 26px tall, but its hit area still reaches 28px or 29px: the invisible `before` fills the 1.5px on each side.
-                                    'relative flex items-center gap-1 rounded-md mx-px my-1 px-[11px] before:absolute before:inset-x-0 before:-inset-y-[1.5px] text-[12px] font-normal focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:daw-forced-focus',
+                                    'relative flex items-center gap-0 rounded-md mx-px my-1 px-[8px] before:absolute before:inset-x-0 before:-inset-y-[1.5px] text-[12px] font-normal focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:daw-forced-focus',
                                     tabHeightClassName(size),
                                     tabWidthClassName(equalWidth),
                                     tabClassName,
@@ -357,8 +362,10 @@ export const DawTabStrip = <TId extends string>({
                                 onKeyDown={handleTabKeyDown}
                                 {...item.attributes}
                             >
-                                {Icon ? <Icon className="size-3" /> : null}
+                                <span aria-hidden="true" className={tabSpacerClassName} />
+                                {Icon ? <Icon className="mr-1 size-3" /> : null}
                                 {item.label}
+                                <span aria-hidden="true" className={tabSpacerClassName} />
                             </Button>
                         );
                     })}
