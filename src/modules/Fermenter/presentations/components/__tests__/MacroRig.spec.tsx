@@ -163,7 +163,8 @@ describe('MacroRig target changes', () => {
         const targets = [OSC_LEVEL_TARGET, OSC_LEVEL_TARGET, OSC_LEVEL_TARGET];
         render(<Rig mappings={[{ targets }]} onMappingsChange={onMappingsChange} />);
 
-        expect(addKey()).toBeDisabled();
+        expect(addKey()).toHaveAttribute('aria-disabled', 'true');
+        expect(addKey()).toHaveAccessibleDescription('A macro moves up to three targets.');
         fireEvent.click(addKey());
         expect(onMappingsChange).not.toHaveBeenCalled();
     });
@@ -249,7 +250,10 @@ describe('MacroRig removal', () => {
 
         expect(screen.getByText('No targets yet.')).toBeInTheDocument();
         expect(screen.queryByRole('textbox')).toBeNull();
-        expect(screen.getByRole('button', { name: 'Remove target' })).toBeDisabled();
+        const removeKey = screen.getByRole('button', { name: 'Remove target' });
+        expect(removeKey).toHaveAttribute('aria-disabled', 'true');
+        expect(removeKey).toHaveAccessibleDescription('This macro has no target to remove.');
+        expect(addKey()).not.toHaveAttribute('aria-disabled');
         expect(addKey()).toHaveFocus();
     });
 });

@@ -6,6 +6,7 @@ import { useRef, type ReactElement } from 'react';
 
 import { Trash2 } from 'lucide-react';
 
+import { DeviceControlReason } from '#/components/daw/DeviceControlReason';
 import { Button } from '#/components/ui/button';
 
 import { type FermenterMacroTarget } from '../../models/FermenterPatch';
@@ -27,10 +28,11 @@ export const MacroMoves = ({ macroName, targets, chosenRow, onChooseRow, onChang
     const addRef = useRef<HTMLButtonElement>(null);
     const row = Math.min(chosenRow, targets.length - 1);
     const chosen = targets[row];
+    const isFull = targets.length >= MAX_TARGETS_PER_MACRO;
 
     function addTarget(): void {
         const first = TARGET_PARAMS[0];
-        if (targets.length >= MAX_TARGETS_PER_MACRO || !first) {
+        if (isFull || !first) {
             return;
         }
         onChange([...targets, createMacroTarget(first.id)], targets.length);
@@ -43,6 +45,12 @@ export const MacroMoves = ({ macroName, targets, chosenRow, onChooseRow, onChang
         const focus = next.length === 0 ? addRef.current : rowRefs.current[nearest];
         focus?.focus();
         onChange(next, nearest);
+    }
+
+    function removeChosenTarget(): void {
+        if (chosen) {
+            removeTarget(row);
+        }
     }
 
     function changeTarget(changed: number, target: FermenterMacroTarget): void {
@@ -58,24 +66,39 @@ export const MacroMoves = ({ macroName, targets, chosenRow, onChooseRow, onChang
                 <h4 className="min-w-0 flex-1 truncate text-xs font-medium leading-4 text-text-primary">
                     {macroName} moves
                 </h4>
-                <Button
-                    type="button"
-                    size="icon-transport"
-                    aria-label={chosen ? `Remove ${targetLabel(String(chosen.target))}` : 'Remove target'}
-                    disabled={!chosen}
-                    onClick={() => removeTarget(row)}
-                >
-                    <Trash2 aria-hidden="true" className="size-3.5" />
-                </Button>
-                <Button
-                    ref={addRef}
-                    type="button"
-                    size="sm"
-                    disabled={targets.length >= MAX_TARGETS_PER_MACRO}
-                    onClick={addTarget}
-                >
-                    Add target
-                </Button>
+                {/* A key that is off stays focusable, so that its reason can be read. */}
+                <DeviceControlReason reason={chosen ? null : 'This macro has no target to remove.'}>
+                    {(reasonId) => (
+                        <div className="flex">
+                            <Button
+                                type="button"
+                                size="icon-panel-sm"
+                                aria-label={chosen ? `Remove ${targetLabel(String(chosen.target))}` : 'Remove target'}
+                                aria-disabled={chosen ? undefined : true}
+                                aria-describedby={reasonId}
+                                onClick={removeChosenTarget}
+                            >
+                                <Trash2 aria-hidden="true" className={chosen ? undefined : 'opacity-50'} />
+                            </Button>
+                        </div>
+                    )}
+                </DeviceControlReason>
+                <DeviceControlReason reason={isFull ? 'A macro moves up to three targets.' : null}>
+                    {(reasonId) => (
+                        <div className="flex">
+                            <Button
+                                ref={addRef}
+                                type="button"
+                                size="panel-sm"
+                                aria-disabled={isFull || undefined}
+                                aria-describedby={reasonId}
+                                onClick={addTarget}
+                            >
+                                <span className={isFull ? 'opacity-50' : undefined}>Add target</span>
+                            </Button>
+                        </div>
+                    )}
+                </DeviceControlReason>
             </div>
             <div className="daw-screen flex flex-1 flex-col overflow-hidden rounded-[3px]">
                 {chosen ? (
