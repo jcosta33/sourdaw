@@ -199,7 +199,6 @@ const PREVIOUS_RUNTIME_ACTION_TYPES = [
     'addCvOutput',
     'addNotes',
     'addYeastProcessor',
-    'assignToVca',
     'autoOrganizeProject',
     'captureScratchPad',
     'clearAllMidiMappings',
@@ -215,7 +214,6 @@ const PREVIOUS_RUNTIME_ACTION_TYPES = [
     'createCompGroup',
     'createPatternInstance',
     'createProjectVersion',
-    'createVcaGroup',
     'createVersionBranch',
     'deleteMacro',
     'deleteTrackTemplate',
@@ -238,7 +236,6 @@ const PREVIOUS_RUNTIME_ACTION_TYPES = [
     'quantizeTransients',
     'redo',
     'removeChordEvent',
-    'removeFromVca',
     'removeYeastProcessor',
     'reorderYeastProcessor',
     'restoreAutomationLanePoints',
@@ -249,8 +246,8 @@ const PREVIOUS_RUNTIME_ACTION_TYPES = [
     'searchSamples',
     'setControlSurface',
     'setMidiOutput',
+    'setTrackVca',
     'setRaveBlend',
-    'setVcaGain',
     'setWarpAlgorithm',
     'setWarpPitchShift',
     'setYeastArpPattern',
@@ -386,7 +383,7 @@ describe('RuntimeAction', () => {
             }
         }
 
-        expect(RUNTIME_ACTION_TYPES).toHaveLength(193);
+        expect(RUNTIME_ACTION_TYPES).toHaveLength(190);
         expect(new Set(RUNTIME_ACTION_TYPES).size).toBe(RUNTIME_ACTION_TYPES.length);
         expect(RUNTIME_ACTION_TYPES).not.toContain('replayGeneratedMidi');
         expect(RUNTIME_ACTION_TYPES).not.toContain('stemSeparate');
@@ -429,7 +426,7 @@ describe('RuntimeAction', () => {
             { type: 'transposeNotes', payload: { clipId: 'clip-1', semitones: 7 } },
             { type: 'scaleAutomation', payload: { laneId: 'lane-1', factor: 1.5 } },
             { type: 'stretchAutomation', payload: { laneId: 'lane-1', factor: 2 } },
-            { type: 'createVcaGroup', payload: { name: 'Band', trackIds: ['track-1'] } },
+            { type: 'setTrackVca', payload: { trackId: 'track-1', vcaTrackId: 'vca-1' } },
             { type: 'createCollabSession', payload: { name: 'Mix review' } },
             { type: 'lockClip', payload: { clipId: 'clip-1', locked: true } },
             { type: 'muteClip', payload: { clipId: 'clip-1', muted: true } },
@@ -471,7 +468,7 @@ describe('RuntimeAction', () => {
             'transposeNotes',
             'scaleAutomation',
             'stretchAutomation',
-            'createVcaGroup',
+            'setTrackVca',
             'createCollabSession',
             'lockClip',
             'muteClip',
@@ -516,7 +513,7 @@ describe('RuntimeAction', () => {
         expectTypeOf<PayloadHasKey<'createDrumPreviewBranches', 'expectedDocuments'>>().toEqualTypeOf<false>();
         expectTypeOf<PayloadHasKey<'scaleAutomation', 'anchor'>>().toEqualTypeOf<false>();
         expectTypeOf<PayloadHasKey<'stretchAutomation', 'anchorBeat'>>().toEqualTypeOf<false>();
-        expectTypeOf<PayloadHasKey<'createVcaGroup', 'vcaGroupId'>>().toEqualTypeOf<false>();
+        expectTypeOf<PayloadHasKey<'setTrackVca', 'expectedVcaTrackId'>>().toEqualTypeOf<false>();
         expectTypeOf<RuntimeAddNotesNoteHasId>().toEqualTypeOf<false>();
         expectTypeOf<EmptyCollabSessionPayloadAllowed>().toEqualTypeOf<false>();
         expectTypeOf<PayloadHasKey<'lockClip', 'expectedLocked'>>().toEqualTypeOf<false>();

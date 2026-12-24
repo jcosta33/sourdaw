@@ -294,7 +294,9 @@ function TrackIdentity({
                 aria-hidden="true"
             />
 
-            <TrackLevelIndicator trackId={track.id} height={Math.min(trackHeight - 8, 24)} />
+            {track.kind === 'vca' ? null : (
+                <TrackLevelIndicator trackId={track.id} height={Math.min(trackHeight - 8, 24)} />
+            )}
             {KindIcon ? <KindIcon className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" /> : null}
             <LevainLoadingSpinner track={track} />
             <div className={headerLayout.nameWrapper}>
@@ -414,14 +416,17 @@ function TrackControls({
     headerLayout,
     toggleMute,
 }: Pick<ChannelHeaderState, 'track' | 'headerLayout' | 'toggleMute'>): ReactElement {
+    const isVca = track.kind === 'vca';
     return (
         <Row gap={1} className={headerLayout.controlsWrapper}>
-            <VariationLanesButton
-                trackName={track.name}
-                pressed={track.showVariationLanes === true}
-                onToggle={() => toggleVariationLanes(track.id)}
-                className="track-header-stacked:col-start-2 track-header-stacked:row-start-2"
-            />
+            {isVca ? null : (
+                <VariationLanesButton
+                    trackName={track.name}
+                    pressed={track.showVariationLanes === true}
+                    onToggle={() => toggleVariationLanes(track.id)}
+                    className="track-header-stacked:col-start-2 track-header-stacked:row-start-2"
+                />
+            )}
 
             <Row
                 gap={1}
@@ -431,7 +436,7 @@ function TrackControls({
                 )}
             >
                 {track.kind === 'audio' || track.kind === 'midi' ? <MonitorButton track={track} /> : null}
-                <ArmButton track={track} />
+                {isVca ? null : <ArmButton track={track} />}
                 <MuteButton track={track} toggleMute={toggleMute} />
                 <SoloButton track={track} />
             </Row>

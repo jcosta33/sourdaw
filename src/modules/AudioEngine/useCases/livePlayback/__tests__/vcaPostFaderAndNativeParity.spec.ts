@@ -462,6 +462,6 @@ describe('VCA post-fader stage and native graph parity', () => {
         expect(reachable.has('bus-1')).toBe(true);
         expect(reachable.has('t-pre')).toBe(true);
         expect(reachable.has('t-post')).toBe(false);
-        expect(deriveVcaMultiplier({ vcaGroupId: 'vca-1', groups: [], tracks: projectTracks })).toBe(1);
+        expect(deriveVcaMultiplier({ vcaGroupId: 'vca-1', tracks: projectTracks })).toBe(1);
     });
 });

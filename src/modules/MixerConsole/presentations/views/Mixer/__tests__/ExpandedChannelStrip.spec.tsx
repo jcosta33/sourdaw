@@ -10,10 +10,6 @@ import { ExpandedChannelStrip } from '../ExpandedChannelStrip';
 
 import type { Track } from '../../../../models/TrackViewTypes';
 
-// `VcaGroup` is a use-case-private shape (not re-exported from the barrel);
-// duplicate the fields this suite needs rather than reaching into `vca/getVcaGroups`.
-type TestVcaGroup = { id: string; name: string; gain: number; muted: boolean; trackIds: string[] };
-
 const mocks = vi.hoisted(() => ({
     muteTrack: vi.fn(),
     soloTrack: vi.fn(),
@@ -22,9 +18,9 @@ const mocks = vi.hoisted(() => ({
     selectTrack: vi.fn(),
     executeAppAction: vi.fn(),
     executeUserAppAction: vi.fn(),
+    executeUserAppActionBatch: vi.fn(),
     removeTrack: vi.fn(),
     renameTrack: vi.fn(),
-    getVcaGroups: vi.fn<() => TestVcaGroup[]>(() => []),
     confirmUser: vi.fn<() => Promise<boolean>>(),
     releaseTouchAutomation: vi.fn(),
     promptUser: vi.fn<() => Promise<string | null>>(),
@@ -41,7 +37,6 @@ vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
     selectTrack: mocks.selectTrack,
     removeTrack: mocks.removeTrack,
     renameTrack: mocks.renameTrack,
-    getVcaGroups: mocks.getVcaGroups,
 }));
 
 vi.mock('#/modules/Automation/useCases', async (importOriginal) => ({
@@ -53,6 +48,7 @@ vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
     executeAppAction: mocks.executeAppAction,
     executeUserAppAction: mocks.executeUserAppAction,
+    executeUserAppActionBatch: mocks.executeUserAppActionBatch,
     REDO_NOT_APPLIED: Symbol('REDO_NOT_APPLIED'),
     clearUndoHistory: vi.fn(),
     isAppActionCommittedError: vi.fn(() => false),
@@ -163,7 +159,6 @@ describe('ExpandedChannelStrip', () => {
         vi.clearAllMocks();
         fillAudioEngineToken();
         mocks.projectEpoch = 0;
-        mocks.getVcaGroups.mockReturnValue([{ id: 'vca-1', name: 'Drums VCA', gain: 1, muted: false, trackIds: [] }]);
         mocks.confirmUser.mockResolvedValue(true);
         // The pad-child case below seeds the store with a Toaster parent, so
         // each case starts from an empty list rather than inheriting the
@@ -964,21 +959,41 @@ describe('ExpandedChannelStrip', () => {
     // The strip writes through the canonical action path, so these pin the
     // dispatched actions rather than the bare VCA use cases (which the strip
     // no longer calls).
-    it('assigns the track to a VCA group and creates a new one from the context menu', () => {
+    it('assigns the track to a canonical VCA track and creates a new one from the context menu', () => {
+        const vcaTrack = { ...mockTrack, id: 'vca-1', name: 'Drums VCA', kind: 'vca' as const, gain: 1 };
+        trackStore.set({
+            tracks: [mockTrack, vcaTrack],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
         renderWithTooltip(<ExpandedChannelStrip track={mockTrack} isSelected={false} widthClass="w-40" />);
 
         openContextMenu();
         fireEvent.click(screen.getByRole('menuitem', { name: 'Drums VCA' }));
-        expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
-            type: 'assignToVca',
-            payload: { trackId: 'track-1', vcaGroupId: 'vca-1' },
-        });
+        expect(mocks.executeUserAppAction).toHaveBeenCalledWith(
+            {
+                type: 'setTrackVca',
+                payload: { trackId: 'track-1', vcaTrackId: 'vca-1', expectedVcaTrackId: null },
+            },
+            { shouldExecute: expect.any(Function) }
+        );
 
         openContextMenu();
-        fireEvent.click(screen.getByRole('menuitem', { name: '+ New VCA Group' }));
-        expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
-            type: 'createVcaGroup',
-            payload: { name: 'VCA 1', trackIds: ['track-1'] },
+        fireEvent.click(screen.getByRole('menuitem', { name: '+ New VCA Track' }));
+        expect(mocks.executeUserAppActionBatch).toHaveBeenCalledTimes(1);
+        const [batchActions] = mocks.executeUserAppActionBatch.mock.calls[0]!;
+        expect(batchActions).toHaveLength(2);
+        expect(batchActions[0]).toMatchObject({
+            type: 'addTrack',
+            payload: { name: 'VCA 2', kind: 'vca', select: false },
+        });
+        expect(batchActions[1]).toEqual({
+            type: 'setTrackVca',
+            payload: {
+                trackId: 'track-1',
+                vcaTrackId: batchActions[0].payload.id,
+                expectedVcaTrackId: null,
+            },
         });
     });
 

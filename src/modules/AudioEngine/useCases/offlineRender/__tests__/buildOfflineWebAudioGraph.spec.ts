@@ -110,7 +110,6 @@ const project: OfflineRenderProjectSource = {
     takeLanes: null,
     gainEnvelopes: {},
     sidechainRoutes: [],
-    vcaGroups: [],
     grooveTemplates: null,
     chordTrack: null,
     yeastProcessorsByDevice: {},

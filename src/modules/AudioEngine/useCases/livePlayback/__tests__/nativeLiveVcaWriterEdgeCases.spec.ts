@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { soloModeStore, trackStore, vcaGroupStore } from '#/modules/Arrangement/stores';
+import { soloModeStore, trackStore } from '#/modules/Arrangement/stores';
 import { normalizeTrack } from '#/modules/Arrangement/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { DEFAULT_TEMPO_BPM, tempoMapStore, transportStore } from '#/modules/Transport/stores';
@@ -81,7 +81,6 @@ describe('Native live VCA writer & offline VCA edge cases', () => {
         disarmNativeLiveAutomationWriter();
         nativeLiveGraphSession.backend = null;
         trackStore.set({ tracks: [], selectedTrackId: null });
-        vcaGroupStore.set({ groups: [] });
         soloModeStore.set({ soloMode: 'sip' });
         automationStore.set({ lanes: [] });
         tempoMapStore.set({ changes: [] });
@@ -642,7 +641,6 @@ describe('Native live VCA writer & offline VCA edge cases', () => {
                 },
             ],
             sidechainRoutes: [],
-            vcaGroups: [],
             takeLanes: null,
             gainEnvelopes: {},
             adjustmentLayers: [],
@@ -777,7 +775,6 @@ describe('Native live VCA writer & offline VCA edge cases', () => {
             midi: null,
             automationLanes: [],
             sidechainRoutes: [route],
-            vcaGroups: [],
             takeLanes: null,
             gainEnvelopes: {},
             adjustmentLayers: [],
