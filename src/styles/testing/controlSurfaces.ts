@@ -150,20 +150,17 @@ function ownValue(element: Element, property: string): string | undefined {
 
 const KEY_LABEL_DECLARATION = /--color-key-label:\s*([^;]+);/u;
 
-/** The light a key has with no `--key-light` of its own, as both rules that paint it name it. */
+/** The light a key has with no `--key-light` of its own, as the label's rule names it. */
 function fallbackLight(): string {
-    const rules = [KEY_LABEL_DECLARATION.exec(mainStylesheet)?.[1] ?? '', litKeyRule('daw-key-on-line')];
-    const named = rules.map((rule) =>
-        Array.from(rule.matchAll(/var\(--key-light,\s*var\((--[\w-]+)\)\)/gu), (match) => match[1] ?? '')
-    );
-    const [token, ...others] = new Set(named.flat());
-    if (named.some((tokens) => tokens.length === 0) || token === undefined || others.length > 0) {
-        throw new Error('--color-key-label and the lit key rules do not agree on one fallback light');
+    const rule = KEY_LABEL_DECLARATION.exec(mainStylesheet)?.[1] ?? '';
+    const token = /var\(--key-light,\s*var\((--[\w-]+)\)\)/u.exec(rule)?.[1];
+    if (token === undefined) {
+        throw new Error('--color-key-label names no fallback light');
     }
     return token;
 }
 
-/** The light a key is given by its `--key-light` class; the rules' own fallback otherwise. */
+/** The light a key is given by its `--key-light` class; the label rule's fallback otherwise. */
 export function keyLightToken(element: Element): string {
     const own = ownValue(element, '--key-light');
     if (own === undefined) {
@@ -185,9 +182,6 @@ function themedShare(theme: Theme, element: Element, token: string): number {
     }
     return Number(share) / 100;
 }
-
-/** The rules that paint a key that is on: the flat recess, or the recess with the line across its foot. */
-export type LitKeyUtility = 'daw-key-on' | 'daw-key-on-line';
 
 // The fill both forms of the lamp paint: the dot before a label and the line at a foot.
 const LAMP_FILL = 'var(--lamp, var(--color-lamp))';
@@ -249,27 +243,15 @@ export function lampGround(theme: Theme): Surface {
     return seat.color === 'transparent' ? tokenColor(theme, '--color-recess-floor') : seat;
 }
 
-/** A key that is on, at the brightest its ground can be. */
-export function litKeySurface(theme: Theme, key: Element, utility: LitKeyUtility = 'daw-key-on'): Surface {
-    const body = litKeyRule(utility);
-    if (utility === 'daw-key-on') {
-        // The recess is one flat floor: the rule must add no paint of its own over it.
-        if (!body.includes('@apply daw-recess;') || /(?<![\w-])background/u.test(body)) {
-            throw new Error('daw-key-on is not the flat recess');
-        }
-        const floor = flatSurface(theme, 'daw-recess');
-        return { name: `daw-key-on ${floor.name}`, color: floor.color };
+/** A key that is on: the flat recess. */
+export function litKeySurface(theme: Theme): Surface {
+    const body = litKeyRule('daw-key-on');
+    // The recess is one flat floor: the rule must add no paint of its own over it.
+    if (!body.includes('@apply daw-recess;') || /(?<![\w-])background/u.test(body)) {
+        throw new Error('daw-key-on is not the flat recess');
     }
-    const light = keyLightToken(key);
-    const strength = /var\((--[\w-]+)\),\s*transparent\)/u.exec(body)?.[1];
-    const ground = /transparent 75%\s*\),\s*var\((--[\w-]+)\)/u.exec(body)?.[1];
-    if (strength === undefined || ground === undefined) {
-        throw new Error(`${utility} has no readable light and ground`);
-    }
-    return {
-        name: `${utility} ${ground} under ${light}`,
-        color: mix(readThemeToken(theme, light), readThemeToken(theme, ground), themedShare(theme, key, strength)),
-    };
+    const floor = flatSurface(theme, 'daw-recess');
+    return { name: `daw-key-on ${floor.name}`, color: floor.color };
 }
 
 /** `text-key-label` as the shipped rule mixes it on the given key. */
@@ -393,7 +375,7 @@ export const CONTROL_FACES: readonly ControlFace[] = [
     {
         utility: 'daw-key-on',
         element: () => createElement(LatchButton, { active: true }, 'On'),
-        surfaces: (theme, face) => [litKeySurface(theme, face)],
+        surfaces: (theme) => [litKeySurface(theme)],
         foreground: faceLabelColor,
         minimum: 4.5,
     },

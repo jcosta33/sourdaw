@@ -3,6 +3,13 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { Switch } from '../switch';
 
+/** The switch, drawn, and the cap inside it. */
+function drawn(checked: boolean): { track: HTMLElement; cap: Element | null } {
+    render(<Switch checked={checked} onCheckedChange={vi.fn()} aria-label="Snap" />);
+    const track = screen.getByRole('switch', { name: 'Snap' });
+    return { track, cap: track.firstElementChild };
+}
+
 describe('Switch', () => {
     it.each([true, false])('is a switch that reads checked=%s', (checked) => {
         render(<Switch checked={checked} onCheckedChange={vi.fn()} aria-label="Snap" />);
@@ -37,5 +44,35 @@ describe('Switch', () => {
         );
 
         expect(screen.getByRole('switch', { name: 'Snap to grid' })).toBeInstanceOf(HTMLButtonElement);
+    });
+
+    it('slides the cap off the bulb when on, and draws no bulb when off', () => {
+        const on = drawn(true);
+
+        expect(on.track).toHaveClass('before:daw-bulb', 'before:left-[7px]', 'before:top-2', 'before:size-1');
+        expect(on.cap).toHaveClass('daw-cap', 'top-0.5', 'left-0.5', 'size-4', 'translate-x-4');
+    });
+
+    it('leaves the cap over the bulb when off', () => {
+        const off = drawn(false);
+
+        expect(off.track).not.toHaveClass('before:daw-bulb');
+        expect(off.cap).toHaveClass('left-0.5');
+        expect(off.cap).not.toHaveClass('translate-x-4');
+    });
+
+    it('jumps the cap to its place under reduced motion', () => {
+        expect(drawn(false).cap).toHaveClass('transition-transform', 'motion-reduce:transition-none');
+    });
+
+    it('outlines the track and the cap in forced colours, with the line drawn as a fill', () => {
+        const { track, cap } = drawn(true);
+
+        expect(track).toHaveClass('forced-colors:after:border', 'forced-colors:after:border-[CanvasText]');
+        expect(cap).toHaveClass(
+            'forced-colors:bg-[Canvas]',
+            'forced-colors:after:bg-[CanvasText]',
+            'forced-colors:after:w-px'
+        );
     });
 });

@@ -221,11 +221,9 @@
     --color-fader-cap-foot: #341d10;
     --shadow-fader-slot: var(--shadow-recess);
     --shadow-fader-cap: 0 2px 2px -1px #000000;
-    /* The top edge of a switch's moving part, which alone sets it off from its inlay. */
-    --color-switch-edge: #a89c8d;
-    /* A key that is on: how strong the light under it is, and how much of that light its label keeps
-       before the text colour takes over. */
-    --key-light-strength: 16%;
+    /* The floor of the recess a switch's cap slides in. */
+    --color-switch-floor: #0b0a09;
+    /* A key that is on: how much of its light its label keeps before the text colour takes over. */
     --key-label-tone: 90%;
 
     /* Radii */
@@ -523,7 +521,6 @@
     --shadow-fader-slot:
         inset 0 1.5px 0.5px rgba(38, 28, 20, 0.7), 0 -0.5px 0 rgba(58, 46, 34, 0.2), 0 0.5px 0 rgba(255, 254, 250, 0.4);
     --shadow-fader-cap: 0 2px 2px -0.5px rgba(48, 30, 16, 0.55);
-    --color-switch-edge: #6b6158;
-    --key-light-strength: 10%;
+    --color-switch-floor: #c9c4bd;
     --key-label-tone: 80%;
 }

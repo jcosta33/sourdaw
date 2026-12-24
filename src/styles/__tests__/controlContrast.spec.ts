@@ -87,12 +87,9 @@ describe('contrastRatio', () => {
 });
 
 describe('the lamp and the line', () => {
-    const line = 'inset 0 -1px 0 var(--key-light';
-
-    it('leaves a pressed key the flat recess and draws the line on a switch alone', () => {
+    it('leaves a pressed key the flat recess', () => {
         expect(litKeyRule('daw-key-on')).toContain('@apply daw-recess;');
         expect(litKeyRule('daw-key-on')).not.toMatch(/(?<![\w-])background|gradient|--tw-shadow/u);
-        expect(litKeyRule('daw-key-on-line')).toContain(line);
     });
 
     it('gives a selected tab the recess, and the choice label in place of a lamp', () => {
@@ -108,7 +105,6 @@ describe('the lamp and the line', () => {
         const tab = screen.getByRole('tab', { name: 'Alpha', selected: true });
 
         expect(tab).toHaveClass('aria-selected:daw-key-on', 'text-choice');
-        expect(tab).not.toHaveClass('aria-selected:daw-key-on-line');
     });
 
     it.each([
@@ -121,12 +117,14 @@ describe('the lamp and the line', () => {
             name: 'MechanicalSwitch',
             element: () => createElement(MechanicalSwitch, { checked: true, onChange: () => undefined }),
         },
-    ])('gives a $name that is on the line', ({ element }) => {
+    ])('gives a $name that is on the bulb, under the slider cap', ({ element }) => {
         render(element());
         const track = screen.getByRole('switch', { checked: true });
 
-        expect(track).toHaveClass('daw-key-on-line');
+        expect(track).toHaveClass('before:daw-bulb', 'bg-switch-floor');
         expect(track).not.toHaveClass('daw-key-on');
+        // The cap is the slider's, whose line is measured above against every shade of it.
+        expect(track.querySelector('.daw-cap')).not.toBeNull();
     });
 
     it('gives a pressed Button the lamp', () => {
@@ -134,7 +132,6 @@ describe('the lamp and the line', () => {
         const button = screen.getByRole('button', { name: 'Loop', pressed: true });
 
         expect(button).toHaveClass('daw-lamp', 'aria-pressed:daw-key-on');
-        expect(button).not.toHaveClass('aria-pressed:daw-key-on-line');
     });
 
     it('gives the brass main key no lamp', () => {
@@ -160,8 +157,8 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
                     gradientSurfaces(theme, 'daw-key-hover'),
                     4.5
                 ),
-                ...shortfalls(theme, labelColor(theme, button, 'aria-pressed:'), [litKeySurface(theme, button)], 4.5),
-                ...shortfalls(theme, labelColor(theme, button, 'aria-selected:'), [litKeySurface(theme, button)], 4.5),
+                ...shortfalls(theme, labelColor(theme, button, 'aria-pressed:'), [litKeySurface(theme)], 4.5),
+                ...shortfalls(theme, labelColor(theme, button, 'aria-selected:'), [litKeySurface(theme)], 4.5),
             ]).toEqual([]);
         }
     );
@@ -174,8 +171,8 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
 
         expect([
             ...shortfalls(theme, labelColor(theme, button, 'hover:'), [hovered], 4.5),
-            ...shortfalls(theme, labelColor(theme, button, 'aria-pressed:'), [litKeySurface(theme, button)], 4.5),
-            ...shortfalls(theme, labelColor(theme, button, 'aria-selected:'), [litKeySurface(theme, button)], 4.5),
+            ...shortfalls(theme, labelColor(theme, button, 'aria-pressed:'), [litKeySurface(theme)], 4.5),
+            ...shortfalls(theme, labelColor(theme, button, 'aria-selected:'), [litKeySurface(theme)], 4.5),
         ]).toEqual([]);
     });
 
@@ -186,7 +183,7 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
         expect(backgroundPaint(chip)).toEqual(
             tone === 'neutral' ? ['daw-lamp', 'daw-key-on'] : ['daw-lamp', 'daw-key-on', 'daw-lamp-tone']
         );
-        const surfaces = [...gradientSurfaces(theme, 'daw-key'), litKeySurface(theme, chip)];
+        const surfaces = [...gradientSurfaces(theme, 'daw-key'), litKeySurface(theme)];
 
         expect(shortfalls(theme, labelColor(theme, chip), surfaces, 4.5)).toEqual([]);
     });
@@ -244,41 +241,19 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
         expect(shortfalls(theme, tokenColor(theme, '--color-slider-cap-line'), surfaces, 3)).toEqual([]);
     });
 
-    it.each(
-        [
-            {
-                name: 'Switch',
-                element: (checked: boolean) =>
-                    createElement(Switch, { checked, onCheckedChange: () => undefined, 'aria-label': 'Snap' }),
-            },
-            {
-                name: 'MechanicalSwitch',
-                element: (checked: boolean) => createElement(MechanicalSwitch, { checked, onChange: () => undefined }),
-            },
-        ].flatMap(({ name, element }) => [true, false].map((checked) => ({ name, element, checked })))
-    )("keeps the $name moving part's edge at 3:1 or better on its track (on: $checked)", ({ element, checked }) => {
-        render(element(checked));
-        const track = screen.getByRole('switch');
-        const partClasses = [...track.querySelectorAll('*')].flatMap((part) => [...part.classList]);
-        // The top edge is the only one drawn: no other border class, and no utility that draws its own.
-        expect(partClasses.filter((className) => /^(?:border|daw-|ring|outline)/u.test(className))).toEqual([
-            'border-t',
-            expect.stringMatching(/^border-t-\[var\(--[\w-]+\)\]$/u),
-        ]);
-        const edges = partClasses
-            .map((className) => /^border-t-\[var\((--[\w-]+)\)\]$/u.exec(className)?.[1])
-            .filter((token) => token !== undefined);
-        const [edge, ...others] = edges;
-        if (edge === undefined || others.length > 0) {
-            throw new Error('Expected one moving part with a top edge');
-        }
-        expect(track).toHaveClass(checked ? 'daw-key-on-line' : 'daw-readout-well');
-        // Lit, the edge can sit on the brightest of the light or on the bare ground beside it.
-        const grounds = checked
-            ? [litKeySurface(theme, track, 'daw-key-on-line'), tokenColor(theme, '--color-recess-floor')]
-            : [flatSurface(theme, 'daw-readout-well')];
+    // Dark reads the bulb itself against the floor; light reads its dark socket, and the bulb inside that.
+    it('keeps the lit switch bulb at 3:1 or better on what lies round it', () => {
+        const floor = tokenColor(theme, '--color-switch-floor');
+        const bulb = tokenColor(theme, '--color-lamp');
 
-        expect(shortfalls(theme, tokenColor(theme, edge), grounds, 3)).toEqual([]);
+        if (theme === 'dark') {
+            expect(shortfalls(theme, bulb, [floor], 3)).toEqual([]);
+            return;
+        }
+        const socket = tokenColor(theme, '--color-lamp-seat');
+
+        expect(shortfalls(theme, socket, [floor], 3)).toEqual([]);
+        expect(shortfalls(theme, bulb, [socket], 3)).toEqual([]);
     });
 
     it.each([

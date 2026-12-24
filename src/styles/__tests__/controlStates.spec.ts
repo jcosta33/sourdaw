@@ -17,7 +17,6 @@ import { stylesheetRules } from '../testing/mainStylesheetRules';
 const onClasses = [
     'daw-key-on',
     'aria-pressed:daw-key-on',
-    'daw-key-on-line',
     'aria-selected:daw-key-on',
     'daw-brass-pressed',
     'active:daw-brass-pressed',

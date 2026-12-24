@@ -38,7 +38,6 @@ const surfaces = [
     ['daw-key', 'recolouredBorderless'],
     ['daw-key-hover', 'recolouredBorderless'],
     ['daw-key-on', 'recolouredBorderless'],
-    ['daw-key-on-line', 'recolouredBorderless'],
     // Brass and the slider's and knob's caps are drawn as images, which a fill class does not cover.
     ['daw-cap', 'shadowOnly'],
     ['daw-brass', 'shadowOnly'],
@@ -52,6 +51,8 @@ const surfaces = [
     ['daw-fader-slot', 'recolouredBorderless'],
     ['daw-fader-tick', 'fullyRecoloured'],
     ['daw-fader-mark', 'fullyRecoloured'],
+    // The bulb is a switch's own light, which only its `before:` variant draws.
+    ['daw-bulb', 'recolouredBorderless'],
 ] as const;
 
 type Winner = 'class' | 'surface';

@@ -37,4 +37,42 @@ describe('MechanicalSwitch', () => {
         expect(screen.getByRole('switch')).toHaveClass('w-8');
         expect(container.firstChild).toHaveClass('flex');
     });
+
+    it.each([
+        ['sm', 'top-[9px]', 'top-1', 'h-4', ['before:left-1.5', 'before:top-[22px]']],
+        ['md', 'top-3.5', 'top-1.5', 'h-6', ['before:left-2.5', 'before:top-[33px]']],
+        ['lg', 'top-[17px]', 'top-1.5', 'h-[29px]', ['before:left-3.5', 'before:top-[39px]']],
+    ] as const)('slides the %s cap up off its bulb when on', (size, off, on, height, bulb) => {
+        const { rerender } = render(<MechanicalSwitch checked={false} onChange={vi.fn()} size={size} />);
+        const track = screen.getByRole('switch');
+        const cap = track.firstElementChild;
+
+        expect(cap).toHaveClass('daw-cap', 'inset-x-0.5', height, off);
+        expect(track).not.toHaveClass('before:daw-bulb');
+
+        rerender(<MechanicalSwitch checked onChange={vi.fn()} size={size} />);
+
+        expect(cap).toHaveClass(on);
+        expect(cap).not.toHaveClass(off);
+        expect(track).toHaveClass('before:daw-bulb', ...bulb);
+    });
+
+    it('moves the cap with no transition, under reduced motion and otherwise', () => {
+        render(<MechanicalSwitch checked={false} onChange={vi.fn()} />);
+
+        expect(screen.getByRole('switch').firstElementChild?.getAttribute('class')).not.toMatch(/transition|animate/u);
+    });
+
+    it('lays the line across the slide, and draws it as a fill in forced colours', () => {
+        render(<MechanicalSwitch checked={false} onChange={vi.fn()} />);
+        const track = screen.getByRole('switch');
+
+        expect(track).toHaveClass('forced-colors:after:border', 'forced-colors:after:border-[CanvasText]');
+        expect(track.firstElementChild).toHaveClass(
+            '[--cap-line-turn:180deg]',
+            'forced-colors:bg-[Canvas]',
+            'forced-colors:after:bg-[CanvasText]',
+            'forced-colors:after:h-px'
+        );
+    });
 });
