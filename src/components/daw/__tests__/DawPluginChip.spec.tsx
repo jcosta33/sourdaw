@@ -50,6 +50,32 @@ describe('DawPluginChip', () => {
         expect(container.querySelector('button')).toHaveClass('active:daw-key-on', label);
     });
 
+    it.each([true, false])('draws a choice chip with no lamp and no tone (active=%s)', (active) => {
+        const consoleError = vi.spyOn(console, 'error');
+        render(
+            <DawPluginChip choice active={active} tone="amber">
+                Plate
+            </DawPluginChip>
+        );
+
+        const chip = screen.getByRole('button', { name: 'Plate' });
+        expect(chip).toHaveClass(active ? 'text-choice' : 'text-choice-idle');
+        expect(chip).not.toHaveClass('daw-lamp');
+        expect(chip.className).not.toContain('daw-lamp-tone');
+        expect(chip.className).not.toContain('key-light');
+        expect(chip).toHaveAttribute('aria-pressed', String(active));
+        expect(chip).not.toHaveAttribute('choice');
+        // React reports a prop it cannot put on the element instead of setting it.
+        expect(consoleError).not.toHaveBeenCalled();
+        consoleError.mockRestore();
+    });
+
+    it('keeps the lamp on a chip that is not one of several', () => {
+        render(<DawPluginChip active={false}>Freeze</DawPluginChip>);
+
+        expect(screen.getByRole('button', { name: 'Freeze' })).toHaveClass('daw-lamp');
+    });
+
     it('gives an inert chip no pressed look', () => {
         render(<DawPluginChip aria-disabled>Edit</DawPluginChip>);
 

@@ -379,8 +379,8 @@
 
 /* The lamp of a key that says by itself whether it is on: a dot before the label, dark while off so the
  * label never moves. It draws nothing on a key with no `aria-pressed`, or on a radio or tab; a group of
- * several that still uses `aria-pressed` keeps it. `daw-lamp-over`
- * is the same lamp above the icon of the tall transport keys. Written as plain rules, which the
+ * several that still uses `aria-pressed` keeps it, except a `DawPluginChip` marked `choice`, which has none.
+ * `daw-lamp-over` is the same lamp above the icon of the tall transport keys. Written as plain rules, which the
  * stylesheet scanner reads, in the utilities layer so that their specificity settles the gap. */
 @layer utilities {
     :is(.daw-lamp, .daw-lamp-over):is([aria-pressed], [role='switch'], [role='checkbox']) {
