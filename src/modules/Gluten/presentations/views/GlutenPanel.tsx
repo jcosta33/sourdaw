@@ -5,7 +5,6 @@ import { DevicePresetSlot } from '#/components/daw/DevicePresetSlot';
 import { DawPluginChip } from '#/components/daw/DawPluginChip';
 import { DawPluginInsetCard } from '#/components/daw/DawPluginInsetCard';
 import { DawPluginLed } from '#/components/daw/DawPluginLed';
-import { DawPluginMetricTile } from '#/components/daw/DawPluginMetricTile';
 import { DawPluginReadoutList } from '#/components/daw/DawPluginReadoutList';
 import { DawPluginSectionCard } from '#/components/daw/DawPluginSectionCard';
 import { DawReadoutRow } from '#/components/daw/DawReadoutRow';
@@ -38,13 +37,16 @@ import { loadGlutenPatchWithAudio } from '../../useCases/glutenParamBridge/loadG
 import { setGlutenParamWithAudio } from '../../useCases/glutenParamBridge/setGlutenParamWithAudio';
 import { hydrateGlutenDisclosureFromProject } from '../../useCases/hydrateGlutenDisclosureFromProject';
 import { stepGlutenFactoryPreset } from '../../useCases/stepGlutenFactoryPreset';
-import { GrHistory } from '../components/GrHistory';
-import { GrMeter } from '../components/GrMeter';
+import {
+    GlutenLevelRows,
+    GlutenReductionHistory,
+    GlutenReductionMeter,
+    GlutenSignalTiles,
+} from '../components/GlutenMeterReadouts';
 import { formatValue } from '../helpers/formatGlutenValue';
 import { clampToRange, glutenAttackRange, normalize, type GlutenControlRange } from '../helpers/glutenControlRanges';
 import { cardNotice, CHARACTER_CONTROL_LABELS, characterStagesFor, gateFor } from '../helpers/glutenPanelGates';
 import { buildStylePatch, STYLE_META, STYLES, TOPOLOGIES, TOPOLOGY_META } from '../helpers/glutenTypeAndStyle';
-import { useGlutenMeters } from '../hooks/useGlutenMeters';
 
 import { GlutenCurveColumn } from './GlutenCurveColumn';
 import { GlutenPresetMenu } from './GlutenPresetMenu';
@@ -220,10 +222,6 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
     const trackState = useStore(trackStore, defaultTrackState);
     const hasSessionState = allInstances[deviceId] !== undefined;
     const state: GlutenState = allInstances[deviceId] ?? getGlutenState(deviceId);
-    // Meters live in their own per-device store: a ~60 Hz tick on this device
-    // re-renders this panel's meter readouts without rebuilding the patch map,
-    // and a tick on another open panel leaves this one untouched.
-    const { grDb, inputDb, outputDb, crest, phaseCorr, latency } = useGlutenMeters(deviceId);
     const [section, setSection] = useState<GlutenSection>('Dynamics');
     const tabIdPrefix = useId();
     const panelId = useId();
@@ -250,13 +248,6 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
     const accentColor = topologyMeta.color;
     const attackRange = glutenAttackRange(currentPatch.topology);
     const effectiveAttack = clampToRange(currentPatch.attack, attackRange);
-
-    let phaseCorrStr = phaseCorr.toFixed(2);
-    if (phaseCorr > 0.99) {
-        phaseCorrStr = 'Mono';
-    } else if (phaseCorr < -0.99) {
-        phaseCorrStr = 'OOP';
-    }
 
     function applyStyle(style: GlutenStyle): void {
         loadGlutenPatchWithAudio(deviceId, buildStylePatch(style, currentPatch));
@@ -1093,45 +1084,15 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                             </ControlCard>
                             <ControlCard title="Signal">
                                 <Grid gap={3} className="grid-cols-2 @[30rem]:grid-cols-4">
-                                    <DawPluginMetricTile
-                                        compact
-                                        className="gluten-window"
-                                        label="Grab"
-                                        value={`${Math.abs(grDb).toFixed(1)} dB`}
-                                        detail="Current gain reduction"
-                                    />
-                                    <DawPluginMetricTile
-                                        compact
-                                        className="gluten-window"
-                                        label="Crest"
-                                        value={`${crest.toFixed(1)} dB`}
-                                        detail="Transient spread"
-                                    />
-                                    <DawPluginMetricTile
-                                        compact
-                                        className="gluten-window"
-                                        label="Phase"
-                                        value={phaseCorrStr}
-                                        detail="Stereo correlation"
-                                    />
-                                    <DawPluginMetricTile
-                                        compact
-                                        className="gluten-window"
-                                        label="Latency"
-                                        value={`${latency} smp`}
-                                        detail="Lookahead cost"
-                                    />
+                                    <GlutenSignalTiles deviceId={deviceId} />
                                 </Grid>
                                 {/* The meter fills its row, so the row keeps the meter's height. */}
                                 <Grid gap={3} className="min-h-48 grid-cols-[minmax(0,1fr)_3.375rem]">
                                     <div className="min-w-0">
-                                        <GrHistory grDb={grDb} width={420} height={34} accentColor={accentColor} />
+                                        <GlutenReductionHistory deviceId={deviceId} accentColor={accentColor} />
                                     </div>
-                                    <GrMeter
-                                        grDb={grDb}
-                                        width={54}
-                                        height={192}
-                                        fillHeight
+                                    <GlutenReductionMeter
+                                        deviceId={deviceId}
                                         accentColor={accentColor}
                                         label={`${patch.name} gain reduction meter`}
                                     />
@@ -1143,16 +1104,7 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                                     actions={<DawPluginLed tone="lavender">{topologyMeta.detail}</DawPluginLed>}
                                 >
                                     <DawPluginReadoutList density="tight">
-                                        <DawReadoutRow
-                                            label="Input"
-                                            value={`${inputDb.toFixed(1)} dB`}
-                                            valueClassName="wrap-anywhere text-foreground/85"
-                                        />
-                                        <DawReadoutRow
-                                            label="Output"
-                                            value={`${outputDb.toFixed(1)} dB`}
-                                            valueClassName="wrap-anywhere text-foreground/85"
-                                        />
+                                        <GlutenLevelRows deviceId={deviceId} />
                                         <DawReadoutRow
                                             label="Mode"
                                             value={patch.detection.toUpperCase()}
