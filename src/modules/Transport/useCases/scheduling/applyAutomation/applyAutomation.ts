@@ -14,7 +14,6 @@ import {
     isDeviceCarriedByNativeSession,
     scheduleSendAutomation,
     scheduleTrackPan,
-    scheduleTrackVcaMultiplier,
     updateDeviceParam,
 } from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
@@ -25,7 +24,7 @@ import {
     resolveAutoMatchValue,
 } from '#/modules/Automation/useCases';
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
-import { dbToGain, fromStereoPan } from '#/utils/audioLevelLaw';
+import { fromStereoPan } from '#/utils/audioLevelLaw';
 import {
     getDeviceAutomationParameterId,
     resolveDeviceAutomationTargetIndex,
@@ -46,6 +45,7 @@ import { deviceRuntimeParameterWriters } from './deviceRuntimeParameterWriters';
 import { recordAppliedAutomationWrite } from './recordAppliedAutomationWrite';
 import { restoreAutomationBaseValue } from './restoreAutomationBaseValue';
 import { scheduleComposedTrackGainAutomation } from './scheduleComposedTrackGainAutomation';
+import { scheduleVcaTrackGainAutomation } from './scheduleVcaTrackGainAutomation';
 
 /**
  * Whether a lane is allowed to drive this parameter on this device.
@@ -354,28 +354,6 @@ function forgetBypassStateOfAbsentDevices(): void {
             automationState.lastBypassed.delete(deviceId);
         }
     }
-}
-
-function scheduleVcaTrackGainAutomation(input: {
-    vcaTrack: Track;
-    tracks: readonly Track[];
-    value: number;
-    minValue: number;
-    now: number;
-    compensationFor: (trackId: string) => number;
-    gainAutomationTrackIds: Set<string>;
-}): void {
-    const { vcaTrack, tracks, value, minValue, now, compensationFor, gainAutomationTrackIds } = input;
-    if (vcaTrack.disabled) {
-        return;
-    }
-    const linearGain = minValue < 0 ? dbToGain(value) : value;
-    for (const member of tracks) {
-        if (member.kind !== 'vca' && member.vcaGroupId === vcaTrack.id) {
-            scheduleTrackVcaMultiplier(member.id, linearGain, now + compensationFor(member.id));
-        }
-    }
-    gainAutomationTrackIds.add(vcaTrack.id);
 }
 
 function applyRuntimeDeviceParameterWrite(input: {
