@@ -41,9 +41,12 @@ describe('a knob its gate refuses', () => {
         fireEvent.click(within(screen.getByRole('tablist')).getByRole('tab', { name: 'Sidechain' }));
         const knob = screen.getByRole('slider', { name });
         updateDeviceParam.mockClear();
+        const before = knob.getAttribute('aria-valuenow');
 
         fireEvent.keyDown(knob, { key: 'ArrowUp' });
 
+        // A write is saved later than these checks run; the value the knob reads changes at once.
+        expect(knob).toHaveAttribute('aria-valuenow', before);
         expect(knob).toHaveAttribute('aria-disabled', 'true');
         expect(updateDeviceParam).not.toHaveBeenCalled();
         expect(undoStepCount()).toBe(0);
