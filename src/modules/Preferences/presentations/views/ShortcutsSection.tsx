@@ -150,7 +150,7 @@ export const ShortcutsSection = (): ReactElement => {
 
     return (
         <>
-            <Row justify="between" align="start" className="mb-4 pr-6">
+            <Row justify="between" align="center" className="mb-4 pr-6">
                 <SectionTitle icon={<Keyboard className="size-4" />} title="Keyboard Shortcuts" />
                 <Button variant="ghost" size="xs" onClick={resetMappings} className="text-[10px] text-muted-foreground">
                     Reset to Defaults
