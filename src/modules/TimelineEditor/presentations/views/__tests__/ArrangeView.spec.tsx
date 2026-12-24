@@ -59,7 +59,7 @@ vi.mock('../Timeline/ChordTimelinePicker', () => ({
 // every name ArrangeView actually imports, or render hits `undefined` (#1393).
 vi.mock('#/modules/Arrangement/presentations/views', () => ({
     AdjustmentLayerStrip: () => <div data-testid="adjustment-layer-strip">Adjustment Layer Strip</div>,
-    getAdjustmentLayerStripHeight: (layerCount: number) => (layerCount > 0 ? 28 + layerCount * 18 : 0),
+    getAdjustmentLayerStripHeight: (layerCount: number) => layerCount * 20,
     TimelineSurface: () => <div data-testid="timeline-surface">Timeline Surface</div>,
     TimelineMinimap: ({ height, controlsId }: { height: number; controlsId?: string }) => (
         <div data-testid="timeline-minimap" data-height={height} data-controls={controlsId}>
@@ -73,13 +73,13 @@ vi.mock('#/modules/Arrangement/presentations/views', () => ({
             </button>
         </div>
     ),
-    getArrangementBarHeight: (sectionCount: number) => (sectionCount > 0 ? 22 : 0),
+    getArrangementBarHeight: (sectionCount: number) => (sectionCount > 0 ? 21 : 0),
     BeatRulerBar: ({ height }: { height: number }) => (
         <div data-testid="beat-ruler" aria-label="Beat ruler" data-height={height}>
             Beat Ruler
         </div>
     ),
-    BEAT_RULER_HEIGHT: 18,
+    BEAT_RULER_HEIGHT: 22,
     TimelineChromeSurface: ({
         children,
         className,
@@ -114,7 +114,7 @@ vi.mock('#/modules/Arrangement/presentations/views', () => ({
             </button>
         </div>
     ),
-    BEAT_RULER_HEIGHT: 18,
+    BEAT_RULER_HEIGHT: 22,
     TIMELINE_HORIZONTAL_SCROLLBAR_HEIGHT: 10,
 }));
 
@@ -247,7 +247,7 @@ vi.mock('../TimelineMinimapResizeHandle', () => ({
 
 vi.mock('../Timeline/ChordTrackLane', () => ({
     ChordTrackLane: () => <div data-testid="chord-track-lane">Chord Track Lane</div>,
-    CHORD_TRACK_LANE_HEIGHT: 26,
+    CHORD_TRACK_LANE_HEIGHT: 20,
 }));
 
 vi.mock('../Timeline/ScratchPadView', () => ({
@@ -778,13 +778,13 @@ describe('ArrangeView', () => {
 
             // The heights the mocked rows stand for. The strip draws nothing without a layer. The
             // ruler on its own is taller than under or over another row.
-            const rulerHeight = sections || chords || layers > 0 ? 18 : 32;
+            const rulerHeight = sections || chords || layers > 0 ? 22 : 32;
             expect(screen.getByTestId('beat-ruler')).toHaveAttribute('data-height', String(rulerHeight));
             const rowHeights: [string, number][] = [
-                ['arrangement-bar', sections ? 22 : 0],
+                ['arrangement-bar', sections ? 21 : 0],
                 ['beat-ruler', rulerHeight],
-                ['chord-track-lane', 26],
-                ['adjustment-layer-strip', layers > 0 ? 28 + layers * 18 : 0],
+                ['chord-track-lane', 20],
+                ['adjustment-layer-strip', layers * 20],
             ];
             const shown = rowHeights.filter(([testId]) => screen.queryByTestId(testId) !== null);
             const total = shown.reduce((sum, [, height]) => sum + height, 0);
@@ -976,7 +976,7 @@ describe('ArrangeView', () => {
         expect(screen.getByTestId('timeline-minimap-resize-handle')).toHaveAttribute('data-height', '72');
         expect(screen.getByTestId('timeline-minimap').parentElement).toHaveStyle({ height: '72px' });
         // The strip is under the lanes, so the band over the track column does not count it.
-        expect(screen.getByTestId('track-list-view')).toHaveAttribute('data-extra-height', '40');
+        expect(screen.getByTestId('track-list-view')).toHaveAttribute('data-extra-height', '43');
     });
 
     it('honors explicit visibility without mounting canvas, separator, or minimap header height', () => {
@@ -994,7 +994,7 @@ describe('ArrangeView', () => {
 
         expect(screen.queryByTestId('timeline-minimap')).not.toBeInTheDocument();
         expect(screen.queryByTestId('timeline-minimap-resize-handle')).not.toBeInTheDocument();
-        expect(screen.getByTestId('track-list-view')).toHaveAttribute('data-extra-height', '40');
+        expect(screen.getByTestId('track-list-view')).toHaveAttribute('data-extra-height', '43');
     });
 
     it('uses local drag preview atomically and commits only through the Preferences use case', () => {
@@ -1015,7 +1015,7 @@ describe('ArrangeView', () => {
         expect(screen.getByTestId('timeline-minimap')).toHaveAttribute('data-height', '96');
         expect(screen.getByTestId('timeline-minimap-resize-handle')).toHaveAttribute('data-height', '96');
         expect(screen.getByTestId('timeline-minimap').parentElement).toHaveStyle({ height: '96px' });
-        expect(screen.getByTestId('track-list-view')).toHaveAttribute('data-extra-height', '40');
+        expect(screen.getByTestId('track-list-view')).toHaveAttribute('data-extra-height', '43');
         expect(preferencesMocks.setTimelineMinimapHeight).not.toHaveBeenCalled();
 
         fireEvent.pointerUp(handle);

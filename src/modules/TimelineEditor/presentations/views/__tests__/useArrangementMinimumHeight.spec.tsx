@@ -17,14 +17,14 @@ vi.mock('#/infra/store/useStore', () => ({
 }));
 
 vi.mock('#/modules/Arrangement/presentations/views', () => ({
-    getArrangementBarHeight: (sectionCount: number) => (sectionCount > 0 ? 22 : 0),
-    BEAT_RULER_HEIGHT: 18,
+    getArrangementBarHeight: (sectionCount: number) => (sectionCount > 0 ? 21 : 0),
+    BEAT_RULER_HEIGHT: 22,
     TIMELINE_HORIZONTAL_SCROLLBAR_HEIGHT: 10,
-    getAdjustmentLayerStripHeight: (layerCount: number) => (layerCount > 0 ? 28 + layerCount * 18 : 0),
+    getAdjustmentLayerStripHeight: (layerCount: number) => layerCount * 20,
 }));
 
 vi.mock('../Timeline/ChordTrackLane', () => ({
-    CHORD_TRACK_LANE_HEIGHT: 26,
+    CHORD_TRACK_LANE_HEIGHT: 20,
 }));
 
 vi.mock('#/modules/Arrangement/useCases', () => ({
@@ -74,7 +74,7 @@ describe('useArrangementMinimumHeight', () => {
     it('is the chrome, one track row and the scrollbar strip for an arrangement with tracks', () => {
         const { result } = renderHook(() => useArrangementMinimumHeight());
 
-        expect(result.current).toBe(FRAME + 22 + 18 + 64 + 10);
+        expect(result.current).toBe(FRAME + 21 + 22 + 64 + 10);
     });
 
     it('reserves no section bar while the project has no section', () => {
@@ -110,7 +110,7 @@ describe('useArrangementMinimumHeight', () => {
 
         const { result } = renderHook(() => useArrangementMinimumHeight());
 
-        expect(result.current).toBe(FRAME + 22 + 18 + 64 + shown);
+        expect(result.current).toBe(FRAME + 21 + 22 + 64 + shown);
     });
 
     it('adds the chord lane and adjustment layers when present, and no row for markers', () => {
@@ -120,7 +120,7 @@ describe('useArrangementMinimumHeight', () => {
 
         const { result } = renderHook(() => useArrangementMinimumHeight());
 
-        expect(result.current).toBe(FRAME + 22 + 18 + 26 + (28 + 18) + 64 + 10);
+        expect(result.current).toBe(FRAME + 21 + 22 + 20 + 20 + 64 + 10);
     });
 
     it('adds the scratch pad height only while the pad is open', () => {
@@ -151,7 +151,7 @@ describe('useArrangementMinimumHeight', () => {
 
         const { result } = renderHook(() => useArrangementMinimumHeight());
 
-        expect(result.current).toBe(FRAME + 22 + 18 + 64 + 10 + 30);
+        expect(result.current).toBe(FRAME + 21 + 22 + 64 + 10 + 30);
     });
 
     it('follows the live minimap resize preview over the persisted height', () => {
@@ -163,7 +163,7 @@ describe('useArrangementMinimumHeight', () => {
 
         const { result } = renderHook(() => useArrangementMinimumHeight());
 
-        expect(result.current).toBe(FRAME + 22 + 18 + 64 + 96);
+        expect(result.current).toBe(FRAME + 21 + 22 + 64 + 96);
     });
 
     it('ignores a minimap preview while the minimap is hidden', () => {
@@ -174,7 +174,7 @@ describe('useArrangementMinimumHeight', () => {
 
         const { result } = renderHook(() => useArrangementMinimumHeight());
 
-        expect(result.current).toBe(FRAME + 22 + 18 + 64 + 10);
+        expect(result.current).toBe(FRAME + 21 + 22 + 64 + 10);
     });
 
     it('is zero in the automation workspace, which does not mount the arrangement', () => {

@@ -781,6 +781,91 @@ describe('ChordTrackLane', () => {
         );
     });
 
+    describe('the picker from the options key', () => {
+        /** The closing menu gives its focus back on a later task, which must not win. */
+        const openPicker = async (): Promise<HTMLElement> => {
+            renderChordLane();
+            chooseOption('menuitem', 'Add chord');
+            await act(async () => {
+                await new Promise((resolve) => setTimeout(resolve, 0));
+            });
+            return screen.getByRole('button', { name: 'C' });
+        };
+
+        it('takes the focus to its first chord', async () => {
+            const firstChord = await openPicker();
+
+            expect(firstChord).toHaveFocus();
+        });
+
+        it('closes on Escape without adding, and hands the focus back to the options key', async () => {
+            const firstChord = await openPicker();
+
+            fireEvent.keyDown(firstChord, { key: 'Escape' });
+
+            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+            expect(executeAppAction).not.toHaveBeenCalled();
+            expect(getOptionsKey()).toHaveFocus();
+        });
+
+        it('hands the focus back to the options key after a choice', async () => {
+            executeAppAction.mockResolvedValue(undefined);
+            const firstChord = await openPicker();
+
+            await runAndSettle(() => fireEvent.click(firstChord));
+
+            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+            expect(getOptionsKey()).toHaveFocus();
+        });
+
+        it.each(['Enter', ' '])('keeps "%s" on a chord from the shortcuts', async (key) => {
+            const firstChord = await openPicker();
+            const shortcut = vi.fn();
+            window.addEventListener('keydown', shortcut);
+
+            fireEvent.keyDown(firstChord, { key });
+
+            expect(shortcut).not.toHaveBeenCalled();
+            window.removeEventListener('keydown', shortcut);
+        });
+    });
+
+    it('opens the menu of the chord drawn on top where two overlap', () => {
+        mockChordState = {
+            enabled: false,
+            events: [oneEvent, { id: 'c2', beat: 6, duration: 4, root: 2, quality: 'major' }],
+        };
+        render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
+        const region = screen.getByRole('region', { name: 'Chord track' });
+        region.getBoundingClientRect = vi.fn(() => ({ left: 0, top: 0, width: 1000, height: 26 }) as DOMRect);
+
+        // Beat 7, which both cover.
+        fireEvent.contextMenu(region, { clientX: 112, clientY: 10 });
+
+        expect(screen.getByRole('menu', { name: 'Chord actions for D' })).toBeInTheDocument();
+    });
+
+    it('moves and announces nothing for ArrowLeft on a chord at beat 0', async () => {
+        executeAppAction.mockResolvedValue(undefined);
+        mockChordState = { enabled: false, events: [{ ...oneEvent, beat: 0 }] };
+        render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
+
+        await runAndSettle(() =>
+            fireEvent.keyDown(screen.getByRole('button', { name: 'C chord at beat 0' }), { key: 'ArrowLeft' })
+        );
+
+        expect(executeAppAction).not.toHaveBeenCalled();
+        expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    });
+
+    it('clips the lane without making it a scroll container, so that focus cannot slide its chords', () => {
+        renderChordLane();
+
+        const lane = screen.getByRole('region', { name: 'Chord track' });
+        expect(lane).toHaveClass('overflow-clip');
+        expect(lane).not.toHaveClass('overflow-hidden');
+    });
+
     it('announces the destination beat after a successful keyboard move', async () => {
         executeAppAction.mockResolvedValueOnce(undefined);
         renderChordLane();

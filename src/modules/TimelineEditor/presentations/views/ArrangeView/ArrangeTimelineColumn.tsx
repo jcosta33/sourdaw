@@ -73,7 +73,8 @@ export const ArrangeTimelineColumn = ({
         <Stack
             grow
             id={layout.timelineColumnId}
-            className="overflow-hidden relative min-w-0"
+            // Clip, not hidden: focusing something in the header out of view must not scroll the column.
+            className="overflow-clip relative min-w-0"
             ref={timelineContainerRef}
             style={{ minWidth: MIN_TIMELINE_COLUMN_WIDTH }}
         >

@@ -1033,6 +1033,30 @@ describe('TrackListView', () => {
         expect(executeUserAppAction).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'removeTrack' }));
     });
 
+    it.each(
+        ['Track options', 'Inline automation', 'Add track'].flatMap((keyName) => [
+            { keyName, key: 'Delete' },
+            { keyName, key: 'Backspace' },
+        ])
+    )('deletes no track on $key pressed on the $keyName header key (#3602)', async ({ keyName, key }) => {
+        const { executeUserAppAction } = await import('#/modules/Command/useCases');
+        const { confirmUser } = await import('#/utils/Notification/confirmUser');
+        vi.mocked(confirmUser).mockResolvedValueOnce(false);
+        const windowKeyDown = vi.fn();
+        window.addEventListener('keydown', windowKeyDown);
+        renderWithTooltip(<TrackListView />);
+
+        fireEvent.keyDown(screen.getByRole('button', { name: keyName }), { key });
+
+        // The list owns the key: the window layer would delete the selected clips unasked.
+        expect(windowKeyDown).not.toHaveBeenCalled();
+        window.removeEventListener('keydown', windowKeyDown);
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(confirmUser).toHaveBeenCalledTimes(1);
+        expect(executeUserAppAction).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'removeTrack' }));
+    });
+
     it('reorders a track via drag and drop', async () => {
         const { executeUserAppAction } = await import('#/modules/Command/useCases');
         const { container } = renderWithTooltip(<TrackListView />);

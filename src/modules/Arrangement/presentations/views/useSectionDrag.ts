@@ -1,8 +1,9 @@
-import { type MouseEvent, useEffect, useRef, useState } from 'react';
+import { type MouseEvent, useState } from 'react';
 
 import { type ArrangementSection } from '../../models/Marker';
 
-import { dragSectionTo, resizeSectionTo } from './sectionActions';
+import { dragSectionTo, readSectionStart, resizeSectionTo } from './sectionActions';
+import { useWindowDrag } from './useWindowDrag';
 
 const EDGE_ZONE = 6; // px from edge to detect resize handle
 const MIN_DRAGGED_BEATS = 4;
@@ -15,10 +16,7 @@ type DragPreview = { sectionId: string; mode: DragMode; startBeat: number; endBe
 export const useSectionDrag = (pixelsPerBeat: number, scrollX: number) => {
     const [preview, setPreview] = useState<DragPreview | null>(null);
     const [hoverEdgeId, setHoverEdgeId] = useState<string | null>(null);
-    /** Detaches the drag in flight; null when there is none. */
-    const detachRef = useRef<(() => void) | null>(null);
-
-    useEffect(() => () => detachRef.current?.(), []);
+    const windowDrag = useWindowDrag();
 
     const detectEdge = (event: MouseEvent, section: ArrangementSection): 'left' | 'right' | null => {
         const parentRect = (event.currentTarget.parentElement ?? event.currentTarget).getBoundingClientRect();
@@ -31,11 +29,6 @@ export const useSectionDrag = (pixelsPerBeat: number, scrollX: number) => {
             return 'right';
         }
         return null;
-    };
-
-    const cancel = (): void => {
-        detachRef.current?.();
-        setPreview(null);
     };
 
     const start = (event: MouseEvent, section: ArrangementSection): void => {
@@ -73,12 +66,12 @@ export const useSectionDrag = (pixelsPerBeat: number, scrollX: number) => {
 
             setPreview({ sectionId: section.id, mode, startBeat: lastStart, endBeat: lastEnd });
         };
-        const detach = (): void => {
-            window.removeEventListener('mousemove', handleMouseMove);
-            window.removeEventListener('mouseup', handleMouseUp);
-            detachRef.current = null;
-        };
         const handleMouseUp = (): void => {
+            setPreview(null);
+            // An undo during the drag may have removed the section; a write then would drop the redo.
+            if (readSectionStart(section.id) === null) {
+                return;
+            }
             if (mode === 'move') {
                 if (lastStart !== originalStart) {
                     dragSectionTo(section.id, lastStart);
@@ -86,17 +79,13 @@ export const useSectionDrag = (pixelsPerBeat: number, scrollX: number) => {
             } else if (lastStart !== originalStart || lastEnd !== originalEnd) {
                 resizeSectionTo(section.id, lastStart, lastEnd);
             }
-            detach();
-            setPreview(null);
         };
 
-        detachRef.current = detach;
-        window.addEventListener('mousemove', handleMouseMove);
-        window.addEventListener('mouseup', handleMouseUp);
+        windowDrag.start({ onMove: handleMouseMove, onRelease: handleMouseUp, onCancel: () => setPreview(null) });
     };
 
     const hover = (event: MouseEvent, section: ArrangementSection): void => {
-        if (detachRef.current) {
+        if (windowDrag.isDragging()) {
             return;
         }
         if (detectEdge(event, section)) {
@@ -107,7 +96,7 @@ export const useSectionDrag = (pixelsPerBeat: number, scrollX: number) => {
     };
 
     const leave = (section: ArrangementSection): void => {
-        if (hoverEdgeId === section.id && !detachRef.current) {
+        if (hoverEdgeId === section.id && !windowDrag.isDragging()) {
             setHoverEdgeId(null);
         }
     };
@@ -122,5 +111,5 @@ export const useSectionDrag = (pixelsPerBeat: number, scrollX: number) => {
         return 'grab';
     };
 
-    return { preview, start, cancel, hover, leave, getCursor, isDragging: (): boolean => detachRef.current !== null };
+    return { preview, start, cancel: windowDrag.cancel, hover, leave, getCursor, isDragging: windowDrag.isDragging };
 };

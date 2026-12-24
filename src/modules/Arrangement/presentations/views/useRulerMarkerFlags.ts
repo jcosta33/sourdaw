@@ -51,6 +51,16 @@ export const useRulerMarkerFlags = ({ surfaceRef, pixelsPerBeat, scrollX, meter 
     const drag = useMarkerFlagDrag(pixelsPerBeat);
     const longPress = useLongPress();
 
+    const hasMarker = (markerId: string): boolean => markers.some((marker) => marker.id === markerId);
+
+    // A marker that has gone takes its menu and its name field with it, so a redo reopens neither.
+    if (menu?.kind === 'marker' && !hasMarker(menu.markerId)) {
+        setMenu(null);
+    }
+    if (editingId !== null && !hasMarker(editingId)) {
+        setEditing(null);
+    }
+
     useLayoutEffect(() => {
         const surface = surfaceRef.current;
         if (!surface) {

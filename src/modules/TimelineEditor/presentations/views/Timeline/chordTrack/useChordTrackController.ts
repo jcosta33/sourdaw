@@ -522,6 +522,9 @@ const handleChordKeyDown = (
             direction = -1;
         }
         const beat = Math.max(0, event.beat + direction * 0.25);
+        if (beat === event.beat) {
+            return;
+        }
         void context.dispatchAction(
             { type: 'moveChordEvent', payload: { eventId: event.id, beat } },
             {
@@ -637,7 +640,9 @@ export const buildChordTrackHandlers = (controller: ChordTrackController): Chord
         onPickRoot: (root) => pickChordRoot(context, root),
         onDeleteChord: () => deleteChordFromMenu(context),
         onToggleEnabled: () => toggleFollowing(context),
-        onOpenAddMenu: () => context.setShowAddMenu(true),
+        // Asked from the options menu, so the options key is what the picker hands the focus back to.
+        onOpenAddMenu: () =>
+            openChordPicker(context, context.addRef.current?.querySelector<HTMLButtonElement>('button') ?? null),
         onClear: () => clearChords(context),
         onMenuToggleEnabled: () => toggleFollowing(context, { onApplied: () => context.closeContextMenu(true) }),
         onMenuClear: () => clearChords(context, { onApplied: () => context.closeContextMenu(true) }),
@@ -653,7 +658,9 @@ export const buildChordTrackControlsProps = (
     pending: controller.pending,
     showAddMenu: controller.showAddMenu,
     onToggleEnabled: handlers.onToggleEnabled,
+    pickerOpenerRef: controller.menuOpenerRef,
     onOpenAddMenu: handlers.onOpenAddMenu,
+    onCloseAddMenu: () => controller.setShowAddMenu(false),
     onQuickAdd: handlers.handleQuickAdd,
     onClear: handlers.onClear,
 });

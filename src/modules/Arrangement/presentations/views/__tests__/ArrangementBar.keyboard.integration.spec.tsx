@@ -17,6 +17,7 @@ import { clearHandlerRegistry, getHandlerMap, undoHistoryStore } from '#/modules
 import {
     clearUndoHistory,
     executeAppAction,
+    redo,
     registerProductionCommandHandlers,
     resetActionReplayAuthority,
     setActionHistoryMetadataPort,
@@ -144,6 +145,67 @@ describe('section bar against the real shortcut listener and action path', () =>
         Container.clear();
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
+    });
+
+    describe('a pointer drag in flight', () => {
+        const drag = async (name: string, fromX: number, toX: number): Promise<void> => {
+            await act(async () => {
+                fireEvent.mouseDown(section(name), { button: 0, clientX: fromX });
+            });
+            await act(async () => {
+                fireEvent.mouseMove(window, { clientX: toX });
+            });
+        };
+        const release = async (): Promise<void> => {
+            await act(async () => {
+                fireEvent.mouseUp(window);
+            });
+        };
+
+        it.each([
+            { way: 'Escape', cancel: () => fireEvent.keyDown(document.body, { key: 'Escape', code: 'Escape' }) },
+            { way: 'a window blur', cancel: () => window.dispatchEvent(new Event('blur')) },
+            {
+                way: 'a hidden page',
+                cancel: () => {
+                    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+                    document.dispatchEvent(new Event('visibilitychange'));
+                },
+            },
+        ])('is cancelled by $way without a write', async ({ cancel }) => {
+            render(<Host />);
+
+            await drag('Verse', 200, 260);
+            await act(async () => {
+                cancel();
+            });
+            await release();
+
+            expect(sections()).toEqual(expect.arrayContaining(AS_STARTED));
+            expect(undoSteps()).toBe(0);
+        });
+
+        it('writes nothing on release for a section undone mid-drag, so it can still be redone', async () => {
+            render(<Host />);
+            await act(async () => {
+                await executeAppAction({
+                    type: 'addSection',
+                    payload: { startBeat: 48, endBeat: 64, name: 'Outro' },
+                });
+            });
+
+            await drag('Outro', 500, 560);
+            await act(async () => {
+                await undo();
+            });
+            await release();
+
+            expect(undoHistoryStore.value?.future).toHaveLength(1);
+            await act(async () => {
+                await redo();
+            });
+            expect(sections()).toContainEqual(['Outro', 48]);
+        });
     });
 
     it('is one tab stop, each section a button named with its place and announced once', () => {

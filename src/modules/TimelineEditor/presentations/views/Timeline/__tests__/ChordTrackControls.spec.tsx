@@ -11,8 +11,10 @@ const controls = (eventCount: number, enabled = false, onToggleEnabled: () => vo
         pending={false}
         showAddMenu={false}
         addRef={createRef<HTMLDivElement>()}
+        pickerOpenerRef={createRef<HTMLElement>()}
         onToggleEnabled={onToggleEnabled}
         onOpenAddMenu={vi.fn()}
+        onCloseAddMenu={vi.fn()}
         onQuickAdd={vi.fn()}
         onClear={vi.fn()}
     />

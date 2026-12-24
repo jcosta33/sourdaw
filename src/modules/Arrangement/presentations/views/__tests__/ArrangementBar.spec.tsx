@@ -42,6 +42,8 @@ const section = (overrides: Partial<ArrangementSection> & Pick<ArrangementSectio
 /** The marker store holds the sections; every other store reads as its fallback. */
 const setSections = (sections: ArrangementSection[]) => {
     const markers = { markers: [], sections };
+    // A released drag asks the store itself whether its section is still there.
+    Object.assign(markerStore, { value: markers });
     vi.mocked(useStore).mockImplementation((store: unknown, fallback?: unknown) =>
         store === markerStore ? markers : fallback
     );

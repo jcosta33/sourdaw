@@ -1,4 +1,4 @@
-import { type ReactElement, type RefObject } from 'react';
+import { type ReactElement, type RefObject, useRef } from 'react';
 
 import { Ellipsis } from 'lucide-react';
 
@@ -13,7 +13,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 import { cn } from '#/utils/Styles/cn';
 
-import { ChordPickerPopover } from './ChordTrackMenu';
+import { ChordPickerCard } from './ChordPickerCard';
 import { type ChordQuality } from './chordTrackModel';
 
 export type ChordTrackControlsProps = {
@@ -22,8 +22,11 @@ export type ChordTrackControlsProps = {
     pending: boolean;
     showAddMenu: boolean;
     addRef: RefObject<HTMLDivElement | null>;
+    /** The control the picker gives the focus back to. */
+    pickerOpenerRef: RefObject<HTMLElement | null>;
     onToggleEnabled: () => void;
     onOpenAddMenu: () => void;
+    onCloseAddMenu: () => void;
     onQuickAdd: (root: number, quality: ChordQuality) => void;
     onClear: () => void;
 };
@@ -35,11 +38,14 @@ export const ChordTrackControls = ({
     pending,
     showAddMenu,
     addRef,
+    pickerOpenerRef,
     onToggleEnabled,
     onOpenAddMenu,
+    onCloseAddMenu,
     onQuickAdd,
     onClear,
 }: ChordTrackControlsProps): ReactElement => {
+    const pickerRef = useRef<HTMLDivElement>(null);
     // The dot gives way to the key on hover and focus, so the key is what can say what the dot means.
     const optionsName = enabled ? 'Chord track options: harmonic following is on' : 'Chord track options';
 
@@ -67,7 +73,19 @@ export const ChordTrackControls = ({
                             </Button>
                         </DropdownMenuTrigger>
                     </TooltipTrigger>
-                    <DropdownMenuContent align="end" sideOffset={4} className="w-48">
+                    <DropdownMenuContent
+                        align="end"
+                        sideOffset={4}
+                        className="w-48"
+                        // The menu holds the focus until it has closed, then would give it to its key, not to
+                        // the picker it opened.
+                        onCloseAutoFocus={(event) => {
+                            if (showAddMenu) {
+                                event.preventDefault();
+                                pickerRef.current?.querySelector('button')?.focus();
+                            }
+                        }}
+                    >
                         <DropdownMenuCheckboxItem
                             checked={enabled}
                             disabled={pending}
@@ -92,7 +110,15 @@ export const ChordTrackControls = ({
                     className="pointer-events-none absolute right-[10px] top-[7px] size-1 rounded-full bg-lit group-hover/chords:hidden group-focus-within/chords:hidden group-has-[[aria-expanded=true]]/chords:hidden [@media(hover:none)]:hidden"
                 />
             ) : null}
-            {showAddMenu ? <ChordPickerPopover className="left-auto right-0" onPick={onQuickAdd} /> : null}
+            {showAddMenu ? (
+                <ChordPickerCard
+                    cardRef={pickerRef}
+                    openerRef={pickerOpenerRef}
+                    popoverClassName="left-auto right-0"
+                    onPick={onQuickAdd}
+                    onClose={onCloseAddMenu}
+                />
+            ) : null}
         </div>
     );
 };

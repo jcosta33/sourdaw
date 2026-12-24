@@ -101,7 +101,9 @@ export const handleRegionKeyDown = (
     }
     claimKey(event);
     const startBeat = Math.max(0, region.startBeat + nudge);
-    actions.move(startBeat, startBeat + (region.endBeat - region.startBeat));
+    if (startBeat !== region.startBeat) {
+        actions.move(startBeat, startBeat + (region.endBeat - region.startBeat));
+    }
 };
 
 export const handleRegionEdgeKeyDown = (
@@ -117,9 +119,13 @@ export const handleRegionEdgeKeyDown = (
     claimKey(event);
     if (edge === 'start') {
         const startBeat = Math.max(0, Math.min(region.startBeat + nudge, region.endBeat - MIN_REGION_BEATS));
-        move(startBeat, region.endBeat);
+        if (startBeat !== region.startBeat) {
+            move(startBeat, region.endBeat);
+        }
         return;
     }
     const endBeat = Math.max(region.startBeat + MIN_REGION_BEATS, region.endBeat + nudge);
-    move(region.startBeat, endBeat);
+    if (endBeat !== region.endBeat) {
+        move(region.startBeat, endBeat);
+    }
 };

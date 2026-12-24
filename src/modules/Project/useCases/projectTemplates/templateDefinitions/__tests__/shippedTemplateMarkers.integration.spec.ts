@@ -8,6 +8,7 @@ import { registerHandlerMap } from '#/modules/Command/stores';
 import { executeAppAction } from '#/modules/Command/useCases';
 
 import { handleCreateProjectFromTemplate } from '../../../../handlers/projectTemplate/handleCreateProjectFromTemplate';
+import { arrangementStore } from '../../../../stores/arrangementStore';
 import { getTemplates } from '../getTemplates';
 
 vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
@@ -44,5 +45,10 @@ describe('shipped template and demo markers', () => {
         // String Orchestra is the one shipped template without sections; anywhere else, none means nothing was built.
         expect(sections.length > 0).toBe(templateId !== 'string-orchestra');
         expect(repeats.map((marker) => [marker.name, marker.beat])).toEqual([]);
+
+        const active = arrangementStore.value?.arrangements.find(
+            (arrangement) => arrangement.id === arrangementStore.value?.activeArrangementId
+        );
+        expect(active?.markers?.markers).toEqual(markers);
     });
 });

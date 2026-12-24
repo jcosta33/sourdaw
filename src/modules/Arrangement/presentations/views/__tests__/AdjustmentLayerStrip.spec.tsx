@@ -6,7 +6,7 @@ import { playheadPositionRef } from '#/modules/Transport/stores';
 import { LONG_PRESS_MS } from '#/utils/UI/useLongPress';
 import { SIGNAL_TOP_LINE_CLASS } from '#/utils/UI/signalTintStyle';
 
-import { EFFECT_PRESETS, type AdjustmentEffectType } from '../../../stores/adjustmentLayer';
+import { adjustmentLayerStore, EFFECT_PRESETS, type AdjustmentEffectType } from '../../../stores/adjustmentLayer';
 import {
     AdjustmentLayerStrip,
     EMPTY_RANGE_SENTINEL,
@@ -104,7 +104,11 @@ describe('AdjustmentLayerStrip', () => {
         vi.restoreAllMocks();
     });
 
-    const renderStrip = () => render(<AdjustmentLayerStrip pixelsPerBeat={20} scrollX={0} />);
+    const renderStrip = () => {
+        // A released drag asks the store itself whether its region is still there.
+        adjustmentLayerStore.set({ layers: mocks.layers });
+        return render(<AdjustmentLayerStrip pixelsPerBeat={20} scrollX={0} />);
+    };
 
     // The strip stands only once there is a layer; the track list's "+" menu makes the first.
     const oneLayer = (): MockLayer[] => [{ ...layerWithRegion(), regions: [] }];

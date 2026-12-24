@@ -54,7 +54,8 @@ export const ChordTrackLane = ({ pixelsPerBeat, scrollX, viewportWidth }: ChordT
             </span>
             <Row
                 shrink={false}
-                className="relative bg-timeline-header-slot select-none overflow-hidden [-webkit-touch-callout:none]"
+                // Clip, not hidden: focusing a chord out of view must not slide the row sideways.
+                className="relative bg-timeline-header-slot select-none overflow-clip [-webkit-touch-callout:none]"
                 style={{ height: CHORD_TRACK_LANE_HEIGHT }}
                 onContextMenu={handlers.handleContextMenu}
                 onPointerDown={handlers.handleLanePointerDown}

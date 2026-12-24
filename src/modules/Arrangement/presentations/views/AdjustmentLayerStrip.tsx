@@ -50,6 +50,7 @@ import {
 } from './adjustmentLayerKeyboard';
 import { AdjustmentRegionBand, type FadePreview } from './AdjustmentRegionBand';
 import { TimelineChromeSurface } from './TimelineChromeSurface';
+import { useWindowDrag } from './useWindowDrag';
 
 type AdjustmentLayerStripProps = {
     pixelsPerBeat: number;
@@ -66,37 +67,6 @@ type LayerContextMenu =
 
 type InspectorState = { layerId: string } | null;
 
-type DragState =
-    | { kind: 'move'; regionId: string; layerId: string; startClientX: number; origStart: number; origEnd: number }
-    | {
-          kind: 'resizeStart';
-          regionId: string;
-          layerId: string;
-          startClientX: number;
-          origStart: number;
-          origEnd: number;
-      }
-    | { kind: 'resizeEnd'; regionId: string; layerId: string; startClientX: number; origStart: number; origEnd: number }
-    | {
-          kind: 'fadeIn';
-          regionId: string;
-          layerId: string;
-          startClientX: number;
-          origFadeIn: number;
-          origFadeOut: number;
-          regionWidthBeats: number;
-      }
-    | {
-          kind: 'fadeOut';
-          regionId: string;
-          layerId: string;
-          startClientX: number;
-          origFadeIn: number;
-          origFadeOut: number;
-          regionWidthBeats: number;
-      }
-    | null;
-
 const ROW_HEIGHT = 20;
 const MIN_DRAG_PX = 3;
 const DISABLED_BAND_OPACITY = 0.4;
@@ -105,6 +75,10 @@ const DISABLED_BAND_OPACITY = 0.4;
 export const getAdjustmentLayerStripHeight = (layerCount: number): number => layerCount * ROW_HEIGHT;
 
 const defaultState: AdjustmentLayerState = { layers: [] };
+
+/** False once an undo or a collaborator has removed the region a drag holds; a write then would drop the redo. */
+const isRegionStored = (regionId: string): boolean =>
+    adjustmentLayerStore.value?.layers.some((layer) => layer.regions.some((region) => region.id === regionId)) ?? false;
 
 export const AdjustmentLayerStrip = (props: AdjustmentLayerStripProps): ReactElement | null => {
     const { layers } = useStore(adjustmentLayerStore, defaultState);
@@ -130,21 +104,17 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX }: AdjustmentLayerStripPro
     const [draggedRegionId, setDraggedRegionId] = useState<string | null>(null);
     // The layer row that holds the strip's single tab stop; arrows move it.
     const [focusedLayerId, setFocusedLayerId] = useState<string | null>(null);
-    const dragStateRef = useRef<DragState>(null);
     const menuRef = useRef<HTMLDivElement>(null);
-    // Holds the teardown for the in-flight drag's global listeners (region or
-    // fade) so an unmount mid-drag can detach them; null when no drag is active.
-    const dragCleanupRef = useRef<(() => void) | null>(null);
+    // One drag at a time, of a region or of a fade.
+    const windowDrag = useWindowDrag();
     const stripRef = useRef<HTMLDivElement>(null);
     const [stripWidth, setStripWidth] = useState(0);
 
-    // Detach any global drag listeners still attached when the strip unmounts.
-    useEffect(() => {
-        return () => {
-            dragCleanupRef.current?.();
-            dragCleanupRef.current = null;
-        };
-    }, []);
+    const endDragPreview = (): void => {
+        setDragPreview(null);
+        setFadePreview(null);
+        setDraggedRegionId(null);
+    };
 
     useLayoutEffect(() => {
         const strip = stripRef.current;
@@ -186,7 +156,6 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX }: AdjustmentLayerStripPro
 
     const startRegionDrag = (
         e: ReactMouseEvent,
-        layer: AdjustmentLayer,
         region: AdjustmentRegion,
         kind: 'move' | 'resizeStart' | 'resizeEnd'
     ) => {
@@ -200,9 +169,6 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX }: AdjustmentLayerStripPro
         const origStart = region.startBeat;
         const origEnd = region.endBeat;
 
-        dragStateRef.current = { kind, layerId: layer.id, regionId: region.id, startClientX, origStart, origEnd };
-        setDraggedRegionId(region.id);
-
         // Last position computed by handleMove, read synchronously by handleUp.
         // Using a plain closure variable (rather than reading dragPreview state
         // synced through an effect) avoids a one-commit lag when the final
@@ -211,7 +177,8 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX }: AdjustmentLayerStripPro
 
         const handleMove = (moveEvent: globalThis.MouseEvent) => {
             const deltaPx = moveEvent.clientX - startClientX;
-            if (Math.abs(deltaPx) < MIN_DRAG_PX) {
+            // The threshold only starts the drag; a drag under way follows the pointer back to its start.
+            if (lastPreview === null && Math.abs(deltaPx) < MIN_DRAG_PX) {
                 return;
             }
             const deltaBeats = deltaPx / pixelsPerBeat;
@@ -219,7 +186,8 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX }: AdjustmentLayerStripPro
             let nextEnd = origEnd;
             if (kind === 'move') {
                 nextStart = Math.max(0, origStart + deltaBeats);
-                nextEnd = nextStart + (origEnd - origStart);
+                // Keeps the end exact where the start has not moved, which adding the length back may not.
+                nextEnd = nextStart === origStart ? origEnd : nextStart + (origEnd - origStart);
             } else if (kind === 'resizeStart') {
                 nextStart = Math.max(0, Math.min(origStart + deltaBeats, origEnd - MIN_REGION_BEATS));
             } else {
@@ -229,43 +197,23 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX }: AdjustmentLayerStripPro
             setDragPreview(lastPreview);
         };
 
-        const detachListeners = () => {
-            window.removeEventListener('mousemove', handleMove);
-            window.removeEventListener('mouseup', handleUp);
-        };
-
         const handleUp = () => {
-            detachListeners();
-            const finalPreview = lastPreview;
-            dragStateRef.current = null;
-            dragCleanupRef.current = null;
-            if (finalPreview) {
-                // Fire-and-forget command dispatch from a mouseup handler; the
-                // store update is observed reactively, no rejection to await here.
-                void executeUserAppAction({
-                    type: 'moveAdjustmentRegion',
-                    payload: {
-                        regionId: finalPreview.regionId,
-                        startBeat: finalPreview.startBeat,
-                        endBeat: finalPreview.endBeat,
-                    },
-                });
+            endDragPreview();
+            if (!lastPreview || !isRegionStored(region.id)) {
+                return;
             }
-            setDragPreview(null);
-            setDraggedRegionId(null);
+            const { startBeat, endBeat } = lastPreview;
+            if (startBeat === origStart && endBeat === origEnd) {
+                return;
+            }
+            moveRegion(region.id, startBeat, endBeat);
         };
 
-        dragCleanupRef.current = detachListeners;
-        window.addEventListener('mousemove', handleMove);
-        window.addEventListener('mouseup', handleUp);
+        windowDrag.start({ onMove: handleMove, onRelease: handleUp, onCancel: endDragPreview });
+        setDraggedRegionId(region.id);
     };
 
-    const startFadeDrag = (
-        e: ReactMouseEvent,
-        layer: AdjustmentLayer,
-        region: AdjustmentRegion,
-        kind: 'fadeIn' | 'fadeOut'
-    ) => {
+    const startFadeDrag = (e: ReactMouseEvent, region: AdjustmentRegion, kind: 'fadeIn' | 'fadeOut') => {
         keepFocusOnPress(e);
         if (e.button !== 0) {
             return;
@@ -275,17 +223,6 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX }: AdjustmentLayerStripPro
         const regionWidthBeats = Math.max(0.0001, region.endBeat - region.startBeat);
         const origFadeIn = region.fadeInBeats;
         const origFadeOut = region.fadeOutBeats;
-
-        dragStateRef.current = {
-            kind,
-            layerId: layer.id,
-            regionId: region.id,
-            startClientX,
-            origFadeIn,
-            origFadeOut,
-            regionWidthBeats,
-        };
-        setDraggedRegionId(region.id);
 
         // Last fade computed by handleMove, read synchronously by handleUp.
         // Using a plain closure variable (rather than reading fadePreview state
@@ -307,35 +244,22 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX }: AdjustmentLayerStripPro
             setFadePreview(lastFade);
         };
 
-        const detachListeners = () => {
-            window.removeEventListener('mousemove', handleMove);
-            window.removeEventListener('mouseup', handleUp);
-        };
-
         const handleUp = () => {
-            detachListeners();
-            const finalPreview = lastFade;
-            dragStateRef.current = null;
-            dragCleanupRef.current = null;
-            if (finalPreview) {
-                // Fire-and-forget command dispatch from a mouseup handler; the
-                // store update is observed reactively, no rejection to await here.
-                void executeUserAppAction({
-                    type: 'setLayerFades',
-                    payload: {
-                        regionId: finalPreview.regionId,
-                        fadeInBeats: finalPreview.fadeInBeats,
-                        fadeOutBeats: finalPreview.fadeOutBeats,
-                    },
-                });
+            endDragPreview();
+            if (!lastFade || !isRegionStored(region.id)) {
+                return;
             }
-            setFadePreview(null);
-            setDraggedRegionId(null);
+            const { regionId, fadeInBeats, fadeOutBeats } = lastFade;
+            if (fadeInBeats === origFadeIn && fadeOutBeats === origFadeOut) {
+                return;
+            }
+            // Fire-and-forget command dispatch from a mouseup handler; the
+            // store update is observed reactively, no rejection to await here.
+            void executeUserAppAction({ type: 'setLayerFades', payload: { regionId, fadeInBeats, fadeOutBeats } });
         };
 
-        dragCleanupRef.current = detachListeners;
-        window.addEventListener('mousemove', handleMove);
-        window.addEventListener('mouseup', handleUp);
+        windowDrag.start({ onMove: handleMove, onRelease: handleUp, onCancel: endDragPreview });
+        setDraggedRegionId(region.id);
     };
 
     // These wrappers dispatch commands from UI handlers (click / slider / lane
@@ -398,6 +322,8 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX }: AdjustmentLayerStripPro
     };
 
     const openRegionMenu = (layer: AdjustmentLayer, region: AdjustmentRegion, point: LongPressPoint) => {
+        // A held pen armed a drag before its menu was due; the menu takes its place.
+        windowDrag.cancel();
         // Only the pointer asks here, and a long press sends no mouse down.
         releaseHeaderFocus();
         setContextMenu({ kind: 'region', x: point.clientX, y: point.clientY, layer, region });
@@ -652,16 +578,10 @@ type AdjustmentLayerRowProps = {
     onRegionEdgeKeyDown: (e: ReactKeyboardEvent<HTMLDivElement>, region: AdjustmentRegion, edge: RegionEdge) => void;
     onRegionDragStart: (
         e: ReactMouseEvent,
-        layer: AdjustmentLayer,
         region: AdjustmentRegion,
         kind: 'move' | 'resizeStart' | 'resizeEnd'
     ) => void;
-    onFadeDragStart: (
-        e: ReactMouseEvent,
-        layer: AdjustmentLayer,
-        region: AdjustmentRegion,
-        kind: 'fadeIn' | 'fadeOut'
-    ) => void;
+    onFadeDragStart: (e: ReactMouseEvent, region: AdjustmentRegion, kind: 'fadeIn' | 'fadeOut') => void;
     onToggleEnabled: () => void;
     onRemoveLayer: () => void;
     onOpenAffectedTracks: () => void;
@@ -844,12 +764,12 @@ const AdjustmentLayerRow = ({
                         onDragStart={(e, kind) => {
                             // A held finger or pen has opened the menu; it is no longer a drag.
                             if (!longPress.hasFired()) {
-                                onRegionDragStart(e, layer, region, kind);
+                                onRegionDragStart(e, region, kind);
                             }
                         }}
                         onFadeDragStart={(e, kind) => {
                             if (!longPress.hasFired()) {
-                                onFadeDragStart(e, layer, region, kind);
+                                onFadeDragStart(e, region, kind);
                             }
                         }}
                         onKeyDown={(e) => onRegionKeyDown(e, layer, region)}

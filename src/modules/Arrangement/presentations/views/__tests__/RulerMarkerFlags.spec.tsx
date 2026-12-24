@@ -163,6 +163,27 @@ describe('a press on the ruler around the flags', () => {
         expect(seekPlayhead).toHaveBeenCalledExactlyOnceWith(13);
     });
 
+    it('sets the loop with Shift from the beat where a flag stands, and leaves the marker alone', () => {
+        render(<BeatRulerBar />);
+
+        fireEvent.mouseDown(flag('Intro'), { button: 0, clientX: 100, shiftKey: true });
+        fireEvent.mouseMove(ruler(), { clientX: 180, buttons: 1, shiftKey: true });
+        fireEvent.mouseUp(ruler(), { clientX: 180, shiftKey: true });
+
+        expect(setLoopRegion).toHaveBeenCalledExactlyOnceWith(10, 18);
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+        expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    });
+
+    it('opens no name field for a double press on a flag with Shift, and leaves the loop on', () => {
+        render(<BeatRulerBar />);
+
+        fireEvent.doubleClick(flag('Intro'), { shiftKey: true });
+
+        expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+        expect(disableLooping).not.toHaveBeenCalled();
+    });
+
     it('lets a scrub and a loop drag pass over a flag', () => {
         render(<BeatRulerBar />);
 

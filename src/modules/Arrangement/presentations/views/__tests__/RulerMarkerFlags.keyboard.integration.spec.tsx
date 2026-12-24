@@ -16,6 +16,7 @@ import { clearHandlerRegistry, getHandlerMap, undoHistoryStore } from '#/modules
 import {
     clearUndoHistory,
     executeAppAction,
+    redo,
     registerProductionCommandHandlers,
     resetActionReplayAuthority,
     setActionHistoryMetadataPort,
@@ -310,6 +311,77 @@ describe('marker flags against the real shortcut listener and action path', () =
             await undo();
         });
         expect(markers()?.[1]).toEqual(['Verse', 25]);
+    });
+
+    describe('a marker undone under its drag, name field or menu', () => {
+        const addHit = async (): Promise<void> => {
+            await act(async () => {
+                await executeAppAction({ type: 'addMarker', payload: { beat: 30, name: 'Hit' } });
+            });
+        };
+        const undoAdd = async (): Promise<void> => {
+            await act(async () => {
+                await undo();
+            });
+            expect(screen.queryByRole('button', { name: /^Hit, bar/ })).not.toBeInTheDocument();
+        };
+        const redoAdd = async (): Promise<void> => {
+            await act(async () => {
+                await redo();
+            });
+            expect(flag('Hit')).toBeInTheDocument();
+        };
+
+        it('writes nothing on release, so the add can still be redone', async () => {
+            render(<Host />);
+            await addHit();
+
+            fireEvent.mouseDown(flag('Hit'), { button: 0, clientX: 300 });
+            fireEvent.mouseMove(window, { clientX: 350 });
+            await undoAdd();
+            await act(async () => {
+                fireEvent.mouseUp(window);
+            });
+
+            expect(undoHistoryStore.value?.future).toHaveLength(1);
+            await redoAdd();
+        });
+
+        it('does not reopen the name field or take the focus on redo', async () => {
+            render(<Host />);
+            await addHit();
+            fireEvent.doubleClick(flag('Hit'));
+            expect(screen.getByRole('textbox', { name: 'Marker name' })).toHaveFocus();
+
+            await undoAdd();
+            await redoAdd();
+
+            expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+            expect(document.body).toHaveFocus();
+        });
+
+        it('does not reopen its menu on redo', async () => {
+            render(<Host />);
+            await addHit();
+            fireEvent.contextMenu(flag('Hit'), { clientX: 300, clientY: 10 });
+            expect(screen.getByRole('menu')).toHaveTextContent('Rename Marker');
+
+            await undoAdd();
+            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+            await redoAdd();
+
+            expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+        });
+    });
+
+    it('adds no undo step when the name field closes on the name the marker has', async () => {
+        render(<Host />);
+        fireEvent.doubleClick(flag('Intro'));
+
+        await press(screen.getByRole('textbox', { name: 'Marker name' }), { key: 'Enter', code: 'Enter' });
+
+        expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+        expect(undoSteps()).toBe(0);
     });
 
     it('moves by a beat in one undo step and announces the bar through the meter map', async () => {

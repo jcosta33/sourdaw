@@ -19,10 +19,11 @@ export function setMarkerFlagColor(markerId: string, color: string): void {
     void executeUserAppAction({ type: 'setMarkerColor', payload: { markerId, color } });
 }
 
-/** An empty name changes nothing. */
+/** An empty name, or the one the marker has, changes nothing. */
 export function renameMarkerFlag(markerId: string, name: string): void {
     const trimmed = name.trim();
-    if (trimmed) {
+    const current = markerStore.value?.markers.find((marker) => marker.id === markerId)?.name;
+    if (trimmed && trimmed !== current) {
         void executeUserAppAction({ type: 'renameMarker', payload: { markerId, name: trimmed } });
     }
 }

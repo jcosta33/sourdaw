@@ -88,13 +88,22 @@ test.describe('Chord track with template', () => {
         const stop = page.getByTestId('transport-stop');
         const readProject = () =>
             page.evaluate(async () => {
-                const { trackStore, markerStore }: typeof import('../../src/modules/Arrangement/stores') =
+                const {
+                    trackStore,
+                    markerStore,
+                    clipSelectionStore,
+                }: typeof import('../../src/modules/Arrangement/stores') =
                     await import('/src/modules/Arrangement/stores/index.ts');
+                const { undoStore }: typeof import('../../src/modules/Command/stores') =
+                    await import('/src/modules/Command/stores/index.ts');
                 const { chordTrackStore }: typeof import('../../src/modules/MIDI/stores') =
                     await import('/src/modules/MIDI/stores/index.ts');
                 const { transportStore }: typeof import('../../src/modules/Transport/stores') =
                     await import('/src/modules/Transport/stores/index.ts');
                 return {
+                    tracks: trackStore.value?.tracks.length,
+                    selectedClips: clipSelectionStore.value?.selectedClipIds.length,
+                    undoSteps: undoStore.value?.past.length ?? 0,
                     clips: trackStore.value?.tracks.flatMap((track) => track.clips).length,
                     sections: markerStore.value?.sections.length,
                     markers: markerStore.value?.markers.length,
@@ -123,18 +132,27 @@ test.describe('Chord track with template', () => {
 
         const before = await readProject();
         expect(before.clips).toBeGreaterThan(0);
+        expect(before.selectedClips).toBe(0);
 
         for (const item of items) {
             await item.click();
             await expect(item).not.toBeFocused();
+            // With nothing selected, Delete has nothing to take. Space, pressed after it, shows the keys were read.
+            await page.keyboard.press('Delete');
             await page.keyboard.press('Space');
             await expect.poll(async () => (await readProject()).isPlaying).toBe(true);
+            expect(await readProject()).toEqual({ ...before, isPlaying: true });
             await stop.click();
 
             await page.keyboard.press(`${MOD}+a`);
             await item.click();
             await page.keyboard.press('Delete');
-            await expect.poll(readProject).toMatchObject({ ...before, clips: 0, isPlaying: false });
+            await expect.poll(readProject).toMatchObject({
+                ...before,
+                clips: 0,
+                undoSteps: before.undoSteps + 1,
+                isPlaying: false,
+            });
             await page.keyboard.press(`${MOD}+z`);
             await expect.poll(async () => (await readProject()).clips).toBe(before.clips);
             await expect.poll(readProject).toEqual(before);

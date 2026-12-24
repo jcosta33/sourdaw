@@ -248,12 +248,16 @@ export const RulerMarkerFlags = ({
                                         });
                                     }}
                                     onMouseDown={(event) => {
-                                        // A press on a flag is never a seek, a scrub or a loop.
-                                        event.stopPropagation();
                                         const isSecondary = event.button !== 0 || (event.ctrlKey && isMacPlatform());
                                         keepFocusOnPress(event);
                                         // A press takes no focus, but Tab lands on the pressed flag later.
                                         model.setActiveId(flag.id);
+                                        // With Shift it is the ruler's: a loop is drawn from beats markers stand on.
+                                        if (event.shiftKey && !isSecondary && !longPress.hasFired()) {
+                                            return;
+                                        }
+                                        // Any other press on a flag is never a seek, a scrub or a loop.
+                                        event.stopPropagation();
                                         if (isSecondary || isNaming || longPress.hasFired()) {
                                             return;
                                         }
@@ -261,7 +265,7 @@ export const RulerMarkerFlags = ({
                                     }}
                                     onDoubleClick={(event) => {
                                         event.stopPropagation();
-                                        if (!longPress.hasFired()) {
+                                        if (!event.shiftKey && !longPress.hasFired()) {
                                             model.startRename(marker.id, false);
                                         }
                                     }}

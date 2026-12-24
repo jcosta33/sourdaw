@@ -137,7 +137,8 @@ export const findChordEventAtLocalX = (
     pixelsPerBeat: number,
     scrollX: number
 ): ChordTrackEvent | undefined =>
-    events.find((event) => {
+    // The later of two overlapping chords is the one drawn on top.
+    events.findLast((event) => {
         const ex = beatToX(event.beat, pixelsPerBeat, scrollX);
         const ew = event.duration * pixelsPerBeat;
         return localX >= ex && localX <= ex + ew;
