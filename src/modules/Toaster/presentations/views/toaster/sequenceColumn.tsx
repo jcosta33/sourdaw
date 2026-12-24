@@ -1,6 +1,6 @@
 import { type ReactElement } from 'react';
 
-import { Play, Send, Square } from 'lucide-react';
+import { Play, Square } from 'lucide-react';
 
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
@@ -57,7 +57,11 @@ function SequenceTools({ panel }: PanelSectionProps): ReactElement {
                 title={LIVE_ONLY_HINT}
                 onClick={panel.onTogglePlay}
             >
-                {isPlaying ? <Square className="size-3.5" /> : <Play className="size-3.5" />}
+                {isPlaying ? (
+                    <Square aria-hidden="true" className="size-2.5 fill-current" />
+                ) : (
+                    <Play aria-hidden="true" className="size-2.5 fill-current" />
+                )}
                 {isPlaying ? 'Stop' : 'Play'}
             </Button>
             <PatternPicker panel={panel} />
@@ -70,7 +74,6 @@ function SequenceTools({ panel }: PanelSectionProps): ReactElement {
                 title={LIVE_ONLY_HINT}
                 onClick={panel.onBakeToTimeline}
             >
-                <Send className="size-3.5" />
                 To timeline
             </Button>
         </Row>
