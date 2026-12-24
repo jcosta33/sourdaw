@@ -372,6 +372,43 @@ describe('drawClip (Coordinate Conventions)', () => {
             expect(bars.slice(0, 2)).toEqual([bar(1, 160), bar(3, 160)]);
         });
 
+        it('stacks the same looped held notes at a beat wherever the view starts', () => {
+            const clip = hats({ endBeat: 64, loopEnabled: true, loopLength: 1, midiNotes: graced(8) });
+            const covering = (beat: number, viewportStartBeat: number) => {
+                const x = (beat - viewportStartBeat) * 20;
+                return full(drawn(clip, viewportStartBeat, 20)).filter(
+                    (shape) => shape.x <= x && x < shape.x + shape.width
+                ).length;
+            };
+
+            // Eight passes of an 8 beat note on a 1 beat loop lie over one another.
+            expect(covering(40.02, 32)).toBe(8);
+            expect(covering(40.02, 40)).toBe(8);
+            expect(covering(63.02, 63)).toBe(8);
+        });
+
+        it('walks no more than 4096 cycles of a tiny loop under a held note', () => {
+            const clip = hats({ endBeat: 64, loopEnabled: true, loopLength: 0.002, midiNotes: graced(8) });
+
+            // The view alone spans 8000 cycles.
+            const bars = full(drawn(clip, 40, 20)).length;
+
+            expect(bars).toBeGreaterThan(4000);
+            expect(bars).toBeLessThanOrEqual(4096);
+        });
+
+        it('draws the longer of two notes whose loop onsets differ only by rounding', () => {
+            const midiNotes = [
+                { id: 'short', pitch: 60, startBeat: 0.1, duration: 0.02 },
+                { id: 'near', pitch: 60, startBeat: 0.15, duration: 0.02 },
+                // One loop of 0.96 after `short`: the same onset, a rounding error apart.
+                { id: 'long', pitch: 60, startBeat: 1.06, duration: 4 },
+            ];
+            const clip = hats({ endBeat: 16, loopEnabled: true, loopLength: 0.96, midiNotes });
+
+            expect(full(drawn(clip, 0, 20))[0]).toEqual(bar(21.2, 80));
+        });
+
         it('blends a note in over the pixel above the crowded gap', () => {
             // 0.15 beats are 3 px.
             const shapes = drawn(hats({ endBeat: 16, midiNotes: graced(0.15) }), 0, 20);

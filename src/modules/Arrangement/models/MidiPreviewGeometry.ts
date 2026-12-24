@@ -30,6 +30,8 @@ const BAND_STRENGTH = 0.2;
 /** Starts closer than this are one onset, not two crowded ones. */
 const SAME_ONSET_BEATS = 1e-6;
 const PITCH_COUNT = 128;
+/** The most loop cycles one pitch walks, the same as the pass cap of `forEachMidiNoteRect`. */
+const MAX_WALKED_CYCLES = 4096;
 
 type Note = InlineMidiGeometryClip['midiNotes'][number];
 
@@ -81,16 +83,16 @@ function isDrawn({ duration }: Clip, note: Note, relStart: number): boolean {
 }
 
 /** A note long enough to tell apart inside a run blends in over the pixel above the crowded gap. */
-function noteLengthStrength({ cssPixelsPerBeat }: Clip, note: Note): number {
-    return Math.min(Math.max(note.duration * cssPixelsPerBeat - CROWDED_GAP_CSS_PX, 0), 1);
+function noteLengthStrength({ cssPixelsPerBeat }: Clip, duration: number): number {
+    return Math.min(Math.max(duration * cssPixelsPerBeat - CROWDED_GAP_CSS_PX, 0), 1);
 }
 
-/** Measures one pitch, `onsets[from]` up to `onsets[to]`: its crowded gaps, any open gap and any long note. */
+/** Measures one pitch, `onsets[from]` up to `onsets[to]`: its crowded gaps, any open gap and its longest note. */
 function measurePitch(clip: Clip, onsets: readonly Onset[], from: number, to: number) {
     let sum = 0;
     let count = 0;
     let open = false;
-    let long = false;
+    let longest = 0;
     let previous = Number.NaN;
     let firstPhase = Number.NaN;
     const addGap = (beats: number): void => {
@@ -107,7 +109,7 @@ function measurePitch(clip: Clip, onsets: readonly Onset[], from: number, to: nu
         if (clip.loopLength === 0 && !isDrawn(clip, onset.note, onset.start)) {
             continue;
         }
-        long ||= noteLengthStrength(clip, onset.note) > 0;
+        longest = Math.max(longest, onset.note.duration);
         if (Number.isNaN(previous)) {
             firstPhase = onset.phase;
         } else {
@@ -119,7 +121,7 @@ function measurePitch(clip: Clip, onsets: readonly Onset[], from: number, to: nu
     if (clip.loopLength > 0) {
         addGap(firstPhase + clip.loopLength - previous);
     }
-    return { meanGap: count === 0 ? 0 : sum / count, open, long };
+    return { meanGap: count === 0 ? 0 : sum / count, open, longest };
 }
 
 type Pitch = {
@@ -129,6 +131,7 @@ type Pitch = {
     from: number;
     to: number;
     meanGap: number;
+    longest: number;
     devicePixelsPerUnit: number;
     visit: ShapeVisitor;
 };
@@ -185,9 +188,14 @@ function visitRuns(pitch: Pitch, noteStrength: number, visibleBeats: MidiPreview
         }
         if (visibleBeats) {
             // Two cycles beyond the view, so a run crossing an edge of it is whole where it shows.
-            firstCycle = Math.max(firstCycle, Math.floor(visibleBeats.from / clip.loopLength) - 2);
+            const viewFirst = Math.floor(visibleBeats.from / clip.loopLength) - 2;
+            const reachFirst = Math.floor((visibleBeats.from - pitch.longest) / clip.loopLength) - 2;
             lastCycle = Math.min(lastCycle, Math.floor(visibleBeats.to / clip.loopLength) + 2);
+            // Reaching back for long notes only spends what the view leaves of the cap.
+            const budgetFirst = lastCycle - MAX_WALKED_CYCLES + 1;
+            firstCycle = Math.max(firstCycle, Math.min(viewFirst, Math.max(reachFirst, budgetFirst)));
         }
+        lastCycle = Math.min(lastCycle, firstCycle + MAX_WALKED_CYCLES - 1);
     }
 
     const drawNote = (note: Note, relStart: number, strength: number): void => {
@@ -212,7 +220,7 @@ function visitRuns(pitch: Pitch, noteStrength: number, visibleBeats: MidiPreview
         if (!joinedBefore) {
             runStart = heldStart;
         }
-        const strength = Math.max(noteStrength, noteLengthStrength(clip, held));
+        const strength = Math.max(noteStrength, noteLengthStrength(clip, held.duration));
         if (strength > 0) {
             drawNote(held, heldStart, strength);
         }
@@ -229,7 +237,14 @@ function visitRuns(pitch: Pitch, noteStrength: number, visibleBeats: MidiPreview
                 continue;
             }
             const relStart = onset.start + pass * clip.loopLength;
-            if (!isDrawn(clip, onset.note, relStart) || (held && relStart - heldStart <= SAME_ONSET_BEATS)) {
+            if (!isDrawn(clip, onset.note, relStart)) {
+                continue;
+            }
+            if (held && relStart - heldStart <= SAME_ONSET_BEATS) {
+                // One onset: its longest note stands for it.
+                if (onset.note.duration > held.duration) {
+                    held = onset.note;
+                }
                 continue;
             }
             const joined = held !== null && (relStart - heldStart) * clip.cssPixelsPerBeat < CROWDED_GAP_CSS_PX;
@@ -281,12 +296,13 @@ export function forEachMidiPreviewShape(
         while (to < onsets.length && onsets[to]!.note.pitch === pitch) {
             to += 1;
         }
-        const { meanGap, open, long } = measurePitch(shape, onsets, from, to);
+        const { meanGap, open, longest } = measurePitch(shape, onsets, from, to);
         crowdedGapByPitch[pitch] = meanGap;
         if (meanGap > 0) {
             crowded = true;
-            const run = { clip: shape, layout, onsets, from, to, meanGap, devicePixelsPerUnit, visit };
+            const run = { clip: shape, layout, onsets, from, to, meanGap, longest, devicePixelsPerUnit, visit };
             const noteStrength = Math.min(Math.max(meanGap - BAND_ONLY_GAP_CSS_PX, 0), 1);
+            const long = noteLengthStrength(shape, longest) > 0;
             if (noteStrength === 0 && !open && !long && shape.loopLength > 0) {
                 visitSolidLoop(run);
             } else {
