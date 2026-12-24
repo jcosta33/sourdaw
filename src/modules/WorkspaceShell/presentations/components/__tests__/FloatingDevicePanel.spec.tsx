@@ -28,7 +28,6 @@ function Workspace({ children }: { children?: ReactNode }) {
                 <FloatingDevicePanel
                     label="Sampler"
                     labelColor="text-lit"
-                    borderColor="border-lit"
                     deviceColor={frameColor}
                     otherSurfaceOwnsEscape={() => false}
                     geometry={geometry}
@@ -446,7 +445,6 @@ describe.each(FRAMES)('FloatingDevicePanel $frame', ({ deviceColor }) => {
             <FloatingDevicePanel
                 label="Sampler"
                 labelColor="text-lit"
-                borderColor="border-lit"
                 deviceColor={frameColor}
                 otherSurfaceOwnsEscape={() => false}
                 geometry={null}
@@ -554,7 +552,6 @@ describe('FloatingDevicePanel — Bacteria faceplate containment (#2311)', () =>
             <FloatingDevicePanel
                 label="Bacteria"
                 labelColor="text-rose-400"
-                borderColor="border-rose-500/20"
                 otherSurfaceOwnsEscape={() => false}
                 geometry={null}
                 setGeometry={vi.fn()}

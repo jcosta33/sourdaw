@@ -153,6 +153,9 @@
     /* For picking one of several (tools, tabs, segments): the label of the chosen one and of the others. */
     --color-choice: #f0ece7;
     --color-choice-idle: #88837d;
+    /* The quiet fill under a chosen one that lies flat, and half of it under the pointer. */
+    --color-choice-fill: rgba(255, 238, 214, 0.06);
+    --color-choice-fill-hover: rgba(255, 238, 214, 0.03);
     /* The flat line round an empty checkbox or radio, so it can be found; only those two use it. */
     --color-choice-edge: #76716c;
 
@@ -469,6 +472,8 @@
 
     --color-choice: #171411;
     --color-choice-idle: #6c635b;
+    --color-choice-fill: rgba(60, 40, 20, 0.08);
+    --color-choice-fill-hover: rgba(60, 40, 20, 0.04);
     --color-choice-edge: #776e66;
 
     /* A light lamp is read through its dark socket, which the file draws round it. */
