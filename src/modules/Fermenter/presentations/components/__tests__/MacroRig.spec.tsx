@@ -556,15 +556,18 @@ describe('MacroRig fields', () => {
         expect(field('Center')).toHaveValue('31');
     });
 
-    it('leaves an Enter that ends a text composition to the composition', () => {
+    it('leaves Enter, the arrows and Escape to a text composition', () => {
         const onMappingsChange = vi.fn();
         render(<Rig onMappingsChange={onMappingsChange} />);
 
-        fireEvent.change(field('Center'), { target: { value: '700' } });
-        fireEvent.keyDown(field('Center'), { key: 'Enter', isComposing: true });
+        expect(field('Center')).not.toHaveValue('777');
+        fireEvent.change(field('Center'), { target: { value: '777' } });
+        for (const key of ['Enter', 'ArrowUp', 'ArrowDown', 'Escape']) {
+            fireEvent.keyDown(field('Center'), { key, isComposing: true });
+        }
 
         expect(onMappingsChange).not.toHaveBeenCalled();
-        expect(field('Center')).toHaveValue('700');
+        expect(field('Center')).toHaveValue('777');
     });
 
     it('drops a draft when the value under it changes from elsewhere', () => {
