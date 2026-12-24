@@ -1,13 +1,10 @@
 import { type ReactElement, type MouseEvent, type ReactNode, useState, useRef, useEffect } from 'react';
 
-import { Check } from 'lucide-react';
-
 import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
 import { DawMenuInlineEditor } from '#/components/daw/DawMenuInlineEditor';
 import { DawMenuButton, DawMenuMutedRow, DawMenuSeparator } from '#/components/daw/DawMenuParts';
 import { DawSwatchButton } from '#/components/daw/DawSwatchButton';
 import { Grid } from '#/components/layout';
-import { hostsPadOutputs } from '#/modules/AudioEngine/useCases';
 import { executeUserAppAction, isAppActionCommittedError } from '#/modules/Command/useCases';
 import { arrangementStore } from '#/modules/Project/stores';
 import { captureProjectTransitionAuthority } from '#/modules/Project/useCases';
@@ -18,7 +15,6 @@ import { TRACK_COLOR_PRESETS } from '#/utils/UI/colorPresets';
 import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
 
 import { type Track, type InputMonitoring } from '../../models/Track';
-import { getTrackEligibility, shouldCreateLiveTrackStrip } from '../../stores/trackEligibility';
 import { bounceTrack, type BounceOptions } from '../../useCases/freezeBounce/bounceTrack';
 import { cancelFreezeTrack } from '../../useCases/freezeBounce/cancelFreezeTrack';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
@@ -27,13 +23,18 @@ import { importMidiFile } from '../../useCases/importMidiFile';
 import { saveTrackAsTemplate } from '../../useCases/saveTrackAsTemplate';
 import { setInputMonitoring } from '../../useCases/setTrackGainPan/setInputMonitoring';
 import { setTrackInput } from '../../useCases/setTrackInput';
-import { soloTrack } from '../../useCases/toggleTrackState/soloTrack';
-import { toggleVariationLanes } from '../../useCases/toggleTrackState/toggleVariationLanes';
 import { useAudioInputDevices } from '../hooks/useAudioInputDevices';
 import { useTrackMuteToggle } from '../hooks/useTrackMuteToggle';
 import { useTracks } from '../hooks/useTracks';
 
 import { BounceOptionsDialog } from './BounceOptionsDialog';
+import {
+    getMuteItems,
+    getSoloItems,
+    getSwitchProps,
+    getVariationLanesItems,
+    type MenuItem,
+} from './TrackContextMenu/trackSwitchItems';
 import { focusTrackRow } from './TrackHeader/openTrackMenu';
 
 const INPUT_MON_OPTIONS: { value: InputMonitoring; label: string }[] = [
@@ -41,20 +42,6 @@ const INPUT_MON_OPTIONS: { value: InputMonitoring; label: string }[] = [
     { value: 'on', label: 'On' },
     { value: 'off', label: 'Off' },
 ];
-
-/** An item with `checked` switches something on and off, and keeps one name while it does. */
-type MenuItem = { label: string; action: () => void; destructive?: boolean; testId?: string; checked?: boolean };
-
-function getSwitchProps({ checked }: MenuItem) {
-    if (checked === undefined) {
-        return { role: 'menuitem' };
-    }
-    return {
-        role: 'menuitemcheckbox',
-        'aria-checked': checked,
-        trailingContent: checked ? <Check className="size-3" aria-hidden="true" /> : undefined,
-    };
-}
 
 const TRACK_KIND_NAME: Record<Track['kind'], string> = {
     audio: 'Audio track',
@@ -64,57 +51,6 @@ const TRACK_KIND_NAME: Record<Track['kind'], string> = {
     folder: 'Folder',
     vca: 'VCA',
 };
-
-function getVariationLanesItems(track: Track, close: () => void): MenuItem[] {
-    // A variation lane holds clips, so a VCA, which takes none, has none. A folder's row draws no lanes.
-    if (track.kind === 'folder' || !getTrackEligibility(track.kind).acceptsClipAdd) {
-        return [];
-    }
-    return [
-        {
-            label: 'Variation Lanes',
-            checked: track.showVariationLanes === true,
-            action: () => {
-                toggleVariationLanes(track.id);
-                close();
-            },
-        },
-    ];
-}
-
-/** A folder with no live strip has nothing to mute, but one already muted can still be unmuted. */
-function getMuteItems(track: Track, toggleMute: () => Promise<void>, close: () => void): MenuItem[] {
-    if (track.kind === 'folder' && !track.muted && !shouldCreateLiveTrackStrip(track, hostsPadOutputs)) {
-        return [];
-    }
-    return [
-        {
-            label: 'Mute',
-            checked: track.muted,
-            action: () => {
-                void toggleMute();
-                close();
-            },
-        },
-    ];
-}
-
-/** A folder's row has no Solo. */
-function getSoloItems(track: Track, close: () => void): MenuItem[] {
-    if (track.kind === 'folder') {
-        return [];
-    }
-    return [
-        {
-            label: 'Solo',
-            checked: track.soloed,
-            action: () => {
-                soloTrack(track.id, !track.soloed);
-                close();
-            },
-        },
-    ];
-}
 
 function getHideTrackItem(track: Track, close: () => void): { label: string; action: () => void } {
     return {

@@ -37,6 +37,7 @@ import { captureWaveformTimeline } from './captureWaveformTimeline';
 import { prepareAudioClipSlip } from './clipEditing/prepareAudioClipSlip';
 import { resolveCompingProgramme } from './comping/resolveCompingProgramme';
 import { projectInlineAutomationLanes } from './projectInlineAutomationLanes';
+import { projectMidiNotes } from './projectMidiNotes';
 import { readInlineAutomationSnapshot } from './readInlineAutomationSnapshot';
 import { readShowHiddenTracks } from './timelineEditing/readShowHiddenTracks';
 
@@ -127,29 +128,6 @@ function applyRecordingOverlay(cachedModel: TimelineRenderModel, recClips: reado
     }
 
     return { ...cachedModel, tracks: recordingOverlayCache.tracks, dataDirty: true };
-}
-
-type SourceMidiNotes = NonNullable<typeof midiStore.value>['notesByClipId'][string];
-
-const miniNotesBySource = new WeakMap<SourceMidiNotes, ClipRenderModel['midiNotes']>();
-
-/**
- * A clip's notes as the renderers read them. The same array comes back for as long as the store
- * holds the same notes, so what a renderer derives from it survives a rebuild of the model.
- */
-function projectMidiNotes(notes: SourceMidiNotes): ClipRenderModel['midiNotes'] {
-    let projected = miniNotesBySource.get(notes);
-    if (!projected) {
-        projected = notes.map((note) => ({
-            id: note.id,
-            pitch: note.pitch,
-            startBeat: note.startBeat,
-            duration: note.duration,
-            velocity: note.velocity,
-        }));
-        miniNotesBySource.set(notes, projected);
-    }
-    return projected;
 }
 
 // §74.1 — Coalesce stores into memoization holder.
