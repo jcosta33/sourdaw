@@ -163,6 +163,18 @@ describe('DawCompactCheckbox', () => {
         }
     );
 
+    it.each(['checkbox', 'radio'] as const)('takes a pointer cursor over a %s only while it can be used', (type) => {
+        render(
+            <>
+                <DawCompactCheckbox type={type} aria-label="Solo" />
+                <DawCompactCheckbox type={type} disabled aria-label="Mute" />
+            </>
+        );
+
+        expect(styleOf(screen.getByRole(type, { name: 'Solo' }), '').cursor).toBe('pointer');
+        expect(styleOf(screen.getByRole(type, { name: 'Mute' }), '').cursor).toBe('default');
+    });
+
     it('rings a box that has keyboard focus, clear of its line', () => {
         render(<DawCompactCheckbox aria-label="Mute" />);
         const box = screen.getByRole('checkbox', { name: 'Mute' });
