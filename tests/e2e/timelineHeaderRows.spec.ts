@@ -146,4 +146,86 @@ test.describe('Timeline header rows', () => {
 
         await expect.poll(() => readSelectedTrackId(page)).toBe(firstId);
     });
+
+    test.describe('the keys of an adjustment layer row', () => {
+        /** The keys lie over this much of the row's right end. */
+        const KEYS_WIDTH = 72;
+
+        const layerRow = (page: Page) => page.getByRole('row', { name: 'Volume Layer adjustment layer' });
+        const layerKey = (page: Page, name: string) => layerRow(page).getByRole('button', { name, exact: true });
+
+        /** Adds a region from beat 0 that ends this many pixels short of the row's right end. */
+        async function addRegionEndingShortOfTheRight(page: Page, short: number): Promise<void> {
+            const row = await boxOf(page, layerRow(page));
+            await page.evaluate(async (endPx) => {
+                const {
+                    adjustmentLayerStore,
+                    timelineViewStore,
+                }: typeof import('../../src/modules/Arrangement/stores') =
+                    await import('/src/modules/Arrangement/stores/index.ts');
+                const { executeAppAction }: typeof import('../../src/modules/Command/useCases') =
+                    await import('/src/modules/Command/useCases/index.ts');
+                const view = timelineViewStore.value;
+                const layerId = adjustmentLayerStore.value?.layers[0]?.id;
+                if (!view || !layerId) {
+                    throw new Error('No layer to add a region to');
+                }
+                const endBeat = (endPx + view.scrollX) / view.pixelsPerBeat;
+                await executeAppAction({
+                    type: 'addAdjustmentRegion',
+                    payload: { layerId, startBeat: 0, endBeat, blend: 1 },
+                });
+            }, row.width - short);
+        }
+
+        const readRegionEnd = (page: Page) =>
+            page.evaluate(async () => {
+                const { adjustmentLayerStore }: typeof import('../../src/modules/Arrangement/stores') =
+                    await import('/src/modules/Arrangement/stores/index.ts');
+                return adjustmentLayerStore.value?.layers[0]?.regions[0]?.endBeat;
+            });
+
+        test.beforeEach(async ({ page }) => {
+            await showHeaderRows(page, { section: false, layer: true, chords: false });
+        });
+
+        test('a region under the row’s right end takes the drag there', async ({ page }) => {
+            await addRegionEndingShortOfTheRight(page, KEYS_WIDTH / 3);
+            const before = await readRegionEnd(page);
+            const edge = await boxOf(page, layerRow(page).getByRole('separator', { name: 'Region end' }));
+            const x = edge.x + edge.width / 2;
+            const y = edge.y + edge.height / 2;
+
+            await page.mouse.move(x, y);
+            await expect(layerKey(page, 'Disable layer')).toHaveCSS('opacity', '0');
+            await page.mouse.down();
+            await page.mouse.move(x - 60, y, { steps: 6 });
+            await page.mouse.up();
+
+            await expect.poll(() => readRegionEnd(page)).toBeLessThan(before ?? 0);
+        });
+
+        test('with free space at the right end, hover shows the keys and one works', async ({ page }) => {
+            await addRegionEndingShortOfTheRight(page, KEYS_WIDTH * 3);
+            const row = await boxOf(page, layerRow(page));
+
+            await page.mouse.move(row.x + row.width - KEYS_WIDTH / 2, row.y + row.height / 2);
+            await expect(layerKey(page, 'Disable layer')).toHaveCSS('opacity', '1');
+            await layerKey(page, 'Disable layer').click();
+
+            await expect(layerKey(page, 'Enable layer')).toBeVisible();
+        });
+
+        test('Tab from the row shows the keys over a region', async ({ page }) => {
+            await addRegionEndingShortOfTheRight(page, KEYS_WIDTH / 3);
+            await layerRow(page).focus();
+
+            await page.keyboard.press('Tab');
+
+            await expect(layerKey(page, 'Disable layer')).toBeFocused();
+            for (const name of ['Disable layer', 'Affected tracks', 'Remove layer']) {
+                await expect(layerKey(page, name)).toHaveCSS('opacity', '1');
+            }
+        });
+    });
 });
