@@ -40,6 +40,7 @@ export const PerformanceSection = ({ prefs, update }: SectionProps): ReactElemen
                 <DawCompactSelect
                     value={selectedProfile}
                     onChange={handleProfileChange}
+                    size="md"
                     className="w-full"
                     aria-label="Audio processing profile"
                 >

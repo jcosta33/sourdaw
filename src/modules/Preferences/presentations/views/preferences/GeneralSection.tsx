@@ -81,6 +81,7 @@ export const GeneralSection = ({ prefs, update }: SectionProps): ReactElement =>
                     <DawCompactSelect
                         value={prefs.autoSaveIntervalMs}
                         onChange={handleAutoSaveIntervalChange}
+                        size="md"
                         className="w-full"
                         aria-label="Auto-save interval"
                         aria-describedby={AUTO_SAVE_DESCRIPTION_ID}

@@ -54,6 +54,7 @@ export const MidiSection = ({ prefs, update }: SectionProps): ReactElement => (
                 onChange={(event) =>
                     update({ midiInputChannel: event.target.value === 'all' ? 'all' : Number(event.target.value) })
                 }
+                size="md"
                 className="w-full"
                 aria-label="MIDI input channel"
             >

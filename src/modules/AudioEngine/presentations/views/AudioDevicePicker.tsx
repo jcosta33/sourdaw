@@ -60,7 +60,7 @@ export const AudioDevicePicker = (): ReactElement => {
                         value={state?.selectedOutputId ?? ''}
                         onChange={(event) => handleOutputChange(event.target.value)}
                         tone="inset"
-                        size="sm"
+                        size="md"
                         className="flex-1"
                         aria-label="Audio output device"
                         disabled={loading}
@@ -91,7 +91,7 @@ export const AudioDevicePicker = (): ReactElement => {
                     value={state?.selectedInputId ?? ''}
                     onChange={(event) => handleInputChange(event.target.value)}
                     tone="inset"
-                    size="sm"
+                    size="md"
                     className="w-full"
                     aria-label="Audio input device"
                     disabled={loading}

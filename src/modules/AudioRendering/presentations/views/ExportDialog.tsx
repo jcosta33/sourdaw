@@ -1279,7 +1279,8 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                 onChange={(e) => setRenderTargetTrackId(e.target.value)}
                                 disabled={exporting}
                                 aria-label="Target track"
-                                className="h-7 w-full"
+                                size="md"
+                                className="w-full"
                             >
                                 <option value="new">New audio track</option>
                                 {audioTracks.map((t) => (
@@ -1295,6 +1296,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                         <DawDialogSection title="Delivery targets">
                             <DawCompactSelect
                                 aria-label="Delivery preset"
+                                size="md"
                                 value={deliveryPreset}
                                 disabled={exporting}
                                 onChange={(event) => selectDeliveryPreset(event.target.value)}
@@ -1428,6 +1430,7 @@ export const ExportDialog = ({ open, onClose }: ExportDialogProps): ReactElement
                                     <DawCompactSelect
                                         id="export-output-channels"
                                         aria-label="Output channels"
+                                        size="md"
                                         value={channels}
                                         disabled={exporting}
                                         onChange={(event) =>

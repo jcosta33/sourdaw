@@ -87,7 +87,7 @@ export const MidiDevicePicker = (): ReactElement => {
                         value={state.selectedInputId ?? ''}
                         onChange={(event) => handleChange(event.target.value)}
                         tone="inset"
-                        size="sm"
+                        size="md"
                         className="flex-1"
                         aria-label="MIDI input device"
                         disabled={state.inputs.length === 0}
