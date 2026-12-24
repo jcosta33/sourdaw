@@ -45,8 +45,9 @@ describe.each(THEMES)('LatchButton contrast in %s', (theme) => {
             </LatchButton>
         );
         const button = screen.getByRole('button', { name: variant });
-        // The surfaces below are read from the key utility, so nothing else may paint behind the label.
-        expect(backgroundPaint(button)).toEqual(['daw-key-on']);
+        // The surfaces below are read from the key utility, so nothing else may paint behind the label: the
+        // lamp is a dot before it or a line under it.
+        expect(backgroundPaint(button)).toEqual(['daw-key-on', variant === 'lit' ? 'daw-lamp' : 'daw-lamp-line']);
         const surfaces = [
             tokenColor(theme, '--color-recess-floor'),
             ...gradientSurfaces(theme, 'daw-key'),

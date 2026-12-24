@@ -19,21 +19,50 @@ const KEY_PADDING: Partial<Record<NonNullable<LatchButtonProps['size']>, string>
     lg: 'px-[17px]',
 };
 
-/** The light under a key that is on, by what the latch means. The label takes its colour from the light. */
-// The label shares keep the five labels readable and at least 8 apart in both themes.
-const ON_LIGHTS = {
-    lit: '[--key-light:var(--color-lit)] [--key-label-tone:64%]',
-    solo: '[--key-light:var(--color-state-solo)] [--key-label-tone:84%]',
-    mute: '[--key-light:var(--color-state-mute)] [--key-label-tone:72%]',
-    record: '[--key-light:var(--color-state-record)] [--key-label-tone:90%]',
-    play: '[--key-light:var(--color-state-play)] [--key-label-tone:96%]',
+/** A latch that is on, by what it means: the colour of its lamp, and of its letter or icon. */
+// The labels stay readable and at least 8 apart in both themes.
+const ON_LOOKS = {
+    lit: { key: '', label: 'text-text-primary' },
+    solo: { key: '[--lamp:var(--color-lamp-solo)]', label: 'text-letter-solo' },
+    mute: { key: '[--lamp:var(--color-lamp-mute)]', label: 'text-letter-mute' },
+    record: {
+        key: '[--lamp:var(--color-lamp-record)] [--key-light:var(--color-state-record)] [--key-label-tone:90%]',
+        label: 'text-key-label',
+    },
+    play: {
+        key: '[--lamp:var(--color-lamp-play)] [--key-light:var(--color-state-play)] [--key-label-tone:96%]',
+        label: 'text-key-label',
+    },
 };
+
+/** The form of a latch's lamp, by what it means and the room it has. */
+function lampClassName(
+    variant: keyof typeof ON_LOOKS,
+    size: NonNullable<LatchButtonProps['size']>,
+    active: boolean
+): string {
+    const tall = size === 'transport' || size === 'transport-toggle';
+    const small = size === 'icon' || size === 'icon-sm';
+
+    // The Record key of the transport says it with its filled circle alone.
+    if (variant === 'record' && (tall || size === 'icon')) {
+        return '';
+    }
+    // The strip latches carry a line in their colour, whether or not they announce a pressed state.
+    if (variant !== 'lit') {
+        return active ? 'daw-lamp-line' : '';
+    }
+    if (small) {
+        return 'aria-pressed:daw-lamp-line';
+    }
+    return tall ? 'daw-lamp-over' : 'daw-lamp';
+}
 
 /**
  * LatchButton
  *
- * A DAW toggle recessed into the panel. It stays where it is when it latches; the light under it says
- * it is on. Built for React 19 (no forwardRef).
+ * A DAW toggle recessed into the panel. It stays where it is when it latches; its lamp and the recess
+ * say it is on. Built for React 19 (no forwardRef).
  */
 export function LatchButton({
     active = false,
@@ -65,10 +94,10 @@ export function LatchButton({
             'bg-primary daw-brass hover:daw-brass-hover active:daw-brass-pressed data-[active=true]:daw-brass-pressed';
         labelClassName = 'text-primary-foreground';
     } else if (active) {
-        keyClassName = cn('daw-key-on', ON_LIGHTS[variant]);
-        labelClassName = 'text-key-label';
+        keyClassName = cn('daw-key-on', ON_LOOKS[variant].key, lampClassName(variant, size, active));
+        labelClassName = ON_LOOKS[variant].label;
     } else {
-        keyClassName = 'daw-key hover:daw-key-hover';
+        keyClassName = cn('daw-key hover:daw-key-hover', lampClassName(variant, size, active));
         labelClassName = 'text-text-secondary hover:text-text-primary';
     }
 

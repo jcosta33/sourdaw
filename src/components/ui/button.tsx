@@ -6,21 +6,24 @@ import { Slot } from 'radix-ui';
 import { cn } from '#/utils/Styles/cn';
 
 /** One of several (`role="radio"`): no lamp, and the label says which one is chosen. */
-const RADIO = '[&[role=radio]]:bg-none [&[role=radio]]:text-choice-idle [&[role=radio][aria-checked=true]]:text-choice';
+const RADIO = '[&[role=radio]]:text-choice-idle [&[role=radio][aria-checked=true]]:text-choice';
 /** The key states every recessed variant shares: held, pressed, checked and selected all read as on. */
-const ON_SURFACE = `active:daw-key-on aria-pressed:daw-key-on aria-checked:daw-key-on aria-selected:daw-key-on-line ${RADIO}`;
+const ON_SURFACE = `active:daw-key-on aria-pressed:daw-key-on aria-checked:daw-key-on aria-selected:daw-key-on ${RADIO}`;
 const KEY_SURFACE = `daw-key hover:daw-key-hover ${ON_SURFACE}`;
 const ON_TEXT = 'active:text-text-primary';
 const NEUTRAL_KEY = `text-text-primary ${KEY_SURFACE} ${ON_TEXT}`;
 const QUIET_KEY = `text-text-secondary hover:text-text-primary ${KEY_SURFACE} ${ON_TEXT}`;
-const ON_LABEL =
-    'active:text-key-label aria-pressed:text-key-label aria-checked:text-key-label aria-selected:text-key-label';
-const DANGER_KEY = `text-state-danger [--key-light:var(--color-state-danger)] ${KEY_SURFACE} ${ON_LABEL}`;
+const DANGER_KEY = `text-state-danger [--key-light:var(--color-state-danger)] daw-lamp-tone ${KEY_SURFACE}`;
 const FLAT = `text-text-secondary hover:bg-accent hover:text-text-primary ${ON_SURFACE} ${ON_TEXT}`;
+/** A key too small for a lamp dot carries the line while it is on. */
+const ON_LINE =
+    'aria-pressed:daw-lamp-line [&[role=switch][aria-checked=true]]:daw-lamp-line [&[role=checkbox][aria-checked=true]]:daw-lamp-line';
 
 // The variants drawn as flat keys. A flat key has no border, so where its width comes from padding the
 // pixel a border used to take on each side is added to the padding.
 const KEY_VARIANTS = ['default', 'secondary', 'surface', 'transport', 'outline', 'danger', 'destructive'] as const;
+/** The variants that can be on or off, so can carry a lamp. The brass main key never does. */
+const LAMP_VARIANTS = [...KEY_VARIANTS, 'ghost'] as const;
 
 const buttonVariants = cva(
     'inline-flex shrink-0 items-center justify-center gap-2 font-medium whitespace-nowrap transition-[color,background-color,border-color,box-shadow] duration-fast cursor-pointer outline-none disabled:pointer-events-none disabled:opacity-50 focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-offset-0 [&_svg]:pointer-events-none [&_svg]:shrink-0 select-none',
@@ -43,7 +46,7 @@ const buttonVariants = cva(
                 bare: '',
             },
             size: {
-                default: 'h-8 px-3 text-xs rounded-sm',
+                default: 'h-7 px-3.5 text-xs rounded-sm',
                 xs: "h-5 gap-1 rounded-micro px-1.5 text-[11px] [&_svg:not([class*='size-'])]:size-3",
                 sm: 'h-[26px] gap-1.5 rounded-sm px-2 text-[11px]',
                 lg: 'h-10 rounded-md px-6 text-sm',
@@ -58,10 +61,14 @@ const buttonVariants = cva(
             },
         },
         compoundVariants: [
-            { variant: [...KEY_VARIANTS], size: 'default', class: 'px-[13px]' },
+            // These two draw a border, which takes one of the 14 pixels at each side.
+            { variant: ['primary', 'ghost'], size: 'default', class: 'px-[13px]' },
             { variant: [...KEY_VARIANTS], size: 'xs', class: 'px-[7px]' },
             { variant: [...KEY_VARIANTS], size: 'sm', class: 'px-[9px]' },
             { variant: [...KEY_VARIANTS], size: 'lg', class: 'px-[25px]' },
+            { variant: [...LAMP_VARIANTS], size: ['default', 'xs', 'sm', 'lg', 'icon-wide'], class: 'daw-lamp' },
+            { variant: [...LAMP_VARIANTS], size: ['icon', 'icon-lg'], class: 'daw-lamp-over' },
+            { variant: [...LAMP_VARIANTS], size: ['icon-xs', 'icon-sm'], class: ON_LINE },
         ],
         defaultVariants: {
             variant: 'default',

@@ -69,6 +69,15 @@ describe('DawTabStrip semantics', () => {
         expect(tab('Gamma')).toHaveAttribute('aria-selected', 'false');
     });
 
+    it('labels the selected tab in the choice colour and the others in the quiet one', () => {
+        renderStrip({ activeId: 'a' });
+
+        expect(tab('Alpha')).toHaveClass('text-choice');
+        expect(tab('Alpha')).not.toHaveClass('text-choice-idle');
+        expect(tab('Gamma')).toHaveClass('text-choice-idle');
+        expect(tab('Gamma')).not.toHaveClass('text-choice');
+    });
+
     it('gives each tab a stable DOM id built from the prefix', () => {
         renderStrip();
 

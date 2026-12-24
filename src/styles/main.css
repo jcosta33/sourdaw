@@ -356,45 +356,92 @@
     );
 }
 
-/* The lit key's lamp and glow as layers: a face of any colour or gradient lists them over itself. */
-@utility daw-key-light {
-    --key-lamp: linear-gradient(
-            90deg,
-            transparent,
-            var(--key-light, var(--color-lit)) 1px calc(100% - 1px),
-            transparent
-        )
-        center bottom / 10px 2px no-repeat;
-    --key-glow: radial-gradient(
-        ellipse 80% 90% at 50% 115%,
-        color-mix(in srgb, var(--key-light, var(--color-lit)) var(--key-light-strength), transparent),
-        transparent 75%
-    );
-}
-
-/* `--key-light` is the colour of the light under a key that is on. */
+/* A key that is on, pressed or selected: the recess. Its lamp is a part of its own (`daw-lamp`). */
 @utility daw-key-on {
     @apply daw-recess;
-    @apply daw-key-light;
-    /* The recess without its haze, which would dim the lamp. */
-    --tw-shadow: var(--shadow-recess-lamp);
-    background: var(--key-lamp), var(--key-glow), var(--color-recess-floor);
-    /* Forced colours drop the lamp and every shadow, so an edge is what still says on, and its thicker
-     * foot says it by shape, where the lamp was. */
+    /* Forced colours drop every shadow, so an edge is what still says on, and its thicker foot says it
+     * by shape. */
     @media (forced-colors: active) {
         border: 1px solid Highlight;
         border-bottom: 3px solid Highlight;
     }
 }
 
-/* The lamp alone, for a pressed row in a multi-select list: `daw-key-on`'s lamp on a plain floor. */
-@utility daw-lamp {
-    @apply daw-key-light;
-    background: var(--key-lamp), var(--color-recess-floor);
+/* The lamp of a key that says by itself whether it is on: a dot before the label, dark while off so the
+ * label never moves. It draws nothing on a key with no `aria-pressed`, or on one of several. `daw-lamp-over`
+ * is the same lamp above the icon of the tall transport keys. Written as plain rules, which the
+ * stylesheet scanner reads, in the utilities layer so that their specificity settles the gap. */
+@layer utilities {
+    :is(.daw-lamp, .daw-lamp-over):is([aria-pressed], [role='switch'], [role='checkbox']) {
+        column-gap: 7px;
+    }
+
+    .daw-lamp-over:is([aria-pressed], [role='switch'], [role='checkbox']) {
+        flex-direction: column;
+        row-gap: 5px;
+    }
+
+    :is(.daw-lamp, .daw-lamp-over):is([aria-pressed], [role='switch'], [role='checkbox'])::before {
+        content: '';
+        flex: none;
+        width: 4px;
+        height: 4px;
+        border-radius: 9999px;
+        background-color: var(--color-lamp-off);
+    }
+
+    :is(.daw-lamp, .daw-lamp-over):is(
+            [aria-pressed='true'],
+            [role='switch'][aria-checked='true'],
+            [role='checkbox'][aria-checked='true']
+        )::before {
+        background-color: var(--lamp, var(--color-lamp));
+        box-shadow:
+            0 0 0 1px var(--color-lamp-seat),
+            0 1px 0 1px var(--color-lamp-seat-lip),
+            0 0 5px color-mix(in srgb, var(--lamp, var(--color-lamp)) var(--lamp-glow), transparent);
+    }
+
+    /* Forced colours: a hollow ring while off and a filled dot while on, told apart by shape. */
+    @media (forced-colors: active) {
+        :is(.daw-lamp, .daw-lamp-over):is([aria-pressed], [role='switch'], [role='checkbox'])::before {
+            border: 1px solid CanvasText;
+            background-color: Canvas;
+        }
+
+        :is(.daw-lamp, .daw-lamp-over):is(
+                [aria-pressed='true'],
+                [role='switch'][aria-checked='true'],
+                [role='checkbox'][aria-checked='true']
+            )::before {
+            border-color: Highlight;
+            background-color: Highlight;
+        }
+    }
 }
 
-/* A pressed key shows a short lamp (`daw-key-on`). A switch that is on and a selected tab are places
- * rather than pressed keys, so they keep the light as a line across the whole foot. */
+/* The lamp of a key too small for a dot, and of the strip latches: a flat line just above the foot, on a
+ * dark socket line in light. Apply it only while the key is on. */
+@utility daw-lamp-line {
+    background-image:
+        linear-gradient(var(--lamp, var(--color-lamp)), var(--lamp, var(--color-lamp))),
+        linear-gradient(var(--color-lamp-seat), var(--color-lamp-seat));
+    background-position:
+        center bottom var(--lamp-line-foot),
+        center bottom calc(var(--lamp-line-foot) - 1px);
+    background-size:
+        10px 2px,
+        12px 4px;
+    background-repeat: no-repeat;
+}
+
+/* The lamp of a key or chip with a colour of its own (`--key-light`). Dark accents are lifted in light,
+ * where the lamp is read against its dark socket. */
+@utility daw-lamp-tone {
+    --lamp: color-mix(in srgb, var(--key-light) var(--lamp-tint), white);
+}
+
+/* A switch that is on keeps the light as a line across its whole foot. */
 @utility daw-key-on-line {
     @apply daw-recess;
     background:
@@ -502,6 +549,10 @@
     box-shadow:
         var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000),
         var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+    /* Forced colours drop the gradients and shadows, which would leave no knob. */
+    @media (forced-colors: active) {
+        border: 1px solid CanvasText;
+    }
 }
 
 @utility grinder-faceplate {

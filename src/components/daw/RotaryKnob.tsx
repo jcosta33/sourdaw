@@ -546,7 +546,7 @@ export const RotaryKnob = ({
                     style={{ inset: ringPx, transform: `rotate(${rotation}deg)` }}
                 >
                     <div
-                        className="absolute left-1/2 -translate-x-1/2 rounded-full bg-cap-pointer"
+                        className="absolute left-1/2 -translate-x-1/2 rounded-full bg-cap-pointer forced-colors:bg-[CanvasText]"
                         style={{
                             top: '12%',
                             width: px >= 72 ? 3 : 1.5,

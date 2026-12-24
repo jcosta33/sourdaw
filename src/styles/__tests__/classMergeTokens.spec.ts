@@ -28,6 +28,7 @@ const prefixesWithoutMerging = [
     'slider',
     'double',
     'key',
+    'lamp',
 ];
 
 // Exact custom-property names that no utility reads, so no class of theirs can compete.

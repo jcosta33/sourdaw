@@ -56,10 +56,10 @@ line.
   `--surface-plate-top` to `--surface-base` with one fine light edge, and no bezel, thick frame, or
   drop shadow. Menus and dialogs are the same metal, separated by the dark around them rather than
   a lighter tone.
-- Raised, a header, selected row, or lip pressed up out of the same sheet: the same metal, at most
+- Raised, a header or lip pressed up out of the same sheet: the same metal, at most
   one step lighter, with a fine light top edge, and no outline all round, shadow beneath, or change
   of metal colour.
-- Inlay, a screen, field, tab list, device tile, meter, or key slot: true black to
+- Inlay, a screen, field, tab list, device tile, meter, key slot, or selected row pressed in: true black to
   `--color-bg-well`, dark along the top inside edge, with one fine light line along the bottom edge.
 - Detached, knob caps and fader caps only: their own metal, lit from above, sitting in a black seat.
 
@@ -254,12 +254,12 @@ Verify with: `manual` — confirm the border-tier and signal/state colors resolv
 ### AC-023 — Skeuomorphic surfaces carry the anti-banding and motion recipe details
 
 Skeuomorphic surfaces must layer a noise texture at 2–3% opacity over solid dark colors to prevent
-color banding, use a 3–5px border-radius, and apply 150–300ms easing transitions on hover
+color banding, use a 4–6px border-radius, and apply 150–300ms easing transitions on hover
 states.
 
 No shared noise layer exists yet, and not every surface uses that radius.
 
-Verify with: `manual` — inspect a skeuomorphic surface and confirm the 2–3% noise overlay, the 3–5px border-radius, and the 150–300ms hover transition are present
+Verify with: `manual` — inspect a skeuomorphic surface and confirm the 2–3% noise overlay, the 4–6px border-radius, and the 150–300ms hover transition are present
 
 ## Open questions
 
