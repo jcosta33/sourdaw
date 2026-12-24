@@ -7,7 +7,7 @@ import { isBuiltE2eShardRun } from '../../scripts/e2eServerIdentity';
 import { DEFAULT_NEW_TRACK_HEIGHT } from '../../src/utils/trackHeightLimits';
 
 import { expect, test } from './e2eTest';
-import { LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS, show_variation_lanes } from './e2eUtils';
+import { LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS, PREFERENCES_STORAGE_KEY, show_variation_lanes } from './e2eUtils';
 
 const HYDRATION_ENTRY = isBuiltE2eShardRun(env)
     ? '/e2e/persisted-hydration.js'
@@ -461,7 +461,10 @@ async function expectLongName(row: Locator, trackName: string): Promise<void> {
     });
 }
 
-async function expectKeyboardFocus(control: Locator, affordance: 'ring' | 'keyRing' = 'ring'): Promise<void> {
+async function expectKeyboardFocus(
+    control: Locator,
+    affordance: 'ring' | 'keyRing' | 'rowOutline' = 'ring'
+): Promise<void> {
     await expect(control).toBeFocused();
     await expect
         .poll(() =>
@@ -470,6 +473,10 @@ async function expectKeyboardFocus(control: Locator, affordance: 'ring' | 'keyRi
                     return false;
                 }
                 const style = getComputedStyle(element);
+                if (indicator === 'rowOutline') {
+                    const ground = element.querySelector('[data-track-menu-anchor]');
+                    return ground !== null && getComputedStyle(ground, '::before').outlineStyle === 'solid';
+                }
                 if (indicator === 'keyRing') {
                     // A key always casts a shadow, so look for the ring's own layer: 1px of its colour, outside.
                     const probe = document.createElement('span');
@@ -517,7 +524,7 @@ async function checkControlInteractions(page: Page, app: FrameLocator, audio: Lo
     await expect(variation).toHaveCount(0);
     await monitor.focus();
     await page.keyboard.press('Shift+Tab');
-    await expectKeyboardFocus(audio);
+    await expectKeyboardFocus(audio, 'rowOutline');
     await expect(tooltip).toBeVisible();
     for (const kind of SECONDARY) {
         const target = await hitArea(trackControl(audio, kind));
@@ -1109,6 +1116,128 @@ test('a finger tap presses no row key that the tap itself would draw', async ({ 
         }
     }
 });
+
+test.describe('on a screen that takes a finger beside the mouse', () => {
+    test.use({ hasTouch: true });
+
+    test('a finger tap arms the track with the Arm key of the row the mouse rests on', async ({ page }) => {
+        const app = await boot(page, 100);
+        await addTrack(page, app, 'Audio', AUDIO_NAME);
+        const audio = trackRow(app, AUDIO_NAME);
+        const arm = trackControl(audio, 'arm');
+
+        await leaveTrackList(app);
+        await audio.hover({ position: { x: 4, y: 8 } });
+        await expectDrawnKey(arm, true, 'the resting mouse draws Arm');
+        const place = await arm.boundingBox();
+        if (!place) {
+            throw new Error('the pointed-at row draws no Arm key');
+        }
+        await page.touchscreen.tap(place.x + place.width / 2, place.y + place.height / 2);
+
+        await expect(arm).toHaveAccessibleName(`Disarm ${AUDIO_NAME}`);
+    });
+});
+
+/**
+ * For each side of a row's screenshot, the largest share any one of its three outermost pixel lines has in the
+ * ring colour.
+ */
+async function ringShareBySide(page: Page, app: FrameLocator, screenshot: Buffer) {
+    const ring = await app.getByTestId('app-shell').evaluate((shell) => {
+        const probe = shell.ownerDocument.createElement('span');
+        probe.style.color = 'var(--color-ring)';
+        shell.append(probe);
+        const colour = getComputedStyle(probe).color;
+        probe.remove();
+        return colour;
+    });
+    return page.evaluate(
+        async ({ png, colour }) => {
+            const bytes = Uint8Array.from(atob(png), (character) => character.charCodeAt(0));
+            const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+            const canvas = document.createElement('canvas');
+            canvas.width = image.width;
+            canvas.height = image.height;
+            const context = canvas.getContext('2d', { willReadFrequently: true });
+            if (!context) {
+                throw new Error('no 2D context to read the screenshot with');
+            }
+
+            context.fillStyle = colour;
+            context.fillRect(0, 0, 1, 1);
+            const wanted = context.getImageData(0, 0, 1, 1).data;
+            context.drawImage(image, 0, 0);
+            const { width, height } = canvas;
+            const pixels = context.getImageData(0, 0, width, height).data;
+
+            const isRing = (x: number, y: number) =>
+                [0, 1, 2].every((channel) => Math.abs(pixels[(y * width + x) * 4 + channel] - wanted[channel]) <= 8);
+            const bestShare = (length: number, pointAt: (along: number, depth: number) => [number, number]) =>
+                Math.max(
+                    ...[0, 1, 2].map((depth) => {
+                        let matching = 0;
+                        for (let along = 0; along < length; along += 1) {
+                            if (isRing(...pointAt(along, depth))) {
+                                matching += 1;
+                            }
+                        }
+                        return matching / length;
+                    })
+                );
+            return {
+                top: bestShare(width, (along, depth) => [along, depth]),
+                bottom: bestShare(width, (along, depth) => [along, height - 1 - depth]),
+                left: bestShare(height, (along, depth) => [depth, along]),
+                right: bestShare(height, (along, depth) => [width - 1 - depth, along]),
+            };
+        },
+        { png: screenshot.toString('base64'), colour: ring }
+    );
+}
+
+for (const theme of ['dark', 'light'] as const) {
+    test(`a row that holds the keyboard is outlined on all four sides in the ${theme} theme`, async ({ page }) => {
+        await page.addInitScript(
+            ({ key, value }) => {
+                localStorage.setItem(key, value);
+            },
+            { key: PREFERENCES_STORAGE_KEY, value: JSON.stringify({ json: { theme } }) }
+        );
+        const app = await boot(page, 100);
+        await expect(app.locator('html')).toHaveCSS('color-scheme', theme);
+        for (const name of ['Top row', 'Middle row', 'Bottom row']) {
+            await addTrack(page, app, 'Audio', name);
+        }
+        const middle = trackRow(app, 'Middle row');
+        const ground = middle.locator('[data-track-menu-anchor]');
+        const neighbours = [trackRow(app, 'Top row'), trackRow(app, 'Bottom row')];
+
+        // The selected row is the tab stop, and its wash is the ground the outline has to show on.
+        await middle.click({ position: { x: 8, y: 8 } });
+        await leaveTrackList(app);
+        await pointAway(app);
+        const resting = await ringShareBySide(page, app, await ground.screenshot({ animations: 'disabled' }));
+        const restingNeighbours: Buffer[] = [];
+        for (const neighbour of neighbours) {
+            restingNeighbours.push(await neighbour.screenshot({ animations: 'disabled' }));
+        }
+
+        await trackControl(middle, 'monitor').focus();
+        await page.keyboard.press('Shift+Tab');
+        await expectKeyboardFocus(middle, 'rowOutline');
+        const focused = await ringShareBySide(page, app, await ground.screenshot({ animations: 'disabled' }));
+
+        for (const side of ['top', 'bottom', 'left', 'right'] as const) {
+            expect(resting[side], `${side} edge at rest`).toBeLessThan(0.1);
+            expect(focused[side], `${side} edge with the keyboard`).toBeGreaterThanOrEqual(0.9);
+        }
+        for (const [index, neighbour] of neighbours.entries()) {
+            const now = await neighbour.screenshot({ animations: 'disabled' });
+            expect(now.equals(restingNeighbours[index]), 'a neighbouring row keeps its pixels').toBe(true);
+        }
+    });
+}
 
 for (const scale of [100, 125]) {
     test(`a muted, hidden folder three deep stays inside the narrowest column at ${scale}%`, async ({ page }) => {

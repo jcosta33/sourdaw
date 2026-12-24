@@ -73,9 +73,20 @@ function getHeaderSpacerHeight(scrollerHeight: number, canvasViewportHeight: num
  */
 function markTouchPress(event: PointerEvent<HTMLDivElement>): void {
     // A list already `used` stays so: what it draws is on screen, and this press may be for it.
-    if (event.pointerType === 'touch' && !event.currentTarget.hasAttribute('data-touch-pointer')) {
-        event.currentTarget.setAttribute('data-touch-pointer', 'pressing');
+    if (event.pointerType !== 'touch' || event.currentTarget.hasAttribute('data-touch-pointer')) {
+        return;
     }
+    // A key under a finger in a row the mouse rests on is on screen: a mark would hide it before its click.
+    if (pressesKeyOfHoveredRow(event.target)) {
+        return;
+    }
+    event.currentTarget.setAttribute('data-touch-pointer', 'pressing');
+}
+
+function pressesKeyOfHoveredRow(target: EventTarget): boolean {
+    const key = target instanceof Element ? target.closest('button') : null;
+    const row = key?.closest('[data-track-id]');
+    return row?.matches(':hover') ?? false;
 }
 
 /**

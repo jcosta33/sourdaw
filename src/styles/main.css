@@ -836,8 +836,20 @@
     }
 }
 
-/* Forced colours drop the wash of a selected row and the ring of a focused one, which is a shadow. Both
- * boxes lie inside the row, where no neighbour or list edge cuts them; a row that is both shows both. */
+/* A row that holds the keyboard is outlined inside its own ground, where neither a neighbour's ground
+ * nor the list's edge covers it. It stands over the strip and the keys and takes no click. */
+[role='row']:focus-visible .track-row-ground::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+    outline: 1px solid var(--color-ring);
+    outline-offset: -1px;
+}
+
+/* Forced colours drop the wash of a selected row and would draw the focus outline like any other line.
+ * Both boxes lie inside the row; a row that is both shows both. */
 @media (forced-colors: active) {
     .track-row-ground[data-selected] {
         outline: 2px solid Highlight;
@@ -845,10 +857,6 @@
     }
 
     [role='row']:focus-visible .track-row-ground::before {
-        content: '';
-        position: absolute;
-        inset: 0;
-        pointer-events: none;
         outline: 2px dashed CanvasText;
         outline-offset: -2px;
     }

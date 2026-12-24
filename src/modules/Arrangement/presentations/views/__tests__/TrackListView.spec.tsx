@@ -328,12 +328,14 @@ describe('TrackListView', () => {
         }
     });
 
-    it('rings a focused row at full strength, 1px', () => {
+    // A ring on the row itself lies under the neighbouring rows' grounds; `main.css` draws the mark
+    // inside the row instead.
+    it('gives a row no ring or outline of its own', () => {
         renderWithTooltip(<TrackListView />);
 
         for (const row of screen.getAllByRole('row')) {
-            expect(row).toHaveClass('focus-visible:ring-1', 'focus-visible:ring-ring');
-            expect(row.className).not.toContain('ring-border-focus');
+            expect(row).toHaveClass('outline-none', 'focus-visible:outline-none');
+            expect(row.className).not.toContain('ring-1');
         }
     });
 
@@ -1152,6 +1154,37 @@ describe('TrackListView', () => {
         fireEvent.pointerCancel(row, { pointerType: 'mouse' });
 
         expect(grid).not.toHaveAttribute('data-touch-pointer');
+    });
+
+    it.each(['mouse', 'pen'])('leaves the rows unmarked on a %s press', (pointerType) => {
+        renderWithTooltip(<TrackListView />);
+        const grid = screen.getByRole('grid', { name: 'Track list' });
+
+        fireEvent.pointerDown(screen.getByTestId('track-t2'), { pointerType });
+
+        expect(grid).not.toHaveAttribute('data-touch-pointer');
+    });
+
+    it.each([
+        { hovered: true, pressed: 'a key', mark: null },
+        { hovered: false, pressed: 'a key', mark: 'pressing' },
+        { hovered: true, pressed: 'the row beside its keys', mark: 'pressing' },
+    ])('marks $mark on a touch press on $pressed of a row, hovered: $hovered', ({ hovered, pressed, mark }) => {
+        renderWithTooltip(<TrackListView />);
+        const grid = screen.getByRole('grid', { name: 'Track list' });
+        const header = screen.getByTestId('track-t2');
+        const row = header.closest('[data-track-id]')!;
+        const key = document.createElement('button');
+        header.append(key);
+        // jsdom hovers nothing.
+        const matches = row.matches.bind(row);
+        vi.spyOn(row, 'matches').mockImplementation((selector) =>
+            selector === ':hover' ? hovered : matches(selector)
+        );
+
+        fireEvent.pointerDown(pressed === 'a key' ? key : header, { pointerType: 'touch' });
+
+        expect(grid.getAttribute('data-touch-pointer')).toBe(mark);
     });
 
     it('cycles track height on the height button click', async () => {

@@ -16,6 +16,14 @@ describe('track rows in forced colours', () => {
         return Object.fromEntries(rules[0]!.declarations.map(({ property, value }) => [property, value]));
     };
 
+    const FOCUS_BOX = "[role='row']:focus-visible .track-row-ground::before";
+    const alwaysDeclaredBy = (selector: string): Record<string, string> =>
+        Object.fromEntries(
+            stylesheetRules()
+                .filter((rule) => rule.selector === selector && rule.conditional.length === 0)
+                .flatMap((rule) => rule.declarations.map(({ property, value }) => [property, value]))
+        );
+
     it('marks a selected row, channel or folder, with a solid outline inside it', () => {
         expect(declaredBy('.track-row-ground[data-selected]')).toEqual({
             outline: '2px solid Highlight',
@@ -24,9 +32,11 @@ describe('track rows in forced colours', () => {
     });
 
     it('stands a dashed box inside a row that holds the keyboard, and inside the selected outline', () => {
-        expect(declaredBy("[role='row']:focus-visible .track-row-ground::before")).toMatchObject({
+        expect({ ...alwaysDeclaredBy(FOCUS_BOX), ...declaredBy(FOCUS_BOX) }).toMatchObject({
+            content: "''",
             position: 'absolute',
             inset: '0',
+            'pointer-events': 'none',
             outline: '2px dashed CanvasText',
             'outline-offset': '-2px',
         });
@@ -39,7 +49,7 @@ describe('track rows in forced colours', () => {
         expect(declaredBy("[role='row'][data-drop-target]")).toEqual({ 'border-top-color': 'Highlight' });
     });
 
-    it('outlines no row outside forced colours', () => {
+    it('outlines only a row that holds the keyboard outside forced colours, 1px in the ring colour', () => {
         const outlined = stylesheetRules().filter(
             (rule) =>
                 rule.selector.includes('.track-row-ground') &&
@@ -47,7 +57,16 @@ describe('track rows in forced colours', () => {
                 rule.declarations.some(({ property }) => property.startsWith('outline'))
         );
 
-        expect(outlined).toEqual([]);
+        expect(outlined.map((rule) => [rule.selector, rule.conditional])).toEqual([[FOCUS_BOX, []]]);
+        expect(alwaysDeclaredBy(FOCUS_BOX)).toEqual({
+            content: "''",
+            position: 'absolute',
+            inset: '0',
+            'z-index': '1',
+            'pointer-events': 'none',
+            outline: '1px solid var(--color-ring)',
+            'outline-offset': '-1px',
+        });
     });
 });
 
