@@ -2,9 +2,8 @@ import { type ReactElement } from 'react';
 
 import { Grid } from '#/components/layout';
 
+import { type SixteenLevelsTarget } from '../../models/SixteenLevelsTarget';
 import { TOASTER_PAD_COUNT, type PadState } from '../../models/ToasterKit';
-
-import { type SixteenLevelsTarget } from '../../useCases/sixteenLevels';
 
 import { getPadView } from './getPadView';
 import { findPadLight, lightPadElement } from './padLight';
