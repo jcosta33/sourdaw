@@ -109,7 +109,7 @@ describe('the short lamp and the line', () => {
         expect(Number(offset) - Number(spread ?? 0)).toBeGreaterThanOrEqual(Number(blur));
     });
 
-    it('gives a selected tab the line', () => {
+    it('presses a selected tab into the sheet with no line', () => {
         render(
             createElement(DawTabStrip<string>, {
                 label: 'Letters',
@@ -125,10 +125,10 @@ describe('the short lamp and the line', () => {
         const tab = screen.getByRole('tab', { name: 'Alpha', selected: true });
         const unselectedTab = screen.getByRole('tab', { name: 'Beta', selected: false });
 
-        expect(tab).toHaveClass('shadow-[inset_0_-1.5px_0_var(--color-lit)]');
-        expect(tab).not.toHaveClass('daw-key-on');
-        expect(tab).not.toHaveClass('aria-selected:daw-key-on');
-        expect(unselectedTab).not.toHaveClass('shadow-[inset_0_-1.5px_0_var(--color-lit)]');
+        expect(tab).toHaveClass('daw-recess', 'text-choice');
+        expect(tab).not.toHaveClass('shadow-[inset_0_-1.5px_0_var(--color-lit)]', 'daw-key-on', 'daw-key-on-line');
+        expect(unselectedTab).not.toHaveClass('daw-recess', 'text-choice');
+        expect(unselectedTab).toHaveClass('text-choice-idle');
     });
 
     it.each([
@@ -203,7 +203,7 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
         ]).toEqual([]);
     });
 
-    it('keeps the selected line tab label at 4.5:1 and its underline at 3:1 on the strip grounds', () => {
+    it('keeps the selected tab label at 4.5:1 on the pressed floor and the idle label at 4.5:1 on the sheet', () => {
         render(
             createElement(DawTabStrip<string>, {
                 label: 'Letters',
@@ -216,14 +216,14 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
                 onChange: () => undefined,
             })
         );
-        const tab = screen.getByRole('tab', { name: 'Alpha', selected: true });
-        expect(tab).toHaveClass('text-text-primary');
-        const grounds = [tokenColor(theme, '--surface-base'), tokenColor(theme, '--surface-default')];
+        const selectedTab = screen.getByRole('tab', { name: 'Alpha', selected: true });
+        const idleTab = screen.getByRole('tab', { name: 'Beta', selected: false });
 
         expect([
-            ...shortfalls(theme, labelColor(theme, tab), grounds, 4.5),
-            ...shortfalls(theme, tokenColor(theme, '--color-lit'), grounds, 3),
+            ...shortfalls(theme, labelColor(theme, selectedTab), [tokenColor(theme, '--color-recess-floor')], 4.5),
+            ...shortfalls(theme, labelColor(theme, idleTab), [tokenColor(theme, '--surface-base')], 4.5),
         ]).toEqual([]);
+        expect(labelColor(theme, selectedTab)).not.toEqual(labelColor(theme, idleTab));
     });
 
     it.each(THEMES)('keeps the warm section title, text-lit, at 4.5:1 on bg-bg-recess in the %s theme', (theme) => {
