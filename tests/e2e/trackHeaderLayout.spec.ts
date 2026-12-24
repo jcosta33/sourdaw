@@ -1,6 +1,6 @@
 import { env } from 'node:process';
 
-import { type FrameLocator, type Locator, type Page } from '@playwright/test';
+import { type CDPSession, type FrameLocator, type Locator, type Page } from '@playwright/test';
 import { stringify as superjsonStringify } from 'superjson';
 
 import { isBuiltE2eShardRun } from '../../scripts/e2eServerIdentity';
@@ -1027,6 +1027,38 @@ for (const scale of [100, 125]) {
     });
 }
 
+type Place = { x: number; y: number; width: number; height: number };
+
+/**
+ * A finger tap in the middle of a place, waited for until its click has reached the row. The row is
+ * left saying what kind of pointer pressed it.
+ */
+async function tapByFinger(session: CDPSession, row: Locator, place: Place): Promise<void> {
+    await row.evaluate((element) => {
+        element.removeAttribute('data-tapped');
+        element.removeAttribute('data-pressed-by');
+        element.addEventListener(
+            'pointerdown',
+            (event) => {
+                if (event instanceof PointerEvent) {
+                    element.setAttribute('data-pressed-by', event.pointerType);
+                }
+            },
+            { capture: true, once: true }
+        );
+        element.addEventListener('click', () => element.setAttribute('data-tapped', 'true'), {
+            capture: true,
+            once: true,
+        });
+    });
+    await session.send('Input.synthesizeTapGesture', {
+        x: place.x + place.width / 2,
+        y: place.y + place.height / 2,
+        gestureSourceType: 'touch',
+    });
+    await expect(row).toHaveAttribute('data-tapped', 'true');
+}
+
 test('a finger tap presses no row key that the tap itself would draw', async ({ page }) => {
     const app = await boot(page, 100);
     await addTrack(page, app, 'Audio', AUDIO_NAME);
@@ -1052,22 +1084,7 @@ test('a finger tap presses no row key that the tap itself would draw', async ({ 
         await expectDrawnKey(key, false, 'the key is away before the tap');
         return place;
     };
-    /** A finger tap in the middle of a place, waited for until its click has reached the row. */
-    const tap = async (place: { x: number; y: number; width: number; height: number }) => {
-        await audio.evaluate((row) => {
-            row.removeAttribute('data-tapped');
-            row.addEventListener('click', () => row.setAttribute('data-tapped', 'true'), {
-                capture: true,
-                once: true,
-            });
-        });
-        await session.send('Input.synthesizeTapGesture', {
-            x: place.x + place.width / 2,
-            y: place.y + place.height / 2,
-            gestureSourceType: 'touch',
-        });
-        await expect(audio).toHaveAttribute('data-tapped', 'true');
-    };
+    const tap = async (place: Place) => tapByFinger(session, audio, place);
     const expectUntouched = async () => {
         await expect(arm).toHaveAccessibleName(`Arm ${AUDIO_NAME}`);
         await expect(monitor).toHaveAccessibleName(`Input monitoring for ${AUDIO_NAME}: Auto`);
@@ -1118,13 +1135,15 @@ test('a finger tap presses no row key that the tap itself would draw', async ({ 
 });
 
 test.describe('on a screen that takes a finger beside the mouse', () => {
-    test.use({ hasTouch: true });
-
+    // The page keeps its hover, so the finger arrives from the browser and no touch screen is emulated:
+    // that would report a screen with no pointer that hovers, on which no row draws a hover key.
     test('a finger tap arms the track with the Arm key of the row the mouse rests on', async ({ page }) => {
         const app = await boot(page, 100);
         await addTrack(page, app, 'Audio', AUDIO_NAME);
         const audio = trackRow(app, AUDIO_NAME);
         const arm = trackControl(audio, 'arm');
+        const session = await page.context().newCDPSession(page);
+        expect(await audio.evaluate(() => matchMedia('(hover: hover)').matches)).toBe(true);
 
         await leaveTrackList(app);
         await audio.hover({ position: { x: 4, y: 8 } });
@@ -1133,8 +1152,11 @@ test.describe('on a screen that takes a finger beside the mouse', () => {
         if (!place) {
             throw new Error('the pointed-at row draws no Arm key');
         }
-        await page.touchscreen.tap(place.x + place.width / 2, place.y + place.height / 2);
+        await expect(arm).toHaveAccessibleName(`Arm ${AUDIO_NAME}`);
+        expect(await audio.evaluate((row) => row.matches(':hover'))).toBe(true);
+        await tapByFinger(session, audio, place);
 
+        await expect(audio).toHaveAttribute('data-pressed-by', 'touch');
         await expect(arm).toHaveAccessibleName(`Disarm ${AUDIO_NAME}`);
     });
 });
