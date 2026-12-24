@@ -158,4 +158,33 @@ describe('DeviceControlReason', () => {
         fireEvent.keyDown(knee, { key: 'ArrowUp' });
         expect(onChange).toHaveBeenCalledWith(6.5, false);
     });
+
+    it('describes a knob that is dimmed but can still be set', () => {
+        const onChange = vi.fn();
+        render(
+            <DeviceControlReason reason={REASON}>
+                {(reasonId) => (
+                    <DeviceKnob
+                        size="panel-lg"
+                        name="Knee"
+                        valueText="+6.0 dB"
+                        value={6}
+                        min={0}
+                        max={30}
+                        step={0.5}
+                        dimmed
+                        aria-describedby={reasonId}
+                        onChange={onChange}
+                    />
+                )}
+            </DeviceControlReason>,
+            { wrapper: TooltipProvider }
+        );
+        const knee = screen.getByRole('slider', { name: 'Knee' });
+
+        expect(knee).toHaveAccessibleDescription(REASON);
+        expect(knee).not.toHaveAttribute('aria-disabled');
+        fireEvent.keyDown(knee, { key: 'ArrowUp' });
+        expect(onChange).toHaveBeenCalledWith(6.5, false);
+    });
 });

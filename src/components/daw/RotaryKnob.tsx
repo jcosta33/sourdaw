@@ -97,6 +97,8 @@ export type RotaryKnobProps = {
      * lane may still be writing it.
      */
     disabled?: boolean;
+    /** Fade a control that has no effect right now but can still be set. `disabled` wins over it. */
+    dimmed?: boolean;
     /**
      * Hover/description text on the control itself.
      *
@@ -177,6 +179,7 @@ export const RotaryKnob = ({
     'aria-valuetext': ariaValueText,
     'aria-describedby': ariaDescribedBy,
     disabled = false,
+    dimmed = false,
     title,
 }: RotaryKnobProps): ReactElement => {
     // Derive sensible defaults from range when not explicitly provided
@@ -516,6 +519,7 @@ export const RotaryKnob = ({
             className={cn(
                 'relative flex flex-col items-center select-none touch-none outline-none focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-border-focus',
                 disabled ? 'cursor-not-allowed opacity-45' : 'cursor-ns-resize',
+                dimmed && !disabled && 'opacity-45',
                 label && 'min-w-fit',
                 className
             )}

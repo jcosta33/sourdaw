@@ -91,6 +91,36 @@ describe('DeviceKnob', () => {
         expect(screen.getByText('4.0:1')).not.toHaveClass('opacity-45');
     });
 
+    it('fades only the dial of a dimmed knob, and quietens its text without fading it', () => {
+        render(<DeviceKnob size="panel" name="Ratio" valueText="4.0:1" value={40} onChange={vi.fn()} dimmed />);
+
+        expect(knob()).toHaveClass('opacity-45', 'cursor-ns-resize');
+        expect(knob()).not.toHaveAttribute('aria-disabled');
+        for (const text of ['Ratio', '4.0:1']) {
+            expect(screen.getByText(text)).toHaveClass('text-text-tertiary');
+            expect(screen.getByText(text)).not.toHaveClass('text-text-primary', 'opacity-45');
+        }
+        expect(knob().parentElement).not.toHaveClass('opacity-45');
+    });
+
+    it('keeps the disabled text colours on a knob that is both dimmed and disabled', () => {
+        render(
+            <DeviceKnob size="panel" name="Ratio" valueText="4.0:1" value={40} onChange={vi.fn()} dimmed disabled />
+        );
+
+        expect(screen.getByText('Ratio')).toHaveClass('text-text-tertiary', 'opacity-45');
+        expect(screen.getByText('4.0:1')).toHaveClass('text-text-primary', 'opacity-45');
+        expect(screen.getByText('4.0:1')).not.toHaveClass('text-text-tertiary');
+    });
+
+    it('prints an enabled knob with a quiet name and a bright value', () => {
+        render(<DeviceKnob size="panel" name="Ratio" valueText="4.0:1" value={40} onChange={vi.fn()} />);
+
+        expect(screen.getByText('Ratio')).toHaveClass('text-text-tertiary');
+        expect(screen.getByText('4.0:1')).toHaveClass('text-text-primary');
+        expect(screen.getByText('4.0:1')).not.toHaveClass('text-text-tertiary');
+    });
+
     it('draws the knob component it is given, with the parameter, the name and the value in words', () => {
         const rotaryKnob = vi.fn(({ paramId }: RotaryKnobProps) => <div data-testid="given-knob">{paramId}</div>);
         render(
