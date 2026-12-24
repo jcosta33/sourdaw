@@ -110,7 +110,7 @@ describe('the Gluten preset list', () => {
         const [name, settings, kind] = Array.from(row(list, /Gentle Glue/).children);
 
         expect(name).toHaveClass('text-text-secondary');
-        expect(name).not.toHaveClass('text-text-primary');
+        expect(name).not.toHaveClass('text-choice');
         expect(settings).toHaveClass('text-text-tertiary');
         expect(kind).toHaveClass('text-text-tertiary');
     });
@@ -132,7 +132,7 @@ describe('the Gluten preset list', () => {
         expect(current).not.toHaveClass('daw-recess');
         expect(current).not.toHaveClass('hover:bg-choice-fill-hover');
         expect(row(list, /Bus Glue/)).not.toHaveClass('bg-choice-fill');
-        expect(name).toHaveClass('text-text-primary');
+        expect(name).toHaveClass('text-choice');
         expect(name).not.toHaveClass('text-text-secondary');
         expect(settings).toHaveClass('text-text-tertiary');
         expect(kind).toHaveClass('text-text-tertiary');

@@ -52,7 +52,7 @@ type PresetRowProps = { deviceId: string; preset: GlutenPreset; current: boolean
 
 const PresetRow = ({ deviceId, preset, current }: PresetRowProps): ReactElement => {
     // The name has its own colour, so the row's hover colour cannot reach it.
-    const nameTone = current ? 'text-text-primary' : 'text-text-secondary group-hover/preset-row:text-choice';
+    const nameTone = current ? 'text-choice' : 'text-text-secondary group-hover/preset-row:text-choice';
     // Half the chosen row's fill, as a segment has under the pointer, over the shared row's raised tint.
     const hoverFill = current ? undefined : 'hover:bg-choice-fill-hover';
 

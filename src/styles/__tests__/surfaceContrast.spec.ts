@@ -107,7 +107,8 @@ describe.each(THEMES)('%s rows of a floating list', (theme) => {
 
     it.each(
         ['--color-choice-fill', '--color-choice-fill-hover'].flatMap((token) =>
-            textLevels.map((text) => ({ token, text }))
+            // The three text levels, and the colour a chosen or hovered name takes.
+            [...textLevels, '--color-choice'].map((text) => ({ token, text }))
         )
     )('keeps $text at 4.5:1 or better on a row filled with $token', ({ token, text }) => {
         const fill = readColour(theme, `var(${token})`);
