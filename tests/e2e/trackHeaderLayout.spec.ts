@@ -619,6 +619,89 @@ for (const scale of [100, 125]) {
     });
 }
 
+async function failFreeze(app: FrameLocator, trackName: string, failed: boolean): Promise<void> {
+    await app.getByTestId('app-shell').evaluate(
+        async (_, { entry, name, hasFailed }) => {
+            const { arrangement }: typeof import('./persistedHydrationEntry') = await import(entry);
+            const state = arrangement.trackStore.value!;
+            arrangement.trackStore.set({
+                ...state,
+                tracks: state.tracks.map((track) =>
+                    track.name === name
+                        ? {
+                              ...track,
+                              freezeState: hasFailed
+                                  ? { status: 'error', errorMessage: 'Disk full' }
+                                  : { status: 'unfrozen' },
+                          }
+                        : track
+                ),
+            });
+        },
+        { entry: HYDRATION_ENTRY, name: trackName, hasFailed: failed }
+    );
+}
+
+/** The name keeps 20px, takes its own click and lies inside the row, as every control does. */
+async function expectNameKept(row: Locator, trackName: string): Promise<void> {
+    const name = await hitArea(row.getByText(trackName, { exact: true }));
+    const rowBounds = await bounds(row);
+    expect(name.width).toBeGreaterThanOrEqual(20);
+    expect(name.centreHit).toBe(true);
+    expect(name.left).toBeGreaterThanOrEqual(rowBounds.left);
+    expect(name.right).toBeLessThanOrEqual(rowBounds.right);
+    await expectControlsInside(row);
+}
+
+for (const scale of [100, 125]) {
+    test(`a status badge leaves a narrow row its name and keeps its focus at ${scale}%`, async ({ page }) => {
+        const app = await boot(page, scale);
+        await addTrack(page, app, 'Audio', AUDIO_NAME);
+        await addNestedMidi(app);
+        const widthHandle = app.getByRole('separator', { name: 'Resize track list' });
+        await widthHandle.press('Home');
+        const audio = trackRow(app, AUDIO_NAME);
+        const midi = trackRow(app, MIDI_NAME);
+        const badge = audio.getByRole('button', { name: 'Freeze error: Disk full' });
+
+        // With nothing lit, the focused badge is drawn beside the name and takes the pointer.
+        for (const paddingRight of ['', '11px'] as const) {
+            await padTrackList(app, paddingRight);
+            await failFreeze(app, AUDIO_NAME, true);
+            await midi.click({ position: { x: 8, y: 8 } });
+            await audio.scrollIntoViewIfNeeded();
+            await pointAway(app);
+            await audio.focus();
+            await page.keyboard.press('Tab');
+            await expectKeyboardFocus(badge);
+            const drawn = await hitArea(badge);
+            expect([drawn.width, drawn.centreHit]).toEqual([20, true]);
+            await expectNameKept(audio, AUDIO_NAME);
+            await failFreeze(app, AUDIO_NAME, false);
+        }
+
+        // A hidden track's badge gives way to the name once all four keys are drawn.
+        await padTrackList(app, '');
+        await pressWithKeyboard(page, trackControl(audio, 'arm'));
+        await pressWithKeyboard(page, trackControl(audio, 'monitor'));
+        await leaveTrackList(app);
+        await audio.click({ button: 'right', position: { x: 8, y: 8 } });
+        await app.getByRole('menuitem', { name: 'Hide Track', exact: true }).click();
+        await app.getByRole('button', { name: /^Show hidden tracks/ }).click();
+        await expect(audio.getByTestId('track-hidden-badge')).toBeAttached();
+        for (const paddingRight of ['', '11px'] as const) {
+            await padTrackList(app, paddingRight);
+            await midi.click({ position: { x: 8, y: 8 } });
+            await leaveTrackList(app);
+            await audio.scrollIntoViewIfNeeded();
+            await pointAway(app);
+            await expectNameKept(audio, AUDIO_NAME);
+            await audio.hover({ position: { x: 4, y: 8 } });
+            await expectNameKept(audio, AUDIO_NAME);
+        }
+    });
+}
+
 for (const scale of [100, 125]) {
     test(`a muted, hidden folder three deep stays inside the narrowest column at ${scale}%`, async ({ page }) => {
         const app = await boot(page, scale);
