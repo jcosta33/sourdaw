@@ -241,7 +241,7 @@ describe('MacroRig target changes', () => {
         render(<Rig mappings={[{ targets }]} onMappingsChange={onMappingsChange} />);
 
         expect(addKey()).toHaveAttribute('aria-disabled', 'true');
-        expect(addKey()).toHaveAccessibleDescription('A target can be added only while there are fewer than three.');
+        expect(addKey()).toHaveAccessibleDescription('You can add up to three targets.');
         fireEvent.click(addKey());
         expect(onMappingsChange).not.toHaveBeenCalled();
     });
@@ -678,9 +678,7 @@ describe('a saved macro with any number of targets', () => {
         expect(listed()).toBe(count);
         if (count >= 3) {
             expect(addKey()).toHaveAttribute('aria-disabled', 'true');
-            expect(addKey()).toHaveAccessibleDescription(
-                'A target can be added only while there are fewer than three.'
-            );
+            expect(addKey()).toHaveAccessibleDescription('You can add up to three targets.');
         } else {
             expect(addKey()).not.toHaveAttribute('aria-disabled');
         }
@@ -731,6 +729,59 @@ describe('a Delete that should not remove', () => {
         }
 
         expect(onMappingsChange).not.toHaveBeenCalled();
+    });
+});
+
+describe('a Delete on a row and the rest of the app', () => {
+    const MAPPINGS: FermenterMacroMapping[] = [{ targets: [OSC_LEVEL_TARGET, OSC_LEVEL_TARGET] }];
+
+    function listenOnWindow() {
+        const heard = vi.fn();
+        const listener = (event: KeyboardEvent) => heard(event.key);
+        window.addEventListener('keydown', listener);
+        onTestFinished(() => window.removeEventListener('keydown', listener));
+        return heard;
+    }
+
+    it.each([
+        ['a press', {}],
+        ['a held key', { repeat: true }],
+        ['a modified press', { metaKey: true }],
+    ])('keeps %s of Delete and Backspace from a window listener', (_, press) => {
+        const heard = listenOnWindow();
+        render(<Rig mappings={MAPPINGS} />);
+        const rowButton = () => within(screen.getAllByRole('listitem')[0]!).getByRole('button');
+
+        for (const key of ['Delete', 'Backspace']) {
+            fireEvent.keyDown(screen.getByRole('combobox', { name: 'Curve' }), { key, ...press, repeat: true });
+            fireEvent.keyDown(screen.getByRole('combobox', { name: 'Target 1' }), { key, ...press, repeat: true });
+            fireEvent.keyDown(rowButton(), { key, ...press });
+        }
+
+        expect(heard).not.toHaveBeenCalled();
+    });
+
+    it('lets other keys on a row through', () => {
+        const heard = listenOnWindow();
+        render(<Rig mappings={MAPPINGS} />);
+
+        fireEvent.keyDown(screen.getByRole('combobox', { name: 'Curve' }), { key: 'z', metaKey: true });
+
+        expect(heard).toHaveBeenCalledWith('z');
+    });
+});
+
+describe('a held Enter on the target keys', () => {
+    const trashKey = () => screen.getByRole('button', { name: /^Remove / });
+
+    it.each([
+        ['the trash key', trashKey],
+        ['Add target', addKey],
+    ])('presses %s once', (_, key) => {
+        render(<Rig mappings={[{ targets: [OSC_LEVEL_TARGET, OSC_LEVEL_TARGET] }]} />);
+
+        expect(fireEvent.keyDown(key(), { key: 'Enter' })).toBe(true);
+        expect(fireEvent.keyDown(key(), { key: 'Enter', repeat: true })).toBe(false);
     });
 });
 

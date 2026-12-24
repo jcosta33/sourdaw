@@ -156,6 +156,8 @@ export const XYPad = ({
         if (event.button !== 0 || draggingRef.current !== null || settlingRef.current || !onGestureStart()) {
             return;
         }
+        // Focus stays where it is: a field with typed text would save on losing it, which ends this drag.
+        event.preventDefault();
         lastPairRef.current = null;
         grabRef.current = grabDot(event, xValue, yValue);
         draggingRef.current = event.pointerId;

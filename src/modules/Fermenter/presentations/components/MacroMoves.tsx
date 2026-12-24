@@ -11,6 +11,7 @@ import { Button } from '#/components/ui/button';
 
 import { type FermenterMacroTarget } from '../../models/FermenterPatch';
 
+import { claimRepeatedEnter } from './claimRepeatedEnter';
 import { MacroMoveRow } from './MacroMoveRow';
 import { MacroTargetFields } from './MacroTargetFields';
 import { createMacroTarget, MAX_TARGETS_PER_MACRO, TARGET_PARAMS, targetLabel, targetRows } from './macroTargets';
@@ -76,6 +77,7 @@ export const MacroMoves = ({ macroName, targets, chosenRow, onChooseRow, onChang
                                 aria-label={chosen ? `Remove ${targetLabel(String(chosen.target))}` : 'Remove target'}
                                 aria-disabled={chosen ? undefined : true}
                                 aria-describedby={reasonId}
+                                onKeyDown={claimRepeatedEnter}
                                 onClick={removeChosenTarget}
                             >
                                 <Trash2 aria-hidden="true" className={chosen ? undefined : 'opacity-50'} />
@@ -83,9 +85,7 @@ export const MacroMoves = ({ macroName, targets, chosenRow, onChooseRow, onChang
                         </div>
                     )}
                 </DeviceControlReason>
-                <DeviceControlReason
-                    reason={isFull ? 'A target can be added only while there are fewer than three.' : null}
-                >
+                <DeviceControlReason reason={isFull ? 'You can add up to three targets.' : null}>
                     {(reasonId) => (
                         <div className="flex">
                             <Button
@@ -94,6 +94,7 @@ export const MacroMoves = ({ macroName, targets, chosenRow, onChooseRow, onChang
                                 size="panel-sm"
                                 aria-disabled={isFull || undefined}
                                 aria-describedby={reasonId}
+                                onKeyDown={claimRepeatedEnter}
                                 onClick={addTarget}
                             >
                                 <span className={isFull ? 'opacity-50' : undefined}>Add target</span>

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { type ComponentProps } from 'react';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
@@ -229,6 +229,73 @@ describe('Fermenter macro rig writes', () => {
 
         expect(screen.getByRole('slider', { name: 'Brightness' })).toHaveAttribute('aria-valuetext', '80%');
         expect(screen.getByRole('slider', { name: 'Motion' })).toHaveAttribute('aria-valuetext', '70%');
+    });
+
+    /** Types a depth, then drags the pad. jsdom moves no focus on a press, so this blurs as a browser would. */
+    function typeThenDragPad() {
+        renderPanel();
+        const rect = { x: 0, y: 0, left: 0, top: 0, right: 100, bottom: 100, width: 100, height: 100 };
+        vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ ...rect, toJSON: () => rect });
+        const writes: string[] = [];
+        const read = () => {
+            const saved = savedPatch();
+            return saved
+                ? `${saved.macroMappings?.[0]?.targets[0]?.depth} at ${saved.macros.slice(0, 2)}`
+                : 'as opened';
+        };
+        let last = read();
+        onTestFinished(
+            trackStore.subscribe(() => {
+                const next = read();
+                if (next !== last) {
+                    last = next;
+                    writes.push(next);
+                }
+            })
+        );
+
+        const depth = screen.getByRole<HTMLInputElement>('textbox', { name: 'Depth' });
+        depth.focus();
+        fireEvent.change(depth, { target: { value: '+1000 Hz' } });
+        const pad = screen.getByRole('group', { name: 'Motion and Bright pad' });
+        if (fireEvent.pointerDown(pad, { clientX: 80, clientY: 30, pointerId: 1, button: 0 })) {
+            depth.blur();
+        }
+        fireEvent.pointerMove(pad, { clientX: 90, clientY: 20, pointerId: 1 });
+        return { depth, pad, writes };
+    }
+
+    it('counts a pad drag made over typed text, and saves the text when the field is left, each once', async () => {
+        const { depth, pad, writes } = typeThenDragPad();
+        expect(depth).toHaveFocus();
+        expect(depth).toHaveValue('+1000 Hz');
+
+        fireEvent.pointerUp(pad, { clientX: 90, clientY: 20, pointerId: 1 });
+        await waitFor(() => {
+            expect(writes).toEqual(['5910 at 0.9,0.8']);
+        });
+        expect(depth).toHaveValue('+1000 Hz');
+        act(() => depth.blur());
+
+        await waitFor(() => {
+            expect(writes).toEqual(['5910 at 0.9,0.8', '1000 at 0.9,0.8']);
+        });
+    });
+
+    it('cancels only the drag on Escape, and keeps the typed text', async () => {
+        const { depth, pad, writes } = typeThenDragPad();
+
+        const unclaimed = fireEvent.keyDown(depth, { key: 'Escape' });
+        fireEvent.pointerUp(pad, { clientX: 90, clientY: 20, pointerId: 1 });
+
+        expect(unclaimed).toBe(false);
+        expect(depth).toHaveFocus();
+        expect(depth).toHaveValue('+1000 Hz');
+        expect(writes).toEqual([]);
+        act(() => depth.blur());
+        await waitFor(() => {
+            expect(writes).toEqual(['1000 at 0.5,0.5']);
+        });
     });
 
     it('saves no undo step for a macro turn or a target edit, unlike an engine choice', async () => {

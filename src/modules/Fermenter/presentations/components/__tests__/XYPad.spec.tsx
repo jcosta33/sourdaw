@@ -303,6 +303,25 @@ describe('XYPad', () => {
         });
     });
 
+    describe('focus elsewhere', () => {
+        it('stays where it is for a press that starts a drag, and only then', () => {
+            patchRect(100, 100);
+            const accept = vi.fn(() => true);
+            const { rerender } = render(
+                <XYPad xValue={0.5} yValue={0.5} {...gestureProps({ onGestureStart: accept })} />
+            );
+            const press = (button: number) =>
+                fireEvent.pointerDown(padOf(), { clientX: 20, clientY: 20, pointerId: 1, button });
+            expect(press(2)).toBe(true);
+            expect(press(0)).toBe(false);
+            fireEvent.pointerCancel(padOf(), { pointerId: 1 });
+
+            rerender(<XYPad xValue={0.5} yValue={0.5} {...gestureProps({ onGestureStart: () => false })} />);
+
+            expect(press(0)).toBe(true);
+        });
+    });
+
     describe('Escape during a drag', () => {
         function startDrag(overrides: Partial<PadProps> = {}) {
             patchRect(100, 100);
