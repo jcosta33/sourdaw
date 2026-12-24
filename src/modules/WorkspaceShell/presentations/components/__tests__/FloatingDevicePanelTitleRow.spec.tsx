@@ -218,14 +218,6 @@ describe('FloatingDevicePanel device window row in two lines', () => {
         expect(drawnInTwoLines).not.toContain(true);
     });
 
-    it('sets the device name at weight 500, past the app-wide medium', () => {
-        openEditor();
-        const name = screen.getByText('Gluten');
-
-        expect(name).toHaveClass('font-[500]');
-        expect(name).not.toHaveClass('font-medium');
-    });
-
     it('places the name, actions and close on the first line and the preset across the second', () => {
         mockWidth(318);
         openEditor();
@@ -384,6 +376,14 @@ describe('FloatingDevicePanel device window row', () => {
         expect(screen.getByTestId('floating-device-panel-mark').style.backgroundColor).toBe(
             'var(--color-device-gluten)'
         );
+    });
+
+    it("draws the device's name at weight 500", () => {
+        openEditor();
+        const name = screen.getByText('Gluten');
+
+        expect(name).toHaveClass('font-[500]');
+        expect(name).not.toHaveClass('font-medium');
     });
 
     it('draws Close as the 28px panel key with a 15px cross', () => {
