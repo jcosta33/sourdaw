@@ -229,12 +229,9 @@ describe('unchosen segment under the pointer', () => {
         return shortfalls(theme, labelColor(theme, key, 'hover:'), [face], 4.5);
     };
 
-    it('keeps its label at 4.5:1 or better on the hover face in the light theme', () => {
-        expect(hoverShortfalls('light')).toEqual([]);
+    it.each(THEMES)('keeps its label at 4.5:1 or better on the hover face in the %s theme', (theme) => {
+        expect(hoverShortfalls(theme)).toEqual([]);
     });
-
-    // The dark hover face is one step too light for the idle label until it takes the mockup's value.
-    it.todo('keeps its label at 4.5:1 or better on the hover face in the dark theme');
 });
 
 describe.each(THEMES)('control contrast in %s', (theme) => {

@@ -1670,13 +1670,19 @@ type RangeRadioProps = {
 
 const RangeRadio = ({ label, value, activeValue, disabled, onChange }: RangeRadioProps): ReactElement => {
     const active = activeValue === value;
+
+    const frame = active ? 'border-lit/50 bg-lit/10' : 'border-border-hairline bg-surface-raised';
+    let state = active
+        ? 'cursor-pointer text-lit'
+        : 'cursor-pointer text-muted-foreground hover:border-border hover:text-foreground';
+    // The radio fades itself when disabled, so the frame only greys its text.
+    if (disabled) {
+        state = 'cursor-not-allowed text-text-disabled';
+    }
+
     return (
         <label
-            className={`flex cursor-pointer items-center gap-2 rounded-md border px-2 py-1.5 text-compact transition-all ${
-                active
-                    ? 'border-lit/50 bg-lit/10 text-lit'
-                    : 'border-border-hairline bg-surface-raised text-muted-foreground hover:border-border hover:text-foreground'
-            } ${disabled ? 'cursor-not-allowed opacity-40' : ''}`}
+            className={`flex items-center gap-2 rounded-md border px-2 py-1.5 text-compact transition-all ${frame} ${state}`}
         >
             <DawCompactCheckbox
                 type="radio"

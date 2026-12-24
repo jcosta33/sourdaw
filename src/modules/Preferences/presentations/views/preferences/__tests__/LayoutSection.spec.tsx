@@ -101,4 +101,15 @@ describe('LayoutSection', () => {
             expect(pressed()).toEqual(['true', 'false']);
         }
     );
+
+    it('draws every side as a segment at the key height', () => {
+        render(<LayoutSection prefs={defaultPreferences} update={vi.fn()} />);
+
+        const sides = screen.getAllByRole('button');
+        expect(sides).toHaveLength(8);
+        for (const side of sides) {
+            expect(side).toHaveAttribute('data-variant', 'segment');
+            expect(side).toHaveAttribute('data-size', 'sm');
+        }
+    });
 });

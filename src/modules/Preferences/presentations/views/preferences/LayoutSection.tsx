@@ -29,7 +29,7 @@ export const LayoutSection = ({ prefs, update }: SectionProps): ReactElement => 
                     <DawKeySlot>
                         <Button
                             variant="segment"
-                            size="xs"
+                            size="sm"
                             aria-pressed={prefs.panelPlacementSidebar === 'left'}
                             onClick={() => update({ panelPlacementSidebar: 'left' })}
                         >
@@ -37,7 +37,7 @@ export const LayoutSection = ({ prefs, update }: SectionProps): ReactElement => 
                         </Button>
                         <Button
                             variant="segment"
-                            size="xs"
+                            size="sm"
                             aria-pressed={prefs.panelPlacementSidebar === 'right'}
                             onClick={() => update({ panelPlacementSidebar: 'right' })}
                         >
@@ -51,7 +51,7 @@ export const LayoutSection = ({ prefs, update }: SectionProps): ReactElement => 
                     <DawKeySlot>
                         <Button
                             variant="segment"
-                            size="xs"
+                            size="sm"
                             aria-pressed={prefs.panelPlacementInspector === 'left'}
                             onClick={() => update({ panelPlacementInspector: 'left' })}
                         >
@@ -59,7 +59,7 @@ export const LayoutSection = ({ prefs, update }: SectionProps): ReactElement => 
                         </Button>
                         <Button
                             variant="segment"
-                            size="xs"
+                            size="sm"
                             aria-pressed={prefs.panelPlacementInspector === 'right'}
                             onClick={() => update({ panelPlacementInspector: 'right' })}
                         >
@@ -73,7 +73,7 @@ export const LayoutSection = ({ prefs, update }: SectionProps): ReactElement => 
                     <DawKeySlot>
                         <Button
                             variant="segment"
-                            size="xs"
+                            size="sm"
                             aria-pressed={prefs.panelPlacementChat === 'left'}
                             onClick={() => update({ panelPlacementChat: 'left' })}
                         >
@@ -81,7 +81,7 @@ export const LayoutSection = ({ prefs, update }: SectionProps): ReactElement => 
                         </Button>
                         <Button
                             variant="segment"
-                            size="xs"
+                            size="sm"
                             aria-pressed={prefs.panelPlacementChat === 'right'}
                             onClick={() => update({ panelPlacementChat: 'right' })}
                         >
@@ -95,7 +95,7 @@ export const LayoutSection = ({ prefs, update }: SectionProps): ReactElement => 
                     <DawKeySlot>
                         <Button
                             variant="segment"
-                            size="xs"
+                            size="sm"
                             aria-pressed={prefs.panelPlacementAi === 'left'}
                             onClick={() => update({ panelPlacementAi: 'left' })}
                         >
@@ -103,7 +103,7 @@ export const LayoutSection = ({ prefs, update }: SectionProps): ReactElement => 
                         </Button>
                         <Button
                             variant="segment"
-                            size="xs"
+                            size="sm"
                             aria-pressed={prefs.panelPlacementAi === 'right'}
                             onClick={() => update({ panelPlacementAi: 'right' })}
                         >

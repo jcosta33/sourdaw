@@ -14,7 +14,14 @@ const sizes: [string, ReactElement, string[]][] = [
     ['Button sm', <Button size="sm">Key</Button>, ['h-[26px]', 'px-[9px]']],
     ['Button icon-sm', <Button size="icon-sm">Key</Button>, ['size-[26px]', 'p-0']],
     ['Button icon-wide', <Button size="icon-wide">Key</Button>, ['h-[26px]', 'w-[34px]', 'rounded-sm', 'p-0']],
-    ['Button default', <Button>Key</Button>, ['h-7', 'px-[13px]']],
+    // A flat key has no border, so the drawn 14px from the face to the label is all padding.
+    ['Button default', <Button>Key</Button>, ['h-7', 'px-[14px]']],
+    ['destructive Button default', <Button variant="destructive">Key</Button>, ['h-7', 'px-[14px]']],
+    ['row Button default', <Button variant="row">Key</Button>, ['min-h-7', 'px-[14px]']],
+    // Behind a 1px border, 13px of padding draws the same 14px.
+    ['primary Button default', <Button variant="primary">Key</Button>, ['h-7', 'px-[13px]']],
+    ['ghost Button default', <Button variant="ghost">Key</Button>, ['h-7', 'px-[13px]']],
+    ['Button icon', <Button size="icon">Key</Button>, ['size-8']],
     ['Button xs', <Button size="xs">Key</Button>, ['h-5', 'px-[7px]']],
     // Brass and ghost keep a border of their own, so their padding stays.
     [

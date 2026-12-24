@@ -41,7 +41,7 @@ const buttonVariants = cva(
                 bare: '',
             },
             size: {
-                default: 'h-7 px-3 text-xs rounded-sm',
+                default: 'h-7 px-[14px] text-xs rounded-sm',
                 inline: "gap-1 p-0 text-[11px] [&_svg:not([class*='size-'])]:size-3",
                 xs: "h-5 gap-1 rounded-micro px-1.5 text-[11px] [&_svg:not([class*='size-'])]:size-3",
                 sm: 'h-[26px] gap-1.5 rounded-sm px-2 text-[11px]',
@@ -58,7 +58,8 @@ const buttonVariants = cva(
             grow: { true: 'min-w-0 flex-1' },
         },
         compoundVariants: [
-            { variant: [...KEY_VARIANTS], size: 'default', class: 'px-[13px]' },
+            // Behind a 1px border, 13px of padding draws the same 14px from the face to the label.
+            { variant: ['primary', 'ghost', 'ghost-danger'], size: 'default', class: 'px-[13px]' },
             { variant: [...KEY_VARIANTS], size: 'xs', class: 'px-[7px]' },
             { variant: [...KEY_VARIANTS], size: 'sm', class: 'px-[9px]' },
             // A row's content can take two lines, so its sizes set a floor rather than a height.

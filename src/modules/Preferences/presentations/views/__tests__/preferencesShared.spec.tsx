@@ -134,7 +134,7 @@ describe('GridSubdivisionSection', () => {
         );
     });
 
-    it('sets each group of note values into one slot of its own, with Off outside them', () => {
+    it('sets each group of note values into one slot of its own, and Off into another', () => {
         render(<GridSubdivisionSection value="beat" onChange={vi.fn()} />);
 
         const slotOf = (name: string) => screen.getByRole('button', { name }).closest('[data-slot="key-slot"]');
@@ -149,10 +149,14 @@ describe('GridSubdivisionSection', () => {
             return slot;
         });
         expect(new Set(slots).size).toBe(3);
-        expect(slotOf('Off')).toBeNull();
-        expect(screen.getByRole('button', { name: '1/4' })).toHaveAttribute('data-variant', 'segment');
-        expect(screen.getByRole('button', { name: 'Off' })).toHaveAttribute('data-variant', 'default');
-        expect(screen.getByRole('button', { name: 'Off' })).toHaveAttribute('data-size', 'xs');
+        expect(slotOf('Off')).not.toBeNull();
+        expect(slots).not.toContain(slotOf('Off'));
+        const choices = screen.getAllByRole('button');
+        expect(choices.at(-1)).toHaveAccessibleName('Off');
+        for (const choice of choices) {
+            expect(choice).toHaveAttribute('data-variant', 'segment');
+            expect(choice).toHaveAttribute('data-size', 'sm');
+        }
     });
 
     it('calls onChange with the clicked option value', () => {

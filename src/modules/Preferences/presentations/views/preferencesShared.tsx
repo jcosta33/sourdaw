@@ -110,6 +110,7 @@ const GRID_GROUPS: { label: string; options: GridSnapOption[] }[] = [
     { label: 'Standard', options: ['bar', 'beat', '1/2', '1/4', '1/8', '1/16', '1/32'] },
     { label: 'Triplet', options: ['1/4T', '1/8T', '1/16T'] },
     { label: 'Dotted', options: ['1/4D', '1/8D'] },
+    { label: '', options: ['off'] },
 ];
 
 const gridSnapLabel = (option: GridSnapOption): string =>
@@ -132,7 +133,7 @@ export const GridSubdivisionSection = ({
                             <Button
                                 key={opt}
                                 variant="segment"
-                                size="xs"
+                                size="sm"
                                 aria-pressed={value === opt}
                                 onClick={() => onChange(opt)}
                             >
@@ -142,13 +143,6 @@ export const GridSubdivisionSection = ({
                     </DawKeySlot>
                 </Row>
             ))}
-            {/* "Off" is not a note value, so it is a key of its own rather than a place in a slot. */}
-            <Row gap={1}>
-                <span className="w-12 shrink-0" />
-                <Button size="xs" aria-pressed={value === 'off'} onClick={() => onChange('off')}>
-                    {gridSnapLabel('off')}
-                </Button>
-            </Row>
         </Stack>
     </FieldGroup>
 );
