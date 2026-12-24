@@ -10,10 +10,11 @@ type DawCompactSelectProps = Omit<ComponentProps<'select'>, 'size'> & {
 };
 
 // No border: an inset shadow is painted inside the border, so a border would leave a light strip above the
-// shadow. Its pixel is padding instead, so each size keeps its box.
+// shadow. Its pixel is padding instead, so each size keeps its box. The height is fixed and a select centres
+// its text, so no vertical padding is needed; any would clip descenders.
 const SIZE_CLASS_NAMES: Record<NonNullable<DawCompactSelectProps['size']>, string> = {
-    micro: 'h-5 rounded-sm px-[5px] py-px text-caption',
-    sm: 'h-6 rounded-sm px-[9px] py-[5px] text-xs',
+    micro: 'h-5 rounded-sm px-[5px] text-caption',
+    sm: 'h-6 rounded-sm px-[9px] text-xs',
 };
 
 const TONE_CLASS_NAMES: Record<NonNullable<DawCompactSelectProps['tone']>, string> = {

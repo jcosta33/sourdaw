@@ -31,7 +31,7 @@ const SIZE_ICON_CLASS: Record<NonNullable<DawSearchInputProps['size']>, string> 
 };
 
 const VARIANT_CLASS: Record<NonNullable<DawSearchInputProps['variant']>, string> = {
-    default: `rounded-sm daw-recess ${FORCED_EDGE_CLASS_NAME}`,
+    default: `daw-recess ${FORCED_EDGE_CLASS_NAME}`,
     ghost: 'bg-transparent border-transparent',
 };
 
@@ -71,7 +71,7 @@ export const DawSearchInput = ({
     return (
         <div
             className={cn(
-                'relative flex min-w-0 items-center w-full transition-colors focus-within:ring-1 focus-within:ring-ring',
+                'relative flex min-w-0 items-center w-full rounded-sm transition-colors focus-within:ring-1 focus-within:ring-ring',
                 VARIANT_CLASS[variant],
                 SIZE_CONTAINER_CLASS[size],
                 variant === 'default' ? RECESS_PADDING_CLASS[size] : '',
