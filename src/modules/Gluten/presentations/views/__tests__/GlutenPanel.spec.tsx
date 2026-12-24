@@ -187,6 +187,31 @@ describe('GlutenPanel', () => {
         expect(setGlutenParamWithAudio).toHaveBeenCalledWith(DEVICE_ID, param, value + step, false);
     });
 
+    it.each([
+        ['VCA', 'Clean glue and disciplined pull.'],
+        ['Opto', 'Slow glow and easy leveling.'],
+        ['FET', 'Fast grab with extra bark.'],
+        ['Diode', 'Dense, thick, and a little stern.'],
+    ])('describes the %s card in words that are on the card', (name, description) => {
+        render(<GlutenPanel deviceId={DEVICE_ID} />);
+        const card = within(screen.getByRole('group', { name: 'Primary topology' })).getByRole('button', { name });
+
+        expect(card).toHaveAccessibleDescription(description);
+        expect(within(card).getByText(description)).toBeVisible();
+    });
+
+    it('offers the four styles as one group of keys, with the current one pressed', () => {
+        render(<GlutenPanel deviceId={DEVICE_ID} />);
+        const styles = within(screen.getByRole('group', { name: 'Compressor style' })).getAllByRole('button');
+
+        expect(styles.map((key) => [key.textContent, key.getAttribute('aria-pressed')])).toEqual([
+            ['Glue', 'true'],
+            ['Punch', 'false'],
+            ['Smooth', 'false'],
+            ['Pump', 'false'],
+        ]);
+    });
+
     it('exposes primary topology as a named group of controls with the current selection', () => {
         render(<GlutenPanel deviceId={DEVICE_ID} />);
         const topology = within(screen.getByRole('group', { name: 'Primary topology' }));

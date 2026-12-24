@@ -542,8 +542,13 @@ describe('Gluten complete editor through the real project action', () => {
     it('makes all control groups reachable while retaining the primary controls and values', () => {
         render(<GlutenPanel deviceId="a" />);
         const primary = within(screen.getByRole('region', { name: 'Compressor controls' }));
-        for (const name of ['VCA', 'Opto', 'FET', 'Diode', 'Glue', 'Punch', 'Smooth', 'Pump']) {
-            expect(primary.getByRole('button', { name })).toBeVisible();
+        const types = within(screen.getByRole('group', { name: 'Primary topology' }));
+        for (const name of ['VCA', 'Opto', 'FET', 'Diode']) {
+            expect(types.getByRole('button', { name })).toBeVisible();
+        }
+        const styles = within(screen.getByRole('group', { name: 'Compressor style' }));
+        for (const name of ['Glue', 'Punch', 'Smooth', 'Pump']) {
+            expect(styles.getByRole('button', { name })).toBeVisible();
         }
         const curve = within(screen.getByRole('region', { name: 'Curve' }));
         const threshold = curve.getByRole('slider', { name: 'Threshold' });

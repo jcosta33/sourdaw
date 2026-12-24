@@ -22,7 +22,6 @@ import {
     OVERSAMPLING_FACTORS,
     SC_LPF_FREQ_RANGE,
     type GlutenPatch,
-    type GlutenStyle,
     type GlutenTopology,
 } from '../../models/GlutenPatch';
 import {
@@ -33,7 +32,6 @@ import {
 } from '../../models/GlutenTopologyGating';
 import { glutenStore, getGlutenState, type GlutenState } from '../../stores/glutenStore';
 import { hydrateGlutenPatchFromProject } from '../../useCases/glutenParamBridge/hydrateGlutenPatchFromProject';
-import { loadGlutenPatchWithAudio } from '../../useCases/glutenParamBridge/loadGlutenPatchWithAudio';
 import { setGlutenParamWithAudio } from '../../useCases/glutenParamBridge/setGlutenParamWithAudio';
 import { hydrateGlutenDisclosureFromProject } from '../../useCases/hydrateGlutenDisclosureFromProject';
 import { stepGlutenFactoryPreset } from '../../useCases/stepGlutenFactoryPreset';
@@ -46,10 +44,11 @@ import {
 import { formatValue } from '../helpers/formatGlutenValue';
 import { clampToRange, glutenAttackRange, normalize, type GlutenControlRange } from '../helpers/glutenControlRanges';
 import { cardNotice, CHARACTER_CONTROL_LABELS, characterStagesFor, gateFor } from '../helpers/glutenPanelGates';
-import { buildStylePatch, STYLE_META, STYLES, TOPOLOGIES, TOPOLOGY_META } from '../helpers/glutenTypeAndStyle';
+import { STYLE_META, TOPOLOGIES, TOPOLOGY_META } from '../helpers/glutenTypeAndStyle';
 
 import { GlutenCurveColumn } from './GlutenCurveColumn';
 import { GlutenPresetMenu } from './GlutenPresetMenu';
+import { GlutenTypeRow } from './GlutenTypeRow';
 
 const SECTIONS = ['Dynamics', 'Detector', 'Sidechain', 'Routing', 'Advanced'] as const;
 type GlutenSection = (typeof SECTIONS)[number];
@@ -248,10 +247,6 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
     const accentColor = topologyMeta.color;
     const attackRange = glutenAttackRange(currentPatch.topology);
     const effectiveAttack = clampToRange(currentPatch.attack, attackRange);
-
-    function applyStyle(style: GlutenStyle): void {
-        loadGlutenPatchWithAudio(deviceId, buildStylePatch(style, currentPatch));
-    }
 
     // The three OS chips are one control, so they share one gate rather than
     // resolving the same row three times and risking three different sentences.
@@ -982,56 +977,10 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                         className="flex shrink-0 flex-col gap-[18px] @[46rem]:flex-row @[46rem]:items-start"
                     >
                         <GlutenCurveColumn deviceId={deviceId} patch={patch} />
-                        <div className="@container min-w-0 @[46rem]:flex-1">
+                        <div className="@container flex min-w-0 flex-col gap-3.5 @[46rem]:flex-1">
+                            <GlutenTypeRow deviceId={deviceId} patch={patch} />
                             <Grid gap={3} className="@[60rem]:grid-cols-2">
                                 <ControlCard title="Compressor controls" detail={compressorNotice}>
-                                    <Row role="group" aria-label="Primary topology" wrap gap={1.5}>
-                                        {TOPOLOGIES.map((topology) => {
-                                            const meta = TOPOLOGY_META[topology];
-                                            const Icon = meta.icon;
-                                            const active = patch.topology === topology;
-                                            return (
-                                                <DawPluginChip
-                                                    key={topology}
-                                                    active={active}
-                                                    tone="lavender"
-                                                    caps={false}
-                                                    className="gap-1.5"
-                                                    title={meta.detail}
-                                                    onClick={() =>
-                                                        setGlutenParamWithAudio(
-                                                            deviceId,
-                                                            GLUTEN_PARAM_IDS.topology,
-                                                            topology
-                                                        )
-                                                    }
-                                                >
-                                                    <Icon
-                                                        aria-hidden="true"
-                                                        className="size-3.5"
-                                                        style={{ color: meta.color }}
-                                                    />
-                                                    {meta.label}
-                                                </DawPluginChip>
-                                            );
-                                        })}
-                                    </Row>
-                                    <Row role="group" aria-label="Compressor style" wrap gap={1.5}>
-                                        {STYLES.map((style) => {
-                                            const active = patch.style === style;
-                                            return (
-                                                <DawPluginChip
-                                                    key={style}
-                                                    active={active}
-                                                    tone="lavender"
-                                                    size="sm"
-                                                    onClick={() => applyStyle(style)}
-                                                >
-                                                    {STYLE_META[style].label}
-                                                </DawPluginChip>
-                                            );
-                                        })}
-                                    </Row>
                                     <Grid gap={3} className="grid-cols-3 @[30rem]:grid-cols-4">
                                         <Knob
                                             deviceId={deviceId}

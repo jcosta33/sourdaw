@@ -1,0 +1,58 @@
+import { type ReactElement, useId } from 'react';
+
+import { PICK_ONE_ROW_CLASS_NAMES } from '#/components/daw/rowState';
+import { cn } from '#/utils/Styles/cn';
+
+import { type GlutenTopology } from '../../models/GlutenPatch';
+import { TOPOLOGIES, TOPOLOGY_META } from '../helpers/glutenTypeAndStyle';
+
+/** The compressor types as cards, four across where each description fits two lines and two by two below that. */
+export const GlutenTypeCards = ({
+    chosen,
+    onChoose,
+}: {
+    chosen: GlutenTopology;
+    onChoose: (topology: GlutenTopology) => void;
+}): ReactElement => {
+    const idPrefix = useId();
+
+    return (
+        <div
+            role="group"
+            aria-label="Primary topology"
+            className="grid grid-cols-2 gap-0.5 py-0.5 @[33rem]:grid-cols-4"
+        >
+            {TOPOLOGIES.map((topology) => {
+                const meta = TOPOLOGY_META[topology];
+                const active = chosen === topology;
+                const descriptionId = `${idPrefix}-${topology}`;
+                return (
+                    <button
+                        key={topology}
+                        type="button"
+                        aria-label={meta.label}
+                        aria-describedby={descriptionId}
+                        aria-pressed={active}
+                        title={meta.detail}
+                        onClick={() => onChoose(topology)}
+                        className={cn(
+                            'flex min-h-20 min-w-0 cursor-pointer flex-col items-start gap-1 rounded-md px-[11px] pt-[9px] pb-1.5 text-left select-none',
+                            'focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring',
+                            active
+                                ? PICK_ONE_ROW_CLASS_NAMES.selected
+                                : cn(PICK_ONE_ROW_CLASS_NAMES.idle, 'hover:bg-choice-fill-hover hover:text-choice')
+                        )}
+                    >
+                        <span className="text-sm leading-[18px] font-[450]">{meta.label}</span>
+                        <span
+                            id={descriptionId}
+                            className={cn('text-[11px] leading-[14px]', active && 'text-text-secondary')}
+                        >
+                            {meta.description}
+                        </span>
+                    </button>
+                );
+            })}
+        </div>
+    );
+};
