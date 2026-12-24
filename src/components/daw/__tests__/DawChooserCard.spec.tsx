@@ -23,7 +23,7 @@ describe('DawChooserCard', () => {
         expect(onClick).toHaveBeenCalled();
     });
 
-    it('presses the chosen card of a pick-one group and dims the rest', () => {
+    it('fills the chosen card of a pick-one group flat and dims the rest', () => {
         render(
             <>
                 <DawChooserCard title="Chosen" selection="pick-one" active />
@@ -33,7 +33,8 @@ describe('DawChooserCard', () => {
 
         const chosen = screen.getByRole('button', { name: 'Chosen' });
         const other = screen.getByRole('button', { name: 'Other' });
-        expect(chosen).toHaveClass('daw-recess', 'text-choice');
+        expect(chosen).toHaveClass('bg-choice-fill', 'daw-forced-on', 'text-choice');
+        expect(chosen).not.toHaveClass('daw-recess');
         expect(chosen).not.toHaveClass('daw-lamp', 'daw-flush');
         expect(other).toHaveClass('daw-flush', 'text-choice-idle');
         expect(other).not.toHaveClass('daw-recess');

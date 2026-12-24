@@ -17,12 +17,24 @@ type DawKeySlotLayout =
           /** Fill the parent and give every key the same width. */
           fullWidth?: boolean;
           columns?: never;
+          keepKeyWidths?: never;
       }
     | {
           size: 'panel';
           fullWidth?: never;
           /** Fill the parent with equal columns, lined up from row to row. */
           columns: KeyColumns;
+          keepKeyWidths?: never;
+      }
+    | {
+          size: 'panel';
+          fullWidth?: never;
+          columns?: never;
+          /**
+           * Pack the keys to the left at their own widths, wrapping when narrow. Each key's text starts where a
+           * list row's does, for a row of categories above a list.
+           */
+          keepKeyWidths: true;
       };
 
 type DawKeySlotProps = ClosedProps<ComponentProps<'div'>> & DawKeySlotLayout;
@@ -44,14 +56,20 @@ function columnTemplate({ most, minWidth }: KeyColumns): string {
 function layoutClassName({
     inColumns,
     fullWidth,
+    keepKeyWidths,
     size,
 }: {
     inColumns: boolean;
     fullWidth: boolean;
+    keepKeyWidths: boolean;
     size: 'panel' | undefined;
 }): string {
     if (inColumns) {
         return 'grid w-full';
+    }
+    if (keepKeyWidths) {
+        // A list row's side padding, over the segment's wider one.
+        return 'flex flex-wrap *:px-2';
     }
     if (fullWidth) {
         return 'grid w-full auto-cols-fr grid-flow-col';
@@ -60,7 +78,13 @@ function layoutClassName({
 }
 
 /** The layout that groups the `segment` buttons of one choice. It draws nothing of its own. */
-export const DawKeySlot = ({ fullWidth = false, size, columns, ...props }: DawKeySlotProps): ReactElement => {
+export const DawKeySlot = ({
+    fullWidth = false,
+    keepKeyWidths = false,
+    size,
+    columns,
+    ...props
+}: DawKeySlotProps): ReactElement => {
     const template = columns ? columnTemplate(columns) : undefined;
 
     return (
@@ -69,8 +93,9 @@ export const DawKeySlot = ({ fullWidth = false, size, columns, ...props }: DawKe
             data-slot="key-slot"
             className={cn(
                 'gap-0.5',
-                layoutClassName({ inColumns: template !== undefined, fullWidth, size }),
-                size === 'panel' && 'p-0.5'
+                layoutClassName({ inColumns: template !== undefined, fullWidth, keepKeyWidths, size }),
+                // No side padding, so the end keys meet the slot's edges.
+                size === 'panel' && 'py-0.5'
             )}
             style={template ? { gridTemplateColumns: template } : undefined}
         />
