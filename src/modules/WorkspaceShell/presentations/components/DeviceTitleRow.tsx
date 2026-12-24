@@ -51,12 +51,13 @@ function HeaderScroller({
 
     return (
         // The padding and matching margin keep focus rings inside the scroller's clip, and the scroll padding
-        // keeps the ring of a control that focus scrolls into view inside it too.
+        // keeps the ring of a control that focus scrolls into view inside it too. In a low window the slot's lines
+        // do not all fit and it scrolls, with no room for a bar.
         <div
             ref={scrollerRef}
             data-testid={testId}
             className={cn(
-                'pointer-events-none relative -m-0.5 flex min-h-0 min-w-0 scroll-p-0.5 flex-col self-stretch overflow-y-auto p-0.5 [justify-content:safe_center] has-[>:empty]:hidden',
+                'pointer-events-none relative -m-0.5 flex min-h-0 min-w-0 scroll-p-0.5 flex-col self-stretch overflow-y-auto p-0.5 [justify-content:safe_center] scrollbar-none! has-[>:empty]:hidden',
                 className,
                 overflows && 'pointer-events-auto'
             )}
