@@ -101,6 +101,15 @@ describe('Toaster kit list layout and search', () => {
         }
     });
 
+    it('rings a focused row with one thin line inside its edge, so the list cannot clip it', () => {
+        openList();
+
+        for (const kit of rows()) {
+            expect(kit).toHaveClass('focus-visible:outline-1', 'focus-visible:-outline-offset-1');
+            expect(kit).not.toHaveClass('focus-visible:outline-2');
+        }
+    });
+
     it.each([
         { part: 'a name', query: 'rye', found: ['Rye 909', 'Minimal Rye'], says: '2 kits' },
         { part: 'a category', query: 'lofi', found: ['Crusty Lo-Fi', 'SP-Twelve Crust'], says: '2 kits' },

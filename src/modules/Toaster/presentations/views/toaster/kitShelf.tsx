@@ -44,6 +44,7 @@ function KitPresetButton({
             aria-describedby={`${descriptionId} ${categoryId}`}
             className={cn(
                 'flex-col items-stretch justify-center gap-0 rounded-micro py-0 font-normal',
+                'focus-visible:outline-1 focus-visible:-outline-offset-1',
                 // A kit's name reads as a label; only the chosen one takes the brighter choice colour.
                 !active && 'text-text-secondary hover:bg-choice-fill-hover'
             )}
