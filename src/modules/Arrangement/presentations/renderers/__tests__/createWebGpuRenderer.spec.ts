@@ -3712,6 +3712,22 @@ describe('createWebGpuRenderer clips overlapping in a row', () => {
         ]);
     });
 
+    it('draws a clip that lies on a folder row, as Canvas does', async () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 400;
+        canvas.height = 80;
+        const handles = install_webgpu_mocks(canvas);
+        const renderer = await createWebGpuRenderer(canvas);
+        if (!renderer) {
+            throw new Error('expected WebGPU renderer');
+        }
+        const track = one_clip_track(0, 40, clip_at('on folder', 2, 6));
+
+        renderer.render({ ...create_test_model(), tracks: [{ ...track, kind: 'folder' }] });
+
+        expect(bodies_of(decode_rects(handles, canvas))).toEqual([[50, 149, 1]]);
+    });
+
     it('draws a dragged clip after the clip it lies on, see-through over it', async () => {
         const dragged = clip_at('dragged', 2, 6);
         const under = clip_at('under', 0, 5);

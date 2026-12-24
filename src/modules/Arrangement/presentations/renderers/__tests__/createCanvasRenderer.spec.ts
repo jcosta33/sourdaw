@@ -394,6 +394,17 @@ describe('createCanvasRenderer', () => {
         ]);
     });
 
+    it('draws a clip that lies on a folder row', () => {
+        const clip = createTestClip({ id: 'on-folder', startBeat: 2, endBeat: 6 });
+        const folder = createTestTrack({ id: 'f0', index: 0, kind: 'folder', clips: [clip] });
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(400, 200);
+
+        renderer.render(createTestModel({ tracks: [folder] }));
+
+        expect(mocks.drawClip.mock.calls.map((call) => call[1].id)).toEqual(['on-folder']);
+    });
+
     it('draws a dragged clip after the clip it lies on, covering it', () => {
         const dragged = createTestClip({ id: 'dragged', startBeat: 2, endBeat: 6 });
         const under = createTestClip({ id: 'under', startBeat: 0, endBeat: 5 });

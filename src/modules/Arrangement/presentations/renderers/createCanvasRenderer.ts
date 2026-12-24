@@ -215,9 +215,7 @@ function drawClips(
     };
 
     for (const track of tracks) {
-        if (track.kind === 'folder') {
-            continue;
-        }
+        // A folder row too: a clip that exists is drawn wherever it lies.
         const y = yOffsets[track.index]!;
         const h = track.height;
 
