@@ -70,7 +70,7 @@ test.describe('Clip editor strip beside long names', () => {
 
         const strip = clipEditorStrip(page);
         const heightWithoutOverflow = (await boxOf(strip)).height;
-        expect(heightWithoutOverflow).toBe(40);
+        expect(heightWithoutOverflow).toBe(34);
 
         for (let count = 3; count <= CLIP_COUNT; count += 1) {
             await duplicateSelectedClip(page, count);

@@ -614,6 +614,43 @@ describe('ClipView', () => {
         expect(selectClip).toHaveBeenCalledWith('clip-a');
     });
 
+    it('gives each name the strip can cut short its full text as a tooltip', () => {
+        const clipA = makeClip({ id: 'clip-a', name: 'Verse left hand', type: 'audio' });
+        const clipB = makeClip({ id: 'clip-b', name: 'Chorus right hand', type: 'audio' });
+        clipSelectionStore.set({ selectedClipId: 'clip-b', selectedClipIds: [], marqueeSelection: null });
+        vi.mocked(useTracks).mockReturnValue({
+            tracks: [makeTrack({ id: 'track-1', name: 'Electric piano', kind: 'audio', clips: [clipA, clipB] })],
+            selectedTrackId: 'track-1',
+        });
+
+        renderWithTooltip(<ClipView />);
+
+        expect(screen.getByTitle('Electric piano')).toHaveTextContent('Electric piano');
+        expect(screen.getAllByTitle('Chorus right hand').map((element) => element.textContent)).toEqual([
+            '— Chorus right hand',
+            'Chorus right hand',
+        ]);
+        expect(screen.getByTitle('Verse left hand')).toHaveTextContent('Verse left hand');
+    });
+
+    it('lets a header name shrink to a floor and no further, and draws the clip keys small', () => {
+        const clipA = makeClip({ id: 'clip-a', name: 'Clip A', type: 'audio' });
+        const clipB = makeClip({ id: 'clip-b', name: 'Clip B', type: 'audio' });
+        vi.mocked(useTracks).mockReturnValue({
+            tracks: [makeTrack({ id: 'track-1', name: 'Keys', kind: 'audio', clips: [clipA, clipB] })],
+            selectedTrackId: 'track-1',
+        });
+
+        renderWithTooltip(<ClipView />);
+
+        // The floor is the wrapper's width, which a wrapper that clipped its own overflow would not keep.
+        const name = screen.getByTitle('Keys');
+        expect(name).toHaveClass('truncate');
+        expect(name.parentElement).toHaveClass('w-24', 'shrink', 'basis-[max-content]', 'max-w-48');
+        expect(name.parentElement).not.toHaveClass('truncate');
+        expect(screen.getByRole('button', { name: 'Clip A' })).toHaveAttribute('data-size', 'xs');
+    });
+
     it('lays every clip key out in one line inside a sideways scroller that holds nothing else', () => {
         const clips = Array.from({ length: 8 }, (_, index) =>
             makeClip({ id: `clip-${index}`, name: `Take ${index}`, type: 'audio' })

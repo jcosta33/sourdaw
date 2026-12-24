@@ -1,4 +1,12 @@
-import { type FocusEvent, type ReactElement, type SetStateAction, useEffect, useState, useRef } from 'react';
+import {
+    type FocusEvent,
+    type ReactElement,
+    type ReactNode,
+    type SetStateAction,
+    useEffect,
+    useState,
+    useRef,
+} from 'react';
 
 import { DawBlockedState } from '#/components/daw/DawBlockedState';
 import { DawControlStrip } from '#/components/daw/DawControlStrip';
@@ -15,6 +23,7 @@ import { midiStore, type MidiStoreState } from '#/modules/MIDI/stores';
 import { clearPianoRollSelection, setPianoRollSelection } from '#/modules/MIDI/useCases';
 import { formatMusicalPosition } from '#/modules/Transport/useCases';
 import { setWorkspaceMode } from '#/modules/WorkspaceShell/useCases';
+import { cn } from '#/utils/Styles/cn';
 
 import { useMeterInput } from '../hooks/useMeterInput';
 import { useTracks } from '../hooks/useTracks';
@@ -48,6 +57,20 @@ function revealFocusedClipKey(event: FocusEvent<HTMLDivElement>): void {
     if (event.target.matches(':focus-visible')) {
         event.target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
+}
+
+type HeaderNameProps = { name: string; className: string; children: ReactNode };
+
+// The strip cuts long names short. The wrapper has no overflow of its own, so as a flex item with a width it never
+// shrinks below the smaller of that width and its name: a short name stays whole, a long one keeps that much.
+function HeaderName({ name, className, children }: HeaderNameProps): ReactElement {
+    return (
+        <div className="w-24 max-w-48 shrink basis-[max-content]">
+            <span className={cn('block truncate text-xs', className)} title={name}>
+                {children}
+            </span>
+        </div>
+    );
 }
 
 export const ClipView = (): ReactElement => {
@@ -212,9 +235,13 @@ export const ClipView = (): ReactElement => {
     return (
         <DawPanelSurface>
             <DawControlStrip className="px-3 py-1.5 whitespace-nowrap">
-                <span className="max-w-48 truncate text-xs font-medium text-foreground">{selectedTrack.name}</span>
+                <HeaderName name={selectedTrack.name} className="font-medium text-foreground">
+                    {selectedTrack.name}
+                </HeaderName>
                 {selectedClip ? (
-                    <span className="max-w-48 truncate text-xs text-muted-foreground">— {selectedClip.name}</span>
+                    <HeaderName name={selectedClip.name} className="text-muted-foreground">
+                        — {selectedClip.name}
+                    </HeaderName>
                 ) : null}
                 {selectedClip ? (
                     <span
@@ -244,7 +271,7 @@ export const ClipView = (): ReactElement => {
                 {selectedTrack.clips.length > 1 ? (
                     // As a flex item with a width, this never shrinks below the smaller of that width and its
                     // keys: room for one key stays, and short key rows get no blank space.
-                    <div className="-my-1 -mr-0.75 ml-1 w-42.25 shrink basis-[max-content]">
+                    <div className="-my-1 -mr-0.75 ml-1 w-41.25 shrink basis-[max-content]">
                         {/* In forced colours a key's focus outline reaches 4px out. The padding keeps it inside the
                         clipping box; the margins take it back. Scroll offsets snap to whole pixels, so the sides that
                         meet a scrolled key get one pixel more. */}
@@ -258,12 +285,14 @@ export const ClipView = (): ReactElement => {
                                         <Button
                                             key={clip.id}
                                             variant="segment"
-                                            size="sm"
+                                            size="xs"
                                             aria-pressed={clip.id === selectedClip?.id}
                                             onClick={() => handleSelectClip(clip.id)}
                                         >
                                             {/* A flex box draws no ellipsis on its own text. */}
-                                            <span className="max-w-36 truncate">{clip.name}</span>
+                                            <span className="max-w-36 truncate" title={clip.name}>
+                                                {clip.name}
+                                            </span>
                                         </Button>
                                     ))}
                                 </DawKeySlot>
