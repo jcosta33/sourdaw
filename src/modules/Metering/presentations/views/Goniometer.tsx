@@ -18,6 +18,10 @@ type GoniometerProps = {
 
 type Canvas2D = CanvasRenderingContext2D;
 
+type StereoSamples = { left: Float32Array<ArrayBuffer>; right: Float32Array<ArrayBuffer> };
+
+type TracePlot = { cx: number; cy: number; scale: number };
+
 /** Alpha of the wash that erases part of the trail each frame; destination-out uses only its alpha. */
 const TRAIL_FADE_ALPHA = 0.1;
 const POINT_SIZE = 1.5;
@@ -81,20 +85,12 @@ const drawLabels = (ctx: Canvas2D, size: number, cy: number): void => {
     ctx.fillText('S', size - SCREEN_INSET_PX, cy);
 };
 
-const drawPoints = (
-    ctx: Canvas2D,
-    leftData: Float32Array<ArrayBuffer>,
-    rightData: Float32Array<ArrayBuffer>,
-    cx: number,
-    cy: number,
-    scale: number,
-    pointColor: string
-): void => {
+const drawPoints = (ctx: Canvas2D, samples: StereoSamples, plot: TracePlot, pointColor: string): void => {
     ctx.globalAlpha = SCREEN_POINT_ALPHA;
     ctx.fillStyle = pointColor;
-    for (let index = 0; index < leftData.length; index++) {
-        const { message, state } = computeLissajousPoint(leftData[index] ?? 0, rightData[index] ?? 0);
-        ctx.fillRect(cx + state * scale, cy - message * scale, POINT_SIZE, POINT_SIZE);
+    for (let index = 0; index < samples.left.length; index++) {
+        const { message, state } = computeLissajousPoint(samples.left[index] ?? 0, samples.right[index] ?? 0);
+        ctx.fillRect(plot.cx + state * plot.scale, plot.cy - message * plot.scale, POINT_SIZE, POINT_SIZE);
     }
     ctx.globalAlpha = 1;
 };
@@ -132,43 +128,41 @@ export const Goniometer = ({ size = 120, color }: GoniometerProps): ReactElement
         }
 
         let rafId = 0;
-        // Reused across frames — reallocated only if fftSize changes.
-        let leftData: Float32Array<ArrayBuffer> | null = null;
-        let rightData: Float32Array<ArrayBuffer> | null = null;
+        // Allocated once per effect. draw() refills these buffers in place and reallocates one
+        // only when its analyser's fftSize changes.
+        const plot: TracePlot = { cx: size / 2, cy: size / 2, scale: size * 0.35 };
+        const samples: StereoSamples = { left: new Float32Array(0), right: new Float32Array(0) };
 
         const draw = (): void => {
             const { left, right } = getMasterStereoAnalysers();
-            if (!leftData || leftData.length !== left.fftSize) {
-                leftData = new Float32Array(left.fftSize);
+            if (samples.left.length !== left.fftSize) {
+                samples.left = new Float32Array(left.fftSize);
             }
-            if (!rightData || rightData.length !== right.fftSize) {
-                rightData = new Float32Array(right.fftSize);
+            if (samples.right.length !== right.fftSize) {
+                samples.right = new Float32Array(right.fftSize);
             }
-            left.getFloatTimeDomainData(leftData);
-            right.getFloatTimeDomainData(rightData);
+            left.getFloatTimeDomainData(samples.left);
+            right.getFloatTimeDomainData(samples.right);
 
-            const cx = size / 2;
-            const cy = size / 2;
-            const scale = size * 0.35;
             const pointColor = color ?? screenColor.traceStereo();
 
             if (trailCtx) {
                 fadeTrail(trailCtx, size);
-                drawPoints(trailCtx, leftData, rightData, cx, cy, scale, pointColor);
+                drawPoints(trailCtx, samples, plot, pointColor);
             }
 
             ctx.globalAlpha = 1;
             ctx.fillStyle = screenColor.bed();
             ctx.fillRect(0, 0, size, size);
 
-            drawGrid(ctx, cx, cy, scale);
+            drawGrid(ctx, plot.cx, plot.cy, plot.scale);
             if (trailCtx) {
                 ctx.drawImage(trailCanvas, 0, 0, size, size);
             } else {
-                drawPoints(ctx, leftData, rightData, cx, cy, scale, pointColor);
+                drawPoints(ctx, samples, plot, pointColor);
             }
 
-            drawLabels(ctx, size, cy);
+            drawLabels(ctx, size, plot.cy);
 
             rafId = requestAnimationFrame(draw);
         };

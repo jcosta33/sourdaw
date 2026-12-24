@@ -14238,11 +14238,6 @@
             "count": 1
         }
     },
-    "src/modules/Metering/presentations/views/Goniometer.tsx": {
-        "eslint/max-lines-per-function": {
-            "count": 2
-        }
-    },
     "src/modules/Metering/presentations/views/LUFSMeter.tsx": {
         "eslint/max-lines-per-function": {
             "count": 3
