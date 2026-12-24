@@ -84,6 +84,10 @@ function GrooveRow({ panel }: PanelSectionProps): ReactElement {
                     </option>
                 ))}
             </DawCompactSelect>
+            {/* Says a newly assigned groove to a screen reader. A problem is the sequence row's alert instead. */}
+            <span role="status" className="sr-only">
+                {panel.grooveNote}
+            </span>
             <PercentBox
                 label="Pattern groove amount"
                 value={panel.displayedGrooveAmount}
