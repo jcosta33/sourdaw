@@ -10,6 +10,9 @@ const SETTINGS: GlutenCurveSettings = { ...DEFAULT_PATCH, threshold: -18, ratio:
 /** Where the threshold line stands, in the curve's own units, for a threshold of -18 dB. */
 const LINE_X = 253.4;
 
+/** The units across the curve that 6 dB of its 60 dB axis takes. */
+const SIX_DB = 36.2;
+
 // jsdom gives SVG elements no pointer capture.
 beforeEach(() => {
     SVGElement.prototype.setPointerCapture = () => {};
@@ -52,13 +55,24 @@ describe('GlutenCurve', () => {
         expect(container.querySelector('[data-slot="curve-threshold"]')).toHaveAttribute('d', 'M181.0 0V362');
     });
 
-    it('shows a grab cursor after a press when the threshold can be moved', () => {
+    it.each([
+        ['on', LINE_X],
+        ['away from', 100],
+    ])('shows a resize cursor for a drag that starts %s the line', (_where, clientX) => {
         const { curve } = renderCurve();
         expect(curve.style.cursor).toBe('grab');
 
-        fireEvent.pointerDown(curve, { pointerId: 1 });
-        expect(curve.style.cursor).toBe('grabbing');
-        fireEvent.pointerUp(curve, { pointerId: 1 });
+        fireEvent.pointerDown(curve, { clientX, pointerId: 1 });
+        fireEvent.pointerMove(curve, { clientX: 10, pointerId: 1 });
+
+        expect(curve.style.cursor).toBe('ew-resize');
+    });
+
+    it('shows the grab cursor again after a release away from the line', () => {
+        const { curve } = renderCurve();
+
+        fireEvent.pointerDown(curve, { clientX: LINE_X, pointerId: 1 });
+        fireEvent.pointerUp(curve, { clientX: 100, pointerId: 1 });
 
         expect(curve.style.cursor).toBe('grab');
     });
@@ -78,7 +92,7 @@ describe('GlutenCurve', () => {
         const curve = screen.getByRole('img');
 
         fireEvent.pointerDown(curve, { pointerId: 1 });
-        fireEvent.pointerMove(curve, { pointerId: 1, clientY: 30 });
+        fireEvent.pointerMove(curve, { pointerId: 1, clientX: 30 });
         fireEvent.pointerUp(curve, { pointerId: 1 });
 
         expect(curve.style.cursor).toBe('');
@@ -86,39 +100,56 @@ describe('GlutenCurve', () => {
 });
 
 describe('GlutenCurve threshold drag', () => {
-    it.each([1, 0.625])('sets the threshold to the pressed level at scale %s', (scale) => {
+    it.each([1, 0.625])('brings the line under a press away from it at scale %s', (scale) => {
         const { curve, change } = renderCurve({}, scale);
 
-        fireEvent.pointerDown(curve, { clientY: 100 * scale, pointerId: 1 });
-        fireEvent.pointerMove(curve, { clientY: 45.25 * scale, pointerId: 1 });
+        // 316.75 of 362 units across is seven eighths of the 60 dB axis.
+        fireEvent.pointerDown(curve, { clientX: 316.75 * scale, pointerId: 1 });
 
-        // 45.25 of 362 units down from 0 dB is an eighth of the 60 dB axis.
         expect(change).toHaveBeenCalledTimes(1);
         expect(change.mock.calls[0]?.[0]).toBeCloseTo(-7.5, 6);
         expect(change.mock.calls[0]?.[1]).toBe(true);
+
+        fireEvent.pointerMove(curve, { clientX: 271.5 * scale, pointerId: 1 });
+
+        expect(change.mock.calls[1]?.[0]).toBeCloseTo(-15, 6);
     });
 
-    it('marks every intermediate value transient and commits the settled one exactly once', () => {
+    it('marks the press and every intermediate value transient and commits the settled one exactly once', () => {
         const { curve, change } = renderCurve();
 
-        fireEvent.pointerDown(curve, { clientY: 100, pointerId: 1 });
+        fireEvent.pointerDown(curve, { clientX: 100, pointerId: 1 });
         // Three interior points, then release. Asserting only the endpoints
         // could not tell a coalesced drag from a reshaped one.
-        for (const clientY of [80, 60, 36.2]) {
-            fireEvent.pointerMove(curve, { clientY, pointerId: 1 });
+        for (const clientX of [160, 200, 325.8]) {
+            fireEvent.pointerMove(curve, { clientX, pointerId: 1 });
         }
         fireEvent.pointerUp(curve, { pointerId: 1 });
 
-        expect(change.mock.calls.map(([, isTransient]) => isTransient)).toEqual([true, true, true, false]);
+        expect(change.mock.calls.map(([, isTransient]) => isTransient)).toEqual([true, true, true, true, false]);
         // The commit carries the value the pointer settled on, not a re-read of
         // the `threshold` setting, which the owning view has not re-rendered yet.
         const values = change.mock.calls.map(([value]) => value);
-        expect(values[3]).toBe(values[2]);
-        expect(values[3]).toBeCloseTo(-6, 6);
+        expect(values[4]).toBe(values[3]);
+        expect(values[4]).toBeCloseTo(-6, 6);
     });
 
-    it.each([0, LINE_X])('writes nothing for a press at %s without movement', (clientX) => {
+    it('commits the level of a press away from the line that did not move, exactly once', () => {
         const { curve, change } = renderCurve();
+
+        fireEvent.pointerDown(curve, { clientX: 181, pointerId: 1 });
+        fireEvent.pointerUp(curve, { clientX: 181, pointerId: 1 });
+        fireEvent.lostPointerCapture(curve, { pointerId: 1 });
+
+        expect(change.mock.calls).toEqual([
+            [-30, true],
+            [-30, false],
+        ]);
+    });
+
+    // A threshold of -30 dB stands at 181 units, so the edges of its grab area are whole numbers.
+    it.each([181, 169, 193])('neither jumps nor writes for a press at %s, on the line', (clientX) => {
+        const { curve, change } = renderCurve({ threshold: -30 });
 
         fireEvent.pointerDown(curve, { clientX, clientY: 50, pointerId: 1 });
         fireEvent.pointerMove(curve, { clientX, clientY: 50, pointerId: 1 });
@@ -127,50 +158,81 @@ describe('GlutenCurve threshold drag', () => {
         expect(change).not.toHaveBeenCalled();
     });
 
+    it.each([169, 193])('keeps the distance to a line held at %s, the edge of its grab area', (clientX) => {
+        const { curve, change } = renderCurve({ threshold: -30 });
+
+        fireEvent.pointerDown(curve, { clientX, pointerId: 1 });
+        fireEvent.pointerMove(curve, { clientX: clientX + SIX_DB, pointerId: 1 });
+
+        expect(change).toHaveBeenCalledTimes(1);
+        expect(change.mock.calls[0]?.[0]).toBeCloseTo(-24, 6);
+    });
+
+    it.each([168, 194])('jumps to a press at %s, just outside the grab area', (clientX) => {
+        const { curve, change } = renderCurve({ threshold: -30 });
+
+        fireEvent.pointerDown(curve, { clientX, pointerId: 1 });
+
+        expect(change).toHaveBeenCalledTimes(1);
+        expect(change.mock.calls[0]?.[0]).toBeCloseTo((clientX / 362) * 60 - 60, 6);
+    });
+
     it.each([
-        ['right', 36.2, 0, -12],
-        ['up', 0, -36.2, -12],
-        ['left', -36.2, 0, -24],
-        ['down', 0, 36.2, -24],
-        ['right and up', 18.1, -18.1, -12],
-    ])('moves the held line when dragged %s', (_direction, across, down, expected) => {
+        ['right', SIX_DB, -12],
+        ['left', -SIX_DB, -24],
+    ])('moves the held line when dragged %s', (_direction, across, expected) => {
         const { curve, change } = renderCurve();
-        // Pressed 11px off the line and far from the threshold's height, which must not matter.
         const start = { pointerId: 2, clientX: LINE_X - 11, clientY: 300 };
 
         fireEvent.pointerDown(curve, start);
-        fireEvent.pointerMove(curve, { ...start, clientX: start.clientX + across, clientY: start.clientY + down });
+        fireEvent.pointerMove(curve, { ...start, clientX: start.clientX + across });
 
         expect(change.mock.calls[0]?.[0]).toBeCloseTo(expected, 6);
     });
 
-    it('leaves the held line where it is when dragged right and down by as much', () => {
+    it('leaves a held line where it is when the pointer moves up or down', () => {
         const { curve, change } = renderCurve();
-        // Whole pixels, so half the curve each way is exactly 30 dB up one axis and down the other.
-        const start = { pointerId: 2, clientX: 250, clientY: 100 };
+        const start = { pointerId: 2, clientX: LINE_X, clientY: 181 };
 
         fireEvent.pointerDown(curve, start);
-        fireEvent.pointerMove(curve, { ...start, clientX: start.clientX + 181, clientY: start.clientY + 181 });
+        fireEvent.pointerMove(curve, { ...start, clientY: 0 });
+        fireEvent.pointerMove(curve, { ...start, clientY: 362 });
+        fireEvent.pointerUp(curve, start);
 
         expect(change).not.toHaveBeenCalled();
     });
 
-    it('takes a press more than 12px from the line as a new level', () => {
+    it('takes no level from the height of a press or of the drag after it', () => {
         const { curve, change } = renderCurve();
 
-        fireEvent.pointerDown(curve, { pointerId: 2, clientX: LINE_X - 13, clientY: 300 });
-        fireEvent.pointerMove(curve, { pointerId: 2, clientX: LINE_X - 13, clientY: 181 });
+        fireEvent.pointerDown(curve, { pointerId: 2, clientX: 181, clientY: 20 });
+        fireEvent.pointerMove(curve, { pointerId: 2, clientX: 181, clientY: 340 });
 
-        expect(change).toHaveBeenLastCalledWith(-30, true);
+        expect(change.mock.calls).toEqual([[-30, true]]);
+    });
+
+    it.each([
+        ['held', LINE_X, 900, 0],
+        ['held', LINE_X, -500, -60],
+        ['jumped', 100, 900, 0],
+        ['jumped', 100, -500, -60],
+    ])('stops a %s line pressed at %s and dragged to %s at %s dB', (_kind, from, to, limit) => {
+        const { curve, change } = renderCurve();
+
+        fireEvent.pointerDown(curve, { clientX: from, pointerId: 1 });
+        fireEvent.pointerMove(curve, { clientX: to, pointerId: 1 });
+        fireEvent.pointerUp(curve, { clientX: to, pointerId: 1 });
+
+        expect(change).toHaveBeenLastCalledWith(limit, false);
     });
 
     it.each([1, 0.625])('moves the held line at the curve scale %s and restores a cancelled preview', (scale) => {
         const { curve, change } = renderCurve({ threshold: -24, makeup: 6 }, scale);
         const start = { pointerId: 2, clientX: 217.2 * scale, clientY: 60 * scale };
-        const sixDb = 36.2 * scale;
+        const sixDb = SIX_DB * scale;
 
         fireEvent.pointerDown(curve, start);
-        fireEvent.pointerMove(curve, { ...start, clientY: start.clientY - sixDb });
+        fireEvent.pointerMove(curve, { ...start, clientX: start.clientX + sixDb });
         expect(change.mock.calls[0]?.[0]).toBeCloseTo(-18, 6);
         fireEvent.pointerCancel(curve, start);
         expect(change).toHaveBeenLastCalledWith(-24, true);
@@ -178,7 +240,7 @@ describe('GlutenCurve threshold drag', () => {
         expect(change).toHaveBeenCalledTimes(2);
 
         fireEvent.pointerDown(curve, start);
-        fireEvent.pointerMove(curve, { ...start, clientY: start.clientY + sixDb });
+        fireEvent.pointerMove(curve, { ...start, clientX: start.clientX - sixDb });
         fireEvent.pointerUp(curve, start);
 
         const [preview, commit] = change.mock.calls.slice(2);
@@ -187,12 +249,36 @@ describe('GlutenCurve threshold drag', () => {
         expect(change).toHaveBeenCalledTimes(4);
     });
 
+    it.each([
+        ['a cancelled pointer', fireEvent.pointerCancel],
+        ['lost capture', fireEvent.lostPointerCapture],
+    ])('restores the old value after a jump without movement ended by %s', (_end, endDrag) => {
+        const { curve, change } = renderCurve();
+
+        fireEvent.pointerDown(curve, { clientX: 181, pointerId: 1 });
+        endDrag(curve, { pointerId: 1 });
+
+        expect(change.mock.calls).toEqual([
+            [-30, true],
+            [-18, true],
+        ]);
+    });
+
+    it('leaves the threshold alone for a press with a secondary button', () => {
+        const { curve, change } = renderCurve();
+
+        fireEvent.pointerDown(curve, { button: 2, clientX: 100, pointerId: 1 });
+        fireEvent.pointerUp(curve, { button: 2, clientX: 100, pointerId: 1 });
+
+        expect(change).not.toHaveBeenCalled();
+    });
+
     it('ignores a second pointer while one holds the line', () => {
         const { curve, change } = renderCurve();
 
         fireEvent.pointerDown(curve, { pointerId: 1, clientX: LINE_X });
         fireEvent.pointerDown(curve, { pointerId: 2, clientX: 0 });
-        fireEvent.pointerMove(curve, { pointerId: 2, clientX: 0, clientY: 90 });
+        fireEvent.pointerMove(curve, { pointerId: 2, clientX: 0 });
         fireEvent.pointerUp(curve, { pointerId: 2 });
 
         expect(change).not.toHaveBeenCalled();

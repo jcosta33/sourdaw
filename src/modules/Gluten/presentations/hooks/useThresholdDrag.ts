@@ -5,10 +5,10 @@ import { CURVE_MAX_DB, CURVE_MIN_DB, CURVE_SIZE, curveX } from '../helpers/glute
 type ThresholdDrag = {
     pointerId: number;
     startX: number;
-    startY: number;
+    /** The threshold before the press, which a cancelled drag puts back. */
     threshold: number;
-    /** The press took hold of the line, so the threshold moves from where it is. */
-    holdsLine: boolean;
+    /** The level the line has at `startX`, which the drag moves it from. */
+    anchor: number;
 };
 
 /** How far either side of the threshold line a press takes hold of it, in screen pixels. */
@@ -21,21 +21,21 @@ function isOnThresholdLine(event: PointerEvent<SVGSVGElement>, threshold: number
     return Math.abs(event.clientX - lineX) <= LINE_REACH_PX;
 }
 
-/** Where the pointer puts the threshold: along the line's own movement, or at the pressed height. */
-function thresholdAt(event: PointerEvent<SVGSVGElement>, drag: ThresholdDrag): number {
-    const rect = event.currentTarget.getBoundingClientRect();
-    const across = ((event.clientX - drag.startX) / rect.width) * RANGE_DB;
-    const up = ((drag.startY - event.clientY) / rect.height) * RANGE_DB;
-    const pressed = CURVE_MAX_DB - ((event.clientY - rect.top) / rect.height) * RANGE_DB;
-    const level = drag.holdsLine ? drag.threshold + across + up : pressed;
-
+function clampToCurve(level: number): number {
     return Math.max(CURVE_MIN_DB, Math.min(CURVE_MAX_DB, level));
 }
 
+/** The level of the input axis under the pointer. */
+function levelUnderPointer(event: PointerEvent<SVGSVGElement>): number {
+    const rect = event.currentTarget.getBoundingClientRect();
+    return clampToCurve(CURVE_MIN_DB + ((event.clientX - rect.left) / rect.width) * RANGE_DB);
+}
+
 /**
- * Moving the threshold by pointer on the curve. `onThresholdChange` follows `RotaryKnob`'s contract:
- * transient while the pointer moves, then one settled value, so a drag is one undo entry. A cancelled
- * drag puts the old value back.
+ * Moving the threshold by pointer on the curve, sideways only. A press on the line takes hold of it; a
+ * press elsewhere brings the line under the pointer first. `onThresholdChange` follows `RotaryKnob`'s
+ * contract: transient while the pointer moves, then one settled value, so a press and its drag are one
+ * undo entry. A cancelled drag puts the old value back.
  */
 export function useThresholdDrag(
     threshold: number,
@@ -44,22 +44,27 @@ export function useThresholdDrag(
     const drag = useRef<ThresholdDrag | null>(null);
     const draggedThreshold = useRef<number | null>(null);
 
+    function preview(active: ThresholdDrag, next: number): void {
+        if (next === (draggedThreshold.current ?? active.threshold)) {
+            return;
+        }
+        draggedThreshold.current = next;
+        onThresholdChange?.(next, true);
+    }
+
     function onPointerDown(event: PointerEvent<SVGSVGElement>): void {
-        if (!onThresholdChange || drag.current) {
+        const { width } = event.currentTarget.getBoundingClientRect();
+        if (!onThresholdChange || drag.current || event.button !== 0 || width <= 0) {
             return;
         }
 
-        const holdsLine = isOnThresholdLine(event, threshold);
-        drag.current = {
-            pointerId: event.pointerId,
-            startX: event.clientX,
-            startY: event.clientY,
-            threshold,
-            holdsLine,
-        };
+        const anchor = isOnThresholdLine(event, threshold) ? threshold : levelUnderPointer(event);
+        const active = { pointerId: event.pointerId, startX: event.clientX, threshold, anchor };
+        drag.current = active;
         draggedThreshold.current = null;
         event.currentTarget.setPointerCapture(event.pointerId);
-        event.currentTarget.style.cursor = holdsLine ? 'ew-resize' : 'grabbing';
+        event.currentTarget.style.cursor = 'ew-resize';
+        preview(active, anchor);
     }
 
     function onPointerMove(event: PointerEvent<SVGSVGElement>): void {
@@ -72,19 +77,11 @@ export function useThresholdDrag(
             return;
         }
 
-        const rect = event.currentTarget.getBoundingClientRect();
-        const moved = event.clientX !== active.startX || event.clientY !== active.startY;
-        const isUntouched = draggedThreshold.current === null && !moved;
-        if (active.pointerId !== event.pointerId || rect.width <= 0 || rect.height <= 0 || isUntouched) {
+        const { width } = event.currentTarget.getBoundingClientRect();
+        if (active.pointerId !== event.pointerId || width <= 0) {
             return;
         }
-
-        const next = thresholdAt(event, active);
-        if (next === (draggedThreshold.current ?? active.threshold)) {
-            return;
-        }
-        draggedThreshold.current = next;
-        onThresholdChange(next, true);
+        preview(active, clampToCurve(active.anchor + ((event.clientX - active.startX) / width) * RANGE_DB));
     }
 
     function endDrag(event: PointerEvent<SVGSVGElement>): void {
