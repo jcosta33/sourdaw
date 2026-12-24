@@ -198,6 +198,7 @@ export { commitSendLevel } from './device/sendManagement/commitSendLevel';
 export { ensureSendTargetLiveStrip } from './device/sendManagement/ensureSendTargetLiveStrip';
 export { createDeviceParameterControl } from './device/setDeviceParameter/createDeviceParameterControl';
 export { setDeviceParameter } from './device/setDeviceParameter/setDeviceParameter';
+export { planStoredLinkedParameterWrites } from './device/setDeviceParameter/planStoredLinkedParameterWrites';
 export { persistBridgedDeviceParameter } from './device/setDeviceParameter/persistBridgedDeviceParameter';
 export { persistDevicePatch } from './device/setDeviceParameter/persistDevicePatch';
 

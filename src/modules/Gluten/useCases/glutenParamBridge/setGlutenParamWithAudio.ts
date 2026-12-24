@@ -1,3 +1,6 @@
+import { planStoredLinkedParameterWrites } from '#/modules/Arrangement/useCases';
+
+import { GLUTEN_PARAM_IDS } from '../../models/GlutenParamIds';
 import { type GlutenPatch } from '../../models/GlutenPatch';
 import { setGlutenParam } from '../../stores/glutenStore';
 
@@ -56,13 +59,28 @@ export function setGlutenParamWithAudio<Key extends keyof GlutenPatch>(
         return;
     }
 
+    // Amount sets Threshold and Ratio along with it, so the panel moves them too.
+    // Back at the saved Amount they show, and play, the saved ones.
+    const linked = planStoredLinkedParameterWrites(deviceId, key, encodedValue);
+    for (const { paramId, engine } of linked.writes) {
+        if (paramId === GLUTEN_PARAM_IDS.threshold || paramId === GLUTEN_PARAM_IDS.ratio) {
+            setGlutenParam(deviceId, paramId, engine);
+        }
+    }
+
     const compositeKey = `${deviceId}:${key}`;
+    const entry = { deviceId, key, value: encodedValue, linked: linked.writes };
     if (isTransient) {
-        paramBatcher.schedule(compositeKey, { deviceId, key, value: encodedValue }, previewParam);
+        paramBatcher.schedule(compositeKey, entry, previewParam);
         return;
     }
 
     paramBatcher.cancel(compositeKey);
+    // A gesture that ends on the saved value commits nothing, so nothing else
+    // would take the engine back from the last preview.
+    if (!linked.changesProject && linked.writes.length > 0) {
+        previewParam(compositeKey, entry);
+    }
     void bridgeDeps.executeUserAppAction({
         type: 'setDeviceParameter',
         payload: { deviceId: target.deviceId, paramId: key, value: encodedValue },

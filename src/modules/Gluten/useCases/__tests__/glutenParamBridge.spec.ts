@@ -29,6 +29,11 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     updateDeviceParam: mockUpdateDeviceParam,
 }));
 
+// Which other parameters follow a write is Arrangement's rule; none of these cases has one.
+vi.mock('#/modules/Arrangement/useCases', () => ({
+    planStoredLinkedParameterWrites: () => ({ writes: [], changesProject: false }),
+}));
+
 vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Arrangement/stores')>()),
     trackStore: {

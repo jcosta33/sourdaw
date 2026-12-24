@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { load, save } from '@automerge/automerge';
+import { getHeads, getAllChanges, load, save } from '@automerge/automerge';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
@@ -12,8 +12,16 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import { defaultTrackState, sanitizeTrackSnapshot, trackStore } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers, getPluginById } from '#/modules/Arrangement/useCases';
-import { clearHandlerRegistry, macroStore, registerHandlerMap } from '#/modules/Command/stores';
-import { clearUndoHistory, resetActionReplayAuthority, setActionHistoryMetadataPort } from '#/modules/Command/useCases';
+import { clearHandlerRegistry, macroStore, registerHandlerMap, undoStore } from '#/modules/Command/stores';
+import {
+    clearUndoHistory,
+    executeAppAction,
+    executeAppActionBatch,
+    redo,
+    resetActionReplayAuthority,
+    setActionHistoryMetadataPort,
+    undo,
+} from '#/modules/Command/useCases';
 import {
     createCrdtDoc,
     getCrdtDoc,
@@ -26,6 +34,7 @@ import { orderDeviceParametersForReplay } from '#/utils/devicePatchPrecedence';
 
 import { GlutenInstance, initSync } from '../../../../../../public/wasm/daw-dsp/daw_dsp.js';
 import { glutenStore } from '../../../stores/glutenStore';
+import { hydrateGlutenPatchFromProject } from '../hydrateGlutenPatchFromProject';
 import { setGlutenParamWithAudio } from '../setGlutenParamWithAudio';
 
 // What the musician hears after turning Amount, against what the saved song
@@ -109,6 +118,59 @@ function saveAndReopen(): void {
     trackStore.hydrate();
 }
 
+function placeGluten(overrides: Record<string, number> = {}): void {
+    const plugin = getPluginById('gluten');
+    if (!plugin) {
+        throw new Error('Expected the Gluten descriptor');
+    }
+    const placed = Object.fromEntries(plugin.parameters.map((parameter) => [parameter.id, parameter.value]));
+    trackStore.set({
+        ...defaultTrackState,
+        tracks: sanitizeTrackSnapshot({
+            tracks: [
+                {
+                    id: 'bus-1',
+                    name: 'Drum Bus',
+                    kind: 'bus',
+                    devices: [
+                        {
+                            id: DEVICE_ID,
+                            name: 'Gluten',
+                            type: 'gluten',
+                            bypassed: false,
+                            parameterValues: { ...placed, ...overrides },
+                        },
+                    ],
+                },
+            ],
+        }).tracks,
+    });
+    flushAutomergeStorageWrites();
+}
+
+function savedSettings(): number[] {
+    const { amount, threshold, ratio } = savedParameters();
+    return [amount!, threshold!, ratio!];
+}
+
+function panelSettings(): number[] {
+    const { amount, threshold, ratio } = glutenStore.value![DEVICE_ID]!.patch;
+    return [amount, threshold, ratio];
+}
+
+function projectDocument() {
+    flushAutomergeStorageWrites();
+    const root = getCrdtDoc('root');
+    if (!root) {
+        throw new Error('Expected the project document');
+    }
+    return root;
+}
+
+function nextFrame(): Promise<unknown> {
+    return new Promise((resolve) => requestAnimationFrame(resolve));
+}
+
 describe('Gluten Amount survives save and reopen', () => {
     beforeEach(() => {
         engineWrites.length = 0;
@@ -147,33 +209,7 @@ describe('Gluten Amount survives save and reopen', () => {
         ['FET', 2],
         ['Diode', 3],
     ])('plays the reopened %s song as loud as it played after turning Amount to 90', async (_name, topology) => {
-        const plugin = getPluginById('gluten');
-        if (!plugin) {
-            throw new Error('Expected the Gluten descriptor');
-        }
-        const placed = Object.fromEntries(plugin.parameters.map((parameter) => [parameter.id, parameter.value]));
-        trackStore.set({
-            ...defaultTrackState,
-            tracks: sanitizeTrackSnapshot({
-                tracks: [
-                    {
-                        id: 'bus-1',
-                        name: 'Drum Bus',
-                        kind: 'bus',
-                        devices: [
-                            {
-                                id: DEVICE_ID,
-                                name: 'Gluten',
-                                type: 'gluten',
-                                bypassed: false,
-                                parameterValues: { ...placed, topology },
-                            },
-                        ],
-                    },
-                ],
-            }).tracks,
-        });
-        flushAutomergeStorageWrites();
+        placeGluten({ topology });
         const opened = orderDeviceParametersForReplay('gluten', savedParameters());
 
         setGlutenParamWithAudio(DEVICE_ID, 'amount', 90);
@@ -198,5 +234,112 @@ describe('Gluten Amount survives save and reopen', () => {
 
         expect(Math.abs(live - before)).toBeGreaterThan(0.5);
         expect(Math.abs(reopened - live)).toBeLessThan(0.1);
+    });
+
+    it('moves Threshold and Ratio with the drag and commits one undo step in one document change', async () => {
+        placeGluten();
+        const before = getAllChanges(projectDocument()).length;
+
+        for (const amount of [60, 75, 90]) {
+            setGlutenParamWithAudio(DEVICE_ID, 'amount', amount, true);
+            await nextFrame();
+        }
+        expect(panelSettings()).toEqual([90, -36.5, 2 + 6 * 0.9]);
+        expect(savedSettings()).toEqual([50, -18, 4]);
+        expect(getAllChanges(projectDocument())).toHaveLength(before);
+
+        setGlutenParamWithAudio(DEVICE_ID, 'amount', 90);
+        await vi.waitFor(() => {
+            expect(savedSettings()).toEqual([90, -36.5, 2 + 6 * 0.9]);
+        });
+
+        expect(getAllChanges(projectDocument())).toHaveLength(before + 1);
+        expect(undoStore.value?.past).toHaveLength(1);
+    });
+
+    it('plays and shows the saved sound again when a drag returns to the saved Amount', async () => {
+        placeGluten();
+        const opened = orderDeviceParametersForReplay('gluten', savedParameters());
+
+        setGlutenParamWithAudio(DEVICE_ID, 'amount', 90, true);
+        await nextFrame();
+        setGlutenParamWithAudio(DEVICE_ID, 'amount', 70, true);
+        await nextFrame();
+        setGlutenParamWithAudio(DEVICE_ID, 'amount', 50, true);
+        // Released before the last preview's frame ran.
+        setGlutenParamWithAudio(DEVICE_ID, 'amount', 50);
+
+        expect(panelSettings()).toEqual([50, -18, 4]);
+        expect(renderRmsDb([...opened, ...engineWrites])).toBeCloseTo(renderRmsDb(opened), 6);
+        expect(savedSettings()).toEqual([50, -18, 4]);
+        expect(undoStore.value?.past).toHaveLength(0);
+    });
+
+    it('opens an older song with its own Threshold and Ratio and writes nothing', () => {
+        placeGluten({ amount: 90 });
+        const heads = getHeads(projectDocument());
+        const heard = renderRmsDb([
+            ...orderDeviceParametersForReplay('gluten', savedParameters()).filter(([name]) => name !== 'amount'),
+        ]);
+
+        saveAndReopen();
+        hydrateGlutenPatchFromProject(DEVICE_ID);
+
+        expect(renderRmsDb(orderDeviceParametersForReplay('gluten', savedParameters()))).toBeCloseTo(heard, 6);
+        expect(savedSettings()).toEqual([90, -18, 4]);
+        expect(panelSettings()).toEqual([90, -18, 4]);
+        expect(getHeads(projectDocument())).toEqual(heads);
+        expect(engineWrites).toEqual([]);
+    });
+
+    it('sets all three from the agent command', async () => {
+        placeGluten();
+
+        await executeAppAction({
+            type: 'setDeviceParameter',
+            payload: {
+                deviceId: DEVICE_ID,
+                paramId: 'amount',
+                value: 25,
+                valueUnit: '%',
+                expectedTrackId: 'bus-1',
+                expectedDeviceType: 'gluten',
+                expectedDeviceIds: [DEVICE_ID],
+                expectedValue: 50,
+            },
+        });
+
+        expect(savedSettings()).toEqual([25, -13.75, 3.5]);
+    });
+
+    it('lets a Threshold turned after Amount win, and keeps it after reopening', async () => {
+        placeGluten();
+        const setParameter = (paramId: string, value: number) =>
+            executeAppAction({ type: 'setDeviceParameter', payload: { deviceId: DEVICE_ID, paramId, value } });
+
+        await setParameter('amount', 90);
+        await setParameter('threshold', -10);
+        saveAndReopen();
+
+        expect(savedSettings()).toEqual([90, -10, 2 + 6 * 0.9]);
+    });
+
+    it('undoes and redoes a grouped Amount and Threshold write to the exact values', async () => {
+        placeGluten();
+
+        await executeAppActionBatch([
+            { type: 'setDeviceParameter', payload: { deviceId: DEVICE_ID, paramId: 'amount', value: 90 } },
+            { type: 'setDeviceParameter', payload: { deviceId: DEVICE_ID, paramId: 'threshold', value: -10 } },
+        ]);
+        expect(savedSettings()).toEqual([90, -10, 2 + 6 * 0.9]);
+
+        await undo();
+        expect(savedSettings()).toEqual([90, -36.5, 2 + 6 * 0.9]);
+        await undo();
+        expect(savedSettings()).toEqual([50, -18, 4]);
+
+        await redo();
+        await redo();
+        expect(savedSettings()).toEqual([90, -10, 2 + 6 * 0.9]);
     });
 });
