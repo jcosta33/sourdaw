@@ -83,6 +83,8 @@ export type RotaryKnobProps = {
     'aria-label'?: string;
     /** The value in words, with its unit, for a screen reader to say in place of the number. */
     'aria-valuetext'?: string;
+    /** Id of the text that describes the control, such as why it is disabled. */
+    'aria-describedby'?: string;
     /**
      * Refuse manual value entry while still showing the current value.
      *
@@ -173,6 +175,7 @@ export const RotaryKnob = ({
     onGestureCancel,
     'aria-label': ariaLabel,
     'aria-valuetext': ariaValueText,
+    'aria-describedby': ariaDescribedBy,
     disabled = false,
     title,
 }: RotaryKnobProps): ReactElement => {
@@ -507,6 +510,7 @@ export const RotaryKnob = ({
             aria-valuemax={max}
             aria-valuenow={ariaValue}
             aria-valuetext={ariaValueText}
+            aria-describedby={ariaDescribedBy}
             aria-disabled={disabled || undefined}
             title={title}
             className={cn(

@@ -1,0 +1,90 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+
+import { DeviceKnob } from '#/components/daw/DeviceKnob';
+import { TooltipProvider } from '#/components/ui/tooltip';
+
+import { GlutenControlReason } from '../GlutenControlReason';
+
+// The shared setup stubs the tooltip out; these cases observe the real one.
+vi.unmock('#/components/ui/tooltip');
+
+const REASON = 'Knee does not apply to the Opto topology. Select VCA to use this.';
+
+function renderKnob(reason: string | null, onChange = vi.fn()) {
+    const knob = (current: string | null) => (
+        <GlutenControlReason reason={current}>
+            {(reasonId) => (
+                <DeviceKnob
+                    size="panel-lg"
+                    name="Knee"
+                    valueText="+6.0 dB"
+                    value={6}
+                    min={0}
+                    max={30}
+                    step={0.5}
+                    disabled={current !== null}
+                    aria-describedby={reasonId}
+                    onChange={onChange}
+                />
+            )}
+        </GlutenControlReason>
+    );
+    const view = render(knob(reason), { wrapper: TooltipProvider });
+
+    return { onChange, rerender: (next: string | null) => view.rerender(knob(next)) };
+}
+
+describe('GlutenControlReason', () => {
+    it('describes the dimmed knob with its reason', () => {
+        renderKnob(REASON);
+
+        const knee = screen.getByRole('slider', { name: 'Knee' });
+        expect(knee).toHaveAccessibleDescription(REASON);
+        expect(knee).not.toHaveAttribute('title');
+    });
+
+    it('shows the reason on keyboard focus without saying it twice', async () => {
+        renderKnob(REASON);
+        const knee = screen.getByRole('slider', { name: 'Knee' });
+        expect(screen.queryByRole('tooltip')).toBeNull();
+
+        fireEvent.focus(knee);
+
+        expect(await screen.findByRole('tooltip')).toHaveTextContent(REASON);
+        expect(knee).toHaveAccessibleDescription(REASON);
+        expect(knee.parentElement?.closest('[aria-describedby]')).toBeNull();
+    });
+
+    it('shows the reason on hover', async () => {
+        renderKnob(REASON);
+
+        fireEvent.pointerMove(screen.getByRole('slider', { name: 'Knee' }), { pointerType: 'mouse' });
+
+        expect(await screen.findByRole('tooltip', undefined, { timeout: 2000 })).toHaveTextContent(REASON);
+    });
+
+    it('keeps the dimmed knob focusable and ignores changes to it', () => {
+        const { onChange } = renderKnob(REASON);
+        const knee = screen.getByRole('slider', { name: 'Knee' });
+
+        knee.focus();
+        fireEvent.keyDown(knee, { key: 'ArrowUp' });
+
+        expect(knee).toHaveFocus();
+        expect(knee).toHaveAttribute('aria-disabled', 'true');
+        expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it('keeps the same knob, with no description, once it is live', () => {
+        const { rerender, onChange } = renderKnob(REASON);
+        const knee = screen.getByRole('slider', { name: 'Knee' });
+
+        rerender(null);
+
+        expect(screen.getByRole('slider', { name: 'Knee' })).toBe(knee);
+        expect(knee).not.toHaveAttribute('aria-describedby');
+        fireEvent.keyDown(knee, { key: 'ArrowUp' });
+        expect(onChange).toHaveBeenCalledWith(6.5, false);
+    });
+});
