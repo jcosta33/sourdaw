@@ -83,6 +83,28 @@ describe('OutputMeter', () => {
         expect(fill('Right')).toHaveClass('bg-meter-hot');
     });
 
+    // Hot starts above .7 of -60..6 dB (-13.8 dB, peak 0.2042), clip above .9 (-0.6 dB, peak 0.9333).
+    it.each([
+        { peak: 0.203, colour: 'bg-meter-safe' },
+        { peak: 0.206, colour: 'bg-meter-hot' },
+        { peak: 0.93, colour: 'bg-meter-hot' },
+        { peak: 0.937, colour: 'bg-meter-clip' },
+    ])('draws a peak of $peak in $colour, just to its side of a threshold', async ({ peak, colour }) => {
+        await setPeaks(peak, peak);
+        render(<OutputMeter deviceId={DEVICE} />);
+
+        expect(fill('Left')).toHaveClass(colour);
+    });
+
+    it('lists the Left meter before the Right one', () => {
+        render(<OutputMeter deviceId={DEVICE} />);
+
+        expect(screen.getAllByRole('meter').map((element) => element.getAttribute('aria-label'))).toEqual([
+            'Left output level',
+            'Right output level',
+        ]);
+    });
+
     it('speaks each level with one decimal and its unit', async () => {
         await setPeaks(0.25, 1.0);
         render(<OutputMeter deviceId={DEVICE} />);

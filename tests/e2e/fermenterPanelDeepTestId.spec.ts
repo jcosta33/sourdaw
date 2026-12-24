@@ -211,6 +211,14 @@ test.describe('Fermenter panel deep — knobs, macros', () => {
         expect(frame.right - (desktopRight.left + desktopRight.width)).toBe(16);
         expect(desktopLeft.width).toBe(frame.right - frame.left - 32 - 364 - 36);
         expect(rightMeter.left + rightMeter.width).toBe(frame.right - 16);
+        // The upright divider: a 2px groove from the columns' top to the foot of the body's content.
+        const divider = macros.locator('xpath=preceding-sibling::*[1]');
+        const dividerBounds = await bounds(divider);
+        expect(dividerBounds.width).toBe(2);
+        expect(dividerBounds.top).toBe(body.top + 14);
+        expect(dividerBounds.bottom).toBe(body.bottom - 16);
+        await expect(divider).toHaveCSS('background-image', /^linear-gradient\(90deg,/);
+        await expect(macros.locator('..')).toHaveCSS('padding-bottom', '16px');
         await expect(presets).toBeHidden();
 
         await presetsKey.click();
@@ -267,6 +275,22 @@ test.describe('Fermenter panel deep — knobs, macros', () => {
                 return editorBox && bodyBox && Math.round(editorBox.y + editorBox.height - bodyBox.y - bodyBox.height);
             })
             .toBe(0);
+    });
+
+    test('Fermenter opens its preset list with the search field in view from a scrolled editor', async ({ page }) => {
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await openFermenter(page);
+
+        const dialog = page.getByRole('dialog', { name: 'Fermenter', exact: true });
+        await dialog.getByLabel('Resize Fermenter width', { exact: true }).press('Home');
+        await dialog.getByLabel('Resize Fermenter height', { exact: true }).press('Home');
+        const editor = dialog.getByRole('region', { name: 'Fermenter editor controls', exact: true });
+        await editor.evaluate((element) => (element.scrollTop = element.scrollHeight));
+        await expect.poll(() => editor.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+
+        await dialog.getByRole('button', { name: 'Presets', exact: true }).click();
+
+        await expectFullyPainted(dialog.getByRole('textbox', { name: 'Search presets', exact: true }));
     });
 
     test('Fermenter panel close button hides the panel', async ({ page }) => {

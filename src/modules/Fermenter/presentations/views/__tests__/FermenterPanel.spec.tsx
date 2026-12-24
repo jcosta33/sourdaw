@@ -80,6 +80,11 @@ vi.mock('../../components/PresetBrowser', () => ({
     PresetBrowser: presetBrowserMock,
 }));
 
+// The waveform is a bare canvas, so a stand-in gives it something to be found by.
+vi.mock('../../components/Oscilloscope', () => ({
+    Oscilloscope: () => <canvas data-testid="output-waveform" />,
+}));
+
 vi.mock('#/modules/ControlSurface/presentations/views', () => ({
     MidiLearnRotaryKnob: midiLearnRotaryKnobMock,
 }));
@@ -912,6 +917,7 @@ describe('FermenterPanel', () => {
                 fireEvent.click(screen.getByRole('tab', { name }));
                 const headings = screen.queryAllByRole('heading', { name: 'Output waveform' });
                 expect(headings).toHaveLength(name === 'Spectrum' ? 1 : 0);
+                expect(screen.queryAllByTestId('output-waveform')).toHaveLength(name === 'Spectrum' ? 1 : 0);
                 expect(screen.queryByRole('heading', { name: 'Output' })).not.toBeInTheDocument();
             }
         });
