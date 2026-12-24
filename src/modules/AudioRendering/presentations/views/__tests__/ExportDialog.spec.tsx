@@ -2363,6 +2363,7 @@ describe('ExportDialog', () => {
                 onWarning('plugin missing');
             });
 
+            expect(mocks.loggerWarn).not.toHaveBeenCalledWith('plugin missing');
             await expectCancelledStateHeld();
         });
 
@@ -2384,6 +2385,7 @@ describe('ExportDialog', () => {
                 onWarning('plugin missing');
             });
 
+            expect(mocks.loggerWarn).not.toHaveBeenCalledWith('plugin missing');
             await expectCancelledStateHeld();
         });
 
@@ -2410,6 +2412,7 @@ describe('ExportDialog', () => {
                 onWarning('plugin missing');
             });
 
+            expect(mocks.loggerWarn).not.toHaveBeenCalledWith('plugin missing');
             await expectCancelledStateHeld('Render to clip');
         });
 
