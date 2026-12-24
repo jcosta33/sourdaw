@@ -12,6 +12,7 @@ import {
 import { isSetClipLoopLengthSessionEntry } from './isClipLoopSessionEntry';
 
 export const handleSetClipLoopLength = createHandler<'setClipLoopLength'>({
+    canReportConflict: true,
     batchExecution: 'singleton',
     execute: (action) => {
         const clip = findClipForLoopLength(action.payload.clipId);
