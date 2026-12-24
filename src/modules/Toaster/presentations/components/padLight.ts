@@ -26,11 +26,14 @@ export function lightPadElement(element: Element | null | undefined, strength: n
     running.get(element)?.cancel();
 
     const peak = PAD_LIGHT_REST + (1 - PAD_LIGHT_REST) * strength;
-    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const animation = still
-        ? element.animate([{ opacity: peak }, { opacity: peak }], { duration: UNFADED_HIT_MS })
-        : element.animate([{ opacity: peak, offset: 0 }], { duration: FADE_FRAMES * FRAME_MS, easing: FADE_EASING });
-    running.set(element, animation);
+    running.set(element, startPadLight(element, peak));
+}
+
+function startPadLight(element: Element, peak: number): Animation {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        return element.animate([{ opacity: peak }, { opacity: peak }], { duration: UNFADED_HIT_MS });
+    }
+    return element.animate([{ opacity: peak, offset: 0 }], { duration: FADE_FRAMES * FRAME_MS, easing: FADE_EASING });
 }
 
 /** Ends a fade that is still running: an animation overrides the element's own opacity for as long as it lasts. */

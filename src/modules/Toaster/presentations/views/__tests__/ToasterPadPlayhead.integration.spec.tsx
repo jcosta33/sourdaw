@@ -120,7 +120,7 @@ describe('the pads while a pattern plays', () => {
     it('light on the steps that sound them without the panel, the grid or a pad rendering', () => {
         renderPanel();
         act(() => writeRecord({ isPlaying: true, currentStep: 0 }));
-        const before = { ...renders };
+        const before = structuredClone(renders);
 
         expect(playTo(1)).toEqual(['0']);
         expect(playTo(2)).toEqual(['2', '3']);
