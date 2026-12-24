@@ -1,5 +1,7 @@
 import { type ScheduleCall } from '../../repositories/offlineScheduler/makeOfflineFrameScheduler';
 
+import { getCompensationDelay } from '../latencyCompensation/compensation/getCompensationDelay';
+
 import { type buildOfflineWebAudioGraph } from './buildOfflineWebAudioGraph';
 import { type captureOfflineRenderInput } from './captureOfflineRenderInput';
 import { checkCancel } from './checkCancel';
@@ -8,6 +10,7 @@ import { MIN_RENDER_TIMEOUT_MS, RENDER_TIMEOUT_MULTIPLIER } from './constants';
 import { createRenderCancelSource } from './createRenderCancelSource';
 import { renderInSegments } from './renderInSegments';
 import { type resolveOfflineMixPlan } from './resolveOfflineMixPlan';
+import { scheduleOfflineVcaAutomation } from './scheduleOfflineVcaAutomation';
 import { schedulePendingSuspends } from './schedulePendingSuspends';
 import { scheduleTrackClips } from './scheduleTrackClips';
 import { type OfflineRenderOptions, type PendingWorkletEvent } from './types';
@@ -55,7 +58,7 @@ function renderScheduledMix({ plan, graph, offlineCtx, callbacks }: ScheduleInpu
 export async function scheduleOfflineMix(args: ScheduleInput): Promise<AudioBuffer> {
     const { input, plan, graph, offlineCtx, masterGain, scheduleFrame, callbacks } = args;
     const { onWarning, onProgress, abortSignal } = callbacks;
-    const { scheduledTracks, sourceTracks, vcaMultiplierByTrackId, renderContext } = plan;
+    const { scheduledTracks, sourceTracks, renderContext } = plan;
     const {
         tracks,
         midi,
@@ -125,14 +128,53 @@ export async function scheduleOfflineMix(args: ScheduleInput): Promise<AudioBuff
             deviceEntriesByTrack,
             regionStartBeat: 0,
             scheduleFrame,
-            // Same multiplier the strip was seeded with, so a gain lane on a
-            // VCA-member track rides its group instead of nullifying it.
-            vcaMultiplier: vcaMultiplierByTrackId.get(track.id) ?? 1,
+            // Dedicated `vcaGainNode` sits in series after `faderNode`, so the
+            // member's gain lane drives `faderNode` without folding VCA in.
+            vcaMultiplier: 1,
             abortSignal,
         });
 
         scheduled++;
         onProgress?.((scheduled / Math.max(1, sourceTracks.length)) * 0.5); // scheduling = 0-50%
+    }
+
+    const projectTracks = tracks?.tracks ?? [];
+    const lanes = input.scheduling?.automationLanes ?? [];
+    const hasActiveVcaTracks = projectTracks.some((track) => track.kind === 'vca' && !track.disabled);
+    if (hasActiveVcaTracks && lanes.length > 0) {
+        const targetStrips = scheduledTracks.flatMap((track) => {
+            const strip = trackStripsById.get(track.id);
+            if (!strip) {
+                return [];
+            }
+            return [
+                {
+                    track,
+                    strip,
+                    compensationDelaySec: input.scheduling?.latency
+                        ? getCompensationDelay(track.id, undefined, undefined, input.scheduling.latency)
+                        : 0,
+                },
+            ];
+        });
+        const projectBeatToSeconds = (beat: number): number =>
+            projectPpqEndpoints({
+                startPpq: beat,
+                endPpq: beat,
+                defaultTempo,
+                sampleRate: offlineCtx.sampleRate,
+                changes,
+            }).startSeconds;
+        scheduleOfflineVcaAutomation({
+            projectTracks,
+            targetStrips,
+            lanes,
+            durationSeconds,
+            changes,
+            regionStartBeat: 0,
+            projectBeatToSeconds,
+            sampleRate: offlineCtx.sampleRate,
+        });
     }
 
     // Register all worklet note suspend points ONCE after all tracks are scheduled.

@@ -108,8 +108,11 @@ describe('offline render composes the VCA multiplier the way live does', () => {
         );
 
         expect(live).toBeCloseTo(0.25, 10);
-        expect(strip.faderNode.gain.value).toBeCloseTo(live, 10);
-        expect(gainToDb(strip.faderNode.gain.value) - gainToDb(live)).toBeCloseTo(0, 6);
+        expect(strip.faderNode.gain.value).toBeCloseTo(0.5, 10);
+        expect(strip.vcaGainNode.gain.value).toBeCloseTo(0.5, 10);
+        const offlineEffective = strip.faderNode.gain.value * strip.vcaGainNode.gain.value;
+        expect(offlineEffective).toBeCloseTo(live, 10);
+        expect(gainToDb(offlineEffective) - gainToDb(live)).toBeCloseTo(0, 6);
     });
 
     it('bounces an automated gain lane on a VCA-member track at the level it plays', () => {
@@ -144,15 +147,8 @@ describe('offline render composes the VCA multiplier the way live does', () => {
         expect(gain.setValueAtTime).toHaveBeenCalledWith(live, 0);
     });
 
-    it('clamps the VCA-composed product to the fader ceiling instead of clamping before the multiply', async () => {
-        // Clamp-then-multiply would give 0.8 * 3 = 2.4 on the output; the live
-        // order (multiply, then clamp) tops out at the fader's +6 dB ceiling
-        // (≈ 1.995), not at unity — the ceiling moved, but the order this test
-        // exists to pin did not. 0.8 * 2 = 1.6 no longer exceeds the ceiling on
-        // its own, so it could no longer tell the two orders apart; 3 keeps the
-        // product past the new ceiling.
-        seedVcaProject({ trackGain: 0.8, groupGain: 3 });
-        const live = liveFaderGain('track-1', 0.8);
+    it('keeps member fader clamped independently and applies VCA on dedicated post-fader vcaGainNode', async () => {
+        seedVcaProject({ trackGain: 0.8, groupGain: 1.5 });
 
         const strip = await createOfflineTrackStrip(
             makeOfflineCtx(),
@@ -160,8 +156,9 @@ describe('offline render composes the VCA multiplier the way live does', () => {
             { vcaMultiplier: offlineVcaMultiplier('track-1') }
         );
 
-        expect(live).toBeCloseTo(dbToGain(6), 5);
-        expect(strip.faderNode.gain.value).toBeCloseTo(dbToGain(6), 5);
+        expect(strip.faderNode.gain.value).toBeCloseTo(0.8, 10);
+        expect(strip.vcaGainNode.gain.value).toBeCloseTo(1.5, 10);
+        expect(strip.faderNode.gain.value * strip.vcaGainNode.gain.value).toBeCloseTo(1.2, 10);
     });
 
     it('leaves a track outside every VCA group at its own fader level', async () => {

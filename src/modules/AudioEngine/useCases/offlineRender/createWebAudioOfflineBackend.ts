@@ -48,6 +48,7 @@ import { type DeviceNodeEntry, type BuildDeviceChainContext } from '../buildDevi
 
 import { createOfflineBusStrip } from './createOfflineBusStrip';
 import { createOfflineTrackStrip } from './createOfflineTrackStrip';
+import { createWebAudioOfflineVcaState } from './createWebAudioOfflineVcaState';
 import { destroyOfflineDeviceStrategies } from './destroyOfflineDeviceStrategies';
 import { scheduleOfflineClipSource } from './scheduleOfflineClipSource';
 import { type OfflineBusStrip, type OfflineTrackStrip } from './types';
@@ -143,8 +144,7 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
     const deviceEntriesByTrack = new Map<string, DeviceNodeEntry[]>();
     const sendGainsByTrack = new Map<string, Map<string, GainNode>>();
     const sendParamsByTrack = new Map<string, Map<string, AudioParam>>();
-    /** Folded into every fader write, exactly as the strip was seeded with it. */
-    const vcaMultiplierByTrack = new Map<string, number>();
+    const vcaState = createWebAudioOfflineVcaState(trackStrips);
     let runtimeRevision = 0;
     let disposed = false;
 
@@ -163,7 +163,7 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
     }
 
     function resolveParameter(
-        target: AudioGraphStripParameterTarget
+        target: Exclude<AudioGraphStripParameterTarget, { kind: 'vca-fader' }>
     ): { param: AudioParam; toNodeValue: (value: number) => number } | null {
         const strip = trackStrips.get(target.trackId);
         if (!strip) {
@@ -171,13 +171,9 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
         }
         switch (target.kind) {
             case 'track-fader':
-                // The fader clamp and the VCA fold are the strip's own law, in
-                // the order the strip composes them: multiply, then clamp.
-                // A write that skipped either would render a level the fader
-                // cannot produce.
                 return {
                     param: strip.faderNode.gain,
-                    toNodeValue: (value) => clampFaderGain(value * (vcaMultiplierByTrack.get(target.trackId) ?? 1)),
+                    toNodeValue: clampFaderGain,
                 };
             case 'track-pan':
                 return {
@@ -196,9 +192,6 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
                 return { param, toNodeValue: (value) => Math.max(0, Math.min(1, value)) };
             }
         }
-        // Unreachable while the switch covers the union. Typed `never` so a
-        // parameter target added to the contract fails the typecheck here
-        // rather than silently resolving to nothing at render time.
         const unhandled: never = target;
         throw new Error(`unhandled parameter target: ${JSON.stringify(unhandled)}`);
     }
@@ -273,13 +266,14 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
             case 'create-track-strip':
             case 'create-bus-strip': {
                 const id = command.kind === 'create-track-strip' ? command.trackId : command.busId;
+                const { vcaMultiplier, effectiveMuted } = vcaState.resolveInitialStrip(command.state);
                 const strip = await createOfflineTrackStrip(
                     context,
                     {
                         id,
                         name: command.name,
                         gain: command.state.gain,
-                        muted: command.state.muted,
+                        muted: effectiveMuted,
                         pan: command.state.pan,
                         devices: [...command.devices],
                     },
@@ -287,7 +281,7 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
                         honorMuted: command.honorMuted,
                         instruments: deps.instruments,
                         loadedExternalInstanceIds: deps.loadedExternalInstanceIds,
-                        vcaMultiplier: command.state.vcaMultiplier,
+                        vcaMultiplier,
                         onWarning,
                         contributesAudio: command.contributesAudio,
                         cancellationSignal: deps.cancellationSignal,
@@ -296,30 +290,30 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
                     }
                 );
                 if (command.state.soloGated) {
-                    // The pre-fader gate, which the strip builder has no opinion
-                    // about: it sits ahead of the send taps, so a gated track
-                    // feeds neither its bus nor its output — the property that
-                    // separates solo-in-place from mute. Written only when the
-                    // gate is closed, because the tap is already open.
                     strip.preFaderTap.gain.value = 0;
                 }
                 trackStrips.set(strip.trackId, strip);
                 deviceEntriesByTrack.set(strip.trackId, strip.deviceEntries);
-                vcaMultiplierByTrack.set(strip.trackId, command.state.vcaMultiplier);
+                vcaState.registerStrip(strip.trackId, command.state, command.honorMuted);
                 if (command.kind === 'create-bus-strip') {
-                    // A bus is a strip other strips also route into by track id
-                    // — one address space, two registries, because a send names
-                    // a bus and an output names either.
                     busStrips.set(strip.trackId, createOfflineBusStrip(strip));
                 }
                 return {
                     kind: command.kind === 'create-track-strip' ? 'track' : 'bus',
-                    // Read off the strip rather than off the command, so a
-                    // report cannot name a track the builder did not build for.
                     id: strip.trackId,
                     deviceIds: strip.deviceEntries.map((entry) => entry.deviceId),
                 };
             }
+            case 'create-vca-track':
+            case 'remove-vca-track':
+            case 'set-vca-multiplier':
+            case 'set-vca-mute':
+            case 'set-vca-solo':
+            case 'set-strip-vca-assignment':
+            case 'set-strip-solo':
+            case 'set-strip-solo-safe':
+                vcaState.applyCommand(command);
+                return null;
             case 'set-track-output': {
                 const strip = trackStrips.get(command.trackId);
                 if (strip) {
@@ -369,6 +363,10 @@ export function createWebAudioOfflineBackend(deps: WebAudioOfflineBackendDeps): 
                 return null;
             }
             case 'write-parameter': {
+                if (command.target.kind === 'vca-fader') {
+                    vcaState.applyFaderWrite(command.target.vcaId, command.write, applyParameterWrite);
+                    return null;
+                }
                 const resolved = resolveParameter(command.target);
                 if (!resolved) {
                     return null;

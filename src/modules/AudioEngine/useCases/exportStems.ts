@@ -43,6 +43,7 @@ import { refuseUnsupportedClapAuxReturn } from './offlineRender/refuseUnsupporte
 import { renderInSegments } from './offlineRender/renderInSegments';
 import { resolveHistoryAwareRenderContext } from './offlineRender/resolveHistoryAwareRenderContext';
 import { resolveOfflineDeviceLatency } from './offlineRender/resolveOfflineDeviceLatency';
+import { scheduleOfflineTracksVcaAutomation } from './offlineRender/scheduleOfflineTracksVcaAutomation';
 import { schedulePendingSuspends } from './offlineRender/schedulePendingSuspends';
 import { scheduleTrackClips } from './offlineRender/scheduleTrackClips';
 import { type OfflineRenderOptions, type OfflineTrackStrip, type PendingWorkletEvent } from './offlineRender/types';
@@ -372,7 +373,7 @@ export const exportStems: ExportStemsFn = async function exportStems(
                     // stay ignored above — those are monitoring state, not level.)
                     const groupedStrip = await createOfflineTrackStrip(offlineCtx, groupedTrack, {
                         honorMuted: false,
-                        vcaMultiplier: deriveVcaMultiplier({ vcaGroupId: groupedTrack.vcaGroupId, groups: vcaGroups }),
+                        vcaMultiplier: deriveVcaMultiplier({ vcaGroupId: groupedTrack.vcaGroupId, groups: vcaGroups, tracks: tracks.tracks }),
                         onWarning,
                         cancellationSignal,
                         refuseFailedFaustDevices: true,
@@ -406,10 +407,7 @@ export const exportStems: ExportStemsFn = async function exportStems(
                     // the key track's VCA group, so the offline key does too.
                     const keyStrip = await createOfflineTrackStrip(offlineCtx, keySourceTrack, {
                         honorMuted: false,
-                        vcaMultiplier: deriveVcaMultiplier({
-                            vcaGroupId: keySourceTrack.vcaGroupId,
-                            groups: vcaGroups,
-                        }),
+                        vcaMultiplier: deriveVcaMultiplier({ vcaGroupId: keySourceTrack.vcaGroupId, groups: vcaGroups, tracks: tracks.tracks }),
                         onWarning,
                         cancellationSignal,
                         refuseFailedFaustDevices: true,
@@ -453,7 +451,7 @@ export const exportStems: ExportStemsFn = async function exportStems(
                         honorMuted: false,
                         regionStartBeat: 0,
                         scheduleFrame,
-                        vcaMultiplier: deriveVcaMultiplier({ vcaGroupId: groupedTrack.vcaGroupId, groups: vcaGroups }),
+                        vcaMultiplier: 1,
                     });
                 }
 
@@ -484,12 +482,15 @@ export const exportStems: ExportStemsFn = async function exportStems(
                         honorMuted: false,
                         regionStartBeat: 0,
                         scheduleFrame,
-                        vcaMultiplier: deriveVcaMultiplier({
-                            vcaGroupId: keySourceTrack.vcaGroupId,
-                            groups: vcaGroups,
-                        }),
+                        vcaMultiplier: 1,
                     });
                 }
+
+                scheduleOfflineTracksVcaAutomation({
+                    projectTracks: tracks.tracks, tracks: [...groupedTracks, ...stemSidechain.keySourceTracks],
+                    trackStripsById, latency, durationSeconds: stemDurationSeconds, defaultTempo, changes,
+                    projectPpqEndpoints: projections.projectPpqEndpoints, sampleRate,
+                });
 
                 schedulePendingSuspends(offlineCtx, pendingWorkletEvents, stemDurationSeconds);
 

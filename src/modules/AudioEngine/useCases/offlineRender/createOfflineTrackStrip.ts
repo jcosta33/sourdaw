@@ -79,14 +79,13 @@ export async function createOfflineTrackStrip(
 
     const faderNode = offlineCtx.createGain();
     // FX-7: the live fader clamps to `[0, FADER_MAX_GAIN]` — the `+6 dB` of
-    // headroom `TrackNode.setGain` allows, not unity. This path clamped only the
-    // floor, so a stored gain above that ceiling — which importers and older
-    // projects can carry — rendered louder on export than it ever played back.
-    // The two runtimes must apply the same level law.
-    //
-    // The VCA group master multiplies in first, then the pair is clamped
-    // together — the order live composes in.
-    faderNode.gain.value = clampFaderGain(track.gain * vcaMultiplier);
+    // headroom `TrackNode.setGain` allows, not unity. VCA gain lives in its
+    // own dedicated `vcaGainNode` in series after `faderNode`, so the member's
+    // base fader is never overwritten or double-clamped with VCA.
+    faderNode.gain.value = clampFaderGain(track.gain);
+
+    const vcaGainNode = offlineCtx.createGain();
+    vcaGainNode.gain.value = Number.isFinite(vcaMultiplier) && vcaMultiplier >= 0 ? vcaMultiplier : 1;
 
     const postFaderGain = offlineCtx.createGain();
     // Mixdown bakes mute into the strip; stem exports opt out so muted
@@ -101,7 +100,8 @@ export async function createOfflineTrackStrip(
     outputNode.gain.value = 1;
 
     preFaderTap.connect(faderNode);
-    faderNode.connect(postFaderGain);
+    faderNode.connect(vcaGainNode);
+    vcaGainNode.connect(postFaderGain);
     postFaderGain.connect(panNode);
     panNode.connect(outputNode);
 
@@ -121,6 +121,7 @@ export async function createOfflineTrackStrip(
         inputNode,
         preFaderTap,
         faderNode,
+        vcaGainNode,
         postFaderGain,
         panNode,
         outputNode,

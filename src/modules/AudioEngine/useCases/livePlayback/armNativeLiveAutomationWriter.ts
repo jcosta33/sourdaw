@@ -55,6 +55,7 @@ import { logger } from '#/infra/logger/appLogger';
 import {
     deriveEffectiveAudibility,
     deriveVcaMultiplier,
+    findActiveVcaTrack,
     getVcaGroupsState,
     soloModeStore,
     trackStore,
@@ -190,9 +191,10 @@ function readSpan(input: ArmNativeLiveAutomationWriterInput, span: PassSpan): Sp
     });
     const targets = admitted
         .map((entry): LiveAutomationWriterTarget => {
+            const delaySeconds = entry.target.kind === 'vca-fader' ? 0 : delayOf(entry.target.trackId);
             return {
                 target: entry.target,
-                writes: orderedWrites(entry.writes, span, input.sampleRate, delayOf(entry.target.trackId)),
+                writes: orderedWrites(entry.writes, span, input.sampleRate, delaySeconds),
                 cursor: 0,
                 queued: [],
             };
@@ -238,16 +240,47 @@ function readStripValues(stripTracks: readonly Track[]): LiveAutomationWriterPas
     });
     const groups = getVcaGroupsState();
     return new Map(
-        currentStripTracks(stripTracks).map((track) => [
-            track.id,
-            {
-                multiplier: deriveVcaMultiplier({ vcaGroupId: track.vcaGroupId, groups }),
-                gain: track.gain,
-                muted: track.disabled || track.muted,
-                soloGated: soloGatedByTrackId.get(track.id) ?? false,
-            },
-        ])
+        currentStripTracks(stripTracks).map((track) => {
+            const activeVca = findActiveVcaTrack(track.vcaGroupId, project);
+            return [
+                track.id,
+                {
+                    multiplier: activeVca
+                        ? 1
+                        : deriveVcaMultiplier({ vcaGroupId: track.vcaGroupId, groups, tracks: project }),
+                    gain: track.gain,
+                    muted: track.disabled || track.muted,
+                    soloGated: soloGatedByTrackId.get(track.id) ?? false,
+                    soloed: track.soloed,
+                    soloSafe: track.soloSafe,
+                    vcaId: activeVca ? activeVca.id : null,
+                },
+            ];
+        })
     );
+}
+
+function readVcaValues(stripTracks: readonly Track[]): NonNullable<LiveAutomationWriterPass['inputs']['vcas']> {
+    const project = trackStore.value?.tracks ?? [];
+    const assignedVcaIds = new Set<string>();
+    for (const strip of currentStripTracks(stripTracks)) {
+        if (strip.vcaGroupId) {
+            assignedVcaIds.add(strip.vcaGroupId);
+        }
+    }
+    const vcas = new Map<string, { name: string; gain: number; muted: boolean; soloed: boolean }>();
+    for (const track of project) {
+        if (track.kind !== 'vca' || track.disabled) {
+            continue;
+        }
+        vcas.set(track.id, {
+            name: track.name,
+            gain: Number.isFinite(track.gain) && track.gain >= 0 ? track.gain : 1,
+            muted: track.muted,
+            soloed: track.soloed && assignedVcaIds.has(track.id),
+        });
+    }
+    return vcas;
 }
 
 function readSendLevels(
@@ -325,12 +358,13 @@ function seedInputBaselines({
     installedSends?: readonly AudioGraphAddSendCommand[];
     inheritedHolds: WriterInputs['inheritedHolds'];
     inheritedStripControls: NonNullable<WriterInputs['inheritedStripControls']>;
-}>): Pick<WriterInputs, 'revision' | 'strips' | 'sendLevels'> {
+}>): Pick<WriterInputs, 'revision' | 'strips' | 'vcas' | 'sendLevels'> {
     const hasPendingControls = inheritedHolds.length > 0 || inheritedStripControls.length > 0;
     if (!previous) {
         return {
             revision: hasPendingControls || installedSends.length > 0 ? 1 : 0,
             strips: readStripValues(stripTracks),
+            vcas: readVcaValues(stripTracks),
             sendLevels: new Map(installedSends.map((send) => [send, send.level])),
         };
     }
@@ -339,6 +373,7 @@ function seedInputBaselines({
     return {
         revision: hasPendingControls || refreshUnaccepted ? 1 : 0,
         strips: refreshUnaccepted ? inputs.strips : readStripValues(stripTracks),
+        vcas: refreshUnaccepted ? (inputs.vcas ?? readVcaValues(stripTracks)) : readVcaValues(stripTracks),
         sendLevels: inputs.sendLevels,
     };
 }
@@ -403,6 +438,7 @@ export function armNativeLiveAutomationWriter(input: ArmNativeLiveAutomationWrit
             readTargets: (span) =>
                 readSpan({ ...projectionInput, stripTracks: currentStripTracks(input.stripTracks) }, span).targets,
             readStrips: () => readStripValues(input.stripTracks),
+            readVcas: () => readVcaValues(input.stripTracks),
             readSendLevels: () => readSendLevels(installedSends ?? []),
             pending: null,
             inheritedHolds,

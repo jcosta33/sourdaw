@@ -46,11 +46,13 @@ beforeEach(() => {
 // Only the engine boundary is controlled: Vitest has no live audio graph.
 const engine = vi.hoisted(() => ({
     setTrackGain: vi.fn<(trackId: string, gain: number) => void>(),
+    setTrackVcaMultiplier: vi.fn<(trackId: string, multiplier: number) => void>(),
     scheduleTrackGain: vi.fn<(trackId: string, gain: number, time: number) => void>(),
 }));
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
     setTrackGain: engine.setTrackGain,
+    setTrackVcaMultiplier: engine.setTrackVcaMultiplier,
     scheduleTrackGain: engine.scheduleTrackGain,
     getCurrentTime: () => 10,
     getCompensationDelay: () => 0.25,
@@ -166,24 +168,21 @@ function seedSubjectAutomation(automated: boolean): void {
     settlePendingProjectWritesAndCaptureRevision();
 }
 
-function subjectWrites(automated: boolean): number[] {
-    const calls = automated ? engine.scheduleTrackGain.mock.calls : engine.setTrackGain.mock.calls;
-    return calls.filter(([id]) => id === 'subject').map(([, gain]) => gain);
+function subjectWrites(_automated: boolean): number[] {
+    return engine.setTrackVcaMultiplier.mock.calls.filter(([id]) => id === 'subject').map(([, mult]) => mult);
 }
 
 function expectRuntime(automated: boolean, multiplier: number): void {
     expect(subjectWrites(automated)).toHaveLength(1);
-    expect(subjectWrites(automated)[0]).toBeCloseTo((automated ? 0.6 : 0.8) * multiplier);
-    const otherCalls = automated ? engine.setTrackGain.mock.calls : engine.scheduleTrackGain.mock.calls;
-    expect(otherCalls.filter(([id]) => id === 'subject')).toEqual([]);
-    expect(engine.scheduleTrackGain.mock.calls.every(([, , time]) => time === 10.25)).toBe(true);
-    expect(
-        [...engine.setTrackGain.mock.calls, ...engine.scheduleTrackGain.mock.calls].some(([id]) => id === 'unrelated')
-    ).toBe(false);
+    expect(subjectWrites(automated)[0]).toBeCloseTo(multiplier);
+    expect(engine.setTrackGain.mock.calls.filter(([id]) => id === 'subject')).toEqual([]);
+    expect(engine.scheduleTrackGain.mock.calls.filter(([id]) => id === 'subject')).toEqual([]);
+    expect(engine.setTrackVcaMultiplier.mock.calls.some(([id]) => id === 'unrelated')).toBe(false);
 }
 
 function clearRuntime(): void {
     engine.setTrackGain.mockClear();
+    engine.setTrackVcaMultiplier.mockClear();
     engine.scheduleTrackGain.mockClear();
 }
 
@@ -354,12 +353,12 @@ describe('Inspector VCA gestures through production Command and committed gain',
             expect(screen.getByRole('combobox', { name: 'VCA group' })).toHaveValue(groupId ?? '');
             expectRuntime(automated, kind === 'assign' ? 0.25 : 1);
             if (kind === 'assign') {
-                expect(engine.setTrackGain.mock.calls.filter(([id]) => id === 'static-peer')).toEqual([
-                    ['static-peer', 0.1],
+                expect(engine.setTrackVcaMultiplier.mock.calls.filter(([id]) => id === 'static-peer')).toEqual([
+                    ['static-peer', 0.25],
                 ]);
-                const peerWrites = engine.scheduleTrackGain.mock.calls.filter(([id]) => id === 'automated-peer');
-                expect(peerWrites).toHaveLength(1);
-                expect(peerWrites[0]?.[1]).toBeCloseTo(0.15);
+                expect(engine.setTrackVcaMultiplier.mock.calls.filter(([id]) => id === 'automated-peer')).toEqual([
+                    ['automated-peer', 0.25],
+                ]);
             }
             clearRuntime();
             await act(() => command.undo());

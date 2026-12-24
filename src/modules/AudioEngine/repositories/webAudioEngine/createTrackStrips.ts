@@ -41,8 +41,10 @@ export type TrackStrips = {
     setBusGain(busId: string, gain: number): void;
     getBusPeakLevel(busId: string): number;
     setTrackGain(trackId: string, gain: number): void;
+    setTrackVcaMultiplier(trackId: string, multiplier: number): void;
     setTrackPan(trackId: string, pan: number): void;
     scheduleTrackGain(trackId: string, gain: number, time: number): void;
+    scheduleTrackVcaMultiplier(trackId: string, multiplier: number, time: number): void;
     scheduleTrackPan(trackId: string, pan: number, time: number): void;
     cancelTrackAutomationRamps(): void;
     setTrackMute(trackId: string, muted: boolean): void;
@@ -418,8 +420,11 @@ export function createTrackStrips(ports: TrackStripsPorts): TrackStrips {
         setBusGain: (busId, gain) => busNodes.get(busId)?.setGain(gain),
         getBusPeakLevel: (busId) => busNodes.get(busId)?.getPeakLevel() ?? 0,
         setTrackGain: (trackId, gain) => trackNodes.get(trackId)?.setGain(gain),
+        setTrackVcaMultiplier: (trackId, multiplier) => trackNodes.get(trackId)?.setVcaMultiplier(multiplier),
         setTrackPan: (trackId, pan) => trackNodes.get(trackId)?.setPan(pan),
         scheduleTrackGain: (trackId, gain, time) => trackNodes.get(trackId)?.scheduleGainAutomation(gain, time),
+        scheduleTrackVcaMultiplier: (trackId, multiplier, time) =>
+            trackNodes.get(trackId)?.scheduleVcaMultiplierAutomation(multiplier, time),
         scheduleTrackPan: (trackId, pan, time) => trackNodes.get(trackId)?.schedulePanAutomation(pan, time),
         cancelTrackAutomationRamps: () => cancelTrackAutomationRamps(state),
         setTrackMute: (trackId, muted) => {

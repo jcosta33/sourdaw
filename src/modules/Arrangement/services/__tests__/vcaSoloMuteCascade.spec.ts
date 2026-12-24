@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const audioMocks = vi.hoisted(() => ({
     setTrackGain: vi.fn(),
+    setTrackVcaMultiplier: vi.fn(),
     setTrackMute: vi.fn(),
     setTrackSoloGate: vi.fn(),
     hostsPadOutputs: vi.fn(() => false),
@@ -17,6 +18,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     return {
         ...actual,
         setTrackGain: audioMocks.setTrackGain,
+        setTrackVcaMultiplier: audioMocks.setTrackVcaMultiplier,
         setTrackMute: audioMocks.setTrackMute,
         setTrackSoloGate: audioMocks.setTrackSoloGate,
         hostsPadOutputs: audioMocks.hostsPadOutputs,

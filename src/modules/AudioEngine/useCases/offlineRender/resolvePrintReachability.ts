@@ -41,6 +41,13 @@ export type ResolvePrintReachabilityInput = Readonly<{
      * bounce apply no such gate; the mixdown does.
      */
     isSoloGated?: (trackId: string) => boolean;
+    /**
+     * Effective mute predicate (defaults to `track.muted`). Mixdown supplies
+     * track mute OR active canonical VCA mute so a VCA-muted strip's post-fader
+     * output and post-fader sends do not count as contributing while its
+     * pre-fader sends still do.
+     */
+    isMuted?: (track: Track) => boolean;
 }>;
 
 /**
@@ -75,6 +82,7 @@ export function resolvePrintReachability({
     resolveOutputRoute,
     detectorRoutes,
     isSoloGated,
+    isMuted,
 }: ResolvePrintReachabilityInput): ReadonlySet<string> {
     const detectorTargetsBySourceId = new Map<string, Set<string>>();
     for (const route of detectorRoutes) {
@@ -90,7 +98,7 @@ export function resolvePrintReachability({
         if (soloGated) {
             tapClosed.add(track.id);
         }
-        if (soloGated || (honorMuted(track.id) && track.muted)) {
+        if (soloGated || (honorMuted(track.id) && (isMuted ? isMuted(track) : track.muted))) {
             silentOutput.add(track.id);
         }
     }

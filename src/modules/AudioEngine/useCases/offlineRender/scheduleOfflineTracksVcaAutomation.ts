@@ -1,0 +1,74 @@
+import { type Track } from '#/modules/Arrangement/stores';
+import { automationStore } from '#/modules/Automation/stores';
+
+import { type AutomationLane } from '../../models/AutomationViewTypes';
+import { type OfflinePpqEndpointProjector } from '../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
+import { getCompensationDelay } from '../latencyCompensation/compensation/getCompensationDelay';
+import { type LatencyCompensationInput } from '../latencyCompensation/compensation/LatencyCompensationInput';
+
+import { scheduleOfflineVcaAutomation } from './scheduleOfflineVcaAutomation';
+import { type OfflineTrackStrip } from './types';
+
+export type ScheduleOfflineTracksVcaAutomationInput = Readonly<{
+    projectTracks: readonly Track[];
+    tracks: readonly Track[];
+    trackStripsById: ReadonlyMap<string, OfflineTrackStrip>;
+    excludeTrackId?: string;
+    lanes?: readonly AutomationLane[];
+    latency?: LatencyCompensationInput;
+    durationSeconds: number;
+    defaultTempo: number;
+    changes: readonly { beat: number; tempo: number }[];
+    regionStartBeat?: number;
+    projectPpqEndpoints: OfflinePpqEndpointProjector;
+    sampleRate: number;
+}>;
+
+export function scheduleOfflineTracksVcaAutomation(input: ScheduleOfflineTracksVcaAutomationInput): void {
+    const {
+        projectTracks,
+        tracks,
+        trackStripsById,
+        excludeTrackId,
+        lanes = automationStore.value?.lanes ?? [],
+        latency,
+        durationSeconds,
+        defaultTempo,
+        changes,
+        regionStartBeat = 0,
+        projectPpqEndpoints,
+        sampleRate,
+    } = input;
+    if (lanes.length === 0 || !projectTracks.some((track) => track.kind === 'vca' && !track.disabled)) {
+        return;
+    }
+
+    const targetStrips = tracks.flatMap((track) => {
+        if (excludeTrackId !== undefined && track.id === excludeTrackId) {
+            return [];
+        }
+        const strip = trackStripsById.get(track.id);
+        if (!strip) {
+            return [];
+        }
+        return [
+            {
+                track,
+                strip,
+                compensationDelaySec: latency ? getCompensationDelay(track.id, undefined, undefined, latency) : 0,
+            },
+        ];
+    });
+    const projectBeatToSeconds = (beat: number): number =>
+        projectPpqEndpoints({ startPpq: beat, endPpq: beat, defaultTempo, sampleRate, changes }).startSeconds;
+    scheduleOfflineVcaAutomation({
+        projectTracks,
+        targetStrips,
+        lanes,
+        durationSeconds,
+        changes,
+        regionStartBeat,
+        projectBeatToSeconds,
+        sampleRate,
+    });
+}

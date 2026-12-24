@@ -74,7 +74,7 @@
  * one twice.
  */
 
-import { type Track } from '#/modules/Arrangement/stores';
+import { findActiveVcaTrack, type Track } from '#/modules/Arrangement/stores';
 import { automationStore } from '#/modules/Automation/stores';
 import { getAutomationLaneCeiling } from '#/modules/Automation/useCases';
 import { defaultTransportState, type TempoMapStoreState, transportStore } from '#/modules/Transport/stores';
@@ -119,6 +119,7 @@ import { projectNativeClipFade } from './projectNativeClipFade';
 import { projectNativeOfflineMidiCommands } from './projectNativeOfflineMidiCommands';
 import { projectOfflineAudioClipPlaybacks } from './projectOfflineAudioClipPlaybacks';
 import { projectStripAutomationWrites } from './projectStripAutomationWrites';
+import { projectVcaAutomationWrites } from './projectVcaAutomationWrites';
 import { readNativeOfflineHostedRuntime } from './readNativeOfflineHostedRuntime';
 import { readNativeOfflineMidiSource } from './readNativeOfflineMidiSource';
 import { renderTempoTimeline } from './renderTempoTimeline';
@@ -301,6 +302,7 @@ export async function renderOfflineWithNativeEngine(
     const regionStartBeat = 0;
     const regionStartSec = projectBeatToSeconds(regionStartBeat);
 
+    const allProjectTracks = input.projectTracks ?? input.captured?.renderContext.tracks?.tracks ?? renderableTracks;
     const busIds = new Set(renderableTracks.filter((track) => track.kind === 'bus').map((track) => track.id));
     const engineHostedStripIds = nativeEngineHostedStripIds(renderableTracks);
 
@@ -383,7 +385,8 @@ export async function renderOfflineWithNativeEngine(
         const compensationDelay = input.captured
             ? getCompensationDelay(track.id, undefined, engineHostedStripIds, input.captured.scheduling.latency)
             : getCompensationDelay(track.id, undefined, engineHostedStripIds);
-        const vcaMultiplier = vcaMultiplierByTrackId.get(track.id) ?? 1;
+        const activeVca = findActiveVcaTrack(track.vcaGroupId, allProjectTracks);
+        const vcaMultiplier = activeVca ? 1 : (vcaMultiplierByTrackId.get(track.id) ?? 1);
 
         const deviceEntries = nativeOfflineDeviceEntries(track, hostedRuntime);
         const refusedLane = nativeRefusedDeviceLane({
@@ -514,6 +517,28 @@ export async function renderOfflineWithNativeEngine(
             return programme;
         }
         programmeCommands.push(...programme.commands);
+    }
+
+    const vcaAutomation = projectVcaAutomationWrites({
+        vcaTracks: allProjectTracks.filter((track) => track.kind === 'vca' && !track.disabled),
+        lanes: automationLanes,
+        regionStartSeconds: regionStartSec,
+        durationSeconds,
+        changes,
+        projectBeatToSeconds,
+        sampleRate,
+        slewTickSeconds: automationSlewTickSecondsForGrain(
+            input.captured?.scheduling.scheduleGrainMs ??
+                transportStore.value?.scheduleGrainMs ??
+                defaultTransportState.scheduleGrainMs
+        ),
+        resolveLaneCeiling: getAutomationLaneCeiling,
+    });
+    if (vcaAutomation.outcome === 'declined') {
+        return { outcome: 'declined', reason: vcaAutomation.reason };
+    }
+    for (const { target, writes } of vcaAutomation.entries) {
+        programmeCommands.push(...writeCommands(target, writes));
     }
 
     // ── Apply and render ───────────────────────────────────────────────────

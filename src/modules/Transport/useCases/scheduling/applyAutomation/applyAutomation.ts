@@ -14,6 +14,7 @@ import {
     isDeviceCarriedByNativeSession,
     scheduleSendAutomation,
     scheduleTrackPan,
+    scheduleTrackVcaMultiplier,
     updateDeviceParam,
 } from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
@@ -24,7 +25,7 @@ import {
     resolveAutoMatchValue,
 } from '#/modules/Automation/useCases';
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
-import { fromStereoPan } from '#/utils/audioLevelLaw';
+import { dbToGain, fromStereoPan } from '#/utils/audioLevelLaw';
 import {
     getDeviceAutomationParameterId,
     resolveDeviceAutomationTargetIndex,
@@ -725,14 +726,26 @@ export function applyAutomation(currentBeat: number): Set<string> {
         // (scheduleAutomationOnParam); this closes the live half, on its own clock
         // per family.
         if (lane.parameterId === 'gain') {
-            scheduleComposedTrackGainAutomation({
-                trackId: lane.trackId,
-                vcaGroupId: track.vcaGroupId,
-                value,
-                minValue: lane.minValue,
-                time: now + compensationFor(lane.trackId),
-            });
-            gainAutomationTrackIds.add(lane.trackId);
+            if (track.kind === 'vca') {
+                if (!track.disabled) {
+                    const linearGain = lane.minValue < 0 ? dbToGain(value) : value;
+                    for (const member of tracks ?? []) {
+                        if (member.kind !== 'vca' && member.vcaGroupId === track.id) {
+                            scheduleTrackVcaMultiplier(member.id, linearGain, now + compensationFor(member.id));
+                        }
+                    }
+                    gainAutomationTrackIds.add(lane.trackId);
+                }
+            } else {
+                scheduleComposedTrackGainAutomation({
+                    trackId: lane.trackId,
+                    vcaGroupId: track.vcaGroupId,
+                    value,
+                    minValue: lane.minValue,
+                    time: now + compensationFor(lane.trackId),
+                });
+                gainAutomationTrackIds.add(lane.trackId);
+            }
         } else if (lane.parameterId === 'pan') {
             scheduleTrackPan(lane.trackId, fromStereoPan(value), now + compensationFor(lane.trackId));
         } else {

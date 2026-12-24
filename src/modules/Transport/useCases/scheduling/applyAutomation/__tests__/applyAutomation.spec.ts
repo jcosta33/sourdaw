@@ -432,7 +432,7 @@ describe('applyAutomation', () => {
             expect(getCompensationDelay).toHaveBeenCalledWith('track-1');
         });
 
-        it('composes the VCA multiplier into the gain write so a member lane scales with its group instead of nullifying it', () => {
+        it('writes the raw member gain to faderNode without folding VCA multiplier into the fader', () => {
             seedDeviceLane({ devices: [], laneParameterId: 'gain' });
             vi.mocked(getCurrentTime).mockReturnValue(2);
             vi.mocked(getCompensationDelay).mockReturnValue(0);
@@ -440,10 +440,9 @@ describe('applyAutomation', () => {
 
             applyAutomation(0);
 
-            // Composed 0.75 × 0.5 = 0.375, NOT the un-composed 0.75 the pre-fix path
-            // wrote (whose VCA our cancelScheduledValues would then have erased).
-            expect(scheduleTrackGain).toHaveBeenCalledWith('track-1', 0.375, 2);
-            expect(scheduleTrackGain).not.toHaveBeenCalledWith('track-1', 0.75, 2);
+            // VCA scaling lives on the dedicated post-fader `vcaGainNode`, so
+            // member gain automation drives `faderNode` with the raw lane gain.
+            expect(scheduleTrackGain).toHaveBeenCalledWith('track-1', 0.75, 2);
         });
 
         it('returns the gain-owned track ids so applyVcaGains defers to the composed write', () => {

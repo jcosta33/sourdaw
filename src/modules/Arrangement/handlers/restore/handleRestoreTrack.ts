@@ -1,4 +1,8 @@
-import { getTrackStrip, rearmCommittedTrackInputMonitoring } from '#/modules/AudioEngine/useCases';
+import {
+    getTrackStrip,
+    rearmCommittedTrackInputMonitoring,
+    setTrackVcaMultiplier as engineSetTrackVcaMultiplier,
+} from '#/modules/AudioEngine/useCases';
 import { restoreAutomationLanes, restoreTrackModulationReferences } from '#/modules/Automation/useCases';
 import { restoreMidiClipData } from '#/modules/MIDI/useCases';
 import { ensureBusStrip, restoreSidechainRoutes, wireSidechainRoutes } from '#/modules/Routing/useCases';
@@ -144,7 +148,13 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
                         }
                     });
                 }
-                if (restored.track.kind === 'vca' && (restored.track.muted || restored.track.soloed)) {
+                if (restored.track.kind === 'vca') {
+                    const multiplier = restored.track.disabled ? 1 : restored.track.gain;
+                    for (const member of tracks) {
+                        if (member.kind !== 'vca' && member.vcaGroupId === restored.track.id) {
+                            effects.push(() => engineSetTrackVcaMultiplier(member.id, multiplier));
+                        }
+                    }
                     effects.push(() => applySoloLogic());
                 }
                 effects.push(
@@ -183,7 +193,13 @@ export const handleRestoreTrack = createHandler<'restoreTrack'>({
                         }
                     });
                 }
-                if (committedTrack.kind === 'vca' && (committedTrack.muted || committedTrack.soloed)) {
+                if (committedTrack.kind === 'vca') {
+                    const multiplier = committedTrack.disabled ? 1 : committedTrack.gain;
+                    for (const member of committedState.tracks) {
+                        if (member.kind !== 'vca' && member.vcaGroupId === committedTrack.id) {
+                            effects.push(() => engineSetTrackVcaMultiplier(member.id, multiplier));
+                        }
+                    }
                     effects.push(() => applySoloLogic());
                 }
                 for (const patch of routingPatches) {

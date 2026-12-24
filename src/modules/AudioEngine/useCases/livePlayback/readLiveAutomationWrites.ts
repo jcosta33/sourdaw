@@ -54,7 +54,13 @@
  * never reads a type registry — binding one is exactly what this file is for.
  */
 
-import { deriveVcaMultiplier, getVcaGroupsState, type Track } from '#/modules/Arrangement/stores';
+import {
+    deriveVcaMultiplier,
+    findActiveVcaTrack,
+    getVcaGroupsState,
+    trackStore,
+    type Track,
+} from '#/modules/Arrangement/stores';
 import { automationStore } from '#/modules/Automation/stores';
 import { getAutomationLaneCeiling } from '#/modules/Automation/useCases';
 import { DEFAULT_TEMPO_BPM, defaultTransportState, tempoMapStore, transportStore } from '#/modules/Transport/stores';
@@ -116,13 +122,20 @@ export function readLiveAutomationWrites(input: ReadLiveAutomationWritesInput): 
     const projectBeatToSeconds = (beat: number): number =>
         projectPpqEndpoints({ startPpq: beat, endPpq: beat, defaultTempo, sampleRate, changes }).startSeconds;
 
+    const projectTracks = trackStore.value?.tracks ?? [];
     const vcaGroups = getVcaGroupsState();
     const vcaMultiplierByTrackId = new Map(
-        stripTracks.map((track): [string, number] => [
-            track.id,
-            deriveVcaMultiplier({ vcaGroupId: track.vcaGroupId, groups: vcaGroups }),
-        ])
+        stripTracks.map((track): [string, number] => {
+            const activeVca = findActiveVcaTrack(track.vcaGroupId, projectTracks);
+            return [
+                track.id,
+                activeVca
+                    ? 1
+                    : deriveVcaMultiplier({ vcaGroupId: track.vcaGroupId, groups: vcaGroups, tracks: projectTracks }),
+            ];
+        })
     );
+    const vcaTracks = projectTracks.filter((track) => track.kind === 'vca' && !track.disabled);
 
     const builtinAutomation = nativeBuiltinAutomation({ source: offlineDeviceParameterLawState, stripTracks });
     const builtin = builtinAutomation.law;
@@ -132,6 +145,7 @@ export function readLiveAutomationWrites(input: ReadLiveAutomationWritesInput): 
 
     const projected = projectLiveAutomationWrites({
         stripTracks,
+        vcaTracks,
         lanes: automationStore.value?.lanes ?? [],
         regionStartSeconds,
         regionEndSeconds,

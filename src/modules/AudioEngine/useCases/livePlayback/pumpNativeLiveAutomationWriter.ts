@@ -331,6 +331,9 @@ function ledgerGroup(slot: LiveAutomationWriterTarget): string {
     if (target.kind === 'track-send-level') {
         return `${target.kind}:${encodeURIComponent(target.trackId)}:${encodeURIComponent(target.busId)}`;
     }
+    if (target.kind === 'vca-fader') {
+        return `${target.kind}:${encodeURIComponent(target.vcaId)}`;
+    }
     return `${target.kind}:${encodeURIComponent(target.trackId)}`;
 }
 
@@ -663,6 +666,7 @@ function observeProjection(pass: LiveAutomationWriterPass): void {
         reference: inputs.readTargets(inputs.referenceSpan),
         loop: inputs.loopSpan ? inputs.readTargets(inputs.loopSpan) : null,
         strips: inputs.readStrips(),
+        vcas: inputs.readVcas?.() ?? new Map(),
         sendLevels: inputs.readSendLevels(),
     };
 }
@@ -711,6 +715,8 @@ function prepareRefresh(pass: LiveAutomationWriterPass, positionSeconds: number)
     const { controls, faders, submitted } = changedStripControls({
         before: pass.inputs.strips,
         after: projection.strips,
+        beforeVcas: pass.inputs.vcas,
+        afterVcas: projection.vcas,
         inherited: pass.inputs.inheritedStripControls ?? [],
         positionSeconds,
     });
@@ -720,6 +726,21 @@ function prepareRefresh(pass: LiveAutomationWriterPass, positionSeconds: number)
     }
     const { fresh, manualSends } = planNativeLiveSendTargetRefresh({ pass, projection, changed, positionSeconds });
     for (const target of changed.values()) {
+        if (target.kind === 'vca-fader') {
+            const existing = fresh.find((slot) => slot.target.kind === 'vca-fader' && slot.target.vcaId === target.vcaId);
+            if (!existing) {
+                const vca = projection.vcas?.get(target.vcaId);
+                if (vca) {
+                    fresh.push({
+                        target,
+                        writes: [{ shape: 'step', time: positionSeconds, value: vca.gain }],
+                        queued: [],
+                        cursor: 0,
+                    });
+                }
+            }
+            continue;
+        }
         if (target.kind !== 'track-fader') {
             continue;
         }
@@ -769,6 +790,9 @@ function commitProjection(pass: LiveAutomationWriterPass, refresh: Refresh, admi
     pass.loopTargets = refresh.working.loopTargets;
     pass.inputs.reference = projection.reference;
     pass.inputs.strips = projection.strips;
+    if (projection.vcas) {
+        pass.inputs.vcas = projection.vcas;
+    }
     // A removed send or a changed tap does not write to the installed edge.
     // Keep its last base in case project truth restores that edge mid-roll.
     pass.inputs.sendLevels = new Map([...pass.inputs.sendLevels, ...projection.sendLevels]);

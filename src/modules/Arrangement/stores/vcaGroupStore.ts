@@ -12,6 +12,8 @@ import { createStore } from '#/infra/store/createStore';
 import { createAutomergeStorage } from '#/infra/store/storage/createAutomergeStorage';
 import { type Store } from '#/infra/store/types';
 
+import { type Track } from '../models/Track';
+
 const DOC_PREFIX_ROOT = 'root';
 
 export type VcaGroup = {
@@ -148,25 +150,48 @@ export const vcaGroupStore: Store<VcaGroupState> = createStore<VcaGroupState>({
     sanitize: sanitizeVcaGroupState,
 });
 
+export function findActiveVcaTrack(
+    vcaGroupId: string | null | undefined,
+    tracks: readonly Track[] | undefined
+): Track | undefined {
+    if (!vcaGroupId || !tracks) {
+        return undefined;
+    }
+
+    return tracks.find((candidate) => candidate.kind === 'vca' && !candidate.disabled && candidate.id === vcaGroupId);
+}
+
 export type DeriveVcaMultiplierInput = {
     /** The track's `vcaGroupId`; `null`/`undefined` means it belongs to no group. */
     vcaGroupId: string | null | undefined;
     groups: readonly VcaGroup[];
+    /** Project tracks; when provided, canonical `kind === 'vca'` tracks take precedence over legacy `groups`. */
+    tracks?: readonly Track[];
 };
 
 /**
- * The plain gain multiplier a track's VCA group master contributes, or `1` when
- * the track is in no group (or names a group that no longer exists).
+ * The plain gain multiplier a track's VCA master contributes, or `1` when
+ * the track is in no group (or names a disabled/missing VCA).
  *
  * Kept as a pure derivation over explicit inputs rather than a store read so
  * both runtimes can share it: live resolves it through `getEffectiveGain`, and
  * the offline render — which cannot import Arrangement's use cases without
- * closing an import cycle — reads the group list and calls this directly. One
- * implementation, so a bounce cannot drift from what the mixer plays.
+ * closing an import cycle — reads the group/track lists and calls this directly.
+ * One implementation, so a bounce cannot drift from what the mixer plays.
  */
-export function deriveVcaMultiplier({ vcaGroupId, groups }: DeriveVcaMultiplierInput): number {
+export function deriveVcaMultiplier({ vcaGroupId, groups, tracks }: DeriveVcaMultiplierInput): number {
     if (!vcaGroupId) {
         return 1;
+    }
+
+    if (tracks) {
+        const vcaTrack = tracks.find((candidate) => candidate.kind === 'vca' && candidate.id === vcaGroupId);
+        if (vcaTrack) {
+            if (vcaTrack.disabled) {
+                return 1;
+            }
+            return Number.isFinite(vcaTrack.gain) && vcaTrack.gain >= 0 ? vcaTrack.gain : 1;
+        }
     }
 
     const group = groups.find((candidate) => candidate.id === vcaGroupId);

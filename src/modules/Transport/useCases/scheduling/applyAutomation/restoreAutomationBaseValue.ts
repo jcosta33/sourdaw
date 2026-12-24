@@ -1,6 +1,5 @@
-import { resolveEligibleDeviceWriteTarget } from '#/modules/Arrangement/stores';
+import { resolveEligibleDeviceWriteTarget, trackStore } from '#/modules/Arrangement/stores';
 import {
-    getEffectiveGain,
     getAutomationDeviceDescriptor,
     isDeviceParameterAutomatable,
     quantiseDeviceParameterValue,
@@ -9,6 +8,7 @@ import {
     scheduleSendAutomation,
     scheduleTrackGain,
     scheduleTrackPan,
+    scheduleTrackVcaMultiplier,
     updateDeviceParam,
 } from '#/modules/AudioEngine/useCases';
 import { getSendAutomationBusId } from '#/modules/Automation/useCases';
@@ -28,6 +28,8 @@ type RestoreTargetDevice = {
 };
 
 type RestoreTargetTrack = {
+    kind?: string;
+    disabled?: boolean;
     gain: number;
     pan: number;
     devices: RestoreTargetDevice[];
@@ -113,9 +115,18 @@ function deviceAcceptsAutomationParameter(
  */
 export function restoreAutomationBaseValue({ lane, track, landTime }: RestoreAutomationBaseValueInput): void {
     if (lane.parameterId === 'gain') {
-        // Compose the VCA multiplier exactly as the drive path does, so the
-        // restored fader matches what the fader alone would produce.
-        scheduleTrackGain(lane.trackId, getEffectiveGain(lane.trackId, track.gain), landTime);
+        if (track.kind === 'vca') {
+            const multiplier = track.disabled ? 1 : track.gain;
+            for (const member of trackStore.value?.tracks ?? []) {
+                if (member.kind !== 'vca' && member.vcaGroupId === lane.trackId) {
+                    scheduleTrackVcaMultiplier(member.id, multiplier, landTime);
+                }
+            }
+            return;
+        }
+        // Dedicated `vcaGainNode` applies VCA scaling post-fader, so the track
+        // fader restores its own raw base gain directly.
+        scheduleTrackGain(lane.trackId, track.gain, landTime);
         return;
     }
 

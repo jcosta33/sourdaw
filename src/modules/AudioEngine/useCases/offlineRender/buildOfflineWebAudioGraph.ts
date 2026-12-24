@@ -1,4 +1,4 @@
-import { type Track } from '#/modules/Arrangement/stores';
+import { findActiveVcaTrack, type Track } from '#/modules/Arrangement/stores';
 import { automationSlewTickSecondsForGrain } from '#/utils/automationSlew';
 import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
 
@@ -9,6 +9,7 @@ import { getCompensationDelay } from '../latencyCompensation/compensation/getCom
 import { getSidechainKeyDelay } from '../latencyCompensation/compensation/getSidechainKeyDelay';
 import { type LatencyCompensationInput } from '../latencyCompensation/compensation/LatencyCompensationInput';
 
+import { buildActiveVcaTrackCommands } from './buildActiveVcaTrackCommands';
 import { type captureOfflineRenderInput } from './captureOfflineRenderInput';
 import { checkCancel } from './checkCancel';
 import { collectDisabledOutputSinks } from './collectDisabledOutputSinks';
@@ -241,7 +242,7 @@ function scheduleMovingAdjustmentCurves({
             trackPanNode: strip.panNode,
             baseGain: track.gain,
             basePan: track.pan,
-            vcaMultiplier: vcaMultiplierByTrackId.get(track.id) ?? 1,
+            vcaMultiplier: 1,
             durationSeconds,
             regionStartBeat: 0,
             tickSeconds,
@@ -312,9 +313,16 @@ async function createRenderableStrips({
     abortSignal?: AbortSignal;
 }): Promise<void> {
     const { allRenderableTracks, contributingTrackIds, soloGatedByTrackId, vcaMultiplierByTrackId } = plan;
+    const projectTracks = plan.renderContext.tracks?.tracks ?? [];
+    const vcaCommands = buildActiveVcaTrackCommands(projectTracks, allRenderableTracks);
+    if (vcaCommands.length > 0) {
+        const vcaResult = await backend.apply({ schemaVersion: 1, commands: vcaCommands });
+        assertBatchApplied(vcaResult, 'register VCA tracks');
+    }
     for (const track of allRenderableTracks) {
         checkCancel(abortSignal);
-        const vcaMultiplier = vcaMultiplierByTrackId.get(track.id) ?? 1;
+        const activeVca = findActiveVcaTrack(track.vcaGroupId, projectTracks);
+        const vcaMultiplier = activeVca ? 1 : (vcaMultiplierByTrackId.get(track.id) ?? 1);
         // Match live solo-in-place at the same topology point: closing the
         // strip's pre-fader tap also silences audio routed into this strip.
         const composition = compositionsByTrackId.get(track.id);
@@ -328,6 +336,9 @@ async function createRenderableStrips({
             muted: track.muted,
             soloGated: soloGatedByTrackId.get(track.id) ?? false,
             vcaMultiplier,
+            ...(track.soloed ? { soloed: true } : {}),
+            ...(track.soloSafe ? { soloSafe: true } : {}),
+            ...(activeVca ? { vcaId: activeVca.id } : {}),
         };
         const common = {
             name: track.name,

@@ -1274,6 +1274,11 @@ describe('live store edits on the existing writer pass', () => {
                 target: { kind: 'track-solo-gate', trackId: STRIP_ID },
                 write: { shape: 'step', time: 0.02, value: 0 },
             },
+            {
+                kind: 'set-strip-solo',
+                trackId: 'other',
+                soloed: true,
+            },
         ]);
         trackStore.set({ tracks: [{ ...first, muted: true }, other], selectedTrackId: null, ghostClips: [] });
         await pump();
@@ -1287,6 +1292,11 @@ describe('live store edits on the existing writer pass', () => {
                 kind: 'write-parameter',
                 target: { kind: 'track-mute-gate', trackId: STRIP_ID },
                 write: { shape: 'step', time: 0.02, value: 0 },
+            },
+            {
+                kind: 'set-strip-solo',
+                trackId: 'other',
+                soloed: false,
             },
         ]);
         expect(nativeLiveAutomationWriter.pass?.targets).toEqual([]);
@@ -1870,6 +1880,9 @@ describe('live store edits on the existing writer pass', () => {
                     gain: 1.5,
                     muted: false,
                     soloGated: false,
+                    soloed: false,
+                    soloSafe: false,
+                    vcaId: null,
                 });
                 expect(successor.targets).toContain(unrelated);
                 expect(unrelated.cursor).toBe(normalRearmWrites.length);
@@ -1928,6 +1941,9 @@ describe('live store edits on the existing writer pass', () => {
                 gain: 0.8,
                 muted: false,
                 soloGated: true,
+                soloed: false,
+                soloSafe: false,
+                vcaId: null,
             });
 
             await executeAppAction({ type: 'disableTrack', payload: { trackId: STRIP_ID, disabled: true } });
@@ -1951,6 +1967,9 @@ describe('live store edits on the existing writer pass', () => {
                 gain: 0.8,
                 muted: true,
                 soloGated: true,
+                soloed: false,
+                soloSafe: false,
+                vcaId: null,
             });
 
             rearmNativeLiveAutomationWriterInPlace({ positionSeconds: 0.02, provenAfterBatch: 11 });
@@ -1961,6 +1980,9 @@ describe('live store edits on the existing writer pass', () => {
                 gain: 0.8,
                 muted: true,
                 soloGated: true,
+                soloed: false,
+                soloSafe: false,
+                vcaId: null,
             });
         } finally {
             muteOutput.mockRestore();

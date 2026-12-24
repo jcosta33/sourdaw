@@ -155,13 +155,23 @@ type AutomationSpan = Readonly<{
     clipsAtEnd: boolean;
     wrapsOverhang: boolean;
 }>;
-type StripValues = Readonly<{ multiplier: number; gain: number; muted: boolean; soloGated: boolean }>;
+type StripValues = Readonly<{
+    multiplier: number;
+    gain: number;
+    muted: boolean;
+    soloGated: boolean;
+    soloed?: boolean;
+    soloSafe?: boolean;
+    vcaId?: string | null;
+}>;
+type VcaValues = Readonly<{ name: string; gain: number; muted: boolean; soloed: boolean }>;
 type SendLevels = ReadonlyMap<AudioGraphAddSendCommand, number>;
 type InputProjection = Readonly<{
     revision: number;
     reference: LiveAutomationWriterTarget[];
     loop: LiveAutomationWriterTarget[] | null;
     strips: ReadonlyMap<string, StripValues>;
+    vcas?: ReadonlyMap<string, VcaValues>;
     sendLevels: SendLevels;
 }>;
 
@@ -184,8 +194,10 @@ export type LiveAutomationWriterPass = {
         loopSpan: AutomationSpan | null;
         reference: LiveAutomationWriterTarget[];
         strips: ReadonlyMap<string, StripValues>;
+        vcas?: ReadonlyMap<string, VcaValues>;
         readTargets: (span: AutomationSpan) => LiveAutomationWriterTarget[];
         readStrips: () => ReadonlyMap<string, StripValues>;
+        readVcas?: () => ReadonlyMap<string, VcaValues>;
         sendLevels: SendLevels;
         readSendLevels: () => SendLevels;
         pending: InputProjection | null;
@@ -193,7 +205,7 @@ export type LiveAutomationWriterPass = {
         /** Submitted controls may land after re-arm, even when their values have reverted. */
         inheritedStripControls?: readonly Readonly<{
             trackId: string;
-            control: 'multiplier' | 'muted' | 'soloGated';
+            control: 'multiplier' | 'muted' | 'soloGated' | 'vcaId' | 'soloed' | 'soloSafe';
         }>[];
         observers: (() => void)[];
     };

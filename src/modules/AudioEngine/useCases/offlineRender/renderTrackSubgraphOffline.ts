@@ -37,6 +37,7 @@ import { resolveHistoryAwareRenderContext } from './resolveHistoryAwareRenderCon
 import { resolveMuteHonoringTrackIds } from './resolveMuteHonoringTrackIds';
 import { resolvePrintReachability } from './resolvePrintReachability';
 import { scheduleOfflineAdjustmentCurves } from './scheduleOfflineAdjustmentCurves';
+import { scheduleOfflineTracksVcaAutomation } from './scheduleOfflineTracksVcaAutomation';
 import { schedulePendingSuspends } from './schedulePendingSuspends';
 import { scheduleTrackClips } from './scheduleTrackClips';
 import { type OfflineScheduleTally, type OfflineTrackStrip, type PendingWorkletEvent } from './types';
@@ -378,6 +379,7 @@ export async function renderTrackSubgraphOffline({
                         track,
                         isTarget: track.id === targetTrackId,
                         groups: vcaGroups,
+                        tracks: captured?.projectTracks ?? trackStore.value?.tracks,
                         includeTargetVca,
                     }),
                     contributesAudio: contributingTrackIds.has(track.id),
@@ -475,12 +477,7 @@ export async function renderTrackSubgraphOffline({
                 trackPanNode: strip.panNode,
                 baseGain: track.gain,
                 basePan: track.pan,
-                vcaMultiplier: resolveContributorVcaMultiplier({
-                    track,
-                    isTarget: track.id === targetTrackId,
-                    groups: vcaGroups,
-                    includeTargetVca,
-                }),
+                vcaMultiplier: 1,
                 durationSeconds,
                 regionStartBeat: renderStartBeat,
                 tickSeconds: adjustmentTickSeconds,
@@ -543,18 +540,20 @@ export async function renderTrackSubgraphOffline({
                 // Device lanes are untouched — the chain is bypassed at replay, so
                 // their moves exist only if they are in the samples.
                 includeMixerAutomation: !(track.id === targetTrackId && targetMixer === 'keepLive'),
-                // Same rule the strip was seeded with, so a gain lane on an upstream
-                // contributor rides its group instead of nullifying it.
-                vcaMultiplier: resolveContributorVcaMultiplier({
-                    track,
-                    isTarget: track.id === targetTrackId,
-                    groups: vcaGroups,
-                    includeTargetVca,
-                }),
+                // Dedicated `vcaGainNode` sits in series after `faderNode`, so
+                // the member's gain lane drives `faderNode` directly.
+                vcaMultiplier: 1,
                 tally,
                 abortSignal,
             });
         }
+
+        scheduleOfflineTracksVcaAutomation({
+            projectTracks: captured?.projectTracks ?? trackStore.value?.tracks ?? [],
+            tracks: renderTracks, trackStripsById, excludeTrackId: includeTargetVca ? undefined : targetTrackId,
+            lanes: captured?.scheduling.automationLanes, latency, durationSeconds, defaultTempo, changes,
+            regionStartBeat: renderStartBeat, projectPpqEndpoints, sampleRate,
+        });
 
         onScheduled?.(tally);
 

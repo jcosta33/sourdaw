@@ -87,6 +87,7 @@ import {
     type StripAutomationDeviceEntry,
     type StripAutomationWritesInput,
 } from '../offlineRender/projectStripAutomationWrites';
+import { projectVcaAutomationWrites } from '../offlineRender/projectVcaAutomationWrites';
 
 import { admittedSendBusIds } from './admittedSendBusIds';
 import { nativeBuiltinBody } from './nativeBuiltinBodies';
@@ -111,6 +112,8 @@ export type LiveAutomationWrites = Readonly<{
 export type LiveAutomationWritesInput = Readonly<{
     /** Every strip this session builds, in project order — tracks and buses alike, matching the mixer state `projectLiveGraphTopology` gives both. */
     stripTracks: readonly Track[];
+    /** Active canonical `kind === 'vca'` tracks whose `gain` automation lanes project onto `vca-fader` targets. */
+    vcaTracks?: readonly Track[];
     lanes: readonly AutomationLane[];
     /** The absolute-time window lane B's writer is about to schedule into. */
     regionStartSeconds: number;
@@ -212,6 +215,7 @@ function collectExcludedDeviceLanes(options: CollectExcludedDeviceLanesOptions):
 export function projectLiveAutomationWrites(input: LiveAutomationWritesInput): LiveAutomationWrites {
     const {
         stripTracks,
+        vcaTracks = [],
         lanes,
         regionStartSeconds,
         regionEndSeconds,
@@ -287,6 +291,34 @@ export function projectLiveAutomationWrites(input: LiveAutomationWritesInput): L
                 target: entry.target,
                 writes: entry.writes.map((write) => offsetWrite(write, regionStartSeconds)),
             });
+        }
+    }
+
+    if (vcaTracks.length > 0) {
+        const vcaProjected = projectVcaAutomationWrites({
+            vcaTracks,
+            lanes,
+            regionStartSeconds,
+            durationSeconds,
+            changes,
+            projectBeatToSeconds,
+            sampleRate,
+            slewTickSeconds,
+            resolveLaneCeiling,
+        });
+        if (vcaProjected.outcome === 'declined') {
+            exclusions.push({
+                stripId: vcaProjected.trackId,
+                subjectId: vcaProjected.trackId,
+                reason: vcaProjected.reason,
+            });
+        } else {
+            for (const entry of vcaProjected.entries) {
+                entries.push({
+                    target: entry.target,
+                    writes: entry.writes.map((write) => offsetWrite(write, regionStartSeconds)),
+                });
+            }
         }
     }
 

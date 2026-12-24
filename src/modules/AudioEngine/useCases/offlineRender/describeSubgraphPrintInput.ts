@@ -44,7 +44,12 @@ function describeTrack({ track, input, describeTrackContent }: DescribeTrackInpu
     return {
         ...omitVcaGroupId(read),
         content: describeTrackContent({ clips, devices }),
-        vcaMultiplier: resolveContributorVcaMultiplier({ track, isTarget, groups: [...input.vcaGroups] }),
+        vcaMultiplier: resolveContributorVcaMultiplier({
+            track,
+            isTarget,
+            groups: [...input.vcaGroups],
+            tracks: input.tracks,
+        }),
     };
 }
 

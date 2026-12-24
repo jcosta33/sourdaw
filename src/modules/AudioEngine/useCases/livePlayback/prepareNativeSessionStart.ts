@@ -103,7 +103,7 @@ function readSessionTopology(monitor: LiveGraphMonitorMode): Readonly<{
         vcaMultiplierByTrackId: new Map(
             stripTracks.map((track): [string, number] => [
                 track.id,
-                deriveVcaMultiplier({ vcaGroupId: track.vcaGroupId, groups: vcaGroups }),
+                deriveVcaMultiplier({ vcaGroupId: track.vcaGroupId, groups: vcaGroups, tracks: projectTracks }),
             ])
         ),
         attachedInstanceIds: readAttachedEngineInstanceIds(),

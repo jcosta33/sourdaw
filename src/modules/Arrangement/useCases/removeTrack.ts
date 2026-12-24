@@ -5,6 +5,7 @@ import {
     removeBusStrip,
     removeTrackStrip,
     setTrackOutput,
+    setTrackVcaMultiplier as engineSetTrackVcaMultiplier,
     stopTrackInputMonitoring,
 } from '#/modules/AudioEngine/useCases';
 import { removeAutomationLanesForTrack } from '#/modules/Automation/useCases';
@@ -108,7 +109,13 @@ export const removeTrack = inject({ eventBus: ArrangementEventBus })(
                 remainingTracks: survivors,
             });
             let tracks = routedTracks;
+            const formerMemberIds: string[] = [];
             if (removedTrack.kind === 'vca') {
+                for (const candidate of routedTracks) {
+                    if (candidate.vcaGroupId === trackId) {
+                        formerMemberIds.push(candidate.id);
+                    }
+                }
                 tracks = routedTracks.map((candidate) =>
                     candidate.vcaGroupId === trackId ? { ...candidate, vcaGroupId: null } : candidate
                 );
@@ -174,7 +181,13 @@ export const removeTrack = inject({ eventBus: ArrangementEventBus })(
                     effects.push(() => setTrackOutput(repointed.trackId, repointed.outputId));
                 }
                 effects.push(() => refreshToasterPadBindings(tracks, removedTrack.parentId));
-                if (removedTrack.kind === 'vca' && (removedTrack.muted || removedTrack.soloed)) {
+                for (const memberId of formerMemberIds) {
+                    effects.push(() => engineSetTrackVcaMultiplier(memberId, 1));
+                }
+                if (
+                    removedTrack.kind === 'vca' &&
+                    (formerMemberIds.length > 0 || removedTrack.muted || removedTrack.soloed)
+                ) {
                     effects.push(() => applySoloLogic());
                 }
                 if (!options.suppressRemovedEvent) {
