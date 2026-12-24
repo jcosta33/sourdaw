@@ -86,6 +86,29 @@ describe('Toaster views', () => {
         expect(screen.getByTestId('toaster-pad-0')).toBe(pad);
     });
 
+    it('switches views without changing the instrument or writing a parameter', () => {
+        renderPanel();
+        const before = toasterStore.value?.[DEVICE_ID];
+
+        press('Mixer');
+        press('Kits');
+        press('Pattern');
+
+        expect(toasterStore.value?.[DEVICE_ID]).toBe(before);
+        expect(mocks.setToasterPadParam).not.toHaveBeenCalled();
+        expect(mocks.selectToasterFactoryKit).not.toHaveBeenCalled();
+    });
+
+    it('writes a keyboard step on Crunch to the pad drive when the kit has circuit crunch', () => {
+        renderPanel();
+        act(() => updateKit(DEVICE_ID, { circuitCrunch: true }));
+        const knob = screen.getByRole('slider', { name: 'Crunch' });
+
+        fireEvent.keyDown(knob, { key: 'ArrowUp' });
+
+        expect(mocks.setToasterPadParam).toHaveBeenCalledWith(DEVICE_ID, 0, 'drive', expect.any(Number));
+    });
+
     it('shows the kit shelf while the Kits key is pressed, with neither view pressed', () => {
         renderPanel();
         expect(screen.queryByRole('textbox', { name: 'Search Toaster kits' })).not.toBeInTheDocument();
@@ -136,6 +159,22 @@ describe('Toaster views', () => {
         expect(mocks.selectMorphSourcePattern).toHaveBeenLastCalledWith(DEVICE_ID, 'B1');
         press('Next pattern');
         expect(mocks.selectMorphSourcePattern).toHaveBeenLastCalledWith(DEVICE_ID, 'B1');
+    });
+
+    it('keeps a long pattern name whole for a screen reader and in the morph target list', () => {
+        const longName = 'Breakbeat with ghost notes';
+        renderPanel();
+        const [first] = createDefaultKit().patterns;
+        if (!first) {
+            throw new Error('The default kit has a pattern');
+        }
+
+        act(() => updateKit(DEVICE_ID, { patterns: [{ ...first, name: longName }] }));
+
+        const picker = screen.getByRole('group', { name: 'Active pattern' });
+        expect(within(picker).getByText(longName)).toHaveAttribute('aria-live', 'polite');
+        const target = screen.getByRole('combobox', { name: 'Morph B target' });
+        expect(within(target).getByRole('option', { name: `${longName} (selected for editing)` })).toBeDisabled();
     });
 
     it('puts a pattern that could not be selected on the one message line', async () => {
