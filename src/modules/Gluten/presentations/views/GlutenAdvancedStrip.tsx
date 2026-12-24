@@ -1,7 +1,5 @@
 import { type ReactElement } from 'react';
 
-import { cn } from '#/utils/Styles/cn';
-
 import { GLUTEN_PARAM_IDS } from '../../models/GlutenParamIds';
 import { OVERSAMPLING_FACTORS, type GlutenPatch, type GlutenTopology } from '../../models/GlutenPatch';
 import { setGlutenParamWithAudio } from '../../useCases/glutenParamBridge/setGlutenParamWithAudio';
@@ -33,7 +31,6 @@ const OVERSAMPLING_OPTIONS = OVERSAMPLING_FACTORS.map((factor) => ({ value: fact
 
 /** How finely the audio is worked, how far ahead the detector looks and each running type's own controls. */
 export const GlutenAdvancedStrip = ({ deviceId, patch }: { deviceId: string; patch: GlutenPatch }): ReactElement => {
-    const oversamplingGate = gateFor(patch, GLUTEN_PARAM_IDS.oversampling, 'Oversampling');
     const stages = characterStagesFor(patch);
 
     return (
@@ -48,17 +45,11 @@ export const GlutenAdvancedStrip = ({ deviceId, patch }: { deviceId: string; pat
                             onChoose={(factor) =>
                                 setGlutenParamWithAudio(deviceId, GLUTEN_PARAM_IDS.oversampling, factor)
                             }
-                            gate={oversamplingGate}
+                            gate={gateFor(patch, GLUTEN_PARAM_IDS.oversampling, 'Oversampling')}
                         />
                     </GlutenKeyPlace>
                     {/* On one line with the knobs' names. The keys' group already says it. */}
-                    <span
-                        aria-hidden="true"
-                        className={cn(
-                            'mt-3 text-[11px] leading-[13px] text-text-tertiary',
-                            oversamplingGate.isInert && 'opacity-45'
-                        )}
-                    >
+                    <span aria-hidden="true" className="mt-3 text-[11px] leading-[13px] text-text-tertiary">
                         Oversampling
                     </span>
                 </div>

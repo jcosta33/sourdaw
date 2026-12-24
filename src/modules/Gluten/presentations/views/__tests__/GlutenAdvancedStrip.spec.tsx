@@ -153,6 +153,12 @@ describe('the Advanced knobs', () => {
         expect(within(knob('VCA type').parentElement ?? document.body).getByText('2')).toBeInTheDocument();
     });
 
+    it('say Color as it is printed', () => {
+        renderAdvanced({ topology: VCA, vcaCharacter: 0.01 });
+
+        expect(knob('Color')).toHaveAttribute('aria-valuetext', '0.010');
+    });
+
     it.each(KNOBS)('lets $name be heard while dragged and saves it once on release', async (row) => {
         renderAdvanced({ topology: row.type, [row.param]: row.from });
         const control = knob(row.name);
@@ -247,6 +253,27 @@ describe('a control no stage hears', () => {
             await expectOnlyALaterWrite();
         }
     );
+});
+
+// jsdom applies no stylesheet, so the classes are what say which parts fade.
+describe('printed words beside refused keys', () => {
+    it.each([
+        ['Oversampling', { topology: VCA }, 'Oversampling', '1×'],
+        ['the release times', { topology: VCA, blendTopology: DIODE, blendAmount: 0 }, /^Fixed/u, 'Recovery 1'],
+        ['Recovery', { topology: VCA, blendTopology: DIODE, blendAmount: 0 }, 'Recovery', 'Recovery 1'],
+    ])('keep %s readable', (_words, patch, text, keyName) => {
+        renderAdvanced(patch);
+
+        expect(key(keyName)).toHaveAttribute('aria-disabled', 'true');
+        expect(key(keyName)).toHaveClass('aria-disabled:opacity-45');
+        expect(screen.getByText(text, { selector: 'p, span:not(.sr-only)' })).not.toHaveClass('opacity-45');
+    });
+
+    it('print Recovery once before its keys', () => {
+        renderAdvanced({ topology: DIODE });
+
+        expect(screen.getByText('Recovery', { selector: 'span' })).toHaveAttribute('aria-hidden', 'true');
+    });
 });
 
 describe('the Character stages', () => {
