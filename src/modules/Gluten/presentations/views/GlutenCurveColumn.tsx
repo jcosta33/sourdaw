@@ -56,14 +56,19 @@ const CurveKnob = ({
     </GlutenControlReason>
 );
 
-/** The overview's curve, with the three settings that shape it directly under it. */
+/** The overview's curve, with the three settings that shape it under it or beside it. */
 export const GlutenCurveColumn = ({ deviceId, patch }: { deviceId: string; patch: GlutenPatch }): ReactElement => {
     const ratioRange = glutenRatioRange(patch.topology);
     const ratio = clampToRange(patch.ratio, ratioRange);
     const ratioGate = gateFor(patch, GLUTEN_PARAM_IDS.ratio, 'Ratio');
 
     return (
-        <section aria-label="Curve" className="flex w-full max-w-[362px] shrink-0 flex-col gap-8 @[46rem]:w-[362px]">
+        // Between one and two panel columns the knobs take the room beside the screen. The screen's track takes its
+        // share first, so it can later be given more without moving anything else.
+        <section
+            aria-label="Curve"
+            className="grid w-full max-w-[362px] shrink-0 grid-cols-1 gap-8 @[34.5rem]:max-w-none @[34.5rem]:grid-cols-[minmax(0,362px)_minmax(max-content,1fr)] @[34.5rem]:gap-0 @[46rem]:w-[362px] @[46rem]:max-w-[362px] @[46rem]:grid-cols-1 @[46rem]:gap-8"
+        >
             <GlutenCurve
                 settings={patch}
                 onThresholdChange={(value, isTransient) =>
@@ -72,7 +77,7 @@ export const GlutenCurveColumn = ({ deviceId, patch }: { deviceId: string; patch
             >
                 <GlutenLevelDot deviceId={deviceId} settings={patch} />
             </GlutenCurve>
-            <div className="grid grid-cols-3">
+            <div className="grid grid-cols-3 @[34.5rem]:grid-cols-1 @[34.5rem]:content-between @[34.5rem]:px-6 @[46rem]:grid-cols-3 @[46rem]:content-normal @[46rem]:px-0">
                 <CurveKnob
                     deviceId={deviceId}
                     param={GLUTEN_PARAM_IDS.threshold}

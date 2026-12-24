@@ -133,6 +133,39 @@ describe('GlutenPanel', () => {
         ]);
     });
 
+    // jsdom lays nothing out, so this holds the container classes that place the knobs.
+    it('stands the knobs beside the screen between one column and two, from the same tree', () => {
+        render(<GlutenPanel deviceId={DEVICE_ID} />);
+        const column = screen.getByRole('region', { name: 'Curve' });
+        const screenBox = within(column).getByRole('img', { name: 'Gluten compressor transfer curve' }).parentElement;
+        const knobs = column.lastElementChild;
+
+        expect(column.firstElementChild).toBe(screenBox);
+        expect(column.childElementCount).toBe(2);
+        expect(column).toHaveClass(
+            'grid',
+            'grid-cols-1',
+            '@[34.5rem]:grid-cols-[minmax(0,362px)_minmax(max-content,1fr)]',
+            '@[34.5rem]:max-w-none',
+            '@[46rem]:grid-cols-1',
+            '@[46rem]:w-[362px]'
+        );
+        expect(knobs).toHaveClass(
+            'grid-cols-3',
+            '@[34.5rem]:grid-cols-1',
+            '@[34.5rem]:content-between',
+            '@[34.5rem]:px-6',
+            '@[46rem]:grid-cols-3',
+            '@[46rem]:content-normal',
+            '@[46rem]:px-0'
+        );
+        expect(
+            within(column)
+                .getAllByRole('slider')
+                .map((knob) => knobs?.contains(knob))
+        ).toEqual([true, true, true]);
+    });
+
     it('reads the knee as a width without a sign, and the threshold as a level', () => {
         render(<GlutenPanel deviceId={DEVICE_ID} />);
 

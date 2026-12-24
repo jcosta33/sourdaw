@@ -26,6 +26,9 @@ export const GlutenControlReason = ({ reason, children }: GlutenControlReasonPro
     const reasonId = useId();
     const [isOpen, setIsOpen] = useState(false);
     const pressedWith = useRef('');
+    // The device window the control stands in, which the tooltip must not reach out of.
+    const [reasonNode, setReasonNode] = useState<HTMLSpanElement | null>(null);
+    const deviceWindow = reasonNode?.closest('[role="dialog"]') ?? null;
 
     return (
         <Tooltip open={isOpen} onOpenChange={setIsOpen}>
@@ -47,10 +50,12 @@ export const GlutenControlReason = ({ reason, children }: GlutenControlReasonPro
             </TooltipTrigger>
             {reason === null ? null : (
                 <>
-                    <span id={reasonId} hidden>
+                    <span ref={setReasonNode} id={reasonId} hidden>
                         {reason}
                     </span>
-                    <TooltipContent>{reason}</TooltipContent>
+                    <TooltipContent collisionBoundary={deviceWindow} collisionPadding={8}>
+                        {reason}
+                    </TooltipContent>
                 </>
             )}
         </Tooltip>
