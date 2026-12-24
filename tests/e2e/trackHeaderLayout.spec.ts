@@ -154,10 +154,25 @@ async function hitArea(control: Locator) {
             x + half <= row.right + 0.5 &&
             y - halfHigh >= row.top - 0.5 &&
             y + halfHigh <= (edge?.top ?? row.bottom) + 0.5;
+        const name = element.closest('.track-row-name')?.getBoundingClientRect();
+        const clippedByName = name !== undefined && (left < name.left - 0.5 || right > name.right + 0.5);
         const holder = element.closest('[data-rest]') ?? element;
         const opacity = [element, holder].map((drawn) => getComputedStyle(drawn).opacity);
         const holderWidth = holder.getBoundingClientRect().width;
-        return { left, right, top, bottom, width, holderWidth, centreHit, pressAreaHit, anyHit, insideRow, opacity };
+        return {
+            left,
+            right,
+            top,
+            bottom,
+            width,
+            holderWidth,
+            clippedByName,
+            centreHit,
+            pressAreaHit,
+            anyHit,
+            insideRow,
+            opacity,
+        };
     });
 }
 
@@ -169,7 +184,8 @@ async function expectKeyTargets(row: Locator): Promise<void> {
     const centres: number[] = [];
     for (const key of await row.locator(ROW_KEYS).all()) {
         const target = await hitArea(key);
-        if (target.width === 0 || target.holderWidth === 0 || target.opacity.includes('0')) {
+        // A badge the name's box cuts short is not a whole key.
+        if (target.width === 0 || target.holderWidth === 0 || target.clippedByName || target.opacity.includes('0')) {
             continue;
         }
         const name = (await key.getAttribute('aria-label')) ?? 'a key';
@@ -784,6 +800,7 @@ for (const scale of [100, 125]) {
             await midi.click({ position: { x: 8, y: 8 } });
             await audio.scrollIntoViewIfNeeded();
             await pointAway(app);
+            await expectDrawnKey(badge, true, 'the badge takes its whole square where it has room');
             await audio.focus();
             await page.keyboard.press('Tab');
             await expectKeyboardFocus(badge);

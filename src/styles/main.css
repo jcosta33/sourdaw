@@ -766,11 +766,6 @@
     padding-bottom: clamp(0px, calc(33px - var(--track-row-height)), 4px);
 }
 
-/* The badges' share of the name clips them, though not the square they are pressed over. */
-.track-row-channel .track-row-name button {
-    overflow-clip-margin: 2px;
-}
-
 /* An arrangement row whose content is under 197px holds its controls on one line of its own order.
  * That is the first width where a wide row fits them all, beside 14px of strip and gap: a 20px name,
  * the variation, monitor, arm and More keys at 24px each, M and S at 28px each and the meter at 11px.
@@ -828,13 +823,14 @@
         opacity: var(--track-name-opacity, 1);
     }
 
-    /* The name keeps its width and the badges after it clip; a focused badge stays whole. */
+    /* The name keeps its width and the badges after it clip; a focused badge stays whole. A badge button
+     * keeps its size for the name's box to clip: a clip of its own would round off its press area. */
     .track-row-channel .track-row-name > :is([data-track-name], input) {
         order: -1;
         min-width: var(--track-name-min, 20px);
     }
 
-    .track-row-channel .track-row-name > :not([data-track-name], input, :focus-visible) {
+    .track-row-channel .track-row-name > :not([data-track-name], input, button, :focus-visible) {
         flex-shrink: 1;
         min-width: 0;
         overflow: clip;

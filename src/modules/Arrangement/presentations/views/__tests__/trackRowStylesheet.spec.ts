@@ -138,6 +138,21 @@ describe('track row rules in main.css', () => {
         expect(declared).toEqual(expect.arrayContaining(['--track-name-min: 0px', 'display: block']));
     });
 
+    it('leaves a narrow row’s badge button its size, so no clip of its own rounds off its press area', () => {
+        const clipsNameParts = rulesNaming('.track-row-channel').filter((rule) =>
+            rule.selector.includes('.track-row-name >')
+        );
+
+        expect(clipsNameParts.map((rule) => rule.selector.replace(/\s+/gu, ' '))).toContainEqual(
+            expect.stringContaining(':not([data-track-name], input, button, :focus-visible)')
+        );
+        expect(
+            rulesNaming('.track-row-name').flatMap((rule) =>
+                rule.declarations.filter(({ property }) => property === 'overflow-clip-margin')
+            )
+        ).toEqual([]);
+    });
+
     it('draws the controls for keyboard focus anywhere in a row, whatever the pointer', () => {
         const focused = rulesNaming('.track-row-slot').filter((rule) => rule.selector.includes(':focus-visible'));
 
