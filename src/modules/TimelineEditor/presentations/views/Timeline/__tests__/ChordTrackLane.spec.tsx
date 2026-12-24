@@ -2,6 +2,7 @@ import { act, render, screen, fireEvent, waitFor, within } from '@testing-librar
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { createAppActionCommittedError } from '#/modules/Command/useCases';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
 
 import { ChordTrackLane } from '../ChordTrackLane';
 
@@ -63,6 +64,12 @@ describe('ChordTrackLane', () => {
         render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
         expect(screen.getByText(/Right-click to add chords/)).toBeInTheDocument();
         expect(screen.queryByLabelText('Clear all chords')).not.toBeInTheDocument();
+    });
+
+    it('keeps an edge on a chord block under forced colours', () => {
+        renderChordLane();
+
+        expect(getChordBlock()).toHaveClass(...FORCED_EDGE_CLASS_NAME.split(' '));
     });
 
     it('renders a chord block with its formatted name and title, and shows the clear button', () => {

@@ -5,6 +5,7 @@ import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { formatChordName } from '#/modules/MIDI/useCases';
 import { cn } from '#/utils/Styles/cn';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
 import { SIGNAL_TINT_CLASS, SIGNAL_TOP_LINE_CLASS, signalColorStyle } from '#/utils/UI/signalTintStyle';
 
 import { fitChordLabel, measureChordLabel } from './chordLabel';
@@ -57,7 +58,8 @@ const ChordTrackBlock = ({
             'absolute top-1 bottom-1 rounded-micro flex items-center p-0 text-left cursor-grab active:cursor-grabbing',
             'hover:brightness-110 transition-all',
             SIGNAL_TINT_CLASS,
-            SIGNAL_TOP_LINE_CLASS
+            SIGNAL_TOP_LINE_CLASS,
+            FORCED_EDGE_CLASS_NAME
         )}
         style={{
             ...signalColorStyle(color),
