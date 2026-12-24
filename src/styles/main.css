@@ -679,8 +679,11 @@
         color: HighlightText;
     }
 
+    /* Inside the fill: the scrolling well gives no room outside the name, and on the fill's edge a ring in
+     * either text colour only makes the fill look a little smaller or larger. */
     .toaster-row-name[aria-pressed='true']:focus-visible {
-        outline-color: HighlightText;
+        outline: 2px solid HighlightText;
+        outline-offset: -4px;
     }
 }
 
@@ -795,8 +798,18 @@
         text-decoration: underline 2px;
     }
 
+    /* Outside the fill, with page colour between them: on the fill's edge a ring in either text colour only
+     * makes the fill look a little smaller or larger. */
     .toaster-strip-name[aria-pressed='true']:focus-visible {
-        outline-color: HighlightText;
+        outline: 2px solid CanvasText;
+        outline-offset: 1px;
+    }
+
+    /* The mixer scrolls, so it clips. This is the ring's room below the names and beside the end ones,
+     * given to the box that clips so that nothing above moves. */
+    .toaster-mixer {
+        height: calc(100% + 3px);
+        padding: 0 2px 3px;
     }
 
     /* A mute or solo key has a border here, 3px at its foot when on or held down, and the area to hit is

@@ -29,9 +29,17 @@ describe('a Toaster pattern step under forced colours', () => {
         expect(forced(".toaster-row-name[aria-pressed='true']").get('background')).toBe('Highlight');
     });
 
-    it("rings a focused chosen pad's row name in the text colour of its fill", () => {
-        expect(forced(".toaster-row-name[aria-pressed='true']:focus-visible").get('outline-color')).toBe(
-            'HighlightText'
-        );
+    // A ring is seen against what lies directly beside it, so it takes that ground's own text colour. The well
+    // gives no room outside the name, and on the fill's edge the page lies beside it, so it stands in from
+    // the edge by its own width, with the fill on both sides.
+    it("rings a focused chosen pad's row name inside its fill", () => {
+        const fill = forced(".toaster-row-name[aria-pressed='true']").get('background');
+        const ring = forced(".toaster-row-name[aria-pressed='true']:focus-visible");
+        const [, width, colour] = /^(\d+)px solid (\w+)$/u.exec(ring.get('outline') ?? '') ?? [];
+        const offset = Number.parseInt(ring.get('outline-offset') ?? '', 10);
+        const beside = offset <= -(Number(width) + 1) ? [fill] : [fill, 'Canvas'];
+
+        expect(beside.map((ground) => (ground === 'Canvas' ? 'CanvasText' : 'HighlightText'))).toEqual([colour]);
+        expect([width, offset]).toEqual(['2', -4]);
     });
 });
