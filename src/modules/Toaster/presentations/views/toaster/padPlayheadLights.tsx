@@ -2,11 +2,10 @@ import { type RefObject, useEffect } from 'react';
 
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
 
-import { toasterStore } from '../../stores/toasterStore';
-import { getToasterStepLights } from '../../useCases/getToasterStepLights';
-import { useToasterPlayhead } from '../hooks/useToasterPlayhead';
-
-import { findPadLight, lightPadElement } from './padLight';
+import { toasterStore } from '../../../stores/toasterStore';
+import { getToasterStepLights } from '../../../useCases/getToasterStepLights';
+import { findPadLight, lightPadElement } from '../../components/padLight';
+import { useToasterPlayhead } from '../../hooks/useToasterPlayhead';
 
 type PadPlayheadLightsProps = {
     deviceId: string;

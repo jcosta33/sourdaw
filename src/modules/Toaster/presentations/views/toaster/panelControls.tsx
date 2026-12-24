@@ -6,7 +6,7 @@ import { RotaryKnob } from '#/components/daw/RotaryKnob';
 import { Stack } from '#/components/layout';
 import { cn } from '#/utils/Styles/cn';
 
-import { type SixteenLevelsTarget } from '../../../useCases/sixteenLevels';
+import { type SixteenLevelsTarget } from '../../../models/SixteenLevelsTarget';
 
 import type { getToasterPadCapabilities } from '../../../useCases/getToasterPadCapabilities';
 

@@ -83,29 +83,17 @@ function number(theme: Theme, token: string): number {
     return Number(readThemeToken(theme, token));
 }
 
-/** The formulas below stand for these declarations, so a changed rule fails here first. */
-function assertHitRule(): void {
-    for (const end of ['top', 'bottom']) {
-        expect(declared(HIT, `--pad-step-${end}`)).toBe(
-            `calc(var(--pad-step-${end}-l) + var(--pad-step-${end}-l-rise) * var(--pad-step-strength))`
-        );
-    }
-    expect(declared(HIT, '--pad-step-hit-chroma')).toBe(
-        'calc(var(--pad-step-chroma) + var(--pad-step-chroma-rise) * var(--pad-step-strength))'
-    );
-    expect(declared(HIT, 'background')).toBe(
-        'linear-gradient(180deg, var(--color-pad-step-hit-line) 0 1px, transparent 1px), ' +
-            'linear-gradient(180deg, ' +
-            'oklch(from var(--pad) var(--pad-step-top) var(--pad-step-hit-chroma) h), ' +
-            'oklch(from var(--pad) var(--pad-step-bottom) var(--pad-step-hit-chroma) h))'
-    );
-    expect(declared(HIT, '--pad-step-light-ink')).toBe(
-        'clamp(0, (var(--pad-step-ink-flip) - (var(--pad-step-top) + var(--pad-step-bottom)) / 2) * 1000, 1)'
-    );
-    expect(declared(HIT, 'color')).toBe(
-        'color-mix(in srgb, var(--color-pad-step-ink-light) calc(var(--pad-step-light-ink) * 100%), ' +
-            'var(--color-pad-step-ink-dark))'
-    );
+/** What a hit declares of the values the formulas below stand for. */
+function hitDeclarations(): Record<string, string> {
+    const properties = [
+        '--pad-step-top',
+        '--pad-step-bottom',
+        '--pad-step-hit-chroma',
+        'background',
+        '--pad-step-light-ink',
+        'color',
+    ];
+    return Object.fromEntries(properties.map((property) => [property, declared(HIT, property)]));
 }
 
 function lightness(theme: Theme, end: 'top' | 'bottom', strength: number): number {
@@ -133,8 +121,25 @@ function perceivedLightness(colour: string): number {
 }
 
 describe.each(THEMES)('%s Toaster pattern steps', (theme) => {
+    // The formulas above stand for these declarations, so a changed rule fails here first.
     it('draws every hit from the tokens these cases read', () => {
-        assertHitRule();
+        expect(hitDeclarations()).toEqual({
+            '--pad-step-top': 'calc(var(--pad-step-top-l) + var(--pad-step-top-l-rise) * var(--pad-step-strength))',
+            '--pad-step-bottom':
+                'calc(var(--pad-step-bottom-l) + var(--pad-step-bottom-l-rise) * var(--pad-step-strength))',
+            '--pad-step-hit-chroma':
+                'calc(var(--pad-step-chroma) + var(--pad-step-chroma-rise) * var(--pad-step-strength))',
+            background:
+                'linear-gradient(180deg, var(--color-pad-step-hit-line) 0 1px, transparent 1px), ' +
+                'linear-gradient(180deg, ' +
+                'oklch(from var(--pad) var(--pad-step-top) var(--pad-step-hit-chroma) h), ' +
+                'oklch(from var(--pad) var(--pad-step-bottom) var(--pad-step-hit-chroma) h))',
+            '--pad-step-light-ink':
+                'clamp(0, (var(--pad-step-ink-flip) - (var(--pad-step-top) + var(--pad-step-bottom)) / 2) * 1000, 1)',
+            color:
+                'color-mix(in srgb, var(--color-pad-step-ink-light) calc(var(--pad-step-light-ink) * 100%), ' +
+                'var(--color-pad-step-ink-dark))',
+        });
     });
 
     it.each([
