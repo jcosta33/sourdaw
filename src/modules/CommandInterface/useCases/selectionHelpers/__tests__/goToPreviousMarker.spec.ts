@@ -81,6 +81,33 @@ describe('goToPreviousMarker', () => {
         expect(mocks.seekPlayhead).toHaveBeenCalledExactlyOnceWith(8);
     });
 
+    const playingAt = (beat: number): void => {
+        transportStore.set({ ...defaultTransportState, isPlaying: true, playheadPosition: 0 });
+        setGestureClockSource({ getAudioTimeSeconds: () => 0, readNativeCursorBeats: () => beat });
+    };
+
+    it.each([
+        { label: 'passes over a stop just played to the one before', beats: [8, 16], playhead: 17, sought: 8 },
+        { label: 'takes a stop two beats behind', beats: [8, 16], playhead: 18, sought: 16 },
+        { label: 'takes the only stop behind, however close', beats: [16, 32], playhead: 17, sought: 16 },
+    ])('$label while playing', ({ beats, playhead, sought }) => {
+        mocks.getMarkerState.mockReturnValue({ markers: beats.map(marker), sections: [] });
+        playingAt(playhead);
+
+        goToPreviousMarker();
+
+        expect(mocks.seekPlayhead).toHaveBeenCalledExactlyOnceWith(sought);
+    });
+
+    it('takes the stop just behind a parked playhead', () => {
+        mocks.getMarkerState.mockReturnValue({ markers: [marker(8), marker(16)], sections: [] });
+        playheadAt(17);
+
+        goToPreviousMarker();
+
+        expect(mocks.seekPlayhead).toHaveBeenCalledExactlyOnceWith(16);
+    });
+
     it('does not seek when every marker is at or after the playhead', () => {
         mocks.getMarkerState.mockReturnValue({
             markers: [

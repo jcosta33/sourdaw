@@ -74,8 +74,13 @@ function useOrganizeOnceClosed() {
             return;
         }
         isChosenRef.current = false;
-        event.preventDefault();
+        // A busy composer refuses the draft and takes no focus, which then returns to the key. An
+        // admitted draft focuses the composer within this call.
+        const focusedBefore = document.activeElement;
         organizeWithAi();
+        if (document.activeElement !== focusedBefore) {
+            event.preventDefault();
+        }
     };
 
     return { chooseOrganize, handleCloseAutoFocus };

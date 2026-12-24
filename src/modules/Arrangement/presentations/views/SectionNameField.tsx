@@ -14,7 +14,7 @@ type SectionNameFieldProps = {
     onDone: (name: string | null, returnFocus: boolean) => void;
 };
 
-/** A press in the field is never a drag or a long press. */
+/** A press in the field is never a drag or a long press, and a double-click selects a word there. */
 const keepFromSection = (event: SyntheticEvent): void => {
     event.stopPropagation();
 };
@@ -56,6 +56,7 @@ export const SectionNameField = ({ name, widened, onFocus, onDone }: SectionName
             onBlur={() => finish(draft, false)}
             onPointerDown={keepFromSection}
             onMouseDown={keepFromSection}
+            onDoubleClick={keepFromSection}
             onKeyDown={(event) => {
                 // While an input method composes, these keys are its own.
                 if (event.nativeEvent.isComposing || (event.key !== 'Enter' && event.key !== 'Escape')) {

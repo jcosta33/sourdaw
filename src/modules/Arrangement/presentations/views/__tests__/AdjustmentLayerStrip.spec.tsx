@@ -654,9 +654,11 @@ describe('AdjustmentLayerStrip', () => {
         const KEYS = ['Disable layer', 'Affected tracks', 'Remove layer'];
         const key = (label: string) => screen.getByRole('button', { name: label });
         const HOVER_REVEAL = ['group-hover/layer:opacity-100', 'group-hover/layer:pointer-events-auto'];
-        const KEYBOARD_REVEAL = [
+        const ROW_FOCUS_REVEAL = [
             'group-focus-visible/layer:opacity-100',
             'group-focus-visible/layer:pointer-events-auto',
+        ];
+        const KEY_FOCUS_REVEAL = [
             'group-has-[[data-layer-controls]_:focus-visible]/layer:opacity-100',
             'group-has-[[data-layer-controls]_:focus-visible]/layer:pointer-events-auto',
         ];
@@ -667,11 +669,11 @@ describe('AdjustmentLayerStrip', () => {
         });
 
         const expectHoverToReveal = (label: string) => {
-            expect(key(label)).toHaveClass(...HOVER_REVEAL, ...KEYBOARD_REVEAL);
+            expect(key(label)).toHaveClass(...HOVER_REVEAL, ...ROW_FOCUS_REVEAL, ...KEY_FOCUS_REVEAL);
         };
-        const expectKeyboardToRevealAlone = (label: string) => {
-            expect(key(label)).toHaveClass('pointer-events-none', ...KEYBOARD_REVEAL);
-            for (const reveal of HOVER_REVEAL) {
+        const expectAFocusedKeyToRevealAlone = (label: string) => {
+            expect(key(label)).toHaveClass('pointer-events-none', ...KEY_FOCUS_REVEAL);
+            for (const reveal of [...HOVER_REVEAL, ...ROW_FOCUS_REVEAL]) {
                 expect(key(label)).not.toHaveClass(reveal);
             }
         };
@@ -691,12 +693,12 @@ describe('AdjustmentLayerStrip', () => {
             { where: 'reaching into the keys’ space', regions: [regionFrom(2, 22)] },
             { where: 'running past the lane’s right end', regions: [regionFrom(2, 40)] },
             { where: 'inside the keys’ space', regions: [regionFrom(2, 4), regionFrom(22, 24, 'r2')] },
-        ])('take no press on hover with a region $where, and still show by keyboard', ({ regions }) => {
+        ])('show only to a focused key with a region $where, not to a hovered or focused row', ({ regions }) => {
             mocks.layers = [layerSpanning(...regions)];
             renderStrip();
 
             for (const label of KEYS) {
-                expectKeyboardToRevealAlone(label);
+                expectAFocusedKeyToRevealAlone(label);
                 expect(key(label)).toHaveClass('opacity-0');
                 expect(key(label)).not.toHaveAttribute('tabindex', '-1');
             }
@@ -708,7 +710,7 @@ describe('AdjustmentLayerStrip', () => {
 
             fireEvent.mouseDown(screen.getByRole('separator', { name: 'Region end' }), { button: 0, clientX: 160 });
             fireEvent.mouseMove(window, { clientX: 460 });
-            KEYS.forEach(expectKeyboardToRevealAlone);
+            KEYS.forEach(expectAFocusedKeyToRevealAlone);
 
             fireEvent.mouseMove(window, { clientX: 200 });
             KEYS.forEach(expectHoverToReveal);
@@ -732,7 +734,28 @@ describe('AdjustmentLayerStrip', () => {
             renderStrip();
 
             expect(key('Enable layer')).not.toHaveClass('opacity-0');
-            expect(key('Enable layer')).toHaveClass('pointer-events-none', ...KEYBOARD_REVEAL);
+            expect(key('Enable layer')).toHaveClass('pointer-events-none', ...KEY_FOCUS_REVEAL);
+        });
+    });
+
+    describe('the menu key on a region that starts left of the view', () => {
+        const ROW_LEFT = 100;
+
+        it.each([
+            { chord: 'Shift+F10', init: { key: 'F10', shiftKey: true } },
+            { chord: 'ContextMenu', init: { key: 'ContextMenu' } },
+        ])('opens the menu by $chord no further left than the row', ({ init }) => {
+            vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+                return this.getAttribute('aria-label')?.startsWith('Adjustment region')
+                    ? new DOMRect(-600, 0, 900, 18)
+                    : new DOMRect(ROW_LEFT, 0, 500, 20);
+            });
+            mocks.layers = [layerWithRegion()];
+            renderStrip();
+
+            fireEvent.keyDown(screen.getByRole('button', { name: /^Adjustment region/ }), init);
+
+            expect(screen.getByTestId('adjustment-layer-context-menu').style.left).toBe(`${ROW_LEFT}px`);
         });
     });
 

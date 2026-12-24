@@ -362,6 +362,19 @@ describe('TrackListHeader', () => {
         expect(executeUserAppAction).not.toHaveBeenCalled();
     });
 
+    it('returns the focus to the options key when the composer refuses the Auto-organize draft', async () => {
+        // A busy composer takes no draft, so nothing moves the focus.
+        vi.mocked(injectPromptDraft).mockImplementation(() => {});
+        renderHeader();
+        const options = screen.getByRole('button', { name: 'Track options' });
+
+        openMenu('Track options');
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Auto-organize with AI' }));
+
+        await vi.waitFor(() => expect(injectPromptDraft).toHaveBeenCalledOnce());
+        await vi.waitFor(() => expect(options).toHaveFocus());
+    });
+
     it('opens nothing more on a right-click inside the Add track menu', () => {
         renderHeader();
         openMenu('Add track');

@@ -54,9 +54,11 @@ const claimKey = (event: ReactKeyboardEvent): void => {
     event.stopPropagation();
 };
 
+/** A region may start far left of the view, so the menu never stands left of its row. */
 const menuPositionBelow = (element: HTMLElement): MenuPosition => {
     const rect = element.getBoundingClientRect();
-    return { x: rect.left, y: rect.bottom };
+    const row = element.closest('[role="row"]') ?? element;
+    return { x: Math.max(rect.left, row.getBoundingClientRect().left), y: rect.bottom };
 };
 
 /** The row's own key, or one of its layer keys; the bands and edges answer for themselves. */

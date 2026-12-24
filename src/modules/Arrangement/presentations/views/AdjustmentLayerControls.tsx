@@ -11,14 +11,16 @@ import { cn } from '#/utils/Styles/cn';
  * The row is the group, and `group-has` does not include the row itself. Only a focused key counts
  * inside it: a focused region keeps the space the keys would take.
  */
-const REVEALED_BY_KEYBOARD_CLASS = cn(
-    'group-focus-visible/layer:pointer-events-auto group-focus-visible/layer:opacity-100',
+const REVEALED_BY_KEY_FOCUS_CLASS = cn(
     'group-has-[[data-layer-controls]_:focus-visible]/layer:pointer-events-auto',
     'group-has-[[data-layer-controls]_:focus-visible]/layer:opacity-100'
 );
 
-/** The pointer reveals the keys only where no region stands under them: a region wins. */
-const REVEALED_BY_HOVER_CLASS = 'group-hover/layer:pointer-events-auto group-hover/layer:opacity-100';
+/** A hovered or focused row reveals the keys only where no region stands under them: a region wins. */
+const REVEALED_BY_ROW_CLASS = cn(
+    'group-hover/layer:pointer-events-auto group-hover/layer:opacity-100',
+    'group-focus-visible/layer:pointer-events-auto group-focus-visible/layer:opacity-100'
+);
 
 type LayerKeyProps = {
     label: string;
@@ -49,8 +51,8 @@ const LayerKey = ({
                     'flex h-[18px] w-6 items-center justify-center bg-timeline-chord-chip text-text-secondary hover:text-text-primary focus-visible:ring-inset',
                     'pointer-events-none',
                     alwaysShown ? 'opacity-100' : 'opacity-0',
-                    REVEALED_BY_KEYBOARD_CLASS,
-                    isCovered ? null : REVEALED_BY_HOVER_CLASS,
+                    REVEALED_BY_KEY_FOCUS_CLASS,
+                    isCovered ? null : REVEALED_BY_ROW_CLASS,
                     className
                 )}
                 aria-label={label}

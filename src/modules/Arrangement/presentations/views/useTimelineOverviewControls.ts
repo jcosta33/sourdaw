@@ -3,7 +3,15 @@
  * step reads the stores, so a zoom, a longer song or a resize that arrives mid-drag counts at once.
  */
 
-import { type KeyboardEvent, type PointerEvent, type RefObject, useEffect, useRef, useState } from 'react';
+import {
+    type KeyboardEvent,
+    type MouseEvent,
+    type PointerEvent,
+    type RefObject,
+    useEffect,
+    useRef,
+    useState,
+} from 'react';
 
 import { transportStore } from '#/modules/Transport/stores';
 import { isPlainEscapePress } from '#/utils/UI/activeDragGesture';
@@ -155,7 +163,6 @@ export function useTimelineOverviewControls(stripRef: RefObject<HTMLDivElement |
         if (event.button !== 0 || !event.isPrimary || dragRef.current) {
             return;
         }
-        event.preventDefault();
         stopFollowingPlayback();
 
         const strip = measureStrip(event.currentTarget);
@@ -173,6 +180,13 @@ export function useTimelineOverviewControls(stripRef: RefObject<HTMLDivElement |
         event.currentTarget.setPointerCapture?.(event.pointerId);
         dragRef.current = { pointerId: event.pointerId, offset: clickX - frameLeft, detach: watchForAbandonment(end) };
         setIsDragging(true);
+    };
+
+    // Prevented here and not on pointerdown, which would also suppress the mouse down that closes open menus.
+    const onMouseDown = (event: MouseEvent<HTMLDivElement>): void => {
+        if (event.button === 0) {
+            event.preventDefault();
+        }
     };
 
     const onPointerMove = (event: PointerEvent<HTMLDivElement>): void => {
@@ -206,6 +220,7 @@ export function useTimelineOverviewControls(stripRef: RefObject<HTMLDivElement |
         isDragging,
         stripHandlers: {
             onPointerDown,
+            onMouseDown,
             onPointerMove,
             onPointerUp: onPointerEnd,
             onPointerCancel: onPointerEnd,

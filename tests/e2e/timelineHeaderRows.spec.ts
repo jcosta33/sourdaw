@@ -205,6 +205,28 @@ test.describe('Timeline header rows', () => {
             await expect.poll(() => readRegionEnd(page)).toBeLessThan(before ?? 0);
         });
 
+        test('with the row focused by key, a drag at the region’s end still resizes the region', async ({ page }) => {
+            await addRegionEndingShortOfTheRight(page, KEYS_WIDTH / 3);
+            const before = await readRegionEnd(page);
+            const edge = await boxOf(page, layerRow(page).getByRole('separator', { name: 'Region end' }));
+            const x = edge.x + edge.width / 2;
+            const y = edge.y + edge.height / 2;
+            // Out to the first key and back, so that the row holds a keyboard focus.
+            await layerRow(page).focus();
+            await page.keyboard.press('Tab');
+            await page.keyboard.press('Shift+Tab');
+            await expect(layerRow(page)).toBeFocused();
+            expect(await layerRow(page).evaluate((row) => row.matches(':focus-visible'))).toBe(true);
+
+            await page.mouse.move(x, y);
+            await expect(layerKey(page, 'Remove layer')).toHaveCSS('opacity', '0');
+            await page.mouse.down();
+            await page.mouse.move(x - 60, y, { steps: 6 });
+            await page.mouse.up();
+
+            await expect.poll(() => readRegionEnd(page)).toBeLessThan(before ?? 0);
+        });
+
         test('with free space at the right end, hover shows the keys and one works', async ({ page }) => {
             await addRegionEndingShortOfTheRight(page, KEYS_WIDTH * 3);
             const row = await boxOf(page, layerRow(page));

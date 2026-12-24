@@ -367,6 +367,17 @@ describe('section bar against the real shortcut listener and action path', () =>
         expect(undoSteps()).toBe(0);
     });
 
+    it('keeps a naming started by key through a double-click that selects a word in the field', async () => {
+        render(<Host />);
+        await press(focusSection('Verse'), 'Enter');
+        const field = screen.getByRole('textbox', { name: 'Section name' });
+
+        fireEvent.doubleClick(field);
+        await press(field, 'Enter');
+
+        await expect.poll(() => section('Verse')).toHaveFocus();
+    });
+
     it('renames on Enter in the field and returns focus to the section', async () => {
         render(<Host />);
         await press(focusSection('Verse'), 'Enter');

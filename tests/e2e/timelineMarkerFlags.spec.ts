@@ -156,6 +156,26 @@ test.describe('Marker flags on the beat ruler', () => {
         await expectPlayheadNear(page, 16);
     });
 
+    test('A press on the overview closes an open ruler menu and scrolls the view', async ({ page }) => {
+        const addHere = page.getByRole('button', { name: /^Add Marker at Beat/ });
+        const minimap = page.getByRole('slider', { name: /^Timeline minimap/ });
+        await page.getByLabel('Beat ruler').click({ button: 'right', position: { x: 60, y: 15 } });
+        await expect(addHere).toBeVisible();
+        await expect(minimap).toHaveAttribute('aria-valuenow', '0');
+        const strip = await minimap.boundingBox();
+        if (!strip) {
+            throw new Error('the overview must be laid out');
+        }
+
+        // Far right of the view's frame, which rests at the strip's left end.
+        await page.mouse.click(strip.x + strip.width * 0.9, strip.y + strip.height / 2);
+
+        await expect(addHere).toHaveCount(0);
+        await expect(minimap).not.toHaveAttribute('aria-valuenow', '0');
+        await expect(minimap).not.toBeFocused();
+        expect(await page.evaluate(() => window.getSelection()?.toString() ?? '')).toBe('');
+    });
+
     test('The name field covers the flags that follow it', async ({ page }) => {
         const nextBeat = MARKER_BEAT + 4;
         await page
