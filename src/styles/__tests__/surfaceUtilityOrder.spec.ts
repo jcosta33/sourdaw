@@ -32,6 +32,8 @@ const surfaces = [
     ['daw-forced-focus', 'fixed'],
     // Bands, strips and cards keep the look they draw.
     ['daw-seam', 'fixed'],
+    ['daw-groove-x', 'fixed'],
+    ['daw-groove-y', 'fixed'],
     ['daw-header-band', 'fixed'],
     ['daw-control-strip', 'fixed'],
     ['daw-analysis-card', 'fixed'],

@@ -235,6 +235,15 @@
     background: var(--color-border-soft);
 }
 
+/* A cut groove, 2px thick: `x` lies level with its light side below, `y` stands with it on the right. */
+@utility daw-groove-x {
+    background: linear-gradient(180deg, var(--color-groove-cut) 1px, var(--color-groove-light) 1px);
+}
+
+@utility daw-groove-y {
+    background: linear-gradient(90deg, var(--color-groove-cut) 1px, var(--color-groove-light) 1px);
+}
+
 @utility daw-scrollbar-thumb {
     background: linear-gradient(180deg, rgba(255, 249, 242, 0.12), rgba(255, 249, 242, 0.06));
     border: 1px solid var(--color-border-soft);
