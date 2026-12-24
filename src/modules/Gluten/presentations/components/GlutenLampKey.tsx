@@ -1,10 +1,11 @@
 import { type ReactElement } from 'react';
 
-import { DeviceControlReason } from '#/components/daw/DeviceControlReason';
 import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
 
 import { type GlutenControlGate } from '../../models/GlutenTopologyGating';
+
+import { GlutenControlReason } from './GlutenControlReason';
 
 /** An on/off key that stays focusable while dimmed, so its reason can be read, and then does nothing. */
 export const GlutenLampKey = ({
@@ -21,7 +22,7 @@ export const GlutenLampKey = ({
     /** One width for keys that stand together, instead of each key's own. */
     isWide?: boolean;
 }): ReactElement => (
-    <DeviceControlReason reason={gate.explanation}>
+    <GlutenControlReason reason={gate.explanation}>
         {(reasonId) => (
             <Button
                 type="button"
@@ -41,5 +42,5 @@ export const GlutenLampKey = ({
                 {label}
             </Button>
         )}
-    </DeviceControlReason>
+    </GlutenControlReason>
 );

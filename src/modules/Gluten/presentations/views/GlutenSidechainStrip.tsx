@@ -1,12 +1,12 @@
-import { type ReactElement } from 'react';
+import { type ReactElement, type ReactNode } from 'react';
 
 import { MAX_AUDIBLE_FREQ_HZ, MIN_AUDIBLE_FREQ_HZ } from '#/utils/audioSpectrum';
+import { cn } from '#/utils/Styles/cn';
 
 import { GLUTEN_PARAM_IDS } from '../../models/GlutenParamIds';
 import { type GlutenPatch } from '../../models/GlutenPatch';
 import { setGlutenParamWithAudio } from '../../useCases/glutenParamBridge/setGlutenParamWithAudio';
 import { GlutenDividedGroup, GlutenDividedRow } from '../components/GlutenDividedRow';
-import { GlutenKeyPlace, GlutenKnobCell } from '../components/GlutenKnobCell';
 import { GlutenLampKey } from '../components/GlutenLampKey';
 import { GlutenReadout } from '../components/GlutenReadout';
 import { formatSpokenHertz, formatValue } from '../helpers/formatGlutenValue';
@@ -16,6 +16,14 @@ import { GlutenKnob } from './GlutenKnob';
 
 // The height of a small knob with its name and value, so that every group ends on one edge.
 const GROUP_CLASS_NAME = 'flex h-[73px] items-start gap-2.5';
+// Puts a key's middle on the middle of a small knob.
+const KEY_PLACE_CLASS_NAME = 'mt-[5px]';
+// One width for every knob, so that a longer value moves nothing.
+const KNOB_CELL_CLASS_NAME = 'grid w-14 shrink-0';
+
+const KnobCell = ({ children }: { children: ReactNode }): ReactElement => (
+    <div className={KNOB_CELL_CLASS_NAME}>{children}</div>
+);
 
 /** What the detector listens to: its two filters, its bell and an outside key. */
 export const GlutenSidechainStrip = ({ deviceId, patch }: { deviceId: string; patch: GlutenPatch }): ReactElement => {
@@ -25,7 +33,7 @@ export const GlutenSidechainStrip = ({ deviceId, patch }: { deviceId: string; pa
     return (
         <GlutenDividedRow>
             <GlutenDividedGroup name="High-pass" className={GROUP_CLASS_NAME}>
-                <GlutenKeyPlace>
+                <div className={KEY_PLACE_CLASS_NAME}>
                     <GlutenLampKey
                         label="HPF"
                         isOn={patch.scHpfEnabled}
@@ -34,8 +42,8 @@ export const GlutenSidechainStrip = ({ deviceId, patch }: { deviceId: string; pa
                             setGlutenParamWithAudio(deviceId, GLUTEN_PARAM_IDS.scHpfEnabled, !patch.scHpfEnabled)
                         }
                     />
-                </GlutenKeyPlace>
-                <GlutenKnobCell>
+                </div>
+                <KnobCell>
                     <GlutenKnob
                         deviceId={deviceId}
                         param={GLUTEN_PARAM_IDS.scHpfFreq}
@@ -51,10 +59,10 @@ export const GlutenSidechainStrip = ({ deviceId, patch }: { deviceId: string; pa
                         gate={gateFor(patch, GLUTEN_PARAM_IDS.scHpfFreq, 'SC HPF')}
                         scale="log"
                     />
-                </GlutenKnobCell>
+                </KnobCell>
             </GlutenDividedGroup>
             <GlutenDividedGroup name="Low-pass" className={GROUP_CLASS_NAME}>
-                <GlutenKeyPlace>
+                <div className={KEY_PLACE_CLASS_NAME}>
                     <GlutenLampKey
                         label="LPF"
                         isOn={patch.scLpfEnabled}
@@ -63,8 +71,8 @@ export const GlutenSidechainStrip = ({ deviceId, patch }: { deviceId: string; pa
                             setGlutenParamWithAudio(deviceId, GLUTEN_PARAM_IDS.scLpfEnabled, !patch.scLpfEnabled)
                         }
                     />
-                </GlutenKeyPlace>
-                <GlutenKnobCell>
+                </div>
+                <KnobCell>
                     <GlutenKnob
                         deviceId={deviceId}
                         param={GLUTEN_PARAM_IDS.scLpfFreq}
@@ -80,10 +88,10 @@ export const GlutenSidechainStrip = ({ deviceId, patch }: { deviceId: string; pa
                         gate={gateFor(patch, GLUTEN_PARAM_IDS.scLpfFreq, 'SC LPF')}
                         scale="log"
                     />
-                </GlutenKnobCell>
+                </KnobCell>
             </GlutenDividedGroup>
             <GlutenDividedGroup name="Sidechain EQ" className={GROUP_CLASS_NAME}>
-                <GlutenKeyPlace>
+                <div className={KEY_PLACE_CLASS_NAME}>
                     <GlutenLampKey
                         label="SC EQ"
                         isOn={patch.scEqEnabled}
@@ -92,9 +100,9 @@ export const GlutenSidechainStrip = ({ deviceId, patch }: { deviceId: string; pa
                             setGlutenParamWithAudio(deviceId, GLUTEN_PARAM_IDS.scEqEnabled, !patch.scEqEnabled)
                         }
                     />
-                </GlutenKeyPlace>
+                </div>
                 <div className="flex gap-2">
-                    <GlutenKnobCell>
+                    <KnobCell>
                         <GlutenKnob
                             deviceId={deviceId}
                             param={GLUTEN_PARAM_IDS.scEqFreq}
@@ -110,8 +118,8 @@ export const GlutenSidechainStrip = ({ deviceId, patch }: { deviceId: string; pa
                             gate={gateFor(patch, GLUTEN_PARAM_IDS.scEqFreq, 'SC EQ')}
                             scale="log"
                         />
-                    </GlutenKnobCell>
-                    <GlutenKnobCell>
+                    </KnobCell>
+                    <KnobCell>
                         <GlutenKnob
                             deviceId={deviceId}
                             param={GLUTEN_PARAM_IDS.scEqGain}
@@ -125,8 +133,8 @@ export const GlutenSidechainStrip = ({ deviceId, patch }: { deviceId: string; pa
                             defaultValue={0}
                             gate={gateFor(patch, GLUTEN_PARAM_IDS.scEqGain, 'EQ Gain')}
                         />
-                    </GlutenKnobCell>
-                    <GlutenKnobCell>
+                    </KnobCell>
+                    <KnobCell>
                         <GlutenKnob
                             deviceId={deviceId}
                             param={GLUTEN_PARAM_IDS.scEqQ}
@@ -140,12 +148,12 @@ export const GlutenSidechainStrip = ({ deviceId, patch }: { deviceId: string; pa
                             defaultValue={1}
                             gate={gateFor(patch, GLUTEN_PARAM_IDS.scEqQ, 'EQ Q')}
                         />
-                    </GlutenKnobCell>
+                    </KnobCell>
                 </div>
             </GlutenDividedGroup>
             {/* As high as its line, so its divider matches the others'; on a line of its own, only as high as the key. */}
             <GlutenDividedGroup name="Source" className="self-stretch">
-                <GlutenKeyPlace className="flex items-center gap-3.5">
+                <div className={cn('flex items-center gap-3.5', KEY_PLACE_CLASS_NAME)}>
                     <GlutenLampKey
                         label="Ext SC"
                         isOn={patch.extSidechain}
@@ -156,7 +164,7 @@ export const GlutenSidechainStrip = ({ deviceId, patch }: { deviceId: string; pa
                     />
                     {/* Its knob is in Routing. */}
                     <GlutenReadout name="Link" value={formatValue(runningLink, 'link')} valueClassName="w-[4ch]" />
-                </GlutenKeyPlace>
+                </div>
             </GlutenDividedGroup>
         </GlutenDividedRow>
     );
