@@ -58,7 +58,7 @@ describe('a disabled key', () => {
         );
 
         const button = screen.getByRole('button', { name: 'Delete' });
-        const quietColour = 'var(--quiet-label, var(--color-choice-idle))';
+        const quietColour = 'var(--quiet-label, var(--color-label-unavailable))';
         expect(quietDeclarations(button).get('color')).toBe(quietColour);
         expect(quietDeclarations(screen.getByTestId('icon')).get('color')).toBe(quietColour);
     });
@@ -209,11 +209,53 @@ function filledLabel(theme: Theme): string {
     );
 }
 
-describe('the label of a disabled key', () => {
-    it.each(THEMES)('reads at 4.5:1 on every ground (%s)', (theme) => {
-        const label = readThemeToken(theme, '--color-choice-idle');
+/** Every ground of an unavailable label: the key grounds, the recess floor, the tray and the floating menu. */
+function labelGrounds(theme: Theme): string[] {
+    // The silver sheet is not a token yet, and only the light theme has one.
+    const silverSheet = theme === 'light' ? ['#e0ddd8'] : [];
+    return [
+        ...grounds(theme),
+        readThemeToken(theme, '--color-recess-floor'),
+        readThemeToken(theme, '--color-bg-tray'),
+        ...surfaceBackdrops(theme, 'daw-floating-surface'),
+        ...silverSheet,
+    ];
+}
 
-        expect(grounds(theme).filter((ground) => contrastRatio(label, ground) < 4.5)).toEqual([]);
+/** The colour that `main.css` gives a disabled key when nothing on it is chosen. */
+function unavailableLabel(theme: Theme): string {
+    const colour = quietRules
+        .flatMap((rule) => rule.declarations)
+        .find(({ property, value }) => property === 'color' && value.startsWith('var(--quiet-label'))?.value;
+    const token = /^var\(--quiet-label, var\((--[\w-]+)\)\)$/u.exec(colour ?? '')?.[1];
+    if (token === undefined) {
+        throw new Error(`Cannot read the unavailable label from ${String(colour)}`);
+    }
+    return readThemeToken(theme, token);
+}
+
+describe('the label of a disabled key', () => {
+    it.each(THEMES)('reads at 3:1 on every ground (%s)', (theme) => {
+        const label = unavailableLabel(theme);
+
+        expect(labelGrounds(theme).filter((ground) => contrastRatio(label, ground) < 3)).toEqual([]);
+    });
+
+    it('is told apart from the label of a key that can be used, in light', () => {
+        const ratio = contrastRatio(unavailableLabel('light'), readThemeToken('light', '--color-text-secondary'));
+
+        expect(ratio).toBeGreaterThanOrEqual(1.8);
+    });
+
+    it.each(['segment', 'row'] as const)('keeps a chosen %s the label colour of a value', (variant) => {
+        render(
+            <Button type="button" variant={variant} disabled aria-pressed>
+                Stereo
+            </Button>
+        );
+
+        const declarations = quietDeclarations(screen.getByRole('button', { name: 'Stereo' }));
+        expect(declarations.get('--quiet-label')).toMatch(/^color-mix\(in srgb, var\(--color-choice-idle\)/u);
     });
 
     it.each(THEMES)('reads at 4.5:1 on the chosen fill over every ground (%s)', (theme) => {

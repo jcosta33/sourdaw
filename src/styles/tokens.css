@@ -145,6 +145,8 @@
     /* For picking one of several (tools, tabs, segments): the label of the chosen one and of the others. */
     --color-choice: #f0ece7;
     --color-choice-idle: #88837d;
+    /* The label and icons of a key, choice, menu entry or row that can't be used. Never a value. */
+    --color-label-unavailable: #88837d;
     /* The flat line round an empty checkbox or radio, so it can be found; only those two use it. */
     --color-choice-edge: #76716c;
     /* What lies flat under a chosen row, segment or card, and half of it under the one pointed at. */
@@ -452,6 +454,7 @@
 
     --color-choice: #14110f;
     --color-choice-idle: #5f5750;
+    --color-label-unavailable: #776d64;
     --color-choice-edge: #776e66;
     --color-choice-fill: rgba(60, 40, 20, 0.08);
     --color-choice-fill-hover: rgba(60, 40, 20, 0.04);

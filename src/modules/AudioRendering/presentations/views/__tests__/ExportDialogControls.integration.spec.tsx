@@ -88,7 +88,7 @@ describe('ExportDialog controls', () => {
         const frameOf = (name: string) => within(range).getByRole('radio', { name }).closest('label');
         const disabled = frameOf('Loop region (set a loop first)');
 
-        expect(disabled).toHaveClass('text-choice-idle', 'cursor-not-allowed');
+        expect(disabled).toHaveClass('text-label-unavailable', 'cursor-not-allowed');
         expect(disabled?.className).not.toMatch(/(?:^|\s|:)(?:opacity-|hover:)/u);
         expect(frameOf('Whole project')).toHaveClass('text-choice');
         expect(frameOf('Whole project')).not.toHaveClass('cursor-not-allowed');

@@ -588,7 +588,7 @@
  * layer, so they outrank every utility. */
 button.daw-key-quiet:disabled,
 button.daw-key-quiet:disabled * {
-    color: var(--quiet-label, var(--color-choice-idle));
+    color: var(--quiet-label, var(--color-label-unavailable));
 }
 
 button.daw-key-quiet:disabled {
@@ -626,12 +626,18 @@ button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='ghost'
     background-color: var(--color-choice-fill);
 }
 
-/* The chosen fill takes the quiet label under 4.5:1 on some grounds, so on it the label steps a little toward
- * the chosen colour. */
+/* What is chosen says what is set, so it is a value: it takes the idle choice colour rather than the unavailable
+ * one, stepped a little toward the chosen colour to hold 4.5:1 on the chosen fill. */
 button.daw-key-quiet:disabled[data-variant='segment']:is(
         [aria-pressed='true'],
         [aria-checked='true'],
         [aria-selected='true']
+    ),
+button.daw-key-quiet:disabled[data-variant='row']:is(
+        [aria-pressed='true'],
+        [aria-checked='true'],
+        [aria-selected='true'],
+        [aria-current]:not([aria-current='false'])
     ),
 button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='ghost']):is(
         [role='radio'][aria-checked='true'],

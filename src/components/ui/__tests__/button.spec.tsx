@@ -202,7 +202,7 @@ describe('Button', () => {
         expect(button.className).not.toContain('daw-key');
         expect(button.className).not.toContain('text-white');
         expect(button).toHaveClass('disabled:bg-surface-inset');
-        expect(button).toHaveClass('disabled:text-text-secondary');
+        expect(button).toHaveClass('disabled:text-label-unavailable');
         expect(button).toHaveClass('disabled:opacity-100');
     });
 

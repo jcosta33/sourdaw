@@ -33,6 +33,19 @@ describe('DawChooserCard', () => {
         expect(card).toBeDisabled();
     });
 
+    // A disabled key reads `--quiet-label` before the unavailable colour; `daw-quiet-chosen` sets it in main.css.
+    it('keeps the label colour of a value on the chosen card only, while it cannot be used', () => {
+        render(
+            <>
+                <DawChooserCard title="Chosen" selection="multi-select" active disabled />
+                <DawChooserCard title="Other" selection="multi-select" disabled />
+            </>
+        );
+
+        expect(screen.getByRole('button', { name: 'Chosen' })).toHaveClass('daw-quiet-chosen');
+        expect(screen.getByRole('button', { name: 'Other' })).not.toHaveClass('daw-quiet-chosen');
+    });
+
     it('presses the chosen card of a pick-one group and dims the rest', () => {
         render(
             <>

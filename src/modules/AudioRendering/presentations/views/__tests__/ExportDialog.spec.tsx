@@ -1723,8 +1723,8 @@ describe('ExportDialog', () => {
 
             expect(available).not.toBeChecked();
             expect(available.closest('label')).toHaveClass('text-text-primary', 'hover:bg-choice-fill-hover');
-            expect(available.closest('label')).not.toHaveClass('text-choice-idle');
-            expect(unavailable.closest('label')).toHaveClass('text-choice-idle');
+            expect(available.closest('label')).not.toHaveClass('text-label-unavailable');
+            expect(unavailable.closest('label')).toHaveClass('text-label-unavailable');
             expect(unavailable.closest('label')).not.toHaveClass('text-text-primary');
         } finally {
             mocks.transportStore.value = noLoop;

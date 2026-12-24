@@ -49,7 +49,7 @@ const buttonVariants = cva(
                 row: `w-full justify-start text-left whitespace-normal focus-visible:ring-0 focus-visible:outline-solid ${FOCUS_ROW_CLASS_NAME}`,
                 'ghost-danger': `daw-ghost-edge text-text-secondary hover:text-state-danger active:text-state-danger ${ON_SURFACE}`,
                 primary:
-                    'bg-primary daw-brass text-primary-foreground hover:daw-brass-hover active:daw-brass-pressed enabled:aria-pressed:daw-brass-pressed disabled:daw-flush disabled:bg-surface-inset disabled:bg-none disabled:text-text-secondary disabled:opacity-100',
+                    'bg-primary daw-brass text-primary-foreground hover:daw-brass-hover active:daw-brass-pressed enabled:aria-pressed:daw-brass-pressed disabled:daw-flush disabled:bg-surface-inset disabled:bg-none disabled:text-label-unavailable disabled:opacity-100',
                 destructive: DANGER_KEY,
                 ghost: `daw-ghost-edge ${FLAT}`,
                 link: 'text-text-secondary underline decoration-text-tertiary underline-offset-2 hover:text-text-primary hover:decoration-current',

@@ -147,6 +147,7 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
     },
     { name: '--color-choice', darkValue: '#f0ece7', lightValue: '#14110f' },
     { name: '--color-choice-idle', darkValue: '#88837d', lightValue: '#5f5750' },
+    { name: '--color-label-unavailable', darkValue: '#88837d', lightValue: '#776d64' },
     { name: '--color-choice-edge', darkValue: '#76716c', lightValue: '#776e66' },
     { name: '--color-choice-fill', darkValue: 'rgba(255, 238, 214, 0.06)', lightValue: 'rgba(60, 40, 20, 0.08)' },
     { name: '--color-choice-fill-hover', darkValue: 'rgba(255, 238, 214, 0.03)', lightValue: 'rgba(60, 40, 20, 0.04)' },

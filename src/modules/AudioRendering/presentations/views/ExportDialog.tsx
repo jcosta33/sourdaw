@@ -1615,7 +1615,7 @@ const RangeRadio = ({ label, value, activeValue, disabled, onChange }: RangeRadi
     if (disabled) {
         state = active
             ? 'daw-quiet-chosen cursor-not-allowed text-(--quiet-label)'
-            : 'cursor-not-allowed text-choice-idle';
+            : 'cursor-not-allowed text-label-unavailable';
     }
 
     return (

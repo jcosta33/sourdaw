@@ -39,13 +39,13 @@ export const DawChooserCard = ({
         type={type}
         className={cn(
             'my-px w-full rounded-sm text-left transition-all',
-            // A card that cannot be used now takes the quiet look: every part turns quiet and a chosen card keeps its
-            // fill.
+            // A card that cannot be used now takes the quiet look: every part turns quiet, and a chosen card keeps its
+            // fill and the label colour of a value.
             'cursor-pointer daw-key-quiet disabled:pointer-events-none',
             compact ? 'px-2 py-2' : 'px-3 py-3',
             selection === 'multi-select' ? MULTI_SELECT_LAMP_CLASS_NAME : '',
             active
-                ? ROW_SELECTION_CLASS_NAMES[selection].selected
+                ? cn(ROW_SELECTION_CLASS_NAMES[selection].selected, 'daw-quiet-chosen')
                 : cn(ROW_SELECTION_CLASS_NAMES[selection].idle, HOVER_ROW_CLASS_NAME),
             FOCUS_ROW_CLASS_NAME,
             dimmed ? 'text-text-tertiary' : '',
