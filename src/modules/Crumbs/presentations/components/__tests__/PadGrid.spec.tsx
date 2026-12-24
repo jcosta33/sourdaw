@@ -40,7 +40,9 @@ describe('PadGrid', () => {
         const pads = [{ ...makePad(0), color: '#E06060' }];
         render(<PadGrid pads={pads} selectedIndex={0} onSelectPad={vi.fn()} onTriggerPad={vi.fn()} />);
 
-        expect(screen.getByRole('button').style.getPropertyValue('--pad')).toBe('#9d3c38');
+        const pad = screen.getByRole('button');
+        expect(pad.style.getPropertyValue('--pad')).toBe('#9d3c38');
+        expect(pad).toHaveClass('pad-tint');
     });
 
     it('should render', () => {
