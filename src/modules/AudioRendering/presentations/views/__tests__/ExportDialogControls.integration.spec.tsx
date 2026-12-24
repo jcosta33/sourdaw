@@ -30,21 +30,21 @@ describe('ExportDialog controls', () => {
         expect(mixdown).toBeVisible();
         expect(stems).toBeVisible();
         expect(renderToClip).toBeVisible();
-        expect(mixdown).not.toHaveAttribute('data-variant', 'outline');
-        expect(stems).toHaveAttribute('data-variant', 'outline');
-        expect(renderToClip).toHaveAttribute('data-variant', 'outline');
+        expect(mixdown).toHaveAttribute('aria-pressed', 'true');
+        expect(stems).toHaveAttribute('aria-pressed', 'false');
+        expect(renderToClip).toHaveAttribute('aria-pressed', 'false');
 
         fireEvent.click(stems);
 
-        expect(stems).not.toHaveAttribute('data-variant', 'outline');
-        expect(mixdown).toHaveAttribute('data-variant', 'outline');
-        expect(renderToClip).toHaveAttribute('data-variant', 'outline');
+        expect(mixdown).toHaveAttribute('aria-pressed', 'false');
+        expect(stems).toHaveAttribute('aria-pressed', 'true');
+        expect(renderToClip).toHaveAttribute('aria-pressed', 'false');
 
         fireEvent.click(renderToClip);
 
-        expect(renderToClip).not.toHaveAttribute('data-variant', 'outline');
-        expect(mixdown).toHaveAttribute('data-variant', 'outline');
-        expect(stems).toHaveAttribute('data-variant', 'outline');
+        expect(mixdown).toHaveAttribute('aria-pressed', 'false');
+        expect(stems).toHaveAttribute('aria-pressed', 'false');
+        expect(renderToClip).toHaveAttribute('aria-pressed', 'true');
         expect(screen.getByTestId('export-start')).toHaveTextContent('Render to clip');
     });
 
