@@ -56,7 +56,14 @@ type ValueFieldProps = ClosedProps<{
      * history entry per pixel of drag is not a history.
      */
     commitMode?: 'live' | 'release';
+    /** `'panel'` stands as tall as `DawCompactSelect`'s panel size, for a field beside one. */
+    size?: 'sm' | 'panel';
 }>;
+
+const SIZE_CLASS_NAMES: Record<NonNullable<ValueFieldProps['size']>, string> = {
+    sm: 'py-0.5 text-[11px] leading-[15px]',
+    panel: 'h-7 text-xs leading-[1.3]',
+};
 
 /**
  * Snap to the nearest step, without the binary-float residue the bare
@@ -91,6 +98,7 @@ export const ValueField = ({
     onReset,
     readOnly = false,
     commitMode = 'live',
+    size = 'sm',
 }: ValueFieldProps): ReactElement => {
     const [isDragging, setIsDragging] = useState(false);
     const [pendingValue, setPendingValue] = useState<number | null>(null);
@@ -424,12 +432,12 @@ export const ValueField = ({
                     // pointercancel, zero `onChange`. `RotaryKnob` already carries
                     // it. `select-none` only stops text selection; it does not
                     // surrender the gesture.
-                    'daw-recess flex items-center justify-center rounded-sm px-1.5 py-0.5 font-mono tabular-nums select-none touch-none outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+                    'daw-recess flex items-center justify-center rounded-sm px-1.5 font-mono tabular-nums select-none touch-none outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
                     'transition-[color,box-shadow,border-color] duration-fast',
                     'cursor-ns-resize',
                     isDragging ? 'text-lit ring-1 ring-ring' : 'text-text-primary hover:text-lit',
                     readOnly && 'cursor-default text-text-disabled hover:text-text-disabled',
-                    'text-[11px] leading-[15px]'
+                    SIZE_CLASS_NAMES[size]
                 )}
             >
                 {roundedValue}

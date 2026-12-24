@@ -90,19 +90,19 @@ it, and touching either one afterwards overrides what Amount set. Use one or the
 
 ## Finish
 
-| Control       | Range                 | Default          | What it does                                                             |
-| ------------- | --------------------- | ---------------- | ------------------------------------------------------------------------ |
-| **Makeup**    | −12 to +24 dB         | 0 dB             | Gain applied to the compressed signal before the mix.                    |
-| **Mix**       | 0 to 100%             | 100%             | Blend of compressed and dry signal.                                      |
-| **Range**     | 0 to 60 dB            | 15 dB            | Ceiling on total gain reduction. VCA only.                               |
-| **Link**      | 0 to 100%             | 100%             | How much the two channels share one detector reading.                    |
-| **Look**      | 0 to 20 ms            | 0 ms             | Delays the audio so reduction starts before the transient.               |
-| **Then into** | Nothing or a topology | Nothing          | The second compressor. See Then into, below.                             |
-| **Stage 2**   | 0 to 100%             | 100% once chosen | Blends in the second topology. Shown beside **Then into** while it runs. |
-| **Auto rel**  | On / Off              | On               | Adapts release to the material. VCA only.                                |
-| **Auto gain** | On / Off              | Off              | Estimates makeup gain from Threshold and Ratio.                          |
-| **Delta**     | On / Off              | Off              | Monitors only what compression removed.                                  |
-| **Match**     | On / Off              | Off              | Level-matches the bypassed signal to the processed one.                  |
+| Control             | Range                 | Default          | What it does                                                             |
+| ------------------- | --------------------- | ---------------- | ------------------------------------------------------------------------ |
+| **Makeup**          | −12 to +24 dB         | 0 dB             | Gain applied to the compressed signal before the mix.                    |
+| **Mix**             | 0 to 100%             | 100%             | Blend of compressed and dry signal.                                      |
+| **Range**           | 0 to 60 dB            | 15 dB            | Ceiling on total gain reduction. VCA only.                               |
+| **Link**            | 0 to 100%             | 100%             | How much the two channels share one detector reading.                    |
+| **Look**            | 0 to 20 ms            | 0 ms             | Delays the audio so reduction starts before the transient.               |
+| **Then into**       | Nothing or a topology | Nothing          | The second compressor. See Then into, below.                             |
+| Second stage amount | 0 to 100%             | 100% once chosen | Blends in the second topology. Shown beside **Then into** while it runs. |
+| **Auto rel**        | On / Off              | On               | Adapts release to the material. VCA only.                                |
+| **Auto gain**       | On / Off              | Off              | Estimates makeup gain from Threshold and Ratio.                          |
+| **Delta**           | On / Off              | Off              | Monitors only what compression removed.                                  |
+| **Match**           | On / Off              | Off              | Level-matches the bypassed signal to the processed one.                  |
 
 **Mix** blends against the lookahead-delayed dry signal, so parallel settings stay phase-aligned at
 any **Look** value. **Match** acts only while the device is bypassed — it is for honest A/B, not for
@@ -184,7 +184,7 @@ between hits; high positions hold the reduction through the tail and pump more.
 
 **Then into** runs a second topology **in series** behind the first — the second compressor processes
 the first one's output. Choosing one brings it in at 100%, as one step that one undo takes back. The
-**Stage 2** amount beside the menu crossfades between the single-stage and dual-stage result.
+amount field beside the menu crossfades between the single-stage and dual-stage result.
 **Nothing** sets the amount to 0% and switches the second stage off.
 
 Your primary topology is greyed in the menu, because the two stages have to differ for the second one
@@ -227,7 +227,7 @@ controls the name is the only way to tell which lane is which:
 
 | On the panel                                 | In automation lanes                                    |
 | -------------------------------------------- | ------------------------------------------------------ |
-| Link · Look · Stage 2                        | Stereo Link · Lookahead · Blend                        |
+| Link · Look · Second stage amount            | Stereo Link · Lookahead · Blend                        |
 | Auto rel · Auto gain · Delta · Match         | Auto Release · Auto Makeup · Delta Listen · Gain Match |
 | Input · Output · Xfmr · All buttons          | Input Gain · Output Gain · Transformer · All Buttons   |
 | Color · VCA type · Feedback / Feed forward   | VCA Color · VCA Type · Feed-Forward                    |

@@ -18,7 +18,7 @@ export const GlutenTypeRow = ({ deviceId, patch }: { deviceId: string; patch: Gl
     // Said in words, since the menu reads Nothing for a stage the engine skips.
     const skippedStageNotice =
         isGlutenStageTwoRaised(patch) && glutenBlendStage(patch) === null
-            ? glutenControlGate({ patch, paramKey: 'blendAmount', controlLabel: 'Stage 2' }).explanation
+            ? glutenControlGate({ patch, paramKey: 'blendAmount', controlLabel: 'The second stage' }).explanation
             : null;
 
     function applyStyle(style: GlutenStyle): void {

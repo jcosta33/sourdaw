@@ -66,7 +66,8 @@ export const GlutenThenInto = ({
             </GlutenControlReason>
             {running === null ? null : (
                 <ValueField
-                    ariaLabel="Stage 2"
+                    ariaLabel="Second stage amount"
+                    size="panel"
                     value={Math.round(patch.blendAmount * 100)}
                     min={0}
                     max={100}

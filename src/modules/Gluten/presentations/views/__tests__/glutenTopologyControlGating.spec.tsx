@@ -353,8 +353,10 @@ describe('a control switched off by another control says so too', () => {
         renderPanel({ topology: 'opto', scEqGain: 6, blendAmount: 0.5 });
 
         expect(screen.getByRole('combobox', { name: 'Then into' })).toHaveDisplayValue('Nothing');
-        expect(screen.queryByRole('spinbutton', { name: 'Stage 2' })).toBeNull();
-        expect(screen.getByText(/both are Opto/)).toBeVisible();
+        expect(screen.queryByRole('spinbutton', { name: 'Second stage amount' })).toBeNull();
+        expect(
+            screen.getByText('The second stage does nothing while both are Opto. Choose another type under Then into.')
+        ).toBeVisible();
     });
 
     it('says nothing about a stage that is off', () => {

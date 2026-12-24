@@ -565,7 +565,7 @@ describe('Gluten complete editor through the real project action', () => {
 
         await waitFor(() => expect(savedStage()).toEqual({ blendTopology: 2, blendAmount: 1 }));
         expect(thenInto()).toHaveDisplayValue('FET');
-        expect(screen.getByRole('spinbutton', { name: 'Stage 2' })).toHaveAttribute('aria-valuenow', '100');
+        expect(screen.getByRole('spinbutton', { name: 'Second stage amount' })).toHaveAttribute('aria-valuenow', '100');
         expect(undoHistoryStore.value?.past.map((entry) => entry.groupLabel)).toEqual([
             'Set Gluten second stage',
             'Set Gluten second stage',
@@ -583,7 +583,7 @@ describe('Gluten complete editor through the real project action', () => {
         await renderWithSavedStage({ blendTopology: 3, blendAmount: 0 });
 
         expect(thenInto()).toHaveDisplayValue('Nothing');
-        expect(screen.queryByRole('spinbutton', { name: 'Stage 2' })).toBeNull();
+        expect(screen.queryByRole('spinbutton', { name: 'Second stage amount' })).toBeNull();
         expect(undoHistoryStore.value?.past).toHaveLength(0);
         expect(savedStage()).toEqual({ blendTopology: 3, blendAmount: 0 });
     });
@@ -614,7 +614,7 @@ describe('Gluten complete editor through the real project action', () => {
         await renderWithSavedStage({ blendTopology: 3, blendAmount: 0.4 });
 
         await act(async () => {
-            fireEvent.keyDown(screen.getByRole('spinbutton', { name: 'Stage 2' }), { key: 'ArrowDown' });
+            fireEvent.keyDown(screen.getByRole('spinbutton', { name: 'Second stage amount' }), { key: 'ArrowDown' });
         });
 
         await waitFor(() => expect(savedStage()).toEqual({ blendTopology: 3, blendAmount: 0.39 }));

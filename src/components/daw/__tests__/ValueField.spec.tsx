@@ -9,6 +9,22 @@ describe('ValueField', () => {
         expect(screen.getByText('3.46%')).toBeInTheDocument();
     });
 
+    it('keeps its compact size unless asked for the panel size', () => {
+        render(<ValueField value={1} onChange={vi.fn()} ariaLabel="Compact" />);
+        const field = screen.getByRole('spinbutton', { name: 'Compact' });
+
+        expect(field).toHaveClass('py-0.5', 'text-[11px]', 'leading-[15px]', 'rounded-sm');
+        expect(field).not.toHaveClass('h-7');
+    });
+
+    it('draws the panel size 28px high with the text size of the panel menu', () => {
+        render(<ValueField value={1} onChange={vi.fn()} ariaLabel="Panel" size="panel" />);
+        const field = screen.getByRole('spinbutton', { name: 'Panel' });
+
+        expect(field).toHaveClass('h-7', 'text-xs', 'leading-[1.3]', 'rounded-sm');
+        expect(field).not.toHaveClass('py-0.5', 'text-[11px]');
+    });
+
     it('should call onReset on double click', () => {
         const onReset = vi.fn();
         render(<ValueField value={5} onChange={vi.fn()} onReset={onReset} />);
