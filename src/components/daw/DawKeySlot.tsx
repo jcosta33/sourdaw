@@ -2,6 +2,7 @@ import { type ComponentProps, type ReactElement } from 'react';
 
 import { type ClosedProps } from '#/components/closedProps';
 import { cn } from '#/utils/Styles/cn';
+import { KEY_GROUP_LINE_CLASS_NAME } from '#/utils/Styles/keyGroupLine';
 
 type KeyColumns = {
     /** The most columns, however wide the group is. */
@@ -12,7 +13,7 @@ type KeyColumns = {
 
 type DawKeySlotLayout =
     | {
-          /** `panel` rims the keys, and fills its parent so that the keys grow from their own widths. */
+          /** `panel` draws a line round the keys, and fills its parent so that they grow from their own widths. */
           size?: 'panel';
           /** Fill the parent and give every key the same width. */
           fullWidth?: boolean;
@@ -94,8 +95,9 @@ export const DawKeySlot = ({
             className={cn(
                 'gap-0.5',
                 layoutClassName({ inColumns: template !== undefined, fullWidth, keepKeyWidths, size }),
-                // No side padding, so the end keys meet the slot's edges.
-                size === 'panel' && 'py-0.5'
+                // Keys that are one control get a line round them. A packed row of categories does not, and has no
+                // side padding, so its end keys meet the slot's edges.
+                size === 'panel' && (keepKeyWidths ? 'py-0.5' : KEY_GROUP_LINE_CLASS_NAME)
             )}
             style={template ? { gridTemplateColumns: template } : undefined}
         />
