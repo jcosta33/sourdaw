@@ -523,12 +523,16 @@ describe('Automation conflict guards and undo step-over (#8414 Slice 2b)', () =>
         };
 
         expect(removeHandler.isNoop?.(missingIndexAction)).toBe(false);
-        expect(removeHandler.validate?.(missingIndexAction)).toBe(false);
+        expect(removeHandler.validate?.(missingIndexAction, { actions: [missingIndexAction], actionIndex: 0 })).toBe(
+            false
+        );
         expect(removeHandler.canReapplyAfterDivergence?.(missingIndexAction)).toBe(false);
         expect(await removeHandler.execute(missingIndexAction)).toEqual({ status: 'conflict' });
 
         expect(removeHandler.isNoop?.(existingIndexAction)).toBe(false);
-        expect(removeHandler.validate?.(existingIndexAction)).toBe(false);
+        expect(removeHandler.validate?.(existingIndexAction, { actions: [existingIndexAction], actionIndex: 0 })).toBe(
+            false
+        );
         expect(removeHandler.canReapplyAfterDivergence?.(existingIndexAction)).toBe(false);
         expect(await removeHandler.execute(existingIndexAction)).toEqual({ status: 'conflict' });
         expect(automationStore.value?.lanes[0]?.points).toEqual(BASE_POINTS);
