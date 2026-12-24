@@ -228,7 +228,11 @@ describe('AutomationBottomPanel', () => {
                 trackId: 'track-1',
                 parameterId: 'gain',
                 parameterName: 'Gain',
-                points: [],
+                // A curve, and so a name, is drawn from two points up.
+                points: [
+                    { beat: 0, value: 1, curve: 'linear', tension: 0 },
+                    { beat: 4, value: 1.5, curve: 'linear', tension: 0 },
+                ],
                 objects: [],
                 visible: true,
                 enabled: true,
@@ -238,9 +242,24 @@ describe('AutomationBottomPanel', () => {
             },
         ];
 
+        // The curve is drawn once the lane viewport has a width.
+        vi.stubGlobal(
+            'ResizeObserver',
+            class {
+                constructor(readonly receive: (entries: { contentRect: { width: number } }[]) => void) {}
+
+                observe(): void {
+                    this.receive([{ contentRect: { width: 480 } }]);
+                }
+
+                disconnect(): void {}
+            }
+        );
+
         render(<AutomationBottomPanel />);
 
-        expect(screen.getByText('Gain').parentElement).toHaveClass('z-10', 'rounded-micro', 'bg-surface-base');
+        const curve = screen.getByRole('button', { name: 'Expand Gain lane' });
+        expect(within(curve).getByText('Gain').parentElement).toHaveClass('z-10', 'rounded-micro', 'bg-surface-base');
     });
 
     it('should show blocked state when no track is selected', () => {

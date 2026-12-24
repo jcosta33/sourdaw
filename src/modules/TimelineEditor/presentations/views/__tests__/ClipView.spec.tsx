@@ -619,13 +619,13 @@ describe('ClipView', () => {
         const clipB = makeClip({ id: 'clip-b', name: 'Chorus right hand', type: 'audio' });
         clipSelectionStore.set({ selectedClipId: 'clip-b', selectedClipIds: [], marqueeSelection: null });
         vi.mocked(useTracks).mockReturnValue({
-            tracks: [makeTrack({ id: 'track-1', name: 'Electric piano', kind: 'audio', clips: [clipA, clipB] })],
+            tracks: [makeTrack({ id: 'track-1', kind: 'audio', clips: [clipA, clipB] })],
             selectedTrackId: 'track-1',
         });
 
         renderWithTooltip(<ClipView />);
 
-        expect(screen.getByTitle('Electric piano')).toHaveTextContent('Electric piano');
+        expect(screen.getByTitle('Track track-1')).toHaveTextContent('Track track-1');
         expect(screen.getAllByTitle('Chorus right hand').map((element) => element.textContent)).toEqual([
             '— Chorus right hand',
             'Chorus right hand',
@@ -637,14 +637,14 @@ describe('ClipView', () => {
         const clipA = makeClip({ id: 'clip-a', name: 'Clip A', type: 'audio' });
         const clipB = makeClip({ id: 'clip-b', name: 'Clip B', type: 'audio' });
         vi.mocked(useTracks).mockReturnValue({
-            tracks: [makeTrack({ id: 'track-1', name: 'Keys', kind: 'audio', clips: [clipA, clipB] })],
+            tracks: [makeTrack({ id: 'track-1', kind: 'audio', clips: [clipA, clipB] })],
             selectedTrackId: 'track-1',
         });
 
         renderWithTooltip(<ClipView />);
 
         // The floor is the wrapper's width, which a wrapper that clipped its own overflow would not keep.
-        const name = screen.getByTitle('Keys');
+        const name = screen.getByTitle('Track track-1');
         expect(name).toHaveClass('truncate');
         expect(name.parentElement).toHaveClass('w-24', 'shrink', 'basis-[max-content]', 'max-w-48');
         expect(name.parentElement).not.toHaveClass('truncate');
