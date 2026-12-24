@@ -133,6 +133,17 @@ describe('a disabled key', () => {
         expect(declarations.get('background-color')).toBe('var(--color-choice-fill)');
     });
 
+    it('quiets the underline of a link with its label', () => {
+        render(
+            <Button type="button" variant="link" disabled>
+                Learn more
+            </Button>
+        );
+
+        const declarations = quietDeclarations(screen.getByRole('button', { name: 'Learn more' }));
+        expect(declarations.get('text-decoration-color')).toBe('currentcolor');
+    });
+
     it('takes the system grey under forced colours', () => {
         render(
             <Button type="button" variant="ghost" disabled>

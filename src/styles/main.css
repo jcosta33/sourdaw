@@ -589,6 +589,7 @@ button.daw-key-quiet:disabled * {
 }
 
 button.daw-key-quiet:disabled {
+    text-decoration-color: currentcolor;
     --lamp-glow: 0%;
 }
 
