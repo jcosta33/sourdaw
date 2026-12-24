@@ -23,6 +23,9 @@ const surfaces = [
     // Its top edge stays when a class recolours only the top border.
     ['daw-display-surface', 'recolouredKeepingTop'],
     ['daw-readout-well', 'recoloured'],
+    // The floor and the seam that other parts are built from.
+    ['daw-recess', 'recolouredBorderless'],
+    ['daw-flush', 'shadowOnly'],
     // Bands, strips and cards keep the look they draw.
     ['daw-seam', 'fixed'],
     ['daw-header-band', 'fixed'],
@@ -54,6 +57,8 @@ type Expected = {
 
 const rules: Record<(typeof surfaces)[number][1], Expected> = {
     recoloured: { background: 'class', shadow: 'class', border: 'surface', borderTop: 'class' },
+    // It draws no border, so only its floor and shadow are there to recolour.
+    recolouredBorderless: { background: 'class', shadow: 'class', border: 'surface', borderTop: 'surface' },
     fullyRecoloured: { background: 'class', shadow: 'class', border: 'class', borderTop: 'class' },
     recolouredKeepingTop: { background: 'class', shadow: 'class', border: 'surface', borderTop: 'surface' },
     fixed: { background: 'surface', shadow: 'surface', border: 'surface', borderTop: 'surface' },
