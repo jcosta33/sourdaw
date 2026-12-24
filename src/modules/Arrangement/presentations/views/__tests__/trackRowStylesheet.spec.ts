@@ -6,6 +6,51 @@ const HOVER_QUERY = '@media (hover: hover)';
 
 const rulesNaming = (part: string) => stylesheetRules().filter((rule) => rule.selector.includes(part));
 
+describe('track rows in forced colours', () => {
+    const FORCED = '@media (forced-colors: active)';
+    const declaredBy = (selector: string): Record<string, string> => {
+        const rules = stylesheetRules().filter(
+            (rule) => rule.selector.replace(/\s+/gu, ' ') === selector && rule.conditional.includes(FORCED)
+        );
+        expect(rules, selector).toHaveLength(1);
+        return Object.fromEntries(rules[0]!.declarations.map(({ property, value }) => [property, value]));
+    };
+
+    it('marks a selected row, channel or folder, with a solid outline inside it', () => {
+        expect(declaredBy('.track-row-ground[data-selected]')).toEqual({
+            outline: '2px solid Highlight',
+            'outline-offset': '-2px',
+        });
+    });
+
+    it('stands a dashed box inside a row that holds the keyboard, and inside the selected outline', () => {
+        expect(declaredBy("[role='row']:focus-visible .track-row-ground::before")).toMatchObject({
+            position: 'absolute',
+            inset: '0',
+            outline: '2px dashed CanvasText',
+            'outline-offset': '-2px',
+        });
+        expect(declaredBy("[role='row']:focus-visible .track-row-ground[data-selected]::before")).toEqual({
+            inset: '2px',
+        });
+    });
+
+    it('draws the mark of a drop in the highlight colour', () => {
+        expect(declaredBy("[role='row'][data-drop-target]")).toEqual({ 'border-top-color': 'Highlight' });
+    });
+
+    it('outlines no row outside forced colours', () => {
+        const outlined = stylesheetRules().filter(
+            (rule) =>
+                rule.selector.includes('.track-row-ground') &&
+                !rule.conditional.includes(FORCED) &&
+                rule.declarations.some(({ property }) => property.startsWith('outline'))
+        );
+
+        expect(outlined).toEqual([]);
+    });
+});
+
 describe('track row rules in main.css', () => {
     it('applies what hovering a row changes only where the pointer can hover, so a tap leaves nothing stuck', () => {
         const hovering = rulesNaming('.track-row-ground:hover');

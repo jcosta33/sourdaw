@@ -123,6 +123,7 @@ export function TrackListRow({
                     }}
                     onDragEnd={onDragEnd}
                     data-track-id={track.id}
+                    data-drop-target={isDragOver ? true : undefined}
                     className={
                         isDragOver
                             ? 'border-t-2 border-ring outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70'

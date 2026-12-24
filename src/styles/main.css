@@ -812,6 +812,33 @@
     }
 }
 
+/* Forced colours drop the wash of a selected row and the ring of a focused one, which is a shadow. Both
+ * boxes lie inside the row, where no neighbour or list edge cuts them; a row that is both shows both. */
+@media (forced-colors: active) {
+    .track-row-ground[data-selected] {
+        outline: 2px solid Highlight;
+        outline-offset: -2px;
+    }
+
+    [role='row']:focus-visible .track-row-ground::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        outline: 2px dashed CanvasText;
+        outline-offset: -2px;
+    }
+
+    [role='row']:focus-visible .track-row-ground[data-selected]::before {
+        inset: 2px;
+    }
+
+    /* The drop mark is a border, which would take the colour of the lines between rows. */
+    [role='row'][data-drop-target] {
+        border-top-color: Highlight;
+    }
+}
+
 @container track-header (max-width: 196px) {
     .track-row-channel .track-row-strip {
         margin-right: 0;

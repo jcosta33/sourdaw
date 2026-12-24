@@ -7,6 +7,7 @@ import { TooltipProvider } from '#/components/ui/tooltip';
 import { automationStore, type AutomationLane } from '#/modules/Automation/stores';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 
+import { stylesheetRules } from '../../../../../styles/testing/mainStylesheetRules';
 import { VARIATION_LANE_HEIGHT } from '../../../models/TimelineTrackExtent';
 import { normalizeTrack } from '../../../models/Track';
 import { defaultTimelineEditingState, timelineEditingStore } from '../../../stores/timelineEditingStore';
@@ -1054,6 +1055,19 @@ describe('TrackListView', () => {
             type: 'reorderTrack',
             payload: { trackId: 't2', newIndex: 0 },
         });
+    });
+
+    it('marks the row under a drag as the drop target the forced-colours rule draws', () => {
+        const drop = stylesheetRules().find((rule) => rule.selector.includes('[data-drop-target]'))!;
+        const { container } = renderWithTooltip(<TrackListView />);
+        const rows = container.querySelectorAll('[role="row"]');
+        const dataTransfer = { setData: vi.fn(), effectAllowed: '', dropEffect: '' };
+
+        fireEvent.dragStart(rows[1]!, { dataTransfer });
+        expect(rows[0]!.matches(drop.selector)).toBe(false);
+        fireEvent.dragOver(rows[0]!, { dataTransfer });
+
+        expect(rows[0]!.matches(drop.selector)).toBe(true);
     });
 
     it('cycles track height on the height button click', async () => {
