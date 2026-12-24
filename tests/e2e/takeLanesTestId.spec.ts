@@ -1,7 +1,7 @@
 import { type Page } from '@playwright/test';
 
 import { expect, test } from './e2eTest';
-import { launch_from_template, setupWorkspace } from './e2eUtils';
+import { launch_from_template, setupWorkspace, show_variation_lanes } from './e2eUtils';
 
 function bassTrackRow(page: Page) {
     return page
@@ -19,10 +19,8 @@ function variationToggle(page: Page) {
 async function openTakeLanes(page: Page): Promise<void> {
     await bassTrackRow(page).scrollIntoViewIfNeeded();
     const toggle = variationToggle(page);
-    await expect(toggle).toBeVisible();
-    await expect(toggle).not.toHaveAttribute('aria-pressed', 'true');
-    await bassTrackRow(page).hover({ position: { x: 8, y: 8 } });
-    await toggle.click();
+    await expect(toggle).toHaveCount(0);
+    await show_variation_lanes(page, bassTrackRow(page));
     await expect(toggle).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByRole('button', { name: 'Add take' })).toBeVisible();
 }

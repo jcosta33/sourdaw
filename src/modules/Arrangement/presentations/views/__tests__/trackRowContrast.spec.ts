@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 import { TRACK_COLOR_PRESETS } from '#/utils/UI/colorPresets';
-import { liftSignalColor, mixOklab, parseCssColor, type Rgba } from '#/utils/UI/signalInk';
+import { mixOklab, parseCssColor, type Rgba } from '#/utils/UI/signalInk';
 
 import { readThemeToken, THEMES, type Theme } from '../../../../../styles/testing/themeTokens';
 import { TRACK_COLOR_PALETTE } from '../../../models/ColorPalette';
 
-const HUE_SWEEP = Array.from({ length: 72 }, (_, index) => `oklch(0.6 0.15 ${String(index * 5)})`);
-const COLORS = [...TRACK_COLOR_PALETTE, ...TRACK_COLOR_PRESETS, ...HUE_SWEEP, '#ffffff', '#000000'];
+/** The colours a track can be given from the app: what a new track takes and what the menu offers. */
+const COLORS = [...TRACK_COLOR_PALETTE, ...TRACK_COLOR_PRESETS];
 
 const share = (theme: Theme, name: string): number => Number.parseFloat(readThemeToken(theme, name)) / 100;
 
@@ -32,21 +32,18 @@ const contrast = (a: Rgba, b: Rgba): number => {
 };
 
 /** Every ground a row puts its text and marks on: at rest, under the pointer and across the wash. */
-const grounds = (theme: Theme, signal: Rgba): Rgba[] => {
-    const rest = token(theme, '--color-surface-panel');
-    return [
-        rest,
-        token(theme, '--color-surface-raised'),
-        mixOklab(signal, share(theme, '--track-wash-weight'), rest),
-        token(theme, '--color-surface-overlay'),
-    ];
-};
+const grounds = (theme: Theme, color: Rgba): Rgba[] => [
+    token(theme, '--color-surface-panel'),
+    token(theme, '--color-surface-raised'),
+    mixOklab(color, share(theme, '--track-wash-weight'), token(theme, '--color-track-wash-base')),
+    token(theme, '--color-surface-overlay'),
+];
 
-const worst = (theme: Theme, ink: (signal: Rgba) => Rgba): number =>
+const worst = (theme: Theme, ink: (color: Rgba) => Rgba): number =>
     Math.min(
-        ...COLORS.flatMap((color) => {
-            const signal = parse(liftSignalColor(color));
-            return grounds(theme, signal).map((ground) => contrast(ink(signal), ground));
+        ...COLORS.flatMap((choice) => {
+            const color = parse(choice);
+            return grounds(theme, color).map((ground) => contrast(ink(color), ground));
         })
     );
 
@@ -67,7 +64,7 @@ describe.each(THEMES)('track row contrast in the %s theme', (theme) => {
 
     it('keeps the colour strip at 3:1 or better on every row ground', () => {
         const weight = share(theme, '--track-strip-weight');
-        const strip = (signal: Rgba): Rgba => mixOklab(signal, weight, token(theme, '--color-text-primary'));
+        const strip = (color: Rgba): Rgba => mixOklab(color, weight, token(theme, '--color-track-strip-mix'));
 
         expect(worst(theme, strip)).toBeGreaterThanOrEqual(3);
     });

@@ -5,11 +5,6 @@
 
 @source '../../index.html';
 
-/* A track row draws its secondary controls while it is pointed at or holds keyboard focus. A click
- * leaves no `:focus-visible` behind, so it does not pin them open; typing in the name field does not
- * count. */
-@custom-variant row-reveal (&:where(.track-row-ground:hover *, .track-row-ground:has(:focus-visible:not(input)) *, [role='row']:focus-visible .track-row-ground *));
-
 @layer base {
     * {
         @apply border-border;
@@ -454,58 +449,75 @@
         var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
 }
 
-/* The sheet an arrangement track or folder row lies on. `--track-paint` carries the ground, so a
- * part laid over the row can repaint exactly what it covers. A selected row is washed with its
- * `--signal` colour. */
+/* The sheet an arrangement track or folder row lies on, and the places its secondary controls take.
+ * A selected row is washed with its `--track-color`. */
 @layer components {
-    /* The controls laid over the end of a track name take the row's own ground once they are drawn,
-     * aligned with the row so a selected row's wash carries through, with a short fade over the name. */
-    .track-row-actions {
-        /* 9px edge, 3px meter, two 20px keys and three 8px gaps lie between the group and the row's end. */
-        background-position: right -75px top;
-        background-repeat: no-repeat;
-        background-size: calc(100cqw + 9px) 100%;
-    }
-
-    .track-row-ground:has(:focus-visible:not(input)) .track-row-actions,
-    [role='row']:focus-visible .track-row-ground .track-row-actions,
-    .track-row-ground:hover .track-row-actions {
-        padding-inline: 12px 1px;
-        margin-right: -1px;
-        background-image: var(--track-paint);
-        box-shadow: var(--track-row-light);
-        mask-image: linear-gradient(90deg, transparent, #000 12px);
-    }
-
-    @media (hover: none) {
-        .track-row-ground[data-selected] .track-row-actions {
-            padding-left: 12px;
-            background-image: var(--track-paint);
-            mask-image: linear-gradient(90deg, transparent, #000 12px);
-        }
-    }
-
     .track-row-ground {
-        --track-paint: linear-gradient(var(--color-surface-panel), var(--color-surface-panel));
-        background: var(--track-paint);
+        background: var(--color-surface-panel);
         border-bottom: 1px solid var(--color-recess-cut);
         box-shadow: var(--track-row-light);
     }
 
-    .track-row-ground:hover {
-        --track-paint: linear-gradient(var(--color-surface-raised), var(--color-surface-raised));
+    /* A tap would leave a hover on the row, so only a pointer that can hover has one. */
+    @media (hover: hover) {
+        .track-row-ground:hover {
+            background: var(--color-surface-raised);
+        }
     }
 
     .track-row-ground[data-selected] {
-        --track-paint: linear-gradient(
+        background: linear-gradient(
             90deg,
             color-mix(
                 in oklab,
-                var(--signal, var(--color-text-tertiary)) var(--track-wash-weight),
-                var(--color-surface-panel)
+                var(--track-color, var(--color-text-tertiary)) var(--track-wash-weight),
+                var(--color-track-wash-base)
             ),
             var(--color-surface-overlay) 75%
         );
+    }
+
+    /* A place for one control beside the track name, which gives up the width. At rest it takes none
+     * unless what it holds is switched on; it stays in the tab order either way. */
+    .track-row-slot {
+        width: 1.25rem;
+        margin-left: 2px;
+    }
+
+    .track-row-slot[data-rest='hidden'] {
+        width: 0;
+        margin-left: 0;
+        overflow: clip;
+        opacity: 0;
+    }
+
+    /* Keyboard focus anywhere in the row draws them. A click leaves no `:focus-visible` behind, so it
+     * does not pin them open; typing in the name field does not count. */
+    .track-row-ground:has(:focus-visible:not(input)) .track-row-slot[data-rest],
+    [role='row']:focus-visible .track-row-ground .track-row-slot[data-rest] {
+        width: 1.25rem;
+        margin-left: 2px;
+        overflow: visible;
+        opacity: 1;
+    }
+
+    @media (hover: hover) {
+        .track-row-ground:hover .track-row-slot[data-rest] {
+            width: 1.25rem;
+            margin-left: 2px;
+            overflow: visible;
+            opacity: 1;
+        }
+    }
+
+    /* Without a pointer that can hover, the selected row is how the menu is reached. */
+    @media (hover: none) {
+        .track-row-ground[data-selected] .track-row-slot[data-more] {
+            width: 1.25rem;
+            margin-left: 2px;
+            overflow: visible;
+            opacity: 1;
+        }
     }
 }
 

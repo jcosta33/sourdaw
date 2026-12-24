@@ -1,6 +1,6 @@
-import { type ReactElement } from 'react';
+import { type CSSProperties, type ReactElement } from 'react';
 
-import { ChevronRight, ChevronDown } from 'lucide-react';
+import { ChevronRight, ChevronDown, VolumeX } from 'lucide-react';
 
 import { LatchButton } from '#/components/daw/LatchButton';
 import { Button } from '#/components/ui/button';
@@ -8,7 +8,6 @@ import { Tooltip, TooltipTrigger, TooltipContent } from '#/components/ui/tooltip
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { preferencesStore } from '#/modules/Preferences/stores';
 import { cn } from '#/utils/Styles/cn';
-import { signalColorStyle } from '#/utils/UI/signalTintStyle';
 
 import { getTimelineTrackHeight } from '../../models/TimelineTrackExtent';
 import { type Track } from '../../models/Track';
@@ -26,7 +25,7 @@ import { InlineTrackName } from './TrackHeader/InlineTrackName';
 import { LevainLoadingSpinner } from './TrackHeader/LevainLoadingSpinner';
 import { ResizeHandle } from './TrackHeader/ResizeHandle';
 import { TrackLevelIndicator } from './TrackHeader/TrackLevelIndicator';
-import { ROW_KEY_CLASS, TrackRowActions, TrackRowActionsSpace } from './TrackHeader/TrackRowActions';
+import { ROW_KEY_CLASS, TrackRowActions } from './TrackHeader/TrackRowActions';
 import { FreezeStatus, getFreezeErrorContent } from './TrackHeader/TrackRowStatus';
 
 /** The meter's height in a row with room for it, and the space it keeps above and below in a lower one. */
@@ -44,6 +43,11 @@ type ChannelHeaderState = HeaderState & {
     toggleMute: ReturnType<typeof useTrackMuteToggle>;
 };
 
+/** The track's colour as chosen, which the edge strip and the selected wash mix with the theme's own. */
+function trackColorStyle(color: string): CSSProperties & { '--track-color': string } {
+    return { '--track-color': color };
+}
+
 function FolderTrackHeader({ track, isSelected, trackHeight, freezeErrorContent }: HeaderState): ReactElement {
     const childCount = useStoreSelector(
         trackStore,
@@ -60,7 +64,7 @@ function FolderTrackHeader({ track, isSelected, trackHeight, freezeErrorContent 
                 )}
                 data-selected={isSelected ? true : undefined}
                 data-track-menu-anchor
-                style={{ height: trackHeight, ...signalColorStyle(track.color) }}
+                style={{ height: trackHeight, ...trackColorStyle(track.color) }}
             >
                 {/* The key is wider than the 13px chevron it draws; the negative margins keep the glyph on the row's grid. */}
                 <Button
@@ -84,6 +88,12 @@ function FolderTrackHeader({ track, isSelected, trackHeight, freezeErrorContent 
                 </span>
                 <HiddenTrackBadge hidden={track.hidden} />
                 {freezeErrorContent}
+                {track.muted ? (
+                    <span className="flex shrink-0 text-text-secondary">
+                        <VolumeX className="size-3" aria-hidden="true" />
+                        <span className="sr-only">Muted</span>
+                    </span>
+                ) : null}
                 <span className="font-mono text-[11px] tracking-[0.01em] text-text-tertiary" aria-hidden="true">
                     {childCount}
                 </span>
@@ -164,22 +174,22 @@ function ChannelTrackHeader({
                 )}
                 data-selected={isSelected ? true : undefined}
                 data-track-menu-anchor
-                style={{ height: trackHeight, ...signalColorStyle(track.color) }}
+                style={{ height: trackHeight, ...trackColorStyle(track.color) }}
             >
                 <span
                     aria-hidden="true"
-                    className="mr-1 w-0.5 shrink-0 self-stretch bg-[color-mix(in_oklab,var(--signal,var(--color-text-tertiary))_var(--track-strip-weight),var(--color-text-primary))]"
+                    className="mr-1 w-0.5 shrink-0 self-stretch bg-[color-mix(in_oklab,var(--track-color,var(--color-text-tertiary))_var(--track-strip-weight),var(--color-track-strip-mix))] @max-[139px]/track-header:mr-0"
                 />
 
-                <div className="relative flex min-w-0 flex-1 items-center self-stretch">
+                {/* In the narrowest column this takes its gaps too, so two controls fit on a line. */}
+                <div className="flex min-w-0 flex-1 items-center self-stretch @max-[139px]/track-header:-mx-1.5">
                     <div className="flex min-w-0 flex-1 items-center gap-1 overflow-clip [overflow-clip-margin:2px]">
                         <LevainLoadingSpinner track={track} />
                         <InlineTrackName track={track} />
                         <HiddenTrackBadge hidden={track.hidden} />
                         <FreezeStatus track={track} freezeErrorContent={freezeErrorContent} />
-                        <TrackRowActionsSpace track={track} />
                     </div>
-                    <TrackRowActions track={track} isSelected={isSelected} />
+                    <TrackRowActions track={track} />
                 </div>
 
                 <MuteButton track={track} toggleMute={toggleMute} />

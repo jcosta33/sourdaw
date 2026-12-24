@@ -357,6 +357,8 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
         lightValue: 'inset 0 0.5px rgba(255, 254, 250, 0.5)',
     },
     { name: '--track-wash-weight', darkValue: '17%', lightValue: '13%' },
-    { name: '--track-strip-weight', darkValue: '100%', lightValue: '60%' },
+    { name: '--track-strip-weight', darkValue: '62%', lightValue: null },
+    { name: '--color-track-wash-base', darkValue: '#121110', lightValue: 'var(--color-surface-panel)' },
+    { name: '--color-track-strip-mix', darkValue: '#fff0d6', lightValue: '#2a1a0e' },
     { name: '--color-meter-unlit', darkValue: 'rgba(6, 5, 5, 0.88)', lightValue: 'rgba(190, 184, 176, 0.86)' },
 ];

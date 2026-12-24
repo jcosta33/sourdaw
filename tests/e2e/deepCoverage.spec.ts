@@ -1,5 +1,5 @@
 import { expect, test } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { launch_new_project, setupWorkspace, show_variation_lanes } from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -299,11 +299,10 @@ test.describe('Arrangement take lane — flatten comp state', () => {
         await add_track(page, 'Audio');
         // Variation lanes toggle reveals the take-lane panel.
         const track_list = page.getByRole('grid', { name: /Track list/i });
-        await track_list
-            .getByRole('button', { name: /^Mute Audio 1/ })
-            .first()
-            .hover();
-        await track_list.getByRole('button', { name: 'Variation lanes for Audio 1' }).first().click();
+        await show_variation_lanes(
+            page,
+            track_list.getByRole('row').filter({ has: page.getByText('Audio 1', { exact: true }) })
+        );
     });
 
     test('Flatten comp is disabled until a take lane is initialized, then enabled', async ({ page }) => {

@@ -53,10 +53,11 @@ async function addMidiTrackFromEmptyState(page: Page): Promise<void> {
     await expect(midiRow).toHaveCount(1);
     await midiRow.waitFor({ state: 'visible' });
     const variations = midiRow.getByRole('button', { name: 'Variation lanes for MIDI 1', exact: true });
-    await expect(variations).toHaveAttribute('aria-pressed', 'false');
+    // The row draws its variation key only while the lanes are shown.
+    await expect(variations).toHaveCount(0);
     await midiRow.getByText('MIDI 1', { exact: true }).click({ position: { x: 4, y: 6 } });
     await expect(midiRow).toHaveAttribute('aria-selected', 'true');
-    await expect(variations).toHaveAttribute('aria-pressed', 'false');
+    await expect(variations).toHaveCount(0);
     await page.waitForTimeout(300);
 }
 

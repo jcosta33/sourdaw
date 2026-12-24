@@ -52,6 +52,7 @@ import { removeTrack } from '../../../useCases/removeTrack';
 import { saveTrackAsTemplate } from '../../../useCases/saveTrackAsTemplate';
 import { setInputMonitoring } from '../../../useCases/setTrackGainPan/setInputMonitoring';
 import { setTrackInput } from '../../../useCases/setTrackInput';
+import { soloTrack } from '../../../useCases/toggleTrackState/soloTrack';
 import { toggleVariationLanes } from '../../../useCases/toggleTrackState/toggleVariationLanes';
 import { useTracks } from '../../hooks/useTracks';
 import { TrackContextMenu } from '../TrackContextMenu';
@@ -79,6 +80,10 @@ vi.mock('#/utils/Notification/notifyUser', () => ({
 
 vi.mock('../../../useCases/getTrackStoreState', () => ({
     getTrackStoreState: vi.fn(),
+}));
+
+vi.mock('../../../useCases/toggleTrackState/soloTrack', () => ({
+    soloTrack: vi.fn(),
 }));
 
 vi.mock('../../../useCases/toggleTrackState/toggleVariationLanes', () => ({
@@ -779,14 +784,55 @@ describe('TrackContextMenu', () => {
         expect(screen.getByRole('menu').firstElementChild).toHaveTextContent(line);
     });
 
-    it.each([
-        [false, 'Show Variation Lanes'],
-        [true, 'Hide Variation Lanes'],
-    ])('toggles variation lanes shown: %s', (shown, item) => {
+    const expectChecked = (item: HTMLElement, checked: boolean): void => {
+        expect(item).toHaveAttribute('aria-checked', String(checked));
+        expect(item.querySelector('.lucide-check') !== null).toBe(checked);
+    };
+
+    it.each([false, true])('checks Variation Lanes while the lanes are shown: %s', (shown) => {
         openMenu({ ...mockTrack, showVariationLanes: shown });
-        fireEvent.click(screen.getByRole('menuitem', { name: item }));
+        const item = screen.getByRole('menuitemcheckbox', { name: 'Variation Lanes' });
+        expectChecked(item, shown);
+
+        fireEvent.click(item);
+
         expect(vi.mocked(toggleVariationLanes)).toHaveBeenCalledWith('track1');
         expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    });
+
+    it.each([false, true])('mutes and unmutes from a Mute item that says the state: %s', (muted) => {
+        // Earlier cases leave a rejecting implementation behind; clearing mocks does not remove it.
+        vi.mocked(executeUserAppAction).mockResolvedValue(undefined);
+        openMenu({ ...mockTrack, muted });
+        const item = screen.getByRole('menuitemcheckbox', { name: 'Mute' });
+        expectChecked(item, muted);
+
+        fireEvent.click(item);
+
+        expect(vi.mocked(executeUserAppAction)).toHaveBeenCalledWith(
+            { type: 'muteTrack', payload: { trackId: 'track1', muted: !muted, expectedMuted: muted } },
+            expect.objectContaining({ skipUndo: true })
+        );
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    });
+
+    it.each([false, true])('solos and unsolos this track alone from a Solo item: %s', (soloed) => {
+        openMenu({ ...mockTrack, soloed });
+        const item = screen.getByRole('menuitemcheckbox', { name: 'Solo' });
+        expectChecked(item, soloed);
+
+        fireEvent.click(item);
+
+        expect(vi.mocked(soloTrack)).toHaveBeenCalledWith('track1', !soloed);
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    });
+
+    it('offers a folder, whose row shows a muted mark, Mute but no Solo or Variation Lanes', () => {
+        openMenu({ ...mockTrack, kind: 'folder' });
+
+        expect(screen.getByRole('menuitemcheckbox', { name: 'Mute' })).toBeInTheDocument();
+        expect(screen.queryByRole('menuitemcheckbox', { name: 'Solo' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('menuitemcheckbox', { name: 'Variation Lanes' })).not.toBeInTheDocument();
     });
 
     const inputDevices = [
@@ -794,14 +840,47 @@ describe('TrackContextMenu', () => {
         { id: 'out', kind: 'audiooutput' as const, label: 'Speakers' },
     ];
 
-    it.each([
-        [null, 'Audio Input: Default'],
-        ['mic', 'Audio Input: Room Microphone'],
-        ['gone', 'Audio Input: Unavailable device'],
-    ])('names the audio input %s in the menu', async (inputId, item) => {
+    const openInputs = (): void => {
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Audio Input…' }));
+    };
+
+    it('asks for the audio devices only once the Audio Input view opens', async () => {
+        vi.mocked(getAudioDevices).mockResolvedValue(inputDevices);
+        openMenu(mockTrack);
+        expect(vi.mocked(getAudioDevices)).not.toHaveBeenCalled();
+
+        openInputs();
+
+        expect(vi.mocked(getAudioDevices)).toHaveBeenCalledTimes(1);
+        expect(await screen.findByRole('menuitemradio', { name: 'Room Microphone' })).toBeInTheDocument();
+    });
+
+    it('shows a stored input that is not on this machine as checked, once the list has loaded', async () => {
+        let loaded!: (devices: typeof inputDevices) => void;
+        vi.mocked(getAudioDevices).mockReturnValueOnce(
+            new Promise((resolve) => {
+                loaded = resolve;
+            })
+        );
+        openMenu({ ...mockTrack, inputId: 'gone' });
+        openInputs();
+        expect(screen.queryByRole('menuitemradio', { name: 'Unavailable device' })).not.toBeInTheDocument();
+
+        await act(async () => loaded(inputDevices));
+
+        expect(screen.getByRole('menuitemradio', { name: 'Unavailable device' })).toHaveAttribute(
+            'aria-checked',
+            'true'
+        );
+    });
+
+    it.each([null, 'mic'])('shows no unavailable row for the stored input %s', async (inputId) => {
         vi.mocked(getAudioDevices).mockResolvedValue(inputDevices);
         openMenu({ ...mockTrack, inputId });
-        expect(await screen.findByRole('menuitem', { name: item })).toBeInTheDocument();
+        openInputs();
+
+        await screen.findByRole('menuitemradio', { name: 'Room Microphone' });
+        expect(screen.queryByRole('menuitemradio', { name: 'Unavailable device' })).not.toBeInTheDocument();
     });
 
     it.each([
@@ -810,7 +889,7 @@ describe('TrackContextMenu', () => {
     ])('chooses the %s input from the sub-view', async (choice, inputId, expected) => {
         vi.mocked(getAudioDevices).mockResolvedValue(inputDevices);
         openMenu({ ...mockTrack, inputId });
-        fireEvent.click(await screen.findByRole('menuitem', { name: /^Audio Input:/ }));
+        openInputs();
 
         expect(screen.getByRole('menu')).toContainElement(document.activeElement as HTMLElement);
         expect(screen.queryByRole('menuitemradio', { name: 'Speakers' })).not.toBeInTheDocument();
@@ -821,7 +900,7 @@ describe('TrackContextMenu', () => {
 
     it.each(['midi', 'bus'] as const)('offers no audio input on a %s track', (kind) => {
         openMenu({ ...mockTrack, kind });
-        expect(screen.queryByRole('menuitem', { name: /^Audio Input:/ })).not.toBeInTheDocument();
+        expect(screen.queryByRole('menuitem', { name: /^Audio Input/ })).not.toBeInTheDocument();
     });
 
     it('keeps a forwarded audio continuation bound to its picker epoch', async () => {

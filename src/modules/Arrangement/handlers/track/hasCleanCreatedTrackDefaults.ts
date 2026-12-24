@@ -2,6 +2,9 @@ import { DEFAULT_NEW_TRACK_HEIGHT } from '#/utils/trackHeightLimits';
 
 import { type Track } from '../../models/Track';
 
+/** The height new tracks were created with before the current one; saved undo history still holds it. */
+const EARLIER_DEFAULT_TRACK_HEIGHT = 80;
+
 function hasDefaultFlags(track: Track, options: { soloSafe: boolean; checkPanZero: boolean }): boolean {
     return (
         track.muted === false &&
@@ -19,7 +22,7 @@ function hasDefaultFlags(track: Track, options: { soloSafe: boolean; checkPanZer
 
 function hasDefaultRoutingAndRefs(track: Track): boolean {
     return (
-        track.height === DEFAULT_NEW_TRACK_HEIGHT &&
+        (track.height === DEFAULT_NEW_TRACK_HEIGHT || track.height === EARLIER_DEFAULT_TRACK_HEIGHT) &&
         track.outputId === 'master' &&
         track.inputMonitoring === 'auto' &&
         track.automationMode === 'read' &&

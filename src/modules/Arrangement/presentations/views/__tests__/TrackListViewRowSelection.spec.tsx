@@ -138,7 +138,7 @@ describe('TrackListView row selection through the track header', () => {
         ['Mute Audio One'],
         ['Solo Audio One'],
     ])('keeps the selection when the "%s" header control is clicked', (label) => {
-        renderList([audioTrack]);
+        renderList([{ ...audioTrack, showVariationLanes: true }]);
         fireEvent.click(screen.getByRole('button', { name: label }));
         expect(selectTrack).not.toHaveBeenCalled();
 

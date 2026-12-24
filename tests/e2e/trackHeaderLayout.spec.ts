@@ -7,7 +7,7 @@ import { isBuiltE2eShardRun } from '../../scripts/e2eServerIdentity';
 import { DEFAULT_NEW_TRACK_HEIGHT } from '../../src/utils/trackHeightLimits';
 
 import { expect, test } from './e2eTest';
-import { LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS } from './e2eUtils';
+import { LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS, show_variation_lanes } from './e2eUtils';
 
 const HYDRATION_ENTRY = isBuiltE2eShardRun(env)
     ? '/e2e/persisted-hydration.js'
@@ -17,7 +17,8 @@ const MIDI_NAME = 'Chorus doubled electric piano arrangement with octave harmoni
 
 type ControlKind = 'variations' | 'monitor' | 'arm' | 'more' | 'mute' | 'solo';
 
-const SECONDARY = ['variations', 'monitor', 'arm', 'more'] as const;
+/** Drawn for the row that is pointed at or focused; the variation key only while its lanes are shown. */
+const SECONDARY = ['monitor', 'arm', 'more'] as const;
 
 function trackRow(app: FrameLocator, name: string): Locator {
     return app
@@ -153,7 +154,7 @@ async function expectMuteAndSolo(row: Locator): Promise<void> {
     expect(solo.right).toBeLessThanOrEqual(rowBounds.right);
 }
 
-/** At rest the secondary controls take no pointer; pointing at the row draws all of them. */
+/** At rest the secondary controls take no pointer; pointing at the row draws all of them after the name. */
 async function expectSecondaryControlsOnHover(app: FrameLocator, row: Locator, trackName: string): Promise<void> {
     await pointAway(app);
     await row.scrollIntoViewIfNeeded();
@@ -169,7 +170,13 @@ async function expectSecondaryControlsOnHover(app: FrameLocator, row: Locator, t
         expect([target.width, target.height, target.hitTest], `${kind} is clickable`).toEqual([20, 20, true]);
     }
     const hoveredName = await bounds(name);
-    expect([hoveredName.x, hoveredName.width]).toEqual([restingName.x, restingName.width]);
+    expect(hoveredName.x).toBe(restingName.x);
+    expect(hoveredName.width).toBeLessThan(restingName.width);
+    for (const kind of SECONDARY) {
+        expect((await hitArea(trackControl(row, kind))).left, `${kind} covers the name`).toBeGreaterThanOrEqual(
+            hoveredName.right
+        );
+    }
 }
 
 async function expectLongName(row: Locator, trackName: string): Promise<void> {
@@ -205,7 +212,11 @@ async function expectKeyboardFocus(control: Locator, affordance: 'ring' | 'outli
 
 async function chooseInput(app: FrameLocator, row: Locator, current: string, choice: string): Promise<void> {
     await row.click({ button: 'right', position: { x: 8, y: 8 } });
-    await app.getByRole('menuitem', { name: `Audio Input: ${current}`, exact: true }).click();
+    await app.getByRole('menuitem', { name: 'Audio Input…', exact: true }).click();
+    await expect(app.getByRole('menuitemradio', { name: current, exact: true })).toHaveAttribute(
+        'aria-checked',
+        'true'
+    );
     await app.getByRole('menuitemradio', { name: choice, exact: true }).click();
     await expect(app.getByRole('menu')).toHaveCount(0);
 }
@@ -227,15 +238,15 @@ async function checkControlInteractions(page: Page, app: FrameLocator, audio: Lo
     const solo = trackControl(audio, 'solo');
 
     await pointAway(app);
-    await variation.focus();
+    await expect(variation).toHaveCount(0);
+    await monitor.focus();
     await page.keyboard.press('Shift+Tab');
     await expectKeyboardFocus(audio);
     await expect(tooltip).toBeVisible();
 
     await page.keyboard.press('Tab');
-    await expectKeyboardFocus(variation);
+    await expectKeyboardFocus(monitor, 'outline');
     for (const [target, affordance] of [
-        [monitor, 'outline'],
         [arm, 'outline'],
         [more, 'ring'],
         [mute, 'outline'],
@@ -247,11 +258,15 @@ async function checkControlInteractions(page: Page, app: FrameLocator, audio: Lo
     await page.keyboard.press('Shift+Tab');
     await expectKeyboardFocus(mute, 'outline');
 
-    await audio.hover({ position: { x: 4, y: 8 } });
-    await variation.click();
+    // The menu shows the lanes; their key then stays drawn and hides them again.
+    await show_variation_lanes(app, audio);
+    await pointAway(app);
     await expect(variation).toHaveAttribute('aria-pressed', 'true');
+    expect((await hitArea(variation)).hitTest).toBe(true);
     await variation.click();
-    await expect(variation).toHaveAttribute('aria-pressed', 'false');
+    await expect(variation).toHaveCount(0);
+
+    await audio.hover({ position: { x: 4, y: 8 } });
     await expect(monitor).toHaveAccessibleName(`Input monitoring for ${AUDIO_NAME}: Auto`);
     await monitor.click();
     await expect(monitor).toHaveAccessibleName(`Input monitoring for ${AUDIO_NAME}: On`);
@@ -346,20 +361,25 @@ for (const scale of [100, 125]) {
         await expectSecondaryControlsOnHover(app, audio, AUDIO_NAME);
         expect(widthAt220 - (await layoutWidth())).toBeCloseTo(180, 1);
 
-        // At the narrowest the controls may cover the name: mute and solo stay put, and the menu
-        // behind More holds what the group holds.
+        // At the narrowest the name gives up all its room: mute and solo stay put, the other controls
+        // wrap, and the menu behind More holds what the row holds.
         await widthHandle.press('Home');
         await expect(widthHandle).toHaveAttribute('aria-valuenow', '120');
         expect((await layoutWidth()) - widthAt220).toBeCloseTo(100, 1);
         for (const row of [audio, midi]) {
             await expectMuteAndSolo(row);
             await row.hover({ position: { x: 4, y: 8 } });
-            expect((await hitArea(trackControl(row, 'more'))).hitTest).toBe(true);
+            for (const kind of SECONDARY) {
+                expect((await hitArea(trackControl(row, kind))).hitTest, `${kind} is clickable`).toBe(true);
+            }
         }
         await audio.hover({ position: { x: 4, y: 8 } });
         await trackControl(audio, 'more').click();
-        for (const item of ['Arm for Recording', 'Input Monitor: On', 'Show Variation Lanes', 'Audio Input: Default']) {
+        for (const item of ['Arm for Recording', 'Input Monitor: On', 'Audio Input…']) {
             await expect(app.getByRole('menuitem', { name: item, exact: true })).toBeVisible();
+        }
+        for (const item of ['Mute', 'Solo', 'Variation Lanes']) {
+            await expect(app.getByRole('menuitemcheckbox', { name: item, exact: true })).toBeVisible();
         }
         await page.keyboard.press('Escape');
 

@@ -1,4 +1,4 @@
-import { act, render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
@@ -335,7 +335,7 @@ describe('TrackHeader', () => {
     });
 
     it('lays the row out as name, secondary controls, mute, solo and meter', () => {
-        renderWithTooltip(<TrackHeader track={mockTrack} isSelected={false} />);
+        renderWithTooltip(<TrackHeader track={{ ...mockTrack, showVariationLanes: true }} isSelected={false} />);
         const inOrder = [
             screen.getByText('Test Track'),
             screen.getByRole('button', { name: 'Variation lanes for Test Track' }),
@@ -441,12 +441,12 @@ describe('TrackHeader', () => {
 
     it('toggles variation lanes on click', async () => {
         const { toggleVariationLanes } = await import('../../../useCases/toggleTrackState/toggleVariationLanes');
-        renderWithTooltip(<TrackHeader track={mockTrack} isSelected={false} />);
+        renderWithTooltip(<TrackHeader track={{ ...mockTrack, showVariationLanes: true }} isSelected={false} />);
         fireEvent.click(screen.getByLabelText('Variation lanes for Test Track'));
         expect(toggleVariationLanes).toHaveBeenCalledWith('track1');
     });
 
-    it('exposes the Variation Lanes pressed state for omitted, closed, and open lanes', () => {
+    it('draws the variation lanes key, pressed, only while the lanes are shown', () => {
         expect(mockTrack).not.toHaveProperty('showVariationLanes');
         renderWithTooltip(
             <>
@@ -462,26 +462,42 @@ describe('TrackHeader', () => {
             </>
         );
 
-        expect(screen.getByRole('button', { name: 'Variation lanes for Test Track' })).toHaveAttribute(
-            'aria-pressed',
-            'false'
-        );
-        expect(screen.getByRole('button', { name: 'Variation lanes for Closed' })).toHaveAttribute(
-            'aria-pressed',
-            'false'
-        );
+        expect(screen.queryByRole('button', { name: 'Variation lanes for Test Track' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Variation lanes for Closed' })).not.toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Variation lanes for Open' })).toHaveAttribute(
             'aria-pressed',
             'true'
         );
     });
 
+    it.each(['audio', 'midi', 'bus', 'master'] as const)('draws no kind icon in a %s row', (kind) => {
+        const { container } = renderWithTooltip(<TrackHeader track={{ ...mockTrack, kind }} isSelected={false} />);
+
+        expect(
+            container.querySelector('.lucide-music, .lucide-audio-lines, .lucide-radio, .lucide-monitor')
+        ).toBeNull();
+    });
+
+    it('carries the track colour as chosen for the edge strip and the wash', () => {
+        renderWithTooltip(<TrackHeader track={mockTrack} isSelected={true} />);
+
+        expect(getHeader('Test Track').style.getPropertyValue('--track-color')).toBe('#ff0000');
+    });
+
+    it.each([true, false])('says in a folder row whether the folder is muted: %s', (muted) => {
+        renderWithTooltip(<TrackHeader track={{ ...mockFolderTrack, muted }} isSelected={false} />);
+
+        const row = getHeader('Folder Track');
+        expect(within(row).queryByText('Muted') !== null).toBe(muted);
+        expect(row.querySelector('.lucide-volume-x') !== null).toBe(muted);
+    });
+
     it('names the variation and monitoring buttons of two tracks after their own track', () => {
         const otherTrack = { ...mockTrack, id: 'track2', name: 'Second Track' };
         renderWithTooltip(
             <>
-                <TrackHeader track={mockTrack} isSelected={false} />
-                <TrackHeader track={otherTrack} isSelected={false} />
+                <TrackHeader track={{ ...mockTrack, showVariationLanes: true }} isSelected={false} />
+                <TrackHeader track={{ ...otherTrack, showVariationLanes: true }} isSelected={false} />
             </>
         );
         expect(screen.getByRole('button', { name: 'Variation lanes for Test Track' })).toBeInTheDocument();
@@ -546,7 +562,7 @@ describe('TrackHeader', () => {
         renderWithTooltip(<TrackHeader track={mockFolderTrack} isSelected={true} />);
         const row = getHeader('Folder Track');
         expect(row).toHaveAttribute('data-selected', 'true');
-        expect(row.style.getPropertyValue('--signal')).toMatch(/^oklch\(/u);
+        expect(row.style.getPropertyValue('--track-color')).toBe('#00ff00');
     });
 
     it('renders a drum-machine folder like any other folder', () => {
