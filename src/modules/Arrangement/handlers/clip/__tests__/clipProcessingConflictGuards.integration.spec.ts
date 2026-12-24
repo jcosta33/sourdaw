@@ -644,7 +644,8 @@ describe('clip processing conflict guards and atomic batches', () => {
             mutateClip('rv-s', (clip) => {
                 clip.audioBufferId = 'buf-rev-peer';
             });
-            await undo();
+            const reverseUndo = await undo();
+            expect(reverseUndo).toMatchObject({ headConsumed: false });
             expect(undoStore.value?.past).toHaveLength(1);
             expect(undoStore.value?.future).toHaveLength(1);
             expect(trackStore.value?.tracks[0]?.clips[0]?.audioBufferId).toBe('buf-rev-peer');

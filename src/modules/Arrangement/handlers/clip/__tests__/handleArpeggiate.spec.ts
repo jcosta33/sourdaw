@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('#/modules/MIDI/useCases', () => ({
+    areMidiNoteSnapshotsEqual: vi.fn(() => false),
     getMidiClipNotesSnapshot: vi.fn(() => null),
     isValidMidiNoteSnapshot: vi.fn(() => true),
     matchesArpeggioProjection: vi.fn(() => false),
