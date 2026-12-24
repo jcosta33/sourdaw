@@ -314,7 +314,8 @@ const ScrollEdgeButton = ({ direction, visible, onScroll, scrollRef }: ScrollEdg
             type="button"
             className={cn(
                 'absolute inset-y-0 z-10 flex w-6 items-center justify-center bg-surface-base transition-opacity',
-                direction === 'left' ? 'left-0' : 'right-0',
+                // A frame whose edge lies over the strip's right end says by how much.
+                direction === 'left' ? 'left-0' : 'right-[var(--daw-tab-strip-end-inset,0px)]',
                 visible ? 'opacity-100' : 'pointer-events-none opacity-0'
             )}
             onClick={onScroll}
