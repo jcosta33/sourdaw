@@ -1,4 +1,4 @@
-import { type ReactElement } from 'react';
+import { type ComponentProps, type ReactElement } from 'react';
 
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { DawInlineHint } from '#/components/daw/DawInlineHint';
@@ -15,11 +15,32 @@ import { setStepMicroTiming } from '../../../useCases/stepModifications/setStepM
 import { setStepProbability } from '../../../useCases/stepModifications/setStepProbability';
 import { setStepRetrigger } from '../../../useCases/stepModifications/setStepRetrigger';
 import { StepSequencer } from '../../components/StepSequencer';
+import { useToasterPlayhead } from '../../hooks/useToasterPlayhead';
 
 import { SectionCard } from './panelControls';
 import { type ToasterPanelModel } from './useToasterPanel';
 
 type PanelSectionProps = { panel: ToasterPanelModel };
+
+type LiveStepSequencerProps = Omit<ComponentProps<typeof StepSequencer>, 'currentStep'> & { deviceId: string };
+
+// The playhead moves on every step, so only these two components subscribe to it.
+function StepMetricTile({ deviceId }: { deviceId: string }): ReactElement {
+    const currentStep = useToasterPlayhead(deviceId);
+    return (
+        <DawPluginMetricTile
+            className="toaster-window min-w-[94px]"
+            label="Step"
+            value={`${currentStep + 1}`}
+            detail="Playback cursor"
+        />
+    );
+}
+
+function LiveStepSequencer({ deviceId, ...sequencerProps }: LiveStepSequencerProps): ReactElement {
+    const currentStep = useToasterPlayhead(deviceId);
+    return <StepSequencer {...sequencerProps} currentStep={currentStep} />;
+}
 
 function PatternStoryHeader({ panel }: PanelSectionProps): ReactElement {
     const kit = panel.state.kit;
@@ -32,12 +53,7 @@ function PatternStoryHeader({ panel }: PanelSectionProps): ReactElement {
                 <div className="text-[16px] font-semibold text-foreground">{kit.name}</div>
             </Stack>
             <Row align="stretch" justify="end" wrap gap={2}>
-                <DawPluginMetricTile
-                    className="toaster-window min-w-[94px]"
-                    label="Step"
-                    value={`${panel.state.currentStep + 1}`}
-                    detail="Playback cursor"
-                />
+                <StepMetricTile deviceId={panel.deviceId} />
                 <DawPluginMetricTile
                     className="toaster-window min-w-[94px]"
                     label="Swing"
@@ -146,11 +162,11 @@ function StepSequencerCard({ panel }: PanelSectionProps): ReactElement {
             aria-label="Pattern steps"
         >
             {panel.activePattern ? (
-                <StepSequencer
+                <LiveStepSequencer
+                    deviceId={panel.deviceId}
                     pattern={panel.activePattern}
                     pads={panel.state.kit.pads}
                     modalVoicing={panel.state.kit.modalVoicing}
-                    currentStep={panel.state.currentStep}
                     isPlaying={panel.state.isPlaying}
                     onToggleStep={(trackId, stepIndex) => toggleStep(panel.deviceId, trackId, stepIndex)}
                     onSetVelocity={(trackId, stepIndex, velocity) =>

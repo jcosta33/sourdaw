@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 
 import { useStore } from '#/infra/store/useStore';
+import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import { getAllTracks } from '#/modules/Arrangement/useCases';
 import { defaultGrooveTemplateState, grooveTemplateStore, type GrooveTemplateState } from '#/modules/MIDI/stores';
@@ -60,25 +61,39 @@ type GrooveViewInput = {
     grooveAmountPreview: GrooveAmountPreview | null;
 };
 
+/** What the panel redraws from. The playhead is read through `useToasterPlayhead`. */
+type ToasterPanelState = Omit<ToasterState, 'currentStep'>;
+
 type ToasterSessionView = {
     deviceId: string;
     is16Levels: boolean;
     activePadIndex: number;
     effectiveTarget: SixteenLevelsTarget;
     selectedTrackId: string | null;
-    state: ToasterState;
+    state: ToasterPanelState;
 };
 
 const TOASTER_PRESET_SUMMARIES = getToasterPresetSummaries();
 
+function isSameApartFromPlayhead(previous: ToasterPanelState, next: ToasterPanelState): boolean {
+    const nextFields = new Map(Object.entries(next));
+    return Object.entries(previous).every(
+        ([field, value]) => field === 'currentStep' || Object.is(value, nextFields.get(field))
+    );
+}
+
 function useToasterStores(deviceId: string) {
-    const instances = useStore(toasterStore, {});
     const pendingSelections = useStore(pendingPadSelectionStore, {});
-    const state = getToasterViewState(instances, pendingSelections, deviceId);
+    const state = useStoreSelector(
+        toasterStore,
+        (instances): ToasterPanelState => getToasterViewState(instances ?? {}, pendingSelections, deviceId),
+        isSameApartFromPlayhead
+    );
+    const hasInstance = useStoreSelector(toasterStore, (instances) => instances?.[deviceId] !== undefined);
     const trackState = useStore(trackStore, defaultTrackState);
     const grooveState = useStore(grooveTemplateStore, defaultGrooveTemplateState);
     const selectedTrackId = trackState.selectedTrackId;
-    useEnsureToasterDeviceFromProject(deviceId, instances, trackState);
+    useEnsureToasterDeviceFromProject(deviceId, hasInstance, trackState);
     return { state, grooveState, selectedTrackId };
 }
 
@@ -123,7 +138,7 @@ function useToasterUiState() {
     };
 }
 
-function selectVisiblePad(state: ToasterState): PadState | undefined {
+function selectVisiblePad(state: ToasterPanelState): PadState | undefined {
     return state.kit.pads[state.selectedPadIndex] ?? state.kit.pads[0];
 }
 
@@ -237,7 +252,8 @@ function useToasterSessionEffects(view: ToasterSessionView): void {
         if (padIndex >= 0 && padIndex !== state.selectedPadIndex) {
             selectPad(deviceId, padIndex);
         }
-        // The view object changes on every store notification, as the original effect did.
+        // `state` is replaced when any field but the playhead changes, so choosing
+        // another pad reruns this and snaps back to the selected track's pad.
     }, [selectedTrackId, state, deviceId]);
 }
 

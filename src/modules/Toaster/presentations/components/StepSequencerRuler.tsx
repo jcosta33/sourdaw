@@ -54,6 +54,42 @@ function getRulerStepClass({
     return 'bg-surface-raised text-text-secondary font-medium';
 }
 
+function StepSequencerRulerStep({
+    stepIndex,
+    stepsPerBar,
+    bars,
+    isCurrent,
+}: {
+    stepIndex: number;
+    stepsPerBar: number;
+    bars: number;
+    isCurrent: boolean;
+}): ReactElement {
+    const stepNumber = stepIndex + 1;
+    const beatStart = isBeatStart(stepIndex);
+    const alternateBeat = isAlternateBeatGroup(stepIndex);
+    const groupMarginClass = getStepGroupMarginClass(stepIndex);
+    const surfaceClass = getRulerStepClass({ isCurrent, beatStart, alternateBeat });
+    const beatLabelClass = isCurrent
+        ? 'h-3 flex items-center text-[9px] leading-none tracking-tight text-surface-raised'
+        : 'h-3 flex items-center text-[9px] leading-none tracking-tight text-[var(--color-accent-peach)]';
+
+    return (
+        <div
+            data-testid={`toaster-ruler-step-${stepIndex}`}
+            data-beat-start={beatStart ? 'true' : undefined}
+            data-current={isCurrent ? 'true' : undefined}
+            aria-current={isCurrent ? 'step' : undefined}
+            className={`min-w-[19px] flex-1 flex flex-col items-center justify-end py-0.5 rounded-[6px] tabular-nums ${groupMarginClass} ${surfaceClass}`}
+        >
+            <span className={beatLabelClass}>
+                {beatStart ? getBeatGroupLabel(stepIndex, stepsPerBar, bars) : <span aria-hidden="true">&nbsp;</span>}
+            </span>
+            <span className="text-[10px] leading-tight">{stepNumber}</span>
+        </div>
+    );
+}
+
 export const StepSequencerRuler = ({
     stepCount,
     stepsPerBar,
@@ -93,37 +129,15 @@ export const StepSequencerRuler = ({
                     </Row>
 
                     <Row align="stretch" grow gap={1}>
-                        {stepIndices.map((stepIndex) => {
-                            const stepNumber = stepIndex + 1;
-                            const beatStart = isBeatStart(stepIndex);
-                            const alternateBeat = isAlternateBeatGroup(stepIndex);
-                            const isCurrent = isPlaying && stepIndex === currentStep;
-                            const groupMarginClass = getStepGroupMarginClass(stepIndex);
-                            const surfaceClass = getRulerStepClass({ isCurrent, beatStart, alternateBeat });
-                            const beatLabelClass = isCurrent
-                                ? 'h-3 flex items-center text-[9px] leading-none tracking-tight text-surface-raised'
-                                : 'h-3 flex items-center text-[9px] leading-none tracking-tight text-[var(--color-accent-peach)]';
-
-                            return (
-                                <div
-                                    key={`step-${stepNumber}`}
-                                    data-testid={`toaster-ruler-step-${stepIndex}`}
-                                    data-beat-start={beatStart ? 'true' : undefined}
-                                    data-current={isCurrent ? 'true' : undefined}
-                                    aria-current={isCurrent ? 'step' : undefined}
-                                    className={`min-w-[19px] flex-1 flex flex-col items-center justify-end py-0.5 rounded-[6px] tabular-nums ${groupMarginClass} ${surfaceClass}`}
-                                >
-                                    <span className={beatLabelClass}>
-                                        {beatStart ? (
-                                            getBeatGroupLabel(stepIndex, stepsPerBar, bars)
-                                        ) : (
-                                            <span aria-hidden="true">&nbsp;</span>
-                                        )}
-                                    </span>
-                                    <span className="text-[10px] leading-tight">{stepNumber}</span>
-                                </div>
-                            );
-                        })}
+                        {stepIndices.map((stepIndex) => (
+                            <StepSequencerRulerStep
+                                key={`step-${stepIndex + 1}`}
+                                stepIndex={stepIndex}
+                                stepsPerBar={stepsPerBar}
+                                bars={bars}
+                                isCurrent={isPlaying && stepIndex === currentStep}
+                            />
+                        ))}
                     </Row>
                 </Row>
             </div>
