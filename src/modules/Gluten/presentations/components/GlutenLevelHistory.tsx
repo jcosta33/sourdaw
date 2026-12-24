@@ -67,9 +67,13 @@ export const GlutenLevelHistory = ({ deviceId }: { deviceId: string }): ReactEle
             </svg>
             <span className={cn(LABEL_CLASS_NAME, 'top-[7px] gap-2')}>
                 <span className="flex items-center">
+                    {/* Forced colours replace a background, unlike the drawing's SVG paint, so this one opts out. */}
                     <span
                         aria-hidden="true"
-                        className={cn(SQUARE_CLASS_NAME, 'bg-screen-before-key forced-colors:bg-[CanvasText]/30')}
+                        className={cn(
+                            SQUARE_CLASS_NAME,
+                            'bg-screen-before-key forced-colors:bg-[CanvasText]/30 forced-colors:forced-color-adjust-none'
+                        )}
                     />
                     Before
                 </span>
