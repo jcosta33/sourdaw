@@ -103,12 +103,14 @@ export const MacrosPanel = (): ReactElement => {
             {/* Recording name input (shown while recording) */}
             {state.recording ? (
                 <div className="px-3 py-1.5 border-b border-[var(--color-state-danger)]/20 bg-[var(--color-state-danger)]/5">
-                    <Input
-                        variant="inline"
-                        placeholder="Macro name..."
-                        value={newMacroName}
-                        onChange={(event) => setNewMacroName(event.target.value)}
-                    />
+                    <div className="h-6">
+                        <Input
+                            variant="inline"
+                            placeholder="Macro name..."
+                            value={newMacroName}
+                            onChange={(event) => setNewMacroName(event.target.value)}
+                        />
+                    </div>
                 </div>
             ) : null}
             {/* Macro list */}
@@ -132,24 +134,26 @@ export const MacrosPanel = (): ReactElement => {
                                 key={macro.id}
                             >
                                 {editingId === macro.id ? (
-                                    <Input
-                                        ref={inputRef}
-                                        variant="inline"
-                                        value={editName}
-                                        onChange={(event) => setEditName(event.target.value)}
-                                        onBlur={commitRename}
-                                        onKeyDown={(event) => {
-                                            if (event.nativeEvent.isComposing) {
-                                                return;
-                                            }
-                                            if (event.key === 'Enter') {
-                                                commitRename();
-                                            }
-                                            if (event.key === 'Escape') {
-                                                setEditingId(null);
-                                            }
-                                        }}
-                                    />
+                                    <div className="h-6 flex-1">
+                                        <Input
+                                            ref={inputRef}
+                                            variant="inline"
+                                            value={editName}
+                                            onChange={(event) => setEditName(event.target.value)}
+                                            onBlur={commitRename}
+                                            onKeyDown={(event) => {
+                                                if (event.nativeEvent.isComposing) {
+                                                    return;
+                                                }
+                                                if (event.key === 'Enter') {
+                                                    commitRename();
+                                                }
+                                                if (event.key === 'Escape') {
+                                                    setEditingId(null);
+                                                }
+                                            }}
+                                        />
+                                    </div>
                                 ) : (
                                     <>
                                         <span className="flex-1 text-[10px] text-foreground/80 truncate">

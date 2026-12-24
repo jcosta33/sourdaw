@@ -28,8 +28,14 @@ import { toggleInlineEditing } from '../../useCases/clipEditing/toggleInlineEdit
 import { selectClip } from '../../useCases/clipSelection/selectClip';
 import { exportMidiClip } from '../../useCases/exportMidiClip';
 
-/** The swatch standing for a clip with no colour of its own, stored as `''`. */
-const INHERIT_SWATCH_COLOR = 'var(--color-muted)';
+/** A clip with no colour of its own is stored as `''`, which paints nothing, so that chip names its paint. */
+const CLIP_SWATCHES = CLIP_COLOR_OPTIONS.map((color) => ({
+    value: color,
+    label: color || 'Default color',
+    paint: color ? undefined : 'var(--color-muted)',
+}));
+
+const readClipColor = (clip: { color: string } | undefined): string | undefined => clip?.color;
 
 type ClipContextMenuProps = {
     x: number;
@@ -62,8 +68,7 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
         onClose();
     };
 
-    const setClipColorFromSwatch = (swatch: string): void => {
-        const color = swatch === INHERIT_SWATCH_COLOR ? '' : swatch;
+    const setClipColor = (color: string): void => {
         void executeUserAppAction({ type: 'setClipColor', payload: { clipId, color } });
         onClose();
     };
@@ -516,14 +521,7 @@ export const ClipContextMenu = ({ x, y, clipId, splitBeat, onClose }: ClipContex
 
                     <DawMenuMutedRow>Color</DawMenuMutedRow>
                     <div className="px-3 py-1">
-                        <DawSwatchRow
-                            colors={CLIP_COLOR_OPTIONS.map((color) => ({
-                                value: color || INHERIT_SWATCH_COLOR,
-                                label: color || 'Default color',
-                            }))}
-                            value={clip?.color === '' ? INHERIT_SWATCH_COLOR : clip?.color}
-                            onChange={setClipColorFromSwatch}
-                        />
+                        <DawSwatchRow colors={CLIP_SWATCHES} value={readClipColor(clip)} onChange={setClipColor} />
                     </div>
 
                     <DawMenuSeparator className="border-border/50" />

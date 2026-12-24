@@ -243,7 +243,7 @@ export const StatusBar = (): ReactElement => {
                     label="JS MEM"
                     title="Renderer JavaScript heap (performance.memory.usedJSHeapSize). Not total process usage — excludes native audio, plugins, sample pools, workers, and GPU memory."
                     value={
-                        <span ref={memTextRef} className="font-mono text-[10px] text-muted-foreground">
+                        <span ref={memTextRef} className="font-mono text-[11px] text-muted-foreground">
                             0 MB
                         </span>
                     }

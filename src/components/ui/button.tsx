@@ -46,6 +46,9 @@ const buttonVariants = cva(
                 'icon-sm': 'size-6 flex items-center justify-center rounded-sm p-0',
                 bare: '',
             },
+            fullWidth: { true: 'w-full' },
+            /** Take an equal share of the free space in a flex parent. */
+            grow: { true: 'min-w-0 flex-1' },
         },
         // A row's content can take two lines, so its sizes set a floor rather than a height.
         compoundVariants: [
@@ -95,15 +98,13 @@ function Button({
     variant = 'default',
     size = 'default',
     asChild = false,
-    fullWidth = false,
-    grow = false,
+    fullWidth,
+    grow,
     ...props
 }: ComponentProps<'button'> &
-    ButtonLook & {
+    ButtonLook &
+    Pick<ButtonStyle, 'fullWidth' | 'grow'> & {
         asChild?: boolean;
-        fullWidth?: boolean;
-        /** Take an equal share of the free space in a flex parent. */
-        grow?: boolean;
     }) {
     const Comp = asChild ? Slot.Root : 'button';
 
@@ -113,10 +114,8 @@ function Button({
             data-variant={variant}
             data-size={size}
             className={cn(
-                buttonVariants({ variant, size }),
+                buttonVariants({ variant, size, fullWidth, grow }),
                 selectionClassName(variant, props),
-                fullWidth && 'w-full',
-                grow && 'min-w-0 flex-1',
                 className
             )}
             {...props}

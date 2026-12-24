@@ -115,9 +115,7 @@ const LaneSparkline = ({
             >
                 <Row as="span" gap={1} className="absolute top-0.5 left-1 z-10">
                     <ChevronRight className="size-2.5 text-muted-foreground/50" />
-                    <span className="text-[8px] text-muted-foreground/60 truncate max-w-[80px]">
-                        {lane.parameterName}
-                    </span>
+                    <span className="text-[11px] text-text-secondary truncate max-w-[110px]">{lane.parameterName}</span>
                 </Row>
                 <svg width={width} height={SPARKLINE_HEIGHT} className="absolute inset-0">
                     <path d={pathData} fill="none" stroke={color} strokeWidth={1} strokeOpacity={0.5} />

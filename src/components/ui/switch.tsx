@@ -21,9 +21,10 @@ export function Switch({ checked, onCheckedChange, ...props }: SwitchProps): Rea
             type="button"
             role="switch"
             aria-checked={checked}
-            className={cn('relative h-5 w-9 rounded-full', checked ? 'daw-key-on-line' : 'daw-readout-well')}
             onClick={() => onCheckedChange(!checked)}
             {...props}
+            // After the spread, which may carry an explicit `className={undefined}`.
+            className={cn('relative h-5 w-9 rounded-full', checked ? 'daw-key-on-line' : 'daw-readout-well')}
         >
             <span
                 aria-hidden="true"

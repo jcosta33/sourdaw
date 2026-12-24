@@ -29,7 +29,7 @@ function rootPermissionHandler(root: LibraryRoot): (() => void) | undefined {
 
 export function LibrarySearchBar({ searchQuery }: { searchQuery: string }): ReactElement {
     return (
-        <Row gap={1} shrink={false} className="px-2 pb-1">
+        <Row gap={1} shrink={false} className="h-7 px-2 pb-1">
             <Search className="size-3 text-muted-foreground/40 shrink-0" />
             <Input
                 type="text"

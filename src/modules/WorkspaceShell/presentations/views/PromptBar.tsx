@@ -216,7 +216,7 @@ export const PromptBar = ({ onReviewRun }: { onReviewRun: (runId: string) => voi
             <Row
                 as="form"
                 gap={1.5}
-                className="daw-readout-well rounded-sm px-2 py-0.5"
+                className="daw-readout-well h-8 rounded-sm px-2 py-0.5"
                 ref={prompt.formRef}
                 onSubmit={prompt.handleSubmit}
             >

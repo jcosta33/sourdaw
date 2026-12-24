@@ -5,7 +5,8 @@ import { Check } from 'lucide-react';
 import { type ClosedProps } from '#/components/closedProps';
 
 type DawSwatchRowProps = ClosedProps<{
-    colors: readonly { value: string; label: string }[];
+    /** `paint` is the colour a chip is drawn with, given only where that differs from its value. */
+    colors: readonly { value: string; label: string; paint?: string }[];
     value: string | undefined;
     onChange: (value: string) => void;
 }>;
@@ -20,6 +21,7 @@ export const DawSwatchRow = ({ colors, value, onChange }: DawSwatchRowProps): Re
     <div className="flex flex-wrap gap-1">
         {colors.map((color) => {
             const chosen = color.value === value;
+            const paint = color.paint ?? color.value;
             return (
                 <button
                     key={color.value}
@@ -27,7 +29,7 @@ export const DawSwatchRow = ({ colors, value, onChange }: DawSwatchRowProps): Re
                     aria-pressed={chosen}
                     aria-label={color.label}
                     className="flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/14 hover:ring-1 hover:ring-foreground/30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring aria-pressed:ring-2 aria-pressed:ring-text-primary aria-pressed:ring-offset-1 aria-pressed:ring-offset-surface-overlay"
-                    style={{ backgroundColor: color.value, color: tickColor(color.value) }}
+                    style={{ backgroundColor: paint, color: tickColor(paint) }}
                     onClick={() => onChange(color.value)}
                 >
                     {chosen ? <Check className="size-3" strokeWidth={3} aria-hidden="true" /> : null}

@@ -43,6 +43,24 @@ describe('DawSwatchRow', () => {
         expect(onContainerClick).toHaveBeenCalledOnce();
     });
 
+    it('paints a chip with its paint colour and still reports its value', () => {
+        const onChange = vi.fn();
+        render(
+            <DawSwatchRow
+                colors={[{ value: '', label: 'Default', paint: 'var(--color-muted)' }]}
+                value=""
+                onChange={onChange}
+            />
+        );
+        const chip = screen.getByRole('button', { name: 'Default' });
+
+        fireEvent.click(chip);
+
+        expect(chip.style.backgroundColor).toBe('var(--color-muted)');
+        expect(chip).toHaveAttribute('aria-pressed', 'true');
+        expect(onChange).toHaveBeenCalledExactlyOnceWith('');
+    });
+
     it('does not accept styling', () => {
         const props = { colors: COLORS, value: undefined, onChange: vi.fn() };
 

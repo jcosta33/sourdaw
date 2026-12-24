@@ -28,6 +28,18 @@ describe('Switch', () => {
         expect(onCheckedChange).not.toHaveBeenCalled();
     });
 
+    it('keeps its look when a caller spreads an absent className', () => {
+        render(<Switch checked={false} onCheckedChange={vi.fn()} aria-label="Snap" className={undefined} />);
+
+        expect(screen.getByRole('switch', { name: 'Snap' })).toHaveClass(
+            'relative',
+            'h-5',
+            'w-9',
+            'rounded-full',
+            'daw-readout-well'
+        );
+    });
+
     it('takes its accessible name from the label the caller points it at', () => {
         render(
             <>
