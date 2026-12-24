@@ -80,7 +80,7 @@ const MeterSection = ({
     actions?: ReactElement;
     className?: string;
 }): ReactElement => (
-    <section className={`rounded-[14px] border border-edge-sheetbg-surface-raised px-3 py-2 ${className}`}>
+    <section className={`rounded-[14px] border border-edge-sheet bg-surface-raised px-3 py-2 ${className}`}>
         <DawPluginSectionHeader
             title={title}
             actions={actions}

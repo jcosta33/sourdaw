@@ -179,7 +179,7 @@ export function DialogContent({
                 className={cn(
                     // `duration-200` times the open and close animations. Without `transition-none` it also eases the
                     // card's size, which holds its header above a window that has just shrunk.
-                    'fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg p-6 transition-none duration-200 outline-nonedata-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 sm:max-w-lg',
+                    'fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg p-6 transition-none duration-200 outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 sm:max-w-lg',
                     DIALOG_SIZE_CLASS_NAMES[size],
                     DIALOG_FRAME_CLASS_NAMES[frame],
                     className
