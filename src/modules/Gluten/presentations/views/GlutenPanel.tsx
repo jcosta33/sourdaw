@@ -24,12 +24,7 @@ import {
     type GlutenPatch,
     type GlutenTopology,
 } from '../../models/GlutenPatch';
-import {
-    GLUTEN_TOPOLOGY_OWNED_CONTROLS,
-    glutenCardNotice,
-    glutenStageTwoOptionGate,
-    type GlutenControlGate,
-} from '../../models/GlutenTopologyGating';
+import { GLUTEN_TOPOLOGY_OWNED_CONTROLS, type GlutenControlGate } from '../../models/GlutenTopologyGating';
 import { glutenStore, getGlutenState, type GlutenState } from '../../stores/glutenStore';
 import { hydrateGlutenPatchFromProject } from '../../useCases/glutenParamBridge/hydrateGlutenPatchFromProject';
 import { setGlutenParamWithAudio } from '../../useCases/glutenParamBridge/setGlutenParamWithAudio';
@@ -44,7 +39,7 @@ import {
 import { formatValue } from '../helpers/formatGlutenValue';
 import { clampToRange, glutenAttackRange, normalize, type GlutenControlRange } from '../helpers/glutenControlRanges';
 import { cardNotice, CHARACTER_CONTROL_LABELS, characterStagesFor, gateFor } from '../helpers/glutenPanelGates';
-import { STYLE_META, TOPOLOGIES, TOPOLOGY_META } from '../helpers/glutenTypeAndStyle';
+import { STYLE_META, TOPOLOGY_META } from '../helpers/glutenTypeAndStyle';
 
 import { GlutenCurveColumn } from './GlutenCurveColumn';
 import { GlutenPresetMenu } from './GlutenPresetMenu';
@@ -293,13 +288,6 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
             )
         )
     );
-    // The Stage-two chooser's refusal is per *option*, not per parameter, so its
-    // notice is built from the option gates rather than through `cardNotice`.
-    const stageAmountNotice = gateFor(currentPatch, GLUTEN_PARAM_IDS.blendAmount, 'Stage 2').explanation;
-    const stageTwoNotice = glutenCardNotice({
-        labels: TOPOLOGIES.map((topology) => TOPOLOGY_META[topology].label),
-        gates: TOPOLOGIES.map((option) => glutenStageTwoOptionGate({ patch: currentPatch, option })),
-    });
 
     /**
      * Which stage a Character block belongs to, shown only while two are live.
@@ -336,96 +324,53 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
     switch (section) {
         case 'Dynamics':
             sectionContent = (
-                <Grid gap={3} className="@[43rem]:grid-cols-2">
-                    <ControlCard title="Range and timing" detail={dynamicsNotice}>
-                        <Grid gap={3} className="grid-cols-2">
-                            <Knob
-                                deviceId={deviceId}
-                                value={patch.amount}
-                                param={GLUTEN_PARAM_IDS.amount}
-                                label="Amount"
-                                min={0}
-                                max={100}
-                                step={1}
-                                defaultValue={50}
-                                gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.amount, 'Amount')}
-                            />
-                            <Knob
-                                deviceId={deviceId}
-                                value={patch.range}
-                                param={GLUTEN_PARAM_IDS.range}
-                                label="Range"
-                                min={0}
-                                max={60}
-                                step={1}
-                                defaultValue={15}
-                                unit="dB"
-                                gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.range, 'Range')}
-                            />
-                        </Grid>
-                        <Row wrap gap={1.5}>
-                            <ToggleChip
-                                label="Auto rel"
-                                active={patch.autoRelease}
-                                accentColor={accentColor}
-                                gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.autoRelease, 'Auto rel')}
-                                onClick={() =>
-                                    setGlutenParamWithAudio(deviceId, GLUTEN_PARAM_IDS.autoRelease, !patch.autoRelease)
-                                }
-                            />
-                            <ToggleChip
-                                label="Auto gain"
-                                active={patch.autoMakeup}
-                                accentColor={accentColor}
-                                gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.autoMakeup, 'Auto gain')}
-                                onClick={() =>
-                                    setGlutenParamWithAudio(deviceId, GLUTEN_PARAM_IDS.autoMakeup, !patch.autoMakeup)
-                                }
-                            />
-                        </Row>
-                    </ControlCard>
-                    <ControlCard title="Stage two" detail={stageTwoNotice}>
-                        <Row wrap gap={1.5}>
-                            {TOPOLOGIES.map((topology) => {
-                                const active = patch.blendTopology === topology;
-                                return (
-                                    <ToggleChip
-                                        key={topology}
-                                        label={TOPOLOGY_META[topology].label}
-                                        active={active}
-                                        accentColor={accentColor}
-                                        gate={glutenStageTwoOptionGate({
-                                            patch: currentPatch,
-                                            option: topology,
-                                        })}
-                                        onClick={() =>
-                                            setGlutenParamWithAudio(deviceId, GLUTEN_PARAM_IDS.blendTopology, topology)
-                                        }
-                                    />
-                                );
-                            })}
-                        </Row>
-                        {stageAmountNotice ? (
-                            <p className="wrap-anywhere text-compact leading-snug text-muted-foreground">
-                                {stageAmountNotice}
-                            </p>
-                        ) : null}
-                        <Row wrap gap={1.5}>
-                            <Knob
-                                deviceId={deviceId}
-                                value={patch.blendAmount}
-                                param={GLUTEN_PARAM_IDS.blendAmount}
-                                label="Stage 2"
-                                min={0}
-                                max={1}
-                                step={0.01}
-                                defaultValue={0}
-                                unit="mix"
-                                gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.blendAmount, 'Stage 2')}
-                            />
-                        </Row>
-                    </ControlCard>
-                </Grid>
+                <ControlCard title="Range and timing" detail={dynamicsNotice}>
+                    <Grid gap={3} className="grid-cols-2">
+                        <Knob
+                            deviceId={deviceId}
+                            value={patch.amount}
+                            param={GLUTEN_PARAM_IDS.amount}
+                            label="Amount"
+                            min={0}
+                            max={100}
+                            step={1}
+                            defaultValue={50}
+                            gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.amount, 'Amount')}
+                        />
+                        <Knob
+                            deviceId={deviceId}
+                            value={patch.range}
+                            param={GLUTEN_PARAM_IDS.range}
+                            label="Range"
+                            min={0}
+                            max={60}
+                            step={1}
+                            defaultValue={15}
+                            unit="dB"
+                            gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.range, 'Range')}
+                        />
+                    </Grid>
+                    <Row wrap gap={1.5}>
+                        <ToggleChip
+                            label="Auto rel"
+                            active={patch.autoRelease}
+                            accentColor={accentColor}
+                            gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.autoRelease, 'Auto rel')}
+                            onClick={() =>
+                                setGlutenParamWithAudio(deviceId, GLUTEN_PARAM_IDS.autoRelease, !patch.autoRelease)
+                            }
+                        />
+                        <ToggleChip
+                            label="Auto gain"
+                            active={patch.autoMakeup}
+                            accentColor={accentColor}
+                            gate={gateFor(currentPatch, GLUTEN_PARAM_IDS.autoMakeup, 'Auto gain')}
+                            onClick={() =>
+                                setGlutenParamWithAudio(deviceId, GLUTEN_PARAM_IDS.autoMakeup, !patch.autoMakeup)
+                            }
+                        />
+                    </Row>
+                </ControlCard>
             );
             break;
         case 'Detector':

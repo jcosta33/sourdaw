@@ -4,16 +4,37 @@ import { DawKeySlot } from '#/components/daw/DawKeySlot';
 import { Button } from '#/components/ui/button';
 
 import { GLUTEN_PARAM_IDS } from '../../models/GlutenParamIds';
-import { type GlutenPatch, type GlutenStyle } from '../../models/GlutenPatch';
+import { type GlutenPatch, type GlutenStyle, type GlutenTopology } from '../../models/GlutenPatch';
+import { glutenBlendStage, glutenControlGate, isGlutenStageTwoRaised } from '../../models/GlutenTopologyGating';
 import { loadGlutenPatchWithAudio } from '../../useCases/glutenParamBridge/loadGlutenPatchWithAudio';
+import { raiseGlutenStageTwo } from '../../useCases/glutenParamBridge/raiseGlutenStageTwo';
 import { setGlutenParamWithAudio } from '../../useCases/glutenParamBridge/setGlutenParamWithAudio';
+import { GlutenThenInto } from '../components/GlutenThenInto';
 import { GlutenTypeCards } from '../components/GlutenTypeCards';
 import { buildStylePatch, STYLE_META, STYLES } from '../helpers/glutenTypeAndStyle';
 
-/** The compressor type over the style, at the head of the reduction column. */
+/** The compressor type over the style and the second stage, at the head of the reduction column. */
 export const GlutenTypeRow = ({ deviceId, patch }: { deviceId: string; patch: GlutenPatch }): ReactElement => {
+    // Said in words, since the menu reads Nothing for a stage the engine skips.
+    const skippedStageNotice =
+        isGlutenStageTwoRaised(patch) && glutenBlendStage(patch) === null
+            ? glutenControlGate({ patch, paramKey: 'blendAmount', controlLabel: 'Stage 2' }).explanation
+            : null;
+
     function applyStyle(style: GlutenStyle): void {
         loadGlutenPatchWithAudio(deviceId, buildStylePatch(style, patch));
+    }
+
+    function chooseStageTwo(topology: GlutenTopology | null): void {
+        if (topology === null) {
+            setGlutenParamWithAudio(deviceId, GLUTEN_PARAM_IDS.blendAmount, 0);
+            return;
+        }
+        if (isGlutenStageTwoRaised(patch)) {
+            setGlutenParamWithAudio(deviceId, GLUTEN_PARAM_IDS.blendTopology, topology);
+            return;
+        }
+        void raiseGlutenStageTwo(deviceId, topology);
     }
 
     return (
@@ -39,7 +60,15 @@ export const GlutenTypeRow = ({ deviceId, patch }: { deviceId: string; patch: Gl
                         ))}
                     </DawKeySlot>
                 </div>
+                <GlutenThenInto
+                    patch={patch}
+                    onChoose={chooseStageTwo}
+                    onAmountChange={(amount) => setGlutenParamWithAudio(deviceId, GLUTEN_PARAM_IDS.blendAmount, amount)}
+                />
             </div>
+            {skippedStageNotice === null ? null : (
+                <p className="text-compact leading-snug wrap-anywhere text-muted-foreground">{skippedStageNotice}</p>
+            )}
         </div>
     );
 };

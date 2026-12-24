@@ -19,6 +19,8 @@ type GlutenCurveProps = {
     settings: GlutenCurveSettings;
     /** Given when the threshold can be moved on the curve. See `useThresholdDrag`. */
     onThresholdChange?: (value: number, isTransient: boolean) => void;
+    /** The first stage's name while a second one runs, which the curve does not include. Otherwise null. */
+    onlyType?: string | null;
     /** Marks drawn over the curve, in its coordinates. */
     children?: ReactNode;
 };
@@ -90,10 +92,10 @@ const CurveMarks = ({ settings }: { settings: GlutenCurveSettings }): ReactEleme
     );
 };
 
-const CurveLabels = (): ReactElement => (
+const CurveLabels = ({ onlyType }: { onlyType: string | null }): ReactElement => (
     <>
         <text x={10} y={18} className={LABEL_CLASS_NAME}>
-            Out
+            {onlyType === null ? 'Out' : `Out, ${onlyType}`}
         </text>
         <text x={CURVE_SIZE - 10} y={CURVE_SIZE - 10} textAnchor="end" className={LABEL_CLASS_NAME}>
             In, dB
@@ -106,7 +108,12 @@ const CurveLabels = (): ReactElement => (
     </>
 );
 
-export const GlutenCurve = ({ settings, onThresholdChange, children }: GlutenCurveProps): ReactElement => {
+export const GlutenCurve = ({
+    settings,
+    onThresholdChange,
+    onlyType = null,
+    children,
+}: GlutenCurveProps): ReactElement => {
     const dragHandlers = useThresholdDrag(settings.threshold, onThresholdChange);
 
     return (
@@ -114,7 +121,11 @@ export const GlutenCurve = ({ settings, onThresholdChange, children }: GlutenCur
             <svg
                 viewBox={`0 0 ${CURVE_SIZE} ${CURVE_SIZE}`}
                 role="img"
-                aria-label="Gluten compressor transfer curve"
+                aria-label={
+                    onlyType === null
+                        ? 'Gluten compressor transfer curve'
+                        : `Gluten compressor transfer curve, showing ${onlyType} only, not the second stage`
+                }
                 // The drag is sideways, so a vertical swipe on the curve still scrolls the workspace.
                 className={cn('block size-full select-none', onThresholdChange && 'touch-pan-y')}
                 style={{ cursor: onThresholdChange ? 'grab' : undefined }}
@@ -122,7 +133,7 @@ export const GlutenCurve = ({ settings, onThresholdChange, children }: GlutenCur
             >
                 <CurveMarks settings={settings} />
                 {children}
-                <CurveLabels />
+                <CurveLabels onlyType={onlyType} />
             </svg>
         </div>
     );

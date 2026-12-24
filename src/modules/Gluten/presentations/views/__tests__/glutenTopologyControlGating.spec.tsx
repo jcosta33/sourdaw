@@ -348,14 +348,19 @@ describe('a control switched off by another control says so too', () => {
     });
 
     it('refuses Stage 2 on the Opto primary the defaults produce', () => {
-        // `blendTopology` defaults to Opto, so this is one click from a fresh
-        // device: the Stage-two chooser shows three chips with none of them
-        // active, above a knob that does nothing.
+        // `blendTopology` defaults to Opto, so a saved amount above 0 reaches this: the
+        // engine skips the stage, and the panel says so instead of offering its amount.
+        renderPanel({ topology: 'opto', scEqGain: 6, blendAmount: 0.5 });
+
+        expect(screen.getByRole('combobox', { name: 'Then into' })).toHaveDisplayValue('Nothing');
+        expect(screen.queryByRole('spinbutton', { name: 'Stage 2' })).toBeNull();
+        expect(screen.getByText(/both are Opto/)).toBeVisible();
+    });
+
+    it('says nothing about a stage that is off', () => {
         renderPanel({ topology: 'opto', scEqGain: 6 });
 
-        const stageTwo = knobFor('Stage 2');
-        expect(stageTwo.getAttribute('aria-disabled')).toBe('true');
-        expect(stageTwo.getAttribute('title') ?? '').toContain('both are Opto');
+        expect(screen.queryByText(/both are Opto/)).toBeNull();
     });
 
     it('refuses the SC EQ frequency and width while the bell is flat', () => {
@@ -396,7 +401,7 @@ describe('the Character card follows the DSP, not the selector', () => {
         openSection('Advanced');
         const recovery = chipFor('Recovery 3');
         expect(recovery.getAttribute('aria-disabled')).toBe('true');
-        expect(recovery.getAttribute('title') ?? '').toContain('Raise Stage 2 above 0%');
+        expect(recovery.getAttribute('title') ?? '').toContain('Choose Diode under Then into');
     });
 
     it('keeps the same Recovery controls mounted when Stage 2 crosses zero engagement', () => {
@@ -427,17 +432,40 @@ describe('the Character card follows the DSP, not the selector', () => {
     });
 });
 
-describe('the Stage-two chooser shows the state its reason names', () => {
-    it('renders all four topologies and refuses the primary’s own chip', () => {
+describe('the second stage’s menu', () => {
+    it('offers all four topologies, refuses the primary’s own and says why on the menu', () => {
         renderPanel({ topology: 'opto', blendTopology: 'opto' });
 
-        const stageTwo = within(screen.getByRole('region', { name: 'Stage two' }));
-        for (const label of ['VCA', 'FET', 'Diode']) {
-            expect(stageTwo.getByRole('button', { name: label }).getAttribute('aria-disabled'), label).toBeNull();
+        const menu = screen.getByRole('combobox', { name: 'Then into' });
+        for (const label of ['Nothing', 'VCA', 'FET', 'Diode']) {
+            expect(within(menu).getByRole('option', { name: label }), label).toBeEnabled();
         }
-        const own = stageTwo.getByRole('button', { name: 'Opto' });
-        expect(own.getAttribute('aria-disabled')).toBe('true');
-        expect(own.getAttribute('title') ?? '').toContain('already the primary type');
+        expect(within(menu).getByRole('option', { name: 'Opto' })).toBeDisabled();
+        expect(menu).toHaveAccessibleDescription(
+            'Opto is already the primary type. Choose another, or change the primary.'
+        );
+    });
+});
+
+describe('the curve says which stage it draws', () => {
+    it('names the first type while a second stage runs', () => {
+        renderPanel({ topology: 'vca', blendTopology: 'fet', blendAmount: 0.5 });
+
+        const curve = screen.getByRole('img', {
+            name: 'Gluten compressor transfer curve, showing VCA only, not the second stage',
+        });
+        expect(within(curve).getByText('Out, VCA')).toBeVisible();
+    });
+
+    it.each<[string, Partial<GlutenPatch>]>([
+        ['the second stage is off', { topology: 'vca', blendTopology: 'fet', blendAmount: 0 }],
+        ['both stages name one type', { topology: 'vca', blendTopology: 'vca', blendAmount: 0.5 }],
+    ])('reads Out alone while %s', (_state, patch) => {
+        renderPanel(patch);
+
+        const curve = screen.getByRole('img', { name: 'Gluten compressor transfer curve' });
+        expect(within(curve).getByText('Out')).toBeVisible();
+        expect(within(curve).queryByText(/Out,/)).toBeNull();
     });
 });
 

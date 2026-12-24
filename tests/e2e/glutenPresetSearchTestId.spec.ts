@@ -76,7 +76,7 @@ test.describe('Gluten panel — preset search filtering', () => {
         await expect(presets).toBeFocused();
 
         await sections.getByRole('tab', { name: 'Dynamics' }).click();
-        await expect(dialog.getByRole('slider', { name: 'Stage 2', exact: true })).toBeVisible();
+        await expect(dialog.getByRole('combobox', { name: 'Then into', exact: true })).toBeVisible();
     });
 
     test('narrow query drops the preset count and clearing restores it', async ({ page }) => {

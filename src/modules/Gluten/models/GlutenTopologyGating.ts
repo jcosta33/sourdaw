@@ -350,10 +350,10 @@ function stageTwoCharacterGaps(): GlutenPatchStateGap[] {
         GLUTEN_TOPOLOGY_OWNED_CONTROLS[owner].map((paramKey) => ({
             paramKey,
             appliesTo: (patch: GlutenPatch) => patch.topology !== owner && glutenBlendStage(patch) === null,
-            // Named under Stage two but not running: the engine skips the second stage at 0%.
+            // Named as the second stage but not running: the engine skips it at 0%.
             note: (_patch: GlutenPatch, label: string) =>
-                `${label} is for Stage two's ${GLUTEN_TOPOLOGY_LABELS[owner]}, which is at 0%.`,
-            remedy: () => 'Raise Stage 2 above 0% to use this.',
+                `${label} is for the second stage's ${GLUTEN_TOPOLOGY_LABELS[owner]}, which is off.`,
+            remedy: () => `Choose ${GLUTEN_TOPOLOGY_LABELS[owner]} under Then into to use this.`,
         }))
     );
 }
@@ -371,7 +371,7 @@ export const GLUTEN_PATCH_STATE_GAPS: readonly GlutenPatchStateGap[] = [
         appliesTo: (patch) => patch.blendTopology === patch.topology,
         // The engine runs the second stage only when its type differs from the first.
         note: (patch, label) => `${label} does nothing while both are ${GLUTEN_TOPOLOGY_LABELS[patch.topology]}.`,
-        remedy: () => 'Choose another type under Stage two.',
+        remedy: () => 'Choose another type under Then into.',
     },
     {
         paramKey: 'scEqFreq',
@@ -446,6 +446,14 @@ function findGap(topology: GlutenTopology, paramKey: keyof GlutenPatch): GlutenT
 }
 
 /**
+ * Whether the second stage's amount is up. It still runs nothing while its type matches the first:
+ * ask `glutenBlendStage` what is processing audio.
+ */
+export function isGlutenStageTwoRaised(patch: GlutenPatch): boolean {
+    return patch.blendAmount > BLEND_ENGAGED_THRESHOLD;
+}
+
+/**
  * The second topology processing audio for this patch, or `null` when there is
  * only one.
  *
@@ -459,7 +467,7 @@ function findGap(topology: GlutenTopology, paramKey: keyof GlutenPatch): GlutenT
  * control the user can hear.
  */
 export function glutenBlendStage(patch: GlutenPatch): GlutenTopology | null {
-    if (patch.blendAmount > BLEND_ENGAGED_THRESHOLD && patch.blendTopology !== patch.topology) {
+    if (isGlutenStageTwoRaised(patch) && patch.blendTopology !== patch.topology) {
         return patch.blendTopology;
     }
     return null;

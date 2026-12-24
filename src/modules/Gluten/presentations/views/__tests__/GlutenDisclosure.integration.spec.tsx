@@ -157,8 +157,8 @@ function openSection(name: string): void {
 const SECTION_CONTROLS = [
     {
         name: 'Dynamics',
-        sliders: ['Amount', 'Range', 'Stage 2'],
-        buttons: ['Auto rel', 'Auto gain', 'VCA', 'Opto', 'FET', 'Diode'],
+        sliders: ['Amount', 'Range'],
+        buttons: ['Auto rel', 'Auto gain'],
     },
     { name: 'Detector', sliders: [], buttons: ['RMS', 'PEAK', 'Thrust off', 'Thrust med', 'Thrust loud'] },
     {
@@ -539,6 +539,87 @@ describe('Gluten complete editor through the real project action', () => {
         expect(updateDeviceParam).not.toHaveBeenCalled();
     });
 
+    async function renderWithSavedStage(blend: { blendTopology: number; blendAmount: number }): Promise<void> {
+        for (const [paramId, value] of Object.entries(blend)) {
+            await executeUserAppAction({ type: 'setDeviceParameter', payload: { deviceId: 'a', paramId, value } });
+        }
+        clearUndoHistory();
+        render(<GlutenPanel deviceId="a" />);
+    }
+
+    function savedStage(): Record<string, unknown> {
+        const { blendTopology, blendAmount } = rawTrack().devices[0]!.parameterValues;
+        return { blendTopology, blendAmount };
+    }
+
+    function thenInto(): HTMLElement {
+        return screen.getByRole('combobox', { name: 'Then into' });
+    }
+
+    it('brings in a second stage as one edit that one undo takes back', async () => {
+        await renderWithSavedStage({ blendTopology: 1, blendAmount: 0 });
+
+        await act(async () => {
+            fireEvent.change(thenInto(), { target: { value: 'fet' } });
+        });
+
+        await waitFor(() => expect(savedStage()).toEqual({ blendTopology: 2, blendAmount: 1 }));
+        expect(thenInto()).toHaveDisplayValue('FET');
+        expect(screen.getByRole('spinbutton', { name: 'Stage 2' })).toHaveAttribute('aria-valuenow', '100');
+        expect(undoHistoryStore.value?.past.map((entry) => entry.groupLabel)).toEqual([
+            'Set Gluten second stage',
+            'Set Gluten second stage',
+        ]);
+        expect(new Set(undoHistoryStore.value?.past.map((entry) => entry.groupId)).size).toBe(1);
+
+        await act(() => undo());
+
+        expect(savedStage()).toEqual({ blendTopology: 1, blendAmount: 0 });
+        expect(thenInto()).toHaveDisplayValue('Nothing');
+        expect(undoHistoryStore.value?.past).toHaveLength(0);
+    });
+
+    it('shows a saved type at 0% as Nothing and writes nothing on opening', async () => {
+        await renderWithSavedStage({ blendTopology: 3, blendAmount: 0 });
+
+        expect(thenInto()).toHaveDisplayValue('Nothing');
+        expect(screen.queryByRole('spinbutton', { name: 'Stage 2' })).toBeNull();
+        expect(undoHistoryStore.value?.past).toHaveLength(0);
+        expect(savedStage()).toEqual({ blendTopology: 3, blendAmount: 0 });
+    });
+
+    it('changes only the type while the second stage is already up', async () => {
+        await renderWithSavedStage({ blendTopology: 2, blendAmount: 0.4 });
+
+        await act(async () => {
+            fireEvent.change(thenInto(), { target: { value: 'diode' } });
+        });
+
+        await waitFor(() => expect(savedStage()).toEqual({ blendTopology: 3, blendAmount: 0.4 }));
+        expect(undoHistoryStore.value?.past).toHaveLength(1);
+    });
+
+    it('takes the second stage out at Nothing and keeps its type', async () => {
+        await renderWithSavedStage({ blendTopology: 3, blendAmount: 0.4 });
+
+        await act(async () => {
+            fireEvent.change(thenInto(), { target: { value: '' } });
+        });
+
+        await waitFor(() => expect(savedStage()).toEqual({ blendTopology: 3, blendAmount: 0 }));
+        expect(thenInto()).toHaveDisplayValue('Nothing');
+    });
+
+    it('sets the second stage’s amount from the field beside the menu', async () => {
+        await renderWithSavedStage({ blendTopology: 3, blendAmount: 0.4 });
+
+        await act(async () => {
+            fireEvent.keyDown(screen.getByRole('spinbutton', { name: 'Stage 2' }), { key: 'ArrowDown' });
+        });
+
+        await waitFor(() => expect(savedStage()).toEqual({ blendTopology: 3, blendAmount: 0.39 }));
+    });
+
     it('makes all control groups reachable while retaining the primary controls and values', () => {
         render(<GlutenPanel deviceId="a" />);
         const primary = within(screen.getByRole('region', { name: 'Compressor controls' }));
@@ -550,6 +631,7 @@ describe('Gluten complete editor through the real project action', () => {
         for (const name of ['Glue', 'Punch', 'Smooth', 'Pump']) {
             expect(styles.getByRole('button', { name })).toBeVisible();
         }
+        expect(screen.getByRole('combobox', { name: 'Then into' })).toBeVisible();
         const curve = within(screen.getByRole('region', { name: 'Curve' }));
         const threshold = curve.getByRole('slider', { name: 'Threshold' });
 

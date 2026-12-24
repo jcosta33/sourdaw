@@ -733,7 +733,7 @@ describe('glutenControlGate', () => {
         const off = glutenControlGate({ patch: named, paramKey: 'recovery', controlLabel: 'Recovery' });
         expect(off.isInert).toBe(true);
         expect(off.kind).toBe('overridden');
-        expect(off.remedy).toBe('Raise Stage 2 above 0% to use this.');
+        expect(off.remedy).toBe('Choose Diode under Then into to use this.');
 
         const on = glutenControlGate({
             patch: { ...named, blendAmount: 0.5 },

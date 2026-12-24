@@ -4,7 +4,7 @@ import { DeviceKnob } from '#/components/daw/DeviceKnob';
 
 import { GLUTEN_PARAM_IDS } from '../../models/GlutenParamIds';
 import { type GlutenPatch } from '../../models/GlutenPatch';
-import { type GlutenControlGate } from '../../models/GlutenTopologyGating';
+import { glutenBlendStage, type GlutenControlGate } from '../../models/GlutenTopologyGating';
 import { setGlutenParamWithAudio } from '../../useCases/glutenParamBridge/setGlutenParamWithAudio';
 import { GlutenControlReason } from '../components/GlutenControlReason';
 import { GlutenCurve } from '../components/GlutenCurve';
@@ -12,6 +12,7 @@ import { GlutenLevelDot } from '../components/GlutenLevelDot';
 import { formatRatio, formatValue } from '../helpers/formatGlutenValue';
 import { clampToRange, type GlutenControlRange, glutenRatioRange } from '../helpers/glutenControlRanges';
 import { gateFor } from '../helpers/glutenPanelGates';
+import { TOPOLOGY_META } from '../helpers/glutenTypeAndStyle';
 
 type CurveKnobParam = typeof GLUTEN_PARAM_IDS.threshold | typeof GLUTEN_PARAM_IDS.ratio | typeof GLUTEN_PARAM_IDS.knee;
 
@@ -71,6 +72,7 @@ export const GlutenCurveColumn = ({ deviceId, patch }: { deviceId: string; patch
         >
             <GlutenCurve
                 settings={patch}
+                onlyType={glutenBlendStage(patch) === null ? null : TOPOLOGY_META[patch.topology].label}
                 onThresholdChange={(value, isTransient) =>
                     setGlutenParamWithAudio(deviceId, GLUTEN_PARAM_IDS.threshold, value, isTransient)
                 }
