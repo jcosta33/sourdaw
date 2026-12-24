@@ -67,6 +67,14 @@ describe('track row rules in main.css', () => {
         expect(overflows).toEqual(['var(--track-unlit-overflow, clip)', 'visible', 'visible']);
     });
 
+    it('sets each drawn slot 4px from the one before, so wide-row keys are 24px apart', () => {
+        const margins = rulesNaming('.track-row-slot').flatMap((rule) =>
+            rule.declarations.filter(({ property }) => property === 'margin-left').map(({ value }) => value)
+        );
+
+        expect(margins.filter((value) => value !== '0')).toEqual(['0.25rem', '0.25rem', '0.25rem', '0.25rem']);
+    });
+
     it('draws the controls for keyboard focus anywhere in a row, whatever the pointer', () => {
         const focused = rulesNaming('.track-row-slot').filter((rule) => rule.selector.includes(':focus-visible'));
 

@@ -698,7 +698,7 @@
      * unless what it holds is switched on; it stays in the tab order either way. */
     .track-row-slot {
         width: 1.25rem;
-        margin-left: 2px;
+        margin-left: 0.25rem;
     }
 
     .track-row-slot[data-rest='hidden'] {
@@ -713,7 +713,7 @@
     .track-row-ground:has(:focus-visible:not(input)) .track-row-slot[data-rest],
     [role='row']:focus-visible .track-row-ground .track-row-slot[data-rest] {
         width: 1.25rem;
-        margin-left: 2px;
+        margin-left: 0.25rem;
         overflow: visible;
         opacity: 1;
     }
@@ -721,7 +721,7 @@
     @media (hover: hover) {
         .track-row-ground:hover .track-row-slot[data-rest] {
             width: 1.25rem;
-            margin-left: 2px;
+            margin-left: 0.25rem;
             overflow: visible;
             opacity: 1;
         }
@@ -731,7 +731,7 @@
     @media (hover: none) {
         .track-row-ground[data-selected] .track-row-slot[data-more] {
             width: 1.25rem;
-            margin-left: 2px;
+            margin-left: 0.25rem;
             overflow: visible;
             opacity: 1;
         }
