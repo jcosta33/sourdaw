@@ -54,7 +54,7 @@ async function addMidiTrackFromEmptyState(page: Page): Promise<void> {
     await midiRow.waitFor({ state: 'visible' });
     const variations = midiRow.getByRole('button', { name: 'Variation lanes for MIDI 1', exact: true });
     await expect(variations).toHaveAttribute('aria-pressed', 'false');
-    await midiRow.getByText('MIDI 1', { exact: true }).click();
+    await midiRow.getByText('MIDI 1', { exact: true }).click({ position: { x: 4, y: 6 } });
     await expect(midiRow).toHaveAttribute('aria-selected', 'true');
     await expect(variations).toHaveAttribute('aria-pressed', 'false');
     await page.waitForTimeout(300);

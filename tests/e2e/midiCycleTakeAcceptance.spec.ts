@@ -380,6 +380,7 @@ test.describe.serial('recorded MIDI cycle take acceptance', () => {
         const variationToggle = row.getByRole('button', { name: 'Variation lanes for Cycle keys' });
         await expect(variationToggle).toBeVisible();
         if ((await variationToggle.getAttribute('aria-pressed')) !== 'true') {
+            await row.hover({ position: { x: 8, y: 8 } });
             await variationToggle.click();
         }
         const secondPass = redone.takes.find((take) => take.recordingPassIndex === 1);
@@ -514,6 +515,7 @@ test.describe.serial('recorded MIDI cycle take acceptance', () => {
         const variationToggle = row.getByRole('button', { name: 'Variation lanes for Cycle keys' });
         await expect(variationToggle).toBeVisible();
         if ((await variationToggle.getAttribute('aria-pressed')) !== 'true') {
+            await row.hover({ position: { x: 8, y: 8 } });
             await variationToggle.click();
         }
         await selectTake(page, finalPass);

@@ -745,6 +745,8 @@ async function configurePunchTrack(page: Page): Promise<string> {
     await expect(page.getByTestId(`track-arm-${trackId}`)).toHaveAttribute('aria-label', 'Disarm Punch mic');
     // The label cycles while the loop clears it to Off, so the locator matches the track's monitor by prefix.
     const monitor = page.getByRole('button', { name: /^Input monitoring for Punch mic:/ });
+    // The row draws its secondary controls while it is pointed at.
+    await page.getByTestId(`track-mute-${trackId}`).hover();
     for (
         let attempt = 0;
         attempt < 3 && (await monitor.getAttribute('aria-label')) !== 'Input monitoring for Punch mic: Off';

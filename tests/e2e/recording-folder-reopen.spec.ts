@@ -337,6 +337,8 @@ test('records through external folder reopen and plays the located source frames
             return track.id;
         });
         const monitor = page.getByRole('button', { name: /^Input monitoring for Audio 1:/ });
+        // The row draws its secondary controls while it is pointed at.
+        await page.getByTestId(`track-mute-${trackId}`).hover();
         for (let click = 0; click < 3 && !(await monitor.getAttribute('aria-label'))?.endsWith(': Off'); click++) {
             await monitor.click();
         }
@@ -365,6 +367,7 @@ test('records through external folder reopen and plays the located source frames
             return audio.sampleRate;
         });
         expect(rate).toBe(48_000);
+        await page.getByTestId(`track-mute-${trackId}`).hover();
         await page.getByTestId(`track-arm-${trackId}`).click();
         await expect(page.getByTestId(`track-arm-${trackId}`)).toHaveAttribute('aria-label', /^Disarm /);
         await page.getByTestId('transport-record').click();

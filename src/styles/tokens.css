@@ -332,10 +332,14 @@
 :root {
     color-scheme: dark;
 
-    /* The lamp's light on the top edge of an arrangement track row, and how much of the track
-       colour its selected wash carries. */
+    /* Arrangement track rows: the lamp's light on the top edge, and how much of the track colour the
+       selected wash and the edge strip carry. */
     --track-row-light: inset 0 1px var(--color-border-hairline);
     --track-wash-weight: 17%;
+    --track-strip-weight: 100%;
+
+    /* Laid over a level meter's lit scale above the level, so the dark steps stay faintly visible. */
+    --color-meter-unlit: rgba(6, 5, 5, 0.88);
 }
 
 /* Light mode preserves the warm material hierarchy with semantic, measured text and surface pairs. */
@@ -455,4 +459,6 @@
 
     --track-row-light: inset 0 0.5px rgba(255, 254, 250, 0.5);
     --track-wash-weight: 13%;
+    --track-strip-weight: 60%;
+    --color-meter-unlit: rgba(190, 184, 176, 0.86);
 }

@@ -1,6 +1,6 @@
 import { type ReactElement } from 'react';
 
-import { DawMicroBadge } from '#/components/daw/DawMicroBadge';
+import { EyeOff } from 'lucide-react';
 
 /** Dims a hidden track's row while the session shows hidden tracks. */
 export function getHiddenTrackRowClass(hidden: boolean): string {
@@ -13,8 +13,9 @@ export const HiddenTrackBadge = ({ hidden }: { hidden: boolean }): ReactElement 
         return null;
     }
     return (
-        <DawMicroBadge data-testid="track-hidden-badge" className="ml-1 uppercase">
-            Hidden
-        </DawMicroBadge>
+        <span data-testid="track-hidden-badge" title="Hidden" className="flex shrink-0 text-text-tertiary">
+            <EyeOff className="size-3" aria-hidden="true" />
+            <span className="sr-only">Hidden</span>
+        </span>
     );
 };

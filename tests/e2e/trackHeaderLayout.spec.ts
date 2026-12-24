@@ -4,6 +4,7 @@ import { type FrameLocator, type Locator, type Page } from '@playwright/test';
 import { stringify as superjsonStringify } from 'superjson';
 
 import { isBuiltE2eShardRun } from '../../scripts/e2eServerIdentity';
+import { DEFAULT_NEW_TRACK_HEIGHT } from '../../src/utils/trackHeightLimits';
 
 import { expect, test } from './e2eTest';
 import { LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS } from './e2eUtils';
@@ -13,6 +14,10 @@ const HYDRATION_ENTRY = isBuiltE2eShardRun(env)
     : '/tests/e2e/persistedHydrationEntry.ts';
 const AUDIO_NAME = 'Verse 2 parallel percussion room microphone alternate performance';
 const MIDI_NAME = 'Chorus doubled electric piano arrangement with octave harmonies';
+
+type ControlKind = 'variations' | 'monitor' | 'arm' | 'more' | 'mute' | 'solo';
+
+const SECONDARY = ['variations', 'monitor', 'arm', 'more'] as const;
 
 function trackRow(app: FrameLocator, name: string): Locator {
     return app
@@ -89,10 +94,6 @@ async function addNestedMidi(app: FrameLocator): Promise<void> {
                 type: 'addTrack',
                 payload: { name, kind: 'midi', parentId: 'track-header-test-folder', withoutDefaultDevice: true },
             });
-            await command.executeAppAction({
-                type: 'addTrack',
-                payload: { name: 'Kick', kind: 'audio', parentId: 'track-header-test-folder' },
-            });
         },
         { entry: HYDRATION_ENTRY, name: MIDI_NAME }
     );
@@ -100,19 +101,20 @@ async function addNestedMidi(app: FrameLocator): Promise<void> {
     await expect(trackRow(app, MIDI_NAME)).toBeVisible();
 }
 
-function trackControl(row: Locator, kind: 'variations' | 'monitor' | 'arm' | 'mute' | 'solo'): Locator {
-    const labels = {
+function trackControl(row: Locator, kind: ControlKind): Locator {
+    const labels: Record<ControlKind, RegExp> = {
         variations: /^Variation lanes for /,
         monitor: /^Input monitoring for /,
         arm: /^(?:Dis)?[Aa]rm /,
+        more: /^More actions for /,
         mute: /^(?:Un)?[Mm]ute /,
         solo: /^(?:Un)?[Ss]olo /,
     };
     return row.getByRole('button', { name: labels[kind] });
 }
 
+/** Whether a control takes the pointer across its whole drawn box. */
 async function hitArea(control: Locator) {
-    await expect(control).toBeVisible();
     return control.evaluate((element) => {
         const { left, right, top, bottom, width, height } = element.getBoundingClientRect();
         const pointInset = 2;
@@ -129,87 +131,57 @@ async function hitArea(control: Locator) {
     });
 }
 
-async function expectSelectedAudioControlsHit(row: Locator): Promise<void> {
-    for (const kind of ['variations', 'monitor', 'arm', 'mute', 'solo'] as const) {
-        expect((await hitArea(trackControl(row, kind))).hitTest, `${kind} accepts pointer input`).toBe(true);
-    }
+async function bounds(locator: Locator) {
+    return locator.evaluate((element) => element.getBoundingClientRect().toJSON() as DOMRect);
 }
 
-async function expectName(row: Locator, trackName: string): Promise<Locator> {
+async function pointAway(app: FrameLocator): Promise<void> {
+    await app.getByRole('group', { name: 'Playback controls' }).hover();
+}
+
+/** Mute and solo stay whole, inside the row, clear of each other, at every width. */
+async function expectMuteAndSolo(row: Locator): Promise<void> {
+    await row.scrollIntoViewIfNeeded();
+    const mute = await hitArea(trackControl(row, 'mute'));
+    const solo = await hitArea(trackControl(row, 'solo'));
+    const rowBounds = await bounds(row);
+
+    expect([mute.width, mute.height, mute.hitTest]).toEqual([20, 20, true]);
+    expect([solo.width, solo.height, solo.hitTest]).toEqual([20, 20, true]);
+    expect(mute.right).toBeLessThanOrEqual(solo.left);
+    expect(mute.left).toBeGreaterThanOrEqual(rowBounds.left);
+    expect(solo.right).toBeLessThanOrEqual(rowBounds.right);
+}
+
+/** At rest the secondary controls take no pointer; pointing at the row draws all of them. */
+async function expectSecondaryControlsOnHover(app: FrameLocator, row: Locator, trackName: string): Promise<void> {
+    await pointAway(app);
+    await row.scrollIntoViewIfNeeded();
+    const name = row.getByText(trackName, { exact: true });
+    const restingName = await bounds(name);
+    for (const kind of SECONDARY) {
+        expect((await hitArea(trackControl(row, kind))).hitTest, `${kind} is not clickable at rest`).toBe(false);
+    }
+
+    await row.hover({ position: { x: 4, y: 8 } });
+    for (const kind of SECONDARY) {
+        const target = await hitArea(trackControl(row, kind));
+        expect([target.width, target.height, target.hitTest], `${kind} is clickable`).toEqual([20, 20, true]);
+    }
+    const hoveredName = await bounds(name);
+    expect([hoveredName.x, hoveredName.width]).toEqual([restingName.x, restingName.width]);
+}
+
+async function expectLongName(row: Locator, trackName: string): Promise<void> {
     const name = row.getByText(trackName, { exact: true });
     await expect(name).toBeVisible();
     expect(
         await name.evaluate((element) => ({
-            fittingPrefix: element.clientWidth >= 16,
+            truncated: element.scrollWidth > element.clientWidth,
             overflow: getComputedStyle(element).textOverflow,
-            overflowX: getComputedStyle(element).overflowX,
             whiteSpace: getComputedStyle(element).whiteSpace,
         }))
-    ).toEqual({ fittingPrefix: true, overflow: 'ellipsis', overflowX: 'hidden', whiteSpace: 'nowrap' });
-    return name;
-}
-
-async function checkInlineHeader(row: Locator, trackName: string) {
-    await row.scrollIntoViewIfNeeded();
-    const name = await expectName(row, trackName);
-    const metrics = await name.evaluate((element) => {
-        const { top, bottom } = element.getBoundingClientRect();
-        return { centerY: (top + bottom) / 2, client: element.clientWidth, scroll: element.scrollWidth };
-    });
-    expect(metrics.scroll).toBeGreaterThan(metrics.client);
-    const controlLefts = [];
-    for (const kind of ['variations', 'monitor', 'arm', 'mute', 'solo'] as const) {
-        const target = await hitArea(trackControl(row, kind));
-        expect([target.width, target.height, target.hitTest]).toEqual([20, 20, true]);
-        expect(Math.abs((target.top + target.bottom) / 2 - metrics.centerY)).toBeLessThanOrEqual(1);
-        controlLefts.push(target.left);
-    }
-    return { nameWidth: metrics.client, controlLefts };
-}
-
-async function checkStackedHeader(
-    row: Locator,
-    trackName: string,
-    hasInput: boolean,
-    actionGap: 2 | 4 = 4
-): Promise<void> {
-    await row.scrollIntoViewIfNeeded();
-    const mute = await hitArea(trackControl(row, 'mute'));
-    expect([mute.width, mute.height], 'usable mute target in application CSS pixels').toEqual([24, 24]);
-
-    const variation = await hitArea(trackControl(row, 'variations'));
-    expect([variation.width, variation.height]).toEqual([20, 20]);
-    expect(variation.hitTest).toBe(true);
-    await expectName(row, trackName);
-
-    const monitor = await hitArea(trackControl(row, 'monitor'));
-    const arm = await hitArea(trackControl(row, 'arm'));
-    const solo = await hitArea(trackControl(row, 'solo'));
-    const actions = [monitor, arm, mute, solo];
-    expect(variation.bottom + 2).toBeLessThanOrEqual(monitor.top);
-    for (const target of actions) {
-        expect([target.width, target.height, target.hitTest]).toEqual([24, 24, true]);
-    }
-    const rowBounds = await row.evaluate((element) => element.getBoundingClientRect().toJSON());
-    expect(monitor.left).toBeGreaterThanOrEqual(rowBounds.left);
-    expect(solo.right).toBeLessThanOrEqual(rowBounds.right);
-    for (const [previous, target] of [
-        [monitor, arm],
-        [arm, mute],
-        [mute, solo],
-    ] as const) {
-        expect(target.left - previous.right).toBe(actionGap);
-    }
-
-    if (hasInput) {
-        const input = row.getByRole('combobox', { name: 'Audio input device' });
-        const selector = await hitArea(input);
-        const resize = await hitArea(row.getByRole('separator', { name: `Resize ${trackName} height` }));
-        expect(selector.hitTest).toBe(true);
-        expect(selector.height).toBeGreaterThanOrEqual(16);
-        expect(selector.bottom + 2).toBeLessThanOrEqual(variation.top);
-        expect(Math.max(...actions.map(({ bottom }) => bottom)) + 1).toBeLessThanOrEqual(resize.top);
-    }
+    ).toEqual({ truncated: true, overflow: 'ellipsis', whiteSpace: 'nowrap' });
 }
 
 async function expectKeyboardFocus(control: Locator, affordance: 'ring' | 'outline' = 'ring'): Promise<void> {
@@ -231,39 +203,17 @@ async function expectKeyboardFocus(control: Locator, affordance: 'ring' | 'outli
         .toBe(true);
 }
 
-async function trackListScrollbarGutter(app: FrameLocator): Promise<number> {
-    return app.getByRole('grid', { name: 'Track list', exact: true }).evaluate((grid) => {
-        const scroller = grid.parentElement;
-        if (!scroller) {
-            throw new Error('Track list grid has no scroll container');
-        }
-        return scroller.offsetWidth - scroller.clientWidth;
-    });
+async function chooseInput(app: FrameLocator, row: Locator, current: string, choice: string): Promise<void> {
+    await row.click({ button: 'right', position: { x: 8, y: 8 } });
+    await app.getByRole('menuitem', { name: `Audio Input: ${current}`, exact: true }).click();
+    await app.getByRole('menuitemradio', { name: choice, exact: true }).click();
+    await expect(app.getByRole('menu')).toHaveCount(0);
 }
 
-async function resizeTrackList(page: Page, handle: Locator, width: number, scale: number): Promise<void> {
-    const current = Number(await handle.getAttribute('aria-valuenow'));
-    const bounds = await handle.boundingBox();
-    if (!bounds) {
-        throw new Error('Track list resize handle has no bounds');
-    }
-    await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + 20);
-    await page.mouse.down();
-    await page.mouse.move(bounds.x + bounds.width / 2 + (width - current) * (scale / 100), bounds.y + 20);
-    await page.mouse.up();
-    await expect(handle).toHaveAttribute('aria-valuenow', String(width));
-}
-
-async function checkControlInteractions(
-    page: Page,
-    app: FrameLocator,
-    audio: Locator,
-    midi: Locator,
-    actionGap: 2 | 4
-): Promise<void> {
+async function checkControlInteractions(page: Page, app: FrameLocator, audio: Locator, midi: Locator): Promise<void> {
     const name = audio.getByText(AUDIO_NAME, { exact: true });
     const tooltip = app.getByRole('tooltip').filter({ hasText: AUDIO_NAME });
-    await name.hover();
+    await name.hover({ position: { x: 4, y: 6 } });
     await expect(tooltip).toBeVisible();
     await expect(tooltip).toContainText('Double-click to rename');
     await page.keyboard.press('Escape');
@@ -272,25 +222,32 @@ async function checkControlInteractions(
     const variation = trackControl(audio, 'variations');
     const monitor = trackControl(audio, 'monitor');
     const arm = trackControl(audio, 'arm');
+    const more = trackControl(audio, 'more');
     const mute = trackControl(audio, 'mute');
     const solo = trackControl(audio, 'solo');
-    const input = audio.getByRole('combobox', { name: 'Audio input device' });
-    await input.focus();
+
+    await pointAway(app);
+    await variation.focus();
     await page.keyboard.press('Shift+Tab');
     await expectKeyboardFocus(audio);
     await expect(tooltip).toBeVisible();
 
-    for (const target of [input, variation]) {
+    await page.keyboard.press('Tab');
+    await expectKeyboardFocus(variation);
+    for (const [target, affordance] of [
+        [monitor, 'outline'],
+        [arm, 'outline'],
+        [more, 'ring'],
+        [mute, 'outline'],
+        [solo, 'outline'],
+    ] as const) {
         await page.keyboard.press('Tab');
-        await expectKeyboardFocus(target);
-    }
-    for (const target of [monitor, arm, mute, solo]) {
-        await page.keyboard.press('Tab');
-        await expectKeyboardFocus(target, 'outline');
+        await expectKeyboardFocus(target, affordance);
     }
     await page.keyboard.press('Shift+Tab');
     await expectKeyboardFocus(mute, 'outline');
 
+    await audio.hover({ position: { x: 4, y: 8 } });
     await variation.click();
     await expect(variation).toHaveAttribute('aria-pressed', 'true');
     await variation.click();
@@ -300,12 +257,18 @@ async function checkControlInteractions(
     await expect(monitor).toHaveAccessibleName(`Input monitoring for ${AUDIO_NAME}: On`);
     await arm.click();
     await expect(arm).toHaveAccessibleName(`Disarm ${AUDIO_NAME}`);
+
+    // What is switched on stays drawn and clickable once the pointer leaves; the rest does not.
+    await pointAway(app);
+    expect((await hitArea(monitor)).hitTest).toBe(true);
+    expect((await hitArea(arm)).hitTest).toBe(true);
+    expect((await hitArea(more)).hitTest).toBe(false);
     await arm.click();
     await expect(arm).toHaveAccessibleName(`Arm ${AUDIO_NAME}`);
+
     await mute.focus();
     await page.keyboard.press('Space');
     await expect(mute).toHaveAccessibleName(`Unmute ${AUDIO_NAME}`);
-    await expectKeyboardFocus(mute, 'outline');
     await expect(trackControl(midi, 'mute')).toHaveAccessibleName(`Mute ${MIDI_NAME}`);
     await page.keyboard.press('Space');
     await expect(mute).toHaveAccessibleName(`Mute ${AUDIO_NAME}`);
@@ -314,51 +277,43 @@ async function checkControlInteractions(
     await solo.click();
     await expect(solo).toHaveAccessibleName(`Solo ${AUDIO_NAME}`);
 
-    await input.click();
-    const nativeSelectOpen = () => input.evaluate((element) => element.matches(':open'));
-    await expect.poll(nativeSelectOpen).toBe(true);
+    // The menu opens on the row from the keyboard and hands focus back when it closes.
+    await pointAway(app);
+    await audio.focus();
+    await page.keyboard.press('Shift+F10');
+    const menu = app.getByRole('menu');
+    await expect(menu).toBeFocused();
+    const rowBounds = await bounds(audio);
+    expect(Math.abs((await bounds(menu)).left - rowBounds.left)).toBeLessThanOrEqual(1);
     await page.keyboard.press('Escape');
-    // Chromium's popup is outside the document. Click the neutral row edge to dismiss it.
-    await audio.click({ position: { x: 2, y: 8 } });
-    await expect.poll(nativeSelectOpen).toBe(false);
+    await expect(menu).toHaveCount(0);
+    await expect(audio).toBeFocused();
 
-    await variation.focus();
-    await page.keyboard.press('Shift+Tab');
-    await expectKeyboardFocus(input);
-    await page.keyboard.press('r');
-    await expect(input).toHaveValue('room-mic');
-    await expect(audio).toHaveAttribute('aria-selected', 'true');
-    await expectKeyboardFocus(input);
-
+    // The input choice survives selecting another track.
+    await chooseInput(app, audio, 'Default', 'Room Microphone');
     await midi.click({ position: { x: 8, y: 8 } });
     await expect(midi).toHaveAttribute('aria-selected', 'true');
     await expect(audio).toHaveAttribute('aria-selected', 'false');
-    await expect(input).toHaveCount(0);
-    await checkStackedHeader(midi, MIDI_NAME, false, actionGap);
-    await checkStackedHeader(audio, AUDIO_NAME, false, actionGap);
     await audio.click({ position: { x: 8, y: 8 } });
-    await expect(input).toHaveValue('room-mic');
-    await variation.focus();
-    await page.keyboard.press('Shift+Tab');
-    await page.keyboard.press('d');
-    await expect(input).toHaveValue('');
-    await expectKeyboardFocus(input);
+    await chooseInput(app, audio, 'Room Microphone', 'Default');
 
-    await name.dblclick();
+    await name.dblclick({ position: { x: 4, y: 6 } });
     const editor = app.getByRole('textbox', { name: `Rename track ${AUDIO_NAME}`, exact: true });
     await expect(editor).toBeFocused();
     await editor.fill('Canceled name');
     await editor.press('Escape');
-    await expectName(audio, AUDIO_NAME);
-    await name.dblclick();
+    await expectLongName(audio, AUDIO_NAME);
+    await name.dblclick({ position: { x: 4, y: 6 } });
     await editor.fill(`${AUDIO_NAME} revised`);
     await editor.press('Enter');
-    await expectName(trackRow(app, `${AUDIO_NAME} revised`), `${AUDIO_NAME} revised`);
+    await expectLongName(trackRow(app, `${AUDIO_NAME} revised`), `${AUDIO_NAME} revised`);
     await renameTrack(app, `${AUDIO_NAME} revised`, AUDIO_NAME);
 }
 
 for (const scale of [100, 125]) {
-    test(`minimum-width track headers keep dense controls and long names reachable at ${scale}%`, async ({ page }) => {
+    test(`track rows keep every control and long names reachable across column widths at ${scale}%`, async ({
+        page,
+    }) => {
         test.setTimeout(120_000);
         const app = await boot(page, scale);
         await addTrack(page, app, 'Audio', AUDIO_NAME);
@@ -369,221 +324,53 @@ for (const scale of [100, 125]) {
         const midi = trackRow(app, MIDI_NAME);
         const timeline = app.getByLabel('Timeline editor surface');
         const layoutWidth = async () => timeline.evaluate((element) => element.getBoundingClientRect().width);
+
         await expect(widthHandle).toHaveAttribute('aria-valuenow', '220');
         await audio.click({ position: { x: 6, y: 8 } });
         await expect(audio).toHaveAttribute('aria-selected', 'true');
-        await expect(midi).toHaveAttribute('aria-selected', 'false');
-        await audio.scrollIntoViewIfNeeded();
-        const initialInput = await hitArea(audio.getByRole('combobox', { name: 'Audio input device' }));
-        const audioVariation = await hitArea(trackControl(audio, 'variations'));
-        const audioMute = await hitArea(trackControl(audio, 'mute'));
-        expect(initialInput.hitTest).toBe(true);
-        await expectSelectedAudioControlsHit(audio);
-        expect(Math.abs(audioVariation.top - audioMute.top)).toBeLessThanOrEqual(1);
-        const selectedName = await audio
-            .getByText(AUDIO_NAME, { exact: true })
-            .evaluate((element) => element.getBoundingClientRect().toJSON());
-        expect(initialInput.bottom).toBeLessThanOrEqual(selectedName.y);
-        expect(audioMute.top).toBeLessThan(selectedName.bottom);
-        expect(audioMute.bottom).toBeGreaterThan(selectedName.top);
-        const kick = trackRow(app, 'Kick');
-        await kick.click({ position: { x: 6, y: 8 } });
-        await kick.scrollIntoViewIfNeeded();
-        const kickName = await kick
-            .getByText('Kick', { exact: true })
-            .evaluate((element) => element.getBoundingClientRect().toJSON());
-        const kickInput = await hitArea(kick.getByRole('combobox', { name: 'Audio input device' }));
-        const kickMute = await hitArea(trackControl(kick, 'mute'));
-        await expectSelectedAudioControlsHit(kick);
-        expect(kickInput.bottom).toBeLessThanOrEqual(kickName.y);
-        expect(kickMute.top).toBeLessThan(kickName.bottom);
-        expect(kickMute.bottom).toBeGreaterThan(kickName.top);
-        const gutter = await trackListScrollbarGutter(app);
-        const kickInputControl = kick.getByRole('combobox', { name: 'Audio input device' });
-        for (const [width, expectInline] of [
-            [260 + gutter, false],
-            [280 + gutter, true],
+        for (const [row, trackName] of [
+            [audio, AUDIO_NAME],
+            [midi, MIDI_NAME],
         ] as const) {
-            await resizeTrackList(page, widthHandle, width, scale);
-            await expect(kick).toHaveAttribute('aria-selected', 'true');
-            await kick.scrollIntoViewIfNeeded();
-            const name = await kick
-                .getByText('Kick', { exact: true })
-                .evaluate((element) => element.getBoundingClientRect().toJSON());
-            const input = await hitArea(kickInputControl);
-            expect(input.hitTest).toBe(true);
-            const nameCenter = (name.top + name.bottom) / 2;
-            if (!expectInline) {
-                expect(input.bottom).toBeLessThanOrEqual(name.top);
-            } else {
-                expect(Math.abs((input.top + input.bottom) / 2 - nameCenter)).toBeLessThanOrEqual(1);
-            }
-            for (const kind of ['variations', 'monitor', 'arm', 'mute', 'solo'] as const) {
-                const control = await hitArea(trackControl(kick, kind));
-                expect(control.hitTest).toBe(true);
-                expect(Math.abs((control.top + control.bottom) / 2 - nameCenter)).toBeLessThanOrEqual(1);
-            }
+            await expectLongName(row, trackName);
+            await expectMuteAndSolo(row);
+            await expectSecondaryControlsOnHover(app, row, trackName);
         }
-        await resizeTrackList(page, widthHandle, 220, scale);
-        await kickInputControl.focus();
-        await page.keyboard.press('Shift+Tab');
-        await expectKeyboardFocus(kick);
-        await page.keyboard.press('Tab');
-        await expectKeyboardFocus(kickInputControl);
-        await page.keyboard.press('Tab');
-        await expectKeyboardFocus(trackControl(kick, 'variations'));
-        const kickMuteControl = trackControl(kick, 'mute');
-        await kickMuteControl.focus();
-        await page.keyboard.press('Space');
-        await expect(kickMuteControl).toHaveAccessibleName('Unmute Kick');
-        await page.keyboard.press('Space');
-        await expect(kickMuteControl).toHaveAccessibleName('Mute Kick');
-
-        const kickResize = kick.getByRole('separator', { name: 'Resize Kick height' });
-        await kickResize.press('ArrowUp');
-        await expect(kickResize).toHaveAttribute('aria-valuenow', '70');
-        await resizeTrackList(page, widthHandle, 178, scale);
-        await kick.click({ position: { x: 6, y: 8 } });
-        await expect(kick).toHaveAttribute('aria-selected', 'true');
-        const wrappedInput = await hitArea(kickInputControl);
-        const wrappedName = await kick
-            .getByText('Kick', { exact: true })
-            .evaluate((element) => element.getBoundingClientRect().toJSON());
-        const wrappedMute = await hitArea(kickMuteControl);
-        const resizeBounds = await hitArea(kickResize);
-        const kickRowBounds = await kick.evaluate((element) => element.getBoundingClientRect().toJSON());
-        expect(wrappedInput.top).toBeGreaterThanOrEqual(kickRowBounds.top + 1);
-        expect(wrappedInput.hitTest).toBe(true);
-        await kickInputControl.focus();
-        await expectKeyboardFocus(kickInputControl);
-        expect(wrappedInput.bottom).toBeLessThanOrEqual(wrappedName.top);
-        expect(wrappedName.bottom).toBeLessThanOrEqual(wrappedMute.top);
-        expect(wrappedMute.bottom + 1).toBeLessThanOrEqual(resizeBounds.top);
-        await resizeTrackList(page, widthHandle, 220, scale);
-        await kickResize.press('ArrowDown');
-        await expect(kickResize).toHaveAttribute('aria-valuenow', '80');
-        await midi.click({ position: { x: 8, y: 8 } });
-        const nestedName = await expectName(midi, MIDI_NAME);
-        const nestedVariation = await hitArea(trackControl(midi, 'variations'));
-        const nestedMute = await hitArea(trackControl(midi, 'mute'));
-        const nameMetrics = await nestedName.evaluate((element) => ({
-            clientWidth: element.clientWidth,
-            scrollWidth: element.scrollWidth,
-            top: element.getBoundingClientRect().top,
-            bottom: element.getBoundingClientRect().bottom,
-        }));
-        expect(nameMetrics.scrollWidth).toBeGreaterThan(nameMetrics.clientWidth);
-        expect(nestedVariation.top).toBeLessThan(nameMetrics.bottom);
-        expect(nestedMute.top).toBeLessThan(nameMetrics.bottom);
-        expect(nestedMute.bottom).toBeGreaterThan(nameMetrics.top);
-        for (const kind of ['monitor', 'arm', 'mute', 'solo'] as const) {
-            const target = await hitArea(trackControl(midi, kind));
-            const peer = await hitArea(trackControl(audio, kind));
-            expect(target.hitTest).toBe(true);
-            expect(Math.abs(target.top - nestedVariation.top)).toBeLessThanOrEqual(1);
-            expect(target.left).toBe(peer.left);
-        }
-        await audio.click({ position: { x: 6, y: 8 } });
+        await checkControlInteractions(page, app, audio, midi);
         const widthAt220 = await layoutWidth();
-
-        await resizeTrackList(page, widthHandle, 175 + gutter, scale);
-        await checkStackedHeader(audio, AUDIO_NAME, true);
-
-        await resizeTrackList(page, widthHandle, 176 + gutter, scale);
-        expect((await checkInlineHeader(audio, AUDIO_NAME)).nameWidth).toBe(16);
-        await checkStackedHeader(midi, MIDI_NAME, false);
-
-        await resizeTrackList(page, widthHandle, 197 + gutter, scale);
-        await checkStackedHeader(midi, MIDI_NAME, false);
-
-        await resizeTrackList(page, widthHandle, 198 + gutter, scale);
-        const nestedFirstFit = await checkInlineHeader(midi, MIDI_NAME);
-        expect(nestedFirstFit.nameWidth).toBe(16);
-        const topLevelPeer = await checkInlineHeader(audio, AUDIO_NAME);
-        expect(nestedFirstFit.controlLefts).toEqual(topLevelPeer.controlLefts);
-
-        const minWidthActionGap = 120 - 1 - gutter < 116 ? 2 : 4;
-        await widthHandle.press('Home');
-        await expect(widthHandle).toHaveAttribute('aria-valuenow', '120');
-        await checkStackedHeader(audio, AUDIO_NAME, true, minWidthActionGap);
-        await checkStackedHeader(midi, MIDI_NAME, false, minWidthActionGap);
-        await checkControlInteractions(page, app, audio, midi, minWidthActionGap);
-        const widthAt120 = await layoutWidth();
-
-        expect(widthAt120 - widthAt220).toBeCloseTo(100, 1);
 
         await widthHandle.press('End');
         await expect(widthHandle).toHaveAttribute('aria-valuenow', '400');
-        const name = await expectName(audio, AUDIO_NAME);
-        const variation = await hitArea(trackControl(audio, 'variations'));
-        const mute = await hitArea(trackControl(audio, 'mute'));
-        const nameTop = await name.evaluate((element) => element.getBoundingClientRect().top);
-        expect(Math.abs(variation.top - mute.top)).toBeLessThanOrEqual(1);
-        expect(mute.bottom).toBeGreaterThan(nameTop);
-        expect(widthAt120 - (await layoutWidth())).toBeCloseTo(280, 1);
+        await expectLongName(audio, AUDIO_NAME);
+        await expectMuteAndSolo(audio);
+        await expectSecondaryControlsOnHover(app, audio, AUDIO_NAME);
+        expect(widthAt220 - (await layoutWidth())).toBeCloseTo(180, 1);
 
+        // At the narrowest the controls may cover the name: mute and solo stay put, and the menu
+        // behind More holds what the group holds.
         await widthHandle.press('Home');
+        await expect(widthHandle).toHaveAttribute('aria-valuenow', '120');
+        expect((await layoutWidth()) - widthAt220).toBeCloseTo(100, 1);
+        for (const row of [audio, midi]) {
+            await expectMuteAndSolo(row);
+            await row.hover({ position: { x: 4, y: 8 } });
+            expect((await hitArea(trackControl(row, 'more'))).hitTest).toBe(true);
+        }
+        await audio.hover({ position: { x: 4, y: 8 } });
+        await trackControl(audio, 'more').click();
+        for (const item of ['Arm for Recording', 'Input Monitor: On', 'Show Variation Lanes', 'Audio Input: Default']) {
+            await expect(app.getByRole('menuitem', { name: item, exact: true })).toBeVisible();
+        }
+        await page.keyboard.press('Escape');
+
         const resize = audio.getByRole('separator', { name: `Resize ${AUDIO_NAME} height` });
-        await expect(resize).toHaveAttribute('aria-valuenow', '80');
+        await expect(resize).toHaveAttribute('aria-valuenow', String(DEFAULT_NEW_TRACK_HEIGHT));
         await resize.press('ArrowUp');
-        await expect(resize).toHaveAttribute('aria-valuenow', '70');
-        const input = audio.getByRole('combobox', { name: 'Audio input device' });
-        await input.focus();
-        await page.keyboard.press('r');
-        await expect(input).toHaveValue('room-mic');
-        await audio.click({ position: { x: 2, y: 8 } });
-        const solo = trackControl(audio, 'solo');
-        const midiSolo = trackControl(midi, 'solo');
-        const shortSolo = await hitArea(solo);
-        expect([shortSolo.width, shortSolo.height, shortSolo.hitTest]).toEqual([20, 20, true]);
-        const box = await solo.boundingBox();
-        expect(box).not.toBeNull();
-        if (!box) {
-            throw new Error('Solo has no bounds');
-        }
-        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-        await expect(solo).toHaveAccessibleName(`Unsolo ${AUDIO_NAME}`);
-        await expect(midiSolo).toHaveAccessibleName(`Solo ${MIDI_NAME}`);
-        await trackControl(audio, 'mute').focus();
-        await page.keyboard.press('Tab');
-        await expectKeyboardFocus(solo, 'outline');
-        await page.keyboard.press('Space');
-        await expect(solo).toHaveAccessibleName(`Solo ${AUDIO_NAME}`);
-        await expect(midiSolo).toHaveAccessibleName(`Solo ${MIDI_NAME}`);
-        await page.keyboard.press('Shift+Tab');
-        await expectKeyboardFocus(trackControl(audio, 'mute'), 'outline');
-        const inputBounds = await hitArea(input);
-        expect([inputBounds.height, inputBounds.hitTest]).toEqual([16, true]);
-        const variationBounds = await hitArea(trackControl(audio, 'variations'));
-        expect(inputBounds.bottom + 2).toBeLessThanOrEqual(variationBounds.top);
-        for (const kind of ['monitor', 'arm', 'mute', 'solo'] as const) {
-            const target = await hitArea(trackControl(audio, kind));
-            expect([target.width, target.height, target.hitTest]).toEqual([20, 20, true]);
-            expect(target.bottom + 1).toBeLessThanOrEqual((await hitArea(resize)).top);
-        }
-        const audioBounds = await audio.evaluate((element) => element.getBoundingClientRect().toJSON());
-        const midiBounds = await midi.evaluate((element) => element.getBoundingClientRect().toJSON());
-        expect(audioBounds.height).toBe(70);
-        expect(midiBounds.top).toBeGreaterThanOrEqual(audioBounds.bottom);
-        const midiResize = midi.getByRole('separator', { name: `Resize ${MIDI_NAME} height` });
-        await midiResize.press('ArrowUp');
-        await expect(midiResize).toHaveAttribute('aria-valuenow', '70');
-        for (const row of [audio, midi]) {
-            await row.scrollIntoViewIfNeeded();
-            for (const kind of ['monitor', 'arm', 'mute', 'solo'] as const) {
-                const target = await hitArea(trackControl(row, kind));
-                expect([target.width, target.height, target.hitTest]).toEqual([20, 20, true]);
-            }
-        }
-        await midi.click({ position: { x: 2, y: 8 } });
-        await expect(midi).toHaveAttribute('aria-selected', 'true');
-        await expect(audio).toHaveAttribute('aria-selected', 'false');
-        for (const row of [audio, midi]) {
-            await row.scrollIntoViewIfNeeded();
-            for (const kind of ['monitor', 'arm', 'mute', 'solo'] as const) {
-                const target = await hitArea(trackControl(row, kind));
-                expect([target.width, target.height, target.hitTest]).toEqual([20, 20, true]);
-            }
-        }
+        await expect(resize).toHaveAttribute('aria-valuenow', String(DEFAULT_NEW_TRACK_HEIGHT - 10));
+        await expectMuteAndSolo(audio);
+        expect((await hitArea(trackControl(audio, 'mute'))).bottom).toBeLessThanOrEqual((await bounds(resize)).top);
+        expect((await bounds(midi)).top).toBeGreaterThanOrEqual((await bounds(audio)).bottom);
+        await resize.press('ArrowDown');
+        await expect(resize).toHaveAttribute('aria-valuenow', String(DEFAULT_NEW_TRACK_HEIGHT));
     });
 }

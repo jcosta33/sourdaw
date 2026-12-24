@@ -2,16 +2,24 @@ import { act, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTrackAnalyser } from '#/modules/AudioEngine/useCases';
+import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 
 import { TrackLevelIndicator } from '../TrackLevelIndicator';
 
-// TrackLevelIndicator drives a requestAnimationFrame loop that paints a dB
-// meter onto a canvas. We capture the 2D context's fillStyle per frame to
-// assert that each level zone (silent / green / yellow / orange / red) maps to
-// the documented gradient — deriving the expected colours from the dB math, not
-// from the implementation's string templates.
+// TrackLevelIndicator drives a requestAnimationFrame loop that paints a stepped dB meter onto a
+// canvas: the lit scale over the whole height, unlit ink over the part above the level, then the
+// dark lines between the steps.
 
-const fillStyleLog = vi.hoisted(() => [] as string[]);
+type Fill = { style: unknown; y: number; height: number };
+type Gradient = { from: number; to: number; stops: [number, string][] };
+
+const TOKENS = {
+    '--color-meter-safe': '#010101',
+    '--color-meter-hot': '#020202',
+    '--color-meter-clip': '#030303',
+    '--color-meter-unlit': '#040404',
+    '--color-bg-well': '#050505',
+};
 
 const intersection = (target: Element, isIntersecting: boolean): IntersectionObserverEntry => ({
     target,
@@ -34,24 +42,30 @@ const makeAnalyser = (amplitude: number, fftSize = 1024): AnalyserNode => {
     } as unknown as AnalyserNode;
 };
 
-// Build a 2D context whose fillStyle is recorded on every assignment so the
-// test can read back which colour zone the indicator painted.
 const makeCapturingContext = () => {
+    const fills: Fill[] = [];
+    const gradients: Gradient[] = [];
+    let style: unknown = '';
     const ctx = {
         scale: vi.fn(),
         clearRect: vi.fn(),
-        beginPath: vi.fn(),
-        roundRect: vi.fn(),
-        fill: vi.fn(),
-        set fillStyle(value: string) {
-            fillStyleLog.push(value);
-        },
-        get fillStyle(): string {
-            return fillStyleLog.at(-1) ?? '';
+        fillRect: vi.fn((_x: number, y: number, _width: number, height: number) => {
+            fills.push({ style, y, height });
+        }),
+        createLinearGradient: vi.fn((_x0: number, from: number, _x1: number, to: number) => {
+            const gradient: Gradient = { from, to, stops: [] };
+            gradients.push(gradient);
+            return {
+                addColorStop: (offset: number, colour: string) => gradient.stops.push([offset, colour]),
+                gradient,
+            };
+        }),
+        set fillStyle(value: unknown) {
+            style = value;
         },
         canvas: null,
     } as unknown as CanvasRenderingContext2D;
-    return ctx;
+    return { ctx, fills, gradients };
 };
 
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
@@ -59,16 +73,25 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     getTrackAnalyser: vi.fn(),
 }));
 
+/** The unlit cover of the most recent frame: its height is what the level leaves dark. */
+const lastUnlitHeight = (fills: Fill[]): number | undefined =>
+    fills.findLast((fill) => fill.style === TOKENS['--color-meter-unlit'])?.height;
+
 describe('TrackLevelIndicator', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         vi.useFakeTimers();
-        fillStyleLog.length = 0;
+        for (const [name, value] of Object.entries(TOKENS)) {
+            document.documentElement.style.setProperty(name, value);
+        }
+        resetResolvedTokenCache();
     });
     afterEach(() => {
         vi.restoreAllMocks();
         vi.unstubAllGlobals();
         vi.useRealTimers();
+        document.documentElement.removeAttribute('style');
+        resetResolvedTokenCache();
     });
 
     // Install a 2D context spy onto every canvas the component creates.
@@ -92,7 +115,7 @@ describe('TrackLevelIndicator', () => {
         });
 
     it('only schedules and paints intersecting meters in a large track list', () => {
-        const ctx = makeCapturingContext();
+        const { ctx } = makeCapturingContext();
         installContextSpy(ctx);
         const analyser = makeAnalyser(0.05);
         vi.mocked(getTrackAnalyser).mockReturnValue(analyser);
@@ -116,7 +139,7 @@ describe('TrackLevelIndicator', () => {
         const { container, unmount } = render(
             <>
                 {Array.from({ length: 128 }, (_, i) => (
-                    <TrackLevelIndicator key={i} trackId={`${i}`} height={64} />
+                    <TrackLevelIndicator key={i} trackId={`${i}`} height={26} />
                 ))}
             </>
         );
@@ -161,7 +184,7 @@ describe('TrackLevelIndicator', () => {
     });
 
     it('discards a hidden peak and reads fresh signal when re-entering', () => {
-        const ctx = makeCapturingContext();
+        const { ctx, fills } = makeCapturingContext();
         installContextSpy(ctx);
         let notify: NotifyIntersections = () => {};
         class Observer {
@@ -174,18 +197,17 @@ describe('TrackLevelIndicator', () => {
         }
         vi.stubGlobal('IntersectionObserver', Observer);
         vi.mocked(getTrackAnalyser).mockReturnValue(makeAnalyser(0.9));
-        const { container, rerender, unmount } = render(<TrackLevelIndicator trackId="one" height={64} />);
+        const { container, rerender, unmount } = render(<TrackLevelIndicator trackId="one" height={26} />);
         const canvas = container.querySelector('canvas')!;
         const change = (isIntersecting: boolean) => act(() => notify([intersection(canvas, isIntersecting)]));
         change(true);
-        expect(ctx.fill).toHaveBeenCalledTimes(1);
+        expect(lastUnlitHeight(fills)).toBeLessThan(1);
         change(false);
         vi.mocked(getTrackAnalyser).mockReturnValue(makeAnalyser(0));
-        vi.mocked(ctx.fill).mockClear();
         change(true);
-        expect(ctx.fill).not.toHaveBeenCalled();
+        expect(lastUnlitHeight(fills)).toBe(26);
         expect(vi.getTimerCount()).toBe(1);
-        rerender(<TrackLevelIndicator trackId="one" height={80} />);
+        rerender(<TrackLevelIndicator trackId="one" height={16} />);
         expect(vi.getTimerCount()).toBe(0);
         const resized = container.querySelector('canvas')!;
         act(() => notify([intersection(canvas, true)]));
@@ -198,135 +220,118 @@ describe('TrackLevelIndicator', () => {
         expect(vi.getTimerCount()).toBe(0);
     });
 
-    it('renders a canvas meter element', () => {
+    it('draws a 3px canvas at the height it is given', () => {
         vi.mocked(getTrackAnalyser).mockReturnValue(null);
-        const { container } = render(<TrackLevelIndicator trackId="track-1" height={64} />);
-        expect(container.querySelector('canvas')).toBeTruthy();
+        const { container } = render(<TrackLevelIndicator trackId="track-1" height={26} />);
+        const canvas = container.querySelector('canvas');
+        expect([canvas?.style.width, canvas?.style.height]).toEqual(['3px', '26px']);
     });
 
-    it('paints the green zone for a quiet signal that crosses the floor threshold', () => {
-        const ctx = makeCapturingContext();
+    it('builds the lit scale once from the meter tokens: green to 62%, amber 76 to 86%, red from 94%', () => {
+        const { ctx, gradients } = makeCapturingContext();
         installContextSpy(ctx);
-        // rms of a 0.001 constant signal = 0.001 → 20*log10(0.001) = -60 dB,
-        // exactly the floor; the indicator only paints above floor+1, so nudge
-        // just over: rms 0.0013 → ~-57.7 dB → norm ~0.038 → green zone (<0.3).
-        vi.mocked(getTrackAnalyser).mockReturnValue(makeAnalyser(0.0015));
-
-        render(<TrackLevelIndicator trackId="track-1" height={64} />);
-        // Let the attack settle (instant attack reaches the level on frame 1).
-        fireFrame();
-        fireFrame();
-
-        expect(fillStyleLog.length).toBeGreaterThan(0);
-        // Green zone colour is an rgba() with a non-zero alpha.
-        expect(fillStyleLog.at(-1)).toMatch(/^rgba\(0,\s*\d+,\s*\d+,\s*0\.\d+\)$/);
-    });
-
-    it('paints the yellow zone for a moderate signal', () => {
-        const ctx = makeCapturingContext();
-        installContextSpy(ctx);
-        // rms 0.05 → 20*log10(0.05) ≈ -26 dB → norm ≈ 0.57 → yellow zone (<0.65).
         vi.mocked(getTrackAnalyser).mockReturnValue(makeAnalyser(0.05));
 
-        render(<TrackLevelIndicator trackId="track-1" height={64} />);
+        render(<TrackLevelIndicator trackId="track-1" height={26} />);
         fireFrame();
         fireFrame();
 
-        // Yellow zone uses rgb() with the red channel climbing from 0→204.
-        expect(fillStyleLog.at(-1)).toMatch(/^rgb\(/);
-        expect(fillStyleLog.at(-1)).not.toContain('rgba');
+        expect(gradients).toEqual([
+            {
+                from: 26,
+                to: 0,
+                stops: [
+                    [0.62, '#010101'],
+                    [0.76, '#020202'],
+                    [0.86, '#020202'],
+                    [0.94, '#030303'],
+                ],
+            },
+        ]);
     });
 
-    it('paints the orange-red zone for a loud signal', () => {
-        const ctx = makeCapturingContext();
+    it.each([
+        ['silence', 0, 30],
+        // 20*log10(0.05) is -26.02 dB, 0.5663 of the -60..0 dB scale.
+        ['a signal at -26 dB', 0.05, 30 * (1 - (20 * Math.log10(Math.fround(0.05)) + 60) / 60)],
+        ['a signal at full scale', 1, 0],
+    ])('leaves the meter unlit above the level for %s', (_case, amplitude, unlit) => {
+        const { ctx, fills } = makeCapturingContext();
         installContextSpy(ctx);
-        // rms 0.5 → 20*log10(0.5) ≈ -6 dB → norm ≈ 0.9 → hot zone, but to land
-        // in the 0.65–0.85 band use a slightly lower level: rms ~0.32 → -10 dB
-        // → norm ≈ 0.83 → orange-red zone (<0.85).
-        vi.mocked(getTrackAnalyser).mockReturnValue(makeAnalyser(0.32));
+        vi.mocked(getTrackAnalyser).mockReturnValue(makeAnalyser(amplitude));
 
-        render(<TrackLevelIndicator trackId="track-1" height={64} />);
-        fireFrame();
-        fireFrame();
+        render(<TrackLevelIndicator trackId="track-1" height={30} />);
 
-        expect(fillStyleLog.at(-1)).toMatch(/^rgb\(2\d{2},/);
+        expect(lastUnlitHeight(fills)).toBeCloseTo(unlit, 4);
     });
 
-    it('paints the hot red zone for a clipping-level signal', () => {
-        const ctx = makeCapturingContext();
+    it('separates 2px steps with 1px dark lines counted from the bottom', () => {
+        const { ctx, fills } = makeCapturingContext();
         installContextSpy(ctx);
-        // rms 0.9 → 20*log10(0.9) ≈ -0.92 dB → norm ≈ 0.985 → hot red zone.
-        vi.mocked(getTrackAnalyser).mockReturnValue(makeAnalyser(0.9));
+        vi.mocked(getTrackAnalyser).mockReturnValue(makeAnalyser(1));
 
-        render(<TrackLevelIndicator trackId="track-1" height={64} />);
-        fireFrame();
-        fireFrame();
+        render(<TrackLevelIndicator trackId="track-1" height={11} />);
 
-        // Hot zone: red pinned at 255, green/blue in the low range.
-        expect(fillStyleLog.at(-1)).toMatch(/^rgb\(255,\s*\d+,\s*\d+\)$/);
+        const lines = fills.filter((fill) => fill.style === TOKENS['--color-bg-well']);
+        expect(lines.map(({ y, height }) => [y, height])).toEqual([
+            [8, 1],
+            [5, 1],
+            [2, 1],
+        ]);
     });
 
-    it('does not paint when the signal sits at the silence floor', () => {
-        const ctx = makeCapturingContext();
+    it('repaints with the new theme colours when the theme changes', async () => {
+        const { ctx, fills } = makeCapturingContext();
         installContextSpy(ctx);
         vi.mocked(getTrackAnalyser).mockReturnValue(makeAnalyser(0));
+        render(<TrackLevelIndicator trackId="track-1" height={26} />);
 
-        render(<TrackLevelIndicator trackId="track-1" height={64} />);
-        fireFrame();
-        fireFrame();
+        await act(async () => {
+            document.documentElement.style.setProperty('--color-meter-unlit', '#aaaaaa');
+        });
 
-        // At/below floor the `smoothedDb > DB_FLOOR + 1` guard skips painting,
-        // so no fillStyle is ever set.
-        expect(fillStyleLog).toHaveLength(0);
+        expect(fills.some((fill) => fill.style === '#aaaaaa')).toBe(true);
     });
 
     it('releases smoothly toward the floor when the signal drops', () => {
-        const ctx = makeCapturingContext();
+        const { ctx, fills } = makeCapturingContext();
         installContextSpy(ctx);
-        // Start loud, then go silent: the release path (slow 0.08 decay) keeps
-        // painting for several frames rather than snapping to floor.
-        vi.mocked(getTrackAnalyser).mockReturnValue(makeAnalyser(0.9));
+        vi.mocked(getTrackAnalyser).mockReturnValue(makeAnalyser(1));
 
-        render(<TrackLevelIndicator trackId="track-1" height={64} />);
-        fireFrame(); // attack to loud
-        // Now the signal disappears.
+        render(<TrackLevelIndicator trackId="track-1" height={100} />);
         vi.mocked(getTrackAnalyser).mockReturnValue(makeAnalyser(0));
-        fireFrame(); // release frame 1
-        fireFrame(); // release frame 2
+        fireFrame();
 
-        // The release branch executed; the meter is still above floor so it
-        // painted during the transition.
-        expect(fillStyleLog.length).toBeGreaterThan(0);
+        // One release step moves 8% of the way to the floor.
+        expect(lastUnlitHeight(fills)).toBeCloseTo(8, 4);
     });
 
     it('reallocates the analyser buffer when fftSize changes between renders', () => {
-        const ctx = makeCapturingContext();
+        const { ctx } = makeCapturingContext();
         installContextSpy(ctx);
         const analyser = makeAnalyser(0.05, 1024);
         vi.mocked(getTrackAnalyser).mockReturnValue(analyser);
 
-        render(<TrackLevelIndicator trackId="track-1" height={64} />);
+        render(<TrackLevelIndicator trackId="track-1" height={26} />);
         fireFrame();
         // Swap the underlying fftSize; the next frame must reallocate the
         // Float32Array rather than reading a stale, mismatched buffer.
         (analyser as unknown as { fftSize: number }).fftSize = 2048;
         fireFrame();
 
-        expect(analyser.getFloatTimeDomainData).toHaveBeenCalled();
+        expect(analyser.getFloatTimeDomainData).toHaveBeenLastCalledWith(expect.objectContaining({ length: 2048 }));
     });
 
     it('falls back to devicePixelRatio 1 when it is unavailable', () => {
-        const ctx = makeCapturingContext();
+        const { ctx } = makeCapturingContext();
         installContextSpy(ctx);
         const original = window.devicePixelRatio;
         Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 0 });
         vi.mocked(getTrackAnalyser).mockReturnValue(makeAnalyser(0.05));
 
         try {
-            render(<TrackLevelIndicator trackId="track-1" height={64} />);
+            render(<TrackLevelIndicator trackId="track-1" height={26} />);
             fireFrame();
-            // dpr 0 → `|| 1` fallback; the context is still scaled and the frame
-            // paints normally.
             expect(ctx.scale).toHaveBeenCalledWith(1, 1);
         } finally {
             Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: original });
@@ -341,17 +346,17 @@ describe('TrackLevelIndicator', () => {
         });
         vi.mocked(getTrackAnalyser).mockReturnValue(makeAnalyser(0.05));
         // Should render and bail out of the effect cleanly (no rAF loop).
-        const { container } = render(<TrackLevelIndicator trackId="track-1" height={64} />);
+        const { container } = render(<TrackLevelIndicator trackId="track-1" height={26} />);
         expect(container.querySelector('canvas')).toBeTruthy();
     });
 
     it('cancels the animation frame on unmount', () => {
-        const ctx = makeCapturingContext();
+        const { ctx } = makeCapturingContext();
         installContextSpy(ctx);
         const cancelSpy = vi.spyOn(globalThis, 'cancelAnimationFrame');
         vi.mocked(getTrackAnalyser).mockReturnValue(makeAnalyser(0.05));
 
-        const { unmount } = render(<TrackLevelIndicator trackId="track-1" height={64} />);
+        const { unmount } = render(<TrackLevelIndicator trackId="track-1" height={26} />);
         fireFrame();
         unmount();
         expect(cancelSpy).toHaveBeenCalled();

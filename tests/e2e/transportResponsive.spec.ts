@@ -16,6 +16,11 @@ test.describe('Responsive transport bar', () => {
         await page.getByRole('option', { name: 'Add MIDI Track' }).click();
         await page
             .getByRole('grid', { name: /Track list/i })
+            .getByRole('button', { name: /^Mute / })
+            .first()
+            .hover();
+        await page
+            .getByRole('grid', { name: /Track list/i })
             .getByRole('button', { name: /^Arm / })
             .first()
             .click();

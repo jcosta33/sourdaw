@@ -26,6 +26,7 @@ test.describe('Inspector — Track Properties', () => {
 
     test('Can toggle track arm from track header', async ({ page }) => {
         const track_list = page.getByRole('grid', { name: /Track list/i });
+        await track_list.getByRole('button', { name: /^Mute / }).hover();
         await track_list.getByRole('button', { name: /^Arm / }).click();
         await expect(track_list.getByRole('button', { name: /^Disarm/ })).toBeVisible({ timeout: 5000 });
     });

@@ -349,7 +349,7 @@ async function openToaster(page: Page, route: { parentId: string; deviceId: stri
     }
     const row = page.getByRole('grid', { name: /Track list/i }).locator(`[data-track-id="${route.parentId}"]`);
     await expect(row).toBeVisible();
-    await row.click();
+    await row.click({ position: { x: 8, y: 8 } });
     const inspector = page.getByRole('button', { name: 'Toggle inspector' });
     if ((await inspector.getAttribute('aria-pressed')) !== 'true') {
         await inspector.click();

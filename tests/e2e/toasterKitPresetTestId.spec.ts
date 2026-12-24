@@ -1565,7 +1565,7 @@ test.describe('Toaster kit shelf and sequencer', () => {
                 .getByRole('grid', { name: 'Track list' })
                 .locator(`[role="row"][data-track-id="${target.trackId}"]`);
             await expect(row).toBeVisible();
-            await row.click();
+            await row.click({ position: { x: 8, y: 8 } });
             await expect(row).toHaveAttribute('aria-selected', 'true');
             await page.getByTestId(`device-card-${target.deviceId}`).click();
             await expect(page.getByRole('button', { name: 'Close Toaster', exact: true })).toBeVisible();

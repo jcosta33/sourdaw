@@ -33,6 +33,7 @@ test.describe('MIDI overdub arm', () => {
         const overdub = page.getByRole('button', { name: 'Overdub', exact: true });
         await expect(overdub).toHaveCount(0);
 
+        await page.getByRole('button', { name: /^Mute MIDI/ }).hover();
         await page.getByRole('button', { name: /^Arm MIDI/ }).click();
         await expect(page.getByRole('button', { name: /^Disarm MIDI/ })).toBeVisible();
         await expect(overdub).toBeVisible();
