@@ -6,14 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { TRACK_COLOR_PRESETS } from '#/utils/UI/colorPresets';
 
 import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
-import {
-    clampRgba,
-    liftSignalColor,
-    mixOklab,
-    parseCssColor,
-    scaleChroma,
-    type Rgba,
-} from '#/utils/UI/signalInk';
+import { clampRgba, liftSignalColor, mixOklab, parseCssColor, scaleChroma, type Rgba } from '#/utils/UI/signalInk';
 
 import { applyTimelineTestTokens, removeTimelineTestTokens } from '../../../__tests__/timelineThemeTokens';
 import { SECTION_COLORS, TRACK_COLOR_PALETTE } from '../../../models/ColorPalette';
