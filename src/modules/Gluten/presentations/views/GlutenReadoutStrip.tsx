@@ -1,6 +1,7 @@
 import { type ReactElement } from 'react';
 
 import { getAudioSampleRate } from '#/modules/AudioEngine/useCases';
+import { cn } from '#/utils/Styles/cn';
 
 import { formatCorrelation, formatLatency, formatLevel } from '../helpers/formatGlutenValue';
 import { useGlutenMeters } from '../hooks/useGlutenMeters';
@@ -13,7 +14,7 @@ function latencyReading(samples: number): string {
     return formatLatency(samples, getAudioSampleRate());
 }
 
-/** A name beside a value of a fixed width, so running numbers move nothing. */
+/** A name beside its value. A value that runs with the meters takes a fixed width, so it moves nothing. */
 const Readout = ({
     name,
     value,
@@ -21,11 +22,11 @@ const Readout = ({
 }: {
     name: string;
     value: string;
-    valueClassName: string;
+    valueClassName?: string;
 }): ReactElement => (
     <div className="flex min-w-0 items-center gap-2 whitespace-nowrap">
         <span className="text-[11px] text-text-tertiary">{name}</span>
-        <span className={`font-mono text-xs tabular-nums text-text-primary ${valueClassName}`}>{value}</span>
+        <span className={cn('font-mono text-xs tabular-nums text-text-primary', valueClassName)}>{value}</span>
     </div>
 );
 
@@ -50,7 +51,7 @@ export const GlutenReadoutStrip = ({ deviceId }: { deviceId: string }): ReactEle
                 <Readout name="Grab" value={`${Math.abs(grDb).toFixed(1)} dB`} valueClassName="w-[7ch]" />
                 <Readout name="Crest" value={`${crest.toFixed(1)} dB`} valueClassName="w-[7ch]" />
                 <Readout name="Phase" value={formatCorrelation(phaseCorr)} valueClassName="w-[5ch]" />
-                <Readout name="Latency" value={latencyReading(latency)} valueClassName="w-[7ch]" />
+                <Readout name="Latency" value={latencyReading(latency)} />
             </div>
         </div>
     );

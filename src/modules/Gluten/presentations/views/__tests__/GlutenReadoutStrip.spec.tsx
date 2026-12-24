@@ -88,6 +88,25 @@ describe('the readings at the foot of the Gluten panel', () => {
         expect(readings()[5]).toEqual(['Latency', reading]);
     });
 
+    // jsdom lays nothing out, so this holds the width classes.
+    it('reserves a width for the running values and none for the latency', () => {
+        render(<GlutenPanel deviceId={DEVICE_ID} />);
+        const group = screen.getByRole('group', { name: 'Meter readings' });
+        const reserved = ['Input', 'Output', 'Grab', 'Crest', 'Phase', 'Latency'].map((name) => {
+            const value = within(group).getByText(name).nextElementSibling;
+            return [name, /(?:^|\s)w-\[(\w+)\]/u.exec(value?.className ?? '')?.[1] ?? null];
+        });
+
+        expect(reserved).toEqual([
+            ['Input', '8ch'],
+            ['Output', '8ch'],
+            ['Grab', '7ch'],
+            ['Crest', '7ch'],
+            ['Phase', '5ch'],
+            ['Latency', null],
+        ]);
+    });
+
     it('announces nothing as the numbers run', () => {
         render(<GlutenPanel deviceId={DEVICE_ID} />);
         const group = screen.getByRole('group', { name: 'Meter readings' });
