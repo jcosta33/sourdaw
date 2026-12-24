@@ -174,7 +174,7 @@ test.describe('Fermenter engine row and warp section', () => {
         await page.keyboard.press('Space');
 
         // A later write that does land shows that the presses above have had their turn and wrote nothing.
-        const sync = dialog.getByRole('button', { name: 'Sync', exact: true });
+        const sync = dialog.getByRole('group', { name: 'Warp mode' }).getByRole('button', { name: 'Sync' });
         await sync.click();
         await expect(sync).toHaveAttribute('aria-pressed', 'true');
         await expect(unused).toHaveAttribute('aria-pressed', 'false');
@@ -188,7 +188,8 @@ test.describe('Fermenter engine row and warp section', () => {
         const dialog = fermenter(page);
         const tooltip = page.getByRole('tooltip');
         // With a target chosen and both knobs at zero, each of the three has a reason of its own.
-        await dialog.getByRole('button', { name: 'Amp (AM)', exact: true }).click();
+        const targets = dialog.getByRole('group', { name: 'Audio-rate target' });
+        await targets.getByRole('button', { name: 'Amp (AM)' }).click();
         const amount = dialog.getByRole('slider', { name: 'Warp amount', exact: true });
         const rate = dialog.getByRole('slider', { name: 'Audio-rate modulation rate', exact: true });
         const depth = dialog.getByRole('slider', { name: 'Audio-rate modulation depth', exact: true });
@@ -214,7 +215,7 @@ test.describe('Fermenter engine row and warp section', () => {
         await page.keyboard.press('Escape');
         await expect(tooltip).toHaveCount(0);
 
-        await dialog.getByRole('button', { name: 'Filter', exact: true }).focus();
+        await targets.getByRole('button', { name: 'Filter' }).focus();
         for (const [knob, reason] of reasons.slice(1)) {
             await page.keyboard.press('Tab');
             await expect(knob).toBeFocused();
