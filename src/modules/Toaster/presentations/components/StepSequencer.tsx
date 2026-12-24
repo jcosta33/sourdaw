@@ -40,9 +40,10 @@ function hasStepSettings(writes: StepSettingWrites): boolean {
 /** What the open card shows, looked up afresh so that it follows each write. */
 function findCardSubject(pattern: Pattern, pads: PadState[], openCard: OpenCard) {
     const track = pattern.tracks.find((candidate) => candidate.padIndex === openCard.padIndex);
+    const shown = openCard.stepIndex < pattern.stepsPerBar * pattern.bars;
     const step = track?.steps[openCard.stepIndex];
     const pad = pads[openCard.padIndex];
-    return step && pad ? { step, pad } : null;
+    return shown && step && pad ? { step, pad } : null;
 }
 
 export const StepSequencer = (props: StepSequencerProps): ReactElement => {
@@ -54,6 +55,11 @@ export const StepSequencer = (props: StepSequencerProps): ReactElement => {
     const cardSubject = openCard ? findCardSubject(pattern, pads, openCard) : null;
     // A boolean, so the cells' handler stays the same function while the playing step changes `props`.
     const canOpenCard = hasStepSettings(props);
+
+    // An undo or a shorter pattern took the card's step away. Forgotten, so that the card cannot come back by itself.
+    if (openCard && !cardSubject) {
+        setOpenCard(null);
+    }
 
     function openStepCard(padIndex: number, stepIndex: number, anchor: StepCardAnchor): void {
         if (canOpenCard) {

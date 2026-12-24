@@ -1,4 +1,4 @@
-import { type ReactElement, useEffect } from 'react';
+import { type ReactElement, useEffect, useId } from 'react';
 
 import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
 import { padColorStyle } from '#/utils/UI/padColors';
@@ -103,14 +103,25 @@ function describeSound(engine: DrumEngineType | null): string {
 /** Everything that can be set on one step, at once. */
 export const StepSettingsCard = ({ pad, anchor, ...rows }: StepSettingsCardProps): ReactElement => {
     const { step, padIndex, stepIndex, onClose, onSetSoundLock } = rows;
-    const { cardRef, placement } = useStepCardPlacement(anchor);
+    const soundChoices = getSoundChoices(rows.modalVoicing);
+    const soundCount = soundChoices.length;
+    const { cardRef, placement } = useStepCardPlacement(anchor, soundCount);
+    const descriptionId = useId();
 
-    // After the surface's own effect, which remembers the step to return to and takes the focus itself.
+    // Runs after the surface's own effect, which remembers the step to return to and focuses itself: the card has
+    // just opened. Nothing in the card has the focus once another kit has taken the focused sound away.
     useEffect(() => {
-        if (cardRef.current) {
-            focusFirstStepChoice(cardRef.current);
+        const card = cardRef.current;
+        if (card && (document.activeElement === card || !card.contains(document.activeElement))) {
+            focusFirstStepChoice(card);
         }
-    }, [cardRef]);
+    }, [cardRef, soundCount]);
+
+    // The card stands where it was measured to fit, which a resized window no longer promises.
+    useEffect(() => {
+        window.addEventListener('resize', onClose);
+        return () => window.removeEventListener('resize', onClose);
+    }, [onClose]);
 
     return (
         <DawContextMenuSurface
@@ -122,8 +133,13 @@ export const StepSettingsCard = ({ pad, anchor, ...rows }: StepSettingsCardProps
             className="w-[360px] max-w-[calc(100vw-16px)] p-3"
             role="menu"
             aria-label="Step Settings"
+            aria-describedby={descriptionId}
         >
-            <p className="pad-tint mb-3 flex items-baseline gap-2 text-xs" style={padColorStyle(pad.color)}>
+            <p
+                id={descriptionId}
+                className="pad-tint mb-3 flex items-baseline gap-2 text-xs"
+                style={padColorStyle(pad.color)}
+            >
                 <span className="truncate font-medium text-(--pad-text)">{pad.name}</span>
                 <span className="shrink-0 text-text-secondary">Step {stepIndex + 1}</span>
             </p>
@@ -133,7 +149,7 @@ export const StepSettingsCard = ({ pad, anchor, ...rows }: StepSettingsCardProps
             {onSetSoundLock ? (
                 <StepSoundSetting
                     label="Sound"
-                    choices={getSoundChoices(rows.modalVoicing)}
+                    choices={soundChoices}
                     value={step.soundLock ?? null}
                     describe={describeSound}
                     onWrite={(engine) => onSetSoundLock(padIndex, stepIndex, engine)}

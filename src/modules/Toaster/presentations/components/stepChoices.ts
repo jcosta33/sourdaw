@@ -37,16 +37,39 @@ export const TIMING_CHOICES: readonly StepChoice<number>[] = [
     { value: 0.25, label: '+25%' },
 ];
 
+// Morphing between patterns leaves a value a hair off the one it stands for, such as -0.10000000000000002.
+const VALUE_TOLERANCE = 1e-6;
+const MOST_PERCENT_DECIMALS = 4;
+
+/** Whether a saved value is the one a choice stands for. */
+export function isSameStepValue<Value>(saved: Value, choice: Value): boolean {
+    if (typeof saved === 'number' && typeof choice === 'number') {
+        return Math.abs(saved - choice) < VALUE_TOLERANCE;
+    }
+    return saved === choice;
+}
+
 export function describeRepeat(retriggerCount: number): string {
     return `${retriggerCount + 1}×`;
 }
 
+/** A value no choice stands for, in percent, with the decimals it takes not to read as one of them. */
+function readPercent(fraction: number, choices: readonly StepChoice<number>[]): number {
+    const readsAsChoice = (percent: number) => choices.some((choice) => Math.round(choice.value * 100) === percent);
+
+    let shown = Math.round(fraction * 100);
+    for (let decimals = 1; decimals <= MOST_PERCENT_DECIMALS && readsAsChoice(shown); decimals++) {
+        shown = Number((fraction * 100).toFixed(decimals));
+    }
+    return shown;
+}
+
 export function describeChance(probability: number): string {
-    return `${Math.round(probability * 100)}%`;
+    return `${readPercent(probability, CHANCE_CHOICES)}%`;
 }
 
 export function describeTiming(microTiming: number): string {
-    const percent = Math.round(microTiming * 100);
+    const percent = readPercent(microTiming, TIMING_CHOICES);
     const sign = percent > 0 ? '+' : '';
     return `${sign}${percent}%`;
 }

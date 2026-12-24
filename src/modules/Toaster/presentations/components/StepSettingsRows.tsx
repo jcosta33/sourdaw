@@ -3,7 +3,7 @@ import { type ReactElement, useId } from 'react';
 import { DawKeySlot } from '#/components/daw/DawKeySlot';
 import { Button } from '#/components/ui/button';
 
-import { type StepChoice } from './stepChoices';
+import { isSameStepValue, type StepChoice } from './stepChoices';
 
 type StepChoiceKeyProps = {
     label: string;
@@ -42,12 +42,12 @@ type StepSettingProps<Value> = {
 
 /** The label, followed by the saved value when no choice stands for it, and what choosing a choice does. */
 function readSetting<Value>({ label, choices, value, describe, onWrite, onDone }: StepSettingProps<Value>) {
-    const offered = choices.some((choice) => choice.value === value);
+    const offered = choices.some((choice) => isSameStepValue(value, choice.value));
 
     return {
         heading: offered ? label : `${label} ${describe(value)}`,
         choose: (next: Value) => {
-            if (next !== value) {
+            if (!isSameStepValue(value, next)) {
                 onWrite(next);
             }
             onDone();
@@ -71,7 +71,7 @@ export function StepSettingRow<Value>(props: StepSettingProps<Value>): ReactElem
                         <StepChoiceKey
                             key={choice.label}
                             label={choice.label}
-                            chosen={choice.value === props.value}
+                            chosen={isSameStepValue(props.value, choice.value)}
                             className="px-0"
                             onChoose={() => choose(choice.value)}
                         />
@@ -111,7 +111,7 @@ export function StepSoundSetting<Value>(props: StepSettingProps<Value>): ReactEl
                             <StepChoiceKey
                                 key={choice.label}
                                 label={choice.label}
-                                chosen={choice.value === props.value}
+                                chosen={isSameStepValue(props.value, choice.value)}
                                 className="min-w-0 justify-start px-2"
                                 onChoose={() => choose(choice.value)}
                             />

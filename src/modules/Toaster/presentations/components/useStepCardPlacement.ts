@@ -27,20 +27,23 @@ function getPlacement(anchor: StepCardAnchor, height: number) {
     };
 }
 
-export function useStepCardPlacement(anchor: StepCardAnchor): {
+export function useStepCardPlacement(
+    anchor: StepCardAnchor,
+    soundCount: number
+): {
     cardRef: RefObject<HTMLDivElement | null>;
     placement: ReturnType<typeof getPlacement>;
 } {
     const cardRef = useRef<HTMLDivElement>(null);
     const [height, setHeight] = useState(0);
 
-    // Measured before the first paint: the card's height depends on the kit's engines and the window's width.
+    // Measured before the paint, and again when another kit brings more or fewer sounds under the open card.
     useLayoutEffect(() => {
         const card = cardRef.current;
         if (card) {
             setHeight(card.scrollHeight + card.offsetHeight - card.clientHeight);
         }
-    }, []);
+    }, [soundCount]);
 
     return { cardRef, placement: getPlacement(anchor, height) };
 }
