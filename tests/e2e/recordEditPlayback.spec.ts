@@ -1,7 +1,7 @@
 import { type Page, type Locator } from '@playwright/test';
 
 import { test, expect } from './e2eTest';
-import { add_midi_track, launch_new_project, setupWorkspace } from './e2eUtils';
+import { add_midi_track, hover_track_row, launch_new_project, setupWorkspace } from './e2eUtils';
 
 async function openEditorDock(page: Page): Promise<void> {
     const dockToggle = page.getByTestId('toggle-bottom-dock');
@@ -105,6 +105,7 @@ test.describe('Record, edit, playback — MIDI clip lifecycle', () => {
         // Arm + record: recording auto-starts the transport — an explicit
         // play click would PAUSE (and finalize) the recording before any
         // note lands.
+        await hover_track_row(page.locator('[data-testid^="track-arm-"]').first());
         await page.locator('[data-testid^="track-arm-"]').first().click();
         const record = page.getByTestId('transport-record');
         await record.click();

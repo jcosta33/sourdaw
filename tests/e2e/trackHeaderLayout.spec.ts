@@ -154,8 +154,19 @@ async function expectMuteAndSolo(row: Locator): Promise<void> {
     expect(solo.right).toBeLessThanOrEqual(rowBounds.right);
 }
 
+/** A rename or a key press leaves the row focused, which keeps its controls drawn. */
+async function leaveTrackList(app: FrameLocator): Promise<void> {
+    await app.getByTestId('app-shell').evaluate((shell) => {
+        const focused = shell.ownerDocument.activeElement;
+        if (focused instanceof HTMLElement) {
+            focused.blur();
+        }
+    });
+}
+
 /** At rest the secondary controls take no pointer; pointing at the row draws all of them after the name. */
 async function expectSecondaryControlsOnHover(app: FrameLocator, row: Locator, trackName: string): Promise<void> {
+    await leaveTrackList(app);
     await pointAway(app);
     await row.scrollIntoViewIfNeeded();
     const name = row.getByText(trackName, { exact: true });
@@ -243,6 +254,14 @@ async function checkControlInteractions(page: Page, app: FrameLocator, audio: Lo
     await page.keyboard.press('Shift+Tab');
     await expectKeyboardFocus(audio);
     await expect(tooltip).toBeVisible();
+    for (const kind of SECONDARY) {
+        const target = await hitArea(trackControl(audio, kind));
+        expect([target.width, target.height, target.hitTest], `${kind} is drawn for the focused row`).toEqual([
+            20,
+            20,
+            true,
+        ]);
+    }
 
     await page.keyboard.press('Tab');
     await expectKeyboardFocus(monitor, 'outline');

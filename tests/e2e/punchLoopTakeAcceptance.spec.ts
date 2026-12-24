@@ -6,6 +6,7 @@ import { chromium, type Page, type TestInfo } from '@playwright/test';
 
 import { expect, test } from './e2eTest';
 import {
+    hover_track_row,
     launch_new_project,
     setupWorkspace,
     show_variation_lanes,
@@ -751,8 +752,7 @@ async function configurePunchTrack(page: Page): Promise<string> {
     await expect(page.getByTestId(`track-arm-${trackId}`)).toHaveAttribute('aria-label', 'Disarm Punch mic');
     // The label cycles while the loop clears it to Off, so the locator matches the track's monitor by prefix.
     const monitor = page.getByRole('button', { name: /^Input monitoring for Punch mic:/ });
-    // The row draws its secondary controls while it is pointed at.
-    await page.getByTestId(`track-mute-${trackId}`).hover();
+    await hover_track_row(monitor);
     for (
         let attempt = 0;
         attempt < 3 && (await monitor.getAttribute('aria-label')) !== 'Input monitoring for Punch mic: Off';
@@ -1569,6 +1569,7 @@ test('keeps a live take when Pause is immediately followed by New Project', asyn
         activePage = reopened;
         observe(reopened);
         await reopenRecentProject(reopened, projectId, projectName);
+        await hover_track_row(reopened.getByTestId(`track-arm-${trackId}`));
         await expect(reopened.getByTestId(`track-arm-${trackId}`)).toBeVisible();
         await expect
             .poll(async () => (await recordingSnapshot(reopened, trackId))?.durationSeconds ?? 0)

@@ -1,5 +1,5 @@
 import { expect, test } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { hover_track_row, launch_new_project, setupWorkspace } from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -26,11 +26,7 @@ test.describe('Dynamic track-header elements', () => {
         const monitor = track_list.getByRole('button', { name: /^Input monitoring for MIDI 1:/ }).first();
 
         await expect(monitor).toHaveAccessibleName('Input monitoring for MIDI 1: Auto');
-        // The row draws its secondary controls while it is pointed at.
-        await track_list
-            .getByRole('button', { name: /^Mute / })
-            .first()
-            .hover();
+        await hover_track_row(monitor);
         await monitor.click();
         await expect(monitor).toHaveAccessibleName('Input monitoring for MIDI 1: On');
         await monitor.click();
@@ -42,10 +38,7 @@ test.describe('Dynamic track-header elements', () => {
     test('Overdub toggle flips aria-pressed when a MIDI track is armed', async ({ page }) => {
         await add_track(page, 'MIDI');
         const track_list = page.getByRole('grid', { name: /Track list/i });
-        await track_list
-            .getByRole('button', { name: /^Mute / })
-            .first()
-            .hover();
+        await hover_track_row(track_list.getByRole('button', { name: /^Arm / }).first());
         await track_list.getByRole('button', { name: /^Arm / }).first().click();
 
         const overdub = page.getByRole('button', { name: 'Overdub' });

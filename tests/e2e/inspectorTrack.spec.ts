@@ -1,5 +1,5 @@
 import { expect, test } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { hover_track_row, launch_new_project, setupWorkspace } from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -26,7 +26,7 @@ test.describe('Inspector — Track Properties', () => {
 
     test('Can toggle track arm from track header', async ({ page }) => {
         const track_list = page.getByRole('grid', { name: /Track list/i });
-        await track_list.getByRole('button', { name: /^Mute / }).hover();
+        await hover_track_row(track_list.getByRole('button', { name: /^Arm / }));
         await track_list.getByRole('button', { name: /^Arm / }).click();
         await expect(track_list.getByRole('button', { name: /^Disarm/ })).toBeVisible({ timeout: 5000 });
     });

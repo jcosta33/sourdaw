@@ -141,9 +141,11 @@ test.describe('Undo/redo round-trips of major mutations', () => {
         const rows = trackArmButtons(page);
         await expect(rows).toHaveCount(2);
 
-        // Right-click the second track's row via its arm button; the row's
-        // context menu opens from it.
-        await rows.nth(1).click({ button: 'right' });
+        // Right-click the second track's row; its context menu opens from it.
+        await trackRows(page)
+            .filter({ has: page.getByRole('button', { name: /^Arm / }) })
+            .nth(1)
+            .click({ button: 'right', position: { x: 8, y: 8 } });
         const deleteItem = page.getByRole('menuitem', { name: /Delete Track/i });
         await expect(deleteItem).toBeVisible();
         await deleteItem.click();

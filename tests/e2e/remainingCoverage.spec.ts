@@ -1,5 +1,5 @@
 import { expect, test } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { hover_track_row, launch_new_project, setupWorkspace } from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -106,10 +106,7 @@ test.describe('Overdub toggle (armed MIDI track)', () => {
         await add_track(page, 'MIDI');
         // Arm the track so the overdub control appears.
         const track_list = page.getByRole('grid', { name: /Track list/i });
-        await track_list
-            .getByRole('button', { name: /^Mute / })
-            .first()
-            .hover();
+        await hover_track_row(track_list.getByRole('button', { name: /^Arm / }).first());
         await track_list.getByRole('button', { name: /^Arm / }).first().click();
     });
 

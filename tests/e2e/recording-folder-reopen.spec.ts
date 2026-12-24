@@ -6,7 +6,13 @@ import { chromium, devices, type Page } from '@playwright/test';
 import { stringify } from 'superjson';
 
 import { expect, test } from './e2eTest';
-import { launch_new_project, setupWorkspace, wait_for_launch_first_paint, wait_for_workspace_ready } from './e2eUtils';
+import {
+    hover_track_row,
+    launch_new_project,
+    setupWorkspace,
+    wait_for_launch_first_paint,
+    wait_for_workspace_ready,
+} from './e2eUtils';
 import { installPunchRecordingClockWitness, type DiagnosticWindow } from './punchRecordingClockObserver';
 
 const MAX_BYTES = 262_144;
@@ -337,8 +343,7 @@ test('records through external folder reopen and plays the located source frames
             return track.id;
         });
         const monitor = page.getByRole('button', { name: /^Input monitoring for Audio 1:/ });
-        // The row draws its secondary controls while it is pointed at.
-        await page.getByTestId(`track-mute-${trackId}`).hover();
+        await hover_track_row(monitor);
         for (let click = 0; click < 3 && !(await monitor.getAttribute('aria-label'))?.endsWith(': Off'); click++) {
             await monitor.click();
         }
@@ -367,7 +372,7 @@ test('records through external folder reopen and plays the located source frames
             return audio.sampleRate;
         });
         expect(rate).toBe(48_000);
-        await page.getByTestId(`track-mute-${trackId}`).hover();
+        await hover_track_row(page.getByTestId(`track-arm-${trackId}`));
         await page.getByTestId(`track-arm-${trackId}`).click();
         await expect(page.getByTestId(`track-arm-${trackId}`)).toHaveAttribute('aria-label', /^Disarm /);
         await page.getByTestId('transport-record').click();

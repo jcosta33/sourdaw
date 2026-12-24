@@ -227,6 +227,15 @@ export async function show_variation_lanes(root: Page | FrameLocator, row: Locat
     await root.getByRole('menuitemcheckbox', { name: 'Variation Lanes', exact: true }).click();
 }
 
+/**
+ * A track row draws its Arm, Input monitoring and More buttons only while it is pointed at, holds
+ * keyboard focus or has them switched on. Points at the row holding `control`, so the control is
+ * drawn before it is used.
+ */
+export async function hover_track_row(control: Locator): Promise<void> {
+    await control.locator('xpath=ancestor::*[@role="row"][1]').hover({ position: { x: 8, y: 8 } });
+}
+
 export async function add_midi_track(page: Page): Promise<void> {
     const emptyStateMidiButton = page.locator('button').filter({ hasText: 'MIDI' }).filter({ hasText: 'Keys' });
     await emptyStateMidiButton.waitFor({ state: 'visible', timeout: ADD_TRACK_STEP_TIMEOUT_MS });
