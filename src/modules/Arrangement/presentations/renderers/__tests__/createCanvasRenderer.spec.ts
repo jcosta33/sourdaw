@@ -405,6 +405,34 @@ describe('createCanvasRenderer', () => {
         expect(mocks.drawClip.mock.calls.map((call) => call[1].id)).toEqual(['on-folder']);
     });
 
+    it('writes take names over the comp tint', () => {
+        takeLaneMock.takeLanes = {
+            lanes: [
+                {
+                    trackId: 't0',
+                    takes: [{ id: 'take1', name: 'Take 1', startBeat: 0, endBeat: 4, selected: false }],
+                    activeCompRegions: [{ startBeat: 0, endBeat: 2, takeId: 'take1' }],
+                },
+            ],
+        };
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(400, 200);
+        const { comp } = readTimelinePalette();
+        const order: string[] = [];
+        vi.mocked(ctx.fillRect).mockImplementation(() => {
+            if (ctx.fillStyle === comp.css) {
+                order.push('tint');
+            }
+        });
+        vi.mocked(ctx.fillText).mockImplementation((text) => {
+            order.push(text);
+        });
+
+        renderer.render(createTestModel({ tracks: [createTestTrack({ id: 't0', index: 0, height: 80 })] }));
+
+        expect(order.filter((entry) => entry === 'tint' || entry === 'Take 1')).toEqual(['tint', 'Take 1']);
+    });
+
     it('draws a dragged clip after the clip it lies on, covering it', () => {
         const dragged = createTestClip({ id: 'dragged', startBeat: 2, endBeat: 6 });
         const under = createTestClip({ id: 'under', startBeat: 0, endBeat: 5 });

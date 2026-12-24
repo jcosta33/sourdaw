@@ -357,16 +357,22 @@ function drawTakeLanes(
             ctx.lineWidth = line;
             ctx.strokeRect(x + side, y + line / 2, w - side * 2, boxHeight - line);
             ctx.globalAlpha = 1;
-
-            if (takeNameShows(h, rowHeight, index)) {
-                fillLaneText(ctx, take.name, palette.textSecondary.css, x + 2, y + 12, w - 4);
-            }
         }
 
         for (const region of lane.activeCompRegions) {
             const x = (region.startBeat - viewportStartBeat) * pixelsPerBeat;
             const w = (region.endBeat - region.startBeat) * pixelsPerBeat;
             fillWithAlpha(ctx, palette.comp.css, COMP_REGION_ALPHA, x, trackY, w, h);
+        }
+
+        // After the tint, so no comp region covers a name.
+        for (const [index, take] of lane.takes.entries()) {
+            if (takeNameShows(h, rowHeight, index)) {
+                const x = (take.startBeat - viewportStartBeat) * pixelsPerBeat;
+                const w = (take.endBeat - take.startBeat) * pixelsPerBeat;
+                const y = trackY + h - rowHeight * (index + 1) - TAKE_FOOT_GAP;
+                fillLaneText(ctx, take.name, palette.textSecondary.css, x + 2, y + 12, w - 4);
+            }
         }
     }
 }
