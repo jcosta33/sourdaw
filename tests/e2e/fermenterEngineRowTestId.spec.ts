@@ -146,6 +146,27 @@ test.describe('Fermenter engine row and warp section', () => {
         expect(bend.top).toBeGreaterThan(off.top);
     });
 
+    test('tells an unused layer from a used one under forced colours', async ({ page }) => {
+        await page.emulateMedia({ forcedColors: 'active' });
+        const layers = fermenter(page).getByRole('group', { name: 'Layer', exact: true });
+        const digitColour = (number: string): Promise<string> =>
+            layers
+                .getByRole('button', { name: `Layer ${number}`, exact: true })
+                // An unused key draws its digit in a span of its own.
+                .evaluate((key) => getComputedStyle(key.querySelector('span') ?? key).color);
+
+        // The light theme colours the digit by a rule of its own, which must not outrank the forced one.
+        for (const theme of ['dark', 'light']) {
+            await page.evaluate((light) => {
+                document.documentElement.classList.toggle('light', light);
+                document.documentElement.classList.toggle('dark', !light);
+            }, theme === 'light');
+
+            expect(await digitColour('2'), theme).not.toBe(await digitColour('1'));
+            expect(await digitColour('3'), theme).toBe(await digitColour('2'));
+        }
+    });
+
     test('keeps every key and name whole in the narrowest window', async ({ page }) => {
         const dialog = fermenter(page);
         await setWindowWidth(page, 320);

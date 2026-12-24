@@ -52,7 +52,9 @@ const LayerKey = ({ index, chosen, inUse, onChoose }: LayerKeyProps): ReactEleme
                         aria-disabled
                         aria-describedby={reasonId}
                     >
-                        <span className="text-choice/40 [:root.light_&]:text-choice/50">{number}</span>
+                        <span className="text-choice/40 forced-colors:text-[GrayText]! [:root.light_&]:text-choice/50">
+                            {number}
+                        </span>
                     </Button>
                 </div>
             )}
