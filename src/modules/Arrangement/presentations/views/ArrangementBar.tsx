@@ -1,5 +1,6 @@
 import { type MouseEvent, type ReactElement, useLayoutEffect, useRef, useState } from 'react';
 
+import { StatusAnnouncement } from '#/components/daw/StatusAnnouncement';
 import { useStore } from '#/infra/store/useStore';
 import { timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
 import { createMusicalPositionProjector, defaultTransportState } from '#/modules/Transport/useCases';
@@ -127,19 +128,8 @@ export const ArrangementBar = ({ pixelsPerBeat, scrollX, focusAfterCollapse }: A
         openMenuAt(event.currentTarget, event);
     };
 
-    /** True for the mouse events a browser emulates after a long press, which must reach nothing. */
-    const isAfterLongPress = (event: MouseEvent): boolean => {
-        if (!longPress.hasFired()) {
-            return false;
-        }
-        // Keeps focus in the menu, and the press from closing it as one outside.
-        event.preventDefault();
-        event.stopPropagation();
-        return true;
-    };
-
     const handleSectionMouseDown = (event: MouseEvent, section: ArrangementSection): void => {
-        if (isAfterLongPress(event)) {
+        if (longPress.swallowEmulatedPress(event)) {
             return;
         }
         keepFocusOnPress(event);
@@ -178,7 +168,7 @@ export const ArrangementBar = ({ pixelsPerBeat, scrollX, focusAfterCollapse }: A
                     className="select-none overflow-clip [-webkit-touch-callout:none]"
                     style={{ height: rowHeight }}
                     onContextMenu={handleContextMenu}
-                    onMouseDown={isAfterLongPress}
+                    onMouseDown={longPress.swallowEmulatedPress}
                     onPointerDown={(event) => {
                         // A press on a section is the section's own.
                         if (event.target instanceof Element && event.target.closest('[data-section-id]')) {
@@ -256,9 +246,7 @@ export const ArrangementBar = ({ pixelsPerBeat, scrollX, focusAfterCollapse }: A
                     })}
                 </TimelineChromeSurface>
             ) : null}
-            <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
-                {keyboard.announcement}
-            </p>
+            <StatusAnnouncement announcement={keyboard.announcement} />
             {menu ? (
                 <SectionBarMenu
                     menu={menu}

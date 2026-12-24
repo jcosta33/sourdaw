@@ -656,6 +656,20 @@ describe('AdjustmentLayerStrip', () => {
             expect(menu().queryByText('Remove Layer')).not.toBeInTheDocument();
         });
 
+        it.each([
+            { on: 'a region', target: () => screen.getByRole('button', { name: /^Adjustment region/ }) },
+            { on: 'a fade handle', target: () => screen.getByRole('slider', { name: 'Fade in' }) },
+            { on: 'the free lane', target: row },
+        ])('keeps the menu of $on open through the mouse press emulated afterwards', ({ target }) => {
+            renderStrip();
+            press(target(), 60);
+            holdLongEnough();
+
+            expect(fireEvent.mouseDown(target(), { button: 0, clientX: 60 })).toBe(false);
+
+            expect(screen.getByTestId('adjustment-layer-context-menu')).toBeInTheDocument();
+        });
+
         it('opens nothing for a held mouse button', () => {
             renderStrip();
             press(row(), 190, 'mouse');
@@ -909,7 +923,7 @@ describe('AdjustmentLayerStrip', () => {
     // capture them so we can drive the drag and assert the committed command.
     const captureWindowListeners = () => {
         const moves: Array<(e: { clientX: number }) => void> = [];
-        const ups: Array<() => void> = [];
+        const ups: Array<(e: { button: number }) => void> = [];
         const addSpy = vi.spyOn(window, 'addEventListener').mockImplementation(((
             type: string,
             listener: (...args: never[]) => void
@@ -928,7 +942,7 @@ describe('AdjustmentLayerStrip', () => {
             },
             up: () => {
                 for (const u of ups) {
-                    u();
+                    u({ button: 0 });
                 }
             },
             restore: () => addSpy.mockRestore(),
@@ -1033,6 +1047,53 @@ describe('AdjustmentLayerStrip', () => {
         ).toBe(false);
     });
 
+    describe('what a fade or region drag may write', () => {
+        /** Fades of four beats each on a region of six, which no drag could have made. */
+        const overfaded = (): MockLayer => ({
+            ...layerWithRegion(),
+            regions: [{ id: 'r1', startBeat: 2, endBeat: 8, blend: 1, fadeInBeats: 4, fadeOutBeats: 4 }],
+        });
+
+        it.each(['Fade in', 'Fade out'])('leaves fades that do not fit alone on a vertical wobble of %s', (name) => {
+            mocks.layers = [overfaded()];
+            const drag = captureWindowListeners();
+            renderStrip();
+
+            fireEvent.mouseDown(screen.getByRole('slider', { name }), { button: 0, clientX: 100 });
+            drag.move(100);
+            drag.up();
+
+            expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
+        });
+
+        it.each(['Fade in', 'Fade out'])('leaves fades that do not fit alone after %s out and back', (name) => {
+            mocks.layers = [overfaded()];
+            const drag = captureWindowListeners();
+            renderStrip();
+
+            fireEvent.mouseDown(screen.getByRole('slider', { name }), { button: 0, clientX: 100 });
+            drag.move(140);
+            drag.move(101);
+            drag.up();
+
+            expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
+        });
+
+        it('drops the drag of a region that was edited while it was held', () => {
+            mocks.layers = [layerWithRegion()];
+            const drag = captureWindowListeners();
+            renderStrip();
+            fireEvent.mouseDown(findRegionElement(), { button: 0, clientX: 100 });
+            drag.move(140);
+            const layer = layerWithRegion();
+            adjustmentLayerStore.set({ layers: [{ ...layer, regions: [{ ...layer.regions[0]!, endBeat: 12 }] }] });
+
+            drag.up();
+
+            expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
+        });
+    });
+
     describe('full-range sentinel (finding #55)', () => {
         it('is frozen so a stray write cannot mutate the shared singleton', () => {
             expect(Object.isFrozen(EMPTY_RANGE_SENTINEL)).toBe(true);
@@ -1090,6 +1151,15 @@ describe('AdjustmentLayerStrip', () => {
                 type: 'addAdjustmentRegion',
                 payload: { layerId: 'L1', startBeat: 6, endBeat: 10, blend: 1 },
             });
+        });
+
+        it('opens the inspector on Space on a focused region, as on Enter', () => {
+            mocks.layers = [layerWithRegion()];
+            renderStrip();
+
+            expect(fireEvent.keyDown(findRegionElement(), { key: ' ' })).toBe(false);
+
+            expect(screen.getByRole('dialog', { name: /adjustment layer: eq layer/i })).toBeInTheDocument();
         });
 
         it('opens the layer menu from the keyboard with focus inside it, and Escape closes it', () => {

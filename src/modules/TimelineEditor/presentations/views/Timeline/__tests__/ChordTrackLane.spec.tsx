@@ -3,7 +3,9 @@ import { type ReactElement } from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
+import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { createAppActionCommittedError } from '#/modules/Command/useCases';
+import { chordTrackStore } from '#/modules/MIDI/stores';
 
 import { ChordTrackLane } from '../ChordTrackLane';
 
@@ -29,10 +31,13 @@ vi.mock('#/modules/Command/useCases', async () => ({
     executeUserAppAction: vi.fn(),
 }));
 
-const oneEvent = { id: 'c1', beat: 4, duration: 4, root: 0, quality: 'major' };
+const oneEvent = { id: 'c1', beat: 4, duration: 4, root: 0, quality: 'major' as const };
 
 function renderChordLane() {
     mockChordState = { enabled: false, events: [oneEvent] };
+    // A released drag asks the store itself where its chord stands.
+    configureAutomergeStoragePort(null);
+    chordTrackStore.set({ enabled: false, events: [oneEvent] });
     return render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
 }
 
@@ -426,6 +431,7 @@ describe('ChordTrackLane', () => {
         fireEvent.pointerMove(block, { clientX: 96, pointerId: 31 });
         await runAndSettle(() => fireEvent.keyDown(block, { key: 'Delete' }));
         mockChordState = { enabled: false, events: [otherEvent] };
+        chordTrackStore.set({ enabled: false, events: [{ ...otherEvent, quality: 'major' }] });
         view.rerender(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
         expect(block).not.toBeInTheDocument();
         expect(document.documentElement).toHaveAttribute(mark);
@@ -458,6 +464,33 @@ describe('ChordTrackLane', () => {
 
         fireEvent.pointerUp(block, { clientX: 96, pointerId: 17 });
         expect(executeAppAction).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves a chord between two beats where it is for a pixel of jitter in a click', () => {
+        mockChordState = { enabled: false, events: [{ ...oneEvent, beat: 4.1 }] };
+        render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
+        const block = screen.getByRole('button', { name: 'C chord at beat 4.1' });
+        Object.defineProperty(block, 'setPointerCapture', { configurable: true, value: vi.fn() });
+
+        fireEvent.pointerDown(block, { button: 0, clientX: 66, pointerId: 23 });
+        fireEvent.pointerMove(block, { clientX: 67, pointerId: 23 });
+        fireEvent.pointerUp(block, { clientX: 67, pointerId: 23 });
+
+        expect(executeAppAction).not.toHaveBeenCalled();
+    });
+
+    it('drops the drag of a chord that was moved elsewhere while it was held', () => {
+        const { rerender } = renderChordLane();
+        const block = getChordBlock();
+        fireEvent.pointerDown(block, { button: 0, clientX: 64, pointerId: 24 });
+        fireEvent.pointerMove(block, { clientX: 96, pointerId: 24 });
+        mockChordState = { enabled: false, events: [{ ...oneEvent, beat: 8 }] };
+        chordTrackStore.set({ enabled: false, events: [{ ...oneEvent, beat: 8, quality: 'major' }] });
+        rerender(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
+
+        fireEvent.pointerUp(block, { clientX: 96, pointerId: 24 });
+
+        expect(executeAppAction).not.toHaveBeenCalled();
     });
 
     it('converts pointer travel at the zoom in effect when the pointer moves', () => {

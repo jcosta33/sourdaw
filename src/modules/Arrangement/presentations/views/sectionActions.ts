@@ -35,6 +35,12 @@ export function readSectionStart(sectionId: string): number | null {
     return markerStore.value?.sections.find((section) => section.id === sectionId)?.startBeat ?? null;
 }
 
+/** Whether the project still has the section on those beats. */
+export function isSectionAt(sectionId: string, startBeat: number, endBeat: number): boolean {
+    const stored = markerStore.value?.sections.find((section) => section.id === sectionId);
+    return stored !== undefined && stored.startBeat === startBeat && stored.endBeat === endBeat;
+}
+
 /** Resolves true once the section starts on the beat; a refused action leaves it false. */
 export async function moveSectionTo(sectionId: string, startBeat: number): Promise<boolean> {
     await executeUserAppAction({ type: 'moveSection', payload: { sectionId, startBeat } });

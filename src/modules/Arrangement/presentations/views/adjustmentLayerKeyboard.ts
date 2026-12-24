@@ -6,7 +6,7 @@ import type { AdjustmentRegion } from '../../stores/adjustmentLayer';
 
 // A focused layer row treats the playhead as its cursor: Enter adds a region
 // there, the route Alt+click takes at the pointer. A focused region opens its
-// inspector on Enter, as a double-click does, and moves by arrow nudges; its
+// inspector on Enter or Space, as a double-click does, and moves by arrow nudges; its
 // edge separators resize it by the same nudges.
 
 /** The shortest region a resize may leave, by pointer or keyboard. */
@@ -85,7 +85,8 @@ export const handleRegionKeyDown = (
         actions.openMenu(menuPositionBelow(event.currentTarget));
         return;
     }
-    if (isPlainKey(event, 'Enter')) {
+    // The shortcuts leave Space to a focused button, so it does what Enter does.
+    if (isPlainKey(event, 'Enter') || isPlainKey(event, ' ')) {
         claimKey(event);
         actions.openInspector();
         return;

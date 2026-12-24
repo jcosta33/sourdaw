@@ -2,7 +2,7 @@ import { type MouseEvent, useState } from 'react';
 
 import { type ArrangementSection } from '../../models/Marker';
 
-import { dragSectionTo, readSectionStart, resizeSectionTo } from './sectionActions';
+import { dragSectionTo, isSectionAt, resizeSectionTo } from './sectionActions';
 import { useWindowDrag } from './useWindowDrag';
 
 const EDGE_ZONE = 6; // px from edge to detect resize handle
@@ -46,8 +46,14 @@ export const useSectionDrag = (pixelsPerBeat: number, scrollX: number) => {
         let lastStart = originalStart;
         let lastEnd = originalEnd;
 
-        const handleMouseMove = (moveEvent: globalThis.MouseEvent): void => {
-            const deltaBeats = (moveEvent.clientX - startX) / pixelsPerBeat;
+        const handleMouseMove = (deltaPx: number | null): void => {
+            if (deltaPx === null) {
+                lastStart = originalStart;
+                lastEnd = originalEnd;
+                setPreview(null);
+                return;
+            }
+            const deltaBeats = deltaPx / pixelsPerBeat;
 
             if (mode === 'move') {
                 lastStart = Math.max(0, Math.round(originalStart + deltaBeats));
@@ -68,8 +74,8 @@ export const useSectionDrag = (pixelsPerBeat: number, scrollX: number) => {
         };
         const handleMouseUp = (): void => {
             setPreview(null);
-            // An undo during the drag may have removed the section; a write then would drop the redo.
-            if (readSectionStart(section.id) === null) {
+            // An undo or a collaborator may have changed or removed the section during the drag.
+            if (!isSectionAt(section.id, originalStart, originalEnd)) {
                 return;
             }
             if (mode === 'move') {
@@ -81,7 +87,12 @@ export const useSectionDrag = (pixelsPerBeat: number, scrollX: number) => {
             }
         };
 
-        windowDrag.start({ onMove: handleMouseMove, onRelease: handleMouseUp, onCancel: () => setPreview(null) });
+        windowDrag.start({
+            startClientX: startX,
+            onMove: handleMouseMove,
+            onRelease: handleMouseUp,
+            onCancel: () => setPreview(null),
+        });
     };
 
     const hover = (event: MouseEvent, section: ArrangementSection): void => {

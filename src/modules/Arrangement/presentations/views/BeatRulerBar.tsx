@@ -252,8 +252,11 @@ export const BeatRulerBar = ({ height = BEAT_RULER_HEIGHT }: BeatRulerBarProps):
     };
 
     const handleMouseDown = (event: MouseEvent<HTMLDivElement>) => {
+        if (longPress.swallowEmulatedPress(event)) {
+            return;
+        }
         // Ctrl+left on macOS is a secondary click: the context menu that follows is all it asks for.
-        if (event.button !== 0 || (event.ctrlKey && isMacPlatform()) || longPress.hasFired()) {
+        if (event.button !== 0 || (event.ctrlKey && isMacPlatform())) {
             return;
         }
         const beat = getBeat(event.clientX);
@@ -314,7 +317,8 @@ export const BeatRulerBar = ({ height = BEAT_RULER_HEIGHT }: BeatRulerBarProps):
         }
     };
 
-    const handleMouseUp = () => {
+    /** Ends the press and writes what it drew; a pointer leaving the ruler ends it too. */
+    const finishPress = () => {
         releaseHeldSeek();
         scrubDragRef.current = false;
         if (loopDragRef.current) {
@@ -324,6 +328,12 @@ export const BeatRulerBar = ({ height = BEAT_RULER_HEIGHT }: BeatRulerBarProps):
                 setLoopRegion(loopPreviewRef.current.start, loopPreviewRef.current.end);
                 loopPreviewRef.current = null;
             }
+        }
+    };
+
+    const handleMouseUp = (event: MouseEvent<HTMLDivElement>) => {
+        if (event.button === 0) {
+            finishPress();
         }
     };
 
@@ -383,7 +393,7 @@ export const BeatRulerBar = ({ height = BEAT_RULER_HEIGHT }: BeatRulerBarProps):
             onMouseDown={handleMouseDown}
             onMouseMove={handleMouseMove}
             onMouseUp={handleMouseUp}
-            onMouseLeave={handleMouseUp}
+            onMouseLeave={finishPress}
             onDoubleClick={() => {
                 if (!longPress.hasFired()) {
                     disableLooping();

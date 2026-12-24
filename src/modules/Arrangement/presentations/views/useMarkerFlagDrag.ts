@@ -14,24 +14,22 @@ export const useMarkerFlagDrag = (pixelsPerBeat: number) => {
 
     const start = (startClientX: number, marker: Marker): void => {
         let beat = marker.beat;
-        let moved = false;
 
         windowDrag.start({
-            onMove: (event) => {
-                const deltaBeats = (event.clientX - startClientX) / pixelsPerBeat;
-                const nextBeat = Math.max(0, Math.round(marker.beat + deltaBeats));
-                // A marker between two beats stays put until the pointer itself moves.
-                if (!moved && event.clientX === startClientX) {
+            startClientX,
+            onMove: (deltaPx) => {
+                if (deltaPx === null) {
+                    beat = marker.beat;
+                    setPreview(null);
                     return;
                 }
-                moved = true;
-                beat = nextBeat;
+                beat = Math.max(0, Math.round(marker.beat + deltaPx / pixelsPerBeat));
                 setPreview({ markerId: marker.id, beat });
             },
             onRelease: () => {
                 setPreview(null);
-                // An undo during the drag may have removed the marker; a write then would drop the redo.
-                if (moved && beat !== marker.beat && readMarkerBeat(marker.id) !== null) {
+                // An undo or a collaborator may have moved or removed the marker during the drag.
+                if (beat !== marker.beat && readMarkerBeat(marker.id) === marker.beat) {
                     dragMarkerFlagTo(marker.id, beat);
                 }
             },

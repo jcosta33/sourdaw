@@ -75,6 +75,18 @@ export const useLongPress = () => {
         start,
         isWaiting: (): boolean => phaseRef.current === 'waiting',
         hasFired: (): boolean => phaseRef.current === 'fired',
+        /**
+         * For a mouse down: true for the one a browser emulates after a long press, which is kept
+         * from everything else, so that it takes no focus and closes no menu as an outside press.
+         */
+        swallowEmulatedPress: (event: { preventDefault: () => void; stopPropagation: () => void }): boolean => {
+            if (phaseRef.current !== 'fired') {
+                return false;
+            }
+            event.preventDefault();
+            event.stopPropagation();
+            return true;
+        },
         /** The platform opened its own context menu for this press before the timer did. */
         settle: (): void => {
             if (phaseRef.current !== 'waiting') {

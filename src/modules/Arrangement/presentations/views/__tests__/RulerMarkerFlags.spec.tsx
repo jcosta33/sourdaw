@@ -765,7 +765,105 @@ describe('the flags by keyboard', () => {
         const button = focusFlag('Verse');
 
         expect(await pressKey(button, { key: 'z', metaKey: true })).toBe(false);
-        expect(await pressKey(button, { key: ' ' })).toBe(false);
+    });
+
+    it('opens the name field on Space, as on Enter', async () => {
+        render(<BeatRulerBar />);
+
+        expect(await pressKey(focusFlag('Verse'), { key: ' ' })).toBe(true);
+
+        expect(screen.getByRole('textbox')).toHaveValue('Verse');
+    });
+
+    it('speaks the same announcement again when a move repeats after an undo', async () => {
+        vi.mocked(executeUserAppAction).mockImplementation(async (action) => {
+            const state = markerStore.value!;
+            if (action.type === 'moveMarker') {
+                const { markerId, beat } = action.payload;
+                markerStore.set({
+                    ...state,
+                    markers: state.markers.map((each) => (each.id === markerId ? { ...each, beat } : each)),
+                });
+            }
+        });
+        render(<BeatRulerBar />);
+        await pressKey(focusFlag('Verse'), { key: 'ArrowRight', altKey: true });
+        const first = screen.getByText('Verse moved to bar 3, beat 2');
+        act(() => seedMarkers(marker('Outro', 40), marker('Intro', 0), marker('Verse', 8)));
+
+        await pressKey(flag('Verse'), { key: 'ArrowRight', altKey: true });
+
+        const second = screen.getByText('Verse moved to bar 3, beat 2');
+        expect(second).not.toBe(first);
+        expect(screen.getByRole('status')).toContainElement(second);
+    });
+});
+
+describe('what a drag from the ruler may write', () => {
+    beforeEach(() => {
+        seedMarkers(marker('Intro', 10));
+    });
+
+    const poleLeft = () => within(group()).getByTestId('marker-pole').style.left;
+
+    it('does not move a marker for a pixel of jitter in a click at two pixels a beat', () => {
+        showView(2);
+        render(<BeatRulerBar />);
+
+        dragFlag('Intro', 20, 21);
+
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+    });
+
+    it('leaves a marker between two beats where it was after a drag out and back', () => {
+        seedMarkers(marker('Intro', 10.5));
+        render(<BeatRulerBar />);
+
+        fireEvent.mouseDown(flag('Intro'), { button: 0, clientX: 105 });
+        fireEvent.mouseMove(window, { clientX: 150 });
+        fireEvent.mouseMove(window, { clientX: 106 });
+        expect(poleLeft()).toBe('105px');
+        fireEvent.mouseUp(window, { clientX: 106 });
+
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+    });
+
+    it('writes a flag drag only on the release of the primary button', () => {
+        render(<BeatRulerBar />);
+        fireEvent.mouseDown(flag('Intro'), { button: 0, clientX: 100 });
+        fireEvent.mouseMove(window, { clientX: 150 });
+
+        fireEvent.mouseUp(window, { button: 2, clientX: 150 });
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+
+        fireEvent.mouseUp(window, { button: 0, clientX: 150 });
+        expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+            type: 'moveMarker',
+            payload: { markerId: 'Intro', beat: 15 },
+        });
+    });
+
+    it('sets a loop only on the release of the primary button', () => {
+        render(<BeatRulerBar />);
+        fireEvent.mouseDown(ruler(), { button: 0, clientX: 200, shiftKey: true });
+        fireEvent.mouseMove(ruler(), { clientX: 260, buttons: 1, shiftKey: true });
+
+        fireEvent.mouseUp(ruler(), { button: 2, clientX: 260 });
+        expect(setLoopRegion).not.toHaveBeenCalled();
+
+        fireEvent.mouseUp(ruler(), { button: 0, clientX: 260 });
+        expect(setLoopRegion).toHaveBeenCalledExactlyOnceWith(20, 26);
+    });
+
+    it('drops the drag of a marker that was moved elsewhere while it was held', () => {
+        render(<BeatRulerBar />);
+        fireEvent.mouseDown(flag('Intro'), { button: 0, clientX: 100 });
+        fireEvent.mouseMove(window, { clientX: 150 });
+        act(() => seedMarkers(marker('Intro', 3)));
+
+        fireEvent.mouseUp(window, { clientX: 150 });
+
+        expect(executeUserAppAction).not.toHaveBeenCalled();
     });
 });
 
@@ -801,8 +899,20 @@ describe('long press for touch and pen', () => {
         fireEvent.mouseUp(ruler(), { clientX: 200 });
         fireEvent.doubleClick(ruler());
 
+        expect(screen.getByRole('button', { name: 'Add Marker at Beat 20' })).toBeInTheDocument();
         expect(seekPlayhead).not.toHaveBeenCalled();
         expect(disableLooping).not.toHaveBeenCalled();
+    });
+
+    it('keeps the flag menu open through the mouse press a browser emulates afterwards', () => {
+        render(<BeatRulerBar />);
+        press(flag('Intro'), 100);
+        wait(500);
+
+        expect(fireEvent.mouseDown(flag('Intro'), { button: 0, clientX: 100 })).toBe(false);
+        fireEvent.mouseUp(flag('Intro'), { clientX: 100 });
+
+        expect(screen.getByRole('button', { name: 'Rename Marker' })).toBeInTheDocument();
     });
 
     it.each([

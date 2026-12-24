@@ -2,6 +2,7 @@ import { type FocusEvent, type KeyboardEvent, type RefObject, useLayoutEffect, u
 
 import { createMusicalPositionProjector } from '#/modules/Transport/useCases';
 import { focusWithoutTabStop } from '#/utils/UI/focusWithoutTabStop';
+import { useAnnouncement } from '#/utils/UI/useAnnouncement';
 
 import { type ArrangementSection } from '../../models/Marker';
 import { setScrollX } from '../../stores/timelineViewStore';
@@ -40,7 +41,7 @@ export const useSectionKeyboard = ({
     onMenu,
 }: SectionKeyboardInput) => {
     const [activeId, setActiveId] = useState<string | null>(null);
-    const [announcement, setAnnouncement] = useState('');
+    const { announcement, announce } = useAnnouncement();
     const [focusRequest, setFocusRequest] = useState<{ sectionId: string } | null>(null);
     const handledFocusRef = useRef<{ sectionId: string } | null>(null);
     const buttonsRef = useRef(new Map<string, HTMLButtonElement>());
@@ -146,7 +147,7 @@ export const useSectionKeyboard = ({
         }
         focusSection({ ...section, startBeat: beat, endBeat: beat + (section.endBeat - section.startBeat) });
         const position = describeMarkerPosition(beat, createMusicalPositionProjector());
-        setAnnouncement(`${section.name} moved to ${position}`);
+        announce(`${section.name} moved to ${position}`);
     };
 
     const deleteSection = async (sectionId: string, fromKeyboard: boolean): Promise<void> => {
@@ -158,7 +159,7 @@ export const useSectionKeyboard = ({
         const isRemoved = await removeSectionById(sectionId);
         unrecoveredRef.current = null;
         if (isRemoved) {
-            setAnnouncement(`${section.name} deleted`);
+            announce(`${section.name} deleted`);
         }
     };
 

@@ -206,6 +206,49 @@ describe('section bar against the real shortcut listener and action path', () =>
             });
             expect(sections()).toContainEqual(['Outro', 48]);
         });
+
+        it('writes nothing over an edit made to the section while the drag was held', async () => {
+            render(<Host />);
+
+            await drag('Verse', 200, 260);
+            await act(async () => {
+                await executeAppAction({
+                    type: 'resizeSection',
+                    payload: { sectionId: 'sec-2', startBeat: 16, endBeat: 28 },
+                });
+            });
+            await release();
+
+            expect(markerStore.value?.sections.find(({ id }) => id === 'sec-2')).toMatchObject({
+                startBeat: 16,
+                endBeat: 28,
+            });
+            expect(undoSteps()).toBe(1);
+        });
+    });
+
+    it('opens the name field on Space, as on Enter', async () => {
+        render(<Host />);
+
+        expect(await press(focusSection('Verse'), ' ')).toBe(false);
+
+        expect(screen.getByRole('textbox', { name: 'Section name' })).toHaveValue('Verse');
+    });
+
+    it('speaks the same announcement again when a move repeats after an undo', async () => {
+        render(<Host />);
+        focusSection('Verse');
+        await press(section('Verse'), 'ArrowRight', { altKey: true });
+        const first = screen.getByText('Verse moved to bar 5, beat 2');
+        await act(async () => {
+            await undo();
+        });
+
+        await press(section('Verse'), 'ArrowRight', { altKey: true });
+
+        const second = screen.getByText('Verse moved to bar 5, beat 2');
+        expect(second).not.toBe(first);
+        expect(status()).toContainElement(second);
     });
 
     it('is one tab stop, each section a button named with its place and announced once', () => {

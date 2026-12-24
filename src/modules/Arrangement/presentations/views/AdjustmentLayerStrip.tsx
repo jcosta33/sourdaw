@@ -68,7 +68,6 @@ type LayerContextMenu =
 type InspectorState = { layerId: string } | null;
 
 const ROW_HEIGHT = 20;
-const MIN_DRAG_PX = 3;
 const DISABLED_BAND_OPACITY = 0.4;
 
 /** One row per layer, so a project with no layers has no strip. */
@@ -76,9 +75,22 @@ export const getAdjustmentLayerStripHeight = (layerCount: number): number => lay
 
 const defaultState: AdjustmentLayerState = { layers: [] };
 
-/** False once an undo or a collaborator has removed the region a drag holds; a write then would drop the redo. */
-const isRegionStored = (regionId: string): boolean =>
-    adjustmentLayerStore.value?.layers.some((layer) => layer.regions.some((region) => region.id === regionId)) ?? false;
+/**
+ * False once an undo or a collaborator has removed or changed the region a drag holds; a write then
+ * would overwrite their edit, or drop the redo.
+ */
+const isRegionAsPressed = (pressed: AdjustmentRegion): boolean => {
+    const stored = adjustmentLayerStore.value?.layers
+        .flatMap((layer) => layer.regions)
+        .find((region) => region.id === pressed.id);
+    return (
+        stored !== undefined &&
+        stored.startBeat === pressed.startBeat &&
+        stored.endBeat === pressed.endBeat &&
+        stored.fadeInBeats === pressed.fadeInBeats &&
+        stored.fadeOutBeats === pressed.fadeOutBeats
+    );
+};
 
 export const AdjustmentLayerStrip = (props: AdjustmentLayerStripProps): ReactElement | null => {
     const { layers } = useStore(adjustmentLayerStore, defaultState);
@@ -175,10 +187,10 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX }: AdjustmentLayerStripPro
         // mousemove and mouseup coalesce before React flushes the effect.
         let lastPreview: { regionId: string; startBeat: number; endBeat: number } | null = null;
 
-        const handleMove = (moveEvent: globalThis.MouseEvent) => {
-            const deltaPx = moveEvent.clientX - startClientX;
-            // The threshold only starts the drag; a drag under way follows the pointer back to its start.
-            if (lastPreview === null && Math.abs(deltaPx) < MIN_DRAG_PX) {
+        const handleMove = (deltaPx: number | null) => {
+            if (deltaPx === null) {
+                lastPreview = null;
+                setDragPreview(null);
                 return;
             }
             const deltaBeats = deltaPx / pixelsPerBeat;
@@ -199,7 +211,7 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX }: AdjustmentLayerStripPro
 
         const handleUp = () => {
             endDragPreview();
-            if (!lastPreview || !isRegionStored(region.id)) {
+            if (!lastPreview || !isRegionAsPressed(region)) {
                 return;
             }
             const { startBeat, endBeat } = lastPreview;
@@ -209,7 +221,7 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX }: AdjustmentLayerStripPro
             moveRegion(region.id, startBeat, endBeat);
         };
 
-        windowDrag.start({ onMove: handleMove, onRelease: handleUp, onCancel: endDragPreview });
+        windowDrag.start({ startClientX, onMove: handleMove, onRelease: handleUp, onCancel: endDragPreview });
         setDraggedRegionId(region.id);
     };
 
@@ -230,8 +242,12 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX }: AdjustmentLayerStripPro
         // mousemove and mouseup coalesce before React flushes the effect.
         let lastFade: FadePreview | null = null;
 
-        const handleMove = (moveEvent: globalThis.MouseEvent) => {
-            const deltaPx = moveEvent.clientX - startClientX;
+        const handleMove = (deltaPx: number | null) => {
+            if (deltaPx === null) {
+                lastFade = null;
+                setFadePreview(null);
+                return;
+            }
             const deltaBeats = deltaPx / pixelsPerBeat;
             let nextFadeIn = origFadeIn;
             let nextFadeOut = origFadeOut;
@@ -246,7 +262,7 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX }: AdjustmentLayerStripPro
 
         const handleUp = () => {
             endDragPreview();
-            if (!lastFade || !isRegionStored(region.id)) {
+            if (!lastFade || !isRegionAsPressed(region)) {
                 return;
             }
             const { regionId, fadeInBeats, fadeOutBeats } = lastFade;
@@ -258,7 +274,7 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX }: AdjustmentLayerStripPro
             void executeUserAppAction({ type: 'setLayerFades', payload: { regionId, fadeInBeats, fadeOutBeats } });
         };
 
-        windowDrag.start({ onMove: handleMove, onRelease: handleUp, onCancel: endDragPreview });
+        windowDrag.start({ startClientX, onMove: handleMove, onRelease: handleUp, onCancel: endDragPreview });
         setDraggedRegionId(region.id);
     };
 
@@ -693,6 +709,12 @@ const AdjustmentLayerRow = ({
             style={{ top: yOffset, height: ROW_HEIGHT }}
             onClick={(e) => onLaneClick(e, layer)}
             onPointerDown={startLongPress}
+            // Ahead of the bands and grips. No long press starts on a key, so a press on one is a real one.
+            onMouseDownCapture={(e) => {
+                if (e.target instanceof Element && !e.target.closest('[data-layer-controls]')) {
+                    longPress.swallowEmulatedPress(e);
+                }
+            }}
             onContextMenu={(e) => {
                 // The platform's own long press got there first.
                 longPress.settle();
@@ -761,17 +783,8 @@ const AdjustmentLayerRow = ({
                             onRegionContextMenu(e, layer, region);
                         }}
                         onDoubleClick={(e) => onRegionDoubleClick(e, layer)}
-                        onDragStart={(e, kind) => {
-                            // A held finger or pen has opened the menu; it is no longer a drag.
-                            if (!longPress.hasFired()) {
-                                onRegionDragStart(e, region, kind);
-                            }
-                        }}
-                        onFadeDragStart={(e, kind) => {
-                            if (!longPress.hasFired()) {
-                                onFadeDragStart(e, region, kind);
-                            }
-                        }}
+                        onDragStart={(e, kind) => onRegionDragStart(e, region, kind)}
+                        onFadeDragStart={(e, kind) => onFadeDragStart(e, region, kind)}
                         onKeyDown={(e) => onRegionKeyDown(e, layer, region)}
                         onEdgeKeyDown={(e, edge) => onRegionEdgeKeyDown(e, region, edge)}
                     />

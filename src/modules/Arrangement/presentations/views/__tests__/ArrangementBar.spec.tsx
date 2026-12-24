@@ -53,7 +53,7 @@ const setSections = (sections: ArrangementSection[]) => {
 // drive the drag-commit math. ArrangementBar adds listeners on mousedown.
 const captureWindowListeners = () => {
     const moves: Array<(e: { clientX: number }) => void> = [];
-    const ups: Array<() => void> = [];
+    const ups: Array<(e: { button: number }) => void> = [];
     const addSpy = vi.spyOn(window, 'addEventListener').mockImplementation(((
         type: string,
         listener: (...args: never[]) => void
@@ -73,7 +73,7 @@ const captureWindowListeners = () => {
         },
         up: () => {
             for (const u of ups) {
-                u();
+                u({ button: 0 });
             }
         },
         restore: () => {
@@ -525,6 +525,18 @@ describe('ArrangementBar', () => {
                 type: 'resizeSection',
                 payload: { sectionId: 's1', startBeat: 10, endBeat: 24.25 },
             });
+        });
+
+        it('leaves a section between two beats where it is for a pixel of jitter in a click', () => {
+            dragIntro({ startBeat: 2.5, endBeat: 16 }, 50, 51);
+
+            expect(executeUserAppAction).not.toHaveBeenCalled();
+        });
+
+        it('does not grow a section under four beats for a press on its edge', () => {
+            dragIntro({ startBeat: 0, endBeat: 2 }, 20, 21);
+
+            expect(executeUserAppAction).not.toHaveBeenCalled();
         });
 
         it('opens the menu for a Ctrl-press on macOS without starting a drag', () => {

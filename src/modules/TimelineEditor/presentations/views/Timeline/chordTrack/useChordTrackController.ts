@@ -11,8 +11,10 @@ import {
 } from 'react';
 
 import { executeAppAction, isAppActionCommittedError } from '#/modules/Command/useCases';
+import { chordTrackStore } from '#/modules/MIDI/stores';
 import { formatChordName } from '#/modules/MIDI/useCases';
 import { isMacPlatform } from '#/utils/platformCapabilities';
+import { readDragDelta } from '#/utils/UI/dragThreshold';
 import { keepFocusOnPress, releaseHeaderFocus } from '#/utils/UI/keepFocusOnPress';
 import { useLongPress } from '#/utils/UI/useLongPress';
 
@@ -337,8 +339,11 @@ const handleChordPointerDown = (
     let previewBeat = event.beat;
 
     const move = ({ clientX }: LanePointerPosition): void => {
-        const beatDelta = (clientX - startX) / context.pixelsPerBeatRef.current;
-        previewBeat = Math.max(0, Math.round((event.beat + beatDelta) * 4) / 4);
+        const deltaPx = readDragDelta(startX, clientX);
+        previewBeat =
+            deltaPx === null
+                ? event.beat
+                : Math.max(0, Math.round((event.beat + deltaPx / context.pixelsPerBeatRef.current) * 4) / 4);
         context.setDragState({ eventId: event.id, previewBeat });
     };
 
@@ -346,8 +351,9 @@ const handleChordPointerDown = (
         if (!context.mountedRef.current) {
             return;
         }
-        const chordStillExists = context.eventsRef.current.some((current) => current.id === event.id);
-        if (!chordStillExists || context.pendingRef.current || previewBeat === event.beat) {
+        // An undo or a collaborator may have moved or removed the chord during the drag.
+        const stored = chordTrackStore.value?.events.find((current) => current.id === event.id);
+        if (stored?.beat !== event.beat || context.pendingRef.current || previewBeat === event.beat) {
             context.setDragState(null);
             return;
         }
@@ -462,9 +468,7 @@ const handleLaneMouseDown = (context: ChordTrackActionContext, event: MouseEvent
     if (!(target instanceof Element) || !currentTarget.contains(target)) {
         return;
     }
-    if (context.longPress.hasFired()) {
-        event.preventDefault();
-        event.stopPropagation();
+    if (context.longPress.swallowEmulatedPress(event)) {
         return;
     }
     if (target.closest('[data-chord-event-id]')) {

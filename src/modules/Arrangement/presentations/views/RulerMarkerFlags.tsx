@@ -1,10 +1,12 @@
 import { Fragment, type ReactElement, type RefObject, useLayoutEffect, useRef, useState } from 'react';
 
+import { StatusAnnouncement } from '#/components/daw/StatusAnnouncement';
 import { type timeSignatureMapStore, type transportStore } from '#/modules/Transport/stores';
 import { createMusicalPositionProjector } from '#/modules/Transport/useCases';
 import { isMacPlatform } from '#/utils/platformCapabilities';
 import { focusWithoutTabStop } from '#/utils/UI/focusWithoutTabStop';
 import { keepFocusOnPress, releaseHeaderFocus } from '#/utils/UI/keepFocusOnPress';
+import { useAnnouncement } from '#/utils/UI/useAnnouncement';
 
 import { type Marker } from '../../models/Marker';
 import { setScrollX } from '../../stores/timelineViewStore';
@@ -53,7 +55,7 @@ export const RulerMarkerFlags = ({
     onPressTakenByMenu,
 }: RulerMarkerFlagsProps): ReactElement => {
     const { markers, flags, tabStopId, viewWidth, drag, longPress, editingId, menu } = model;
-    const [announcement, setAnnouncement] = useState('');
+    const { announcement, announce } = useAnnouncement();
     const [focusRequest, setFocusRequest] = useState<{ markerId: string } | null>(null);
     const handledFocusRef = useRef<{ markerId: string } | null>(null);
     const buttonsRef = useRef(new Map<string, HTMLButtonElement>());
@@ -130,7 +132,7 @@ export const RulerMarkerFlags = ({
         }
         focusFlag({ ...marker, beat });
         const position = describeMarkerPosition(beat, createMusicalPositionProjector());
-        setAnnouncement(`${marker.name} moved to ${position}`);
+        announce(`${marker.name} moved to ${position}`);
     };
 
     const deleteMarker = async (markerId: string, moveFocus: boolean): Promise<void> => {
@@ -140,7 +142,7 @@ export const RulerMarkerFlags = ({
         if (!marker || !(await removeMarkerFlag(markerId))) {
             return;
         }
-        setAnnouncement(`${marker.name} deleted`);
+        announce(`${marker.name} deleted`);
         if (!moveFocus) {
             return;
         }
@@ -252,17 +254,20 @@ export const RulerMarkerFlags = ({
                                         });
                                     }}
                                     onMouseDown={(event) => {
+                                        if (longPress.swallowEmulatedPress(event)) {
+                                            return;
+                                        }
                                         const isSecondary = event.button !== 0 || (event.ctrlKey && isMacPlatform());
                                         keepFocusOnPress(event);
                                         // A press takes no focus, but Tab lands on the pressed flag later.
                                         model.setActiveId(flag.id);
                                         // With Shift it is the ruler's: a loop is drawn from beats markers stand on.
-                                        if (event.shiftKey && !isSecondary && !longPress.hasFired()) {
+                                        if (event.shiftKey && !isSecondary) {
                                             return;
                                         }
                                         // Any other press on a flag is never a seek, a scrub or a loop.
                                         event.stopPropagation();
-                                        if (isSecondary || isNaming || longPress.hasFired()) {
+                                        if (isSecondary || isNaming) {
                                             return;
                                         }
                                         drag.start(event.clientX, marker);
@@ -299,9 +304,7 @@ export const RulerMarkerFlags = ({
                     })}
                 </div>
             ) : null}
-            <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
-                {announcement}
-            </p>
+            <StatusAnnouncement announcement={announcement} />
             {menu ? (
                 <RulerMarkerMenu
                     menu={menu}

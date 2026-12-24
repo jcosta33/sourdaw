@@ -1,12 +1,15 @@
 import { useEffect, useRef } from 'react';
 
 import { isPlainEscapePress } from '#/utils/UI/activeDragGesture';
+import { readDragDelta } from '#/utils/UI/dragThreshold';
 
 import { registerTimelineGestureCanceler } from '../../useCases/timelineInteractions/registerTimelineGestureCanceler';
 
 type WindowDrag = {
-    onMove: (event: MouseEvent) => void;
-    /** The pointer was released. */
+    startClientX: number;
+    /** `deltaPx` is null while the pointer is within the drag threshold of the press. */
+    onMove: (deltaPx: number | null) => void;
+    /** The primary button was released. */
     onRelease: () => void;
     /** The drag was abandoned, so nothing may be written. */
     onCancel: () => void;
@@ -31,14 +34,20 @@ export const useWindowDrag = () => {
         return true;
     };
 
-    const start = ({ onMove, onRelease, onCancel }: WindowDrag): void => {
+    const start = ({ startClientX, onMove, onRelease, onCancel }: WindowDrag): void => {
         cancel();
 
         const abandon = (): void => {
             detach();
             onCancel();
         };
-        const handleMouseUp = (): void => {
+        const handleMouseMove = (event: MouseEvent): void => {
+            onMove(readDragDelta(startClientX, event.clientX));
+        };
+        const handleMouseUp = (event: MouseEvent): void => {
+            if (event.button !== 0) {
+                return;
+            }
             detach();
             onRelease();
         };
@@ -64,7 +73,7 @@ export const useWindowDrag = () => {
         });
         const detach = (): void => {
             window.removeEventListener('keydown', handleKeyDown, true);
-            window.removeEventListener('mousemove', onMove);
+            window.removeEventListener('mousemove', handleMouseMove);
             window.removeEventListener('mouseup', handleMouseUp);
             window.removeEventListener('blur', abandon);
             document.removeEventListener('visibilitychange', handleVisibilityChange);
@@ -76,7 +85,7 @@ export const useWindowDrag = () => {
         abandonRef.current = abandon;
         detachRef.current = detach;
         window.addEventListener('keydown', handleKeyDown, true);
-        window.addEventListener('mousemove', onMove);
+        window.addEventListener('mousemove', handleMouseMove);
         window.addEventListener('mouseup', handleMouseUp);
         window.addEventListener('blur', abandon);
         document.addEventListener('visibilitychange', handleVisibilityChange);
