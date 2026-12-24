@@ -17,6 +17,7 @@ import {
     CONTROL_FACES,
     flatSurface,
     gradientSurfaces,
+    keyTextColor,
     lampColor,
     lampGround,
     litKeyRule,
@@ -27,7 +28,7 @@ import {
     type Painted,
 } from '../testing/controlSurfaces';
 import { faderCapLine } from '../testing/faderCapLine';
-import { contrastRatio, readThemeToken, THEMES, type Theme } from '../testing/themeTokens';
+import { colorDistance, contrastRatio, readThemeToken, THEMES, type Theme } from '../testing/themeTokens';
 
 const KEY_VARIANTS = ['default', 'secondary', 'surface', 'transport', 'outline', 'danger', 'destructive'] as const;
 const FLAT_VARIANTS = ['ghost'] as const;
@@ -64,6 +65,10 @@ const LED_TONES = [
 function labelColor(theme: Theme, element: Element, prefix = ''): Painted {
     for (const wanted of [prefix, '']) {
         for (const className of element.classList) {
+            // A key label moves a variable by state rather than its text class.
+            if (wanted === '' && className === 'text-(--key-text)') {
+                return keyTextColor(theme, element, prefix);
+            }
             if (!className.startsWith(wanted)) {
                 continue;
             }
@@ -125,6 +130,14 @@ describe('the lamp and the line', () => {
         expect(track).not.toHaveClass('daw-key-on');
         // The cap is the slider's, whose line is measured above against every shade of it.
         expect(track.querySelector('.daw-cap')).not.toBeNull();
+    });
+
+    it('presses the brass main key in with a shadow of its own, deeper than at rest', () => {
+        const depth = (utility: string): number =>
+            Number(/--tw-shadow:\s*inset 0 ([\d.]+)px/u.exec(litKeyRule(utility))?.[1]);
+
+        expect(depth('daw-brass-pressed')).toBeGreaterThan(depth('daw-brass'));
+        expect(litKeyRule('daw-brass-pressed')).toMatch(/box-shadow:[^;]*var\(--tw-shadow\)/u);
     });
 
     it('gives a pressed Button the lamp', () => {
@@ -273,8 +286,53 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
         render(element());
         const key = screen.getByRole('button', { name: 'On' });
 
-        expect(shortfalls(theme, lampColor(theme, key), [lampGround(theme)], 3)).toEqual([]);
+        const lamp = lampColor(theme, key);
+
+        expect(shortfalls(theme, lamp, [lampGround(theme)], 3)).toEqual([]);
+        // Lit must not read as the unlit dot.
+        expect(colorDistance(lamp.color, readThemeToken(theme, '--color-lamp-off'))).toBeGreaterThanOrEqual(12);
     });
+
+    it.each(['default', 'secondary', 'surface'] as const)(
+        'keeps the quiet label of a %s Button at 4.5:1 or better on its key at rest and under the pointer',
+        (variant) => {
+            render(createElement(Button, { variant }, variant));
+            const label = labelColor(theme, screen.getByRole('button', { name: variant }));
+            expect(label.name).toBe('--color-text-secondary');
+
+            const surfaces = [...gradientSurfaces(theme, 'daw-key'), ...gradientSurfaces(theme, 'daw-key-hover')];
+            expect(shortfalls(theme, label, surfaces, 4.5)).toEqual([]);
+        }
+    );
+
+    it.each(['default', 'secondary', 'surface', 'outline', 'transport'] as const)(
+        'gives a %s Button the quiet label at rest and the bright one under the pointer, held and on',
+        (variant) => {
+            render(createElement(Button, { variant }, variant));
+            const button = screen.getByRole('button', { name: variant });
+            const states = ['', 'hover:', 'active:', 'aria-pressed:', 'aria-checked:', 'aria-selected:'];
+
+            expect(states.map((state) => labelColor(theme, button, state).name)).toEqual([
+                '--color-text-secondary',
+                ...Array.from({ length: 5 }, () => '--color-text-primary'),
+            ]);
+        }
+    );
+
+    it.each(['default', 'secondary', 'surface', 'outline', 'transport'] as const)(
+        "keeps a caller's own label colour on a %s Button in every state",
+        (variant) => {
+            render(createElement(Button, { variant, className: 'text-[var(--color-accent-lavender)]' }, variant));
+            const button = screen.getByRole('button', { name: variant });
+            const states = ['', 'hover:', 'active:', 'aria-pressed:', 'aria-checked:', 'aria-selected:'];
+
+            expect(states.map((state) => labelColor(theme, button, state).name)).toEqual(
+                states.map(() => '--color-accent-lavender')
+            );
+            // No state rule of the key sets a text colour over the caller's.
+            expect(button.className).not.toMatch(/(?:hover|active|aria-[a-z]+):!?text-/u);
+        }
+    );
 
     // Record says it with a circle that fills, not with a lamp, on the large keys.
     it('keeps the filled record red at 3:1 or better on the pressed floor', () => {

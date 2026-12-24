@@ -11,8 +11,11 @@ const RADIO = '[&[role=radio]]:text-choice-idle [&[role=radio][aria-checked=true
 const ON_SURFACE = `active:daw-key-on aria-pressed:daw-key-on aria-checked:daw-key-on aria-selected:daw-key-on ${RADIO}`;
 const KEY_SURFACE = `daw-key hover:daw-key-hover ${ON_SURFACE}`;
 const ON_TEXT = 'active:text-text-primary';
-const NEUTRAL_KEY = `text-text-primary ${KEY_SURFACE} ${ON_TEXT}`;
-const QUIET_KEY = `text-text-secondary hover:text-text-primary ${KEY_SURFACE} ${ON_TEXT}`;
+// A key's label is quiet at rest and bright under the pointer, held and on. The states move a variable, so a
+// caller's own text colour replaces the one class that reads it and holds in every state.
+const KEY_LABEL =
+    'text-(--key-text) [--key-text:var(--color-text-secondary)] hover:[--key-text:var(--color-text-primary)] active:[--key-text:var(--color-text-primary)] aria-pressed:[--key-text:var(--color-text-primary)] aria-checked:[--key-text:var(--color-text-primary)] aria-selected:[--key-text:var(--color-text-primary)]';
+const NEUTRAL_KEY = `${KEY_LABEL} ${KEY_SURFACE}`;
 const DANGER_KEY = `text-state-danger [--key-light:var(--color-state-danger)] daw-lamp-tone ${KEY_SURFACE}`;
 const FLAT = `text-text-secondary hover:bg-accent hover:text-text-primary ${ON_SURFACE} ${ON_TEXT}`;
 /** A key with no room for a lamp dot beside its icon carries the line while it is on. */
@@ -36,14 +39,14 @@ const buttonVariants = cva(
                 primary:
                     'bg-primary daw-brass text-primary-foreground hover:daw-brass-hover active:daw-brass-pressed enabled:aria-pressed:daw-brass-pressed disabled:daw-flush disabled:bg-surface-inset disabled:bg-none disabled:text-text-secondary disabled:opacity-100',
                 destructive: DANGER_KEY,
-                outline: QUIET_KEY,
+                outline: NEUTRAL_KEY,
                 secondary: NEUTRAL_KEY,
                 ghost: `border border-transparent ${FLAT}`,
                 link: 'text-accent-cyan underline-offset-4 hover:underline',
 
                 // --- DAW Specific Custom Variants ---
                 surface: NEUTRAL_KEY,
-                transport: QUIET_KEY,
+                transport: NEUTRAL_KEY,
                 danger: DANGER_KEY,
                 bare: '',
             },
@@ -56,6 +59,8 @@ const buttonVariants = cva(
                 'icon-xs':
                     "size-5 flex items-center justify-center rounded-micro p-0 [&_svg:not([class*='size-'])]:size-3",
                 'icon-sm': 'size-[26px] flex items-center justify-center rounded-sm p-0',
+                /** The transport's small key, the size of the latches beside it. */
+                'icon-transport': 'size-6 flex items-center justify-center rounded-sm p-0',
                 /** The normal key with an icon in it. */
                 'icon-wide': 'h-[26px] w-[34px] flex items-center justify-center rounded-sm p-0',
                 'icon-lg': 'size-10 flex items-center justify-center rounded-md p-0',
@@ -70,7 +75,11 @@ const buttonVariants = cva(
             { variant: [...FLAT_VARIANTS], size: 'lg', class: 'px-[25px]' },
             { variant: [...LAMP_VARIANTS], size: ['default', 'xs', 'sm', 'lg'], class: 'daw-lamp' },
             { variant: [...LAMP_VARIANTS], size: ['icon', 'icon-lg'], class: 'daw-lamp-over' },
-            { variant: [...LAMP_VARIANTS], size: ['icon-xs', 'icon-sm', 'icon-wide'], class: ON_LINE },
+            {
+                variant: [...LAMP_VARIANTS],
+                size: ['icon-xs', 'icon-sm', 'icon-transport', 'icon-wide'],
+                class: ON_LINE,
+            },
         ],
         defaultVariants: {
             variant: 'default',

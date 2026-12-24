@@ -311,7 +311,7 @@ export const TransportControls = ({
                 <TooltipTrigger asChild>
                     <Button
                         variant="transport"
-                        size="icon-sm"
+                        size="icon-transport"
                         aria-label="Stop"
                         onClick={stopPlayback}
                         data-testid="transport-stop"

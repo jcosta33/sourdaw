@@ -783,13 +783,17 @@ describe('semantic light theme', () => {
         if (button === null) {
             throw new Error(`Missing rendered ${variant} button`);
         }
+        // Ghost changes its text class; a key moves the variable its one text class reads.
+        const label = {
+            ghost: ['text-text-secondary', 'active:text-text-primary'],
+            outline: [
+                'text-(--key-text)',
+                '[--key-text:var(--color-text-secondary)]',
+                'active:[--key-text:var(--color-text-primary)]',
+            ],
+        }[variant];
         expect([...button.classList]).toEqual(
-            expect.arrayContaining([
-                'text-text-secondary',
-                'active:daw-key-on',
-                'aria-selected:daw-key-on',
-                'active:text-text-primary',
-            ])
+            expect.arrayContaining([...label, 'active:daw-key-on', 'aria-selected:daw-key-on'])
         );
 
         const primary = readToken(lightBlock, '--color-text-primary');
