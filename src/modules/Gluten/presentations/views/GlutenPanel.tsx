@@ -922,7 +922,11 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                             {/* The meter stands beside the types from a 510px column, and across it below that. */}
                             <div className="flex flex-col gap-3.5 @[510px]:flex-row @[510px]:items-start">
                                 <div className="min-w-0 @[510px]:flex-1">
-                                    <GlutenTypeRow deviceId={deviceId} patch={patch} />
+                                    <GlutenTypeRow
+                                        deviceId={deviceId}
+                                        patch={patch}
+                                        savedParameterValues={projectParameterValues}
+                                    />
                                 </div>
                                 <div className="@[510px]:w-56 @[510px]:shrink-0">
                                     <GlutenReductionMeter

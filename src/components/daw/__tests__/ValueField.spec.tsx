@@ -49,7 +49,8 @@ describe('ValueField', () => {
         function startDrag(value = 40) {
             const onChange = vi.fn();
             const onPreview = vi.fn();
-            const view = render(
+            const onPreviewCancel = vi.fn();
+            const amountField = (props: { readOnly?: boolean; dragBasis?: string }) => (
                 <ValueField
                     value={value}
                     min={1}
@@ -57,17 +58,20 @@ describe('ValueField', () => {
                     commitMode="release"
                     onChange={onChange}
                     onPreview={onPreview}
+                    onPreviewCancel={onPreviewCancel}
                     ariaLabel="Amount"
+                    {...props}
                 />
             );
+            const view = render(amountField({ dragBasis: 'saved' }));
             const field = screen.getByRole('spinbutton', { name: 'Amount' });
             fireEvent.pointerDown(field, { button: 0, pointerId: 1, clientY: 100 });
             fireEvent.pointerMove(field, { pointerId: 1, clientY: 90 });
-            return { ...view, field, onChange, onPreview };
+            return { ...view, amountField, field, onChange, onPreview, onPreviewCancel };
         }
 
         it('previews each new value and writes once on release', () => {
-            const { field, onChange, onPreview } = startDrag();
+            const { field, onChange, onPreview, onPreviewCancel, unmount } = startDrag();
             fireEvent.pointerMove(field, { pointerId: 1, clientY: 90 });
             fireEvent.pointerMove(field, { pointerId: 1, clientY: 80 });
 
@@ -79,30 +83,81 @@ describe('ValueField', () => {
 
             expect(onChange.mock.calls).toEqual([[50]]);
             expect(onPreview.mock.calls).toEqual([[45], [50]]);
+            unmount();
+            expect(onPreviewCancel).not.toHaveBeenCalled();
         });
 
         it.each<[string, (field: HTMLElement) => void]>([
             ['the pointer is cancelled', (field) => fireEvent.pointerCancel(field, { pointerId: 1 })],
             ['capture is lost', (field) => fireEvent.lostPointerCapture(field, { pointerId: 1 })],
             ['the window loses focus', () => fireEvent.blur(window)],
-        ])('hands back the starting value once, and writes nothing, when %s', (_interruption, interrupt) => {
-            const { field, onChange, onPreview, unmount } = startDrag();
+        ])('cancels the preview once, and writes nothing, when %s', (_interruption, interrupt) => {
+            const { field, onChange, onPreview, onPreviewCancel, unmount } = startDrag();
 
             interrupt(field);
+            fireEvent.pointerMove(field, { pointerId: 1, clientY: 70 });
             fireEvent.pointerUp(field, { pointerId: 1 });
             unmount();
 
-            expect(onPreview.mock.calls).toEqual([[45], [40]]);
+            expect(onPreviewCancel.mock.calls).toEqual([[]]);
+            expect(onPreview.mock.calls).toEqual([[45]]);
             expect(onChange).not.toHaveBeenCalled();
         });
 
-        it('hands back the starting value when the field is taken off the page', () => {
-            const { onChange, onPreview, unmount } = startDrag();
+        it.each<[string, { readOnly?: boolean; dragBasis?: string }]>([
+            ['it turns read-only', { readOnly: true, dragBasis: 'saved' }],
+            ['the state it is worked from is rewritten', { dragBasis: 'undone' }],
+        ])('cancels the preview, and ends the drag, when %s', (_change, props) => {
+            const { amountField, field, onChange, onPreview, onPreviewCancel, rerender } = startDrag();
+
+            rerender(amountField(props));
+
+            expect(onPreviewCancel.mock.calls).toEqual([[]]);
+            fireEvent.pointerMove(field, { pointerId: 1, clientY: 70 });
+            fireEvent.pointerUp(field, { pointerId: 1 });
+            expect(onPreview.mock.calls).toEqual([[45]]);
+            expect(onChange).not.toHaveBeenCalled();
+        });
+
+        it('cancels the preview when the field is taken off the page', () => {
+            const { onChange, onPreviewCancel, unmount } = startDrag();
 
             unmount();
 
-            expect(onPreview.mock.calls).toEqual([[45], [40]]);
+            expect(onPreviewCancel.mock.calls).toEqual([[]]);
             expect(onChange).not.toHaveBeenCalled();
+        });
+
+        it('takes no vertical distance as the unrounded start, and writes nothing there', () => {
+            const { field, onChange, onPreview, onPreviewCancel } = startDrag(37.4);
+
+            fireEvent.pointerMove(field, { pointerId: 1, clientY: 100 });
+            fireEvent.pointerUp(field, { pointerId: 1 });
+
+            expect(onPreview.mock.calls).toEqual([[42], [37.4]]);
+            expect(onPreviewCancel.mock.calls).toEqual([[]]);
+            expect(onChange).not.toHaveBeenCalled();
+        });
+
+        it('cancels nothing when the drag never previewed', () => {
+            const onPreviewCancel = vi.fn();
+            const { unmount } = render(
+                <ValueField
+                    value={37.4}
+                    commitMode="release"
+                    onChange={vi.fn()}
+                    onPreviewCancel={onPreviewCancel}
+                    ariaLabel="Still"
+                />
+            );
+            const field = screen.getByRole('spinbutton', { name: 'Still' });
+
+            fireEvent.pointerDown(field, { button: 0, pointerId: 1, clientY: 100 });
+            fireEvent.pointerMove(field, { pointerId: 1, clientY: 100 });
+            fireEvent.pointerCancel(field, { pointerId: 1 });
+            unmount();
+
+            expect(onPreviewCancel).not.toHaveBeenCalled();
         });
     });
 

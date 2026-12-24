@@ -58,10 +58,20 @@ type ValueFieldProps = ClosedProps<{
      */
     commitMode?: 'live' | 'release';
     /**
-     * With `commitMode="release"`, hears a drag before it is written: each new value on the way, and the
-     * value the drag started from if it is interrupted. `onChange` still comes once, on release.
+     * With `commitMode="release"`, hears a drag before it is written: each new value on the way.
+     * `onChange` still comes once, on release.
      */
     onPreview?: (val: number) => void;
+    /**
+     * A previewed drag has ended and nothing will be written: interrupted, taken off the page, or released
+     * where it started. The owner puts back what it holds now, which may no longer be the drag's start.
+     */
+    onPreviewCancel?: () => void;
+    /**
+     * Names the saved state a `commitMode="release"` drag is worked from. When it changes under a drag, by
+     * undo or another writer, the drag ends and writes nothing.
+     */
+    dragBasis?: string;
     /** `'panel'` stands as tall as `DawCompactSelect`'s panel size, for a field beside one. */
     size?: 'sm' | 'panel';
 }>;
@@ -105,6 +115,8 @@ export const ValueField = ({
     readOnly = false,
     commitMode = 'live',
     onPreview,
+    onPreviewCancel,
+    dragBasis,
     size = 'sm',
 }: ValueFieldProps): ReactElement => {
     const [isDragging, setIsDragging] = useState(false);
@@ -115,17 +127,19 @@ export const ValueField = ({
     const pendingValueRef = useRef<number | null>(null);
     const startYRef = useRef(0);
     const startValueRef = useRef(value);
+    const startBasisRef = useRef(dragBasis);
+    /** Whether the owner has heard a value that no write has followed. */
+    const previewedRef = useRef(false);
     const rootRef = useRef<HTMLDivElement>(null);
     const finalizeDragRef = useRef<() => void>(() => {});
-    const revertPreviewRef = useRef<() => void>(() => {});
+    const cancelPreviewRef = useRef<() => void>(() => {});
 
-    /** Hand back the value a drag started from, if the drag has moved and will not be written. */
-    const revertPreview = (): void => {
-        if (pendingValueRef.current === null) {
+    const cancelPreview = (): void => {
+        if (!previewedRef.current) {
             return;
         }
-        pendingValueRef.current = null;
-        onPreview?.(startValueRef.current);
+        previewedRef.current = false;
+        onPreviewCancel?.();
     };
 
     /**
@@ -156,8 +170,9 @@ export const ValueField = ({
         // An interrupted gesture is an abort, not a commit. Dropping the pending
         // value matters most for `commitMode="release"`, where committing it would
         // write a value the user never released on — as an undoable command.
-        revertPreview();
+        pendingValueRef.current = null;
         setPendingValue(null);
+        cancelPreview();
         if (pointerId === null || !rootRef.current) {
             return;
         }
@@ -185,7 +200,7 @@ export const ValueField = ({
 
     useLayoutEffect(() => {
         finalizeDragRef.current = finalizeDrag;
-        revertPreviewRef.current = revertPreview;
+        cancelPreviewRef.current = cancelPreview;
 
         /**
          * A drag already in flight when `readOnly` flips true has to be dropped,
@@ -242,10 +257,15 @@ export const ValueField = ({
         if (readOnly && draggingRef.current) {
             finalizeDrag();
         }
+
+        // A drag worked from state that has since been rewritten would overwrite the newer write on release.
+        if (draggingRef.current && dragBasis !== startBasisRef.current) {
+            finalizeDrag();
+        }
     });
 
     // A field taken off the page mid-drag sees no further pointer event.
-    useEffect(() => () => revertPreviewRef.current(), []);
+    useEffect(() => () => cancelPreviewRef.current(), []);
 
     // A drag interrupted by a window or tab switch never sees `pointerup`.
     useEffect(() => {
@@ -285,6 +305,7 @@ export const ValueField = ({
         setIsDragging(true);
         startYRef.current = event.clientY;
         startValueRef.current = value;
+        startBasisRef.current = dragBasis;
     };
 
     const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
@@ -314,11 +335,14 @@ export const ValueField = ({
         newValue = snapToStep(newValue, currentStep);
 
         if (commitMode === 'release') {
-            if (newValue !== (pendingValueRef.current ?? startValueRef.current)) {
-                onPreview?.(newValue);
+            // No vertical distance is the start value itself: snapping would round a saved fraction and write it.
+            const draggedValue = deltaY === 0 ? startValueRef.current : newValue;
+            if (draggedValue !== (pendingValueRef.current ?? startValueRef.current)) {
+                previewedRef.current = true;
+                onPreview?.(draggedValue);
             }
-            pendingValueRef.current = newValue;
-            setPendingValue(newValue);
+            pendingValueRef.current = draggedValue;
+            setPendingValue(draggedValue);
             return;
         }
         onChange(newValue);
@@ -355,9 +379,15 @@ export const ValueField = ({
         const committed = pendingValueRef.current;
         pendingValueRef.current = null;
         setPendingValue(null);
-        if (commitMode === 'release' && committed !== null) {
-            onChange(committed);
+        if (commitMode !== 'release' || committed === null) {
+            return;
         }
+        if (committed === startValueRef.current) {
+            cancelPreview();
+            return;
+        }
+        previewedRef.current = false;
+        onChange(committed);
     };
 
     const handleDoubleClick = () => {

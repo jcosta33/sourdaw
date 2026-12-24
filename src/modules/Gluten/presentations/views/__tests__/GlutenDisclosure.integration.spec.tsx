@@ -1,6 +1,6 @@
 import { getObjectId } from '@automerge/automerge';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
@@ -669,8 +669,10 @@ describe('Gluten complete editor through the real project action', () => {
         const field = dragAmount(80);
         await nextFrame();
         fireEvent.pointerCancel(field, { pointerId: 1 });
-        await nextFrame();
 
+        // At once, with no frame between.
+        expect(heardAmounts()).toEqual([0.5, 0.4]);
+        await nextFrame();
         expect(heardAmounts()).toEqual([0.5, 0.4]);
         expect(glutenStore.value?.a?.patch.blendAmount).toBe(0.4);
         expect(savedStage()).toEqual({ blendTopology: 3, blendAmount: 0.4 });
@@ -692,6 +694,132 @@ describe('Gluten complete editor through the real project action', () => {
 
         expect(heardAmounts().at(-1)).toBe(0.4);
         expect(savedStage()).toEqual({ blendTopology: 3, blendAmount: 0.4 });
+        expect(undoHistoryStore.value?.past).toHaveLength(0);
+    });
+
+    function panelAmount(): number | undefined {
+        return glutenStore.value?.a?.patch.blendAmount;
+    }
+
+    async function release(field: HTMLElement): Promise<void> {
+        await act(async () => {
+            fireEvent.pointerUp(field, { pointerId: 1 });
+        });
+    }
+
+    it('leaves the stage off when Nothing is chosen while the amount is held', async () => {
+        await renderWithSavedStage({ blendTopology: 3, blendAmount: 0.4 });
+        updateDeviceParam.mockClear();
+
+        const field = dragAmount(80);
+        await nextFrame();
+        await act(async () => {
+            fireEvent.change(thenInto(), { target: { value: '' } });
+        });
+        await nextFrame();
+        fireEvent.pointerMove(field, { pointerId: 1, clientY: 60 });
+        await release(field);
+        await nextFrame();
+
+        await waitFor(() => expect(savedStage()).toEqual({ blendTopology: 3, blendAmount: 0 }));
+        expect(heardAmounts()).toEqual([0.5, 0]);
+        expect(panelAmount()).toBe(0);
+        expect(undoHistoryStore.value?.past).toHaveLength(1);
+    });
+
+    it('keeps an undone raise undone while the amount is still held', async () => {
+        await renderWithSavedStage({ blendTopology: 1, blendAmount: 0 });
+        await act(async () => {
+            fireEvent.change(thenInto(), { target: { value: 'fet' } });
+        });
+        await waitFor(() => expect(savedStage()).toEqual({ blendTopology: 2, blendAmount: 1 }));
+        updateDeviceParam.mockClear();
+
+        const field = dragAmount(120);
+        await nextFrame();
+        await act(() => undo());
+        fireEvent.pointerMove(field, { pointerId: 1, clientY: 140 });
+        await release(field);
+        await nextFrame();
+
+        expect(savedStage()).toEqual({ blendTopology: 1, blendAmount: 0 });
+        expect(panelAmount()).toBe(0);
+        expect(heardAmounts().at(-1)).toBe(0);
+        expect(undoHistoryStore.value?.past).toHaveLength(0);
+    });
+
+    it.each<[string, (field: HTMLElement) => void]>([
+        ['cancelled', (field) => fireEvent.pointerCancel(field, { pointerId: 1 })],
+        ['released', (field) => fireEvent.pointerUp(field, { pointerId: 1 })],
+    ])('returns to the project’s amount when an undone drag is then %s', async (_ending, end) => {
+        await renderWithSavedStage({ blendTopology: 3, blendAmount: 0.4 });
+        await release(dragAmount(80));
+        await waitFor(() => expect(savedStage()).toEqual({ blendTopology: 3, blendAmount: 0.5 }));
+
+        const field = dragAmount(80);
+        await nextFrame();
+        await act(() => undo());
+        updateDeviceParam.mockClear();
+        fireEvent.pointerMove(field, { pointerId: 1, clientY: 40 });
+        await nextFrame();
+        await act(async () => {
+            end(field);
+        });
+        await nextFrame();
+
+        expect(savedStage()).toEqual({ blendTopology: 3, blendAmount: 0.4 });
+        expect(panelAmount()).toBe(0.4);
+        expect(heardAmounts().filter((amount) => amount !== 0.4)).toEqual([]);
+        expect(undoHistoryStore.value?.past).toHaveLength(0);
+        expect(undoHistoryStore.value?.future).toHaveLength(1);
+    });
+
+    it.each<[string, number[]]>([
+        ['moved only sideways', [100]],
+        ['taken up and back', [80, 100]],
+    ])('writes nothing and keeps a saved fraction when the press is %s', async (_gesture, heights) => {
+        await renderWithSavedStage({ blendTopology: 3, blendAmount: 0.374 });
+        updateDeviceParam.mockClear();
+
+        const field = dragAmount(...heights);
+        await release(field);
+        await nextFrame();
+
+        expect(savedStage()).toEqual({ blendTopology: 3, blendAmount: 0.374 });
+        expect(panelAmount()).toBe(0.374);
+        expect(heardAmounts().filter((amount) => amount !== 0.374)).toEqual([]);
+        expect(undoHistoryStore.value?.past).toHaveLength(0);
+    });
+
+    it('returns the engine at once when the tab is hidden and no frame will come', async () => {
+        await renderWithSavedStage({ blendTopology: 3, blendAmount: 0.4 });
+        const field = dragAmount(80);
+        await nextFrame();
+        updateDeviceParam.mockClear();
+        vi.stubGlobal('requestAnimationFrame', () => 0);
+        const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+        onTestFinished(() => {
+            visibility.mockRestore();
+            vi.unstubAllGlobals();
+        });
+
+        fireEvent.pointerMove(field, { pointerId: 1, clientY: 60 });
+        fireEvent(document, new Event('visibilitychange'));
+
+        expect(heardAmounts()).toEqual([0.4]);
+        expect(panelAmount()).toBe(0.4);
+    });
+
+    it('returns the engine at once when the panel closes mid-drag', async () => {
+        await renderWithSavedStage({ blendTopology: 3, blendAmount: 0.4 });
+        dragAmount(80);
+        await nextFrame();
+        updateDeviceParam.mockClear();
+
+        cleanup();
+
+        expect(heardAmounts()).toEqual([0.4]);
+        expect(panelAmount()).toBe(0.4);
         expect(undoHistoryStore.value?.past).toHaveLength(0);
     });
 

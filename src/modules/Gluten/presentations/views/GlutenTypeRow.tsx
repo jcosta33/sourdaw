@@ -6,7 +6,7 @@ import { Button } from '#/components/ui/button';
 import { GLUTEN_PARAM_IDS } from '../../models/GlutenParamIds';
 import { type GlutenPatch, type GlutenStyle, type GlutenTopology } from '../../models/GlutenPatch';
 import { glutenBlendStage, glutenControlGate, isGlutenStageTwoRaised } from '../../models/GlutenTopologyGating';
-import { commitGlutenStageTwoAmount } from '../../useCases/glutenParamBridge/commitGlutenStageTwoAmount';
+import { cancelGlutenStageTwoAmountPreview } from '../../useCases/glutenParamBridge/cancelGlutenStageTwoAmountPreview';
 import { loadGlutenPatchWithAudio } from '../../useCases/glutenParamBridge/loadGlutenPatchWithAudio';
 import { raiseGlutenStageTwo } from '../../useCases/glutenParamBridge/raiseGlutenStageTwo';
 import { setGlutenParamWithAudio } from '../../useCases/glutenParamBridge/setGlutenParamWithAudio';
@@ -15,7 +15,17 @@ import { GlutenTypeCards } from '../components/GlutenTypeCards';
 import { buildStylePatch, STYLE_META, STYLES } from '../helpers/glutenTypeAndStyle';
 
 /** The compressor type over the style and the second stage, at the head of the reduction column. */
-export const GlutenTypeRow = ({ deviceId, patch }: { deviceId: string; patch: GlutenPatch }): ReactElement => {
+export const GlutenTypeRow = ({
+    deviceId,
+    patch,
+    savedParameterValues,
+}: {
+    deviceId: string;
+    patch: GlutenPatch;
+    savedParameterValues: Readonly<Record<string, number>> | undefined;
+}): ReactElement => {
+    const savedStage = `${savedParameterValues?.blendTopology}:${savedParameterValues?.blendAmount}`;
+
     // Said in words, since the menu reads Nothing for a stage the engine skips.
     const skippedStageNotice =
         isGlutenStageTwoRaised(patch) && glutenBlendStage(patch) === null
@@ -64,10 +74,12 @@ export const GlutenTypeRow = ({ deviceId, patch }: { deviceId: string; patch: Gl
                 <GlutenThenInto
                     patch={patch}
                     onChoose={chooseStageTwo}
-                    onAmountChange={(amount) => commitGlutenStageTwoAmount(deviceId, amount)}
+                    onAmountChange={(amount) => setGlutenParamWithAudio(deviceId, GLUTEN_PARAM_IDS.blendAmount, amount)}
                     onAmountPreview={(amount) =>
                         setGlutenParamWithAudio(deviceId, GLUTEN_PARAM_IDS.blendAmount, amount, true)
                     }
+                    onAmountPreviewCancel={() => cancelGlutenStageTwoAmountPreview(deviceId)}
+                    savedStage={savedStage}
                 />
             </div>
             {skippedStageNotice === null ? null : (

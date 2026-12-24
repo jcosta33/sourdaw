@@ -18,6 +18,8 @@ export const GlutenThenInto = ({
     onChoose,
     onAmountChange,
     onAmountPreview,
+    onAmountPreviewCancel,
+    savedStage,
 }: {
     patch: GlutenPatch;
     /** A type, or null for no second stage. */
@@ -26,6 +28,10 @@ export const GlutenThenInto = ({
     onAmountChange: (amount: number) => void;
     /** The amount while it is being dragged, to be heard and not yet written. */
     onAmountPreview: (amount: number) => void;
+    /** A previewed drag ended without a write. */
+    onAmountPreviewCancel: () => void;
+    /** Names the second stage the project holds, so a drag ends when it is rewritten under it. */
+    savedStage: string;
 }): ReactElement => {
     const selectId = useId();
     const running = glutenBlendStage(patch);
@@ -61,7 +67,7 @@ export const GlutenThenInto = ({
                 <ValueField
                     ariaLabel="Second stage amount"
                     size="panel"
-                    // Kept unrounded, so an interrupted drag hands back the amount it started from.
+                    // Without float noise, and keeping a saved fraction.
                     value={Number((patch.blendAmount * 100).toPrecision(12))}
                     // Nothing in the menu is the way to off, so the field never takes its own stage away.
                     min={1}
@@ -72,6 +78,8 @@ export const GlutenThenInto = ({
                     // One drag is one edit, so it writes on release.
                     commitMode="release"
                     onPreview={(percent) => onAmountPreview(percent / 100)}
+                    onPreviewCancel={onAmountPreviewCancel}
+                    dragBasis={savedStage}
                     onChange={(percent) => onAmountChange(percent / 100)}
                     onReset={() => onAmountChange(1)}
                 />

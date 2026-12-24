@@ -18,6 +18,8 @@ export type { DeviceRef, GetAllTracksFn };
 // last-write-wins semantics but the mechanics live in one place.
 export type GlutenBatchEntry = { deviceId: string; key: string; value: number };
 export const paramBatcher: RafBatcher<GlutenBatchEntry> = createRafBatcher<GlutenBatchEntry>();
+/** `deviceId:key` of each parameter played by a preview that no write has followed yet. */
+export const livePreviews = new Set<string>();
 
 export type BridgeDeps = {
     updateDeviceParam: typeof updateDeviceParam;
