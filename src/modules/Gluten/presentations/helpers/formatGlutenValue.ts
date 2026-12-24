@@ -31,13 +31,17 @@ export function formatSpokenHertz(value: number): string {
 }
 
 /** The decimals each unit is printed with. A share is a percentage here, and a bare number has no unit. */
-const PRINTED_DECIMALS = { dB: 1, 'dB-width': 1, ':1': 1, '%': 0, bare: 2 } as const;
+const PRINTED_DECIMALS = { dB: 1, 'dB-width': 1, ':1': 1, '%': 0, thousandths: 3, bare: 2 } as const;
 
 /**
  * A value as a screen reader says it: as printed, with more decimals only where the print would hide a step the
  * knob can take.
  */
-export function formatSpokenStep(value: number, finestStep: number, unit?: 'dB' | 'dB-width' | ':1' | '%'): string {
+export function formatSpokenStep(
+    value: number,
+    finestStep: number,
+    unit?: Exclude<keyof typeof PRINTED_DECIMALS, 'bare'>
+): string {
     if (unit === ':1' && value >= 20) {
         return '∞:1';
     }
@@ -56,6 +60,9 @@ export function formatSpokenStep(value: number, finestStep: number, unit?: 'dB' 
     }
     if (unit === 'dB-width') {
         return `${number} dB`;
+    }
+    if (unit === 'thousandths') {
+        return number;
     }
     return `${number}${unit ?? ''}`;
 }
@@ -97,6 +104,11 @@ export function formatValue(value: number, unit?: string): string {
             return '∞:1';
         }
         return `${value.toFixed(1)}:1`;
+    }
+
+    // A bare number whose whole travel two decimals would print as next to nothing.
+    if (unit === 'thousandths') {
+        return value.toFixed(3);
     }
 
     if (unit === 'mix') {

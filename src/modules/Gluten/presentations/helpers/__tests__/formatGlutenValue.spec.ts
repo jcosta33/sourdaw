@@ -88,10 +88,10 @@ describe('formatSpokenStep', () => {
         // Xfmr, Odd and Even.
         [0.25, 0.001, undefined, '0.25'],
         [0.251, 0.001, undefined, '0.251'],
-        // Color, whose print hides even its coarse step.
-        [0.01, 0.0001, undefined, '0.01'],
-        [0.003, 0.0001, undefined, '0.003'],
-        [0.0031, 0.0001, undefined, '0.0031'],
+        // Color, printed to the thousandth.
+        [0.01, 0.0001, 'thousandths', '0.010'],
+        [0.003, 0.0001, 'thousandths', '0.003'],
+        [0.0031, 0.0001, 'thousandths', '0.0031'],
     ] as const)('says %s, stepped by %s, in %s as %s', (value, finestStep, unit, expected) => {
         expect(formatSpokenStep(value, finestStep, unit)).toBe(expected);
     });
