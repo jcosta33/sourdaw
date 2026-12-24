@@ -59,8 +59,30 @@
             var(--shadow-recess);
     }
 
+    /* A native checkbox drawn as a small recess with the field's outline, and the amber lamp fills it while
+     * chosen. Forced colours hand the native look back, as for radios. */
+    input[type='checkbox'] {
+        appearance: none;
+        flex: none;
+        width: 13px;
+        height: 13px;
+        margin: 0;
+        border-radius: 3px;
+        border: 1px solid var(--color-shadow-edge);
+        background-color: var(--color-recess-floor);
+        box-shadow: var(--shadow-recess);
+    }
+
+    input[type='checkbox']:checked {
+        background-image: linear-gradient(var(--color-lamp), var(--color-lamp));
+        background-size: 7px 7px;
+        background-position: center;
+        background-repeat: no-repeat;
+    }
+
     @media (forced-colors: active) {
-        input[type='radio'] {
+        input[type='radio'],
+        input[type='checkbox'] {
             appearance: auto;
         }
     }
