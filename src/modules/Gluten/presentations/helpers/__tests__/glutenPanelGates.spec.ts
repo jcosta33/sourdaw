@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { DEFAULT_PATCH, type GlutenPatch } from '../../../models/GlutenPatch';
-import { GLUTEN_TOPOLOGY_OWNED_CONTROLS } from '../../../models/GlutenTopologyGating';
-import { cardNotice, CHARACTER_CONTROL_LABELS, characterStagesFor, gateFor } from '../glutenPanelGates';
+import { characterStagesFor, gateFor } from '../glutenPanelGates';
 
 function patchWith(overrides: Partial<GlutenPatch>): GlutenPatch {
     return { ...DEFAULT_PATCH, ...overrides };
@@ -43,27 +42,6 @@ describe('gateFor', () => {
     });
 });
 
-describe('cardNotice', () => {
-    it.each(['vca', 'opto', 'fet', 'diode'] as const)('stays silent for Threshold on %s', (topology) => {
-        expect(cardNotice(patchWith({ topology }), [['threshold', 'Threshold']])).toBeNull();
-    });
-
-    it.each([
-        ['vca', null],
-        ['opto', 'Knee and Release do nothing here. Choose VCA to use them.'],
-        ['fet', 'Knee does nothing here. Choose VCA to use it.'],
-        ['diode', 'Knee and Release do nothing here. Choose VCA to use them.'],
-    ] as const)('names what %s refuses and the way back', (topology, expected) => {
-        expect(cardNotice(patchWith({ topology, blendAmount: 0 }), ENTRIES)).toBe(expected);
-    });
-
-    it('drops a control a running Stage two can hear', () => {
-        const patch = patchWith({ topology: 'diode', blendTopology: 'fet', blendAmount: 0.5 });
-
-        expect(cardNotice(patch, ENTRIES)).toBe('Knee does nothing here. Choose VCA to use it.');
-    });
-});
-
 describe('characterStagesFor', () => {
     it('lists the primary topology once when Stage two names it too', () => {
         expect(characterStagesFor(patchWith({ topology: 'opto', blendTopology: 'opto' }))).toEqual(['opto']);
@@ -73,15 +51,5 @@ describe('characterStagesFor', () => {
         const patch = patchWith({ topology: 'fet', blendTopology: 'diode', blendAmount: 0 });
 
         expect(characterStagesFor(patch)).toEqual(['fet', 'diode']);
-    });
-});
-
-describe('CHARACTER_CONTROL_LABELS', () => {
-    it('labels every control a topology owns', () => {
-        const unlabelled = Object.values(GLUTEN_TOPOLOGY_OWNED_CONTROLS)
-            .flat()
-            .filter((paramKey) => CHARACTER_CONTROL_LABELS[paramKey] === undefined);
-
-        expect(unlabelled).toEqual([]);
     });
 });

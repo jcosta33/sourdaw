@@ -1,28 +1,5 @@
 import { type GlutenPatch, type GlutenTopology } from '../../models/GlutenPatch';
-import { glutenCardNotice, glutenControlGate, type GlutenControlGate } from '../../models/GlutenTopologyGating';
-
-/**
- * The printed label of each Character-card control, so a card notice can name
- * the ones it is reporting on.
- *
- * Keyed by the same patch keys `GLUTEN_TOPOLOGY_OWNED_CONTROLS` lists, and
- * asserted total against it in `glutenPanelGates.spec.ts` — a
- * control added to a Character block without a label here would drop silently
- * out of the notice.
- */
-export const CHARACTER_CONTROL_LABELS: Partial<Record<keyof GlutenPatch, string>> = {
-    vcaCharacter: 'Color',
-    vcaType: 'VCA type',
-    feedForward: 'Feedback / Feed forward',
-    limitMode: 'Compress / Limit',
-    inputGain: 'Input',
-    outputGain: 'Output',
-    xfmrDrive: 'Xfmr',
-    jfetK3: 'Odd',
-    xfmrK2: 'Even',
-    allButtons: 'All buttons',
-    recovery: 'Recovery',
-};
+import { glutenControlGate, type GlutenControlGate } from '../../models/GlutenTopologyGating';
 
 /**
  * Whether anything now processing audio can hear this parameter.
@@ -42,7 +19,7 @@ export function gateFor(patch: GlutenPatch, paramKey: keyof GlutenPatch, control
 /**
  * Every topology whose Character controls are worth showing.
  *
- * The Character card used to render only `patch.topology`, which is a
+ * The panel used to show only `patch.topology`'s controls, which is a
  * stricter rule than the DSP's: `GlutenEngine` owns all four topology
  * structs and Stage two runs the second one on the first's output, so a
  * diode in stage two reads `recovery` — its *only* release control — and a
@@ -54,7 +31,7 @@ export function gateFor(patch: GlutenPatch, paramKey: keyof GlutenPatch, control
  * Keyed on the *named* Stage-two topology rather than on
  * `glutenBlendStage`, which additionally requires `blendAmount > 0.001`.
  * Keying it on engagement mounted and unmounted four controls and the
- * card's scroll height as the user dragged the Stage 2 knob across the
+ * section's height as the user dragged the Stage 2 knob across the
  * threshold — a layout shift caused by a gesture still in progress, which
  * is the sharpest possible version of what disable-in-place exists to
  * prevent. The block stays; its controls gate `overridden` while Stage 2 is
@@ -66,24 +43,4 @@ export function characterStagesFor(patch: GlutenPatch): GlutenTopology[] {
         characterStages.push(patch.blendTopology);
     }
     return characterStages;
-}
-
-/**
- * One visible line per card, naming that card's refused controls and how to
- * get them back.
- *
- * `title` is the only channel a disabled control had, and it has no
- * keyboard trigger and no touch trigger — so a sighted keyboard user could
- * not read an explanation a screen-reader user hears in full. The gates are
- * resolved twice, here and at the control, which is free: resolution is a
- * pure table lookup.
- */
-export function cardNotice(
-    patch: GlutenPatch,
-    entries: readonly (readonly [keyof GlutenPatch, string])[]
-): string | null {
-    return glutenCardNotice({
-        labels: entries.map(([, label]) => label),
-        gates: entries.map(([paramKey, label]) => gateFor(patch, paramKey, label)),
-    });
 }
