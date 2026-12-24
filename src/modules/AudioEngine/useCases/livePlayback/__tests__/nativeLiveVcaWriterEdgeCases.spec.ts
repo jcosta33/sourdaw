@@ -276,7 +276,7 @@ describe('Native live VCA writer & offline VCA edge cases', () => {
             seek: false,
             provenAfterBatch: null,
         });
-        await Promise.resolve();
+        await vi.waitFor(() => expect(nativeLiveAutomationWriter.inFlightEpoch).toBeNull());
         const epoch = nativeLiveAutomationWriter.epoch;
 
         // Disable the sole member mid-roll.
@@ -487,8 +487,8 @@ describe('Native live VCA writer & offline VCA edge cases', () => {
         });
         const compDevice = {
             id: 'comp-1',
-            name: 'Compressor',
-            type: 'compressor',
+            name: 'Sidechain Compressor',
+            type: 'builtin-sidechain-compressor',
             bypassed: false,
             parameterValues: {},
         };
@@ -504,7 +504,7 @@ describe('Native live VCA writer & offline VCA edge cases', () => {
             sourceTrackId: 'key',
             targetTrackId: 'pad',
             targetDeviceId: 'comp-1',
-            targetParameterId: 'sidechain',
+            targetParameterId: 'threshold',
             gain: 1,
         };
         const projectTracks = [vca, keyTrack, target];

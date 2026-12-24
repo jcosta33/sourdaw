@@ -88,8 +88,9 @@ function liveFaderGain(trackId: string, faderLinearGain: number): number {
  * is exactly why these two numbers are worth asserting against each other.
  */
 function offlineVcaMultiplier(trackId: string): number {
-    const track = trackStore.value?.tracks.find((candidate) => candidate.id === trackId);
-    return deriveVcaMultiplier({ vcaGroupId: track?.vcaGroupId, groups: vcaGroupStore.value?.groups ?? [] });
+    const tracks = trackStore.value?.tracks;
+    const track = tracks?.find((candidate) => candidate.id === trackId);
+    return deriveVcaMultiplier({ vcaGroupId: track?.vcaGroupId, groups: vcaGroupStore.value?.groups ?? [], tracks });
 }
 
 describe('offline render composes the VCA multiplier the way live does', () => {

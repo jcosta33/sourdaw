@@ -52,7 +52,7 @@ describe('applyVcaGains', () => {
         expect(setTrackGain).not.toHaveBeenCalled();
     });
 
-    it('skips muted tracks even when they belong to a VCA group', () => {
+    it('keeps muted member tracks vcaGainNode current so unmuting does not jump', () => {
         mutableTrackStore.value = {
             tracks: [
                 { id: 'vca-1', kind: 'vca', disabled: false, muted: false, gain: 0.5 },
@@ -62,7 +62,7 @@ describe('applyVcaGains', () => {
 
         applyVcaGains();
 
-        expect(setTrackVcaMultiplier).not.toHaveBeenCalled();
+        expect(setTrackVcaMultiplier).toHaveBeenCalledWith('track-1', 0.5);
         expect(setTrackGain).not.toHaveBeenCalled();
     });
 

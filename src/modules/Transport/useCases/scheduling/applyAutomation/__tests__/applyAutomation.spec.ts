@@ -90,6 +90,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         scheduleSendAutomation: vi.fn(),
         scheduleTrackGain: vi.fn(),
         scheduleTrackPan: vi.fn(),
+        scheduleTrackVcaMultiplier: vi.fn(),
         getCurrentTime: vi.fn(() => 5),
         getCompensationDelay: vi.fn(() => 0),
         holdWebFallbackDeviceParam: vi.fn(),
