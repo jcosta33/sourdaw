@@ -18,7 +18,7 @@ const DANGER_KEY = `text-state-danger [--key-light:var(--color-state-danger)] ${
 const FLAT = `text-text-secondary hover:bg-accent hover:text-text-primary ${ON_SURFACE} ${ON_TEXT}`;
 
 const buttonVariants = cva(
-    'inline-flex shrink-0 items-center justify-center gap-2 font-medium whitespace-nowrap transition-[color,background-color,border-color,box-shadow] duration-fast cursor-pointer outline-none disabled:pointer-events-none disabled:opacity-50 focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-offset-0 [&_svg]:pointer-events-none [&_svg]:shrink-0 select-none',
+    'inline-flex shrink-0 items-center justify-center gap-2 font-medium whitespace-nowrap transition-[color,background-color,border-color,box-shadow] duration-fast cursor-pointer outline-none disabled:pointer-events-none disabled:opacity-50 focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-offset-0 [&_svg]:pointer-events-none [&_svg]:shrink-0 select-none',
     {
         variants: {
             variant: {
@@ -29,7 +29,7 @@ const buttonVariants = cva(
                 row: `w-full justify-start text-left whitespace-normal focus-visible:ring-0 focus-visible:outline-solid ${FOCUS_ROW_CLASS_NAME}`,
                 'ghost-danger': `border border-transparent text-text-secondary hover:text-state-danger active:text-state-danger ${ON_SURFACE}`,
                 primary:
-                    'bg-primary daw-brass text-primary-foreground active:daw-brass-pressed disabled:border-border-soft disabled:bg-surface-inset disabled:bg-none disabled:text-text-secondary disabled:opacity-100 disabled:shadow-none',
+                    'bg-primary daw-brass text-primary-foreground hover:daw-brass-hover active:daw-brass-pressed disabled:border-border-soft disabled:bg-surface-inset disabled:bg-none disabled:text-text-secondary disabled:opacity-100 disabled:shadow-none',
                 destructive: DANGER_KEY,
                 ghost: `border border-transparent ${FLAT}`,
                 link: 'text-text-secondary underline decoration-text-tertiary underline-offset-2 hover:text-text-primary hover:decoration-current',

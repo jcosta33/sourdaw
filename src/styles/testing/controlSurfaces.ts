@@ -13,7 +13,7 @@ import { RotaryKnob } from '#/components/daw/RotaryKnob';
 import { Button } from '#/components/ui/button';
 import { Slider } from '#/components/ui/slider';
 
-import { surfaceBackdrops } from './surfaceBackdrops';
+import { readColour, surfaceBackdrops } from './surfaceBackdrops';
 import { contrastRatio, darkDeclarations, lightDeclarations, mix, readThemeToken, type Theme } from './themeTokens';
 
 function readStylesheet(name: string): string {
@@ -53,19 +53,33 @@ function utilityBody(utility: string): string {
     return body;
 }
 
-/** The tokens the utility's plain (not repeating) vertical gradient runs through. */
-function gradientTokens(utility: string): string[] {
-    const stops = /(?<!repeating-)linear-gradient\(\s*180deg,((?:[^()]|\([^()]*\))*)\)/u.exec(
+/** One stop of a gradient: a token, and the share of white mixed into it. */
+type Stop = { readonly token: string; readonly white: number };
+
+// A token on its own or lifted toward white, with an optional position.
+const TOKEN_STOP =
+    /^(?:var\((--[\w-]+)\)|color-mix\(\s*in srgb,\s*var\((--[\w-]+)\),\s*white (\d+)%\s*\))(?:\s+[\d.]+%)?$/u;
+
+/** The stops the utility's plain (not repeating) vertical gradient runs through. */
+function gradientStops(utility: string): Stop[] {
+    const body = /(?<!repeating-)linear-gradient\(\s*180deg,((?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)/u.exec(
         utilityBody(utility)
     )?.[1];
-    if (stops === undefined) {
+    if (body === undefined) {
         throw new Error(`${utility} has no vertical gradient`);
     }
-    const tokens = Array.from(stops.matchAll(/var\((--[\w-]+)\)/gu), (match) => match[1] ?? '');
-    if (tokens.length < 2) {
+    const stops = body.split(/,(?![^()]*(?:\([^()]*\)[^()]*)*\))/u).map((part) => {
+        const [, plain, mixed, white] = TOKEN_STOP.exec(part.trim()) ?? [];
+        const token = plain ?? mixed;
+        if (token === undefined) {
+            throw new Error(`${utility} has a stop that is not a colour token: ${part.trim()}`);
+        }
+        return { token, white: Number(white ?? 0) / 100 };
+    });
+    if (stops.length < 2) {
         throw new Error(`${utility} has fewer than two readable colour stops`);
     }
-    return tokens;
+    return stops;
 }
 
 /**
@@ -110,9 +124,9 @@ export function gradientSurfaces(theme: Theme, utility: string): Surface[] {
             { name: `${utility} bottom`, color: bottom },
         ];
     }
-    return gradientTokens(utility).map((token) => ({
-        name: `${utility} ${token}`,
-        color: readThemeToken(theme, token),
+    return gradientStops(utility).map(({ token, white }) => ({
+        name: white === 0 ? `${utility} ${token}` : `${utility} ${token} with ${white * 100}% white`,
+        color: mix('#ffffff', readThemeToken(theme, token), white),
     }));
 }
 
@@ -260,6 +274,16 @@ function keyLabelColor(theme: Theme, key: Element): Painted {
     };
 }
 
+// Alignment, wrapping, overflow and Tailwind's own sizes; the theme's sizes are its `--text-*` tokens.
+const TEXT_KEYWORDS =
+    /^(?:left|center|right|justify|start|end|wrap|nowrap|balance|pretty|ellipsis|clip|xs|sm|base|lg|\d?xl)$/u;
+
+function isTextButNotColour(value: string): boolean {
+    return (
+        TEXT_KEYWORDS.test(value) || darkDeclarations.has(`--text-${value}`) || /^\[[\d.]+(?:px|rem|em)\]$/u.test(value)
+    );
+}
+
 /**
  * The colour a text class paints on an element of the key `key`, or `undefined` for a text class that
  * is not a colour.
@@ -268,19 +292,19 @@ export function textColor(theme: Theme, className: string, key: Element): Painte
     if (className === 'text-key-label') {
         return keyLabelColor(theme, key);
     }
+    const value = /^!?text-(.+?)!?$/u.exec(className)?.[1];
+    if (value === undefined || isTextButNotColour(value)) {
+        return undefined;
+    }
     const arbitrary = /^text-\[var\((--[\w-]+)\)\]$/u.exec(className)?.[1];
     if (arbitrary !== undefined) {
         return tokenColor(theme, arbitrary);
     }
-    const name = /^text-([a-z][a-z-]*)$/u.exec(className)?.[1];
-    if (name === undefined) {
-        return undefined;
+    // A colour class that cannot be resolved must not read as no colour: the resting one would be measured.
+    if (!/^text-[a-z][a-z-]*$/u.test(className)) {
+        throw new Error(`Cannot tell what ${className} paints`);
     }
-    try {
-        return tokenColor(theme, `--color-${name}`);
-    } catch {
-        return undefined;
-    }
+    return tokenColor(theme, `--color-${value}`);
 }
 
 /** Every surface on which `foreground` falls short of `minimum`, named with its measured ratio. */
@@ -291,14 +315,36 @@ export function shortfalls(theme: Theme, foreground: Painted, surfaces: readonly
         .map(({ surface, ratio }) => `${theme}: ${foreground.name} on ${surface.name} is ${ratio.toFixed(2)}:1`);
 }
 
-/** The tokens of the utility's conic gradient, which a knob cap turns around its centre. */
+// The one shade drawn over a conic cap: a token at its heaviest at the top, gone by 72% of the radius.
+const CAP_SHADE =
+    /radial-gradient\(\s*ellipse 90% 80% at 50% 8%,\s*color-mix\(\s*in srgb,\s*var\((--[\w-]+)\)\s+(\d+)%,\s*transparent\s*\),\s*transparent 72%\s*\)/u;
+
+/**
+ * The tokens of the utility's conic gradient, which a knob cap turns around its centre, bare and under
+ * the radial shade at its heaviest. Any other layer would change what is painted unread, so it throws.
+ */
 export function conicSurfaces(theme: Theme, utility: string): Surface[] {
-    const stops = /conic-gradient\(((?:[^()]|\([^()]*\))*)\)/u.exec(utilityBody(utility))?.[1] ?? '';
+    const body = utilityBody(utility);
+    const stops = /conic-gradient\(((?:[^()]|\([^()]*\))*)\)/u.exec(body)?.[1] ?? '';
     const tokens = new Set(Array.from(stops.matchAll(/var\((--[\w-]+)\)/gu), (match) => match[1] ?? ''));
     if (tokens.size < 2) {
         throw new Error(`${utility} has fewer than two readable conic colour stops`);
     }
-    return Array.from(tokens, (token) => ({ name: `${utility} ${token}`, color: readThemeToken(theme, token) }));
+    const [, shadeToken, percent] = CAP_SHADE.exec(body) ?? [];
+    if (shadeToken === undefined || percent === undefined || body.match(/-gradient\(/gu)?.length !== 2) {
+        throw new Error(`${utility} is not its conic gradient under the one known radial shade`);
+    }
+    const shade = readColour(theme, `var(${shadeToken})`);
+    return Array.from(tokens).flatMap((token) => {
+        const bare = readThemeToken(theme, token);
+        return [
+            { name: `${utility} ${token}`, color: bare },
+            {
+                name: `${utility} ${token} under ${shadeToken}`,
+                color: mix(shade.hex, bare, (shade.alpha * Number(percent)) / 100),
+            },
+        ];
+    });
 }
 
 /** The colour of the pointer line, which a face draws itself or on a pseudo element. */
@@ -347,6 +393,13 @@ export const CONTROL_FACES: readonly ControlFace[] = [
         utility: 'daw-brass',
         element: primaryButton,
         surfaces: (theme) => gradientSurfaces(theme, 'daw-brass'),
+        foreground: faceLabelColor,
+        minimum: 4.5,
+    },
+    {
+        utility: 'daw-brass-hover',
+        element: primaryButton,
+        surfaces: (theme) => gradientSurfaces(theme, 'daw-brass-hover'),
         foreground: faceLabelColor,
         minimum: 4.5,
     },

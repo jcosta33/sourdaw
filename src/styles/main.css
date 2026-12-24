@@ -310,6 +310,23 @@
         0 0 12px color-mix(in oklch, var(--glow-color), transparent 60%);
 }
 
+/* The floor and shadow of anything pressed into a sheet: nothing of a key, so it has no border or size. */
+@utility daw-recess {
+    background-color: var(--color-recess-floor);
+    --tw-shadow: var(--shadow-recess);
+    box-shadow:
+        var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000),
+        var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+}
+
+/* The seam of a face level with its sheet, over whatever fill it has. */
+@utility daw-flush {
+    --tw-shadow: var(--shadow-seam);
+    box-shadow:
+        var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000),
+        var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+}
+
 /* ── Control utilities ──────────────────────────────────────────────────── */
 /* Each shadow goes through `--tw-shadow` and Tailwind's own composition, so a focus ring utility adds to
  * the recess instead of replacing it, whichever of the two rules comes last. */
@@ -368,6 +385,12 @@
     box-shadow:
         var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000),
         var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+    /* Forced colours drop the lamp and every shadow, so the edge is what still says on, and its thicker
+     * foot says it by shape, where the lamp was. */
+    @media (forced-colors: active) {
+        border-color: Highlight;
+        border-bottom: 3px solid Highlight;
+    }
 }
 
 /* A pressed key shows a short lamp (`daw-key-on`). A switch that is on and a selected tab are places
@@ -389,6 +412,10 @@
     box-shadow:
         var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000),
         var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+    @media (forced-colors: active) {
+        border-color: Highlight;
+        border-bottom: 3px solid Highlight;
+    }
 }
 
 /* The chosen key of a slot: the sheet's own face set in the recess, lit from below like a pressed key. The
@@ -421,6 +448,22 @@
         var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
 }
 
+/* Brass under the pointer: the same metal, both stops lifted. */
+@utility daw-brass-hover {
+    background-image:
+        repeating-linear-gradient(
+            0deg,
+            rgb(255 240 214 / 0.045) 0 0.5px,
+            transparent 0.5px 1.5px,
+            rgb(79 38 9 / 0.06) 1.5px 2px
+        ),
+        linear-gradient(
+            180deg,
+            color-mix(in srgb, var(--color-brass-top), white 7%),
+            color-mix(in srgb, var(--color-primary), white 7%)
+        );
+}
+
 @utility daw-brass-pressed {
     background-image:
         repeating-linear-gradient(
@@ -434,6 +477,11 @@
     box-shadow:
         var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000),
         var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
+    /* The shorthand, as in `daw-brass`: `border-color` would sort this under the `bg-*` classes. */
+    @media (forced-colors: active) {
+        border: 1px solid Highlight;
+        border-bottom: 3px solid Highlight;
+    }
 }
 
 @utility daw-cap {

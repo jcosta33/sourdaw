@@ -33,7 +33,7 @@ export function MechanicalSwitch({ checked, onChange, label, size = 'md' }: Mech
                 className={cn(
                     'relative overflow-hidden rounded-sm',
                     checked ? 'daw-key-on-line' : 'daw-readout-well',
-                    'focus:outline-none focus-visible:ring-1 focus-visible:ring-border-focus',
+                    'focus:outline-none focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-border-focus',
                     sizeConfig[size]
                 )}
             >

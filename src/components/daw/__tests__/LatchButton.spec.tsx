@@ -1,6 +1,8 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
+import { primaryUse } from '#/styles/testing/primaryUse';
+
 import { LatchButton } from '../LatchButton';
 
 describe('LatchButton — active state', () => {
@@ -81,6 +83,36 @@ describe('LatchButton — meaning of the light', () => {
         );
         expect(btn).toHaveAttribute('data-active', 'true');
         expect(btn).not.toHaveClass('daw-key', 'daw-key-on');
+    });
+
+    // primaryColourUse.spec allows this file as a whole, so the other variants are held to it here.
+    it.each(
+        (['lit', 'solo', 'mute', 'record', 'play'] as const).flatMap((variant) =>
+            [false, true].map((active) => ({ variant, active }))
+        )
+    )('keeps primary and brass off the $variant latch (active=$active)', ({ variant, active }) => {
+        render(
+            <LatchButton variant={variant} active={active}>
+                Key
+            </LatchButton>
+        );
+        const btn = screen.getByRole('button', { name: 'Key' });
+        const classes = [btn, ...btn.querySelectorAll('*')].flatMap((element) => [...element.classList]);
+
+        expect(classes.filter((className) => primaryUse.test(className))).toEqual([]);
+    });
+
+    it('lightens the brass under the pointer, except where it is disabled', () => {
+        render(
+            <LatchButton variant="primary" disabled>
+                Play
+            </LatchButton>
+        );
+        // A disabled latch takes no pointer events, so its hover rule cannot match.
+        expect(screen.getByRole('button', { name: 'Play' })).toHaveClass(
+            'hover:daw-brass-hover',
+            'disabled:pointer-events-none'
+        );
     });
 });
 

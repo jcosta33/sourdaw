@@ -24,6 +24,7 @@ import {
     tokenColor,
     type LitKeyUtility,
 } from '../testing/controlSurfaces';
+import { backgroundPaint } from '../testing/backgroundPaint';
 import { surfaceBackdrops } from '../testing/surfaceBackdrops';
 import { THEMES } from '../testing/themeTokens';
 
@@ -198,6 +199,8 @@ const renderActiveChip = (tone: 'amber' | 'cyan' | 'peach' | 'steel') => {
     if (chip === null || foreground === undefined || !chip.classList.contains('text-key-label')) {
         throw new Error(`Missing rendered active-chip label colour for ${tone}`);
     }
+    // The surfaces a caller measures are read from the key utility, so nothing else may paint behind the label.
+    expect(backgroundPaint(chip)).toEqual(['daw-key-on']);
     return { chip, foreground };
 };
 

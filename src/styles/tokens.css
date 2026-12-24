@@ -125,6 +125,17 @@
     --inset-tint-top: transparent;
     --inset-tint-bottom: transparent;
 
+    /* The one recess, pressed into a sheet, and the seam of a face that sits level with it. */
+    --color-recess-floor: #0b0a09;
+    --shadow-recess:
+        inset 0 1.5px 0.5px #020202, inset 0 0 4px rgb(0 0 0 / 0.3), 0 -0.5px 0 rgb(0 0 0 / 0.25),
+        0 0.5px 0 rgb(255 238 214 / 0.016);
+    --shadow-seam: inset 0 0 0 1px #060505, 0 0.5px 0 rgb(255 238 214 / 0.016);
+
+    /* For picking one of several (tools, tabs, segments): the label of the chosen one and of the others. */
+    --color-choice: #f0ece7;
+    --color-choice-idle: #88837d;
+
     /* == Layer 6: Component Visuals == */
     /* Meters */
     --color-meter-safe: #5f9c74;
@@ -363,6 +374,15 @@
     --floating-surround: 0 0 0 1px var(--color-shadow-edge), 0 8px 24px var(--color-cast-shadow);
     --inset-tint-top: rgba(255, 249, 242, 0.02);
     --inset-tint-bottom: rgba(255, 249, 242, 0.008);
+
+    --color-recess-floor: #e0d8cf;
+    --shadow-recess:
+        inset 0 1.55px 0.5px rgba(58, 44, 30, 0.35), inset 0 1.2px 0 rgba(58, 44, 30, 0.3),
+        0 -0.5px 0 rgba(58, 44, 30, 0.16), 0 0.5px 0 rgba(255, 253, 249, 0.48);
+    --shadow-seam: inset 0 0 0 1px rgba(58, 44, 30, 0.22), 0 0.5px 0 rgba(255, 253, 249, 0.48);
+
+    --color-choice: #171411;
+    --color-choice-idle: #6c635b;
 
     --color-accent-cyan: #0f343a;
     --color-accent-mint: #1f523a;
