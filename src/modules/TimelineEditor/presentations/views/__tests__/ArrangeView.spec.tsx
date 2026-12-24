@@ -61,8 +61,8 @@ vi.mock('#/modules/Arrangement/presentations/views', () => ({
     AdjustmentLayerStrip: () => <div data-testid="adjustment-layer-strip">Adjustment Layer Strip</div>,
     getAdjustmentLayerStripHeight: (layerCount: number) => (layerCount > 0 ? 28 + layerCount * 18 : 0),
     TimelineSurface: () => <div data-testid="timeline-surface">Timeline Surface</div>,
-    TimelineMinimap: ({ height }: { height: number }) => (
-        <div data-testid="timeline-minimap" data-height={height}>
+    TimelineMinimap: ({ height, controlsId }: { height: number; controlsId?: string }) => (
+        <div data-testid="timeline-minimap" data-height={height} data-controls={controlsId}>
             Timeline Minimap
         </div>
     ),
@@ -379,7 +379,17 @@ const makeTrack = ({ clipEndBeat }: { clipEndBeat: number }): Track => ({
     followChordTrack: false,
 });
 
+/** The plain scrollbar is the bottom strip only while the minimap preference is off. */
+const hideMinimap = (): void => {
+    preferencesMocks.store.value = {
+        preferencesSchemaVersion: 1,
+        showMinimap: false,
+        timelineMinimapHeight: 28,
+    };
+};
+
 const renderOverflowingTimeline = (): HTMLElement => {
+    hideMinimap();
     vi.mocked(getTimelineHorizontalContentWidth).mockReturnValue(4800);
     vi.mocked(useTracks).mockReturnValue({
         tracks: [makeTrack({ clipEndBeat: 400 })],
@@ -679,6 +689,7 @@ describe('ArrangeView', () => {
         // jsdom lays nothing out; give the timeline column a width wider than the
         // 256-beat minimum content (3072px) so nothing overflows.
         const clientWidth = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(5000);
+        hideMinimap();
 
         try {
             render(<ArrangeView />);
@@ -753,7 +764,6 @@ describe('ArrangeView', () => {
                 ['arrangement-bar', 22],
                 ['beat-ruler', 18],
                 ['chord-track-lane', 26],
-                ['timeline-minimap', 72],
                 ['adjustment-layer-strip', layers > 0 ? 28 + layers * 18 : 0],
             ];
             const shown = rowHeights.filter(([testId]) => screen.queryByTestId(testId) !== null);
@@ -869,6 +879,51 @@ describe('ArrangeView', () => {
         expect(setTimelineHorizontalScrollbarScrollX).not.toHaveBeenCalled();
     });
 
+    it.each([true, false])(
+        'has exactly one bottom strip under the canvas and over the scratch pad while showMinimap is %s',
+        (showMinimap) => {
+            preferencesMocks.store.value = {
+                preferencesSchemaVersion: 1,
+                showMinimap,
+                timelineMinimapHeight: 28,
+            };
+            vi.mocked(useWorkspaceState).mockReturnValue({
+                ...defaultWorkspaceState,
+                scratchPadOpen: true,
+                scratchPadHeight: 150,
+            });
+            vi.mocked(useTracks).mockReturnValue({
+                tracks: [makeTrack({ clipEndBeat: 32 })],
+                selectedTrackId: 'track-1',
+            });
+
+            render(<ArrangeView />);
+
+            const strip = showMinimap
+                ? screen.getByTestId('timeline-minimap')
+                : screen.getByTestId('timeline-horizontal-scrollbar');
+            const absent = showMinimap ? 'timeline-horizontal-scrollbar' : 'timeline-minimap';
+            expect(screen.queryByTestId(absent)).not.toBeInTheDocument();
+            const follows = Node.DOCUMENT_POSITION_FOLLOWING;
+            expect(screen.getByTestId('timeline-surface').compareDocumentPosition(strip) & follows).toBe(follows);
+            expect(strip.compareDocumentPosition(screen.getByTestId('scratch-pad-view')) & follows).toBe(follows);
+        }
+    );
+
+    it('gives the strip a stored 28 as 18px, and the minimap the column it scrolls', () => {
+        vi.mocked(useTracks).mockReturnValue({
+            tracks: [makeTrack({ clipEndBeat: 32 })],
+            selectedTrackId: 'track-1',
+        });
+
+        render(<ArrangeView />);
+
+        const minimap = screen.getByTestId('timeline-minimap');
+        expect(minimap.parentElement).toHaveStyle({ height: '18px' });
+        const controlled = document.getElementById(minimap.getAttribute('data-controls') ?? '');
+        expect(controlled).toContainElement(screen.getByTestId('arrangement-bar'));
+    });
+
     it('projects one persisted minimap height across the canvas, separator, and track-list header', () => {
         preferencesMocks.store.value = {
             preferencesSchemaVersion: 1,
@@ -884,7 +939,9 @@ describe('ArrangeView', () => {
 
         expect(screen.getByTestId('timeline-minimap')).toHaveAttribute('data-height', '72');
         expect(screen.getByTestId('timeline-minimap-resize-handle')).toHaveAttribute('data-height', '72');
-        expect(screen.getByTestId('track-list-view')).toHaveAttribute('data-extra-height', '112');
+        expect(screen.getByTestId('timeline-minimap').parentElement).toHaveStyle({ height: '72px' });
+        // The strip is under the lanes, so the band over the track column does not count it.
+        expect(screen.getByTestId('track-list-view')).toHaveAttribute('data-extra-height', '40');
     });
 
     it('honors explicit visibility without mounting canvas, separator, or minimap header height', () => {
@@ -922,7 +979,8 @@ describe('ArrangeView', () => {
 
         expect(screen.getByTestId('timeline-minimap')).toHaveAttribute('data-height', '96');
         expect(screen.getByTestId('timeline-minimap-resize-handle')).toHaveAttribute('data-height', '96');
-        expect(screen.getByTestId('track-list-view')).toHaveAttribute('data-extra-height', '136');
+        expect(screen.getByTestId('timeline-minimap').parentElement).toHaveStyle({ height: '96px' });
+        expect(screen.getByTestId('track-list-view')).toHaveAttribute('data-extra-height', '40');
         expect(preferencesMocks.setTimelineMinimapHeight).not.toHaveBeenCalled();
 
         fireEvent.pointerUp(handle);
@@ -1005,7 +1063,7 @@ describe('ArrangeView', () => {
         rerender(<ArrangeView />);
 
         expect(screen.getByTestId('timeline-minimap')).toHaveAttribute('data-height', '88');
-        expect(screen.getByTestId('track-list-view')).toHaveAttribute('data-extra-height', '128');
+        expect(screen.getByTestId('timeline-minimap').parentElement).toHaveStyle({ height: '88px' });
     });
 
     it('keeps a positive timeline column when the arrange row is narrower than the open track list', () => {

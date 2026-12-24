@@ -125,7 +125,7 @@ describe('TimelineMinimap', () => {
             'Timeline minimap — drag the viewport to scroll, click to jump, or use arrow keys'
         );
         expect(slider).toHaveAttribute('aria-valuemin', '0');
-        expect(slider).toHaveAttribute('aria-valuemax', '64');
+        expect(slider).toHaveAttribute('aria-valuemax', '256');
         expect(slider).toHaveAttribute('aria-valuenow', '0');
         // An unmeasured timeline shows the 16-beat fallback: bars 1 to 4 in 4/4.
         expect(slider).toHaveAttribute('aria-valuetext', 'Bars 1 to 4');
@@ -221,12 +221,12 @@ describe('TimelineMinimap', () => {
             act(() => resizeCallback?.());
         };
 
-        it('keeps the value inside the range, clamped to the span the minimap draws', () => {
+        it('keeps the value inside the range, clamped to the scroll range the strip stands for', () => {
             scrollTo(1000);
             renderWithTooltip(<TimelineMinimap />);
             const slider = screen.getByRole('slider');
             const max = Number(slider.getAttribute('aria-valuemax'));
-            expect(max).toBe(64);
+            expect(max).toBe(256);
             expect(Number(slider.getAttribute('aria-valuenow'))).toBe(max);
         });
 
@@ -265,26 +265,26 @@ describe('TimelineMinimap', () => {
             expect(screen.getByRole('slider')).toHaveAttribute('aria-valuetext', 'Bars 334 to 340');
         });
 
-        it('draws the slider range over the span of the last clip end plus headroom', () => {
+        it('draws the slider range up to the last clip end past the 256-beat floor, without headroom', () => {
             storeOverrides.values.set(trackStoreMock, {
-                tracks: [{ clips: [{ endBeat: 200 }] }],
+                tracks: [{ clips: [{ endBeat: 400 }] }],
                 selectedTrackId: null,
             });
             scrollTo(1000);
             renderWithTooltip(<TimelineMinimap />);
             const slider = screen.getByRole('slider');
-            expect(slider).toHaveAttribute('aria-valuemax', String(Math.round(200 * 1.1)));
-            expect(slider).toHaveAttribute('aria-valuenow', '220');
+            expect(slider).toHaveAttribute('aria-valuemax', '400');
+            expect(slider).toHaveAttribute('aria-valuenow', '400');
         });
 
-        it('extends the minimap span to include sections beyond the last clip', () => {
+        it('takes the range from the scroll extent, not from a section past it', () => {
             storeOverrides.values.set(markerStoreMock, {
                 markers: [],
-                sections: [{ id: 'outro', name: 'Outro', startBeat: 160, endBeat: 240, color: '#778899' }],
+                sections: [{ id: 'outro', name: 'Outro', startBeat: 160, endBeat: 500, color: '#778899' }],
             });
             renderWithTooltip(<TimelineMinimap />);
 
-            expect(screen.getByRole('slider')).toHaveAttribute('aria-valuemax', '264');
+            expect(screen.getByRole('slider')).toHaveAttribute('aria-valuemax', '256');
         });
     });
 
@@ -318,8 +318,8 @@ describe('TimelineMinimap', () => {
             throw new Error('expected setTimelineMinimapScrollX to have been called');
         }
         const [scrollX] = firstScrollCall;
-        // Unmeasured timeline shows 16 beats: click at beat 100 / (200 / 64) = 32, centred to beat 24 = 288 px.
-        expect(scrollX).toBeCloseTo(288, 6);
+        // Unmeasured timeline shows 16 beats: click at beat 100 / (200 / 256) = 128, centred to beat 120 = 1440 px.
+        expect(scrollX).toBeCloseTo(1440, 6);
     });
 
     it('should route viewport drags through the minimap scroll use case', () => {
@@ -336,12 +336,77 @@ describe('TimelineMinimap', () => {
             throw new Error('expected setTimelineMinimapScrollX to have been called');
         }
         const [scrollX] = firstScrollCall;
-        expect(scrollX).toBeCloseTo(345.6, 6);
+        // The frame is 12.5px wide at beat 0: grabbed 10px in, dragged to 100px, its left edge is at 90px.
+        expect(scrollX).toBeCloseTo(1382.4, 6);
     });
 
-    it('should render with correct height', () => {
+    it('should render with the compact height a stored 28 shows as', () => {
         const { container } = renderWithTooltip(<TimelineMinimap />);
-        expect(container.firstChild).toHaveStyle({ height: '28px' });
+        expect(container.firstChild).toHaveStyle({ height: '18px' });
+    });
+
+    it('points at the timeline column it scrolls', () => {
+        renderWithTooltip(<TimelineMinimap controlsId="timeline-column" />);
+        expect(screen.getByRole('slider')).toHaveAttribute('aria-controls', 'timeline-column');
+    });
+
+    it('shows its bright outline for keyboard focus only, drawn inside the strip', () => {
+        renderWithTooltip(<TimelineMinimap />);
+        const slider = screen.getByRole('slider');
+        const outline = slider.querySelector('[data-testid="timeline-minimap-focus-outline"]');
+
+        expect(slider).toHaveClass('group', 'outline-none');
+        expect(outline).toHaveClass('hidden', 'group-focus-visible:block', 'ring-inset');
+        expect(outline).toHaveAttribute('aria-hidden', 'true');
+    });
+
+    it.each(['altKey', 'ctrlKey', 'metaKey', 'shiftKey'] as const)('leaves a key held with %s alone', (modifier) => {
+        transportStoreMock.value = { isPlaying: true };
+        renderWithTooltip(<TimelineMinimap />);
+        const event = new KeyboardEvent('keydown', {
+            key: 'ArrowRight',
+            [modifier]: true,
+            bubbles: true,
+            cancelable: true,
+        });
+
+        screen.getByRole('slider').dispatchEvent(event);
+
+        expect(event.defaultPrevented).toBe(false);
+        expect(timelineMinimapUseCaseMocks.setTimelineMinimapScrollX).not.toHaveBeenCalled();
+        expect(timelineMinimapUseCaseMocks.setTimelineMinimapAutoScroll).not.toHaveBeenCalled();
+    });
+
+    describe('a click near an end, then a drag', () => {
+        // A 400px strip over 256 beats at 12px/beat with 20 beats in view: the frame is 31.25px wide.
+        const press = (scrollX: number, clientX: number) => {
+            const view = { scrollX, scrollY: 0, pixelsPerBeat: 12, autoScrollEnabled: true, viewportWidth: 240 };
+            storeOverrides.values.set(timelineViewStoreMock, view);
+            renderWithTooltip(<TimelineMinimap />);
+            const slider = screen.getByRole('slider');
+            vi.spyOn(slider, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 400, 18));
+            fireEvent.mouseDown(slider, { button: 0, clientX });
+        };
+        const lastScrollX = () => timelineMinimapUseCaseMocks.setTimelineMinimapScrollX.mock.calls.at(-1)?.[0];
+
+        it('starts the drag from the clamped place at the start', () => {
+            press(1200, 2);
+            expect(lastScrollX()).toBe(0);
+
+            fireEvent.mouseMove(document, { clientX: 102 });
+
+            // 100px of a 400px strip is 64 beats at 12px.
+            expect(lastScrollX()).toBeCloseTo(768, 6);
+        });
+
+        it('starts the drag from the clamped place at the end', () => {
+            press(0, 398);
+            expect(lastScrollX()).toBeCloseTo(2832, 6);
+
+            fireEvent.mouseMove(document, { clientX: 298 });
+
+            expect(lastScrollX()).toBeCloseTo(2064, 6);
+        });
     });
 
     it('should handle ResizeObserver', () => {
@@ -365,8 +430,8 @@ describe('TimelineMinimap', () => {
     });
 
     describe('highlight sized by the visible timeline span, not the minimap width', () => {
-        // Minimap 400 px wide over the 64-beat minimum span (6.25 px per beat); the
-        // timeline shows 240 px at 12 px/beat = 20 beats, so the highlight is 125 px.
+        // Minimap 400 px wide over the 256-beat scroll range (1.5625 px per beat); the
+        // timeline shows 240 px at 12 px/beat = 20 beats, so the highlight is 31.25 px.
         const MINIMAP_WIDTH = 400;
         const setTimelineView = (viewportWidth: number) => {
             const view = { scrollX: 0, scrollY: 0, pixelsPerBeat: 12, autoScrollEnabled: true, viewportWidth };
@@ -392,7 +457,7 @@ describe('TimelineMinimap', () => {
             setTimelineView(240);
             const slider = renderMeasured();
 
-            fireEvent.mouseDown(slider, { button: 0, clientX: 124 });
+            fireEvent.mouseDown(slider, { button: 0, clientX: 30 });
 
             expect(timelineMinimapUseCaseMocks.setTimelineMinimapScrollX).not.toHaveBeenCalled();
         });
@@ -401,22 +466,22 @@ describe('TimelineMinimap', () => {
             setTimelineView(240);
             const slider = renderMeasured();
 
-            fireEvent.mouseDown(slider, { button: 0, clientX: 130 });
+            fireEvent.mouseDown(slider, { button: 0, clientX: 40 });
 
-            // Centred on beat 20.8 with a 20-beat span: (20.8 - 10) beats at 12 px/beat.
+            // Centred on beat 25.6 with a 20-beat span: (25.6 - 10) beats at 12 px/beat.
             expect(timelineMinimapUseCaseMocks.setTimelineMinimapScrollX).toHaveBeenCalledTimes(1);
-            expect(timelineMinimapUseCaseMocks.setTimelineMinimapScrollX.mock.calls[0]?.[0]).toBeCloseTo(129.6, 6);
+            expect(timelineMinimapUseCaseMocks.setTimelineMinimapScrollX.mock.calls[0]?.[0]).toBeCloseTo(187.2, 6);
         });
 
         it('falls back to 16 beats for the highlight before the timeline is measured', () => {
             setTimelineView(0);
             const slider = renderMeasured();
 
-            // 16 beats * 6.25 = 100 px: 99 is inside, 105 is a jump.
-            fireEvent.mouseDown(slider, { button: 0, clientX: 99 });
+            // 16 beats * 1.5625 = 25 px: 24 is inside, 30 is a jump.
+            fireEvent.mouseDown(slider, { button: 0, clientX: 24 });
             expect(timelineMinimapUseCaseMocks.setTimelineMinimapScrollX).not.toHaveBeenCalled();
             fireEvent.mouseUp(document);
-            fireEvent.mouseDown(slider, { button: 0, clientX: 105 });
+            fireEvent.mouseDown(slider, { button: 0, clientX: 30 });
             expect(timelineMinimapUseCaseMocks.setTimelineMinimapScrollX).toHaveBeenCalledTimes(1);
         });
     });
@@ -533,19 +598,19 @@ describe('TimelineMinimap', () => {
         storeOverrides.values.set(timelineViewStoreMock, scrolledView);
         timelineViewStoreMock.value = scrolledView;
         storeOverrides.values.set(trackStoreMock, {
-            tracks: [{ clips: [{ endBeat: 200 }] }],
+            tracks: [{ clips: [{ endBeat: 300 }] }],
             selectedTrackId: null,
         });
         renderWithTooltip(<TimelineMinimap />);
         const slider = screen.getByRole('slider');
-        expect(slider).toHaveAttribute('aria-valuemax', '220');
+        expect(slider).toHaveAttribute('aria-valuemax', '300');
         const windowListener = vi.fn();
         window.addEventListener('keydown', windowListener);
         try {
             const event = new KeyboardEvent('keydown', { key: 'End', bubbles: true, cancelable: true });
             slider.dispatchEvent(event);
 
-            expect(timelineMinimapUseCaseMocks.setTimelineMinimapScrollX).toHaveBeenCalledExactlyOnceWith(220 * 7);
+            expect(timelineMinimapUseCaseMocks.setTimelineMinimapScrollX).toHaveBeenCalledExactlyOnceWith(300 * 7);
             if (isPlaying) {
                 expect(timelineMinimapUseCaseMocks.setTimelineMinimapAutoScroll).toHaveBeenCalledExactlyOnceWith(false);
             } else {

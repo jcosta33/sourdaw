@@ -155,7 +155,10 @@ describe('TrackListHeader', () => {
         renderHeader();
         const key = screen.getByRole('button', { name: 'Track options' });
 
-        expect(key.classList.contains('daw-key-on')).toBe(showing);
+        // An unprefixed daw-key-on would lose to the key's own daw-key, later in the compiled order.
+        expect(key).toHaveClass('daw-key', 'data-[hidden-tracks=shown]:daw-key-on');
+        expect(key.getAttribute('data-hidden-tracks')).toBe(showing ? 'shown' : null);
+        expect(key).not.toHaveAttribute('aria-pressed');
         expect(key.classList.contains('daw-lamp-line')).toBe(showing);
     });
 

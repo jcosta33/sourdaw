@@ -9,8 +9,6 @@ import { CHORD_TRACK_LANE_HEIGHT } from './Timeline/ChordTrackLane';
 
 type ArrangementChrome = {
     adjustmentLayerCount: number;
-    /** Height of the minimap strip, or 0 while it is hidden. */
-    minimapHeight: number;
     hasChords: boolean;
 };
 
@@ -19,7 +17,6 @@ export function getArrangementChromeHeight(chrome: ArrangementChrome): number {
     return (
         ARRANGEMENT_BAR_HEIGHT +
         getAdjustmentLayerStripHeight(chrome.adjustmentLayerCount) +
-        chrome.minimapHeight +
         BEAT_RULER_HEIGHT +
         (chrome.hasChords ? CHORD_TRACK_LANE_HEIGHT : 0)
     );
@@ -29,6 +26,8 @@ export function getArrangementChromeHeight(chrome: ArrangementChrome): number {
 export const ARRANGE_FRAME_PADDING = 5;
 
 type ArrangementMinimumHeightInput = ArrangementChrome & {
+    /** Height of the minimap strip under the lanes, or null while the plain scrollbar is there. */
+    minimapHeight: number | null;
     /** Height of the one track row the lanes must always keep visible. */
     surfaceMinimumHeight: number;
     /** Requested height of the scratch pad under the lanes, or 0 while it is closed. */
@@ -37,14 +36,14 @@ type ArrangementMinimumHeightInput = ArrangementChrome & {
 
 /**
  * The least height the arrangement can be given while still showing its frame and
- * chrome, one track row, the horizontal scrollbar strip, and an open scratch pad.
+ * chrome, one track row, the one strip under the lanes, and an open scratch pad.
  */
 export function getArrangementMinimumHeight(input: ArrangementMinimumHeightInput): number {
     return (
         ARRANGE_FRAME_PADDING * 2 +
         getArrangementChromeHeight(input) +
         input.surfaceMinimumHeight +
-        TIMELINE_HORIZONTAL_SCROLLBAR_HEIGHT +
+        (input.minimapHeight ?? TIMELINE_HORIZONTAL_SCROLLBAR_HEIGHT) +
         input.scratchPadHeight
     );
 }

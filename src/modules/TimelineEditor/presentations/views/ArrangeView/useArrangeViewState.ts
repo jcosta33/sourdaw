@@ -6,7 +6,10 @@ import { chordTrackStore } from '#/modules/MIDI/stores';
 import { preferencesStore } from '#/modules/Preferences/stores';
 import { setTimelineMinimapHeight } from '#/modules/Preferences/useCases';
 import { updateWorkspaceState } from '#/modules/WorkspaceShell/useCases';
-import { normalizeTimelineMinimapHeight } from '#/utils/TimelineMinimap/timelineMinimapHeight';
+import {
+    getTimelineMinimapDisplayHeight,
+    normalizeTimelineMinimapHeight,
+} from '#/utils/TimelineMinimap/timelineMinimapHeight';
 
 type MinimapResizeState = {
     persistedHeight: number;
@@ -37,8 +40,9 @@ const readPixelsPerBeat = (viewState: TimelineViewSnapshot): number => viewState
 
 const readScrollX = (viewState: TimelineViewSnapshot): number => viewState.scrollX;
 
+/** The strip's height on screen; 0 while the minimap is hidden. */
 const readMinimapHeight = (showMinimap: boolean, activeMinimapHeight: number): number =>
-    showMinimap ? activeMinimapHeight : 0;
+    showMinimap ? getTimelineMinimapDisplayHeight(activeMinimapHeight) : 0;
 
 const useArrangeMinimapState = (preferences: PreferencesSnapshot) => {
     const showMinimap = preferences.showMinimap;

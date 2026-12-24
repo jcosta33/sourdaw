@@ -13,7 +13,8 @@ import { useStore } from '#/infra/store/useStore';
 import { defaultTransportState, timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
 import { formatMusicalPosition, getBarNumberAtBeat, getLastBarNumberBeforeBeat } from '#/modules/Transport/useCases';
 import {
-    normalizeTimelineMinimapHeight,
+    getTimelineMinimapDisplayHeight,
+    TIMELINE_MINIMAP_COMPACT_HEIGHT,
     TIMELINE_MINIMAP_DEFAULT_HEIGHT,
 } from '#/utils/TimelineMinimap/timelineMinimapHeight';
 import { resolveToken } from '#/utils/UI/resolveToken';
@@ -25,20 +26,34 @@ import { type ArrangementSection } from '../../models/Marker';
 import { defaultMarkerStoreState, markerStore } from '../../stores/markerStore';
 import { timelineViewStore, type TimelineViewState } from '../../stores/timelineViewStore';
 import { trackStore, type TrackStoreState } from '../../stores/trackStore';
+import { getTimelineHorizontalContentWidth } from '../../useCases/getTimelineHorizontalContentWidth';
 import { setTimelineMinimapAutoScroll } from '../../useCases/setTimelineMinimapAutoScroll';
 import { setTimelineMinimapScrollX } from '../../useCases/setTimelineMinimapScrollX';
 import { useThemeRevision } from '../hooks/useThemeRevision';
 
 import { TimelineChromeSurface } from './TimelineChromeSurface';
+import {
+    getTimelineOverviewFrame,
+    getTimelineOverviewJumpLeft,
+    getTimelineOverviewScale,
+    getTimelineOverviewScrollX,
+    getTimelineOverviewX,
+    type TimelineOverviewScale,
+} from './timelineOverviewGeometry';
+import { TIMELINE_OVERVIEW_PAINT } from './timelineOverviewPaint';
+import { type BusyTrackStep, getBusyTrackSteps } from './timelineOverviewShape';
 import { getTimelineVisibleBeats, getTimelineVisibleSpanPx } from './timelineVisibleSpan';
 
-const MIN_PROJECT_BEATS = 64;
-const VIEWPORT_MIN_WIDTH = 6;
 /** Clips are quiet on the minimap, so the view frame and section names read over them. */
 const MINIMAP_CLIP_ALPHA = 0.55;
+/** How high the busiest part of the song stands on the compact strip. */
+const SHAPE_MAX_HEIGHT = 12;
 
 type TimelineMinimapProps = {
+    /** The stored height, or the height on screen: both show the same strip. */
     height?: number;
+    /** The id of the timeline column the strip scrolls. */
+    controlsId?: string;
 };
 
 type CanvasMetrics = {
@@ -66,22 +81,69 @@ function getOrderedSections(sections: ArrangementSection[]): ArrangementSection[
         );
 }
 
-/** The span the minimap draws: the project's last clip or section end plus headroom. */
-function getMinimapTotalBeats(tracks: TrackStoreState['tracks'], sections: ArrangementSection[]): number {
-    let maxEndBeat = 0;
-    for (const track of tracks) {
-        for (const clip of track.clips) {
-            if (clip.endBeat > maxEndBeat) {
-                maxEndBeat = clip.endBeat;
-            }
-        }
+/** The strip stands for the same scroll range as the scrollbar and the scroll clamps. */
+function getOverviewScale(
+    tracks: TrackStoreState['tracks'],
+    stripWidth: number,
+    viewportWidth: number,
+    pixelsPerBeat: number
+): TimelineOverviewScale {
+    const contentWidth = getTimelineHorizontalContentWidth(tracks, pixelsPerBeat);
+    return getTimelineOverviewScale({ stripWidth, contentWidth, viewportWidth, pixelsPerBeat });
+}
+
+/** One neutral shape standing on the bottom of the strip. */
+function drawShape(
+    ctx: CanvasRenderingContext2D,
+    scale: TimelineOverviewScale,
+    steps: readonly BusyTrackStep[],
+    stripHeight: number
+): void {
+    const mostBusy = steps.reduce((most, step) => Math.max(most, step.count), 0);
+    if (mostBusy === 0) {
+        return;
     }
-    for (const section of sections) {
-        if (section.endBeat > maxEndBeat) {
-            maxEndBeat = section.endBeat;
+
+    ctx.fillStyle = resolveToken(TIMELINE_OVERVIEW_PAINT.shape.token, UNSTYLED_TOKEN_COLOR);
+    ctx.globalAlpha = TIMELINE_OVERVIEW_PAINT.shape.alpha;
+    ctx.beginPath();
+    ctx.moveTo(0, stripHeight);
+    let top = stripHeight;
+    for (const step of steps) {
+        const x = getTimelineOverviewX(scale, step.beat);
+        ctx.lineTo(x, top);
+        top = stripHeight;
+        if (step.count > 0) {
+            top -= Math.max(1, (step.count / mostBusy) * SHAPE_MAX_HEIGHT);
         }
+        ctx.lineTo(x, top);
     }
-    return Math.max(MIN_PROJECT_BEATS, maxEndBeat * 1.1);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+}
+
+/** The visible range, on whole pixels so that its edge keeps its full contrast. */
+function drawViewFrame(
+    ctx: CanvasRenderingContext2D,
+    scale: TimelineOverviewScale,
+    scrollX: number,
+    stripHeight: number
+): void {
+    const frame = getTimelineOverviewFrame(scale, scrollX);
+    const left = Math.round(frame.left);
+    const width = Math.round(frame.left + frame.width) - left;
+    const color = resolveToken(TIMELINE_OVERVIEW_PAINT.frame.token, UNSTYLED_TOKEN_COLOR);
+
+    ctx.fillStyle = color;
+    ctx.globalAlpha = TIMELINE_OVERVIEW_PAINT.frame.fillAlpha;
+    ctx.fillRect(left, 0, width, stripHeight);
+    ctx.globalAlpha = 1;
+
+    if (width > 1) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(left + 0.5, 0.5, width - 1, stripHeight - 1);
+    }
 }
 
 /** Lifts each distinct colour once, however many clips carry it. */
@@ -114,9 +176,13 @@ const defaultTimelineView: TimelineViewState = {
     autoScrollEnabled: true,
 };
 
-export const TimelineMinimap = ({ height = TIMELINE_MINIMAP_DEFAULT_HEIGHT }: TimelineMinimapProps): ReactElement => {
+export const TimelineMinimap = ({
+    height = TIMELINE_MINIMAP_DEFAULT_HEIGHT,
+    controlsId,
+}: TimelineMinimapProps): ReactElement => {
     const sectionDescriptionId = useId();
-    const activeHeight = normalizeTimelineMinimapHeight(height);
+    const activeHeight = getTimelineMinimapDisplayHeight(height);
+    const isCompact = activeHeight === TIMELINE_MINIMAP_COMPACT_HEIGHT;
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
     const isDraggingRef = useRef(false);
@@ -126,6 +192,8 @@ export const TimelineMinimap = ({ height = TIMELINE_MINIMAP_DEFAULT_HEIGHT }: Ti
     const dragCleanupRef = useRef<(() => void) | null>(null);
     /** Lifted colours survive scroll redraws and are dropped when the tracks or sections change. */
     const signalColorsRef = useRef<SignalColorCache | null>(null);
+    /** The compact shape is counted when the tracks change, never on a scroll. */
+    const shapeRef = useRef<{ tracks: TrackStoreState['tracks']; steps: BusyTrackStep[] } | null>(null);
     const [canvasMetrics, setCanvasMetrics] = useState<CanvasMetrics>({ width: 0, dpr: 1 });
     const themeRevision = useThemeRevision();
 
@@ -146,8 +214,9 @@ export const TimelineMinimap = ({ height = TIMELINE_MINIMAP_DEFAULT_HEIGHT }: Ti
         defaultNumerator: transport.timeSignatureNumerator,
         defaultDenominator: transport.timeSignatureDenominator,
     };
-    const sliderMaxBeats = Math.round(getMinimapTotalBeats(tracks, sections));
     const readoutPixelsPerBeat = pixelsPerBeat > 0 && Number.isFinite(pixelsPerBeat) ? pixelsPerBeat : 12;
+    const { contentWidth } = getOverviewScale(tracks, 0, timelineViewportWidth, readoutPixelsPerBeat);
+    const sliderMaxBeats = Math.round(contentWidth / readoutPixelsPerBeat);
     const scrollStartBeat = Math.max(0, scrollX / readoutPixelsPerBeat);
     const sliderStartBeat = Math.min(sliderMaxBeats, Math.round(scrollStartBeat));
     const visibleEndBeat = scrollStartBeat + getTimelineVisibleBeats(timelineViewportWidth, readoutPixelsPerBeat);
@@ -187,6 +256,23 @@ export const TimelineMinimap = ({ height = TIMELINE_MINIMAP_DEFAULT_HEIGHT }: Ti
             return;
         }
 
+        const safePixelsPerBeat = pixelsPerBeat > 0 && Number.isFinite(pixelsPerBeat) ? pixelsPerBeat : 12;
+        const scale = getOverviewScale(tracks, canvasWidth, timelineViewportWidth, safePixelsPerBeat);
+
+        ctx.fillStyle = resolveToken(TIMELINE_OVERVIEW_PAINT.ground, UNSTYLED_TOKEN_COLOR);
+        ctx.fillRect(0, 0, canvasWidth, activeHeight);
+
+        if (isCompact) {
+            let shape = shapeRef.current;
+            if (!shape || shape.tracks !== tracks) {
+                shape = { tracks, steps: getBusyTrackSteps(tracks) };
+                shapeRef.current = shape;
+            }
+            drawShape(ctx, scale, shape.steps, activeHeight);
+            drawViewFrame(ctx, scale, scrollX, activeHeight);
+            return;
+        }
+
         let signalColors = signalColorsRef.current;
         if (!signalColors || signalColors.tracks !== tracks || signalColors.sections !== sections) {
             signalColors = { tracks, sections, lift: createSignalColorLifter() };
@@ -195,16 +281,12 @@ export const TimelineMinimap = ({ height = TIMELINE_MINIMAP_DEFAULT_HEIGHT }: Ti
 
         const trackCount = tracks.length;
 
-        const totalBeats = getMinimapTotalBeats(tracks, sections);
-        const beatsToPixels = canvasWidth / totalBeats;
+        const beatsToPixels = getTimelineOverviewX(scale, 1);
         // Two pixels more than the 11px names, so accents on capitals are not cut.
-        const sectionLabelHeight = sections.length > 0 && activeHeight >= 22 ? 13 : 0;
+        const sectionLabelHeight = sections.length > 0 ? 13 : 0;
         const contentTop = 1 + sectionLabelHeight;
         const drawableHeight = Math.max(1, activeHeight - contentTop - 1);
         const laneStep = trackCount > 0 ? drawableHeight / trackCount : drawableHeight;
-
-        ctx.fillStyle = resolveToken('--color-bg-well', UNSTYLED_TOKEN_COLOR);
-        ctx.fillRect(0, 0, canvasWidth, activeHeight);
 
         if (trackCount > 0) {
             ctx.globalAlpha = MINIMAP_CLIP_ALPHA;
@@ -268,27 +350,18 @@ export const TimelineMinimap = ({ height = TIMELINE_MINIMAP_DEFAULT_HEIGHT }: Ti
         }
         ctx.globalAlpha = 1;
 
-        const safePixelsPerBeat = pixelsPerBeat > 0 && Number.isFinite(pixelsPerBeat) ? pixelsPerBeat : 12;
-        const viewportStartPx = (scrollX / safePixelsPerBeat) * beatsToPixels;
-        const visibleBeats = getTimelineVisibleBeats(timelineViewportWidth, safePixelsPerBeat);
-        const viewportWidthPx = Math.max(VIEWPORT_MIN_WIDTH, visibleBeats * beatsToPixels);
-        const boundedViewportStart = Math.max(0, Math.min(canvasWidth, viewportStartPx));
-        const boundedViewportWidth = Math.max(0, Math.min(viewportWidthPx, canvasWidth - boundedViewportStart));
-
-        // The visible range: a barely-there wash inside a fine neutral edge.
-        const frameColor = resolveToken('--color-text-tertiary', UNSTYLED_TOKEN_COLOR);
-        ctx.fillStyle = frameColor;
-        ctx.globalAlpha = 0.04;
-        ctx.fillRect(boundedViewportStart, 0, boundedViewportWidth, activeHeight);
-
-        if (boundedViewportWidth > 1) {
-            ctx.strokeStyle = frameColor;
-            ctx.lineWidth = 1;
-            ctx.globalAlpha = 0.5;
-            ctx.strokeRect(boundedViewportStart + 0.5, 0.5, boundedViewportWidth - 1, activeHeight - 1);
-        }
-        ctx.globalAlpha = 1;
-    }, [tracks, sections, pixelsPerBeat, scrollX, timelineViewportWidth, canvasMetrics, activeHeight, themeRevision]);
+        drawViewFrame(ctx, scale, scrollX, activeHeight);
+    }, [
+        tracks,
+        sections,
+        pixelsPerBeat,
+        scrollX,
+        timelineViewportWidth,
+        canvasMetrics,
+        activeHeight,
+        isCompact,
+        themeRevision,
+    ]);
 
     useLayoutEffect(() => {
         const container = containerRef.current;
@@ -354,21 +427,11 @@ export const TimelineMinimap = ({ height = TIMELINE_MINIMAP_DEFAULT_HEIGHT }: Ti
         };
     }, []);
 
-    const getMinimapMetrics = () => {
-        const container = containerRef.current;
-        if (!container) {
-            return null;
-        }
+    /** Measured on each use, so a resize during a drag is computed against current geometry. */
+    const measureStrip = (container: HTMLDivElement) => {
         const rect = container.getBoundingClientRect();
-        const canvasWidth = rect.width;
-
-        const totalBeats = getMinimapTotalBeats(tracks, sections);
-        const beatsToPixels = canvasWidth / totalBeats;
-        const visibleBeats = getTimelineVisibleBeats(timelineViewportWidth, pixelsPerBeat);
-        const viewportWidthPx = Math.max(VIEWPORT_MIN_WIDTH, visibleBeats * beatsToPixels);
-        const viewportStartPx = (scrollX / pixelsPerBeat) * beatsToPixels;
-
-        return { canvasWidth, totalBeats, visibleBeats, beatsToPixels, viewportWidthPx, viewportStartPx };
+        const scale = getOverviewScale(tracks, rect.width, timelineViewportWidth, readoutPixelsPerBeat);
+        return { left: rect.left, scale };
     };
 
     const handleMouseDown = (event: MouseEvent<HTMLDivElement>) => {
@@ -377,8 +440,8 @@ export const TimelineMinimap = ({ height = TIMELINE_MINIMAP_DEFAULT_HEIGHT }: Ti
         }
         event.preventDefault();
 
-        const metrics = getMinimapMetrics();
-        if (!metrics) {
+        const container = containerRef.current;
+        if (!container) {
             return;
         }
 
@@ -386,48 +449,32 @@ export const TimelineMinimap = ({ height = TIMELINE_MINIMAP_DEFAULT_HEIGHT }: Ti
             setTimelineMinimapAutoScroll(false);
         }
 
-        const rect = containerRef.current!.getBoundingClientRect();
-        const clickX = event.clientX - rect.left;
-        const { viewportStartPx, viewportWidthPx, beatsToPixels } = metrics;
+        const strip = measureStrip(container);
+        const clickX = event.clientX - strip.left;
+        const frame = getTimelineOverviewFrame(strip.scale, scrollX);
 
-        let dragOffsetInMinimapPx: number;
-
-        if (clickX >= viewportStartPx && clickX <= viewportStartPx + viewportWidthPx) {
-            // Click inside viewport — drag from current offset within it
-            dragOffsetInMinimapPx = clickX - viewportStartPx;
-        } else {
-            // Click outside viewport — jump to center on that point
-            const visibleBeats = metrics.visibleBeats;
-            const clickedBeat = clickX / beatsToPixels;
-            const targetBeat = Math.max(0, clickedBeat - visibleBeats / 2);
-            const newScrollX = targetBeat * pixelsPerBeat;
-            setTimelineMinimapScrollX(newScrollX);
-            // After jump, the viewport starts at newScrollX in minimap coords
-            dragOffsetInMinimapPx = clickX - (newScrollX / pixelsPerBeat) * beatsToPixels;
+        // Inside the frame the drag keeps hold of the clicked point. Outside it, the frame jumps
+        // to centre there, and the drag holds it from where it really landed.
+        let frameLeft = frame.left;
+        if (clickX < frame.left || clickX > frame.left + frame.width) {
+            frameLeft = getTimelineOverviewJumpLeft(strip.scale, clickX);
+            setTimelineMinimapScrollX(getTimelineOverviewScrollX(strip.scale, frameLeft));
         }
 
         isDraggingRef.current = true;
-        dragOffsetRef.current = dragOffsetInMinimapPx;
+        dragOffsetRef.current = clickX - frameLeft;
 
         const handleMouseMove = (moveEvent: globalThis.MouseEvent) => {
             if (!isDraggingRef.current) {
                 return;
             }
-            const container = containerRef.current;
-            if (!container) {
+            const currentContainer = containerRef.current;
+            if (!currentContainer) {
                 return;
             }
-            const currentMetrics = getMinimapMetrics();
-            if (!currentMetrics) {
-                return;
-            }
-            // Re-read the rect each move so a remount/resize mid-drag computes
-            // against current geometry rather than the rect captured on mousedown.
-            const currentRect = container.getBoundingClientRect();
-            const moveX = moveEvent.clientX - currentRect.left;
-            const newViewportStartPx = moveX - dragOffsetRef.current;
-            const targetScrollX = Math.max(0, (newViewportStartPx / currentMetrics.beatsToPixels) * pixelsPerBeat);
-            setTimelineMinimapScrollX(targetScrollX);
+            const current = measureStrip(currentContainer);
+            const newFrameLeft = moveEvent.clientX - current.left - dragOffsetRef.current;
+            setTimelineMinimapScrollX(getTimelineOverviewScrollX(current.scale, newFrameLeft));
         };
 
         const detachListeners = () => {
@@ -447,6 +494,10 @@ export const TimelineMinimap = ({ height = TIMELINE_MINIMAP_DEFAULT_HEIGHT }: Ti
     };
 
     const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+        // A modified key belongs to the window shortcut layer.
+        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+            return;
+        }
         // Keys can arrive faster than React re-renders (held auto-repeat), so each step
         // starts from the store's current scroll, not the render-time closure value.
         const {
@@ -477,7 +528,7 @@ export const TimelineMinimap = ({ height = TIMELINE_MINIMAP_DEFAULT_HEIGHT }: Ti
                 targetScrollX = 0;
                 break;
             case 'End':
-                targetScrollX = sliderMaxBeats * currentPixelsPerBeat;
+                targetScrollX = getOverviewScale(tracks, 0, currentViewportWidth, currentPixelsPerBeat).contentWidth;
                 break;
             default:
                 return;
@@ -496,7 +547,8 @@ export const TimelineMinimap = ({ height = TIMELINE_MINIMAP_DEFAULT_HEIGHT }: Ti
             <TimelineChromeSurface
                 tone="subtle"
                 ref={containerRef}
-                className="cursor-pointer"
+                // No bottom border: it would cut the view frame's lower edge.
+                className="group cursor-pointer border-b-0 outline-none"
                 style={{ height: activeHeight }}
                 onMouseDown={handleMouseDown}
                 onKeyDown={handleKeyDown}
@@ -505,12 +557,19 @@ export const TimelineMinimap = ({ height = TIMELINE_MINIMAP_DEFAULT_HEIGHT }: Ti
                 aria-describedby={sectionDescriptionId}
                 data-testid="timeline-minimap"
                 role="slider"
+                aria-controls={controlsId}
                 aria-valuemin={0}
                 aria-valuemax={sliderMaxBeats}
                 aria-valuenow={sliderStartBeat}
                 aria-valuetext={`Bars ${sliderStartBar} to ${sliderEndBar}`}
             >
                 <canvas ref={canvasRef} className="absolute inset-0" style={{ width: '100%', height: activeHeight }} />
+                {/* Over the canvas and inside the strip, so nothing paints over or clips it. */}
+                <span
+                    aria-hidden="true"
+                    data-testid="timeline-minimap-focus-outline"
+                    className="pointer-events-none absolute inset-0 hidden ring-1 ring-inset ring-border-focus group-focus-visible:block"
+                />
             </TimelineChromeSurface>
             <span id={sectionDescriptionId} className="sr-only">
                 {sectionDescriptions ? `Sections: ${sectionDescriptions}` : 'No sections.'}

@@ -36,6 +36,32 @@ export const ArrangeTimelineColumn = ({
     chordPicker,
 }: ArrangeTimelineColumnProps): ReactElement => {
     const { workspace } = layout;
+    // One strip under the canvas: the overview, or the plain scrollbar while the overview is off.
+    let scrollStrip: ReactElement;
+    if (state.showMinimap) {
+        scrollStrip = (
+            <div className="relative shrink-0" style={{ height: state.minimapHeight }}>
+                <TimelineMinimap height={state.activeMinimapHeight} controlsId={layout.timelineColumnId} />
+                <TimelineMinimapResizeHandle
+                    height={state.activeMinimapHeight}
+                    persistedHeight={state.persistedMinimapHeight}
+                    onPreview={state.handleMinimapResizePreview}
+                    onCommit={state.handleMinimapResizeCommit}
+                    onCancel={state.handleMinimapResizeCancel}
+                />
+            </div>
+        );
+    } else {
+        scrollStrip = (
+            <TimelineHScrollbar
+                controlsId={layout.timelineColumnId}
+                scrollX={state.scrollX}
+                pixelsPerBeat={state.pixelsPerBeat}
+                tracks={layout.tracks}
+                viewportWidth={layout.viewportWidth}
+            />
+        );
+    }
     return (
         <Stack
             grow
@@ -44,18 +70,6 @@ export const ArrangeTimelineColumn = ({
             ref={timelineContainerRef}
             style={{ minWidth: MIN_TIMELINE_COLUMN_WIDTH }}
         >
-            {state.showMinimap ? (
-                <div className="relative shrink-0" style={{ height: state.activeMinimapHeight }}>
-                    <TimelineMinimap height={state.activeMinimapHeight} />
-                    <TimelineMinimapResizeHandle
-                        height={state.activeMinimapHeight}
-                        persistedHeight={state.persistedMinimapHeight}
-                        onPreview={state.handleMinimapResizePreview}
-                        onCommit={state.handleMinimapResizeCommit}
-                        onCancel={state.handleMinimapResizeCancel}
-                    />
-                </div>
-            ) : null}
             {/* Raised, so that the header's shadow falls on the canvas. */}
             <div className="relative z-20 shrink-0 bg-timeline-header-slot shadow-(--shadow-timeline-header)">
                 <ArrangementBar pixelsPerBeat={state.pixelsPerBeat} scrollX={state.scrollX} />
@@ -71,13 +85,7 @@ export const ArrangeTimelineColumn = ({
             </div>
             <ChordTimelinePicker controller={chordPicker} />
             <TimelineSurface />
-            <TimelineHScrollbar
-                controlsId={layout.timelineColumnId}
-                scrollX={state.scrollX}
-                pixelsPerBeat={state.pixelsPerBeat}
-                tracks={layout.tracks}
-                viewportWidth={layout.viewportWidth}
-            />
+            {scrollStrip}
             {workspace.scratchPadOpen ? (
                 <ScratchPadView
                     height={workspace.scratchPadHeight}

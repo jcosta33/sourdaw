@@ -34,7 +34,7 @@ test.describe('Timeline Navigation & Editing Surface', () => {
 
     /**
      * Zoom observable: the minimap slider's aria-valuenow is the scroll position in beats,
-     * clamped to the span the minimap draws (TimelineMinimap.tsx), and zoomTimeline raises
+     * clamped to the scroll range the strip stands for (TimelineMinimap.tsx), and zoomTimeline raises
      * pixelsPerBeat while holding scrollX — so with the viewport scrolled off zero, a
      * zoom-in must shrink the recorded beat position. The first phase pins the minimap's
      * own keyboard scroll; the second pins the zoom shortcut. Polling on the value,

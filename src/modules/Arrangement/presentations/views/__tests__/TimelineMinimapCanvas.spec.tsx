@@ -7,6 +7,8 @@ import { liftSignalColor } from '#/utils/UI/signalInk';
 
 import { type ArrangementSection } from '../../../models/Marker';
 import { TimelineMinimap } from '../TimelineMinimap';
+import { TIMELINE_OVERVIEW_PAINT } from '../timelineOverviewPaint';
+import { getBusyTrackSteps } from '../timelineOverviewShape';
 
 const stores = vi.hoisted(() => ({
     trackStore: { kind: 'tracks' },
@@ -45,6 +47,12 @@ vi.mock('#/infra/store/useStore', () => ({
 vi.mock('#/utils/UI/signalInk', async (importOriginal) => {
     const original = await importOriginal<typeof import('#/utils/UI/signalInk')>();
     return { ...original, liftSignalColor: vi.fn(original.liftSignalColor) };
+});
+
+// The real shape, wrapped so a case can count how often it is computed.
+vi.mock('../timelineOverviewShape', async (importOriginal) => {
+    const original = await importOriginal<typeof import('../timelineOverviewShape')>();
+    return { ...original, getBusyTrackSteps: vi.fn(original.getBusyTrackSteps) };
 });
 
 vi.mock('#/modules/Transport/stores', async (importOriginal) => ({
@@ -227,7 +235,7 @@ describe('TimelineMinimap canvas sizing and drawing', () => {
     });
 
     it('uses added height for track density while preserving horizontal clip mapping', () => {
-        const { rerender } = render(<TimelineMinimap height={28} />);
+        const { rerender } = render(<TimelineMinimap height={29} />);
         const compactClip = context.roundRect.mock.calls.at(-1);
         if (!compactClip) {
             throw new Error('Expected a compact-height clip draw');
@@ -252,8 +260,10 @@ describe('TimelineMinimap canvas sizing and drawing', () => {
             { id: 'intro', name: 'Intro', startBeat: 0, endBeat: 16, color: '#aa3300' },
             { id: 'verse', name: 'Verse', startBeat: 16, endBeat: 32, color: '#00aa33' },
         ];
+        // Over the 256-beat range a 16-beat section is narrow; the strip is wide enough for its name.
+        cssWidth = 800;
 
-        render(<TimelineMinimap height={28} />);
+        render(<TimelineMinimap height={29} />);
 
         expect(context.fillText.mock.calls.map(([text]) => text)).toEqual(['Intro', 'Verse']);
         const clip = context.roundRect.mock.calls[0];
@@ -267,8 +277,8 @@ describe('TimelineMinimap canvas sizing and drawing', () => {
         );
     });
 
-    it('marks the visible range with a half-strength neutral edge and a faint wash', () => {
-        document.documentElement.style.setProperty('--color-text-tertiary', '#123456');
+    it('marks the visible range with a full-strength secondary-text edge and a very light fill', () => {
+        document.documentElement.style.setProperty('--color-text-secondary', '#123456');
         const paints: { style: string; alpha: number }[] = [];
         context.fillRect.mockImplementation(() => {
             paints.push({ style: context.fillStyle, alpha: context.globalAlpha });
@@ -281,13 +291,13 @@ describe('TimelineMinimap canvas sizing and drawing', () => {
             render(<TimelineMinimap height={28} />);
 
             expect(paints.slice(-2)).toEqual([
-                { style: '#123456', alpha: 0.04 },
-                { style: '#123456', alpha: 0.5 },
+                { style: '#123456', alpha: TIMELINE_OVERVIEW_PAINT.frame.fillAlpha },
+                { style: '#123456', alpha: 1 },
             ]);
         } finally {
             context.fillRect.mockReset();
             context.strokeRect.mockReset();
-            document.documentElement.style.removeProperty('--color-text-tertiary');
+            document.documentElement.style.removeProperty('--color-text-secondary');
         }
     });
 
@@ -297,13 +307,52 @@ describe('TimelineMinimap canvas sizing and drawing', () => {
 
         render(<TimelineMinimap height={28} />);
 
-        // 64-beat minimum span over 400 px is 6.25 px per beat. The timeline shows 240 px at
-        // 12 px/beat = 20 beats, so the highlight is 125 px wide, starting at beat 4 (25 px).
-        // strokeRect insets the 1 px border by half a pixel on each side.
+        // 256-beat scroll range over 400 px is 1.5625 px per beat. The timeline shows 240 px at
+        // 12 px/beat = 20 beats, so the highlight is 31.25 px wide, starting at beat 4 (6.25 px).
+        // It snaps to whole pixels (6 to 38), and strokeRect insets the 1 px border by half a pixel.
         expect(context.strokeRect).toHaveBeenCalledTimes(1);
         const [x, , width] = context.strokeRect.mock.calls[0] ?? [];
-        expect(x).toBeCloseTo(25.5, 6);
-        expect(width).toBeCloseTo(124, 6);
+        expect(x).toBeCloseTo(6.5, 6);
+        expect(width).toBeCloseTo(31, 6);
+    });
+
+    describe('at the compact height', () => {
+        it('draws only the ground, the shape of the busy tracks and the frame', () => {
+            stores.markers.sections = [{ id: 'intro', name: 'Intro', startBeat: 0, endBeat: 16, color: '#aa3300' }];
+            cssWidth = 256;
+
+            render(<TimelineMinimap height={18} />);
+
+            expect(context.roundRect).not.toHaveBeenCalled();
+            expect(context.fillText).not.toHaveBeenCalled();
+            expect(context.stroke).not.toHaveBeenCalled();
+            // One beat per pixel. The one track is busy from beat 8 to 24, 12px of the 18px strip high.
+            expect(context.lineTo.mock.calls).toEqual([
+                [8, 18],
+                [8, 6],
+                [24, 6],
+                [24, 18],
+            ]);
+            expect(context.fill).toHaveBeenCalledTimes(1);
+            expect(context.strokeRect).toHaveBeenCalledTimes(1);
+        });
+
+        it('counts the shape again only when the tracks change, never on a scroll', () => {
+            const original = stores.tracks;
+            const { rerender } = render(<TimelineMinimap height={18} />);
+            const framesBefore = context.strokeRect.mock.calls.length;
+            stores.view = { ...stores.view, scrollX: 96 };
+            rerender(<TimelineMinimap height={18} />);
+
+            expect(context.strokeRect.mock.calls.length).toBeGreaterThan(framesBefore);
+            expect(getBusyTrackSteps).toHaveBeenCalledTimes(1);
+
+            stores.tracks = { ...original, tracks: [...original.tracks] };
+            rerender(<TimelineMinimap height={18} />);
+            stores.tracks = original;
+
+            expect(getBusyTrackSteps).toHaveBeenCalledTimes(2);
+        });
     });
 
     it('resolves label color from the theme and sets the font before every measurement', () => {
@@ -312,8 +361,9 @@ describe('TimelineMinimap canvas sizing and drawing', () => {
             { id: 'intro', name: 'Intro', startBeat: 0, endBeat: 16, color: '#aa3300' },
             { id: 'verse', name: 'Verse', startBeat: 16, endBeat: 32, color: '#00aa33' },
         ];
+        cssWidth = 800;
 
-        render(<TimelineMinimap height={28} />);
+        render(<TimelineMinimap height={29} />);
 
         expect(labelFillStyles).toEqual(['#123456', '#123456']);
         const labelFont = '450 11px -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif';
@@ -335,7 +385,8 @@ describe('TimelineMinimap canvas sizing and drawing', () => {
             document.head.append(style);
             applyDocumentTheme('dark');
             stores.markers.sections = [{ id: 'intro', name: 'Intro', startBeat: 0, endBeat: 16, color: '#aa3300' }];
-            const view = render(<TimelineMinimap height={28} />);
+            cssWidth = 800;
+            const view = render(<TimelineMinimap height={29} />);
             unmount = view.unmount;
             expect(labelFillStyles.at(-1)).toBe('#eeeeee');
 
@@ -353,7 +404,7 @@ describe('TimelineMinimap canvas sizing and drawing', () => {
             expect(resolveToken('--color-text-primary', 'missing')).toBe('#111111');
             expect(labelFillStyles.at(-1)).toBe('#111111');
 
-            cssWidth = 201;
+            cssWidth = 801;
             act(() => {
                 resizeObserverHarness.callback?.([], {} as ResizeObserver);
             });
@@ -387,7 +438,7 @@ describe('TimelineMinimap canvas sizing and drawing', () => {
             color: '#778899',
         }));
 
-        render(<TimelineMinimap height={28} />);
+        render(<TimelineMinimap height={29} />);
 
         expect(context.fillText).not.toHaveBeenCalled();
         // Two boundaries per section; the view frame is the one strokeRect below.
@@ -397,11 +448,12 @@ describe('TimelineMinimap canvas sizing and drawing', () => {
 
     it('redraws labels from the current section snapshot after an edit', () => {
         stores.markers.sections = [{ id: 'intro', name: 'Intro', startBeat: 0, endBeat: 16, color: '#aa3300' }];
-        const { rerender } = render(<TimelineMinimap height={28} />);
+        cssWidth = 800;
+        const { rerender } = render(<TimelineMinimap height={29} />);
         expect(context.fillText).toHaveBeenCalledWith('Intro', expect.any(Number), expect.any(Number));
 
         stores.markers.sections = [{ id: 'intro', name: 'Opening', startBeat: 0, endBeat: 16, color: '#aa3300' }];
-        rerender(<TimelineMinimap height={28} />);
+        rerender(<TimelineMinimap height={29} />);
 
         expect(context.fillText).toHaveBeenCalledWith('Opening', expect.any(Number), expect.any(Number));
     });
@@ -415,16 +467,17 @@ describe('TimelineMinimap canvas sizing and drawing', () => {
         stores.tracks = { tracks: [{ id: 'track-1', color: '#112233', clips }], selectedTrackId: null };
 
         try {
-            const { rerender } = render(<TimelineMinimap height={28} />);
+            cssWidth = 800;
+            const { rerender } = render(<TimelineMinimap height={29} />);
             const drawnBefore = context.roundRect.mock.calls.length;
             stores.view = { ...stores.view, scrollX: 96 };
-            rerender(<TimelineMinimap height={28} />);
+            rerender(<TimelineMinimap height={29} />);
 
             expect(context.roundRect.mock.calls.length).toBeGreaterThan(drawnBefore);
             expect(vi.mocked(liftSignalColor).mock.calls).toEqual([['#445566']]);
 
             stores.tracks = { ...stores.tracks, tracks: [...stores.tracks.tracks] };
-            rerender(<TimelineMinimap height={28} />);
+            rerender(<TimelineMinimap height={29} />);
 
             expect(vi.mocked(liftSignalColor).mock.calls).toEqual([['#445566'], ['#445566']]);
         } finally {

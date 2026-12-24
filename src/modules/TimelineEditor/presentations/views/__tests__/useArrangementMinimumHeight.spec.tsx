@@ -94,12 +94,15 @@ describe('useArrangementMinimumHeight', () => {
         expect(getTimelineSurfaceMinimumHeight).toHaveBeenLastCalledWith([audioTrack], null, undefined, true);
     });
 
-    it('adds the minimap at its persisted height while it is shown', () => {
-        storeValues.set(preferencesStore, { showMinimap: true, timelineMinimapHeight: 40 });
+    it.each([
+        { stored: 40, shown: 40 },
+        { stored: 28, shown: 18 },
+    ])('reserves a stored $stored minimap as its $shown px strip, with no scrollbar', ({ stored, shown }) => {
+        storeValues.set(preferencesStore, { showMinimap: true, timelineMinimapHeight: stored });
 
         const { result } = renderHook(() => useArrangementMinimumHeight());
 
-        expect(result.current).toBe(FRAME + 22 + 18 + 40 + 64 + 10);
+        expect(result.current).toBe(FRAME + 22 + 18 + 64 + shown);
     });
 
     it('adds the chord lane and adjustment layers when present, and no row for markers', () => {
@@ -152,7 +155,7 @@ describe('useArrangementMinimumHeight', () => {
 
         const { result } = renderHook(() => useArrangementMinimumHeight());
 
-        expect(result.current).toBe(FRAME + 22 + 18 + 96 + 64 + 10);
+        expect(result.current).toBe(FRAME + 22 + 18 + 64 + 96);
     });
 
     it('ignores a minimap preview while the minimap is hidden', () => {

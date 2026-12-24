@@ -13,7 +13,7 @@ vi.mock('../Timeline/ChordTrackLane', () => ({
     CHORD_TRACK_LANE_HEIGHT: 26,
 }));
 
-const bareChrome = { adjustmentLayerCount: 0, minimapHeight: 0, hasChords: false };
+const bareChrome = { adjustmentLayerCount: 0, hasChords: false };
 
 /** The frame around the arrangement, above and below it. */
 const FRAME = 2 * 5;
@@ -25,7 +25,6 @@ describe('getArrangementChromeHeight', () => {
 
     it.each([
         ['adjustment layers', { adjustmentLayerCount: 2 }, 28 + 2 * 18],
-        ['the minimap', { minimapHeight: 48 }, 48],
         ['the chord lane', { hasChords: true }, 26],
     ])('adds the height of %s', (_name, change, added) => {
         expect(getArrangementChromeHeight({ ...bareChrome, ...change })).toBe(22 + 18 + added);
@@ -33,16 +32,18 @@ describe('getArrangementChromeHeight', () => {
 });
 
 describe('getArrangementMinimumHeight', () => {
+    const shown = { ...bareChrome, minimapHeight: null, surfaceMinimumHeight: 64, scratchPadHeight: 0 };
+
     it('is the chrome, one track row, the horizontal scrollbar strip and the frame', () => {
-        expect(getArrangementMinimumHeight({ ...bareChrome, surfaceMinimumHeight: 64, scratchPadHeight: 0 })).toBe(
-            22 + 18 + 64 + 10 + FRAME
-        );
+        expect(getArrangementMinimumHeight(shown)).toBe(22 + 18 + 64 + 10 + FRAME);
+    });
+
+    it('reserves the minimap strip in place of the scrollbar, not as well as it', () => {
+        expect(getArrangementMinimumHeight({ ...shown, minimapHeight: 48 })).toBe(22 + 18 + 64 + 48 + FRAME);
     });
 
     it('adds an open scratch pad', () => {
-        expect(getArrangementMinimumHeight({ ...bareChrome, surfaceMinimumHeight: 64, scratchPadHeight: 150 })).toBe(
-            22 + 18 + 64 + 10 + 150 + FRAME
-        );
+        expect(getArrangementMinimumHeight({ ...shown, scratchPadHeight: 150 })).toBe(22 + 18 + 64 + 10 + 150 + FRAME);
     });
 
     it('sums every optional strip with the row, the scrollbar, the pad and the frame', () => {
@@ -54,6 +55,6 @@ describe('getArrangementMinimumHeight', () => {
                 surfaceMinimumHeight: 26,
                 scratchPadHeight: 100,
             })
-        ).toBe(22 + 46 + 28 + 18 + 26 + 26 + 10 + 100 + FRAME);
+        ).toBe(22 + 46 + 18 + 26 + 26 + 28 + 100 + FRAME);
     });
 });
