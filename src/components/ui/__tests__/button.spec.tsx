@@ -181,11 +181,11 @@ describe('Button', () => {
         const button = screen.getByRole('button', { name: 'Press' });
         expect(button).toHaveClass('active:daw-key-on');
         // Ghost changes its text class; a key moves the variable its one text class reads.
-        expect(button).toHaveClass(
-            ...(variant === 'ghost'
-                ? ['text-text-secondary', 'active:text-text-primary']
-                : ['text-(--key-text)', 'active:[--key-text:var(--color-text-primary)]'])
-        );
+        let textClasses = ['text-(--key-text)', 'active:[--key-text:var(--color-text-primary)]'];
+        if (variant === 'ghost') {
+            textClasses = ['text-text-secondary', 'active:text-text-primary'];
+        }
+        expect(button).toHaveClass(...textClasses);
     });
 
     it.each(['secondary', 'ghost'] as const)(

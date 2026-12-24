@@ -18,8 +18,11 @@ const themedShadows = [...lightDeclarations.keys()].flatMap((name) =>
 
 const themedShadowClass = new RegExp(`(?<![\\w-])(?:${themedShadows.join('|')})(?![\\w-])`, 'u');
 
-const sourceFiles = readdirSync(sourceRoot, { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile() && /\.(?:css|tsx?)$/u.test(entry.name))
+const styledEntries = readdirSync(sourceRoot, { recursive: true, withFileTypes: true }).filter(
+    (entry) => entry.isFile() && /\.(?:css|tsx?)$/u.test(entry.name)
+);
+
+const sourceFiles = styledEntries
     .map((entry) => join(entry.parentPath, entry.name))
     .filter((path) => !path.includes('__tests__'));
 

@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { TooltipProvider } from '#/components/ui/tooltip';
-import { expectLatchKey } from '#/helpers/__tests__/expectLatchKey';
+import { expectedLatchKey, latchKeyPaint } from '#/helpers/__tests__/latchKeyPaint';
 import { trackStore, type Track as ProjectTrack } from '#/modules/Arrangement/stores';
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 
@@ -183,8 +183,12 @@ describe('ExpandedChannelStrip', () => {
             />
         );
 
-        expectLatchKey(screen.getByRole('button', { name: on ? 'Unmute' : 'Mute' }), { light: 'mute', on });
-        expectLatchKey(screen.getByRole('button', { name: on ? 'Unsolo' : 'Solo' }), { light: 'solo', on });
+        expect(latchKeyPaint(screen.getByRole('button', { name: on ? 'Unmute' : 'Mute' }))).toEqual(
+            expectedLatchKey({ light: 'mute', on })
+        );
+        expect(latchKeyPaint(screen.getByRole('button', { name: on ? 'Unsolo' : 'Solo' }))).toEqual(
+            expectedLatchKey({ light: 'solo', on })
+        );
     });
 
     it('renders identity, gain readout, and pan readout', () => {

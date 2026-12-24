@@ -841,7 +841,7 @@ describe('semantic light theme', () => {
 
     it('keeps the nested neutral Crust status readable in both themes', () => {
         const markup = renderToStaticMarkup(createElement(DawPluginLed, { tone: 'neutral' }, 'Clear'));
-        const neutralClasses = [...(parseActiveHtml(markup).querySelector('div')?.classList ?? [])];
+        const neutralClasses = Array.from(parseActiveHtml(markup).querySelector('div')?.classList ?? []);
         expect(neutralClasses.filter((name) => name.startsWith('bg-'))).toEqual(['bg-surface-inset']);
         expect(neutralClasses).toContain('text-text-secondary');
         expect(neutralClasses).not.toContain('text-white');
@@ -1182,7 +1182,7 @@ describe('semantic light theme', () => {
             if (chipTone === undefined) {
                 throw new Error(`Grinder uses a chip tone this case does not measure: ${tone}`);
             }
-            const { chip, foreground } = renderActiveChip(chipTone);
+            const { foreground } = renderActiveChip(chipTone);
             for (const surface of litKeySurfaces()) {
                 expect(
                     contrast(foreground.color, surface.color),
@@ -1204,7 +1204,7 @@ describe('semantic light theme', () => {
         expect(categoryChip).toContain('active={category === item}');
         expect(categoryChip).toContain('tone="amber"');
         expect(categoryChip).not.toContain('className=');
-        const { chip, foreground } = renderActiveChip('amber');
+        const { foreground } = renderActiveChip('amber');
         for (const surface of litKeySurfaces()) {
             expect(contrast(foreground.color, surface.color), surface.name).toBeGreaterThanOrEqual(4.75);
         }

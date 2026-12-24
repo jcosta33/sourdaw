@@ -425,6 +425,8 @@ export const Fader = ({
         const markValue = valueScale === 'gain' ? dbToGain(db) : db;
         return markValue >= min && markValue <= max;
     };
+    // Unity draws its own longer marks.
+    const slotMarks = DB_MARKS.filter(isScaleMarkVisible).filter((db) => scalePosition(db) !== unityPct);
 
     return (
         <div
@@ -494,16 +496,14 @@ export const Fader = ({
                 className="daw-fader-mark pointer-events-none absolute left-1/2 -translate-x-1/2 translate-y-1/2"
                 style={{ bottom: `${unityPct}%` }}
             />
-            {DB_MARKS.filter(isScaleMarkVisible)
-                .filter((db) => scalePosition(db) !== unityPct)
-                .map((db) => (
-                    <div
-                        key={db}
-                        data-role={`fader-scale-mark-${db}`}
-                        className="daw-fader-tick pointer-events-none absolute left-1/2 -translate-x-1/2 translate-y-1/2"
-                        style={{ bottom: `${scalePosition(db)}%` }}
-                    />
-                ))}
+            {slotMarks.map((db) => (
+                <div
+                    key={db}
+                    data-role={`fader-scale-mark-${db}`}
+                    className="daw-fader-tick pointer-events-none absolute left-1/2 -translate-x-1/2 translate-y-1/2"
+                    style={{ bottom: `${scalePosition(db)}%` }}
+                />
+            ))}
 
             {/* The travel the pointer and the drag map onto */}
             <div

@@ -196,9 +196,14 @@ const LAMP_FILL = 'var(--lamp, var(--color-lamp))';
 
 /** The declarations of the lit dot, outside forced colours. */
 function litDot(property: string): string {
-    const values = stylesheetRules()
-        .filter(({ selector, conditional }) => conditional.length === 0 && /aria-pressed='true'/u.test(selector))
-        .filter(({ selector }) => selector.includes('.daw-lamp') && selector.endsWith('::before'))
+    const dotRules = stylesheetRules().filter(
+        ({ selector, conditional }) =>
+            conditional.length === 0 &&
+            selector.includes("aria-pressed='true'") &&
+            selector.includes('.daw-lamp') &&
+            selector.endsWith('::before')
+    );
+    const values = dotRules
         .flatMap(({ declarations }) => declarations)
         .filter((declaration) => declaration.property === property);
     const [only, ...others] = values;
@@ -347,8 +352,8 @@ export function textColor(theme: Theme, className: string, key: Element): Painte
 
 /** Every surface on which `foreground` falls short of `minimum`, named with its measured ratio. */
 export function shortfalls(theme: Theme, foreground: Painted, surfaces: readonly Surface[], minimum: number): string[] {
-    return surfaces
-        .map((surface) => ({ surface, ratio: contrastRatio(foreground.color, surface.color) }))
+    const measured = surfaces.map((surface) => ({ surface, ratio: contrastRatio(foreground.color, surface.color) }));
+    return measured
         .filter(({ ratio }) => ratio < minimum)
         .map(({ surface, ratio }) => `${theme}: ${foreground.name} on ${surface.name} is ${ratio.toFixed(2)}:1`);
 }

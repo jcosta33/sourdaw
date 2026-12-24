@@ -15,7 +15,6 @@ import { Switch } from '#/components/ui/switch';
 import { backgroundPaint } from '../testing/backgroundPaint';
 import {
     CONTROL_FACES,
-    flatSurface,
     gradientSurfaces,
     keyTextColor,
     lampColor,
@@ -259,14 +258,15 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
         const floor = tokenColor(theme, '--color-switch-floor');
         const bulb = tokenColor(theme, '--color-lamp');
 
+        let failures: string[];
         if (theme === 'dark') {
-            expect(shortfalls(theme, bulb, [floor], 3)).toEqual([]);
-            return;
+            failures = shortfalls(theme, bulb, [floor], 3);
+        } else {
+            const socket = tokenColor(theme, '--color-lamp-seat');
+            failures = [...shortfalls(theme, socket, [floor], 3), ...shortfalls(theme, bulb, [socket], 3)];
         }
-        const socket = tokenColor(theme, '--color-lamp-seat');
 
-        expect(shortfalls(theme, socket, [floor], 3)).toEqual([]);
-        expect(shortfalls(theme, bulb, [socket], 3)).toEqual([]);
+        expect(failures).toEqual([]);
     });
 
     it.each([
