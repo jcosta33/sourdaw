@@ -36,8 +36,6 @@ const METER_ROW_MARGIN = 14;
 /** A folder row's left padding, and what each folder around it adds. */
 const FOLDER_ROW_PADDING = 12;
 const FOLDER_INDENT_STEP = 12;
-/** A lower row holds one line of controls in a narrow column, where a taller one wraps them. */
-const TWO_LINE_ROW_HEIGHT = 40;
 
 type TrackHeaderProps = {
     track: Track;
@@ -184,7 +182,6 @@ function ChannelTrackHeader({
     freezeErrorContent,
 }: ChannelHeaderState): ReactElement {
     const meterHeight = Math.max(0, Math.floor(Math.min(METER_HEIGHT, trackHeight - METER_ROW_MARGIN)));
-    const isLow = trackHeight < TWO_LINE_ROW_HEIGHT;
     const rowStyle: CSSProperties & { '--track-row-height': string } = {
         height: trackHeight,
         '--track-row-height': `${String(trackHeight)}px`,
@@ -195,11 +192,10 @@ function ChannelTrackHeader({
         <TrackContextMenu track={track}>
             <div
                 className={cn(
-                    'track-row-ground @container/track-header relative isolate flex shrink-0 cursor-pointer items-center gap-2 pr-[9px]',
+                    'track-row-ground track-row-channel @container/track-header relative isolate flex shrink-0 cursor-pointer items-center gap-2 pr-[9px]',
                     getHiddenTrackRowClass(track.hidden)
                 )}
                 data-selected={isSelected ? true : undefined}
-                data-low={isLow ? true : undefined}
                 data-track-menu-anchor
                 style={rowStyle}
             >
@@ -208,7 +204,7 @@ function ChannelTrackHeader({
                     className="track-row-strip mr-1 w-0.5 shrink-0 self-stretch @max-[139px]/track-header:mr-0"
                 />
 
-                {/* In the narrowest column this takes its gaps too, so two controls fit on a line. */}
+                {/* In a column under 140px this takes its gaps too, so the keys fit beside the name. */}
                 <div className="track-row-line flex min-w-0 flex-1 items-center self-stretch @max-[139px]/track-header:-mx-1.5">
                     <div className="track-row-name flex min-w-0 flex-1 items-center gap-1 overflow-clip [overflow-clip-margin:2px]">
                         <LevainLoadingSpinner track={track} />

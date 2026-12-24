@@ -41,7 +41,7 @@ const Slot = ({ shownAtRest, holdsMore, holdsVariation, children }: SlotProps): 
         data-rest={shownAtRest ? 'shown' : 'hidden'}
         data-more={holdsMore ? true : undefined}
         data-variation={holdsVariation ? true : undefined}
-        // Above the resize handle, which wrapped controls reach in a narrow column.
+        // Above the resize handle, which wrapped controls reach in a column too tight for one line.
         className="track-row-slot z-1 flex h-5 shrink-0 justify-center"
     >
         {children}
@@ -133,7 +133,7 @@ export const MoreSlot = ({ track }: { track: Track }): ReactElement => (
 
 /**
  * The row's secondary controls, after the name, which shortens to make room for the ones drawn.
- * In a column too narrow for one line they wrap; `main.css` keeps a row under 40px to one line there.
+ * They can wrap in a column too tight for them; `main.css` holds them to one line under 140px.
  */
 export const TrackRowActions = ({ track }: { track: Track }): ReactElement => (
     <div className="track-row-actions flex max-w-full min-w-0 flex-wrap content-center items-center justify-end">
