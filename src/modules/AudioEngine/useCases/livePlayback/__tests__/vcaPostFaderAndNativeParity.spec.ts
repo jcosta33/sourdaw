@@ -464,4 +464,91 @@ describe('VCA post-fader stage and native graph parity', () => {
         expect(reachable.has('t-post')).toBe(false);
         expect(deriveVcaMultiplier({ vcaGroupId: 'vca-1', tracks: projectTracks })).toBe(1);
     });
+
+    it.each([
+        { name: 'a VCA track is soloed', vcaSoloed: true, regularSoloed: false },
+        { name: 'a regular track is soloed', vcaSoloed: false, regularSoloed: true },
+    ] as const)(
+        'marks master strip soloSafe true on live and offline native graphs when $name even if master.soloSafe is false',
+        ({ vcaSoloed, regularSoloed }) => {
+            const master = makeTrack({
+                id: 'master',
+                name: 'Master',
+                kind: 'master',
+                outputId: 'hw_out',
+                soloSafe: false,
+            });
+            const vca = makeTrack({
+                id: 'vca-1',
+                name: 'Drums',
+                kind: 'vca',
+                soloed: vcaSoloed,
+                soloSafe: false,
+            });
+            const member = makeTrack({
+                id: 'member',
+                name: 'Kick',
+                kind: 'audio',
+                vcaGroupId: 'vca-1',
+                soloed: false,
+                soloSafe: false,
+            });
+            const regular = makeTrack({
+                id: 'regular',
+                name: 'Bass',
+                kind: 'audio',
+                soloed: regularSoloed,
+                soloSafe: false,
+            });
+            const projectTracks = [master, vca, member, regular];
+            const stripTracks = [master, member, regular];
+
+            const liveCommands = projectLiveGraphTopology({
+                stripTracks,
+                projectTracks,
+                soloGatedTrackIds: new Set(),
+                vcaMultiplierByTrackId: new Map(),
+                attachedInstanceIds: new Set(),
+                transport: { playing: false, positionSeconds: 0 },
+                monitor: 'audible',
+                masterGain: 1,
+                programme: {
+                    playbacksByStripId: new Map(),
+                    bakedStripIds: new Set(),
+                    webVoicedStripIds: new Set(),
+                    compensationDelaysByStripId: new Map(),
+                    exclusions: [],
+                },
+                inputMonitoredTrackIds: new Set(),
+            });
+
+            const offline = buildNativeOfflineGraphCommands({
+                renderableTracks: stripTracks,
+                projectTracks,
+                contributingTrackIds: new Set(['master', 'member', 'regular']),
+                soloGatedByTrackId: new Map(),
+                vcaMultiplierByTrackId: new Map(),
+            });
+
+            for (const commands of [liveCommands, offline.stripCommands]) {
+                const stripCommands = commands.filter(
+                    (c): c is Extract<AudioGraphCommand, { kind: 'create-track-strip' }> =>
+                        c.kind === 'create-track-strip'
+                );
+                const masterCmd = stripCommands.find((c) => c.trackId === 'master');
+                const memberCmd = stripCommands.find((c) => c.trackId === 'member');
+                const regularCmd = stripCommands.find((c) => c.trackId === 'regular');
+
+                expect(masterCmd).toMatchObject({
+                    kind: 'create-track-strip',
+                    trackId: 'master',
+                    state: { soloSafe: true },
+                });
+                expect(memberCmd).toBeDefined();
+                expect(memberCmd?.state.soloSafe).not.toBe(true);
+                expect(regularCmd).toBeDefined();
+                expect(regularCmd?.state.soloSafe).not.toBe(true);
+            }
+        }
+    );
 });
