@@ -132,7 +132,33 @@ describe('the Gluten preset list', () => {
         const list = renderOpenList();
         const presets = within(list).getByRole('group', { name: 'Factory presets' });
 
-        expect(presets).toHaveClass('grid-cols-[minmax(0,1fr)_8.5rem_4.5rem]', '[scrollbar-gutter:stable]');
+        expect(presets).toHaveClass(
+            'grid-cols-[minmax(0,calc(min(100%,100cqi)-8.5rem-4.5rem-1.5rem))_8.5rem_4.5rem]',
+            '[scrollbar-gutter:stable]'
+        );
+    });
+
+    it('takes the list to the popover edge and measures the row tracks against the popover', () => {
+        const list = renderOpenList();
+
+        expect(list).toHaveClass('@container', 'p-2');
+        expect(within(list).getByRole('group', { name: 'Factory presets' })).toHaveClass('-mr-2');
+    });
+
+    it('brightens the name of a row that is not chosen while the pointer is over the row', () => {
+        const list = renderOpenList('Gentle Glue');
+        const idle = row(list, /Bus Glue/);
+        const chosen = row(list, /Gentle Glue/);
+
+        expect(idle).toHaveClass('group/preset-row');
+        expect(idle.firstElementChild).toHaveClass('group-hover/preset-row:text-text-primary');
+        expect(chosen.firstElementChild).not.toHaveClass('group-hover/preset-row:text-text-primary');
+    });
+
+    it('gives a name its full text to show where it is cut off', () => {
+        const list = renderOpenList();
+
+        expect(row(list, /Gentle Glue/).firstElementChild).toHaveAttribute('title', 'Gentle Glue');
     });
 
     it('keeps the count the same width, right-aligned in tabular figures, as it changes', () => {

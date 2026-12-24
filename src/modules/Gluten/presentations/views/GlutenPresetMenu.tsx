@@ -51,7 +51,8 @@ function filterPresets(search: string, category: string): GlutenPreset[] {
 type PresetRowProps = { deviceId: string; preset: GlutenPreset; current: boolean };
 
 const PresetRow = ({ deviceId, preset, current }: PresetRowProps): ReactElement => {
-    const nameTone = current ? 'text-text-primary' : 'text-text-secondary';
+    // The name has its own colour, so the row's hover colour cannot reach it.
+    const nameTone = current ? 'text-text-primary' : 'text-text-secondary group-hover/preset-row:text-text-primary';
 
     return (
         <Button
@@ -60,12 +61,14 @@ const PresetRow = ({ deviceId, preset, current }: PresetRowProps): ReactElement 
             variant="row"
             size="sm"
             aria-pressed={current}
-            className="col-span-3 grid grid-cols-subgrid gap-x-3"
+            className="group/preset-row col-span-3 grid grid-cols-subgrid gap-x-3"
             onClick={() => {
                 void selectGlutenFactoryPreset(deviceId, preset.id);
             }}
         >
-            <span className={cn('truncate', nameTone)}>{preset.name}</span>
+            <span className={cn('truncate', nameTone)} title={preset.name}>
+                {preset.name}
+            </span>
             <span className="whitespace-nowrap text-text-tertiary">{describePreset(preset.patch)}</span>
             <span className="capitalize text-text-tertiary">{preset.category}</span>
         </Button>
@@ -90,7 +93,7 @@ export const GlutenPresetMenu = ({ deviceId, presetName }: { deviceId: string; p
             <PopoverContent
                 aria-label="Gluten presets"
                 align="start"
-                className="flex max-h-[min(30rem,var(--radix-popover-content-available-height))] w-[26rem] flex-col gap-2 overflow-hidden"
+                className="@container flex max-h-[min(30rem,var(--radix-popover-content-available-height))] w-[26rem] flex-col gap-2 overflow-hidden"
                 onEscapeKeyDown={(event) => {
                     // A search field with text takes this Escape to clear itself; the list stays. A held key's
                     // repeats do nothing more, so one press never also closes the list.
@@ -127,10 +130,13 @@ export const GlutenPresetMenu = ({ deviceId, presetName }: { deviceId: string; p
                     ))}
                 </DawKeySlot>
                 {filteredPresets.length > 0 ? (
+                    // The list reaches the popover's right edge, so a scrollbar's reserved space takes the place of
+                    // the padding. The tracks stop at the popover's inner width, which keeps rows off the edge
+                    // where a scrollbar reserves nothing.
                     <div
                         role="group"
                         aria-label="Factory presets"
-                        className="relative grid min-h-0 grid-cols-[minmax(0,1fr)_8.5rem_4.5rem] content-start gap-x-3 overflow-y-auto [scrollbar-gutter:stable]"
+                        className="relative -mr-2 grid min-h-0 grid-cols-[minmax(0,calc(min(100%,100cqi)-8.5rem-4.5rem-1.5rem))_8.5rem_4.5rem] content-start gap-x-3 overflow-y-auto [scrollbar-gutter:stable]"
                     >
                         {filteredPresets.map((preset) => (
                             <PresetRow
