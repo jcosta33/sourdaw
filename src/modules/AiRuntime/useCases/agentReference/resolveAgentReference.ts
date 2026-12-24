@@ -14,6 +14,7 @@ import { getAgentReferenceCandidates, type AgentReferenceCandidate } from './get
 import { getBestAgentReferenceNameRanges } from './getBestAgentReferenceNameRanges';
 import { LEVEL_DIRECTION_WORDS } from './groundingStrategies/classifyPromptDecibelFigures';
 import { escapeRegExp } from './groundingStrategies/escapeRegExp';
+import { kindNounFitsTrack } from './groundingStrategies/kindNounFitsTrack';
 import { parsePromptNumberValue } from './groundingStrategies/parsePromptNumberValue';
 import { hasExplicitClipSelection } from './hasExplicitClipSelection';
 import { hasExplicitTrackSelection } from './hasExplicitTrackSelection';
@@ -21,6 +22,7 @@ import { type AgentReferenceCapability } from './isAgentReferenceCapabilityCandi
 import { levenshteinDistance } from './levenshteinDistance';
 import { listAgentReferenceCandidateNames } from './listAgentReferenceCandidateNames';
 import { normalizeAgentReferenceText } from './normalizeAgentReferenceText';
+import { KIND_OBJECT } from './protectionObjectForms';
 import { resolveTrackOwnerReference } from './resolveTrackOwnerReference';
 
 type AppActionRisk = ReturnType<typeof getAppActionExecutionPolicy>['risk'];
@@ -513,6 +515,102 @@ function readNameEvidence(
     return evidenceById;
 }
 
+const PRECEDING_KIND_NOUN_PATTERN = /(?<![\p{L}\p{M}\p{N}])([\p{L}\p{N}]+)[ \t]+$/u;
+const FOLLOWING_KIND_NOUN_PATTERN = /^[ \t]+([\p{L}\p{N}]+)(?![\p{L}\p{M}\p{N}])/u;
+
+function getAdjacentKindNouns(prompt: string, span: AgentReferenceNameSpan): string[] {
+    const nouns: string[] = [];
+    const preceding = PRECEDING_KIND_NOUN_PATTERN.exec(prompt.slice(0, span.start))?.[1]?.toLocaleLowerCase();
+    if (preceding !== undefined && Object.hasOwn(KIND_OBJECT, preceding)) {
+        nouns.push(preceding);
+    }
+    const following = FOLLOWING_KIND_NOUN_PATTERN.exec(prompt.slice(span.end))?.[1]?.toLocaleLowerCase();
+    if (following !== undefined && Object.hasOwn(KIND_OBJECT, following)) {
+        nouns.push(following);
+    }
+    return nouns;
+}
+
+function disambiguatingKindNounFitsTrack(kindNoun: string, track: ProjectContext['tracks'][number]): boolean {
+    if (KIND_OBJECT[kindNoun] === 'track') {
+        return track.kind !== 'vca';
+    }
+    return kindNounFitsTrack(kindNoun, track);
+}
+
+function collectKindNounFittedTrackIds(input: {
+    prompt: string;
+    matchingCandidates: readonly AgentReferenceCandidate[];
+    tracksById: ReadonlyMap<string, ProjectContext['tracks'][number]>;
+    candidateNames: readonly string[];
+    forms: AgentReferenceNameForms;
+}): { fittedIds: string[]; sawKindNoun: boolean } {
+    const { prompt, matchingCandidates, tracksById, candidateNames, forms } = input;
+    const fittedIds: string[] = [];
+    let sawKindNoun = false;
+
+    for (const candidate of matchingCandidates) {
+        const track = tracksById.get(candidate.id);
+        if (!track) {
+            continue;
+        }
+        const adjacentKindNouns = findCandidateNameSpans(prompt, candidate, forms, candidateNames).flatMap((span) =>
+            getAdjacentKindNouns(prompt, span)
+        );
+        if (adjacentKindNouns.length === 0) {
+            continue;
+        }
+        sawKindNoun = true;
+        if (adjacentKindNouns.some((kindNoun) => disambiguatingKindNounFitsTrack(kindNoun, track))) {
+            fittedIds.push(candidate.id);
+        }
+    }
+
+    return { fittedIds, sawKindNoun };
+}
+
+/**
+ * When multiple track candidates share an exact-name match, a kind noun directly adjacent to the
+ * matched name span ("Strings VCA", "group Drums", "Strings track") narrows the collision to the
+ * matching track kind. Kind nouns inside a candidate's own name never trigger disambiguation.
+ */
+function narrowAmbiguousTracksByKindNoun(input: {
+    prompt: string;
+    capability: AgentReferenceCapability;
+    context: ProjectContext;
+    candidates: readonly AgentReferenceCandidate[];
+    evidenceById: Map<string, AgentReferenceEvidence>;
+    forms: AgentReferenceNameForms;
+}): void {
+    const { prompt, capability, context, candidates, evidenceById, forms } = input;
+    if (evidenceById.size <= 1 || getAgentReferenceCapabilityKind(capability) !== 'track') {
+        return;
+    }
+    const matchingCandidates = candidates.filter((candidate) => evidenceById.has(candidate.id));
+    if (matchingCandidates.some((candidate) => evidenceById.get(candidate.id) !== 'exact-name')) {
+        return;
+    }
+
+    const tracksById = new Map(context.tracks.map((track) => [track.id, track]));
+    const { fittedIds, sawKindNoun } = collectKindNounFittedTrackIds({
+        prompt,
+        matchingCandidates,
+        tracksById,
+        candidateNames: getCandidateNames(candidates),
+        forms,
+    });
+
+    if (!sawKindNoun || fittedIds.length === 0 || fittedIds.length >= evidenceById.size) {
+        return;
+    }
+    const fittedIdSet = new Set(fittedIds);
+    for (const candidateId of [...evidenceById.keys()]) {
+        if (!fittedIdSet.has(candidateId)) {
+            evidenceById.delete(candidateId);
+        }
+    }
+}
+
 export function resolveAgentReference(input: ResolveAgentReferenceInput): ResolveAgentReferenceResult {
     const excludedIds = new Set(input.excludedIds ?? []);
     const readsSelection = input.naming === undefined;
@@ -540,7 +638,16 @@ export function resolveAgentReference(input: ResolveAgentReferenceInput): Resolv
             candidates = candidates.filter((candidate) => candidate.id === selectedReferenceId);
         }
     }
-    const evidenceById = readNameEvidence(input.prompt, input.capability, candidates, input.naming ?? 'exact');
+    const forms = input.naming ?? 'exact';
+    const evidenceById = readNameEvidence(input.prompt, input.capability, candidates, forms);
+    narrowAmbiguousTracksByKindNoun({
+        prompt: input.prompt,
+        capability: input.capability,
+        context: input.context,
+        candidates,
+        evidenceById,
+        forms,
+    });
     if (selectedReferenceId !== null && selectedReferenceId !== undefined) {
         const selected = candidates.find((candidate) => candidate.id === selectedReferenceId);
         if (selected && !evidenceById.has(selected.id)) {

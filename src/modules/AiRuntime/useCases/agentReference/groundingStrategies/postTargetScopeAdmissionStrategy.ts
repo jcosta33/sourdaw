@@ -128,11 +128,11 @@ const universalClearSolosIntentPhrases: ReadonlySet<string> = new Set([
     'unsolo everything',
 ]);
 
-function promptHasForeignControlIntent(text: string): boolean {
+function promptHasForeignControlIntent(text: string, excludedActionType: PostTargetScopeActionName): boolean {
     const catalog = getExecutableAppActionGroundingCatalog();
     const normalized = ` ${normalizePromptText(text)} `;
     return catalog.some((entry) => {
-        if (entry.actionType === 'clearSolos') {
+        if (entry.actionType === excludedActionType) {
             return false;
         }
         return entry.intentPhrases.some((phrase) => {
@@ -155,23 +155,33 @@ function getPromptSegments(prompt: string): string[] {
         .filter((segment) => segment.length > 0);
 }
 
-function getClearSolosFollowingNoIntentText(prompt: string, actionScope: PostTargetActionScope): string {
+function getFollowingNoIntentText(
+    prompt: string,
+    actionScope: PostTargetActionScope,
+    excludedActionType: PostTargetScopeActionName,
+    stopOnUnrelatedMuteContinuation: boolean
+): string {
     const segments = getPromptSegments(prompt);
     if (segments.length === 0) {
         return '';
     }
-    const startIndex = segments.findIndex(
-        (segment) =>
-            segment === actionScope.text.trim() ||
+    let startIndex = segments.findIndex((segment) => segment === actionScope.text.trim());
+    if (startIndex < 0) {
+        startIndex = segments.findIndex((segment) =>
             normalizePromptText(segment).includes(normalizePromptText(actionScope.matchedIntentPhrase))
-    );
+        );
+    }
     if (startIndex < 0) {
         return '';
     }
     let endIndex = startIndex;
     for (let index = startIndex + 1; index < segments.length; index += 1) {
         const segment = segments[index];
-        if (!segment || promptHasForeignControlIntent(segment) || isUnrelatedMuteContinuation(segment)) {
+        if (
+            !segment ||
+            promptHasForeignControlIntent(segment, excludedActionType) ||
+            (stopOnUnrelatedMuteContinuation && isUnrelatedMuteContinuation(segment))
+        ) {
             break;
         }
         endIndex = index;
@@ -198,7 +208,7 @@ function getClearSolosFollowingNoIntentText(prompt: string, actionScope: PostTar
 }
 
 function getClearSolosRestrictionScanText(prompt: string, actionScope: PostTargetActionScope): string {
-    const followingText = getClearSolosFollowingNoIntentText(prompt, actionScope);
+    const followingText = getFollowingNoIntentText(prompt, actionScope, 'clearSolos', true);
     if (followingText.length === 0) {
         return actionScope.text;
     }
@@ -235,6 +245,21 @@ function isUniversalClearSolosScope(
     return !trackReferences.some((reference) =>
         hasReferenceOutsideMatchedIntent(scanText, actionScope.matchedIntentPhrase, reference)
     );
+}
+
+function getSetTrackVcaUnassignScanText(
+    prompt: string,
+    actionScope: PostTargetActionScope,
+    plannedActionNames: readonly string[]
+): string {
+    if (plannedActionNames.length === 1) {
+        return prompt;
+    }
+    const followingText = getFollowingNoIntentText(prompt, actionScope, 'setTrackVca', false);
+    if (followingText.length === 0) {
+        return actionScope.text;
+    }
+    return followingText;
 }
 
 function validateSetTrackVcaUnassignGroupEvidence(
@@ -341,12 +366,12 @@ export const postTargetScopeAdmissionStrategyDefinitions = [
     },
     {
         name: 'setTrackVca',
-        transform: ({ actionScope, context, groundedArguments }) =>
+        transform: ({ actionScope, context, groundedArguments, plannedActionNames, prompt }) =>
             validateSetTrackVcaUnassignGroupEvidence(
                 groundedArguments.trackId,
                 groundedArguments.vcaTrackId,
                 context,
-                actionScope.text
+                getSetTrackVcaUnassignScanText(prompt, actionScope, plannedActionNames)
             ),
     },
     { name: 'quantizeNotes', transform: midiWholeClipStrategy },
