@@ -11,17 +11,17 @@ export type StartFaderDrag = (event: ReactPointerEvent<HTMLElement>, grab: Fader
 
 /** One drag at a time for a set of faders: a new press, or the set leaving the screen, ends the last. */
 export function useFaderDrag(): StartFaderDrag {
-    const activeDragCleanup = useRef<(() => void) | null>(null);
+    const activeDragCleanupRef = useRef<(() => void) | null>(null);
 
     useEffect(
         () => () => {
-            activeDragCleanup.current?.();
+            activeDragCleanupRef.current?.();
         },
         []
     );
 
     return (event, { volume, onVolume }) => {
-        activeDragCleanup.current?.();
+        activeDragCleanupRef.current?.();
         const fader = event.currentTarget;
         // The cap is the fader's only child, so a press on anything but the fader itself took hold of the cap.
         const tookCap = event.target !== fader;
@@ -40,11 +40,11 @@ export function useFaderDrag(): StartFaderDrag {
             document.removeEventListener('pointerup', release);
             document.removeEventListener('pointercancel', release);
             window.removeEventListener('blur', release);
-            if (activeDragCleanup.current === release) {
-                activeDragCleanup.current = null;
+            if (activeDragCleanupRef.current === release) {
+                activeDragCleanupRef.current = null;
             }
         };
-        activeDragCleanup.current = release;
+        activeDragCleanupRef.current = release;
         document.addEventListener('pointermove', onMove);
         document.addEventListener('pointerup', release);
         document.addEventListener('pointercancel', release);
