@@ -4,6 +4,8 @@ import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 import { beginDragGesture, isPlainEscapePress } from '#/utils/UI/activeDragGesture';
 
+import { formatPercent } from './knobValueText';
+
 type XYPadProps = {
     /** Accessible name of the pad. */
     name: string;
@@ -203,7 +205,7 @@ export const XYPad = ({
         }
     }
 
-    const sentence = `${xLabel} ${Math.round(xValue * 100)}%, ${yLabel} ${Math.round(yValue * 100)}%`;
+    const sentence = `${xLabel} ${formatPercent(xValue)}, ${yLabel} ${formatPercent(yValue)}`;
     const puckLeft = `${xValue * 100}%`;
     const puckTop = `${(1 - yValue) * 100}%`;
 

@@ -9,6 +9,8 @@ import { cn } from '#/utils/Styles/cn';
 
 import { MACRO_LABELS } from '../../models/FermenterPatch';
 
+import { formatPercent, speakPercent } from './knobValueText';
+
 type MacroStripProps = {
     values: readonly number[];
     dragged?: readonly number[];
@@ -27,11 +29,6 @@ const VALUE_CLASS_NAME =
     'pointer-events-none col-start-1 row-start-1 font-mono text-[11px] leading-[15px] tabular-nums text-text-primary opacity-0 group-has-[[role=slider]:is(:hover,:focus-visible,[data-dragging])]/macro:opacity-100 group-data-[pad-dragging]/macro:opacity-100 peer-hover:opacity-0! peer-focus-visible:opacity-0!';
 const CHOSEN_CLASS_NAME =
     'daw-forced-on bg-choice-fill shadow-[inset_0_1px_var(--color-light-edge),inset_0_-2px_var(--color-accent-lavender)]';
-
-/** Spoken to a decimal, so that a Shift step, a thousandth of the range, is heard; the printed value stays whole. */
-function speakPercent(value: number): string {
-    return `${Number((value * 100).toFixed(1))}%`;
-}
 
 function revealMacroUnit(unit: HTMLElement | null): void {
     unit?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -60,7 +57,7 @@ export const MacroStrip = ({
         <div ref={stripRef} className="grid w-full grid-cols-4 gap-y-2">
             {MACRO_LABELS.map((label, index) => {
                 const value = values[index] ?? 0.5;
-                const percent = `${Math.round(value * 100)}%`;
+                const percent = formatPercent(value);
                 const isChosen = index === chosen;
 
                 return (
