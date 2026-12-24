@@ -120,6 +120,13 @@ describe('GlutenPanel', () => {
         ]);
     });
 
+    it('reads the knee as a width without a sign, and the threshold as a level', () => {
+        render(<GlutenPanel deviceId={DEVICE_ID} />);
+
+        expect(screen.getByRole('slider', { name: 'Knee' })).toHaveAttribute('aria-valuetext', '6.0 dB');
+        expect(screen.getByRole('slider', { name: 'Threshold' })).toHaveAttribute('aria-valuetext', '−18.0 dB');
+    });
+
     it.each([
         ['Threshold', 'threshold', 0.5],
         ['Ratio', 'ratio', 0.5],

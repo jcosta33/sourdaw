@@ -21,6 +21,11 @@ export function formatValue(value: number, unit?: string): string {
         return `${value > 0 ? '+' : ''}${value.toFixed(1).replace('-', '−')} dB`;
     }
 
+    // A span of dB, such as the knee, is not a level above or below zero, so it takes no sign.
+    if (unit === 'dB-width') {
+        return `${value.toFixed(1)} dB`;
+    }
+
     if (unit === ':1') {
         if (value >= 20) {
             return '∞:1';

@@ -1,5 +1,7 @@
 import { type ReactElement, type ReactNode } from 'react';
 
+import { cn } from '#/utils/Styles/cn';
+
 import {
     CURVE_MAX_DB,
     CURVE_MIN_DB,
@@ -100,7 +102,8 @@ export const GlutenCurve = ({ settings, onThresholdChange, children }: GlutenCur
                 viewBox={`0 0 ${CURVE_SIZE} ${CURVE_SIZE}`}
                 role="img"
                 aria-label="Gluten compressor transfer curve"
-                className="block size-full select-none"
+                // The drag is sideways, so a vertical swipe on the curve still scrolls the workspace.
+                className={cn('block size-full select-none', onThresholdChange && 'touch-pan-y')}
                 style={{ cursor: onThresholdChange ? 'grab' : undefined }}
                 {...dragHandlers}
             >

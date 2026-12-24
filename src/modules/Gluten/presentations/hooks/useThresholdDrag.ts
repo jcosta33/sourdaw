@@ -1,14 +1,19 @@
-import { type PointerEvent, useRef } from 'react';
+import { type PointerEvent, useEffect, useRef } from 'react';
 
 import { CURVE_MAX_DB, CURVE_MIN_DB, CURVE_SIZE, curveX } from '../helpers/glutenTransferCurve';
+
+type ThresholdChange = (value: number, isTransient: boolean) => void;
 
 type ThresholdDrag = {
     pointerId: number;
     startX: number;
-    /** The threshold before the press, which a cancelled drag puts back. */
+    /** The threshold before the press, which an abandoned drag puts back. */
     threshold: number;
     /** The level the line has at `startX`, which the drag moves it from. */
     anchor: number;
+    /** The last level previewed, or null while the drag has previewed none. */
+    previewed: number | null;
+    change: ThresholdChange;
 };
 
 /** How far either side of the threshold line a press takes hold of it, in screen pixels. */
@@ -31,26 +36,39 @@ function levelUnderPointer(event: PointerEvent<SVGSVGElement>): number {
     return clampToCurve(CURVE_MIN_DB + ((event.clientX - rect.left) / rect.width) * RANGE_DB);
 }
 
+function preview(drag: ThresholdDrag, level: number): void {
+    if (level === (drag.previewed ?? drag.threshold)) {
+        return;
+    }
+    drag.previewed = level;
+    drag.change(level, true);
+}
+
+function putBack(drag: ThresholdDrag): void {
+    if (drag.previewed !== null && drag.previewed !== drag.threshold) {
+        drag.change(drag.threshold, true);
+    }
+}
+
 /**
  * Moving the threshold by pointer on the curve, sideways only. A press on the line takes hold of it; a
  * press elsewhere brings the line under the pointer first. `onThresholdChange` follows `RotaryKnob`'s
  * contract: transient while the pointer moves, then one settled value, so a press and its drag are one
- * undo entry. A cancelled drag puts the old value back.
+ * undo entry. A drag that is cancelled, or whose curve goes away, puts the old value back.
  */
-export function useThresholdDrag(
-    threshold: number,
-    onThresholdChange: ((value: number, isTransient: boolean) => void) | undefined
-) {
+export function useThresholdDrag(threshold: number, onThresholdChange: ThresholdChange | undefined) {
     const drag = useRef<ThresholdDrag | null>(null);
-    const draggedThreshold = useRef<number | null>(null);
 
-    function preview(active: ThresholdDrag, next: number): void {
-        if (next === (draggedThreshold.current ?? active.threshold)) {
-            return;
-        }
-        draggedThreshold.current = next;
-        onThresholdChange?.(next, true);
-    }
+    // A panel closed mid-drag sends no pointer event, and the engine would keep a value the song does not have.
+    useEffect(
+        () => () => {
+            if (drag.current) {
+                putBack(drag.current);
+                drag.current = null;
+            }
+        },
+        []
+    );
 
     function onPointerDown(event: PointerEvent<SVGSVGElement>): void {
         const { width } = event.currentTarget.getBoundingClientRect();
@@ -59,12 +77,11 @@ export function useThresholdDrag(
         }
 
         const anchor = isOnThresholdLine(event, threshold) ? threshold : levelUnderPointer(event);
-        const active = { pointerId: event.pointerId, startX: event.clientX, threshold, anchor };
-        drag.current = active;
-        draggedThreshold.current = null;
-        event.currentTarget.setPointerCapture(event.pointerId);
+        const { pointerId, clientX: startX } = event;
+        drag.current = { pointerId, startX, threshold, anchor, previewed: null, change: onThresholdChange };
+        event.currentTarget.setPointerCapture(pointerId);
         event.currentTarget.style.cursor = 'ew-resize';
-        preview(active, anchor);
+        preview(drag.current, anchor);
     }
 
     function onPointerMove(event: PointerEvent<SVGSVGElement>): void {
@@ -89,17 +106,13 @@ export function useThresholdDrag(
         if (!active || active.pointerId !== event.pointerId) {
             return;
         }
-        const settled = draggedThreshold.current;
+        const settled = active.previewed ?? active.threshold;
         drag.current = null;
-        draggedThreshold.current = null;
-        event.currentTarget.style.cursor = isOnThresholdLine(event, settled ?? active.threshold) ? 'ew-resize' : 'grab';
-        if (settled === null || settled === active.threshold) {
-            return;
-        }
-        if (event.type === 'pointerup') {
-            onThresholdChange?.(settled, false);
-        } else {
-            onThresholdChange?.(active.threshold, true);
+        event.currentTarget.style.cursor = isOnThresholdLine(event, settled) ? 'ew-resize' : 'grab';
+        if (event.type !== 'pointerup') {
+            putBack(active);
+        } else if (settled !== active.threshold) {
+            active.change(settled, false);
         }
     }
 

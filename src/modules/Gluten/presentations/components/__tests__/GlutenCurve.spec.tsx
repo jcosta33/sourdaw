@@ -87,6 +87,17 @@ describe('GlutenCurve', () => {
         expect(curve.style.cursor).toBe('grab');
     });
 
+    // A sideways finger drag is the curve's; a vertical one still scrolls the workspace.
+    it('leaves a touch only vertical panning, and only where the threshold can be moved', () => {
+        const { curve, unmount } = renderCurve();
+        expect(curve).toHaveClass('touch-pan-y');
+        unmount();
+
+        render(<GlutenCurve settings={SETTINGS} />);
+
+        expect(screen.getByRole('img')).not.toHaveClass('touch-pan-y');
+    });
+
     it('shows no cursor when the threshold cannot be moved', () => {
         render(<GlutenCurve settings={SETTINGS} />);
         const curve = screen.getByRole('img');
