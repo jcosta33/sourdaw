@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DevicePanelHeaderProvider } from '#/components/daw/DevicePanelHeader';
+import { TooltipProvider } from '#/components/ui/tooltip';
 
 import { DEFAULT_PATCH } from '../../../models/FermenterPatch';
 import { fermenterStore, loadFermenterPatch } from '../../../stores/fermenterStore';
@@ -76,9 +77,11 @@ function renderInWindow(): Hosts {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
         <QueryClientProvider client={client}>
-            <DevicePanelHeaderProvider hosts={hosts}>
-                <FermenterPanel deviceId={DEVICE_ID} />
-            </DevicePanelHeaderProvider>
+            <TooltipProvider>
+                <DevicePanelHeaderProvider hosts={hosts}>
+                    <FermenterPanel deviceId={DEVICE_ID} />
+                </DevicePanelHeaderProvider>
+            </TooltipProvider>
         </QueryClientProvider>
     );
     return hosts;
@@ -162,14 +165,42 @@ describe('the Fermenter patch row', () => {
         );
     });
 
-    it('disables both steps when the search matches nothing', () => {
+    it('refuses both steps, and says why, while the search matches nothing and the list is open or closed', () => {
         renderInWindow();
         fireEvent.click(button('Presets'));
+        const search = screen.getByRole('textbox', { name: 'Search presets' });
+        fireEvent.change(search, { target: { value: 'zzzz' } });
 
-        fireEvent.change(screen.getByRole('textbox', { name: 'Search presets' }), { target: { value: 'zzzz' } });
+        const expectRefused = (): void => {
+            for (const name of ['Previous preset', 'Next preset']) {
+                const key = button(name);
+                expect(key).not.toHaveAttribute('disabled');
+                expect(key).toHaveAttribute('aria-disabled', 'true');
+                expect(key).toHaveAccessibleDescription("No presets match the list's filter.");
+                act(() => key.focus());
+                expect(key).toHaveFocus();
+                fireEvent.click(key);
+            }
+            expect(commitFermenterPatchMock).not.toHaveBeenCalled();
+        };
+        expectRefused();
+        fireEvent.click(button('Close presets'));
+        expectRefused();
+    });
 
-        expect(button('Previous preset')).toBeDisabled();
-        expect(button('Next preset')).toBeDisabled();
+    it.each(['Previous preset', 'Next preset'])('keeps focus on %s when a preset matches the search again', (name) => {
+        renderInWindow();
+        fireEvent.click(button('Presets'));
+        const search = screen.getByRole('textbox', { name: 'Search presets' });
+        fireEvent.change(search, { target: { value: 'zzzz' } });
+        const key = button(name);
+        act(() => key.focus());
+
+        fireEvent.change(search, { target: { value: '' } });
+
+        expect(key).toHaveFocus();
+        expect(key).not.toHaveAttribute('aria-disabled');
+        expect(key).not.toHaveAccessibleDescription();
     });
 
     it("keeps the list's category and tag after it is closed and opened again", () => {

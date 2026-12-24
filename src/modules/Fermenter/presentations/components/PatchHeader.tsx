@@ -210,7 +210,7 @@ function PatchKeys({
                     onNext={() => onStepPreset(1)}
                     previousLabel="Previous preset"
                     nextLabel="Next preset"
-                    disabled={!canStepPreset}
+                    stepDisabledReason={canStepPreset ? undefined : "No presets match the list's filter."}
                 />
             )}
             <Button
