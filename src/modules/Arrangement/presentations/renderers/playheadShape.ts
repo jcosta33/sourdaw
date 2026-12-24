@@ -35,17 +35,17 @@ function createShape(dpr: number): PlayheadShape {
 export function paintPlayhead(
     ctx: CanvasRenderingContext2D,
     colours: { line: string; glow: string },
-    left: number,
-    height: number,
-    dpr: number
+    { left, height, dpr }: { left: number; height: number; dpr: number }
 ): void {
     const { thickness, glow } = getPlayheadShape(dpr);
 
     ctx.fillStyle = colours.glow;
-    for (let index = 0; index < glow.length; index++) {
-        ctx.globalAlpha = glow[index]!;
-        ctx.fillRect((left - index - 1) / dpr, 0, 1 / dpr, height);
-        ctx.fillRect((left + thickness + index) / dpr, 0, 1 / dpr, height);
+    let column = 0;
+    for (const alpha of glow) {
+        ctx.globalAlpha = alpha;
+        ctx.fillRect((left - column - 1) / dpr, 0, 1 / dpr, height);
+        ctx.fillRect((left + thickness + column) / dpr, 0, 1 / dpr, height);
+        column += 1;
     }
     ctx.globalAlpha = 1;
 

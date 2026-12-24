@@ -48,6 +48,77 @@ const keepFromRuler = (event: SyntheticEvent): void => {
     event.stopPropagation();
 };
 
+type AddItemsProps = Pick<RulerMarkerMenuProps, 'onAdd' | 'onClose'> & { beat: number };
+
+const AddItems = ({ beat, onAdd, onClose }: AddItemsProps): ReactElement => (
+    <>
+        <DawMenuButton
+            onClick={() => {
+                onAdd(beat);
+                onClose();
+            }}
+        >
+            Add Marker at Beat {Math.floor(beat)}
+        </DawMenuButton>
+        <DawMenuButton
+            onClick={() => {
+                addSectionAt(beat);
+                onClose();
+            }}
+        >
+            Add Section at Beat {Math.floor(beat)}
+        </DawMenuButton>
+    </>
+);
+
+type MarkerItemsProps = Pick<RulerMarkerMenuProps, 'markerColor' | 'onClose' | 'onRename' | 'onColor' | 'onDelete'> & {
+    menu: Extract<RulerMarkerMenuState, { kind: 'marker' }>;
+};
+
+const MarkerItems = ({ menu, markerColor, onClose, onRename, onColor, onDelete }: MarkerItemsProps): ReactElement => (
+    <>
+        <DawMenuButton
+            onClick={() => {
+                onRename(menu.markerId, menu.fromKeyboard);
+                onClose();
+            }}
+        >
+            Rename Marker
+        </DawMenuButton>
+        <DawMenuMutedRow className="px-2">Color</DawMenuMutedRow>
+        <Row align="stretch" gap={1} className="px-2 pb-1">
+            {MARKER_SWATCHES.map(({ label, ink, color }) => {
+                const isChosen = markerColor !== undefined && isSameMarkerLook(markerColor, color);
+                return (
+                    <DawSwatchButton
+                        key={color}
+                        color={ink}
+                        active={isChosen}
+                        onClick={() => {
+                            // Picking what the flag already shows writes nothing.
+                            if (!isChosen) {
+                                onColor(menu.markerId, color);
+                            }
+                            onClose();
+                        }}
+                        aria-label={label}
+                    />
+                );
+            })}
+        </Row>
+        <DawMenuSeparator className="mx-1 my-0.5 border-border/50" />
+        <DawMenuButton
+            tone="danger"
+            onClick={() => {
+                onDelete(menu.markerId, menu.fromKeyboard);
+                onClose();
+            }}
+        >
+            Delete Marker
+        </DawMenuButton>
+    </>
+);
+
 export const RulerMarkerMenu = ({
     menu,
     markerColor,
@@ -79,66 +150,16 @@ export const RulerMarkerMenu = ({
             role="menu"
         >
             {menu.kind === 'add' ? (
-                <>
-                    <DawMenuButton
-                        onClick={() => {
-                            onAdd(menu.beat);
-                            onClose();
-                        }}
-                    >
-                        Add Marker at Beat {Math.floor(menu.beat)}
-                    </DawMenuButton>
-                    <DawMenuButton
-                        onClick={() => {
-                            addSectionAt(menu.beat);
-                            onClose();
-                        }}
-                    >
-                        Add Section at Beat {Math.floor(menu.beat)}
-                    </DawMenuButton>
-                </>
+                <AddItems beat={menu.beat} onAdd={onAdd} onClose={onClose} />
             ) : (
-                <>
-                    <DawMenuButton
-                        onClick={() => {
-                            onRename(menu.markerId, menu.fromKeyboard);
-                            onClose();
-                        }}
-                    >
-                        Rename Marker
-                    </DawMenuButton>
-                    <DawMenuMutedRow className="px-2">Color</DawMenuMutedRow>
-                    <Row align="stretch" gap={1} className="px-2 pb-1">
-                        {MARKER_SWATCHES.map(({ label, ink, color }) => {
-                            const isChosen = markerColor !== undefined && isSameMarkerLook(markerColor, color);
-                            return (
-                                <DawSwatchButton
-                                    key={color}
-                                    color={ink}
-                                    active={isChosen}
-                                    onClick={() => {
-                                        // Picking what the flag already shows writes nothing.
-                                        if (!isChosen) {
-                                            onColor(menu.markerId, color);
-                                        }
-                                        onClose();
-                                    }}
-                                    aria-label={label}
-                                />
-                            );
-                        })}
-                    </Row>
-                    <DawMenuSeparator className="mx-1 my-0.5 border-border/50" />
-                    <DawMenuButton
-                        tone="danger"
-                        onClick={() => {
-                            onDelete(menu.markerId, menu.fromKeyboard);
-                            onClose();
-                        }}
-                    >
-                        Delete Marker
-                    </DawMenuButton>
-                </>
+                <MarkerItems
+                    menu={menu}
+                    markerColor={markerColor}
+                    onClose={onClose}
+                    onRename={onRename}
+                    onColor={onColor}
+                    onDelete={onDelete}
+                />
             )}
         </DawContextMenuSurface>
     );

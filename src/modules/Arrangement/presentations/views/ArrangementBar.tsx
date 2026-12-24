@@ -15,11 +15,13 @@ import { defaultMarkerStoreState, markerStore } from '../../stores/markerStore';
 import { ARRANGEMENT_BAR_HEIGHT, getArrangementBarHeight } from './arrangementBarHeight';
 import { describeMarkerPosition } from './markerFlagActions';
 import { SectionBarItem } from './SectionBarItem';
-import { SectionBarMenu, type SectionBarMenuState } from './SectionBarMenu';
+import { SectionBarMenu } from './SectionBarMenu';
+import { getSectionBox } from './sectionBox';
 import { renameSection } from './sectionActions';
 import { TimelineChromeSurface } from './TimelineChromeSurface';
 import { useSectionDrag } from './useSectionDrag';
 import { useSectionKeyboard } from './useSectionKeyboard';
+import { useSectionMenuAndNaming } from './useSectionMenuAndNaming';
 
 type ArrangementBarProps = {
     pixelsPerBeat: number;
@@ -60,10 +62,7 @@ export const ArrangementBar = ({ pixelsPerBeat, scrollX, focusAfterCollapse }: A
     const { sections } = useStore(markerStore, defaultMarkerStoreState);
     const transport = useStore(transportStore, defaultTransportState);
     const meterMap = useStore(timeSignatureMapStore, EMPTY_METER_MAP);
-    const [menu, setMenu] = useState<SectionBarMenuState | null>(null);
-    /** The section being named, and whether a key asked, which is when the focus returns to it. */
-    const [editing, setEditing] = useState<{ sectionId: string; fromKeyboard: boolean } | null>(null);
-    const editingId = editing?.sectionId ?? null;
+    const { menu, setMenu, editing, editingId, setEditing } = useSectionMenuAndNaming(sections);
     const [barElement, setBarElement] = useState<HTMLDivElement | null>(null);
     const [barWidth, setBarWidth] = useState(0);
     const menuRef = useRef<HTMLDivElement>(null);
@@ -84,16 +83,6 @@ export const ArrangementBar = ({ pixelsPerBeat, scrollX, focusAfterCollapse }: A
         setBarWidth(barElement.getBoundingClientRect().width);
         return () => observer.disconnect();
     }, [barElement]);
-
-    const hasSection = (sectionId: string): boolean => sections.some((section) => section.id === sectionId);
-
-    // A section that has gone takes its menu and its name field with it, so an undo reopens neither.
-    if (menu?.kind === 'section' && !hasSection(menu.sectionId)) {
-        setMenu(null);
-    }
-    if (editingId !== null && !hasSection(editingId)) {
-        setEditing(null);
-    }
 
     const openSectionMenu = (sectionId: string, x: number, y: number, fromKeyboard = false): void => {
         // A long press sends no mouse down, and the menu must not come back to an item.
@@ -205,36 +194,22 @@ export const ArrangementBar = ({ pixelsPerBeat, scrollX, focusAfterCollapse }: A
                     <div className="absolute inset-y-0 left-0 w-4" title="Sections" aria-hidden="true" />
                     {sections.map((section, index) => {
                         const preview = drag.preview?.sectionId === section.id ? drag.preview : null;
-                        const startBeat = preview?.startBeat ?? section.startBeat;
-                        const endBeat = preview?.endBeat ?? section.endBeat;
-                        const left = startBeat * pixelsPerBeat - scrollX;
-                        const width = (endBeat - startBeat) * pixelsPerBeat;
 
                         // Cull sections outside the bar. The tab stop, which is also the focused
                         // section, and the one being named stay mounted.
                         const isKept = section.id === keyboard.tabStopId || section.id === editingId;
-                        if (!isKept && (left + width < 0 || left > viewWidth)) {
+                        const box = getSectionBox(preview ?? section, { pixelsPerBeat, scrollX, viewWidth }, isKept);
+                        if (!box) {
                             return null;
                         }
-
-                        // The box ends with the view, so that the name's ellipsis is in sight; a section
-                        // that ends in view leaves one pixel free to part it from the next.
-                        const visibleLeft = Math.max(0, left);
-                        const isEndInView = left + width <= viewWidth;
-                        const drawnWidth = isEndInView
-                            ? Math.max(0, left + width - visibleLeft - 1)
-                            : Math.max(0, viewWidth - visibleLeft);
 
                         return (
                             <SectionBarItem
                                 key={section.id}
                                 section={section}
                                 color={shownSectionColor(sections, index)!}
-                                left={visibleLeft}
-                                width={drawnWidth}
+                                {...box}
                                 viewWidth={viewWidth}
-                                isStartInView={left >= 0}
-                                isEndInView={isEndInView}
                                 isDragged={preview !== null}
                                 cursor={drag.getCursor(section.id)}
                                 isNaming={editingId === section.id}

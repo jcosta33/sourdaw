@@ -10,7 +10,53 @@ const MIN_DRAGGED_BEATS = 4;
 
 type DragMode = 'move' | 'resize-left' | 'resize-right';
 
-type DragPreview = { sectionId: string; mode: DragMode; startBeat: number; endBeat: number };
+type BeatSpan = { startBeat: number; endBeat: number };
+
+type DragPreview = BeatSpan & { sectionId: string; mode: DragMode };
+
+/** The section edge within reach of a point `localX` pixels into the bar. */
+function getEdgeAt(
+    localX: number,
+    section: BeatSpan,
+    view: { pixelsPerBeat: number; scrollX: number }
+): 'left' | 'right' | null {
+    if (Math.abs(localX - (section.startBeat * view.pixelsPerBeat - view.scrollX)) <= EDGE_ZONE) {
+        return 'left';
+    }
+    if (Math.abs(localX - (section.endBeat * view.pixelsPerBeat - view.scrollX)) <= EDGE_ZONE) {
+        return 'right';
+    }
+    return null;
+}
+
+function getDragMode(edge: 'left' | 'right' | null): DragMode {
+    if (edge === 'left') {
+        return 'resize-left';
+    }
+    if (edge === 'right') {
+        return 'resize-right';
+    }
+    return 'move';
+}
+
+/** Where a drag of `deltaBeats` leaves a section, on whole beats. */
+function getDraggedSpan(mode: DragMode, original: BeatSpan, deltaBeats: number): BeatSpan {
+    if (mode === 'move') {
+        const startBeat = Math.max(0, Math.round(original.startBeat + deltaBeats));
+        return { startBeat, endBeat: startBeat + (original.endBeat - original.startBeat) };
+    }
+    if (mode === 'resize-left') {
+        const startBeat = Math.max(0, Math.round(original.startBeat + deltaBeats));
+        const endBeat = original.endBeat;
+        // Enforce minimum duration
+        if (endBeat - startBeat < MIN_DRAGGED_BEATS) {
+            return { startBeat: endBeat - MIN_DRAGGED_BEATS, endBeat };
+        }
+        return { startBeat, endBeat };
+    }
+    const endBeat = Math.max(original.startBeat + MIN_DRAGGED_BEATS, Math.round(original.endBeat + deltaBeats));
+    return { startBeat: original.startBeat, endBeat };
+}
 
 /** A section's move or edge resize by whole beats: previewed live, written once on release. */
 export const useSectionDrag = (pixelsPerBeat: number, scrollX: number) => {
@@ -20,70 +66,36 @@ export const useSectionDrag = (pixelsPerBeat: number, scrollX: number) => {
 
     const detectEdge = (event: MouseEvent, section: ArrangementSection): 'left' | 'right' | null => {
         const parentRect = (event.currentTarget.parentElement ?? event.currentTarget).getBoundingClientRect();
-        const localX = event.clientX - parentRect.left;
-
-        if (Math.abs(localX - (section.startBeat * pixelsPerBeat - scrollX)) <= EDGE_ZONE) {
-            return 'left';
-        }
-        if (Math.abs(localX - (section.endBeat * pixelsPerBeat - scrollX)) <= EDGE_ZONE) {
-            return 'right';
-        }
-        return null;
+        return getEdgeAt(event.clientX - parentRect.left, section, { pixelsPerBeat, scrollX });
     };
 
     const start = (event: MouseEvent, section: ArrangementSection): void => {
-        const edge = detectEdge(event, section);
-        let mode: DragMode = 'move';
-        if (edge === 'left') {
-            mode = 'resize-left';
-        } else if (edge === 'right') {
-            mode = 'resize-right';
-        }
-
+        const mode = getDragMode(detectEdge(event, section));
         const startX = event.clientX;
-        const originalStart = section.startBeat;
-        const originalEnd = section.endBeat;
-        let lastStart = originalStart;
-        let lastEnd = originalEnd;
+        const original = { startBeat: section.startBeat, endBeat: section.endBeat };
+        let last = original;
 
         const handleMouseMove = (deltaPx: number | null): void => {
             if (deltaPx === null) {
-                lastStart = originalStart;
-                lastEnd = originalEnd;
+                last = original;
                 setPreview(null);
                 return;
             }
-            const deltaBeats = deltaPx / pixelsPerBeat;
-
-            if (mode === 'move') {
-                lastStart = Math.max(0, Math.round(originalStart + deltaBeats));
-                lastEnd = lastStart + (originalEnd - originalStart);
-            } else if (mode === 'resize-left') {
-                lastStart = Math.max(0, Math.round(originalStart + deltaBeats));
-                lastEnd = originalEnd;
-                // Enforce minimum duration
-                if (lastEnd - lastStart < MIN_DRAGGED_BEATS) {
-                    lastStart = lastEnd - MIN_DRAGGED_BEATS;
-                }
-            } else {
-                lastStart = originalStart;
-                lastEnd = Math.max(originalStart + MIN_DRAGGED_BEATS, Math.round(originalEnd + deltaBeats));
-            }
-
-            setPreview({ sectionId: section.id, mode, startBeat: lastStart, endBeat: lastEnd });
+            last = getDraggedSpan(mode, original, deltaPx / pixelsPerBeat);
+            setPreview({ sectionId: section.id, mode, ...last });
         };
         const handleMouseUp = (): void => {
             setPreview(null);
             // An undo or a collaborator may have changed or removed the section during the drag.
-            if (!isSectionAt(section.id, originalStart, originalEnd)) {
+            if (!isSectionAt(section.id, original.startBeat, original.endBeat)) {
                 return;
             }
             if (mode === 'move') {
-                if (lastStart !== originalStart) {
-                    dragSectionTo(section.id, lastStart);
+                if (last.startBeat !== original.startBeat) {
+                    dragSectionTo(section.id, last.startBeat);
                 }
-            } else if (lastStart !== originalStart || lastEnd !== originalEnd) {
-                resizeSectionTo(section.id, lastStart, lastEnd);
+            } else if (last.startBeat !== original.startBeat || last.endBeat !== original.endBeat) {
+                resizeSectionTo(section.id, last.startBeat, last.endBeat);
             }
         };
 

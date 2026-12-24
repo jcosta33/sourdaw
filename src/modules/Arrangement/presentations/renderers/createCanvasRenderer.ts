@@ -290,7 +290,7 @@ function drawPlayhead(
     const { playheadPosition, viewportStartBeat, pixelsPerBeat } = model;
     const left = Math.round((playheadPosition - viewportStartBeat) * pixelsPerBeat * dpr);
     const colours = { line: palette.playhead.css, glow: palette.playheadGlow.css };
-    paintPlayhead(ctx, colours, left, height, dpr);
+    paintPlayhead(ctx, colours, { left, height, dpr });
 }
 
 function drawTakeLanes(

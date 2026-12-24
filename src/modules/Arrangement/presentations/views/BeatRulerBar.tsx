@@ -57,19 +57,24 @@ const readRulerInk = (): RulerInk => ({
 /** False while the stylesheet is still loading, so the fallback colour is never kept. */
 const isStyled = (ink: RulerInk): boolean => !Object.values(ink).includes(UNSTYLED_TOKEN_COLOR);
 
+type NumberedBarsDrawing = {
+    grid: ReturnType<typeof getTimelineRulerGrid>;
+    viewportStartBeat: number;
+    pixelsPerBeat: number;
+    ink: RulerInk;
+    flags: readonly RulerFlag[];
+    barNumbers: readonly BarNumber[];
+    height: number;
+    dpr: number;
+};
+
 /**
  * A full-height line and a number at each numbered bar, and the marker names, each where the flag
  * layout put it. Names are drawn here to share the numbers' baseline.
  */
 function drawNumberedBars(
     ctx: CanvasRenderingContext2D,
-    grid: ReturnType<typeof getTimelineRulerGrid>,
-    viewportStartBeat: number,
-    pixelsPerBeat: number,
-    ink: RulerInk,
-    { flags, barNumbers }: { flags: readonly RulerFlag[]; barNumbers: readonly BarNumber[] },
-    height: number,
-    dpr: number
+    { grid, viewportStartBeat, pixelsPerBeat, ink, flags, barNumbers, height, dpr }: NumberedBarsDrawing
 ): void {
     ctx.font = getRulerFont('number');
     // The baseline that sets the face as CSS would in a 13px line starting at NUMBER_TOP.
@@ -208,7 +213,17 @@ export const BeatRulerBar = ({
             defaultNumerator: transport.timeSignatureNumerator,
             defaultDenominator: transport.timeSignatureDenominator,
         });
-        drawNumberedBars(ctx, grid, viewportStartBeat, pixelsPerBeat, ink, markerFlags, h, dpr);
+        const { flags, barNumbers } = markerFlags;
+        drawNumberedBars(ctx, {
+            grid,
+            viewportStartBeat,
+            pixelsPerBeat,
+            ink,
+            flags,
+            barNumbers,
+            height: h,
+            dpr,
+        });
     };
 
     const setCanvas = (el: HTMLCanvasElement | null) => {

@@ -40,7 +40,7 @@ export const RulerPlayhead = ({ height, pixelsPerBeat, scrollX, isPlaying }: Rul
         const palette = readTimelinePalette();
         const colours = { line: palette.playhead.css, glow: palette.playheadGlow.css };
         const left = Math.round((playheadPositionRef.current * pixelsPerBeat - scrollX) * dpr);
-        paintPlayhead(ctx, colours, left, height, dpr);
+        paintPlayhead(ctx, colours, { left, height, dpr });
     };
 
     useEffect(() => {

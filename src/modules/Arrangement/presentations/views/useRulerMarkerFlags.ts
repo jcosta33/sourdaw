@@ -1,4 +1,4 @@
-import { type RefObject, useLayoutEffect, useState } from 'react';
+import { type RefObject, useState } from 'react';
 
 import { useStore } from '#/infra/store/useStore';
 import { type timeSignatureMapStore } from '#/modules/Transport/stores';
@@ -6,12 +6,14 @@ import { getTimelineRulerGrid } from '#/modules/Transport/useCases';
 import { useFontRevision } from '#/utils/UI/useFontRevision';
 import { useLongPress } from '#/utils/UI/useLongPress';
 
+import { type Marker } from '../../models/Marker';
 import { defaultMarkerStoreState, markerStore } from '../../stores/markerStore';
 import { isStrongBarLine } from '../renderers/timelineGrid';
 
 import { getRulerFlags, type NumberedBar } from './rulerFlagLayout';
 import { createRulerTextMeasure } from './rulerText';
 import { useMarkerFlagDrag } from './useMarkerFlagDrag';
+import { useMeasuredWidth } from './useMeasuredWidth';
 
 /** How far past the last marker to read bar lines while the ruler is unmeasured. */
 const UNMEASURED_REACH_PX = 200;
@@ -38,11 +40,35 @@ export function getNumberedBars(grid: ReturnType<typeof getTimelineRulerGrid>, p
         .map(({ bar, startBeat }) => ({ bar, startBeat }));
 }
 
+type BarReachInput = {
+    markers: readonly Marker[];
+    meter: RulerMarkerFlagsInput['meter'];
+    pixelsPerBeat: number;
+    scrollX: number;
+    /** 0 while the ruler is unmeasured. */
+    width: number;
+};
+
+/** The numbered bars the flags are laid out against; none while there is no flag. */
+function getNumberedBarsInReach({ markers, meter, pixelsPerBeat, scrollX, width }: BarReachInput): NumberedBar[] {
+    if (markers.length === 0) {
+        return [];
+    }
+    const lastPoleX = Math.max(0, ...markers.map((marker) => marker.beat)) * pixelsPerBeat - scrollX;
+    const gridRight = width > 0 ? width : lastPoleX + UNMEASURED_REACH_PX;
+    const grid = getTimelineRulerGrid({
+        ...meter,
+        fromBeat: scrollX / pixelsPerBeat,
+        toBeat: (scrollX + gridRight) / pixelsPerBeat,
+    });
+
+    return getNumberedBars(grid, pixelsPerBeat);
+}
+
 /** The ruler's markers: where each flag stands, and which one is being dragged, named or asked about. */
 export const useRulerMarkerFlags = ({ surfaceRef, pixelsPerBeat, scrollX, meter }: RulerMarkerFlagsInput) => {
     const { markers, sections } = useStore(markerStore, defaultMarkerStoreState);
     const fontRevision = useFontRevision();
-    const [width, setWidth] = useState(0);
     const [activeId, setActiveId] = useState<string | null>(null);
     /** The marker being named, and whether a key asked, which is when the focus returns to its flag. */
     const [editing, setEditing] = useState<{ markerId: string; fromKeyboard: boolean } | null>(null);
@@ -61,35 +87,13 @@ export const useRulerMarkerFlags = ({ surfaceRef, pixelsPerBeat, scrollX, meter 
         setEditing(null);
     }
 
-    useLayoutEffect(() => {
-        const surface = surfaceRef.current;
-        if (!surface) {
-            return undefined;
-        }
-        const measure = (): void => setWidth(surface.clientWidth);
-        const observer = new ResizeObserver(measure);
-        observer.observe(surface);
-        measure();
-        return () => observer.disconnect();
-    }, [surfaceRef]);
+    const width = useMeasuredWidth(surfaceRef);
 
     const shownMarkers = markers.map((marker) =>
         drag.preview?.markerId === marker.id ? { ...marker, beat: drag.preview.beat } : marker
     );
     const viewWidth = width > 0 ? width : Infinity;
-    const lastPoleX = Math.max(0, ...shownMarkers.map((marker) => marker.beat)) * pixelsPerBeat - scrollX;
-    const gridRight = width > 0 ? width : lastPoleX + UNMEASURED_REACH_PX;
-    const numberedBars =
-        markers.length === 0
-            ? []
-            : getNumberedBars(
-                  getTimelineRulerGrid({
-                      ...meter,
-                      fromBeat: scrollX / pixelsPerBeat,
-                      toBeat: (scrollX + gridRight) / pixelsPerBeat,
-                  }),
-                  pixelsPerBeat
-              );
+    const numberedBars = getNumberedBarsInReach({ markers: shownMarkers, meter, pixelsPerBeat, scrollX, width });
     const { flags, barNumbers, tabStopId } = getRulerFlags({
         markers: shownMarkers,
         sections,

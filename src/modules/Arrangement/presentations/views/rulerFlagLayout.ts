@@ -100,6 +100,52 @@ function placeBarNumbers(
     });
 }
 
+type NameSpan = NonNullable<RulerFlag['nameSpan']>;
+
+/** Whether a name on this span would run into a numbered bar's line or number. */
+function meetsBar(
+    number: BarNumber,
+    name: NameSpan,
+    markerBeat: number,
+    { pixelsPerBeat, scrollX }: Pick<RulerFlagsInput, 'pixelsPerBeat' | 'scrollX'>
+): boolean {
+    const barX = number.startBeat * pixelsPerBeat - scrollX;
+    // The flag's own bar line runs under its pole; only the number can be in the way.
+    const left = isSameRulerBeat(number.startBeat, markerBeat) ? number.x : barX;
+    if (left === null) {
+        return false;
+    }
+    const right = number.x === null ? barX : number.x + number.width;
+    return left < name.x + name.width + NAME_CLEARANCE && right + NAME_CLEARANCE > name.x;
+}
+
+type NameRoom = Pick<RulerFlagsInput, 'sections' | 'pixelsPerBeat' | 'scrollX' | 'viewWidth' | 'measureText'> & {
+    barNumbers: readonly BarNumber[];
+    nextPoleX: number;
+};
+
+/** Where a marker's name goes; null where it does not fit whole, or the section band shows it already. */
+function placeName({ marker, poleX }: PlacedMarker, room: NameRoom): NameSpan | null {
+    const clothEnd = poleX + RULER_POLE_WIDTH + RULER_CLOTH_WIDTH;
+    // A number standing right after the cloth comes before the name.
+    const followed = room.barNumbers.find(({ x }) => x !== null && x >= clothEnd && x <= clothEnd + CLOTH_GAP);
+    const nameX = followed && followed.x !== null ? followed.x + followed.width + NAME_CLEARANCE : clothEnd + CLOTH_GAP;
+
+    const name = { x: nameX, width: Math.ceil(room.measureText(marker.name, 'name')) };
+    const nameRight = name.x + name.width;
+    const isInTheWay = room.barNumbers.some(
+        (number) => number !== followed && meetsBar(number, name, marker.beat, room)
+    );
+    // The section band above already shows this name at this place.
+    const repeatsSectionName = room.sections.some(
+        (section) => isSameRulerBeat(section.startBeat, marker.beat) && section.name === marker.name
+    );
+    const fitsWhole =
+        name.x >= 0 && nameRight <= room.viewWidth && nameRight <= room.nextPoleX - NAME_CLEARANCE && !isInTheWay;
+
+    return fitsWhole && !repeatsSectionName ? name : null;
+}
+
 /** Every flag in view, always in the order cloth, bar number, name, and the one that takes Tab. */
 export function getRulerFlags({
     markers,
@@ -126,33 +172,16 @@ export function getRulerFlags({
             continue;
         }
 
-        const clothEnd = poleX + RULER_POLE_WIDTH + RULER_CLOTH_WIDTH;
-        // A number standing right after the cloth comes before the name.
-        const followed = barNumbers.find(({ x }) => x !== null && x >= clothEnd && x <= clothEnd + CLOTH_GAP);
-        const nameX =
-            followed && followed.x !== null ? followed.x + followed.width + NAME_CLEARANCE : clothEnd + CLOTH_GAP;
-
-        const width = Math.ceil(measureText(marker.name, 'name'));
-        const nameRight = nameX + width;
         const nextPoleX = placed[index + 1]?.poleX ?? Infinity;
-        const meetsBar = barNumbers.some((number) => {
-            if (number === followed) {
-                return false;
-            }
-            const barX = number.startBeat * pixelsPerBeat - scrollX;
-            // The flag's own bar line runs under its pole; only the number can be in the way.
-            const left = isSameRulerBeat(number.startBeat, marker.beat) ? number.x : barX;
-            if (left === null) {
-                return false;
-            }
-            const right = number.x === null ? barX : number.x + number.width;
-            return left < nameRight + NAME_CLEARANCE && right + NAME_CLEARANCE > nameX;
+        const nameSpan = placeName(entry, {
+            sections,
+            barNumbers,
+            nextPoleX,
+            pixelsPerBeat,
+            scrollX,
+            viewWidth,
+            measureText,
         });
-        // The section band above already shows this name at this place.
-        const repeatsSectionName = sections.some(
-            (section) => isSameRulerBeat(section.startBeat, marker.beat) && section.name === marker.name
-        );
-        const fitsWhole = nameX >= 0 && nameRight <= viewWidth && nameRight <= nextPoleX - NAME_CLEARANCE && !meetsBar;
 
         flags.push({
             id: marker.id,
@@ -160,7 +189,7 @@ export function getRulerFlags({
             name: marker.name,
             tint: isDefaultMarkerColor(marker.color) ? null : marker.color,
             poleX,
-            nameSpan: fitsWhole && !repeatsSectionName ? { x: nameX, width } : null,
+            nameSpan,
         });
     }
 
