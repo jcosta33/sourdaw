@@ -1,4 +1,4 @@
-import { type ReactElement } from 'react';
+import { type ReactElement, useRef } from 'react';
 
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { Row } from '#/components/layout';
@@ -6,6 +6,7 @@ import { Button } from '#/components/ui/button';
 
 import { type NoteRepeatRate } from '../../../useCases/noteRepeat';
 import { PadGrid } from '../../components/PadGrid';
+import { PadPlayheadLights } from '../../components/PadPlayheadLights';
 
 import { SixteenLevelsTargetSelect } from './panelControls';
 import { type ToasterPanelModel } from './useToasterPanel';
@@ -60,19 +61,28 @@ function PadTools({ panel }: PanelSectionProps): ReactElement {
     );
 }
 
-export const PadsColumn = ({ panel }: PanelSectionProps): ReactElement => (
-    <section aria-label="Pads" className="flex w-full max-w-[396px] shrink-0 flex-col gap-2.5 @min-[936px]:w-[396px]">
-        <PadTools panel={panel} />
-        <div className="flex min-h-[406px] flex-1 flex-col">
-            <PadGrid
-                pads={panel.state.kit.pads}
-                selectedIndex={panel.state.selectedPadIndex}
-                onSelectPad={panel.onSelectPad}
-                onTriggerPad={panel.onTriggerPad}
-                sixteenLevelsTarget={panel.is16Levels ? panel.effectiveTarget : null}
-                targetPadName={panel.selectedPad?.name}
-                onReleasePad={panel.onReleasePad}
-            />
-        </div>
-    </section>
-);
+export const PadsColumn = ({ panel }: PanelSectionProps): ReactElement => {
+    const padsRef = useRef<HTMLDivElement>(null);
+
+    return (
+        <section
+            aria-label="Pads"
+            className="flex w-full max-w-[396px] shrink-0 flex-col gap-2.5 @min-[936px]:w-[396px]"
+        >
+            <PadTools panel={panel} />
+            <div ref={padsRef} className="flex min-h-[406px] flex-1 flex-col">
+                <PadGrid
+                    pads={panel.state.kit.pads}
+                    selectedIndex={panel.state.selectedPadIndex}
+                    onSelectPad={panel.onSelectPad}
+                    onTriggerPad={panel.onTriggerPad}
+                    sixteenLevelsTarget={panel.is16Levels ? panel.effectiveTarget : null}
+                    targetPadName={panel.selectedPad?.name}
+                    onReleasePad={panel.onReleasePad}
+                />
+                {/* The pads are levels of one drum in 16 Levels, so the pattern's pads are not these. */}
+                {panel.is16Levels ? null : <PadPlayheadLights deviceId={panel.deviceId} padsRef={padsRef} />}
+            </div>
+        </section>
+    );
+};
