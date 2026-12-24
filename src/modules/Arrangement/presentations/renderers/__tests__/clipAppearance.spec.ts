@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { TRACK_COLOR_PRESETS } from '#/utils/UI/colorPresets';
+import { CLIP_COLOR_PRESETS, TRACK_COLOR_PRESETS } from '#/utils/UI/colorPresets';
 import { clampRgba, parseCssColor, separationOklab, type Rgba } from '#/utils/UI/signalInk';
 
 import { applyShippedTheme, removeShippedTheme } from '../../../__tests__/timelineThemeTokens';
@@ -169,7 +169,9 @@ function drawnLook(color: string, look: Look, changes: Partial<ClipRenderModel> 
     return paintsOf(clip, modelOf(look.selected ?? false), look.trackMuted ?? false, rowHeight);
 }
 
-const COLOURS = [...new Set([...TRACK_COLOR_PALETTE, ...SECTION_COLORS, ...TRACK_COLOR_PRESETS])];
+const COLOURS = [
+    ...new Set([...TRACK_COLOR_PALETTE, ...SECTION_COLORS, ...TRACK_COLOR_PRESETS, ...CLIP_COLOR_PRESETS]),
+];
 
 describe.each(['dark', 'light'] as const)('a clip as drawn over its lane in the %s theme', (theme) => {
     beforeEach(() => applyShippedTheme(theme));
