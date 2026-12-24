@@ -1,6 +1,6 @@
 /** The band's "Track options" key: the rarer controls of the track list. */
 
-import { type ReactElement, type Ref } from 'react';
+import { type ReactElement, type Ref, useRef } from 'react';
 
 import { Ellipsis } from 'lucide-react';
 
@@ -49,6 +49,38 @@ const organizeWithAi = (): void => {
     injectPromptDraft('Auto-organize my project into color-coded instrument folders and standardized names.');
 };
 
+function describeKey(showHiddenTracks: boolean, hiddenTrackCount: number): { name: string; tooltip: string } {
+    const name = 'Track options';
+    if (showHiddenTracks) {
+        return { name, tooltip: `${name}: showing hidden tracks` };
+    }
+    if (hiddenTrackCount === 0) {
+        return { name, tooltip: name };
+    }
+    const noun = hiddenTrackCount === 1 ? 'track' : 'tracks';
+    const counted = `${name}, ${hiddenTrackCount} hidden ${noun}`;
+    return { name: counted, tooltip: counted };
+}
+
+/** The draft focuses the AI composer, so it is sent once the menu has gone and cannot take the focus back. */
+function useOrganizeOnceClosed() {
+    const isChosenRef = useRef(false);
+
+    const chooseOrganize = (): void => {
+        isChosenRef.current = true;
+    };
+    const handleCloseAutoFocus = (event: Event): void => {
+        if (!isChosenRef.current) {
+            return;
+        }
+        isChosenRef.current = false;
+        event.preventDefault();
+        organizeWithAi();
+    };
+
+    return { chooseOrganize, handleCloseAutoFocus };
+}
+
 export const TrackListOptionsMenu = ({
     open,
     onOpenChange,
@@ -60,6 +92,10 @@ export const TrackListOptionsMenu = ({
     const showHiddenTracks = useStoreSelector(timelineEditingStore, (state) => state?.showHiddenTracks ?? false);
     const hiddenTrackCount = tracks.filter((track) => track.hidden && track.kind !== 'master').length;
     const masterTrack = tracks.find((track) => track.kind === 'master');
+    // Hidden tracks that no row shows: the key then stays in sight and says how many there are.
+    const hasUnshownTracks = !showHiddenTracks && hiddenTrackCount > 0;
+    const { name, tooltip } = describeKey(showHiddenTracks, hiddenTrackCount);
+    const { chooseOrganize, handleCloseAutoFocus } = useOrganizeOnceClosed();
 
     const addFolder = (): void => {
         const folderCount = tracks.filter((track) => track.kind === 'folder').length;
@@ -80,16 +116,25 @@ export const TrackListOptionsMenu = ({
                         'opacity-0 group-hover/band:opacity-100 group-focus-within/band:opacity-100 data-[state=open]:opacity-100 [@media(hover:none)]:opacity-100',
                         // Prefixed, so that it comes after the key's own daw-key in the compiled CSS.
                         'data-[hidden-tracks=shown]:daw-key-on',
+                        // Narrow, the key takes no width and lies over the title.
+                        '@max-[188px]/track-band:absolute @max-[188px]/track-band:left-1',
+                        hasUnshownTracks && 'opacity-100',
                         showHiddenTracks && 'daw-lamp-line opacity-100'
                     )}
                     data-hidden-tracks={showHiddenTracks ? 'shown' : undefined}
-                    aria-label="Track options"
-                    tooltip={showHiddenTracks ? 'Track options: showing hidden tracks' : 'Track options'}
+                    aria-label={name}
+                    tooltip={tooltip}
                 >
                     <Ellipsis className="size-4" aria-hidden="true" />
                 </TrackListBandKey>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" alignOffset={alignOffset} sideOffset={4} className="w-52">
+            <DropdownMenuContent
+                align="start"
+                alignOffset={alignOffset}
+                sideOffset={4}
+                className="w-52"
+                onCloseAutoFocus={handleCloseAutoFocus}
+            >
                 <DropdownMenuCheckboxItem
                     checked={showHiddenTracks}
                     disabled={hiddenTrackCount === 0 && !showHiddenTracks}
@@ -105,7 +150,7 @@ export const TrackListOptionsMenu = ({
                 >
                     Track height: {HEIGHT_LABELS[currentHeight]}
                 </DropdownMenuItem>
-                <DropdownMenuItem inset onClick={organizeWithAi}>
+                <DropdownMenuItem inset onClick={chooseOrganize}>
                     Auto-organize with AI
                 </DropdownMenuItem>
                 <DropdownMenuItem inset onClick={addFolder} data-testid="add-folder-button">

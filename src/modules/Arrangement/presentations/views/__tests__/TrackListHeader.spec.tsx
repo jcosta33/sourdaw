@@ -1,13 +1,26 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
+import { injectPromptDraft, submitAdmittedPromptRequest } from '#/modules/AiRuntime/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
+import { playheadPositionRef } from '#/modules/Transport/stores';
 
 import { normalizeTrack } from '../../../models/Track';
 import { defaultTimelineEditingState, timelineEditingStore } from '../../../stores/timelineEditingStore';
+import { selectTrack } from '../../../useCases/toggleTrackState/selectTrack';
 import { useTracks } from '../../hooks/useTracks';
 import { TrackListHeader } from '../TrackListHeader';
+
+vi.mock('#/modules/AiRuntime/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/AiRuntime/useCases')>()),
+    injectPromptDraft: vi.fn(),
+    submitAdmittedPromptRequest: vi.fn(),
+}));
+
+vi.mock('../../../useCases/toggleTrackState/selectTrack', () => ({
+    selectTrack: vi.fn(),
+}));
 
 vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
@@ -51,6 +64,7 @@ describe('TrackListHeader', () => {
         vi.clearAllMocks();
         showTracks(0);
         timelineEditingStore.set(defaultTimelineEditingState);
+        playheadPositionRef.current = 0;
     });
 
     afterEach(() => {
@@ -225,5 +239,124 @@ describe('TrackListHeader', () => {
 
         await vi.waitFor(() => expect(onAddChord).toHaveBeenCalledWith(addKey));
         expect(executeUserAppAction).not.toHaveBeenCalled();
+    });
+
+    it('asks for a chord only when the menu is gone', async () => {
+        let menuWhenAsked: HTMLElement | null | undefined;
+        renderHeader(() => {
+            menuWhenAsked = screen.queryByRole('menu');
+        });
+
+        openMenu('Add track');
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Add chord' }));
+
+        await vi.waitFor(() => expect(menuWhenAsked).toBeNull());
+    });
+
+    it('leaves the focus in the AI composer once Auto-organize has closed the menu', async () => {
+        vi.mocked(injectPromptDraft).mockImplementation(() => {
+            screen.getByRole('textbox', { name: 'AI composer', hidden: true }).focus();
+        });
+        render(
+            <TooltipProvider>
+                <textarea aria-label="AI composer" />
+                <TrackListHeader height={43} />
+            </TooltipProvider>
+        );
+
+        openMenu('Track options');
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Auto-organize with AI' }));
+
+        await vi.waitFor(() => expect(injectPromptDraft).toHaveBeenCalledOnce());
+        await vi.waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+        // Past the closing menu's own focus move, which runs on a timer.
+        await act(() => new Promise((resolve) => setTimeout(resolve)));
+        expect(screen.getByRole('textbox', { name: 'AI composer' })).toHaveFocus();
+        // The draft waits in the composer: nothing is sent or run.
+        expect(submitAdmittedPromptRequest).not.toHaveBeenCalled();
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+    });
+
+    it('opens nothing more on a right-click inside the Add track menu', () => {
+        renderHeader();
+        openMenu('Add track');
+
+        fireEvent.contextMenu(screen.getByRole('menuitem', { name: 'Add section' }));
+
+        expect(screen.queryByRole('menuitem', { name: 'Add folder' })).not.toBeInTheDocument();
+        expect(screen.getByRole('menuitem', { name: 'Add section' })).toBeInTheDocument();
+    });
+
+    it('opens nothing on a right-click inside a key tooltip', async () => {
+        renderHeader();
+        fireEvent.focus(screen.getByRole('button', { name: 'Inline automation' }));
+
+        fireEvent.contextMenu(await screen.findByRole('tooltip'));
+
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    });
+
+    it.each([
+        { hidden: 1, name: 'Track options, 1 hidden track' },
+        { hidden: 3, name: 'Track options, 3 hidden tracks' },
+    ])('keeps the key in sight and names the count with $hidden hidden', async ({ hidden, name }) => {
+        showTracks(hidden);
+        renderHeader();
+        const key = screen.getByRole('button', { name });
+
+        expect(key).toHaveClass('opacity-100');
+        expect(key).not.toHaveClass('opacity-0');
+        fireEvent.focus(key);
+        expect(await screen.findByRole('tooltip')).toHaveTextContent(name);
+    });
+
+    it('rests the key out of sight while no track is hidden', () => {
+        renderHeader();
+
+        expect(screen.getByRole('button', { name: 'Track options' })).toHaveClass('opacity-0');
+    });
+
+    it('shows a failed master freeze, says why and selects the master on a press', async () => {
+        const master = normalizeTrack({
+            id: 'master-1',
+            name: 'Master',
+            kind: 'master',
+            freezeState: { status: 'error', errorMessage: 'Disk full' },
+        });
+        vi.mocked(useTracks).mockReturnValue({ tracks: [master], selectedTrackId: null });
+        renderHeader();
+        const alert = screen.getByRole('button', { name: 'Master track freeze failed' });
+
+        fireEvent.focus(alert);
+        expect(await screen.findByRole('tooltip')).toHaveTextContent('Disk full');
+        fireEvent.click(alert);
+
+        expect(selectTrack).toHaveBeenCalledExactlyOnceWith('master-1');
+    });
+
+    it('queries the band for its width, and gives way in the title before the keys', () => {
+        renderHeader();
+        const title = screen.getByText('Tracks');
+        const options = screen.getByRole('button', { name: 'Track options' });
+
+        expect(title.closest('.group\\/band')).toHaveClass('@container/track-band');
+        expect(title).toHaveClass('truncate', '@max-[188px]/track-band:min-w-[34px]');
+        expect(options).toHaveClass('@max-[188px]/track-band:absolute', '@max-[188px]/track-band:left-1');
+        for (const name of ['Track options', 'Inline automation', 'Add track']) {
+            expect(screen.getByRole('button', { name })).toHaveClass('@max-[156px]/track-band:w-6');
+        }
+    });
+
+    it('adds a section where the playhead stands', () => {
+        playheadPositionRef.current = 32;
+        renderHeader();
+
+        openMenu('Add track');
+        fireEvent.click(screen.getByRole('menuitem', { name: 'Add section' }));
+
+        expect(executeUserAppAction).toHaveBeenCalledWith({
+            type: 'addSection',
+            payload: expect.objectContaining({ startBeat: 32, endBeat: 48 }),
+        });
     });
 });

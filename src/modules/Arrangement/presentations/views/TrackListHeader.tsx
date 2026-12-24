@@ -39,6 +39,10 @@ export const TrackListHeader = ({ height, onAddChord }: TrackListHeaderProps): R
         setIsOptionsOpen(open);
     };
     const handleContextMenu = (event: MouseEvent<HTMLDivElement>): void => {
+        // A menu or tooltip of the band is portalled out of it, yet its events still bubble here.
+        if (event.target instanceof Node && !event.currentTarget.contains(event.target)) {
+            return;
+        }
         event.preventDefault();
         handleOptionsOpenChange(true);
     };
@@ -46,42 +50,51 @@ export const TrackListHeader = ({ height, onAddChord }: TrackListHeaderProps): R
     return (
         <Row
             shrink={false}
-            gap={2}
-            // 8px on the right and the column's 1px edge keep the keys 9px in from the column.
-            className="group/band relative z-20 bg-[linear-gradient(90deg,var(--surface-default),var(--surface-base))] pl-3 pr-2 shadow-[inset_0_1px_var(--color-timeline-band-line),var(--shadow-timeline-header)]"
+            // The band is the container its contents measure; a container cannot restyle itself.
+            className="group/band @container/track-band relative z-20 bg-[linear-gradient(90deg,var(--surface-default),var(--surface-base))] shadow-[inset_0_1px_var(--color-timeline-band-line),var(--shadow-timeline-header)]"
             style={{ height }}
             onContextMenu={handleContextMenu}
         >
-            <Row gap={2} className="mr-auto">
-                <strong className="truncate text-[13px] font-semibold text-text-primary">Tracks</strong>
-                <MasterFreezeAlert />
-            </Row>
-            <TrackListOptionsMenu
-                open={isOptionsOpen}
-                onOpenChange={handleOptionsOpenChange}
-                alignOffset={optionsAlignOffset}
-                triggerRef={optionsTriggerRef}
-            />
-            <TrackListBandKey
-                aria-label="Inline automation"
-                tooltip="Inline automation"
-                aria-pressed={isInlineAutomationVisible}
-                onClick={toggleInlineAutomation}
+            {/* 8px on the right and the column's 1px edge keep the keys 9px in from the column. */}
+            <Row
+                gap={2}
+                className="w-full pl-3 pr-2 @max-[188px]/track-band:gap-1 @max-[188px]/track-band:pl-1 @max-[188px]/track-band:pr-1"
             >
-                <svg
-                    viewBox="0 0 24 24"
-                    className="size-4"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth={1.8}
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden="true"
+                <Row gap={2} className="mr-auto @max-[188px]/track-band:gap-1">
+                    {/* Narrow, the title keeps the width of the options key that lies over it, so
+                        that key never reaches the alert. */}
+                    <strong className="truncate text-[13px] font-semibold text-text-primary @max-[188px]/track-band:min-w-[34px] @max-[156px]/track-band:min-w-6">
+                        Tracks
+                    </strong>
+                    <MasterFreezeAlert />
+                </Row>
+                <TrackListOptionsMenu
+                    open={isOptionsOpen}
+                    onOpenChange={handleOptionsOpenChange}
+                    alignOffset={optionsAlignOffset}
+                    triggerRef={optionsTriggerRef}
+                />
+                <TrackListBandKey
+                    aria-label="Inline automation"
+                    tooltip="Inline automation"
+                    aria-pressed={isInlineAutomationVisible}
+                    onClick={toggleInlineAutomation}
                 >
-                    <path d="M3 17l6-8 5 5 7-9" />
-                </svg>
-            </TrackListBandKey>
-            <TrackListAddMenu onAddChord={onAddChord} />
+                    <svg
+                        viewBox="0 0 24 24"
+                        className="size-4"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth={1.8}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                    >
+                        <path d="M3 17l6-8 5 5 7-9" />
+                    </svg>
+                </TrackListBandKey>
+                <TrackListAddMenu onAddChord={onAddChord} />
+            </Row>
         </Row>
     );
 };

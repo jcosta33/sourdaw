@@ -591,6 +591,10 @@ const AdjustmentLayerRow = ({
                 }
             }}
             onContextMenu={(e) => {
+                // A tooltip of the row's keys is portalled out of it, yet its events still bubble here.
+                if (e.target instanceof Node && !e.currentTarget.contains(e.target)) {
+                    return;
+                }
                 // The platform's own long press got there first.
                 longPress.settle();
                 onLayerContextMenu(e, layer);

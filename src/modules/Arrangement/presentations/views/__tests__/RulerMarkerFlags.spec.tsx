@@ -480,6 +480,25 @@ describe('the marker menus', () => {
         expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     });
 
+    it('keeps the ruler menu as it is on a right-click inside it', () => {
+        render(<BeatRulerBar />);
+        openMenu(ruler(), 100);
+
+        openMenu(screen.getByRole('menu'), 300);
+
+        expect(screen.getByRole('button', { name: 'Add Marker at Beat 8' })).toBeInTheDocument();
+    });
+
+    it('keeps a flag menu as it is on a right-click inside it', () => {
+        render(<BeatRulerBar />);
+        openMenu(flag('Intro'), 120);
+
+        openMenu(screen.getByRole('menu'), 300);
+
+        expect(screen.getByRole('button', { name: 'Delete Marker' })).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /Add Marker/ })).not.toBeInTheDocument();
+    });
+
     it('offers rename, colour and delete on a flag', () => {
         render(<BeatRulerBar />);
 
