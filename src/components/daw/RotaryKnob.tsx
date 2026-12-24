@@ -10,6 +10,8 @@ import {
 
 import { cn } from '#/utils/Styles/cn';
 
+import { buildBipolarArc, buildUnipolarArc } from './knobArc';
+
 type Tone =
     | 'neutral'
     | 'amber'
@@ -44,9 +46,6 @@ const TONE_COLORS: Record<Tone, string> = {
     fermenter: 'var(--color-device-fermenter)',
     toaster: 'var(--color-device-toaster)',
 };
-
-/** The unlit part of the 270 degree sweep. */
-const UNLIT_ARC = 'var(--color-knob-track)';
 
 type ModulationHalo = {
     id: string;
@@ -494,9 +493,7 @@ export const RotaryKnob = ({
     // Conic arc gradient for the value ring
     const arcAngleDeg = normalized * 270;
     const arcColor = TONE_COLORS[tone];
-    const arcBg = bipolar
-        ? buildBipolarArc(normalized, arcColor)
-        : `conic-gradient(from 225deg, ${arcColor} 0deg, ${arcColor} ${arcAngleDeg}deg, ${UNLIT_ARC} ${arcAngleDeg}deg, ${UNLIT_ARC} 270deg, transparent 270deg)`;
+    const arcBg = bipolar ? buildBipolarArc(normalized, arcColor) : buildUnipolarArc(normalized, arcColor);
     const accessibleName = ariaLabel ?? label ?? paramId ?? 'Parameter control';
     const ariaValue = Math.max(min, Math.min(max, value));
     const handleFocusLoss = (): void => {
@@ -593,13 +590,3 @@ export const RotaryKnob = ({
         </div>
     );
 };
-
-/** Build a bipolar conic arc that fills outward from center (50% = 135deg from start) */
-function buildBipolarArc(normalized: number, color: string): string {
-    const centerDeg = 135; // 50% of 270° sweep
-    const valueDeg = normalized * 270;
-    // Lit between the center and the value, whichever side of the center the value is on.
-    const litFrom = Math.min(centerDeg, valueDeg);
-    const litTo = Math.max(centerDeg, valueDeg);
-    return `conic-gradient(from 225deg, ${UNLIT_ARC} 0deg, ${UNLIT_ARC} ${litFrom}deg, ${color} ${litFrom}deg, ${color} ${litTo}deg, ${UNLIT_ARC} ${litTo}deg, ${UNLIT_ARC} 270deg, transparent 270deg)`;
-}
