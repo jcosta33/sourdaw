@@ -105,18 +105,22 @@ export const GlutenPresetMenu = ({ deviceId, presetName }: { deviceId: string; p
                     }
                 }}
             >
-                <Row align="center" gap={2}>
-                    <DawSearchInput
-                        value={search}
-                        onChange={setSearch}
-                        placeholder="Search presets"
-                        aria-label="Search Gluten presets"
-                        className="flex-1"
-                    />
-                    <span className="w-[4.5rem] shrink-0 text-right text-compact tabular-nums text-muted-foreground">
-                        {filteredPresets.length} {filteredPresets.length === 1 ? 'preset' : 'presets'}
-                    </span>
-                </Row>
+                {/* Reaches and reserves like the list below, so both end together beside either kind of scrollbar.
+                    The one-pixel padding keeps the search field's focus ring from being clipped. */}
+                <div className="-my-px -mr-2 -ml-px shrink-0 overflow-hidden py-px pl-px [scrollbar-gutter:stable]">
+                    <Row align="center" gap={2} className="w-[min(100%,100cqi)]">
+                        <DawSearchInput
+                            value={search}
+                            onChange={setSearch}
+                            placeholder="Search presets"
+                            aria-label="Search Gluten presets"
+                            className="flex-1"
+                        />
+                        <span className="w-[4.5rem] shrink-0 text-right text-compact tabular-nums text-muted-foreground">
+                            {filteredPresets.length} {filteredPresets.length === 1 ? 'preset' : 'presets'}
+                        </span>
+                    </Row>
+                </div>
                 <DawKeySlot size="panel" keepKeyWidths role="group" aria-label="Preset categories">
                     {CATEGORIES.map((entry) => (
                         <Button

@@ -171,6 +171,24 @@ describe('the Gluten preset list', () => {
         expect(within(list).getByRole('group', { name: 'Factory presets' })).toHaveClass('-mr-2');
     });
 
+    // The rows stop short of a scrollbar that takes space, so the search row reserves the same space.
+    it('ends the search row where the rows end, with room left for the focus outline', () => {
+        const list = renderOpenList();
+        const searchRow = within(list).getByRole('searchbox').parentElement?.parentElement;
+
+        expect(searchRow).toHaveClass('w-[min(100%,100cqi)]');
+        expect(searchRow?.parentElement).toHaveClass(
+            '-mr-2',
+            'shrink-0',
+            'overflow-hidden',
+            '[scrollbar-gutter:stable]',
+            '-my-px',
+            'py-px',
+            '-ml-px',
+            'pl-px'
+        );
+    });
+
     it('fills a row that is not chosen by half and brightens its name while the pointer is over it', () => {
         const list = renderOpenList('Gentle Glue');
         const idle = row(list, /Bus Glue/);
