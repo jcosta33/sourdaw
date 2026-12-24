@@ -9,11 +9,13 @@ import {
     findAgentReferenceNameSpans,
     type AgentReferenceNameForms,
     type AgentReferenceNameSpan,
+    type AgentReferenceTextRange,
 } from './findAgentReferenceNameSpans';
 import { getAgentReferenceCandidates, type AgentReferenceCandidate } from './getAgentReferenceCandidates';
-import { getBestAgentReferenceNameRanges } from './getBestAgentReferenceNameRanges';
+import { getBestAgentReferenceNameRanges, type AgentReferenceNamedRange } from './getBestAgentReferenceNameRanges';
 import { LEVEL_DIRECTION_WORDS } from './groundingStrategies/classifyPromptDecibelFigures';
 import { escapeRegExp } from './groundingStrategies/escapeRegExp';
+import { kindNounFitsTrack } from './groundingStrategies/kindNounFitsTrack';
 import { parsePromptNumberValue } from './groundingStrategies/parsePromptNumberValue';
 import { hasExplicitClipSelection } from './hasExplicitClipSelection';
 import { hasExplicitTrackSelection } from './hasExplicitTrackSelection';
@@ -21,6 +23,7 @@ import { type AgentReferenceCapability } from './isAgentReferenceCapabilityCandi
 import { levenshteinDistance } from './levenshteinDistance';
 import { listAgentReferenceCandidateNames } from './listAgentReferenceCandidateNames';
 import { normalizeAgentReferenceText } from './normalizeAgentReferenceText';
+import { KIND_OBJECT } from './protectionObjectForms';
 import { resolveTrackOwnerReference } from './resolveTrackOwnerReference';
 
 type AppActionRisk = ReturnType<typeof getAppActionExecutionPolicy>['risk'];
@@ -513,6 +516,120 @@ function readNameEvidence(
     return evidenceById;
 }
 
+const PRECEDING_KIND_NOUN_PATTERN = /(?<![\p{L}\p{M}\p{N}])([\p{L}\p{N}]+)[ \t]+$/u;
+const FOLLOWING_KIND_NOUN_PATTERN = /^[ \t]+([\p{L}\p{N}]+)(?![\p{L}\p{M}\p{N}])/u;
+
+function getAdjacentKindNouns(prompt: string, span: AgentReferenceTextRange): string[] {
+    const nouns: string[] = [];
+    const preceding = PRECEDING_KIND_NOUN_PATTERN.exec(prompt.slice(0, span.start))?.[1]?.toLocaleLowerCase();
+    if (preceding !== undefined && Object.hasOwn(KIND_OBJECT, preceding)) {
+        nouns.push(preceding);
+    }
+    const following = FOLLOWING_KIND_NOUN_PATTERN.exec(prompt.slice(span.end))?.[1]?.toLocaleLowerCase();
+    if (following !== undefined && Object.hasOwn(KIND_OBJECT, following)) {
+        nouns.push(following);
+    }
+    return nouns;
+}
+
+function disambiguatingKindNounFitsTrack(kindNoun: string, track: ProjectContext['tracks'][number]): boolean {
+    if (KIND_OBJECT[kindNoun] === 'track') {
+        return track.kind !== 'vca';
+    }
+    return kindNounFitsTrack(kindNoun, track);
+}
+
+type KindNounSpanGroup = {
+    range: AgentReferenceTextRange;
+    ids: Set<string>;
+};
+
+function groupBestRangesBySpan(ranges: readonly AgentReferenceNamedRange[]): KindNounSpanGroup[] {
+    const groupsByKey = new Map<string, KindNounSpanGroup>();
+    for (const range of ranges) {
+        const key = `${range.start}:${range.end}`;
+        const existing = groupsByKey.get(key);
+        if (existing) {
+            existing.ids.add(range.id);
+        } else {
+            groupsByKey.set(key, {
+                range: { start: range.start, end: range.end },
+                ids: new Set([range.id]),
+            });
+        }
+    }
+    return [...groupsByKey.values()];
+}
+
+function collectSurvivingIdsForKindNounSpan(
+    prompt: string,
+    group: KindNounSpanGroup,
+    tracksById: ReadonlyMap<string, ProjectContext['tracks'][number]>
+): Iterable<string> {
+    if (group.ids.size <= 1) {
+        return group.ids;
+    }
+    const adjacentKindNouns = getAdjacentKindNouns(prompt, group.range);
+    if (adjacentKindNouns.length === 0) {
+        return group.ids;
+    }
+    const fittedIds: string[] = [];
+    for (const candidateId of group.ids) {
+        const track = tracksById.get(candidateId);
+        if (track && adjacentKindNouns.some((kindNoun) => disambiguatingKindNounFitsTrack(kindNoun, track))) {
+            fittedIds.push(candidateId);
+        }
+    }
+    if (fittedIds.length === 0 || fittedIds.length >= group.ids.size) {
+        return group.ids;
+    }
+    return fittedIds;
+}
+
+/**
+ * When multiple track candidates share an exact-name match on the same surviving span, a kind noun
+ * directly adjacent to that span ("Strings VCA", "group Drums", "Strings track") narrows that span's
+ * collision to the matching track kind. Outread spans and non-colliding tracks are never narrowed.
+ */
+function narrowAmbiguousTracksByKindNoun(input: {
+    prompt: string;
+    capability: AgentReferenceCapability;
+    context: ProjectContext;
+    candidates: readonly AgentReferenceCandidate[];
+    evidenceById: Map<string, AgentReferenceEvidence>;
+    forms: AgentReferenceNameForms;
+}): void {
+    const { prompt, capability, context, candidates, evidenceById, forms } = input;
+    if (evidenceById.size <= 1 || getAgentReferenceCapabilityKind(capability) !== 'track') {
+        return;
+    }
+    const matchingCandidates = candidates.filter((candidate) => evidenceById.has(candidate.id));
+    if (matchingCandidates.some((candidate) => evidenceById.get(candidate.id) !== 'exact-name')) {
+        return;
+    }
+
+    const bestRanges = getBestAgentReferenceNameRanges(
+        prompt,
+        listAgentReferenceCandidateNames(matchingCandidates),
+        forms
+    );
+    const tracksById = new Map(context.tracks.map((track) => [track.id, track]));
+    const survivingIds = new Set<string>();
+    for (const group of groupBestRangesBySpan(bestRanges)) {
+        for (const candidateId of collectSurvivingIdsForKindNounSpan(prompt, group, tracksById)) {
+            survivingIds.add(candidateId);
+        }
+    }
+    if (survivingIds.size === 0 || survivingIds.size >= evidenceById.size) {
+        return;
+    }
+    for (const candidateId of [...evidenceById.keys()]) {
+        if (!survivingIds.has(candidateId)) {
+            evidenceById.delete(candidateId);
+        }
+    }
+}
+
 export function resolveAgentReference(input: ResolveAgentReferenceInput): ResolveAgentReferenceResult {
     const excludedIds = new Set(input.excludedIds ?? []);
     const readsSelection = input.naming === undefined;
@@ -540,7 +657,16 @@ export function resolveAgentReference(input: ResolveAgentReferenceInput): Resolv
             candidates = candidates.filter((candidate) => candidate.id === selectedReferenceId);
         }
     }
-    const evidenceById = readNameEvidence(input.prompt, input.capability, candidates, input.naming ?? 'exact');
+    const forms = input.naming ?? 'exact';
+    const evidenceById = readNameEvidence(input.prompt, input.capability, candidates, forms);
+    narrowAmbiguousTracksByKindNoun({
+        prompt: input.prompt,
+        capability: input.capability,
+        context: input.context,
+        candidates,
+        evidenceById,
+        forms,
+    });
     if (selectedReferenceId !== null && selectedReferenceId !== undefined) {
         const selected = candidates.find((candidate) => candidate.id === selectedReferenceId);
         if (selected && !evidenceById.has(selected.id)) {

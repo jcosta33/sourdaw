@@ -637,7 +637,7 @@ describe('planner tool description accuracy', () => {
             function: { ...addTrack.function, parameters: { ...addTrack.function.parameters, properties } },
         };
         expect(findCatalogEnumerationDrift([drifted], liveSchemas)).toEqual([
-            'addTrack parameters.properties.kind: catalog [audio, midi, bus, folder] but live [audio, midi, folder]',
+            'addTrack parameters.properties.kind: catalog [audio, midi, bus, folder] but live [audio, midi, folder, vca]',
         ]);
     });
 });
