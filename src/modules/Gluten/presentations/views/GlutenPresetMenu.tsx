@@ -2,9 +2,11 @@ import { type ReactElement, useState } from 'react';
 
 import { DawKeySlot } from '#/components/daw/DawKeySlot';
 import { DawSearchInput } from '#/components/daw/DawSearchInput';
+import { HOVER_ROW_CLASS_NAME } from '#/components/daw/rowState';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '#/components/ui/popover';
+import { cn } from '#/utils/Styles/cn';
 
 import { GLUTEN_PRESETS } from '../../useCases/glutenPresets';
 import { selectGlutenFactoryPreset } from '../../useCases/selectGlutenFactoryPreset';
@@ -104,6 +106,10 @@ export const GlutenPresetMenu = ({ deviceId, presetName }: { deviceId: string; p
                     >
                         {filteredPresets.map((preset) => {
                             const current = preset.patch.name === presetName;
+                            const nameTone = current ? 'text-text-primary' : 'text-text-secondary';
+                            // The shared row look gives a chosen row no hover; this list's current row keeps it.
+                            const currentHover = current ? HOVER_ROW_CLASS_NAME : undefined;
+
                             return (
                                 <Button
                                     key={preset.id}
@@ -112,14 +118,16 @@ export const GlutenPresetMenu = ({ deviceId, presetName }: { deviceId: string; p
                                     variant="row"
                                     size="sm"
                                     aria-pressed={current}
-                                    className="col-span-3 grid grid-cols-subgrid gap-x-3"
+                                    className={cn('col-span-3 grid grid-cols-subgrid gap-x-3', currentHover)}
                                     onClick={() => {
                                         void selectGlutenFactoryPreset(deviceId, preset.id);
                                     }}
                                 >
-                                    <span className="truncate">{preset.name}</span>
-                                    <span className="whitespace-nowrap">{describePreset(preset.patch)}</span>
-                                    <span className="capitalize">{preset.category}</span>
+                                    <span className={cn('truncate', nameTone)}>{preset.name}</span>
+                                    <span className="whitespace-nowrap text-text-tertiary">
+                                        {describePreset(preset.patch)}
+                                    </span>
+                                    <span className="capitalize text-text-tertiary">{preset.category}</span>
                                 </Button>
                             );
                         })}

@@ -105,14 +105,27 @@ describe('the Gluten preset list', () => {
         await waitFor(() => expect(scroller.scrollTop).toBe(124));
     });
 
-    it('leaves every column in the tone of its row', () => {
+    it('prints a name in the secondary tone and its settings and category in the tertiary one', () => {
         const list = renderOpenList();
-        const columns = Array.from(row(list, /Gentle Glue/).children);
+        const [name, settings, kind] = Array.from(row(list, /Gentle Glue/).children);
 
-        expect(columns).toHaveLength(3);
-        for (const column of columns) {
-            expect(column).not.toHaveClass('text-muted-foreground');
-        }
+        expect(name).toHaveClass('text-text-secondary');
+        expect(name).not.toHaveClass('text-text-primary');
+        expect(settings).toHaveClass('text-text-tertiary');
+        expect(kind).toHaveClass('text-text-tertiary');
+    });
+
+    it('presses the current row in under a bright name, with the row hover still on it', () => {
+        const list = renderOpenList('Gentle Glue');
+        const current = row(list, /Gentle Glue/);
+        const [name, settings, kind] = Array.from(current.children);
+
+        expect(current).toHaveClass('daw-recess', 'hover:bg-surface-raised/60', 'focus-visible:outline-2');
+        expect(row(list, /Bus Glue/)).not.toHaveClass('daw-recess');
+        expect(name).toHaveClass('text-text-primary');
+        expect(name).not.toHaveClass('text-text-secondary');
+        expect(settings).toHaveClass('text-text-tertiary');
+        expect(kind).toHaveClass('text-text-tertiary');
     });
 
     it('scrolls back up to a current preset above the visible part', async () => {
