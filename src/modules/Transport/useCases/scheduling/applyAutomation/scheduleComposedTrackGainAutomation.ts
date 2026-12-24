@@ -3,7 +3,6 @@ import { dbToGain } from '#/utils/audioLevelLaw';
 
 type ScheduleComposedTrackGainAutomationInput = {
     trackId: string;
-    vcaGroupId?: string | null;
     value: number;
     minValue: number;
     time: number;

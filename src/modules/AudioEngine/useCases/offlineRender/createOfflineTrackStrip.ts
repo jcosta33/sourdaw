@@ -33,16 +33,10 @@ type CreateOfflineTrackStripOptions = Pick<
      */
     honorMuted?: boolean;
     /**
-     * The track's VCA group master, as a plain multiplier (`1` when the track
-     * belongs to no group). Live folds this into every fader write — the VCA
-     * writer sends `trackGain * groupGain` and the gain-automation branch sends
-     * `dbToGain(value) * groupGain` — so a strip seeded from the raw stored
-     * gain bounces a VCA-member track at a different level than it plays.
-     *
-     * The multiply happens *before* the fader clamp, matching live, where the
-     * clamp lives inside `TrackNode` and therefore sees the product. Clamping
-     * first and multiplying after is a different number whenever the product
-     * crosses unity.
+     * The track's post-fader VCA multiplier (`1` when the track belongs to no
+     * VCA). Applied on a dedicated `vcaGainNode` wired in series after
+     * `faderNode` and before `postFaderGain`, leaving `faderNode` at the
+     * track's own clamped base gain and pre-fader sends invariant.
      */
     vcaMultiplier?: number;
     /** The export's user-visible warning channel, for degraded devices. */

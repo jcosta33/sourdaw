@@ -280,7 +280,13 @@ describe('VCA post-fader stage and native graph parity', () => {
             transport: { playing: false, positionSeconds: 0 },
             monitor: 'audible',
             masterGain: 1,
-            programme: { playbacksByStripId: new Map(), bakedStripIds: new Set(), exclusions: [] },
+            programme: {
+                playbacksByStripId: new Map(),
+                bakedStripIds: new Set(),
+                webVoicedStripIds: new Set(),
+                compensationDelaysByStripId: new Map(),
+                exclusions: [],
+            },
             inputMonitoredTrackIds: new Set(),
         });
 

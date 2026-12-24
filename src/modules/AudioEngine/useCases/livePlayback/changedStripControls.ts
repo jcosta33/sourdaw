@@ -4,15 +4,21 @@ import { type LiveAutomationWriterPass } from './nativeLiveAutomationWriterState
 
 type Inputs = LiveAutomationWriterPass['inputs'];
 type StripControl = NonNullable<Inputs['inheritedStripControls']>[number];
+type VcaControl = NonNullable<Inputs['inheritedVcaControls']>[number];
 type StripValue = Inputs['strips'] extends ReadonlyMap<string, infer V> ? V : never;
 type VcaMap = NonNullable<Inputs['vcas']>;
 
-function collectVcaCreatesAndUpdates(
-    beforeVcas: VcaMap,
-    afterVcas: VcaMap,
-    controls: AudioGraphCommand[],
-    vcaFaders: Set<string>
-): void {
+function collectVcaCreatesAndUpdates(input: {
+    beforeVcas: VcaMap;
+    afterVcas: VcaMap;
+    inheritedVcaControls: readonly VcaControl[];
+    controls: AudioGraphCommand[];
+    vcaFaders: Set<string>;
+    submittedVcaControls: VcaControl[];
+}): void {
+    const { beforeVcas, afterVcas, inheritedVcaControls, controls, vcaFaders, submittedVcaControls } = input;
+    const mayStillApply = (vcaId: string, control: VcaControl['control']) =>
+        inheritedVcaControls.some((pending) => pending.vcaId === vcaId && pending.control === control);
     for (const [vcaId, next] of afterVcas) {
         const old = beforeVcas.get(vcaId);
         if (!old) {
@@ -26,15 +32,18 @@ function collectVcaCreatesAndUpdates(
             });
             continue;
         }
-        if (old.gain !== next.gain) {
+        if (old.gain !== next.gain || mayStillApply(vcaId, 'gain')) {
             controls.push({ kind: 'set-vca-multiplier', vcaId, multiplier: next.gain });
             vcaFaders.add(vcaId);
+            submittedVcaControls.push({ vcaId, control: 'gain' });
         }
-        if (old.muted !== next.muted) {
+        if (old.muted !== next.muted || mayStillApply(vcaId, 'muted')) {
             controls.push({ kind: 'set-vca-mute', vcaId, muted: next.muted });
+            submittedVcaControls.push({ vcaId, control: 'muted' });
         }
-        if (old.soloed !== next.soloed) {
+        if (old.soloed !== next.soloed || mayStillApply(vcaId, 'soloed')) {
             controls.push({ kind: 'set-vca-solo', vcaId, soloed: next.soloed });
+            submittedVcaControls.push({ vcaId, control: 'soloed' });
         }
     }
 }
@@ -130,6 +139,7 @@ export function changedStripControls({
     beforeVcas = new Map(),
     afterVcas = new Map(),
     inherited,
+    inheritedVcaControls = [],
     positionSeconds,
 }: Readonly<{
     before: Inputs['strips'];
@@ -137,19 +147,29 @@ export function changedStripControls({
     beforeVcas?: VcaMap;
     afterVcas?: VcaMap;
     inherited: readonly StripControl[];
+    inheritedVcaControls?: readonly VcaControl[];
     positionSeconds: number;
 }>): Readonly<{
     controls: AudioGraphCommand[];
     faders: Set<string>;
     vcaFaders: Set<string>;
     submitted: readonly StripControl[];
+    submittedVcaControls: readonly VcaControl[];
 }> {
     const controls: AudioGraphCommand[] = [];
     const faders = new Set<string>();
     const vcaFaders = new Set<string>();
     const submitted: StripControl[] = [];
+    const submittedVcaControls: VcaControl[] = [];
 
-    collectVcaCreatesAndUpdates(beforeVcas, afterVcas, controls, vcaFaders);
+    collectVcaCreatesAndUpdates({
+        beforeVcas,
+        afterVcas,
+        inheritedVcaControls,
+        controls,
+        vcaFaders,
+        submittedVcaControls,
+    });
 
     for (const [trackId, next] of after) {
         const old = before.get(trackId);
@@ -161,5 +181,5 @@ export function changedStripControls({
 
     collectVcaRemovals(beforeVcas, afterVcas, controls);
 
-    return { controls, faders, vcaFaders, submitted };
+    return { controls, faders, vcaFaders, submitted, submittedVcaControls };
 }

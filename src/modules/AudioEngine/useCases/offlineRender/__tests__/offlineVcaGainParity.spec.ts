@@ -177,4 +177,30 @@ describe('offline render composes the VCA multiplier the way live does', () => {
         expect(offlineVcaMultiplier('track-1')).toBe(1);
         expect(strip.faderNode.gain.value).toBe(0.5);
     });
+
+    it('resolves canonical kind:vca tracks with unity 1.0 parity and pre-fader tap upstream of vcaGainNode', async () => {
+        const vcaUnity = normalizeTrack({ id: 'vca-1', name: 'Drums VCA', kind: 'vca', gain: 1 });
+        const vcaHalf = normalizeTrack({ id: 'vca-1', name: 'Drums VCA', kind: 'vca', gain: 0.5 });
+        const member = normalizeTrack({ id: 'track-1', name: 'Kick', kind: 'audio', gain: 0.8, vcaGroupId: 'vca-1' });
+        trackStore.set({ tracks: [vcaUnity, member], selectedTrackId: null });
+        vcaGroupStore.set({ groups: [] });
+
+        const unityStrip = await createOfflineTrackStrip(
+            makeOfflineCtx(),
+            { id: 'track-1', name: 'Kick', gain: 0.8, muted: false, pan: 0, devices: [] },
+            { vcaMultiplier: offlineVcaMultiplier('track-1') }
+        );
+        expect(unityStrip.faderNode.gain.value).toBe(0.8);
+        expect(unityStrip.vcaGainNode.gain.value).toBe(1);
+
+        trackStore.set({ tracks: [vcaHalf, member], selectedTrackId: null });
+        const halfStrip = await createOfflineTrackStrip(
+            makeOfflineCtx(),
+            { id: 'track-1', name: 'Kick', gain: 0.8, muted: false, pan: 0, devices: [] },
+            { vcaMultiplier: offlineVcaMultiplier('track-1') }
+        );
+        expect(halfStrip.faderNode.gain.value).toBe(0.8);
+        expect(halfStrip.vcaGainNode.gain.value).toBe(0.5);
+        expect(halfStrip.preFaderTap.gain.value).toBe(1);
+    });
 });

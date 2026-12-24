@@ -6,7 +6,21 @@ import { scheduleTrackAutomation } from '../../repositories/offlineScheduler/aut
 
 import { convertRecordedAutomationEvents } from './convertRecordedAutomationEvents';
 import { createAutomationRecorder } from './createAutomationRecorder';
-import { type StripAutomationWritesEntry, type StripAutomationWritesInput } from './projectStripAutomationWrites';
+import {
+    REFUSE_DEVICE_AUTOMATION,
+    type StripAutomationWritesEntry,
+    type StripAutomationWritesInput,
+} from './projectStripAutomationWrites';
+
+const NOOP_AUDIO_PARAM = {
+    value: 0,
+    setValueAtTime() {},
+    linearRampToValueAtTime() {},
+    setTargetAtTime() {},
+    cancelScheduledValues() {},
+} as unknown as AudioParam;
+
+const NOOP_TRACK_PAN_NODE = { pan: NOOP_AUDIO_PARAM };
 
 export type ProjectVcaAutomationWritesInput = Readonly<{
     vcaTracks: readonly Track[];
@@ -47,11 +61,14 @@ export function projectVcaAutomationWrites(input: ProjectVcaAutomationWritesInpu
             continue;
         }
         const gainRecorder = createAutomationRecorder();
+        const vcaGainLanes = lanes.filter((lane) => lane.trackId !== vcaTrack.id || lane.parameterId === 'gain');
         scheduleTrackAutomation({
-            lanes: [...lanes],
+            lanes: vcaGainLanes,
             trackId: vcaTrack.id,
             trackGainNode: { gain: gainRecorder.param },
+            trackPanNode: NOOP_TRACK_PAN_NODE,
             deviceEntries: [],
+            deviceParameterLaw: REFUSE_DEVICE_AUTOMATION,
             durationSeconds,
             changes: [...changes],
             slewTickSeconds,

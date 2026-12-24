@@ -13,6 +13,7 @@ import { removeMidiClipData } from '#/modules/MIDI/useCases';
 import { getAllSidechainRoutes, removeSidechainRoute } from '#/modules/Routing/useCases';
 import { runAllAsyncEffects, runAllEffects } from '#/utils/runEffects';
 
+import { type Track } from '../models/Track';
 import { getHeldClips } from '../models/TrackAlternativeClips';
 import { getTrackById } from '../repositories/track/getTrackById';
 import { getTrackState } from '../repositories/track/getTrackState';

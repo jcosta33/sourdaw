@@ -654,6 +654,7 @@ type Refresh = Readonly<{
     manualSends: readonly AudioGraphParameterTarget[];
     controls: readonly AudioGraphCommand[];
     inheritedStripControls: NonNullable<LiveAutomationWriterPass['inputs']['inheritedStripControls']>;
+    inheritedVcaControls: NonNullable<LiveAutomationWriterPass['inputs']['inheritedVcaControls']>;
 }>;
 
 /** Read over fixed reference spans, so a moving playhead is never mistaken for an edit. */
@@ -704,6 +705,7 @@ function prepareRefresh(pass: LiveAutomationWriterPass, positionSeconds: number)
             manualSends: [],
             controls: [],
             inheritedStripControls: [],
+            inheritedVcaControls: [],
         };
     }
     const changed = changedCurveTargets(pass.inputs.reference, projection.reference);
@@ -713,36 +715,62 @@ function prepareRefresh(pass: LiveAutomationWriterPass, positionSeconds: number)
     for (const target of pass.inputs.inheritedHolds) {
         changed.set(targetKey(target), target);
     }
-    const { controls, faders, submitted } = changedStripControls({
+    const { controls, faders, vcaFaders, submitted, submittedVcaControls } = changedStripControls({
         before: pass.inputs.strips,
         after: projection.strips,
         beforeVcas: pass.inputs.vcas,
         afterVcas: projection.vcas,
         inherited: pass.inputs.inheritedStripControls ?? [],
+        inheritedVcaControls: pass.inputs.inheritedVcaControls ?? [],
         positionSeconds,
     });
     for (const trackId of faders) {
         const target = { kind: 'track-fader', trackId } as const;
         changed.set(targetKey(target), target);
     }
+    const activeVcas = projection.vcas;
+    for (const vcaId of vcaFaders) {
+        if (activeVcas?.has(vcaId)) {
+            const target = { kind: 'vca-fader', vcaId } as const;
+            changed.set(targetKey(target), target);
+        }
+    }
+    // `remove-vca-track` runs in `controls` before `admissions` and already clears
+    // that VCA's automation queue in Rust; emitting a Hold for it causes `UnknownVca`.
+    for (const [key, target] of changed) {
+        if (target.kind === 'vca-fader' && !activeVcas?.has(target.vcaId)) {
+            changed.delete(key);
+        }
+    }
     const { fresh, manualSends } = planNativeLiveSendTargetRefresh({ pass, projection, changed, positionSeconds });
     restoreNativeLiveFaderBases({ changed, fresh, projection, positionSeconds });
     const holds = Array.from(changed.entries())
-        .filter(([key]) => !manualSends.has(key))
+        .filter(
+            ([key, target]) => !manualSends.has(key) && !(target.kind === 'vca-fader' && vcaFaders.has(target.vcaId))
+        )
         .map(([, target]) => target);
+    const keepActiveVcaSlots = (slots: LiveAutomationWriterTarget[]): LiveAutomationWriterTarget[] =>
+        slots
+            .filter((slot) => slot.target.kind !== 'vca-fader' || (activeVcas?.has(slot.target.vcaId) ?? false))
+            .map((slot) =>
+                slot.target.kind === 'vca-fader' && vcaFaders.has(slot.target.vcaId) ? { ...slot, queued: [] } : slot
+            );
     let loopTargets: LiveAutomationWriterTarget[] | null = null;
     if (projection.loop) {
-        loopTargets = refreshNativeLiveAutomationTargets(pass.loopTargets ?? [], projection.loop, changed);
+        loopTargets = keepActiveVcaSlots(
+            refreshNativeLiveAutomationTargets(pass.loopTargets ?? [], projection.loop, changed)
+        );
     }
     return {
         projection,
         controls,
         inheritedStripControls: submitted,
+        inheritedVcaControls: submittedVcaControls,
         holds,
         manualSends: [...manualSends.values()],
         working: {
             ...pass,
-            targets: refreshNativeLiveAutomationTargets(pass.targets, fresh, changed),
+            targets: keepActiveVcaSlots(refreshNativeLiveAutomationTargets(pass.targets, fresh, changed)),
             loopTargets,
         },
     };
@@ -772,6 +800,7 @@ function commitProjection(pass: LiveAutomationWriterPass, refresh: Refresh, admi
     // playhead observation, even if the window, pass or project changes.
     pass.inputs.inheritedHolds = owedSends;
     pass.inputs.inheritedStripControls = [];
+    pass.inputs.inheritedVcaControls = [];
     if (pass.inputs.pending?.revision === projection.revision) {
         pass.inputs.pending = null;
     }
@@ -859,6 +888,7 @@ export async function pumpNativeLiveAutomationWriter(input: PumpNativeLiveAutoma
             // Controls own no curve slot. Carry their identities separately so
             // a successor restores current truth even after an edit reverts.
             pass.inputs.inheritedStripControls = refresh.inheritedStripControls;
+            pass.inputs.inheritedVcaControls = refresh.inheritedVcaControls;
             return backend.apply({
                 schemaVersion: 1,
                 commands,

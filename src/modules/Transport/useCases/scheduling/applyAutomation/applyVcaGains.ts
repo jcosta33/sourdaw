@@ -14,7 +14,7 @@ export function applyVcaGains(automatedVcaTrackIds: ReadonlySet<string> = new Se
     }
     const groups = getVcaGroupsState();
     for (const track of tracks) {
-        if (track.kind === 'vca' || !track.vcaGroupId || track.muted || automatedVcaTrackIds.has(track.vcaGroupId)) {
+        if (track.kind === 'vca' || !track.vcaGroupId || automatedVcaTrackIds.has(track.vcaGroupId)) {
             continue;
         }
         const multiplier = deriveVcaMultiplier({

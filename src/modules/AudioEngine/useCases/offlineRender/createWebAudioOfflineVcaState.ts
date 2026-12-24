@@ -11,6 +11,7 @@ type StripMeta = {
     vcaId: string | null;
     muted: boolean;
     honorMuted: boolean;
+    explicitSoloGated: boolean;
     soloed: boolean;
     soloSafe: boolean;
 };
@@ -40,7 +41,17 @@ function clampVcaGain(value: number): number {
     return Number.isFinite(value) && value >= 0 ? value : 1;
 }
 
-function syncStrip(store: VcaStateStore, trackId: string): void {
+function syncStripMute(store: VcaStateStore, trackId: string): void {
+    const strip = store.trackStrips.get(trackId);
+    const meta = store.stripMeta.get(trackId);
+    if (!strip || !meta) {
+        return;
+    }
+    const vca = meta.vcaId ? store.vcas.get(meta.vcaId) : undefined;
+    strip.postFaderGain.gain.value = meta.honorMuted && (meta.muted || (vca?.muted ?? false)) ? 0 : 1;
+}
+
+function syncStripGain(store: VcaStateStore, trackId: string): void {
     const strip = store.trackStrips.get(trackId);
     const meta = store.stripMeta.get(trackId);
     if (!strip || !meta) {
@@ -48,10 +59,45 @@ function syncStrip(store: VcaStateStore, trackId: string): void {
     }
     const vca = meta.vcaId ? store.vcas.get(meta.vcaId) : undefined;
     strip.vcaGainNode.gain.value = vca ? clampVcaGain(vca.gain) : 1;
-    strip.postFaderGain.gain.value = meta.honorMuted && (meta.muted || (vca?.muted ?? false)) ? 0 : 1;
 }
 
-function syncVcaMembers(store: VcaStateStore, vcaId: string, clearAssignment = false): void {
+function hasActiveSolo(store: VcaStateStore): boolean {
+    const assignedVcaIds = new Set<string>();
+    for (const meta of store.stripMeta.values()) {
+        if (meta.soloed) {
+            return true;
+        }
+        if (meta.vcaId) {
+            assignedVcaIds.add(meta.vcaId);
+        }
+    }
+    for (const [vcaId, vca] of store.vcas) {
+        if (vca.soloed && assignedVcaIds.has(vcaId)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function syncSoloGates(store: VcaStateStore): void {
+    const anySolo = hasActiveSolo(store);
+    for (const [trackId, meta] of store.stripMeta) {
+        const strip = store.trackStrips.get(trackId);
+        if (!strip) {
+            continue;
+        }
+        const vcaSoloed = Boolean(meta.vcaId && store.vcas.get(meta.vcaId)?.soloed);
+        const soloGated = meta.explicitSoloGated || (anySolo && !meta.soloSafe && !meta.soloed && !vcaSoloed);
+        strip.preFaderTap.gain.value = soloGated ? 0 : 1;
+    }
+}
+
+function syncVcaMembers(
+    store: VcaStateStore,
+    vcaId: string,
+    mode: 'gain' | 'mute' | 'all',
+    clearAssignment = false
+): void {
     for (const [trackId, meta] of store.stripMeta) {
         if (meta.vcaId !== vcaId) {
             continue;
@@ -59,7 +105,12 @@ function syncVcaMembers(store: VcaStateStore, vcaId: string, clearAssignment = f
         if (clearAssignment) {
             meta.vcaId = null;
         }
-        syncStrip(store, trackId);
+        if (mode === 'gain' || mode === 'all') {
+            syncStripGain(store, trackId);
+        }
+        if (mode === 'mute' || mode === 'all') {
+            syncStripMute(store, trackId);
+        }
     }
 }
 
@@ -76,14 +127,18 @@ function applyStripVcaCommand(
     }
     if (command.kind === 'set-strip-vca-assignment') {
         meta.vcaId = command.vcaId;
-        syncStrip(store, command.trackId);
+        syncStripGain(store, command.trackId);
+        syncStripMute(store, command.trackId);
+        syncSoloGates(store);
         return;
     }
     if (command.kind === 'set-strip-solo') {
         meta.soloed = command.soloed;
+        syncSoloGates(store);
         return;
     }
     meta.soloSafe = command.soloSafe;
+    syncSoloGates(store);
 }
 
 function applyVcaCommand(store: VcaStateStore, command: WebAudioOfflineVcaCommand): void {
@@ -96,16 +151,22 @@ function applyVcaCommand(store: VcaStateStore, command: WebAudioOfflineVcaComman
         return;
     }
     if (command.kind === 'create-vca-track') {
+        const existed = store.vcas.has(command.vcaId);
         store.vcas.set(command.vcaId, {
             gain: clampVcaGain(command.gain ?? 1),
             muted: command.muted ?? false,
             soloed: command.soloed ?? false,
         });
+        if (existed) {
+            syncVcaMembers(store, command.vcaId, 'all');
+        }
+        syncSoloGates(store);
         return;
     }
     if (command.kind === 'remove-vca-track') {
         store.vcas.delete(command.vcaId);
-        syncVcaMembers(store, command.vcaId, true);
+        syncVcaMembers(store, command.vcaId, 'all', true);
+        syncSoloGates(store);
         return;
     }
     const vca = store.vcas.get(command.vcaId);
@@ -114,15 +175,16 @@ function applyVcaCommand(store: VcaStateStore, command: WebAudioOfflineVcaComman
     }
     if (command.kind === 'set-vca-multiplier') {
         vca.gain = clampVcaGain(command.multiplier);
-        syncVcaMembers(store, command.vcaId);
+        syncVcaMembers(store, command.vcaId, 'gain');
         return;
     }
     if (command.kind === 'set-vca-mute') {
         vca.muted = command.muted;
-        syncVcaMembers(store, command.vcaId);
+        syncVcaMembers(store, command.vcaId, 'mute');
         return;
     }
     vca.soloed = command.soloed;
+    syncSoloGates(store);
 }
 
 export function createWebAudioOfflineVcaState(trackStrips: ReadonlyMap<string, OfflineTrackStrip>) {
@@ -155,9 +217,11 @@ export function createWebAudioOfflineVcaState(trackStrips: ReadonlyMap<string, O
             vcaId: state.vcaId ?? null,
             muted: state.muted,
             honorMuted,
+            explicitSoloGated: state.soloGated,
             soloed: state.soloed ?? false,
             soloSafe: state.soloSafe ?? false,
         });
+        syncSoloGates(store);
     }
 
     function applyFaderWrite(

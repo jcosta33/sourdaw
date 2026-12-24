@@ -80,6 +80,16 @@ describe('canonical VCA track runtime sync', () => {
             ['t1', 0.4],
             ['t2', 0.4],
         ]);
+
+        mocks.setTrackVcaMultiplier.mockClear();
+        setTrackGain('vca-1', 0.65, false);
+
+        expect(mocks.setTrackGain).not.toHaveBeenCalled();
+        expect(mocks.setTrackVcaMultiplier.mock.calls).toEqual([
+            ['t1', 0.65],
+            ['t2', 0.65],
+        ]);
+        expect(trackStore.value?.tracks.find((t) => t.id === 'vca-1')?.gain).toBeCloseTo(0.65, 6);
     });
 
     it('updates setTrackVcaMultiplier immediately when assigning and unassigning a track without mutating member mute/solo', () => {

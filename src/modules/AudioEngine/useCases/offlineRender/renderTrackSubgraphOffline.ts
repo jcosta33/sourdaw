@@ -1,4 +1,4 @@
-import { getVcaGroupsState, trackStore, type Track } from '#/modules/Arrangement/stores';
+import { findActiveVcaTrack, getVcaGroupsState, trackStore, type Track } from '#/modules/Arrangement/stores';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { automationSlewTickSecondsForGrain } from '#/utils/automationSlew';
 import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
@@ -238,10 +238,15 @@ export async function renderTrackSubgraphOffline({
     // contributor routed into a muted key source is silent here even though its
     // own mute is not the one that silenced it — the same answer the mixdown
     // reaches from the same computation.
+    const projectTracks: readonly Track[] =
+        source !== undefined
+            ? (source.project.tracks?.tracks ?? renderTracks)
+            : (trackStore.value?.tracks ?? renderTracks);
     const printedTrackIds = new Set([targetTrackId, ...printTrackIds]);
     const contributingTrackIds = resolvePrintReachability({
         tracks: renderTracks,
         honorMuted: (trackId) => sidechainKeySourceIds.has(trackId),
+        isMuted: (track) => track.muted || Boolean(findActiveVcaTrack(track.vcaGroupId, projectTracks)?.muted),
         sendsRendered: (trackId) => (trackId === targetTrackId ? includeSends : true),
         detectorRoutes: wiredDetectorRoutes,
         resolveOutputRoute: (track) => {
@@ -272,18 +277,6 @@ export async function renderTrackSubgraphOffline({
     // apply them twice — the same rule `projectStripTrack` applies to the
     // fader and panner those layers compose onto.
     const adjustmentLayers = readAdjustmentLayers(captured);
-    // An implicit layer position resolves against the full ordered project
-    // track list — live `resolveAffectedTrackIds` and the mixdown composition
-    // slice that list, not this render's subgraph subset, whose index space
-    // any folder or disabled track ahead of the stack shifts. A document
-    // source renders that document alone, so the live store is read only
-    // without one; the subgraph subset stays the last-resort stand-in.
-    let projectTracks: readonly Track[];
-    if (source !== undefined) {
-        projectTracks = source.project.tracks?.tracks ?? renderTracks;
-    } else {
-        projectTracks = trackStore.value?.tracks ?? renderTracks;
-    }
     const allTrackIds = projectTracks.map((track) => track.id);
     const compositionsByTrackId = new Map(
         renderTracks.map((track) => [
@@ -352,9 +345,10 @@ export async function renderTrackSubgraphOffline({
             if (composition && trackReceivesAdjustmentLayers(track.id)) {
                 level = composeOfflineStripLevel({ gain: projected.gain, pan: projected.pan }, composition);
             }
+            const vcaMuted = Boolean(findActiveVcaTrack(track.vcaGroupId, projectTracks)?.muted);
             const strip = await createOfflineTrackStrip(
                 offlineCtx,
-                { ...projected, gain: level.gain, pan: level.pan },
+                { ...projected, gain: level.gain, pan: level.pan, muted: projected.muted || vcaMuted },
                 // Freeze and bounce produce deliverable audio, not a monitoring
                 // snapshot — the same reason exportStems opts out. Baking mute in
                 // would hand back a zeroed buffer, and bounce-to-new-track then
@@ -379,7 +373,7 @@ export async function renderTrackSubgraphOffline({
                         track,
                         isTarget: track.id === targetTrackId,
                         groups: vcaGroups,
-                        tracks: captured?.projectTracks ?? trackStore.value?.tracks,
+                        tracks: projectTracks,
                         includeTargetVca,
                     }),
                     contributesAudio: contributingTrackIds.has(track.id),
@@ -546,10 +540,10 @@ export async function renderTrackSubgraphOffline({
             });
         }
         scheduleOfflineTracksVcaAutomation({
-            projectTracks: captured?.projectTracks ?? trackStore.value?.tracks ?? [],
+            projectTracks,
             tracks: renderTracks,
             trackStripsById,
-            excludeTrackId: includeTargetVca ? undefined : targetTrackId,
+            excludeTrackId: includeTargetVca && includeAutomation ? undefined : targetTrackId,
             lanes: captured?.scheduling.automationLanes,
             latency,
             durationSeconds,

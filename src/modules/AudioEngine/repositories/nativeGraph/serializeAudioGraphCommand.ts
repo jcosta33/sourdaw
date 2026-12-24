@@ -79,7 +79,12 @@ import {
     type AudioGraphSessionCommand,
     type NativeSessionWireCommand,
 } from './serializeSessionCommand';
-import { serializeVcaCommand, type NativeVcaWireCommand } from './serializeVcaCommand';
+import {
+    serializeVcaCommand,
+    VCA_COMMAND_KINDS,
+    type AudioGraphVcaCommand,
+    type NativeVcaWireCommand,
+} from './serializeVcaCommand';
 
 /** `DevicePayload` in `graph.rs`: project truth minus the opaque state. */
 export type NativeGraphWireDevice = Readonly<{
@@ -671,18 +676,22 @@ const SESSION_COMMANDS: ReadonlySet<AudioGraphCommand['kind']> = new Set<AudioGr
     'set-monitor-shadow',
     'set-master-gain',
 ]);
+const VCA_COMMANDS: ReadonlySet<AudioGraphCommand['kind']> = new Set(VCA_COMMAND_KINDS);
 
 function isSessionCommand(command: AudioGraphCommand): command is AudioGraphSessionCommand {
     return SESSION_COMMANDS.has(command.kind);
+}
+
+function isVcaCommand(command: AudioGraphCommand): command is AudioGraphVcaCommand {
+    return VCA_COMMANDS.has(command.kind);
 }
 
 export function serializeAudioGraphCommand(command: AudioGraphCommand): NativeGraphWireCommand {
     if (isSessionCommand(command)) {
         return serializeSessionCommand(command);
     }
-    const vcaWire = serializeVcaCommand(command);
-    if (vcaWire) {
-        return vcaWire;
+    if (isVcaCommand(command)) {
+        return serializeVcaCommand(command);
     }
     if (isDeviceWriteCommand(command)) {
         return serializeDeviceWrite(command);
@@ -727,5 +736,6 @@ export function serializeAudioGraphCommand(command: AudioGraphCommand): NativeGr
         case 'remove-device':
             return { kind: 'remove-device', trackId: command.trackId, deviceId: command.deviceId };
     }
-    throw new Error(`unhandled command: ${JSON.stringify(command)}`);
+    const unhandled: never = command;
+    throw new Error(`unhandled command: ${JSON.stringify(unhandled)}`);
 }

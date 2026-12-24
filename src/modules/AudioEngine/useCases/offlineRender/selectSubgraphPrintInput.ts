@@ -53,6 +53,8 @@ export type SubgraphPrintInput = {
     gainEnvelopes: readonly { clipId: string; envelope: ClipGainEnvelope | undefined }[];
     /** The VCA groups a source of the render belongs to; the target's master stays live. */
     vcaGroups: readonly OfflineRenderProjectSource['vcaGroups'][number][];
+    /** Canonical VCA tracks controlling a source of the render; the target's master stays live. */
+    vcaTracks: readonly Track[];
     /** Per track of `tracks`: the adjustment layers reaching it, none for the target, whose strip stays live. */
     adjustmentLayersByTrack: readonly (readonly OfflineRenderSessionSource['adjustmentLayers'][number][])[];
     /** The modulators mapped onto a track of `tracks`. */
@@ -103,7 +105,28 @@ export function selectSubgraphPrintInput({
         refs.push(track.id, ...listPrintedTrackRefs(printed));
     }
     const sourceTracks = tracks.filter((track) => track.id !== targetTrackId);
-    const allTrackIds = (source.tracks?.tracks ?? []).map((track) => track.id);
+    const projectTracks = source.tracks?.tracks ?? [];
+    const allTrackIds = projectTracks.map((track) => track.id);
+    const sourceVcaIds = new Set(
+        sourceTracks.map((track) => track.vcaGroupId).filter((id): id is string => Boolean(id))
+    );
+    const muteHonoringVcaIds = new Set(
+        sourceTracks
+            .filter((track) => muteHonoringTrackIds.has(track.id) && Boolean(track.vcaGroupId))
+            .map((track) => track.vcaGroupId!)
+    );
+    const vcaTracks = projectTracks
+        .filter((track) => track.kind === 'vca' && sourceVcaIds.has(track.id))
+        .toSorted((left, right) => left.id.localeCompare(right.id));
+    for (const vca of vcaTracks) {
+        refs.push(vca.id, vca.gain, vca.disabled, vca.automationMode);
+        if (muteHonoringVcaIds.has(vca.id)) {
+            refs.push(vca.muted);
+        }
+    }
+    const activeVcaTrackIds = new Set(
+        vcaTracks.filter((vca) => !vca.disabled && vca.automationMode !== 'off').map((vca) => vca.id)
+    );
     const clips = tracks.flatMap((track) => track.clips);
     const midi = source.midi;
     return {
@@ -116,6 +139,7 @@ export function selectSubgraphPrintInput({
             lanes: source.automationLanes,
             memberIds,
             targetTrackId,
+            vcaTrackIds: activeVcaTrackIds,
             takeRefs: (laneRefs) => refs.push(...laneRefs),
         }),
         midiRows: clips
@@ -134,6 +158,7 @@ export function selectSubgraphPrintInput({
         vcaGroups: source.vcaGroups
             .filter((group) => sourceTracks.some((track) => track.vcaGroupId === group.id))
             .map(take),
+        vcaTracks,
         adjustmentLayersByTrack: tracks.map((track) => {
             if (track.id === targetTrackId) {
                 return [];

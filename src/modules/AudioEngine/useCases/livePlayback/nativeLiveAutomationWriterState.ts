@@ -207,6 +207,11 @@ export type LiveAutomationWriterPass = {
             trackId: string;
             control: 'multiplier' | 'muted' | 'soloGated' | 'vcaId' | 'soloed' | 'soloSafe';
         }>[];
+        /** Submitted VCA controls may land after re-arm, even when their values have reverted. */
+        inheritedVcaControls?: readonly Readonly<{
+            vcaId: string;
+            control: 'gain' | 'muted' | 'soloed';
+        }>[];
         observers: (() => void)[];
     };
     /**

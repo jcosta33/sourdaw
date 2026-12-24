@@ -18,7 +18,7 @@ export type ScheduleOfflineTracksVcaAutomationInput = Readonly<{
     latency?: LatencyCompensationInput;
     durationSeconds: number;
     defaultTempo: number;
-    changes: readonly { beat: number; tempo: number }[];
+    changes: Parameters<OfflinePpqEndpointProjector>[0]['changes'];
     regionStartBeat?: number;
     projectPpqEndpoints: OfflinePpqEndpointProjector;
     sampleRate: number;

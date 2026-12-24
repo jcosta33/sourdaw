@@ -217,11 +217,11 @@ function appendVcaAutomationWrites(input: {
     lanes: readonly AutomationLane[];
     regionStartSeconds: number;
     durationSeconds: number;
-    changes: readonly TempoChange[];
+    changes: LiveAutomationWritesInput['changes'];
     projectBeatToSeconds: (beat: number) => number;
     sampleRate: number;
     slewTickSeconds: number;
-    resolveLaneCeiling: (laneId: string) => number | undefined;
+    resolveLaneCeiling: LiveAutomationWritesInput['resolveLaneCeiling'];
     entries: LiveAutomationWritesEntry[];
     exclusions: LiveAutomationWritesExclusion[];
 }): void {

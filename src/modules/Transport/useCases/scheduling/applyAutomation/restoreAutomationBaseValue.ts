@@ -44,6 +44,8 @@ export type RestoreAutomationBaseValueInput = {
     track: RestoreTargetTrack;
     /** Engine time the value should land at — `now + the track's compensation`. */
     landTime: number;
+    /** Per-member landing time for VCA tracks, using each member's PDC delay. */
+    memberLandTime?: (memberId: string) => number;
 };
 
 /**
@@ -113,13 +115,22 @@ function deviceAcceptsAutomationParameter(
  * (#4789): no processing consumes their values, so nothing drives them and
  * nothing restores them.
  */
-export function restoreAutomationBaseValue({ lane, track, landTime }: RestoreAutomationBaseValueInput): void {
+export function restoreAutomationBaseValue({
+    lane,
+    track,
+    landTime,
+    memberLandTime,
+}: RestoreAutomationBaseValueInput): void {
     if (lane.parameterId === 'gain') {
         if (track.kind === 'vca') {
             const multiplier = track.disabled ? 1 : track.gain;
             for (const member of trackStore.value?.tracks ?? []) {
                 if (member.kind !== 'vca' && member.vcaGroupId === lane.trackId) {
-                    scheduleTrackVcaMultiplier(member.id, multiplier, landTime);
+                    scheduleTrackVcaMultiplier(
+                        member.id,
+                        multiplier,
+                        memberLandTime ? memberLandTime(member.id) : landTime
+                    );
                 }
             }
             return;

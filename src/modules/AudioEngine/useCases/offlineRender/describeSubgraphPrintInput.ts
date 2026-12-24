@@ -1,4 +1,4 @@
-import { type Track } from '#/modules/Arrangement/stores';
+import { findActiveVcaTrack, type Track } from '#/modules/Arrangement/stores';
 
 import { readPrintedAdjustmentLayer } from './readPrintedAdjustmentLayer';
 import { readPrintedAutomationLane } from './readPrintedAutomationLane';
@@ -36,21 +36,28 @@ type DescribeTrackInput = {
 /** One strip as the keep-live render builds it, with its clips and chain told by the caller. */
 function describeTrack({ track, input, describeTrackContent }: DescribeTrackInput) {
     const isTarget = track.id === input.targetTrackId;
+    const honoursMute = input.muteHonoringTrackIds.has(track.id);
+    const vcaTracks = input.vcaTracks ?? [];
     const { clips, devices, ...read } = readPrintedTrack({
         track,
         isTarget,
-        honoursMute: input.muteHonoringTrackIds.has(track.id),
+        honoursMute,
     });
-    return {
+    const activeVca = findActiveVcaTrack(track.vcaGroupId, vcaTracks);
+    const described: Record<string, unknown> = {
         ...omitVcaGroupId(read),
         content: describeTrackContent({ clips, devices }),
         vcaMultiplier: resolveContributorVcaMultiplier({
             track,
             isTarget,
             groups: [...input.vcaGroups],
-            tracks: input.tracks,
+            tracks: [...input.tracks, ...vcaTracks],
         }),
     };
+    if (honoursMute && activeVca?.muted) {
+        described.muted = true;
+    }
+    return described;
 }
 
 /**

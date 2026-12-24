@@ -379,7 +379,9 @@ describe('live store edits on the existing writer pass', () => {
             );
             const pass = nativeLiveAutomationWriter.pass!;
             const epoch = nativeLiveAutomationWriter.epoch;
-            const unrelated = pass.targets.find((slot) => slot.target.trackId === other.id)!;
+            const unrelated = pass.targets.find(
+                (slot) => slot.target.kind !== 'vca-fader' && slot.target.trackId === other.id
+            )!;
             const cursor = unrelated.cursor;
             const futureStamps = unrelated.queued.filter((stamp) => stamp.startFrame > 0.03 * SAMPLE_RATE);
             expect(futureStamps.length).toBeGreaterThan(0);
@@ -1732,6 +1734,7 @@ describe('live store edits on the existing writer pass', () => {
                             native.multiplier = command.multiplier;
                         } else if (
                             command.kind === 'write-parameter' &&
+                            command.target.kind !== 'vca-fader' &&
                             command.target.trackId === STRIP_ID &&
                             command.write.shape === 'step'
                         ) {
@@ -1835,7 +1838,9 @@ describe('live store edits on the existing writer pass', () => {
                 rearmNativeLiveAutomationWriterInPlace({ positionSeconds: 0.02, provenAfterBatch: 11 });
                 const successor = nativeLiveAutomationWriter.pass!;
                 const epoch = nativeLiveAutomationWriter.epoch;
-                const unrelated = successor.targets.find((slot) => slot.target.trackId === other.id)!;
+                const unrelated = successor.targets.find(
+                    (slot) => slot.target.kind !== 'vca-fader' && slot.target.trackId === other.id
+                )!;
                 const normalRearmWrites = unrelated.writes.filter((write) => {
                     if (write.shape === 'ramp-to') {
                         return write.startTime < 0.12;
@@ -1860,6 +1865,7 @@ describe('live store edits on the existing writer pass', () => {
                     (command) =>
                         (command.kind === 'set-strip-vca-multiplier' && command.trackId !== STRIP_ID) ||
                         ((command.kind === 'write-parameter' || command.kind === 'write-device-parameter') &&
+                            command.target.kind !== 'vca-fader' &&
                             command.target.trackId !== STRIP_ID)
                 );
                 expect(unrelatedCommands).toEqual(

@@ -32,7 +32,7 @@ import { forgetDiscardedPluginStates, overlayDiscardedPluginStates } from '../tr
 import { isRestoreTrackSessionPayload } from './isRestoreTrackSessionPayload';
 
 function restoreTrackSatellitesAndMidi(
-    payload: AppAction<'restoreTrack'>['payload'],
+    payload: Extract<AppAction, { type: 'restoreTrack' }>['payload'],
     restoredTakeLanes: ReturnType<typeof decodeRestoredTrackRows> extends infer R
         ? R extends { takeLanes: infer L }
             ? L

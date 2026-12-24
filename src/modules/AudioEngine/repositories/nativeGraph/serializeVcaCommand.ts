@@ -1,5 +1,19 @@
 import { type AudioGraphCommand } from '../../models/AudioGraphBackend';
 
+export const VCA_COMMAND_KINDS = [
+    'create-vca-track',
+    'remove-vca-track',
+    'set-vca-multiplier',
+    'set-vca-mute',
+    'set-vca-solo',
+    'set-strip-vca-assignment',
+    'set-strip-solo',
+    'set-strip-solo-safe',
+    'set-strip-vca-multiplier',
+] as const;
+
+export type AudioGraphVcaCommand = Extract<AudioGraphCommand, { kind: (typeof VCA_COMMAND_KINDS)[number] }>;
+
 export type NativeVcaWireCommand =
     | Readonly<{
           kind: 'create-vca-track';
@@ -47,7 +61,7 @@ function serializeCreateVcaTrack(
     return wire;
 }
 
-export function serializeVcaCommand(command: AudioGraphCommand): NativeVcaWireCommand | null {
+export function serializeVcaCommand(command: AudioGraphVcaCommand): NativeVcaWireCommand {
     switch (command.kind) {
         case 'create-vca-track':
             return serializeCreateVcaTrack(command);
@@ -67,7 +81,7 @@ export function serializeVcaCommand(command: AudioGraphCommand): NativeVcaWireCo
             return { kind: 'set-strip-solo-safe', trackId: command.trackId, soloSafe: command.soloSafe };
         case 'set-strip-vca-multiplier':
             return { kind: 'set-strip-vca-multiplier', trackId: command.trackId, multiplier: command.multiplier };
-        default:
-            return null;
     }
+    const unhandled: never = command;
+    throw new Error(`unhandled command: ${JSON.stringify(unhandled)}`);
 }

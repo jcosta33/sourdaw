@@ -11,6 +11,7 @@ import {
     scheduleSendAutomation,
     scheduleTrackGain,
     scheduleTrackPan,
+    scheduleTrackVcaMultiplier,
     updateDeviceParam,
     updateMidiFxParam,
 } from '#/modules/AudioEngine/useCases';
@@ -2063,6 +2064,86 @@ describe('applyAutomation', () => {
             applyAutomation(0);
 
             expect(scheduleTrackGain).toHaveBeenLastCalledWith('track-1', 0.7, 5);
+        });
+    });
+
+    describe('canonical VCA track gain automation and per-member PDC restore', () => {
+        it('drives and restores member vcaGainNode using each member track PDC delay', () => {
+            vi.mocked(getCompensationDelay).mockImplementation((trackId) => {
+                if (trackId === 'member-a') {
+                    return 0.25;
+                }
+                if (trackId === 'member-b') {
+                    return 0.5;
+                }
+                return 0;
+            });
+            mutableTrackStore.value = {
+                tracks: [
+                    {
+                        id: 'vca-1',
+                        kind: 'vca',
+                        gain: 0.4,
+                        pan: 0,
+                        disabled: false,
+                        automationMode: 'read',
+                        devices: [],
+                        clips: [],
+                        sends: [],
+                    },
+                    {
+                        id: 'member-a',
+                        kind: 'audio',
+                        gain: 0.8,
+                        pan: 0,
+                        vcaGroupId: 'vca-1',
+                        automationMode: 'read',
+                        devices: [],
+                        clips: [],
+                        sends: [],
+                    },
+                    {
+                        id: 'member-b',
+                        kind: 'audio',
+                        gain: 0.7,
+                        pan: 0,
+                        vcaGroupId: 'vca-1',
+                        automationMode: 'read',
+                        devices: [],
+                        clips: [],
+                        sends: [],
+                    },
+                ],
+            };
+            mutableAutomationStore.value = {
+                lanes: [
+                    {
+                        id: 'lane-vca',
+                        trackId: 'vca-1',
+                        parameterId: 'gain',
+                        minValue: 0,
+                        points: [{ beat: 0, value: 0.9 }],
+                    },
+                ],
+            };
+            vi.mocked(getAutomationValueAtBeat).mockReturnValue(0.9);
+
+            const driven = applyAutomation(0);
+            expect(driven.has('vca-1')).toBe(true);
+            expect(scheduleTrackGain).not.toHaveBeenCalled();
+            expect(scheduleTrackVcaMultiplier).toHaveBeenCalledWith('member-a', 0.9, 5.25);
+            expect(scheduleTrackVcaMultiplier).toHaveBeenCalledWith('member-b', 0.9, 5.5);
+
+            vi.mocked(scheduleTrackVcaMultiplier).mockClear();
+            // Switch VCA track automationMode to 'off' -> restore static VCA gain (0.4) per member PDC!
+            mutableTrackStore.value = {
+                tracks: (mutableTrackStore.value.tracks as Array<{ id: string; automationMode: string }>).map((t) =>
+                    t.id === 'vca-1' ? { ...t, automationMode: 'off' } : t
+                ),
+            };
+            applyAutomation(1);
+            expect(scheduleTrackVcaMultiplier).toHaveBeenCalledWith('member-a', 0.4, 5.25);
+            expect(scheduleTrackVcaMultiplier).toHaveBeenCalledWith('member-b', 0.4, 5.5);
         });
     });
 });

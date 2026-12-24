@@ -573,6 +573,7 @@ export function applyAutomation(currentBeat: number): Set<string> {
                 lane: previousLane,
                 track,
                 landTime: now + compensationFor(previousLane.trackId),
+                memberLandTime: (memberId) => now + compensationFor(memberId),
             });
         }
     }
@@ -663,6 +664,7 @@ export function applyAutomation(currentBeat: number): Set<string> {
                     lane,
                     track,
                     landTime: now + compensationFor(lane.trackId),
+                    memberLandTime: (memberId) => now + compensationFor(memberId),
                 });
             }
             continue;
@@ -772,7 +774,6 @@ export function applyAutomation(currentBeat: number): Set<string> {
             } else {
                 scheduleComposedTrackGainAutomation({
                     trackId: lane.trackId,
-                    vcaGroupId: track.vcaGroupId,
                     value,
                     minValue: lane.minValue,
                     time: now + compensationFor(lane.trackId),

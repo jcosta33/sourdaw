@@ -253,7 +253,7 @@ function readStripValues(stripTracks: readonly Track[]): LiveAutomationWriterPas
                     gain: track.gain,
                     muted: track.disabled || track.muted,
                     soloGated: soloGatedByTrackId.get(track.id) ?? false,
-                    soloed: track.soloed,
+                    soloed: !track.disabled && track.soloed,
                     soloSafe: track.soloSafe,
                     vcaId: activeVca ? activeVca.id : null,
                 },
@@ -266,7 +266,7 @@ function readVcaValues(stripTracks: readonly Track[]): NonNullable<LiveAutomatio
     const project = trackStore.value?.tracks ?? [];
     const assignedVcaIds = new Set<string>();
     for (const strip of currentStripTracks(stripTracks)) {
-        if (strip.vcaGroupId) {
+        if (!strip.disabled && strip.vcaGroupId) {
             assignedVcaIds.add(strip.vcaGroupId);
         }
     }
@@ -354,14 +354,17 @@ function seedInputBaselines({
     installedSends = [],
     inheritedHolds,
     inheritedStripControls,
+    inheritedVcaControls,
 }: Readonly<{
     previous: LiveAutomationWriterPass | null;
     stripTracks: readonly Track[];
     installedSends?: readonly AudioGraphAddSendCommand[];
     inheritedHolds: WriterInputs['inheritedHolds'];
     inheritedStripControls: NonNullable<WriterInputs['inheritedStripControls']>;
+    inheritedVcaControls: NonNullable<WriterInputs['inheritedVcaControls']>;
 }>): Pick<WriterInputs, 'revision' | 'strips' | 'vcas' | 'sendLevels'> {
-    const hasPendingControls = inheritedHolds.length > 0 || inheritedStripControls.length > 0;
+    const hasPendingControls =
+        inheritedHolds.length > 0 || inheritedStripControls.length > 0 || inheritedVcaControls.length > 0;
     if (!previous) {
         return {
             revision: hasPendingControls || installedSends.length > 0 ? 1 : 0,
@@ -408,15 +411,27 @@ export function armNativeLiveAutomationWriter(input: ArmNativeLiveAutomationWrit
     const installedSends = previousPass?.installedSends ?? input.installedSends;
     const projectionInput = { ...input, installedSends };
     const seekFrame = input.seek ? secondsToFrames(input.positionSeconds, input.sampleRate) : null;
-    const inheritedHolds = [...unacceptedHolds(previousPass), ...seekCanceledSendTargets(previousPass, seekFrame)];
+    const activeVcas = readVcaValues(input.stripTracks);
+    const inheritedHolds = [
+        ...unacceptedHolds(previousPass),
+        ...seekCanceledSendTargets(previousPass, seekFrame),
+    ].filter((target) => target.kind !== 'vca-fader' || activeVcas.has(target.vcaId));
     const inheritedStripControls = previousPass?.inputs.inheritedStripControls ?? [];
+    const inheritedVcaControls = (previousPass?.inputs.inheritedVcaControls ?? []).filter((entry) =>
+        activeVcas.has(entry.vcaId)
+    );
     const spans = passSpans(input);
     const entry = readSpan(projectionInput, spans.entry);
     const loop = spans.loop ? readSpan(projectionInput, spans.loop) : null;
     reportExclusions(entry.exclusions);
 
+    let entryTargets = entry.targets;
     if (previousPass !== null) {
-        carryQueuedStamps(previousPass.targets, entry.targets, seekFrame);
+        carryQueuedStamps(previousPass.targets, entryTargets, seekFrame);
+        // Drop any carried vca-fader slots whose VCA was removed/disabled before re-arm.
+        entryTargets = entryTargets.filter(
+            (slot) => slot.target.kind !== 'vca-fader' || activeVcas.has(slot.target.vcaId)
+        );
     }
 
     nativeLiveAutomationWriter.epoch += 1;
@@ -432,11 +447,12 @@ export function armNativeLiveAutomationWriter(input: ArmNativeLiveAutomationWrit
                 installedSends,
                 inheritedHolds,
                 inheritedStripControls,
+                inheritedVcaControls,
             }),
             acceptedRevision: 0,
             referenceSpan: spans.entry,
             loopSpan: spans.loop,
-            reference: entry.targets,
+            reference: entryTargets,
             readTargets: (span) =>
                 readSpan({ ...projectionInput, stripTracks: currentStripTracks(input.stripTracks) }, span).targets,
             readStrips: () => readStripValues(input.stripTracks),
@@ -445,6 +461,7 @@ export function armNativeLiveAutomationWriter(input: ArmNativeLiveAutomationWrit
             pending: null,
             inheritedHolds,
             inheritedStripControls,
+            inheritedVcaControls,
             observers: [],
         },
         stripTracks: input.stripTracks,
@@ -454,7 +471,7 @@ export function armNativeLiveAutomationWriter(input: ArmNativeLiveAutomationWrit
         entrySeconds: input.positionSeconds,
         provenAfterBatch: input.provenAfterBatch,
         looping: loop !== null,
-        targets: entry.targets,
+        targets: entryTargets,
         loopTargets: loop?.targets ?? null,
         lastLoopWraps: null,
         // The floor every wrap's `last_wrap_frame` provably passes: the loop
