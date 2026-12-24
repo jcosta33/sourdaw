@@ -140,6 +140,7 @@ describe('handleCrossfadeClips', () => {
     it.each([
         ['zero-fade touching clips', {}],
         ['touching clips carrying partial fade endpoints', { fadeOutStartGain: 1, fadeOutEndGain: 0.25 }],
+        ['touching clips carrying negative zero fade', { fadeOutBeats: -0 }],
     ])('returns no-write after describe for a zero-duration no-op on %s', (_label, clipAOverrides) => {
         mocks.crossfadeClips.mockReturnValue(false);
         mocks.getTrackStoreState.mockReturnValue({
@@ -168,6 +169,17 @@ describe('handleCrossfadeClips', () => {
 
         expect(handleCrossfadeClips.describe(action).inverseAction).not.toBeNull();
         expect(handleCrossfadeClips.execute(action)).toEqual({ status: 'no-write' });
+    });
+
+    it('returns conflict after describe when a changing crossfade returns false with unchanged live state', () => {
+        mocks.crossfadeClips.mockReturnValue(false);
+        const action = {
+            type: 'crossfadeClips' as const,
+            payload: { clipAId: 'c1', clipBId: 'c2', durationBeats: 1 },
+        };
+
+        expect(handleCrossfadeClips.describe(action).inverseAction).not.toBeNull();
+        expect(handleCrossfadeClips.execute(action)).toEqual({ status: 'conflict' });
     });
 
     it('provides a description', () => {

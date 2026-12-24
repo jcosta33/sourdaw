@@ -285,10 +285,7 @@ function capturedCrossfadeChangesClipA(
     previous: CrossfadeSnapshots['previous'],
     next: CrossfadeSnapshots['next']
 ): boolean {
-    return (
-        !Object.is(previous.clipAEndBeat, next.clipAEndBeat) ||
-        !Object.is(previous.clipAFadeOutBeats, next.clipAFadeOutBeats)
-    );
+    return previous.clipAEndBeat !== next.clipAEndBeat || previous.clipAFadeOutBeats !== next.clipAFadeOutBeats;
 }
 
 function capturedCrossfadeChangesClipB(
@@ -296,14 +293,12 @@ function capturedCrossfadeChangesClipB(
     next: CrossfadeSnapshots['next']
 ): boolean {
     return (
-        !Object.is(previous.clipBStartBeat, next.clipBStartBeat) ||
-        !Object.is(previous.clipBFadeInBeats, next.clipBFadeInBeats) ||
-        (next.clipBAudioOffsetBeats !== undefined &&
-            !Object.is(previous.clipBAudioOffsetBeats, next.clipBAudioOffsetBeats)) ||
-        (next.clipBMidiOffsetBeats !== undefined &&
-            !Object.is(previous.clipBMidiOffsetBeats, next.clipBMidiOffsetBeats)) ||
+        previous.clipBStartBeat !== next.clipBStartBeat ||
+        previous.clipBFadeInBeats !== next.clipBFadeInBeats ||
+        (next.clipBAudioOffsetBeats !== undefined && previous.clipBAudioOffsetBeats !== next.clipBAudioOffsetBeats) ||
+        (next.clipBMidiOffsetBeats !== undefined && previous.clipBMidiOffsetBeats !== next.clipBMidiOffsetBeats) ||
         (next.clipBAudioSource !== undefined &&
-            !Object.is(previous.clipBAudioSource?.audioOffsetSeconds, next.clipBAudioSource.audioOffsetSeconds))
+            previous.clipBAudioSource?.audioOffsetSeconds !== next.clipBAudioSource.audioOffsetSeconds)
     );
 }
 
