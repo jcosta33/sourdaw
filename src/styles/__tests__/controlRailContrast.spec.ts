@@ -232,7 +232,9 @@ describe('slider rail contrast (WCAG 1.4.11)', () => {
     });
 
     it.each(railOwners)('should paint the $name fill flat from its fill token', (owner) => {
-        const paints = classTokens(owner.range).filter((name) => /^(?:bg-|\[background)/.test(name));
+        const paints = classTokens(owner.range).filter(
+            (name) => name.startsWith('bg-') || name.startsWith('[background')
+        );
         expect(paints).toEqual([`bg-control-fill-${owner.fill}`]);
     });
 });

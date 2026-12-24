@@ -924,7 +924,9 @@ describe('semantic light theme', () => {
                 expect.arrayContaining([expectedForeground, lampClass, 'daw-lamp', 'daw-key-on'])
             );
 
-            const foregroundClasses = finalClasses.filter((name) => /(?:^|:)text-/u.test(name));
+            const foregroundClasses = finalClasses.filter(
+                (name) => name.startsWith('text-') || name.includes(':text-')
+            );
             expect(foregroundClasses).toEqual([expectedForeground]);
             const foreground = chip === null ? undefined : textColor('light', expectedForeground, chip);
             if (chip === null || foreground === undefined) {
