@@ -54,8 +54,8 @@ const LayerKey = ({ index, chosen, inUse, onChoose }: LayerKeyProps): ReactEleme
                         aria-disabled
                         aria-describedby={reasonId}
                     >
-                        {/* The idle label, which a chosen or pointed-at key would otherwise brighten. */}
-                        <span className="text-choice-idle">{number}</span>
+                        {/* Under the bright label of a chosen or pointed-at key, and 4.5:1 on the chosen fill. */}
+                        <span className={chosen ? 'text-text-tertiary' : 'text-choice-idle'}>{number}</span>
                         <span id={reasonId} className="sr-only">
                             {reason}
                         </span>
