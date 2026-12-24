@@ -18,13 +18,13 @@ The interface is one sheet of deep black, slightly warm metal. Every element is 
 
 Menus and dialogs are the same metal as every other sheet. The dark around them separates them, not a lighter tone.
 
-A key is an inlay whose face sits level with the sheet: darkest at the top, meeting the sheet's tone at the bottom. A key lighter than its sheet at the top is wrong. The primary action is the one exception: a key filled with matte brass.
+An idle key is one flat tone level with its sheet, inside a seam, with no gradient, light line or border of its own; under forced colours it has a real border. A key that is pressed or on sits in the recess. The primary action is the one exception: a key filled with matte brass.
 
 `daw-recess` is the one recess: the floor and shadow of anything pressed into a sheet, with nothing of a key about it.
 
 `daw-flush` is the seam round a face that sits level with its sheet; it adds no fill.
 
-`daw-key` is the resting key and `daw-key-hover` its face under the pointer. A key that is on has a light under it, coloured by `--key-light`: `daw-key-on` shows a short lamp, for pressed keys and chosen options, and `daw-key-on-line` a line across the whole foot, for switches and selected tabs. `daw-key-light` gives the same lamp and glow as the `--key-lamp` and `--key-glow` layers, for a face of another colour or gradient to lay over itself. An inset shade must stay off the lamp, or it darkens it. `daw-brass`, with `daw-brass-hover` under the pointer and `daw-brass-pressed`, is for the primary action only, which includes the transport Play latch. Under forced colours the keys that are on and the pressed brass take a `Highlight` edge.
+`daw-key` is the resting key and `daw-key-hover` its face under the pointer. A key that is on has a light under it, coloured by `--key-light`: `daw-key-on` shows a short lamp, for pressed keys and chosen options, and `daw-key-on-line` a line across the whole foot, for switches and selected tabs. `daw-key-light` gives the same lamp and glow as the `--key-lamp` and `--key-glow` layers, for a face of another colour or gradient to lay over itself. An inset shade must stay off the lamp, or it darkens it, so `daw-key-on` takes the recess without its haze; a key that picks one of several has no lamp. `daw-brass`, with `daw-brass-hover` under the pointer and `daw-brass-pressed`, is for the primary action only, which includes the transport Play latch. Under forced colours the keys that are on and the pressed brass take a `Highlight` edge.
 
 Warmth comes from brass, lamps, readouts, cap metal and text. No warmth is added to panels, gaps or empty working areas beyond the metal's own tone.
 
