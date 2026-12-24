@@ -51,6 +51,7 @@ export const KitShelf = ({ panel }: PanelSectionProps): ReactElement => (
         onKeyDown={(event) => closeKitsOnEscape(event, panel)}
     >
         <DawCompactInput
+            variant="flat"
             size="sm"
             value={panel.presetQuery}
             onChange={(event) => panel.setPresetQuery(event.target.value)}
