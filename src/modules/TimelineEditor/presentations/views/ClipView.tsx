@@ -212,8 +212,10 @@ export const ClipView = (): ReactElement => {
     return (
         <DawPanelSurface>
             <DawControlStrip className="px-3 py-1.5 whitespace-nowrap">
-                <span className="text-xs font-medium text-foreground">{selectedTrack.name}</span>
-                {selectedClip ? <span className="text-xs text-muted-foreground">— {selectedClip.name}</span> : null}
+                <span className="max-w-48 truncate text-xs font-medium text-foreground">{selectedTrack.name}</span>
+                {selectedClip ? (
+                    <span className="max-w-48 truncate text-xs text-muted-foreground">— {selectedClip.name}</span>
+                ) : null}
                 {selectedClip ? (
                     <span
                         className="text-[10px] text-muted-foreground/60"
@@ -240,25 +242,28 @@ export const ClipView = (): ReactElement => {
                     </span>
                 ) : null}
                 {selectedTrack.clips.length > 1 ? (
-                    // The padding keeps a key's focus ring inside the clipping box; the margins take it back.
-                    <div
-                        className="-my-0.5 ml-1.5 min-w-0 scroll-px-0.5 overflow-x-auto p-0.5"
-                        onFocus={revealFocusedClipKey}
-                    >
-                        <div className="flex w-max">
-                            <DawKeySlot>
-                                {selectedTrack.clips.map((clip) => (
-                                    <Button
-                                        key={clip.id}
-                                        variant="segment"
-                                        size="sm"
-                                        aria-pressed={clip.id === selectedClip?.id}
-                                        onClick={() => handleSelectClip(clip.id)}
-                                    >
-                                        {clip.name}
-                                    </Button>
-                                ))}
-                            </DawKeySlot>
+                    // As a flex item with a width, this never shrinks below the smaller of that width and its
+                    // keys: room for one key stays, and short key rows get no blank space.
+                    <div className="-my-0.5 ml-1.5 w-40 shrink basis-[max-content]">
+                        {/* The padding keeps a key's focus ring inside the clipping box; the margins take it back. */}
+                        <div className="min-w-0 scroll-px-0.5 overflow-x-auto p-0.5" onFocus={revealFocusedClipKey}>
+                            <div className="flex w-max">
+                                <DawKeySlot>
+                                    {selectedTrack.clips.map((clip) => (
+                                        <Button
+                                            key={clip.id}
+                                            variant="segment"
+                                            size="sm"
+                                            aria-pressed={clip.id === selectedClip?.id}
+                                            onClick={() => handleSelectClip(clip.id)}
+                                            // A flex box draws no ellipsis on its own text.
+                                            className="block max-w-36 truncate"
+                                        >
+                                            {clip.name}
+                                        </Button>
+                                    ))}
+                                </DawKeySlot>
+                            </div>
                         </div>
                     </div>
                 ) : null}

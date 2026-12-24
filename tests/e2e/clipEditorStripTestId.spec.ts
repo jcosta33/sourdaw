@@ -1,0 +1,117 @@
+import { type Locator, type Page } from '@playwright/test';
+
+import { test, expect } from './e2eTest';
+import { add_midi_track, launch_new_project, setupWorkspace } from './e2eUtils';
+
+const NARROW_WINDOW = { width: 1024, height: 768 };
+const CLIP_COUNT = 8;
+const LONG_TRACK_NAME = 'Rhodes electric piano, left hand comping under the second verse, take two';
+const LONG_CLIP_NAME = 'Verse two left hand voicings with the pushed anticipations kept in';
+const FOCUS_RING_PX = 1;
+
+type Box = { x: number; y: number; width: number; height: number };
+
+async function boxOf(locator: Locator): Promise<Box> {
+    const box = await locator.boundingBox();
+    if (box === null) {
+        throw new Error('element has no box');
+    }
+    return box;
+}
+
+function expectInside(inner: Box, outer: Box, margin = 0): void {
+    expect(inner.x - margin).toBeGreaterThanOrEqual(outer.x);
+    expect(inner.y - margin).toBeGreaterThanOrEqual(outer.y);
+    expect(inner.x + inner.width + margin).toBeLessThanOrEqual(outer.x + outer.width);
+    expect(inner.y + inner.height + margin).toBeLessThanOrEqual(outer.y + outer.height);
+}
+
+function clipEditorStrip(page: Page): Locator {
+    return page.getByTestId('selected-track-clip-count').locator('..');
+}
+
+/** One MIDI track with one clip, open in the dock's clip editor. */
+async function openClipEditor(page: Page): Promise<void> {
+    await add_midi_track(page);
+
+    const timeline = page.getByLabel('Timeline editor surface');
+    await timeline.click({ button: 'right', position: { x: 40, y: 30 } });
+    await page.getByRole('menuitem', { name: /Add Clip Here/i }).click();
+    await timeline.dblclick({ position: { x: 40, y: 30 } });
+    await expect(page.getByTestId('selected-track-clip-count')).toHaveText('1 clip');
+}
+
+async function duplicateSelectedClip(page: Page, expectedCount: number): Promise<void> {
+    await page.keyboard.press('Alt+d');
+    await expect(page.getByTestId('selected-track-clip-count')).toHaveText(`${expectedCount} clips`);
+}
+
+async function giveLongNames(page: Page): Promise<void> {
+    const trackName = page.locator('[data-track-name]').first();
+    await trackName.dblclick();
+    const trackInput = page.getByRole('textbox', { name: /^Rename track / });
+    await trackInput.fill(LONG_TRACK_NAME);
+    await trackInput.press('Enter');
+
+    await page.getByLabel('Timeline editor surface').click({ button: 'right', position: { x: 40, y: 30 } });
+    await page.getByRole('menuitem', { name: 'Rename Clip' }).click();
+    const clipInput = page.getByRole('menu').getByRole('textbox');
+    await clipInput.fill(LONG_CLIP_NAME);
+    await clipInput.press('Enter');
+}
+
+test.describe('Clip editor strip beside long names', () => {
+    test('keeps one key row, its controls and the last key in reach at 1024 wide', async ({ page }) => {
+        test.setTimeout(150_000);
+        await setupWorkspace(page);
+        await launch_new_project(page);
+        await openClipEditor(page);
+        await duplicateSelectedClip(page, 2);
+
+        const strip = clipEditorStrip(page);
+        const heightWithoutOverflow = (await boxOf(strip)).height;
+
+        for (let count = 3; count <= CLIP_COUNT; count += 1) {
+            await duplicateSelectedClip(page, count);
+        }
+        await giveLongNames(page);
+        await page.setViewportSize(NARROW_WINDOW);
+
+        await expect(strip).toContainText(LONG_TRACK_NAME);
+        await expect(strip).toContainText(LONG_CLIP_NAME);
+
+        const keys = strip.locator('[data-slot="key-slot"]').getByRole('button');
+        await expect(keys).toHaveCount(CLIP_COUNT);
+        const scroller = strip.locator('.overflow-x-auto');
+        const overflow = await scroller.evaluate((element) => element.scrollWidth - element.clientWidth);
+        expect(overflow).toBeGreaterThan(0);
+
+        const scrollerWidth = (await boxOf(scroller)).width;
+        for (const key of await keys.all()) {
+            expect((await boxOf(key)).width).toBeLessThanOrEqual(scrollerWidth - 2 * FOCUS_RING_PX);
+        }
+
+        const stripBox = await boxOf(strip);
+        const keyHeight = (await boxOf(keys.first())).height;
+        console.log(`strip height without overflow ${heightWithoutOverflow}, with overflow ${stripBox.height}`);
+        expect(stripBox.height).toBe(heightWithoutOverflow);
+        expect(stripBox.height).toBeLessThan(2 * keyHeight);
+        expectInside(await boxOf(page.getByTestId('toggle-automation-tray-button')), stripBox);
+        expectInside(
+            await boxOf(page.getByTestId('clip-editor-tray')),
+            await boxOf(page.locator('#bottom-dock-tabpanel'))
+        );
+
+        await scroller.evaluate((element) => {
+            element.scrollLeft = 0;
+        });
+        await keys.first().focus();
+        for (let step = 1; step < CLIP_COUNT; step += 1) {
+            await page.keyboard.press('Tab');
+        }
+        const lastKey = keys.last();
+        await expect(lastKey).toBeFocused();
+        expectInside(await boxOf(lastKey), await boxOf(scroller), FOCUS_RING_PX);
+        await expect(lastKey).not.toHaveCSS('box-shadow', 'none');
+    });
+});
