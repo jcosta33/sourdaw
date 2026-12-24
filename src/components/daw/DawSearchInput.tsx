@@ -31,7 +31,8 @@ const SIZE_ICON_CLASS: Record<NonNullable<DawSearchInputProps['size']>, string> 
 };
 
 const VARIANT_CLASS: Record<NonNullable<DawSearchInputProps['variant']>, string> = {
-    default: `daw-recess ${FORCED_EDGE_CLASS_NAME}`,
+    // The input has no outline of its own, so a focused box shows its focus as an outline on the container.
+    default: `daw-recess ${FORCED_EDGE_CLASS_NAME} forced-colors:focus-within:outline-2 forced-colors:focus-within:-outline-offset-2 forced-colors:focus-within:outline-[CanvasText]`,
     ghost: 'bg-transparent border-transparent',
 };
 
