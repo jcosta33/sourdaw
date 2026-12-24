@@ -508,6 +508,9 @@ describe('semantic light theme', () => {
     };
 
     const dawInsetSurfaceStops = (readColor: ThemeColorReader = readLightColor): Record<string, string> => {
+        const insetBackground =
+            /(?:^|;)\s*background\s*:\s*([^;]+);/u.exec(utilityBlock('daw-inset-surface'))?.[1] ?? '';
+        expect(insetBackground).toMatch(/var\(--inset-tint-top\)[\s\S]*var\(--inset-tint-bottom\)/u);
         const insetTint = (token: string): CssColor => {
             const value = readColor(token);
             return value === 'transparent' ? { color: '#000000', alpha: 0 } : parseCssColor(value);
@@ -613,9 +616,10 @@ describe('semantic light theme', () => {
         expect(preferencesSource).toContain('<DialogContent size="workspace">');
         const workspaceClass = /workspace:\s*'([^']*)'/u.exec(dialogSource)?.[1] ?? '';
         expect(workspaceClass).not.toContain('bg-surface-raised');
+        const sheetClass = /\bsheet:\s*'([^']*)'/u.exec(dialogSource)?.[1] ?? '';
+        expect(sheetClass).toContain('daw-floating-surface');
         const bodyClass = /<DawDialogBody\b[^>]*className="([^"]*)"/u.exec(preferencesSource)?.[1] ?? '';
-        const bodyAlphaSource = /\bbg-surface-base\/(\d+)/u.exec(bodyClass)?.[1];
-        const bodyAlpha = bodyAlphaSource === undefined ? 0 : Number(bodyAlphaSource) / 100;
+        expect(bodyClass, 'the Preferences body paints no fill of its own').not.toMatch(/\bbg-surface-/u);
         const labelClass = /<span className="([^"]*)">\{group\.label\}<\/span>/u.exec(preferencesSharedSource)?.[1];
         const mutedClass = /\btext-muted-foreground(?:\/(\d+))?\b/u.exec(labelClass ?? '');
         if (mutedClass === null) {
@@ -624,7 +628,7 @@ describe('semantic light theme', () => {
 
         const muted = readLightColor('--color-muted-foreground');
         for (const sheet of surfaceBackdrops('light', 'daw-floating-surface')) {
-            const background = composite(readLightColor('--surface-base'), sheet, bodyAlpha);
+            const background = sheet;
             const foreground =
                 mutedClass[1] === undefined ? muted : composite(muted, background, Number(mutedClass[1]) / 100);
             expect(contrast(foreground, background), `group label on ${sheet}`).toBeGreaterThanOrEqual(4.5);

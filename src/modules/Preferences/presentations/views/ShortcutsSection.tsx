@@ -150,7 +150,7 @@ export const ShortcutsSection = (): ReactElement => {
 
     return (
         <>
-            <Row justify="between" className="mb-4">
+            <Row justify="between" className="mb-4 pr-6">
                 <SectionTitle icon={<Keyboard className="size-4" />} title="Keyboard Shortcuts" />
                 <Button variant="ghost" size="xs" onClick={resetMappings} className="text-[10px] text-muted-foreground">
                     Reset to Defaults
@@ -200,9 +200,10 @@ export const ShortcutsSection = (): ReactElement => {
                 {editingDefinition ? (
                     <DialogContent
                         showCloseButton={false}
+                        frame="none"
                         aria-modal="true"
                         aria-label={`Binding: ${editingDefinition.label}`}
-                        className="w-full max-w-sm sm:max-w-sm p-0 border-none bg-transparent shadow-none"
+                        className="w-full max-w-sm sm:max-w-sm"
                     >
                         <DawUtilityPanel className="w-full">
                             <DawHeaderBand

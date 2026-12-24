@@ -43,6 +43,18 @@ describe('Dialog', () => {
         );
         expect(dialog).not.toHaveClass('sm:max-w-lg');
     });
+
+    it('leaves the card to the caller with frame="none", carrying no surface class', () => {
+        render(
+            <Dialog open>
+                <DialogContent frame="none" showCloseButton={false} aria-describedby={undefined}>
+                    <DialogTitle>Unframed</DialogTitle>
+                </DialogContent>
+            </Dialog>
+        );
+
+        expect(screen.getByRole('dialog')).not.toHaveClass('daw-floating-surface');
+    });
 });
 
 describe('Dialog focus return', () => {

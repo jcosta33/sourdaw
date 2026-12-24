@@ -224,6 +224,12 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
         ]).toEqual([]);
     });
 
+    it.each(THEMES)('keeps the warm section title, text-lit, at 4.5:1 on bg-bg-recess in the %s theme', (theme) => {
+        expect(
+            shortfalls(theme, tokenColor(theme, '--color-lit'), [tokenColor(theme, '--color-bg-recess')], 4.5)
+        ).toEqual([]);
+    });
+
     it.each(CHIP_TONES)('keeps the %s chip label at 4.5:1 or better on its key', (tone) => {
         render(createElement(DawPluginChip, { active: true, tone }, tone));
         const chip = screen.getByRole('button', { name: tone });

@@ -113,18 +113,24 @@ describe('DawTabStrip semantics', () => {
     it('underlines the selected tab in the line variant, and recesses the tabs and lights the selected key in the inlay variant', () => {
         const { rerender } = renderStrip({ activeId: 'a' });
         expect(screen.getByRole('tablist', { name: 'Letters' })).not.toHaveClass('daw-inset-surface');
-        expect(tab('Alpha').className).toContain('shadow-[inset');
-        expect(tab('Alpha').className).not.toContain('daw-key-on');
+        expect(tab('Alpha')).toHaveClass('shadow-[inset_0_-1.5px_0_var(--color-lit)]');
+        expect(tab('Alpha')).not.toHaveClass('daw-key-on-line');
 
         rerender({ variant: 'inlay' });
         expect(screen.getByRole('tablist', { name: 'Letters' }).parentElement).toHaveClass(
             'daw-inset-surface',
             'rounded-sm'
         );
-        expect(tab('Alpha').className).toContain('daw-key-on-line');
-        expect(tab('Alpha').className).not.toContain('shadow-[inset');
-        expect(tab('Beta').className).toContain('bg-transparent');
-        expect(tab('Beta').className).not.toContain('daw-key-on');
+        expect(tab('Alpha')).toHaveClass('daw-key-on-line', 'text-text-primary');
+        expect(tab('Alpha')).not.toHaveClass('shadow-[inset_0_-1.5px_0_var(--color-lit)]');
+        expect(tab('Beta')).toHaveClass('bg-transparent');
+        expect(tab('Beta')).not.toHaveClass('daw-key-on-line');
+    });
+
+    it('keeps a keyboard-focused tab clear of the opaque scroll arrows', () => {
+        renderStrip();
+
+        expect(screen.getByRole('tablist', { name: 'Letters' })).toHaveClass('scroll-px-9');
     });
 
     it('reports the clicked tab, including the already selected one', () => {

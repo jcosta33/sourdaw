@@ -319,7 +319,7 @@ export const DawTabStrip = <TId extends string>({
                     role="tablist"
                     aria-label={label}
                     style={edgeMaskStyle({ canScrollLeft, canScrollRight })}
-                    className={cn('flex gap-0.5 overflow-x-auto scrollbar-none', scrollerClassName)}
+                    className={cn('flex scroll-px-9 gap-0.5 overflow-x-auto scrollbar-none', scrollerClassName)}
                 >
                     {items.map((item) => {
                         const Icon = item.icon;
