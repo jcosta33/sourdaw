@@ -348,7 +348,7 @@ export const DawTabStrip = <TId extends string>({
                                 size="bare"
                                 className={cn(
                                     // The tab is 25px or 26px tall, but its hit area still reaches 28px or 29px: the invisible `before` fills the 1.5px on each side.
-                                    'relative flex items-center gap-1 rounded-md mx-px my-1 px-[11px] before:absolute before:inset-x-0 before:-inset-y-[1.5px] text-[12px] font-normal focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:daw-forced-focus',
+                                    'relative flex items-center gap-1 rounded-md mx-px my-1 px-[11px] before:absolute before:inset-x-0 before:-inset-y-[1.5px] text-[12px] font-normal focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring focus-visible:daw-forced-focus',
                                     tabHeightClassName(size),
                                     tabWidthClassName(equalWidth),
                                     tabClassName,

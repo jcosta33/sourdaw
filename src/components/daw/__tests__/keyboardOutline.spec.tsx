@@ -29,17 +29,12 @@ const controls: [string, ReactElement, string, string][] = [
     ['Switch', <Switch checked onCheckedChange={noop} aria-label="Snap" />, 'button', onTheControl],
     ['MechanicalSwitch', <MechanicalSwitch checked onChange={noop} />, 'button', onTheControl],
     ['RotaryKnob', <RotaryKnob value={0.5} onChange={noop} min={0} max={1} />, '[role="slider"]', onTheControl],
-    [
-        'Fader',
-        <Fader value={0} onChange={noop} />,
-        '[data-role="fader-cap"] > div',
-        'group-focus-visible:outline-hidden',
-    ],
+    ['Fader', <Fader value={0} onChange={noop} />, '[data-role="fader-cap"] > div', 'group-focus-visible:outline-1'],
     [
         'Slider thumb',
         <Slider defaultValue={[50]} aria-label="Level" />,
         '[data-slot="slider-thumb"] > span',
-        'group-focus-visible/thumb:outline-hidden',
+        'group-focus-visible/thumb:outline-1',
     ],
 ];
 

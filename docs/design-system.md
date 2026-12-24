@@ -44,7 +44,8 @@ Compose shadows from the colour tokens (`--color-recess-cut`, `--color-shadow-ed
 
 - `--color-primary` is matte brass. It paints the primary action; the focused skip links and the error screen also use it.
 - `--color-lit` means on, selected, active, in progress, drop target or lit readout, as text, icons, thin lines, lamps and narrow fills, never a large solid fill.
-- `--color-ring` is focus.
+- `--color-ring` is focus. In the dark theme it is `#4a7f80`, a 1px outline at full strength with no opacity and no other colour (cyan, peach, lavender, purple or white). It measures at least 3:1 on every dark surface, keys and slot; the lowest is the lightest raised surface, at 3.80:1.
+- Resting borders and sheet edges in the dark theme are at most `rgb(255 238 214 / .055)` (`--color-border-soft`, `--color-light-edge`). An edge that is the only sign of a control or drop target keeps 3:1 with `--color-border-focus`. `--color-border-active` (0.25 cream, about 2.1:1 on the dark surfaces) is below 3:1, so it does not outline a control.
 - Record, clip, solo, mute, play and selection keep their own tokens and stay distinct from brass and from each other.
 
 State never rests on colour alone, nor on a change of weight. That binds new work; some older selected rows still differ by weight only.

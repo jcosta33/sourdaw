@@ -478,7 +478,7 @@ export const YeastPanel = ({ deviceId = null }: { deviceId?: string | null }): R
                     ref={viewportRef}
                     aria-label="Rack controls"
                     tabIndex={0}
-                    className="min-w-0 flex-1 overflow-y-auto overscroll-contain focus-visible:outline focus-visible:-outline-offset-1 focus-visible:outline-[var(--color-accent-peach)]"
+                    className="min-w-0 flex-1 overflow-y-auto overscroll-contain focus-visible:outline focus-visible:-outline-offset-1 focus-visible:outline-ring"
                 >
                     <div hidden={task !== 'Phrase'} className="shrink-0">
                         <Grid gap={2} className="grid-cols-1 @[600px]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">

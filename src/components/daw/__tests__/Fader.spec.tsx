@@ -261,7 +261,11 @@ describe('Fader', () => {
             const slider = screen.getByRole('slider');
             const face = container.querySelector('[data-role="fader-cap"] > div');
 
-            expect(face).toHaveClass('group-focus-visible:ring-2', 'group-focus-visible:ring-ring');
+            expect(face).toHaveClass(
+                'group-focus-visible:outline-1',
+                'group-focus-visible:outline-offset-1',
+                'group-focus-visible:outline-ring'
+            );
             expect(slider).toHaveClass('group', 'outline-none');
             expect(slider.className).not.toContain('ring');
         });

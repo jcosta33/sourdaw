@@ -129,7 +129,7 @@ export const SampleRow = ({
     return (
         <Row
             gap={1}
-            className="rounded px-1.5 py-0.5 hover:bg-white/[0.06] focus:bg-white/[0.08] focus:outline-none focus-visible:ring-1 focus-visible:ring-accent-cyan/60 relative cursor-grab active:cursor-grabbing group"
+            className="rounded px-1.5 py-0.5 hover:bg-white/[0.06] focus:bg-white/[0.08] focus:outline-none focus-visible:ring-1 focus-visible:ring-ring relative cursor-grab active:cursor-grabbing group"
             role="option"
             aria-selected={tabIndex === 0}
             aria-describedby={description ? descriptionId : undefined}

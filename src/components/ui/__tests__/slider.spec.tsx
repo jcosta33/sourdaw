@@ -13,15 +13,16 @@ describe('Slider', () => {
         expect(screen.getByRole('slider', { name: 'Level' })).toBeInTheDocument();
     });
 
-    it('rings the cap under the pointer, and more strongly under keyboard focus', () => {
+    it('rings the cap under the pointer, and outlines it 1px off the cap under keyboard focus', () => {
         render(<Slider min={0} max={100} aria-label="Level" />);
         const cap = screen.getByRole('slider', { name: 'Level' }).querySelector('span');
 
         expect(cap).toHaveClass(
             'group-hover/thumb:ring-2',
             'group-hover/thumb:ring-accent-cyan/25',
-            'group-focus-visible/thumb:ring-2',
-            'group-focus-visible/thumb:ring-ring'
+            'group-focus-visible/thumb:outline-1',
+            'group-focus-visible/thumb:outline-offset-1',
+            'group-focus-visible/thumb:outline-ring'
         );
     });
 

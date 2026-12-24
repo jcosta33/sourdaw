@@ -34,4 +34,4 @@ export const ROW_SELECTION_CLASS_NAMES = {
 
 export const HOVER_ROW_CLASS_NAME = 'hover:bg-surface-raised/60 hover:text-text-primary';
 export const FOCUS_ROW_CLASS_NAME =
-    'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring';
+    'focus-visible:outline-1 focus-visible:-outline-offset-2 focus-visible:outline-ring';

@@ -162,8 +162,8 @@ describe('DawTabStrip semantics', () => {
     it('shows keyboard focus on the selected and the unselected tab', () => {
         renderStrip({ activeId: 'a' });
 
-        expect(tab('Alpha')).toHaveClass('focus-visible:ring-2', 'focus-visible:ring-ring');
-        expect(tab('Beta')).toHaveClass('focus-visible:ring-2', 'focus-visible:ring-ring');
+        expect(tab('Alpha')).toHaveClass('focus-visible:ring-1', 'focus-visible:ring-ring');
+        expect(tab('Beta')).toHaveClass('focus-visible:ring-1', 'focus-visible:ring-ring');
     });
 
     it('marks only the selected tab with the forced-colours foot', () => {

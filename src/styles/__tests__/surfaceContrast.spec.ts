@@ -93,6 +93,25 @@ describe.each(THEMES)('%s surface contrast', (theme) => {
     });
 });
 
+// A dark outline is the only edge some controls have, so it must stay visible on every dark ground a control
+// sits on, the lightest raised one and the keys and slots too.
+const darkOutlineBackdrops = [
+    ...surfaces,
+    ...wells,
+    '--color-recess-floor',
+    '--color-key-bottom',
+    '--color-key-hover-bottom',
+    '--color-fader-slot',
+    '--color-slider-slot',
+];
+
+describe('dark outline contrast', () => {
+    it.each(darkOutlineBackdrops)('keeps the dark focus outline at 3:1 or better on %s', (surface) => {
+        const focus = readThemeToken('dark', '--color-border-focus');
+        expect(contrastRatio(focus, readThemeToken('dark', surface))).toBeGreaterThanOrEqual(3);
+    });
+});
+
 describe('text weights', () => {
     const weightTokens = [...darkDeclarations, ...lightDeclarations].filter(([name]) =>
         name.startsWith('--font-weight-')

@@ -103,8 +103,8 @@
 
     /* == Layer 5: Borders, Text and Seams == */
     --color-border-hairline: rgba(255, 238, 214, 0.035);
-    --color-border-soft: rgba(255, 238, 214, 0.08);
-    --color-border-focus: #8fd0de;
+    --color-border-soft: rgba(255, 238, 214, 0.055);
+    --color-border-focus: #4a7f80;
     --color-border-active: rgba(255, 238, 214, 0.25);
 
     --color-text-primary: #f0ece7;
@@ -114,7 +114,7 @@
 
     /* Recess and lift constants: the lip under a recess, the line round it, its inner shadow and the drop
        shadow of floating surfaces. */
-    --color-light-edge: rgba(255, 238, 214, 0.1);
+    --color-light-edge: rgba(255, 238, 214, 0.055);
     --color-shadow-edge: rgba(0, 0, 0, 0.75);
     --color-edge-sheet: rgba(255, 238, 214, 0.055);
     --color-recess-cut: #000000;
