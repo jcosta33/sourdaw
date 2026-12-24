@@ -10,12 +10,11 @@ import {
 } from 'react';
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { RotateCcw, Save, Shuffle, X } from 'lucide-react';
+import { X } from 'lucide-react';
 
 import { getDawTabId } from '#/components/daw/DawTabStrip';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
-import { Input } from '#/components/ui/input';
 import { Slider } from '#/components/ui/slider';
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { trackStore } from '#/modules/Arrangement/stores';
@@ -60,6 +59,7 @@ import { ModulationSection } from '../components/ModulationSection';
 import { NoiseSection } from '../components/NoiseSection';
 import { OscillatorSection } from '../components/OscillatorSection';
 import { OutputMeter } from '../components/OutputMeter';
+import { PatchHeader } from '../components/PatchHeader';
 import { PresetBrowser } from '../components/PresetBrowser';
 import { ResponsiveOutputTrace } from '../components/ResponsiveOutputTrace';
 import { SectionNav, type FermenterSection } from '../components/SectionNav';
@@ -376,8 +376,6 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
     const presetsKeyRef = useRef<HTMLButtonElement>(null);
     const [leftView, setLeftView] = useState<'section' | 'presets'>('section');
     const presetsOpen = leftView === 'presets';
-    const [showSave, setShowSave] = useState(false);
-    const [saveName, setSaveName] = useState('');
     const [referencePatch, setReferencePatch] = useState(() => cloneFermenterPatch(patch));
     const referencePatchRef = useRef(referencePatch);
     const [auditionSession, setAuditionSession] = useState<AuditionSession | null>(null);
@@ -475,6 +473,14 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
     function closePresets(): void {
         setLeftView('section');
         presetsKeyRef.current?.focus();
+    }
+
+    function togglePresets(): void {
+        if (presetsOpen) {
+            closePresets();
+            return;
+        }
+        setLeftView('presets');
     }
 
     function handlePresetsKeyDown(event: KeyboardEvent<HTMLElement>): void {
@@ -638,17 +644,12 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
         void applyCommittedPatch(randomizeFermenterPatch(), 'Randomize Fermenter patch');
     }
 
-    function handleSave(): void {
-        if (!saveName.trim()) {
-            return;
+    function savePreset(name: string): boolean {
+        if (!saveUserPatch({ name, patch })) {
+            return false;
         }
-
-        if (!saveUserPatch({ name: saveName.trim(), patch })) {
-            return;
-        }
-        setSaveName('');
-        setShowSave(false);
         void queryClient.invalidateQueries({ queryKey: USER_PATCHES_QUERY_KEY });
+        return true;
     }
 
     const presetList = usePresetFilter({
@@ -660,113 +661,18 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
 
     return (
         <Stack className="fermenter-faceplate h-full min-h-0 min-w-0">
-            <Row
-                role="group"
-                aria-label="Current patch"
-                align="center"
-                wrap
-                gap={1}
-                shrink={false}
-                className="border-b border-border/30 bg-surface-inset px-2 py-1"
-            >
-                <div className="min-w-12 flex-1">
-                    <div className="truncate text-xs font-semibold text-foreground" title={patch.name}>
-                        {patch.name}
-                    </div>
-                    {modified ? (
-                        <div className="text-[length:var(--text-nano)] text-[var(--color-accent-peach)]">Modified</div>
-                    ) : null}
-                </div>
-                <Row align="center" gap={0.5} shrink={false}>
-                    {showSave ? (
-                        <>
-                            <Input
-                                type="text"
-                                value={saveName}
-                                onChange={(event) => setSaveName(event.target.value)}
-                                onKeyDown={(event) => {
-                                    if (event.key === 'Enter') {
-                                        handleSave();
-                                    }
-                                    if (event.key === 'Escape') {
-                                        setShowSave(false);
-                                    }
-                                }}
-                                placeholder="Name…"
-                                className="fermenter-window h-6 w-24 min-w-0 px-2 text-[10px] outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70"
-                                autoFocus
-                            />
-                            <Button variant="ghost" size="icon-sm" onClick={handleSave} aria-label="Save preset">
-                                <Save className="size-3" />
-                            </Button>
-                        </>
-                    ) : (
-                        <>
-                            <Button
-                                variant="ghost"
-                                size="icon-sm"
-                                onClick={() => {
-                                    setSaveName(patch.name === 'Init' ? '' : patch.name);
-                                    setShowSave(true);
-                                }}
-                                aria-label="Open save preset dialog"
-                            >
-                                <Save className="size-3" />
-                            </Button>
-                            <Button
-                                variant="ghost"
-                                size="icon-sm"
-                                onClick={initPatch}
-                                aria-label="Reset patch to default"
-                            >
-                                <RotateCcw className="size-3" />
-                            </Button>
-                            <Button
-                                variant="ghost"
-                                size="icon-sm"
-                                onClick={applyRandomPatch}
-                                aria-label="Randomize patch"
-                            >
-                                <Shuffle className="size-3" />
-                            </Button>
-                        </>
-                    )}
-                </Row>
-                <Row role="group" aria-label="Compare patches" align="center" gap={0.5} shrink={false}>
-                    {(['a', 'b'] as const).map((slot) => (
-                        <Button
-                            key={slot}
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            aria-label={`Show patch ${slot.toUpperCase()}`}
-                            aria-pressed={auditionSession?.active === slot}
-                            disabled={!auditionSession}
-                            className="h-6 min-w-6 px-1 text-xs aria-pressed:bg-surface-raised aria-pressed:text-foreground"
-                            onClick={() => showAuditionSlot(slot)}
-                        >
-                            {slot.toUpperCase()}
-                        </Button>
-                    ))}
-                </Row>
-                <Button
-                    ref={presetsKeyRef}
-                    type="button"
-                    variant="default"
-                    size="xs"
-                    aria-controls={presetsId}
-                    aria-expanded={presetsOpen}
-                    onClick={() => {
-                        if (presetsOpen) {
-                            closePresets();
-                            return;
-                        }
-                        setLeftView('presets');
-                    }}
-                >
-                    Presets
-                </Button>
-            </Row>
+            <PatchHeader
+                patchName={patch.name}
+                modified={modified}
+                canStepPreset={presetList.canStep}
+                onStepPreset={presetList.stepPreset}
+                presetList={{ keyRef: presetsKeyRef, id: presetsId, open: presetsOpen, onToggle: togglePresets }}
+                onSave={savePreset}
+                onReset={initPatch}
+                onRandomize={applyRandomPatch}
+                activeSlot={auditionSession?.active ?? null}
+                onShowSlot={showAuditionSlot}
+            />
 
             <Stack
                 ref={editorRef}
@@ -843,8 +749,6 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                                 userPatches={userPatches}
                                 presets={FERMENTER_PRESETS}
                                 filter={presetList.filter}
-                                canStep={presetList.canStep}
-                                onStep={presetList.stepPreset}
                                 onLoadPreset={loadPreset}
                             />
                             {/* Sits in the heading row, but follows the browser so the first Tab reaches search. */}

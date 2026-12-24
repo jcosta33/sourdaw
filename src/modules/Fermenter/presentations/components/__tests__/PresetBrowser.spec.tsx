@@ -1,6 +1,8 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
+import { DevicePresetSlot } from '#/components/daw/DevicePresetSlot';
+
 import { usePresetFilter } from '../../hooks/usePresetFilter';
 import { PresetBrowser as FilteredPresetBrowser } from '../PresetBrowser';
 
@@ -14,10 +16,22 @@ type BrowserWithFilterProps = {
     onStepPreset: (presetId: string) => void;
 };
 
-/** The list with its filter held as the panel holds it. */
+/** The list and the preset slot's keys with one filter between them, held as the panel holds it. */
 function PresetBrowser({ onStepPreset, ...props }: BrowserWithFilterProps) {
     const { filter, canStep, stepPreset } = usePresetFilter({ ...props, onStepPreset });
-    return <FilteredPresetBrowser {...props} filter={filter} canStep={canStep} onStep={stepPreset} />;
+    return (
+        <>
+            <DevicePresetSlot
+                name="Current"
+                previousLabel="Previous preset"
+                nextLabel="Next preset"
+                onPrevious={() => stepPreset(-1)}
+                onNext={() => stepPreset(1)}
+                disabled={!canStep}
+            />
+            <FilteredPresetBrowser {...props} filter={filter} />
+        </>
+    );
 }
 
 const FIXTURE_PRESETS: Preset[] = [

@@ -4,7 +4,7 @@
  */
 import { type ReactElement } from 'react';
 
-import { Search, Star, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Search, Star, ChevronRight } from 'lucide-react';
 
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
@@ -17,8 +17,6 @@ type PresetBrowserProps = {
     userPatches: Array<{ id: string; name: string }>;
     presets: SoundPreset[];
     filter: PresetFilter;
-    canStep: boolean;
-    onStep: (direction: -1 | 1) => void;
     onLoadPreset: (presetId: string) => void;
 };
 
@@ -57,8 +55,6 @@ export const PresetBrowser = ({
     userPatches,
     presets,
     filter,
-    canStep,
-    onStep,
     onLoadPreset,
 }: PresetBrowserProps): ReactElement => {
     const { search, category, selectedTag, setSearch, chooseCategory, toggleTag } = filter;
@@ -78,28 +74,6 @@ export const PresetBrowser = ({
                         className="h-6 w-full rounded border border-border/40 bg-surface-inset pl-6 pr-1 text-[length:var(--text-nano)] text-foreground outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70 focus:border-[var(--color-accent-lavender)]"
                     />
                 </div>
-                <Row align="center" gap={0.5} shrink={false}>
-                    <Button
-                        variant="ghost"
-                        size="icon-xs"
-                        type="button"
-                        aria-label="Previous preset"
-                        disabled={!canStep}
-                        onClick={() => onStep(-1)}
-                    >
-                        <ChevronLeft className="size-3" />
-                    </Button>
-                    <Button
-                        variant="ghost"
-                        size="icon-xs"
-                        type="button"
-                        aria-label="Next preset"
-                        disabled={!canStep}
-                        onClick={() => onStep(1)}
-                    >
-                        <ChevronRight className="size-3" />
-                    </Button>
-                </Row>
             </Row>
             {/* Category pills */}
             <Row align="stretch" wrap gap={0.5} shrink={false} className="border-b border-border/20 py-1">
