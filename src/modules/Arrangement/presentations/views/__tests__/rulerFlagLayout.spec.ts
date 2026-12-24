@@ -62,6 +62,13 @@ describe('getRulerFlags', () => {
         expect(first?.nameSpan !== null).toBe(isNamed);
     });
 
+    it('keeps the flag that takes Tab left of the view, without a name', () => {
+        // Off a bar line, so that no number moves the name to where it would fit.
+        const [first] = flagsOf({ markers: [marker('Verse', 1)], scrollX: 40, activeId: 'Verse' });
+
+        expect(first).toMatchObject({ id: 'Verse', poleX: -20, nameSpan: null });
+    });
+
     it('drops a name the view edge would cut', () => {
         expect(flagsOf({ markers: [marker('Verse', 9)], viewWidth: 220 })[0]?.nameSpan).toBeNull();
         expect(flagsOf({ markers: [marker('Verse', 9)], viewWidth: 221 })[0]?.nameSpan).not.toBeNull();

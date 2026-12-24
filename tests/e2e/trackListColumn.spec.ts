@@ -133,6 +133,9 @@ async function dragRight(page: Page, from: { x: number; y: number }): Promise<vo
     await page.mouse.up();
 }
 
+// Headless Chromium hides scrollbars unless told otherwise, and the list's scrollbar is under test here.
+test.use({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } });
+
 test.describe('the track column', () => {
     test.beforeEach(async ({ page }) => {
         await setupWorkspace(page);
@@ -142,6 +145,20 @@ test.describe('the track column', () => {
 
     test('leaves the list its scrollbar and still resizes from the edge', async ({ page }) => {
         const edge = await columnEdge(page);
+        const scroller = page.getByRole('grid', { name: 'Track list' }).locator('..');
+        const scrollbarWidth = await scroller.evaluate(
+            (element: HTMLElement) => element.offsetWidth - element.clientWidth
+        );
+        expect(scrollbarWidth).toBeGreaterThan(0);
+        const list = await boxOf(scroller);
+
+        // Near the top of the bar the thumb of a list not yet scrolled lies under the pointer.
+        await page.mouse.move(edge.x - 6, list.y + list.height / 5);
+        await page.mouse.down();
+        await page.mouse.move(edge.x - 6, list.y + list.height / 2, { steps: 4 });
+        await page.mouse.up();
+        await expect.poll(() => scroller.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+        await expect(resizeHandle(page)).toHaveAttribute('aria-valuenow', '246');
 
         await dragRight(page, { x: edge.x - 6, y: edge.y });
         await expect(resizeHandle(page)).toHaveAttribute('aria-valuenow', '246');

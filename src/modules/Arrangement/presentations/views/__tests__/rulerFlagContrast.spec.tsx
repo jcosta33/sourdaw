@@ -1,10 +1,14 @@
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { contrastRatio, readThemeToken, THEMES, type Theme } from '#/styles/testing/themeTokens';
-import { liftSignalColor, mixOklab, parseCssColor, type Rgba } from '#/utils/UI/signalInk';
+import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
+import { mixOklab, parseCssColor, type Rgba } from '#/utils/UI/signalInk';
 
 import { MARKER_COLOR_PRESETS } from '../../../models/ColorPalette';
+import { markerStore } from '../../../stores/markerStore';
+import { timelineViewStore } from '../../../stores/timelineViewStore';
+import { BeatRulerBar } from '../BeatRulerBar';
 import { RulerMarkerFlag } from '../RulerMarkerFlag';
 import { TimelineChromeSurface } from '../TimelineChromeSurface';
 
@@ -26,30 +30,97 @@ const groundToken = (): string => {
     return `--color-${name}`;
 };
 
-/** The two tokens of the flag's ink, read from the class a tinted flag renders with. */
-const inkTokens = (): { mixToken: string; lineToken: string } => {
-    const { container, unmount } = renderFlag(MARKER_COLOR_PRESETS[1]);
-    const classes = container.firstElementChild?.className ?? '';
+/** A tinted flag's signal colour and the two tokens of its ink, read from what it renders with. */
+const tintedInk = (preset: string): { signal: string; mixToken: string; lineToken: string } => {
+    const { container, unmount } = renderFlag(preset);
+    const wrapper = container.firstElementChild;
+    const classes = wrapper?.className ?? '';
+    const signal = wrapper instanceof HTMLElement ? wrapper.style.getPropertyValue('--signal') : '';
     const [, mixToken, lineToken] =
         /--flag-ink:color-mix\(in_oklab,var\(--signal\)_var\((--[\w-]+)\),var\((--[\w-]+)\)\)/.exec(classes) ?? [];
-    expect(screen.getByTestId('marker-cloth').parentElement).toHaveClass('text-[color:var(--flag-ink)]');
+    const cloth = screen.getByTestId('marker-cloth');
+    expect(cloth).toHaveClass('bg-current');
+    expect(cloth.parentElement).toHaveClass('text-[color:var(--flag-ink)]');
     unmount();
-    if (!mixToken || !lineToken) {
-        throw new Error(`no ink mix in ${classes}`);
+    if (!signal || !mixToken || !lineToken) {
+        throw new Error(`no ink mix in ${classes} of signal ${signal}`);
     }
-    return { mixToken, lineToken };
+    return { signal, mixToken, lineToken };
 };
 
 /** The token a default flag's cloth takes its colour from, read from the button that holds it. */
 const neutralClothToken = (): string => {
     const { unmount } = renderFlag(null);
-    const classes = screen.getByTestId('marker-cloth').parentElement?.className ?? '';
+    const cloth = screen.getByTestId('marker-cloth');
+    expect(cloth).toHaveClass('bg-current');
+    const classes = cloth.parentElement?.className ?? '';
     const [, name] = /(?:^| )text-(text-[\w-]+)/.exec(classes) ?? [];
     unmount();
     if (!name) {
         throw new Error(`no cloth colour in ${classes}`);
     }
     return `--color-${name}`;
+};
+
+/** The token the focused flag's ring is drawn in, read from the class its button renders with. */
+const ringToken = (): string => {
+    const { unmount } = renderFlag(null);
+    const classes = screen.getByRole('button').className;
+    const [, name] = /(?:^| )focus-visible:ring-(ring[\w-]*)(?: |$)/.exec(classes) ?? [];
+    unmount();
+    if (!name) {
+        throw new Error(`no focus ring in ${classes}`);
+    }
+    return `--color-${name}`;
+};
+
+/** The token the ruler's canvas writes a marker's name in, found by giving each candidate its own colour. */
+const nameToken = (): string => {
+    const sentinels = new Map(
+        [
+            '--color-timeline-header-slot',
+            '--color-timeline-ruler-bar',
+            '--color-text-primary',
+            '--color-text-secondary',
+            '--color-text-tertiary',
+            '--color-timeline-loop',
+            '--color-timeline-loop-off',
+        ].map((token, index) => [`#00000${index + 1}`, token])
+    );
+    const root = document.documentElement;
+    for (const [colour, token] of sentinels) {
+        root.style.setProperty(token, colour);
+    }
+    resetResolvedTokenCache();
+    const context = document.createElement('canvas').getContext('2d')!;
+    let nameColour = '';
+    const textSpy = vi.spyOn(context, 'fillText').mockImplementation((text) => {
+        if (text === 'Verse') {
+            nameColour = String(context.fillStyle);
+        }
+    });
+    const widthSpy = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(400);
+    timelineViewStore.set({ scrollX: 0, scrollY: 0, pixelsPerBeat: 10, autoScrollEnabled: true });
+    markerStore.set({
+        markers: [{ id: 'm', name: 'Verse', beat: 9, color: MARKER_COLOR_PRESETS[0] }],
+        sections: [],
+    });
+
+    const { unmount } = render(<BeatRulerBar />);
+    unmount();
+
+    markerStore.set({ markers: [], sections: [] });
+    textSpy.mockRestore();
+    widthSpy.mockRestore();
+    for (const token of sentinels.values()) {
+        root.style.removeProperty(token);
+    }
+    resetResolvedTokenCache();
+    const token = sentinels.get(nameColour);
+    if (!token) {
+        throw new Error(`no name drawn in a known token, but in "${nameColour}"`);
+    }
+    return token;
 };
 
 const rgba = (color: string): Rgba => {
@@ -72,9 +143,9 @@ const hex = ([red, green, blue]: Rgba): string =>
 const onGround = (theme: Theme, ink: string): number => contrastRatio(ink, readThemeToken(theme, groundToken()));
 
 const clothContrast = (theme: Theme, preset: string): number => {
-    const { mixToken, lineToken } = inkTokens();
+    const { signal, mixToken, lineToken } = tintedInk(preset);
     const weight = Number.parseFloat(readThemeToken(theme, mixToken)) / 100;
-    const ink = mixOklab(rgba(liftSignalColor(preset)), weight, rgba(readThemeToken(theme, lineToken)));
+    const ink = mixOklab(rgba(signal), weight, rgba(readThemeToken(theme, lineToken)));
     return onGround(theme, hex(ink));
 };
 
@@ -108,7 +179,7 @@ describe('the marker flag’s strength in the dark theme', () => {
     });
 
     it('leaves the light theme’s cloth on the section line’s mix', () => {
-        expect(readThemeToken('light', inkTokens().mixToken)).toBe(
+        expect(readThemeToken('light', tintedInk(MARKER_COLOR_PRESETS[1]).mixToken)).toBe(
             readThemeToken('light', '--timeline-section-line-mix')
         );
     });
@@ -123,7 +194,7 @@ describe('the marker flag’s strength in the dark theme', () => {
     });
 
     it.each(THEMES)('writes a marker’s name at 4.5:1 or more in %s', (theme) => {
-        expect(onGround(theme, readThemeToken(theme, '--color-text-secondary'))).toBeGreaterThanOrEqual(4.5);
+        expect(onGround(theme, readThemeToken(theme, nameToken()))).toBeGreaterThanOrEqual(4.5);
     });
 });
 
@@ -133,6 +204,6 @@ describe('a default flag on the ruler', () => {
     });
 
     it.each(THEMES)('has a focus ring that reaches 3:1 against the ground in %s', (theme) => {
-        expect(onGround(theme, readThemeToken(theme, '--color-border-focus'))).toBeGreaterThanOrEqual(MINIMUM);
+        expect(onGround(theme, readThemeToken(theme, ringToken()))).toBeGreaterThanOrEqual(MINIMUM);
     });
 });

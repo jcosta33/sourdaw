@@ -245,6 +245,22 @@ describe('section bar against the real shortcut listener and action path', () =>
         expect(sections()).toEqual(expect.arrayContaining(AS_STARTED));
     });
 
+    it('opens the menu of the section the Menu key is pressed on where two overlap', async () => {
+        const state = markerStore.value!;
+        const fill = { id: 'sec-4', startBeat: 20, endBeat: 28, name: 'Fill', color: '#aaaa00' };
+        markerStore.set({ ...state, sections: [...state.sections, fill] });
+        flushAutomergeStorageWrites();
+        render(<Host />);
+
+        await press(focusSection('Fill'), 'ContextMenu');
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+        });
+
+        await expect.poll(() => sections()?.length).toBe(3);
+        expect(sections()).toEqual(expect.arrayContaining(AS_STARTED));
+    });
+
     it('keeps the one menu for a right-click inside it', async () => {
         render(<Host />);
         await act(async () => {

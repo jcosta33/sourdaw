@@ -126,7 +126,7 @@ describe('TrackListHeader', () => {
         showTracks(1);
         renderHeader();
 
-        openMenu('Track options');
+        openMenu('Track options, 1 hidden track');
 
         expect(screen.getByRole('menuitemcheckbox', { name: 'Show hidden tracks (1)' })).toHaveAttribute(
             'aria-checked',
@@ -194,7 +194,7 @@ describe('TrackListHeader', () => {
         showTracks(1);
         renderHeader();
 
-        openMenu('Track options');
+        openMenu('Track options, 1 hidden track');
         fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Show hidden tracks (1)' }));
 
         expect(timelineEditingStore.value?.showHiddenTracks).toBe(true);

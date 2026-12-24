@@ -7,6 +7,8 @@ import { animationScheduler } from '#/utils/DOM/AnimationScheduler';
 import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 import { UNSTYLED_TOKEN_COLOR } from '#/utils/UI/unstyledTokenColor';
 
+import { MARKER_COLOR_PRESETS } from '../../../models/ColorPalette';
+import { markerStore } from '../../../stores/markerStore';
 import { cancelActiveTimelineGesture } from '../../../useCases/timelineInteractions/cancelActiveTimelineGesture';
 import { isStrongBarLine } from '../../renderers/timelineGrid';
 import { BeatRulerBar } from '../BeatRulerBar';
@@ -165,6 +167,39 @@ describe('BeatRulerBar', () => {
         vi.mocked(seekPlayhead).mockClear();
         fireEvent.mouseMove(surface, { clientX: 150, buttons: 0 });
         expect(seekPlayhead).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        { name: 'middle', button: 1 },
+        { name: 'right', button: 2 },
+    ])('keeps a loop drag open over a release of the $name button', ({ button }) => {
+        const { container } = render(<BeatRulerBar />);
+        const surface = container.firstChild as HTMLElement;
+        surface.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 22 }) as DOMRect;
+        fireEvent.mouseDown(surface, { button: 0, clientX: 100, shiftKey: true });
+        fireEvent.mouseMove(surface, { clientX: 300, buttons: 1 });
+
+        fireEvent.mouseUp(surface, { button });
+        expect(setLoopRegion).not.toHaveBeenCalled();
+
+        fireEvent.mouseUp(surface, { button: 0 });
+        expect(setLoopRegion).toHaveBeenCalledExactlyOnceWith(8, 25);
+    });
+
+    it.each([
+        { name: 'middle', button: 1 },
+        { name: 'right', button: 2 },
+    ])('keeps scrubbing over a release of the $name button', ({ button }) => {
+        const { container } = render(<BeatRulerBar />);
+        const surface = container.firstChild as HTMLElement;
+        surface.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 22 }) as DOMRect;
+        fireEvent.mouseDown(surface, { button: 0, clientX: 100 });
+
+        fireEvent.mouseUp(surface, { button });
+        vi.mocked(seekPlayhead).mockClear();
+        fireEvent.mouseMove(surface, { clientX: 240, buttons: 1 });
+
+        expect(seekPlayhead).toHaveBeenCalledExactlyOnceWith(20);
     });
 
     it('ignores a non-primary-button mouse down', () => {
@@ -589,6 +624,35 @@ describe('BeatRulerBar', () => {
             .map(({ rectangle }) => rectangle);
         // Every number has its full-height line 5px to its left, and no line lacks a number.
         expect(lineStarts).toEqual(inView.map(({ x }) => [x - 5, 0, 1, 22]));
+    });
+
+    it('rules the line of a bar whose number the flags leave no room for, and draws no number', () => {
+        const context = document.createElement('canvas').getContext('2d')!;
+        // Seven px a character, as the ruler's mono digits are about that wide.
+        const measureSpy = vi.spyOn(context, 'measureText').mockImplementation((text) => {
+            return { width: text.length * 7, fontBoundingBoxAscent: 9, fontBoundingBoxDescent: 3 } as TextMetrics;
+        });
+        const clientWidthSpy = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600);
+        const markers = [40, 41, 42, 43, 44, 45, 46].map((beat) => ({
+            id: `m${beat}`,
+            name: `m${beat}`,
+            beat,
+            color: MARKER_COLOR_PRESETS[0],
+        }));
+        markerStore.set({ markers, sections: [] });
+        try {
+            const { fills, labels } = paintRuler(600);
+
+            const barNumbers = labels.map(({ text }) => text).filter((text) => /^\d+$/.test(text));
+            expect(barNumbers).toEqual(expect.arrayContaining(['9', '13']));
+            expect(barNumbers).not.toContain('11');
+            // Bar 11 starts at beat 40, 480px at 12px a beat.
+            expect(rectanglesIn('#bbbbbb', fills)).toContain('480,0,1,22');
+        } finally {
+            markerStore.set({ markers: [], sections: [] });
+            measureSpy.mockRestore();
+            clientWidthSpy.mockRestore();
+        }
     });
 
     it.each([30, 14, 13, 7, 4, 2])(

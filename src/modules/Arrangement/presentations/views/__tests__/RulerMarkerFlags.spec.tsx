@@ -802,6 +802,24 @@ describe('the flags by keyboard', () => {
         });
     });
 
+    it('scrolls with a flag that Alt+Right moves past the right edge', async () => {
+        vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(200);
+        seedMarkers(marker('Edge', 19));
+        vi.mocked(executeUserAppAction).mockImplementation(async () => {
+            seedMarkers(marker('Edge', 20));
+        });
+        render(<BeatRulerBar />);
+        const edge = focusFlag('Edge');
+        // At 10px a beat its cloth ends at 198px, inside the 200px ruler.
+        expect(timelineViewStore.value?.scrollX).toBe(0);
+
+        await pressKey(edge, { key: 'ArrowRight', altKey: true });
+
+        // Beat 20 ends its cloth at 208px, shown 24px inside the ruler.
+        expect(timelineViewStore.value?.scrollX).toBe(32);
+        expect(flag('Edge')).toHaveFocus();
+    });
+
     it('claims Alt+Left at beat 0, which the browser would read as Back, and writes nothing', async () => {
         render(<BeatRulerBar />);
 

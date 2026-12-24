@@ -439,6 +439,31 @@ describe('ArrangementBar', () => {
             }
         });
 
+        it('writes nothing for a drag out and back to where it was pressed', () => {
+            setSections([section({ id: 's1', name: 'Intro', startBeat: 0, endBeat: 16 })]);
+            const listeners = captureWindowListeners();
+            try {
+                render(<ArrangementBar pixelsPerBeat={10} scrollX={0} />);
+                const intro = screen.getByTitle('Intro');
+                act(() => {
+                    fireEvent.mouseDown(intro, { button: 0, clientX: 50 });
+                });
+                act(() => {
+                    listeners.move(90);
+                });
+                act(() => {
+                    listeners.move(50);
+                });
+                act(() => {
+                    listeners.up();
+                });
+
+                expect(executeUserAppAction).not.toHaveBeenCalled();
+            } finally {
+                listeners.restore();
+            }
+        });
+
         it('resizes the right edge on drag-commit', () => {
             setSections([section({ id: 's1', name: 'Intro', startBeat: 0, endBeat: 16 })]);
             const listeners = captureWindowListeners();
@@ -638,6 +663,24 @@ describe('ArrangementBar', () => {
             fireEvent.mouseUp(window);
             expect(executeUserAppAction).not.toHaveBeenCalled();
             expect(intro).toHaveStyle({ opacity: '1' });
+        });
+
+        it('asks for the pressed one of two overlapping sections', () => {
+            setSections([
+                section({ id: 's1', name: 'Intro', startBeat: 0, endBeat: 16 }),
+                section({ id: 's2', name: 'Verse', startBeat: 8, endBeat: 24 }),
+            ]);
+            render(<ArrangementBar pixelsPerBeat={10} scrollX={0} />);
+
+            // Both sections span 100px, and the first in the list is Intro.
+            fireEvent.pointerDown(screen.getByTitle('Verse'), { ...touch, clientX: 100, clientY: 10 });
+            holdFor(500);
+            fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+
+            expect(executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
+                type: 'removeSection',
+                payload: { sectionId: 's2' },
+            });
         });
 
         it('lets nothing the browser emulates afterwards drag, rename or open a second menu', () => {
@@ -844,6 +887,23 @@ describe('ArrangementBar', () => {
 
         afterEach(() => {
             vi.restoreAllMocks();
+        });
+
+        it('keeps the section being named drawn out of view, and no other out of view', () => {
+            vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 300, 21));
+            setSections([
+                section({ id: 's1', name: 'Intro', startBeat: 0, endBeat: 8 }),
+                section({ id: 's2', name: 'Verse', startBeat: 8, endBeat: 16 }),
+                section({ id: 's3', name: 'Outro', startBeat: 16, endBeat: 24 }),
+            ]);
+            const view = (scrollX: number) => <ArrangementBar pixelsPerBeat={10} scrollX={scrollX} />;
+            const { rerender } = render(view(0));
+            fireEvent.doubleClick(screen.getByTitle('Verse'));
+
+            rerender(view(1000));
+
+            expect(screen.getByRole('textbox', { name: 'Section name' })).toHaveValue('Verse');
+            expect(screen.queryByTitle('Outro')).not.toBeInTheDocument();
         });
 
         it.each(['Enter', 'Escape'])('leaves %s to an input method that is composing', (key) => {
