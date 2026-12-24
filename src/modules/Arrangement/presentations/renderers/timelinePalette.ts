@@ -18,7 +18,7 @@ import { UNSTYLED_TOKEN_COLOR } from '#/utils/UI/unstyledTokenColor';
 import { SECTION_COLORS, TRACK_COLOR_PALETTE } from '../../models/ColorPalette';
 
 import { type ClipFade, clipFade, CONTENT_SHARE_BEHIND_TAKE_NAME } from './clipAppearance';
-import { COMP_REGION_ALPHA, TAKE_FILL_ALPHA, TAKE_LINE, TAKE_NAME_INK } from './timelineRows';
+import { COMP_REGION_ALPHA, TAKE_NAME_INK } from './timelineRows';
 
 /** One colour in both forms: CSS for Canvas 2D and text, channels for the GPU. */
 export type TimelineInk = { css: string; rgba: Rgba };
@@ -82,8 +82,6 @@ const SETTING_PROPERTIES = {
     bodyTopWeight: '--timeline-clip-body-top-weight',
     bodyBottomWeight: '--timeline-clip-body-bottom-weight',
     handleAlpha: '--timeline-clip-handle-alpha',
-    /** `track` fills a chosen take with its track's colour; anything else draws takes in the text inks. */
-    takeSource: '--timeline-take-source',
 } as const;
 
 type SettingName = keyof typeof SETTING_PROPERTIES;
@@ -118,7 +116,7 @@ const CONTENT_WEIGHT = 0.52;
 /** How much of the track colour fills a chosen take, and how much of the lane veils another. */
 const CHOSEN_TAKE_TINT_ALPHA = 0.65;
 const OTHER_TAKE_VEIL_ALPHA = 0.6;
-/** A dark take outline is faded to this, and a ring holds it: just over the 3:1 they must keep. */
+/** A take outline is faded to this, and a ring holds it: just over the 3:1 they must keep. */
 const MARK_CONTRAST = 3.05;
 /** What a ring keeps against a clip's top line, where it parts from it at all. */
 const EDGE_CONTRAST = 3;
@@ -127,6 +125,7 @@ const STOCK_COLOURS = [...TRACK_COLOR_PALETTE, ...SECTION_COLORS, ...TRACK_COLOR
 const MUTED_CLIP_NAME_ALPHA = 0.75;
 const MAX_CACHED_CLIP_COLOURS = 256;
 const UNPARSABLE_CLIP_COLOUR: Rgba = [0.4, 0.4, 0.4, 1];
+const WHITE: Rgba = [1, 1, 1, 1];
 const NAME_CONTRAST = 4.5;
 /** The least contrast of a note against its clip's body. */
 const NOTE_CONTRAST = 3;
@@ -243,7 +242,6 @@ type ThemeSettings = {
     edgeWeight: number;
     bodyShares: BodyShares;
     handleAlpha: number;
-    tintsTakes: boolean;
 };
 
 /**
@@ -324,65 +322,78 @@ function fadedTo(ink: Rgba, fade: Rgba, reads: (candidate: Rgba) => boolean): Rg
     return towards(largestThatHolds((share) => reads(towards(share))));
 }
 
-type DarkTakeSources = {
+type TakeSources = {
     tokens: Record<TokenName, TimelineInk>;
     clipInk: TimelinePalette['clipInk'];
     /** A colour as the theme shows it. */
     shownColour: (color: string) => Rgba;
 };
 
+type ClipGround = { body: Rgba; underName: Rgba };
+
 /**
- * What can lie under a take's name over a clip of `color`: its body with the content thinned on it,
- * in every look. Notes are thinned at their own strength, so they are the lightest it gets.
+ * What a take can lie on over a clip of `color`, in every look: its body, and that body with the
+ * content thinned on it behind a name. Notes are thinned at their own strength.
  */
-function takeNameGrounds(color: string, { tokens, clipInk }: DarkTakeSources): Rgba[] {
+function clipGrounds(color: string, { tokens, clipInk }: TakeSources): ClipGround[] {
     return CLIP_VARIANTS.flatMap((variant) => {
         const ink = clipInk(color, variant);
         return VARIANT_FADES[variant].flatMap((fade) =>
-            [ink.bodyTop, ink.bodyBottom].map((paint) =>
-                over(ink.content.rgba, CONTENT_SHARE_BEHIND_TAKE_NAME, over(paint.rgba, fade.body, tokens.lane.rgba))
-            )
+            [ink.bodyTop, ink.bodyBottom].map((paint) => {
+                const body = over(paint.rgba, fade.body, tokens.lane.rgba);
+                return { body, underName: over(ink.content.rgba, CONTENT_SHARE_BEHIND_TAKE_NAME, body) };
+            })
         );
     });
 }
 
-function lightestOf(colors: readonly Rgba[]): Rgba {
-    return colors.reduce((lightest, color) => (luminance(color) > luminance(lightest) ? color : lightest));
+/** The ground the name ink reads worst on: the lightest under a light ink, the darkest under a dark. */
+function worstFor(ink: Rgba, grounds: readonly Rgba[]): Rgba {
+    return grounds.reduce((worst, ground) => (contrast(ink, ground) < contrast(ink, worst) ? ground : worst));
 }
 
-/**
- * The fill of a chosen take: the stored colour, unless the take's name could not be read on it over
- * one of `grounds`. Then it is darkened only as far as that takes.
- */
-function takeFill(stored: Rgba, grounds: readonly Rgba[], tokens: Record<TokenName, TimelineInk>): Rgba {
-    const reads = (fill: Rgba): boolean =>
-        grounds.every((ground) => {
-            const behind = over(fill, CHOSEN_TAKE_TINT_ALPHA, ground);
-            const tinted = over(tokens.comp.rgba, COMP_REGION_ALPHA, behind);
-            const name = tokens[TAKE_NAME_INK].rgba;
-            return contrast(name, behind) >= NAME_CONTRAST && contrast(name, tinted) >= NAME_CONTRAST;
-        });
-    if (reads(stored)) {
-        return stored;
-    }
-    // Clamped as it is drawn: blending the channels outside sRGB would promise a darker fill.
-    const darkened = (factor: number): Rgba => clampRgba(scaleLightness(stored, factor));
-    return darkened(largestThatHolds((factor) => reads(darkened(factor))));
-}
-
-type StockGrounds = { body: Rgba; underName: Rgba };
-
-/** The lightest body, and the lightest ground under a take's name, that a stock colour gives. */
-function lightestStockGrounds(sources: DarkTakeSources): StockGrounds {
+function worstGrounds(colors: readonly string[], sources: TakeSources): ClipGround {
+    const name = sources.tokens[TAKE_NAME_INK].rgba;
+    const grounds = colors.flatMap((color) => clipGrounds(color, sources));
     return {
-        body: lightestOf(STOCK_COLOURS.map((color) => sources.clipInk(color, 'selected').bodyTop.rgba)),
-        underName: lightestOf(STOCK_COLOURS.flatMap((color) => takeNameGrounds(color, sources))),
+        body: worstFor(
+            name,
+            grounds.map(({ body }) => body)
+        ),
+        underName: worstFor(
+            name,
+            grounds.map(({ underName }) => underName)
+        ),
     };
 }
 
 /**
- * The outline of a take that is not chosen: the grey, faded as far as it still reads. A bright clip
- * can be too light for the grey itself; then it is brought up to read.
+ * The fill of a chosen take: the shown colour, unless the take's name could not be read on it over
+ * one of `grounds`. Then it is moved away from the name ink, darker or lighter, only as far as that
+ * takes.
+ */
+function takeFill(shown: Rgba, grounds: readonly Rgba[], tokens: Record<TokenName, TimelineInk>): Rgba {
+    const name = tokens[TAKE_NAME_INK].rgba;
+    const reads = (fill: Rgba): boolean =>
+        grounds.every((ground) => {
+            const behind = over(fill, CHOSEN_TAKE_TINT_ALPHA, ground);
+            const tinted = over(tokens.comp.rgba, COMP_REGION_ALPHA, behind);
+            return contrast(name, behind) >= NAME_CONTRAST && contrast(name, tinted) >= NAME_CONTRAST;
+        });
+    if (reads(shown)) {
+        return shown;
+    }
+    // Clamped as it is drawn: blending the channels outside sRGB would promise another fill. A light
+    // colour cannot be reached by scaling a dark one's lightness, so that way mixes in white.
+    const darkened = (kept: number): Rgba => clampRgba(scaleLightness(shown, kept));
+    const lightened = (kept: number): Rgba => clampRgba(mixOklab(shown, kept, WHITE));
+    const moved = luminance(name) > luminance(tokens.lane.rgba) ? darkened : lightened;
+    return moved(largestThatHolds((kept) => reads(moved(kept))));
+}
+
+/**
+ * The outline of a take that is not chosen: the grey, faded as far as it still reads. A ground can
+ * be too near the grey itself; then it is brought towards the text ink to read.
  */
 function otherTakeLine(reads: (line: Rgba) => boolean, tokens: Record<TokenName, TimelineInk>): Rgba {
     const grey = tokens.textSecondary.rgba;
@@ -393,13 +404,14 @@ function otherTakeLine(reads: (line: Rgba) => boolean, tokens: Record<TokenName,
 }
 
 /**
- * The outlines of a dark take keep just over 3:1 on every body it can lie on and on its own fill, a
- * comp region's tint over both: the chosen one in the track colour, lifted only that far, the others
- * in a grey, faded only as far.
+ * A take's outlines keep just over 3:1, a comp region's tint over ink and ground alike. The chosen
+ * take is filled with its track's colour and lined in it, moved towards the text ink only as far as
+ * reading on the bodies it can lie on and on its fill takes. Another is veiled in the lane's colour
+ * and lined in a grey, faded as far as reading on that veil and on the bare lane allows.
  */
-function tintedTakeInk(sources: DarkTakeSources): TimelinePalette['takeInk'] {
-    const { tokens, clipInk } = sources;
-    let stock: StockGrounds | null = null;
+function createTakeInk(sources: TakeSources): TimelinePalette['takeInk'] {
+    const { tokens } = sources;
+    let stock: ClipGround | null = null;
     const comp = (color: Rgba): Rgba => over(tokens.comp.rgba, COMP_REGION_ALPHA, color);
     const readsOn = (grounds: readonly Rgba[]) => (line: Rgba) =>
         grounds.every(
@@ -407,30 +419,26 @@ function tintedTakeInk(sources: DarkTakeSources): TimelinePalette['takeInk'] {
         );
 
     return (color, chosen) => {
-        stock ??= lightestStockGrounds(sources);
-        const stored = sources.shownColour(color);
-        const grounds = [stock.body, clipInk(color, 'selected').bodyTop.rgba];
+        stock ??= worstGrounds(STOCK_COLOURS, sources);
+        const shown = sources.shownColour(color);
+        const own = worstGrounds([color], sources);
+        const bodies = [stock.body, own.body];
         if (!chosen) {
-            const line = otherTakeLine(readsOn(grounds), tokens);
+            const veiled = bodies.map((body) => over(tokens.lane.rgba, OTHER_TAKE_VEIL_ALPHA, body));
+            const line = otherTakeLine(readsOn([tokens.lane.rgba, ...veiled]), tokens);
             return { fill: tokens.lane, fillAlpha: OTHER_TAKE_VEIL_ALPHA, line: inkOf(line) };
         }
-        const fill = takeFill(stored, [stock.underName, ...takeNameGrounds(color, sources)], tokens);
-        const tinted = grounds.map((ground) => over(fill, CHOSEN_TAKE_TINT_ALPHA, ground));
-        const reads = readsOn([...grounds, ...tinted]);
-        const line = reads(stored) ? stored : fadedTo(tokens.textPrimary.rgba, stored, reads);
+        const names = clipGrounds(color, sources).map(({ underName }) => underName);
+        const fill = takeFill(shown, [stock.underName, ...names], tokens);
+        const tinted = bodies.map((body) => over(fill, CHOSEN_TAKE_TINT_ALPHA, body));
+        const reads = readsOn([...bodies, ...tinted]);
+        const line = reads(shown) ? shown : fadedTo(tokens.textPrimary.rgba, shown, reads);
         return { fill: inkOf(fill), fillAlpha: CHOSEN_TAKE_TINT_ALPHA, line: inkOf(line) };
     };
 }
 
-function textTakeInk(tokens: Record<TokenName, TimelineInk>): TimelinePalette['takeInk'] {
-    return (_color, chosen) => {
-        const state = chosen ? 'selected' : 'unselected';
-        return { fill: tokens.textPrimary, fillAlpha: TAKE_FILL_ALPHA[state], line: tokens[TAKE_LINE[state].ink] };
-    };
-}
-
-function createTakeInkCache(sources: DarkTakeSources, tintsTakes: boolean): TimelinePalette['takeInk'] {
-    const takeInk = tintsTakes ? tintedTakeInk(sources) : textTakeInk(sources.tokens);
+function createTakeInkCache(sources: TakeSources): TimelinePalette['takeInk'] {
+    const takeInk = createTakeInk(sources);
     const chosenCache = new Map<string, TakeInk>();
     const otherCache = new Map<string, TakeInk>();
     return (color, chosen) => {
@@ -467,7 +475,6 @@ function themeSettings(values: readonly SettingValue[]): ThemeSettings {
         edgeWeight: share('edgeWeight'),
         bodyShares: { top: share('bodyTopWeight'), bottom: share('bodyBottomWeight') },
         handleAlpha: share('handleAlpha'),
-        tintsTakes: setting('takeSource') === 'track',
     };
 }
 
@@ -483,10 +490,11 @@ function createPalette(values: readonly TokenValue[], settings: ThemeSettings): 
         ...tokens,
         handleAlpha: settings.handleAlpha,
         clipInk,
-        takeInk: createTakeInkCache(
-            { tokens, clipInk, shownColour: (color) => clampRgba(mixedColour(color, settings)) },
-            settings.tintsTakes
-        ),
+        takeInk: createTakeInkCache({
+            tokens,
+            clipInk,
+            shownColour: (color) => clampRgba(mixedColour(color, settings)),
+        }),
         clipNameInk(muted) {
             return muted ? mutedName : tokens.clipName;
         },

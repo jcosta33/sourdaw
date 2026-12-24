@@ -28,7 +28,7 @@ import { drawClip } from '../clipDrawing';
 import { createWebGpuRenderer } from '../createWebGpuRenderer';
 import { CLIP_LABEL_ASCENT_CSS_PX, CLIP_LABEL_INSET_CSS_PX } from '../clipLabel';
 import { getPlayheadShape } from '../playheadShape';
-import { COMP_REGION_ALPHA, TAKE_FILL_ALPHA } from '../timelineRows';
+import { COMP_REGION_ALPHA } from '../timelineRows';
 import { readTimelinePalette } from '../timelinePalette';
 import { BYTES_PER_QUAD } from '../webGpuQuadBatch';
 
@@ -3122,17 +3122,19 @@ describe('createWebGpuRenderer frame composition', () => {
             mocks.takeLanes = { lanes: [] };
         });
 
-        /** Take fills and selected outlines are in the primary ink, other outlines in the secondary. */
-        const take_quads = (rects: DecodedRect[]) => {
-            const { textPrimary, textSecondary } = readTimelinePalette();
-            return [...rects_in(rects, textPrimary.rgba), ...rects_in(rects, textSecondary.rgba)];
+        const take_ink = (selected: boolean) => readTimelinePalette().takeInk('#336699', selected);
+
+        /** The fills and lines drawn for the chosen takes of the track, or for the others. */
+        const take_quads = (rects: DecodedRect[], selected = false) => {
+            const { fill, fillAlpha, line } = take_ink(selected);
+            return [...rects_in(rects, fill.rgba, fillAlpha), ...rects_in(rects, line.rgba, 1)];
         };
 
         /** A take's fill, then its four solid lines. */
         const slot = (left: number, right: number, top: number, height: number, selected: boolean, line: number) => {
             const bottom = top + height;
             return [
-                [left, top, right, bottom, selected ? TAKE_FILL_ALPHA.selected : TAKE_FILL_ALPHA.unselected],
+                [left, top, right, bottom, take_ink(selected).fillAlpha],
                 [left, top, right, top + line, 1],
                 [left, bottom - line, right, bottom, 1],
                 [left, top, left + line, bottom, 1],
@@ -3146,10 +3148,8 @@ describe('createWebGpuRenderer frame composition', () => {
             const { handles, rects } = await render(tracks(), 160);
 
             // Takes are 15 px tall in 16 px slots, the first 2 px above the foot of the row.
-            const { textPrimary, textSecondary } = readTimelinePalette();
-            const primary = rects_in(rects, textPrimary.rgba).map(box_of);
-            expect(primary).toEqual([...slot(50, 150, 94, 15, true, 1), slot(150, 250, 78, 15, false, 1)[0]]);
-            expect(rects_in(rects, textSecondary.rgba).map(box_of)).toEqual(slot(150, 250, 78, 15, false, 1).slice(1));
+            expect(take_quads(rects, true).map(box_of)).toEqual(slot(50, 150, 94, 15, true, 1));
+            expect(take_quads(rects).map(box_of)).toEqual(slot(150, 250, 78, 15, false, 1));
             const names = handles.labelFillText.mock.calls.map(([text]) => text);
             expect(names).toEqual(expect.arrayContaining(['Take A', 'Take B']));
         });
@@ -3160,12 +3160,8 @@ describe('createWebGpuRenderer frame composition', () => {
 
             const { rects } = await render(tracks(), 320);
 
-            const { textPrimary, textSecondary } = readTimelinePalette();
-            expect(rects_in(rects, textPrimary.rgba).map(box_of)).toEqual([
-                ...slot(100, 300, 188, 30, true, 2),
-                slot(300, 500, 156, 30, false, 1)[0],
-            ]);
-            expect(rects_in(rects, textSecondary.rgba).map(box_of)).toEqual(slot(300, 500, 156, 30, false, 1).slice(1));
+            expect(take_quads(rects, true).map(box_of)).toEqual(slot(100, 300, 188, 30, true, 2));
+            expect(take_quads(rects).map(box_of)).toEqual(slot(300, 500, 156, 30, false, 1));
         });
 
         it('draws the chosen take of a dark lane in the track colour and veils the others', async () => {
@@ -3192,7 +3188,7 @@ describe('createWebGpuRenderer frame composition', () => {
 
             const { rects } = await render([track], 180, { scrollY: 1 });
 
-            const [fill] = rects_in(rects, readTimelinePalette().textPrimary.rgba);
+            const [fill] = take_quads(rects);
             // createCanvasRenderer.spec pins the same box for this row, ratio and scroll.
             expect([fill!.y1, fill!.y2]).toEqual([32, 55]);
         });
@@ -3205,7 +3201,7 @@ describe('createWebGpuRenderer frame composition', () => {
 
             const { rects } = await render(tracks(), 160 * dpr);
 
-            const marks = rects_in(rects, readTimelinePalette().textPrimary.rgba, 1);
+            const marks = rects_in(rects, take_ink(true).line.rgba, 1);
             expect(marks.map((rect) => [rect.x1, rect.x2])).toEqual([[50 * dpr, 50 * dpr + dpr]]);
         });
 
@@ -3294,7 +3290,7 @@ describe('createWebGpuRenderer frame composition', () => {
             const { handles, rects } = await render(tracks(), 160);
 
             const palette = readTimelinePalette();
-            expect(rects_in(rects, palette.textPrimary.rgba)).toEqual([]);
+            expect([...take_quads(rects, true), ...take_quads(rects)]).toEqual([]);
             expect(rects_in(rects, palette.comp.rgba)).toEqual([]);
             const names = handles.labelFillText.mock.calls.map(([text]) => text);
             expect(names).not.toContain('Take A');
@@ -3578,7 +3574,8 @@ describe('createWebGpuRenderer vertex budget', () => {
 
         const rects = draw(mixed_rows());
 
-        expect(rects.filter((rect) => Math.abs(rect.alpha - TAKE_FILL_ALPHA.unselected) < 1e-6)).toHaveLength(2);
+        const { fill, fillAlpha } = readTimelinePalette().takeInk('#336699', false);
+        expect(rects_in(rects, fill.rgba, fillAlpha)).toHaveLength(2);
         // The playhead line.
         expect(rects_in(rects, readTimelinePalette().playhead.rgba, 1)).toHaveLength(1);
     });
@@ -4591,8 +4588,7 @@ describe('createWebGpuRenderer thin marks below 100% UI scale', () => {
         const marks = {
             'row line': rects_in(rects, palette.rowLine.rgba),
             'top line': rects_in(rects, palette.clipInk('#336699', 'rest').edge.rgba),
-            // An unselected take's borders are in the secondary ink.
-            'take border': rects_in(rects, palette.textSecondary.rgba),
+            'take border': rects_in(rects, palette.takeInk('#336699', false).line.rgba, 1),
         };
         for (const [name, drawn] of Object.entries(marks)) {
             expect(drawn.length, name).toBeGreaterThan(0);

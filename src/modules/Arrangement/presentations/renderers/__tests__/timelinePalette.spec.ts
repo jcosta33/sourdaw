@@ -22,7 +22,7 @@ import {
 import { SECTION_COLORS, TRACK_COLOR_PALETTE } from '../../../models/ColorPalette';
 import { clipFade, clipInkVariant, CONTENT_SHARE_BEHIND_TAKE_NAME } from '../clipAppearance';
 import { getPlayheadShape } from '../playheadShape';
-import { readTimelinePalette, type TimelineInk, type TimelinePalette } from '../timelinePalette';
+import { readTimelinePalette, type TakeInk, type TimelineInk, type TimelinePalette } from '../timelinePalette';
 import { COMP_REGION_ALPHA, TAKE_NAME_INK } from '../timelineRows';
 
 function luminance([red, green, blue]: Rgba): number {
@@ -479,6 +479,15 @@ describe('the selected clip ring in the dark theme', () => {
     });
 });
 
+/**
+ * What a take's outline must read on: the chosen one's on the bodies it can lie on and on its fill
+ * over them, another's on its own veil over them. Both on the lane.
+ */
+function outlineGrounds(palette: TimelinePalette, take: TakeInk, bodies: readonly Rgba[], chosen: boolean): Rgba[] {
+    const filled = bodies.map((body) => over(take.fill.rgba, take.fillAlpha, body));
+    return chosen ? [...bodies, ...filled, palette.lane.rgba] : [...filled, palette.lane.rgba];
+}
+
 describe('takes in the dark theme', () => {
     beforeEach(() => applyTheme('dark'));
 
@@ -496,17 +505,36 @@ describe('takes in the dark theme', () => {
         expect(channels(other.line.rgba)).not.toEqual(channels(chosen.line.rgba));
     });
 
+    it('sets the chosen take apart from another of the same clip', () => {
+        const palette = readTimelinePalette();
+        const ratios = TRACK_COLOR_PALETTE.map((color) => {
+            const body = palette.clipInk(color, 'rest').bodyBottom.rgba;
+            const [chosen, other] = [true, false].map((selected) => {
+                const take = palette.takeInk(color, selected);
+                return over(take.fill.rgba, take.fillAlpha, body);
+            });
+            return separation(chosen!, other!);
+        });
+
+        expect(Math.min(...ratios)).toBeGreaterThanOrEqual(15);
+    });
+});
+
+describe.each(['dark', 'light'] as const)('take marks in the %s theme', (theme) => {
+    beforeEach(() => applyTheme(theme));
+
     it.each(OFFERED_COLOURS)('keeps the outlines at about 3:1 and the names at 4.5:1 on a %s clip', (color) => {
         const palette = readTimelinePalette();
 
         for (const selected of [true, false]) {
             const take = palette.takeInk(color, selected);
             const grounds = clipGrounds(palette, color);
-            const under = [
-                ...grounds.map(({ body }) => body),
-                ...grounds.map(({ body }) => over(take.fill.rgba, take.fillAlpha, body)),
-                palette.lane.rgba,
-            ];
+            const under = outlineGrounds(
+                palette,
+                take,
+                grounds.map(({ body }) => body),
+                selected
+            );
             const comp = (colour: Rgba) => over(palette.comp.rgba, COMP_REGION_ALPHA, colour);
             const lines = under.flatMap((ground) => [
                 contrast(take.line.rgba, ground),
@@ -521,20 +549,6 @@ describe('takes in the dark theme', () => {
                 }
             }
         }
-    });
-
-    it('sets the chosen take apart from another of the same clip', () => {
-        const palette = readTimelinePalette();
-        const ratios = TRACK_COLOR_PALETTE.map((color) => {
-            const body = palette.clipInk(color, 'rest').bodyBottom.rgba;
-            const [chosen, other] = [true, false].map((selected) => {
-                const take = palette.takeInk(color, selected);
-                return over(take.fill.rgba, take.fillAlpha, body);
-            });
-            return separation(chosen!, other!);
-        });
-
-        expect(Math.min(...ratios)).toBeGreaterThanOrEqual(15);
     });
 });
 
@@ -603,8 +617,8 @@ describe('the handle strength of each theme', () => {
     });
 });
 
-describe('takes of any held colour in the dark theme', () => {
-    beforeEach(() => applyTheme('dark'));
+describe.each(['dark', 'light'] as const)('takes of any held colour in the %s theme', (theme) => {
+    beforeEach(() => applyTheme(theme));
 
     const comp = (palette: TimelinePalette, colour: Rgba) => over(palette.comp.rgba, COMP_REGION_ALPHA, colour);
 
@@ -625,11 +639,11 @@ describe('takes of any held colour in the dark theme', () => {
     it.each(HELD_COLOURS)('keeps both outlines of a %s take at 3:1 outside and on their own fill', (color) => {
         const palette = readTimelinePalette();
         const lanes = [palette.lane.rgba, palette.folderRow.rgba, palette.folderLane.rgba];
-        const outside = [...clipGrounds(palette, color).map(({ body }) => body), ...lanes];
+        const bodies = clipGrounds(palette, color).map(({ body }) => body);
 
         for (const chosen of [true, false]) {
             const take = palette.takeInk(color, chosen);
-            const grounds = [...outside, ...outside.map((ground) => over(take.fill.rgba, take.fillAlpha, ground))];
+            const grounds = [...outlineGrounds(palette, take, bodies, chosen), ...(chosen ? lanes : [])];
             const ratios = grounds.flatMap((ground) => [
                 contrast(take.line.rgba, ground),
                 contrast(comp(palette, take.line.rgba), comp(palette, ground)),
@@ -638,7 +652,7 @@ describe('takes of any held colour in the dark theme', () => {
         }
     });
 
-    it('darkens the fill of a bright stored colour only as far as the name needs', () => {
+    it.runIf(theme === 'dark')('darkens the fill of a bright stored colour only as far as the name needs', () => {
         const palette = readTimelinePalette();
         const take = palette.takeInk('#ffffff', true);
 
@@ -686,19 +700,21 @@ describe('the light theme', () => {
         expect(drawn).toEqual(LIGHT_CLIPS);
     });
 
-    it('draws takes in the text inks', () => {
+    it('lightens the fill of a deep shown colour only as far as the name needs, and lines it darker', () => {
         const palette = readTimelinePalette();
+        const color = 'oklch(0.38 0.09 0)';
+        const shown = clampRgba(limitChroma(parseCssColor(liftSignalColor(color))!, 0.14));
 
-        expect(palette.takeInk('#336699', true)).toEqual({
-            fill: palette.textPrimary,
-            fillAlpha: 0.2,
-            line: palette.textPrimary,
+        const take = palette.takeInk(color, true);
+
+        const ratios = clipGrounds(palette, color).map(({ underTakeNotes }) => {
+            const behind = over(take.fill.rgba, take.fillAlpha, underTakeNotes);
+            return contrast(palette[TAKE_NAME_INK].rgba, over(palette.comp.rgba, COMP_REGION_ALPHA, behind));
         });
-        expect(palette.takeInk('#336699', false)).toEqual({
-            fill: palette.textPrimary,
-            fillAlpha: 0.03,
-            line: palette.textSecondary,
-        });
+        expect(luminance(take.fill.rgba)).toBeGreaterThan(luminance(shown));
+        expect(Math.min(...ratios)).toBeGreaterThanOrEqual(4.5);
+        expect(Math.min(...ratios)).toBeLessThan(4.6);
+        expect(luminance(take.line.rgba)).toBeLessThan(luminance(shown));
     });
 });
 

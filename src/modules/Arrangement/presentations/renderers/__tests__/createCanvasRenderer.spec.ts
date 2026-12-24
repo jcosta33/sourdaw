@@ -565,8 +565,8 @@ describe('createCanvasRenderer', () => {
 
         renderer.render(createTestModel({ tracks: [createTestTrack({ id: 't1', index: 0, height: 40 })] }));
 
-        const { textPrimary } = readTimelinePalette();
-        const boxes = fillRectLog.filter((entry) => entry.fillStyle === textPrimary.css && entry.h < 40);
+        const { fill } = readTimelinePalette().takeInk('#336699', false);
+        const boxes = fillRectLog.filter((entry) => entry.fillStyle === fill.css && entry.h < 40);
         expect(boxes).toHaveLength(count);
         expect(borders).toHaveLength(count);
         for (const [index, border] of borders.entries()) {
@@ -846,21 +846,24 @@ describe('createCanvasRenderer', () => {
                 (entry) => entry.h === 15 && entry.ink === palette.takeInk('#336699', selected).fill.css
             )!;
             const name = fillTextLog.find((entry) => entry.text === 'Take 0')!;
-            const lightAlpha = selected ? 0.2 : 0.03;
-            const darkAlpha = selected ? 0.65 : 0.6;
-            expect(fill.alpha).toBe(theme === 'dark' ? darkAlpha : lightAlpha);
+            expect(fill.alpha).toBe(selected ? 0.65 : 0.6);
 
             // A comp region is tinted over the take's box and line, and under its name.
             const tints = [
                 (colour: Rgba) => colour,
                 (colour: Rgba) => over(palette.comp.rgba, COMP_REGION_ALPHA, colour),
             ];
+            const filled = grounds().map((ground) => over(rgbaOf(fill.ink), fill.alpha, ground));
+            // The chosen take's line is read on the clips and its own fill; another's on its own veil
+            // and on the bare lane.
+            const lineGrounds = selected ? [...grounds(), ...filled] : [...filled, palette.lane.rgba];
             for (const tint of tints) {
-                for (const ground of grounds()) {
+                for (const ground of lineGrounds) {
                     const drawnLine = over(rgbaOf(line.ink), line.alpha, ground);
                     expect(contrast(tint(drawnLine), tint(ground))).toBeGreaterThanOrEqual(3);
-                    const behind = tint(over(rgbaOf(fill.ink), fill.alpha, ground));
-                    expect(contrast(rgbaOf(name.fillStyle), behind)).toBeGreaterThanOrEqual(4.5);
+                }
+                for (const behind of filled) {
+                    expect(contrast(rgbaOf(name.fillStyle), tint(behind))).toBeGreaterThanOrEqual(4.5);
                 }
             }
         });

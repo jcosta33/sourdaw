@@ -111,19 +111,15 @@ export function takeNameBox(box: TakeNameBox, dpr: number, nameEnd: number, pxSc
     };
 }
 
-export const TAKE_FILL_ALPHA = { selected: 0.2, unselected: 0.03 };
-/** The solid outline of a take. Tertiary ink fails 3:1 on a selected clip under a light comp region. */
-export const TAKE_LINE = {
-    selected: { ink: 'textPrimary', widthCssPx: 1 },
-    unselected: { ink: 'textSecondary', widthCssPx: 0.5 },
-} as const;
+/** How wide the solid outline of a take is. */
+const TAKE_LINE_CSS_PX = { selected: 1, unselected: 0.5 };
 /** Secondary ink is under 4.5:1 on a take over a light clip. */
 export const TAKE_NAME_INK = 'textPrimary';
 export const COMP_REGION_ALPHA = 0.12;
 
 /** The width of a take's outline, in device px. */
 export function takeLinePixels(selected: boolean, dpr: number): number {
-    return Math.max(1, TAKE_LINE[selected ? 'selected' : 'unselected'].widthCssPx * dpr);
+    return Math.max(1, TAKE_LINE_CSS_PX[selected ? 'selected' : 'unselected'] * dpr);
 }
 
 export const AUTOMATION_LINE_CSS_PX = 2;
