@@ -1561,6 +1561,51 @@ describe('createWebGpuRenderer render-path branches', () => {
         expect(lit).toContainEqual(expect.objectContaining({ x1: 100, y1: 44.5, x2: 200, y2: 46 }));
     });
 
+    it('lays the top line of a muted clip once, beside its body', async () => {
+        const { renderer, canvas, handles } = await make_renderer();
+        const model = base_model();
+
+        renderer.render({
+            ...model,
+            tracks: [
+                {
+                    id: 't',
+                    name: 'T',
+                    index: 0,
+                    kind: 'audio',
+                    color: '#336699',
+                    muted: false,
+                    soloed: false,
+                    height: 48,
+                    automationMode: 'read',
+                    clips: [
+                        {
+                            id: 'c-mute',
+                            startBeat: 0,
+                            endBeat: 4,
+                            name: '',
+                            color: '#336699',
+                            type: 'audio',
+                            muted: true,
+                            midiNotes: [],
+                            loopEnabled: false,
+                            fadeInBeats: 0,
+                            fadeOutBeats: 0,
+                        },
+                    ],
+                },
+            ],
+        });
+
+        // The body starts at y 1; the muted body alpha is 0.38.
+        const onRow = (y: number) =>
+            decode_rects(handles, canvas).filter(
+                (rect) => Math.abs(rect.alpha - 0.38) < 1e-6 && rect.x1 <= 50 && rect.x2 > 50 && rect.y1 <= y && y < rect.y2
+            );
+        expect(onRow(1.5)).toHaveLength(1);
+        expect(onRow(2.5)).toHaveLength(1);
+    });
+
     it('culls clips that fall entirely outside the viewport horizontally', async () => {
         const { renderer, handles } = await make_renderer(400, 120);
         // Viewport is 0..16 beats (0..400px). A clip at beat 100..104 is fully

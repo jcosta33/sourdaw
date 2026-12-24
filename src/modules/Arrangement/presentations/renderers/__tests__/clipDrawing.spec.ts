@@ -986,6 +986,53 @@ describe('drawClip outlines and names', () => {
         expect(vi.mocked(ctx.beginPath).mock.invocationCallOrder[1]).toBeGreaterThan(order(ctx.restore));
     });
 
+    /** The alpha of every paint of the clip that covers the row of pixels at `y`. */
+    const alphas_on_row = (ctx: CanvasRenderingContext2D, y: number, draw: () => void): number[] => {
+        const alphas: number[] = [];
+        let offset = 0;
+        let path = { top: 0, bottom: 0 };
+        const cover = (top: number, bottom: number): void => {
+            if (top <= y && y < bottom) {
+                alphas.push(ctx.globalAlpha);
+            }
+        };
+        vi.mocked(ctx.translate).mockImplementation((_x, dy) => {
+            offset += dy;
+        });
+        vi.mocked(ctx.roundRect).mockImplementation((_x, top, _width, height) => {
+            path = { top: top + offset, bottom: top + offset + height };
+        });
+        vi.mocked(ctx.fill).mockImplementation(() => cover(path.top, path.bottom));
+        vi.mocked(ctx.fillRect).mockImplementation((_x, top, _width, height) =>
+            cover(top + offset, top + offset + height)
+        );
+        draw();
+        return alphas;
+    };
+
+    it.each([
+        { kind: { muted: true }, trackMuted: false, alpha: 0.38 },
+        { kind: { isGhost: true }, trackMuted: false, alpha: 0.4 },
+        { kind: {}, trackMuted: true, alpha: 0.6 },
+    ])('lays the top line of a see-through clip once, at $alpha', ({ kind, trackMuted, alpha }) => {
+        const { ctx } = recording_ctx();
+
+        // The body is y 1 to 38; its top line is the first row of pixels.
+        const onLine = alphas_on_row(ctx, 1.5, () =>
+            drawClip(ctx, clip_of(kind), create_test_model(), 0, 40, trackMuted)
+        );
+
+        expect(onLine).toEqual([alpha]);
+    });
+
+    it.each([{ muted: true }, {}])('paints the body under the top line, %o', (kind) => {
+        const { ctx } = recording_ctx();
+
+        const under = alphas_on_row(ctx, 2.5, () => drawClip(ctx, clip_of(kind), create_test_model(), 0, 40));
+
+        expect(under).toHaveLength(1);
+    });
+
     // 25 px a beat: clips 3 and 4 px wide, no wider than two corner radii.
     it.each([
         { endBeat: 0.12, width: 3 },

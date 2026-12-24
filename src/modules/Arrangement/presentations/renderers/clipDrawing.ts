@@ -188,11 +188,20 @@ export const drawClip = (
         return;
     }
 
-    ctx.globalAlpha = alpha * clipBodyAlpha(clip);
+    const bodyAlpha = alpha * clipBodyAlpha(clip);
+    ctx.globalAlpha = bodyAlpha;
     ctx.fillStyle = bodyGradient(ctx, ink, clipH);
     ctx.translate(0, clipY);
     traceClipBody(ctx, x, 0, w, clipH);
-    ctx.fill();
+    // A see-through body stops under its top line, so the two lie side by side as WebGPU draws them.
+    if (bodyAlpha < 1) {
+        ctx.save();
+        ctx.clip();
+        ctx.fillRect(x, 1, w, clipH - 1);
+        ctx.restore();
+    } else {
+        ctx.fill();
+    }
     ctx.translate(0, -clipY);
 
     // The top line is the body's own first pixel, so it follows the rounded corner.
