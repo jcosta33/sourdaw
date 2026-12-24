@@ -78,17 +78,24 @@ const model: TimelineRenderModel = {
     rippleEditingEnabled: false,
 };
 
-/** The device pixels Canvas 2D fills for the clip's notes, under its own scale and scroll. */
-function canvasNoteEdges(clip: ClipRenderModel, dpr: number): Edges[] {
-    const ink = readTimelinePalette().clipInk(CLIP_COLOR, 'rest').content.css;
-    const edges: Edges[] = [];
+/** A bar's device pixel edges and the alpha it is filled at. */
+type Bar = { edges: Edges; alpha: number };
+
+/** The bars Canvas 2D fills for the clip's notes, under its own scale and scroll. */
+function canvasNoteBars(clip: ClipRenderModel, dpr: number, trackHeight: number): Bar[] {
+    const ink = readTimelinePalette().clipInk(CLIP_COLOR, 'rest').content;
+    const bars: Bar[] = [];
+    const saved: { fillStyle: string; globalAlpha: number }[] = [];
     const context = {
         fillStyle: '',
         globalAlpha: 1,
         fillRect(x: number, y: number, width: number, height: number) {
-            if (this.fillStyle === ink) {
+            if (this.fillStyle === ink.css) {
                 const top = (y - SCROLL_Y) * dpr;
-                edges.push([x * dpr, top, (x + width) * dpr, top + height * dpr]);
+                bars.push({
+                    edges: [x * dpr, top, (x + width) * dpr, top + height * dpr],
+                    alpha: this.globalAlpha * ink.rgba[3],
+                });
             }
         },
         createLinearGradient: () => ({ addColorStop: vi.fn() }),
@@ -106,20 +113,24 @@ function canvasNoteEdges(clip: ClipRenderModel, dpr: number): Edges[] {
         stroke: vi.fn(),
         strokeRect: vi.fn(),
         fillText: vi.fn(),
-        save: vi.fn(),
-        restore: vi.fn(),
+        save() {
+            saved.push({ fillStyle: this.fillStyle, globalAlpha: this.globalAlpha });
+        },
+        restore() {
+            Object.assign(this, saved.pop());
+        },
         setLineDash: vi.fn(),
         translate: vi.fn(),
     };
 
     // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- only the calls drawClip makes
-    drawClip(context as unknown as CanvasRenderingContext2D, clip, model, TRACK_TOP, TRACK_HEIGHT);
+    drawClip(context as unknown as CanvasRenderingContext2D, clip, model, TRACK_TOP, trackHeight);
 
-    return edges;
+    return bars;
 }
 
 /** The device pixels the WebGPU quads of the clip's notes light: those whose centres they cover. */
-function webGpuNoteEdges(clip: ClipRenderModel, dpr: number): Edges[] {
+function webGpuNoteBars(clip: ClipRenderModel, dpr: number, trackHeight: number): Bar[] {
     const palette = readTimelinePalette();
     const batch = createQuadBatch(512, 4096);
     batch.begin(WIDTH * dpr, HEIGHT * dpr);
@@ -133,7 +144,7 @@ function webGpuNoteEdges(clip: ClipRenderModel, dpr: number): Edges[] {
         addLabel: vi.fn(),
         binStep: 1,
     });
-    pass.drawClip(clip, CLIP_COLOR, false, (TRACK_TOP - SCROLL_Y) * dpr, TRACK_HEIGHT * dpr, {
+    pass.drawClip(clip, CLIP_COLOR, false, (TRACK_TOP - SCROLL_Y) * dpr, trackHeight * dpr, {
         used: { notes: 0, waveform: 0, hints: 0 },
         allowed: null,
     });
@@ -141,9 +152,9 @@ function webGpuNoteEdges(clip: ClipRenderModel, dpr: number): Edges[] {
     const ink = palette.clipInk(CLIP_COLOR, 'rest').content.rgba;
     const lit = (edge: number) => Math.ceil(Math.round(edge * 1000) / 1000 - 0.5);
     const floatsPerQuad = FLOATS_PER_VERTEX * VERTICES_PER_QUAD;
-    const edges: Edges[] = [];
+    const bars: Bar[] = [];
     for (let quad = 0; quad < batch.count; quad++) {
-        const [x1, y1, red, green, blue] = batch.data.subarray(quad * floatsPerQuad);
+        const [x1, y1, red, green, blue, alpha] = batch.data.subarray(quad * floatsPerQuad);
         const isNoteInk = [red, green, blue].every((channel, index) => Math.abs(channel! - ink[index]!) < 1e-6);
         if (!isNoteInk) {
             continue;
@@ -152,12 +163,13 @@ function webGpuNoteEdges(clip: ClipRenderModel, dpr: number): Edges[] {
         const [x2, y2] = batch.data.subarray(quad * floatsPerQuad + 4 * FLOATS_PER_VERTEX);
         const toX = (value: number) => lit(((value + 1) / 2) * WIDTH * dpr);
         const toY = (value: number) => lit(((1 - value) / 2) * HEIGHT * dpr);
-        edges.push([toX(x1!), toY(y1!), toX(x2!), toY(y2!)]);
+        bars.push({ edges: [toX(x1!), toY(y1!), toX(x2!), toY(y2!)], alpha: alpha! });
     }
-    return edges;
+    return bars;
 }
 
-const sorted = (edges: Edges[]) => edges.map((edge) => edge.join()).sort();
+const sorted = (bars: Bar[]) =>
+    bars.map(({ edges, alpha }) => `${edges.map((value) => Math.round(value)).join()} at ${alpha.toFixed(3)}`).sort();
 
 describe('closed-clip note bars in both renderers', () => {
     beforeEach(applyTimelineTestTokens);
@@ -166,28 +178,31 @@ describe('closed-clip note bars in both renderers', () => {
         vi.unstubAllGlobals();
     });
 
-    it.each([
-        { dpr: 1, drumNotes: false },
-        { dpr: 1, drumNotes: true },
-        { dpr: 2, drumNotes: false },
-        { dpr: 2, drumNotes: true },
-    ])('light the same whole device pixels at dpr $dpr, drum $drumNotes', ({ dpr, drumNotes }) => {
-        vi.stubGlobal('devicePixelRatio', dpr);
-        const clip = clipOf(drumNotes);
+    const cases = [1, 1.5, 2].flatMap((dpr) =>
+        [40, TRACK_HEIGHT].flatMap((trackHeight) => [false, true].map((drumNotes) => ({ dpr, trackHeight, drumNotes })))
+    );
 
-        const canvas = canvasNoteEdges(clip, dpr);
+    it.each(cases)(
+        'light the same device pixels at the same alpha at dpr $dpr on a $trackHeight px row, drum $drumNotes',
+        ({ dpr, trackHeight, drumNotes }) => {
+            vi.stubGlobal('devicePixelRatio', dpr);
+            const clip = clipOf(drumNotes);
 
-        expect(canvas.length).toBeGreaterThan(3);
-        for (const [left, top, right, bottom] of canvas) {
-            expect([left, top, right, bottom].map((edge) => Math.abs(edge - Math.round(edge)) < 1e-6)).toEqual([
-                true,
-                true,
-                true,
-                true,
-            ]);
-            expect(right - left).toBeGreaterThanOrEqual(1 - 1e-6);
+            const canvas = canvasNoteBars(clip, dpr, trackHeight);
+
+            expect(canvas.length).toBeGreaterThan(3);
+            for (const {
+                edges: [left, top, right, bottom],
+            } of canvas) {
+                expect([left, top, right, bottom].map((edge) => Math.abs(edge - Math.round(edge)) < 1e-6)).toEqual([
+                    true,
+                    true,
+                    true,
+                    true,
+                ]);
+                expect(right - left).toBeGreaterThanOrEqual(1 - 1e-6);
+            }
+            expect(sorted(canvas)).toEqual(sorted(webGpuNoteBars(clip, dpr, trackHeight)));
         }
-        const rounded = canvas.map((edge) => edge.map((value) => Math.round(value)) as Edges);
-        expect(sorted(rounded)).toEqual(sorted(webGpuNoteEdges(clip, dpr)));
-    });
+    );
 });
