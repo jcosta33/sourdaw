@@ -130,6 +130,46 @@ type PatchKeysProps = Omit<PatchHeaderProps, 'tabs' | 'activeSlot' | 'onShowSlot
 // container is 2px narrower than the window.
 const KEY_GAP = 'gap-2.5 @min-[640px]/device-window:@max-[698px]/device-window:gap-1';
 
+type PatchIconKeysProps = {
+    saveKeyRef: RefObject<HTMLButtonElement | null>;
+    saveLabel: string;
+    onPressSave: () => void;
+    onReset: () => void;
+    onRandomize: () => void;
+};
+
+// One box, so that a narrow row wraps the three keys together.
+function PatchIconKeys({ saveKeyRef, saveLabel, onPressSave, onReset, onRandomize }: PatchIconKeysProps): ReactElement {
+    return (
+        <div
+            data-slot="patch-icon-keys"
+            className={cn(
+                'flex shrink-0 data-[slot=patch-icon-keys]:pointer-events-none [&>*]:pointer-events-auto',
+                KEY_GAP
+            )}
+        >
+            <Button
+                ref={saveKeyRef}
+                type="button"
+                size="icon-panel"
+                onKeyDown={claimRepeatedEnter}
+                onClick={onPressSave}
+                aria-label={saveLabel}
+            >
+                {/* Lucide's shapes fill more of their box than the drawn ones: 12px shows at the drawn size. */}
+                <Save aria-hidden="true" className="size-3" strokeWidth={2.25} />
+            </Button>
+            <Button type="button" size="icon-panel" onClick={onReset} aria-label="Reset patch to default">
+                {/* The drawn arrow is taller than it is wide, so this square one takes a pixel more. */}
+                <RotateCcw aria-hidden="true" className="size-[13px]" strokeWidth={2.03} />
+            </Button>
+            <Button type="button" size="icon-panel" onClick={onRandomize} aria-label="Randomize patch">
+                <Shuffle aria-hidden="true" className="size-3" strokeWidth={2.25} />
+            </Button>
+        </div>
+    );
+}
+
 function PatchKeys({
     patchName,
     modified,
@@ -184,33 +224,13 @@ function PatchKeys({
             >
                 Presets
             </Button>
-            {/* One box, so that a narrow row wraps the three keys together. */}
-            <div
-                data-slot="patch-icon-keys"
-                className={cn(
-                    'flex shrink-0 data-[slot=patch-icon-keys]:pointer-events-none [&>*]:pointer-events-auto',
-                    KEY_GAP
-                )}
-            >
-                <Button
-                    ref={draft.saveKeyRef}
-                    type="button"
-                    size="icon-panel"
-                    onKeyDown={claimRepeatedEnter}
-                    onClick={draft.pressSaveKey}
-                    aria-label={naming ? 'Save preset' : 'Open save preset dialog'}
-                >
-                    {/* Lucide's shapes fill more of their box than the drawn ones: 12px shows at the drawn size. */}
-                    <Save aria-hidden="true" className="size-3" strokeWidth={2.25} />
-                </Button>
-                <Button type="button" size="icon-panel" onClick={onReset} aria-label="Reset patch to default">
-                    {/* The drawn arrow is taller than it is wide, so this square one takes a pixel more. */}
-                    <RotateCcw aria-hidden="true" className="size-[13px]" strokeWidth={2.03} />
-                </Button>
-                <Button type="button" size="icon-panel" onClick={onRandomize} aria-label="Randomize patch">
-                    <Shuffle aria-hidden="true" className="size-3" strokeWidth={2.25} />
-                </Button>
-            </div>
+            <PatchIconKeys
+                saveKeyRef={draft.saveKeyRef}
+                saveLabel={naming ? 'Save preset' : 'Open save preset dialog'}
+                onPressSave={draft.pressSaveKey}
+                onReset={onReset}
+                onRandomize={onRandomize}
+            />
             {modified ? (
                 <span className={compactStatus ? 'sr-only' : 'text-[11px] text-text-tertiary'}>Modified</span>
             ) : null}
