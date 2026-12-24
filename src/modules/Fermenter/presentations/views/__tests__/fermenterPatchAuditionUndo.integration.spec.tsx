@@ -429,6 +429,27 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         expect(notices).toHaveLength(1);
     });
 
+    it.each([1, 5, 6.9])('changes nothing for a press and release %spx off the pad dot', async (distance) => {
+        renderPanel();
+        await waitFor(() => expect(getFermenterState(DEVICE_ID).patch).toEqual(initialPatch));
+        const pad = macroPad();
+        // Brightness 0.11 and Motion 0.22 put the dot at (11, 78) on a 100px square.
+        const press = { clientX: 11 + distance, clientY: 78, pointerId: 1 };
+        audio.updateDevicePatch.mockClear();
+
+        fireEvent.pointerDown(pad, press);
+        await act(async () => {
+            fireEvent.pointerUp(pad, press);
+        });
+
+        expect(committedPatch()).toEqual(initialPatch);
+        expect(depth()).toBe(0);
+        const original = mapFermenterPatchToDspPatch({ patch: initialPatch });
+        for (const [, , sent] of audio.updateDevicePatch.mock.calls) {
+            expect(sent).toEqual(original);
+        }
+    });
+
     it('cancels a pad drag on Escape without an undo step, restoring knobs and engine', async () => {
         renderPanel();
         await waitFor(() => expect(getFermenterState(DEVICE_ID).patch).toEqual(initialPatch));

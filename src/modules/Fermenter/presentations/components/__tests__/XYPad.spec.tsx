@@ -215,6 +215,80 @@ describe('XYPad', () => {
         });
     });
 
+    describe('grabbing the dot', () => {
+        // The pad is 200 by 100, so a dot at (0.3, 0.7) is centred on (60, 30).
+        function renderDot(xValue = 0.3, yValue = 0.7) {
+            patchRect(200, 100);
+            const onPointerChange = vi.fn().mockReturnValue(true);
+            render(<XYPad xValue={xValue} yValue={yValue} {...gestureProps({ onPointerChange })} />);
+            return { pad: padOf(), onPointerChange };
+        }
+
+        function lastPair(onPointerChange: ReturnType<typeof vi.fn>): [number, number] {
+            return onPointerChange.mock.calls.at(-1) as [number, number];
+        }
+
+        it.each([1, 5, 6.9])('gives the starting pair itself for a press and release %spx off centre', (distance) => {
+            const { pad, onPointerChange } = renderDot();
+
+            fireEvent.pointerDown(pad, { clientX: 60 + distance, clientY: 30, pointerId: 1 });
+            fireEvent.pointerUp(pad, { clientX: 60 + distance, clientY: 30, pointerId: 1 });
+
+            expect(onPointerChange.mock.calls).toEqual([[0.3, 0.7]]);
+        });
+
+        it.each([1, 10])('moves the dot as far as a %spx move after an off-centre grab', (move) => {
+            const { pad, onPointerChange } = renderDot();
+
+            fireEvent.pointerDown(pad, { clientX: 65, clientY: 30, pointerId: 1 });
+            fireEvent.pointerMove(pad, { clientX: 65 + move, clientY: 30, pointerId: 1 });
+
+            expect(lastPair(onPointerChange)[0]).toBeCloseTo(0.3 + move / 200, 10);
+            expect(lastPair(onPointerChange)[1]).toBe(0.7);
+        });
+
+        it('jumps to a press 8px off the centre', () => {
+            const { pad, onPointerChange } = renderDot();
+
+            fireEvent.pointerDown(pad, { clientX: 68, clientY: 30, pointerId: 1 });
+
+            expect(lastPair(onPointerChange)[0]).toBeCloseTo(0.34, 10);
+        });
+
+        it('reaches exactly 0 and 1 beyond every edge after an off-centre grab', () => {
+            const { pad, onPointerChange } = renderDot();
+            fireEvent.pointerDown(pad, { clientX: 64, clientY: 33, pointerId: 1 });
+
+            fireEvent.pointerMove(pad, { clientX: -40, clientY: -40, pointerId: 1 });
+            expect(lastPair(onPointerChange)).toEqual([0, 1]);
+            fireEvent.pointerMove(pad, { clientX: 260, clientY: 160, pointerId: 1 });
+            expect(lastPair(onPointerChange)).toEqual([1, 0]);
+        });
+
+        it('grabs the visible half of a dot on the edge', () => {
+            const { pad, onPointerChange } = renderDot(1, 0.7);
+
+            fireEvent.pointerDown(pad, { clientX: 195, clientY: 30, pointerId: 1 });
+            expect(onPointerChange.mock.calls).toEqual([[1, 0.7]]);
+            fireEvent.pointerMove(pad, { clientX: 185, clientY: 30, pointerId: 1 });
+
+            expect(lastPair(onPointerChange)[0]).toBeCloseTo(0.95, 10);
+        });
+
+        it('keeps no distance into the next gesture', async () => {
+            const { pad, onPointerChange } = renderDot();
+            fireEvent.pointerDown(pad, { clientX: 65, clientY: 30, pointerId: 1 });
+            await act(async () => {
+                fireEvent.pointerUp(pad, { clientX: 65, clientY: 30, pointerId: 1 });
+            });
+
+            fireEvent.pointerDown(pad, { clientX: 150, clientY: 80, pointerId: 2 });
+
+            expect(lastPair(onPointerChange)[0]).toBe(0.75);
+            expect(lastPair(onPointerChange)[1]).toBeCloseTo(0.2, 10);
+        });
+    });
+
     describe('Escape during a drag', () => {
         function startDrag(overrides: Partial<PadProps> = {}) {
             patchRect(100, 100);

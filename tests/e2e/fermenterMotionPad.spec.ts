@@ -156,6 +156,21 @@ test.describe('Fermenter motion pad', () => {
         expect(await readProject(page)).toEqual(before);
     });
 
+    test('a click beside the centre of the dot changes nothing', async ({ page }) => {
+        const { pad, knobs } = fermenter(page);
+        const before = await readProject(page);
+        const knobsBefore = await knobs();
+        const dot = await pad.locator('[data-pad-puck]').boundingBox();
+        if (!dot) {
+            throw new Error('Expected the pad dot to have a box');
+        }
+
+        await page.mouse.click(dot.x + dot.width / 2 + 4, dot.y + dot.height / 2);
+
+        await expect.poll(knobs).toEqual(knobsBefore);
+        expect(await readProject(page)).toEqual(before);
+    });
+
     test('Escape during a drag cancels it and leaves the window open', async ({ page }) => {
         const { dialog, pad, knobs } = fermenter(page);
         const before = await readProject(page);

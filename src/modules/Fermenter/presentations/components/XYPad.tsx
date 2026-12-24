@@ -28,16 +28,43 @@ const GRID_LINES = ['25%', '50%', '75%'];
 const LABEL_CLASS =
     'absolute bg-screen shadow-[0_0_4px_3px] shadow-screen text-[11px] leading-[14px] text-screen-label';
 
-function pointerPair(event: React.PointerEvent<HTMLDivElement>): { x: number; y: number } | null {
+/** Half the drawn dot (`size-3.5`): a press this close to its centre takes hold of it. */
+const DOT_RADIUS_PX = 7;
+
+/** A held dot: the pair it held when pressed, and where on the pad the pointer took it. */
+type Grab = { x: number; y: number; pointerX: number; pointerY: number };
+
+/** The pointer's place on the pad, in pixels from its top left corner. */
+function padPoint(event: React.PointerEvent<HTMLDivElement>) {
     const rect = event.currentTarget.getBoundingClientRect();
     const coordinates = [event.clientX, event.clientY, rect.width, rect.height, rect.left, rect.top];
     if (!coordinates.every(Number.isFinite) || rect.width <= 0 || rect.height <= 0) {
         return null;
     }
-    return {
-        x: Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)),
-        y: Math.max(0, Math.min(1, 1 - (event.clientY - rect.top) / rect.height)),
-    };
+    return { x: event.clientX - rect.left, y: event.clientY - rect.top, width: rect.width, height: rect.height };
+}
+
+function grabDot(event: React.PointerEvent<HTMLDivElement>, x: number, y: number): Grab | null {
+    const point = padPoint(event);
+    if (!point || Math.hypot(point.x - x * point.width, point.y - (1 - y) * point.height) > DOT_RADIUS_PX) {
+        return null;
+    }
+    return { x, y, pointerX: point.x, pointerY: point.y };
+}
+
+function pointerPair(event: React.PointerEvent<HTMLDivElement>, grab: Grab | null): { x: number; y: number } | null {
+    const point = padPoint(event);
+    if (!point) {
+        return null;
+    }
+    let x = point.x / point.width;
+    let y = 1 - point.y / point.height;
+    if (grab) {
+        // Counted from the held pair, so an unmoved pointer gives back exactly that pair.
+        x = grab.x + (point.x - grab.pointerX) / point.width;
+        y = grab.y - (point.y - grab.pointerY) / point.height;
+    }
+    return { x: Math.max(0, Math.min(1, x)), y: Math.max(0, Math.min(1, y)) };
 }
 
 /**
@@ -79,6 +106,7 @@ export const XYPad = ({
     const draggingRef = useRef<number | null>(null);
     const settlingRef = useRef(false);
     const lastPairRef = useRef<{ x: number; y: number } | null>(null);
+    const grabRef = useRef<Grab | null>(null);
     const stopEscapeWatchRef = useRef<(() => void) | null>(null);
     const cancelRef = useRef(onGestureCancel);
 
@@ -108,7 +136,7 @@ export const XYPad = ({
     }
 
     function updateFromPointer(event: React.PointerEvent<HTMLDivElement>): void {
-        const pair = pointerPair(event);
+        const pair = pointerPair(event, grabRef.current);
         if (!pair) {
             return;
         }
@@ -127,6 +155,7 @@ export const XYPad = ({
             return;
         }
         lastPairRef.current = null;
+        grabRef.current = grabDot(event, xValue, yValue);
         draggingRef.current = event.pointerId;
         const pad = event.currentTarget;
         const pointerId = event.pointerId;
