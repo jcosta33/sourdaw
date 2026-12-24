@@ -367,6 +367,8 @@ export type FermenterParamDef = {
     step?: number;
     group?: string;
     scaling?: 'log' | 'linear';
+    /** Set where the panel reads the raw fraction as a percentage. */
+    shownAs?: 'percent';
 };
 
 export const FERMENTER_PARAMS: readonly FermenterParamDef[] = [
@@ -381,7 +383,16 @@ export const FERMENTER_PARAMS: readonly FermenterParamDef[] = [
     // Unison
     { id: 'unisonVoices', label: 'Unison', min: 1, max: 16, default: 1, unit: '', step: 1, group: 'unison' },
     { id: 'unisonDetune', label: 'Detune', min: 0, max: 100, default: 15, unit: 'ct', group: 'unison' },
-    { id: 'unisonSpread', label: 'Spread', min: 0, max: 1, default: 0.7, unit: '', group: 'unison' },
+    {
+        id: 'unisonSpread',
+        label: 'Spread',
+        min: 0,
+        max: 1,
+        default: 0.7,
+        unit: '',
+        group: 'unison',
+        shownAs: 'percent',
+    },
 
     // Noise
     { id: 'noiseLevel', label: 'Noise', min: 0, max: 1, default: 0, unit: '', group: 'noise' },
@@ -392,22 +403,49 @@ export const FERMENTER_PARAMS: readonly FermenterParamDef[] = [
 
     // Time-Domain Warp
     { id: 'warpMode', label: 'Warp Mode', min: 0, max: 6, default: 0, unit: '', step: 1, group: 'warp' },
-    { id: 'warpAmount', label: 'Warp Amount', min: 0, max: 1, default: 0, unit: '', group: 'warp' },
+    { id: 'warpAmount', label: 'Warp Amount', min: 0, max: 1, default: 0, unit: '', group: 'warp', shownAs: 'percent' },
 
     // Audio-Rate Modulation
     { id: 'audioModRate', label: 'AM/FM Rate', min: 0, max: 5000, default: 0, unit: 'Hz', group: 'audiomod' },
-    { id: 'audioModDepth', label: 'AM/FM Depth', min: 0, max: 1, default: 0, unit: '', group: 'audiomod' },
+    {
+        id: 'audioModDepth',
+        label: 'AM/FM Depth',
+        min: 0,
+        max: 1,
+        default: 0,
+        unit: '',
+        group: 'audiomod',
+        shownAs: 'percent',
+    },
     { id: 'audioModTarget', label: 'AM/FM Target', min: 0, max: 3, default: 0, unit: '', step: 1, group: 'audiomod' },
 
     // Additive
     { id: 'additivePartials', label: 'Partials', min: 1, max: 64, default: 32, unit: '', step: 1, group: 'additive' },
     { id: 'additiveTilt', label: 'Tilt', min: -6, max: 6, default: 0, unit: 'dB', group: 'additive' },
-    { id: 'additiveOdd', label: 'Odd Emphasis', min: 0, max: 1, default: 0, unit: '', group: 'additive' },
+    {
+        id: 'additiveOdd',
+        label: 'Odd Emphasis',
+        min: 0,
+        max: 1,
+        default: 0,
+        unit: '',
+        group: 'additive',
+        shownAs: 'percent',
+    },
     { id: 'additiveInharm', label: 'Inharmonicity', min: 0, max: 0.1, default: 0, unit: '', group: 'additive' },
 
     // Karplus-Strong
-    { id: 'ksDamping', label: 'Damping', min: 0, max: 0.99, default: 0.5, unit: '', group: 'ks' },
-    { id: 'ksBrightness', label: 'Brightness', min: 0.1, max: 1, default: 0.7, unit: '', group: 'ks' },
+    { id: 'ksDamping', label: 'Damping', min: 0, max: 0.99, default: 0.5, unit: '', group: 'ks', shownAs: 'percent' },
+    {
+        id: 'ksBrightness',
+        label: 'Brightness',
+        min: 0.1,
+        max: 1,
+        default: 0.7,
+        unit: '',
+        group: 'ks',
+        shownAs: 'percent',
+    },
 
     // Granular
     { id: 'grainDensity', label: 'Density', min: 1, max: 100, default: 20, unit: 'g/s', group: 'granular' },
@@ -419,8 +457,8 @@ export const FERMENTER_PARAMS: readonly FermenterParamDef[] = [
 
     // Sampler
     { id: 'samplerMode', label: 'Play Mode', min: 0, max: 2, default: 0, unit: '', step: 1, group: 'sampler' },
-    { id: 'samplerStart', label: 'Start', min: 0, max: 1, default: 0, unit: '', group: 'sampler' },
-    { id: 'samplerEnd', label: 'End', min: 0, max: 1, default: 1, unit: '', group: 'sampler' },
+    { id: 'samplerStart', label: 'Start', min: 0, max: 1, default: 0, unit: '', group: 'sampler', shownAs: 'percent' },
+    { id: 'samplerEnd', label: 'End', min: 0, max: 1, default: 1, unit: '', group: 'sampler', shownAs: 'percent' },
 
     // Per-voice FX
     { id: 'voiceDrive', label: 'Voice Drive', min: 0, max: 10, default: 0, unit: '', group: 'voicefx' },
@@ -449,17 +487,17 @@ export const FERMENTER_PARAMS: readonly FermenterParamDef[] = [
     { id: 'fmRatio2', label: 'Op2 Ratio', min: 0.5, max: 16, default: 2, unit: '', group: 'fm' },
     { id: 'fmRatio3', label: 'Op3 Ratio', min: 0.5, max: 16, default: 3, unit: '', group: 'fm' },
     { id: 'fmRatio4', label: 'Op4 Ratio', min: 0.5, max: 16, default: 4, unit: '', group: 'fm' },
-    { id: 'fmLevel1', label: 'Op1 Level', min: 0, max: 1, default: 1, unit: '', group: 'fm' },
-    { id: 'fmLevel2', label: 'Op2 Level', min: 0, max: 1, default: 0.8, unit: '', group: 'fm' },
-    { id: 'fmLevel3', label: 'Op3 Level', min: 0, max: 1, default: 0.5, unit: '', group: 'fm' },
-    { id: 'fmLevel4', label: 'Op4 Level', min: 0, max: 1, default: 0.3, unit: '', group: 'fm' },
+    { id: 'fmLevel1', label: 'Op1 Level', min: 0, max: 1, default: 1, unit: '', group: 'fm', shownAs: 'percent' },
+    { id: 'fmLevel2', label: 'Op2 Level', min: 0, max: 1, default: 0.8, unit: '', group: 'fm', shownAs: 'percent' },
+    { id: 'fmLevel3', label: 'Op3 Level', min: 0, max: 1, default: 0.5, unit: '', group: 'fm', shownAs: 'percent' },
+    { id: 'fmLevel4', label: 'Op4 Level', min: 0, max: 1, default: 0.3, unit: '', group: 'fm', shownAs: 'percent' },
     { id: 'fmFeedback', label: 'FM Feedback', min: 0, max: 1, default: 0, unit: '', group: 'fm' },
     { id: 'fmModAmount', label: 'FM Depth', min: 0, max: 4, default: 1, unit: '', group: 'fm' },
 
     // Amp ADSR
     { id: 'ampAttack', label: 'Attack', min: 0.001, max: 5, default: 0.01, unit: 's', group: 'ampEnv', scaling: 'log' },
     { id: 'ampDecay', label: 'Decay', min: 0.001, max: 5, default: 0.2, unit: 's', group: 'ampEnv', scaling: 'log' },
-    { id: 'ampSustain', label: 'Sustain', min: 0, max: 1, default: 0.7, unit: '', group: 'ampEnv' },
+    { id: 'ampSustain', label: 'Sustain', min: 0, max: 1, default: 0.7, unit: '', group: 'ampEnv', shownAs: 'percent' },
     {
         id: 'ampRelease',
         label: 'Release',
@@ -492,7 +530,16 @@ export const FERMENTER_PARAMS: readonly FermenterParamDef[] = [
         group: 'filterEnv',
         scaling: 'log',
     },
-    { id: 'filterSustain', label: 'Filter Sustain', min: 0, max: 1, default: 0, unit: '', group: 'filterEnv' },
+    {
+        id: 'filterSustain',
+        label: 'Filter Sustain',
+        min: 0,
+        max: 1,
+        default: 0,
+        unit: '',
+        group: 'filterEnv',
+        shownAs: 'percent',
+    },
     {
         id: 'filterRelease',
         label: 'Filter Release',
@@ -523,7 +570,7 @@ export const FERMENTER_PARAMS: readonly FermenterParamDef[] = [
 
     // Reverb
     { id: 'reverbType', label: 'Reverb Type', min: 0, max: 1, default: 0, unit: '', step: 1, group: 'reverb' },
-    { id: 'reverbMix', label: 'Reverb', min: 0, max: 1, default: 0.2, unit: '', group: 'reverb' },
+    { id: 'reverbMix', label: 'Reverb', min: 0, max: 1, default: 0.2, unit: '', group: 'reverb', shownAs: 'percent' },
     { id: 'reverbDecay', label: 'Reverb Decay', min: 0, max: 0.99, default: 0.5, unit: '', group: 'reverb' },
 
     // EQ
@@ -563,17 +610,17 @@ export const FERMENTER_PARAMS: readonly FermenterParamDef[] = [
     // Chorus
     { id: 'chorusRate', label: 'Chorus Rate', min: 0.1, max: 5, default: 1.2, unit: 'Hz', group: 'chorus' },
     { id: 'chorusDepth', label: 'Chorus Depth', min: 0, max: 1, default: 0.4, unit: '', group: 'chorus' },
-    { id: 'chorusMix', label: 'Chorus Mix', min: 0, max: 1, default: 0, unit: '', group: 'chorus' },
+    { id: 'chorusMix', label: 'Chorus Mix', min: 0, max: 1, default: 0, unit: '', group: 'chorus', shownAs: 'percent' },
 
     // Phaser
     { id: 'phaserRate', label: 'Phaser Rate', min: 0.1, max: 5, default: 0.5, unit: 'Hz', group: 'phaser' },
     { id: 'phaserDepth', label: 'Phaser Depth', min: 0, max: 1, default: 0.5, unit: '', group: 'phaser' },
-    { id: 'phaserMix', label: 'Phaser Mix', min: 0, max: 1, default: 0, unit: '', group: 'phaser' },
+    { id: 'phaserMix', label: 'Phaser Mix', min: 0, max: 1, default: 0, unit: '', group: 'phaser', shownAs: 'percent' },
 
     // Distortion
     { id: 'distDrive', label: 'Dist Drive', min: 0, max: 10, default: 0, unit: '', group: 'distortion' },
     { id: 'distTone', label: 'Dist Tone', min: 0, max: 1, default: 0.5, unit: '', group: 'distortion' },
-    { id: 'distMix', label: 'Dist Mix', min: 0, max: 1, default: 0, unit: '', group: 'distortion' },
+    { id: 'distMix', label: 'Dist Mix', min: 0, max: 1, default: 0, unit: '', group: 'distortion', shownAs: 'percent' },
 
     // Compressor
     { id: 'compThreshold', label: 'Comp Threshold', min: -60, max: 0, default: -20, unit: 'dB', group: 'compressor' },
@@ -601,7 +648,7 @@ export const FERMENTER_PARAMS: readonly FermenterParamDef[] = [
     { id: 'compMix', label: 'Comp Mix', min: 0, max: 1, default: 0, unit: '', group: 'compressor' },
 
     // Stereo Width
-    { id: 'stereoWidth', label: 'Width', min: 0, max: 2, default: 1, unit: '', group: 'width' },
+    { id: 'stereoWidth', label: 'Width', min: 0, max: 2, default: 1, unit: '', group: 'width', shownAs: 'percent' },
 
     // Layer
     { id: 'activeLayer', label: 'Active Layer', min: 0, max: 3, default: 0, unit: '', step: 1, group: 'layer' },
@@ -614,7 +661,7 @@ export const FERMENTER_PARAMS: readonly FermenterParamDef[] = [
     { id: 'chaosSpeed', label: 'Chaos Speed', min: 0.01, max: 10, default: 1, unit: '', group: 'chaos' },
 
     // Master
-    { id: 'masterGain', label: 'Master', min: 0, max: 2, default: 1, unit: '', group: 'master' },
+    { id: 'masterGain', label: 'Master', min: 0, max: 2, default: 1, unit: '', group: 'master', shownAs: 'percent' },
 ];
 
 /** Macro label presets */
