@@ -1,9 +1,10 @@
-import { type ReactElement } from 'react';
+import { type ReactElement, useId } from 'react';
 
-import { DawCompactInput } from '#/components/daw/DawCompactInput';
-import { Row, Stack } from '#/components/layout';
+import { DawSearchInput } from '#/components/daw/DawSearchInput';
+import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 import { getKitCategoryLabel } from './kitCategory';
 import { closeKitsOnEscape } from './kitsKey';
@@ -12,6 +13,15 @@ import { type ToasterPanelModel } from './useToasterPanel';
 type PanelSectionProps = { panel: ToasterPanelModel };
 
 type PresetSummary = ToasterPanelModel['visiblePresets'][number];
+
+/** The rows that fill one column before the list runs on into the next. */
+const ROWS_PER_COLUMN = 11;
+
+// The field takes the focus its box only surrounds, so the forced-colour edge thickens on focus within.
+const SEARCH_EDGE_CLASS_NAME = cn(
+    FORCED_EDGE_CLASS_NAME,
+    'forced-colors:focus-within:outline-2 forced-colors:focus-within:-outline-offset-2 forced-colors:focus-within:outline-[CanvasText]'
+);
 
 function KitPresetButton({
     preset,
@@ -22,6 +32,8 @@ function KitPresetButton({
     active: boolean;
     onSelect: () => void;
 }): ReactElement {
+    const descriptionId = useId();
+    const categoryId = useId();
     return (
         <Button
             variant="row"
@@ -29,42 +41,36 @@ function KitPresetButton({
             type="button"
             aria-pressed={active}
             aria-label={`Load kit ${preset.name}`}
+            aria-describedby={`${descriptionId} ${categoryId}`}
             className={cn(
-                'flex-col items-start gap-0.5 wrap-anywhere focus-visible:outline-1 focus-visible:-outline-offset-1',
+                'flex-col items-stretch justify-center gap-0 rounded-micro py-0 font-normal',
                 // A kit's name reads as a label; only the chosen one takes the brighter choice colour.
-                !active && 'text-text-secondary'
+                !active && 'text-text-secondary hover:bg-choice-fill-hover'
             )}
             onClick={onSelect}
         >
-            <Row justify="between" align="baseline" wrap gap={2} className="w-full">
-                <span className="text-xs font-[450]">{preset.name}</span>
-                <span className="text-[11px] text-text-tertiary">{getKitCategoryLabel(preset.tags[1] ?? 'kit')}</span>
+            <Row justify="between" align="baseline" gap={2}>
+                <span className="truncate text-xs leading-[15px] font-[450]">{preset.name}</span>
+                <span id={categoryId} className="shrink-0 text-[11px] leading-[15px] text-text-tertiary">
+                    {getKitCategoryLabel(preset.tags[1] ?? 'kit')}
+                </span>
             </Row>
-            <span className="text-[11px] leading-4 text-text-tertiary">{preset.description}</span>
+            <span
+                id={descriptionId}
+                className="truncate text-[11px] leading-[14px] text-text-tertiary"
+                title={preset.description}
+            >
+                {preset.description}
+            </span>
         </Button>
     );
 }
 
-export const KitShelf = ({ panel }: PanelSectionProps): ReactElement => (
-    <div
-        className="daw-recess flex h-full flex-col gap-2 rounded-sm p-2.5"
-        onKeyDown={(event) => closeKitsOnEscape(event, panel)}
-    >
-        <DawCompactInput
-            variant="flat"
-            size="sm"
-            value={panel.presetQuery}
-            onChange={(event) => panel.setPresetQuery(event.target.value)}
-            placeholder="Find a loaf"
-            aria-label="Search Toaster kits"
-        />
-        <Stack
-            gap={1}
-            className="min-h-0 flex-1 overflow-auto py-0.5 focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring focus-visible:outline-solid"
-            role="region"
-            aria-label="Kit results"
-        >
-            {panel.visiblePresets.map((preset) => (
+function KitColumn({ panel, presets }: PanelSectionProps & { presets: PresetSummary[] }): ReactElement {
+    return (
+        // Side by side the rows share the list's height; stacked, they keep the least one.
+        <div className="grid auto-rows-[32px] grid-cols-1 gap-y-px @min-[440px]:grid-rows-[repeat(11,minmax(32px,1fr))]">
+            {presets.map((preset) => (
                 <KitPresetButton
                     key={preset.id}
                     preset={preset}
@@ -72,6 +78,51 @@ export const KitShelf = ({ panel }: PanelSectionProps): ReactElement => (
                     onSelect={() => panel.onLoadPreset(preset.id)}
                 />
             ))}
-        </Stack>
-    </div>
-);
+        </div>
+    );
+}
+
+/** Read down the first column, then down the second; a narrow list stacks the two into one. */
+function KitColumns({ panel }: PanelSectionProps): ReactElement {
+    const presets = panel.visiblePresets;
+    if (presets.length === 0) {
+        return <p className="text-[11px] text-text-tertiary">No kits match your search.</p>;
+    }
+    const firstLength = Math.max(ROWS_PER_COLUMN, Math.ceil(presets.length / 2));
+    const second = presets.slice(firstLength);
+    return (
+        <div className="grid grid-cols-1 gap-px @min-[440px]:h-full @min-[440px]:grid-cols-2 @min-[440px]:gap-x-2.5">
+            <KitColumn panel={panel} presets={presets.slice(0, firstLength)} />
+            {second.length === 0 ? null : <KitColumn panel={panel} presets={second} />}
+        </div>
+    );
+}
+
+export const KitShelf = ({ panel }: PanelSectionProps): ReactElement => {
+    const found = panel.visiblePresets.length;
+    return (
+        <div className="flex h-full flex-col gap-2.5" onKeyDown={(event) => closeKitsOnEscape(event, panel)}>
+            <Row align="center" gap={2.5}>
+                <DawSearchInput
+                    type="text"
+                    size="sm"
+                    value={panel.presetQuery}
+                    onChange={panel.setPresetQuery}
+                    placeholder="Find a loaf"
+                    aria-label="Search Toaster kits"
+                    containerClassName={SEARCH_EDGE_CLASS_NAME}
+                />
+                <span role="status" className="shrink-0 text-[11px] text-text-tertiary tabular-nums">
+                    {found === 1 ? '1 kit' : `${found} kits`}
+                </span>
+            </Row>
+            <div
+                className="@container min-h-0 flex-1 overflow-auto focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring focus-visible:outline-solid"
+                role="region"
+                aria-label="Kit results"
+            >
+                <KitColumns panel={panel} />
+            </div>
+        </div>
+    );
+};

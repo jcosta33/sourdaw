@@ -1,9 +1,14 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
-import { registerToasterDevice, resetToasterDeviceLifecycleState, toasterStore } from '../../../stores/toasterStore';
+import {
+    registerToasterDevice,
+    resetToasterDeviceLifecycleState,
+    toasterStore,
+    updateKit,
+} from '../../../stores/toasterStore';
 import { ToasterPanel } from '../ToasterPanel';
 
 const DEVICE_ID = 'toaster-kits-1';
@@ -87,13 +92,14 @@ describe('Toaster kit list', () => {
 
     it('draws an unchosen kit in the label colour and the chosen one in the choice colour', () => {
         renderPanel();
-        const chosenName = toasterStore.value?.[DEVICE_ID]?.kit.name;
+        // The kit a device starts with is none of the factory kits, so one is chosen here.
+        act(() => updateKit(DEVICE_ID, { name: 'Rye 909' }));
         fireEvent.click(kitsKey());
 
         const rows = screen.getAllByRole('button', { name: /^Load kit / });
-        const others = rows.filter((row) => row.getAttribute('aria-label') !== `Load kit ${chosenName}`);
+        const others = rows.filter((row) => row.getAttribute('aria-label') !== 'Load kit Rye 909');
 
-        expect(others.length).toBeGreaterThan(0);
+        expect(others).toHaveLength(rows.length - 1);
         for (const row of others) {
             expect(row).toHaveClass('text-text-secondary');
         }
