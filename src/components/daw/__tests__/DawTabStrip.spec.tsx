@@ -687,7 +687,8 @@ describe('DawTabStrip panel size', () => {
             expect(tab(name)).not.toHaveClass('before:absolute');
             expect(tab(name)).not.toHaveClass('daw-recess');
         }
-        expect(screen.getByRole('tablist')).toHaveClass('gap-0.5', 'px-2');
+        // 8px in, unless a frame round the strip gives its own inner edge.
+        expect(screen.getByRole('tablist')).toHaveClass('gap-0.5', 'px-[var(--daw-tab-strip-side-padding,8px)]');
     });
 
     it('draws the 26px pressed shape inside the box, pressed in only on the selected tab', () => {
@@ -728,7 +729,7 @@ describe('DawTabStrip panel size', () => {
         rerender({ size: 'browser' });
         expect(row()).not.toHaveClass('border-b');
         expect(row()).not.toHaveClass('shadow-[0_1px_0_var(--color-edge-sheet)]');
-        expect(screen.getByRole('tablist')).not.toHaveClass('px-2');
+        expect(screen.getByRole('tablist')).not.toHaveClass('px-[var(--daw-tab-strip-side-padding,8px)]');
         expect(shape('Alpha')).toBeNull();
     });
 

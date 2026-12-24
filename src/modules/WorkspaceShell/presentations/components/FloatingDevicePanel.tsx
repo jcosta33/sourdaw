@@ -36,6 +36,12 @@ const DEFAULT_SIZE: Size = { width: 1200, height: 760 };
 const MIN_SIZE: Size = { width: 320, height: 160 };
 // The device window's row takes two lines below 640px, which its window's two 1px borders make 642.
 const TWO_LINE_ROW_BELOW_WINDOW_PX = 642;
+// Everything on a device window's inner edge lines up 16px in from the window's outer edge, and 8px in a window
+// narrower than 384px, which has no room to spare. The property is that distance less the window's 1px border.
+// The title row, the tab row and `device-window-content` read it.
+const NARROW_EDGE_BELOW_WINDOW_PX = 384;
+const WIDE_EDGE_CLASS_NAME = '[--device-window-inset:15px]';
+const NARROW_EDGE_CLASS_NAME = '[--device-window-inset:7px]';
 
 function fitGeometry(preferred: DevicePanelGeometry | null, area: Size): DevicePanelGeometry {
     const width = Math.min((preferred ?? DEFAULT_SIZE).width, area.width);
@@ -454,6 +460,9 @@ export function FloatingDevicePanel({
     const [tabsHost, setTabsHost] = useState<HTMLDivElement | null>(null);
     const headerHosts = deviceColor === undefined ? null : { preset: presetHost, actions: actionsHost, tabs: tabsHost };
     const bounds = fitGeometry(geometry, area);
+    // No width means the workspace is not measured yet, so the window counts as wide.
+    const narrowerThan = (limit: number): boolean => bounds.width > 0 && bounds.width < limit;
+    const edgeClassName = narrowerThan(NARROW_EDGE_BELOW_WINDOW_PX) ? NARROW_EDGE_CLASS_NAME : WIDE_EDGE_CLASS_NAME;
 
     const { dialogRef, dismiss } = useDevicePanelFocus(onClose, otherSurfaceOwnsEscape);
     useOpeningPointerAdmission(dialogRef, openingPointer);
@@ -497,7 +506,7 @@ export function FloatingDevicePanel({
                 // The device window's row and body size themselves against the window.
                 className={cn(
                     'pointer-events-auto absolute isolate focus:outline-none',
-                    deviceColor !== undefined && '[container:device-window/size]'
+                    deviceColor !== undefined && ['[container:device-window/size]', edgeClassName]
                 )}
             >
                 {deviceColor === undefined ? (
@@ -526,8 +535,7 @@ export function FloatingDevicePanel({
                     </Row>
                 ) : (
                     <DeviceTitleRow
-                        // No width means the workspace is not measured yet, so the window counts as wide.
-                        stacked={bounds.width > 0 && bounds.width < TWO_LINE_ROW_BELOW_WINDOW_PX}
+                        stacked={narrowerThan(TWO_LINE_ROW_BELOW_WINDOW_PX)}
                         label={label}
                         titleId={titleId}
                         deviceColor={deviceColor}
@@ -539,11 +547,12 @@ export function FloatingDevicePanel({
                 )}
                 {deviceColor === undefined ? null : (
                     // Outside the body, so it stays put and its line runs the full width. The width handle lies
-                    // over its right end, which a tab strip's scroll key has to stay clear of.
+                    // over its right end, which a tab strip's scroll key has to stay clear of. The window clips at
+                    // its border, so the keys' focus outlines are drawn inside them.
                     <div
                         ref={setTabsHost}
                         data-testid="floating-device-panel-tabs"
-                        className="relative z-10 shrink-0 [--daw-tab-strip-end-inset:5px]"
+                        className="relative z-10 shrink-0 [--daw-tab-strip-end-inset:5px] [--daw-tab-strip-side-padding:var(--device-window-inset)] [&_button]:focus-visible:ring-inset"
                     />
                 )}
                 <div

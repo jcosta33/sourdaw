@@ -386,7 +386,8 @@ export const DawTabStrip = <TId extends string>({
                     style={edgeMaskStyle({ canScrollLeft, canScrollRight }, fadePx)}
                     className={cn(
                         'flex gap-0.5 overflow-x-auto scrollbar-none',
-                        size === 'panel' && 'px-2',
+                        // A frame with an inner edge of its own says how far in the end tabs stand.
+                        size === 'panel' && 'px-[var(--daw-tab-strip-side-padding,8px)]',
                         scrollPaddingClassName(size),
                         scrollerClassName
                     )}

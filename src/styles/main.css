@@ -231,6 +231,15 @@
     box-shadow: var(--shadow-plate-edge), var(--sheet-shadow, var(--shadow-sheet-menu));
 }
 
+/* A device panel's content, on the window's inner edge. It goes on the element that fills the window's body:
+   `100cqw - 100%` is then what the body keeps from its right end, for the resize handle and for a scrollbar that
+   takes room, and the padding makes up the rest of the edge. The 1px it never goes below keeps a focus outline
+   from being clipped. Outside a device window it adds nothing. */
+@utility device-window-content {
+    padding-left: var(--device-window-inset, 0px);
+    padding-right: max(min(1px, var(--device-window-inset, 0px)), var(--device-window-inset, 0px) - (100cqw - 100%));
+}
+
 @utility daw-seam {
     background: var(--color-border-soft);
 }
