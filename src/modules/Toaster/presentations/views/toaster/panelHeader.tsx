@@ -53,6 +53,8 @@ function ViewTabs({ panel }: PanelSectionProps): ReactElement {
             }}
             panelId={panel.isKitsOpen ? undefined : getSequenceBoxId(panel.deviceId)}
             className="w-[172px]"
+            // The strip's own 4px above and below a tab would make the title row taller than its keys do.
+            tabClassName="my-px"
             equalWidth
         />
     );
