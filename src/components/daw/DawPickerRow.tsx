@@ -40,15 +40,12 @@ export const DawPickerRow = ({
     tabIndex,
     onKeyDown,
 }: DawPickerRowProps): ReactElement => {
-    let choiceClassName = ROW_SELECTION_CLASS_NAMES[selection].selected;
-    if (!active) {
-        choiceClassName = cn(ROW_SELECTION_CLASS_NAMES[selection].idle, HOVER_ROW_CLASS_NAME);
-    }
-
     const sharedClassName = cn(
         'group my-px w-full rounded-sm text-left transition-all',
         compact ? 'px-2 py-1.5' : 'px-3 py-2',
-        choiceClassName,
+        active
+            ? ROW_SELECTION_CLASS_NAMES[selection].selected
+            : cn(ROW_SELECTION_CLASS_NAMES[selection].idle, HOVER_ROW_CLASS_NAME),
         FOCUS_ROW_CLASS_NAME,
         className
     );
