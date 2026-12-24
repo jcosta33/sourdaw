@@ -131,7 +131,7 @@ export const SampleRow = ({
         <Row
             gap={1}
             className={cn(
-                'rounded px-1.5 py-0.5 hover:bg-white/[0.06] focus:bg-white/[0.08] relative cursor-grab active:cursor-grabbing group',
+                'rounded px-1.5 py-0.5 hover:bg-choice-fill-hover focus:bg-choice-fill relative cursor-grab active:cursor-grabbing group',
                 FOCUS_ROW_CLASS_NAME
             )}
             role="option"

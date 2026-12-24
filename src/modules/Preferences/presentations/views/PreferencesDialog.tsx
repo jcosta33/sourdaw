@@ -4,7 +4,7 @@ import { KeyboardMusic, AudioLines, Keyboard, Palette, Cpu, Sparkles, Settings, 
 
 import { DawDialogFooter } from '#/components/daw/DawDialogFooter';
 import { DawSideRail } from '#/components/daw/DawSideRail';
-import { FOCUS_ROW_CLASS_NAME, HOVER_ROW_CLASS_NAME, PICK_ONE_ROW_CLASS_NAMES } from '#/components/daw/rowState';
+import { FOCUS_ROW_CLASS_NAME } from '#/components/daw/rowState';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '#/components/ui/dialog';
@@ -37,6 +37,12 @@ type PreferencesDialogProps = {
     /** Section to show each time the dialog opens; absent keeps the section the user last viewed. */
     requestedSection?: PreferencesSection;
 };
+
+// The page list is this window's main tabs, so the chosen page stays pressed in where other chosen items lie flat.
+const PAGE_TAB_CLASS_NAMES = {
+    selected: 'font-medium daw-recess daw-forced-on text-choice',
+    idle: 'text-choice-idle hover:bg-surface-raised/60 hover:text-text-primary',
+} as const;
 
 type NavItem = {
     id: PreferencesSection;
@@ -106,9 +112,7 @@ export const PreferencesDialog = ({ open, onClose, requestedSection }: Preferenc
                                     className={cn(
                                         'flex items-center justify-start gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors',
                                         FOCUS_ROW_CLASS_NAME,
-                                        section === item.id
-                                            ? cn('font-medium', PICK_ONE_ROW_CLASS_NAMES.selected)
-                                            : cn(PICK_ONE_ROW_CLASS_NAMES.idle, HOVER_ROW_CLASS_NAME)
+                                        section === item.id ? PAGE_TAB_CLASS_NAMES.selected : PAGE_TAB_CLASS_NAMES.idle
                                     )}
                                     onClick={() => setSection(item.id)}
                                 >

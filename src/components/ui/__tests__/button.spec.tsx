@@ -239,11 +239,11 @@ describe('Button', () => {
             const button = screen.getByRole('button', { name });
             expect(button).toHaveClass(
                 'text-choice-idle',
-                'hover:bg-key-hover-bottom',
-                'active:daw-recess',
+                'hover:bg-choice-fill-hover',
+                'active:bg-choice-fill',
                 'active:text-choice'
             );
-            expect(button).not.toHaveClass('daw-recess');
+            expect(button).not.toHaveClass('daw-recess', 'bg-choice-fill');
             expect(button).not.toHaveClass('daw-forced-on');
             expect(button).not.toHaveClass('daw-key-on', 'active:daw-key-on');
             expect(button).not.toHaveClass('daw-key');
@@ -253,8 +253,8 @@ describe('Button', () => {
             screen.getByRole('radio', { name: 'Checked' }),
             screen.getByRole('tab', { name: 'Selected' }),
         ]) {
-            expect(button).toHaveClass('daw-recess', 'daw-forced-on', 'text-choice');
-            expect(button).not.toHaveClass('hover:bg-key-hover-bottom');
+            expect(button).toHaveClass('bg-choice-fill', 'daw-forced-on', 'text-choice');
+            expect(button).not.toHaveClass('hover:bg-choice-fill-hover');
             expect(button).not.toHaveClass('daw-key-on', 'active:daw-key-on');
         }
         // No border in either state, so the face reaches the key's edge and choosing a key moves nothing.

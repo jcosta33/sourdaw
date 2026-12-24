@@ -30,7 +30,8 @@ import {
     type Painted,
 } from '../testing/controlSurfaces';
 import { faderCapLine } from '../testing/faderCapLine';
-import { colorDistance, contrastRatio, readThemeToken, THEMES, type Theme } from '../testing/themeTokens';
+import { readColour } from '../testing/surfaceBackdrops';
+import { colorDistance, contrastRatio, mix, readThemeToken, THEMES, type Theme } from '../testing/themeTokens';
 
 const KEY_VARIANTS = ['default', 'destructive'] as const;
 const FLAT_VARIANTS = ['ghost'] as const;
@@ -210,9 +211,27 @@ describe.each(THEMES)('segment contrast in %s', (theme) => {
 
     it('keeps the chosen label at 4.5:1 or better on the recess floor', () => {
         const key = segment(true);
-        expect(key).toHaveClass('daw-recess');
+        expect(key).toHaveClass('bg-choice-fill');
 
         expect(shortfalls(theme, labelColor(theme, key), [tokenColor(theme, '--color-recess-floor')], 4.5)).toEqual([]);
+    });
+
+    it('keeps the chosen label and a pointed-at one at 4.5:1 or better on their fill over every ground', () => {
+        const filled = (token: string) => {
+            const fill = readColour(theme, `var(${token})`);
+            return grounds().map(({ name, color }) => ({
+                name: `${token} over ${name}`,
+                color: mix(fill.hex, color, fill.alpha),
+            }));
+        };
+        const chosen = labelColor(theme, segment(true));
+        cleanup();
+        const pointedAt = labelColor(theme, segment(false), 'hover:');
+
+        expect([
+            ...shortfalls(theme, chosen, filled('--color-choice-fill'), 4.5),
+            ...shortfalls(theme, pointedAt, filled('--color-choice-fill-hover'), 4.5),
+        ]).toEqual([]);
     });
 
     it('keeps an unchosen label at 4.5:1 or better on every ground a slot lies on', () => {
@@ -226,7 +245,7 @@ describe('unchosen segment under the pointer', () => {
     const hoverShortfalls = (theme: Theme): string[] => {
         render(createElement(Button, { variant: 'segment' }, 'Beat'));
         const key = screen.getByRole('button', { name: 'Beat' });
-        expect(key).toHaveClass('hover:bg-key-hover-bottom');
+        expect(key).toHaveClass('hover:bg-choice-fill-hover');
         const face = tokenColor(theme, '--color-key-hover-bottom');
         return shortfalls(theme, labelColor(theme, key, 'hover:'), [face], 4.5);
     };

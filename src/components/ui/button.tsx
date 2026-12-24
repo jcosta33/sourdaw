@@ -109,8 +109,8 @@ function selectionClassName(variant: string | null, props: ComponentProps<'butto
         return cn(
             SEGMENT_LABEL,
             selected
-                ? 'daw-recess daw-forced-on text-choice'
-                : 'text-choice-idle hover:bg-key-hover-bottom active:daw-recess active:text-choice'
+                ? 'bg-choice-fill daw-forced-on text-choice'
+                : 'text-choice-idle hover:bg-choice-fill-hover hover:text-text-secondary active:bg-choice-fill active:text-choice'
         );
     }
     if (variant === 'row') {

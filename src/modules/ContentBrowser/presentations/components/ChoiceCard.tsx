@@ -18,7 +18,7 @@ export const ChoiceCard = ({
         className={cn(
             'rounded-md p-2 transition-colors',
             selected
-                ? 'daw-recess daw-forced-on text-foreground'
+                ? 'border border-transparent bg-choice-fill daw-forced-on text-foreground'
                 : 'border border-border/50 bg-surface-base shadow-none',
             interactive ? 'cursor-pointer' : '',
             interactive && !selected ? 'hover:bg-surface-raised' : '',

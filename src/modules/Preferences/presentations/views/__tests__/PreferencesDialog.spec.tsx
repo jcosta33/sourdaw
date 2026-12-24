@@ -70,6 +70,15 @@ describe('PreferencesDialog', () => {
         expect(screen.getByRole('button', { name: 'Change solo mode' })).toBeInTheDocument();
     });
 
+    it('presses the chosen page of the page list in and leaves the others flat', () => {
+        render(<PreferencesDialog open={true} onClose={vi.fn()} />);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Appearance' }));
+
+        expect(screen.getByRole('button', { name: 'Appearance' })).toHaveClass('daw-recess', 'daw-forced-on');
+        expect(screen.getByRole('button', { name: 'General' })).not.toHaveClass('daw-recess');
+    });
+
     it('preserves the dialog shell and navigation layout contracts', () => {
         render(<PreferencesDialog open={true} onClose={vi.fn()} />);
 

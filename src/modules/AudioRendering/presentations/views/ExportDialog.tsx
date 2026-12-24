@@ -1611,8 +1611,10 @@ type RangeRadioProps = {
 const RangeRadio = ({ label, value, activeValue, disabled, onChange }: RangeRadioProps): ReactElement => {
     const active = activeValue === value;
 
-    const frame = active ? 'daw-recess' : 'daw-flush';
-    let state = active ? 'cursor-pointer text-choice' : 'cursor-pointer text-choice-idle hover:text-foreground';
+    const frame = active ? 'bg-choice-fill daw-forced-on' : '';
+    let state = active
+        ? 'cursor-pointer text-choice'
+        : 'cursor-pointer text-choice-idle hover:bg-choice-fill-hover hover:text-foreground';
     // The radio fades itself when disabled, so the frame only greys its text.
     if (disabled) {
         state = 'cursor-not-allowed text-text-disabled';
