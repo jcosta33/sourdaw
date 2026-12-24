@@ -259,10 +259,16 @@
 /* A cut groove, 2px thick: `x` lies level with its light side below, `y` stands with it on the right. */
 @utility daw-groove-x {
     background: linear-gradient(180deg, var(--color-groove-cut) 1px, var(--color-groove-light) 1px);
+    @media (forced-colors: active) {
+        background: CanvasText;
+    }
 }
 
 @utility daw-groove-y {
     background: linear-gradient(90deg, var(--color-groove-cut) 1px, var(--color-groove-light) 1px);
+    @media (forced-colors: active) {
+        background: CanvasText;
+    }
 }
 
 @utility daw-scrollbar-thumb {
