@@ -70,6 +70,7 @@ export const DawHeaderBand = ({
     if (title === undefined && actions === undefined && startSlot === undefined) {
         return (
             <div
+                data-slot="header-band"
                 className={cn(placementClassName, 'min-w-0 shrink-0', stickyClassName, paddingClassName, className)}
                 {...props}
             >
@@ -80,6 +81,7 @@ export const DawHeaderBand = ({
 
     return (
         <Row
+            data-slot="header-band"
             justify="between"
             gap={2}
             shrink={false}

@@ -843,6 +843,7 @@ describe('AppShell', () => {
             expect(dockHeader).toHaveClass('border-b', 'border-shadow-edge');
             expect(dockHeader).not.toHaveClass('bg-surface-panel');
             expect(dockHeader).not.toHaveAttribute('style');
+            expect(dockHeader).toHaveAttribute('data-slot', 'header-band');
             expect(dockHeader).toContainElement(tablist);
             expect(screen.getByRole('tabpanel').parentElement).toHaveClass('bg-surface-base', 'border-t');
         });
