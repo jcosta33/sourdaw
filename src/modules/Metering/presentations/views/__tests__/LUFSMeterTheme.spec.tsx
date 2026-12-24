@@ -191,7 +191,7 @@ describe('LUFSMeter theme', () => {
         resetResolvedTokenCache();
     });
 
-    it('draws the short-term bar at 0.75 in Dark and at 0.85 after a live switch to Light, with the readings kept', async () => {
+    it("draws the short-term bar at each theme's dim alpha through a live switch from Dark to Light, with the readings kept", async () => {
         applyTheme('dark');
         resetResolvedTokenCache();
         const { container, unmount } = render(<LUFSMeter />);
