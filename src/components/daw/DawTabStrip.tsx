@@ -316,7 +316,8 @@ export const DawTabStrip = <TId extends string>({
                                 variant="bare"
                                 size="bare"
                                 className={cn(
-                                    'flex h-[25px] shrink-0 items-center gap-1 rounded-md mx-px my-1 px-[11px] text-[12px] font-normal focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+                                    // The tab is 25px tall, but its hit area still reaches 28px: the invisible `before` fills the 1.5px on each side.
+                                    'relative flex h-[25px] shrink-0 items-center gap-1 rounded-md mx-px my-1 px-[11px] before:absolute before:inset-x-0 before:-inset-y-[1.5px] text-[12px] font-normal focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
                                     tabClassName,
                                     item.className,
                                     tabStateClassName(selected),

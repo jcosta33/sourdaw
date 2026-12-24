@@ -221,7 +221,16 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
 
         expect([
             ...shortfalls(theme, labelColor(theme, selectedTab), [tokenColor(theme, '--color-recess-floor')], 4.5),
-            ...shortfalls(theme, labelColor(theme, idleTab), [tokenColor(theme, '--surface-base')], 4.5),
+            ...shortfalls(
+                theme,
+                labelColor(theme, idleTab),
+                [
+                    tokenColor(theme, '--surface-plate-top'),
+                    tokenColor(theme, '--surface-base'),
+                    tokenColor(theme, '--surface-default'),
+                ],
+                4.5
+            ),
         ]).toEqual([]);
         expect(labelColor(theme, selectedTab)).not.toEqual(labelColor(theme, idleTab));
     });

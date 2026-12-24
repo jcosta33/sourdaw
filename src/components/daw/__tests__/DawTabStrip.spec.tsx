@@ -122,6 +122,19 @@ describe('DawTabStrip semantics', () => {
         expect(tab('Alpha')).toHaveClass('text-choice-idle');
     });
 
+    it('lets a tab section colour on its selected label override the strip choice colour', () => {
+        renderStrip({
+            activeId: 'a',
+            items: [
+                { id: 'a', label: 'Alpha', activeClassName: 'text-key-label hover:text-key-label' },
+                { id: 'b', label: 'Beta' },
+            ],
+        });
+
+        expect(tab('Alpha')).toHaveClass('daw-recess', 'text-key-label');
+        expect(tab('Alpha')).not.toHaveClass('text-choice');
+    });
+
     it('draws no line, lamp or frame on any tab, and keeps the tabs on the sheet', () => {
         renderStrip({ activeId: 'a' });
         const tablist = screen.getByRole('tablist', { name: 'Letters' });
@@ -134,6 +147,7 @@ describe('DawTabStrip semantics', () => {
         );
         expect(tab('Alpha')).toHaveClass('rounded-md');
         expect(tab('Alpha')).toHaveClass('h-[25px]', 'my-1');
+        expect(tab('Alpha')).toHaveClass('relative', 'before:absolute', 'before:inset-x-0', 'before:-inset-y-[1.5px]');
     });
 
     it('shows keyboard focus on the selected and the unselected tab', () => {

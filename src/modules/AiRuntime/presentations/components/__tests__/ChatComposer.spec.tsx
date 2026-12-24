@@ -50,7 +50,7 @@ describe('ChatComposer', () => {
 
         const select = screen.getByRole('combobox', { name: 'Agent execution mode' });
         expect(select).toBeInTheDocument();
-        expect(select).toHaveClass('h-5', 'daw-inset-surface');
+        expect(select).toHaveClass('h-5', 'daw-recess');
 
         fireEvent.change(select, { target: { value: 'apply' } });
         expect(onExecutionModeChange).toHaveBeenCalledWith('apply');

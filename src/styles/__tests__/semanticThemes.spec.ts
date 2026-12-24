@@ -528,6 +528,10 @@ describe('semantic light theme', () => {
         return { top: at(0), center: at(50), bottom: at(100) };
     };
 
+    const dawRecessStops = (readColor: ThemeColorReader = readLightColor): Record<string, string> => ({
+        floor: readColor('--color-recess-floor'),
+    });
+
     it('keeps diagram titles readable on both real header stops and preserves caller overrides', () => {
         const titleClasses = diagramTitleClasses();
         const foregroundClass = titleClasses.findLast((name) =>
@@ -562,13 +566,13 @@ describe('semantic light theme', () => {
             throw new Error('Expected the compact textarea to render');
         }
         const classes = (textarea.getAttribute('class') ?? '').split(/\s+/u).filter(Boolean);
-        expect(classes).toContain('daw-inset-surface');
+        expect(classes).toContain('daw-recess');
         const foregroundClass = classes.findLast((name) => name.startsWith('placeholder:text-'));
         if (foregroundClass === undefined) {
             throw new Error('Missing final compact textarea placeholder foreground');
         }
         expect(foregroundClass).toBe('placeholder:text-text-tertiary');
-        for (const [stop, background] of Object.entries(dawInsetSurfaceStops())) {
+        for (const [stop, background] of Object.entries(dawRecessStops())) {
             const placeholderForeground = controlForeground(foregroundClass, background);
             expect(
                 contrast(placeholderForeground, background),
@@ -587,7 +591,7 @@ describe('semantic light theme', () => {
             throw new Error('Expected the shared input to render');
         }
         const classes = (input.getAttribute('class') ?? '').split(/\s+/u).filter(Boolean);
-        expect(classes).toContain('daw-inset-surface');
+        expect(classes).toContain('daw-recess');
         expect(classes).toContain('text-text-primary');
         const foregroundClass = classes.findLast((name) => name.startsWith('placeholder:text-'));
         if (foregroundClass === undefined) {
@@ -596,7 +600,7 @@ describe('semantic light theme', () => {
         expect(foregroundClass).toBe('placeholder:text-text-tertiary');
 
         const enteredForeground = readColor('--color-text-primary');
-        for (const [stop, background] of Object.entries(dawInsetSurfaceStops(readColor))) {
+        for (const [stop, background] of Object.entries(dawRecessStops(readColor))) {
             const placeholderForeground = placeholderColor(foregroundClass, background, readColor);
             expect(placeholderForeground).not.toBe(enteredForeground);
             expect(
