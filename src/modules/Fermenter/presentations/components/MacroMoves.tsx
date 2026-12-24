@@ -1,0 +1,117 @@
+/**
+ * The chosen macro's moves: a heading with the remove and add keys, then a display with one row for each
+ * target and the fields of the chosen row.
+ */
+import { useRef, type ReactElement } from 'react';
+
+import { Trash2 } from 'lucide-react';
+
+import { Button } from '#/components/ui/button';
+
+import { type FermenterMacroTarget } from '../../models/FermenterPatch';
+
+import { MacroMoveRow } from './MacroMoveRow';
+import { MacroTargetFields } from './MacroTargetFields';
+import { createMacroTarget, MAX_TARGETS_PER_MACRO, TARGET_PARAMS, TARGET_SLOTS, targetLabel } from './macroTargets';
+
+type MacroMovesProps = {
+    macroName: string;
+    targets: readonly FermenterMacroTarget[];
+    chosenRow: number;
+    onChooseRow: (row: number) => void;
+    onChange: (targets: FermenterMacroTarget[], chosenRow: number) => void;
+};
+
+export const MacroMoves = ({ macroName, targets, chosenRow, onChooseRow, onChange }: MacroMovesProps): ReactElement => {
+    const rowRefs = useRef<(HTMLButtonElement | null)[]>([]);
+    const addRef = useRef<HTMLButtonElement>(null);
+    const row = Math.min(chosenRow, targets.length - 1);
+    const chosen = targets[row];
+
+    function addTarget(): void {
+        const first = TARGET_PARAMS[0];
+        if (targets.length >= MAX_TARGETS_PER_MACRO || !first) {
+            return;
+        }
+        onChange([...targets, createMacroTarget(first.id)], targets.length);
+    }
+
+    function removeTarget(removed: number): void {
+        const next = targets.filter((_, index) => index !== removed);
+        const nearest = Math.max(0, Math.min(removed, next.length - 1));
+        // Rows are known by their place, so the nearest one's button is already there to take focus.
+        const focus = next.length === 0 ? addRef.current : rowRefs.current[nearest];
+        focus?.focus();
+        onChange(next, nearest);
+    }
+
+    function changeTarget(changed: number, target: FermenterMacroTarget): void {
+        onChange(
+            targets.map((entry, index) => (index === changed ? target : entry)),
+            changed
+        );
+    }
+
+    return (
+        <div className="@container/moves flex min-w-0 flex-1 flex-col gap-2.5">
+            <div className="mt-1 flex items-center gap-2">
+                <h4 className="min-w-0 flex-1 truncate text-xs font-medium leading-4 text-text-primary">
+                    {macroName} moves
+                </h4>
+                <Button
+                    type="button"
+                    size="icon-transport"
+                    aria-label={chosen ? `Remove ${targetLabel(String(chosen.target))}` : 'Remove target'}
+                    disabled={!chosen}
+                    onClick={() => removeTarget(row)}
+                >
+                    <Trash2 aria-hidden="true" className="size-3.5" />
+                </Button>
+                <Button
+                    ref={addRef}
+                    type="button"
+                    size="sm"
+                    disabled={targets.length >= MAX_TARGETS_PER_MACRO}
+                    onClick={addTarget}
+                >
+                    Add target
+                </Button>
+            </div>
+            <div className="daw-screen flex flex-1 flex-col overflow-hidden rounded-[3px]">
+                {chosen ? (
+                    <>
+                        <ul aria-label={`${macroName} targets`}>
+                            {TARGET_SLOTS.slice(0, targets.length).map((slot, place) => {
+                                const target = targets[place]!;
+
+                                return (
+                                    <MacroMoveRow
+                                        key={slot}
+                                        target={target}
+                                        number={place + 1}
+                                        chosen={place === row}
+                                        buttonRef={(element) => {
+                                            rowRefs.current[place] = element;
+                                        }}
+                                        onChoose={() => onChooseRow(place)}
+                                        onChange={(next) => changeTarget(place, next)}
+                                        onRemove={() => removeTarget(place)}
+                                    />
+                                );
+                            })}
+                        </ul>
+                        {/* The space between the last row and the fields is part of the display. */}
+                        <div className="flex-1" />
+                        <MacroTargetFields
+                            key={`${macroName}-${row}-${String(chosen.target)}`}
+                            target={chosen}
+                            onChange={(next) => changeTarget(row, next)}
+                        />
+                    </>
+                ) : (
+                    <p className="px-2.5 py-2 text-[11px] leading-[15px] text-screen-label">No targets yet.</p>
+                )}
+            </div>
+        </div>
+    );
+};

@@ -54,8 +54,7 @@ import { EnvelopeSection } from '../components/EnvelopeSection';
 import { FilterSection } from '../components/FilterSection';
 import { LayerStack } from '../components/LayerStack';
 import { LfoSection } from '../components/LfoSection';
-import { MacroMatrixEditor } from '../components/MacroMatrixEditor';
-import { MacroStrip } from '../components/MacroStrip';
+import { MacroRig } from '../components/MacroRig';
 import { ModulationSection } from '../components/ModulationSection';
 import { NoiseSection } from '../components/NoiseSection';
 import { OscillatorSection } from '../components/OscillatorSection';
@@ -795,30 +794,28 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                             className="daw-groove-x h-0.5 @min-[56rem]/editor:daw-groove-y @min-[56rem]/editor:-mx-px @min-[56rem]/editor:h-auto"
                         />
 
-                        <Stack as="aside" aria-label="Macro rig" gap={2} className="min-w-0">
+                        <Stack as="aside" aria-label="Macro rig" gap={2.5} className="min-w-0">
                             <h3 className="sr-only">Macro rig</h3>
-                            <Stack gap={2.5}>
-                                <XYPad
-                                    name="Motion and Bright pad"
-                                    description="Pointer control. The Brightness and Motion knobs set the same values."
-                                    key={`${deviceId}:${patchOwner}`}
-                                    xValue={macroGesture.macros[0]}
-                                    yValue={macroGesture.macros[1]}
-                                    xLabel="Bright"
-                                    yLabel="Motion"
-                                    onGestureStart={macroGesture.start}
-                                    onPointerChange={macroGesture.move}
-                                    onGestureEnd={() => macroGesture.commit(claimMacroGestureWrite)}
-                                    onGestureCancel={macroGesture.cancel}
-                                />
-                                <MacroStrip
-                                    compact
-                                    values={macroGesture.macros}
-                                    onChange={setMacro}
-                                    revealKey={modified}
-                                />
-                                <MacroMatrixEditor mappings={patch.macroMappings} onChange={setMacroMappings} />
-                            </Stack>
+                            <XYPad
+                                name="Motion and Bright pad"
+                                description="Pointer control. The Brightness and Motion knobs set the same values."
+                                key={`${deviceId}:${patchOwner}`}
+                                xValue={macroGesture.macros[0]}
+                                yValue={macroGesture.macros[1]}
+                                xLabel="Bright"
+                                yLabel="Motion"
+                                onGestureStart={macroGesture.start}
+                                onPointerChange={macroGesture.move}
+                                onGestureEnd={() => macroGesture.commit(claimMacroGestureWrite)}
+                                onGestureCancel={macroGesture.cancel}
+                            />
+                            <MacroRig
+                                macros={macroGesture.macros}
+                                mappings={patch.macroMappings}
+                                onMacroChange={setMacro}
+                                onMappingsChange={setMacroMappings}
+                                revealKey={modified}
+                            />
                         </Stack>
                     </div>
                 </div>

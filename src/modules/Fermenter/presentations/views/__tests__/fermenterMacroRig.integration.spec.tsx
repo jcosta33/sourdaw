@@ -1,0 +1,151 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
+import {
+    configureAutomergeStoragePort,
+    flushAutomergeStorageWrites,
+} from '#/infra/store/storage/createAutomergeStorage';
+import { resolveEligibleDeviceWriteTarget, trackStore } from '#/modules/Arrangement/stores';
+import {
+    clampDeviceParameterValue,
+    createTrack,
+    getArrangementHandlers,
+    persistDevicePatch,
+} from '#/modules/Arrangement/useCases';
+import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
+import { clearUndoHistory } from '#/modules/Command/useCases';
+import {
+    createCrdtDoc,
+    getCrdtDoc,
+    registerCrdtStorageRuntime,
+    removeCrdtDoc,
+    resetCrdtProjectAuthority,
+} from '#/modules/CrdtDocument/useCases';
+import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
+import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
+
+import { DEFAULT_PATCH } from '../../../models/FermenterPatch';
+import { fromFermenterDeviceState } from '../../../models/FermenterPatchState';
+import { fermenterStore, getFermenterState } from '../../../stores/fermenterStore';
+import { fermenterDependenciesHolder, setFermenterDependencies } from '../../../useCases/fermenterDependencies';
+import { fermenterPatchBatcher } from '../../../useCases/fermenterParamBridge/fermenterParamBatcher';
+import { getFermenterHandlers } from '../../../useCases/getFermenterHandlers';
+import { FermenterPanel } from '../FermenterPanel';
+
+const DEVICE = 'fermenter-macro-rig';
+
+describe('Fermenter macro rig writes', () => {
+    let originalScrollIntoView: PropertyDescriptor | undefined;
+
+    beforeEach(async () => {
+        originalScrollIntoView = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollIntoView');
+        Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+            configurable: true,
+            writable: true,
+            value: vi.fn(),
+        });
+        fillCommandRegisteredPorts();
+        fillCrdtDocumentRegisteredPorts();
+        setProjectIdentityTransitionDependencies({ leaveCollaborationSession: async () => undefined });
+        const transition = runProjectLoadTransaction();
+        expect(await transition.prepare()).toBe(true);
+        expect(transition.activate()).toBe(true);
+        configureAutomergeStoragePort(null);
+        resetCrdtProjectAuthority('Fermenter macro rig');
+        removeCrdtDoc('root');
+        createCrdtDoc('root');
+        registerCrdtStorageRuntime();
+        clearHandlerRegistry();
+        registerHandlerMap(getArrangementHandlers());
+        registerHandlerMap(getFermenterHandlers());
+        clearUndoHistory();
+        projectStore.set({ ...defaultProjectStoreState, loading: false });
+        trackStore.set({
+            tracks: [
+                {
+                    ...createTrack({ id: 'track', name: 'Track', kind: 'midi' }),
+                    devices: [
+                        { id: DEVICE, type: 'fermenter', name: 'Fermenter', bypassed: false, parameterValues: {} },
+                        { id: 'other', type: 'fermenter', name: 'Other', bypassed: false, parameterValues: {} },
+                    ],
+                },
+            ],
+            selectedTrackId: 'track',
+            ghostClips: [],
+        });
+        fermenterStore.set({});
+        setFermenterDependencies({
+            clampDeviceParameterValue,
+            persistDevicePatch,
+            resolveEligibleDeviceWriteTarget,
+            updateDeviceParam: vi.fn(),
+            getAllTracks: () => trackStore.value?.tracks ?? [],
+        });
+        flushAutomergeStorageWrites();
+    });
+    afterEach(() => {
+        cleanup();
+        vi.restoreAllMocks();
+        if (originalScrollIntoView) {
+            Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', originalScrollIntoView);
+        } else {
+            Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+        }
+        fermenterPatchBatcher.cancel(DEVICE);
+        fermenterPatchBatcher.cancel('other');
+        clearHandlerRegistry();
+        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+        flushAutomergeStorageWrites();
+        removeCrdtDoc('root');
+        configureAutomergeStoragePort(null);
+        fermenterStore.set({});
+        fermenterDependenciesHolder.current = null;
+    });
+
+    function renderPanel() {
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        render(
+            <QueryClientProvider client={client}>
+                <FermenterPanel deviceId={DEVICE} />
+            </QueryClientProvider>
+        );
+    }
+
+    function savedPatch() {
+        const document = getCrdtDoc<{
+            tracks: { tracks: Array<{ devices: Array<{ id: string; deviceState?: unknown }> }> };
+        }>('root');
+        const device = document?.tracks.tracks.flatMap((track) => track.devices).find(({ id }) => id === DEVICE);
+        return fromFermenterDeviceState(device?.deviceState);
+    }
+
+    it('saves a typed depth, a changed curve and a removed target with the macro applied', async () => {
+        renderPanel();
+        const macros = [...getFermenterState(DEVICE).patch.macros];
+        fireEvent.click(screen.getByRole('button', { name: 'Space' }));
+
+        fireEvent.change(screen.getByRole('textbox', { name: 'Depth' }), { target: { value: '+20%' } });
+        fireEvent.blur(screen.getByRole('textbox', { name: 'Depth' }));
+
+        await waitFor(() => {
+            expect(savedPatch()?.macroMappings?.[4]?.targets[0]?.depth).toBe(0.2);
+        });
+        // Space rests at the middle, so its target sits on the mapping's centre.
+        expect(getFermenterState(DEVICE).patch.reverbMix).toBeCloseTo(0.35, 9);
+        expect(getFermenterState(DEVICE).patch.macros).toEqual(macros);
+
+        fireEvent.change(screen.getByRole('combobox', { name: 'Curve' }), { target: { value: 'exponential' } });
+        await waitFor(() => {
+            expect(savedPatch()?.macroMappings?.[4]?.targets[0]?.curve).toBe('exponential');
+        });
+
+        fireEvent.click(screen.getByRole('button', { name: 'Remove Reverb' }));
+        await waitFor(() => {
+            expect(savedPatch()?.macroMappings?.[4]?.targets).toEqual([]);
+        });
+        expect(savedPatch()?.macroMappings?.[0]).toEqual(DEFAULT_PATCH.macroMappings?.[0]);
+    });
+});
