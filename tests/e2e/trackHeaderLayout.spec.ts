@@ -575,16 +575,16 @@ async function checkControlInteractions(page: Page, app: FrameLocator, audio: Lo
     await expect(trackControl(midi, 'mute')).toHaveAccessibleName(`Mute ${MIDI_NAME}`);
     await page.keyboard.press('Space');
     await expect(mute).toHaveAccessibleName(`Mute ${AUDIO_NAME}`);
-    await solo.click();
-    await expect(solo).toHaveAccessibleName(`Unsolo ${AUDIO_NAME}`);
-    await expect(trackControl(midi, 'solo')).toHaveAccessibleName(`Solo ${MIDI_NAME}`);
-    await solo.click();
-    await expect(solo).toHaveAccessibleName(`Solo ${AUDIO_NAME}`);
+    // Before any click: a key the mouse has focused leaves Space to the transport.
     await solo.focus();
     await page.keyboard.press('Space');
     await expect(solo).toHaveAccessibleName(`Unsolo ${AUDIO_NAME}`);
     await expect(trackControl(midi, 'solo')).toHaveAccessibleName(`Solo ${MIDI_NAME}`);
     await page.keyboard.press('Space');
+    await expect(solo).toHaveAccessibleName(`Solo ${AUDIO_NAME}`);
+    await solo.click();
+    await expect(solo).toHaveAccessibleName(`Unsolo ${AUDIO_NAME}`);
+    await solo.click();
     await expect(solo).toHaveAccessibleName(`Solo ${AUDIO_NAME}`);
 
     // The menu opens on the row from the keyboard and hands focus back when it closes.
@@ -1019,6 +1019,61 @@ for (const scale of [100, 125]) {
         }
     });
 }
+
+test('a finger tap presses no row key that the tap itself would draw', async ({ page }) => {
+    const app = await boot(page, 100);
+    await addTrack(page, app, 'Audio', AUDIO_NAME);
+    await addTrack(page, app, 'Audio', ABOVE_NAME);
+    const audio = trackRow(app, AUDIO_NAME);
+    const other = trackRow(app, ABOVE_NAME);
+    const grid = app.getByRole('grid', { name: 'Track list', exact: true });
+    const arm = trackControl(audio, 'arm');
+    const session = await page.context().newCDPSession(page);
+
+    for (const selected of [false, true]) {
+        await (selected ? audio : other).click({ position: { x: 8, y: 8 } });
+        await leaveTrackList(app);
+        await audio.hover({ position: { x: 4, y: 8 } });
+        const place = await arm.boundingBox();
+        if (!place) {
+            throw new Error('the pointed-at row draws no Arm key');
+        }
+        await pointAway(app);
+        await expect(audio).toHaveAttribute('aria-selected', String(selected));
+        await expectDrawnKey(arm, false, 'Arm is away before the tap');
+        await audio.evaluate((row) => {
+            row.removeAttribute('data-tapped');
+            row.addEventListener('click', () => row.setAttribute('data-tapped', 'true'), {
+                capture: true,
+                once: true,
+            });
+        });
+
+        await session.send('Input.synthesizeTapGesture', {
+            x: place.x + place.width / 2,
+            y: place.y + place.height / 2,
+            gestureSourceType: 'touch',
+        });
+
+        await expect(audio).toHaveAttribute('data-tapped', 'true');
+        await expect(audio).toHaveAttribute('aria-selected', 'true');
+        await expectDrawnKey(arm, false, 'the tap draws no Arm key');
+        await expect(app.getByRole('menu')).toHaveCount(0);
+        await expectDrawnKey(trackControl(audio, 'more'), true, 'the selected row draws More after a tap');
+        // Chrome's mouse events after a tap bring no mouse pointer event, so the list stays marked.
+        await expect(grid).toHaveAttribute('data-touch-pointer');
+
+        await audio.hover({ position: { x: 4, y: 8 } });
+        await expect(grid).not.toHaveAttribute('data-touch-pointer');
+        await expect(arm).toHaveAccessibleName(`Arm ${AUDIO_NAME}`);
+        await expect(trackControl(audio, 'monitor')).toHaveAccessibleName(`Input monitoring for ${AUDIO_NAME}: Auto`);
+        await expectDrawnKey(arm, true, 'the mouse draws Arm again');
+        await arm.click();
+        await expect(arm).toHaveAccessibleName(`Disarm ${AUDIO_NAME}`);
+        await arm.click();
+        await expect(arm).toHaveAccessibleName(`Arm ${AUDIO_NAME}`);
+    }
+});
 
 for (const scale of [100, 125]) {
     test(`a muted, hidden folder three deep stays inside the narrowest column at ${scale}%`, async ({ page }) => {

@@ -658,10 +658,16 @@
         box-shadow: var(--track-row-light);
     }
 
-    /* A tap would leave a hover on the row, so only a pointer that can hover has one. */
+    /* A tap would leave a hover on the row, so only a pointer that can hover has one. Where that
+     * pointer's device also takes a finger, `TrackListView` marks the list while touch is in use: no
+     * hover below draws on a marked list, and what a row draws without hover draws there too. */
     @media (hover: hover) {
         .track-row-ground:hover {
             background: var(--color-surface-raised);
+        }
+
+        :where([data-touch-pointer]) .track-row-ground:hover {
+            background: var(--color-surface-panel);
         }
     }
 
@@ -709,9 +715,11 @@
     }
 
     /* Keyboard focus anywhere in the row draws them. A click leaves no `:focus-visible` behind, so it
-     * does not pin them open; typing in the name field does not count. */
+     * does not pin them open; typing in the name field does not count. A row selected on a list marked
+     * by touch draws More the same way. */
     .track-row-ground:has(:focus-visible:not(input)) .track-row-slot[data-rest],
-    [role='row']:focus-visible .track-row-ground .track-row-slot[data-rest] {
+    [role='row']:focus-visible .track-row-ground .track-row-slot[data-rest],
+    :where([data-touch-pointer]) .track-row-ground[data-selected] .track-row-slot[data-more] {
         width: 1.25rem;
         margin-left: 0.25rem;
         overflow: visible;
@@ -719,7 +727,7 @@
     }
 
     @media (hover: hover) {
-        .track-row-ground:hover .track-row-slot[data-rest] {
+        .track-row-ground:hover:not(:where([data-touch-pointer] *)) .track-row-slot[data-rest] {
             width: 1.25rem;
             margin-left: 0.25rem;
             overflow: visible;
@@ -812,6 +820,11 @@
     .track-row-channel[data-selected]:not(:has(input, :is([data-rest] button, [data-track-key]):focus-visible)) {
         --track-name-min: 0px;
     }
+}
+
+:where([data-touch-pointer])
+    .track-row-channel[data-selected]:not(:has(input, :is([data-rest] button, [data-track-key]):focus-visible)) {
+    --track-name-min: 0px;
 }
 
 /* A key has side borders only in forced colours, where one that is not drawn must give them up. The row is
@@ -947,7 +960,10 @@
     .track-row-channel:is([data-selected], [role='row']:focus-visible *):not(
             :has(input, :is([data-rest] button, [data-track-key]):focus-visible)
         )
-        [data-track-key][data-lit='false'] {
+        [data-track-key][data-lit='false'],
+    :where([data-touch-pointer])
+        .track-row-channel[data-selected]:not(:has(input, :is([data-rest] button, [data-track-key]):focus-visible))
+        [data-more] {
         width: 1.25rem;
         margin-left: 0.25rem;
         border-inline-width: var(--track-key-edge, 0px);
@@ -956,7 +972,9 @@
     }
 
     @media (hover: hover) {
-        .track-row-channel:hover:not(:has(input, :is([data-rest] button, [data-track-key]):focus-visible))
+        .track-row-channel:hover:not(:where([data-touch-pointer] *)):not(
+                :has(input, :is([data-rest] button, [data-track-key]):focus-visible)
+            )
             [data-track-key][data-lit='false'] {
             width: 1.25rem;
             margin-left: 0.25rem;
@@ -1033,12 +1051,13 @@
     }
 
     .track-row-folder:has(:focus-visible) .track-row-count,
-    [role='row']:focus-visible .track-row-folder .track-row-count {
+    [role='row']:focus-visible .track-row-folder .track-row-count,
+    :where([data-touch-pointer]) .track-row-folder[data-selected] .track-row-count {
         display: none;
     }
 
     @media (hover: hover) {
-        .track-row-folder:hover .track-row-count {
+        .track-row-folder:hover:not(:where([data-touch-pointer] *)) .track-row-count {
             display: none;
         }
     }

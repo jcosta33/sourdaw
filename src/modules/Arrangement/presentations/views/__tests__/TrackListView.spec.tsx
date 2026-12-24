@@ -1070,6 +1070,32 @@ describe('TrackListView', () => {
         expect(rows[0]!.matches(drop.selector)).toBe(true);
     });
 
+    it.each(['mouse', 'pen'])(
+        'marks the rows from a touch press until a %s moves over or enters them',
+        (pointerType) => {
+            renderWithTooltip(<TrackListView />);
+            const grid = screen.getByRole('grid', { name: 'Track list' });
+            const row = screen.getByTestId('track-t2');
+            const touch = () => fireEvent.pointerDown(row, { pointerType: 'touch' });
+            expect(grid).not.toHaveAttribute('data-touch-pointer');
+
+            touch();
+            expect(grid).toHaveAttribute('data-touch-pointer');
+
+            fireEvent.pointerMove(row, { pointerType: 'touch' });
+            fireEvent.pointerEnter(grid, { pointerType: 'touch' });
+            touch();
+            expect(grid).toHaveAttribute('data-touch-pointer');
+
+            fireEvent.pointerMove(row, { pointerType });
+            expect(grid).not.toHaveAttribute('data-touch-pointer');
+
+            touch();
+            fireEvent.pointerEnter(grid, { pointerType });
+            expect(grid).not.toHaveAttribute('data-touch-pointer');
+        }
+    );
+
     it('cycles track height on the height button click', async () => {
         const { setTrackHeight } = await import('#/modules/Preferences/useCases');
         renderWithTooltip(<TrackListView />);

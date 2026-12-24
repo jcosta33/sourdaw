@@ -61,6 +61,54 @@ describe('track row rules in main.css', () => {
         }
     });
 
+    // A selector laid out over several lines reads the same as one on a single line.
+    const flat = (selector: string): string => selector.replace(/\s+/gu, ' ').replace(/\( | \)/gu, (at) => at.trim());
+
+    it('keeps everything a hovered row draws or resizes off a list last used by touch', () => {
+        const hovering = stylesheetRules().filter(
+            (rule) =>
+                rule.conditional.includes(HOVER_QUERY) &&
+                rule.selector.includes('.track-row-') &&
+                rule.selector.includes(':hover')
+        );
+        const resting = stylesheetRules().find((rule) => rule.selector === '.track-row-ground');
+        const restingGround = resting?.declarations.filter(({ property }) => property === 'background');
+        // The hover ground keeps its own selector, so the marked list puts the resting ground back over it.
+        const putBack = ':where([data-touch-pointer]) .track-row-ground:hover';
+
+        expect(restingGround).toHaveLength(1);
+        expect(hovering.find((rule) => rule.selector === putBack)?.declarations).toEqual(restingGround);
+        const others = hovering.filter(
+            (rule) => rule.selector !== putBack && rule.selector !== '.track-row-ground:hover'
+        );
+        expect(others.length).toBeGreaterThan(0);
+        for (const rule of others) {
+            expect(flat(rule.selector)).toContain(':not(:where([data-touch-pointer] *))');
+        }
+    });
+
+    it('draws on a list last used by touch what it draws where the pointer cannot hover', () => {
+        const NO_HOVER_QUERY = '@media (hover: none)';
+        const rules = stylesheetRules();
+        const withoutHover = rules.filter(
+            (rule) => rule.conditional.includes(NO_HOVER_QUERY) && rule.selector.includes('.track-row-')
+        );
+
+        expect(withoutHover.length).toBeGreaterThan(0);
+        for (const rule of withoutHover) {
+            const elsewhere = rule.conditional.filter((query) => query !== NO_HOVER_QUERY);
+            const marked = rules.filter(
+                (candidate) =>
+                    candidate.conditional.join() === elsewhere.join() &&
+                    flat(candidate.selector).includes(`:where([data-touch-pointer]) ${flat(rule.selector)}`)
+            );
+            expect(
+                marked.flatMap((candidate) => candidate.declarations),
+                rule.selector
+            ).toEqual(expect.arrayContaining([...rule.declarations]));
+        }
+    });
+
     it('holds the colour strip within the two lightness tokens, keeping hue and chroma', () => {
         const background = rulesNaming('.track-row-strip').flatMap((rule) =>
             rule.declarations.filter(({ property }) => property === 'background').map(({ value }) => value)
