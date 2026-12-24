@@ -174,6 +174,15 @@ describe('slider rail contrast (WCAG 1.4.11)', () => {
         );
     });
 
+    // Darker grounds light's sliders also lie on: Crust's window, and the control strip, which runs from the inset
+    // colour to the well. Dark's line touches its slot, so only light is read against these.
+    it.each(['--color-surface-inset', '--color-surface-well', '--surface-deep'])(
+        'should keep the light slot line at 3:1 or more against %s',
+        (surface) => {
+            expect(themedContrast('light', '--color-slider-line', surface)).toBeGreaterThanOrEqual(3);
+        }
+    );
+
     it.each(darkFills)('should keep the %s fill at 3:1 or more against the dark slot', (hue) => {
         expect(themedContrast('dark', `--color-control-fill-${hue}`, '--color-slider-slot')).toBeGreaterThanOrEqual(3);
     });

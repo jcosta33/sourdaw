@@ -99,6 +99,8 @@ describe('TransportControls', () => {
         const glyph = stop.querySelector('svg');
 
         expect(stop).toHaveAccessibleName('Stop');
+        // 24px, the size of the latches beside it.
+        expect(stop).toHaveClass('size-6');
         // No colour of its own at rest, so it takes the key's label colour in every state.
         expect(glyph).toHaveClass('size-[11.3px]', 'forced-colors:text-[ButtonText]');
         expect(glyph).not.toHaveClass('text-text-primary');
