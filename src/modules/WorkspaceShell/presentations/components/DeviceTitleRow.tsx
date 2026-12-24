@@ -108,12 +108,13 @@ export function DeviceTitleRow({
                 </div>
                 <Button
                     variant="ghost"
-                    size="icon-sm"
-                    className="pointer-events-auto ml-2.5 self-center @max-[640px]/device-window:ml-auto"
+                    size="icon-panel"
+                    // The margins put the key midway above the row's line and leave the slots where they are.
+                    className="pointer-events-auto mb-px ml-2 self-center @max-[640px]/device-window:ml-auto"
                     onClick={onDismiss}
                     aria-label={`Close ${label}`}
                 >
-                    <X className="size-3.5" />
+                    <X />
                 </Button>
             </div>
         </Row>

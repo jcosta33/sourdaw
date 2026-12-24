@@ -172,6 +172,16 @@ describe('FloatingDevicePanel device window row', () => {
         );
     });
 
+    it('draws Close as the 28px panel key with a 15px cross', () => {
+        openEditor();
+        const close = screen.getByRole('button', { name: 'Close Gluten' });
+
+        expect(close).toHaveAttribute('data-size', 'icon-panel');
+        expect(close).toHaveClass('size-7', 'mb-px', 'ml-2', 'self-center');
+        expect(close).toHaveClass("[&_svg:not([class*='size-'])]:size-[15px]");
+        expect(close.querySelector('svg')?.getAttribute('class')).not.toMatch(/(^|\s)size-/u);
+    });
+
     it('lets the pointer through a slot group and gives it to the controls and Close', () => {
         openEditor();
         const presetRoot = screen.getByRole('button', { name: 'Previous preset' }).parentElement;
