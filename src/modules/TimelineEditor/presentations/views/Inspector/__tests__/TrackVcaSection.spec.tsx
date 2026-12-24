@@ -1,7 +1,7 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import { trackStore, type Track as ProjectTrack } from '#/modules/Arrangement/stores';
+import { trackStore } from '#/modules/Arrangement/stores';
 
 import { TrackVcaSection } from '../TrackVcaSection';
 
@@ -107,11 +107,11 @@ describe('TrackVcaSection', () => {
         vi.clearAllMocks();
         mockExecuteUserAppAction.mockResolvedValue(undefined);
         mockExecuteUserAppActionBatch.mockResolvedValue(undefined);
-        trackStore.set({ tracks: [mockTrack as ProjectTrack], selectedTrackId: null, ghostClips: [] });
+        trackStore.set({ tracks: [mockTrack], selectedTrackId: null, ghostClips: [] });
     });
 
     const setTracks = (tracks: Track[]): void => {
-        trackStore.set({ tracks: tracks as ProjectTrack[], selectedTrackId: null, ghostClips: [] });
+        trackStore.set({ tracks, selectedTrackId: null, ghostClips: [] });
     };
 
     it('returns null for master tracks', () => {

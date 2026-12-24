@@ -101,7 +101,7 @@ describe('VcaChannelStrip', () => {
 
     it('renders color, name, VCA label, mute/solo, unity fader with dB readout, and empty assigned list', () => {
         const vca = makeTrack();
-        trackStore.set({ tracks: [vca as ProjectTrack], selectedTrackId: null, ghostClips: [] });
+        trackStore.set({ tracks: [vca], selectedTrackId: null, ghostClips: [] });
 
         const { container } = renderWithTooltip(<VcaChannelStrip track={vca} isSelected={false} widthClass="w-28" />);
 
@@ -149,7 +149,7 @@ describe('VcaChannelStrip', () => {
 
     it('supports inline rename, mute/solo toggles, and minimal context menu without Arm or VCA assignment', async () => {
         const vca = makeTrack();
-        trackStore.set({ tracks: [vca as ProjectTrack], selectedTrackId: null, ghostClips: [] });
+        trackStore.set({ tracks: [vca], selectedTrackId: null, ghostClips: [] });
 
         renderWithTooltip(<VcaChannelStrip track={vca} isSelected={false} widthClass="w-28" />);
 
@@ -191,7 +191,7 @@ describe('VcaChannelStrip', () => {
 
     it('resets VCA gain to unity (1.0) from the gain value context menu', async () => {
         const vca = makeTrack({ gain: 0.5 });
-        trackStore.set({ tracks: [vca as ProjectTrack], selectedTrackId: null, ghostClips: [] });
+        trackStore.set({ tracks: [vca], selectedTrackId: null, ghostClips: [] });
 
         renderWithTooltip(<VcaChannelStrip track={vca} isSelected={false} widthClass="w-28" />);
 

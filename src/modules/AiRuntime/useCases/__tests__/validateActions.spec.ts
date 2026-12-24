@@ -148,7 +148,7 @@ describe('validateActions', () => {
         { type: 'setTrackVca', payload: { trackId: 'track-1', vcaTrackId: 'vca-1', expectedVcaTrackId: null } },
         { type: 'addChordEvent', payload: { beat: 0, root: 0, quality: 'major', eventId: 'chord-1' } },
     ] as const)('should reject payloads outside the initiating contract for $type', (action) => {
-        expect(validateActions([action] as unknown as RuntimeAction[])).toEqual([]);
+        expect(validateActions([action])).toEqual([]);
         expect(mockLogger.warn).toHaveBeenCalledWith(`Command-owned payload fields rejected for action ${action.type}`);
 
         const allowedKeys: readonly string[] = RUNTIME_ACTION_OVERRIDE_PAYLOAD_KEYS[action.type];

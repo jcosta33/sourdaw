@@ -962,7 +962,7 @@ describe('ExpandedChannelStrip', () => {
     it('assigns the track to a canonical VCA track and creates a new one from the context menu', () => {
         const vcaTrack = { ...mockTrack, id: 'vca-1', name: 'Drums VCA', kind: 'vca' as const, gain: 1 };
         trackStore.set({
-            tracks: [mockTrack as ProjectTrack, vcaTrack as ProjectTrack],
+            tracks: [mockTrack, vcaTrack],
             selectedTrackId: null,
             ghostClips: [],
         });
@@ -970,10 +970,13 @@ describe('ExpandedChannelStrip', () => {
 
         openContextMenu();
         fireEvent.click(screen.getByRole('menuitem', { name: 'Drums VCA' }));
-        expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
-            type: 'setTrackVca',
-            payload: { trackId: 'track-1', vcaTrackId: 'vca-1', expectedVcaTrackId: null },
-        });
+        expect(mocks.executeUserAppAction).toHaveBeenCalledWith(
+            {
+                type: 'setTrackVca',
+                payload: { trackId: 'track-1', vcaTrackId: 'vca-1', expectedVcaTrackId: null },
+            },
+            { shouldExecute: expect.any(Function) }
+        );
 
         openContextMenu();
         fireEvent.click(screen.getByRole('menuitem', { name: '+ New VCA Track' }));
