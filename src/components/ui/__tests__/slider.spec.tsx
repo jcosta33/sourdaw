@@ -13,6 +13,18 @@ describe('Slider', () => {
         expect(screen.getByRole('slider', { name: 'Level' })).toBeInTheDocument();
     });
 
+    it('rings the cap under the pointer, and more strongly under keyboard focus', () => {
+        render(<Slider min={0} max={100} aria-label="Level" />);
+        const cap = screen.getByRole('slider', { name: 'Level' }).querySelector('span');
+
+        expect(cap).toHaveClass(
+            'group-hover/thumb:ring-2',
+            'group-hover/thumb:ring-accent-cyan/25',
+            'group-focus-visible/thumb:ring-2',
+            'group-focus-visible/thumb:ring-ring'
+        );
+    });
+
     it('should call onValueChange when value updates from controlled props', () => {
         const onValueChange = vi.fn();
         const { rerender } = render(

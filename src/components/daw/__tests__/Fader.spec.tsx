@@ -224,6 +224,17 @@ describe('Fader', () => {
             expect(screen.getByRole('slider')).not.toHaveAttribute('aria-valuetext');
         });
 
+        // The root is as wide as its caller makes it, which is often nothing, so the ring is the cap's.
+        it('should draw the keyboard focus ring on the cap and only there', () => {
+            const { container } = render(<Fader value={0} onChange={vi.fn()} />);
+            const slider = screen.getByRole('slider');
+            const face = container.querySelector('[data-role="fader-cap"] > div');
+
+            expect(face).toHaveClass('group-focus-visible:ring-2', 'group-focus-visible:ring-ring');
+            expect(slider).toHaveClass('group', 'outline-none');
+            expect(slider.className).not.toContain('ring');
+        });
+
         it('should be reachable by keyboard focus', () => {
             render(<Fader value={0} onChange={vi.fn()} />);
             const slider = screen.getByRole('slider');

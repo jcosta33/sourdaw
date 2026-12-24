@@ -47,7 +47,8 @@ export function LatchButton({
     let keyClassName: string;
     let labelClassName: string;
     if (variant === 'primary') {
-        keyClassName = 'bg-primary daw-brass active:daw-brass-pressed data-[active=true]:daw-brass-pressed';
+        keyClassName =
+            'bg-primary daw-brass hover:daw-brass-hover active:daw-brass-pressed data-[active=true]:daw-brass-pressed';
         labelClassName = 'text-primary-foreground';
     } else if (active) {
         keyClassName = cn('daw-key-on', ON_LIGHTS[variant]);
@@ -66,7 +67,7 @@ export function LatchButton({
                 // Base structure & smooth DAW transitions
                 'relative inline-flex items-center justify-center font-medium select-none overflow-hidden cursor-pointer',
                 'transition-[color,background-color,border-color,box-shadow] duration-fast easing-press',
-                'focus:outline-none focus-visible:ring-1 focus-visible:ring-ring',
+                'focus:outline-none focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring',
                 'disabled:opacity-50 disabled:pointer-events-none',
 
                 // Hardware layout size

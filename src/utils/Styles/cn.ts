@@ -11,7 +11,15 @@ const mergeClasses = extendTailwindMerge<'token-font-size'>({
             animate: ['pulse-slow', 'shimmer'],
             ease: ['press', 'release', 'panel', 'snap'],
             radius: ['micro', 'round'],
-            shadow: ['elevation-flush', 'elevation-raised', 'elevation-inset', 'elevation-floating', 'elevation-modal'],
+            shadow: [
+                'elevation-flush',
+                'elevation-raised',
+                'elevation-inset',
+                'elevation-floating',
+                'elevation-modal',
+                'recess',
+                'seam',
+            ],
             spacing: ['track-height', 'transport-height', 'sidebar-width', 'inspector-width'],
         },
         classGroups: {

@@ -39,6 +39,16 @@ describe('DawPluginChip', () => {
         expect(chip.className).not.toContain('text-white');
     });
 
+    it.each([false, true])("draws the latch's keyboard focus ring (active=%s)", (active) => {
+        render(<DawPluginChip active={active}>Edit</DawPluginChip>);
+
+        expect(screen.getByRole('button', { name: 'Edit' })).toHaveClass(
+            'focus:outline-none',
+            'focus-visible:ring-1',
+            'focus-visible:ring-ring'
+        );
+    });
+
     it('reports a pressed state only when the caller declares one', () => {
         render(
             <>

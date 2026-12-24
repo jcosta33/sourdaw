@@ -3,6 +3,8 @@ import { join, relative, resolve, sep } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { primaryUse } from '../testing/primaryUse';
+
 // Brass is the fill of the primary action. Anything that is on or selected uses `lit`, and a hover
 // or a secondary action uses the text colours.
 const filesAllowedToUsePrimary = [
@@ -15,52 +17,24 @@ const filesAllowedToUsePrimary = [
     'styles/main.css',
 ];
 
-const utilities = [
-    'accent',
-    'bg',
-    'border(?:-(?:[trblxyse]|bs|be))?',
-    'caret',
-    'decoration',
-    'divide',
-    'drop-shadow',
-    'fill',
-    'from',
-    'inset-ring',
-    'inset-shadow',
-    'outline',
-    'placeholder',
-    'ring',
-    'ring-offset',
-    'shadow',
-    'stroke',
-    'text',
-    'text-shadow',
-    'to',
-    'via',
-].join('|');
-
-// A variant (`focus:`), an opacity (`/10`) and either `!` sit outside the matched utility name. A
-// script reads the token by its quoted name; the theme's own CSS declarations are unquoted.
-const primaryUse = new RegExp(
-    [
-        `(?<![\\w-])(?:${utilities})-primary(?:-foreground)?(?![\\w-])`,
-        `\\(--color-primary(?:-foreground)?(?![\\w-])`,
-        `['"\`]--color-primary(?:-foreground)?['"\`]`,
-    ].join('|'),
-    'u'
-);
+const brassUtilities = ['daw-brass', 'daw-brass-hover', 'daw-brass-pressed'];
 
 const sourceRoot = resolve(process.cwd(), 'src');
 
 // Classes and canvas colours live in presentation code, so the other TypeScript files are not read.
 const presentationSource = /\.(?:tsx|css)$|(?:^|\/)(?:presentations|components|styles)\/.*\.ts$/u;
 
+// Specs and the helpers that read styles for them name these utilities and draw nothing.
+function isTestCode(path: string): boolean {
+    return path.split('/').includes('__tests__') || path.startsWith('styles/testing/');
+}
+
 function listPresentationSources(): string[] {
     const files = readdirSync(sourceRoot, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile());
     const sourcePaths = files.map((file) =>
         relative(sourceRoot, join(file.parentPath, file.name)).split(sep).join('/')
     );
-    return sourcePaths.filter((path) => presentationSource.test(path) && !path.split('/').includes('__tests__'));
+    return sourcePaths.filter((path) => presentationSource.test(path) && !isTestCode(path));
 }
 
 describe('primary colour use', () => {
@@ -75,6 +49,9 @@ describe('primary colour use', () => {
         'data-[active=true]:[&>span]:text-primary-foreground',
         'bg-[var(--color-primary)]',
         'bg-(--color-primary)',
+        'daw-brass',
+        'hover:daw-brass-hover',
+        'data-[active=true]:daw-brass-pressed',
     ])('reads %s as a use of primary', (className) => {
         expect(primaryUse.test(`className="${className}"`)).toBe(true);
     });
@@ -86,19 +63,25 @@ describe('primary colour use', () => {
         }
     );
 
-    it.each(['text-text-primary', 'text-accent-primary', 'hover:bg-lit/10', '--color-primary: #cf9d58;'])(
-        'does not read %s as a use of primary',
-        (text) => {
-            expect(primaryUse.test(text)).toBe(false);
+    it.each([
+        'text-text-primary',
+        'text-accent-primary',
+        'hover:bg-lit/10',
+        '--color-primary: #cf9d58;',
+        'bg-[var(--color-brass-top)]',
+    ])('does not read %s as a use of primary', (text) => {
+        expect(primaryUse.test(text)).toBe(false);
+    });
+
+    it('lets only the brass utilities use primary in main.css', () => {
+        let others = readFileSync(join(sourceRoot, 'styles/main.css'), 'utf8');
+        for (const utility of brassUtilities) {
+            const brass = new RegExp(`@utility ${utility} \\{[\\s\\S]*?\\n\\}`, 'u').exec(others)?.[0] ?? '';
+            expect(brass).toMatch(primaryUse);
+            others = others.replace(brass, '');
         }
-    );
 
-    it('lets only the brass utility use primary in main.css', () => {
-        const mainStyles = readFileSync(join(sourceRoot, 'styles/main.css'), 'utf8');
-        const brass = /@utility daw-brass \{[\s\S]*?\n\}/u.exec(mainStyles)?.[0] ?? '';
-
-        expect(brass).toMatch(primaryUse);
-        expect(mainStyles.replace(brass, '')).not.toMatch(primaryUse);
+        expect(others).not.toMatch(primaryUse);
     });
 
     it('keeps primary to the button and the listed skip links and error screen', () => {

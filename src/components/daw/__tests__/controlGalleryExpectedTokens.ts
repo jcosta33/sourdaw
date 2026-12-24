@@ -115,6 +115,21 @@ export const EXPECTED_GALLERY_TOKENS: readonly ExpectedGalleryToken[] = [
     },
     { name: '--inset-tint-top', darkValue: 'transparent', lightValue: 'rgba(255, 249, 242, 0.02)' },
     { name: '--inset-tint-bottom', darkValue: 'transparent', lightValue: 'rgba(255, 249, 242, 0.008)' },
+    { name: '--color-recess-floor', darkValue: '#0b0a09', lightValue: '#e0d8cf' },
+    {
+        name: '--shadow-recess',
+        darkValue:
+            'inset 0 1.5px 0.5px #020202, inset 0 0 4px rgb(0 0 0 / 0.3), 0 -0.5px 0 rgb(0 0 0 / 0.25),\n        0 0.5px 0 rgb(255 238 214 / 0.016)',
+        lightValue:
+            'inset 0 1.55px 0.5px rgba(58, 44, 30, 0.35), inset 0 1.2px 0 rgba(58, 44, 30, 0.3),\n        0 -0.5px 0 rgba(58, 44, 30, 0.16), 0 0.5px 0 rgba(255, 253, 249, 0.48)',
+    },
+    {
+        name: '--shadow-seam',
+        darkValue: 'inset 0 0 0 1px #060505, 0 0.5px 0 rgb(255 238 214 / 0.016)',
+        lightValue: 'inset 0 0 0 1px rgba(58, 44, 30, 0.22), 0 0.5px 0 rgba(255, 253, 249, 0.48)',
+    },
+    { name: '--color-choice', darkValue: '#f0ece7', lightValue: '#171411' },
+    { name: '--color-choice-idle', darkValue: '#88837d', lightValue: '#6c635b' },
     { name: '--color-meter-safe', darkValue: '#5f9c74', lightValue: '#337447' },
     { name: '--color-meter-hot', darkValue: '#cda75a', lightValue: '#806018' },
     { name: '--color-meter-clip', darkValue: '#c4574a', lightValue: '#983c32' },
