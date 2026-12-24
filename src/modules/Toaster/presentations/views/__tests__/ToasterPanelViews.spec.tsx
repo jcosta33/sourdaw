@@ -212,6 +212,22 @@ describe('Toaster views', () => {
         expect(screen.getByRole('button', { name: 'Stop' })).toHaveAttribute('aria-pressed', 'true');
     });
 
+    it.each([-1, 16, 20])('shows no step number while step index %i is outside a 16-step pattern', (currentStep) => {
+        renderPanel();
+
+        act(() => writeRecord({ isPlaying: true, currentStep }));
+
+        expect(screen.getByTestId('toaster-step-readout')).toHaveTextContent('Step—');
+    });
+
+    it('shows no step number when there is no active pattern', () => {
+        renderPanel();
+
+        act(() => updateKit(DEVICE_ID, { patterns: [] }));
+
+        expect(screen.getByTestId('toaster-step-readout')).toHaveTextContent('Step—');
+    });
+
     it.each([
         ['Hit', 'decay'],
         ['Tone', 'tone'],

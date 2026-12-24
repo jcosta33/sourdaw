@@ -19,13 +19,14 @@ const LIVE_ONLY_HINT =
     'Play sounds the pattern live only. To timeline writes it to the arrangement for export and native playback.';
 
 // The playhead moves on every step, so only this readout and the grid subscribe to it.
-function StepReadout({ deviceId }: { deviceId: string }): ReactElement {
+function StepReadout({ deviceId, stepCount }: { deviceId: string; stepCount: number }): ReactElement {
     const currentStep = useToasterPlayhead(deviceId);
+    const isInPattern = currentStep >= 0 && currentStep < stepCount;
     return (
         <Row align="baseline" className="shrink-0 gap-1.5" data-testid="toaster-step-readout">
             <span className="text-[11px] text-text-tertiary">Step</span>
             <span className="w-[18px] text-right font-mono text-xs text-text-primary tabular-nums">
-                {currentStep + 1}
+                {isInPattern ? currentStep + 1 : '—'}
             </span>
         </Row>
     );
@@ -47,6 +48,8 @@ function MessageLine({ panel }: PanelSectionProps): ReactElement {
 
 function SequenceTools({ panel }: PanelSectionProps): ReactElement {
     const isPlaying = panel.state.isPlaying;
+    const pattern = panel.activePattern;
+    const stepCount = pattern ? pattern.stepsPerBar * pattern.bars : 0;
     return (
         <Row align="center" className="min-h-7 flex-wrap gap-2.5">
             <Button
@@ -66,7 +69,7 @@ function SequenceTools({ panel }: PanelSectionProps): ReactElement {
             </Button>
             <PatternPicker panel={panel} />
             <MessageLine panel={panel} />
-            <StepReadout deviceId={panel.deviceId} />
+            <StepReadout deviceId={panel.deviceId} stepCount={stepCount} />
             <Button
                 type="button"
                 size="panel"
