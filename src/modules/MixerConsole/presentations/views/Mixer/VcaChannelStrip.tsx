@@ -17,7 +17,7 @@ import { useTracks } from '../../hooks/useTracks';
 import { ChannelStripContextMenu } from './expandedChannelStrip/ChannelStripContextMenu';
 import { ChannelStripHeader } from './expandedChannelStrip/ChannelStripHeader';
 import { ChannelValueMenus } from './expandedChannelStrip/ChannelValueMenu';
-import { useChannelValueMenus } from './expandedChannelStrip/useChannelValueMenu';
+import { type ChannelValueMenuController, useChannelValueMenus } from './expandedChannelStrip/useChannelValueMenu';
 import { getHiddenChannelClass } from './HiddenChannelBadge';
 
 type MixerMenu = { x: number; y: number } | null;
@@ -82,46 +82,49 @@ const VcaMuteSoloRow = ({
     </Row>
 );
 
-const VcaFaderSection = ({
+function VcaFaderSection({
     track,
     actions,
-    gainMenu,
+    menu,
 }: {
     track: Track;
     actions: ReturnType<typeof useChannelStripActions>;
-    gainMenu: ReturnType<typeof useChannelValueMenus>['gain'];
-}): ReactElement => (
-    <Stack align="center" gap={1} className="w-full py-1">
-        <div
-            ref={gainMenu.controlRef}
-            role="presentation"
-            className="shrink-0"
-            data-testid={`channel-gain-${track.id}`}
-            onPointerUp={actions.releaseGainAutomation}
-            onKeyUp={actions.releaseGainAutomation}
-            onContextMenu={gainMenu.onControlContextMenu}
-            onKeyDown={gainMenu.onControlKeyDown}
-        >
-            <Fader
-                value={actions.displayGain}
-                onChange={(value, isTransient) => {
-                    gainMenu.invalidate();
-                    actions.setGain(value, isTransient);
-                }}
-                min={0}
-                max={FADER_MAX_GAIN}
-                valueScale="gain"
-                unityValue={1}
-                step={0.01}
-                fineStep={0.001}
-                defaultValue={1}
-                height={100}
-                aria-label={`${track.name} gain`}
-            />
-        </div>
-        <MixerStripValue>{formatGainDb(actions.displayGain)} dB</MixerStripValue>
-    </Stack>
-);
+    menu: ChannelValueMenuController;
+}): ReactElement {
+    const { controlRef, onControlContextMenu, onControlKeyDown, invalidate } = menu;
+    return (
+        <Stack align="center" gap={1} className="w-full py-1">
+            <div
+                ref={controlRef}
+                role="presentation"
+                className="shrink-0"
+                data-testid={`channel-gain-${track.id}`}
+                onPointerUp={actions.releaseGainAutomation}
+                onKeyUp={actions.releaseGainAutomation}
+                onContextMenu={onControlContextMenu}
+                onKeyDown={onControlKeyDown}
+            >
+                <Fader
+                    value={actions.displayGain}
+                    onChange={(value, isTransient) => {
+                        invalidate();
+                        actions.setGain(value, isTransient);
+                    }}
+                    min={0}
+                    max={FADER_MAX_GAIN}
+                    valueScale="gain"
+                    unityValue={1}
+                    step={0.01}
+                    fineStep={0.001}
+                    defaultValue={1}
+                    height={100}
+                    aria-label={`${track.name} gain`}
+                />
+            </div>
+            <MixerStripValue>{formatGainDb(actions.displayGain)} dB</MixerStripValue>
+        </Stack>
+    );
+}
 
 const VcaAssignedTracksList = ({
     trackId,
@@ -218,7 +221,7 @@ export const VcaChannelStrip = ({
                 setIsRenaming={setIsRenaming}
             />
             <VcaMuteSoloRow track={track} actions={actions} />
-            <VcaFaderSection track={track} actions={actions} gainMenu={valueMenus.gain} />
+            <VcaFaderSection track={track} actions={actions} menu={valueMenus.gain} />
             <VcaAssignedTracksList trackId={track.id} assignedTracks={assignedTracks} />
             {ctxMenu ? (
                 <ChannelStripContextMenu

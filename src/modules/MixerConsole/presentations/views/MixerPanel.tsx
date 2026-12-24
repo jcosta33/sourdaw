@@ -132,7 +132,9 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
                             aria-label="Add VCA track"
                             data-testid="mixer-add-vca"
                             title="Add VCA track"
-                            onClick={() => void executeUserAppAction({ type: 'addTrack', payload: { kind: 'vca' } })}
+                            onClick={() => {
+                                void executeUserAppAction({ type: 'addTrack', payload: { kind: 'vca' } });
+                            }}
                         >
                             <Plus className="size-3" />
                             <span>VCA</span>
