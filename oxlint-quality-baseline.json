@@ -5488,24 +5488,6 @@
             "count": 1
         }
     },
-    "src/modules/Arrangement/handlers/trackAlternative/handleDeleteTrackAlternative.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        }
-    },
-    "src/modules/Arrangement/handlers/trackAlternative/handleRenameTrackAlternative.ts": {
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        }
-    },
-    "src/modules/Arrangement/handlers/trackAlternative/handleSwitchTrackAlternative.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        }
-    },
     "src/modules/Arrangement/handlers/trackAlternative/isPromotableRuntimeClipCollection.ts": {
         "eslint/complexity": {
             "count": 2

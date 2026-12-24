@@ -4,11 +4,14 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { registerProjectLifecycle } from '#/app/registerProjectLifecycle';
+import { createEventBus } from '#/infra/events/createEventBus';
 import {
     configureAutomergeStoragePort,
     createAutomergeStoragePreview,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
+import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
+import { addClip, createTrack, setTrackStoreState } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import { clearUndoHistory, executeAppAction, executeAppActionBatch, redo, undo } from '#/modules/Command/useCases';
 import {
@@ -19,12 +22,24 @@ import {
     midiStore,
 } from '#/modules/MIDI/stores';
 import { getMidiGrooveHandlers, hydrateGrooveTemplates } from '#/modules/MIDI/useCases';
+import {
+    type ConfirmPayload,
+    type NotifyPayload,
+    type PromptPayload,
+    setNotificationEventBus,
+} from '#/utils/Notification/notificationEventBus';
 
 import { defaultProjectStoreState, projectStore } from '../../../../stores/projectStore';
 import { resetModuleStoresToDefault } from '../../helpers/resetModuleStoresToDefault';
 import { initGrooveTemplateDirtyTracking } from '../initGrooveTemplateDirtyTracking';
 
 import type { AppAction } from '#/utils/handlerContract';
+
+type NotificationEvents = {
+    'ui.notify': NotifyPayload;
+    'ui.confirm': ConfirmPayload;
+    'ui.prompt': PromptPayload;
+};
 
 const createAction = {
     type: 'createGrooveTemplate',
@@ -92,10 +107,23 @@ describe('groove template project dirty lifecycle', () => {
             },
         });
         hydrateGrooveTemplates(structuredClone(defaultGrooveTemplateState));
+        setTrackStoreState({
+            ...structuredClone(defaultTrackState),
+            tracks: [createTrack({ id: 'dirty-track', name: 'MIDI', kind: 'midi' })],
+        });
+        addClip({
+            id: 'dirty-clip',
+            trackId: 'dirty-track',
+            startBeat: 0,
+            endBeat: 4,
+            name: 'Dirty clip',
+            type: 'midi',
+        });
         midiStore.set(structuredClone(defaultMidiStoreState));
         flushAutomergeStorageWrites();
         clearHandlerRegistry();
         registerHandlerMap(getMidiGrooveHandlers());
+        setNotificationEventBus(createEventBus<NotificationEvents>());
         clearUndoHistory();
         projectStore.set({ ...structuredClone(defaultProjectStoreState), loading: false, initialized: true });
         unsubscribe = initGrooveTemplateDirtyTracking();
@@ -108,6 +136,7 @@ describe('groove template project dirty lifecycle', () => {
         clearUndoHistory();
         clearHandlerRegistry();
         configureAutomergeStoragePort(null);
+        trackStore.set(structuredClone(defaultTrackState));
     });
 
     it('publishes create, rename, restore-name, delete and restore-delete through real replay', async () => {
@@ -203,7 +232,7 @@ describe('groove template project dirty lifecycle', () => {
                     },
                 },
             })
-        ).rejects.toThrow('diverged');
+        ).rejects.toThrow('changed after the edit this restores');
         expect(getHeads(document)).toEqual(heads);
         expectClean();
     });

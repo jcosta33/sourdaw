@@ -254,6 +254,73 @@ async function resizeTrackList(page: Page, handle: Locator, width: number, scale
     await expect(handle).toHaveAttribute('aria-valuenow', String(width));
 }
 
+async function clickNeutralRowSpace(page: Page, row: Locator): Promise<void> {
+    await row.scrollIntoViewIfNeeded();
+    const rowBox = await row.boundingBox();
+    if (!rowBox) {
+        throw new Error('Track row has no bounds');
+    }
+    const target = await row.evaluate((element) => {
+        const rowRect = element.getBoundingClientRect();
+        const selectEl = element.querySelector('select');
+        const resizeEl = element.querySelector('[role="separator"]');
+        const interactive = [...element.querySelectorAll('select, button, input, [role="separator"], [role="button"]')];
+        const selectRect = selectEl?.getBoundingClientRect() ?? null;
+        const resizeRect = resizeEl?.getBoundingClientRect() ?? null;
+
+        let controlsBottom = rowRect.top;
+        for (const control of element.querySelectorAll('select, button')) {
+            controlsBottom = Math.max(controlsBottom, control.getBoundingClientRect().bottom);
+        }
+
+        const isNeutralPoint = (x: number, y: number): boolean => {
+            if (x < rowRect.left + 2 || x > rowRect.right - 2 || y < rowRect.top + 2 || y > rowRect.bottom - 2) {
+                return false;
+            }
+            if (resizeRect && y >= resizeRect.top - 2) {
+                return false;
+            }
+            const clearOfControls = interactive.every((control) => {
+                const r = control.getBoundingClientRect();
+                return x < r.left - 1 || x > r.right + 1 || y < r.top - 1 || y > r.bottom + 1;
+            });
+            if (!clearOfControls) {
+                return false;
+            }
+            const hit = document.elementFromPoint(x, y);
+            return hit !== null && element.contains(hit) && !interactive.some((control) => control.contains(hit));
+        };
+
+        const candidates: [number, number][] = [];
+        if (resizeRect && resizeRect.top - controlsBottom >= 3) {
+            candidates.push([rowRect.left + rowRect.width / 2, (controlsBottom + resizeRect.top) / 2]);
+        }
+        const startY = selectRect ? Math.ceil(selectRect.bottom) + 3 : Math.ceil(rowRect.top) + 6;
+        const endY = resizeRect ? Math.floor(resizeRect.top) - 3 : Math.floor(rowRect.bottom) - 4;
+        for (let y = startY; y <= endY; y += 3) {
+            for (const x of [rowRect.left + 8, rowRect.left + rowRect.width / 3, rowRect.left + rowRect.width / 2]) {
+                candidates.push([x, y]);
+            }
+        }
+        if (selectRect) {
+            candidates.push(
+                [selectRect.right + 4, (selectRect.top + selectRect.bottom) / 2],
+                [selectRect.left - 4, (selectRect.top + selectRect.bottom) / 2]
+            );
+        }
+
+        const chosen = candidates.find(([x, y]) => isNeutralPoint(x, y));
+        if (!chosen) {
+            throw new Error(`No neutral row point outside interactive controls in ${JSON.stringify(rowRect)}`);
+        }
+        return {
+            relX: (chosen[0] - rowRect.left) / rowRect.width,
+            relY: (chosen[1] - rowRect.top) / rowRect.height,
+        };
+    });
+    await page.mouse.click(rowBox.x + target.relX * rowBox.width, rowBox.y + target.relY * rowBox.height);
+}
+
 async function checkControlInteractions(
     page: Page,
     app: FrameLocator,
@@ -318,8 +385,8 @@ async function checkControlInteractions(
     const nativeSelectOpen = () => input.evaluate((element) => element.matches(':open'));
     await expect.poll(nativeSelectOpen).toBe(true);
     await page.keyboard.press('Escape');
-    // Chromium's popup is outside the document. Click the neutral row edge to dismiss it.
-    await audio.click({ position: { x: 2, y: 8 } });
+    // Chromium's popup is outside the document. Click neutral row space outside the select to dismiss it.
+    await clickNeutralRowSpace(page, audio);
     await expect.poll(nativeSelectOpen).toBe(false);
 
     await variation.focus();
@@ -531,7 +598,7 @@ for (const scale of [100, 125]) {
         await input.focus();
         await page.keyboard.press('r');
         await expect(input).toHaveValue('room-mic');
-        await audio.click({ position: { x: 2, y: 8 } });
+        await clickNeutralRowSpace(page, audio);
         const solo = trackControl(audio, 'solo');
         const midiSolo = trackControl(midi, 'solo');
         const shortSolo = await hitArea(solo);
