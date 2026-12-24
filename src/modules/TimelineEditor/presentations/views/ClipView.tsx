@@ -271,9 +271,10 @@ export const ClipView = (): ReactElement => {
                 ) : null}
                 {selectedTrack.clips.length > 1 ? (
                     // As a flex item with a width, this never shrinks below the smaller of that width and its
-                    // keys: room for one key stays, and short key rows get no blank space. Its shrink factor is so much
-                    // larger than the names' that they lose less than a layout unit before it reaches that floor.
-                    <div className="-my-1 -mr-0.75 ml-1 w-41.25 shrink-[9999] basis-[max-content]">
+                    // keys: room for nearly one of the longest keys stays (the scroller cuts the rest, and focus scrolls
+                    // it into view), and short key rows get no blank space. Its shrink factor is so much larger than the
+                    // names' that they lose less than a layout unit before it reaches that floor.
+                    <div className="-my-1 -mr-0.75 ml-1 w-36 shrink-[9999] basis-[max-content]">
                         {/* In forced colours a key's focus outline reaches 4px out. The padding keeps it inside the
                         clipping box; the margins take it back. Scroll offsets snap to whole pixels, so the sides that
                         meet a scrolled key get one pixel more. */}
