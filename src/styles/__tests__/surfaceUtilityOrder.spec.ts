@@ -25,6 +25,8 @@ const surfaces = [
     ['daw-readout-well', 'recoloured'],
     // The floor and the seam that other parts are built from.
     ['daw-recess', 'recolouredBorderless'],
+    // A device's screen is the recess over its own bed.
+    ['daw-screen', 'recolouredBorderless'],
     ['daw-flush', 'shadowOnly'],
     // Forced colours draw the foot of a selected item; a border colour class on the same element still wins.
     ['daw-forced-on', 'fullyRecoloured'],

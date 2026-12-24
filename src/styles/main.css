@@ -386,6 +386,12 @@
         var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow);
 }
 
+/* A device's screen: the recess over the screen's own bed. */
+@utility daw-screen {
+    @apply daw-recess;
+    background-color: var(--color-screen);
+}
+
 /* A checkbox or radio: a small recess with a flat line round it, so that an empty one can be found. The mark is
  * masked out of a fill so that it follows the theme token. */
 @layer components {
