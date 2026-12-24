@@ -553,6 +553,8 @@ describe('FloatingDevicePanel window edge', () => {
             expect(handle).toHaveClass('focus-visible:ring-1', 'focus-visible:ring-inset', 'focus-visible:ring-ring');
             // Forced colours would paint its transparent border as a bar along the window's edge.
             expect(handle).toHaveClass('forced-colors:border-[Canvas]');
+            // A border in transition there is painted in the text colour, and the line stays when it ends.
+            expect(handle).toHaveClass('transition-colors', 'forced-colors:transition-none');
         }
     );
 });

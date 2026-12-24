@@ -10,7 +10,7 @@ import { GlutenControlReason } from '../components/GlutenControlReason';
 import { GlutenCurve } from '../components/GlutenCurve';
 import { GlutenLevelDot } from '../components/GlutenLevelDot';
 import { formatRatio, formatValue } from '../helpers/formatGlutenValue';
-import { clampToRange, glutenRatioRange } from '../helpers/glutenControlRanges';
+import { clampToRange, type GlutenControlRange, glutenRatioRange } from '../helpers/glutenControlRanges';
 import { gateFor } from '../helpers/glutenPanelGates';
 import { TOPOLOGY_META } from '../helpers/glutenTypeAndStyle';
 
@@ -24,6 +24,7 @@ const CurveKnob = ({
     valueText,
     min,
     max,
+    activeRange,
     step,
     defaultValue,
     gate,
@@ -33,8 +34,14 @@ const CurveKnob = ({
     name: string;
     value: number;
     valueText: string;
+    /**
+     * The widest travel of any compressor type, written as numbers at the call site: the census of knob travel
+     * against the declared parameter range reads them from the source.
+     */
     min: number;
     max: number;
+    /** The narrower travel of the current type, where it has one. */
+    activeRange?: GlutenControlRange;
     step: number;
     defaultValue: number;
     gate: GlutenControlGate;
@@ -47,8 +54,8 @@ const CurveKnob = ({
                 name={name}
                 valueText={valueText}
                 value={value}
-                min={min}
-                max={max}
+                min={activeRange?.min ?? min}
+                max={activeRange?.max ?? max}
                 step={step}
                 defaultValue={defaultValue}
                 disabled={gate.isInert}
@@ -100,8 +107,9 @@ export const GlutenCurveColumn = ({ deviceId, patch }: { deviceId: string; patch
                     name="Ratio"
                     value={ratio}
                     valueText={formatRatio(patch)}
-                    min={ratioRange.min}
-                    max={ratioRange.max}
+                    min={1}
+                    max={20}
+                    activeRange={ratioRange}
                     step={0.5}
                     defaultValue={clampToRange(4, ratioRange)}
                     gate={ratioGate}
