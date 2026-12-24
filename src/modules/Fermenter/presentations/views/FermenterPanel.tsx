@@ -68,6 +68,7 @@ import { SpectrumAnalyzer } from '../components/SpectrumAnalyzer';
 import { WarpSection } from '../components/WarpSection';
 import { XYPad } from '../components/XYPad';
 import { useFermenterActiveVoiceCount } from '../hooks/useFermenterTelemetry';
+import { usePresetFilter } from '../hooks/usePresetFilter';
 
 import { TransformPad } from './TransformPad';
 
@@ -650,6 +651,13 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
         void queryClient.invalidateQueries({ queryKey: USER_PATCHES_QUERY_KEY });
     }
 
+    const presetList = usePresetFilter({
+        presets: FERMENTER_PRESETS,
+        userPatches,
+        currentPresetId,
+        onStepPreset: loadPreset,
+    });
+
     return (
         <Stack className="fermenter-faceplate h-full min-h-0 min-w-0">
             <Row
@@ -834,8 +842,10 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                                 currentPresetId={currentPresetId}
                                 userPatches={userPatches}
                                 presets={FERMENTER_PRESETS}
+                                filter={presetList.filter}
+                                canStep={presetList.canStep}
+                                onStep={presetList.stepPreset}
                                 onLoadPreset={loadPreset}
-                                onStepPreset={loadPreset}
                             />
                             {/* Sits in the heading row, but follows the browser so the first Tab reaches search. */}
                             <Button

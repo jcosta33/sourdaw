@@ -1,11 +1,24 @@
-import { type ComponentProps } from 'react';
-
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
-import { PresetBrowser } from '../PresetBrowser';
+import { usePresetFilter } from '../../hooks/usePresetFilter';
+import { PresetBrowser as FilteredPresetBrowser } from '../PresetBrowser';
 
 type Preset = { id: string; name: string; category: string; tags?: string[] };
+
+type BrowserWithFilterProps = {
+    userPatches: Array<{ id: string; name: string }>;
+    presets: Preset[];
+    currentPresetId: string | null;
+    onLoadPreset: (presetId: string) => void;
+    onStepPreset: (presetId: string) => void;
+};
+
+/** The list with its filter held as the panel holds it. */
+function PresetBrowser({ onStepPreset, ...props }: BrowserWithFilterProps) {
+    const { filter, canStep, stepPreset } = usePresetFilter({ ...props, onStepPreset });
+    return <FilteredPresetBrowser {...props} filter={filter} canStep={canStep} onStep={stepPreset} />;
+}
 
 const FIXTURE_PRESETS: Preset[] = [
     { id: 'p1', name: 'Fermenter — Lead One', category: 'lead', tags: ['analog', 'warm'] },
@@ -14,7 +27,7 @@ const FIXTURE_PRESETS: Preset[] = [
     { id: 'p4', name: 'Fermenter — Lead FM', category: 'lead', tags: ['fm'] },
 ];
 
-function defaultProps(overrides: Partial<ComponentProps<typeof PresetBrowser>> = {}) {
+function defaultProps(overrides: Partial<BrowserWithFilterProps> = {}): BrowserWithFilterProps {
     return {
         userPatches: [{ id: 'u1', name: 'My Patch' }],
         presets: FIXTURE_PRESETS,
