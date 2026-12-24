@@ -26,23 +26,52 @@ function createHost(name: string): HTMLElement {
     return host;
 }
 
-/** The panel inside a window row, which is where its own window draws it. */
+/** The panel inside a device window, whose row and tab slot it draws into. */
 function renderInWindow(): Hosts {
     const hosts = { preset: createHost('preset'), actions: createHost('actions'), tabs: createHost('tabs') };
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
         <QueryClientProvider client={client}>
             <DevicePanelHeaderProvider hosts={hosts}>
-                <FermenterPanel deviceId={DEVICE_ID} />
+                <div role="dialog" aria-label="Fermenter">
+                    <FermenterPanel deviceId={DEVICE_ID} />
+                </div>
             </DevicePanelHeaderProvider>
         </QueryClientProvider>
     );
     return hosts;
 }
 
-/** jsdom lays nothing out, so the width the panel measures is given to it. A window's borders take 2px. */
-function setWindowWidth(width: number): void {
-    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(width - 2);
+const windowSize = { width: 0, height: 0 };
+const resizeCallbacks = new Map<ResizeObserver, ResizeObserverCallback>();
+
+class ControlledResizeObserver implements ResizeObserver {
+    constructor(private readonly callback: ResizeObserverCallback) {}
+    observe(): void {
+        resizeCallbacks.set(this, this.callback);
+    }
+    unobserve(): void {}
+    disconnect(): void {
+        resizeCallbacks.delete(this);
+    }
+}
+
+/** jsdom lays nothing out, so the size the panel measures is given to it, and the observers are told. */
+function setWindowSize(width: number, height = 656): void {
+    Object.assign(windowSize, { width, height });
+    act(() => {
+        for (const [observer, callback] of resizeCallbacks) {
+            callback([], observer);
+        }
+    });
+}
+
+function editor(): HTMLElement {
+    return screen.getByRole('region', { name: 'Fermenter editor controls' });
+}
+
+function tab(name: string): HTMLElement {
+    return screen.getByRole('tab', { name });
 }
 
 function button(name: string): HTMLElement {
@@ -72,9 +101,15 @@ describe('the Fermenter patch row', () => {
         fermenterStore.set({});
         // jsdom has no scrolling; opening the preset list scrolls it into view.
         Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() });
+        Object.assign(windowSize, { width: 0, height: 0 });
+        resizeCallbacks.clear();
+        vi.stubGlobal('ResizeObserver', ControlledResizeObserver);
+        vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(() => windowSize.width);
+        vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(() => windowSize.height);
     });
 
     afterEach(() => {
+        vi.unstubAllGlobals();
         vi.restoreAllMocks();
         document.body.replaceChildren();
     });
@@ -198,7 +233,7 @@ describe('the Fermenter patch row', () => {
 
     describe('the Modified state', () => {
         it.each([900, 1200])('is written out after the keys in a %ipx window', (width) => {
-            setWindowWidth(width);
+            setWindowSize(width);
             const hosts = renderInWindow();
 
             modifyPatch();
@@ -208,7 +243,7 @@ describe('the Fermenter patch row', () => {
         });
 
         it.each([899, 660, 480])('marks the preset slot and stays readable in a %ipx window', (width) => {
-            setWindowWidth(width);
+            setWindowSize(width);
             const hosts = renderInWindow();
             expect(screen.queryByText('Modified')).not.toBeInTheDocument();
 
@@ -219,13 +254,95 @@ describe('the Fermenter patch row', () => {
         });
     });
 
-    describe('the voice count and meters', () => {
-        function editor(): HTMLElement {
-            return screen.getByRole('region', { name: 'Fermenter editor controls' });
+    describe('the tab row', () => {
+        function tabList(): HTMLElement {
+            return screen.getByRole('tablist', { name: 'Fermenter sections' });
         }
 
+        function follows(first: HTMLElement, second: HTMLElement): boolean {
+            return Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
+        }
+
+        it('opens the scrolling content of a 239px window and leaves the tab slot empty', () => {
+            setWindowSize(1200, 239);
+            const hosts = renderInWindow();
+
+            expect(within(editor()).getByRole('tablist')).toBe(tabList());
+            expect(editor().firstElementChild).toContainElement(tabList());
+            expect(hosts.tabs).toBeEmptyDOMElement();
+        });
+
+        it("stays in the window's tab slot from 240px up", () => {
+            setWindowSize(1200, 240);
+            const hosts = renderInWindow();
+
+            expect(within(hosts.tabs).getByRole('tablist')).toBe(tabList());
+            expect(within(editor()).queryByRole('tablist')).not.toBeInTheDocument();
+        });
+
+        it('comes before the readouts, and they before the content, in a narrow and low window', () => {
+            setWindowSize(320, 160);
+            renderInWindow();
+
+            const meter = within(editor()).getByRole('meter', { name: 'Right output level' });
+
+            expect(follows(tabList(), meter)).toBe(true);
+            expect(follows(meter, screen.getByRole('tabpanel'))).toBe(true);
+        });
+
+        it('keeps the chosen tab, the scroll and the open list as the window crosses 240px both ways', () => {
+            const hosts = renderInWindow();
+            fireEvent.click(tab('Filter'));
+            fireEvent.click(button('Presets'));
+            const search = screen.getByRole('textbox', { name: 'Search presets' });
+            fireEvent.change(search, { target: { value: 'rye' } });
+            const scroller = editor();
+            scroller.scrollTop = 40;
+
+            for (const height of [239, 240]) {
+                setWindowSize(1200, height);
+
+                expect(tab('Filter')).toHaveAttribute('aria-selected', 'true');
+                expect(screen.getAllByRole('tablist')).toHaveLength(1);
+                expect(editor()).toBe(scroller);
+                expect(scroller.scrollTop).toBe(40);
+                expect(screen.getByRole('textbox', { name: 'Search presets' })).toBe(search);
+                expect(search).toHaveValue('rye');
+            }
+            expect(within(hosts.tabs).getByRole('tablist')).toBeInTheDocument();
+        });
+
+        it('keeps focus on a tab when the window shrinks past 240px and grows again', () => {
+            renderInWindow();
+            fireEvent.click(tab('Filter'));
+            act(() => tab('Filter').focus());
+
+            setWindowSize(1200, 239);
+            expect(within(editor()).getByRole('tab', { name: 'Filter' })).toHaveFocus();
+
+            setWindowSize(1200, 240);
+            expect(tab('Filter')).toHaveFocus();
+            expect(within(editor()).queryByRole('tab')).not.toBeInTheDocument();
+        });
+
+        it('stays where it is drawn without a window, whatever the size', () => {
+            Object.assign(windowSize, { width: 100, height: 100 });
+            const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+            render(
+                <QueryClientProvider client={client}>
+                    <FermenterPanel deviceId={DEVICE_ID} />
+                </QueryClientProvider>
+            );
+
+            expect(within(editor()).queryByRole('tablist')).not.toBeInTheDocument();
+            expect(tabList()).toBeInTheDocument();
+        });
+    });
+
+    describe('the voice count and meters', () => {
         it.each([640, 1200])('end the tab row in a %ipx window', (width) => {
-            setWindowWidth(width);
+            setWindowSize(width);
             const hosts = renderInWindow();
 
             expect(within(hosts.tabs).getByRole('meter', { name: 'Right output level' })).toBeInTheDocument();
@@ -235,7 +352,7 @@ describe('the Fermenter patch row', () => {
         });
 
         it.each([639, 320])('open the scrolling content in a %ipx window', (width) => {
-            setWindowWidth(width);
+            setWindowSize(width);
             const hosts = renderInWindow();
 
             expect(within(editor()).getByRole('meter', { name: 'Right output level' })).toBeInTheDocument();
