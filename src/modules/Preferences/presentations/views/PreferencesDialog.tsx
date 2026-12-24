@@ -44,6 +44,9 @@ const PAGE_TAB_CLASS_NAMES = {
     idle: 'text-choice-idle hover:bg-surface-raised/60 hover:text-text-primary',
 } as const;
 
+// Button's own classes hide the outline, so the row's has to be turned back on.
+const PAGE_FOCUS_CLASS_NAME = `${FOCUS_ROW_CLASS_NAME} focus-visible:ring-0 focus-visible:outline-solid`;
+
 type NavItem = {
     id: PreferencesSection;
     label: string;
@@ -111,9 +114,7 @@ export const PreferencesDialog = ({ open, onClose, requestedSection }: Preferenc
                                     aria-current={section === item.id ? 'page' : undefined}
                                     className={cn(
                                         'flex items-center justify-start gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors',
-                                        FOCUS_ROW_CLASS_NAME,
-                                        // Button's own classes hide the outline, so the row's has to be turned back on.
-                                        'focus-visible:ring-0 focus-visible:outline-solid',
+                                        PAGE_FOCUS_CLASS_NAME,
                                         section === item.id ? PAGE_TAB_CLASS_NAMES.selected : PAGE_TAB_CLASS_NAMES.idle
                                     )}
                                     onClick={() => setSection(item.id)}
