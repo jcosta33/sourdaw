@@ -85,6 +85,7 @@ const guardedPayloadContractCases = [
             { trackId: 'track-1', newIndex: 1.5 },
             { trackId: 'track-1', newIndex: Number.NaN },
             { trackId: 'track-1', newIndex: Number.POSITIVE_INFINITY },
+            { trackId: 'track-1', newIndex: 0, expectedIndex: 0 },
             { trackId: 'track-1', newIndex: 0, extra: true },
         ],
     }),
