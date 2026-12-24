@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
 
-import { AUDIO_MOD_TARGET_NAMES, WARP_MODE_NAMES } from '../../../models/FermenterPatch';
+import { AUDIO_MOD_TARGET_NAMES, FERMENTER_PARAMS, WARP_MODE_NAMES } from '../../../models/FermenterPatch';
 import { WarpSection } from '../WarpSection';
 
 // The suite's tooltip stub prints every reason at rest; these cases are about when it shows.
@@ -231,6 +231,55 @@ describe('Warp and audio-rate modulation controls', () => {
         expect(knob('Warp amount')).toHaveAttribute('aria-valuetext', '42.1%');
         expect(screen.getByText('18%')).toBeInTheDocument();
         expect(knob('Audio-rate modulation depth')).toHaveAttribute('aria-valuetext', '18.1%');
+    });
+
+    // Neither the rate nor the amount has a declared step, so each knob's step is stated here.
+    it.each([
+        ['Warp amount', 'warpAmount', 0.42, 0.43],
+        ['Audio-rate modulation rate', 'audioModRate', 1100, 1101],
+        ['Audio-rate modulation depth', 'audioModDepth', 0.18, 0.19],
+    ] as const)('gives %s the range and default of its parameter', (name, key, value, stepped) => {
+        const definition = FERMENTER_PARAMS.find((param) => param.id === key);
+        const { onParam } = renderSection({ warpMode: 1, audioModTarget: 1, [key]: value });
+        const slider = knob(name);
+
+        expect(slider).toHaveAttribute('aria-valuemin', String(definition?.min));
+        expect(slider).toHaveAttribute('aria-valuemax', String(definition?.max));
+        fireEvent.keyDown(slider, { key: 'ArrowUp' });
+        expect(onParam).toHaveBeenLastCalledWith(key, stepped);
+        fireEvent.doubleClick(slider);
+        expect(onParam).toHaveBeenLastCalledWith(key, definition?.default);
+    });
+
+    it.each([1, 2, 3, 4, 5, 6])('leaves Amount bright for warp mode %s', (warpMode) => {
+        renderSection({ warpMode });
+
+        expectReason('Warp amount', null);
+    });
+
+    it.each([0, 1, 2, 3, 4, 5, 6])('chooses exactly one warp mode key for a stored mode of %s', (warpMode) => {
+        renderSection({ warpMode });
+
+        expect(warpKeys().getAllByRole('button', { pressed: true })).toEqual([
+            warpKeys().getByRole('button', { name: WARP_MODE_NAMES[warpMode] }),
+        ]);
+    });
+
+    it.each([0, 1, 2, 3])('chooses exactly one target key for a stored target of %s', (audioModTarget) => {
+        renderSection({ audioModTarget });
+
+        expect(targetKeys().getAllByRole('button', { pressed: true })).toEqual([
+            targetKeys().getByRole('button', { name: AUDIO_MOD_TARGET_NAMES[audioModTarget] }),
+        ]);
+    });
+
+    // 0.29 times 100 is just under 29.
+    it('rounds a percentage to the nearest one, printed and spoken', () => {
+        renderSection({ warpMode: 1, audioModTarget: 1, warpAmount: 0.29, audioModDepth: 0.29 });
+
+        expect(screen.getAllByText('29%')).toHaveLength(2);
+        expect(knob('Warp amount')).toHaveAttribute('aria-valuetext', '29%');
+        expect(knob('Audio-rate modulation depth')).toHaveAttribute('aria-valuetext', '29%');
     });
 
     it('prints amount and depth as percentages under their names', () => {

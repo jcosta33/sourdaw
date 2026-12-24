@@ -37,8 +37,18 @@ import {
     type PromptPayload,
 } from '#/utils/Notification/notificationEventBus';
 
-import { DEFAULT_PATCH, type FermenterPatch } from '../../../models/FermenterPatch';
-import { fromFermenterDeviceState, toFermenterDeviceState } from '../../../models/FermenterPatchState';
+import {
+    AUDIO_MOD_TARGET_NAMES,
+    DEFAULT_PATCH,
+    ENGINE_NAMES,
+    type FermenterPatch,
+    WARP_MODE_NAMES,
+} from '../../../models/FermenterPatch';
+import {
+    fromFermenterDeviceState,
+    readFermenterPatchFromProjectDevice,
+    toFermenterDeviceState,
+} from '../../../models/FermenterPatchState';
 import { fermenterStore, getFermenterState } from '../../../stores/fermenterStore';
 import { fermenterDependenciesHolder, setFermenterDependencies } from '../../../useCases/fermenterDependencies';
 import { fermenterPatchBatcher } from '../../../useCases/fermenterParamBridge/fermenterParamBatcher';
@@ -131,7 +141,7 @@ describe('Fermenter engine row', () => {
         fermenterDependenciesHolder.current = null;
     });
 
-    function seedProjectPatch(patch: FermenterPatch) {
+    function seedProjectPatch(patch: FermenterPatch, parameterValues: Record<string, number> = {}) {
         trackStore.set({
             tracks: [
                 {
@@ -142,7 +152,7 @@ describe('Fermenter engine row', () => {
                             type: 'fermenter',
                             name: 'Fermenter',
                             bypassed: false,
-                            parameterValues: {},
+                            parameterValues,
                             deviceState: toFermenterDeviceState(patch),
                         },
                     ],
@@ -286,23 +296,122 @@ describe('Fermenter engine row', () => {
         expect(screen.queryByText('Patch settings may differ from individual layers')).not.toBeInTheDocument();
     });
 
-    it.each([
-        ['Analog', 1],
-        ['FM', 2],
-        ['String', 3],
-        ['Granular', 4],
-        ['Additive', 5],
-        ['Sampler', 6],
-    ])('selects the %s engine from its key', async (name, index) => {
+    /** The project's patch as it sounds: the saved snapshot under the parameter writes beside it. */
+    function readAudiblePatch(): FermenterPatch {
+        const device = trackStore.value?.tracks[0]?.devices[0];
+        if (!device) {
+            throw new Error('Expected the seeded Fermenter device');
+        }
+        return readFermenterPatchFromProjectDevice(device);
+    }
+
+    it('selects every engine from its key, Wavetable among them', async () => {
+        // A chosen engine is recorded in the snapshot and as a parameter value.
+        seedProjectPatch({ ...DEFAULT_PATCH, oscEngine: 1 }, { oscEngine: 1 });
         renderPanel();
 
-        fireEvent.click(engineKey(name));
+        for (const [index, name] of ENGINE_NAMES.entries()) {
+            fireEvent.click(engineKey(name));
 
-        // An Engine choice is a parameter write, so project truth holds it beside the patch.
-        await waitFor(() => expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues.oscEngine).toBe(index));
-        expect(getFermenterState(DEVICE).patch.oscEngine).toBe(index);
-        expect(engineKey(name)).toHaveAttribute('aria-pressed', 'true');
-        expect(engineKey('Wavetable')).toHaveAttribute('aria-pressed', 'false');
+            // An Engine choice is a parameter write, so project truth holds it beside the patch.
+            await waitFor(() => expect(readAudiblePatch().oscEngine, name).toBe(index));
+            expect(getFermenterState(DEVICE).patch.oscEngine, name).toBe(index);
+            expect(engineKey(name)).toHaveAttribute('aria-pressed', 'true');
+        }
+    });
+
+    it('selects every one of four layers from its key', async () => {
+        seedProjectPatch({ ...DEFAULT_PATCH, numLayers: 4, activeLayer: 1 });
+        renderPanel();
+
+        for (const index of [0, 1, 2, 3]) {
+            fireEvent.click(layerKey(index + 1));
+
+            await waitFor(() => expect(readAudiblePatch().activeLayer).toBe(index));
+            expect(layerKey(index + 1)).toHaveAttribute('aria-pressed', 'true');
+        }
+    });
+
+    it.each([
+        [1, 0],
+        [2, 1],
+        [4, 1],
+    ])('says whether layer settings may differ with a layer count of %s', (numLayers, lines) => {
+        seedProjectPatch({ ...DEFAULT_PATCH, numLayers });
+        renderPanel();
+
+        expect(screen.queryAllByText('Patch settings may differ from individual layers')).toHaveLength(lines);
+    });
+
+    it('keeps an unused layer key in the tab order', () => {
+        renderPanel();
+
+        expect(layerKey(2)).toHaveAttribute('aria-disabled', 'true');
+        expect(layerKey(2).tabIndex).toBe(0);
+    });
+
+    it('names both headings and every group of the row and the warp section', () => {
+        renderPanel();
+
+        for (const name of ['Warp', 'Audio-rate modulation']) {
+            expect(screen.getByRole('heading', { level: 3, name })).toBeInTheDocument();
+        }
+        for (const name of [
+            'Oscillator edit context',
+            'Layer',
+            'Oscillator engine',
+            'Warp mode',
+            'Audio-rate target',
+        ]) {
+            expect(screen.getByRole('group', { name })).toBeInTheDocument();
+        }
+    });
+
+    const SEEDED_WARP = { warpMode: 5, warpAmount: 0.31, audioModTarget: 2, audioModRate: 700, audioModDepth: 0.62 };
+
+    function readWarp(): typeof SEEDED_WARP {
+        const { warpMode, warpAmount, audioModTarget, audioModRate, audioModDepth } = readAudiblePatch();
+        return { warpMode, warpAmount, audioModTarget, audioModRate, audioModDepth };
+    }
+
+    function slider(name: string) {
+        return screen.getByRole('slider', { name });
+    }
+
+    it('shows each warp knob its own stored value', () => {
+        seedProjectPatch({ ...DEFAULT_PATCH, ...SEEDED_WARP });
+        renderPanel();
+
+        expect(slider('Warp amount')).toHaveAttribute('aria-valuenow', '0.31');
+        expect(slider('Audio-rate modulation rate')).toHaveAttribute('aria-valuenow', '700');
+        expect(slider('Audio-rate modulation depth')).toHaveAttribute('aria-valuenow', '0.62');
+    });
+
+    it('writes every warp mode, target and knob to its own project parameter', async () => {
+        seedProjectPatch({ ...DEFAULT_PATCH, ...SEEDED_WARP });
+        renderPanel();
+        let expected = { ...SEEDED_WARP };
+        const writes = async (change: Partial<typeof SEEDED_WARP>, act: () => void): Promise<void> => {
+            expected = { ...expected, ...change };
+            act();
+            await waitFor(() => expect(readWarp()).toEqual(expected));
+        };
+        const pressIn = (group: string, name: string) => () => {
+            fireEvent.click(within(screen.getByRole('group', { name: group })).getByRole('button', { name }));
+        };
+        const stepUp = (name: string) => () => {
+            fireEvent.keyDown(slider(name), { key: 'ArrowUp' });
+        };
+
+        for (const [index, name] of WARP_MODE_NAMES.entries()) {
+            await writes({ warpMode: index }, pressIn('Warp mode', name));
+        }
+        for (const [index, name] of AUDIO_MOD_TARGET_NAMES.entries()) {
+            await writes({ audioModTarget: index }, pressIn('Audio-rate target', name));
+        }
+        await writes({ warpAmount: 0.32 }, stepUp('Warp amount'));
+        await writes({ audioModRate: 701 }, stepUp('Audio-rate modulation rate'));
+        await writes({ audioModDepth: 0.63 }, stepUp('Audio-rate modulation depth'));
     });
 
     it('qualifies the waveform model for each engine and keeps Width on the analog square', () => {

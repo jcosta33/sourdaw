@@ -1,11 +1,13 @@
 /**
- * A layer key while the layer count changes under it, as an undo or a collaborator can change it.
+ * The row's chosen keys, and a layer key while the layer count changes under it, as an undo or a collaborator
+ * can change it.
  */
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
 
+import { ENGINE_NAMES } from '../../../models/FermenterPatch';
 import { EngineRow } from '../EngineRow';
 
 // The suite's tooltip stub renders another tree than the app's; focus is kept or lost by the real one.
@@ -44,6 +46,41 @@ function press(key: HTMLElement): void {
         fireEvent.keyUp(key, { key: name });
     }
 }
+
+describe('the chosen keys', () => {
+    function pressed(group: string): (string | null)[] {
+        const keys = within(screen.getByRole('group', { name: group })).getAllByRole('button', { pressed: true });
+        return keys.map((key) => key.textContent);
+    }
+
+    function renderChosen(activeLayer: number, engine: number) {
+        render(
+            <EngineRow
+                activeLayer={activeLayer}
+                numLayers={4}
+                engine={engine}
+                onLayerChange={vi.fn()}
+                onEngineChange={vi.fn()}
+            />,
+            { wrapper: TooltipProvider }
+        );
+    }
+
+    it.each([0, 1, 2, 3])('are exactly one layer for a chosen layer of %s', (layer) => {
+        renderChosen(layer, 0);
+
+        expect(pressed('Layer')).toEqual([String(layer + 1)]);
+    });
+
+    it.each(ENGINE_NAMES.map((name, engine) => [name, engine] as const))(
+        'are exactly the %s engine when it is chosen',
+        (name, engine) => {
+            renderChosen(0, engine);
+
+            expect(pressed('Oscillator engine')).toEqual([name]);
+        }
+    );
+});
 
 describe('a focused layer key when the layer count changes', () => {
     it('keeps the focus when its layer comes into use, and then chooses it', () => {
