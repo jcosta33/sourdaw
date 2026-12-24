@@ -17,8 +17,8 @@ import { DawSearchInput } from '#/components/daw/DawSearchInput';
 import { Button } from '#/components/ui/button';
 import { Input } from '#/components/ui/input';
 
-import { flatSurface, gradientSurfaces, litKeySurface, textColor, tokenColor } from '../testing/controlSurfaces';
 import { backgroundPaint } from '../testing/backgroundPaint';
+import { flatSurface, gradientSurfaces, litKeySurface, textColor, tokenColor } from '../testing/controlSurfaces';
 import { surfaceBackdrops } from '../testing/surfaceBackdrops';
 import { THEMES } from '../testing/themeTokens';
 

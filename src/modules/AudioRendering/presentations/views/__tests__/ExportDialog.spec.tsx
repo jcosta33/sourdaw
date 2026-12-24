@@ -2988,7 +2988,7 @@ describe('ExportDialog', () => {
         });
 
         fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
-        const track = (await screen.findByRole('progressbar')) as HTMLElement;
+        const track = await screen.findByRole('progressbar');
         expect(track).toHaveClass('daw-recess');
         expect(track.className).not.toMatch(/shadow|gradient/u);
     });
