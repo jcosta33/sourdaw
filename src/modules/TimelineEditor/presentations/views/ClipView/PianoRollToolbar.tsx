@@ -329,7 +329,7 @@ export const PianoRollToolbar = ({
             value={scaleType}
             onChange={(event) => onScaleTypeChange(event.target.value)}
             size="micro"
-            className="max-w-full text-ellipsis"
+            className="min-w-0 max-w-full truncate"
             aria-label="Scale type"
             data-testid="toolbar-scale-type"
         >
