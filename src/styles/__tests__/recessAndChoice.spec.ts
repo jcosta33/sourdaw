@@ -1,0 +1,80 @@
+/**
+ * The shared recess and seam, and the two colours that say which of several is chosen.
+ */
+
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+
+import { compile } from 'tailwindcss';
+import { describe, expect, it } from 'vitest';
+
+import { contrastRatio, readThemeToken, THEMES } from '../testing/themeTokens';
+
+// Where a choice that was not taken lies: a sheet, from its lit top to its base, or a raised header.
+const SHEETS = ['--surface-base', '--surface-default', '--surface-plate-top', '--surface-raised'] as const;
+
+describe('choice colours', () => {
+    it.each(THEMES)('tells the chosen one from the others at 3:1 (%s)', (theme) => {
+        const ratio = contrastRatio(
+            readThemeToken(theme, '--color-choice'),
+            readThemeToken(theme, '--color-choice-idle')
+        );
+
+        expect(ratio).toBeGreaterThanOrEqual(3);
+    });
+
+    it.each(THEMES)('keeps an idle label readable on every ground it lies on (%s)', (theme) => {
+        const idle = readThemeToken(theme, '--color-choice-idle');
+        const grounds = [...SHEETS, '--color-key-hover-bottom'].map((ground) => readThemeToken(theme, ground));
+
+        const short = grounds.filter((ground) => contrastRatio(idle, ground) < 4.5);
+
+        expect(short).toEqual([]);
+    });
+
+    it.each(THEMES)('keeps the chosen label readable on the recess floor (%s)', (theme) => {
+        const ratio = contrastRatio(
+            readThemeToken(theme, '--color-choice'),
+            readThemeToken(theme, '--color-recess-floor')
+        );
+
+        expect(ratio).toBeGreaterThanOrEqual(4.5);
+    });
+});
+
+const stylesDirectory = resolve(process.cwd(), 'src/styles');
+const tailwindStylesheet = resolve(process.cwd(), 'node_modules/tailwindcss/index.css');
+
+const compiler = await compile(readFileSync(resolve(stylesDirectory, 'main.css'), 'utf8'), {
+    base: stylesDirectory,
+    loadStylesheet: (id, base) => {
+        const path = id === 'tailwindcss' ? tailwindStylesheet : resolve(base, id);
+        return Promise.resolve({ path, base: dirname(path), content: readFileSync(path, 'utf8') });
+    },
+});
+const css = compiler.build(['daw-recess', 'daw-flush']);
+
+function bodyOf(utility: string): string {
+    const body = new RegExp(`\\.${utility} \\{([^}]*)\\}`, 'u').exec(css)?.[1];
+    if (body === undefined) {
+        throw new Error(`Tailwind emitted no rule for ${utility}`);
+    }
+    return body;
+}
+
+describe('recess and seam', () => {
+    it.each([
+        ['daw-recess', '--shadow-recess'],
+        ['daw-flush', '--shadow-seam'],
+    ])('draws %s with %s under a Tailwind ring', (utility, token) => {
+        const body = bodyOf(utility);
+
+        expect(body).toContain(`--tw-shadow: var(${token});`);
+        expect(body).toMatch(/box-shadow:[^;]*var\(--tw-ring-shadow, 0 0 #0000\), var\(--tw-shadow\);/u);
+    });
+
+    it('gives the recess its floor and the seam no fill', () => {
+        expect(bodyOf('daw-recess')).toContain('background-color: var(--color-recess-floor);');
+        expect(bodyOf('daw-flush')).not.toContain('background');
+    });
+});

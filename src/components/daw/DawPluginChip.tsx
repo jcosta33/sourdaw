@@ -28,26 +28,26 @@ type DawPluginChipProps = ButtonHTMLAttributes<HTMLButtonElement> & {
     caps?: boolean;
 };
 
-/** A key that is on: the light colour under it, and the label mixed from that light. */
+/** The colour of a lit chip's lamp. The label keeps the normal text colour. */
 const ACTIVE_TONE_CLASS_NAMES: Record<NonNullable<DawPluginChipProps['tone']>, string> = {
-    neutral: '[--key-light:var(--color-lit)] text-text-primary',
-    amber: '[--key-light:var(--color-accent-amber)] text-key-label',
-    cyan: '[--key-light:var(--color-accent-cyan)] text-key-label',
-    peach: '[--key-light:var(--color-accent-peach)] text-key-label',
-    lavender: '[--key-light:var(--color-accent-lavender)] text-key-label',
-    mint: '[--key-light:var(--color-accent-mint)] text-key-label',
-    steel: '[--key-light:var(--color-accent-steel)] text-key-label',
-    danger: '[--key-light:var(--color-state-danger)] text-key-label',
-    rose: '[--key-light:var(--color-accent-rose)] text-key-label',
-    // Indigo is too dark to stay readable at the theme's share of the light.
-    indigo: '[--key-light:var(--color-accent-indigo)] [--key-label-tone:70%] text-key-label',
-    sage: '[--key-light:var(--color-accent-sage)] text-key-label',
-    copper: '[--key-light:var(--color-accent-copper)] text-key-label',
+    neutral: '',
+    amber: 'daw-lamp-tone [--key-light:var(--color-accent-amber)]',
+    cyan: 'daw-lamp-tone [--key-light:var(--color-accent-cyan)]',
+    peach: 'daw-lamp-tone [--key-light:var(--color-accent-peach)]',
+    lavender: 'daw-lamp-tone [--key-light:var(--color-accent-lavender)]',
+    mint: 'daw-lamp-tone [--key-light:var(--color-accent-mint)]',
+    steel: 'daw-lamp-tone [--key-light:var(--color-accent-steel)]',
+    danger: 'daw-lamp-tone [--key-light:var(--color-state-danger)]',
+    rose: 'daw-lamp-tone [--key-light:var(--color-accent-rose)]',
+    indigo: 'daw-lamp-tone [--key-light:var(--color-accent-indigo)]',
+    sage: 'daw-lamp-tone [--key-light:var(--color-accent-sage)]',
+    copper: 'daw-lamp-tone [--key-light:var(--color-accent-copper)]',
 };
 
 const SIZE_CLASS_NAMES: Record<NonNullable<DawPluginChipProps['size']>, string> = {
-    xs: 'min-h-6 px-2 py-0.5',
-    sm: 'min-h-6 px-3 py-1',
+    // A flat key has no border: the pixel one took on each side is in the padding.
+    xs: 'min-h-6 px-[9px] py-[3px]',
+    sm: 'min-h-6 px-[13px] py-[5px]',
 };
 
 const SIZE_FONT_SIZES: Record<NonNullable<DawPluginChipProps['size']>, string> = {
@@ -79,6 +79,27 @@ function isAriaDisabled(value: DawPluginChipProps['aria-disabled']): boolean {
     return value === true || value === 'true';
 }
 
+/** The key and label of a chip, by whether it is on and whether it is one of several. */
+function keyClassNames(active: boolean, radio: boolean, tone: NonNullable<DawPluginChipProps['tone']>): string {
+    if (radio) {
+        return active ? 'daw-key-on text-choice' : 'daw-key text-choice-idle';
+    }
+    return active ? cn('daw-key-on text-text-primary', ACTIVE_TONE_CLASS_NAMES[tone]) : 'daw-key text-text-secondary';
+}
+
+/** A chip that is off answers the pointer, and reads as pressed while held, unless it is inert. */
+function hoverClassNames(active: boolean, inert: boolean, radio: boolean): string {
+    // Hover feedback is a promise that the control will respond, so an inert chip must not make it. Chosen here
+    // rather than with an `aria-disabled:hover:` variant because two variants of the same property resolve by
+    // stylesheet order, not by class-list order, and this has to win.
+    if (active || inert) {
+        return '';
+    }
+    return radio
+        ? 'hover:daw-key-hover active:daw-key-on active:text-choice'
+        : 'hover:daw-key-hover hover:text-text-primary active:daw-key-on active:text-text-primary';
+}
+
 export const DawPluginChip = ({
     active,
     tone = 'neutral',
@@ -92,24 +113,25 @@ export const DawPluginChip = ({
     ...props
 }: DawPluginChipProps): ReactElement => {
     const inert = isAriaDisabled(props['aria-disabled']);
+    // One of several has no lamp and no tone: the pressed shape and the label say which is chosen.
+    const radio = props.role === 'radio';
+
     return (
         <button
             type={type}
             aria-pressed={props.role === 'radio' ? undefined : active}
             style={{ fontSize: SIZE_FONT_SIZES[size], ...style }}
             className={cn(
-                'inline-flex items-center justify-center font-medium transition-[background-color,border-color,color,box-shadow]',
+                'daw-lamp inline-flex items-center justify-center font-medium transition-[background-color,border-color,color,box-shadow]',
                 'disabled:pointer-events-none disabled:opacity-45',
+                // Forced colours drop the ring, so the hidden outline is what shows focus there.
+                'focus:outline-none focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-ring',
                 SIZE_CLASS_NAMES[size],
                 SHAPE_CLASS_NAMES[shape],
                 caps ? 'uppercase tracking-[0.18em]' : '',
-                active ? cn('daw-key-on', ACTIVE_TONE_CLASS_NAMES[tone]) : 'daw-key text-text-secondary',
-                // Hover feedback is a promise that the control will respond, so
-                // an inert chip must not make it. Chosen here rather than with
-                // an `aria-disabled:hover:` variant because two variants of the
-                // same property resolve by stylesheet order, not by class-list
-                // order, and this has to win.
-                !active && !inert ? 'hover:daw-key-hover hover:text-text-primary' : '',
+                // An omitted `active` is a one-shot chip, which draws as one that is off.
+                keyClassNames(active === true, radio, tone),
+                hoverClassNames(active === true, inert, radio),
                 // Not `pointer-events-none`: the reason lives in `title`, and
                 // suppressing pointer events would take the explanation away
                 // with the interactivity.

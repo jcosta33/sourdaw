@@ -71,6 +71,7 @@ export const BounceOptionsDialog = ({
                         <Grid cols={2} gap={2}>
                             <DawChooserCard
                                 compact
+                                selection="pick-one"
                                 title="New Track"
                                 description="Create a fresh audio track"
                                 active={options.destination === 'new-track'}
@@ -78,6 +79,7 @@ export const BounceOptionsDialog = ({
                             />
                             <DawChooserCard
                                 compact
+                                selection="pick-one"
                                 title="Replace"
                                 description="In-place replacement"
                                 active={options.destination === 'replace'}

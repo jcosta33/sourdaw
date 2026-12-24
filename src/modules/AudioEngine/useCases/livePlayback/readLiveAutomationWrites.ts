@@ -54,7 +54,13 @@
  * never reads a type registry — binding one is exactly what this file is for.
  */
 
-import { deriveVcaMultiplier, getVcaGroupsState, type Track } from '#/modules/Arrangement/stores';
+import {
+    deriveVcaMultiplier,
+    findActiveVcaTrack,
+    getVcaGroupsState,
+    trackStore,
+    type Track,
+} from '#/modules/Arrangement/stores';
 import { automationStore } from '#/modules/Automation/stores';
 import { getAutomationLaneCeiling } from '#/modules/Automation/useCases';
 import { DEFAULT_TEMPO_BPM, defaultTransportState, tempoMapStore, transportStore } from '#/modules/Transport/stores';
@@ -77,20 +83,28 @@ const NO_AUTOMATION: LiveAutomationWrites = { entries: [], exclusions: [] };
 
 /** The hosted devices the engine is sounding on one strip, in that strip's chain order. */
 function carriedHostedDevices(track: Track): readonly StripAutomationDeviceEntry[] {
-    return track.devices.flatMap((device) =>
-        device.externalInstanceId !== undefined && isDeviceCarriedByNativeSession(track.id, device.id, 'signal-path')
-            ? [{ deviceId: device.id, deviceType: device.type, externalInstanceId: device.externalInstanceId }]
-            : []
-    );
+    return track.devices.flatMap((device) => {
+        if (
+            device.externalInstanceId !== undefined &&
+            isDeviceCarriedByNativeSession(track.id, device.id, 'signal-path')
+        ) {
+            return [{ deviceId: device.id, deviceType: device.type, externalInstanceId: device.externalInstanceId }];
+        }
+        return [];
+    });
 }
 
 /** The built-ins the engine is sounding on one strip, in that strip's chain order. */
 function carriedBuiltinDevices(track: Track): readonly StripAutomationDeviceEntry[] {
-    return track.devices.flatMap((device) =>
-        nativeBuiltinBody(device.type) !== null && isDeviceCarriedByNativeSession(track.id, device.id, 'signal-path')
-            ? [{ deviceId: device.id, deviceType: device.type }]
-            : []
-    );
+    return track.devices.flatMap((device) => {
+        if (
+            nativeBuiltinBody(device.type) !== null &&
+            isDeviceCarriedByNativeSession(track.id, device.id, 'signal-path')
+        ) {
+            return [{ deviceId: device.id, deviceType: device.type }];
+        }
+        return [];
+    });
 }
 
 export type ReadLiveAutomationWritesInput = Readonly<{
@@ -116,13 +130,23 @@ export function readLiveAutomationWrites(input: ReadLiveAutomationWritesInput): 
     const projectBeatToSeconds = (beat: number): number =>
         projectPpqEndpoints({ startPpq: beat, endPpq: beat, defaultTempo, sampleRate, changes }).startSeconds;
 
+    const projectTracks = trackStore.value?.tracks ?? [];
     const vcaGroups = getVcaGroupsState();
     const vcaMultiplierByTrackId = new Map(
-        stripTracks.map((track): [string, number] => [
-            track.id,
-            deriveVcaMultiplier({ vcaGroupId: track.vcaGroupId, groups: vcaGroups }),
-        ])
+        stripTracks.map((track): [string, number] => {
+            const activeVca = findActiveVcaTrack(track.vcaGroupId, projectTracks);
+            let multiplier = 1;
+            if (!activeVca) {
+                multiplier = deriveVcaMultiplier({
+                    vcaGroupId: track.vcaGroupId,
+                    groups: vcaGroups,
+                    tracks: projectTracks,
+                });
+            }
+            return [track.id, multiplier];
+        })
     );
+    const vcaTracks = projectTracks.filter((track) => track.kind === 'vca' && !track.disabled);
 
     const builtinAutomation = nativeBuiltinAutomation({ source: offlineDeviceParameterLawState, stripTracks });
     const builtin = builtinAutomation.law;
@@ -132,6 +156,7 @@ export function readLiveAutomationWrites(input: ReadLiveAutomationWritesInput): 
 
     const projected = projectLiveAutomationWrites({
         stripTracks,
+        vcaTracks,
         lanes: automationStore.value?.lanes ?? [],
         regionStartSeconds,
         regionEndSeconds,

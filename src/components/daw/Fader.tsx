@@ -32,19 +32,23 @@ type Tone =
     | 'sage'
     | 'copper';
 
+/**
+ * The colour of the cap's line. The default tone keeps the line the cap is made with; another tone is a tint
+ * of white, because the accents themselves fall under 3:1 on the copper.
+ */
 const TONE_CLASS_NAMES: Record<Tone, string> = {
-    neutral: 'bg-cap-pointer',
-    amber: 'bg-[var(--color-accent-amber)]',
-    cyan: 'bg-[var(--color-accent-cyan)]',
-    peach: 'bg-[var(--color-accent-peach)]',
-    lavender: 'bg-[var(--color-accent-lavender)]',
-    mint: 'bg-[var(--color-accent-mint)]',
-    steel: 'bg-[var(--color-accent-steel)]',
-    danger: 'bg-[var(--color-state-danger)]',
-    rose: 'bg-[var(--color-accent-rose)]',
-    indigo: 'bg-[var(--color-accent-indigo)]',
-    sage: 'bg-[var(--color-accent-sage)]',
-    copper: 'bg-[var(--color-accent-copper)]',
+    neutral: '[--fader-line:color-mix(in_srgb,var(--color-cap-pointer)_25%,white)]',
+    amber: '[--fader-line:color-mix(in_srgb,var(--color-accent-amber)_25%,white)]',
+    cyan: '',
+    peach: '[--fader-line:color-mix(in_srgb,var(--color-accent-peach)_25%,white)]',
+    lavender: '[--fader-line:color-mix(in_srgb,var(--color-accent-lavender)_25%,white)]',
+    mint: '[--fader-line:color-mix(in_srgb,var(--color-accent-mint)_25%,white)]',
+    steel: '[--fader-line:color-mix(in_srgb,var(--color-accent-steel)_25%,white)]',
+    danger: '[--fader-line:color-mix(in_srgb,var(--color-state-danger)_25%,white)]',
+    rose: '[--fader-line:color-mix(in_srgb,var(--color-accent-rose)_25%,white)]',
+    indigo: '[--fader-line:color-mix(in_srgb,var(--color-accent-indigo)_25%,white)]',
+    sage: '[--fader-line:color-mix(in_srgb,var(--color-accent-sage)_25%,white)]',
+    copper: '[--fader-line:color-mix(in_srgb,var(--color-accent-copper)_25%,white)]',
 };
 
 type FaderProps = {
@@ -114,7 +118,7 @@ function snapToStep(value: number, stepSize: number): number {
 
 /**
  * Fader
- * Vertical mixer fader with a brushed metal cap, a recessed slot and a dB scale.
+ * Vertical mixer fader with a copper cap, a recessed slot, marks at the dB positions and optional numbers.
  * Drag cap to slide, Shift for fine mode, double-click to reset.
  * Arrow keys step, Home/End jump to the bounds, PageUp/PageDown move coarsely.
  */
@@ -442,7 +446,10 @@ export const Fader = ({
                 // `touch-none`: without it a single-finger vertical drag inside a
                 // scrolling strip is a pan candidate, and the browser answers our
                 // capture with `pointercancel` instead of letting the drag scrub.
-                'outline-none focus-visible:ring-1 focus-visible:ring-border-focus',
+                // The cap draws the focus ring: the root is only as wide as a caller makes it.
+                'outline-none',
+                // Half the cap's height, which is how far it stands past each end of the travel.
+                'my-[14px]',
                 className
             )}
             style={{ height }}
@@ -455,9 +462,9 @@ export const Fader = ({
             onKeyDown={handleKeyDown}
             onDoubleClick={handleDoubleClick}
         >
-            {/* dB scale marks, ending 4px left of the slot however wide the root is. */}
+            {/* dB numbers, ending 2px left of the long marks however wide the root is. */}
             {showScale ? (
-                <div className="pointer-events-none absolute right-[calc(50%+15px)] top-0 bottom-0 flex w-5 flex-col justify-between">
+                <div className="pointer-events-none absolute right-[calc(50%+19px)] top-0 bottom-0 flex w-5 flex-col justify-between">
                     {DB_MARKS.filter(isScaleMarkVisible).map((db) => {
                         const pct = scalePosition(db);
                         return (
@@ -478,29 +485,25 @@ export const Fader = ({
             ) : null}
 
             {/* The painted slot. It takes no pointer: the track and the cap box are the hit area. */}
-            <div className="pointer-events-none absolute top-0 bottom-0 left-1/2 w-[22px] -translate-x-1/2 rounded-sm [background:linear-gradient(180deg,var(--color-fader-slot-cut),transparent_6px),linear-gradient(90deg,var(--color-fader-slot-cut),var(--color-fader-slot-floor)_25%_85%,var(--color-fader-slot-lip))]">
-                {/* Unity gain line */}
-                <div
-                    data-role="fader-unity"
-                    className="absolute w-full h-px bg-border-active"
-                    style={{ bottom: `${unityPct}%` }}
-                />
+            {/* The slot runs 4px past the travel at both ends. */}
+            <div className="daw-fader-slot pointer-events-none absolute -top-1 -bottom-1 left-1/2 w-1 -translate-x-1/2 rounded-micro" />
 
-                {/* Tick marks at the right side for visual reference */}
-                {showScale
-                    ? DB_MARKS.filter(isScaleMarkVisible).map((db) => {
-                          const pct = scalePosition(db);
-                          return (
-                              <div
-                                  key={db}
-                                  data-role={`fader-scale-mark-${db}`}
-                                  className="absolute right-0 w-[4px] h-px bg-border-soft"
-                                  style={{ bottom: `${pct}%` }}
-                              />
-                          );
-                      })
-                    : null}
-            </div>
+            {/* Marks either side of the slot at the dB positions, the long pair at unity. */}
+            <div
+                data-role="fader-unity"
+                className="daw-fader-mark pointer-events-none absolute left-1/2 -translate-x-1/2 translate-y-1/2"
+                style={{ bottom: `${unityPct}%` }}
+            />
+            {DB_MARKS.filter(isScaleMarkVisible)
+                .filter((db) => scalePosition(db) !== unityPct)
+                .map((db) => (
+                    <div
+                        key={db}
+                        data-role={`fader-scale-mark-${db}`}
+                        className="daw-fader-tick pointer-events-none absolute left-1/2 -translate-x-1/2 translate-y-1/2"
+                        style={{ bottom: `${scalePosition(db)}%` }}
+                    />
+                ))}
 
             {/* The travel the pointer and the drag map onto */}
             <div
@@ -520,13 +523,16 @@ export const Fader = ({
                 )}
                 style={{ bottom: `calc(${capBottomPct}% - 20px)` }}
             >
-                {/* The box above is the hit area; the metal is narrower, centred on the same value. */}
+                {/* The box above is the hit area; the cap is smaller, centred on the same value. */}
                 <div
                     data-pressed={isDragging}
-                    className="daw-cap flex h-[22px] w-[18px] items-center rounded-micro shadow-[inset_0_1px_2px_var(--color-fader-cap-cut)] [background:linear-gradient(180deg,var(--color-fader-cap-top),var(--color-fader-cap-upper)_46%,var(--color-fader-cap-lower)_54%,var(--color-fader-cap-bottom))] data-[pressed=true]:[background:linear-gradient(180deg,var(--color-fader-cap-top),var(--color-fader-cap-upper))]"
-                >
-                    <div className={cn('h-px w-full', TONE_CLASS_NAMES[tone])} />
-                </div>
+                    className={cn(
+                        'daw-fader-cap relative h-7 w-[22px] rounded-micro group-focus-visible:outline-hidden group-focus-visible:ring-2 group-focus-visible:ring-ring',
+                        // Forced colours drop the gradients, so the line is drawn again as a fill, inside the border.
+                        'forced-colors:bg-[Canvas] forced-colors:after:absolute forced-colors:after:inset-x-0 forced-colors:after:top-[12.5px] forced-colors:after:h-px forced-colors:after:bg-[CanvasText]',
+                        TONE_CLASS_NAMES[tone]
+                    )}
+                />
             </div>
         </div>
     );

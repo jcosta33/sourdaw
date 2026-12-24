@@ -6,6 +6,7 @@ import { restoreClipGlueState } from '../../useCases/clipEditing/restoreClipGlue
 import { isRestoreClipGlueStatePayload } from './isGlueClipsSessionEntry';
 
 export const handleRestoreClipGlueState = createHandler<'restoreClipGlueState'>({
+    canReportConflict: true,
     // `expected`/`replacement` are mandatory on this payload, so every instance carries a real
     // precondition `validate` re-checks.
     canReapplyAfterDivergence: () => true,

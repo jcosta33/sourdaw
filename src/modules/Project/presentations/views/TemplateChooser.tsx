@@ -268,10 +268,8 @@ export const TemplateChooser = ({ open, onClose, initialCategory = 'all' }: Temp
                     <Row gap={3}>
                         <SourdawLogo className="h-7 opacity-80" paused />
                         <div>
-                            <DialogTitle className="text-base">
-                                {isLoading ? 'Warming up...' : 'Start a new project'}
-                            </DialogTitle>
-                            <DialogDescription className="text-[11px]">
+                            <DialogTitle>{isLoading ? 'Warming up...' : 'Start a new project'}</DialogTitle>
+                            <DialogDescription>
                                 {isLoading
                                     ? 'Setting up tracks, instruments, and effects'
                                     : 'Pick a recipe or start from scratch. Every great loaf begins here.'}

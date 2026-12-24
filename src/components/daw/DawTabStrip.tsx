@@ -28,9 +28,6 @@ export type DawTabStripItem<TId extends string> = {
     attributes?: Record<string, string>;
 };
 
-/** `line` underlines the selected tab; `inlay` sets the tabs into a recessed slot and lights the selected key. */
-export type DawTabStripVariant = 'line' | 'inlay';
-
 type DawTabStripProps<TId extends string> = {
     /** Accessible name of the tablist. */
     label: string;
@@ -41,36 +38,36 @@ type DawTabStripProps<TId extends string> = {
     onChange: (id: TId) => void;
     /** DOM id of the tabpanel the tabs control; `aria-controls` is omitted without one. */
     panelId?: string;
-    variant?: DawTabStripVariant;
     className?: string;
     scrollerClassName?: string;
     tabClassName?: string;
+    /** `browser` makes the tabs 26px tall, as the mockup's browser tabs are; every other strip keeps 25px. */
+    size?: DawTabStripSize;
+    /** Tabs share the strip's width but never shrink below their label; otherwise each keeps its natural width. */
+    equalWidth?: boolean;
 };
 
-const FRAME_VARIANT_CLASS: Record<DawTabStripVariant, string> = {
-    line: '',
-    inlay: 'daw-inset-surface rounded-sm p-0.5',
-};
+type DawTabStripSize = 'regular' | 'browser';
 
-const TAB_VARIANT_CLASS: Record<DawTabStripVariant, string> = {
-    line: 'font-normal text-text-tertiary',
-    inlay: 'font-medium bg-transparent text-text-tertiary',
-};
+const tabHeightClassName = (size: DawTabStripSize): string => (size === 'browser' ? 'h-[26px]' : 'h-[25px]');
 
-const selectedTabClassName = (variant: DawTabStripVariant, selected: boolean): string | undefined => {
-    if (!selected) {
-        return undefined;
-    }
-    if (variant === 'inlay') {
-        return 'daw-key-on-line text-text-primary';
-    }
-    return 'text-text-primary shadow-[inset_0_-1.5px_0_var(--color-lit)]';
-};
+const tabWidthClassName = (equalWidth: boolean): string => (equalWidth ? 'flex-1 min-w-max' : 'shrink-0');
+
+// The mockup's `.dt`: the selected tab is pressed into the sheet and its label is bright. The others sit
+// flat on the sheet with a dimmer label. Neither state changes the tab's size, so the label stays put.
+// Forced colours draw the selected tab's Highlight foot over it.
+const tabStateClassName = (selected: boolean): string =>
+    selected ? 'daw-recess daw-forced-on text-choice' : 'text-choice-idle hover:text-choice';
 
 /** Width of a scroll arrow (the `w-6` button); the scroller is transparent under it. */
 const ARROW_WIDTH_PX = 24;
 /** Where the scroller's fade ends and it is fully opaque; a revealed tab is kept clear of it. */
 const EDGE_FADE_PX = 36;
+
+// The browser's tabs sit under narrower arrows, so their fade covers only the arrow itself.
+const edgeFadePx = (size: DawTabStripSize): number => (size === 'browser' ? ARROW_WIDTH_PX : EDGE_FADE_PX);
+const scrollPaddingClassName = (size: DawTabStripSize): string => (size === 'browser' ? 'scroll-px-6' : 'scroll-px-9');
+
 const SCROLL_STEP_PX = 80;
 const EDGE_EPSILON_PX = 1;
 
@@ -98,15 +95,15 @@ const targetIndexForKey = (key: string, currentIndex: number, count: number): nu
 
 // Scrolls only this strip. `scrollIntoView` would also scroll every ancestor that clips the tab.
 // The browser clamps the assignment, so the first and last tab never overshoot.
-const revealTab = (scroller: HTMLElement, tab: HTMLElement): void => {
+const revealTab = (scroller: HTMLElement, tab: HTMLElement, fadePx: number): void => {
     const scrollerBox = scroller.getBoundingClientRect();
     const tabBox = tab.getBoundingClientRect();
-    const hiddenLeft = scrollerBox.left + EDGE_FADE_PX - tabBox.left;
+    const hiddenLeft = scrollerBox.left + fadePx - tabBox.left;
     if (hiddenLeft > 0) {
         scroller.scrollLeft -= hiddenLeft;
         return;
     }
-    const hiddenRight = tabBox.right - (scrollerBox.right - EDGE_FADE_PX);
+    const hiddenRight = tabBox.right - (scrollerBox.right - fadePx);
     if (hiddenRight > 0) {
         scroller.scrollLeft += hiddenRight;
     }
@@ -114,16 +111,14 @@ const revealTab = (scroller: HTMLElement, tab: HTMLElement): void => {
 
 type ScrollEdges = { canScrollLeft: boolean; canScrollRight: boolean };
 
-// Fades only the sides that have hidden tabs. Each fade is transparent under its arrow and opaque by EDGE_FADE_PX.
-const edgeMaskStyle = ({ canScrollLeft, canScrollRight }: ScrollEdges): CSSProperties | undefined => {
+// Fades only the sides that have hidden tabs. Each fade is transparent under its arrow and opaque by fadePx.
+const edgeMaskStyle = ({ canScrollLeft, canScrollRight }: ScrollEdges, fadePx: number): CSSProperties | undefined => {
     if (!canScrollLeft && !canScrollRight) {
         return undefined;
     }
-    const leftStop = canScrollLeft
-        ? `transparent 0, transparent ${ARROW_WIDTH_PX}px, #000 ${EDGE_FADE_PX}px`
-        : '#000 0';
+    const leftStop = canScrollLeft ? `transparent 0, transparent ${ARROW_WIDTH_PX}px, #000 ${fadePx}px` : '#000 0';
     const rightStop = canScrollRight
-        ? `#000 calc(100% - ${EDGE_FADE_PX}px), transparent calc(100% - ${ARROW_WIDTH_PX}px), transparent 100%`
+        ? `#000 calc(100% - ${fadePx}px), transparent calc(100% - ${ARROW_WIDTH_PX}px), transparent 100%`
         : '#000 100%';
     const mask = `linear-gradient(to right, ${leftStop}, ${rightStop})`;
     return { maskImage: mask, WebkitMaskImage: mask };
@@ -168,14 +163,19 @@ const useScrollEdges = (scrollRef: RefObject<HTMLDivElement | null>, itemKey: st
     return edges;
 };
 
-const useRevealSelectedTab = (scrollRef: RefObject<HTMLDivElement | null>, activeId: string, itemKey: string): void => {
+const useRevealSelectedTab = (
+    scrollRef: RefObject<HTMLDivElement | null>,
+    activeId: string,
+    itemKey: string,
+    fadePx: number
+): void => {
     useEffect(() => {
         const scroller = scrollRef.current;
         const selected = scroller?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
         if (scroller && selected) {
-            revealTab(scroller, selected);
+            revealTab(scroller, selected, fadePx);
         }
-    }, [scrollRef, activeId, itemKey]);
+    }, [scrollRef, activeId, itemKey, fadePx]);
 };
 
 type TabFocusHandlers = {
@@ -279,16 +279,18 @@ export const DawTabStrip = <TId extends string>({
     activeId,
     onChange,
     panelId,
-    variant = 'line',
     className,
     scrollerClassName,
     tabClassName,
+    size = 'regular',
+    equalWidth = false,
 }: DawTabStripProps<TId>): ReactElement => {
     const scrollRef = useRef<HTMLDivElement>(null);
     const tabStopId = items.some((item) => item.id === activeId) ? activeId : items[0]?.id;
     const itemKey = items.map((item) => item.id).join('\n');
     const { canScrollLeft, canScrollRight } = useScrollEdges(scrollRef, itemKey);
-    useRevealSelectedTab(scrollRef, activeId, itemKey);
+    const fadePx = edgeFadePx(size);
+    useRevealSelectedTab(scrollRef, activeId, itemKey, fadePx);
     const { handleTabFocus, handleTabBlur } = useTabFocusRecovery(scrollRef, itemKey);
 
     const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>): void => {
@@ -313,13 +315,17 @@ export const DawTabStrip = <TId extends string>({
 
     return (
         <div className={cn('min-w-0', className)}>
-            <div className={cn('relative', FRAME_VARIANT_CLASS[variant])}>
+            <div className="relative">
                 <div
                     ref={scrollRef}
                     role="tablist"
                     aria-label={label}
-                    style={edgeMaskStyle({ canScrollLeft, canScrollRight })}
-                    className={cn('flex gap-0.5 overflow-x-auto scrollbar-none', scrollerClassName)}
+                    style={edgeMaskStyle({ canScrollLeft, canScrollRight }, fadePx)}
+                    className={cn(
+                        'flex gap-0.5 overflow-x-auto scrollbar-none',
+                        scrollPaddingClassName(size),
+                        scrollerClassName
+                    )}
                 >
                     {items.map((item) => {
                         const Icon = item.icon;
@@ -336,11 +342,13 @@ export const DawTabStrip = <TId extends string>({
                                 variant="bare"
                                 size="bare"
                                 className={cn(
-                                    'flex h-5 shrink-0 items-center gap-1 rounded-sm px-2 text-caption hover:text-text-primary',
-                                    TAB_VARIANT_CLASS[variant],
+                                    // The tab is 25px or 26px tall, but its hit area still reaches 28px or 29px: the invisible `before` fills the 1.5px on each side.
+                                    'relative flex items-center gap-1 rounded-md mx-px my-1 px-[11px] before:absolute before:inset-x-0 before:-inset-y-[1.5px] text-[12px] font-normal focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:daw-forced-focus',
+                                    tabHeightClassName(size),
+                                    tabWidthClassName(equalWidth),
                                     tabClassName,
                                     item.className,
-                                    selectedTabClassName(variant, selected),
+                                    tabStateClassName(selected),
                                     selected ? item.activeClassName : undefined
                                 )}
                                 onClick={() => onChange(item.id)}

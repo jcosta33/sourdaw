@@ -1,5 +1,37 @@
-export const SELECTED_ROW_CLASS_NAME =
-    'bg-surface-raised text-text-primary shadow-[inset_2px_0_0_var(--color-lit),inset_0_1px_0_var(--color-light-edge)]';
+// Which kind of list a row belongs to. `none` is a row that starts or opens something (add, launch, navigate):
+// it is never chosen, so its name stays bright and nothing is pressed. Only `pick-one` and `multi-select` mark
+// a real choice.
+export type RowSelection = 'none' | 'pick-one' | 'multi-select';
+
+// A row is chosen only where the user chooses, so `active` needs a selection kind to say which kind of choice it is.
+export type RowChoice =
+    { selection?: 'none'; active?: never } | { selection: Exclude<RowSelection, 'none'>; active?: boolean };
+
+// A plain row: the name is bright text, as bright as the card's own labels, and it is never pressed.
+const PLAIN_ROW_CLASS_NAMES = {
+    selected: 'text-foreground',
+    idle: 'text-foreground',
+} as const;
+
+// A pick-one list: the chosen row is pressed into the sheet and its label is bright; the rest sit flat.
+// Forced colours draw the chosen row's Highlight foot over it; an idle row is left as it is.
+export const PICK_ONE_ROW_CLASS_NAMES = {
+    selected: 'daw-recess daw-forced-on text-choice',
+    idle: 'text-choice-idle',
+} as const;
+
+// A multi-select list: a selected row is pressed into the sheet. Its lamp comes from the card, in both states.
+export const MULTI_SELECT_ROW_CLASS_NAMES = {
+    selected: 'daw-recess daw-forced-on text-foreground',
+    idle: 'text-foreground',
+} as const;
+
+export const ROW_SELECTION_CLASS_NAMES = {
+    none: PLAIN_ROW_CLASS_NAMES,
+    'pick-one': PICK_ONE_ROW_CLASS_NAMES,
+    'multi-select': MULTI_SELECT_ROW_CLASS_NAMES,
+} as const;
+
 export const HOVER_ROW_CLASS_NAME = 'hover:bg-surface-raised/60 hover:text-text-primary';
 export const FOCUS_ROW_CLASS_NAME =
     'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring';

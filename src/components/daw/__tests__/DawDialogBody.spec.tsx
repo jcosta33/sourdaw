@@ -17,6 +17,7 @@ describe('DawDialogBody', () => {
         expect(body.tagName).toBe('DIV');
         expect(body).toHaveClass('flex', 'min-h-0', 'flex-col', 'gap-4', 'px-4', 'py-4');
         expect(body).not.toHaveClass('overflow-y-auto');
+        expect(Array.from(body.classList).filter((name) => /(?:^|:)bg-/u.test(name))).toEqual([]);
         expect(Array.from(body.children, (child) => child.textContent)).toEqual(['first', 'second']);
     });
 

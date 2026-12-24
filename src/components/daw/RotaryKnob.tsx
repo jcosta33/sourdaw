@@ -40,7 +40,7 @@ const TONE_COLORS: Record<Tone, string> = {
 };
 
 /** The unlit part of the 270 degree sweep. */
-const UNLIT_ARC = 'var(--color-bg-well)';
+const UNLIT_ARC = 'var(--color-knob-track)';
 
 type ModulationHalo = {
     id: string;
@@ -119,10 +119,14 @@ export type RotaryKnobProps = {
 export type RotaryKnobComponent = (props: RotaryKnobProps) => ReactElement;
 
 const SIZES = { sm: 24, md: 32, lg: 40, xl: 72 } as const;
+/** The width of the ring each size's cap leaves uncovered, where the value arc shows. */
+const RING_WIDTHS = { sm: 2, md: 3, lg: 3, xl: 3 } as const;
+/** How far inside the cap the pointer starts, clear of the copper rim. */
+const POINTER_INSET = 2;
 
 /**
  * RotaryKnob
- * A flat metal cap set into a well whose rim lights as the value arc.
+ * A domed metal cap with a copper rim, inside a ring that lights as the value arc.
  * Vertical drag sets value. Shift for fine control. Double-click resets.
  *
  * Performance: dragging state is tracked via refs, not React state,
@@ -469,8 +473,7 @@ export const RotaryKnob = ({
     const arcBg = bipolar
         ? buildBipolarArc(normalized, arcColor)
         : `conic-gradient(from 225deg, ${arcColor} 0deg, ${arcColor} ${arcAngleDeg}deg, ${UNLIT_ARC} ${arcAngleDeg}deg, ${UNLIT_ARC} 270deg, transparent 270deg)`;
-    // The arc shows in the ring the cap leaves uncovered.
-    const ringPx = size === 'sm' ? 2 : 3;
+    const ringPx = RING_WIDTHS[size];
     const accessibleName = ariaLabel ?? label ?? paramId ?? 'Parameter control';
     const ariaValue = Math.max(min, Math.min(max, value));
     const handleFocusLoss = (): void => {
@@ -489,7 +492,7 @@ export const RotaryKnob = ({
             aria-disabled={disabled || undefined}
             title={title}
             className={cn(
-                'relative flex flex-col items-center select-none touch-none outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-focus',
+                'relative flex flex-col items-center select-none touch-none outline-none focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-border-focus',
                 disabled ? 'cursor-not-allowed opacity-45' : 'cursor-ns-resize',
                 label && 'min-w-fit',
                 className
@@ -542,12 +545,11 @@ export const RotaryKnob = ({
                 {/* Only the pointer turns. No CSS transition on transform, for instant response. */}
                 <div
                     className="pointer-events-none absolute rounded-full"
-                    style={{ inset: ringPx, transform: `rotate(${rotation}deg)` }}
+                    style={{ inset: ringPx + POINTER_INSET, transform: `rotate(${rotation}deg)` }}
                 >
                     <div
-                        className="absolute left-1/2 -translate-x-1/2 rounded-full bg-cap-pointer"
+                        className="absolute top-0 left-1/2 -translate-x-1/2 bg-cap-pointer forced-colors:bg-[CanvasText]"
                         style={{
-                            top: '12%',
                             width: px >= 72 ? 3 : 1.5,
                             height: px >= 72 ? '25%' : '34%',
                         }}

@@ -1,4 +1,4 @@
-import { type Track } from '#/modules/Arrangement/stores';
+import { findActiveVcaTrack, type Track } from '#/modules/Arrangement/stores';
 import { automationSlewTickSecondsForGrain } from '#/utils/automationSlew';
 import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
 
@@ -9,6 +9,7 @@ import { getCompensationDelay } from '../latencyCompensation/compensation/getCom
 import { getSidechainKeyDelay } from '../latencyCompensation/compensation/getSidechainKeyDelay';
 import { type LatencyCompensationInput } from '../latencyCompensation/compensation/LatencyCompensationInput';
 
+import { buildActiveVcaTrackCommands } from './buildActiveVcaTrackCommands';
 import { type captureOfflineRenderInput } from './captureOfflineRenderInput';
 import { checkCancel } from './checkCancel';
 import { collectDisabledOutputSinks } from './collectDisabledOutputSinks';
@@ -127,6 +128,27 @@ async function routeOfflineStrips(
     return sendAutomationParamsByTrack;
 }
 
+function resolveAdjustmentTargetNode(input: {
+    outputId: string | null | undefined;
+    busStripsById: ReadonlyMap<string, OfflineBusStrip>;
+    trackStripsById: ReadonlyMap<string, OfflineTrackStrip>;
+    masterNode: AudioNode;
+}): AudioNode {
+    const { outputId, busStripsById, trackStripsById, masterNode } = input;
+    const outputTarget = resolveOutputTarget({
+        outputId,
+        busStripIds: busStripsById,
+        trackStripIds: trackStripsById,
+    });
+    if (outputTarget.kind === 'bus') {
+        return busStripsById.get(outputTarget.busId)?.gainNode ?? masterNode;
+    }
+    if (outputTarget.kind === 'track') {
+        return trackStripsById.get(outputTarget.trackId)?.inputNode ?? masterNode;
+    }
+    return masterNode;
+}
+
 /**
  * Insert a track's DSP adjustment layers between its strip output and the
  * destination `set-track-output` wired — the offline twin of live's
@@ -161,30 +183,23 @@ function insertAdjustmentBusChains({
         // A moving blend would need per-block crossfade writes through the
         // live bus node's slewed API; until that exists, a steady layer is
         // rendered and a moving one is skipped — loudly, never silently.
-        if (composition.dsp.some((layer) => !layer.constant)) {
-            if (!warnedMovingDsp) {
-                warnedMovingDsp = true;
-                onWarning?.(
-                    'A DSP adjustment layer that fades across this export is skipped; only steady layers render offline.'
-                );
-            }
+        if (!warnedMovingDsp && composition.dsp.some((layer) => !layer.constant)) {
+            warnedMovingDsp = true;
+            onWarning?.(
+                'A DSP adjustment layer that fades across this export is skipped; only steady layers render offline.'
+            );
         }
         // A fully dry layer must keep the direct path. A new bus slews its dry gain up from silence.
         const steadyDsp = composition.dsp.filter((layer) => layer.constant && layer.blend !== 0);
         if (steadyDsp.length === 0) {
             continue;
         }
-        const outputTarget = resolveOutputTarget({
+        const targetNode = resolveAdjustmentTargetNode({
             outputId: track.outputId,
-            busStripIds: busStripsById,
-            trackStripIds: trackStripsById,
+            busStripsById,
+            trackStripsById,
+            masterNode,
         });
-        let targetNode: AudioNode = masterNode;
-        if (outputTarget.kind === 'bus') {
-            targetNode = busStripsById.get(outputTarget.busId)?.gainNode ?? masterNode;
-        } else if (outputTarget.kind === 'track') {
-            targetNode = trackStripsById.get(outputTarget.trackId)?.inputNode ?? masterNode;
-        }
         try {
             sum.disconnect(strip.outputNode, targetNode);
         } catch {
@@ -219,7 +234,7 @@ function scheduleMovingAdjustmentCurves({
     latency: LatencyCompensationInput;
     scheduleGrainMs: number;
 }): void {
-    const { allRenderableTracks, vcaMultiplierByTrackId, renderContext } = plan;
+    const { allRenderableTracks, renderContext } = plan;
     const { durationSeconds, defaultTempo, changes, beatAtSecondsFromAnchor } = renderContext;
     const tickSeconds = automationSlewTickSecondsForGrain(scheduleGrainMs);
     let projectSecondsToBeat: ((elapsedSeconds: number) => number) | undefined;
@@ -241,7 +256,7 @@ function scheduleMovingAdjustmentCurves({
             trackPanNode: strip.panNode,
             baseGain: track.gain,
             basePan: track.pan,
-            vcaMultiplier: vcaMultiplierByTrackId.get(track.id) ?? 1,
+            vcaMultiplier: 1,
             durationSeconds,
             regionStartBeat: 0,
             tickSeconds,
@@ -296,6 +311,60 @@ function resolveTrackCompositionsForRender(
     };
 }
 
+function buildRenderableStripCommand(input: {
+    track: Track;
+    projectTracks: readonly Track[];
+    contributingTrackIds: ReadonlySet<string>;
+    soloGatedByTrackId: ReadonlyMap<string, boolean>;
+    vcaMultiplierByTrackId: ReadonlyMap<string, number>;
+    composition: ReturnType<typeof resolveTrackAdjustmentComposition> | undefined;
+}): AudioGraphCommand {
+    const { track, projectTracks, contributingTrackIds, soloGatedByTrackId, vcaMultiplierByTrackId, composition } =
+        input;
+    const activeVca = findActiveVcaTrack(track.vcaGroupId, projectTracks);
+    const vcaMultiplier = activeVca ? 1 : (vcaMultiplierByTrackId.get(track.id) ?? 1);
+    let level = { gain: track.gain, pan: track.pan };
+    if (composition) {
+        level = composeOfflineStripLevel({ gain: track.gain, pan: track.pan }, composition);
+    }
+    const state: {
+        gain: number;
+        pan: number;
+        muted: boolean;
+        soloGated: boolean;
+        vcaMultiplier: number;
+        soloed?: boolean;
+        soloSafe?: boolean;
+        vcaId?: string | null;
+    } = {
+        gain: level.gain,
+        pan: level.pan,
+        muted: track.muted,
+        soloGated: soloGatedByTrackId.get(track.id) ?? false,
+        vcaMultiplier,
+    };
+    if (track.soloed) {
+        state.soloed = true;
+    }
+    if (track.soloSafe) {
+        state.soloSafe = true;
+    }
+    if (activeVca) {
+        state.vcaId = activeVca.id;
+    }
+    const common = {
+        name: track.name,
+        state,
+        devices: track.devices,
+        honorMuted: true,
+        contributesAudio: contributingTrackIds.has(track.id),
+    };
+    if (track.kind === 'bus') {
+        return { ...common, kind: 'create-bus-strip', busId: track.id };
+    }
+    return { ...common, kind: 'create-track-strip', trackId: track.id };
+}
+
 async function createRenderableStrips({
     plan,
     backend,
@@ -312,36 +381,22 @@ async function createRenderableStrips({
     abortSignal?: AbortSignal;
 }): Promise<void> {
     const { allRenderableTracks, contributingTrackIds, soloGatedByTrackId, vcaMultiplierByTrackId } = plan;
+    const projectTracks = plan.renderContext.tracks?.tracks ?? [];
+    const vcaCommands = buildActiveVcaTrackCommands(projectTracks, allRenderableTracks);
+    if (vcaCommands.length > 0) {
+        const vcaResult = await backend.apply({ schemaVersion: 1, commands: vcaCommands });
+        assertBatchApplied(vcaResult, 'register VCA tracks');
+    }
     for (const track of allRenderableTracks) {
         checkCancel(abortSignal);
-        const vcaMultiplier = vcaMultiplierByTrackId.get(track.id) ?? 1;
-        // Match live solo-in-place at the same topology point: closing the
-        // strip's pre-fader tap also silences audio routed into this strip.
-        const composition = compositionsByTrackId.get(track.id);
-        let level = { gain: track.gain, pan: track.pan };
-        if (composition) {
-            level = composeOfflineStripLevel({ gain: track.gain, pan: track.pan }, composition);
-        }
-        const state = {
-            gain: level.gain,
-            pan: level.pan,
-            muted: track.muted,
-            soloGated: soloGatedByTrackId.get(track.id) ?? false,
-            vcaMultiplier,
-        };
-        const common = {
-            name: track.name,
-            state,
-            devices: track.devices,
-            honorMuted: true,
-            contributesAudio: contributingTrackIds.has(track.id),
-        };
-        let command: AudioGraphCommand;
-        if (track.kind === 'bus') {
-            command = { ...common, kind: 'create-bus-strip', busId: track.id };
-        } else {
-            command = { ...common, kind: 'create-track-strip', trackId: track.id };
-        }
+        const command = buildRenderableStripCommand({
+            track,
+            projectTracks,
+            contributingTrackIds,
+            soloGatedByTrackId,
+            vcaMultiplierByTrackId,
+            composition: compositionsByTrackId.get(track.id),
+        });
         const stripResult = await backend.apply({ schemaVersion: 1, commands: [command] });
         assertBatchApplied(stripResult, `build the strip for track "${track.name}"`);
         const strip = backend.getTrackStrip(track.id);

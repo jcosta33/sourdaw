@@ -64,6 +64,8 @@ function Slider({
             step={step}
             className={cn(
                 'relative flex min-w-0 w-full touch-none items-center select-none data-[disabled]:opacity-50 data-[orientation=vertical]:h-full data-[orientation=vertical]:min-h-44 data-[orientation=vertical]:w-auto data-[orientation=vertical]:flex-col',
+                // The slot is 3px; the strip that answers a click is 6px across it.
+                'data-[orientation=horizontal]:min-h-1.5 data-[orientation=vertical]:min-w-1.5',
                 className
             )}
             {...props}
@@ -72,10 +74,14 @@ function Slider({
             <SliderPrimitive.Track
                 data-slot="slider-track"
                 className={cn(
-                    'relative grow overflow-hidden rounded-full border border-control-rail-edge bg-surface-inset shadow-[inset_0_1px_2px_rgba(0,0,0,0.45)] data-[orientation=horizontal]:h-1.5 data-[orientation=horizontal]:w-full data-[orientation=vertical]:h-full data-[orientation=vertical]:w-1.5',
-                    // The slot is black but for its light lower edge, or its right edge when it stands.
-                    'data-[orientation=horizontal]:border-t-[var(--color-shadow-edge)] data-[orientation=horizontal]:border-x-[var(--color-shadow-edge)]',
-                    'data-[orientation=vertical]:border-y-[var(--color-shadow-edge)] data-[orientation=vertical]:border-l-[var(--color-shadow-edge)]',
+                    'relative grow overflow-hidden bg-slider-slot data-[orientation=horizontal]:h-[3px] data-[orientation=horizontal]:w-full data-[orientation=vertical]:h-full data-[orientation=vertical]:w-[3px]',
+                    // The 16px thumb box holds the 12px cap 2px in from each end, so the track ends there too.
+                    'data-[orientation=horizontal]:mx-0.5 data-[orientation=vertical]:my-0.5',
+                    // A line along the slot, which the fill covers where the slider is filled: in the middle in dark,
+                    // on the upper or left edge in light, where it is read against the panel.
+                    'before:absolute before:bg-slider-line forced-colors:before:bg-[CanvasText]',
+                    'data-[orientation=horizontal]:before:inset-x-0 data-[orientation=horizontal]:before:top-(--slider-line-edge) data-[orientation=horizontal]:before:h-px',
+                    'data-[orientation=vertical]:before:inset-y-0 data-[orientation=vertical]:before:left-(--slider-line-edge) data-[orientation=vertical]:before:w-px',
                     trackClassName
                 )}
             >
@@ -83,7 +89,7 @@ function Slider({
                     data-slot="slider-range"
                     className={cn(
                         'absolute data-[orientation=horizontal]:h-full data-[orientation=vertical]:w-full',
-                        '[background:linear-gradient(180deg,var(--color-control-fill-cyan-top)_0%,var(--color-control-fill-cyan-bottom)_100%)]',
+                        'bg-control-fill-patina forced-colors:bg-[Highlight]',
                         rangeClassName
                     )}
                 />
@@ -163,18 +169,22 @@ function SliderThumbNode({
             <span
                 aria-hidden="true"
                 className={cn(
-                    'daw-cap pointer-events-none relative block rounded-micro transition-shadow group-focus-visible/thumb:ring-2 group-focus-visible/thumb:ring-ring',
-                    // The line marks the value along the axis the thumb travels, and the cap turns with it.
-                    "after:absolute after:bg-cap-pointer after:content-['']",
+                    'daw-cap pointer-events-none relative block rounded-micro transition-shadow group-hover/thumb:ring-2 group-hover/thumb:ring-accent-cyan/25 group-focus-visible/thumb:outline-hidden group-focus-visible/thumb:ring-2 group-focus-visible/thumb:ring-ring',
+                    'shrink-0',
+                    // The cap turns with the slider, and its line turns with it.
+                    vertical ? 'h-3 w-3.5 [--cap-line-turn:180deg]' : 'h-3.5 w-3',
+                    // Forced colours drop the gradients, so the line is drawn again as a fill, inside the border.
+                    // The fill keeps the slot's own line from running on through the cap.
+                    'forced-colors:bg-[Canvas] forced-colors:after:absolute forced-colors:after:bg-[CanvasText]',
                     vertical
-                        ? 'h-1/2 w-7/8 after:inset-x-[2px] after:top-1/2 after:h-px after:-translate-y-1/2'
-                        : 'h-7/8 w-1/2 after:inset-y-[2px] after:left-1/2 after:w-px after:-translate-x-1/2'
+                        ? 'forced-colors:after:inset-x-0 forced-colors:after:top-[4.5px] forced-colors:after:h-px'
+                        : 'forced-colors:after:inset-y-0 forced-colors:after:left-[4.5px] forced-colors:after:w-px'
                 )}
             />
             {isEditing ? (
                 <input
                     autoFocus
-                    className="daw-floating-surface absolute -top-6 left-1/2 z-50 w-12 -translate-x-1/2 rounded px-1 py-0.5 text-center text-[11px] leading-[15px] text-foreground outline-none ring-1 ring-ring"
+                    className="daw-floating-surface absolute -top-6 left-1/2 z-50 w-12 -translate-x-1/2 rounded-lg px-1 py-0.5 text-center text-[11px] leading-[15px] text-foreground outline-none ring-1 ring-ring"
                     value={editVal}
                     onChange={(changeEvent) => setEditVal(changeEvent.target.value)}
                     onBlur={() => setIsEditing(false)}

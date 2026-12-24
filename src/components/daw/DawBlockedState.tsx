@@ -49,7 +49,7 @@ export const DawBlockedState = ({
         {summary ? (
             <div
                 className={cn(
-                    'max-w-full rounded-md bg-bg-recess text-text-tertiary shadow-elevation-inset',
+                    'max-w-full rounded-md daw-recess text-text-tertiary',
                     compact ? 'px-2.5 py-1.5 text-caption' : 'px-3 py-2 text-xs'
                 )}
             >
