@@ -342,8 +342,10 @@
         --tw-inset-ring-shadow: inset 0 0 0 1px var(--color-choice-idle);
     }
 
+    /* A box that can't be used lies flat, as a disabled key does, and its mark goes quiet. */
     .daw-choice-box:disabled {
-        opacity: 0.5;
+        --tw-shadow: 0 0 #0000;
+        background-color: transparent;
     }
 
     .daw-choice-box:focus-visible {
@@ -367,6 +369,11 @@
     .daw-choice-box[type='radio']:checked::after {
         inset: 4px;
         border-radius: 50%;
+    }
+
+    .daw-choice-box:disabled:checked::after,
+    .daw-choice-box:disabled:indeterminate::after {
+        background-color: var(--color-choice-idle);
     }
 
     /* A radio group with nothing chosen also matches `:indeterminate`, so the bar is the checkbox's alone. */

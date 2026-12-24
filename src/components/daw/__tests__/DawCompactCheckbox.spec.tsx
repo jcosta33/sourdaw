@@ -138,10 +138,17 @@ describe('DawCompactCheckbox', () => {
         expect(styleOf(radio, '::after')).toEqual({});
     });
 
-    it('fades a disabled box', () => {
-        render(<DawCompactCheckbox disabled aria-label="Mute" />);
+    it('lays a disabled box flat at full strength, with a quiet mark', () => {
+        render(<DawCompactCheckbox disabled defaultChecked aria-label="Mute" />);
+        const box = screen.getByRole('checkbox', { name: 'Mute' });
 
-        expect(styleOf(screen.getByRole('checkbox', { name: 'Mute' }), '').opacity).toBe('0.5');
+        expect(styleOf(box, '')).toMatchObject({
+            'background-color': 'transparent',
+            '--tw-shadow': '0 0 #0000',
+            '--tw-inset-ring-shadow': LINE,
+        });
+        expect(styleOf(box, '').opacity).toBeUndefined();
+        expect(styleOf(box, '::after')['background-color']).toBe('var(--color-choice-idle)');
     });
 
     it('rings a box that has keyboard focus, clear of its line', () => {
