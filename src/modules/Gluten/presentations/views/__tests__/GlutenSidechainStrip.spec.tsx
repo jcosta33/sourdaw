@@ -184,6 +184,22 @@ describe('the Sidechain strip', () => {
         expect(reading(knob(name))).toBeLessThan(high);
     });
 
+    // The printed value rounds to 100 Hz from 1 kHz, which SC EQ steps through by 10 Hz.
+    it.each([
+        ['SC HPF', 'scHpfFreq', 440, ['441 Hz', '442 Hz']],
+        ['SC LPF', 'scLpfFreq', 19_800, ['19.9 kHz', '20 kHz']],
+        ['SC EQ', 'scEqFreq', 1000, ['1.01 kHz', '1.02 kHz']],
+    ])('says every key step of %s', (name, param, from, announcements) => {
+        renderSidechain({ [param]: from });
+
+        const said = announcements.map(() => {
+            fireEvent.keyDown(knob(name), { key: 'ArrowUp' });
+            return knob(name).getAttribute('aria-valuetext');
+        });
+
+        expect(said).toEqual(announcements);
+    });
+
     it('says why the bell has no frequency or width at 0 dB, and writes nothing to them', async () => {
         renderSidechain({ scEqGain: 0 });
         updateDeviceParam.mockClear();

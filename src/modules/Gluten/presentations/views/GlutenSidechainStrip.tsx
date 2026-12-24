@@ -8,7 +8,7 @@ import { setGlutenParamWithAudio } from '../../useCases/glutenParamBridge/setGlu
 import { GlutenDividedGroup, GlutenDividedRow } from '../components/GlutenDividedRow';
 import { GlutenLampKey } from '../components/GlutenLampKey';
 import { GlutenReadout } from '../components/GlutenReadout';
-import { formatValue } from '../helpers/formatGlutenValue';
+import { formatSpokenHertz, formatValue } from '../helpers/formatGlutenValue';
 import { gateFor } from '../helpers/glutenPanelGates';
 
 import { GlutenKnob } from './GlutenKnob';
@@ -50,6 +50,7 @@ export const GlutenSidechainStrip = ({ deviceId, patch }: { deviceId: string; pa
                         name="SC HPF"
                         value={patch.scHpfFreq}
                         valueText={formatValue(patch.scHpfFreq, 'Hz')}
+                        spokenText={formatSpokenHertz(patch.scHpfFreq)}
                         min={20}
                         max={500}
                         step={1}
@@ -78,6 +79,7 @@ export const GlutenSidechainStrip = ({ deviceId, patch }: { deviceId: string; pa
                         name="SC LPF"
                         value={patch.scLpfFreq}
                         valueText={formatValue(patch.scLpfFreq, 'Hz')}
+                        spokenText={formatSpokenHertz(patch.scLpfFreq)}
                         min={1000}
                         max={MAX_AUDIBLE_FREQ_HZ}
                         step={100}
@@ -107,6 +109,7 @@ export const GlutenSidechainStrip = ({ deviceId, patch }: { deviceId: string; pa
                             name="SC EQ"
                             value={patch.scEqFreq}
                             valueText={formatValue(patch.scEqFreq, 'Hz')}
+                            spokenText={formatSpokenHertz(patch.scEqFreq)}
                             min={MIN_AUDIBLE_FREQ_HZ}
                             max={MAX_AUDIBLE_FREQ_HZ}
                             step={10}

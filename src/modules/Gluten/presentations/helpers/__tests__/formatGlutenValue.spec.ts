@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { DEFAULT_PATCH } from '../../../models/GlutenPatch';
-import { describePreset, formatSpokenMilliseconds, formatValue } from '../formatGlutenValue';
+import { describePreset, formatSpokenHertz, formatSpokenMilliseconds, formatValue } from '../formatGlutenValue';
 
 describe('formatValue', () => {
     it.each([
@@ -44,6 +44,20 @@ describe('formatSpokenMilliseconds', () => {
         [1000.1, '1.0001 s'],
     ])('says %s as %s', (value, expected) => {
         expect(formatSpokenMilliseconds(value)).toBe(expected);
+    });
+});
+
+describe('formatSpokenHertz', () => {
+    it.each([
+        [440, '440 Hz'],
+        [80.5, '80.5 Hz'],
+        [999.96, '1 kHz'],
+        [1010, '1.01 kHz'],
+        [1001, '1.001 kHz'],
+        [1000.1, '1.0001 kHz'],
+        [19_999.999999999996, '20 kHz'],
+    ])('says %s as %s', (value, expected) => {
+        expect(formatSpokenHertz(value)).toBe(expected);
     });
 });
 

@@ -18,6 +18,18 @@ export function formatSpokenMilliseconds(value: number): string {
     return `${Number(value.toFixed(3))} ms`;
 }
 
+/**
+ * A frequency as a screen reader says it, for the same reason. It keeps the finest step of a fine drag on any
+ * frequency knob, 0.1 Hz, and drops needless zeros.
+ */
+export function formatSpokenHertz(value: number): string {
+    const hertz = Number(value.toFixed(1));
+    if (hertz >= 1000) {
+        return `${Number((hertz / 1000).toFixed(4))} kHz`;
+    }
+    return `${hertz} Hz`;
+}
+
 function formatMilliseconds(value: number): string {
     if (value < 1) {
         return `${(value * 1000).toFixed(0)} µs`;
