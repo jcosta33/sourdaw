@@ -2,13 +2,14 @@ import {
     type KeyboardEvent as ReactKeyboardEvent,
     type ReactElement,
     type MouseEvent as ReactMouseEvent,
+    type PointerEvent as ReactPointerEvent,
     useEffect,
     useLayoutEffect,
     useRef,
     useState,
 } from 'react';
 
-import { Layers, Power, PowerOff, Settings2, Trash2, X } from 'lucide-react';
+import { Plus, Power, Settings2, Trash2, X } from 'lucide-react';
 
 import { DawCompactCheckbox } from '#/components/daw/DawCompactCheckbox';
 import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
@@ -17,12 +18,17 @@ import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { Dialog, DialogContent } from '#/components/ui/dialog';
 import { Slider } from '#/components/ui/slider';
-import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip';
 import { useStore } from '#/infra/store/useStore';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { captureGestureBeat } from '#/modules/Transport/stores';
 import { cn } from '#/utils/Styles/cn';
-import { SIGNAL_TEXT_CLASS, SIGNAL_TINT_CLASS, signalColorStyle } from '#/utils/UI/signalTintStyle';
+import {
+    SIGNAL_TEXT_CLASS,
+    SIGNAL_TINT_CLASS,
+    SIGNAL_TOP_LINE_CLASS,
+    signalColorStyle,
+} from '#/utils/UI/signalTintStyle';
+import { type LongPressPoint, useLongPress } from '#/utils/UI/useLongPress';
 
 import {
     adjustmentLayerStore,
@@ -33,8 +39,7 @@ import {
 } from '../../stores/adjustmentLayer';
 import { trackStore, defaultTrackState } from '../../stores/trackStore';
 
-import { createAdjustmentLayerOfType } from './adjustmentEffectTypes';
-import { AdjustmentLayerAddMenu } from './AdjustmentLayerAddMenu';
+import { AdjustmentLayerControls } from './AdjustmentLayerControls';
 import {
     handleLayerRowKeyDown,
     handleRegionEdgeKeyDown,
@@ -50,9 +55,12 @@ type AdjustmentLayerStripProps = {
     scrollX: number;
 };
 
+/** Where the layer menu adds a region: under the pointer that opened it, or at the playhead. */
+type AddRegionTarget = { at: 'pointer'; beat: number } | { at: 'playhead' };
+
 type LayerContextMenu =
     | { kind: 'none' }
-    | { kind: 'layer'; x: number; y: number; layer: AdjustmentLayer }
+    | { kind: 'layer'; x: number; y: number; layer: AdjustmentLayer; addRegion: AddRegionTarget }
     | { kind: 'region'; x: number; y: number; layer: AdjustmentLayer; region: AdjustmentRegion };
 
 type InspectorState = { layerId: string } | null;
@@ -89,18 +97,11 @@ type DragState =
     | null;
 
 const ROW_HEIGHT = 20;
-/** The row controls end here and the region bands are clamped to start here. */
-const LAYER_CONTROLS_WIDTH = 110;
 const MIN_DRAG_PX = 3;
 const DISABLED_BAND_OPACITY = 0.4;
 
-/** A project with no layers has no strip; otherwise a title row and one row per layer. */
-export const getAdjustmentLayerStripHeight = (layerCount: number): number => {
-    if (layerCount === 0) {
-        return 0;
-    }
-    return layerCount * ROW_HEIGHT + ROW_HEIGHT;
-};
+/** One row per layer, so a project with no layers has no strip. */
+export const getAdjustmentLayerStripHeight = (layerCount: number): number => layerCount * ROW_HEIGHT;
 
 const defaultState: AdjustmentLayerState = { layers: [] };
 
@@ -179,8 +180,6 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX }: AdjustmentLayerStripPro
             window.removeEventListener('keydown', handleEscape);
         };
     }, [contextMenu.kind]);
-
-    const rowsHeight = layers.length * ROW_HEIGHT;
 
     const startRegionDrag = (
         e: ReactMouseEvent,
@@ -373,22 +372,31 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX }: AdjustmentLayerStripPro
         if (!e.altKey) {
             return;
         }
-        const rect = e.currentTarget.getBoundingClientRect();
-        const localX = e.clientX - rect.left;
-        const clickBeat = (localX + scrollX) / pixelsPerBeat;
-        addRegionAtBeat(layer.id, clickBeat);
+        addRegionAtBeat(layer.id, readBeatAt(e.currentTarget, e.clientX));
     };
 
-    const handleLayerContextMenu = (e: ReactMouseEvent, layer: AdjustmentLayer) => {
+    const readBeatAt = (row: HTMLElement, clientX: number): number =>
+        (clientX - row.getBoundingClientRect().left + scrollX) / pixelsPerBeat;
+
+    const openLayerMenuAtPointer = (layer: AdjustmentLayer, row: HTMLElement, point: LongPressPoint) => {
+        const addRegion: AddRegionTarget = { at: 'pointer', beat: readBeatAt(row, point.clientX) };
+        setContextMenu({ kind: 'layer', x: point.clientX, y: point.clientY, layer, addRegion });
+    };
+
+    const handleLayerContextMenu = (e: ReactMouseEvent<HTMLDivElement>, layer: AdjustmentLayer) => {
         e.preventDefault();
         e.stopPropagation();
-        setContextMenu({ kind: 'layer', x: e.clientX, y: e.clientY, layer });
+        openLayerMenuAtPointer(layer, e.currentTarget, e);
+    };
+
+    const openRegionMenu = (layer: AdjustmentLayer, region: AdjustmentRegion, point: LongPressPoint) => {
+        setContextMenu({ kind: 'region', x: point.clientX, y: point.clientY, layer, region });
     };
 
     const handleRegionContextMenu = (e: ReactMouseEvent, layer: AdjustmentLayer, region: AdjustmentRegion) => {
         e.preventDefault();
         e.stopPropagation();
-        setContextMenu({ kind: 'region', x: e.clientX, y: e.clientY, layer, region });
+        openRegionMenu(layer, region, e);
     };
 
     const handleRegionDoubleClick = (e: ReactMouseEvent, layer: AdjustmentLayer) => {
@@ -400,7 +408,8 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX }: AdjustmentLayerStripPro
     // ── Keyboard ──────────────────────────────────────────────────────
     const onLayerRowKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>, layer: AdjustmentLayer) =>
         handleLayerRowKeyDown(event, {
-            openMenu: (position) => setContextMenu({ kind: 'layer', ...position, layer }),
+            openMenu: (position) =>
+                setContextMenu({ kind: 'layer', ...position, layer, addRegion: { at: 'playhead' } }),
             // The key press is the gesture: its beat is stamped by the gesture clock.
             addRegionAtPlayhead: () => addRegionAtBeat(layer.id, captureGestureBeat()),
         });
@@ -434,23 +443,17 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX }: AdjustmentLayerStripPro
     return (
         <TimelineChromeSurface
             ref={stripRef}
-            className="select-none"
-            style={{ height: rowsHeight + ROW_HEIGHT }}
+            tone="slot"
+            // Clip, not hidden: focusing a band out of view must not scroll the strip.
+            className="select-none overflow-clip"
+            style={{ height: getAdjustmentLayerStripHeight(layers.length) }}
             role="region"
             aria-label="Adjustment layers"
         >
-            <Row justify="between" className="border-b border-border-soft px-2" style={{ height: ROW_HEIGHT }}>
-                <Row gap={1.5} className="text-[11px] font-medium uppercase tracking-wider text-text-tertiary">
-                    <Layers className="size-2.5" />
-                    Adjustment Layers
-                </Row>
-                <AdjustmentLayerAddMenu onCreate={createAdjustmentLayerOfType} />
-            </Row>
-
             {/* Static wrapper: the rows stay positioned against the strip surface. */}
             <div role="grid" aria-label="Adjustment layer lanes">
                 {layers.map((layer, idx) => {
-                    const yOffset = ROW_HEIGHT + idx * ROW_HEIGHT;
+                    const yOffset = idx * ROW_HEIGHT;
                     return (
                         <AdjustmentLayerRow
                             key={layer.id}
@@ -465,6 +468,8 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX }: AdjustmentLayerStripPro
                             onRowFocus={() => setFocusedLayerId(layer.id)}
                             onLaneClick={handleLaneClick}
                             onLayerContextMenu={handleLayerContextMenu}
+                            onLayerLongPress={openLayerMenuAtPointer}
+                            onRegionLongPress={openRegionMenu}
                             onLayerRowKeyDown={onLayerRowKeyDown}
                             onRegionContextMenu={handleRegionContextMenu}
                             onRegionDoubleClick={handleRegionDoubleClick}
@@ -518,6 +523,18 @@ const AdjustmentLayerRows = ({ pixelsPerBeat, scrollX }: AdjustmentLayerStripPro
                                 }}
                             >
                                 Affected Tracks…
+                            </DawMenuButton>
+                            <DawMenuButton
+                                leadingContent={<Plus className="size-2.5" />}
+                                onClick={() => {
+                                    const { addRegion, layer } = contextMenu;
+                                    // At the playhead the choice is the gesture, as Enter is on the row.
+                                    const beat = addRegion.at === 'pointer' ? addRegion.beat : captureGestureBeat();
+                                    addRegionAtBeat(layer.id, beat);
+                                    setContextMenu({ kind: 'none' });
+                                }}
+                            >
+                                {contextMenu.addRegion.at === 'pointer' ? 'Add Region Here' : 'Add Region at Playhead'}
                             </DawMenuButton>
                             <DawMenuSeparator />
                             <DawMenuMutedRow className="px-2">Mix</DawMenuMutedRow>
@@ -609,7 +626,9 @@ type AdjustmentLayerRowProps = {
     isTabStop: boolean;
     onRowFocus: () => void;
     onLaneClick: (e: ReactMouseEvent<HTMLDivElement>, layer: AdjustmentLayer) => void;
-    onLayerContextMenu: (e: ReactMouseEvent, layer: AdjustmentLayer) => void;
+    onLayerContextMenu: (e: ReactMouseEvent<HTMLDivElement>, layer: AdjustmentLayer) => void;
+    onLayerLongPress: (layer: AdjustmentLayer, row: HTMLElement, point: LongPressPoint) => void;
+    onRegionLongPress: (layer: AdjustmentLayer, region: AdjustmentRegion, point: LongPressPoint) => void;
     onLayerRowKeyDown: (e: ReactKeyboardEvent<HTMLDivElement>, layer: AdjustmentLayer) => void;
     onRegionContextMenu: (e: ReactMouseEvent, layer: AdjustmentLayer, region: AdjustmentRegion) => void;
     onRegionDoubleClick: (e: ReactMouseEvent, layer: AdjustmentLayer) => void;
@@ -658,8 +677,70 @@ const AdjustmentLayerRow = ({
     onToggleEnabled,
     onRemoveLayer,
     onOpenAffectedTracks,
+    onLayerLongPress,
+    onRegionLongPress,
 }: AdjustmentLayerRowProps): ReactElement => {
     const regions = layer.regions.length > 0 ? layer.regions : DEFAULT_FULL_RANGE_REGION;
+    const [focusedRegionId, setFocusedRegionId] = useState<string | null>(null);
+    const longPress = useLongPress();
+
+    const readRegionId = (target: Element): string | null =>
+        target.closest('[data-region-id]')?.getAttribute('data-region-id') ?? null;
+
+    const startLongPress = (event: ReactPointerEvent<HTMLDivElement>): void => {
+        const { target, currentTarget: row } = event;
+        if (!(target instanceof Element) || target.closest('[data-layer-controls]')) {
+            return;
+        }
+        const regionId = readRegionId(target);
+        const region = layer.regions.find((candidate) => candidate.id === regionId);
+        longPress.start(event, (point) => {
+            if (region) {
+                onRegionLongPress(layer, region, point);
+                return;
+            }
+            onLayerLongPress(layer, row, point);
+        });
+    };
+
+    // A focused band stays mounted wherever it sits: unmounting it would drop the focus.
+    const rightBound = laneWidth > 0 ? laneWidth : Infinity;
+    const bands = regions.map((region) => {
+        const liveRegion =
+            dragPreview && dragPreview.regionId === region.id && region !== EMPTY_RANGE_SENTINEL
+                ? { startBeat: dragPreview.startBeat, endBeat: dragPreview.endBeat }
+                : { startBeat: region.startBeat, endBeat: region.endBeat };
+        const left = liveRegion.startBeat * pixelsPerBeat - scrollX;
+        const width = Math.max(4, (liveRegion.endBeat - liveRegion.startBeat) * pixelsPerBeat);
+        const isInView = left + width > 0 && left < rightBound;
+        return { region, liveRegion, left, width, isInView };
+    });
+    const [nameBand] = bands.filter((band) => band.isInView).sort((first, second) => first.left - second.left);
+
+    let nameElement = (
+        <span
+            aria-hidden="true"
+            className="pointer-events-none absolute left-0 top-0 max-w-full truncate px-1 text-[11px] leading-5 text-text-tertiary"
+        >
+            {layer.name}
+        </span>
+    );
+    if (nameBand) {
+        const visibleLeft = Math.max(0, nameBand.left);
+        const visibleRight = Math.min(rightBound, nameBand.left + nameBand.width);
+        nameElement = (
+            <span
+                aria-hidden="true"
+                className={cn(
+                    'pointer-events-none absolute top-0 truncate px-1 text-[11px] font-medium leading-5',
+                    SIGNAL_TEXT_CLASS
+                )}
+                style={{ ...signalColorStyle(layer.color), left: visibleLeft, width: visibleRight - visibleLeft }}
+            >
+                {layer.name}
+            </span>
+        );
+    }
 
     return (
         <div
@@ -667,119 +748,55 @@ const AdjustmentLayerRow = ({
             tabIndex={isTabStop ? 0 : -1}
             aria-label={`${layer.name} adjustment layer`}
             aria-keyshortcuts="Enter ContextMenu Shift+F10"
-            // The focus ring is its own layer, above the opaque region bands.
-            className="absolute left-0 right-0 border-b border-border-soft outline-none after:pointer-events-none after:absolute after:inset-0 after:z-20 after:ring-inset after:ring-border-focus/70 focus-visible:after:ring-1"
+            // Clip, not hidden, so that focusing a band out of view scrolls nothing. The focus ring is its own
+            // layer, above the region bands.
+            className="group/layer absolute left-0 right-0 overflow-clip outline-none after:pointer-events-none after:absolute after:inset-0 after:z-20 after:ring-inset after:ring-border-focus/70 focus-visible:after:ring-1"
             style={{ top: yOffset, height: ROW_HEIGHT }}
             onClick={(e) => onLaneClick(e, layer)}
-            onContextMenu={(e) => onLayerContextMenu(e, layer)}
+            onPointerDown={startLongPress}
+            onContextMenu={(e) => {
+                // The platform's own long press got there first.
+                longPress.settle();
+                onLayerContextMenu(e, layer);
+            }}
             onKeyDown={(e) => onLayerRowKeyDown(e, layer)}
             onFocus={(e) => {
+                setFocusedRegionId(readRegionId(e.target));
                 if (e.target === e.currentTarget) {
                     onRowFocus();
                 }
             }}
+            onBlur={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget)) {
+                    setFocusedRegionId(null);
+                }
+            }}
         >
-            <Row
-                role="gridcell"
-                gap={0.5}
-                className="absolute left-0 top-0 z-10 border-r border-border-soft bg-surface-base px-0.5 py-0.5"
-                style={{ height: ROW_HEIGHT, width: LAYER_CONTROLS_WIDTH }}
-            >
-                <Tooltip>
-                    <TooltipTrigger asChild>
-                        <Button
-                            variant="bare"
-                            size="bare"
-                            type="button"
-                            className={cn(
-                                'flex size-3 items-center justify-center rounded-sm hover:bg-surface-raised',
-                                layer.enabled ? 'text-lit' : 'text-text-tertiary'
-                            )}
-                            aria-label={layer.enabled ? 'Disable layer' : 'Enable layer'}
-                            onClick={(e) => {
-                                e.stopPropagation();
-                                onToggleEnabled();
-                            }}
-                        >
-                            {layer.enabled ? <Power className="size-2.5" /> : <PowerOff className="size-2.5" />}
-                        </Button>
-                    </TooltipTrigger>
-                    <TooltipContent side="top">{layer.enabled ? 'Disable layer' : 'Enable layer'}</TooltipContent>
-                </Tooltip>
-                <span
-                    className={cn('min-w-0 flex-1 truncate text-[11px] font-medium', SIGNAL_TEXT_CLASS)}
-                    style={signalColorStyle(layer.color)}
-                    title={layer.name}
-                >
-                    {layer.name}
-                </span>
-                <Tooltip>
-                    <TooltipTrigger asChild>
-                        <Button
-                            variant="bare"
-                            size="bare"
-                            type="button"
-                            className="flex size-3 items-center justify-center rounded-sm text-text-secondary hover:bg-surface-raised"
-                            aria-label="Affected tracks"
-                            onClick={(e) => {
-                                e.stopPropagation();
-                                onOpenAffectedTracks();
-                            }}
-                        >
-                            <Settings2 className="size-2.5" />
-                        </Button>
-                    </TooltipTrigger>
-                    <TooltipContent side="top">Affected tracks</TooltipContent>
-                </Tooltip>
-                <Tooltip>
-                    <TooltipTrigger asChild>
-                        <Button
-                            variant="bare"
-                            size="bare"
-                            type="button"
-                            className="flex size-3 items-center justify-center rounded-sm text-text-secondary hover:bg-surface-raised"
-                            aria-label="Remove layer"
-                            onClick={(e) => {
-                                e.stopPropagation();
-                                onRemoveLayer();
-                            }}
-                        >
-                            <X className="size-2.5" />
-                        </Button>
-                    </TooltipTrigger>
-                    <TooltipContent side="top">Remove layer</TooltipContent>
-                </Tooltip>
-            </Row>
-            {regions.map((region) => {
-                const liveRegion =
-                    dragPreview && dragPreview.regionId === region.id && region !== EMPTY_RANGE_SENTINEL
-                        ? { startBeat: dragPreview.startBeat, endBeat: dragPreview.endBeat }
-                        : { startBeat: region.startBeat, endBeat: region.endBeat };
-                const left = liveRegion.startBeat * pixelsPerBeat - scrollX;
-                const width = (liveRegion.endBeat - liveRegion.startBeat) * pixelsPerBeat;
-                // Cull regions outside the strip's actual width; fall back to a
-                // permissive bound until the strip has been measured. The 100px
-                // left margin is reserved for the in-row layer controls.
-                const rightBound = laneWidth > 0 ? laneWidth : Infinity;
-                if (left + width < 100 || left > rightBound) {
+            <AdjustmentLayerControls
+                enabled={layer.enabled}
+                onToggleEnabled={onToggleEnabled}
+                onOpenAffectedTracks={onOpenAffectedTracks}
+                onRemoveLayer={onRemoveLayer}
+            />
+            {bands.map(({ region, liveRegion, left, width, isInView }) => {
+                if (!isInView && region.id !== focusedRegionId) {
                     return null;
                 }
-                const isSentinel = region === EMPTY_RANGE_SENTINEL;
                 // A disabled layer dims its bands; its name and controls stay readable.
                 const bandStyle = {
                     ...signalColorStyle(layer.color),
-                    left: Math.max(LAYER_CONTROLS_WIDTH, left),
-                    width: Math.max(4, width),
-                    borderColor: 'var(--signal)',
+                    left,
+                    width,
                     opacity: layer.enabled ? undefined : DISABLED_BAND_OPACITY,
                 };
-                if (isSentinel) {
+                if (region === EMPTY_RANGE_SENTINEL) {
                     return (
                         <div
                             key={`${layer.id}-full`}
                             className={cn(
-                                'pointer-events-none absolute top-0 bottom-0 rounded-sm border',
-                                SIGNAL_TINT_CLASS
+                                'pointer-events-none absolute top-px bottom-px rounded-sm',
+                                SIGNAL_TINT_CLASS,
+                                SIGNAL_TOP_LINE_CLASS
                             )}
                             style={{ ...bandStyle, opacity: layer.enabled ? 0.5 : DISABLED_BAND_OPACITY / 2 }}
                         />
@@ -792,17 +809,30 @@ const AdjustmentLayerRow = ({
                         liveRegion={liveRegion}
                         style={bandStyle}
                         pixelsPerBeat={pixelsPerBeat}
-                        width={Math.max(4, width)}
+                        width={width}
                         fadePreview={fadePreview}
-                        onContextMenu={(e) => onRegionContextMenu(e, layer, region)}
+                        onContextMenu={(e) => {
+                            longPress.settle();
+                            onRegionContextMenu(e, layer, region);
+                        }}
                         onDoubleClick={(e) => onRegionDoubleClick(e, layer)}
-                        onDragStart={(e, kind) => onRegionDragStart(e, layer, region, kind)}
-                        onFadeDragStart={(e, kind) => onFadeDragStart(e, layer, region, kind)}
+                        onDragStart={(e, kind) => {
+                            // A held finger or pen has opened the menu; it is no longer a drag.
+                            if (!longPress.hasFired()) {
+                                onRegionDragStart(e, layer, region, kind);
+                            }
+                        }}
+                        onFadeDragStart={(e, kind) => {
+                            if (!longPress.hasFired()) {
+                                onFadeDragStart(e, layer, region, kind);
+                            }
+                        }}
                         onKeyDown={(e) => onRegionKeyDown(e, layer, region)}
                         onEdgeKeyDown={(e, edge) => onRegionEdgeKeyDown(e, region, edge)}
                     />
                 );
             })}
+            {nameElement}
         </div>
     );
 };

@@ -191,7 +191,11 @@ describe('TrackListHeader', () => {
 
         openMenu('Add track');
         fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Add adjustment layer' }), { key: 'ArrowRight' });
-        fireEvent.click(await screen.findByRole('menuitem', { name: 'Reverb' }));
+        const reverb = await screen.findByRole('menuitem', { name: 'Reverb' });
+        for (const name of ['Eq', 'Compressor', 'Delay', 'Saturation', 'Filter', 'Stereo-width', 'Volume', 'Pan']) {
+            expect(screen.getByRole('menuitem', { name })).toBeInTheDocument();
+        }
+        fireEvent.click(reverb);
 
         expect(executeUserAppAction).toHaveBeenCalledWith({
             type: 'createAdjustmentLayer',

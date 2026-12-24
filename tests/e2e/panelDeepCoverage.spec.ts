@@ -94,9 +94,10 @@ test.describe('Adjustment layers', () => {
         await page.getByRole('menuitem', { name: 'Volume', exact: true }).click();
         await expect(strip.getByText(/Volume Layer/i)).toBeVisible();
 
-        // The strip's own add button then opens the effect-type picker.
-        await strip.getByRole('button', { name: 'Add adjustment layer' }).click();
-        const eq_item = page.getByRole('menu', { name: 'New Adjustment Layer' }).getByRole('menuitem', { name: 'Eq' });
+        // Later layers come from the same menu.
+        await page.getByRole('button', { name: 'Add track' }).click();
+        await page.getByRole('menuitem', { name: 'Add adjustment layer' }).click();
+        const eq_item = page.getByRole('menuitem', { name: 'Eq', exact: true });
         await expect(eq_item).toBeVisible();
         await eq_item.click();
 

@@ -7,7 +7,7 @@ import type {
 
 import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
-import { SIGNAL_SHEER_TINT_CLASS } from '#/utils/UI/signalTintStyle';
+import { SIGNAL_SHEER_TINT_CLASS, SIGNAL_TOP_LINE_CLASS } from '#/utils/UI/signalTintStyle';
 
 import { MIN_REGION_BEATS, type RegionEdge } from './adjustmentLayerKeyboard';
 
@@ -46,12 +46,12 @@ export const AdjustmentRegionBand = ({
     onEdgeKeyDown,
 }: AdjustmentRegionBandProps): ReactElement => {
     const rangeLabel = `${liveRegion.startBeat.toFixed(2)} to ${liveRegion.endBeat.toFixed(2)}`;
-    const { borderColor, ...cellStyle } = style;
     return (
         <div
             role="gridcell"
-            className={cn('absolute top-0 bottom-0 rounded-sm', SIGNAL_SHEER_TINT_CLASS)}
-            style={cellStyle}
+            data-region-id={region.id}
+            className={cn('absolute top-px bottom-px rounded-sm', SIGNAL_SHEER_TINT_CLASS)}
+            style={style}
         >
             {/* The band body, edges and fades each open the region's menu and inspector. The cell is handler-free
                 so a click on it focuses the layer row, and so owns no border box that those elements do not cover. */}
@@ -61,8 +61,7 @@ export const AdjustmentRegionBand = ({
                 type="button"
                 aria-label={`Adjustment region, beats ${rangeLabel}`}
                 aria-keyshortcuts="Enter ArrowLeft ArrowRight Delete ContextMenu Shift+F10"
-                className="absolute inset-0 cursor-grab rounded-sm border active:cursor-grabbing"
-                style={{ borderColor }}
+                className={cn('absolute inset-0 cursor-grab rounded-sm active:cursor-grabbing', SIGNAL_TOP_LINE_CLASS)}
                 onContextMenu={onContextMenu}
                 onDoubleClick={onDoubleClick}
                 onMouseDown={(e) => onDragStart(e, 'move')}

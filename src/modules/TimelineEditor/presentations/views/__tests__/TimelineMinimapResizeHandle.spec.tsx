@@ -45,11 +45,11 @@ describe('TimelineMinimapResizeHandle — slider structure', () => {
         expect(screen.getByLabelText('Resize timeline minimap')).toHaveAttribute('aria-valuenow', '18');
     });
 
-    it('sits on the top edge and draws no line at rest', () => {
+    it('straddles the top edge and draws no line at rest', () => {
         renderHandle();
         const handle = screen.getByLabelText('Resize timeline minimap');
 
-        expect(handle).toHaveClass('top-0');
+        expect(handle).toHaveClass('-top-0.5', 'h-1');
         expect(handle).not.toHaveClass('bottom-0');
         expect(handle.firstElementChild).toHaveClass('bg-transparent', 'group-hover:bg-ring/60');
     });

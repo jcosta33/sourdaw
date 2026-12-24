@@ -176,7 +176,7 @@ export const TimelineMinimapResizeHandle = ({
     return (
         <Divider
             axis="x"
-            className="group absolute inset-x-0 top-0 z-10 h-1 cursor-row-resize touch-none border-0 bg-transparent p-0"
+            className="group absolute inset-x-0 -top-0.5 z-10 h-1 cursor-row-resize touch-none border-0 bg-transparent p-0"
             style={{ touchAction: 'none' }}
             aria-label="Resize timeline minimap"
             aria-valuemin={TIMELINE_MINIMAP_COMPACT_HEIGHT}

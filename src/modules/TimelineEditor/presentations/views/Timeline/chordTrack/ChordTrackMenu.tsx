@@ -224,7 +224,7 @@ export const ChordTrackMenu = ({
 }: ChordTrackMenuProps): ReactElement => (
     <div
         ref={menuRef}
-        className="daw-floating-surface fixed z-50 min-w-[140px] rounded-md p-1"
+        className="daw-floating-surface fixed z-50 min-w-[140px] rounded-lg p-1"
         style={{ left: contextMenu.x, top: contextMenu.y }}
         aria-label={
             contextMenu.kind === 'chord' ? `Chord actions for ${formatChordName(contextMenu.event)}` : 'Add chord'
@@ -267,7 +267,7 @@ export const ChordPickerPopover = ({
 }): ReactElement => (
     <div
         className={cn(
-            'daw-floating-surface absolute left-0 top-full z-50 mt-1 max-h-56 w-48 overflow-y-auto rounded-md p-1.5',
+            'daw-floating-surface absolute left-0 top-full z-50 mt-1 max-h-56 w-48 overflow-y-auto rounded-lg p-1.5',
             className
         )}
         role="menu"
