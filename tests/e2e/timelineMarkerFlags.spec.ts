@@ -113,15 +113,47 @@ test.describe('Marker flags on the beat ruler', () => {
         if (!rulerBox) {
             throw new Error('the ruler must be laid out');
         }
-        const onName = { x: rulerBox.x + MARKER_BEAT * DEFAULT_PIXELS_PER_BEAT + 30, y: rulerBox.y + 19 };
+        const nameX = (pixelsPerBeat: number) => rulerBox.x + MARKER_BEAT * pixelsPerBeat + 30;
+        // At this zoom the name does not fit before bar 7, so it is left out and a click there seeks.
+        await page.mouse.click(nameX(DEFAULT_PIXELS_PER_BEAT), rulerBox.y + 19);
+        await expectPlayheadNear(page, MARKER_BEAT + 30 / DEFAULT_PIXELS_PER_BEAT);
+
+        // The name starts 22px right of the pole and needs 4px before bar 7's line, four beats on: at
+        // 28px a beat that leaves it 86px, room for its 60 to 70px in another font too.
+        const zoomPresses = 4;
+        const zoomed = DEFAULT_PIXELS_PER_BEAT + zoomPresses * ZOOM_STEP_PER_PRESS;
+        await page.getByLabel('Timeline editor surface').click();
+        for (let press = 0; press < zoomPresses; press += 1) {
+            await page.keyboard.press('=');
+        }
+        await expect.poll(() => poleOffset(page, zoomed, 0)).toBeLessThanOrEqual(1);
+
+        // Zoomed, the marker lies past the ruler's right edge, so the view is scrolled to it.
+        await page.getByRole('slider', { name: /^Timeline minimap/ }).focus();
+        await page.keyboard.press('ArrowRight');
+        await page.keyboard.press('ArrowRight');
+        const scrolled = 2 * MINIMAP_ARROW_BEATS * zoomed;
+        await expect.poll(() => poleOffset(page, zoomed, scrolled)).toBeLessThanOrEqual(1);
+        // The click that focused the surface may have sought, so the playhead is put back here.
+        await ruler.click({ position: { x: 10 * zoomed - scrolled, y: 15 } });
+        await expectPlayheadNear(page, 10);
+
+        const onName = { x: nameX(zoomed) - scrolled, y: rulerBox.y + 19 };
+        // The name starts 22px right of the pole and runs for up to 70px.
+        const nameEnd = MARKER_BEAT * zoomed - scrolled + 22 + 70;
+        if (onName.x >= rulerBox.x + rulerBox.width || nameEnd > rulerBox.width) {
+            throw new Error(
+                `the marker name ends ${String(nameEnd)}px into a ruler only ${String(rulerBox.width)}px wide`
+            );
+        }
         await page.mouse.click(onName.x, onName.y);
         await page.mouse.dblclick(onName.x, onName.y);
         await expect(nameField).toBeVisible();
         await page.keyboard.press('Escape');
-        await expectPlayheadNear(page, 7);
+        await expectPlayheadNear(page, 10);
 
-        await ruler.click({ position: { x: 27 * DEFAULT_PIXELS_PER_BEAT, y: 15 } });
-        await expectPlayheadNear(page, 27);
+        await ruler.click({ position: { x: 16 * zoomed - scrolled, y: 15 } });
+        await expectPlayheadNear(page, 16);
     });
 
     test('The name field covers the flags that follow it', async ({ page }) => {
