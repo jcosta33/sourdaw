@@ -145,6 +145,14 @@ function PresetSlotGallery(): ReactElement {
                 nextLabel="Next unavailable preset"
                 disabled
             />
+            <DevicePresetSlot
+                name="Locked"
+                onPrevious={() => {}}
+                onNext={() => {}}
+                previousLabel="Previous locked preset"
+                nextLabel="Next locked preset"
+                stepDisabledReason="Presets are locked while the device is matching."
+            />
             {['Pattern A1', 'Breakbeat with ghost notes'].map((name) => (
                 <DevicePresetSlot
                     key={name}

@@ -162,6 +162,20 @@ function DimmedKnobGallery(): ReactElement {
                     />
                 )}
             </DeviceControlReason>
+            <DeviceControlReason reason="Tone is set by the current mode, so it cannot be changed here.">
+                {(reasonId) => (
+                    <DeviceKnob
+                        size="panel"
+                        name="Tone"
+                        valueText="50%"
+                        value={50}
+                        onChange={() => {}}
+                        dimmed
+                        disabled
+                        aria-describedby={reasonId}
+                    />
+                )}
+            </DeviceControlReason>
         </GallerySection>
     );
 }

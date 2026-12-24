@@ -1,6 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, onTestFinished } from 'vitest';
+
+import { DevicePanelHeaderProvider } from '#/components/daw/DevicePanelHeader';
 
 import { DEFAULT_PATCH } from '../../../models/FermenterPatch';
 import { acquireFermenterTelemetry } from '../../../stores/fermenterTelemetryStore';
@@ -133,6 +135,28 @@ function renderPanel(deviceId = 'fermenter-1') {
             <FermenterPanel deviceId={deviceId} />
         </QueryClientProvider>
     );
+}
+
+/** Draws the panel into a window's tab row, under the name the window gives that row, and returns the row. */
+function renderPanelWithTabRow(): HTMLElement {
+    const hosts = {
+        preset: document.createElement('div'),
+        actions: document.createElement('div'),
+        tabs: document.createElement('div'),
+    };
+    hosts.tabs.dataset.testid = 'floating-device-panel-tabs';
+    document.body.append(hosts.preset, hosts.actions, hosts.tabs);
+    onTestFinished(() => Object.values(hosts).forEach((host) => host.remove()));
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+        <QueryClientProvider client={client}>
+            <DevicePanelHeaderProvider hosts={hosts}>
+                <FermenterPanel deviceId="fermenter-1" />
+            </DevicePanelHeaderProvider>
+        </QueryClientProvider>
+    );
+    return screen.getByTestId('floating-device-panel-tabs');
 }
 
 function renderSameAndDistinctPanels() {
@@ -708,7 +732,7 @@ describe('FermenterPanel', () => {
 
         it('keeps the editor scroll region, performance controls, and preset jump available', () => {
             storeState.value = makeState({ oscEngine: 0 });
-            renderPanel();
+            const tabRow = renderPanelWithTabRow();
 
             const controls = screen.getByRole('region', { name: 'Fermenter editor controls' });
             const inspector = within(controls).getByRole('region', { name: 'Fermenter inspector' });
@@ -716,7 +740,8 @@ describe('FermenterPanel', () => {
 
             expect(within(inspector).getByRole('tabpanel', { name: 'Oscillator' })).toBeInTheDocument();
             // In a wide window the readouts are in the tab row; a narrow one is covered with the patch row.
-            expect(screen.getByText('Voices unavailable')).toBeInTheDocument();
+            expect(within(tabRow).getByRole('tablist', { name: 'Fermenter sections' })).toBeInTheDocument();
+            expect(within(tabRow).getByText('Voices unavailable')).toBeInTheDocument();
             expect(within(performance).getByRole('combobox', { name: 'Macro' })).toBeInTheDocument();
 
             expect(controls.tabIndex).toBe(0);

@@ -395,8 +395,16 @@ test.describe('Fermenter panel workspace geometry', () => {
                 await dialog.getByRole('tab', { name: 'Spectrum', exact: true }).click();
                 const output = inspector.getByRole('heading', { name: 'Output waveform', exact: true }).locator('..');
                 const trace = output.locator('canvas');
-                await trace.scrollIntoViewIfNeeded();
-                await expectFullyPainted(trace);
+                if (viewport.width === 1680) {
+                    // The wide window holds the whole waveform, so nothing may scroll to show it.
+                    await expectFullyPainted(trace);
+                    for (const scroller of [editor, inspector]) {
+                        expect(await scroller.evaluate((element) => element.scrollTop)).toBe(0);
+                    }
+                } else {
+                    await trace.scrollIntoViewIfNeeded();
+                    await expectFullyPainted(trace);
+                }
                 await expect
                     .poll(() =>
                         trace.evaluate((canvas) => {

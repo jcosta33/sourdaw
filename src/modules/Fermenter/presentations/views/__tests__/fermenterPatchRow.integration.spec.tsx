@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DevicePanelHeaderProvider } from '#/components/daw/DevicePanelHeader';
+import { TooltipProvider } from '#/components/ui/tooltip';
 
 import { DEFAULT_PATCH } from '../../../models/FermenterPatch';
 import { fermenterStore, loadFermenterPatch } from '../../../stores/fermenterStore';
@@ -13,6 +14,50 @@ import { FermenterPanel } from '../FermenterPanel';
 const commitFermenterPatchMock = vi.hoisted(() => vi.fn().mockResolvedValue(true));
 
 vi.mock('../../../useCases/commitFermenterPatch', () => ({ commitFermenterPatch: commitFermenterPatchMock }));
+
+/** jsdom resizes nothing, so a test fires the observers that are watching something. */
+class FireableResizeObserver implements ResizeObserver {
+    static readonly all = new Set<FireableResizeObserver>();
+    readonly targets = new Set<Element>();
+
+    constructor(private readonly callback: ResizeObserverCallback) {
+        FireableResizeObserver.all.add(this);
+    }
+
+    observe(target: Element): void {
+        this.targets.add(target);
+    }
+
+    unobserve(target: Element): void {
+        this.targets.delete(target);
+    }
+
+    disconnect(): void {
+        this.targets.clear();
+    }
+
+    static fire(): void {
+        for (const observer of FireableResizeObserver.all) {
+            if (observer.targets.size > 0) {
+                observer.callback([], observer);
+            }
+        }
+    }
+}
+
+/**
+ * Holds Enter down on whatever has focus, as a browser does: each repeat goes to the element focused by then,
+ * and an unclaimed one on a key clicks it.
+ */
+function holdEnter(): void {
+    for (let press = 0; press < 4; press += 1) {
+        const focused = document.activeElement ?? document.body;
+        const unclaimed = fireEvent.keyDown(focused, { key: 'Enter', repeat: press > 0 });
+        if (unclaimed && focused instanceof HTMLButtonElement) {
+            fireEvent.click(focused);
+        }
+    }
+}
 
 const DEVICE_ID = 'fermenter-row';
 const BASS_IDS = FERMENTER_PRESETS.filter((preset) => preset.category === 'bass').map((preset) => preset.id);
@@ -32,9 +77,11 @@ function renderInWindow(): Hosts {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
         <QueryClientProvider client={client}>
-            <DevicePanelHeaderProvider hosts={hosts}>
-                <FermenterPanel deviceId={DEVICE_ID} />
-            </DevicePanelHeaderProvider>
+            <TooltipProvider>
+                <DevicePanelHeaderProvider hosts={hosts}>
+                    <FermenterPanel deviceId={DEVICE_ID} />
+                </DevicePanelHeaderProvider>
+            </TooltipProvider>
         </QueryClientProvider>
     );
     return hosts;
@@ -118,14 +165,72 @@ describe('the Fermenter patch row', () => {
         );
     });
 
-    it('disables both steps when the search matches nothing', () => {
+    it('refuses both steps, and says why, while the search matches nothing and the list is open or closed', () => {
         renderInWindow();
         fireEvent.click(button('Presets'));
+        const search = screen.getByRole('textbox', { name: 'Search presets' });
+        fireEvent.change(search, { target: { value: 'zzzz' } });
 
-        fireEvent.change(screen.getByRole('textbox', { name: 'Search presets' }), { target: { value: 'zzzz' } });
+        const expectRefused = (): void => {
+            for (const name of ['Previous preset', 'Next preset']) {
+                const key = button(name);
+                expect(key).not.toHaveAttribute('disabled');
+                expect(key).toHaveAttribute('aria-disabled', 'true');
+                expect(key).toHaveAccessibleDescription("No presets match the list's filter.");
+                act(() => key.focus());
+                expect(key).toHaveFocus();
+                fireEvent.click(key);
+            }
+            expect(commitFermenterPatchMock).not.toHaveBeenCalled();
+        };
+        expectRefused();
+        fireEvent.click(button('Close presets'));
+        expectRefused();
+    });
 
-        expect(button('Previous preset')).toBeDisabled();
-        expect(button('Next preset')).toBeDisabled();
+    it.each(['Previous preset', 'Next preset'])('keeps focus on %s when a preset matches the search again', (name) => {
+        renderInWindow();
+        fireEvent.click(button('Presets'));
+        const search = screen.getByRole('textbox', { name: 'Search presets' });
+        fireEvent.change(search, { target: { value: 'zzzz' } });
+        const key = button(name);
+        act(() => key.focus());
+
+        fireEvent.change(search, { target: { value: '' } });
+
+        expect(key).toHaveFocus();
+        expect(key).not.toHaveAttribute('aria-disabled');
+        expect(key).not.toHaveAccessibleDescription();
+    });
+
+    it("keeps the list's category and tag after it is closed and opened again", () => {
+        renderInWindow();
+        fireEvent.click(button('Presets'));
+        fireEvent.click(button('Bass'));
+        const tag = screen.getAllByRole('button', { name: /^#/u })[0];
+        if (!tag) {
+            throw new Error('Expected the bass presets to offer a tag');
+        }
+        fireEvent.click(tag);
+        const tagName = tag.textContent;
+        fireEvent.click(button('Close presets'));
+
+        fireEvent.click(button('Presets'));
+
+        expect(button('Bass')).toHaveAttribute('aria-pressed', 'true');
+        expect(button(tagName)).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it('says which of A and B is on', () => {
+        renderInWindow();
+        fireEvent.click(button('Next preset'));
+        expect(button('Show patch B')).toHaveAttribute('aria-pressed', 'true');
+        expect(button('Show patch A')).toHaveAttribute('aria-pressed', 'false');
+
+        fireEvent.click(button('Show patch A'));
+
+        expect(button('Show patch A')).toHaveAttribute('aria-pressed', 'true');
+        expect(button('Show patch B')).toHaveAttribute('aria-pressed', 'false');
     });
 
     describe('saving', () => {
@@ -189,6 +294,115 @@ describe('the Fermenter patch row', () => {
             expect(unclaimed).toBe(false);
         });
 
+        function storedNames(): string[] {
+            const stored: Array<{ name: string }> = JSON.parse(savedPatches() || '[]');
+            return stored.map((patch) => patch.name);
+        }
+
+        function pressToSave(route: string, field: HTMLElement): void {
+            if (route === 'Enter') {
+                fireEvent.keyDown(field, { key: 'Enter' });
+            } else {
+                fireEvent.click(button('Save preset'));
+            }
+        }
+
+        it.each(['Enter', 'the save key'])('stores one patch for one press of %s', (route) => {
+            renderInWindow();
+            const field = openNameField();
+            fireEvent.change(field, { target: { value: 'My rye' } });
+
+            pressToSave(route, field);
+
+            expect(storedNames()).toEqual(['My rye']);
+        });
+
+        it.each(['the name field', 'the save key'])(
+            'stores one patch and closes the field while Enter is held on %s',
+            (start) => {
+                renderInWindow();
+                const field = openNameField();
+                fireEvent.change(field, { target: { value: 'My rye' } });
+                if (start === 'the save key') {
+                    button('Save preset').focus();
+                }
+
+                holdEnter();
+
+                expect(storedNames()).toEqual(['My rye']);
+                expect(screen.queryByRole('textbox', { name: 'Preset name' })).not.toBeInTheDocument();
+            }
+        );
+
+        it('only opens the field while Enter is held on the closed save key', () => {
+            renderInWindow();
+            act(() => loadFermenterPatch(DEVICE_ID, { ...DEFAULT_PATCH, name: 'Rye' }));
+            button('Open save preset dialog').focus();
+
+            holdEnter();
+
+            expect(screen.getByRole('textbox', { name: 'Preset name' })).toHaveValue('Rye');
+            expect(storedNames()).toEqual([]);
+        });
+
+        it('leaves the preset list closed while Enter is held on its close key', () => {
+            renderInWindow();
+            fireEvent.click(button('Presets'));
+            button('Close presets').focus();
+
+            holdEnter();
+
+            expect(button('Presets')).toHaveAttribute('aria-expanded', 'false');
+        });
+
+        it.each(['Enter', 'the save key'])('keeps the field and its text when %s cannot store the patch', (route) => {
+            renderInWindow();
+            const field = openNameField();
+            fireEvent.change(field, { target: { value: 'My rye' } });
+            const refuse = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+                throw new Error('storage is full');
+            });
+
+            pressToSave(route, field);
+
+            expect(refuse).toHaveBeenCalled();
+            expect(screen.getByRole('textbox', { name: 'Preset name' })).toBe(field);
+            expect(field).toHaveValue('My rye');
+        });
+
+        it.each(['', '   '])('stores nothing and keeps the field open for the name "%s"', (name) => {
+            renderInWindow();
+            const field = openNameField();
+            fireEvent.change(field, { target: { value: name } });
+
+            pressToSave('Enter', field);
+            pressToSave('the save key', field);
+
+            expect(storedNames()).toEqual([]);
+            expect(screen.getByRole('textbox', { name: 'Preset name' })).toBe(field);
+        });
+
+        it('keeps the same field, its text and its focus while the window is resized', () => {
+            FireableResizeObserver.all.clear();
+            vi.stubGlobal('ResizeObserver', FireableResizeObserver);
+            setWindowWidth(1200);
+            const hosts = renderInWindow();
+            const field = openNameField();
+            fireEvent.change(field, { target: { value: 'Half typed' } });
+
+            for (const width of [899, 639, 320, 641, 900, 1200]) {
+                setWindowWidth(width);
+                act(() => FireableResizeObserver.fire());
+
+                expect(screen.getByRole('textbox', { name: 'Preset name' })).toBe(field);
+                expect(field).toHaveValue('Half typed');
+                expect(field).toHaveFocus();
+                const inTabRow = within(hosts.tabs).queryAllByRole('meter', { name: 'Right output level' });
+                expect(inTabRow).toHaveLength(width < 640 ? 0 : 1);
+                expect(screen.getAllByRole('meter', { name: 'Right output level' })).toHaveLength(1);
+            }
+        });
+
         it.each(['Enter', 'the save key'])('saves with %s and returns focus to the save key', (route) => {
             renderInWindow();
             const field = openNameField();
@@ -213,7 +427,9 @@ describe('the Fermenter patch row', () => {
 
             modifyPatch();
 
-            expect(within(hosts.preset).getByText('Modified')).not.toHaveClass('sr-only');
+            const modified = within(hosts.preset).getByText('Modified');
+            expect(modified).not.toHaveClass('sr-only');
+            expect(modified.closest('[aria-hidden]')).toBeNull();
             expect(within(hosts.preset).getByTitle(DEFAULT_PATCH.name)).toHaveTextContent(DEFAULT_PATCH.name);
         });
 
@@ -224,7 +440,9 @@ describe('the Fermenter patch row', () => {
 
             modifyPatch();
 
-            expect(within(hosts.preset).getByText('Modified')).toHaveClass('sr-only');
+            const modified = within(hosts.preset).getByText('Modified');
+            expect(modified).toHaveClass('sr-only');
+            expect(modified.closest('[aria-hidden]')).toBeNull();
             // The slot's name is a live region, so a mark written into it would be read out beside "Modified".
             const slotName = within(hosts.preset).getByTitle(DEFAULT_PATCH.name);
             expect(slotName).toHaveAttribute('aria-live', 'polite');

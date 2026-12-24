@@ -1,6 +1,8 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 
+import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
+
 import { XYPad } from '../XYPad';
 
 type PadProps = Parameters<typeof XYPad>[0];
@@ -86,6 +88,21 @@ describe('XYPad', () => {
             expect(screen.getByText('Reso')).toBeInTheDocument();
             expect(screen.queryByText('X')).toBeNull();
             expect(screen.queryByText('Y')).toBeNull();
+        });
+
+        it('takes the shared edge for forced colours', () => {
+            render(<XYPad xValue={0.5} yValue={0.5} {...gestureProps()} />);
+            expect(padOf()).toHaveClass(...FORCED_EDGE_CLASS_NAME.split(' '));
+        });
+
+        it('draws its labels over the dot on an opaque patch of the ground', () => {
+            render(<XYPad xValue={0.5} yValue={0.5} {...gestureProps()} />);
+            const dot = partOf('[data-pad-puck]');
+            for (const text of ['X', 'Y']) {
+                const label = screen.getByText(text);
+                expect(label).toHaveClass('bg-screen');
+                expect(dot.compareDocumentPosition(label)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+            }
         });
 
         it('draws a 4 by 4 grid', () => {
