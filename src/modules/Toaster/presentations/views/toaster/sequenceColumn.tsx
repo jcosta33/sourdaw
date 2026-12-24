@@ -27,7 +27,12 @@ function StepReadout({ deviceId, stepCount }: { deviceId: string; stepCount: num
     const currentStep = useToasterPlayhead(deviceId);
     const isInPattern = currentStep >= 0 && currentStep < stepCount;
     return (
-        <Row align="baseline" className="shrink-0 gap-1.5 @min-[384px]:mr-1.5" data-testid="toaster-step-readout">
+        // In a narrow window the readout takes the row's spare room, so it and To timeline end on the shared edge.
+        <Row
+            align="baseline"
+            className="shrink-0 gap-1.5 @max-[384px]:ml-auto @min-[384px]:mr-1.5"
+            data-testid="toaster-step-readout"
+        >
             <span className="text-[11px] text-text-tertiary">Step</span>
             <span className="w-[18px] text-right font-mono text-xs text-text-primary tabular-nums">
                 {isInPattern ? currentStep + 1 : '—'}
