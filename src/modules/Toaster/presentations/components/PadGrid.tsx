@@ -50,7 +50,7 @@ export const PadGrid = ({
     });
 
     return (
-        <Grid cols={4} data-pad-grid="" className="min-h-0 flex-1 grid-rows-4 gap-[7px]">
+        <Grid cols={4} data-pad-grid="" className="min-h-0 flex-1 grid-rows-4 gap-x-[5px] gap-y-[7px]">
             {views.map((view, index) => (
                 <ToasterPad
                     key={pads[index]?.id}

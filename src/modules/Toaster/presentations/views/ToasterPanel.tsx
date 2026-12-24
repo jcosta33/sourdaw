@@ -38,7 +38,7 @@ export const ToasterPanel = ({ deviceId }: { deviceId: string }): ReactElement =
     return (
         <div className="@container flex min-h-full min-w-0 flex-col" role="region" aria-label="Toaster controls">
             <PanelHeader panel={panel} hasViews />
-            <div className="device-window-content flex flex-1 flex-col gap-[18px] pt-[14px] @min-[936px]:flex-row">
+            <div className="device-window-content flex flex-1 flex-col gap-[18px] pt-[14px] @min-[936px]:flex-row @min-[936px]:gap-2.5">
                 <PadsColumn panel={panel} />
                 <SequenceColumn panel={panel} />
             </div>

@@ -110,7 +110,7 @@ const PadKnobs = (props: PadKnobsProps): ReactElement => {
 };
 
 export const SelectedPadGroup = (props: PadKnobsProps): ReactElement => (
-    <section aria-label="Selected pad" className="flex w-full max-w-[396px] min-w-0 shrink-0 flex-col gap-3">
+    <section aria-label="Selected pad" className="flex w-full max-w-[382px] min-w-0 shrink-0 flex-col gap-3">
         <h2
             className="pad-tint truncate text-xs leading-4 font-[450] text-(--pad-line)"
             style={padColorStyle(props.selectedPad.color)}

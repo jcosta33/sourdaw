@@ -16,7 +16,7 @@ export const KitGroup = ({ deviceId, kit }: KitGroupProps): ReactElement => {
     return (
         <section aria-label="Kit" className="flex min-w-[276px] flex-1 flex-col gap-3">
             <h2 className="text-xs leading-4 font-[450] text-text-primary">Whole kit</h2>
-            <Grid cols={6} className="max-w-[396px]">
+            <Grid cols={6} className="max-w-[410px]">
                 <PanelKnob
                     name="Swing"
                     value={kit.swing}

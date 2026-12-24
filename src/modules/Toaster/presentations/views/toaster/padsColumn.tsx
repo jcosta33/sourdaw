@@ -67,7 +67,7 @@ export const PadsColumn = ({ panel }: PanelSectionProps): ReactElement => {
     return (
         <section
             aria-label="Pads"
-            className="flex w-full max-w-[396px] shrink-0 flex-col gap-2.5 @min-[936px]:w-[396px]"
+            className="flex w-full max-w-[390px] shrink-0 flex-col gap-2.5 @min-[936px]:w-[390px]"
         >
             <PadTools panel={panel} />
             <div ref={padsRef} className="flex min-h-[406px] flex-1 flex-col">
