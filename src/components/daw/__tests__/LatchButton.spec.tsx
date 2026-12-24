@@ -124,7 +124,7 @@ describe('LatchButton — sizes', () => {
 
     it('applies the sm size class when size="sm"', () => {
         render(<LatchButton size="sm">Test</LatchButton>);
-        expect(screen.getByRole('button', { name: 'Test' }).className).toContain('h-6');
+        expect(screen.getByRole('button', { name: 'Test' }).className).toContain('h-[26px]');
     });
 
     it('applies the icon size class when size="icon"', () => {

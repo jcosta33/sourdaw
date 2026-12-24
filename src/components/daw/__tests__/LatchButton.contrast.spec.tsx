@@ -48,7 +48,7 @@ describe.each(THEMES)('LatchButton contrast in %s', (theme) => {
         // The surfaces below are read from the key utility, so nothing else may paint behind the label.
         expect(backgroundPaint(button)).toEqual(['daw-key-on']);
         const surfaces = [
-            tokenColor(theme, '--color-key-pressed'),
+            tokenColor(theme, '--color-recess-floor'),
             ...gradientSurfaces(theme, 'daw-key'),
             litKeySurface(theme, button),
         ];

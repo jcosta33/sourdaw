@@ -104,9 +104,12 @@ export function litKeyRule(utility: string): string {
 // A shading gradient over one ground colour, which a caller's `bg-*` class replaces.
 const SHADED_GROUND = /background:\s*linear-gradient\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\),\s*var\(--[\w-]+\);/u;
 
+// A face that is one token, with no image over it.
+const FLAT_GROUND = /background(?:-color)?:\s*var\((--[\w-]+)\);/u;
+
 /** The one ground colour of a utility whose background is a single token. */
 export function flatSurface(theme: Theme, utility: string): Surface {
-    const token = /background:\s*var\((--[\w-]+)\);/u.exec(utilityBody(utility))?.[1];
+    const token = FLAT_GROUND.exec(utilityBody(utility))?.[1];
     if (token === undefined) {
         throw new Error(`${utility} has no single ground colour`);
     }
@@ -114,6 +117,9 @@ export function flatSurface(theme: Theme, utility: string): Surface {
 }
 
 export function gradientSurfaces(theme: Theme, utility: string): Surface[] {
+    if (FLAT_GROUND.test(utilityBody(utility))) {
+        return [flatSurface(theme, utility)];
+    }
     if (SHADED_GROUND.test(utilityBody(utility))) {
         const [top, bottom] = surfaceBackdrops(theme, utility);
         if (top === undefined || bottom === undefined) {

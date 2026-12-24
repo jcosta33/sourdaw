@@ -20,7 +20,7 @@ describe('ControlGallery', () => {
         expect(names).toEqual(
             expect.arrayContaining(['--text-metadata', '--text-label', '--text-value', '--text-body'])
         );
-        expect(rows).toHaveLength(254);
+        expect(rows).toHaveLength(253);
     });
 
     it('renders every exact Dark value and only source-declared Light overrides', () => {
@@ -112,6 +112,20 @@ describe('ControlGallery', () => {
             expect(latch).toHaveAttribute('data-active', 'true');
             expect(latch).toHaveClass('daw-key-on');
         }
+    });
+
+    it('shows each icon key and transport key size under its name', () => {
+        render(<ControlGallery tokenCss={tokenSource} />);
+
+        for (const size of ['icon-xs', 'icon-sm', 'icon-wide', 'icon', 'icon-lg']) {
+            expect(screen.getByRole('button', { name: `size ${size}` })).toBeInTheDocument();
+        }
+        const transport = within(screen.getByRole('group', { name: 'Transport latches' })).getAllByRole('button');
+        expect(transport.map((latch) => latch.title)).toEqual([
+            'size transport',
+            'size transport-play',
+            'size transport-toggle',
+        ]);
     });
 
     it('keeps interactions local and exposes visible state changes', () => {

@@ -30,7 +30,8 @@ export function Switch({ checked, onCheckedChange, ...props }: SwitchProps): Rea
                 className={cn(
                     'absolute top-px left-px size-4 rounded-full transition-transform duration-fast',
                     'border-t border-t-[var(--color-switch-edge)] [background:linear-gradient(180deg,var(--surface-plate-top),var(--surface-base))]',
-                    checked && 'translate-x-4'
+                    // On, the track has no border, so the part is set in by the pixel one would take.
+                    checked && 'top-[2px] left-[2px] translate-x-4'
                 )}
             />
         </Button>

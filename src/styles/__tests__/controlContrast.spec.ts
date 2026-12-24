@@ -27,7 +27,7 @@ import {
     tokenColor,
     type Painted,
 } from '../testing/controlSurfaces';
-import { contrastRatio, THEMES, type Theme } from '../testing/themeTokens';
+import { contrastRatio, readThemeToken, THEMES, type Theme } from '../testing/themeTokens';
 
 const KEY_VARIANTS = ['default', 'secondary', 'surface', 'transport', 'outline', 'danger', 'destructive'] as const;
 const FLAT_VARIANTS = ['ghost'] as const;
@@ -98,16 +98,23 @@ describe('the short lamp and the line', () => {
     });
 
     // The contrast cases read colours and cannot see a shadow painted over the lamp.
-    it("keeps the pressed key's inner shade off the lamp at its foot", () => {
-        const shade = /inset 0 (\d+)px (\d+)px(?: (-?\d+)px)? var\(--color-recess-cut\)/u.exec(
-            litKeyRule('daw-key-on')
-        );
-        const [, offset, blur, spread] = shade ?? [];
-        if (offset === undefined || blur === undefined) {
-            throw new Error('daw-key-on has no readable inner shade');
+    it.each(THEMES)("keeps the pressed key's inner shade off the lamp at its foot in %s", (theme) => {
+        const token = /--tw-shadow: var\((--shadow-[\w-]+)\);/u.exec(litKeyRule('daw-key-on'))?.[1];
+        if (token === undefined) {
+            throw new Error('daw-key-on names no shadow of its own');
         }
+        const shades = readThemeToken(theme, token)
+            .split(/,(?![^()]*\))/u)
+            .map((layer) => layer.trim())
+            .filter((layer) => layer.startsWith('inset '));
+        expect(shades).not.toEqual([]);
 
-        expect(Number(offset) - Number(spread ?? 0)).toBeGreaterThanOrEqual(Number(blur));
+        // A shade moved down from the top by at least its blur stops short of the foot.
+        const reaching = shades.filter((layer) => {
+            const [, offset, blur] = /^inset 0 ([\d.]+)(?:px)? ([\d.]+)(?:px)? /u.exec(layer) ?? [];
+            return offset === undefined || blur === undefined || Number(offset) === 0 || Number(offset) < Number(blur);
+        });
+        expect(reaching).toEqual([]);
     });
 
     it('presses a selected tab into the sheet with no line', () => {
@@ -369,7 +376,7 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
         expect(track).toHaveClass(checked ? 'daw-key-on-line' : 'daw-readout-well');
         // Lit, the edge can sit on the brightest of the light or on the bare ground beside it.
         const grounds = checked
-            ? [litKeySurface(theme, track, 'daw-key-on-line'), tokenColor(theme, '--color-key-pressed')]
+            ? [litKeySurface(theme, track, 'daw-key-on-line'), tokenColor(theme, '--color-recess-floor')]
             : [flatSurface(theme, 'daw-readout-well')];
 
         expect(shortfalls(theme, tokenColor(theme, edge), grounds, 3)).toEqual([]);
@@ -391,7 +398,7 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
     ])("keeps the lamp of the pressed $name at 3:1 or better on its key's ground and glow", ({ element }) => {
         render(element());
         const key = screen.getByRole('button', { name: 'On' });
-        const grounds = [tokenColor(theme, '--color-key-pressed'), litKeyFootSurface(theme, key)];
+        const grounds = [tokenColor(theme, '--color-recess-floor'), litKeyFootSurface(theme, key)];
 
         expect(shortfalls(theme, keyLampColor(theme, key), grounds, 3)).toEqual([]);
     });
