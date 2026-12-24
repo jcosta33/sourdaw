@@ -438,3 +438,44 @@ describe('StepSettingsCard placement', () => {
         expect(card.style.overflowY).toBe('auto');
     });
 });
+
+describe('StepSettingsCard opening', () => {
+    it.each(['L', 'ContextMenu'])('opens on "%s"', (key) => {
+        const { cell } = renderStepGrid();
+        cell.focus();
+
+        fireEvent.keyDown(cell, { key });
+
+        expect(screen.getByRole('menu', { name: 'Step Settings' })).toBeInTheDocument();
+    });
+
+    it('stands inside a narrow window', () => {
+        vi.stubGlobal('innerWidth', 300);
+        const { cell } = renderStepGrid();
+
+        fireEvent.contextMenu(cell, { clientX: 250, clientY: 20 });
+
+        expect(screen.getByRole('menu', { name: 'Step Settings' }).style.left).toBe('8px');
+        vi.unstubAllGlobals();
+    });
+
+    it('shows only the settings something can write', () => {
+        const { cell } = renderStepGrid({ unwritable: ['onSetCondition', 'onSetSoundLock'] });
+
+        openCardByKeyboard(cell);
+
+        expect(screen.getAllByRole('group')).toHaveLength(3);
+        expect(screen.queryByRole('group', { name: 'Plays' })).toBeNull();
+        expect(screen.queryByRole('group', { name: 'Sound' })).toBeNull();
+    });
+
+    it('takes the arrows after a click on a label', () => {
+        const { cell } = renderStepGrid();
+        const card = openCardByKeyboard(cell);
+        card.focus();
+
+        fireEvent.keyDown(card, { key: 'ArrowDown' });
+
+        expect(document.activeElement).toBe(getChoice('Repeat', 'None'));
+    });
+});

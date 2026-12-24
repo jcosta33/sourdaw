@@ -1,7 +1,7 @@
 import { fireEvent, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
-import { renderStepGrid } from '../../../__tests__/renderStepGrid';
+import { getChoice, openCardByKeyboard, renderStepGrid } from '../../../__tests__/renderStepGrid';
 import { type StepCondition } from '../../../models/ToasterKit';
 
 describe('StepSequencer strength by keyboard', () => {
@@ -109,5 +109,116 @@ describe('StepSequencer sound lock mark', () => {
         renderStepGrid({ step: { active: true, soundLock } });
 
         expect(screen.getByTestId('toaster-step-soundlock-0-4').textContent).toBe(mark);
+    });
+});
+
+describe('StepSequencer strength by Alt-drag', () => {
+    it.each([
+        { way: 'far up', clientY: -500, velocity: 1 },
+        { way: 'far down', clientY: 500, velocity: 0.05 },
+    ])('stops at $velocity when dragged $way', ({ clientY, velocity }) => {
+        const { cell, writes } = renderStepGrid({ step: { active: true } });
+        // jsdom has no pointer capture.
+        cell.setPointerCapture = () => undefined;
+
+        fireEvent.pointerDown(cell, { button: 0, altKey: true, clientY: 0 });
+        fireEvent.pointerMove(cell, { clientY });
+
+        expect(writes.onSetVelocity.mock.calls).toEqual([[0, 4, velocity]]);
+    });
+});
+
+describe('StepSequencer held keys', () => {
+    it.each(['Enter', ' '])('ignores the repeats of "%s" held on a step', (key) => {
+        const { cell, writes } = renderStepGrid();
+
+        fireEvent.keyDown(cell, { key });
+        const notPrevented = fireEvent.keyDown(cell, { key, repeat: true });
+
+        expect(writes.onToggleStep).toHaveBeenCalledTimes(1);
+        expect(notPrevented).toBe(false);
+    });
+});
+
+describe('StepSequencer condition beside a repeat mark on a narrow step', () => {
+    const conditionLine = () => screen.getByTestId('toaster-step-condition-0-4').classList;
+    const both = { active: true, retriggerCount: 1, condition: 'not-first' } as const;
+
+    it.each([
+        { pattern: 'two bars of sixteen', shown: { bars: 2 } },
+        { pattern: 'one bar of thirty-two', shown: { stepsPerBar: 32 } },
+    ])('takes the lower line in $pattern', ({ shown }) => {
+        renderStepGrid({ step: both, ...shown });
+
+        expect(screen.getByTestId('toaster-step-condition-0-4').textContent).toBe('!1');
+        expect(conditionLine().contains('bottom-0.5')).toBe(true);
+        expect(conditionLine().contains('top-0.5')).toBe(false);
+    });
+
+    it.each([
+        { why: 'the step has its own sound there', step: { ...both, soundLock: 'clave' }, bars: 2 },
+        { why: 'the steps are not narrow', step: both, bars: 1 },
+        { why: 'there is no repeat mark', step: { ...both, retriggerCount: 0 }, bars: 2 },
+    ] as const)('stays on the upper line when $why', ({ step, bars }) => {
+        renderStepGrid({ step, bars });
+
+        expect(conditionLine().contains('top-0.5')).toBe(true);
+        expect(conditionLine().contains('bottom-0.5')).toBe(false);
+    });
+});
+
+describe('StepSequencer marks', () => {
+    const marksOf = (cell: HTMLElement) => Array.from(cell.children);
+
+    it('draws nothing inside a plain hit', () => {
+        const { cell } = renderStepGrid({ step: { active: true } });
+
+        expect(marksOf(cell)).toEqual([]);
+    });
+
+    it.each([
+        { mark: 'repeat', step: { retriggerCount: 2 }, text: '3×' },
+        { mark: 'chance dot', step: { probability: 0.5 }, text: '' },
+        { mark: 'condition', step: { condition: 'fill' }, text: 'fill' },
+        { mark: 'sound lock', step: { soundLock: 'clave' }, text: 'clave' },
+    ] as const)('draws one element for a $mark', ({ step, text }) => {
+        const { cell } = renderStepGrid({ step: { active: true, ...step } });
+
+        expect(marksOf(cell).map((mark) => mark.textContent)).toEqual([text]);
+    });
+
+    it('draws one element for each of all four', () => {
+        const { cell } = renderStepGrid({
+            step: { active: true, retriggerCount: 1, probability: 0.5, condition: 'first', soundLock: 'clave' },
+        });
+
+        expect(marksOf(cell)).toHaveLength(4);
+        expect(cell.querySelectorAll('[data-step-probability]')).toHaveLength(1);
+    });
+
+    it('draws no mark for the condition "always"', () => {
+        renderStepGrid({ step: { active: true, condition: 'always' } });
+
+        expect(screen.queryByTestId('toaster-step-condition-0-4')).toBeNull();
+    });
+
+    it('says Alt-drag in the title of a step', () => {
+        const { cell } = renderStepGrid();
+
+        expect(cell.getAttribute('title')).toContain('Alt-drag');
+    });
+});
+
+describe('StepSequencer with a second row', () => {
+    it('writes to the row that was used', () => {
+        const { writes } = renderStepGrid({ pads: 2 });
+        const second = screen.getByTestId('toaster-step-1-4');
+
+        fireEvent.pointerDown(second, { button: 0 });
+        openCardByKeyboard(second);
+        fireEvent.click(getChoice('Repeat', '2×'));
+
+        expect(writes.onToggleStep.mock.calls).toEqual([[1, 4]]);
+        expect(writes.onSetRetrigger.mock.calls).toEqual([[1, 4, 1]]);
     });
 });

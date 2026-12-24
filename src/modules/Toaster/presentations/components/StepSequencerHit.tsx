@@ -20,11 +20,14 @@ function SoundLockMark({ padIndex, stepIndex, soundLock }: CellPosition & { soun
     );
 }
 
+const UNDER_CLASS_NAME = 'right-0.5 bottom-0.5 left-0.5 text-center';
+
 type ConditionMarkProps = CellPosition & {
     condition: StepCondition;
     hasRatchet: boolean;
     hasProbability: boolean;
     narrowSteps: boolean;
+    hasSoundLock: boolean;
 };
 
 // Beside a repeat mark, or on a narrow step, there is room for two or three letters.
@@ -45,16 +48,19 @@ function ConditionMark(props: ConditionMarkProps): ReactElement {
     const marks = props.hasRatchet || props.narrowSteps ? SHORT_CONDITION_MARKS : LONE_CONDITION_MARKS;
     const mark = marks[props.condition] ?? props.condition;
 
+    // A repeat mark leaves a narrow step no width beside it, so the condition goes under it, where a lock is named.
+    const goesUnder = props.hasRatchet && props.narrowSteps && !props.hasSoundLock;
+    // Above, it takes what the ratchet on its left and the probability dot on its right leave.
+    const above = cn(
+        'top-0.5 right-1 left-0.5 text-right',
+        props.hasRatchet && 'left-[15px]',
+        props.hasProbability && 'mr-1'
+    );
+
     return (
         <span
             data-testid={`toaster-step-condition-${props.padIndex}-${props.stepIndex}`}
-            // It takes what the ratchet on its left and the probability dot on its right leave.
-            className={cn(
-                MARK_CLASS_NAME,
-                'top-0.5 right-1 left-0.5 truncate text-right uppercase',
-                props.hasRatchet && 'left-[15px]',
-                props.hasProbability && 'mr-1'
-            )}
+            className={cn(MARK_CLASS_NAME, 'truncate uppercase', goesUnder ? UNDER_CLASS_NAME : above)}
         >
             {mark}
         </span>
@@ -99,6 +105,7 @@ export const StepSequencerHit = ({ padIndex, stepIndex, step, narrowSteps }: Ste
                     hasRatchet={hasRatchet}
                     hasProbability={hasProbability}
                     narrowSteps={narrowSteps}
+                    hasSoundLock={Boolean(step.soundLock)}
                 />
             ) : null}
 

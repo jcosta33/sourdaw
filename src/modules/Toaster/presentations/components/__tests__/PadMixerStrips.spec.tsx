@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -367,6 +370,22 @@ describe('the chosen Toaster mixer strip name', () => {
     });
 });
 
+describe('a long word in a Toaster mixer strip name', () => {
+    it('is left to the browser to hyphenate, and broken anyway where it has no dictionary', () => {
+        render(<PadMixer pads={[makePad(0, { name: 'Woodblock' })]} onPadParam={vi.fn()} onSelectPad={vi.fn()} />);
+        const name = screen.getByRole('button', { name: 'Woodblock' });
+
+        // jsdom wraps nothing: these are the rules the browser is given. Words under 6 letters stay whole,
+        // and neither side of a break is under 3.
+        expect(name.querySelector('span')).toHaveClass(
+            'hyphens-auto',
+            '[hyphenate-limit-chars:6_3_3]',
+            'wrap-break-word'
+        );
+        expect(name.textContent).toBe('Woodblock');
+    });
+});
+
 /** What forced colours set on the `::after` of this key, a later rule over an earlier one. */
 function forcedHitArea(key: Element): Map<string, string> {
     const rules = stylesheetRules().filter(
@@ -378,18 +397,34 @@ function forcedHitArea(key: Element): Map<string, string> {
     return new Map(rules.flatMap((rule) => rule.declarations).map(({ property, value }) => [property, value]));
 }
 
+/** The border forced colours give a key, side by side, as the utility this key wears declares it. */
+function forcedBorder(key: Element): Record<'top' | 'right' | 'bottom' | 'left', number> {
+    const utility = ['daw-key', 'daw-key-on'].find((name) => key.classList.contains(name));
+    const css = readFileSync(resolve(process.cwd(), 'src/styles/main.css'), 'utf8');
+    const body = new RegExp(`@utility ${utility} \\{\\n([\\s\\S]*?)\\n\\}`, 'u').exec(css)?.[1];
+    const forced = /@media \(forced-colors: active\) \{([^}]*)\}/u.exec(body ?? '')?.[1];
+    const all = /(?:^|\s)border: (\d+)px /u.exec(forced ?? '')?.[1];
+    if (all === undefined) {
+        throw new Error(`main.css gives ${utility} no border under forced colours`);
+    }
+    const side = (name: string) => Number(new RegExp(`border-${name}: (\\d+)px `, 'u').exec(forced ?? '')?.[1] ?? all);
+    return { top: side('top'), right: side('right'), bottom: side('bottom'), left: side('left') };
+}
+
 describe('Toaster mixer mute and solo under forced colours', () => {
-    // Forced colours give a key a border, 3px at its foot when it is on, and the click area is measured
-    // from inside that border. The key is 19 by 18, and 2px part M from S.
+    // Forced colours give a key a border, and the click area is measured from inside it. The key is 19 by
+    // 18, and 2px part M from S.
     it.each([
-        ['off', false, 1],
-        ['on', true, 3],
-    ])('are 24 by 24 to hit and apart from each other, %s', (_state, latched, foot) => {
+        ['off', false],
+        ['on', true],
+    ])('are 24 by 24 to hit and apart from each other, %s', (_state, latched) => {
         render(<PadMixer pads={[makePad(0, { muted: latched, soloed: latched })]} onPadParam={vi.fn()} />);
         const reach = (name: string) => {
-            const offsets = forcedHitArea(screen.getByRole('button', { name }));
-            const out = (side: string, border: number) => -Number.parseInt(offsets.get(side) ?? '', 10) - border;
-            return { left: out('left', 1), right: out('right', 1), top: out('top', 1), bottom: out('bottom', foot) };
+            const key = screen.getByRole('button', { name });
+            const offsets = forcedHitArea(key);
+            const border = forcedBorder(key);
+            const out = (side: keyof typeof border) => -Number.parseInt(offsets.get(side) ?? '', 10) - border[side];
+            return { left: out('left'), right: out('right'), top: out('top'), bottom: out('bottom') };
         };
 
         const mute = reach('Mute P0');

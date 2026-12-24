@@ -16127,17 +16127,6 @@
             "count": 1
         }
     },
-    "src/modules/Toaster/presentations/components/StepSequencer.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-complex-ternary-branch": {
-            "count": 1
-        }
-    },
     "src/modules/Toaster/presentations/components/__tests__/StepSequencer.spec.tsx": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1

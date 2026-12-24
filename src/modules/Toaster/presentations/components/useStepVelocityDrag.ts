@@ -1,5 +1,7 @@
 import { type PointerEvent, useRef } from 'react';
 
+import { clampStepStrength } from './stepStrength';
+
 type StepVelocityDrag = {
     onToggleStep: (padIndex: number, stepIndex: number) => void;
     onSetVelocity: (padIndex: number, stepIndex: number, velocity: number) => void;
@@ -29,7 +31,7 @@ export function useStepVelocityDrag({ onToggleStep, onSetVelocity }: StepVelocit
         }
 
         const delta = dragRef.current.startY - event.clientY;
-        const velocity = Math.max(0.05, Math.min(1, 0.5 + delta / 100));
+        const velocity = clampStepStrength(0.5 + delta / 100);
         onSetVelocity(dragRef.current.padIndex, dragRef.current.stepIndex, velocity);
     }
 

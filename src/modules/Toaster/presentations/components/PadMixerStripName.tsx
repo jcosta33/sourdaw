@@ -18,8 +18,11 @@ export const PadMixerStripName = ({ name, selected, describedBy, onSelect }: Pad
         '-mt-0.5 flex h-[42px] w-[calc(100%-2px)] shrink-0 items-start justify-center rounded-micro px-px pt-0.5 text-center text-[11px] leading-[13px]',
         selected ? 'bg-choice-fill font-[450] text-choice' : 'text-text-tertiary'
     );
-    // Three lines, breaking between words; only a word wider than the strip is broken inside.
-    const text = <span className="line-clamp-3 min-w-0 wrap-break-word">{name}</span>;
+    // Three lines, breaking between words. A word wider than the strip is hyphenated, or broken where it
+    // falls if the system has no dictionary. Short words stay whole.
+    const text = (
+        <span className="line-clamp-3 min-w-0 wrap-break-word hyphens-auto [hyphenate-limit-chars:6_3_3]">{name}</span>
+    );
 
     if (!onSelect) {
         return (

@@ -76,7 +76,7 @@ function moveFocus(card: HTMLElement, from: Element, key: string): void {
     moveWithinRow(items, index, key)?.focus();
 }
 
-// Browser chords and Shift+Escape, the MIDI panic, are not the card's to take.
+// The card takes no chord: Cmd, Ctrl and Shift+Escape are left as they were pressed.
 function isLeftToTheApp(event: KeyboardEvent): boolean {
     return event.ctrlKey || event.metaKey || (event.key === 'Escape' && event.shiftKey);
 }
