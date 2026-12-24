@@ -226,6 +226,38 @@ describe('drawClip (Coordinate Conventions)', () => {
         });
     });
 
+    describe('clips with nothing loaded', () => {
+        const unloadedClip = (overrides: Partial<ClipRenderModel>): ClipRenderModel => ({
+            id: 'c1',
+            startBeat: 8,
+            endBeat: 12,
+            name: 'Take',
+            type: 'midi',
+            color: '#000',
+            muted: false,
+            midiNotes: [],
+            fadeInBeats: 0,
+            fadeOutBeats: 0,
+            ...overrides,
+        });
+
+        it('draws the body, top edge and name of a MIDI clip without notes, and no bars', () => {
+            drawClip(mockCtx, unloadedClip({}), create_test_model(), 0, 80);
+
+            expect(mockCtx.fill).toHaveBeenCalled();
+            expect(mockCtx.fillRect).toHaveBeenCalledWith(200, 1, 100, 1);
+            expect(mockCtx.fillText).toHaveBeenCalledWith('Take', expect.any(Number), expect.any(Number));
+            // Bars are the only strokes an unselected, unlooped clip could make.
+            expect(mockCtx.stroke).not.toHaveBeenCalled();
+        });
+
+        it('draws placeholder bars for an audio clip still loading', () => {
+            drawClip(mockCtx, unloadedClip({ type: 'audio', audioBufferId: 'buf-1' }), create_test_model(), 0, 80);
+
+            expect(mockCtx.stroke).toHaveBeenCalledTimes(1);
+        });
+    });
+
     it('draws the clip name at the shared label geometry', () => {
         const clip = {
             id: 'c1',

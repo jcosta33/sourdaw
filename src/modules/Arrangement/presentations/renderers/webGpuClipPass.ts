@@ -19,6 +19,7 @@ import {
     clipBodyAlpha,
     clipBodySpan,
     clipColor,
+    clipContent,
     clipCornerInset,
     clipDisplayName,
     clipInkVariant,
@@ -443,11 +444,14 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
     ): void {
         const buffer =
             clip.type === 'audio' && clip.audioBufferId ? getCachedAudioBuffer({ bufferId: clip.audioBufferId }) : null;
-        const hasNotes = clip.type === 'midi' && (clip.midiNotes.length > 0 || clip.isInlineEditing === true);
+        const content = clipContent(clip, buffer !== null);
+        if (content === 'none') {
+            return;
+        }
         let kind: keyof ContentQuads = 'hints';
-        if (hasNotes) {
+        if (content === 'notes') {
             kind = 'notes';
-        } else if (buffer) {
+        } else if (content === 'waveform') {
             kind = 'waveform';
         }
 
@@ -456,7 +460,7 @@ export function createWebGpuClipPass({ batch, model, palette, width, dpr, now, a
         if (allowed) {
             batch.limitTo(Math.min(limit, start + allowed[kind] - used[kind]));
         }
-        if (hasNotes) {
+        if (content === 'notes') {
             drawMidiNotes(clip, box, ink, trackTop, trackHeight, alpha);
         } else if (buffer && clip.audioBufferId) {
             drawWaveform(clip, clip.audioBufferId, buffer, box, ink, trackTop, trackHeight, alpha);

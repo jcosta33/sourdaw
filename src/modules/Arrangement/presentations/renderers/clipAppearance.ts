@@ -137,7 +137,17 @@ export function waveformGeometry(
     return { midY: contentTop + contentHeight / 2, amplitude: contentHeight / 2 };
 }
 
-/** Placeholder bars of a clip with no loaded content. The count never grows with the clip's length. */
+export type ClipContent = 'notes' | 'waveform' | 'bars' | 'none';
+
+/** What a clip draws inside its body. A MIDI clip without notes is empty; inline editing draws its grid. */
+export function clipContent(clip: ClipRenderModel, hasLoadedAudio: boolean): ClipContent {
+    if (clip.type === 'midi') {
+        return clip.midiNotes.length > 0 || clip.isInlineEditing === true ? 'notes' : 'none';
+    }
+    return hasLoadedAudio ? 'waveform' : 'bars';
+}
+
+/** Placeholder bars of an audio clip still loading. The count never grows with the clip's length. */
 export function hintBarCount(clipWidth: number): number {
     return clipWidth > 20 ? Math.min(Math.floor(clipWidth / 2), MAX_HINT_BARS) : 0;
 }

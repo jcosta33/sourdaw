@@ -23,6 +23,7 @@ import {
     clipBodyAlpha,
     clipBodySpan,
     clipColor,
+    clipContent,
     clipCornerInset,
     clipDisplayName,
     clipInkVariant,
@@ -206,11 +207,12 @@ export const drawClip = (
     const cachedAudioBuffer =
         clip.type === 'audio' && clip.audioBufferId ? getCachedAudioBuffer({ bufferId: clip.audioBufferId }) : null;
 
-    if (clip.type === 'midi' && (clip.midiNotes.length > 0 || clip.isInlineEditing)) {
+    const content = clipContent(clip, cachedAudioBuffer !== null);
+    if (content === 'notes') {
         drawMidiNotePreview(ctx, clip, model, ink, palette, x, trackY, w, trackHeight);
-    } else if (clip.type === 'audio' && clip.audioBufferId && cachedAudioBuffer) {
+    } else if (content === 'waveform' && cachedAudioBuffer) {
         drawWaveformPeaks(ctx, clip, cachedAudioBuffer, model, ink, x, trackY, w, trackHeight);
-    } else {
+    } else if (content === 'bars') {
         drawWaveformHint(ctx, ink, x, trackY, w, trackHeight);
     }
 

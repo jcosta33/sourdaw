@@ -2310,6 +2310,32 @@ describe('createWebGpuRenderer MIDI notes follow the shared geometry law', () =>
         expect(pitch_lines(rects)).toHaveLength(13);
     });
 
+    it('draws the body, top edge and name of a clip without notes, and no bars', async () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 400;
+        canvas.height = 120;
+        const handles = install_webgpu_mocks(canvas);
+        const renderer = await createWebGpuRenderer(canvas);
+        if (!renderer) {
+            throw new Error('expected WebGPU renderer');
+        }
+
+        renderer.render(midi_model({ notes: [] }));
+        const rects = decode_rects(handles, canvas);
+
+        const edge = readTimelinePalette().clipInk('#446688', 'rest').edge.rgba;
+        expect(rects.filter((rect) => rect.x1 === 2 * 25 && rect.x2 === 10 * 25)).not.toHaveLength(0);
+        expect(rects_in(rects, edge)).toContainEqual(expect.objectContaining({ y1: 1, y2: 2 }));
+        expect(handles.labelFillText).toHaveBeenCalledWith('MIDI Clip', 0, CLIP_LABEL_ASCENT_CSS_PX, 10);
+        expect(rects_in(rects, content_ink('#446688'))).toHaveLength(0);
+    });
+
+    it('draws placeholder bars for an audio clip still loading', async () => {
+        const rects = await render_midi(midi_model({ type: 'audio', audioBufferId: 'buf-1', notes: [] }));
+
+        expect(rects_in(rects, content_ink('#446688')).filter((rect) => rect.upright)).not.toHaveLength(0);
+    });
+
     it('draws no grid for a non-inline clip with no notes', async () => {
         const rects = await render_midi(midi_model({ notes: [] }));
 
