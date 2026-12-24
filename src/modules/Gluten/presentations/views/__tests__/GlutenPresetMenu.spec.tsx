@@ -95,4 +95,19 @@ describe('the Gluten preset list', () => {
         expect(within(list).getAllByRole('button', { pressed: true })).toEqual([category(list, 'All'), current]);
         await waitFor(() => expect(scroller.scrollTop).toBe(124));
     });
+
+    it('leaves every column in the tone of its row', () => {
+        const list = renderOpenList();
+
+        for (const column of row(list, /Gentle Glue/).children) {
+            expect(column).not.toHaveClass('text-muted-foreground');
+        }
+    });
+
+    it('may grow to 30rem, within the room on screen', () => {
+        const list = renderOpenList();
+
+        expect(list).toHaveClass('max-h-[min(30rem,var(--radix-popover-content-available-height))]');
+        expect(list).not.toHaveClass('max-h-[min(28rem,var(--radix-popover-content-available-height))]');
+    });
 });

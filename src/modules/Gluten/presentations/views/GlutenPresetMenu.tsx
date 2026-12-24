@@ -60,7 +60,7 @@ export const GlutenPresetMenu = ({ deviceId, presetName }: { deviceId: string; p
             <PopoverContent
                 aria-label="Gluten presets"
                 align="start"
-                className="flex w-[26rem] flex-col gap-2 overflow-hidden"
+                className="flex max-h-[min(30rem,var(--radix-popover-content-available-height))] w-[26rem] flex-col gap-2 overflow-hidden"
             >
                 <Row align="center" gap={2}>
                     <DawSearchInput
@@ -110,10 +110,8 @@ export const GlutenPresetMenu = ({ deviceId, presetName }: { deviceId: string; p
                                     }}
                                 >
                                     <span className="truncate">{preset.name}</span>
-                                    <span className="whitespace-nowrap text-muted-foreground">
-                                        {describePreset(preset.patch)}
-                                    </span>
-                                    <span className="capitalize text-muted-foreground">{preset.category}</span>
+                                    <span className="whitespace-nowrap">{describePreset(preset.patch)}</span>
+                                    <span className="capitalize">{preset.category}</span>
                                 </Button>
                             );
                         })}
