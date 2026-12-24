@@ -650,11 +650,11 @@
     --pad-step-shadow-hit: 0 1px 0 rgba(255, 253, 249, 0.48);
     /* Light steps go deeper as they are hit harder, so both rises are negative. */
     --pad-step-top-l: 0.525;
-    --pad-step-top-l-rise: -0.08;
+    --pad-step-top-l-rise: -0.1;
     --pad-step-bottom-l: 0.485;
-    --pad-step-bottom-l-rise: -0.1;
-    --pad-step-chroma: 0.04;
-    --pad-step-chroma-rise: 0.08;
+    --pad-step-bottom-l-rise: -0.11;
+    --pad-step-chroma: 0.045;
+    --pad-step-chroma-rise: 0.07;
     --color-pad-step-hit-line: transparent;
     --color-pad-step-focus-gap: #fdf8f0;
     --color-pad-step-now-edge: rgba(138, 72, 16, 0.6);
