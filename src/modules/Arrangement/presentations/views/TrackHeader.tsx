@@ -89,7 +89,7 @@ function FolderTrackHeader({ track, isSelected, trackHeight, freezeErrorContent 
                 <HiddenTrackBadge hidden={track.hidden} />
                 {freezeErrorContent}
                 {track.muted ? (
-                    <span className="flex shrink-0 text-text-secondary">
+                    <span title="Muted" className="flex shrink-0 text-text-secondary">
                         <VolumeX className="size-3" aria-hidden="true" />
                         <span className="sr-only">Muted</span>
                     </span>
@@ -178,7 +178,7 @@ function ChannelTrackHeader({
             >
                 <span
                     aria-hidden="true"
-                    className="mr-1 w-0.5 shrink-0 self-stretch bg-[color-mix(in_oklab,var(--track-color,var(--color-text-tertiary))_var(--track-strip-weight),var(--color-track-strip-mix))] @max-[139px]/track-header:mr-0"
+                    className="track-row-strip mr-1 w-0.5 shrink-0 self-stretch @max-[139px]/track-header:mr-0"
                 />
 
                 {/* In the narrowest column this takes its gaps too, so two controls fit on a line. */}

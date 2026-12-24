@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
 import { TRACK_COLOR_PRESETS } from '#/utils/UI/colorPresets';
-import { mixOklab, parseCssColor, type Rgba } from '#/utils/UI/signalInk';
+import { clampRgba, mixOklab, parseCssColor, scaleLightness, type Rgba } from '#/utils/UI/signalInk';
 
 import { readThemeToken, THEMES, type Theme } from '../../../../../styles/testing/themeTokens';
 import { TRACK_COLOR_PALETTE } from '../../../models/ColorPalette';
 
 /** The colours a track can be given from the app: what a new track takes and what the menu offers. */
-const COLORS = [...TRACK_COLOR_PALETTE, ...TRACK_COLOR_PRESETS];
+const OFFERED_COLORS = [...TRACK_COLOR_PALETTE, ...TRACK_COLOR_PRESETS];
+/** Every hue, as a saved or imported project may hold. */
+const HUE_SWEEP = Array.from({ length: 72 }, (_unused, index) => `oklch(0.6 0.15 ${index * 5})`);
+const COLORS = [...OFFERED_COLORS, ...HUE_SWEEP, '#ffffff', '#000000'];
 
 const share = (theme: Theme, name: string): number => Number.parseFloat(readThemeToken(theme, name)) / 100;
 
@@ -21,9 +24,41 @@ const parse = (color: string): Rgba => {
 
 const token = (theme: Theme, name: string): Rgba => parse(readThemeToken(theme, name));
 
-const luminance = ([red, green, blue]: Rgba): number => {
-    const linear = (value: number): number => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+const linear = (value: number): number => {
+    const size = Math.abs(value);
+    return Math.sign(value) * (size <= 0.04045 ? size / 12.92 : ((size + 0.055) / 1.055) ** 2.4);
+};
+
+const luminance = (color: Rgba): number => {
+    const [red, green, blue] = clampRgba(color);
     return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue);
+};
+
+/** The `l` that `oklch(from …)` reads. */
+const oklabLightness = ([red, green, blue]: Rgba): number => {
+    const [r, g, b] = [linear(red), linear(green), linear(blue)];
+    const long = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+    const medium = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+    const short = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+    return 0.2104542553 * long + 0.793617785 * medium - 0.0040720468 * short;
+};
+
+/** The mix of the track colour, and the lightness the strip is then held within, from the tokens. */
+const stripMix = (theme: Theme, color: Rgba): Rgba =>
+    mixOklab(color, share(theme, '--track-strip-weight'), token(theme, '--color-track-strip-mix'));
+
+const stripLightness = (theme: Theme, color: Rgba): number =>
+    Math.min(
+        Math.max(
+            oklabLightness(stripMix(theme, color)),
+            Number.parseFloat(readThemeToken(theme, '--track-strip-min-lightness'))
+        ),
+        Number.parseFloat(readThemeToken(theme, '--track-strip-max-lightness'))
+    );
+
+const stripInk = (theme: Theme, color: Rgba): Rgba => {
+    const mixed = stripMix(theme, color);
+    return scaleLightness(mixed, stripLightness(theme, color) / oklabLightness(mixed));
 };
 
 const contrast = (a: Rgba, b: Rgba): number => {
@@ -31,11 +66,25 @@ const contrast = (a: Rgba, b: Rgba): number => {
     return (lighter + 0.05) / (darker + 0.05);
 };
 
+const washMix = (theme: Theme, color: Rgba): Rgba =>
+    mixOklab(color, share(theme, '--track-wash-weight'), token(theme, '--color-track-wash-base'));
+
+const washLightness = (theme: Theme, color: Rgba): number =>
+    Math.max(
+        oklabLightness(washMix(theme, color)),
+        Number.parseFloat(readThemeToken(theme, '--track-wash-min-lightness'))
+    );
+
+const washGround = (theme: Theme, color: Rgba): Rgba => {
+    const mixed = washMix(theme, color);
+    return scaleLightness(mixed, washLightness(theme, color) / oklabLightness(mixed));
+};
+
 /** Every ground a row puts its text and marks on: at rest, under the pointer and across the wash. */
 const grounds = (theme: Theme, color: Rgba): Rgba[] => [
     token(theme, '--color-surface-panel'),
     token(theme, '--color-surface-raised'),
-    mixOklab(color, share(theme, '--track-wash-weight'), token(theme, '--color-track-wash-base')),
+    washGround(theme, color),
     token(theme, '--color-surface-overlay'),
 ];
 
@@ -63,10 +112,21 @@ describe.each(THEMES)('track row contrast in the %s theme', (theme) => {
     );
 
     it('keeps the colour strip at 3:1 or better on every row ground', () => {
-        const weight = share(theme, '--track-strip-weight');
-        const strip = (color: Rgba): Rgba => mixOklab(color, weight, token(theme, '--color-track-strip-mix'));
+        expect(worst(theme, (color) => stripInk(theme, color))).toBeGreaterThanOrEqual(3);
+    });
 
-        expect(worst(theme, strip)).toBeGreaterThanOrEqual(3);
+    it('leaves the strip of every offered colour and every hue at the lightness of its mix', () => {
+        for (const choice of [...OFFERED_COLORS, ...HUE_SWEEP]) {
+            const color = parse(choice);
+            expect(stripLightness(theme, color), choice).toBe(oklabLightness(stripMix(theme, color)));
+        }
+    });
+
+    it('leaves the wash of every offered colour and every hue at the lightness of its mix', () => {
+        for (const choice of [...OFFERED_COLORS, ...HUE_SWEEP]) {
+            const color = parse(choice);
+            expect(washLightness(theme, color), choice).toBe(oklabLightness(washMix(theme, color)));
+        }
     });
 
     it('keeps the focus ring at 3:1 or better on every row ground', () => {

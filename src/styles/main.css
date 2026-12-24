@@ -468,12 +468,29 @@
     .track-row-ground[data-selected] {
         background: linear-gradient(
             90deg,
-            color-mix(
-                in oklab,
-                var(--track-color, var(--color-text-tertiary)) var(--track-wash-weight),
-                var(--color-track-wash-base)
+            oklch(
+                from
+                    color-mix(
+                        in oklab,
+                        var(--track-color, var(--color-text-tertiary)) var(--track-wash-weight),
+                        var(--color-track-wash-base)
+                    )
+                    max(var(--track-wash-min-lightness), l) c h
             ),
             var(--color-surface-overlay) 75%
+        );
+    }
+
+    /* The bounds keep the strip at 3:1 for a near-black or near-white track colour. */
+    .track-row-strip {
+        background: oklch(
+            from
+                color-mix(
+                    in oklab,
+                    var(--track-color, var(--color-text-tertiary)) var(--track-strip-weight),
+                    var(--color-track-strip-mix)
+                )
+                clamp(var(--track-strip-min-lightness), l, var(--track-strip-max-lightness)) c h
         );
     }
 

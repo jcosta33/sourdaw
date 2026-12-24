@@ -16,6 +16,17 @@ describe('track row rules in main.css', () => {
         }
     });
 
+    it('holds the colour strip within the two lightness tokens, keeping hue and chroma', () => {
+        const background = rulesNaming('.track-row-strip').flatMap((rule) =>
+            rule.declarations.filter(({ property }) => property === 'background').map(({ value }) => value)
+        );
+
+        expect(background).toHaveLength(1);
+        expect(background[0]?.replace(/\s+/g, ' ')).toContain(
+            'clamp(var(--track-strip-min-lightness), l, var(--track-strip-max-lightness)) c h'
+        );
+    });
+
     it('draws the controls for keyboard focus anywhere in a row, whatever the pointer', () => {
         const focused = rulesNaming('.track-row-slot').filter((rule) => rule.selector.includes(':focus-visible'));
 

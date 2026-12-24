@@ -836,6 +836,13 @@ describe('TrackContextMenu', () => {
         expect(screen.queryByRole('menuitemcheckbox', { name: 'Variation Lanes' })).not.toBeInTheDocument();
     });
 
+    it('offers a VCA, which holds no clips, no Variation Lanes', () => {
+        openMenu({ ...mockTrack, kind: 'vca' });
+
+        expect(screen.getByRole('menuitemcheckbox', { name: 'Mute' })).toBeInTheDocument();
+        expect(screen.queryByRole('menuitemcheckbox', { name: 'Variation Lanes' })).not.toBeInTheDocument();
+    });
+
     const inputDevices = [
         { id: 'mic', kind: 'audioinput' as const, label: 'Room Microphone' },
         { id: 'out', kind: 'audiooutput' as const, label: 'Speakers' },

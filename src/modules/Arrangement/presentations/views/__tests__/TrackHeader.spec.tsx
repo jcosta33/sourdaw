@@ -490,6 +490,8 @@ describe('TrackHeader', () => {
         const row = getHeader('Folder Track');
         expect(within(row).queryByText('Muted') !== null).toBe(muted);
         expect(row.querySelector('.lucide-volume-x') !== null).toBe(muted);
+        // A pointer resting on the sign reads the word.
+        expect(within(row).queryByTitle('Muted') !== null).toBe(muted);
     });
 
     it('names the variation and monitoring buttons of two tracks after their own track', () => {

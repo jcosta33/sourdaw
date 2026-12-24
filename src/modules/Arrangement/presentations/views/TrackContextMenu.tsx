@@ -17,6 +17,7 @@ import { TRACK_COLOR_PRESETS } from '#/utils/UI/colorPresets';
 import { useContextMenuDismiss } from '#/utils/UI/useContextMenuDismiss';
 
 import { type Track, type InputMonitoring } from '../../models/Track';
+import { getTrackEligibility } from '../../stores/trackEligibility';
 import { bounceTrack, type BounceOptions } from '../../useCases/freezeBounce/bounceTrack';
 import { cancelFreezeTrack } from '../../useCases/freezeBounce/cancelFreezeTrack';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
@@ -63,7 +64,8 @@ const TRACK_KIND_NAME: Record<Track['kind'], string> = {
 };
 
 function getVariationLanesItems(track: Track, close: () => void): MenuItem[] {
-    if (track.kind === 'folder') {
+    // A variation lane holds clips, so a VCA, which takes none, has none. A folder's row draws no lanes.
+    if (track.kind === 'folder' || !getTrackEligibility(track.kind).acceptsClipAdd) {
         return [];
     }
     return [

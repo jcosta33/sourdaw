@@ -343,7 +343,10 @@
        selected wash and the edge strip carry, and what each mixes it with. */
     --track-row-light: inset 0 1px var(--color-border-hairline);
     --track-wash-weight: 17%;
+    --track-wash-min-lightness: 0;
     --track-strip-weight: 62%;
+    --track-strip-min-lightness: 0.53;
+    --track-strip-max-lightness: 1;
     --color-track-wash-base: #121110;
     --color-track-strip-mix: #fff0d6;
 
@@ -480,7 +483,11 @@
 
     --track-row-light: inset 0 0.5px rgba(255, 254, 250, 0.5);
     --track-wash-weight: 13%;
+    /* Keeps the row text readable on the wash of a near-black track colour. */
+    --track-wash-min-lightness: 0.86;
     --color-track-wash-base: var(--color-surface-panel);
     --color-track-strip-mix: #2a1a0e;
+    --track-strip-min-lightness: 0;
+    --track-strip-max-lightness: 0.56;
     --color-meter-unlit: rgba(190, 184, 176, 0.86);
 }
