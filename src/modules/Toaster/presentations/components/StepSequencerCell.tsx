@@ -6,6 +6,7 @@ import { getStepCellInput } from './getStepCellInput';
 import { getStepCellName } from './getStepCellName';
 import { StepSequencerHit } from './StepSequencerHit';
 import { getStepGroupMarginClass, isBeatStart } from './StepSequencerRuler';
+import { type StepCardAnchor } from './useStepCardPlacement';
 
 type StepSequencerCellProps = {
     padIndex: number;
@@ -15,7 +16,8 @@ type StepSequencerCellProps = {
     isCurrent: boolean;
     onPointerDown: (padIndex: number, stepIndex: number, event: React.PointerEvent<HTMLDivElement>) => void;
     onToggle: (padIndex: number, stepIndex: number) => void;
-    onOpenMenu: (padIndex: number, stepIndex: number, x: number, y: number) => void;
+    onSetVelocity: (padIndex: number, stepIndex: number, velocity: number) => void;
+    onOpenMenu: (padIndex: number, stepIndex: number, anchor: StepCardAnchor) => void;
 };
 
 type StepStrengthStyle = CSSProperties & { '--pad-step-strength': number };
@@ -32,11 +34,20 @@ export const StepSequencerCell = ({
     isCurrent,
     onPointerDown,
     onToggle,
+    onSetVelocity,
     onOpenMenu,
 }: StepSequencerCellProps): ReactElement => {
     const beatStart = isBeatStart(stepIndex);
     const groupMarginClass = getStepGroupMarginClass(stepIndex);
-    const input = getStepCellInput({ padIndex, stepIndex, onPointerDown, onToggle, onOpenMenu });
+    const input = getStepCellInput({
+        padIndex,
+        stepIndex,
+        step,
+        onPointerDown,
+        onToggle,
+        onSetVelocity,
+        onOpenMenu,
+    });
 
     return (
         <div
@@ -47,7 +58,7 @@ export const StepSequencerCell = ({
             data-beat-start={beatStart ? 'true' : undefined}
             data-current={isCurrent ? 'true' : undefined}
             aria-label={getStepCellName(padName, stepIndex, step)}
-            title="Click to toggle · Alt-drag up/down to set velocity · Right-click or press L to sound-lock"
+            title="Click to toggle · Alt-drag or Alt+Up/Down to set velocity · Right-click or press L to sound-lock"
             // The outline is inset: the well's sticky names and ruler would cover one drawn outside.
             className={`toaster-step relative h-[19px] min-w-[19px] flex-1 cursor-pointer rounded-micro focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring focus-visible:outline-solid ${groupMarginClass}`}
             style={step.active ? getStepStrengthStyle(step.velocity) : undefined}

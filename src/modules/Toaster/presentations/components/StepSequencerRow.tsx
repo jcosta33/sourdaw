@@ -8,7 +8,10 @@ import { type PadState, type Step } from '../../models/ToasterKit';
 import { StepSequencerCell } from './StepSequencerCell';
 import { StepSequencerRowName } from './StepSequencerRowName';
 
-type CellHandlers = Pick<Parameters<typeof StepSequencerCell>[0], 'onPointerDown' | 'onToggle' | 'onOpenMenu'>;
+type CellHandlers = Pick<
+    Parameters<typeof StepSequencerCell>[0],
+    'onPointerDown' | 'onToggle' | 'onSetVelocity' | 'onOpenMenu'
+>;
 
 type StepSequencerRowProps = CellHandlers & {
     pad: PadState;
@@ -45,6 +48,7 @@ export const StepSequencerRow = (props: StepSequencerRowProps): ReactElement => 
                     isCurrent={stepIndex === props.playingStep}
                     onPointerDown={props.onPointerDown}
                     onToggle={props.onToggle}
+                    onSetVelocity={props.onSetVelocity}
                     onOpenMenu={props.onOpenMenu}
                 />
             ))}

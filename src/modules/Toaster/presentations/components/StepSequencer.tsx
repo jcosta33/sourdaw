@@ -1,20 +1,14 @@
-import { type ReactElement, useRef, useState } from 'react';
+import { type ReactElement, useState } from 'react';
 
-import { DawContextMenuSurface } from '#/components/daw/DawContextMenuSurface';
-import { DawMenuButton, DawMenuSectionLabel, DawMenuSeparator } from '#/components/daw/DawMenuParts';
-
-import {
-    type DrumEngineType,
-    type PadState,
-    type Pattern,
-    type StepCondition,
-    type ToasterKit,
-} from '../../models/ToasterKit';
+import { type PadState, type Pattern, type ToasterKit } from '../../models/ToasterKit';
 
 import { StepSequencerRow } from './StepSequencerRow';
 import { StepSequencerRuler } from './StepSequencerRuler';
+import { StepSettingsCard, type StepSettingWrites } from './StepSettingsCard';
+import { type StepCardAnchor } from './useStepCardPlacement';
+import { useStepVelocityDrag } from './useStepVelocityDrag';
 
-type StepSequencerProps = {
+type StepSequencerProps = StepSettingWrites & {
     pattern: Pattern;
     pads: PadState[];
     /** The row whose name is marked, as the pad being edited. */
@@ -26,144 +20,49 @@ type StepSequencerProps = {
     isPlaying: boolean;
     onToggleStep: (padIndex: number, stepIndex: number) => void;
     onSetVelocity: (padIndex: number, stepIndex: number, velocity: number) => void;
-    onSetSoundLock?: (padIndex: number, stepIndex: number, engineType: DrumEngineType | null) => void;
-    onSetRetrigger?: (padIndex: number, stepIndex: number, count: number) => void;
-    onSetCondition?: (padIndex: number, stepIndex: number, condition: StepCondition) => void;
-    onSetProbability?: (padIndex: number, stepIndex: number, probability: number) => void;
-    onSetMicroTiming?: (padIndex: number, stepIndex: number, microTiming: number) => void;
 };
 
-const RATCHET_OPTIONS: Array<{ count: number; label: string }> = [
-    { count: 0, label: 'None' },
-    { count: 1, label: '2×' },
-    { count: 2, label: '3×' },
-    { count: 3, label: '4×' },
-    { count: 7, label: '8×' },
-];
+type OpenCard = { padIndex: number; stepIndex: number; anchor: StepCardAnchor };
 
-const CONDITION_OPTIONS: StepCondition[] = ['always', 'fill', 'not-fill', 'first', 'not-first'];
-
-const PROBABILITY_OPTIONS: Array<{ value: number; label: string }> = [
-    { value: 1, label: '100%' },
-    { value: 0.75, label: '75%' },
-    { value: 0.5, label: '50%' },
-    { value: 0.25, label: '25%' },
-    { value: 0.1, label: '10%' },
-];
-
-const MICRO_TIMING_OPTIONS: Array<{ value: number; label: string }> = [
-    { value: -0.25, label: '-25%' },
-    { value: -0.1, label: '-10%' },
-    { value: 0, label: 'On Beat' },
-    { value: 0.1, label: '+10%' },
-    { value: 0.25, label: '+25%' },
-];
-
-const BASE_SOUND_LOCK_ENGINES: readonly DrumEngineType[] = [
-    'kick-808',
-    'snare-808',
-    'clap',
-    'hihat-closed',
-    'hihat-open',
-    'rimshot',
-    'cowbell',
-    'clave',
-    'tom-808-low',
-    'kick-909',
-    'clap-909',
-    'hihat-909',
-    'fm-perc',
-    'fm-kick',
-];
-
-const NAMED_SOUND_LOCK_ENGINES: readonly DrumEngineType[] = [
-    ...BASE_SOUND_LOCK_ENGINES,
-    'modal-tabla',
-    'modal-bongo',
-    'modal-woodblock',
-    'modal-metal',
-];
-
-function getSoundLockEngines(modalVoicing: ToasterKit['modalVoicing']): readonly DrumEngineType[] {
-    return modalVoicing === 'named' ? NAMED_SOUND_LOCK_ENGINES : BASE_SOUND_LOCK_ENGINES;
+function hasStepSettings(writes: StepSettingWrites): boolean {
+    return [
+        writes.onSetSoundLock,
+        writes.onSetRetrigger,
+        writes.onSetCondition,
+        writes.onSetProbability,
+        writes.onSetMicroTiming,
+    ].some(Boolean);
 }
 
-export const StepSequencer = ({
-    pattern,
-    pads,
-    selectedPadIndex,
-    onSelectPad,
-    modalVoicing,
-    currentStep,
-    isPlaying,
-    onToggleStep,
-    onSetVelocity,
-    onSetSoundLock,
-    onSetRetrigger,
-    onSetCondition,
-    onSetProbability,
-    onSetMicroTiming,
-}: StepSequencerProps): ReactElement => {
-    const dragRef = useRef<{ padIndex: number; stepIndex: number; startY: number } | null>(null);
-    const [menuState, setMenuState] = useState<{
-        padIndex: number;
-        stepIndex: number;
-        x: number;
-        y: number;
-    } | null>(null);
+/** What the open card shows, looked up afresh so that it follows each write. */
+function findCardSubject(pattern: Pattern, pads: PadState[], openCard: OpenCard) {
+    const track = pattern.tracks.find((candidate) => candidate.padIndex === openCard.padIndex);
+    const step = track?.steps[openCard.stepIndex];
+    const pad = pads[openCard.padIndex];
+    return step && pad ? { step, pad } : null;
+}
+
+export const StepSequencer = (props: StepSequencerProps): ReactElement => {
+    const { pattern, pads, selectedPadIndex, onSelectPad, currentStep, isPlaying, onToggleStep, onSetVelocity } = props;
+    const drag = useStepVelocityDrag({ onToggleStep, onSetVelocity });
+    const [openCard, setOpenCard] = useState<OpenCard | null>(null);
     const stepCount = pattern.stepsPerBar * pattern.bars;
     const playingStep = isPlaying ? currentStep : -1;
-    const soundLockEngines = getSoundLockEngines(modalVoicing);
-    const hasContextMenu = Boolean(
-        onSetSoundLock || onSetRetrigger || onSetCondition || onSetProbability || onSetMicroTiming
-    );
+    const cardSubject = openCard ? findCardSubject(pattern, pads, openCard) : null;
+    // A boolean, so the cells' handler stays the same function while the playing step changes `props`.
+    const canOpenCard = hasStepSettings(props);
 
-    const targetTrack = menuState ? pattern.tracks.find((track) => track.padIndex === menuState.padIndex) : undefined;
-    const targetStep = menuState ? targetTrack?.steps[menuState.stepIndex] : undefined;
-
-    function handleStepPointerDown(
-        padIndex: number,
-        stepIndex: number,
-        event: React.PointerEvent<HTMLDivElement>
-    ): void {
-        if (event.button !== 0 && event.button !== undefined) {
-            return;
+    function openStepCard(padIndex: number, stepIndex: number, anchor: StepCardAnchor): void {
+        if (canOpenCard) {
+            setOpenCard({ padIndex, stepIndex, anchor });
         }
-
-        if (event.altKey) {
-            dragRef.current = { padIndex, stepIndex, startY: event.clientY };
-            event.currentTarget.setPointerCapture(event.pointerId);
-            return;
-        }
-
-        onToggleStep(padIndex, stepIndex);
-    }
-
-    function openStepMenu(padIndex: number, stepIndex: number, x: number, y: number): void {
-        if (hasContextMenu) {
-            setMenuState({ padIndex, stepIndex, x, y });
-        }
-    }
-
-    function handlePointerMove(event: React.PointerEvent<HTMLDivElement>): void {
-        if (!dragRef.current) {
-            return;
-        }
-
-        const delta = dragRef.current.startY - event.clientY;
-        const velocity = Math.max(0.05, Math.min(1, 0.5 + delta / 100));
-        onSetVelocity(dragRef.current.padIndex, dragRef.current.stepIndex, velocity);
-    }
-
-    function handlePointerUp(): void {
-        dragRef.current = null;
     }
 
     return (
         <div
             className="flex min-h-full w-full min-w-fit flex-col justify-between gap-[3px] pr-2.5 pb-2.5 select-none"
-            onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerUp}
+            onPointerMove={drag.handlePointerMove}
+            onPointerUp={drag.handlePointerUp}
         >
             <StepSequencerRuler stepCount={stepCount} currentStep={currentStep} isPlaying={isPlaying} />
             {pattern.tracks.map((track) => {
@@ -181,139 +80,26 @@ export const StepSequencer = ({
                         selected={track.padIndex === selectedPadIndex}
                         playingStep={playingStep}
                         onSelectPad={onSelectPad}
-                        onPointerDown={handleStepPointerDown}
+                        onPointerDown={drag.handleStepPointerDown}
                         onToggle={onToggleStep}
-                        onOpenMenu={openStepMenu}
+                        onSetVelocity={onSetVelocity}
+                        onOpenMenu={openStepCard}
                     />
                 );
             })}
 
-            {menuState && hasContextMenu ? (
-                <DawContextMenuSurface
-                    backdrop
-                    onClose={() => setMenuState(null)}
-                    x={menuState.x}
-                    y={menuState.y}
-                    className="min-w-[160px]"
-                    role="menu"
-                    aria-label="Step Settings"
-                >
-                    {onSetRetrigger ? (
-                        <>
-                            <DawMenuSectionLabel>Ratchets</DawMenuSectionLabel>
-                            {RATCHET_OPTIONS.map(({ count, label }) => (
-                                <DawMenuButton
-                                    key={count}
-                                    role="menuitem"
-                                    active={targetStep?.retriggerCount === count}
-                                    onClick={() => {
-                                        onSetRetrigger(menuState.padIndex, menuState.stepIndex, count);
-                                        setMenuState(null);
-                                    }}
-                                >
-                                    {label}
-                                </DawMenuButton>
-                            ))}
-                            {onSetCondition || onSetProbability || onSetMicroTiming || onSetSoundLock ? (
-                                <DawMenuSeparator />
-                            ) : null}
-                        </>
-                    ) : null}
-
-                    {onSetCondition ? (
-                        <>
-                            <DawMenuSectionLabel>Condition</DawMenuSectionLabel>
-                            {CONDITION_OPTIONS.map((cond) => (
-                                <DawMenuButton
-                                    key={cond}
-                                    role="menuitem"
-                                    active={targetStep?.condition === cond}
-                                    onClick={() => {
-                                        onSetCondition(menuState.padIndex, menuState.stepIndex, cond);
-                                        setMenuState(null);
-                                    }}
-                                >
-                                    {cond}
-                                </DawMenuButton>
-                            ))}
-                            {onSetProbability || onSetMicroTiming || onSetSoundLock ? <DawMenuSeparator /> : null}
-                        </>
-                    ) : null}
-
-                    {onSetProbability ? (
-                        <>
-                            <DawMenuSectionLabel>Probability</DawMenuSectionLabel>
-                            {PROBABILITY_OPTIONS.map(({ value, label }) => (
-                                <DawMenuButton
-                                    key={value}
-                                    role="menuitem"
-                                    active={targetStep?.probability === value}
-                                    onClick={() => {
-                                        onSetProbability(menuState.padIndex, menuState.stepIndex, value);
-                                        setMenuState(null);
-                                    }}
-                                >
-                                    {label}
-                                </DawMenuButton>
-                            ))}
-                            {onSetMicroTiming || onSetSoundLock ? <DawMenuSeparator /> : null}
-                        </>
-                    ) : null}
-
-                    {onSetMicroTiming ? (
-                        <>
-                            <DawMenuSectionLabel>Micro-timing</DawMenuSectionLabel>
-                            {MICRO_TIMING_OPTIONS.map(({ value, label }) => (
-                                <DawMenuButton
-                                    key={value}
-                                    role="menuitem"
-                                    active={targetStep?.microTiming === value}
-                                    onClick={() => {
-                                        onSetMicroTiming(menuState.padIndex, menuState.stepIndex, value);
-                                        setMenuState(null);
-                                    }}
-                                >
-                                    {label}
-                                </DawMenuButton>
-                            ))}
-                            {onSetSoundLock ? <DawMenuSeparator /> : null}
-                        </>
-                    ) : null}
-
-                    {onSetSoundLock ? (
-                        <>
-                            <DawMenuSectionLabel>Sound Lock Engine</DawMenuSectionLabel>
-                            {targetStep?.soundLock ? (
-                                <>
-                                    <DawMenuButton
-                                        role="menuitem"
-                                        tone="danger"
-                                        onClick={() => {
-                                            onSetSoundLock(menuState.padIndex, menuState.stepIndex, null);
-                                            setMenuState(null);
-                                        }}
-                                    >
-                                        Clear Sound Lock
-                                    </DawMenuButton>
-                                    <DawMenuSeparator />
-                                </>
-                            ) : null}
-                            {soundLockEngines.map((engine) => (
-                                <DawMenuButton
-                                    key={engine}
-                                    role="menuitem"
-                                    active={targetStep?.soundLock === engine}
-                                    onClick={() => {
-                                        onSetSoundLock(menuState.padIndex, menuState.stepIndex, engine);
-                                        setMenuState(null);
-                                    }}
-                                >
-                                    {engine}
-                                </DawMenuButton>
-                            ))}
-                        </>
-                    ) : null}
-                </DawContextMenuSurface>
+            {openCard && cardSubject ? (
+                <StepSettingsCard
+                    {...openCard}
+                    {...cardSubject}
+                    modalVoicing={props.modalVoicing}
+                    onSetSoundLock={props.onSetSoundLock}
+                    onSetRetrigger={props.onSetRetrigger}
+                    onSetCondition={props.onSetCondition}
+                    onSetProbability={props.onSetProbability}
+                    onSetMicroTiming={props.onSetMicroTiming}
+                    onClose={() => setOpenCard(null)}
+                />
             ) : null}
         </div>
     );
