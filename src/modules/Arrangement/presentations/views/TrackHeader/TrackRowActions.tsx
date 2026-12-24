@@ -22,9 +22,7 @@ const INPUT_MONITORING_LABEL: Record<InputMonitoring, string> = {
     off: 'Off',
 };
 
-/** A latch key draws its own shadow, so its focus ring is an outline. */
-export const ROW_KEY_CLASS =
-    'shrink-0 focus-visible:outline-1 focus-visible:outline-solid focus-visible:outline-offset-1 focus-visible:outline-border-focus';
+export const ROW_KEY_CLASS = 'shrink-0';
 
 type SlotProps = {
     shownAtRest: boolean;
@@ -42,7 +40,7 @@ const Slot = ({ shownAtRest, holdsMore, holdsVariation, children }: SlotProps): 
         data-more={holdsMore ? true : undefined}
         data-variation={holdsVariation ? true : undefined}
         // Above the resize handle, which wrapped controls reach in a column too tight for one line.
-        className="track-row-slot z-1 flex h-5 shrink-0 justify-center"
+        className="track-row-slot z-1 flex h-5 shrink-0 items-center justify-center"
     >
         {children}
     </span>

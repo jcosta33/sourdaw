@@ -753,7 +753,6 @@
     --track-unlit-width: 1.25rem;
     --track-unlit-shown: 1;
     --track-unlit-opacity: 1;
-    --track-unlit-border: 1px;
     --track-unlit-overflow: visible;
 }
 
@@ -765,6 +764,13 @@
 }
 
 @container track-header (max-width: 139px) {
+    /* A key has side borders only in forced colours, where one that is not drawn must give them up. */
+    @media (forced-colors: active) {
+        .track-row-channel {
+            --track-key-edge: 1px;
+        }
+    }
+
     /* The line reaches into the row's gap and padding, which the row cannot change for itself. */
     .track-row-channel .track-row-line {
         gap: 0;
@@ -838,15 +844,14 @@
     }
 
     /* A lit monitor or arm key takes the room of an unlit M or S, but not of an S after a lit M: S
-     * joining between M and that key would move M and take its place. A key that is not drawn gives up
-     * its side borders too, which would keep 2px under the pointer; `daw-key` draws them at 1px. */
+     * joining between M and that key would move M and take its place. */
     .track-row-channel:has([data-rest='shown']:not([data-variation]))
         [data-track-key][data-lit='false']:not(
             :where([data-track-key='mute'][data-lit='true'] ~ [data-track-key='solo'])
         ) {
         width: var(--track-unlit-width, 0px);
         margin-left: calc(var(--track-unlit-shown, 0) * var(--track-key-gap, 2px));
-        border-inline-width: var(--track-unlit-border, 0px);
+        border-inline-width: calc(var(--track-unlit-shown, 0) * var(--track-key-edge, 0px));
         opacity: var(--track-unlit-opacity, 0);
     }
 
@@ -858,7 +863,7 @@
         [data-track-key][data-lit='false'] {
         width: 1.25rem;
         margin-left: var(--track-key-gap, 2px);
-        border-inline-width: 1px;
+        border-inline-width: var(--track-key-edge, 0px);
         opacity: 1;
     }
 
@@ -867,7 +872,7 @@
             [data-track-key][data-lit='false'] {
             width: 1.25rem;
             margin-left: var(--track-key-gap, 2px);
-            border-inline-width: 1px;
+            border-inline-width: var(--track-key-edge, 0px);
             opacity: 1;
         }
     }
@@ -881,9 +886,14 @@
         }
     }
 
-    /* No key is taller than the row's content, which is a pixel under the row. */
-    .track-row-channel :is([data-rest], [data-rest] > button, [data-track-key], .track-row-name button) {
+    /* Nothing to press is taller than the row's content, which is a pixel under the row. */
+    .track-row-channel :is([data-rest], [data-rest] > button, .track-row-name button) {
         height: min(1.25rem, calc(var(--track-row-height) - 1px));
+    }
+
+    /* A latch key is pressed a pixel above and below what it draws, which has to fit there too. */
+    .track-row-channel :is([data-track-key], [data-rest] > button[data-active]) {
+        height: min(18px, calc(var(--track-row-height) - 3px));
     }
 }
 

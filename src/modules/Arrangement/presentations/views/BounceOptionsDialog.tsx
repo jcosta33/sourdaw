@@ -56,9 +56,9 @@ export const BounceOptionsDialog = ({
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="max-w-md p-0 overflow-hidden bg-surface-dialog">
+            <DialogContent className="max-w-md p-0 overflow-hidden">
                 <DialogHeader className="p-6 pb-0">
-                    <DialogTitle className="text-foreground/95">Bounce {track.name}</DialogTitle>
+                    <DialogTitle>Bounce {track.name}</DialogTitle>
                     <DialogDescription>Render this track to a high-quality audio clip.</DialogDescription>
                 </DialogHeader>
 

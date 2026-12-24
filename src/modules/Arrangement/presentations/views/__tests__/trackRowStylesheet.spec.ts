@@ -27,6 +27,35 @@ describe('track row rules in main.css', () => {
         );
     });
 
+    it('gives a narrow row’s keys side borders only in forced colours, where a key has them', () => {
+        const widths = rulesNaming('.track-row-channel').flatMap((rule) =>
+            rule.declarations.filter(({ property }) => property === 'border-inline-width').map(({ value }) => value)
+        );
+        const edges = stylesheetRules().flatMap((rule) =>
+            rule.declarations
+                .filter(({ property }) => property === '--track-key-edge')
+                .map(({ value }) => ({ value, conditional: rule.conditional }))
+        );
+
+        expect(widths.length).toBeGreaterThan(0);
+        for (const width of widths) {
+            expect(width).toContain('var(--track-key-edge, 0px)');
+        }
+        expect(edges).toEqual([{ value: '1px', conditional: [expect.any(String), '@media (forced-colors: active)'] }]);
+    });
+
+    it('draws a narrow row’s latch keys 18px high, or less to leave their press area inside the row', () => {
+        const heights = rulesNaming('.track-row-channel').flatMap((rule) =>
+            rule.declarations
+                .filter(({ property }) => property === 'height' && rule.selector.includes('[data-track-key]'))
+                .map(({ value }) => ({ selector: rule.selector, value }))
+        );
+
+        expect(heights).toHaveLength(1);
+        expect(heights[0]?.value).toBe('min(18px, calc(var(--track-row-height) - 3px))');
+        expect(heights[0]?.selector).toContain('[data-rest] > button[data-active]');
+    });
+
     it('draws the controls for keyboard focus anywhere in a row, whatever the pointer', () => {
         const focused = rulesNaming('.track-row-slot').filter((rule) => rule.selector.includes(':focus-visible'));
 

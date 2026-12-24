@@ -237,7 +237,7 @@ async function expectLongName(row: Locator, trackName: string): Promise<void> {
     ).toEqual({ truncated: true, overflow: 'ellipsis', whiteSpace: 'nowrap' });
 }
 
-async function expectKeyboardFocus(control: Locator, affordance: 'ring' | 'outline' = 'ring'): Promise<void> {
+async function expectKeyboardFocus(control: Locator, affordance: 'ring' | 'keyRing' = 'ring'): Promise<void> {
     await expect(control).toBeFocused();
     await expect
         .poll(() =>
@@ -246,9 +246,15 @@ async function expectKeyboardFocus(control: Locator, affordance: 'ring' | 'outli
                     return false;
                 }
                 const style = getComputedStyle(element);
-                if (indicator === 'outline') {
-                    const outlineWidth = Number.parseFloat(style.outlineWidth);
-                    return style.outlineStyle === 'solid' && outlineWidth >= 1;
+                if (indicator === 'keyRing') {
+                    // A key always casts a shadow, so look for the ring's own layer: 1px of its colour, outside.
+                    const probe = document.createElement('span');
+                    probe.style.color = 'var(--color-ring)';
+                    document.body.append(probe);
+                    const ringColour = getComputedStyle(probe).color;
+                    probe.remove();
+                    const ring = `${ringColour} 0px 0px 0px 1px`;
+                    return style.boxShadow.split(/,(?![^(]*\))/u).some((layer) => layer.trim() === ring);
                 }
                 return style.boxShadow !== 'none';
             }, affordance)
@@ -295,18 +301,18 @@ async function checkControlInteractions(page: Page, app: FrameLocator, audio: Lo
     }
 
     await page.keyboard.press('Tab');
-    await expectKeyboardFocus(monitor, 'outline');
+    await expectKeyboardFocus(monitor, 'keyRing');
     for (const [target, affordance] of [
-        [arm, 'outline'],
+        [arm, 'keyRing'],
         [more, 'ring'],
-        [mute, 'outline'],
-        [solo, 'outline'],
+        [mute, 'keyRing'],
+        [solo, 'keyRing'],
     ] as const) {
         await page.keyboard.press('Tab');
         await expectKeyboardFocus(target, affordance);
     }
     await page.keyboard.press('Shift+Tab');
-    await expectKeyboardFocus(mute, 'outline');
+    await expectKeyboardFocus(mute, 'keyRing');
 
     // The menu shows the lanes; their key then stays drawn and hides them again.
     await show_variation_lanes(app, audio);
@@ -469,7 +475,7 @@ async function expectOneLineRow(page: Page, app: FrameLocator, audio: Locator, m
     // With both lit, More is the one key the keyboard adds to them.
     await trackControl(audio, 'solo').focus();
     await page.keyboard.press('Shift+Tab');
-    await expectKeyboardFocus(trackControl(audio, 'mute'), 'outline');
+    await expectKeyboardFocus(trackControl(audio, 'mute'), 'keyRing');
     expect(await leftEdges(['monitor', 'arm'])).toEqual(litEdges);
     await expectControlsInside(audio);
 
