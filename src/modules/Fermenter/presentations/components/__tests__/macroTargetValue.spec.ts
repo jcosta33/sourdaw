@@ -21,6 +21,13 @@ describe('the amount a macro moves its target by', () => {
         ['pulseWidth', 0.25, '+25%'],
         ['noiseLevel', -0.22, '−22%'],
         ['grainSpray', 0.5, '+0.5'],
+        ['warpAmount', 0.046, '+5%'],
+        ['warpAmount', 0.004, '+0.4%'],
+        ['unisonDetune', 22.6, '+23 ct'],
+        ['distDrive', 4.06, '+4.1'],
+        ['filterCutoff', 999, '+999 Hz'],
+        ['filterCutoff', 1000, '+1 kHz'],
+        ['filterCutoff', 5960, '+6 kHz'],
     ])('reads %s %d as %s', (paramId, depth, text) => {
         expect(formatMacroAmount(paramId, depth)).toBe(text);
     });
@@ -73,6 +80,8 @@ describe('the field values', () => {
         ['warpAmount', '−34 %', -0.34],
         ['filterCutoff', '+6 kHz', 6000],
         ['filterCutoff', '800', 800],
+        ['filterCutoff', '2 khz', 2000],
+        ['unisonDetune', ' 7 CT ', 7],
         ['unisonDetune', '-22 ct', -22],
         ['distDrive', '4,5', 4.5],
     ])('reads %s "%s" back as %d', (paramId, text, raw) => {

@@ -1,9 +1,10 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { useState, type ReactElement } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import {
     DEFAULT_PATCH,
+    FERMENTER_PARAMS,
     MACRO_LABELS,
     type FermenterMacroMapping,
     type FermenterMacroTarget,
@@ -24,17 +25,20 @@ type RigSpies = {
     onMappingsChange?: (index: number, mappings: FermenterMacroMapping[]) => void;
 };
 
+const MACROS = [0.1, 0.64, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8];
+
 /** The rig as the panel holds it: a mappings change comes back as the next mappings. */
 function Rig({
+    macros = MACROS,
     mappings,
     onMacroChange = vi.fn(),
     onMappingsChange = vi.fn(),
-}: RigSpies & { mappings?: FermenterMacroMapping[] }): ReactElement {
+}: RigSpies & { macros?: number[]; mappings?: FermenterMacroMapping[] }): ReactElement {
     const [current, setCurrent] = useState(mappings);
 
     return (
         <MacroRig
-            macros={[0.1, 0.64, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8]}
+            macros={macros}
             mappings={current}
             onMacroChange={onMacroChange}
             onMappingsChange={(index, next) => {
@@ -68,7 +72,80 @@ describe('MacroRig macros', () => {
         expect(screen.getAllByRole('slider').map((element) => element.getAttribute('aria-label'))).toEqual([
             ...MACRO_LABELS,
         ]);
-        expect(knob('Motion')).toHaveAttribute('aria-valuetext', '64%');
+        expect(screen.getAllByRole('slider').map((element) => element.getAttribute('aria-valuetext'))).toEqual([
+            '10%',
+            '64%',
+            '30%',
+            '40%',
+            '50%',
+            '60%',
+            '70%',
+            '80%',
+        ]);
+    });
+
+    it('prints and speaks a value at nothing as 0% and a value between whole percents rounded', () => {
+        render(<Rig macros={[0, 0.666]} />);
+
+        expect(knob('Brightness')).toHaveAttribute('aria-valuetext', '0%');
+        expect(screen.getByText('0%')).toBeInTheDocument();
+        expect(knob('Motion')).toHaveAttribute('aria-valuetext', '67%');
+        expect(screen.getByText('67%')).toBeInTheDocument();
+    });
+
+    it('turns from nothing to full in hundredths and returns to the middle on a double click', () => {
+        const onMacroChange = vi.fn();
+        render(<Rig onMacroChange={onMacroChange} />);
+        const punch = knob('Punch');
+        expect(punch).toHaveAttribute('aria-valuemin', '0');
+        expect(punch).toHaveAttribute('aria-valuemax', '1');
+
+        fireEvent.keyDown(punch, { key: 'End' });
+        fireEvent.keyDown(punch, { key: 'Home' });
+        fireEvent.doubleClick(punch);
+
+        expect(onMacroChange.mock.calls).toEqual([
+            [5, 1],
+            [5, 0],
+            [5, 0.5],
+        ]);
+    });
+
+    it('keeps the chosen row when the chosen macro’s name is pressed again', () => {
+        render(<Rig mappings={DEFAULT_PATCH.macroMappings} />);
+        chooseMacro('Dirt');
+        fireEvent.click(row(/^Dist Mix/u));
+
+        chooseMacro('Dirt');
+
+        expect(row(/^Dist Mix/u)).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it('has exactly one chosen macro and one chosen row, for the first and the last macro', () => {
+        render(<Rig mappings={DEFAULT_PATCH.macroMappings} />);
+        const pressed = () =>
+            screen.getAllByRole('button', { pressed: true }).map((element) => element.getAttribute('aria-label'));
+
+        expect(pressed()).toHaveLength(2);
+        chooseMacro('Character');
+
+        expect(pressed()).toHaveLength(2);
+        expect(macroName('Character')).toHaveAttribute('aria-pressed', 'true');
+        expect(heading('Character moves')).toBeInTheDocument();
+    });
+
+    it('writes an edit of the last macro at the last macro and keeps all eight', () => {
+        const onMappingsChange = vi.fn();
+        render(<Rig mappings={DEFAULT_PATCH.macroMappings} onMappingsChange={onMappingsChange} />);
+        chooseMacro('Character');
+
+        fireEvent.click(addKey());
+
+        const [index, next] = onMappingsChange.mock.calls[0] as [number, FermenterMacroMapping[]];
+        expect(index).toBe(7);
+        expect(next).toHaveLength(8);
+        expect(next[7]?.targets).toHaveLength((DEFAULT_PATCH.macroMappings?.[7]?.targets.length ?? 0) + 1);
+        expect(next.slice(0, 7)).toEqual(DEFAULT_PATCH.macroMappings?.slice(0, 7));
     });
 
     it('chooses the first macro at the start and another by its name', () => {
@@ -188,10 +265,102 @@ describe('MacroRig target changes', () => {
 
     it('offers every continuous parameter and no stepped one', () => {
         render(<Rig />);
-        const options = within(screen.getByRole('combobox', { name: 'Target 1' })).getAllByRole('option');
+        const options = within(screen.getByRole('combobox', { name: 'Target 1' })).getAllByRole<HTMLOptionElement>(
+            'option'
+        );
 
-        expect(options.map((option) => option.getAttribute('value'))).toContain('oscFine');
-        expect(options.map((option) => option.getAttribute('value'))).not.toContain('oscCoarse');
+        expect(options.map((option) => [option.value, option.textContent])).toEqual(
+            FERMENTER_PARAMS.filter((param) => param.step === undefined).map((param) => [param.id, param.label])
+        );
+        expect(options[0]?.value).toBe('oscLevel');
+        expect(options.at(-1)?.value).toBe('masterGain');
+    });
+
+    it('gives a parameter whose default is nothing a centre of nothing', () => {
+        const onMappingsChange = vi.fn();
+        render(<Rig onMappingsChange={onMappingsChange} />);
+
+        fireEvent.change(screen.getByRole('combobox', { name: 'Target 1' }), { target: { value: 'noiseLevel' } });
+
+        const [, next] = onMappingsChange.mock.calls[0] as [number, FermenterMacroMapping[]];
+        expect(next[0]?.targets[0]).toEqual({
+            target: 'noiseLevel',
+            center: 0,
+            depth: 0.5,
+            min: 0,
+            max: 1,
+            curve: 'linear',
+        });
+    });
+
+    it('adds a third target from two, with a live key that has no reason, and keeps focus on it', () => {
+        const onMappingsChange = vi.fn();
+        const targets = [OSC_LEVEL_TARGET, OSC_LEVEL_TARGET];
+        render(<Rig mappings={[{ targets }]} onMappingsChange={onMappingsChange} />);
+        expect(addKey()).not.toHaveAttribute('aria-disabled');
+        expect(addKey()).not.toHaveAccessibleDescription();
+        addKey().focus();
+
+        fireEvent.click(addKey());
+
+        const [, next] = onMappingsChange.mock.calls[0] as [number, FermenterMacroMapping[]];
+        expect(next[0]?.targets).toHaveLength(3);
+        expect(screen.getByRole('combobox', { name: 'Target 3' })).toBeInTheDocument();
+        expect(addKey()).toHaveFocus();
+        expect(addKey()).toHaveAttribute('aria-disabled', 'true');
+    });
+
+    it('keeps a key that is off in the tab order', () => {
+        const targets = [OSC_LEVEL_TARGET, OSC_LEVEL_TARGET, OSC_LEVEL_TARGET];
+        render(<Rig mappings={[{ targets }, { targets: [] }]} />);
+        expect(addKey().tabIndex).toBe(0);
+
+        chooseMacro('Motion');
+
+        expect(screen.getByRole('button', { name: 'Remove target' }).tabIndex).toBe(0);
+    });
+
+    it('writes nothing when the remove key is pressed with no target', () => {
+        const onMappingsChange = vi.fn();
+        render(<Rig mappings={[{ targets: [] }]} onMappingsChange={onMappingsChange} />);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Remove target' }));
+
+        expect(onMappingsChange).not.toHaveBeenCalled();
+    });
+
+    it('gives a live remove key no reason', () => {
+        render(<Rig mappings={DEFAULT_PATCH.macroMappings} />);
+        const removeKey = screen.getByRole('button', { name: 'Remove Cutoff' });
+
+        expect(removeKey).not.toHaveAttribute('aria-disabled');
+        expect(removeKey).not.toHaveAccessibleDescription();
+    });
+
+    it('returns a curve from exponential to linear', () => {
+        const onMappingsChange = vi.fn();
+        render(<Rig onMappingsChange={onMappingsChange} />);
+
+        fireEvent.change(screen.getByRole('combobox', { name: 'Curve' }), { target: { value: 'linear' } });
+
+        const [, next] = onMappingsChange.mock.calls[0] as [number, FermenterMacroMapping[]];
+        expect(next[0]?.targets[0]?.curve).toBe('linear');
+    });
+
+    it('writes every edit of the third row to the third target', () => {
+        const onMappingsChange = vi.fn();
+        const targets = ['oscLevel', 'oscFine', 'oscDrift'] as const;
+        const three = [{ targets: targets.map((target) => ({ ...OSC_LEVEL_TARGET, target })) }];
+        render(<Rig mappings={three} onMappingsChange={onMappingsChange} />);
+        fireEvent.click(row(/^Drift/u));
+        const written = () => (onMappingsChange.mock.lastCall?.[1] as FermenterMacroMapping[])[0]?.targets;
+
+        type('Max', '2');
+        fireEvent.change(screen.getByRole('combobox', { name: 'Curve' }), { target: { value: 'exponential' } });
+        fireEvent.change(screen.getByRole('combobox', { name: 'Target 3' }), { target: { value: 'pulseWidth' } });
+
+        expect(written()?.map((target) => target.target)).toEqual(['oscLevel', 'oscFine', 'pulseWidth']);
+        expect(written()?.slice(0, 2)).toEqual(three[0]?.targets.slice(0, 2));
     });
 
     it('changes the curve of the chosen row only', () => {
@@ -239,6 +408,40 @@ describe('MacroRig removal', () => {
         fireEvent.keyDown(drift, { key });
 
         expect(screen.queryByRole('button', { name: /^Drift/u })).toBeNull();
+        expect(row(/^Fine/u)).toHaveAttribute('aria-pressed', 'true');
+        expect(row(/^Fine/u)).toHaveFocus();
+    });
+
+    const rowButtons = () => within(screen.getByRole('list')).getAllByRole('button');
+
+    it.each(['Delete', 'Backspace'])('claims %s on a row, so it does not also delete in the song', (key) => {
+        render(<Rig mappings={THREE} />);
+
+        expect(fireEvent.keyDown(row(/^Fine/u), { key })).toBe(false);
+    });
+
+    it.each(['Delete', 'Backspace'])('removes the chosen row with %s from its two lists', (key) => {
+        render(<Rig mappings={THREE} />);
+
+        expect(fireEvent.keyDown(screen.getByRole('combobox', { name: 'Target 1' }), { key })).toBe(false);
+        expect(rowButtons()).toHaveLength(2);
+        expect(fireEvent.keyDown(screen.getByRole('combobox', { name: 'Curve' }), { key })).toBe(false);
+        expect(rowButtons()).toHaveLength(1);
+    });
+
+    it.each(['Enter', ' ', 'Tab', 'ArrowDown', 'd'])('leaves the rows and the key press alone on "%s"', (key) => {
+        render(<Rig mappings={THREE} />);
+
+        expect(fireEvent.keyDown(row(/^Fine/u), { key })).toBe(true);
+        expect(rowButtons()).toHaveLength(3);
+    });
+
+    it('removes the first row and chooses and focuses the one that takes its place', () => {
+        render(<Rig mappings={THREE} />);
+
+        fireEvent.keyDown(row(/^Osc Level/u), { key: 'Delete' });
+
+        expect(rowButtons()).toHaveLength(2);
         expect(row(/^Fine/u)).toHaveAttribute('aria-pressed', 'true');
         expect(row(/^Fine/u)).toHaveFocus();
     });
@@ -339,6 +542,73 @@ describe('MacroRig fields', () => {
         expect(onMappingsChange).not.toHaveBeenCalled();
         expect(field('Center')).toHaveValue('6090');
         expect(field('Min')).toHaveValue('180');
+    });
+
+    it('steps up with the arrow up key, from what has been typed', () => {
+        const onMappingsChange = vi.fn();
+        render(<Rig mappings={WARP_ONLY} onMappingsChange={onMappingsChange} />);
+
+        fireEvent.change(field('Center'), { target: { value: '30' } });
+        const unclaimed = fireEvent.keyDown(field('Center'), { key: 'ArrowUp' });
+
+        expect(unclaimed).toBe(false);
+        expect(onMappingsChange).toHaveBeenCalledOnce();
+        expect(field('Center')).toHaveValue('31');
+    });
+
+    it('leaves an Enter that ends a text composition to the composition', () => {
+        const onMappingsChange = vi.fn();
+        render(<Rig onMappingsChange={onMappingsChange} />);
+
+        fireEvent.change(field('Center'), { target: { value: '700' } });
+        fireEvent.keyDown(field('Center'), { key: 'Enter', isComposing: true });
+
+        expect(onMappingsChange).not.toHaveBeenCalled();
+        expect(field('Center')).toHaveValue('700');
+    });
+
+    it('drops a draft when the value under it changes from elsewhere', () => {
+        const onMappingsChange = vi.fn();
+        const rig = (center: number) => (
+            <MacroRig
+                macros={MACROS}
+                mappings={[{ targets: [{ ...OSC_LEVEL_TARGET, center }] }]}
+                onMacroChange={vi.fn()}
+                onMappingsChange={onMappingsChange}
+            />
+        );
+        const { rerender } = render(rig(0.8));
+        fireEvent.change(field('Center'), { target: { value: '7' } });
+
+        rerender(rig(0.2));
+        fireEvent.blur(field('Center'));
+
+        expect(field('Center')).toHaveValue('20');
+        expect(onMappingsChange).not.toHaveBeenCalled();
+    });
+
+    it('keeps a value typed past the parameter’s range as typed, as the previous editor did', () => {
+        const onMappingsChange = vi.fn();
+        render(<Rig mappings={WARP_ONLY} onMappingsChange={onMappingsChange} />);
+
+        type('Max', '150');
+
+        const [, next] = onMappingsChange.mock.calls[0] as [number, FermenterMacroMapping[]];
+        expect(next[0]?.targets[0]?.max).toBe(1.5);
+    });
+
+    it('keeps an Escape that drops a draft from the window, and lets the next one through', () => {
+        const heard = vi.fn();
+        document.addEventListener('keydown', heard);
+        onTestFinished(() => document.removeEventListener('keydown', heard));
+        render(<Rig />);
+
+        fireEvent.change(field('Center'), { target: { value: '70' } });
+        fireEvent.keyDown(field('Center'), { key: 'Escape' });
+        expect(heard).not.toHaveBeenCalled();
+        fireEvent.keyDown(field('Center'), { key: 'Escape' });
+
+        expect(heard).toHaveBeenCalledOnce();
     });
 
     it('drops a half typed value on Escape without closing the window', () => {

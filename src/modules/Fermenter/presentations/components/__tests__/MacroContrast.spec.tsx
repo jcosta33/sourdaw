@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { contrastRatio, mix, readThemeToken, type Theme, THEMES } from '#/styles/testing/themeTokens';
 
-import { DEFAULT_PATCH } from '../../../models/FermenterPatch';
+import { DEFAULT_PATCH, MACRO_LABELS } from '../../../models/FermenterPatch';
 import { MacroRig } from '../MacroRig';
 
 const PLATE_ENDS = ['--surface-plate-top', '--surface-base'];
@@ -48,11 +48,15 @@ function textColor(element: Element, theme: Theme): string {
     throw new Error(`No text colour on or above "${element.className}"`);
 }
 
+/** Two rows, so that the display holds a chosen row and one that is not. */
 function renderRig(): void {
+    const first = DEFAULT_PATCH.macroMappings?.[0]?.targets ?? [];
+    const second = DEFAULT_PATCH.macroMappings?.[3]?.targets[1];
+
     render(
         <MacroRig
             macros={DEFAULT_PATCH.macros}
-            mappings={[{ targets: [...(DEFAULT_PATCH.macroMappings?.[0]?.targets ?? [])] }]}
+            mappings={[{ targets: second ? [...first, second] : [...first] }]}
             onMacroChange={vi.fn()}
             onMappingsChange={vi.fn()}
         />
@@ -78,8 +82,12 @@ describe.each(THEMES)('macro column contrast in the %s theme', (theme) => {
             within(display).getByText('+5.9 kHz'),
             screen.getByRole('combobox', { name: 'Target 1' }),
             screen.getByRole('combobox', { name: 'Curve' }),
-            screen.getByText('Center'),
-            screen.getByRole('textbox', { name: 'Center' }),
+            within(display).getByText('Dist Mix', { selector: 'span' }),
+            within(display).getByText('Linear', { selector: 'span' }),
+            ...['Center', 'Depth', 'Min', 'Max'].flatMap((name) => [
+                screen.getByText(name, { selector: 'label' }),
+                screen.getByRole('textbox', { name }),
+            ]),
         ];
         for (const text of texts) {
             expectReadable(text, theme, screenGrounds(theme));
@@ -89,8 +97,9 @@ describe.each(THEMES)('macro column contrast in the %s theme', (theme) => {
     it('keeps every macro name and the heading at 4.5:1 on the faceplate', () => {
         renderRig();
 
-        expectReadable(screen.getByRole('button', { name: 'Brightness' }), theme, plateGrounds(theme));
-        expectReadable(screen.getByRole('button', { name: 'Motion' }), theme, plateGrounds(theme));
+        for (const name of MACRO_LABELS) {
+            expectReadable(screen.getByRole('button', { name }), theme, plateGrounds(theme));
+        }
         expectReadable(screen.getByRole('heading', { name: 'Brightness moves' }), theme, plateGrounds(theme));
     });
 
@@ -100,6 +109,13 @@ describe.each(THEMES)('macro column contrast in the %s theme', (theme) => {
         const dash = screen.getByRole('list').querySelector('.bg-accent-lavender');
 
         expect(dash).not.toBeNull();
+        expect(screen.getByRole('button', { name: 'Brightness' }).closest('[data-macro-unit]')).toHaveClass(
+            'shadow-[inset_0_1px_var(--color-light-edge),inset_0_-2px_var(--color-accent-lavender)]'
+        );
+        for (const name of MACRO_LABELS) {
+            const dial = screen.getByRole('slider', { name }).querySelector<HTMLElement>('[style*="conic-gradient"]');
+            expect(dial?.style.background, name).toContain('var(--color-accent-lavender)');
+        }
         for (const ground of [...screenGrounds(theme), ...plateGrounds(theme)]) {
             expect(contrastRatio(lavender, ground), ground).toBeGreaterThanOrEqual(3);
         }
