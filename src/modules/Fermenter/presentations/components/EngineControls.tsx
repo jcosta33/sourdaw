@@ -3,7 +3,7 @@
  */
 import { type ReactElement } from 'react';
 
-import { MidiLearnRotaryKnob } from '#/modules/ControlSurface/presentations/views';
+import { type RotaryKnobComponent } from '#/components/daw/RotaryKnob';
 
 import { type FermenterPatch } from '../../models/FermenterPatch';
 
@@ -15,15 +15,16 @@ import { KarplusSection } from './KarplusSection';
 import { UnisonSection } from './UnisonSection';
 
 type EngineControlsProps = {
+    rotaryKnob?: RotaryKnobComponent;
     patch: FermenterPatch;
     onParam: (key: string, value: number) => void;
 };
 
-export const EngineControls = ({ patch, onParam }: EngineControlsProps): ReactElement => {
+export const EngineControls = ({ rotaryKnob, patch, onParam }: EngineControlsProps): ReactElement => {
     if (patch.oscEngine === 2) {
         return (
             <FmSection
-                rotaryKnob={MidiLearnRotaryKnob}
+                rotaryKnob={rotaryKnob}
                 algorithm={patch.fmAlgorithm}
                 ratios={[patch.fmRatio1, patch.fmRatio2, patch.fmRatio3, patch.fmRatio4]}
                 levels={[patch.fmLevel1, patch.fmLevel2, patch.fmLevel3, patch.fmLevel4]}
@@ -84,7 +85,7 @@ export const EngineControls = ({ patch, onParam }: EngineControlsProps): ReactEl
 
     return (
         <UnisonSection
-            rotaryKnob={MidiLearnRotaryKnob}
+            rotaryKnob={rotaryKnob}
             voices={patch.unisonVoices}
             detune={patch.unisonDetune}
             spread={patch.unisonSpread}

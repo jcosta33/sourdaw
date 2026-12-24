@@ -172,7 +172,7 @@ function SectionContent({
                     onPulseWidthChange={(value) => onParam('pulseWidth', value)}
                 />
                 <Stack gap={2} className="min-w-0 border-t border-border/15 pt-2">
-                    <EngineControls patch={patch} onParam={onParam} />
+                    <EngineControls rotaryKnob={MidiLearnRotaryKnob} patch={patch} onParam={onParam} />
                     <NoiseSection
                         rotaryKnob={MidiLearnRotaryKnob}
                         noiseLevel={patch.noiseLevel}
