@@ -738,8 +738,10 @@
     }
 }
 
-/* A track column under 140px holds each arrangement row's controls on one line. These rules are
- * unlayered so that they can override the utilities on the row's parts.
+/* An arrangement row whose content is under 197px holds its controls on one line of its own order.
+ * That is the first width where a wide row fits them all, beside 14px of strip and gap: a 20px name,
+ * the variation, monitor, arm and More keys at 24px each, M and S at 28px each and the meter at 11px.
+ * These rules are unlayered so that they can override the utilities on the row's parts.
  *
  * What a row draws at rest stays where it is: a key that joins appears on the name's side of it. From
  * the name to the meter the line holds unlit monitor, unlit arm, More and the variation key, then M
@@ -763,12 +765,16 @@
     }
 }
 
-@container track-header (max-width: 139px) {
+@container track-header (max-width: 196px) {
     /* A key has side borders only in forced colours, where one that is not drawn must give them up. */
     @media (forced-colors: active) {
         .track-row-channel {
             --track-key-edge: 1px;
         }
+    }
+
+    .track-row-channel .track-row-strip {
+        margin-right: 0;
     }
 
     /* The line reaches into the row's gap and padding, which the row cannot change for itself. */
@@ -914,9 +920,9 @@
     }
 }
 
-/* A folder row indents by its own padding, so it asks the list's width. Narrow, it closes up, indents
- * 5px a level and shows More in place of its count. */
-@container track-list (max-width: 148px) {
+/* A folder row indents by its own padding, so it asks the list's width, which is 9px of padding over a
+ * row's content. Narrow, it closes up, indents 5px a level and shows More in place of its count. */
+@container track-list (max-width: 205px) {
     .track-row-folder {
         gap: 2px;
         padding-right: 3px;

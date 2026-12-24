@@ -60,9 +60,7 @@ describe('track row rules in main.css', () => {
         const unlit = rulesNaming('.track-row-channel').filter((rule) =>
             rule.selector.includes("[data-track-key][data-lit='false']")
         );
-        const overflows = unlit.map(
-            (rule) => rule.declarations.find(({ property }) => property === 'overflow')?.value
-        );
+        const overflows = unlit.map((rule) => rule.declarations.find(({ property }) => property === 'overflow')?.value);
 
         expect(overflows).toEqual(['var(--track-unlit-overflow, clip)', 'visible', 'visible']);
     });
@@ -73,6 +71,18 @@ describe('track row rules in main.css', () => {
         );
 
         expect(margins.filter((value) => value !== '0')).toEqual(['0.25rem', '0.25rem', '0.25rem', '0.25rem']);
+    });
+
+    it('holds a row on one line until its content reaches 197px, folder rows by the same row width', () => {
+        const queries = [...new Set(stylesheetRules().flatMap((rule) => rule.conditional))].filter((query) =>
+            /@container track-(?:header|list) \(max-width/u.test(query)
+        );
+
+        // A folder row asks the list, which is the row's 9px of padding wider than a row's content.
+        expect(queries).toEqual([
+            '@container track-header (max-width: 196px)',
+            '@container track-list (max-width: 205px)',
+        ]);
     });
 
     it('draws the controls for keyboard focus anywhere in a row, whatever the pointer', () => {

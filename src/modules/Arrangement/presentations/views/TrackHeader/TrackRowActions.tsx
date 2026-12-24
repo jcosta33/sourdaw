@@ -39,8 +39,7 @@ const Slot = ({ shownAtRest, holdsMore, holdsVariation, children }: SlotProps): 
         data-rest={shownAtRest ? 'shown' : 'hidden'}
         data-more={holdsMore ? true : undefined}
         data-variation={holdsVariation ? true : undefined}
-        // Above the resize handle, which wrapped controls reach in a column too tight for one line.
-        className="track-row-slot z-1 flex h-5 shrink-0 items-center justify-center"
+        className="track-row-slot flex h-5 shrink-0 items-center justify-center"
     >
         {children}
     </span>
@@ -131,11 +130,11 @@ export const MoreSlot = ({ track }: { track: Track }): ReactElement => (
 
 /**
  * The row's secondary controls, after the name, which shortens to make room for the ones drawn.
- * It takes back the line's gap, so it lies against the name. The keys can wrap in a column too tight
- * for them; `main.css` holds them to one line under 140px.
+ * It takes back the line's gap, so it lies against the name. In a narrow column `main.css` orders its
+ * keys among the line's own items.
  */
 export const TrackRowActions = ({ track }: { track: Track }): ReactElement => (
-    <div className="track-row-actions -ml-2 flex max-w-full min-w-0 flex-wrap content-center items-center justify-end">
+    <div className="track-row-actions -ml-2 flex items-center">
         {track.showVariationLanes === true ? (
             <Slot shownAtRest holdsVariation>
                 <VariationLanesButton trackName={track.name} onHide={() => toggleVariationLanes(track.id)} />
