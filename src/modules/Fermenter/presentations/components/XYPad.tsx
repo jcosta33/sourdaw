@@ -5,30 +5,117 @@ type XYPadProps = {
     yValue: number;
     xLabel?: string;
     yLabel?: string;
-    onXChange: (value: number) => void;
-    onYChange: (value: number) => void;
+    /** Starts a drag; `false` refuses it. */
+    onGestureStart: () => boolean;
+    /** Previews one pointer sample; `false` ends the drag. */
+    onPointerChange: (x: number, y: number) => boolean;
+    /** Settles a released drag and reports its own failure. */
+    onGestureEnd: () => Promise<void>;
+    onGestureCancel: () => void;
     size?: number;
 };
+
+function pointerPair(event: React.PointerEvent<HTMLCanvasElement>): { x: number; y: number } | null {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const coordinates = [event.clientX, event.clientY, rect.width, rect.height, rect.left, rect.top];
+    if (!coordinates.every(Number.isFinite) || rect.width <= 0 || rect.height <= 0) {
+        return null;
+    }
+    return {
+        x: Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)),
+        y: Math.max(0, Math.min(1, 1 - (event.clientY - rect.top) / rect.height)),
+    };
+}
 
 export const XYPad = ({
     xValue,
     yValue,
     xLabel = 'X',
     yLabel = 'Y',
-    onXChange,
-    onYChange,
+    onGestureStart,
+    onPointerChange,
+    onGestureEnd,
+    onGestureCancel,
     size = 120,
 }: XYPadProps): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
-    const draggingRef = useRef(false);
+    const draggingRef = useRef<number | null>(null);
+    const settlingRef = useRef(false);
+    const lastPairRef = useRef<{ x: number; y: number } | null>(null);
+    const cancelRef = useRef(onGestureCancel);
+
+    useEffect(() => {
+        cancelRef.current = onGestureCancel;
+    }, [onGestureCancel]);
+
+    useEffect(
+        () => () => {
+            if (draggingRef.current !== null) {
+                draggingRef.current = null;
+                cancelRef.current();
+            }
+        },
+        []
+    );
+
+    function cancelGesture(): void {
+        draggingRef.current = null;
+        onGestureCancel();
+    }
 
     function updateFromPointer(event: React.PointerEvent<HTMLCanvasElement>): void {
-        const rect = event.currentTarget.getBoundingClientRect();
-        const nextX = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
-        const nextY = Math.max(0, Math.min(1, 1 - (event.clientY - rect.top) / rect.height));
+        const pair = pointerPair(event);
+        if (!pair) {
+            return;
+        }
+        if (lastPairRef.current?.x === pair.x && lastPairRef.current.y === pair.y) {
+            return;
+        }
+        if (!onPointerChange(pair.x, pair.y)) {
+            cancelGesture();
+            return;
+        }
+        lastPairRef.current = pair;
+    }
 
-        onXChange(nextX);
-        onYChange(nextY);
+    function startGesture(event: React.PointerEvent<HTMLCanvasElement>): void {
+        if (event.button !== 0 || draggingRef.current !== null || settlingRef.current || !onGestureStart()) {
+            return;
+        }
+        lastPairRef.current = null;
+        draggingRef.current = event.pointerId;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        updateFromPointer(event);
+    }
+
+    function trackGesture(event: React.PointerEvent<HTMLCanvasElement>): void {
+        if (draggingRef.current === event.pointerId) {
+            updateFromPointer(event);
+        }
+    }
+
+    function releaseSettling(): void {
+        settlingRef.current = false;
+    }
+
+    function finishGesture(event: React.PointerEvent<HTMLCanvasElement>): void {
+        if (draggingRef.current !== event.pointerId) {
+            return;
+        }
+        updateFromPointer(event);
+        if (draggingRef.current === null) {
+            return;
+        }
+        draggingRef.current = null;
+        settlingRef.current = true;
+        // The owner of the commit reports a failure; the pad only has to accept the next drag.
+        void onGestureEnd().then(releaseSettling, releaseSettling);
+    }
+
+    function abortGesture(event: React.PointerEvent<HTMLCanvasElement>): void {
+        if (draggingRef.current === event.pointerId) {
+            cancelGesture();
+        }
     }
 
     useEffect(() => {
@@ -122,25 +209,14 @@ export const XYPad = ({
                 style={{
                     width: size,
                     height: size,
-                    cursor: draggingRef.current ? 'grabbing' : 'grab',
+                    cursor: 'grab',
                     touchAction: 'none',
                 }}
-                onPointerDown={(event) => {
-                    draggingRef.current = true;
-                    event.currentTarget.setPointerCapture(event.pointerId);
-                    updateFromPointer(event);
-                }}
-                onPointerMove={(event) => {
-                    if (draggingRef.current) {
-                        updateFromPointer(event);
-                    }
-                }}
-                onPointerUp={() => {
-                    draggingRef.current = false;
-                }}
-                onPointerCancel={() => {
-                    draggingRef.current = false;
-                }}
+                onPointerDown={startGesture}
+                onPointerMove={trackGesture}
+                onPointerUp={finishGesture}
+                onPointerCancel={abortGesture}
+                onLostPointerCapture={abortGesture}
             />
             <div
                 className="flex w-full items-center justify-between px-1 text-[10px] tabular-nums text-muted-foreground"

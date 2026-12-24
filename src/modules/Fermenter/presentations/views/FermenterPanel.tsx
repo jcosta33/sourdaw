@@ -72,6 +72,7 @@ import { SpectrumAnalyzer } from '../components/SpectrumAnalyzer';
 import { UnisonSection } from '../components/UnisonSection';
 import { WarpSection } from '../components/WarpSection';
 import { XYPad } from '../components/XYPad';
+import { useFermenterMacroGesture } from '../hooks/useFermenterMacroGesture';
 import { useFermenterActiveVoiceCount } from '../hooks/useFermenterTelemetry';
 
 import { TransformPad } from './TransformPad';
@@ -494,6 +495,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
     const hydratedOwnerRef = useRef<{ deviceId: string; patchOwner: string | null } | null>(null);
     const patchOperationRef = useRef(0);
     const waveformOperationRef = useRef<number | null>(null);
+    const macroGesture = useFermenterMacroGesture({ deviceId, patchOwner, patch });
 
     function updateReference(value: FermenterPatch): void {
         const next = cloneFermenterPatch(value);
@@ -636,6 +638,18 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
 
     function setMacro(index: number, value: number): void {
         loadFermenterPatchWithAudio(deviceId, applyFermenterMacroMapping({ patch, index, value }));
+    }
+
+    function claimMacroGestureWrite(next: FermenterPatch): (committed: boolean) => void {
+        const operation = ++patchOperationRef.current;
+        localCommitRef.current = toFermenterDeviceState(next);
+        observedLocalCommitRef.current = false;
+        return (committed) => {
+            if (!committed && patchOperationRef.current === operation) {
+                localCommitRef.current = null;
+                observedLocalCommitRef.current = false;
+            }
+        };
     }
 
     function setMacroMappings(index: number, macroMappings: FermenterPatch['macroMappings']): void {
@@ -968,16 +982,19 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                         <Stack gap={2}>
                             <Row justify="center">
                                 <XYPad
-                                    xValue={patch.macros[0]}
-                                    yValue={patch.macros[1]}
+                                    key={`${deviceId}:${patchOwner}`}
+                                    xValue={macroGesture.macros[0]}
+                                    yValue={macroGesture.macros[1]}
                                     xLabel="Bright"
                                     yLabel="Motion"
-                                    onXChange={(value) => setMacro(0, value)}
-                                    onYChange={(value) => setMacro(1, value)}
+                                    onGestureStart={macroGesture.start}
+                                    onPointerChange={macroGesture.move}
+                                    onGestureEnd={() => macroGesture.commit(claimMacroGestureWrite)}
+                                    onGestureCancel={macroGesture.cancel}
                                     size={152}
                                 />
                             </Row>
-                            <MacroStrip compact values={patch.macros} onChange={setMacro} revealKey={modified} />
+                            <MacroStrip compact values={macroGesture.macros} onChange={setMacro} revealKey={modified} />
                             <MacroMatrixEditor mappings={patch.macroMappings} onChange={setMacroMappings} />
                         </Stack>
                     </Stack>
