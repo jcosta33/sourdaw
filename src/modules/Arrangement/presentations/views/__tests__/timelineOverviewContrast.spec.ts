@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { contrastRatio, mix, readThemeToken, type Theme, THEMES } from '#/styles/testing/themeTokens';
-import { liftSignalColor, parseCssColor } from '#/utils/UI/signalInk';
+import { liftSignalColor, mixOklab, parseCssColor } from '#/utils/UI/signalInk';
 
 import { CLIP_COLOR_OPTIONS, TRACK_COLOR_PALETTE } from '../../../models/ColorPalette';
 import { TIMELINE_OVERVIEW_PAINT } from '../timelineOverviewPaint';
@@ -43,10 +43,15 @@ describe.each(THEMES)('the overview frame in the %s theme', (theme) => {
         expect(frame.ground).toBe('--color-timeline-overview-view');
         expect(insideColor).toBe(readThemeToken(theme, theme === 'dark' ? '--surface-raised' : '--surface-base'));
     });
+});
+
+describe('the overview frame’s two lines in the light theme', () => {
+    const { ground, frame } = TIMELINE_OVERVIEW_PAINT;
+    const groundColor = readThemeToken('light', ground);
 
     it('rests on a quieter line than it shows under the pointer', () => {
-        expect(contrastRatio(readThemeToken(theme, frame.rest), groundColor)).toBeLessThan(
-            contrastRatio(readThemeToken(theme, frame.bright), groundColor)
+        expect(contrastRatio(readThemeToken('light', frame.rest), groundColor)).toBeLessThan(
+            contrastRatio(readThemeToken('light', frame.bright), groundColor)
         );
     });
 });
@@ -102,23 +107,28 @@ describe('a clip on the tall overview strip', () => {
         { name: 'the ground inside the frame', token: frame.ground },
     ];
 
-    const worstRatio = (theme: Theme, token: string, alpha: number): number => {
+    /** The colour a clip is filled with: the lifted colour with the theme's share of text colour mixed in. */
+    const clipFill = (theme: Theme, color: string): string => {
+        const share = Number.parseFloat(readThemeToken(theme, clip.inkShare)) / 100;
+        const ink = parseCssColor(readThemeToken(theme, clip.ink));
+        const lifted = parseCssColor(liftSignalColor(color));
+        if (!ink || !lifted) {
+            throw new Error(`unreadable clip colour ${color}`);
+        }
+        const [red, green, blue] = mixOklab(ink, share, lifted);
+        return toHex(`rgb(${[red, green, blue].map((channel) => Math.round(channel * 255)).join(', ')})`);
+    };
+
+    const worstRatio = (theme: Theme, token: string): number => {
         const under = readThemeToken(theme, token);
-        const ratios = SHIPPED_COLORS.map((color) =>
-            contrastRatio(mix(toHex(liftSignalColor(color)), under, alpha), under)
-        );
+        const alpha = Number.parseFloat(readThemeToken(theme, clip.alpha));
+        const ratios = SHIPPED_COLORS.map((color) => contrastRatio(mix(clipFill(theme, color), under, alpha), under));
         return Math.min(...ratios);
     };
 
-    it.each(grounds)('stands at least 3:1 from $name in the dark theme in every shipped colour', ({ token }) => {
-        expect(worstRatio('dark', token, clip.alpha)).toBeGreaterThanOrEqual(3);
-    });
-
-    // The lifted colours are too light for the pale grounds, so 3:1 is out of reach at any strength.
-    it.each([
-        { name: 'the strip', token: ground, floor: 2.1 },
-        { name: 'the ground inside the frame', token: frame.ground, floor: 2.3 },
-    ])('stands at least $floor:1 from $name in the light theme', ({ token, floor }) => {
-        expect(worstRatio('light', token, clip.alpha)).toBeGreaterThanOrEqual(floor);
+    describe.each(THEMES)('in the %s theme', (theme) => {
+        it.each(grounds)('stands at least 3:1 from $name in every shipped colour', ({ token }) => {
+            expect(worstRatio(theme, token)).toBeGreaterThanOrEqual(3);
+        });
     });
 });

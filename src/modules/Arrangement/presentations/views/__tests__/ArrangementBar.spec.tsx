@@ -819,11 +819,7 @@ describe('ArrangementBar', () => {
 
             const button = screen.getByRole('button', { name: /^Intro/ });
 
-            expect(button).toHaveClass(
-                'outline-hidden',
-                'focus-visible:-outline-offset-2',
-                'focus-visible:ring-border-focus'
-            );
+            expect(button).toHaveClass('outline-hidden', 'focus-visible:-outline-offset-2', 'focus-visible:ring-ring');
             expect(button).not.toHaveClass('outline-none');
         });
 

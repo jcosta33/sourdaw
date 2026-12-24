@@ -1394,6 +1394,6 @@ describe('a flag in forced colours and under the keyboard', () => {
     it('keeps an outline for forced colours and rings in the full focus colour', () => {
         render(<BeatRulerBar />);
 
-        expect(flag('Intro')).toHaveClass('outline-hidden', 'focus-visible:ring-border-focus');
+        expect(flag('Intro')).toHaveClass('outline-hidden', 'focus-visible:ring-ring');
     });
 });
