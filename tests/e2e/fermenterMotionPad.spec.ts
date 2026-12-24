@@ -7,7 +7,6 @@ import { isBuiltE2eShardRun } from '../../scripts/e2eServerIdentity';
 import { expect, test } from './e2eTest';
 import { launch_new_project, open_browser_instrument, setupWorkspace } from './e2eUtils';
 
-const UNDO = process.platform === 'darwin' ? 'Meta+z' : 'Control+z';
 const ENTRY = isBuiltE2eShardRun(env) ? '/e2e/persisted-hydration.js' : '/tests/e2e/persistedHydrationEntry.ts';
 
 /** The Fermenter as the project document holds it, and how many edits history holds. */
@@ -81,16 +80,19 @@ async function expectPair(read: () => Promise<number[] | null>, x: number, y: nu
 }
 
 /**
- * A release that writes nothing gives no signal of its own. The next drag's write does: history
- * holding that one entry, and one undo landing on `resting`, show that nothing landed before it.
+ * A release that writes nothing gives no signal, so this waits well past the frame a write lands on
+ * before comparing. The next drag's write then shows the pad was still able to write.
  */
 async function expectNothingWritten(page: Page, resting: Awaited<ReturnType<typeof readProject>>): Promise<void> {
     const { pad } = fermenter(page);
+    await page.evaluate(
+        () => new Promise<void>((resolve) => requestAnimationFrame(() => window.setTimeout(resolve, 250)))
+    );
+    expect(await readProject(page)).toEqual(resting);
     await holdDrag(page, pad, 0.3, 0.6);
     await page.mouse.up();
-    await expect.poll(async () => (await readProject(page)).edits).toBe(resting.edits + 1);
-    await page.keyboard.press(UNDO);
-    await expect.poll(() => readProject(page)).toEqual(resting);
+    await expectPair(async () => (await readProject(page)).macros, 0.3, 0.6);
+    expect((await readProject(page)).edits).toBe(resting.edits);
 }
 
 async function touch(
@@ -124,10 +126,9 @@ test.describe('Fermenter motion pad', () => {
         await pad.scrollIntoViewIfNeeded();
     });
 
-    test('one drag writes both macros to the project and one undo key press returns both', async ({ page }) => {
+    test('one drag writes both macros to the project and adds nothing to history', async ({ page }) => {
         const { pad, knobs } = fermenter(page);
         const before = await readProject(page);
-        const knobsBefore = await knobs();
 
         await holdDrag(page, pad, 0.9, 0.8);
         await expectPair(knobs, 0.9, 0.8);
@@ -135,35 +136,22 @@ test.describe('Fermenter motion pad', () => {
         await page.mouse.up();
 
         await expectPair(async () => (await readProject(page)).macros, 0.9, 0.8);
-        expect((await readProject(page)).edits).toBe(before.edits + 1);
-        await expectPair(knobs, 0.9, 0.8);
-
-        await page.keyboard.press(UNDO);
-        await expect.poll(async () => (await readProject(page)).device).toBe(before.device);
-        await expect.poll(knobs).toEqual(knobsBefore);
         expect((await readProject(page)).edits).toBe(before.edits);
+        await expectPair(knobs, 0.9, 0.8);
     });
 
-    test('a second drag is its own edit, undone on its own', async ({ page }) => {
+    test('a second drag straight after a release writes its own pair', async ({ page }) => {
         const { pad, knobs } = fermenter(page);
         const before = await readProject(page);
 
         await holdDrag(page, pad, 0.9, 0.8);
         await page.mouse.up();
-        await expect.poll(async () => (await readProject(page)).edits).toBe(before.edits + 1);
-        const first = await readProject(page);
-
         await holdDrag(page, pad, 0.3, 0.6);
         await expectPair(knobs, 0.3, 0.6);
         await page.mouse.up();
-        await expectPair(async () => (await readProject(page)).macros, 0.3, 0.6);
-        expect((await readProject(page)).edits).toBe(before.edits + 2);
 
-        await page.keyboard.press(UNDO);
-        await expect.poll(async () => (await readProject(page)).device).toBe(first.device);
-        await expectPair(knobs, 0.9, 0.8);
-        await page.keyboard.press(UNDO);
-        await expect.poll(async () => (await readProject(page)).device).toBe(before.device);
+        await expectPair(async () => (await readProject(page)).macros, 0.3, 0.6);
+        expect((await readProject(page)).edits).toBe(before.edits);
     });
 
     test('losing the pointer capture cancels the drag and writes nothing', async ({ page }) => {
@@ -192,8 +180,8 @@ test.describe('Fermenter motion pad', () => {
         const elsewhere = await pointOn(pad, 0.8, 0.3);
         await page.mouse.click(elsewhere.x, elsewhere.y);
         await expectPair(async () => (await readProject(page)).macros, 0.8, 0.3);
-        await expect.poll(async () => (await readProject(page)).edits).toBe(untouched.edits + 1);
         const before = await readProject(page);
+        expect(before.edits).toBe(untouched.edits);
         const knobsBefore = await knobs();
         const dot = await pad.locator('[data-pad-puck]').boundingBox();
         if (!dot) {
@@ -252,7 +240,6 @@ test.describe('Fermenter motion pad', () => {
         const edited = await readProject(page);
         await page.mouse.up();
 
-        // A knob edit adds nothing to history, so an entry here would be the pad's.
         expect(edited.edits).toBe(before.edits);
         await expectNothingWritten(page, edited);
         expect((await knobs())[1]).not.toBeCloseTo(0.8, 1);
@@ -296,7 +283,7 @@ test.describe('Fermenter motion pad', () => {
         await holdDrag(page, pad, 0.3, 0.6);
         await page.mouse.up();
         await expectPair(async () => (await readProject(page)).macros, 0.3, 0.6);
-        expect((await readProject(page)).edits).toBe(before.edits + 1);
+        expect((await readProject(page)).edits).toBe(before.edits);
         // Read after a later write has landed, so a second notice would have arrived by now.
         await expect(page.getByRole('button', { name: 'Notification history, 1 unread' })).toBeVisible();
     });
@@ -381,7 +368,7 @@ test.describe('Fermenter motion pad', () => {
             const across = onPad.box.x + onPad.box.width / 4;
             await swipe(session, { x: across, y: onPad.bottom }, { x: across, y: onPad.top });
             await touch(session, 'touchEnd');
-            await expect.poll(async () => (await readProject(page)).edits).toBe(before.edits + 1);
+            await expect.poll(async () => (await readProject(page)).device).not.toBe(before.device);
             expect(await scrolled()).toBe(resting);
 
             const beside = await reach();

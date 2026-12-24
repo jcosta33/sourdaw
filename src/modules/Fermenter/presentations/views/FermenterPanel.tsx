@@ -533,18 +533,6 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
         loadFermenterPatchWithAudio(deviceId, applyFermenterMacroMapping({ patch, index, value }));
     }
 
-    function claimMacroGestureWrite(next: FermenterPatch): (committed: boolean) => void {
-        const operation = ++patchOperationRef.current;
-        localCommitRef.current = toFermenterDeviceState(next);
-        observedLocalCommitRef.current = false;
-        return (committed) => {
-            if (!committed && patchOperationRef.current === operation) {
-                localCommitRef.current = null;
-                observedLocalCommitRef.current = false;
-            }
-        };
-    }
-
     function setMacroMappings(index: number, macroMappings: FermenterPatch['macroMappings']): void {
         const value = patch.macros[index] ?? 0.5;
         loadFermenterPatchWithAudio(
@@ -796,7 +784,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                                         yLabel="Motion"
                                         onGestureStart={macroGesture.start}
                                         onPointerChange={macroGesture.move}
-                                        onGestureEnd={() => macroGesture.commit(claimMacroGestureWrite)}
+                                        onGestureEnd={macroGesture.commit}
                                         onGestureCancel={macroGesture.cancel}
                                     />
                                 </div>

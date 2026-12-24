@@ -4,7 +4,6 @@ import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDis
 import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore, type Track } from '#/modules/Arrangement/stores';
 import { undoHistoryStore } from '#/modules/Command/stores';
-import { undo, redo } from '#/modules/Command/useCases';
 import {
     captureProjectIdentity,
     getCrdtDoc,
@@ -30,8 +29,9 @@ describe('Fermenter atomic macro pointer gesture', () => {
     });
     afterEach(() => harness.teardown());
 
-    it('previews paired targets without project writes and commits one reversible edit', async () => {
+    it('previews paired targets without project writes and writes them once, outside history', async () => {
         const original = harness.patch();
+        const history = undoHistoryStore.value;
         const session = beginFermenterMacroGesture('d1');
         expect(session).not.toBeNull();
         expect(session?.preview(0.2, 0.8)).toBe(true);
@@ -46,13 +46,11 @@ describe('Fermenter atomic macro pointer gesture', () => {
         await harness.frame();
         const expectedDsp = mapFermenterPatchToDspPatch({ patch: expected });
         expect(harness.updateDevicePatch.mock.lastCall?.[2]).toEqual(expectedDsp);
-        expect(await session?.commit()).toBe(true);
+        expect(session?.commit()).toBe(true);
+        await harness.frame();
         expect(harness.patch()).toEqual(expected);
-        await undo();
-        expect(harness.patch()).toEqual(original);
-        await redo();
-        expect(harness.patch()).toEqual(expected);
-        expect(await session?.commit()).toBe(false);
+        expect(undoHistoryStore.value).toEqual(history);
+        expect(session?.commit()).toBe(false);
     });
 
     it('restores a delivered runtime snapshot on cancellation without committing', async () => {
@@ -75,7 +73,7 @@ describe('Fermenter atomic macro pointer gesture', () => {
         await harness.frame();
         const replacement = { ...harness.patch(), filterCutoff: 1234 };
         expect(await commitFermenterPatch({ deviceId: 'd1', patch: replacement, label: 'Competing edit' })).toBe(true);
-        expect(await session?.commit()).toBe(false);
+        expect(session?.commit()).toBe(false);
         expect(harness.patch()).toEqual(replacement);
         const restored = harness.updateDevicePatch.mock.lastCall?.[2];
         expect(restored).toHaveProperty('cutoff', 1234);
@@ -102,7 +100,7 @@ describe('Fermenter atomic macro pointer gesture', () => {
             tracks: state.tracks.map((track) => (track.id === 't1' ? { ...track, frozen: true } : track)),
         });
         harness.updateDevicePatch.mockClear();
-        expect(await session?.commit()).toBe(false);
+        expect(session?.commit()).toBe(false);
         await harness.frame();
         expect(harness.updateDevicePatch).not.toHaveBeenCalled();
         expect(harness.patch()).toEqual(original);
@@ -136,7 +134,7 @@ describe('Fermenter atomic macro pointer gesture', () => {
         expect(readFermenterPatchOwner('d1')).not.toBeNull();
         expect(readFermenterPatchOwner('d1')).not.toBe(owner);
         harness.updateDevicePatch.mockClear();
-        expect(await session?.commit()).toBe(false);
+        expect(session?.commit()).toBe(false);
         session?.cancel();
         await harness.frame();
         expect(harness.updateDevicePatch).not.toHaveBeenCalled();
@@ -144,7 +142,7 @@ describe('Fermenter atomic macro pointer gesture', () => {
         expect(undoHistoryStore.value).toEqual(history);
     });
 
-    it('preserves disjoint peer fields through paired commit, undo and redo', async () => {
+    it('preserves disjoint peer fields through the release write', async () => {
         const original = harness.patch();
         const owner = readFermenterPatchOwner('d1');
         expect(owner).not.toBeNull();
@@ -182,15 +180,10 @@ describe('Fermenter atomic macro pointer gesture', () => {
             index: 1,
             value: 0.7,
         });
-        expect(await session?.commit()).toBe(true);
+        expect(session?.commit()).toBe(true);
+        await harness.frame();
         expect(harness.patch()).toEqual(expected);
-        expect(undoHistoryStore.value?.past).toHaveLength((history?.past.length ?? 0) + 1);
-        expectPeerFields();
-        await undo();
-        expect(harness.patch()).toEqual(original);
-        expectPeerFields();
-        await redo();
-        expect(harness.patch()).toEqual(expected);
+        expect(undoHistoryStore.value).toEqual(history);
         expectPeerFields();
     });
     it('restores a delivered preview when release cancels a pending return to the exact baseline', async () => {
@@ -208,7 +201,7 @@ describe('Fermenter atomic macro pointer gesture', () => {
         await harness.frame();
         expect(harness.updateDevicePatch).toHaveBeenCalledOnce();
         expect(session?.preview(0.5, 0.5)).toBe(true);
-        expect(await session?.commit()).toBe(true);
+        expect(session?.commit()).toBe(true);
         expect(harness.updateDevicePatch.mock.lastCall?.[2]).toEqual(mapFermenterPatchToDspPatch({ patch: mapped }));
         expect(undoHistoryStore.value).toEqual(beforeHistory);
         await harness.frame();
@@ -226,7 +219,8 @@ describe('Fermenter atomic macro pointer gesture', () => {
         expect(harness.updateDevicePatch.mock.lastCall?.[2]).not.toEqual(
             mapFermenterPatchToDspPatch({ patch: previewed })
         );
-        expect(await session?.commit()).toBe(true);
+        expect(session?.commit()).toBe(true);
+        await harness.frame();
 
         expect(harness.patch().macros.slice(0, 2)).toEqual(pair);
         expect(harness.updateDevicePatch.mock.lastCall?.[2]).toEqual(
@@ -241,7 +235,7 @@ describe('Fermenter atomic macro pointer gesture', () => {
         const session = beginFermenterMacroGesture('d1');
 
         expect(session?.preview(x, y)).toBe(true);
-        expect(await session?.commit()).toBe(true);
+        expect(session?.commit()).toBe(true);
         await harness.frame();
 
         expect(harness.patch()).toEqual(original);
@@ -259,7 +253,7 @@ describe('Fermenter atomic macro pointer gesture', () => {
         await harness.frame();
 
         expect(session?.preview(x, y)).toBe(true);
-        expect(await session?.commit()).toBe(true);
+        expect(session?.commit()).toBe(true);
         await harness.frame();
 
         const originalDsp = mapFermenterPatchToDspPatch({ patch: original });
@@ -275,7 +269,7 @@ describe('Fermenter atomic macro pointer gesture', () => {
         await harness.frame();
         harness.updateDevicePatch.mockClear();
         resetCrdtProjectAuthority('Replacement project');
-        expect(await session?.commit()).toBe(false);
+        expect(session?.commit()).toBe(false);
         expect(harness.updateDevicePatch).not.toHaveBeenCalled();
     });
 });
