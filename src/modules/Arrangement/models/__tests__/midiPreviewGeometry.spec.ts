@@ -339,15 +339,26 @@ describe('closed-clip note preview', () => {
     });
 
     it('draws no more for a long looped clip than the view holds', () => {
-        const shapes = draw(every(3, 8, [127, 64]), {
-            beats: 4096,
-            loopLength: 1,
-            visibleBeats: { from: 2000, to: 2016 },
-        });
+        // A walked hit reads its velocity for its height, so the reads count the walk.
+        let walkedHits = 0;
+        const notes = every(3, 8, [127, 64]).map((hit) => ({
+            ...hit,
+            get velocity() {
+                walkedHits++;
+                return hit.velocity;
+            },
+        }));
+
+        const shapes = draw(notes, { beats: 4096, loopLength: 1, visibleBeats: { from: 2000, to: 2016 } });
 
         // Twenty-two of the 4096 passes are walked for the sixteen beats in view, eight hits each.
+        expect(walkedHits).toBeLessThanOrEqual(22 * 8);
         expect(shapes.length).toBeLessThanOrEqual(22 * 8);
         expect(shapes.every((shape) => shape.y + shape.height === AREA_FOOT)).toBe(true);
+
+        // A view past the 4096 passes one walk covers is walked from where it stands.
+        const far = draw(notes, { beats: 8192, loopLength: 1, visibleBeats: { from: 6000, to: 6016 } });
+        expect(far.filter((shape) => shape.x >= 6000 * 25 && shape.x < 6016 * 25).length).toBeGreaterThan(0);
     });
 
     it('emits nothing beyond the pixels in view, long notes and merged runs included', () => {
@@ -361,6 +372,32 @@ describe('closed-clip note preview', () => {
         // One pixel of slack each side of the view's 200 to 400.
         expect(Math.min(...shapes.map((shape) => shape.x))).toBe(199);
         expect(Math.max(...shapes.map((shape) => shape.x + shape.width))).toBe(401);
+    });
+
+    /** The part of each shape a view paints: its beats and a pixel either side. */
+    const cutTo = (shapes: Shape[], from: number, to: number): Shape[] =>
+        shapes.flatMap((shape) => {
+            const left = Math.max(shape.x, from * PIXELS_PER_BEAT - 1);
+            const right = Math.min(shape.x + shape.width, to * PIXELS_PER_BEAT + 1);
+            return right > left ? [{ ...shape, x: left, width: right - left }] : [];
+        });
+
+    it('draws a note that started long before the view and reaches into it', () => {
+        const notes = [note(0, 0, { duration: 8 }), note(1, 5)];
+
+        const inView = draw(notes, { drum: false, beats: 16, visibleBeats: { from: 6, to: 8 } });
+
+        expect(inView).toEqual([expect.objectContaining({ x: 149, width: 51 })]);
+        expect(inView).toEqual(cutTo(draw(notes, { drum: false, beats: 16 }), 6, 8));
+    });
+
+    it('gives the last hit in view the width its neighbour past the view leaves it', () => {
+        const notes = [note(0, 3.91), note(1, 4.01)];
+
+        const inView = draw(notes, { visibleBeats: { from: 0, to: 4 } });
+
+        expect(inView.length).toBeGreaterThan(0);
+        expect(inView).toEqual(cutTo(draw(notes), 0, 4));
     });
 
     it('draws the same notes under another duration, loop length and offset as a fresh copy of them', () => {
@@ -381,5 +418,22 @@ describe('closed-clip note preview', () => {
 
             expect(draw(notes, options), JSON.stringify(options)).toEqual(fresh);
         }
+    });
+
+    it.each([
+        { changed: 'duration', before: { beats: 2 }, after: { beats: 8 } },
+        { changed: 'loop length', before: { beats: 16, loopLength: 2 }, after: { beats: 16, loopLength: 4 } },
+        { changed: 'drum setting', before: { drum: true }, after: { drum: false } },
+    ])('draws notes afresh when only the $changed changes', ({ before, after }) => {
+        // Two pitches in turn, up to 3.4 beats in.
+        const notes = every(3.57, 24).map((hit, index) => ({ ...hit, duration: 1, pitch: index % 2 === 0 ? 36 : 42 }));
+        const fresh = draw(
+            notes.map((hit) => ({ ...hit })),
+            after
+        );
+
+        draw(notes, before);
+
+        expect(draw(notes, after)).toEqual(fresh);
     });
 });

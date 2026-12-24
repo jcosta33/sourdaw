@@ -298,6 +298,13 @@ describe('createCanvasRenderer', () => {
             expect(x * dpr).toBeCloseTo(Math.round(x * dpr), 6);
             expect(w * dpr).toBeCloseTo(Math.round(dpr), 6);
         }
+        // The device px WebGPU places beats 1 to 3 on: 20 px a beat from beat 0.3, to the nearest.
+        const nearest = new Map([
+            [1.25, [18, 43, 68]],
+            [1.5, [21, 51, 81]],
+            [2, [28, 68, 108]],
+        ]);
+        expect(lines.slice(0, 3).map(({ x }) => Math.round(x * dpr))).toEqual(nearest.get(dpr));
     });
 
     it('draws variation lane names over the grid', () => {
@@ -317,6 +324,7 @@ describe('createCanvasRenderer', () => {
 
         renderer.render(createTestModel({ tracks: [track], playheadPosition: 999 }));
 
+        expect(order).toContain('grid');
         expect(order.lastIndexOf('grid')).toBeLessThan(order.indexOf('Alt'));
     });
 

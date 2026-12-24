@@ -227,6 +227,9 @@ describe('drawClip (Coordinate Conventions)', () => {
 
             const [x, y, , height] = mockCtx.roundRect.mock.calls.find((args: number[]) => args[2] === 25)!;
             expect(mockCtx.fillRect).toHaveBeenCalledWith(x, y, 1, height);
+            // No outline round the note, which would edge all four sides. The pitch grid's strokes come first.
+            const noteTraced = Math.max(...mockCtx.roundRect.mock.invocationCallOrder);
+            expect(mockCtx.stroke.mock.invocationCallOrder.filter((order: number) => order > noteTraced)).toEqual([]);
         });
 
         it('keeps a note of a crowded pitch window a device pixel tall', () => {
@@ -1185,6 +1188,7 @@ describe('drawClip in a row of overlapping clips', () => {
         const bodies: Paint[] = [];
         const lines: Line[] = [];
         const labels: Label[] = [];
+        const fills: { from: number; to: number; y: number; ink: unknown; alpha: number }[] = [];
         const saved: number[] = [];
         let pen: [number, number] = [0, 0];
         const ctx = {
@@ -1211,6 +1215,7 @@ describe('drawClip in a row of overlapping clips', () => {
                 ctx.globalAlpha = saved.pop() ?? ctx.globalAlpha;
             }),
             fillRect: vi.fn((x: number, y: number, w: number, h: number) => {
+                fills.push({ from: x, to: x + w, y, ink: ctx.fillStyle, alpha: ctx.globalAlpha });
                 if (h > 1) {
                     bodies.push({ from: x, to: x + w, alpha: ctx.globalAlpha, y });
                 }
@@ -1229,7 +1234,7 @@ describe('drawClip in a row of overlapping clips', () => {
                 labels.push({ text, x });
             }),
         };
-        return { ctx: ctx as unknown as CanvasRenderingContext2D, bodies, lines, labels };
+        return { ctx: ctx as unknown as CanvasRenderingContext2D, bodies, lines, labels, fills };
     };
 
     const clip_at = (name: string, startBeat: number, endBeat: number, changes: Partial<ClipRenderModel> = {}) =>
@@ -1272,6 +1277,20 @@ describe('drawClip in a row of overlapping clips', () => {
         const [, over] = draw_row([clip_at('a', 0, 5), clip_at('b', 4, 8)]);
 
         expect(over!.ctx.fillRect).toHaveBeenCalledWith(100, 1, 99, 1);
+        expect(over!.fills).toContainEqual(expect.objectContaining({ from: 100, to: 199, y: 1, alpha: 1 }));
+    });
+
+    it('cuts a clip on a variation or folder row in that row ground', () => {
+        const clips = [clip_at('a', 0, 5), clip_at('b', 4, 8)];
+        const recorded = recording_ctx();
+        const row = { trackY: 0, trackHeight: 40, ground: 'folderRow' as const };
+
+        const stacked = getRowStacking(clips)![1];
+        drawClipInRow({ ctx: recorded.ctx, model: create_test_model() }, clips[1]!, row, stacked);
+
+        // The cut down its left side, 1 px wide.
+        const cut = recorded.fills.filter((fill) => fill.from === 100 && fill.to === 101);
+        expect(cut.map((fill) => fill.ink)).toEqual([readTimelinePalette().folderRow.css]);
     });
 
     it('takes a clip inside another down to 55% over its whole length', () => {
@@ -1627,6 +1646,28 @@ describe('drawClip under a name in a short row', () => {
         expect(gradients.filter((gradient) => gradient.from !== gradient.to)).toEqual([]);
         expect(ctx.translate).not.toHaveBeenCalledWith(39, 0);
     });
+
+    it('draws notes whole in a short row, which thins only a waveform and its bars', () => {
+        const midiNotes = [{ id: 'n', startBeat: 0, duration: 8, pitch: 60, velocity: 100 }];
+
+        const { gradients, ctx } = draw(24, { type: 'midi', midiNotes, audioBufferId: undefined });
+
+        expect(gradients.filter((gradient) => gradient.from !== gradient.to)).toEqual([]);
+        expect(ctx.translate).not.toHaveBeenCalledWith(39, 0);
+    });
+
+    it.each([
+        { case: 'muted', changes: { muted: true }, variant: 'muted' as const, share: 0.17 },
+        { case: 'ghost', changes: { isGhost: true }, variant: 'rest' as const, share: 0.6 },
+    ])('thins a $case waveform to its own share, and paints none of it whole', ({ changes, variant, share }) => {
+        const { painted, gradients } = draw(24, changes);
+
+        const content = readTimelinePalette().clipInk('#000', variant).content;
+        const [red, green, blue] = content.rgba.map((channel) => Math.round(channel * 255));
+        const veil = gradients.find((gradient) => gradient.from !== gradient.to)!;
+        expect(veil.stops[0]).toEqual([0, `rgba(${red}, ${green}, ${blue}, ${share})`]);
+        expect(painted.filter((paint) => paint.style === content.css)).toEqual([]);
+    });
 });
 
 describe('drawClip behind the name of a take', () => {
@@ -1754,6 +1795,33 @@ describe('drawClip behind the name of a take', () => {
         mocks.getCachedAudioBuffer.mockReturnValue(loaded ? create_test_audio_buffer(48_000, 480_000) : null);
 
         const { paints } = draw(changes, []);
+
+        expect(paints.length).toBeGreaterThan(0);
+        expect(paints.some((p) => p.inGradient || p.clips.some((clip) => clip.rule === 'evenodd'))).toBe(false);
+    });
+
+    it.each(content)('thins $kind behind each of two names on the row', ({ loaded, changes }) => {
+        mocks.getCachedAudioBuffer.mockReturnValue(loaded ? create_test_audio_buffer(48_000, 480_000) : null);
+        const second_box = { left: 50, right: 89, top: 30, bottom: 45 };
+
+        const { paints } = draw(changes, [name_box, second_box]);
+
+        const thinned_in = (box: string) =>
+            paints.filter((paint) =>
+                paint.clips.some((clip) => clip.rule === undefined && clip.rects.some((rect) => rect.join() === box))
+            );
+        for (const box of ['50,46,39,15', '50,30,39,15']) {
+            expect(
+                thinned_in(box).some((paint) => paint.inGradient),
+                box
+            ).toBe(true);
+        }
+    });
+
+    it('draws the notes whole under inline editing, names or not', () => {
+        const midiNotes = [{ id: 'n', startBeat: 0, duration: 8, pitch: 60, velocity: 100 }];
+
+        const { paints } = draw({ type: 'midi', midiNotes, isInlineEditing: true });
 
         expect(paints.length).toBeGreaterThan(0);
         expect(paints.some((p) => p.inGradient || p.clips.some((clip) => clip.rule === 'evenodd'))).toBe(false);

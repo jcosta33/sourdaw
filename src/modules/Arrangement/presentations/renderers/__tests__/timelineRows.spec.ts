@@ -169,6 +169,8 @@ describe('drawn clip edges', () => {
 
         expect(width).toBeGreaterThanOrEqual(Math.max(1, dpr));
         expect(Number.isInteger(width)).toBe(true);
+        // And no wider than that: 1 CSS px, rounded up to whole device px.
+        expect(width).toBe(Math.ceil(dpr));
     });
 
     it('takes no gap where another clip covers the end', () => {

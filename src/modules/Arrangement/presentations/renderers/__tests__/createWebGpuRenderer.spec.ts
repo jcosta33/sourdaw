@@ -198,6 +198,13 @@ type WebGpuMockHandles = {
  * WebGPU text path (2D `fillText` → texture upload), so stubbing it lets the
  * spec observe exactly which strings the renderer rasterises for which clips.
  */
+function measured_width(text: string, fixed: number): number {
+    return label_metrics.per_char_css_px > 0 ? text.length * label_metrics.per_char_css_px : fixed;
+}
+
+/** Set `per_char_css_px` for a case that needs names of their own lengths; 0 measures every name alike. */
+const label_metrics = { per_char_css_px: 0 };
+
 function install_offscreen_canvas_stub(
     labelFillText: ReturnType<typeof vi.fn>,
     measuredWidthCssPx = 10,
@@ -229,7 +236,10 @@ function install_offscreen_canvas_stub(
                 scale: vi.fn(),
                 clearRect: vi.fn(),
                 fillText: labelFillText,
-                measureText: vi.fn(() => ({ width: measuredWidthCssPx, ...inkMetrics })),
+                measureText: vi.fn((text: string) => ({
+                    width: measured_width(text, measuredWidthCssPx),
+                    ...inkMetrics,
+                })),
             };
         }
     }
@@ -3007,6 +3017,12 @@ describe('createWebGpuRenderer frame composition', () => {
         expect(next).toBe(rects.length * 6);
         // Take names are rasterised first, to be measured before the clips.
         expect(handles.labelFillText.mock.calls.map(([text]) => text)).toEqual(['Take A', 'Alt', 'c']);
+        // Each label draw samples its own name's texture: the lane's, the clip's, then the take's.
+        const [takeTexture, laneTexture, clipTexture] = handles.createTexture.mock.results.map(
+            (result) => (result.value as { id: string }).id
+        );
+        expect(handles.boundTextureIds).toEqual([laneTexture, clipTexture, takeTexture]);
+        expect(new Set(handles.boundTextureIds).size).toBe(3);
         mocks.takeLanes = { lanes: [] };
     });
 
@@ -3214,6 +3230,9 @@ describe('createWebGpuRenderer frame composition', () => {
 
             const texts = handles.labelFillText.mock.calls.map(([text]) => String(text));
             expect(texts.filter((text) => text.startsWith('Drop audio'))).toHaveLength(1);
+            // The first label drawn is the hint, its baseline 4 px under the middle of the second row.
+            const top = handles.textQuadWrites.at(-1)![1]!;
+            expect(Math.round(((1 - top) / 2) * 96)).toBe(48 + 48 / 2 + 4 - CLIP_LABEL_ASCENT_CSS_PX);
         });
 
         describe.each([25, 40, 80])('on a %d px lane', (height) => {
@@ -3379,6 +3398,9 @@ describe('createWebGpuRenderer frames that outgrow the first vertex buffer', () 
                 .map((_, row) => row)
                 .filter((row) => row !== inline_row && in_row(row, '#336699').length < waveform_quads);
             expect(short_rows).toEqual([]);
+            // And no clip is cut into more bins than the cap, however wide it is.
+            const most = Math.max(...tracks.map((_, row) => (row === inline_row ? 0 : in_row(row, '#336699').length)));
+            expect(most).toBeLessThanOrEqual(2000);
             expect(in_row(inline_row, '#446688').filter((rect) => rect.upright)).toHaveLength(2);
             expect(in_row(faded_row, '#336699').filter((rect) => !rect.upright)).toHaveLength(1);
         }
@@ -3846,6 +3868,16 @@ describe('createWebGpuRenderer rows, outlines and playhead', () => {
         const after = await dashes_at(1100);
         clock.mockRestore();
 
+        // One pattern runs round the 99 by 37 px outline: 4 px dashes every 8 px, 20 px along at 1 s,
+        // carried over each corner.
+        const every8 = (first: number, count: number, step = 8) =>
+            Array.from({ length: count }, (_unused, index) => first + index * step);
+        const sorted = (values: number[]) => [...values].sort((a, b) => a - b);
+        expect(sorted(before.top)).toEqual(every8(54, 12));
+        expect(sorted(before.right)).toEqual(every8(2, 5));
+        expect(sorted(before.bottom)).toEqual(every8(53, 12));
+        expect(sorted(before.left)).toEqual(every8(1, 5));
+
         for (const [side, step] of [
             ['top', 2],
             ['right', 2],
@@ -4047,18 +4079,25 @@ describe('createWebGpuRenderer clips overlapping in a row', () => {
         expect(later.some((rect) => rect.x1 === 131 && rect.alpha === 1)).toBe(true);
         const line = rects_in(rects, palette.edge.rgba).filter((rect) => rect.x2 > 200);
         expect(line.every((rect) => rect.alpha === 1)).toBe(true);
+        // The later clip's own line, from its start at device x 34, over the covered part too.
+        const over = rects_in(rects, palette.edge.rgba).filter((rect) => rect.x1 >= 34);
+        expect(over.length).toBeGreaterThan(0);
+        expect(over.every((rect) => rect.alpha === 1)).toBe(true);
         set_device_pixel_ratio(1);
     });
 
     it('fits a covered name before the clip above, and drops one whose start is covered', async () => {
-        const { handles } = await draw_row([clip_at('long name', 0, 8), clip_at('above', 2, 4)]);
+        // 6 px a character, so the covered name is longer than the 38 px left to it.
+        label_metrics.per_char_css_px = 6;
+        const { handles } = await draw_row([clip_at('covered long name', 0, 8), clip_at('above', 2, 4)]);
         const rasterised = () => handles.labelFillText.mock.calls.map((call) => call[0] as string);
 
-        expect(rasterised()).toEqual(['long name', 'above']);
+        expect(rasterised()).toEqual(['cover…', 'above']);
         expect(handles.labelFillText.mock.calls[0]![3]).toBeLessThanOrEqual(38);
 
         const hidden = await draw_row([clip_at('hidden', 2, 8), clip_at('cover', 1, 4)]);
         expect(hidden.handles.labelFillText.mock.calls.map((call) => call[0])).toEqual(['cover']);
+        label_metrics.per_char_css_px = 0;
     });
 });
 
@@ -4398,6 +4437,20 @@ describe('createWebGpuRenderer content behind the name of a take', () => {
         expect(alphas(above)).toEqual(new Set([0.35]));
     });
 
+    it('dims nothing of the notes under inline editing', async () => {
+        const midiNotes = Array.from({ length: 24 }, (_unused, index) => ({
+            ...note,
+            id: `n${index}`,
+            pitch: 60 + index,
+        }));
+
+        const { rects } = await draw({ type: 'midi', midiNotes, audioBufferId: undefined, isInlineEditing: true });
+
+        // Notes lie where the name's box is, x 50 to 89 and y 46 to 61.
+        expect(rects.some((rect) => rect.x1 < 89 && rect.y1 < 61 && rect.y2 > 46)).toBe(true);
+        expect(new Set(rects.map((rect) => Math.round(rect.alpha * 100) / 100))).toEqual(new Set([1]));
+    });
+
     it('dims nothing in a row too low to name the take', async () => {
         const { rects } = await draw({}, 30);
 
@@ -4465,6 +4518,28 @@ describe('createWebGpuRenderer thin marks below 100% UI scale', () => {
     afterEach(() => {
         set_device_pixel_ratio(1);
         mocks.takeLanes = { lanes: [] };
+    });
+
+    it('places grid lines on whole device pixels, 1 wide, on a scrolled view at ratio 0.8', async () => {
+        set_device_pixel_ratio(0.8);
+        const canvas = document.createElement('canvas');
+        canvas.width = 320;
+        canvas.height = 160;
+        const handles = install_webgpu_mocks(canvas);
+        const renderer = await createWebGpuRenderer(canvas);
+        if (!renderer) {
+            throw new Error('expected WebGPU renderer');
+        }
+
+        renderer.render({ ...create_test_model(), viewportStartBeat: 0.32, playheadPosition: 9999 });
+
+        // 20 device px a beat: beats 1, 2 and 3 fall at 13.6, 33.6 and 53.6.
+        const lines = rects_in(decode_rects(handles, canvas), readTimelinePalette().gridBeat.rgba);
+        expect(lines.slice(0, 3).map((rect) => [rect.x1, rect.x2 - rect.x1])).toEqual([
+            [14, 1],
+            [34, 1],
+            [54, 1],
+        ]);
     });
 
     it('draws every line and bar at least a device px thick at ratio 0.8', async () => {

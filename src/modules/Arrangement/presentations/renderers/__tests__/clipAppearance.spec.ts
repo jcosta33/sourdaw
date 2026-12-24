@@ -215,7 +215,10 @@ describe.each(['dark', 'light'] as const)('a clip as drawn over its lane in the 
             // The ring borders the lane as well as the body; a dashed outline lies on the body.
             const palette = readTimelinePalette();
             const marks = [...audio, ...drawnLook(color, look)].filter((paint) => paint.kind === 'stroke');
-            for (const mark of marks.filter((paint) => paint.inks[0] === palette.lit.css)) {
+            const rings = marks.filter((paint) => paint.inks[0] === palette.lit.css);
+            const wanted: Look = look;
+            expect(rings.length > 0, `a ring, ${name}`).toBe(wanted.selected ?? false);
+            for (const mark of rings) {
                 expect(worst(mark, [...grounds(audio), ...lanes()]), `ring, ${name}`).toBeGreaterThanOrEqual(3);
             }
             const outlines = marks.filter((paint) => [palette.ghost.css, palette.linked.css].includes(paint.inks[0]!));
@@ -255,6 +258,22 @@ describe.each(['dark', 'light'] as const)('a clip as drawn over its lane in the 
 
         for (const look of [LOOKS.muted, LOOKS.ghost]) {
             expect(merged(look)).toBeGreaterThanOrEqual(Math.min(3, merged(LOOKS.rest)));
+        }
+    });
+
+    it.each(COLOURS)('draws a muted ghost %s clip as a muted one with the ghost outline', (color) => {
+        const muted = drawnLook(color, { muted: true });
+        const { ghost } = readTimelinePalette();
+        const isGhostOutline = (paint: Paint) => paint.kind === 'stroke' && paint.inks[0] === ghost.css;
+
+        for (const look of [
+            { muted: true, ghost: true },
+            { trackMuted: true, ghost: true },
+        ]) {
+            const paints = drawnLook(color, look);
+
+            expect(paints.filter(isGhostOutline).length).toBeGreaterThan(0);
+            expect(paints.filter((paint) => !isGhostOutline(paint))).toEqual(muted);
         }
     });
 
