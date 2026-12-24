@@ -679,8 +679,11 @@
         color: HighlightText;
     }
 
+    /* Inside the fill: the scrolling well gives no room outside the name, and on the fill's edge a ring in
+     * either text colour only makes the fill look a little smaller or larger. */
     .toaster-row-name[aria-pressed='true']:focus-visible {
-        outline-color: HighlightText;
+        outline: 2px solid HighlightText;
+        outline-offset: -4px;
     }
 }
 
