@@ -50,14 +50,6 @@ function track(id: string, parentId: string | null, devices: Track['devices']): 
     };
 }
 
-function stepTile(): HTMLElement {
-    const tile = screen.getByText('Playback cursor').parentElement;
-    if (!tile) {
-        throw new Error('The Step tile must exist');
-    }
-    return tile;
-}
-
 describe('Toaster panel while a pattern plays', () => {
     beforeEach(() => {
         toasterStore.set({});
@@ -72,10 +64,10 @@ describe('Toaster panel while a pattern plays', () => {
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
     });
 
-    it('moves the playhead in the grid, the ruler and the Step tile', () => {
+    it('moves the playhead in the grid, the ruler and the Step readout', () => {
         registerToasterDevice(DEVICE_ID);
         render(<ToasterPanel deviceId={DEVICE_ID} />);
-        fireEvent.click(screen.getByRole('button', { name: 'Pattern' }));
+        fireEvent.click(screen.getByRole('tab', { name: 'Pattern' }));
         act(() => writeRecord({ isPlaying: true, currentStep: 0 }));
 
         act(() => writeRecord({ currentStep: 3 }));
@@ -84,7 +76,7 @@ describe('Toaster panel while a pattern plays', () => {
         expect(screen.getByTestId('toaster-step-0-0')).not.toHaveAttribute('data-current');
         expect(screen.getByTestId('toaster-ruler-step-3')).toHaveAttribute('aria-current', 'step');
         expect(screen.getByTestId('toaster-ruler-step-0')).not.toHaveAttribute('aria-current');
-        expect(stepTile()).toHaveTextContent('Step4Playback cursor');
+        expect(screen.getByTestId('toaster-step-readout')).toHaveTextContent(/^Step4$/);
     });
 
     it("snaps back to the selected child track's pad while playing", () => {
