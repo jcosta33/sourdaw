@@ -94,6 +94,9 @@ describe('XYPad', () => {
             const rows = [...padOf().querySelectorAll<HTMLElement>('[data-pad-grid="row"]')];
             expect(columns.map((line) => line.style.left)).toEqual(['25%', '50%', '75%']);
             expect(rows.map((line) => line.style.top)).toEqual(['25%', '50%', '75%']);
+            for (const line of [...columns, ...rows]) {
+                expect(line).toHaveClass('bg-screen-grid');
+            }
         });
     });
 
@@ -359,12 +362,12 @@ describe('XYPad', () => {
     describe('legibility', () => {
         it('draws both labels over the puck, each on the display ground', () => {
             render(<XYPad xValue={0.4} yValue={0.3} xLabel="Cutoff" yLabel="Reso" {...gestureProps()} />);
-            expect(padOf()).toHaveClass('daw-readout-well');
+            expect(padOf()).toHaveClass('daw-screen');
             const puck = partOf('[data-pad-puck]');
             for (const text of ['Cutoff', 'Reso']) {
                 const label = screen.getByText(text);
                 expect(puck.compareDocumentPosition(label)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-                expect(label).toHaveClass('bg-bg-panelInset', 'text-text-tertiary');
+                expect(label).toHaveClass('bg-screen', 'text-screen-label');
             }
         });
 

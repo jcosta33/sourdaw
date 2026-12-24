@@ -19,8 +19,7 @@ type XYPadProps = {
 };
 
 const GRID_LINES = ['25%', '50%', '75%'];
-// The display's 1px edge sits outside these, so each label lands 10px and 7px in from the display.
-const LABEL_CLASS = 'absolute bg-bg-panelInset text-[11px] leading-[14px] text-text-tertiary';
+const LABEL_CLASS = 'absolute bg-screen text-[11px] leading-[14px] text-screen-label';
 
 function pointerPair(event: React.PointerEvent<HTMLDivElement>): { x: number; y: number } | null {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -134,7 +133,7 @@ export const XYPad = ({
             role="group"
             aria-label={name}
             aria-describedby={descriptionId}
-            className="daw-readout-well relative h-[150px] w-full shrink-0 select-none overflow-clip rounded-[3px]"
+            className="daw-screen relative h-[150px] w-full shrink-0 select-none overflow-clip rounded-[3px]"
             style={{ cursor: 'crosshair', touchAction: 'none' }}
             onPointerDown={startGesture}
             onPointerMove={trackGesture}
@@ -147,7 +146,7 @@ export const XYPad = ({
                     <div
                         key={`column-${offset}`}
                         data-pad-grid="column"
-                        className="absolute inset-y-0 -ml-px w-px bg-text-primary/5 forced-colors:bg-[GrayText]"
+                        className="absolute inset-y-0 -ml-px w-px bg-screen-grid forced-colors:bg-[GrayText]"
                         style={{ left: offset }}
                     />
                 ))}
@@ -155,7 +154,7 @@ export const XYPad = ({
                     <div
                         key={`row-${offset}`}
                         data-pad-grid="row"
-                        className="absolute inset-x-0 -mt-px h-px bg-text-primary/5 forced-colors:bg-[GrayText]"
+                        className="absolute inset-x-0 -mt-px h-px bg-screen-grid forced-colors:bg-[GrayText]"
                         style={{ top: offset }}
                     />
                 ))}
@@ -175,8 +174,8 @@ export const XYPad = ({
                     style={{ left: puckLeft, top: puckTop }}
                 />
                 {/* Drawn after the puck, on the display's own ground, so they stay readable over it. */}
-                <span className={`${LABEL_CLASS} top-1.5 left-[9px]`}>{yLabel}</span>
-                <span className={`${LABEL_CLASS} right-[9px] bottom-1.5`}>{xLabel}</span>
+                <span className={`${LABEL_CLASS} top-[7px] left-2.5`}>{yLabel}</span>
+                <span className={`${LABEL_CLASS} right-2.5 bottom-[7px]`}>{xLabel}</span>
             </div>
             <span id={descriptionId} className="sr-only">
                 {description}
