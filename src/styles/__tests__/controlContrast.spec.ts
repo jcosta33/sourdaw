@@ -16,7 +16,6 @@ import { Switch } from '#/components/ui/switch';
 import { backgroundPaint } from '../testing/backgroundPaint';
 import {
     CONTROL_FACES,
-    flatSurface,
     gradientSurfaces,
     keyTextColor,
     lampColor,

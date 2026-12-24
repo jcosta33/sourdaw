@@ -31,7 +31,7 @@ const ALIGN_CLASS_NAMES: Record<NonNullable<DawCompactSelectProps['align']>, str
 // so cn drops any padding-right a caller passes instead of letting it cover the arrow.
 const CHEVRON_CLASS_NAMES: Record<NonNullable<DawCompactSelectProps['size']>, string> = {
     micro: 'daw-select-chevron [--select-chevron-inset:6px] pr-[18px]',
-    sm: 'daw-select-chevron [--select-chevron-inset:10px] pr-[25px]',
+    sm: 'daw-select-chevron [--select-chevron-inset:10px] pr-[24px]',
 };
 
 export const DawCompactSelect = ({

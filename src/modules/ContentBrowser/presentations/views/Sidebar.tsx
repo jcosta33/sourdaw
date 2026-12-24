@@ -1,6 +1,6 @@
 import { type CSSProperties, type ReactElement, useState, useRef } from 'react';
 
-import { Search, Upload, X } from 'lucide-react';
+import { Upload, X } from 'lucide-react';
 
 import { DawSearchInput } from '#/components/daw/DawSearchInput';
 import { DawTabStrip, getDawTabId } from '#/components/daw/DawTabStrip';

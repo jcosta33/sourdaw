@@ -190,7 +190,7 @@ const renderActiveChip = (tone: 'amber' | 'cyan' | 'peach' | 'steel') => {
     // The surfaces a caller measures are read from the key utility, so nothing else may paint behind the label:
     // the lamp is a dot before it, whose tone class only names a colour.
     expect(backgroundPaint(chip)).toEqual(['daw-lamp', 'daw-key-on', 'daw-lamp-tone']);
-    return { chip, foreground };
+    return { foreground };
 };
 
 type MainWindowStops = {
@@ -1234,7 +1234,7 @@ describe('semantic light theme', () => {
             if (chipTone === undefined) {
                 throw new Error(`Grinder uses a chip tone this case does not measure: ${tone}`);
             }
-            const { chip, foreground } = renderActiveChip(chipTone);
+            const { foreground } = renderActiveChip(chipTone);
             for (const surface of litKeySurfaces()) {
                 expect(
                     contrast(foreground.color, surface.color),
@@ -1256,7 +1256,7 @@ describe('semantic light theme', () => {
         expect(categoryChip).toContain('active={category === item}');
         expect(categoryChip).toContain('tone="amber"');
         expect(categoryChip).not.toContain('className=');
-        const { chip, foreground } = renderActiveChip('amber');
+        const { foreground } = renderActiveChip('amber');
         for (const surface of litKeySurfaces()) {
             expect(contrast(foreground.color, surface.color), surface.name).toBeGreaterThanOrEqual(4.75);
         }
