@@ -73,7 +73,7 @@ const HeaderRowItems = ({ onChooseChord }: { onChooseChord?: () => void }): Reac
         <DropdownMenuSeparator className="border-border/50" />
         <DropdownMenuSub>
             <DropdownMenuSubTrigger className={MENU_ITEM_CLASS}>Add adjustment layer</DropdownMenuSubTrigger>
-            <DropdownMenuSubContent>
+            <DropdownMenuSubContent loop>
                 {ADJUSTMENT_EFFECT_TYPES.map((effectType) => (
                     <DropdownMenuItem key={effectType} onClick={() => createAdjustmentLayerOfType(effectType)}>
                         {getAdjustmentEffectLabel(effectType)}

@@ -250,6 +250,20 @@ describe('TrackListHeader', () => {
         await vi.waitFor(() => expect(addKey).toHaveFocus());
     });
 
+    it('wraps the arrow keys between the first and last adjustment layer types', async () => {
+        renderHeader();
+        const typeMenu = await openTypeMenu();
+        const first = within(typeMenu).getByRole('menuitem', { name: 'Eq' });
+        const last = within(typeMenu).getByRole('menuitem', { name: 'Pan' });
+        await vi.waitFor(() => expect(first).toHaveFocus());
+
+        fireEvent.keyDown(first, { key: 'ArrowUp' });
+        await vi.waitFor(() => expect(last).toHaveFocus());
+
+        fireEvent.keyDown(last, { key: 'ArrowDown' });
+        await vi.waitFor(() => expect(first).toHaveFocus());
+    });
+
     it('gives the Add track key the focus back after Escape in the adjustment layer types', async () => {
         renderHeader();
         const addKey = screen.getByRole('button', { name: 'Add track' });
