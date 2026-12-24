@@ -705,6 +705,7 @@ describe('DawTabStrip panel size', () => {
             'focus-visible:after:inset-0',
             'focus-visible:after:ring-2',
             'focus-visible:after:ring-inset',
+            'focus-visible:after:ring-ring',
             'focus-visible:daw-forced-focus'
         );
     });
@@ -713,10 +714,10 @@ describe('DawTabStrip panel size', () => {
         const { rerender } = renderStrip({ size: 'panel' });
         const row = (): HTMLElement | null => screen.getByRole('tablist').parentElement;
 
-        expect(row()).toHaveClass('border-b', 'border-shadow-edge');
+        expect(row()).toHaveClass('border-b', 'border-shadow-edge', 'shadow-[0_1px_0_var(--color-edge-sheet)]');
 
         rerender({ size: 'browser' });
-        expect(row()).not.toHaveClass('border-b');
+        expect(row()).not.toHaveClass('border-b', 'shadow-[0_1px_0_var(--color-edge-sheet)]');
         expect(screen.getByRole('tablist')).not.toHaveClass('px-2');
         expect(shape('Alpha')).toBeNull();
     });

@@ -165,13 +165,28 @@ describe('ControlGallery', () => {
         for (const size of ['regular', 'browser', 'panel']) {
             expect(region('Tab strip').getByRole('tablist', { name: `${size} tabs` })).toBeInTheDocument();
         }
-        expect(region('Select').getByRole('combobox', { name: 'size panel select' })).toBeEnabled();
-        expect(region('Select').getByRole('combobox', { name: 'Disabled panel select' })).toBeDisabled();
+        const select = (name: string) => region('Select').getByRole('combobox', { name });
+        expect(select('size panel select')).toBeEnabled();
+        expect(select('Disabled panel select')).toBeDisabled();
+        expect(select('size micro select')).toHaveClass('h-5');
+        expect(select('size sm select')).toHaveClass('h-6');
+        for (const name of ['size panel select', 'Disabled panel select']) {
+            expect(select(name)).toHaveClass('h-7', 'daw-select-chevron');
+        }
+        // Each knob's ring is as wide as its size draws it: panel-xs, panel-sm, panel, panel-lg and panel again.
+        const ringWidth = (slider: HTMLElement): string | undefined =>
+            slider.querySelector<HTMLElement>('[style*="conic-gradient"]')?.style.width;
         expect(
             region('Device knob')
                 .getAllByRole('slider')
-                .map((slider) => slider.getAttribute('aria-label'))
-        ).toEqual(['Attack', 'Release', 'Ratio', 'Threshold', 'Makeup']);
+                .map((slider) => [slider.getAttribute('aria-label'), ringWidth(slider)])
+        ).toEqual([
+            ['Attack', '36px'],
+            ['Release', '38px'],
+            ['Ratio', '56px'],
+            ['Threshold', '78px'],
+            ['Makeup', '56px'],
+        ]);
         for (const size of ['panel-xs', 'panel-sm', 'panel-lg']) {
             expect(region('Knob').getByRole('slider', { name: size })).toBeInTheDocument();
         }
