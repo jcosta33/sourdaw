@@ -465,7 +465,7 @@ describe('a refused control’s reason is readable without a pointer', () => {
         expect(ratio).toHaveAttribute('aria-valuetext', 'Auto');
         expect(ratio).toHaveAttribute('aria-disabled', 'true');
         expect(ratio).toHaveAccessibleDescription(
-            'Opto sets its own ratio, about 3:1 to 6:1, or 10:1 in Limit. Choose VCA, FET or Diode to set it yourself.'
+            'Opto sets its own ratio, about 3:1 to 6:1, or up to 10:1 in Limit. Choose VCA, FET or Diode to set it yourself.'
         );
         expect(screen.queryByText('8.0:1')).toBeNull();
     });

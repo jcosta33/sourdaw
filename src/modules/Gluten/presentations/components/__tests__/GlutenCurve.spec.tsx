@@ -325,6 +325,27 @@ describe('GlutenCurve threshold drag', () => {
             expect(change).not.toHaveBeenCalled();
         });
 
+        it('writes nothing for a swipe that drifts past the slop but goes further down than across', () => {
+            const { curve, change } = renderCurve();
+
+            fireEvent.pointerDown(curve, finger(100, 100));
+            fireEvent.pointerMove(curve, finger(110, 130));
+            fireEvent.pointerCancel(curve, finger(110, 130));
+
+            expect(change).not.toHaveBeenCalled();
+        });
+
+        it('takes a sideways movement of 9px for a drag and one of 7px for nothing yet', () => {
+            const { curve, change } = renderCurve();
+
+            fireEvent.pointerDown(curve, finger(100));
+            fireEvent.pointerMove(curve, finger(107));
+            expect(change).not.toHaveBeenCalled();
+            fireEvent.pointerMove(curve, finger(109));
+
+            expect(change).toHaveBeenCalledTimes(1);
+        });
+
         it('does not take a swipe the browser left to it as a tap', () => {
             const { curve, change } = renderCurve();
 
