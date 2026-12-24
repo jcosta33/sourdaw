@@ -79,7 +79,7 @@ import {
     type AudioGraphSessionCommand,
     type NativeSessionWireCommand,
 } from './serializeSessionCommand';
-import { isVcaCommand, serializeVcaCommand, type NativeVcaWireCommand } from './serializeVcaCommand';
+import { serializeVcaCommand, type NativeVcaWireCommand } from './serializeVcaCommand';
 
 /** `DevicePayload` in `graph.rs`: project truth minus the opaque state. */
 export type NativeGraphWireDevice = Readonly<{
@@ -681,8 +681,9 @@ export function serializeAudioGraphCommand(command: AudioGraphCommand): NativeGr
     if (isSessionCommand(command)) {
         return serializeSessionCommand(command);
     }
-    if (isVcaCommand(command)) {
-        return serializeVcaCommand(command);
+    const vcaWire = serializeVcaCommand(command);
+    if (vcaWire) {
+        return vcaWire;
     }
     if (isDeviceWriteCommand(command)) {
         return serializeDeviceWrite(command);
@@ -729,9 +730,5 @@ export function serializeAudioGraphCommand(command: AudioGraphCommand): NativeGr
         case 'set-strip-vca-multiplier':
             return { kind: 'set-strip-vca-multiplier', trackId: command.trackId, multiplier: command.multiplier };
     }
-    // Unreachable while the switch covers the union. Typed `never` so a command
-    // added to the contract fails the typecheck here rather than crossing the
-    // wire in a shape the Rust mirror never agreed to.
-    const unhandled: never = command;
-    throw new Error(`unhandled command: ${JSON.stringify(unhandled)}`);
+    throw new Error(`unhandled command: ${JSON.stringify(command)}`);
 }

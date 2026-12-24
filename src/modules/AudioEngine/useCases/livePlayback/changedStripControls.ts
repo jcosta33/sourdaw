@@ -47,19 +47,15 @@ function collectVcaRemovals(beforeVcas: VcaMap, afterVcas: VcaMap, controls: Aud
     }
 }
 
-function collectSingleStripControls(input: {
+function collectStripVcaAndSoloControls(input: {
     trackId: string;
     old: StripValue;
     next: StripValue;
-    inherited: readonly StripControl[];
-    positionSeconds: number;
+    mayStillApply: (control: StripControl['control']) => boolean;
     controls: AudioGraphCommand[];
-    faders: Set<string>;
     submitted: StripControl[];
 }): void {
-    const { trackId, old, next, inherited, positionSeconds, controls, faders, submitted } = input;
-    const mayStillApply = (control: StripControl['control']) =>
-        inherited.some((pending) => pending.trackId === trackId && pending.control === control);
+    const { trackId, old, next, mayStillApply, controls, submitted } = input;
     const oldVcaId = old.vcaId ?? null;
     const nextVcaId = next.vcaId ?? null;
     if (oldVcaId !== nextVcaId || mayStillApply('vcaId')) {
@@ -74,6 +70,22 @@ function collectSingleStripControls(input: {
         controls.push({ kind: 'set-strip-solo-safe', trackId, soloSafe: next.soloSafe ?? false });
         submitted.push({ trackId, control: 'soloSafe' });
     }
+}
+
+function collectSingleStripControls(input: {
+    trackId: string;
+    old: StripValue;
+    next: StripValue;
+    inherited: readonly StripControl[];
+    positionSeconds: number;
+    controls: AudioGraphCommand[];
+    faders: Set<string>;
+    submitted: StripControl[];
+}): void {
+    const { trackId, old, next, inherited, positionSeconds, controls, faders, submitted } = input;
+    const mayStillApply = (control: StripControl['control']) =>
+        inherited.some((pending) => pending.trackId === trackId && pending.control === control);
+    collectStripVcaAndSoloControls({ trackId, old, next, mayStillApply, controls, submitted });
     if (old.multiplier !== next.multiplier || mayStillApply('multiplier')) {
         controls.push({ kind: 'set-strip-vca-multiplier', trackId, multiplier: next.multiplier });
         submitted.push({ trackId, control: 'multiplier' });
