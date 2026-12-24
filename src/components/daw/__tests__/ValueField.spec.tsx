@@ -30,9 +30,13 @@ describe('ValueField', () => {
     it('adds a forced-colours edge and focus at the panel size only', () => {
         render(<ValueField value={1} onChange={vi.fn()} ariaLabel="Panel" size="panel" />);
         render(<ValueField value={1} onChange={vi.fn()} ariaLabel="Compact" />);
-        const forced = ['focus-visible:daw-forced-focus', ...FORCED_EDGE_CLASS_NAME.split(' ')];
+        const forced = FORCED_EDGE_CLASS_NAME.split(' ');
+        const panel = screen.getByRole('spinbutton', { name: 'Panel' });
 
-        expect(screen.getByRole('spinbutton', { name: 'Panel' })).toHaveClass(...forced);
+        expect(panel).toHaveClass(...forced);
+        // Either of these outranks or competes with the edge's own focus outline.
+        expect(panel).not.toHaveClass('focus-visible:outline-none', 'focus-visible:outline-hidden');
+        expect(panel).not.toHaveClass('focus-visible:daw-forced-focus');
         for (const name of forced) {
             expect(screen.getByRole('spinbutton', { name: 'Compact' })).not.toHaveClass(name);
         }
